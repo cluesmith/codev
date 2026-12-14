@@ -483,11 +483,18 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       stop: 'Stop the Machine Manager until it is started again or Tower next starts',
       restart: 'Stop the Machine Manager and start it again',
     }[action];
-    managerCmd
+    const command = managerCmd
       .command(action)
       .description(what)
-      .option('-p, --port <port>', TOWER_PORT_HELP)
-      .action((options) => runManager((manager) => manager.managerControl(action, { port: managerPort(options) })));
+      .option('-p, --port <port>', TOWER_PORT_HELP);
+    // Issue #2252: the way on when its conversation is held by another process.
+    if (action !== 'stop') {
+      command.option('--new-conversation', 'Start it in a new conversation instead of resuming the recorded one, which stays on disk');
+    }
+    command.action((options) => runManager((manager) => manager.managerControl(action, {
+      port: managerPort(options),
+      ...(options.newConversation ? { newConversation: true } : {}),
+    })));
   }
 
   managerCmd

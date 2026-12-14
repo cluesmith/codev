@@ -54,7 +54,7 @@ import { isClaudeVersionVerified } from './claude-contract-versions.js';
 import type { ConversationCounters } from './counters.js';
 import type { LiveAttachment, LiveCards } from './live/tracker.js';
 import type { RecordLease, RecordListener, RecordMisfit, RecordReader, RecordReaderRegistry } from './record-reader.js';
-import { currentSessionId, findSessionRecord } from './session-record.js';
+import { currentSessionId, findSessionRecord, sessionUndetermined } from './session-record.js';
 import { EVENT_STREAM_HEADERS } from '../event-stream-headers.js';
 import {
   CONVERSATION_VIEW_SETTING_CHANGED,
@@ -245,6 +245,8 @@ class ConversationStream {
   /** The Claude Code version last told to the page, kept for a misfit after the reader forgot it. */
   private knownVersion: string | undefined;
   private sessionId: string | null = null;
+  /** Issue #2252: whether the last `session` sent said Tower cannot tell the agent's session. */
+  private undetermined = false;
   private lease: RecordLease | null = null;
   private leaveTail: (() => void) | null = null;
   /** While true, the tail's events wait in `held`: what is being sent must go out first. */
@@ -415,7 +417,9 @@ class ConversationStream {
     this.agent = lookup.agent;
     const sessionId = currentSessionId(this.agent, this.deps.store);
     const changed = sessionId !== this.sessionId;
-    if (!changed && (this.lease !== null || sessionId === null)) return;
+    // Issue #2252: still without a record, the session may have become known, or stopped being.
+    const undeterminedChanged = this.lease === null && sessionUndetermined(this.agent, this.deps.store) !== this.undetermined;
+    if (!changed && !undeterminedChanged && (this.lease !== null || sessionId === null)) return;
     if (changed) {
       this.dropRecord();
       this.sessionId = sessionId;
@@ -424,7 +428,7 @@ class ConversationStream {
     this.holding = true;
     const attached = await this.attachSession(sessionId, undefined);
     if (this.closed) return;
-    if (attached === null && !changed) {
+    if (attached === null && !changed && !undeterminedChanged) {
       // Still no record for the session already announced without one: nothing to say.
       this.release();
       return;
@@ -437,10 +441,12 @@ class ConversationStream {
     // `knownVersion` is cleared when the session changes, so it is this session's when set.
     const version = attached === null ? undefined : this.lease?.reader.version ?? this.knownVersion;
     if (version !== undefined) this.knownVersion = version;
+    this.undetermined = attached === null && sessionUndetermined(this.agent, this.deps.store);
     this.write({
       type: 'session',
       sessionId,
       recordFound: attached !== null,
+      ...(this.undetermined ? { undetermined: true } : {}),
       ...(attached === null ? {} : { verified: this.verified(version) }),
       ...(version === undefined ? {} : { version }),
     });

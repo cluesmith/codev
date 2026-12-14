@@ -54,7 +54,9 @@ import type {
   MachineBuilderRow,
   MachineDecisionsReport,
   MachineDecisionsWorkspace,
+  MachineStatus,
   MachineUsageReport,
+  MachineWorkspace,
 } from '@cluesmith/codev-types';
 import { startPrefixStandIn, type PrefixStandIn } from './prefix-stand-in.js';
 import {
@@ -474,7 +476,31 @@ function usageFixture(minutes: Record<string, number>, tokens: Record<string, nu
  * the next read sees), and every navigation to a fixture workspace's dashboard or to the IDE with a
  * stand-in page, so a new tab's URL can be checked without a real workspace behind it.
  */
+/**
+ * A fixture workspace as `/api/machine` lists a running one, its decisions fields made as the real
+ * route makes them from the same read (`machineWorkspaceDecisions`: the unruled items under `## Open`,
+ * null with a reason when there is no file or it cannot be read). Nothing else of it is read.
+ */
+function fixtureMachineWorkspace(ws: MachineDecisionsWorkspace): MachineWorkspace {
+  const decisions = ws.open !== null
+    ? { decisionsFile: true, openDecisions: ws.open.items.filter((entry) => entry.currentRuling === '').length, decisionsReason: null }
+    : ws.hasFile === false
+      ? { decisionsFile: false, openDecisions: null, decisionsReason: `there is no Decisions file in ${ws.name}` }
+      : { decisionsFile: ws.hasFile, openDecisions: null, decisionsReason: ws.reason ?? 'no reason given' };
+  return { path: ws.path, name: ws.name, running: true, agents: [], repository: null, repositoryReason: 'not read: a fixture workspace', ...decisions };
+}
+
 async function serveFixture(page: Page, context: BrowserContext, fixture: Fixture): Promise<void> {
+  // #2250: off Overview and Attention the page takes each workspace's waiting count from
+  // `/api/machine`. Tower's own answer lists Tower's workspaces, not the fixture's, so it is served
+  // with the fixture's running workspaces in their place, as the real route would list them.
+  // The page polls this read, so one can still be on its way to Tower when the test ends: the
+  // `afterEach` below unroutes it.
+  await page.route('**/api/machine', async (route) => {
+    const response = await route.fetch();
+    const machine = (await response.json()) as MachineStatus;
+    await route.fulfill({ response, json: { ...machine, workspaces: fixture.decisions.workspaces.map(fixtureMachineWorkspace) } });
+  });
   await page.route('**/api/machine/agents', (route) => route.fulfill({ json: fixture.agents }));
   await page.route('**/api/machine/decisions', (route) => route.fulfill({ json: fixture.decisions }));
   await page.route('**/api/machine/usage', (route) => route.fulfill({ json: usageFixture(fixture.minutes ?? {}, fixture.tokens ?? {}) }));
@@ -499,6 +525,12 @@ async function openedUrl(context: BrowserContext, target: Locator): Promise<URL>
 // ---------------------------------------------------------------------------
 // Setup
 // ---------------------------------------------------------------------------
+
+// #2250: a fixture's `/api/machine` read still on its way to Tower when its test ends has no page
+// left to answer; dropped here, so it is not raised in the next test.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
 
 test.beforeAll(async ({ browser }) => {
   MADE = makeWorkspaces('spec-2045-machine-view', ['view-alpha', 'view-beta', 'view-gamma', 'view-delta', 'view-epsilon']);

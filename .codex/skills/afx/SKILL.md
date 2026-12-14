@@ -581,11 +581,15 @@ afx manager attach              # Attach this terminal to its terminal (detach w
 afx manager start               # Start it (for this Tower session, even when the config turns it off)
 afx manager stop                # Stop it until it is started again or Tower next starts
 afx manager restart             # Stop it and start it again
+afx manager start --new-conversation    # Start (or restart) it in a new conversation, not the recorded one
 ```
 
 Each takes `-p, --port`. Start, stop and restart are idempotent and never leave two Machine Managers.
 `not ready` means its harness is waiting at a prompt on its screen (a fresh directory's
 folder-trust question, a sign-in): `afx manager attach` and answer it.
+A start resumes its recorded conversation. If another process holds that conversation, the start
+waits up to 10 s and then fails, naming the process: end it, or start with `--new-conversation`
+(the conversation before stays on disk and is not resumed).
 
 ## afx tower
 

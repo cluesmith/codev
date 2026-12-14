@@ -163,10 +163,11 @@ export class TestTower {
 
   /**
    * Tell the running stub to leave (`exit`: code 0; `crash`: code 1), to draw one of its
-   * screens (`screen:<name>`, {@link StubScreen}), or to run the built `afx` in its terminal
-   * (`afx:<JSON arguments>`, the result in `stub-afx.json`).
+   * screens (`screen:<name>`, {@link StubScreen}), to run the built `afx` in its terminal
+   * (`afx:<JSON arguments>`, the result in `stub-afx.json`), or to move to another conversation
+   * (`switch:<id>`: it writes that one's transcript, Issue #2252).
    */
-  command(what: 'exit' | 'crash' | `screen:${StubScreen}` | `afx:${string}`): void {
+  command(what: 'exit' | 'crash' | `screen:${StubScreen}` | `afx:${string}` | `switch:${string}`): void {
     fs.writeFileSync(path.join(this.machineManagerHome, 'stub-command'), what);
   }
 

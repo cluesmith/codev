@@ -79,6 +79,7 @@ export function machineConversationAgent(): MachineManagerAgentLookup<PtySession
     sessionOf: terminalId => getTerminalManager().getSession(terminalId),
     harnessOf: session => resolveProfileForSession(session, { kind: 'machine-manager', scope: null, name: null })?.app ?? null,
     recordSessionId: () => getMachineManagerRecord()?.sessionId ?? null,
+    conversationUndetermined: () => machineManagerPresence()?.conversationUndetermined?.() ?? false,
   });
   return machineLookup;
 }

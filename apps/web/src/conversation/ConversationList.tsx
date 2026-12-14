@@ -70,6 +70,8 @@ export interface ConversationListProps {
   live?: readonly LiveCardState[];
   /** The session has no record yet (R3.9): the start-up card. */
   startup?: boolean;
+  /** With `startup`: Tower cannot tell which session it is (Issue #2252), so the card says not found. */
+  sessionNotFound?: boolean;
   /** Claude Code is asking in the terminal (R9.9). */
   waiting?: NeedsInput | null;
   /** The session the items belong to, when it replaced an earlier one in this view (R3.2). */
@@ -95,6 +97,7 @@ export function ConversationList({
   entries = NO_ENTRIES,
   live = NO_CARDS,
   startup = false,
+  sessionNotFound = false,
   waiting = null,
   newSession,
   prefs,
@@ -121,7 +124,7 @@ export function ConversationList({
             : <LiveCardView key={`live:${item.card.id}`} card={item.card} />)}
           {sent.map(line => <SentLineView key={`sent:${line.key}`} line={line} pressEnter={pressEnter} />)}
           {model.returnedToTerminal !== null && <ReturnedView returned={model.returnedToTerminal} />}
-          {startup && <StartupCard />}
+          {startup && <StartupCard notFound={sessionNotFound} />}
           {waiting !== null && <WaitingCard needs={waiting} />}
         </div>
       </FoldContext.Provider>

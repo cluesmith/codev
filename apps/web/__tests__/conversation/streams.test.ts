@@ -276,6 +276,28 @@ describe('a reset and a new session (R3.2, R3.5)', () => {
     expect(feed.snapshot().newSession).toBe('s3');
   });
 
+  it('Issue #2252: a session Tower cannot determine is marked, and the mark goes when a session with its record arrives', async () => {
+    const feed = streams.acquire('t-1');
+    streams.show('right', feed);
+    await settle();
+    const request = requests[requests.length - 1];
+    request.push(hello(), { type: 'session', sessionId: 's1', recordFound: false, undetermined: true });
+    await settle();
+    expect(feed.snapshot()).toMatchObject({ sessionId: 's1', recordFound: false, sessionUndetermined: true, entries: [] });
+    request.push(session('s2'), windowOf([prompt('found')], 'f1', '0', false, 's2'));
+    await settle();
+    expect(feed.snapshot()).toMatchObject({ sessionId: 's2', recordFound: true, sessionUndetermined: false });
+  });
+
+  it('a session without a record that Tower can determine is not marked', async () => {
+    const feed = streams.acquire('t-1');
+    streams.show('right', feed);
+    await settle();
+    requests[requests.length - 1].push(hello(), { type: 'session', sessionId: 's1', recordFound: false });
+    await settle();
+    expect(feed.snapshot()).toMatchObject({ recordFound: false, sessionUndetermined: false });
+  });
+
   it('the same session announced again on a reconnect keeps everything', async () => {
     const entries = [prompt('one')];
     const { feed, request } = await opened('t-1', 'right', entries);

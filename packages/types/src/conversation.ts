@@ -435,6 +435,11 @@ export interface ConversationSessionEvent {
   type: 'session';
   sessionId: string | null;
   recordFound: boolean;
+  /**
+   * Issue #2252: with `recordFound: false`, Tower cannot tell which session the agent is in, so the
+   * conversation was not found for this session, rather than not begun. Absent otherwise.
+   */
+  undetermined?: true;
   verified?: boolean;
   version?: string;
 }

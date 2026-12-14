@@ -18,7 +18,7 @@
  */
 
 import { shellEscapeSingleQuote } from '../../lib/shell-quote.js';
-import { findLatestSessionId, verifySessionOwnership } from './claude-session-discovery.js';
+import { findLatestSessionId, sessionsWrittenSince, verifySessionOwnership } from './claude-session-discovery.js';
 import { buildWorktreeGuardFiles } from './worktree-write-guard.js';
 import { OPENCODE_CONFIG_RELPATH } from '../lib/builder-scaffold.js';
 
@@ -154,6 +154,13 @@ export interface HarnessProvider {
      * Harnesses that omit this are trusted as-is.
      */
     verifyOwnership?(sessionId: string, cwd: string, opts?: { homeDir?: string }): boolean;
+    /**
+     * Optional: the sessions whose transcripts for `cwd` were written at or after
+     * `sinceMs` (epoch ms): what a process running in `cwd` since then can be in
+     * (Issue #2252). Throws when the store cannot be read. A harness without it
+     * cannot say which conversation a running process is in.
+     */
+    writtenSince?(cwd: string, sinceMs: number, opts?: { homeDir?: string }): string[];
   };
 
   /**
@@ -311,6 +318,7 @@ export const CLAUDE_HARNESS: HarnessProvider = {
     // Issue #1145: a stored id is only resumed when its jsonl still exists
     // under this cwd's project dir (stale ids degrade to a fresh spawn).
     verifyOwnership: (sessionId, cwd, opts) => verifySessionOwnership(cwd, sessionId, opts),
+    writtenSince: (cwd, sinceMs, opts) => sessionsWrittenSince(cwd, sinceMs, opts),
   },
 };
 

@@ -53,6 +53,12 @@ export interface ConversationAgentInfo {
    * session file that exists but cannot be read).
    */
   launchSessionId(): string | null;
+  /**
+   * Issue #2252: true while Tower cannot tell which session the agent is in, so its launch session's
+   * missing record means the conversation was not found, not that it has not begun. Only the Machine
+   * Manager's lookup sets it.
+   */
+  sessionUndetermined?(): boolean;
 }
 
 /** What a terminal id names under a workspace. */

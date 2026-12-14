@@ -86,11 +86,11 @@ export class FixtureDriver implements ConversationDriver {
     await this.waitForNewest();
   }
 
-  async openBeforeRecord(): Promise<void> {
+  async openBeforeRecord(options: { undetermined?: boolean } = {}): Promise<void> {
     this.id = `c${unique()}`;
     this.newest = null;
     this.cards = [];
-    await stub(this.page, 'PUT', `__stub/conversation/${this.id}`, { entries: [], recordFound: false });
+    await stub(this.page, 'PUT', `__stub/conversation/${this.id}`, { entries: [], recordFound: false, ...(options.undetermined ? { undetermined: true } : {}) });
     await this.page.goto(`${BASE}conversation.html?id=${encodeURIComponent(this.id)}`);
     await this.page.waitForFunction(() => document.body.dataset.cvRecordFound === 'false');
   }

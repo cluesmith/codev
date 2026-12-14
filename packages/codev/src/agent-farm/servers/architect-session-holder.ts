@@ -25,7 +25,7 @@
 
 import { isWindows } from '../../lib/platform.js';
 import { hostPaths } from '../../lib/platform/host-paths.js';
-import { processes } from '../../lib/platform/processes.js';
+import { processes, type CensusReadOptions } from '../../lib/platform/processes.js';
 import { killSessionTree } from '../../lib/process-tree.js';
 import { listProcessCensus } from './process-census.js';
 import { shellperArgvText, shellperConfigOf, shellperTeardownIdentities, type ProcessLine } from '../../terminal/shellper-cmdline.js';
@@ -149,10 +149,12 @@ export function isOwnShellper(proc: ProcessLine, identity: SessionHolderIdentity
  * Snapshot every running process for the matchers here, from the census: on POSIX its strict
  * read (both `ps` reads, what each process runs and its argv, #2201), on Windows the census (Spec
  * 1658). Command lines are as the census reports them (raw on Windows: `shellperConfigOf` splits
- * them exactly). Rejects on failure; callers decide how to degrade.
+ * them exactly). Rejects on failure; callers decide how to degrade. `read.fresh` bypasses the
+ * Windows census's short TTL cache (POSIX always reads now): a check that must see a process
+ * started or ended a moment ago asks for it (#2252).
  */
-export async function listProcessEntries(): Promise<ProcessEntry[]> {
-  const census = isWindows() ? await listProcessCensus() : await processes().strictCensus(5000);
+export async function listProcessEntries(read?: CensusReadOptions): Promise<ProcessEntry[]> {
+  const census = isWindows() ? await listProcessCensus(read) : await processes().strictCensus(5000);
   return census.map((entry) => ({
     pid: entry.pid,
     cmdline: entry.cmdline,
@@ -166,6 +168,8 @@ export interface SessionHolderClassification {
   reclaimable: number[];
   /** True when some holder is NOT positively ours — must not be touched. */
   foreign: boolean;
+  /** PIDs of those foreign holders, to name them (Issue #2252). */
+  foreignPids: number[];
 }
 
 /**
@@ -174,7 +178,7 @@ export interface SessionHolderClassification {
  * (identity-matched); any other holder (a bare `claude`, a shellper for a
  * different identity, an unparseable match) is foreign.
  *
- * On `ps` failure returns `{reclaimable: [], foreign: false}` — no positive
+ * On `ps` failure returns `{reclaimable: [], foreign: false, foreignPids: []}` — no positive
  * evidence, so the caller resumes as it would have before this guard existed.
  */
 export function classifyArchitectSessionHolder(opts: {
@@ -190,11 +194,11 @@ export function classifyArchitectSessionHolder(opts: {
   try {
     entries = list();
   } catch {
-    return { reclaimable: [], foreign: false };
+    return { reclaimable: [], foreign: false, foreignPids: [] };
   }
 
   const reclaimable: number[] = [];
-  let foreign = false;
+  const foreignPids: number[] = [];
   for (const entry of entries) {
     const { pid } = entry;
     if (opts.selfPid !== undefined && pid === opts.selfPid) continue;
@@ -203,10 +207,10 @@ export function classifyArchitectSessionHolder(opts: {
     if (isOwnShellper(entry, opts.identity)) {
       reclaimable.push(pid);
     } else {
-      foreign = true;
+      foreignPids.push(pid);
     }
   }
-  return { reclaimable, foreign };
+  return { reclaimable, foreign: foreignPids.length > 0, foreignPids };
 }
 
 /**
@@ -263,13 +267,14 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**
  * Reap the given superseded-shellper PIDs: SIGTERM the process group, poll for
- * death, then SIGKILL any survivor. Resolves once every pid is gone (or the
- * SIGKILL grace elapses). The wait matters: the killed shellper's child must
- * release the session lock before the caller's fresh `claude --resume` runs,
- * else the collision recurs.
+ * death, then SIGKILL any survivor. Resolves once every pid is gone. The wait
+ * matters: the killed shellper's child must release the session lock before the
+ * caller's fresh `claude --resume` runs, else the collision recurs.
  *
  * Rejects, after every kill and the death polls have run, when any teardown
- * failed (a process table or census that could not be read), so a caller never
+ * failed (a process table or census that could not be read) or a pid is still
+ * alive when the SIGKILL grace elapses (#2252; `isAlive` counts a pid we may not
+ * signal, and a dead process not yet waited for, as alive), so a caller never
  * reports a reap that did not happen.
  *
  * Seams (`isAlive`, `kill`, `wait`) keep it unit-testable without real signals.
@@ -329,6 +334,11 @@ export async function reapShellpers(
     // has not yet released the session lock — returning early would re-open the
     // very collision race this reap exists to close (codex review, Issue #1224).
     await pollUntilDead(killGraceMs);
+    // #2252: one still alive after that is not reaped, and the caller must not take it as reaped:
+    // an architect would resume beside it, a Machine Manager start would make a second one.
+    for (const pid of survivors) {
+      if (isAlive(pid)) failures.push(`pid ${pid}: still running after SIGKILL`);
+    }
   }
 
   if (failures.length > 0) {
