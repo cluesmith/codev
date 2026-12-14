@@ -62,3 +62,13 @@
 - The guard also catches a key after a colon (`-H "X-Api-Key: …"`), a form the spec had missed: a secret
   name, a colon, then 8 characters or more with a digit among them. The architect's decision on my
   question, 14:54 UTC. The digit lets prose by (`git commit -m "auth token: rotation"`).
+
+## Phase 3, the route and the stream's flag (14 Dec)
+
+- `POST api/conversation-view/explain` at the root and under every workspace; `explainCommands: true` in a
+  supported `hello` when the block is there, malformed or not. `tower.ts` holds the one reader of the
+  owner's file and the one explainer.
+- The framework cache's part of SC3 is shown twice: on a scratch Tower, and in a unit test that first
+  shows the other `tower` settings' loader does inherit the block from that cache.
+- On a scratch Tower (9 tests): every code, the file changed while Tower runs, both 30-second time limits,
+  and the key found in no response, output or state file after all of it.
