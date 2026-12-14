@@ -121,7 +121,7 @@ checked: export-selection (seen on Windows only) and spec-823 (a closed page, no
 - **Two more sightings** (14 December): `spec-1229-pr-state` 'any other failure…' and
   `spec-2093-agy-quota` 'another failure keeps the last reading…'. Same cause as the other stubs: a new
   script written for each test and run inside a 5 s limit. Both now use `writeShScript`. Many other test
-  files still write their own scripts; none has been reported, so they are left alone.
+  files still wrote their own scripts then; see 'No unit test writes a new executable' below.
 - **Windows run** 49303588010: eight failures in two files this branch does not touch, the same eight as
   on `main` without it (#2298). Export selection took 0.7 s there, against 29 s and 66 s before.
 - **Dashboard run** 49303580598, dispatched before the pause: every step passed, with no retries. It ran
@@ -144,3 +144,21 @@ checked: export-selection (seen on Windows only) and spec-823 (a closed page, no
   That the two busy runs hit this is inferred: their start times were not recorded.
   The product side is #2309, by the architect's decision: a signed-out `agy` that takes over 3 s to say so still
   lets a whole burst through, once. The true verdict then stops the next burst.
+- **No unit test writes a new executable** (14 December, the architect's decision after my judgement). More
+  stub tests were reported each hour (`bugfix-2021`, `bugfix-2049`, then the seven files in #2307's flaky
+  section, all of this family), so all of them are converted: about 30 files and helpers, in one commit. A
+  longer limit was rejected: the wait grows with the whole machine's new programs, and part of it falls
+  inside the product's own timers. A test now fails when a unit test writes its own executable.
+  - The conversion broke `pir-1233`: three tests edited their fake agent after writing it, which through the
+    link wrote to the committed script. One failed; two passed without testing anything. They now pass the
+    extra line in when the agent is made, and the helper makes the committed script read-only, so a write
+    through a link fails.
+  - `vitest-setup.ts` also wrote a new fake `agy` and `claude` for every test file. Same change; it costs about
+    5 ms a file. The guard covers it.
+  - All 64 unit files that use the helper: 1,683 passed, 1 skipped, without added load.
+- **`CODEV_TEST_LOADED_MACHINE=1`** (the architect's request, commit 6f92958d2): gives POSIX the limits Windows
+  already has, 30 s a test and 60 s a hook, for one run on a machine known to be saturated. Off by default
+  and not for CI. The other builders cherry-pick it until this PR lands. It is not part of the fix, and none
+  of the runs reported here used it.
+  - In #2307's list, `spec-1647-overview-bundle-script` 'settles promptly' failed at its 3 s limit. That a slow
+    first run of the fake `gh` used those 3 s is inferred; that run's log does not say.
