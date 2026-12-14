@@ -1,7 +1,7 @@
 id: '2296'
 title: machine-manager-told-of-every-
 protocol: spir
-phase: specify
+phase: plan
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -17,8 +17,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T13:58:49.739Z'
-updated_at: '2026-12-14T14:27:36.899Z'
+updated_at: '2026-12-14T14:27:40.095Z'
+context_refreshes:
+  - boundary: enter:plan
+    offered_at: '2026-12-14T14:27:39.850Z'
