@@ -1,0 +1,14 @@
+id: bugfix-2304
+title: consult-type-pr-ignores-the-wo
+protocol: bugfix
+phase: investigate
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-14T15:08:53.543Z'
+updated_at: '2026-12-14T15:08:53.856Z'
