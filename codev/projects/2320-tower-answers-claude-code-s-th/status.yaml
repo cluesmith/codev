@@ -1,7 +1,7 @@
 id: '2320'
 title: tower-answers-claude-code-s-th
 protocol: aspir
-phase: implement
+phase: review
 plan_phases:
   - id: setting_and_reading
     title: The setting and a strict reading of the dialog
@@ -17,19 +17,19 @@ plan_phases:
     status: complete
   - id: trial_and_docs
     title: The whole path on a trial Tower, and the documentation
-    status: in_progress
-current_plan_phase: trial_and_docs
+    status: complete
+current_plan_phase: null
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T20:21:15.677Z'
-updated_at: '2026-12-14T22:57:55.337Z'
+updated_at: '2026-12-14T23:07:36.035Z'
 context_refreshes:
   - boundary: plan-phase:temporary_width
     offered_at: '2026-12-14T21:49:27.097Z'
@@ -43,3 +43,5 @@ context_refreshes:
   - boundary: plan-phase:trial_and_docs
     offered_at: '2026-12-14T22:42:28.668Z'
     acknowledged_at: '2026-12-14T22:43:29.576Z'
+  - boundary: enter:review
+    offered_at: '2026-12-14T23:07:35.753Z'
