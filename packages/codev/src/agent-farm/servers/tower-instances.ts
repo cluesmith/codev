@@ -29,6 +29,7 @@ import {
   getWorkspaceName,
   isTempDirectory,
   resolveArchitectLaunch,
+  olderResumeWarning,
   resolveArchitectChain,
   siblingRegistrationIsLive,
   buildArchitectCrashLoopFallback,
@@ -855,7 +856,7 @@ export async function launchInstance(workspacePath: string, opts: { mainLaunch?:
         const mainChain = storedSessionId
           ? await resolveArchitectChain(workspacePath, DEFAULT_ARCHITECT_NAME, storedSessionId, { log: _deps.log })
           : undefined;
-        const { args: cmdArgs, env: harnessEnv, sessionId: mainSessionId, resumed, fallback, notice: chainNotice } = resolveArchitectLaunch({
+        const { args: cmdArgs, env: harnessEnv, sessionId: mainSessionId, resumed, fallback, notice: chainNotice, resumedFrom } = resolveArchitectLaunch({
           workspacePath,
           name: DEFAULT_ARCHITECT_NAME,
           baseArgs: cmdParts.slice(1),
@@ -867,6 +868,12 @@ export async function launchInstance(workspacePath: string, opts: { mainLaunch?:
           ...(mainHolderPlace ? { holderPlace: mainHolderPlace } : {}),
         });
         if (chainNotice) launchNotices.push(chainNotice);
+        // Issue #2314: never resume an older record of the conversation in silence.
+        const olderWarning = resumedFrom ? olderResumeWarning(workspacePath, DEFAULT_ARCHITECT_NAME, resumedFrom) : undefined;
+        if (olderWarning) {
+          _deps.log('WARN', `${olderWarning} (${workspacePath})`);
+          launchNotices.push(olderWarning);
+        }
         if (resumed && mainSessionId) {
           _deps.log('INFO', `Resuming architect '${DEFAULT_ARCHITECT_NAME}' session ${mainSessionId.slice(0, 8)}… in ${workspacePath}`);
         }
@@ -1612,6 +1619,9 @@ export async function addArchitect(
   if (resumed && conversationSessionId) {
     _deps.log('INFO', `Resuming architect '${name}' session ${conversationSessionId.slice(0, 8)}… in ${workspacePath}`);
   }
+  // Issue #2314: as for 'main' in launchInstance. Read before the launch writes to the record.
+  const olderWarning = resolved.resumedFrom ? olderResumeWarning(workspacePath, name, resolved.resumedFrom) : undefined;
+  if (olderWarning) _deps.log('WARN', `${olderWarning} (${workspacePath})`);
 
   // Spec 755: inject CODEV_ARCHITECT_NAME so the new architect terminal's
   // afx spawn invocations tag builders with this architect's name. Spec 1595:
@@ -1807,7 +1817,7 @@ export async function addArchitect(
   const recordNotice = launch.notice ?? launch.freshConversation;
   if (recordNotice) _deps.log('INFO', recordNotice);
   // Issue #2275: what the launch did with a conversation that had moved on (logged where it was decided).
-  const launchNotice = [recordNotice, resolved.notice].filter(Boolean).join(' ');
+  const launchNotice = [olderWarning, [recordNotice, resolved.notice].filter(Boolean).join(' ')].filter(Boolean).join('\n');
   return {
     success: true,
     name,

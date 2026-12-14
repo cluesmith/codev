@@ -30,8 +30,9 @@ function record(sessionId: string, minute: number, from?: string): void {
   const file = path.join(dir, `${sessionId}.jsonl`);
   const lines: unknown[] = [{ type: 'mode', sessionId }];
   if (from !== undefined) lines.push({ type: 'derived-from', v: 1, sessionId, sessions: [{ type: 'claude_code_session', id: from, via: 'fork' }] });
-  writeFileSync(file, lines.map(line => `${JSON.stringify(line)}\n`).join(''));
   const at = new Date(Date.UTC(2026, 11, 13, 5, minute));
+  lines.push({ type: 'user', sessionId, timestamp: at.toISOString(), message: { role: 'user', content: 'x' } });
+  writeFileSync(file, lines.map(line => `${JSON.stringify(line)}\n`).join(''));
   utimesSync(file, at, at);
 }
 
