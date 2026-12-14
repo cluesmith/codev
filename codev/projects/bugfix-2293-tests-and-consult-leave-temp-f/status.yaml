@@ -1,7 +1,7 @@
 id: bugfix-2293
 title: tests-and-consult-leave-temp-f
 protocol: bugfix
-phase: fix
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-14T13:53:13.801Z'
-updated_at: '2026-12-14T13:59:32.518Z'
+updated_at: '2026-12-14T16:06:54.990Z'
