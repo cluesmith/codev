@@ -129,3 +129,9 @@ checked: export-selection (seen on Windows only) and spec-823 (a closed page, no
 - **Another sighting** (14 December): record reader, 'reads the same entries both ways…', timed out once in
   a full run on another builder's tree. Already fixed here: it is the case that read 41 chunk sizes inside
   one 5 s limit, and that tree does not have the change.
+- **Schema on disk, Windows** (from #2298's builder; the architect's decision to take 13 files): the whole
+  schema was saved one statement at a time before each test. Now in one commit, as in export selection.
+  467 tests in those files pass here; their Windows time is not measured yet. The files left are named in
+  the PR.
+- **Full unit suite under load:** started at 15:03 UTC, stopped at 15:06 on the architect's word, as other
+  builders needed the machine. No result from it. Still owed.
