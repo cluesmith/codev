@@ -111,6 +111,7 @@ Two reviewers, Codex and Claude, as this repository's configuration sets. No rev
 
 - The fetch error for a bad header quotes the whole header, and a JSON error quotes its input, so no caught error's message is ever logged or returned.
 - The Machine Manager's scenario raced: it opened the last "steps hidden" line before the command had been read, and that line was the reply's thinking. A trace's picture showed it; the error text did not.
+- The same scenario then needed a second try in both of the PR's first browser runs, at phone width only. Not the button: both widths share one conversation, and the test took "the last `du -sh` row", which was the desktop run's command until the phone's own had been read. It explained that one and looked for the answer under the other. Each run now finds its row by a command of its own, and checks that this is the command the model was sent. With the order forced, the old test fails and the new one passes. Without the failure the old test could also pass having explained the wrong command.
 
 ### What Would Be Done Differently
 
@@ -134,14 +135,18 @@ None.
 - Routed: cold — Documentation — [From 2289] before calling a set-up guide done, run its own blocks, word for word, on a scratch instance, and then do what the reader came for
   - Applies when: a person must configure something before they can see a feature; does not apply when: nothing is to be set up
   - Came from: something that went right
-- Nothing for the hot file: neither changes how most work is done.
+- Routed: cold — Testing — [From 2289] a scenario on a shared live agent finds its row by text only it wrote, never by "the last one like it", and asserts that same text at the far end
+  - Applies when: runs share a conversation, a terminal or a record; does not apply when: each run gets a fresh one
+  - Came from: something that went wrong (found by asking why a test needed its retry)
+- Nothing for the hot file: none of them changes how most work is done.
 
 ## Flaky Tests
 
-Both failed once, on a busy machine, each on its own 5-second limit, and pass alone. Left running.
+All left running. The first two each failed once, on a busy machine, on a 5-second limit of their own, and pass alone.
 
 - `packages/codev/src/__tests__/spec-1229-pr-state.test.ts`, "any other failure is not checked: unavailable, with the first stderr line": "timed out after 5s".
 - `packages/codev/src/agent-farm/__tests__/spec-2093-agy-quota.test.ts`, "another failure keeps the last reading, with the first line of agy's error, capped": the test's own time limit.
+- `packages/codev/src/agent-farm/__tests__/e2e/spec-823-builder-attribution.test.ts`, "N=3 — attribution renders for three sibling architects": needed a retry in this branch's browser runs, and in main's (issue #2321).
 
 ## Follow-up Items
 

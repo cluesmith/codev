@@ -164,3 +164,8 @@
   and made, through a scratch Tower's own route: both answered, in 4.6 s and 3.8 s, the second naming the text in
   the command that was meant to steer it. A repeat came from memory in 4 ms. The earlier 403 was those terms; the
   documentation now says they must be accepted first.
+- Both browser runs passed, but the pane's Explain scenario needed its retry in both, at phone width. The cause was
+  the test: it took an earlier run's row for its own (the two widths share a conversation). Reproduced here, fixed,
+  and shown by forcing the order: the old test fails, the new one passes. The gate waited for this on purpose.
+- `spec-823-builder-attribution` needs a retry on main as well (#2321); not this branch's.
+- main merged in again; nothing of it conflicted.
