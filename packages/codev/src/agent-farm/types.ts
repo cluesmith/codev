@@ -225,6 +225,11 @@ export interface SendOptions {
    * refused, Tower not running). Never applied after a request that may have arrived.
    */
   retry?: number;
+  /**
+   * Issue #2263: print one JSON object on stdout (`SendJsonResult`, or `SendAllJson` with `--all`)
+   * and nothing else there. A send that could not be made prints `{ "error": … }` instead.
+   */
+  json?: boolean;
 }
 
 /**
