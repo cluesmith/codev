@@ -37,9 +37,9 @@ file and nothing else. Step 4 measures the finished check the same way, and the 
 
 Looked for, as the architect asked. Tower's timers and what they read:
 
-- `mailbox-delivery.ts`, 1.5 s: the screens of agents with a held message only;
-- `agent-state/liveness.ts`, 5 s: the process list, no screens;
-- `sign-in-gate.ts`, 30 s: only while a start is held back;
+- `servers/mailbox-delivery.ts`, 1.5 s: the screens of agents with a held message only;
+- `servers/agent-state/liveness.ts`, 5 s: the process list, no screens;
+- `servers/sign-in-gate.ts`, 30 s: only while a start is held back;
 - the rest (`tower-server.ts`: partials, sweeps, SSE, harness checks, load, tokens) read no screen.
 
 An agent's state and the Stuck item (#2294: "no timer") are read off the screen when a page asks. So the
@@ -83,9 +83,9 @@ accounts it names and where the mark is (R2).
   which is R2's eight lines. No second recogniser: both start from `dialogAtBottom`.
 - `agent-farm/servers/render-gate.ts`: `readAccountDialogOn(term, rows, app)`, over the same
   `screenLines` the gate reads, which it exports for the record's screen text.
-- `agent-farm/servers/recognised-screen.ts`: `lockedAccountDialog(session, agent)`: first `lockedScreen`
-  (the gate's own verdict, and the agent's profile), then the reading. Answers the reading, `none` or
-  `unread`.
+- `agent-farm/servers/recognised-screen.ts`: `lockedAccountDialog(session, agent)`: the gate's own
+  verdict (and the agent's profile) and then the strict reading, both from one `peek()`. Answers the
+  reading, `none` or `unread`. Never waits, so a key can be written in the same step.
 - `agent-farm/__tests__/spec-2320-account-dialog-reading.test.ts`,
   `agent-farm/__tests__/spec-2320-account-dialog-setting.test.ts` (new).
 
@@ -130,7 +130,8 @@ A terminal can be given more columns for a moment without anything else taking t
   progress, the process is not running, or the resize cannot be sent. Otherwise it applies the columns
   with `applyGeometry`, marks the session as at a temporary size (the flag the one-row resize uses, so
   `settledSize` keeps telling windows their own size and no nudge starts meanwhile), and waits for the
-  program's redraw and its end with `waitForOutputAfter` and `waitForQuiet`. It returns:
+  program's redraw and its end with `waitForOutputAfter` and `waitForQuiet`. Its timing is its own, not
+  the nudge's: at most 1.5 seconds to the first output and 2 seconds in all. It returns:
   - `drew`: whether the program drew anything;
   - `stands()`: whether the size is still the one applied, with no resize since (`committedResizes`);
   - `restore()`: back to the requested size through `restoreRequestedGeometry`, with `retryRestore` when
@@ -196,8 +197,10 @@ calls it yet.
 2. **Open the record.** On failure, leave it.
 3. **Hold the lock** with `holdSessionToRead(id, 'operator', …)`, only if `isSubmissionInFlight` says it
    is free in the same step. The 5 seconds start here.
-4. **Widen** where needed (Phase 2). No redraw, or `stands()` false: put back, answer "could not read".
-5. **Look again**, every check of 1 in full, then the screen goes into the record.
+4. **Widen** where needed (Phase 2), 2 seconds at most. No redraw, or `stands()` false: put back, answer
+   "could not read".
+5. **Look again**, every check of 1 in full, then the screen goes into the record. With less than 2.5 of
+   the 5 seconds left, put back and answer "look again later": a first key must leave time for the rest.
 6. **Down, three times.** Before each key, in one synchronous step: the reading is exact with the same
    accounts, the mark is where it must be, `inputSeq` is what it was right after Tower's last key,
    `watchBypasses` saw nothing pass the lock, no attach holds the size, the size has not changed, the
@@ -213,6 +216,19 @@ calls it yet.
 
 The result says which of these it was: look again later; left, with the reason; could not read it wide;
 or an attempt, with its outcome and whether someone's own input or resize stopped it.
+
+**How the lock is let go in time.** No wait inside the hold is open-ended: the widening ends by itself
+after 2 seconds, the loop looks with `peek()` and never waits for the screen, and each turn of it begins
+by asking whether the 5 seconds are over. The hold is not raced against a timer instead, because the
+loser of such a race would still be running with the lock gone, and could write.
+
+**When the time runs out after a Down.** The dialog is as it was, or has Tower's own mark move in it, and
+nothing was chosen. It is the appearance's one attempt, outcome `stopped`, and it does not stop Tower
+answering the others (spec R8).
+
+**Where the terminal's log stood** is `PtySession.diskLogLength`, which exists, with the log's file name
+and the time. The log starts again at 0 when it is rotated (50 MB); the record then says the second
+number is smaller than the first because of that, and that the first part is in `<id>.log.1`.
 
 Tower's keys are written as any outside write is, so they count as input. Right after each one Tower
 takes the new `inputSeq` as its own, in the same step, so any other input shows. No new kind of write is
@@ -233,6 +249,9 @@ added to `PtySession`.
 - [ ] No further key, Enter included, after: the mark not moving, moving two lines or back; the dialog
       closing, changing a word or an account; input through Tower; a write that passed the lock; an attach
       taking the size; a window's resize; the session ending; a failed write; 5 seconds.
+- [ ] The hold never lasts longer than 5 seconds and one look (50 ms): for a program that redraws late
+      after the widening, one that never does, and one that stops answering after the first and the second
+      Down. The first key is not sent with less than 2.5 seconds left.
 - [ ] While it holds the lock a delivery declines (`trySubmitToSession` is false) and an operator's write
       waits for it. The lock is free during the 30-second watch.
 - [ ] The width is put back in every ending, and after an Enter not before the dialog has gone.
@@ -260,11 +279,12 @@ this phase the feature works.
 
 - `agent-farm/servers/account-dialog/check.ts` (new): `AccountDialogCheck`, with its timer, its memory
   and its words; `startAccountDialogCheck` and `stopAccountDialogCheck`.
-- `agent-farm/servers/mailbox-wiring.ts`: `screenPeers` is exported, and gives the Machine Manager its
-  name and kind, so its app is identified as elsewhere. `othersAtScreen` still counts it as "elsewhere",
-  since it belongs to no workspace.
+- `agent-farm/servers/mailbox-wiring.ts`: `screenPeers` is exported, and not changed: what it says of the
+  Machine Manager also goes into the held-mail notice's count. The check itself names a terminal that no
+  workspace owns with `resolveAgentForSession`, which knows the Machine Manager.
 - `agent-farm/servers/tower-server.ts`: start after the reconcile and before boot completes, beside the
-  sign-in gate; stop in the shutdown, before the terminals go.
+  sign-in gate; stop in the shutdown, before the terminals go. The interval is 10 seconds, or
+  `CODEV_ACCOUNT_DIALOG_CHECK_MS` for a test Tower, as `SHELLPER_HUSK_GRACE_MS` is for the husk sweep.
 - `agent-farm/__tests__/spec-2320-account-dialog-check.test.ts` (new).
 
 #### The rules, as kept in memory
@@ -291,7 +311,8 @@ in lower case.
 - [ ] One attempt for an appearance, for each outcome. A dialog back within 10 minutes is left, recorded
       and logged; after 10 minutes it is answered.
 - [ ] After an outcome that is not `closed`, no other terminal is answered, until the choice or the set of
-      accounts changes or the setting is removed and put back. Not so after someone's own input or resize.
+      accounts changes or the setting is removed and put back. Not so after someone's own input or resize,
+      nor when the time ran out with the dialog otherwise unchanged.
 - [ ] Three widenings that could not be read, no fourth, and then the notice of R10 once.
 - [ ] One notice for a check with keys sent, naming at most three agents and counting the rest. No log
       line and no notice holds an account, for every reason and outcome, and for a config file that does
@@ -323,6 +344,9 @@ The user's path works in a real Tower with real terminals, and the setting is do
   wrapped when narrow), redraws whole on a resize, moves its mark on Down, and writes every byte it is
   sent and every resize it sees to a file. Enter on the last choice closes the dialog and draws an input
   box; Enter on Exit ends it. It can be told to ignore the Enter or not to redraw.
+- `agent-farm/__tests__/helpers/machine-manager-test-tower.ts`: `claudeNamedStub` takes the script to run
+  (today it is fixed to the Machine Manager's). The gate knows an app by its command's name, so a wrapper
+  called `claude` is read as Claude Code, for the Machine Manager and for a workspace's architects alike.
 - `agent-farm/__tests__/spec-2320-account-dialog.e2e.test.ts` (new), on `TestTower`
   (`helpers/machine-manager-test-tower.ts`): its own port, agent-farm folder, socket folder and home.
 - `codev/resources/commands/agent-farm.md` and `codev-skeleton/resources/commands/agent-farm.md`: the
@@ -348,14 +372,17 @@ The `afx` skill and the refusal words do not change, so no skill hash changes.
       window's, 168, and the window's again, and the window got no `size` frame for it.
 - [ ] A window resizes during the widening: its size stands and no further key comes.
 - [ ] A message sent while the dialog is up is held, and delivered once after it has closed.
-- [ ] The setting in a project's config alone does nothing. Added to the machine's config while Tower
-      runs, it takes effect without a restart.
+- [ ] Added to the machine's config while Tower runs, the setting takes effect without a restart.
 - [ ] A key written straight to the session process, as `afx attach` writes, during the sequence moves the
       mark, and no Enter follows.
-- [ ] The record is there after each attempt, 0600, and the next Tower start's log sweep keeps it.
+- [ ] The record is there after the attempt, with both screens.
 - [ ] No process is left running from the test's folders.
 
 #### Test Plan
+
+One trial Tower for the whole file, with several terminals, and a 1-second check, so it adds well under a
+minute to the job. The file's access, the retention and the project's config are left to the unit tests
+of Phases 1 and 3, which settle them.
 
 The e2e file runs in CI's "Tower integration tests" (Linux) and here as a single file. It is skipped on
 native Windows, as every `TestTower` test is; the unit tests of Phases 1 to 4 run there in the workflow's
@@ -374,8 +401,8 @@ unit suite. Screenshots come from a trial Tower in a browser, never the machine'
 | Change, input, resize or attach between keys | answer test; e2e for the attach |
 | One attempt; back within 10 minutes | check test |
 | No other terminal after a bad outcome, and the exception | check test |
-| Record, log line, notice, no account, file access | record test; check test; e2e |
-| Machine config only, read each time | setting test; e2e |
+| Record, log line, notice, no account, file access | record test; check test; e2e for the record |
+| Machine config only, read each time | setting test; e2e for the second |
 | Other writers unchanged | check phase's route and conversation cases |
 | Held message delivered once | e2e |
 | Windows | the workflow run |
@@ -390,7 +417,8 @@ unit suite. Screenshots come from a trial Tower in a browser, never the machine'
 | #2294 moves code out of `mailbox-wiring.ts` | High | Low | Only `screenPeers` is used from there |
 | #2300 rewrites `interrupt-enter.ts` and parts of `session-submit.ts` | High | Low | Nothing is called from the first; the second is a header change |
 | The fake terminal agrees with the code and not with Claude Code | Medium | Medium | It draws in the recorded byte form. What was never recorded (Down, the Enter's effect) is named in the spec's assumptions and fails to "no key" |
-| A busy machine redraws slower than the limits | Medium | Low | Nothing is sent; looked at again, up to three times where a widening was needed |
+| A busy machine redraws slower than the limits, before the first key | Medium | Low | Nothing is sent; looked at again, up to three times where a widening was needed |
+| The same after a Down: the appearance's one attempt is used, and the mark is off "Exit", so Tower never answers it | Low | Low: that one dialog is the person's, and the notice says so | At least 2.5 seconds for three small redraws; it does not stop Tower answering the others |
 
 ## Documentation Updates
 

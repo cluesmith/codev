@@ -270,11 +270,13 @@ An attempt that stopped before Enter has the outcome **stopped**, with the step 
 - If the dialog comes back on the same terminal within 10 minutes of an attempt, Tower does not answer
   it and says so: the choice did not hold. After 10 minutes a new appearance is answered as any other.
 - After an outcome other than "closed", Tower answers no further terminal on this machine, so an
-  unexpected effect is not repeated on every agent. The exception is an attempt that stopped before
-  Enter because someone else put input into that terminal or resized it. Tower starts answering again
-  when the setting is changed, or removed and put back (with a check in between), or when Tower restarts.
-  "Changed" means another choice or another set of accounts. Reordering the list, letter case and
-  spacing in the file are not a change.
+  unexpected effect is not repeated on every agent. There are two exceptions, both before any Enter: an
+  attempt that stopped because someone else put input into that terminal or resized it, and one whose time
+  ran out with the dialog unchanged but for Tower's own moves of the mark. The second is a program slow to
+  draw on a busy machine: nothing was chosen, so nothing unexpected can have followed.
+- Tower starts answering again when the setting is changed, or removed and put back (with a check in
+  between), or when Tower restarts. "Changed" means another choice or another set of accounts. Reordering
+  the list, letter case and spacing in the file are not a change.
 
 What enforces these is Tower's memory. After a Tower restart, an appearance that was already attempted
 may be attempted once more, and only if the mark is again on `Exit Claude Code`. An attempt leaves the
@@ -402,7 +404,8 @@ record is. It says plainly that:
 - [ ] One appearance gets one attempt, also when it ends "still there" or "stopped". The dialog returning
       within 10 minutes is not answered.
 - [ ] After an outcome other than "closed", no other terminal is answered until the setting changes or
-      Tower restarts, except after an attempt that stopped because of someone's own input or resize.
+      Tower restarts, except after an attempt that stopped because of someone's own input or resize, or
+      because the time ran out with the dialog unchanged.
 - [ ] Every attempt leaves a record with the screens before and after, a log line and a notice. No log
       line or notice holds an account. The record is readable by the user only, also when the file was
       there before with wider access.

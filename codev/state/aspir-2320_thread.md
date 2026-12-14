@@ -38,3 +38,17 @@ Decisions, and why:
 - **`afx attach` is the one writer Tower cannot see.** It does take the terminal's size when typed in, so
   an attach holding the size means someone is there, and Tower leaves the dialog.
 - The same address on both account lines is left to the person: the dialog then cannot say which is which.
+
+## Plan
+
+Five phases: the setting and the strict reading; the temporary width; one answer with its record; the
+10-second check with its rules and words; the trial Tower and the docs. Nothing in Tower calls any of it
+before the fourth. Codex approved; Claude found real holes, all fixed in the plan:
+
+- **The 5 seconds were only a check before each key, not a bound on the lock.** The widening now has its own
+  limit (2 s), a first key needs 2.5 s left, and no wait inside the hold is open-ended. I did not race the
+  hold against a timer: the loser would go on running without the lock.
+- **One slow program would have stopped Tower answering everywhere.** A time-out after a Down leaves the
+  dialog unchanged and nothing chosen, so it no longer does. This narrows the rule the architect agreed to;
+  told them.
+- One check of 80 terminals takes about 17 ms.
