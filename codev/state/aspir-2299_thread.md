@@ -88,3 +88,9 @@
   open inside the collapsed group, so one click shows each request; each can be folded. By hand: types clean;
   296 of 297 tests in the five files pass. The other, in `MachineView.test.tsx` ("mounts the view once…"), fails the same
   way without this change: Node 26 leaves `localStorage` undefined in it, and CI runs Node 22.
+- **Browser acceptance.** Run on scratch Towers of its own, at phone width first. `spec-2299-track.test.ts` walks the owner's path
+  from the Tower page and from a workspace's tab; `spec-2299-manager-line.test.ts` presses Track with the stub
+  Machine Manager stopped, starts it, sees the line delivered, and runs the command the line ends with in its terminal.
+  All passed the first time, with the requests suite (8), whose helpers moved to `requests-suite.ts` because both need them. The
+  track suite was run once more so that the pictures of the opened group show its reply box and Done on a phone.
+- The read of requests that Track adds costs about 0.03 ms of a 2.2 ms read, with 100 open requests, 50 of them tracked.
