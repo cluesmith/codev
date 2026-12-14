@@ -1768,6 +1768,12 @@ export class TowerClient {
     /** Machine-readable companion to {@link degraded} (`submit-wait-ceiling-expired`). */
     degradedReason?: string;
     /**
+     * Issue #2290, an `escape` that asked for its Enter: whether Tower wrote it. False when no input
+     * box was seen after the ESC (a panel or dialog, an app Tower cannot read) or something was typed
+     * there since. Omitted by older Towers, which always wrote it.
+     */
+    enterSent?: boolean;
+    /**
      * Spec 1313 round 3: due time (epoch ms) of a scheduled (`deliverAfter`) send. Present
      * only when `scheduled` — the row is persisted at request time and delivers not before
      * this instant. Omitted by older Tower binaries.
@@ -1857,6 +1863,7 @@ export class TowerClient {
       mailboxId?: string;
       degraded?: boolean;
       degradedReason?: string;
+      enterSent?: boolean;
       notBefore?: number;
       bodyLength?: number;
       verified?: boolean;
@@ -1907,6 +1914,7 @@ export class TowerClient {
       mailboxId: result.data!.mailboxId,
       degraded: result.data!.degraded,
       degradedReason: result.data!.degradedReason,
+      ...(typeof result.data!.enterSent === 'boolean' ? { enterSent: result.data!.enterSent } : {}),
       notBefore: result.data!.notBefore,
       bodyLength: result.data!.bodyLength,
       verified: result.data!.verified,

@@ -1,3 +1,4 @@
+import '../../scripts/test-run-temp.mjs'; // first: this run's temp folder (#2293)
 import { defineConfig } from 'vitest/config';
 
 /**

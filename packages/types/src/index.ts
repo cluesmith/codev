@@ -71,6 +71,7 @@ export type {
   MachineMemory,
   MachineWorkspaceMemory,
   MachineVolume,
+  MachineRequestCounts,
   MachineWorkspace,
   MachineAgent,
   MachineHarnessName,

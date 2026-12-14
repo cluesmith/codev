@@ -1,7 +1,7 @@
 /**
  * Spec 2045 (R2–R4): the Attention tab's one list of everything waiting on the owner on this Tower
- * (the Decisions tab before Spec 2209), each row expanding in place to the workspace tab's own card
- * and ruling form.
+ * (the Decisions tab before Spec 2209), and under it the requests being answered (Issue #2295), each row
+ * expanding in place to the workspace tab's own card and ruling form.
  *
  * - **By kind** (Spec 2209, D5): operational, tasks, decisions, information, each under its heading
  *   and count, oldest first within it; an empty group is not shown.
@@ -20,8 +20,9 @@
  * - A workspace that leaves the read (it stopped) keeps its store, and its unsent drafts are held at
  *   the top with Discard (R3): its items left the list.
  * - **Requests** (Spec 2269): a form at the top sends a request to the `main` of the workspace chosen
- *   in its selector; every running workspace's open requests are rows of a Requests group above the
- *   kind groups, each opening in place to the request's card, whose reply and Done go through that
+ *   in its selector; every running workspace's open requests are rows: the answered ones, which wait on
+ *   the owner, in a Requests group above the kind groups, and those being answered in a Responding group
+ *   under them all (Issue #2295), each opening in place to the request's card, whose reply and Done go through that
  *   workspace's host and store. The requests an action returns stand in for that workspace's until the
  *   next read (asked for at once), so a sent request shows without waiting for it.
  */
@@ -38,8 +39,12 @@ import {
   PendingWord,
   RequestCard,
   RequestForm,
+  attentionCounts,
+  attentionCountsShort,
+  isResponding,
   useRequestForm,
   useRulingState,
+  waitsOnOwner,
 } from '@cluesmith/codev-workspace-views';
 import type { DecisionsViewHost, SendRequest } from '@cluesmith/codev-workspace-views';
 import { getAuthHeaders } from '../lib/api.js';
@@ -48,12 +53,11 @@ import {
   buildDecisionsList,
   decisionRef,
   decisionsMenu,
-  decisionsWaiting,
   initialDecisionExpansion,
+  listCounts,
   narrowDecisionsList,
   requestTargets,
   rulingInputs,
-  waitingRequestCount,
 } from './decisionsList.js';
 import type { MachineDecisionRow, MachineDecisionsList, MachineDecisionsNote, MachineRequestRow, RequestTarget } from './decisionsList.js';
 import { capitalized, MACHINE_NOUN } from './machineNoun.js';
@@ -288,7 +292,8 @@ function DecisionRowView({ row, expanded, onToggle, bodyRef, ide, onOpenIde }: {
 
 /**
  * Spec 2269: one of the owner's open requests: its workspace, the first line of its first words, its
- * age and where it stands (with the pending word while main has it, as an item's row shows a question).
+ * age and where it stands (the pending word while main has it, as an item's row shows a question, and
+ * beside it that main is responding, Issue #2295).
  * It opens in place to the request's card.
  */
 function RequestRowView({ row, expanded, onToggle, bodyRef, ide, onOpenIde }: {
@@ -323,8 +328,8 @@ function RequestRowView({ row, expanded, onToggle, bodyRef, ide, onOpenIde }: {
           <span className="codev-machine-decision__meta">
             {row.age && <span className="codev-machine-muted codev-machine-nowrap">{row.age}</span>}
             {state && (
-              <span className={row.waitingOn === 'owner' ? 'codev-machine-decision__answered' : 'codev-machine-muted'}>
-                {row.pending === null ? state : <PendingWord itemId={row.request.id} number={row.pending} label={state} />}
+              <span className={state === 'answered' ? 'codev-machine-decision__answered' : 'codev-machine-muted'}>
+                {row.pending === null ? state : <PendingWord itemId={row.request.id} number={row.pending} label={state} showLabel />}
               </span>
             )}
           </span>
@@ -519,21 +524,47 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
     return result;
   }, [hostFor, onRequestsFor]);
 
+  // Issue #2295: what waits, and what is being answered, in the whole list.
+  const counts = view === null ? null : listCounts(view);
+  const countsText = counts && attentionCounts(counts);
+
   const { slots, refFor } = useSlots();
   const problem = readProblem(snapshot);
   const shownIde = ide ?? IDE_NOT_KNOWN_YET;
   const byName = [...known.entries()].sort(([pathA, a], [pathB, b]) => a.localeCompare(b) || pathA.localeCompare(pathB));
   const workspaces = new Map((effective?.workspaces ?? []).map((ws) => [ws.path, ws]));
+  /** Spec 2269: some of the requests as a group of their own, with how many; nothing for none. */
+  const requestGroup = (kind: string, heading: string, rows: readonly MachineRequestRow[]) => rows.length > 0 && (
+    <div className="codev-machine-decisions__group" data-kind={kind} role="group" aria-label={heading}>
+      <h3 className="codev-machine-decisions__group-heading">
+        {heading}
+        <span className="codev-machine-decisions__group-count">{rows.length}</span>
+      </h3>
+      <ul className="codev-machine-decisions__list">
+        {rows.map((row) => (
+          <RequestRowView
+            key={row.key}
+            row={row}
+            expanded={open.has(row.key)}
+            onToggle={() => toggle(row.key)}
+            bodyRef={refFor(row.key)}
+            ide={shownIde}
+            onOpenIde={onOpenIde}
+          />
+        ))}
+      </ul>
+    </div>
+  );
 
   return (
     <section className="codev-machine-decisions" aria-labelledby={headingId} ref={sectionRef}>
       <header className="codev-machine-decisions__header">
         <h2 id={headingId} className="codev-machine-heading">Attention</h2>
-        {view && <span className="codev-machine-decisions__count">· {decisionsWaiting(view)} waiting</span>}
-        <span className="codev-machine-muted codev-machine-decisions__about">everything waiting on you, by kind, oldest first</span>
+        {countsText && <span className="codev-machine-decisions__count">· {countsText}</span>}
+        <span className="codev-machine-muted codev-machine-decisions__about">by kind, oldest first</span>
       </header>
       {targets && <LandingRequestForm targets={targets} send={sendRequest} />}
-      {menu.length > 0 && view && (
+      {menu.length > 0 && counts && (
         <div className="codev-machine-decisions__menu">
           <label className="codev-machine-filter" htmlFor={menuId}>
             <span className="codev-machine-muted">{capitalized(MACHINE_NOUN.one)}</span>
@@ -543,8 +574,8 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
               value={chosen ?? ''}
               onChange={(event) => setChosen(event.target.value === '' ? null : event.target.value)}
             >
-              <option value="">All {MACHINE_NOUN.many} ({decisionsWaiting(view)})</option>
-              {menu.map((ws) => <option key={ws.path} value={ws.path}>{ws.name} ({ws.waiting})</option>)}
+              <option value="">All {MACHINE_NOUN.many} ({attentionCountsShort(counts)})</option>
+              {menu.map((ws) => <option key={ws.path} value={ws.path}>{ws.name} ({attentionCountsShort(ws)})</option>)}
             </select>
           </label>
         </div>
@@ -560,27 +591,8 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
       {view && view.rows.length === 0 && view.requests.length === 0 && holding.size === 0 && (
         <p className="codev-machine-empty">Nothing needs your attention.</p>
       )}
-      {shown && shown.requests.length > 0 && (
-        <div className="codev-machine-decisions__group" data-kind="requests" role="group" aria-label="Requests">
-          <h3 className="codev-machine-decisions__group-heading">
-            Requests
-            {waitingRequestCount(shown) > 0 && <span className="codev-machine-decisions__group-count">{waitingRequestCount(shown)}</span>}
-          </h3>
-          <ul className="codev-machine-decisions__list">
-            {shown.requests.map((row) => (
-              <RequestRowView
-                key={row.key}
-                row={row}
-                expanded={open.has(row.key)}
-                onToggle={() => toggle(row.key)}
-                bodyRef={refFor(row.key)}
-                ide={shownIde}
-                onOpenIde={onOpenIde}
-              />
-            ))}
-          </ul>
-        </div>
-      )}
+      {/* Issue #2295: what needs the owner comes first; the requests being answered come after all of it. */}
+      {shown && requestGroup('requests', 'Requests', shown.requests.filter(waitsOnOwner))}
       {shown && shown.groups.map((group) => (
         <div key={group.kind} className="codev-machine-decisions__group" data-kind={group.kind} role="group" aria-label={group.heading}>
           <h3 className="codev-machine-decisions__group-heading">
@@ -602,6 +614,7 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
           </ul>
         </div>
       ))}
+      {shown && requestGroup('responding', 'Responding', shown.requests.filter(isResponding))}
       {byName.map(([path, name]) => (
         <WorkspaceRulingScope
           key={path}

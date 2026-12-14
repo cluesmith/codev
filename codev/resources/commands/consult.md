@@ -101,7 +101,8 @@ Everything below lives in `.codev/config.json` and flows through the standard fi
 stack, lowest priority to highest:
 
 1. built-in defaults
-2. `<cache>/config.json` — remote framework base config
+2. `<cache>/config.json` — base config of the framework this project's `framework.source` names,
+   once synced ([codev sync](codev.md#codev-sync))
 3. `~/.codev/config.json` — global, per-user, across all projects
 4. `.codev/config.json` — project, checked in
 5. `.codev/config.local.json` — project, per-engineer, gitignored
@@ -442,16 +443,19 @@ consult -m gemini --type integration
 
 # Integration review anchored on a long-lived integration branch (#1113)
 consult -m codex --type integration --issue 42 --base ci
+
+# PR review of a PR whose diff is too large for the forge: take it from git (#2304)
+consult -m codex --protocol spir --type pr --issue 42 --base main
 ```
 
 **Options:**
 - `--protocol <name>` — Protocol: spir, aspir, air, bugfix, maintain
 - `-t, --type <type>` — Review type: spec, plan, impl, pr, phase, integration
 - `--issue <number>` — Issue number (required from architect context)
-- `--base <ref>` — **`--type integration` only.** Anchor the diff on this base branch (e.g. `ci`), computed locally as `git diff origin/<base>...origin/<head>` (three-dot, merge-base anchored). Use in repos with a long-lived integration branch ahead of the default branch so the review sees only the PR's actual change, not the whole integration-over-trunk delta. Unresolvable refs fail loudly with a `git fetch` hint (no silent fallback to the local checkout). Defaults to config `consult.integrationBranch`; with neither set, the integration review uses the PR's host-recorded base (`gh pr diff`), unchanged.
+- `--base <ref>` — **`--type integration` and `--type pr` only.** Anchor the diff on this base branch (e.g. `ci`), computed locally as `git diff origin/<base>...origin/<head>` (three-dot, merge-base anchored). For a PR whose diff the forge cannot give (GitHub refuses more than 20,000 lines), give the branch it merges into: the review stops on such a PR, and its error names the branch. For `--type integration`, use it in repos with a long-lived integration branch ahead of the default branch so the review sees only the PR's actual change, not the whole integration-over-trunk delta. Unresolvable refs fail loudly with a `git fetch` hint (no silent fallback to the local checkout). An integration review defaults to config `consult.integrationBranch`. With no base set, the diff is the one the forge gives, against the PR's host-recorded base (the `pr-diff` forge command).
 
 **Config (`.codev/config.json`):**
-`integrationBranch` is the repo-wide default base for `--type integration`, overridden by `--base`.
+`integrationBranch` is the repo-wide default base for `--type integration`, overridden by `--base`. `--type pr` does not read it.
 
 ```json
 {
@@ -558,9 +562,16 @@ to strand one tab per consult (#1077).
 
 Codev keeps a shared auth verdict in `~/.cache/codev/agy-auth.json` (0600,
 honours `XDG_CACHE_HOME`). The first call probes; the rest read the verdict and
-short-circuit, so **an unauthenticated agy is spawned at most once per TTL
+short-circuit, so **an unauthenticated agy is normally spawned once per TTL
 window** instead of once per consult. A file lock keeps parallel consults from
 probing simultaneously. `codev doctor`'s agy check shares the same cache.
+
+An `agy` that says nothing for 3 seconds gives no verdict, so the next waiting
+consult starts its own and the rest go on waiting (#2309). An `agy` that is slow
+to say it is signed out is therefore started once more for each 3 seconds it stays
+silent, not by every consult at once. When `agy` is signed in and no verdict is
+cached, each consult in a burst starts about 3 seconds after the one before it,
+until the first review finishes.
 
 Verdicts expire on their own — sign in with `agy` in another terminal and the lane
 recovers within the unauth TTL, no cache clearing required. The cache only ever
@@ -571,7 +582,7 @@ through to a normal spawn.
 |---|---|---|
 | `CODEV_AGY_AUTH_CACHE_TTL_UNAUTH_MS` | `300000` (5 min) | How long a "signed out" verdict is trusted — the sign-in recovery window. |
 | `CODEV_AGY_AUTH_CACHE_TTL_AUTH_MS` | `1800000` (30 min) | How long a "signed in" verdict is trusted. |
-| `CODEV_AGY_AUTH_CACHE_WAIT_MS` | `6000` | How long a consult waits for another process's in-flight probe before proceeding anyway. |
+| `CODEV_AGY_AUTH_CACHE_WAIT_MS` | `6000` | How long a consult waits for one other process's in-flight probe to answer or let the next start, before proceeding anyway. |
 | `CODEV_AGY_AUTH_CACHE_DIR` | `~/.cache/codev` | Cache location (mainly for tests). |
 | `CODEV_AGY_AUTH_CACHE_DISABLE` | unset | `1` restores the always-spawn behaviour. |
 

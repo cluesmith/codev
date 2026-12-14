@@ -1,6 +1,8 @@
 import { useId, useState } from 'react';
 import type { DecisionQaEntry } from '@cluesmith/codev-types';
 import { DecisionsMarkdown } from './DecisionsMarkdown.js';
+import { isRequestId } from './itemId.js';
+import { respondingLabel } from './requests.js';
 
 type Asked = Extract<DecisionQaEntry, { kind: 'asked' }>;
 
@@ -63,13 +65,14 @@ export function pendingWord(itemId: string, number: number): string {
 /**
  * A pending question's word and three dots drawn one by one (still, with reduced motion). A screen
  * reader hears `label`, what the line said before the word: who the question waits for. A pointer
- * resting on the word shows it too.
+ * resting on the word shows it too. With `showLabel` (a request's, Issue #2295) everyone reads it, after
+ * the word.
  */
-export function PendingWord({ itemId, number, label }: { itemId: string; number: number; label: string }) {
+export function PendingWord({ itemId, number, label, showLabel = false }: { itemId: string; number: number; label: string; showLabel?: boolean }) {
   return (
     <span className="decisions-pending">
       <span aria-hidden="true" title={label}>{pendingWord(itemId, number)}<span className="decisions-pending-dots">…</span></span>
-      <span className="decisions-visually-hidden">{label}</span>
+      {showLabel ? <><span aria-hidden="true"> · </span>{label}</> : <span className="decisions-visually-hidden">{label}</span>}
     </span>
   );
 }
@@ -79,17 +82,24 @@ function EntryTime({ entry, text }: { entry: DecisionQaEntry; text: string }) {
   return <time className="decisions-thread-time" dateTime={entry.instant} title={entry.time}>{text}</time>;
 }
 
-/** What an unanswered question is waiting for. */
-function QuestionState({ itemId, entry }: { itemId: string; entry: Asked }) {
+/**
+ * What an unanswered question is waiting for. A request's (Issue #2295) says who is responding, never
+ * that it waits; `passedOver`, a later question of the request has its answer, so nobody is.
+ */
+function QuestionState({ itemId, entry, passedOver }: { itemId: string; entry: Asked; passedOver: boolean }) {
   if (!isRecorded(entry)) return <div className="decisions-thread-awaiting">Awaiting an answer</div>;
   const { to, delivery, deliveryReason } = entry;
   if (delivery === 'dismissed') return <div className="decisions-thread-awaiting">{to} did not get this. Ask again.</div>;
   if (delivery === 'held') {
     return <div className="decisions-thread-awaiting">{deliveryReason === undefined ? `Sending to ${to}…` : `Not yet with ${to}: ${deliveryReason}`}</div>;
   }
+  const asked = <> · asked <EntryTime entry={entry} text={askedWhen(entry)} /></>;
+  if (passedOver) return <div className="decisions-thread-awaiting">No answer to this one{asked}</div>;
+  const isRequest = isRequestId(itemId);
+  const label = isRequest ? respondingLabel(to ?? 'main') : `Waiting for ${to}'s answer`;
   return (
     <div className="decisions-thread-awaiting">
-      <PendingWord itemId={itemId} number={entry.number!} label={`Waiting for ${to}'s answer`} /> · asked <EntryTime entry={entry} text={askedWhen(entry)} />
+      <PendingWord itemId={itemId} number={entry.number!} label={label} showLabel={isRequest} />{asked}
     </div>
   );
 }
@@ -150,7 +160,7 @@ export function foldedLabel(entries: readonly DecisionQaEntry[], folded: Readonl
   return `${count} earlier questions and answers`;
 }
 
-function ThreadEntry({ itemId, entry }: { itemId: string; entry: DecisionQaEntry }) {
+function ThreadEntry({ itemId, entry, passedOver }: { itemId: string; entry: DecisionQaEntry; passedOver: boolean }) {
   const superseded = isSuperseded(entry);
   return (
     <li className={`decisions-thread-entry decisions-thread-${entry.kind}${superseded ? ' decisions-thread-superseded' : ''}`}>
@@ -161,7 +171,7 @@ function ThreadEntry({ itemId, entry }: { itemId: string; entry: DecisionQaEntry
         {superseded && <><span className="decisions-thread-dot" aria-hidden="true">·</span><span className="decisions-thread-superseded-tag">Superseded</span></>}
       </div>
       <DecisionsMarkdown source={entry.markdown} />
-      {entry.kind === 'asked' && !entry.answered && <QuestionState itemId={itemId} entry={entry} />}
+      {entry.kind === 'asked' && !entry.answered && <QuestionState itemId={itemId} entry={entry} passedOver={passedOver} />}
     </li>
   );
 }
@@ -180,6 +190,9 @@ export function Thread({ itemId, entries }: { itemId: string; entries: readonly 
   const [open, setOpen] = useState(false);
   const listId = useId();
   const folded = foldedEntries(entries);
+  // A request is answered once its latest question is, whatever an earlier one lacks.
+  const latest = entries.filter((entry): entry is Asked => entry.kind === 'asked').at(-1);
+  const answered = isRequestId(itemId) && latest?.answered === true;
   return (
     <div className="decisions-thread">
       {folded.size > 0 && (
@@ -189,7 +202,7 @@ export function Thread({ itemId, entries }: { itemId: string; entries: readonly 
         </button>
       )}
       <ol id={listId} className="decisions-thread-list" aria-label="Questions and answers">
-        {entries.map((entry, index) => (open || !folded.has(index)) && <ThreadEntry key={index} itemId={itemId} entry={entry} />)}
+        {entries.map((entry, index) => (open || !folded.has(index)) && <ThreadEntry key={index} itemId={itemId} entry={entry} passedOver={answered} />)}
       </ol>
     </div>
   );

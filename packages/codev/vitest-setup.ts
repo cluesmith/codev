@@ -29,7 +29,7 @@
  */
 
 import { beforeAll, beforeEach } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -132,15 +132,16 @@ process.stdin.on('end', () => {
 
 /**
  * setupFiles re-executes for every test file. Under vitest's default `isolate: true`
- * each file gets its own fork, but with `isolate: false` one process runs many files,
- * and a sandbox (and exit hook) per file would mean hundreds of temp dirs and
- * listeners on the same emitter — enough to trip Node's MaxListenersExceededWarning.
+ * each file gets its own fork, but with `isolate: false` one process runs many files.
  * Cache on globalThis so the setup is genuinely one-shot per process.
+ *
+ * Nothing here removes the sandbox: it is inside the run's own temp folder, which the main process
+ * removes (#2293, scripts/test-run-temp.mjs). An `exit` hook here never ran, because vitest ends
+ * every worker with SIGTERM.
  */
 const SANDBOX_KEY = '__codevTestSandbox1323';
 const g = globalThis as Record<string, unknown>;
-const firstRun = typeof g[SANDBOX_KEY] !== 'string';
-if (firstRun) g[SANDBOX_KEY] = mkdtempSync(join(tmpdir(), 'codev-test-sandbox-'));
+if (typeof g[SANDBOX_KEY] !== 'string') g[SANDBOX_KEY] = mkdtempSync(join(tmpdir(), 'codev-test-sandbox-'));
 const sandbox = g[SANDBOX_KEY] as string;
 
 // The developer's real Agent Farm directory, taken once per process, before any test can change
@@ -247,16 +248,6 @@ delete process.env[MACHINE_MANAGER_ENV];
 // in-process Tower clients at the developer's live Tower.
 delete process.env[SHELLPER_SESSION_ENV];
 delete process.env[TOWER_PORT_ENV];
-
-if (firstRun) {
-  process.on('exit', () => {
-    try {
-      rmSync(sandbox, { recursive: true, force: true });
-    } catch {
-      // A sandbox we cannot remove is temp-dir litter, never a failed test run.
-    }
-  });
-}
 
 // Module-level caches (e.g. team-github's origin cache) reset before every test.
 beforeEach(() => {

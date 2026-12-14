@@ -17,6 +17,7 @@
  * calls carry the key explicitly via `tower-key.ts`.
  */
 
+import '../../scripts/test-run-temp.mjs'; // first: this run's temp folder (#2293)
 import os from 'node:os';
 import path from 'node:path';
 import { defineConfig } from '@playwright/test';

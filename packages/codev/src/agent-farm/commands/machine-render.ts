@@ -12,6 +12,7 @@ import type {
   DecisionRequest,
   MachineLoad,
   MachineManagerStateName,
+  MachineRequestCounts,
   MachineWorkspaceMemory,
   PeerAgentsBuilder,
   PeerAgentsRead,
@@ -55,6 +56,8 @@ export interface MachineStatusView {
     repositoryReason?: string | null;
     decisionsFile: boolean | null;
     openDecisions: number | null;
+    /** Issue #2295; absent from an older Tower's report and from another Tower's read. */
+    openRequests?: MachineRequestCounts | null;
     decisionsReason?: string | null;
   }>;
   harnesses: MachineHarnessView[];
@@ -110,13 +113,16 @@ function harnessLine(h: MachineHarnessView): string {
 
 /**
  * What waits on the owner in a workspace's Decisions file (Spec 2045; Spec 2209: the one count, items
- * with nothing under their word): the count, or why it is not known. None for a workspace with no
- * Decisions file, which is not an error.
+ * with nothing under their word): the count, or why it is not known; and beside it, when there are any,
+ * the requests its architect is responding to (Issue #2295). None for a workspace with no Decisions
+ * file, which is not an error, unless it has an open request or its requests could not be read.
  */
 function decisionsLine(w: MachineStatusView['workspaces'][number]): string | null {
-  if (w.openDecisions !== null) return `${w.openDecisions} waiting`;
-  if (w.decisionsFile === false) return null;
-  return orReason(null, w.decisionsReason);
+  const { waiting, responding } = w.openRequests ?? { waiting: 0, responding: 0 };
+  const beside = responding > 0 ? `, ${responding} responding` : '';
+  if (w.openDecisions !== null) return `${w.openDecisions} waiting${beside}`;
+  if (w.decisionsFile === false && w.openRequests !== null) return waiting + responding > 0 ? `${waiting} waiting${beside}` : null;
+  return `${orReason(null, w.decisionsReason)}${beside}`;
 }
 
 /** The machine report, or a `machine` read of it, as lines for a person. Pure. */

@@ -67,7 +67,7 @@ describe("Bridge Mode", () => {
       "../../../../dist/agent-farm/servers/tower-server.js",
     );
 
-    const socketDir = mkdtempSync(join(socketTempRoot(), "codev-sock-invalid-"));
+    const socketDir = mkdtempSync(join(socketTempRoot(), "codev-sock-bad-"));
     const invalidAgentFarmDir = createIsolatedAgentFarmDir();
     invalidProcess = spawn("node", [towerServerPath, String(PORT_INVALID)], {
       stdio: ["ignore", "pipe", "pipe"],

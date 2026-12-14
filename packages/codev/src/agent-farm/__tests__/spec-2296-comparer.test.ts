@@ -18,6 +18,7 @@ import path from 'node:path';
 import type { MachineManagerStateName } from '@cluesmith/codev-types';
 import { recordAnswer, recordQuestion, recordRequest, recordRequestDone, recordRequestReply } from '../db/attention-thread.js';
 import { TOLD_CHANGE_RETENTION_MS } from '../db/attention-changes.js';
+import { dismiss, enqueue } from '../db/mailbox.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import type { DbAttentionChange } from '../db/types.js';
 import { ATTENTION_PRUNE_MS, ATTENTION_TICK_MS, AttentionComparer, type AttentionComparerDeps } from '../servers/attention/comparer.js';
@@ -525,6 +526,27 @@ describe('Spec 2296 — when the Machine Manager is told', () => {
     await t.tick();
     expect(t.teller.tell.mock.calls[1][0]()).toEqual({ count: 2, unreadable: [shop] });
     expect(t.teller.withdraw).not.toHaveBeenCalled();
+  });
+
+  it('a request whose message was dismissed waits on the person in the count and in its row, and is told as no change (Issue #2295)', async () => {
+    const books = workspace('books');
+    let messageId = '';
+    const sent = recordRequest(db, { workspacePath: books, to: 'main', text: 'Look into it', requestId: 'p1' }, (_id, message) => {
+      messageId = message;
+      enqueue(db, { id: message, workspacePath: books, toAgent: 'main', body: 'b', formattedMessage: 'f', fromAgent: 'decisions-tab', fromWorkspace: books });
+    });
+    if (!sent.recorded) throw new Error('unreachable');
+    const t = tower(books);
+    const row = () => JSON.parse((db.prepare('SELECT state FROM attention_seen WHERE item_id = ?').get(sent.id) as { state: string }).state);
+    await t.tick(2);
+    expect(t.teller.tell.mock.calls[1][0]().count).toBe(0);
+    expect(row().waits).toBe(false);
+    const before = changes().length;
+    dismiss(db, messageId);
+    await t.tick();
+    expect(t.teller.tell.mock.calls[2][0]().count).toBe(1);
+    expect(row().waits).toBe(true);
+    expect(changes()).toHaveLength(before);
   });
 
   it('off in the config, the Machine Manager off, or none: what is held is withdrawn, and nothing told', async () => {

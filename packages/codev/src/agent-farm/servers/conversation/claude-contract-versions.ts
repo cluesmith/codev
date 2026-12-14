@@ -6,7 +6,7 @@
  * `pnpm claude-contract-check` (packages/codev/scripts/claude-contract-check.mts) adds a version here when
  * every item passes; the release protocol runs it before each Codev release (R11.4).
  */
-export const CLAUDE_CONTRACT_PASSED_VERSIONS: readonly string[] = ['2.1.341'];
+export const CLAUDE_CONTRACT_PASSED_VERSIONS: readonly string[] = ['2.1.341', '2.1.346'];
 
 /** Whether the release contract check has passed for `version` (`hello.verified`). */
 export function isClaudeVersionVerified(

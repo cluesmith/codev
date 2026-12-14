@@ -8,6 +8,9 @@
  *   4. .codev/config.json         (project, committed, shared with the team)
  *   5. .codev/config.local.json   (project, per-engineer, gitignored)
  *
+ * Settings of the machine itself (Tower's, the Machine Manager's) come from layers 1 and 3 only:
+ * see `loadMachineConfig`.
+ *
  * af-config.json is no longer supported — its presence triggers a hard error
  * directing the user to run `codev update` to migrate.
  */
@@ -15,7 +18,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { homedir } from 'node:os';
-import { getFrameworkCacheDir as _getFrameworkCacheDir } from './skeleton.js';
+import { getFrameworkCacheDir } from './skeleton.js';
 import { defaultInteractiveShell } from './platform.js';
 import { validateCustomHarnessConfig } from '../agent-farm/utils/harness.js';
 import { mergeProfilesLayer, validateProfilesLayer } from '../agent-farm/utils/launch-profiles.js';
@@ -498,7 +501,7 @@ export function resolveLocalConfigPath(workspaceRoot: string): string | null {
  *
  * Layer order (lowest → highest priority):
  *   1. Hardcoded defaults
- *   2. <cache>/config.json (remote framework base config)
+ *   2. <cache>/config.json (base config of the framework this workspace's `framework.source` names)
  *   3. ~/.codev/config.json (global, per-user, across all projects)
  *   4. .codev/config.json (project, committed, shared with the team)
  *   5. .codev/config.local.json (project, per-engineer, gitignored)
@@ -513,7 +516,19 @@ export function resolveLocalConfigPath(workspaceRoot: string): string | null {
  * disabled" (see `mergeConfigLayer`).
  */
 export function loadConfig(workspaceRoot: string): CodevConfig {
-  let merged = loadMachineLayers();
+  let merged = defaultConfigForHost();
+
+  // Layer 2: this workspace's remote framework base config (if cached). Its own `framework` section
+  // is not read: which framework a workspace uses is for its own files to say.
+  const cacheDir = getFrameworkCacheDir(workspaceRoot);
+  const cacheConfig = cacheDir && readConfigLayer(resolve(cacheDir, 'config.json'));
+  if (cacheConfig) {
+    delete cacheConfig.framework;
+    merged = mergeConfigLayer(merged, cacheConfig);
+  }
+
+  // Layer 3: global config
+  merged = mergeGlobalConfig(merged);
 
   // Layer 4: project config (also checks for legacy af-config.json)
   const projectPath = resolveProjectConfigPath(workspaceRoot);
@@ -560,36 +575,14 @@ export function loadConfig(workspaceRoot: string): CodevConfig {
   return merged;
 }
 
-/** Layers 1–3 of {@link loadConfig}: the defaults, the framework cache and the user's global file. */
-function loadMachineLayers(): CodevConfig {
-  let merged: CodevConfig = defaultConfigForHost();
-
-  // Layer 2: remote framework base config (if cached)
-  const cacheDir = _getFrameworkCacheDir();
-  if (cacheDir) {
-    const cacheConfigPath = resolve(cacheDir, 'config.json');
-    const cacheConfig = readConfigLayer(cacheConfigPath);
-    if (cacheConfig) {
-      merged = mergeConfigLayer(merged, cacheConfig);
-    }
-  }
-
-  // Layer 3: global config
-  const globalPath = resolve(homedir(), '.codev', 'config.json');
-  const globalConfig = readConfigLayer(globalPath);
-  if (globalConfig) {
-    merged = mergeConfigLayer(merged, globalConfig);
-  }
-  return merged;
+/** Where the user's global config is: the one file the machine's settings come from. */
+function globalConfigPath(): string {
+  return resolve(homedir(), '.codev', 'config.json');
 }
 
-/** The files {@link loadMachineLayers} reads, in its order: the framework cache's, then the user's global file. */
-export function machineConfigFiles(): string[] {
-  const files: string[] = [];
-  const cacheDir = _getFrameworkCacheDir();
-  if (cacheDir) files.push(resolve(cacheDir, 'config.json'));
-  files.push(resolve(homedir(), '.codev', 'config.json'));
-  return files;
+function mergeGlobalConfig(base: CodevConfig): CodevConfig {
+  const globalConfig = readConfigLayer(globalConfigPath());
+  return globalConfig ? mergeConfigLayer(base, globalConfig) : base;
 }
 
 /**
@@ -608,11 +601,27 @@ export function configFilesStamp(files: readonly string[]): string {
 }
 
 /**
- * The machine's config (Spec 2041): defaults, the framework cache and `~/.codev/config.json`,
- * with no project or project-local layer, since what reads it (the Machine Manager) belongs to no
- * project. Validates what a machine-level reader uses: custom harness definitions and the
- * `machineManager` and `tower` sections. A malformed value throws, naming the key, and so does a
- * Machine Manager setting under its old name (`siteManager`, Issue #2126).
+ * The machine's layers: the defaults and `~/.codev/config.json`. Never a workspace's file, nor the
+ * framework cache a workspace's `framework.source` names (Issue #2291).
+ *
+ * Unchecked: for a reader that checks its own section and must not fail on another's
+ * ({@link resolvePeerSettings}, the mailbox's retention). Others want {@link loadMachineConfig}.
+ */
+export function loadMachineLayers(): CodevConfig {
+  return mergeGlobalConfig(defaultConfigForHost());
+}
+
+/** The files {@link loadMachineLayers} reads: the user's global file, whether or not it exists. */
+export function machineConfigFiles(): string[] {
+  return [globalConfigPath()];
+}
+
+/**
+ * The machine's config (Spec 2041): defaults and `~/.codev/config.json` ({@link loadMachineLayers}),
+ * since what reads it (Tower, the Machine Manager) belongs to no project. Validates what a
+ * machine-level reader uses: custom harness definitions and the `machineManager` and `tower`
+ * sections. A malformed value throws, naming the key, and so does a Machine Manager setting under
+ * its old name (`siteManager`, Issue #2126).
  */
 export function loadMachineConfig(): CodevConfig {
   // Issue #2126: the Machine Manager's settings were renamed in 4.0.1. An old name is refused, never read.
@@ -712,12 +721,13 @@ export function findConfigSource(workspaceRoot: string, keyPath: string[]): stri
 }
 
 /**
- * The config files {@link loadConfig} reads for a workspace, lowest precedence first: the framework
+ * The config files {@link loadConfig} reads for a workspace, lowest precedence first: its framework
  * cache's, the user's global file, the project's and the per-engineer local file. The project and
  * local files are listed only when present; the first two are where they would be.
  */
 export function configLayerFiles(workspaceRoot: string): string[] {
-  const layers = machineConfigFiles();
+  const cacheDir = getFrameworkCacheDir(workspaceRoot);
+  const layers = [...(cacheDir ? [resolve(cacheDir, 'config.json')] : []), globalConfigPath()];
   const projectPath = resolveProjectConfigPath(workspaceRoot);
   if (projectPath) layers.push(projectPath);
   const localPath = resolveLocalConfigPath(workspaceRoot);

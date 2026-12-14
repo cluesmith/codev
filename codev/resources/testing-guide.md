@@ -16,6 +16,21 @@ a made-up process id where code under test may signal it: on the machine running
 someone's. Use the id of a child the test spawned, or stub `process.kill`. The test process itself
 counts as foreign too (`process.kill(process.pid, …)`). A liveness probe (signal 0) goes through.
 
+## Temp folders in tests
+
+Every vitest and Playwright config loads `scripts/test-run-temp.mjs` first (#2293). It makes one folder
+per run, `codev-run-<pid>-XXXXXX` (under `/tmp` on POSIX, the host's temp directory on Windows), points
+`TMPDIR`, `TEMP` and `TMP` at it, and removes it as the run's main process exits. So a test may leave
+what it makes under `os.tmpdir()`, and must not write to `/tmp` by name, or start a process without the
+run's `TMPDIR`: CI's unit, Tower and CLI jobs fail when a run leaves an entry in the temp directory.
+
+- Don't remove temp folders in a `process.on('exit')` hook in a worker: vitest ends every worker with
+  SIGTERM, so the hook never runs.
+- A Unix socket's directory goes under `socketTempRoot()`, with a prefix of at most 18 characters
+  (`bugfix-2293-run-temp.test.ts` checks it).
+- A `codev-run-<pid>-*` folder is in use while process `<pid>` runs. Once it does not, the folder was left
+  by a run killed outright, and the next run removes it.
+
 ## UI Testing with Playwright
 
 **IMPORTANT**: When making changes to UI code (tower, dashboard, terminal), you MUST test using Playwright before claiming the fix works. Do NOT rely solely on curl/API tests - they don't catch UI-level bugs.

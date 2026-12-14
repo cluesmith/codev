@@ -20,7 +20,7 @@
 import type Database from 'better-sqlite3';
 import type { MachineManagerStateName } from '@cluesmith/codev-types';
 import { pruneToldChanges, readSeen, recordComparison } from '../../db/attention-changes.js';
-import { waitingRequestCount } from '../../db/attention-thread.js';
+import { openRequestCounts } from '../../db/attention-thread.js';
 import { getGlobalDb } from '../../db/index.js';
 import { towerNotificationStands } from '../../db/notifications.js';
 import type { DecisionsFileRead } from '../decisions/parse-cache.js';
@@ -170,7 +170,7 @@ export class AttentionComparer {
     const waiting: WaitingNow = { count: 0, unreadable: [] };
     for (const [workspacePath, read] of reads) {
       const reader = this.deps.threads(workspacePath);
-      waiting.count += waitingRequestCount(reader.db, reader.workspacePath);
+      waiting.count += openRequestCounts(reader.db, reader.workspacePath).waiting;
       if (read.open !== null) waiting.count += unruledCount(read.open);
       else if (read.hasFile !== false) waiting.unreadable.push(reader.workspacePath);
     }

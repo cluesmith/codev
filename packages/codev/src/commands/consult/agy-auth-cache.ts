@@ -18,17 +18,22 @@
  *    `unauth` → skip without spawning; `auth` → spawn as usual.
  * 2. Cold or expired cache → race for an exclusive lock. Exactly one process
  *    wins and becomes the **prober**: it spawns agy for real and publishes the
- *    verdict the moment it is knowable (see `runAgyConsultation`).
- * 3. Losers do **not** block on the lock — the prober may hold it for minutes on
- *    a real review. They poll the cache for a few seconds and act on the verdict
- *    as soon as it appears.
+ *    verdict the moment it is knowable (see `runAgyOnce`).
+ * 3. A prober whose agy says nothing for a few seconds lets go of the lock and
+ *    records nothing: silence is not a verdict. It still publishes what its run
+ *    reveals later.
+ * 4. Losers poll for both. A verdict decides for all of them at once; a free lock
+ *    makes one of them the next prober, and the rest go on waiting. So against an
+ *    agy that is slow to say it is signed out they start one at a time, not
+ *    together (#2309). The price: while a signed-in agy has no verdict recorded
+ *    yet, each caller in a burst starts a few seconds after the one before it.
  *
  * ## Fail-open bias
  *
- * Only positive OAuth-marker evidence records `unauth`. A waiter that never sees
- * a verdict proceeds with its spawn. Both choices push failures toward "one
- * unnecessary browser tab" (the status quo) and away from "silently skipped a
- * working reviewer", which would corrupt a CMAP round.
+ * Only positive OAuth-marker evidence records `unauth`. A waiter whose prober
+ * neither answers nor lets go of the lock proceeds with its spawn. Both choices
+ * push failures toward "one unnecessary browser tab" (the status quo) and away
+ * from "silently skipped a working reviewer", which would corrupt a CMAP round.
  */
 
 import fs from 'node:fs';
@@ -56,7 +61,7 @@ interface AgyAuthCacheEntry {
 const DEFAULT_TTL_UNAUTH_MS = 5 * 60 * 1000;
 const DEFAULT_TTL_AUTH_MS = 30 * 60 * 1000;
 
-/** How long a waiter polls for the prober's verdict before failing open. */
+/** How long a waiter gives one prober to answer or let go of the lock before failing open. */
 const DEFAULT_WAIT_MS = 6000;
 const WAIT_POLL_INTERVAL_MS = 100;
 
@@ -271,24 +276,12 @@ function acquireProbeLock(): (() => void) | null {
   return null;
 }
 
-/**
- * Poll for the prober's verdict. Resolves with the state as soon as one lands,
- * or null if the wait elapses first.
- *
- * Polls the *cache* rather than waiting on the lock: the prober holds the lock
- * for its entire agy run, which can be minutes, but publishes its verdict within
- * seconds.
- */
-export async function waitForAgyAuthState(
-  agyBinPath: string,
-  timeoutMs = envInt('CODEV_AGY_AUTH_CACHE_WAIT_MS', DEFAULT_WAIT_MS),
-): Promise<AgyAuthState | null> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const state = checkCachedAgyAuth(agyBinPath);
-    if (state) return state;
-    if (Date.now() >= deadline) return null;
-    await new Promise((r) => setTimeout(r, WAIT_POLL_INTERVAL_MS));
+/** What the current prober wrote in the lock (its pid and start time), or null when it is free. */
+function readLockHolder(): string | null {
+  try {
+    return fs.readFileSync(lockFilePath(), 'utf-8') || null;
+  } catch {
+    return null;
   }
 }
 
@@ -299,15 +292,16 @@ export interface AgyAuthPreflight {
   reason?: string;
   /**
    * True when this process won the probe lock. Such a process MUST report what
-   * it learns via `publish` — every other process is waiting on it.
+   * it learns via `publish`, or let go via `release`: every other process is
+   * waiting on it.
    */
   isProber: boolean;
   /**
-   * Record a verdict and release the lock. Idempotent, and a no-op for
+   * Record a verdict, and release the lock if it is still held. A no-op for
    * non-probers, so callers can invoke it from every exit path unconditionally.
    */
   publish: (state: AgyAuthState) => void;
-  /** Release the lock without recording anything (abnormal exits). Idempotent. */
+  /** Release the lock without recording anything (no verdict yet, or an abnormal exit). Idempotent. */
   release: () => void;
 }
 
@@ -329,36 +323,52 @@ export async function preflightAgyAuth(agyBinPath: string): Promise<AgyAuthPrefl
   };
   if (agyAuthCacheDisabled()) return inert;
 
-  const cached = checkCachedAgyAuth(agyBinPath);
-  if (cached === 'unauth') {
-    return { ...inert, action: 'skip', reason: SKIP_REASON_CACHED_UNAUTH };
-  }
-  if (cached === 'auth') return inert;
+  const waitMs = envInt('CODEV_AGY_AUTH_CACHE_WAIT_MS', DEFAULT_WAIT_MS);
+  let holder: string | null = null;
+  let deadline = Date.now() + waitMs;
+  for (;;) {
+    const cached = checkCachedAgyAuth(agyBinPath);
+    if (cached === 'unauth') {
+      return { ...inert, action: 'skip', reason: SKIP_REASON_CACHED_UNAUTH };
+    }
+    if (cached === 'auth') return inert;
 
-  const release = acquireProbeLock();
-  if (release) {
-    let done = false;
-    const finish = (state?: AgyAuthState) => {
-      if (done) return;
-      done = true;
-      if (state) recordAgyAuthState(state, agyBinPath);
-      release();
-    };
-    return {
-      action: 'proceed',
-      isProber: true,
-      publish: (state) => finish(state),
-      release: () => finish(),
-    };
-  }
+    const unlock = acquireProbeLock();
+    if (unlock) {
+      // A prober records its verdict and then lets go of the lock, so one may have
+      // landed since the check above. It is no longer ours to find out.
+      if (checkCachedAgyAuth(agyBinPath)) {
+        unlock();
+        continue;
+      }
+      let held = true;
+      const release = () => {
+        if (!held) return;
+        held = false;
+        unlock();
+      };
+      return {
+        action: 'proceed',
+        isProber: true,
+        publish: (state) => {
+          recordAgyAuthState(state, agyBinPath);
+          release();
+        },
+        release,
+      };
+    }
 
-  // Another process is probing. Wait briefly for its verdict rather than adding
-  // a spawn (and a browser tab) of our own.
-  const observed = await waitForAgyAuthState(agyBinPath);
-  if (observed === 'unauth') {
-    return { ...inert, action: 'skip', reason: SKIP_REASON_CACHED_UNAUTH };
+    // Another process is probing. Wait for its verdict, or for our turn, rather
+    // than adding a spawn (and a browser tab) beside it. Each prober gets the full
+    // wait: several in a row that let go in time are a line moving, not a stuck one.
+    const current = readLockHolder();
+    if (current && current !== holder) {
+      holder = current;
+      deadline = Date.now() + waitMs;
+    }
+    // Failing open keeps a slow or crashed prober from silently dropping a
+    // reviewer that would have worked.
+    if (Date.now() >= deadline) return inert;
+    await new Promise((r) => setTimeout(r, WAIT_POLL_INTERVAL_MS));
   }
-  // `auth`, or no verdict in time: proceed. Failing open keeps a slow or crashed
-  // prober from silently dropping a reviewer that would have worked.
-  return inert;
 }
