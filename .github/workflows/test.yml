@@ -82,6 +82,10 @@ jobs:
         working-directory: packages/artifact-canvas
         run: pnpm build && pnpm build:smoke
 
+      # Issue #2293: no test run may leave an entry in the temp directory; checked after the last one.
+      - name: Record the temp directory
+        run: node scripts/ci/temp-leftovers.mjs record
+
       - name: Run sdk unit tests
         working-directory: packages/sdk
         run: pnpm test
@@ -155,6 +159,10 @@ jobs:
       - name: Run streamdeck unit tests
         working-directory: apps/streamdeck
         run: pnpm test
+
+      - name: Check the test runs left nothing in the temp directory
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/temp-leftovers.mjs check
 
       - name: Build + validate streamdeck plugin
         working-directory: apps/streamdeck
@@ -328,9 +336,17 @@ jobs:
         working-directory: packages/codev
         run: pnpm build
 
+      # Issue #2293: no test run may leave an entry in the temp directory; checked after the last one.
+      - name: Record the temp directory
+        run: node scripts/ci/temp-leftovers.mjs record
+
       - name: Run tower integration tests
         working-directory: packages/codev
         run: pnpm exec vitest run --config vitest.e2e.config.ts --exclude 'src/commands/porch/__tests__/e2e/**'
+
+      - name: Check the test runs left nothing in the temp directory
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/temp-leftovers.mjs check
 
   cli:
     name: CLI Integration Tests
@@ -361,9 +377,17 @@ jobs:
         working-directory: packages/codev
         run: pnpm build
 
+      # Issue #2293: no test run may leave an entry in the temp directory; checked after the last one.
+      - name: Record the temp directory
+        run: node scripts/ci/temp-leftovers.mjs record
+
       - name: Run CLI integration tests
         working-directory: packages/codev
         run: pnpm exec vitest run --config vitest.cli.config.ts
+
+      - name: Check the test runs left nothing in the temp directory
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/temp-leftovers.mjs check
 
   package:
     name: Package Install Verification
