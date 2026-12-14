@@ -149,6 +149,17 @@ function footerAtBottom(lines: readonly string[]): number {
   return -1;
 }
 
+/** A dialog ending the screen, by its non-empty lines ({@link dialogAtBottom}). */
+interface BottomDialog {
+  /** From the top rule to the selected choice; empty when no top rule is on screen. */
+  heading: readonly string[];
+  /** From the top rule (or, without one, the selected choice) to the footer. */
+  choices: readonly string[];
+  footer: string;
+  /** What Claude Code drew under the footer. */
+  below: readonly string[];
+}
+
 /**
  * The dialog ending the screen, split into its heading and its choices, or null when the screen
  * does not end in one. Only the live bottom of the screen counts (Issue #2146): the footer is the
@@ -158,7 +169,7 @@ function footerAtBottom(lines: readonly string[]): number {
  * a dialog has Claude Code's composer and status lines drawn below it, and a quote above the top
  * rule is outside the heading.
  */
-function dialogAtBottom(lines: readonly string[]): { heading: readonly string[]; choices: readonly string[] } | null {
+function dialogAtBottom(lines: readonly string[]): BottomDialog | null {
   const footer = footerAtBottom(lines);
   if (footer < 1) return null;
   let selected = -1;
@@ -176,8 +187,9 @@ function dialogAtBottom(lines: readonly string[]): { heading: readonly string[];
   // so it has none: the shape still names a dialog, but never by words that may only be quoted.
   // The choices run from the top of the box, so a selection moved down the list still has the
   // choices above it (CMAP).
-  if (top < 0) return { heading: [], choices: lines.slice(selected, footer) };
-  return { heading: lines.slice(top + 1, selected), choices: lines.slice(top + 1, footer) };
+  const below = lines.slice(footer + 1);
+  if (top < 0) return { heading: [], choices: lines.slice(selected, footer), footer: lines[footer], below };
+  return { heading: lines.slice(top + 1, selected), choices: lines.slice(top + 1, footer), footer: lines[footer], below };
 }
 
 /**
@@ -195,4 +207,61 @@ export function recognizeDialog(harness: string, screenText: string): Dialog | n
     ACCOUNT_HEADING.every((pattern) => dialog.heading.some((line) => pattern.test(line))) &&
     ACCOUNT_CHOICES.every((pattern) => dialog.choices.some((line) => pattern.test(line)));
   return isAccount ? 'account' : 'choice';
+}
+
+/** The account dialog's choices (Spec 2320), from the top. */
+export type AccountChoice = 'exit' | 'change-login' | 'copy' | 'continue';
+
+/** What the account dialog on a screen says (Spec 2320), for the one writer that may answer it. */
+export interface AccountDialogReading {
+  /** As drawn after "Started as" and "Logged in as"; only their beginning where a narrow terminal wraps them. */
+  startedAs: string;
+  loggedInAs: string;
+  /** The choice the mark is on; null when that line is not one of the four, or more than one is marked. */
+  mark: AccountChoice | null;
+  /** Whether it is the recorded dialog, line for line ({@link readAccountDialog}). */
+  exact: boolean;
+}
+
+/** The one line known to be drawn under the account dialog (Issue #2286). */
+const KNOWN_BELOW_ACCOUNT_DIALOG = 'Background update waiting while this panel is open';
+const MARK = '❯ ';
+
+/**
+ * The account dialog `screenText` ends in, for `harness` (Spec 2320), or null when {@link recognizeDialog}
+ * does not name it. That recogniser forgives a changed choice or an added line, because naming a screen
+ * only relabels a hold. Keys need the opposite, so this also says whether the dialog is `exact`: from the
+ * top rule to the footer the eight lines Claude Code 2.1.340 was recorded drawing, in that order and no
+ * others, the same two accounts wherever they appear, one choice marked, and nothing under the footer but
+ * the line known to be drawn there. Blank lines and the spacing between words are not compared.
+ */
+export function readAccountDialog(harness: string, screenText: string): AccountDialogReading | null {
+  if (recognizeDialog(harness, screenText) !== 'account') return null;
+  const dialog = dialogAtBottom(screenText.split(/\r?\n/u).map(normalizeLine).filter((line) => line !== ''));
+  if (dialog === null) return null;
+  const after = (label: string): string => dialog.heading.find((line) => line.startsWith(label))?.slice(label.length) ?? '';
+  const startedAs = after('Started as ');
+  const loggedInAs = after('Logged in as ');
+
+  const choices: ReadonlyArray<readonly [AccountChoice, string]> = [
+    ['exit', 'Exit Claude Code'],
+    ['change-login', 'Change login'],
+    ['copy', `Copy to ${loggedInAs} and continue`],
+    ['continue', `Continue, and don't ask again for ${startedAs} → ${loggedInAs}`],
+  ];
+  const marked = dialog.choices.filter((line) => line.startsWith(MARK));
+  const mark = marked.length === 1 ? choices.find(([, words]) => marked[0] === MARK + words)?.[0] ?? null : null;
+  const expected = [
+    'This session belongs to another account',
+    `Started as ${startedAs}`,
+    `Logged in as ${loggedInAs}`,
+    ...choices.map(([choice, words]) => (choice === mark ? MARK + words : words)),
+  ];
+  const exact =
+    mark !== null &&
+    dialog.choices.length === expected.length &&
+    dialog.choices.every((line, i) => line === expected[i]) &&
+    dialog.footer === 'enter to confirm · esc to exit' &&
+    (dialog.below.length === 0 || (dialog.below.length === 1 && dialog.below[0] === KNOWN_BELOW_ACCOUNT_DIALOG));
+  return { startedAs, loggedInAs, mark, exact };
 }

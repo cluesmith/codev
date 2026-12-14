@@ -87,6 +87,11 @@ export interface CodevConfig {
     reportTime?: boolean;
     /** Address names of workspaces whose counts are never sent (Issue #2113). */
     reportTimeExclude?: string[];
+    /**
+     * The choice Tower takes for the person in Claude Code's "This session belongs to another account"
+     * dialog, and the accounts it may continue under (Spec 2320). Absent, Tower never answers it.
+     */
+    claudeAccountDialog?: ClaudeAccountDialogSetting;
   };
   /** Custom harness provider definitions. Keys are harness names, values define role injection. */
   harness?: Record<string, {
@@ -618,6 +623,33 @@ export function loadMachineConfig(): CodevConfig {
   return merged;
 }
 
+/** The one choice of Claude Code's account dialog Tower may take, in the dialog's own words (Spec 2320). */
+export const CLAUDE_ACCOUNT_DIALOG_CHOICE = "Continue, and don't ask again";
+
+/** `tower.claudeAccountDialog` (Spec 2320). */
+export interface ClaudeAccountDialogSetting {
+  /** {@link CLAUDE_ACCOUNT_DIALOG_CHOICE}: the only value accepted. */
+  choose: string;
+  /** What the dialog may name after "Logged in as" for Tower to answer it. Empty allows none. */
+  accounts: string[];
+}
+
+/** The values are never quoted: they name the person's accounts, and these errors reach Tower's log. */
+function validateClaudeAccountDialog(setting: unknown): void {
+  if (setting === undefined) return;
+  const key = 'tower.claudeAccountDialog';
+  if (!isPlainObject(setting)) {
+    throw new Error(`${key} in ~/.codev/config.json must be an object with "choose" and "accounts"`);
+  }
+  if (setting.choose !== CLAUDE_ACCOUNT_DIALOG_CHOICE) {
+    throw new Error(`${key}.choose in ~/.codev/config.json must be ${JSON.stringify(CLAUDE_ACCOUNT_DIALOG_CHOICE)}, the one choice Tower may take`);
+  }
+  const { accounts } = setting;
+  if (!Array.isArray(accounts) || !accounts.every((account) => typeof account === 'string' && account.trim() !== '')) {
+    throw new Error(`${key}.accounts in ~/.codev/config.json must be a list of accounts, as the dialog names them`);
+  }
+}
+
 function validateTowerConfig(config: CodevConfig): void {
   const section: unknown = config.tower;
   if (section === undefined) return;
@@ -635,6 +667,7 @@ function validateTowerConfig(config: CodevConfig): void {
     // The value is not quoted: it holds workspace names, and this error reaches Tower's log.
     throw new Error('tower.reportTimeExclude in ~/.codev/config.json must be a list of workspace names');
   }
+  validateClaudeAccountDialog(section.claudeAccountDialog);
 }
 
 function validateMachineManagerConfig(config: CodevConfig): void {
