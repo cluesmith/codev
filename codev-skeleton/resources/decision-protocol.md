@@ -23,6 +23,10 @@ The owner can ask about any open item before giving a word, as often as they lik
 asked on the tab goes straight to the architect that owns the item, and that architect answers it
 on the item with `afx attention answer` (section 3c).
 
+The owner can also start something from the Attention page: a request to the workspace's `main`
+architect. A request is not an item and never enters the file; `main` answers it with the same
+command, in a thread of its own (section 3f).
+
 ## 1. The intake message (architect → hub)
 
 An architect sends the item in one message, either quoted in it:
@@ -528,6 +532,47 @@ Waiting on you:
 - Keeping the page when a session expires (web-4): `retry` / `signout`
 - Backups stopping on 2026-11-02 (ops-3): `storage` / `fewer` / `noattach`
 ```
+
+### 3f. Requests from the owner, to `main`
+
+The owner can start something from the Attention page: a request to the workspace's `main`
+architect, typed into the box at the top of the view ("Ask <workspace>'s main architect"), or on
+the machine's landing page for a workspace they choose. A request is not an item. It has no kind
+and no word, and nothing about it goes into the file: Tower keeps it as a thread of its own, under
+an id it makes, `request.` and eight hex characters. No item's id begins `request.`, and
+`afx attention lint` reports one that does. Asking, answering, replying and ending a request never
+read or write the file, and the hub has nothing to relay.
+
+`main` receives it through the inbox and its gate, as a question:
+
+```text
+### [USER via Attention tab → main | 2026-10-18T03:10:42.000Z] ###
+REQUEST request.3f9a2c1b #1 from the owner
+> Why did last night's backup fail? Run it again if it was the network.
+
+Your answer shows in the owner's thread on the Attention page; to ask the owner something, ask it in your answer.
+Answer it in plain words: afx attention answer request.3f9a2c1b 1 --file <file>
+###############################
+```
+
+- **Answer it** with the command the message ends with, as a question on an item is answered
+  (3c): `afx attention answer request.3f9a2c1b 1 --file answer.md`. The answer shows under the
+  owner's words in the request's thread. Write it as an item is written (section 2): plain words,
+  saying who checked what. Requests go to `main`, but any architect of the workspace may answer,
+  and the thread names who did.
+- **To ask the owner something back, ask it inside the answer.** A later answer to the same
+  question replaces the earlier one (3c), so a second answer is not the place for a question.
+- **The owner's reply** is the next number, and arrives headed
+  `REQUEST request.3f9a2c1b #2, the owner's reply (afx attention show request.3f9a2c1b prints the thread)`,
+  ending with the command that answers it. The owner may reply before an answer arrives: the
+  request waits on `main` until its latest question is answered.
+- **Done.** The owner ends a request with Done, and it leaves the page. If it was still waiting
+  for an answer, `main` is sent one line,
+  `DONE request.3f9a2c1b: the owner ended this request; no answer is needed.` An answer or a reply
+  on an ended request is refused, and says that the owner ended it.
+- **`afx attention requests`** lists the workspace's open requests: whom each waits on (with the
+  number of the question owed), when it started, and the first line of the owner's latest words.
+  `afx attention show <request-id>` prints a request's thread, `(open)` or `(done)`.
 
 ## 4. The file
 

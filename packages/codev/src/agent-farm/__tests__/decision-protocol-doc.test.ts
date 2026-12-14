@@ -6,7 +6,9 @@
  * question message through what Tower sends: a format change on either side that the other
  * does not follow fails here. The twin and link checks are the standing "grep both trees"
  * lesson, executed; Spec 2209 (S17) adds that the command reference, the architect's role, the
- * `afx` skill and the architecture notes describe the four kinds and the questions.
+ * `afx` skill and the architecture notes describe the four kinds and the questions. Spec 2269 adds
+ * the owner's requests to `main`: section 3f's messages are what Tower sends, and the role, the
+ * command reference and the skill teach them.
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
@@ -18,7 +20,7 @@ import { rulingNotice } from '../servers/decisions/notice.js';
 import { resolveStamp } from '../servers/decisions/stamp.js';
 import { DECISIONS_FILE_TEMPLATE, DECISION_WORDS_TEMPLATE } from '../servers/decisions/template.js';
 import { lintDecisions, parseWordList } from '../servers/decisions/lint.js';
-import { questionMessage } from '../servers/decisions/thread.js';
+import { questionMessage, requestDoneNotice, requestMessage } from '../servers/decisions/thread.js';
 import { formatUserViaAttentionTabMessage } from '../utils/message-format.js';
 
 const REPO = resolve(import.meta.dirname, '../../../../..');
@@ -479,6 +481,51 @@ describe('decision-protocol.md — the four kinds and the questions (Spec 2209, 
   });
 });
 
+describe("decision-protocol.md — the owner's requests to main (Spec 2269)", () => {
+  const prose = doc.replace(/\s+/g, ' ');
+  const section = doc.slice(doc.indexOf('### 3f. Requests from the owner'), doc.indexOf('## 4. The file\n'));
+  const ID = 'request.3f9a2c1b';
+
+  it('3f sits between 3e and section 4, and the opening points at it', () => {
+    expect(doc.indexOf('### 3f. Requests from the owner')).toBeGreaterThan(doc.indexOf('### 3e. Chat'));
+    expect(section).toContain('```text');
+    expect(prose).toContain('A request is not an item and never enters the file; `main` answers it with the same command, in a thread of its own (section 3f).');
+  });
+
+  it("the request message in 3f is what Tower sends main, header and all", () => {
+    const message = section.match(/^```text\n(### \[USER via Attention tab[\s\S]*?)^```$/m)?.[1].trimEnd();
+    expect(message).toBeDefined();
+    const time = /\| (\S+)\] ###/.exec(message!)?.[1];
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(time!));
+      const body = requestMessage({ id: ID, number: 1, text: "Why did last night's backup fail? Run it again if it was the network." });
+      expect(message).toBe(formatUserViaAttentionTabMessage('main', body));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("the reply's heading, the answer command and the DONE line are Tower's own", () => {
+    const sectionProse = section.replace(/\s+/g, ' ');
+    const replyHeading = requestMessage({ id: ID, number: 2, text: 'Yes.' }).split('\n')[0];
+    expect(sectionProse).toContain(`\`${replyHeading}\``);
+    expect(sectionProse).toContain(`\`${requestDoneNotice(ID)}\``);
+    const command = /^Answer it in plain words: (.*) --file <file>$/m.exec(section)?.[1];
+    expect(command).toBe(`afx attention answer ${ID} 1`);
+    expect(sectionProse).toContain(`\`${command} --file answer.md\``);
+  });
+
+  it('names the reserved prefix the lint refuses, and the commands that list and print requests', () => {
+    const sectionProse = section.replace(/\s+/g, ' ');
+    const findings = lintDecisions(`### ${ID} · 2026-10-18 01:40 UTC · A question?\n`, { target: 'items', words: null, linkTarget: () => 'exists' });
+    expect(findings.map(f => f.message)).toContainEqual(expect.stringMatching(/^the id begins request\., which Tower keeps for requests/));
+    expect(sectionProse).toContain('No item\'s id begins `request.`, and `afx attention lint` reports one that does.');
+    expect(sectionProse).toContain('**`afx attention requests`** lists the workspace\'s open requests');
+    expect(sectionProse).toContain('`afx attention show <request-id>` prints a request\'s thread, `(open)` or `(done)`.');
+  });
+});
+
 describe('decision-protocol.md — reaches both trees and is linked where adopters look', () => {
   it('the instance copy is byte-identical to the skeleton', () => {
     expect(read('codev/resources/decision-protocol.md')).toBe(doc);
@@ -518,6 +565,18 @@ describe('decision-protocol.md — reaches both trees and is linked where adopte
       expect(role).toContain('`afx attention answer <id> <number> --file <file>`');
     });
 
+    it(`${tree}: the role, and the command reference, teach the owner's requests to main (Spec 2269)`, () => {
+      const role = read(`${tree}/roles/architect.md`).replace(/\s+/g, ' ');
+      expect(role).toContain('it arrives as `REQUEST <request-id> #<n>`. Answer it with the same command');
+      expect(role).toContain('`afx attention requests` lists the open ones.');
+      const reference = read(`${tree}/resources/commands/agent-farm.md`);
+      expect(reference).toContain('\n### afx attention requests\n');
+      const section = reference.match(/^### Attention tab\n[\s\S]*?(?=^### )/m)?.[0] ?? '';
+      expect(section).toContain('**Requests.**');
+      expect(section).toContain('`REQUEST <request-id> #1 from the owner`');
+      expect(section).toContain('](#afx-attention-requests)');
+    });
+
     it(`${tree}: the architect role leads a decision with its impact, not the old fixed labels (#2070)`, () => {
       const role = read(`${tree}/roles/architect.md`);
       expect(role).not.toContain('Problem · Root Cause · Fix · Testing');
@@ -532,6 +591,9 @@ describe('decision-protocol.md — reaches both trees and is linked where adopte
       expect(copies[0], command).toContain(command);
     }
     expect(copies[0]).toContain('decision, task, information or operational');
+    // Spec 2269: the owner's requests to main.
+    expect(copies[0]).toContain('afx attention requests');
+    expect(copies[0]).toContain('`REQUEST <request-id> #<n>`');
   });
 
   it('the architecture notes say where the questions live: the file is no longer the only state (S17)', () => {

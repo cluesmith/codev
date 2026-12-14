@@ -11,12 +11,13 @@
 //     words are `done` then `cannot`, an information item's `seen`, neither needs a
 //     recommendation, and an operational item needs one only between two or more actions;
 //   - a `**Kind:**` line anywhere but first under the heading, which the tab reads as text;
+//   - an id beginning `request.`, which Tower keeps for the owner's requests (Spec 2269);
 //   - the project's word list, matched outside code, link targets and `You asked` lines;
 //   - links: a relative or `/`-rooted path must exist inside the workspace, and a forge
 //     `/blob/` or `/tree/` link must name a commit. Nothing is fetched.
 
 import { classifyLines, type SourceLine } from './grammar.js';
-import type { DecisionKind } from '@cluesmith/codev-types';
+import { REQUEST_ID_PREFIX, isRequestId, type DecisionKind } from '@cluesmith/codev-types';
 import { CONTINUATION_INDENT_RE, KIND_LINE_RE, extractQa, optionSegments, parseDecisions, type ParsedItem } from './parse.js';
 
 export interface LintFinding {
@@ -132,6 +133,8 @@ function lintItem(
     if (!item.stamp) report(heading, `the heading has no stamp the tab can read; write ### ${item.id} · <YYYY-MM-DD HH:mm UTC> · <question>`);
     if (!item.question) report(heading, `the heading has no question; write ### ${item.id} · <stamp> · <the decision and what it changes>`);
   }
+  // Spec 2269: Tower makes request ids under this prefix, so an item under it could share their threads.
+  if (isRequestId(item.id)) report(heading, `the id begins ${REQUEST_ID_PREFIX}, which Tower keeps for requests; write it as <name>-<n>`);
   if (item.problems.includes('duplicate-id')) report(heading, `another item has the id ${item.id}; give each item its own id`);
   if (item.problems.includes('your-word-missing')) report(heading, `no **Your word:** line; end the item with ${WORD_LINE_FORM}`);
   for (const extra of item.yourWordLines.slice(1)) report(extra, 'a second **Your word:** line; keep exactly one, as the last line of the item');

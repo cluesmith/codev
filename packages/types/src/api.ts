@@ -1050,9 +1050,17 @@ export type DecisionsRuleResponse =
   | { ok: true; document: DecisionsDocument }
   | { ok: false; code: DecisionsRefusalCode; message: string };
 
-/** POST …/api/decisions/ask and …/answer; on success, the document re-read, with the new entry. */
+/** POST …/api/decisions/ask; on success, the document re-read, with the new entry. */
 export type DecisionsAskResponse = DecisionsReadResponse;
-export type DecisionsAnswerResponse = DecisionsReadResponse;
+
+/**
+ * POST …/api/decisions/answer; on success, for an item, the document re-read with the new entry,
+ * and for a request (Spec 2269), which is not in the document, the request's thread.
+ */
+export type DecisionsAnswerResponse =
+  | { ok: true; document: DecisionsDocument }
+  | { ok: true; thread: DecisionThread }
+  | { ok: false; code: DecisionsRefusalCode; message: string };
 
 /** One item's questions and answers, whether or not the item is still open (Spec 2209). */
 export interface DecisionThread {

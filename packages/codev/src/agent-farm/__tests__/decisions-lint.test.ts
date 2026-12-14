@@ -109,6 +109,16 @@ describe('check 1: what the tab reads', () => {
     expect(lint('Just some notes.\n')).toEqual([{ line: 1, message: expect.stringContaining('no item; an item starts with ###') }]);
   });
 
+  it('reports an id beginning request., which Tower keeps for requests, in an item file and in the decisions file (Spec 2269)', () => {
+    const reserved = withLine('### web-4', '### request.3f9a2c1b · 2026-10-18 01:40 UTC · Keep the page when a session expires mid-edit?');
+    const finding = { line: 1, message: 'the id begins request., which Tower keeps for requests; write it as <name>-<n>' };
+    expect(lint(reserved)).toEqual([finding]);
+    expect(lint(`## Open\n\n${reserved}\n## Ruled\n`, { target: 'decisions-file' })).toEqual([{ ...finding, line: 3 }]);
+    // Only the prefix is kept: an id that merely contains "request" is an ordinary item's.
+    expect(lint(withLine('### web-4', '### main-12 · 2026-10-18 01:40 UTC · Keep the page when a session expires mid-edit?'))).toEqual([]);
+    expect(lint(withLine('### web-4', '### request-3 · 2026-10-18 01:40 UTC · Keep the page when a session expires mid-edit?'))).toEqual([]);
+  });
+
   it("reports the decisions file's own problems", () => {
     expect(lint('# Decisions\n', { target: 'decisions-file' })).toEqual([
       { line: 1, message: 'no ## Open heading, so the tab shows no items; add ## Open above them' },

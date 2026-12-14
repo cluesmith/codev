@@ -121,3 +121,25 @@
   routes now key a workspace in one place. `towerWorkspaceAttention` reads the count itself rather
   than taking it as a parameter.
 - `MachineStatusSources` gains a required `waitingRequests`. Every test stand-in gives it.
+
+## Implement: Phase 4, command line, lint and the architects' docs
+- `afx attention requests` lists the workspace's open requests: those waiting on `main` first, then
+  those waiting on the owner, each oldest first. Each line gives the id, whom it waits on (with the
+  latest question's number when `main` owes an answer), when it started, and the first line of the
+  owner's latest words. With none it prints "No open requests." It reads from any terminal through
+  the SDK's new `getDecisionRequests`.
+- `afx attention answer` on a request id reads the request's thread from Tower's answer and says
+  "the owner sees it in the request's thread". `show` prints "(done)" for an ended request, and
+  "(closed)" for an item as before.
+- The `DecisionsAnswerResponse` widening deferred from Phase 2 is in: the type is document | thread,
+  and the SDK's answer reader takes either shape. The CLI and the route now agree within one commit.
+- Lint: an item id beginning `request.` is a finding, in a file of items and in the decisions file.
+  `request-3` and `main-12` pass.
+- Docs in both trees: decision-protocol.md gains section 3f (what arrives, how to answer, asking
+  back inside the answer, the reply heading, the DONE line, `afx attention requests`). The doc test
+  checks the 3f message, the reply heading and the DONE line against `requestMessage` and
+  `requestDoneNotice`, so the doc cannot drift from what Tower sends. Also: one line in the
+  architect role, `### afx attention requests` and a Requests paragraph in agent-farm.md, and the
+  four afx skill copies (their hash history regenerated).
+- The CLI test now runs `afx attention requests` through the real command parser. Its tower-client
+  mock became partial to allow that.

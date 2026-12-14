@@ -13,7 +13,7 @@
  * the read-only reader for standalone Node controllers).
  */
 
-import type { ArchitectNotStarted, DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, DecisionsAskRequest, DecisionsAskResponse, DecisionsAnswerRequest, DecisionsAnswerResponse, DecisionsThreadResponse, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerReadName, PeerReadResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, DIALOG_SHOWING_ERROR, MAX_REQUEST_BODY_BYTES, PASTE_IMAGE_MAX_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting, WorkspaceCopyOf, HeldStart, SignInNotChecked, SessionProcessNotEnded, PeerCoordinatorResponse, PeerCoordinatorRequest, PeerCoordinatorAnswerResponse, LaunchChoiceRequest, AgentLaunchFields } from '@cluesmith/codev-types';
+import type { ArchitectNotStarted, DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, DecisionsAskRequest, DecisionsAskResponse, DecisionsAnswerRequest, DecisionsAnswerResponse, DecisionsThreadResponse, DecisionsRequestsResponse, DecisionRequests, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerReadName, PeerReadResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, DIALOG_SHOWING_ERROR, MAX_REQUEST_BODY_BYTES, PASTE_IMAGE_MAX_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting, WorkspaceCopyOf, HeldStart, SignInNotChecked, SessionProcessNotEnded, PeerCoordinatorResponse, PeerCoordinatorRequest, PeerCoordinatorAnswerResponse, LaunchChoiceRequest, AgentLaunchFields } from '@cluesmith/codev-types';
 import { DEFAULT_TOWER_PORT } from './constants.js';
 import { isRemoteAddress, parseAddress } from './address.js';
 import { parseSseText, type SseEnvelope } from './sse.js';
@@ -516,6 +516,27 @@ function asThreadVerdict(body: unknown): DecisionsThreadResponse | null {
     const thread = body['thread'];
     if (isRecord(thread) && typeof thread.id === 'string' && typeof thread.open === 'boolean' && Array.isArray(thread.qa)) {
       return { ok: true, thread: thread as unknown as Extract<DecisionsThreadResponse, { ok: true }>['thread'] };
+    }
+    return null;
+  }
+  return asDecisionsRefusal(body);
+}
+
+/**
+ * An answer's body (Spec 2269): for an item, the document; for a request, which the document does
+ * not carry, the request's thread; or a refusal. Null for anything else.
+ */
+function asAnswerVerdict(body: unknown): DecisionsAnswerResponse | null {
+  return asDecisionsVerdict(body) ?? asThreadVerdict(body);
+}
+
+/** A workspace's open requests or a refusal body (Spec 2269), checked as far as its readers rely on it, or null. */
+function asRequestsVerdict(body: unknown): DecisionsRequestsResponse | null {
+  if (isRecord(body) && body.ok === true) {
+    const requests = body['requests'];
+    if (isRecord(requests) && Array.isArray(requests.open) && typeof requests.workspaceName === 'string'
+      && (requests.to === null || typeof requests.to === 'string')) {
+      return { ok: true, ...(typeof body.id === 'string' ? { id: body.id } : {}), requests: requests as unknown as DecisionRequests };
     }
     return null;
   }
@@ -2026,12 +2047,24 @@ export class TowerClient {
     });
   }
 
-  /** POST /workspace/<enc>/api/decisions/answer (Spec 2209): an architect's answer to one of an open item's questions. */
+  /**
+   * POST /workspace/<enc>/api/decisions/answer (Spec 2209): an architect's answer to one of an open
+   * item's questions, answered with the document; or to one of a request's (Spec 2269), answered
+   * with the request's thread.
+   */
   async answerDecision(workspacePath: string, request: DecisionsAnswerRequest): Promise<DecisionsRouteResult<DecisionsAnswerResponse>> {
-    return this.requestDecisions(`/workspace/${encodeWorkspacePath(workspacePath)}/api/decisions/answer`, {
+    return this.requestDecisionsAs(asAnswerVerdict, `/workspace/${encodeWorkspacePath(workspacePath)}/api/decisions/answer`, {
       method: 'POST',
       body: JSON.stringify(request),
     });
+  }
+
+  /**
+   * GET /workspace/<enc>/api/decisions/requests (Spec 2269): the workspace's open requests to its
+   * `main` architect, oldest first. A Tower older than requests answers `unreadable`, with status 404.
+   */
+  async getDecisionRequests(workspacePath: string): Promise<DecisionsRouteResult<DecisionsRequestsResponse>> {
+    return this.requestDecisionsAs(asRequestsVerdict, `/workspace/${encodeWorkspacePath(workspacePath)}/api/decisions/requests`);
   }
 
   /** GET /workspace/<enc>/api/decisions/thread?id= (Spec 2209): one item's questions and answers, open or closed. */
