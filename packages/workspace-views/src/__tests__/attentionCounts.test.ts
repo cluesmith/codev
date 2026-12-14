@@ -23,6 +23,10 @@ describe('the Attention counts in words', () => {
     expect(attentionCountsShort(counts)).toBe(short);
   });
 
+  it('says nothing for a number below zero, as for zero', () => {
+    expect(attentionCounts({ waiting: -1, stuck: -2, responding: -3 })).toBeNull();
+  });
+
   it('says the stuck terminals alone, for a chip (Spec 2294)', () => {
     expect(stuckText(2)).toBe('2 stuck');
     expect(stuckText(0)).toBeNull();

@@ -158,6 +158,10 @@ const NO_GATE: AgentPorchFacts = { blocked: false, blockedSince: null, phase: ''
  * An ask that Claude Code's screen shows to be past is served as working or idle, and is no cause. One
  * that stands names the agent before "no input box found" does: a prompt is what hides the box, and the
  * agent's own words for it say more.
+ *
+ * Judging records a reading of the box (`store.inputBoxRead`), and two readings a second apart end an ask.
+ * So one read takes one `now` and passes it to every call: an agent judged twice in one read must not
+ * count as read twice, however long the read takes.
  */
 export function judgeState(
   agent: JudgedAgent,

@@ -229,3 +229,8 @@ item on a phone while it shows.
   the conversation suite beside them, on scratch Towers: 71 passed, 15 skipped by that suite's own rules, none failed.
   The dashboard browser workflow was dispatched on the branch and is named in the pull request.
 - **The skill hashes** were generated again after the last merge of main: no change.
+- **The pull request's review, round 1:** both lanes approved. From Claude's seven notes, three small changes: a
+  conversation feed asked for from a second address while held now throws instead of reading from the first's; a count
+  is said only above zero, as before; and `judgeState` says that one read holds one `now`. Two corrections to the review
+  document. One note rebutted: reading the stuck terminals softly (an empty list on error) would serve "nothing stuck" in
+  silence.

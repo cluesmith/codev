@@ -18,7 +18,7 @@ export interface AttentionCounts {
 
 /** "3 waiting · 2 stuck · 1 responding", "2 waiting", "1 stuck"; null with nothing to count. */
 export function attentionCounts(counts: AttentionCounts): string | null {
-  const said = COUNT_WORDS.flatMap((word) => (counts[word] ? [`${counts[word]} ${word}`] : []));
+  const said = COUNT_WORDS.flatMap((word) => ((counts[word] ?? 0) > 0 ? [`${counts[word]} ${word}`] : []));
   return said.length === 0 ? null : said.join(' · ');
 }
 

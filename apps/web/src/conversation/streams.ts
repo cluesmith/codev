@@ -576,9 +576,16 @@ export class ConversationStreams {
     this.stopVisibility = deps.onVisibilityChange(() => this.visibilityChanged());
   }
 
-  /** The feed of a terminal, held until `release`; read from `base`, its workspace's, when given (Spec 2294). */
+  /**
+   * The feed of a terminal, held until `release`; read from `base`, its workspace's, when given (Spec 2294).
+   * One feed per terminal reads from one address: a second holder asking for another throws, rather than
+   * being handed a feed that reads from the first's.
+   */
   acquire(terminalId: string, base?: string): ConversationFeed {
     let feed = this.feeds.get(terminalId);
+    if (feed !== undefined && feed.base !== base) {
+      throw new Error(`conversation feed ${terminalId}: held from ${feed.base ?? "the page's own address"}, asked for from ${base ?? "the page's own address"}`);
+    }
     if (feed === undefined) {
       feed = new ConversationFeed(terminalId, this.deps, base);
       feed.onStale = () => this.reopen(feed!);

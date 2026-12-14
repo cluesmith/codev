@@ -481,6 +481,16 @@ describe("a conversation of another workspace than the page's (Spec 2294)", () =
     expect(requests[1].url).toBe(`${base}api/conversation/t-1/stream?after=c5`);
   });
 
+  it('one terminal asked for from a second address while held: refused, never handed the first address', () => {
+    const held = streams.acquire('t-1', './workspace/L1dz/');
+    expect(() => streams.acquire('t-1')).toThrow(/held from \.\/workspace\/L1dz\/, asked for from the page's own address/);
+    expect(() => streams.acquire('t-1', './workspace/Other/')).toThrow(/asked for from \.\/workspace\/Other\//);
+    expect(streams.acquire('t-1', './workspace/L1dz/')).toBe(held);
+    streams.release(held);
+    streams.release(held);
+    expect(streams.acquire('t-1').base).toBeUndefined();
+  });
+
   it("beside one of the page's own: each reads its own address, and both stay open", async () => {
     const manager = streams.acquire('mm-1');
     streams.show('left', manager);

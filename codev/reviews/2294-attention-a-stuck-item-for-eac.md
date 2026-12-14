@@ -65,11 +65,15 @@ answered, which Claude Code never reports (#1851). Seven phases, one pull reques
 - **Fixed in place, outside the plan**: a text box that fits its height to its words (`useFitHeight` in the
   shared views) measured itself while hidden and came back with no height, so Back put the list one line away
   from where it was left. A hidden box now keeps the height it had (`fitHeight.test.tsx`).
-- **The order of causes**: an agent's own ask now names it before "no input box found" (the spec had them the other
-  way round). A prompt is what hides the box, so once a message was held the item changed from the agent's words to
+- **The order of causes**: an agent's own ask now names it before "no input box found". The spec first had them the
+  other way round; it was amended in this branch on the architect's decision, so the spec as it merges already says the
+  new order. A prompt is what hides the box, so once a message was held the item changed from the agent's words to
   vaguer ones. At a porch gate, and for an ask of kind `other`, the missing box still names it. #2310 makes the overlap
   more common, and the architect left the choice here. If an ask was answered and Tower has not yet seen it, and the
   agent then sits in a panel, the item still names the old ask.
+- **The document's `version` moves with the number of held messages.** The plan said `why` and `action` carry no age and
+  no count, so the version is steady, and they do. But the version hashes the whole record, and `heldMessages` is in it,
+  so a page that polls sees the count change. That is wanted; the plan line did not name it.
 - **A third limit, found by the browser tests**: a command echoed above its panel (`/config`) is read by the
   delivery gate as typed text, so a builder there has a late item in the wrong words and an architect has none.
   The architect's decision was to state it in the spec and the documents and correct the gate in #2310.
@@ -119,9 +123,33 @@ Both asked for changes. Every required point was taken; the answers, point by po
 - **Concern**: what `openSession` is given, and which driver files the browser suite needs → **Addressed**.
 - **Concern**: send Phase 3 as a pull request of its own → **Rebutted**: the architect asked for #1851 here.
 
-### Review Phase
+### Review Phase (Round 1)
 
-Recorded after the PR's consultation round (below, once it has run).
+Both approved.
+
+#### Codex (APPROVE)
+
+- No concerns raised.
+
+#### Claude (APPROVE, seven observations, none blocking)
+
+- **Concern**: if reading the stuck terminals throws, a ruling or an ask already written answers 500; read them softly
+  (an empty list on error) → **Rebutted**: an empty list on error would serve "nothing stuck" in silence, the very
+  thing this work removes, and the repository's development principle is to fail loudly, never to fall back. The same
+  read answers every page load of the document, so a fault there is seen at once, not only after a write.
+- **Concern**: `ConversationStreams.acquire` keeps the first `base` of a feed already held → **Addressed**: a second
+  holder asking for the same terminal from another address now throws instead of being handed the first's
+  (`streams.test.ts`). Not reachable today.
+- **Concern**: the review's "order of causes" deviation reads against the spec as committed → **Addressed**: reworded
+  (the spec was amended here, on the architect's decision).
+- **Concern**: the plan says the document's `version` is steady, but `heldMessages` moves it → **Addressed**: named
+  under Deviations; the movement is wanted.
+- **Concern**: the decisions read no longer stops on tabs that show only the Attention label → **N/A**: the spec asks for
+  it, and the read's cost is measured (about 10 ms with 40 terminals).
+- **Concern**: `judgeState` records a reading of the box, so a caller must hold one `now` per read → **Addressed**: said
+  in its comment.
+- **Concern**: a count below zero would now be said → **Addressed**: a count is said only above zero, as before
+  (`attentionCounts.test.ts`).
 
 ## Lessons Learned
 
