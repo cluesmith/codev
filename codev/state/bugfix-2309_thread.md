@@ -45,3 +45,14 @@ after the one before it, until the first review ends. A recorded verdict lasts 3
 
 Side effect worth knowing: the cache now says "signed in" only after a review has finished. Tower's
 quota reader and `codev doctor` read that file, and no longer see a guess in it.
+
+## Checks
+
+The first full-suite run failed on three tests in two files this branch does not touch
+(`spec-1229-merge-task`, `record-reader` twice): two 5 s time limits on a busy machine, and a third
+that follows from the second, whose body goes on writing the file the next test reads. PR #2297 has
+found and fixed that one. On the architect's word I took its commit that allows longer limits for
+one local run (`CODEV_TEST_LOADED_MACHINE=1`); the second run passed whole. CI keeps the short limits.
+
+Fixed along the way: #1596, the re-probe test in `agy-auth-cache.test.ts`, which set a 50 ms limit
+and then checked an answer that could already be older than that.
