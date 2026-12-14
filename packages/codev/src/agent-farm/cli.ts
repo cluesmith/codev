@@ -827,15 +827,26 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .option('--message-file <path>', 'Read the message body from a file (never passes through a shell)')
     .option('--exit-code', 'Exit by outcome: 0 delivered/scheduled, 1 failed/refused, 3 held, 4 delivered but unverified')
     .option('--retry <n>', 'Resend up to N times in total, only when the request provably never reached Tower')
+    .option('--json', 'Print one JSON object: the outcome, its reason code, the message id and the recipient (with --all, one per builder)')
     .action(async (builder, message, options) => {
       const { send, SEND_EXIT_CODES } = await import('./commands/send.js');
+      const { printJsonError } = await import('./utils/json-output.js');
+      /** A send that cannot be made: under --json, `{ "error": … }` (Issue #2263). */
+      const refuse = (why: string): void => {
+        if (options.json) {
+          printJsonError(why);
+          return;
+        }
+        logger.error(why);
+        process.exit(1);
+      };
       try {
         let retry: number | undefined;
         if (options.retry !== undefined) {
           retry = Number(options.retry);
           if (!Number.isInteger(retry) || retry < 0) {
-            logger.error(`--retry '${options.retry}': must be a non-negative integer`);
-            process.exit(1);
+            refuse(`--retry '${options.retry}': must be a non-negative integer`);
+            return;
           }
         }
         // Spec 1307: validated here AND server-side. A bad value does not
@@ -854,8 +865,8 @@ export async function runAgentFarm(args: string[]): Promise<void> {
             // Echo what the USER typed, not the parse result. `--delay abc`
             // becoming "got 'NaN'" tells them about an intermediate value they
             // never entered and cannot search for.
-            logger.error(`--delay '${options.delay}': ${delayError.replace(/, got .*$/, '')}`);
-            process.exit(1);
+            refuse(`--delay '${options.delay}': ${delayError.replace(/, got .*$/, '')}`);
+            return;
           }
           delay = parsed;
         }
@@ -871,13 +882,15 @@ export async function runAgentFarm(args: string[]): Promise<void> {
           noEnter: !options.enter,
           delay,
           retry,
+          json: options.json === true,
         });
         // #1950: opt-in only. Without the flag a held message exits 0, as it always has —
         // callers chain `afx send … && …`, and a held message read as a failure gets resent.
         if (options.exitCode) process.exitCode = SEND_EXIT_CODES[outcome];
+        // Issue #2263: one failed send exits 1 under --json, as it does without it; --all does not.
+        else if (options.json && !options.all && outcome === 'failed') process.exitCode = 1;
       } catch (error) {
-        logger.error(error instanceof Error ? error.message : String(error));
-        process.exit(1);
+        refuse(error instanceof Error ? error.message : String(error));
       }
     });
 
@@ -1234,13 +1247,25 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .command('peer')
     .description('Messaging between your Towers: the remote-messaging switch, grants and your other Towers');
 
-  /** Run one `afx peer` command: a refusal is printed and exits non-zero. */
-  const runPeer = async (run: (peer: typeof import('./commands/peer.js')) => Promise<void>): Promise<void> => {
+  /**
+   * Run one `afx peer` command: a refusal is printed and exits non-zero. Under `--json` (Issue #2263)
+   * a refusal that is still an answer prints its object, and any other prints `{ "error": … }`.
+   */
+  const runPeer = async (run: (peer: typeof import('./commands/peer.js')) => Promise<void>, json = false): Promise<void> => {
     const peer = await import('./commands/peer.js');
     try {
       await run(peer);
     } catch (error) {
-      logger.error(error instanceof Error ? error.message : String(error));
+      const message = error instanceof Error ? error.message : String(error);
+      if (json) {
+        const { printJson, printJsonError } = await import('./utils/json-output.js');
+        if (!(error instanceof peer.PeerJsonRefusal)) return printJsonError(message);
+        process.stderr.write(`${message}\n`);
+        printJson(error.json);
+        process.exitCode = 1;
+        return;
+      }
+      logger.error(message);
       process.exit(1);
     }
   };
@@ -1264,8 +1289,9 @@ export async function runAgentFarm(args: string[]): Promise<void> {
   peerCmd
     .command('list')
     .description('List your other Towers: online or not, and what each may message here')
+    .option('--json', "Print one JSON object: the switch, each Tower with its grants, and whether this Tower can reach its architects")
     .option('-p, --port <port>', TOWER_PORT_HELP)
-    .action((options) => runPeer((peer) => peer.peerList({ port: portOf(options) })));
+    .action((options) => runPeer((peer) => peer.peerList({ port: portOf(options), json: options.json === true }), options.json === true));
 
   peerCmd
     .command('grants [tower]')
@@ -1340,8 +1366,11 @@ export async function runAgentFarm(args: string[]): Promise<void> {
   peerCmd
     .command('show <tower>')
     .description('Ask another of your Towers what runs there that this Tower may message, as addresses')
+    .option('--json', "Print one JSON object: the addresses, what this Tower may read there, and whether it can reach that Tower's architects")
     .option('-p, --port <port>', TOWER_PORT_HELP)
-    .action((tower, options) => runPeer((peer) => peer.peerShow({ tower, port: portOf(options) })));
+    .action((tower, options) =>
+      runPeer((peer) => peer.peerShow({ tower, port: portOf(options), json: options.json === true }), options.json === true),
+    );
 
   peerCmd
     .command('log')
@@ -1389,6 +1418,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .command('inbox')
     .description('List held messages: waiting for a local agent, held for release, waiting for a peer')
     .option('-w, --workspace <path>', 'Workspace to list held messages for (default: current workspace)')
+    .option('--json', 'Print one JSON object: the held messages by group, with id, recipient, reason code and since when (never a body)')
     .option('-p, --port <port>', TOWER_PORT_HELP)
     .action(async (options) => {
       const { inboxList } = await import('./commands/inbox.js');
@@ -1396,9 +1426,16 @@ export async function runAgentFarm(args: string[]): Promise<void> {
         await inboxList({
           workspace: options.workspace,
           port: portOption(options.port),
+          json: options.json === true,
         });
       } catch (error) {
-        logger.error(error instanceof Error ? error.message : String(error));
+        const message = error instanceof Error ? error.message : String(error);
+        if (options.json) {
+          const { printJsonError } = await import('./utils/json-output.js');
+          printJsonError(message);
+          return;
+        }
+        logger.error(message);
         process.exit(1);
       }
     });

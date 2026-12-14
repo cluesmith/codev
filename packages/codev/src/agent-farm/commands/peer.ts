@@ -22,8 +22,16 @@
  * and exits non-zero.
  */
 
-import type {
-  PeerCloudRelay,
+import {
+  REMOTE_REFUSED_ERROR,
+  type PeerArchitectsReach,
+  type PeerListJson,
+  type PeerSenderCheck,
+  type PeerShowAddressJson,
+  type PeerShowJson,
+  type PeerShowResponse,
+  type RemoteSendRefusal,
+  type PeerCloudRelay,
   PeerCoordinatorChangeView,
   PeerCoordinatorResponse,
   PeerGrantChange,
@@ -40,7 +48,8 @@ import type {
   PeerTowerNamed,
   PeerTowersResponse,
 } from '@cluesmith/codev-types';
-import type { PeerRouteResult, TowerClient as SdkTowerClient } from '@cluesmith/codev-sdk/tower-client';
+import type { PeerRouteFailure, PeerRouteResult, TowerClient as SdkTowerClient } from '@cluesmith/codev-sdk/tower-client';
+import { parseAddress } from '@cluesmith/codev-sdk/address';
 import { getTowerClient } from '../lib/tower-client.js';
 import { logger } from '../utils/logger.js';
 import { olderTowerError } from '../utils/older-tower.js';
@@ -95,6 +104,23 @@ export interface PeerPortOption {
   port?: number;
 }
 
+/** `afx peer list` and `afx peer show` take `--json` (Issue #2263). */
+export interface PeerJsonOption {
+  json?: boolean;
+}
+
+/**
+ * A refusal under `--json` that is still an answer: `afx peer show`'s, which says whether this Tower
+ * can reach that Tower's architects. The CLI prints {@link json} as the command's one object, the
+ * words on stderr, and exits 1, as the refusal does without `--json`.
+ */
+export class PeerJsonRefusal extends Error {
+  constructor(message: string, readonly json: PeerShowJson) {
+    super(message);
+    this.name = 'PeerJsonRefusal';
+  }
+}
+
 function defaultDeps(options: PeerPortOption): PeerDeps {
   return {
     client: getTowerClient(options.port),
@@ -110,6 +136,11 @@ function defaultDeps(options: PeerPortOption): PeerDeps {
 /** The answer, or the refusal as a thrown Error with words a person can act on. */
 function answerOf<T>(outcome: PeerRouteResult<T>, lacks: string): T {
   if (outcome.ok) return outcome.result;
+  return refuse(outcome, lacks);
+}
+
+/** A failed call as a thrown Error with words a person can act on. */
+function refuse(outcome: PeerRouteFailure, lacks: string): never {
   if (outcome.notRunning) throw new Error('Tower is not running. Start it with: afx tower start');
   if (outcome.unknownRoute) throw new Error(olderTowerError(lacks));
   throw new Error(outcome.error);
@@ -328,8 +359,12 @@ function listingNote(answer: PeerTowersResponse): string | null {
  * the online hint and what it may message here. It works whatever the switch says, so the
  * owner can see what turning it on will involve.
  */
-export async function peerList(options: PeerPortOption, deps: PeerDeps = defaultDeps(options)): Promise<void> {
+export async function peerList(options: PeerPortOption & PeerJsonOption, deps: PeerDeps = defaultDeps(options)): Promise<void> {
   const answer = answerOf(await deps.client.getPeerTowers(), 'has no peer list');
+  if (options.json) {
+    deps.out.line(JSON.stringify(peerListJson(answer)));
+    return;
+  }
   deps.out.line(answer.remoteMessaging === 'on' ? 'Remote messaging: on' : 'Remote messaging: off — a human turns it on with: afx peer on');
   const lines = towerLines(answer.towers);
   answer.towers.forEach((tower, i) => {
@@ -752,7 +787,7 @@ export async function peerLimits(options: PeerPortOption, deps: PeerDeps = defau
 // afx peer show
 // ===========================================================================
 
-export interface PeerShowOptions extends PeerPortOption {
+export interface PeerShowOptions extends PeerPortOption, PeerJsonOption {
   tower: string;
 }
 
@@ -782,7 +817,12 @@ export function readsLine(tower: string, reads: readonly string[] | null | undef
  * query is never held.
  */
 export async function peerShow(options: PeerShowOptions, deps: PeerDeps = defaultDeps(options)): Promise<void> {
-  const answer = answerOf(await deps.client.getPeerShow(options.tower), 'cannot ask another Tower what runs there');
+  const outcome = await deps.client.getPeerShow(options.tower);
+  if (options.json) {
+    deps.out.line(JSON.stringify(peerShowJson(options.tower, outcome)));
+    return;
+  }
+  const answer = answerOf(outcome, LACKS_SHOW);
   const tower = answer.tower.name;
   if (answer.addresses.length === 0) {
     deps.out.line(`Nothing on ${tower} that this Tower may message now.`);
@@ -793,6 +833,124 @@ export async function peerShow(options: PeerShowOptions, deps: PeerDeps = defaul
     deps.out.info(`${tower} trimmed its answer to fit the 65 536-byte limit: some addresses there are not shown.`);
   }
   deps.out.line(readsLine(tower, answer.reads));
+}
+
+const LACKS_SHOW = 'cannot ask another Tower what runs there';
+
+// ===========================================================================
+// afx peer list --json, afx peer show --json (Issue #2263)
+// ===========================================================================
+
+/**
+ * This Tower's own state that refuses every send to another Tower, as its sender checks it, in the
+ * contract's order; `null` when none does.
+ */
+function ownRefusal(answer: PeerTowersResponse): PeerSenderCheck | null {
+  if (answer.remoteMessaging !== 'on') return 'remote-off';
+  if (answer.listing.problem === 'not-connected') return 'not-connected';
+  if (answer.listing.problem === 'not-registered') return 'not-registered';
+  if (answer.relay.state === 'none' || answer.listing.problem === 'no-relay') return 'no-relay';
+  return null;
+}
+
+const UNKNOWN_REACH: PeerArchitectsReach = { reach: 'unknown', reason: null, by: null };
+
+/**
+ * `afx peer list --json`: Tower's answer as it gave it, a field an older Tower leaves out as `null`,
+ * and for each Tower whether this one can reach its architects. The list never says `yes`: that
+ * Tower's grants are known only by asking it.
+ */
+export function peerListJson(answer: PeerTowersResponse): PeerListJson {
+  const own = ownRefusal(answer);
+  return {
+    ...answer,
+    clockSkewSince: answer.clockSkewSince ?? null,
+    coordinatorReminder: answer.coordinatorReminder ?? null,
+    towers: answer.towers.map((tower) => ({
+      ...tower,
+      mayRead: tower.mayRead ?? null,
+      coordinator: tower.coordinator ?? null,
+      asCoordinator: tower.asCoordinator ?? null,
+      marks: tower.marks ?? null,
+      architects:
+        own !== null
+          ? { reach: 'no', reason: own, by: 'this-tower' }
+          : tower.remoteMessaging === 'off'
+            ? { reach: 'no', reason: 'remote-off', by: 'peer' }
+            : UNKNOWN_REACH,
+    })),
+  };
+}
+
+/**
+ * The refusals of a query that may pass by themselves: an offline Tower, a cloud or Tower that did
+ * not answer or failed, a limit, an answer that did not verify. They leave the answer `unknown`;
+ * every other refusal is `no`.
+ */
+const PASSING_REFUSALS: ReadonlySet<string> = new Set([
+  'tower-offline',
+  'no-answer',
+  'cloud-error',
+  'tower-error',
+  'cloud-unreachable',
+  'rate-limited',
+  'busy',
+  'registration-changed',
+  'invalid-answer',
+  'not-verified',
+]);
+
+function refusalReach(refusal: RemoteSendRefusal): PeerArchitectsReach {
+  return { reach: PASSING_REFUSALS.has(refusal.reason) ? 'unknown' : 'no', reason: refusal.reason, by: refusal.refusedBy };
+}
+
+/** Whether a shown address (`afx://<tower>/<workspace>:architect[:<name>]`) names an architect. */
+function namesAnArchitect(address: string): boolean {
+  const parsed = parseAddress(address);
+  return parsed.ok && parsed.address.kind === 'architect';
+}
+
+/** `yes` when an address names an architect; `no` when none does in a whole list; `unknown` in a trimmed one. */
+function shownReach(addresses: readonly PeerShowAddressJson[], truncated: boolean): PeerArchitectsReach {
+  if (addresses.some((a) => a.architect)) return { reach: 'yes', reason: null, by: null };
+  if (truncated) return UNKNOWN_REACH;
+  return { reach: 'no', reason: 'no-grant', by: 'peer' };
+}
+
+/**
+ * `afx peer show --json`: that Tower's answer, or its refusal, which is an answer about reach too and
+ * is thrown as a {@link PeerJsonRefusal}. Anything else, a refusal without its code included, is
+ * thrown as words, and printed as `{ "error": … }`.
+ */
+export function peerShowJson(asked: string, outcome: PeerRouteResult<PeerShowResponse>): PeerShowJson {
+  if (outcome.ok) {
+    const answer = outcome.result;
+    const addresses = answer.addresses.map((a) => ({ ...a, architect: namesAnArchitect(a.address) }));
+    return {
+      asked,
+      towerId: answer.tower.towerId,
+      tower: answer.tower.name,
+      answered: true,
+      addresses,
+      truncated: answer.truncated,
+      reads: answer.reads ?? null,
+      architects: shownReach(addresses, answer.truncated),
+      retryAfterSec: null,
+    };
+  }
+  const refusal = outcome.errorCode === REMOTE_REFUSED_ERROR ? outcome.refusal : undefined;
+  if (refusal === undefined) return refuse(outcome, LACKS_SHOW);
+  throw new PeerJsonRefusal(outcome.error, {
+    asked,
+    towerId: null,
+    tower: refusal.peer,
+    answered: false,
+    addresses: null,
+    truncated: null,
+    reads: null,
+    architects: refusalReach(refusal),
+    retryAfterSec: refusal.retryAfterSec,
+  });
 }
 
 // ===========================================================================

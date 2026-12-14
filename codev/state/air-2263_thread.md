@@ -1,0 +1,54 @@
+# air-2263 thread: `--json` on afx send, peer list, peer show, inbox
+
+## 2026-12-13 implement
+
+Brief from main beyond the issue: follow the existing `--json` conventions, reuse the reason codes
+Tower already stores and list them in one typed place, no live Tower or agent, peers only with
+fakes, no downloads, heavy runs only under a 1-minute load of 30, stop at the pr gate.
+
+Conventions followed (read from `afx workspace list --json`, `afx whoami --json`, `afx status
+--json`, `afx machine --json`): one JSON line on stdout, `{ "error": … }` with exit 1 via
+`process.exitCode` (whoami's way, so a pipe on macOS is not cut short), Tower's own wire objects
+passed through where a command already prints one, epoch-ms times as the wire gives them.
+
+Decisions:
+- One typed place: `packages/types/src/afx-json.ts` holds the JSON shapes and every reason code
+  (send refusal codes, unverified causes, this Tower's sender checks, the remote reasons). The
+  sender's `SENDER_CHECK_ORDER` now points at the shared list instead of keeping a copy.
+- `afx send --json` outcomes: the issue's five plus `scheduled` (`--delay` exists, and the CLI
+  already names it). `failed` is split into `refused` (Tower answered with a code) and `unknown`
+  (no answer to read). A message stored on a fault (`REMOTE_HELD_ON_FAULT`) is `held` in the JSON,
+  but its exit stays 1, as without `--json`.
+- "Can this sender reach that Tower's architects" is read as this Tower (S, in the contract's
+  words). `peer list` never says yes: the far side's grants are known only by asking it.
+  `peer show` says yes when an answered address names an architect.
+- A refused `peer show` is printed as an answer (`answered: false`, reach no/unknown with the
+  code), exit 1. A refusal without its code, or an older Tower, is `{ "error": … }`.
+- `inbox --json` against a Tower without the outbox route is `{ "error": … }`: half a list is no
+  answer, per the issue's rule.
+- Two small SDK changes: a refused `getPeerShow` keeps Tower's refusal fields, and a send held on
+  a fault keeps its message id and Tower.
+
+Setup: worktree had no `node_modules`; `pnpm install --offline --frozen-lockfile` (local store
+only, nothing downloaded), then built types, core, sdk and artifact-canvas.
+
+Tests: `afx-json-2263.test.ts` (54) through the real CLI against a fake Tower client; neighbouring
+send/peer/inbox suites 721 passed; sdk send/client suites 89 passed.
+
+Real path (built `afx` from this branch, a scratch Tower on its own port with `CODEV_AGENT_FARM_DIR`
+and `SHELLPER_SOCKET_DIR` in scratch folders, `CODEV_TOWER_MACHINE_MANAGER=off`, architects as
+`bash`, no cloud config, no IDE; a throwaway workspace): `send architect --json` held
+`no-live-pty` with its id, exit 0 (3 with `--exit-code`); `send spir-99` refused `NOT_FOUND`,
+exit 1; `send afx://studio/codev:architect` refused `remote-off` by `this-tower`, exit 1; `send
+--all` `{"results":[]}` with the notice on stderr; `inbox --json` listed both held messages with
+`peerPaused: "remote-off"`; `peer list --json` switch off, `not-connected`, no towers; `peer show
+studio --json` `answered:false`, reach no/remote-off/this-tower, exit 1, the words on stderr; a
+send with no message `{"error"}` exit 1. Each printed exactly one stdout line; without `--json`
+the printed lines are unchanged. Found there and fixed: `afx send --json` put `outcome` and
+`reason` last (spread order); now in the documented order, pinned by the test.
+
+Checks before commit: `npm run build` (codev) exit 0; `tsc --noEmit` exit 0; full codev unit suite
+(`npm test -- --exclude='**/e2e/**'`) 709 files / 16866 tests passed, none failed. Two more tests
+added after the real-path run (`--delay` error, `--all` recipient whose send threw → `unknown`,
+retired Machine Manager variable → `{error}`): 57 in the file. Scratch Tower stopped and its
+folders removed; nothing runs from them.
