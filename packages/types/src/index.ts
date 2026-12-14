@@ -346,6 +346,8 @@ export {
   type DecisionThread,
   type DecisionsThreadResponse,
   DECISIONS_API,
+  REQUEST_ID_PREFIX,
+  isRequestId,
   type SetWorkspaceAddressNameRequest,
   type SetWorkspaceAddressNameResponse,
   type AddressBookAgent,

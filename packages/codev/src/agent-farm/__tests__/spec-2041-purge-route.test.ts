@@ -16,7 +16,7 @@
 import { describe, it, expect } from 'vitest';
 import Database from 'better-sqlite3';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
-import { recordQuestion } from '../db/attention-thread.js';
+import { recordRequest, recordRequestDone } from '../db/attention-thread.js';
 import { enqueue, markDelivered } from '../db/mailbox.js';
 import { getOutbox, insertOutbox, putGrant, listGrants, resolveOutbox } from '../peer/store.js';
 import { heldOutboxForWorkspace } from '../peer/surfaces.js';
@@ -46,7 +46,10 @@ function seedWorkspace(db: Database.Database, workspacePath: string): void {
   );
   db.prepare("INSERT INTO cron_tasks (id, workspace_path, task_name) VALUES (?, ?, 'nightly')").run(`cron-${workspacePath}`, workspacePath);
   // Spec 2209: the questions on its Attention items, and their answers, go with the others.
-  recordQuestion(db, { workspacePath, itemId: 'main-1', to: 'main', text: 'Why?', requestId: 'press-1' }, () => {}, T0);
+  // A request the owner sent and ended (Spec 2269): one thread entry and one ended request.
+  const request = recordRequest(db, { workspacePath, to: 'main', text: 'Why?', requestId: 'press-1' }, () => {}, { now: T0 });
+  if (!request.recorded) throw new Error('unreachable');
+  recordRequestDone(db, workspacePath, request.id, T0);
   // Spec 2104: an imported workspace's record goes with the others.
   insertWorkspaceImport(db, {
     workspacePath,
@@ -136,7 +139,9 @@ function count(db: Database.Database, table: string, workspacePath: string): num
   return (db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE workspace_path = ?`).get(workspacePath) as { n: number }).n;
 }
 
-const RECORD_TABLES = ['known_workspaces', 'architect', 'builders', 'file_tabs', 'cron_tasks', 'workspace_imports', 'attention_thread'];
+const RECORD_TABLES = [
+  'known_workspaces', 'architect', 'builders', 'file_tabs', 'cron_tasks', 'workspace_imports', 'attention_thread', 'attention_request_done',
+];
 
 function expectUntouched(db: Database.Database, workspacePath: string): void {
   for (const table of RECORD_TABLES) expect(count(db, table, workspacePath), table).toBe(1);
@@ -255,6 +260,7 @@ describe('Spec 2041 — the purge route, once the directory is gone and nothing 
           cronTasks: 1,
           importRecords: 1,
           threadEntries: 1,
+          requestsEnded: 1,
           peerGrants: 1,
           heldMailDismissed: 2,
           cancelled: { peerMessages: 0, delayedSends: 0, peerMessagesInFlight: [] },

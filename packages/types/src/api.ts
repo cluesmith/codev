@@ -827,6 +827,19 @@ export interface TeamApiResponse {
 export const DECISIONS_API = 1;
 
 /**
+ * Spec 2269: how every request id begins. Tower makes a request's id (`request.` and 8 hex
+ * characters); a dot is never in an architect's name, so no `<architect>-<n>` item id takes it, and
+ * the lint refuses it in the decisions file. The views keep a copy of the literal, held to this one by
+ * a test, since they import this package as types only.
+ */
+export const REQUEST_ID_PREFIX = 'request.';
+
+/** Spec 2269: whether an Attention id is a request's: one that begins {@link REQUEST_ID_PREFIX}. */
+export function isRequestId(id: string): boolean {
+  return id.startsWith(REQUEST_ID_PREFIX);
+}
+
+/**
  * A heading timestamp, resolved to an instant only from the zone written in it or, failing
  * that, the file's `_Zone: …_` line.
  */

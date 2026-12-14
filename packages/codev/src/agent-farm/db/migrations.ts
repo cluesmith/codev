@@ -25,6 +25,7 @@ import { existsSync, readdirSync, renameSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
+  ATTENTION_REQUEST_DONE_SCHEMA,
   ATTENTION_THREAD_SCHEMA,
   MAILBOX_COLUMNS,
   MAILBOX_INDEXES,
@@ -40,7 +41,7 @@ import {
 } from './schema.js';
 
 /** Current migration version — bump when adding new migrations. */
-export const GLOBAL_CURRENT_VERSION = 31;
+export const GLOBAL_CURRENT_VERSION = 32;
 
 /**
  * The migration that gives an architect row its launch record (Spec 2178). A Tower whose
@@ -870,6 +871,19 @@ export function runGlobalMigrations(
       db.prepare('INSERT INTO _migrations (version) VALUES (31)').run();
     })();
     log('[info] terminal_sessions may hold a shell on the machine (Spec 2225)');
+  }
+
+  // Migration v32: the requests the owner ended on the Attention page (Spec 2269). One new table from
+  // ATTENTION_REQUEST_DONE_SCHEMA, the same text GLOBAL_SCHEMA embeds; no other table is touched. A
+  // request's own rows are ordinary `attention_thread` rows, so that table does not change. One
+  // transaction: a failure leaves neither the table nor the marker.
+  const v32 = db.prepare('SELECT version FROM _migrations WHERE version = 32').get();
+  if (!v32) {
+    db.transaction(() => {
+      db.exec(ATTENTION_REQUEST_DONE_SCHEMA);
+      db.prepare('INSERT INTO _migrations (version) VALUES (32)').run();
+    })();
+    log('[info] Added the attention_request_done table (Spec 2269)');
   }
 }
 

@@ -86,6 +86,11 @@ export interface PurgeCounts {
    * older than them.
    */
   threadEntries?: number;
+  /**
+   * The requests the owner ended on the workspace's Attention page (Spec 2269 `attention_request_done`);
+   * the requests' own entries are counted in `threadEntries`. Absent from a Tower older than requests.
+   */
+  requestsEnded?: number;
 }
 
 /** The unsent mail the purge cancelled. */

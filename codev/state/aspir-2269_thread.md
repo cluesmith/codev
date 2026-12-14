@@ -61,3 +61,24 @@
   requests patch, not patchedReport. The request-id predicate is in codev-types, with a literal copy
   in the views held to it by a test. The counts take a normalized key. Phase 2 is split, giving
   seven phases. The offline e2e also checks delivery once main is back.
+
+## Implement: Phase 1, request storage (2026-12-14)
+
+- The request-id predicate (`REQUEST_ID_PREFIX`, `isRequestId`) is a runtime export of codev-types,
+  beside `DECISIONS_API`.
+- New table `attention_request_done` via migration v32. The four tests that pinned v31 as the newest
+  step now say v32 follows.
+- `recordQuestion`'s insert became a shared `insertQuestion`. `recordRequest`, `recordRequestReply`,
+  `recordRequestDone` (returns `owed`, decided in its own transaction), `readRequests` and
+  `waitingRequestCount` sit beside it. `recordAnswer` now runs in an immediate transaction. For a
+  request id it refuses `request-unknown` or `request-done`.
+- Workspace removal counts `requestsEnded`. Canonicalization moves Done rows with UPDATE OR IGNORE
+  and reports a duplicate.
+- The worktree had no node_modules. I installed from the local pnpm store with `--offline`, so
+  nothing was downloaded.
+- Seven more tests pinned v31 as the newest migration (v22, v23, v25, v26, v28, v30, v31, the peer
+  chain, the send-identity source check). All now name v32.
+- Flaky, pre-existing: `servers/conversation/__tests__/record-reader.test.ts` ("a very long line >
+  reads the same entries both ways…" hit its 5 s timeout, plus "following the tail > agrees with one
+  read…"). It failed once in the full suite at load 32 and passed alone on re-run. This work does not
+  touch conversation code.

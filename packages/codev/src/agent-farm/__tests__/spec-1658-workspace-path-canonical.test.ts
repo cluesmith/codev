@@ -525,6 +525,21 @@ describe('canonicalizeWorkspacePathRows (boot, Windows)', () => {
     });
   });
 
+  it('moves the requests the owner ended, and drops one ended under both spellings (Spec 2269)', () => {
+    const done = db.prepare('INSERT INTO attention_request_done (workspace_path, item_id, at) VALUES (?, ?, ?)');
+    done.run(UPPER, 'request.0000000a', 1);
+    done.run(LOWER, 'request.0000000a', 2);
+    done.run(LOWER, 'request.0000000b', 3);
+
+    const report = canonicalizeWorkspacePathRows(db, opts);
+
+    expect(report.dropped).toEqual([{ table: 'attention_request_done', key: `${LOWER} request.0000000a` }]);
+    expect(rows('SELECT workspace_path, item_id, at FROM attention_request_done ORDER BY item_id')).toEqual([
+      { workspace_path: UPPER, item_id: 'request.0000000a', at: 1 },
+      { workspace_path: UPPER, item_id: 'request.0000000b', at: 3 },
+    ]);
+  });
+
   it('rewrites builder worktree paths to their canonical spelling', () => {
     addBuilder(UPPER, 'builder-air-142', 'c:\\repos\\app\\.builders\\air-142');
     const report = canonicalizeWorkspacePathRows(db, opts);
