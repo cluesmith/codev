@@ -11,25 +11,25 @@ plan_phases:
     status: complete
   - id: explain_route
     title: The route and the stream's flag
-    status: in_progress
+    status: complete
   - id: page_control
     title: The Explain button on the page
-    status: pending
+    status: in_progress
   - id: real_towers_and_docs
     title: Real-Tower proof, documentation and screenshots
     status: pending
-current_plan_phase: explain_route
+current_plan_phase: page_control
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T13:26:18.333Z'
-updated_at: '2026-12-14T17:06:24.110Z'
+updated_at: '2026-12-14T17:06:32.114Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-14T13:49:57.990Z'
@@ -40,3 +40,5 @@ context_refreshes:
   - boundary: plan-phase:explain_route
     offered_at: '2026-12-14T16:33:37.204Z'
     acknowledged_at: '2026-12-14T16:34:41.245Z'
+  - boundary: plan-phase:page_control
+    offered_at: '2026-12-14T17:06:31.701Z'
