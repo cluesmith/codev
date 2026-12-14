@@ -1036,6 +1036,10 @@ const MENUS_OPENED = ['/resume', '/permissions', '/mcp', '/agents', '/hooks', '/
 /** The only panel that may have a second Esc, and only as `secondEscCloses` says (the architect's rule, #2290). */
 const TWO_ESCS = '/config';
 
+for (const name of MENUS_OPENED) {
+  if (!CLAUDE_MENU_COMMANDS.includes(name)) throw new Error(`MENUS_OPENED names ${name}, which is not in CLAUDE_MENU_COMMANDS`);
+}
+
 /**
  * Words of a screen this check must never answer, even with Esc: a limit reached, extra usage or credits,
  * the sign-in, the account, an update. Seen after a menu command, the run stops with no key sent. They are

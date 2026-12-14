@@ -161,6 +161,8 @@ export function readBox(session: BoxSession, now: number): BoxReading {
   const panel = panelOn(lines);
   let reading: SettledBox;
   if (verdict.clean) {
+    // Not asked of `panel`: an empty box is the render gate's word, the one mail is delivered on, and no
+    // recorded panel gives it.
     const working = isLocated(located) && workingAround(lines, located.markerRow, located.endRow);
     reading = { settled: true, box: 'empty', working };
   } else if (isRecognisedScreen(verdict.detail)) {

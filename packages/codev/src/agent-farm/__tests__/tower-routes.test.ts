@@ -3638,7 +3638,7 @@ describe('tower-routes', () => {
 
     // Issue #2290: the Enter after the ESC goes only onto an input box seen after it.
     describe('the Enter after an ESC (Issue #2290)', () => {
-      async function interrupted(screen: string, cols: number, rows: number, options: Record<string, unknown> = {}, command = 'claude') {
+      async function interrupted(screen: string, cols: number, rows: number, options: Record<string, unknown> = {}, command = 'claude', onEsc?: (write: (data: string) => boolean, written: string[]) => void) {
         const gateScreen = new SessionScreen(cols, rows);
         gateScreen.feed(fs.readFileSync(path.join(import.meta.dirname, 'fixtures', screen), 'utf8'));
         await gateScreen.read();
@@ -3646,7 +3646,13 @@ describe('tower-routes', () => {
         const session = {
           id: 'term-2290', pid: 1234, status: 'running' as const, writable: true, isUserIdle: () => true, composing: false,
           command, launchArgs: [] as string[], cwd: '/tmp/ws', gateScreen, lastDataAt: 0, lastInputAt: 0, inputSeq: 0,
-          write(data: string) { written.push(data); session.lastInputAt = Date.now(); session.inputSeq += data.length; return true; },
+          write(data: string) {
+            written.push(data);
+            session.lastInputAt = Date.now();
+            session.inputSeq += data.length;
+            if (data === '\x1b') onEsc?.(session.write, written);
+            return true;
+          },
         };
         mockParseJsonBody.mockResolvedValue({ to: '2290', message: '\x1b', workspace: '/tmp/ws', options: { escape: true, ...options } });
         mockResolveTarget.mockReturnValue({ terminalId: 'term-2290', workspacePath: '/tmp/ws', agent: 'builder-bugfix-2290' });
@@ -3669,6 +3675,29 @@ describe('tower-routes', () => {
         const { written, parsed } = await interrupted(PANEL, 110, 40, options);
         expect(written).toEqual(['\x1b']);
         expect(parsed).toMatchObject({ ok: true, enterSent: false });
+      });
+
+      it('a draft another writer, queued behind the ESC, puts in the box before the Enter: not sent for them', async () => {
+        const { written, parsed } = await interrupted('gate/claude-idle.clean.txt', 110, 32, {}, 'claude', write => {
+          void submitToSession('term-2290', () => { write('a draft'); return 0; });
+        });
+        expect(written).toEqual(['\x1b', 'a draft']);
+        expect(parsed).toMatchObject({ ok: true, enterSent: false });
+      });
+
+      it('a mail delivery trying at every turn: never between the ESC and its Enter', async () => {
+        let delivered: Promise<void> | undefined;
+        const { written } = await interrupted('gate/claude-idle.clean.txt', 110, 32, {}, 'claude', (_write, writes) => {
+          delivered = (async () => {
+            // Every step the route takes is a chance for it: no timer in between, then one at a time.
+            for (let i = 0; i < 2_000; i += 1) {
+              if (await trySubmitToSession('term-2290', () => { writes.push('mail'); return 0; })) return;
+              if (i > 100) await new Promise(resolve => setTimeout(resolve, 5));
+            }
+          })();
+        });
+        await delivered;
+        expect(written).toEqual(['\x1b', '\r', 'mail']);
       });
 
       it('an app Tower has no profile for: the ESC alone', async () => {

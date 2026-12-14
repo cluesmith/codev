@@ -12,7 +12,11 @@
  * holding text with the shown cursor in it. An app with no profile has no box Tower can read, and gets
  * no Enter.
  *
- * Nor is it written once anything else was typed after the Esc: the box would hold that person's draft.
+ * Nor is it written once anything else was put in after the Esc, typed or by another writer: the box
+ * would hold that draft. The Esc and this Enter are two holds of the terminal's submit lock, so the second
+ * is queued, and the input counted, in the step that writes the Esc: the lock is never free between them
+ * (a mail delivery, which declines a lock that is taken, stays out), and what a writer already queued
+ * behind the Esc puts in is seen in the count.
  */
 
 import type { PtySession } from '../../terminal/pty-session.js';
@@ -41,9 +45,9 @@ function showsInputBox(session: EnterSession, profile: GateProfile, now: number)
 
 /**
  * Write the Enter that follows an interrupt's Esc, once the screen shows the app's input box: looked
- * for during {@link BOX_LOOK_MS} under the terminal's submit lock. Called right after the Esc. False
- * when none was seen, something else was typed, the lock was not free in {@link LINE_LOCK_WAIT_MS}, or
- * the terminal took no bytes: no Enter was written.
+ * for during {@link BOX_LOOK_MS} under the terminal's submit lock. Call it in the step that writes the Esc,
+ * while that holds the lock. False when none was seen, something else was put in, the lock was not free in
+ * {@link LINE_LOCK_WAIT_MS}, or the terminal took no bytes: no Enter was written.
  */
 export async function enterAfterEscape(
   terminalId: string,
@@ -52,11 +56,11 @@ export async function enterAfterEscape(
   clock: BoxClock = realBoxClock,
 ): Promise<boolean> {
   if (profile === null) return false;
-  const typed = session.inputSeq;
+  const inputAfterEsc = session.inputSeq;
   const held = await holdSessionToRead(terminalId, 'operator', async () => {
     const until = clock.now() + BOX_LOOK_MS;
     for (;;) {
-      if (session.inputSeq !== typed) return false;
+      if (session.inputSeq !== inputAfterEsc) return false;
       if (showsInputBox(session, profile, clock.now())) return session.write('\r');
       const left = until - clock.now();
       if (left <= 0) return false;

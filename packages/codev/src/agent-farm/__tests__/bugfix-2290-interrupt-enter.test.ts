@@ -138,6 +138,16 @@ describe('when it goes', () => {
     expect(writes).toEqual([]);
   });
 
+  it('a writer already queued behind the Esc puts a draft in the box: none', async () => {
+    const { session, writes, clock } = await showing(CLAUDE_DRAFT, 110, 32);
+    let entered: Promise<boolean> | undefined;
+    const esc = submitToSession('t', () => { entered = enterAfterEscape('t', session, CLAUDE_PROFILE, clock); return 0; });
+    void submitToSession('t', () => { session.inputSeq += 1; return 0; });
+    await esc;
+    expect(await entered).toBe(false);
+    expect(writes).toEqual([]);
+  });
+
   it('a terminal that takes no bytes: said, not assumed written', async () => {
     const { session, clock } = await showing(recorded('gate/claude-idle.clean.txt'), 110, 32);
     expect(await enterAfterEscape('t', { ...session, write: () => false }, CLAUDE_PROFILE, clock)).toBe(false);
