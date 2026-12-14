@@ -1912,7 +1912,6 @@ test.describe('Issue #2268 — a folded thread and a pending question, from fixe
     await page.route('**/api/decisions', (route) => route.fulfill({
       json: { ok: true, document: { path: DECISIONS_FILE, version: 'v1', items: foldedThreadItems(), ruledMarkdown: '', problems: [] } },
     }));
-    await serveFixture(page, context, { agents: agentsFixture(), decisions: { generatedAt: new Date().toISOString(), workspaces: [decisionsWorkspace('codev', foldedThreadItems())] } });
     for (const [width, height] of SIZES) {
       await page.setViewportSize({ width, height });
       await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -1933,6 +1932,15 @@ test.describe('Issue #2268 — a folded thread and a pending question, from fixe
       await expect(state.locator('[aria-hidden="true"]')).toHaveText(/^\w+…$/);
       await expect(state.locator('.decisions-visually-hidden')).toHaveText("Waiting for web's answer");
       expect(await state.locator('.decisions-pending-dots').evaluate((el) => getComputedStyle(el).animationName)).toBe('decisions-pending-dots');
+      // The animation itself, held at each of its three steps: one dot, two, three.
+      for (const [dots, at] of [[1, 0], [2, 400], [3, 800]] as const) {
+        await state.locator('.decisions-pending-dots').evaluate((el, ms) => {
+          const [animation] = el.getAnimations();
+          animation.pause();
+          animation.currentTime = ms;
+        }, at);
+        await state.screenshot({ path: path.join(folder!, `issue-2268-${width}-dots-${dots}.png`) });
+      }
       // Still dots, for the picture: all three drawn, as a person who asked for reduced motion sees them.
       await page.emulateMedia({ reducedMotion: 'reduce' });
       expect(await state.locator('.decisions-pending-dots').evaluate((el) => getComputedStyle(el).animationName)).toBe('none');
@@ -1942,13 +1950,25 @@ test.describe('Issue #2268 — a folded thread and a pending question, from fixe
         return copy.textContent;
       })).toMatch(PENDING);
       await waiting.screenshot({ path: path.join(folder!, `issue-2268-${width}-pending.png`) });
+    }
 
+    // The Tower page's list, from the fixed report; after the tab, whose page the fixture stands in for.
+    await serveFixture(page, context, { agents: agentsFixture(), decisions: { generatedAt: new Date().toISOString(), workspaces: [decisionsWorkspace('codev', foldedThreadItems())] } });
+    for (const [width, height] of SIZES) {
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
       await openTower(page);
       await showMachineViewTab(page, 'Attention');
       const row = decisionRow(page, 'codev › web-5');
       await expect(row.locator('.decisions-pending [aria-hidden="true"]')).toHaveText(/^\w+…$/, { timeout: 15_000 });
       await expect(row.locator('.decisions-pending .decisions-visually-hidden')).toHaveText('asked, waiting for web');
       await decisionsSection(page).screenshot({ path: path.join(folder!, `issue-2268-${width}-attention-rows.png`) });
+      // Opened, the row's card folds its thread as the tab does.
+      const long = decisionRow(page, 'codev › web-4');
+      await long.getByRole('button', { name: 'Show codev › web-4' }).click();
+      await expect(long.getByRole('button', { name: '7 earlier questions and answers' })).toHaveAttribute('aria-expanded', 'false');
+      await expect(threadEntries(long)).toHaveCount(2);
+      await long.screenshot({ path: path.join(folder!, `issue-2268-${width}-attention-card.png`) });
     }
   });
 });

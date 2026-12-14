@@ -26,3 +26,23 @@ exchanges folded behind one line; a question with its architect shows a collabor
   visually hidden span; the drawn word is `aria-hidden`.
 - The browser suite's superseded test (decisions-tab) now opens the fold line before checking the
   replaced answer.
+
+## 2026-12-13 — PR 2273, CMAP, browser check
+
+- PR 2273 opened. CMAP: codex REQUEST_CHANGES (no code findings: screenshots and the CI link were
+  missing); claude REQUEST_CHANGES with one real bug: `decisions-tab.test.ts`'s superseded test
+  expected 4 entries once both questions were answered, where the first exchange now folds (2).
+  Fixed; that test now also checks the thread stays open as the replacing answer arrives.
+- Taken from claude's notes: the dots cycle one, two, three (no blank phase); the drawn word has
+  the old words as its title. Left as designed: one fold line at the top.
+- Browser check on a trial Tower (the machine-manager Playwright config: own ports, scratch
+  agent-farm, socket and home dirs, stub Machine Manager and architects), fixed reports, through a
+  new screenshot test gated on `CODEV_2268_SCREENSHOTS`. Phone 390 first, then desktop 1440:
+  folded, opened, pending, the animation held at each step, the Tower page's rows and card.
+  Screenshots in `codev/reviews/air-2268/`.
+- The screenshots found two things the unit tests could not: the "▸" at the line's 11px read as a
+  bullet (now drawn at 1.4em), and a slanted "…" cut at a third showed a sliver of the next dot in
+  the italic line, half dots in monospace (the dots are now upright: clean in four font families).
+- `serveFixture` stands in for every `/workspace/` page, so the tab shots come before it.
+- `apps/web`'s suite under Node 26 fails 22 files (Node's own localStorage shadows jsdom's; no
+  canvas in jsdom); with `NODE_OPTIONS=--no-experimental-webstorage` all 111 pass. Not this change.

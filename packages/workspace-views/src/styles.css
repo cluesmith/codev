@@ -909,9 +909,12 @@ a.attention-row {
   color: var(--codev-wv-fg, #e0e0e0);
 }
 
+/* The small triangle at the line's size reads as a bullet: drawn larger, without raising the line. */
 .decisions-thread-fold-mark {
   display: inline-block;
   width: 1em;
+  font-size: 1.4em;
+  line-height: 1;
 }
 
 .decisions-thread-entry + .decisions-thread-entry {
@@ -956,6 +959,8 @@ a.attention-row {
    one "…", uncovered a third at a time, so the line keeps its width; with reduced motion, it is still. */
 .decisions-pending-dots {
   display: inline-block;
+  /* Upright inside the italic line: a slanted "…" cut at a third shows a sliver of the next dot. */
+  font-style: normal;
   animation: decisions-pending-dots 1.2s step-end infinite;
 }
 
