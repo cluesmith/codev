@@ -60,3 +60,10 @@ process started with SIGHUP ignored still exits on one, so there was nothing to 
 The dashboard suite passed and every PR check is green, the new leftovers step among them. Windows: this
 PR's tests pass; the unit job is red with the same 8 failures as main (#2298). With those linked, Codex
 approved on its second review. At the `pr` gate.
+
+## Main merged in, with #2307 and #2308
+
+#2308 (the forge reads, #2304) also put the Codex role file and the Hermes prompt in consult's private
+folder, so both changes met in three places of `consult/index.ts`. This branch's version stays in each, and
+the copy of `consultSandboxDir()` that #2308 moved is gone: with it, nothing would remove the folder. The
+tests of both changes pass on the merged tree. The forge finding above is what #2308 fixed.
