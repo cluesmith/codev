@@ -1,7 +1,7 @@
 id: '2281'
 title: terminal-on-a-touch-device-rem
 protocol: air
-phase: implement
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-14T06:40:25.345Z'
-updated_at: '2026-12-14T06:40:25.652Z'
+updated_at: '2026-12-14T07:03:58.306Z'
