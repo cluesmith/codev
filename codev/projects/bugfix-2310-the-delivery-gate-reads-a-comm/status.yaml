@@ -1,7 +1,7 @@
 id: bugfix-2310
 title: the-delivery-gate-reads-a-comm
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-14T18:45:39.682Z'
-updated_at: '2026-12-14T23:11:01.323Z'
+updated_at: '2026-12-14T23:11:05.803Z'
 pr_history:
   - phase: pr
     pr_number: 2317
