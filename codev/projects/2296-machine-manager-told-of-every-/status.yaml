@@ -48,7 +48,7 @@ build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T13:58:49.739Z'
-updated_at: '2026-12-14T19:22:49.084Z'
+updated_at: '2026-12-14T19:24:16.830Z'
 context_refreshes:
   - boundary: enter:plan
     offered_at: '2026-12-14T14:27:39.850Z'
@@ -64,3 +64,4 @@ context_refreshes:
     acknowledged_at: '2026-12-14T18:13:05.234Z'
   - boundary: plan-phase:notify_command
     offered_at: '2026-12-14T19:22:48.845Z'
+    acknowledged_at: '2026-12-14T19:24:16.529Z'
