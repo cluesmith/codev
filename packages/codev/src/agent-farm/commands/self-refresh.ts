@@ -37,7 +37,7 @@
  *   in the sequence could fail once the context is already gone.
  */
 
-import { existsSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { TowerClient } from '../lib/tower-client.js';
@@ -50,7 +50,7 @@ import { fetchIssue as fetchForgeIssue } from '../../lib/github.js';
 import { loadForgeConfig } from '../../lib/forge.js';
 import { buildPromptFromTemplate, buildResumeNotice } from './spawn-roles.js';
 import { detectWorkspaceRoot, detectCurrentBuilderId } from './send.js';
-import { buildContextFsPort, resolveBuilderContext } from './reset/context.js';
+import { buildContextFsPort, HarnessCannotResetError, resolveBuilderContext } from './reset/context.js';
 import {
   DEFAULT_REENTRY_DELAY_SECONDS,
   MIN_ALLOWED_CHALLENGE_MAX_AGE_MS,
@@ -287,16 +287,25 @@ export async function selfRefresh(options: SelfRefreshOptions): Promise<void> {
     return;
   }
 
-  const context = resolveBuilderContext({
-    fs: buildContextFsPort(),
-    builderId: builder.id,
-    worktree: builder.worktree,
-    branch: builder.branch,
-    issueNumber: builder.issueNumber === undefined ? undefined : String(builder.issueNumber),
-    taskText: builder.taskText,
-    modeOverride: options.mode,
-    customHarnesses: userConfig?.harness as Record<string, CustomHarnessConfig> | undefined,
-  });
+  let context: ReturnType<typeof resolveBuilderContext>;
+  try {
+    context = resolveBuilderContext({
+      fs: buildContextFsPort(),
+      builderId: builder.id,
+      worktree: builder.worktree,
+      branch: builder.branch,
+      issueNumber: builder.issueNumber === undefined ? undefined : String(builder.issueNumber),
+      taskText: builder.taskText,
+      modeOverride: options.mode,
+      customHarnesses: userConfig?.harness as Record<string, CustomHarnessConfig> | undefined,
+    });
+  } catch (err) {
+    if (err instanceof HarnessCannotResetError) {
+      fatal(harnessCannotRefreshMessage(err, options.boundary));
+      return;
+    }
+    throw err;
+  }
 
   const result = await runSelfRefresh({
     fs,
@@ -333,16 +342,12 @@ export async function selfRefresh(options: SelfRefreshOptions): Promise<void> {
     // challenge rewrite — that is a pre-clear write and a safety-critical one
     // (it is what makes the challenge single-use), not housekeeping. Omitting it
     // would tell a reader the rehearsal covers every mutation when it does not.
-    //
-    // "ATTEMPT TO DELETE" rather than "DELETE": the deletion is best-effort and
-    // its failure is deliberately swallowed, because the challenge is already
-    // neutralised by the rewrite. Promising a deletion that may not happen is
-    // the kind of small inaccuracy that costs someone an hour later.
+    // The consumed challenge is then left in place as porch's receipt (#1758),
+    // so there is no deletion to list.
     logger.info(`WOULD WRITE             ${result.reorientPath}`);
     logger.info(`WOULD SEND              delayed re-entry (+${delaySeconds ?? DEFAULT_REENTRY_DELAY_SECONDS}s)`);
-    logger.info('WOULD REWRITE           the challenge as consumed');
+    logger.info('WOULD REWRITE           the challenge as consumed (porch reads it as the receipt)');
     logger.info('WOULD SEND              /clear as raw input to this terminal');
-    logger.info('WOULD ATTEMPT TO DELETE the challenge');
     console.log('');
     logger.info('--- inline re-entry (what would arrive after the clear) ---');
     console.log(result.payload?.inline ?? '');
@@ -358,6 +363,32 @@ export async function selfRefresh(options: SelfRefreshOptions): Promise<void> {
     process.exitCode = 1;
     return;
   }
+}
+
+// ============================================================================
+// The refusal no retry can fix
+// ============================================================================
+
+/**
+ * What to say when this builder's harness has no in-session clear.
+ *
+ * Porch serves an owed refresh again on every `porch next` until it is done or
+ * skipped (#1758), and this refusal will repeat on every attempt. So at a porch
+ * boundary the message hands over the skip with its reason already written,
+ * rather than leaving the builder to circle. Run from inside the worktree, so
+ * porch finds the project without an id.
+ */
+export function harnessCannotRefreshMessage(err: HarnessCannotResetError, boundary?: string): string {
+  const head =
+    `Harness '${err.harnessName}' has no in-session clear, so this builder cannot refresh ` +
+    'itself. Nothing was cleared; your context is intact.';
+  if (!boundary) return `${head}\n${err.message}`;
+  return [
+    head,
+    `This refresh cannot be done. Record that, so porch stops serving it, then carry on:`,
+    `  porch skip-refresh --reason "harness ${err.harnessName} has no in-session clear"`,
+    '  porch next',
+  ].join('\n');
 }
 
 // ============================================================================
@@ -427,7 +458,6 @@ function buildFsPort(): SelfRefreshFsPort {
       }
     },
     write: (p: string, content: string) => writeFileSync(p, content, 'utf-8'),
-    remove: (p: string) => unlinkSync(p),
   };
 }
 
