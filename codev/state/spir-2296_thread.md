@@ -117,3 +117,7 @@
   it stops, for the close of a connection a reconnect let go a moment before"). It failed alone too, one run in three. The
   builder of #2299 had found the cause and fixed the test, and #2294 carries the same lines. They are taken here as well
   (`e74a06f90`), so that all three branches agree. No limit is longer, and nothing is skipped.
+- **The second run failed on one other test, on its 5-second limit** (`record-reader.test.ts`, "reads the same entries both ways,
+  wherever lines and chunks end"). Alone it takes under 2 seconds and passes. The machine was busy, so the architect's commit for
+  that from PR #2297 is taken (`6f92958d2`): `CODEV_TEST_LOADED_MACHINE=1` gives one run the longer limits Windows already has.
+  The default is unchanged, and CI does not set it.
