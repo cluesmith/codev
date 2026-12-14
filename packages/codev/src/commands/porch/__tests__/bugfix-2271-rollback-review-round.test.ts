@@ -21,13 +21,19 @@ import {
   _computePersistentOutputPath as computePersistentOutputPath,
   _getBuilderProjectState as getBuilderProjectState,
 } from '../../consult/index.js';
+import { latestReviewFileThisPass, reviewRoundsOnFile } from '../review-round.js';
 import type { PorchNextResponse, ProjectState } from '../types.js';
 
 const configRef: { consultation: unknown } = { consultation: { models: ['gemini', 'codex', 'claude'] } };
 
+// autoOpenArtifacts off: `porch gate` would otherwise spawn a real `afx open` on each request, which
+// reaches whatever Tower answers on this machine.
 vi.mock('../../../lib/config.js', async (importOriginal) => {
   const original = await importOriginal<typeof import('../../../lib/config.js')>();
-  return { ...original, loadConfig: () => ({ porch: { consultation: configRef.consultation } }) };
+  return {
+    ...original,
+    loadConfig: () => ({ porch: { consultation: configRef.consultation, autoOpenArtifacts: false } }),
+  };
 });
 vi.mock('../../../lib/github.js', () => ({ fetchIssue: vi.fn().mockResolvedValue(null) }));
 
@@ -310,5 +316,41 @@ describe("consult's own output path numbers the round as porch does (#2271)", ()
     const consultState = getBuilderProjectState(testDir, ID);
     expect(consultState.priorReviewRounds).toBeUndefined();
     expect(path.basename(computePersistentOutputPath(consultState, 'claude'))).toBe(`${ID}-specify-iter1-claude.txt`);
+  });
+});
+
+describe('review-round helpers (#2271)', () => {
+  it('reads the highest round per key from review, rebuttal and context files of this project only', () => {
+    for (const name of [
+      `${ID}-specify-iter1-claude.txt`, `${ID}-specify-iter3-rebuttals.md`, `${ID}-phase_1-iter2-context.md`,
+      `0043-specify-iter9-claude.txt`, 'status.yaml', 'notes.md',
+    ]) fs.writeFileSync(path.join(projectDir, name), 'x');
+    expect(Object.fromEntries(reviewRoundsOnFile(projectDir, ID))).toEqual({ specify: 3, phase_1: 2 });
+  });
+
+  it('holds no rounds for a directory that does not exist', () => {
+    expect(reviewRoundsOnFile(path.join(testDir, 'absent'), ID).size).toBe(0);
+  });
+
+  it('throws for a directory it cannot read, rather than reading it as none', () => {
+    const notADir = path.join(testDir, 'a-file');
+    fs.writeFileSync(notADir, 'x');
+    expect(() => reviewRoundsOnFile(notADir, ID)).toThrow();
+  });
+
+  it("finds a model's latest round of this pass, leaving out rounds before the last rollback", () => {
+    writeRound('specify', 1, APPROVE, ['claude']);
+    writeRound('specify', 2, APPROVE, ['claude']);
+    writeRound('specify', 4, APPROVE, ['codex']);
+    const state = readState(statusPath);
+    expect(latestReviewFileThisPass(projectDir, state, 'claude')).toBe(`${ID}-specify-iter2-claude.txt`);
+    state.prior_review_rounds = { specify: 2 };
+    expect(latestReviewFileThisPass(projectDir, state, 'claude')).toBeNull();
+    expect(latestReviewFileThisPass(projectDir, state, 'codex')).toBe(`${ID}-specify-iter4-codex.txt`);
+  });
+
+  it("consult names the status file when it cannot parse it, instead of numbering from zero", () => {
+    fs.writeFileSync(statusPath, "id: '0042'\ntitle: x\nphase: specify\niteration: 1\nprior_review_rounds: [unclosed\n");
+    expect(() => getBuilderProjectState(testDir, ID)).toThrow(/Could not read .*status\.yaml/);
   });
 });

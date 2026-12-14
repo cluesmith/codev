@@ -401,9 +401,15 @@ function getBuilderProjectState(workspaceRoot: string, projectId?: string): Buil
   const phase = phaseMatch?.[1]?.trim() ?? '';
   const iteration = parseInt(iterationMatch?.[1] ?? '1', 10);
   const projectDir = path.join(projectsDir, dir);
-  // A map, so read with the YAML parser rather than a line pattern.
-  const priorReviewRounds = (yaml.load(content) as { prior_review_rounds?: Record<string, number> } | null)
-    ?.prior_review_rounds;
+  // A map, so read with the YAML parser rather than a line pattern. A file that will not parse is
+  // an error, never "no earlier rounds": that would number the round over the old record.
+  let parsed: { prior_review_rounds?: Record<string, number> } | null;
+  try {
+    parsed = yaml.load(content) as typeof parsed;
+  } catch (err) {
+    throw new Error(`Could not read ${statusPath}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  const priorReviewRounds = parsed?.prior_review_rounds;
 
   return { id, title, currentPlanPhase, phase, iteration, projectDir, ...(priorReviewRounds ? { priorReviewRounds } : {}) };
 }

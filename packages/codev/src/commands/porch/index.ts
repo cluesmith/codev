@@ -87,6 +87,7 @@ import {
 import { gateEnded, gatePrNumber, prStateLine, prStateWords, type PrState } from '../../lib/pr-state.js';
 import { readPrState, readPrStates } from '../../lib/pr-state-read.js';
 import { loadConfig } from '../../lib/config.js';
+import { porchAutoOpenEnabled } from '../../lib/real-io.js';
 import { version } from '../../version.js';
 
 // ============================================================================
@@ -960,7 +961,7 @@ export async function gate(workspaceRoot: string, projectId: string, resolver?: 
     if (fs.existsSync(fullPath)) {
       console.log(`  Artifact: ${artifact}`);
       const config = loadConfig(workspaceRoot);
-      if (config.porch?.autoOpenArtifacts !== false) {
+      if (config.porch?.autoOpenArtifacts !== false && porchAutoOpenEnabled()) {
         console.log('');
         console.log(chalk.cyan('  Opening artifact for human review...'));
         // Use afx open to display in annotation viewer
