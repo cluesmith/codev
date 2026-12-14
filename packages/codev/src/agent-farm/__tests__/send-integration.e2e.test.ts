@@ -369,7 +369,7 @@ describe('send integration (POST /api/send → /ws/messages)', () => {
         from: 'architect',
         workspace: workspaceA,
         fromWorkspace: workspaceA,
-        options: { interrupt: true }, // Spec 1313: explicit-delivery path (see registerTerminal)
+        options: { interrupt: true, force: true }, // explicit-delivery path to an app with no profile (see registerTerminal)
       }),
     });
     expect(sendRes.ok).toBe(true);
@@ -401,7 +401,7 @@ describe('send integration (POST /api/send → /ws/messages)', () => {
         from: 'architect',
         workspace: workspaceA,
         fromWorkspace: workspaceA,
-        options: { interrupt: true }, // Spec 1313: explicit-delivery path (see registerTerminal)
+        options: { interrupt: true, force: true }, // explicit-delivery path to an app with no profile (see registerTerminal)
       }),
     });
     expect(sendRes.ok).toBe(true);
@@ -430,7 +430,7 @@ describe('send integration (POST /api/send → /ws/messages)', () => {
         from: 'architect',
         workspace: workspaceA,
         fromWorkspace: workspaceA,
-        options: { interrupt: true }, // Spec 1313: explicit-delivery path (see registerTerminal)
+        options: { interrupt: true, force: true }, // explicit-delivery path to an app with no profile (see registerTerminal)
       }),
     });
 
@@ -469,7 +469,7 @@ describe('send integration (POST /api/send → /ws/messages)', () => {
         from: 'architect',
         workspace: workspaceA,
         fromWorkspace: workspaceA,
-        options: { interrupt: true }, // Spec 1313: explicit-delivery path (see registerTerminal)
+        options: { interrupt: true, force: true }, // explicit-delivery path to an app with no profile (see registerTerminal)
       }),
     });
     expect(sendRes.ok).toBe(true);
@@ -511,7 +511,7 @@ describe('send integration (POST /api/send → /ws/messages)', () => {
         from: 'builder-spir-42',
         workspace: workspaceA,
         fromWorkspace: workspaceA,
-        options: { interrupt: true }, // Spec 1313: explicit-delivery path (see registerTerminal)
+        options: { interrupt: true, force: true }, // explicit-delivery path to an app with no profile (see registerTerminal)
       }),
     });
 

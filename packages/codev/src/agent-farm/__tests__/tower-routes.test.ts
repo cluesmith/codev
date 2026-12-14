@@ -32,6 +32,7 @@ import { recordAnswer, recordRequest } from '../db/attention-thread.js';
 import { MAX_MESSAGE_BYTES, MAX_SENDER_ID_LENGTH } from '../utils/message-format.js';
 import { normalizeWorkspacePath, workspaceKey } from '../utils/workspace-path.js';
 import { SessionScreen } from '../../terminal/session-screen.js';
+import { loadCapture } from '../servers/conversation/live/__tests__/harness.js';
 import { describeNeedsInput, isAtDialog } from '@cluesmith/codev-sdk/builder-helpers';
 // Issue #1473: a REAL PtySession for the raw-write route test. The claim under test is that the
 // route's bytes reach the gate's input signal, and a session double cannot make that claim —
@@ -44,7 +45,7 @@ import type { IShellperClient } from '../../terminal/shellper-client.js';
 // generation); submitToSession lets a test pre-occupy a session's lock to drive the
 // shutdown-during-lock-wait window deterministically.
 import { shutdownDelayedSends } from '../servers/delayed-send.js';
-import { submitToSession, trySubmitToSession, resetSubmissionChains } from '../servers/session-submit.js';
+import { submitToSession, trySubmitToSession, resetSubmissionChains, watchBypasses } from '../servers/session-submit.js';
 import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
 import { PeerSendHeldOnFaultError, type PeerSendRequest, type PeerSendResult, type Sender } from '../peer/sender.js';
 import { setSwitch } from '../peer/switch.js';
@@ -3629,7 +3630,7 @@ describe('tower-routes', () => {
         expect(status).toBe(409);
         expect(parsed.error).toBe('DIALOG_SHOWING');
         expect(parsed.message).toContain('Sent without --interrupt, the message waits and is delivered once they have.');
-        expect(parsed.message.endsWith('To send the interrupt anyway, repeat with --force.')).toBe(true);
+        expect(parsed.message.endsWith('--force does not override this.')).toBe(true);
         expect(mockWrite).not.toHaveBeenCalled();
       });
 
@@ -3823,6 +3824,196 @@ describe('tower-routes', () => {
       });
     });
 
+    // Issue #2300: `afx send --interrupt`'s Ctrl+C goes only where Tower sees an input box (or an ask,
+    // which it declines), and the message and its Enter only onto an input box seen after it. Every
+    // screen is a recording; no Claude Code, codex or agy runs.
+    describe('where an interrupt writes (Issue #2300)', () => {
+      const recording = (file: string): string => fs.readFileSync(path.join(import.meta.dirname, 'fixtures', file), 'utf8');
+      /** What a capture of a turn shows at `t`. */
+      const captured = (name: string, t: number): string => {
+        const { prelude, frames } = loadCapture(name);
+        return prelude + frames.filter(frame => frame.t <= t).map(frame => frame.d).join('');
+      };
+      const CLEAR = '\x1b[2J\x1b[H';
+      const IDLE = recording('gate/claude-idle.clean.txt');
+      const PANEL = recording('panels/claude-2.1.346-config-open-110x40.txt');
+      /** The permission capture while its dialog is drawn (2172 to 2242 ms; its hook came later). */
+      const PERMISSION = captured('permission', 2_200);
+
+      afterEach(() => resetSubmissionChains());
+
+      async function interrupted(screen: string, rows: number, how: { cols?: number; takes?: (written: string[]) => boolean; settle?: () => Promise<unknown>; options?: Record<string, unknown>; command?: string; message?: string; onCtrlC?: (feed: (bytes: string) => void, write: (data: string) => boolean) => void } = {}) {
+        const gateScreen = new SessionScreen(how.cols ?? 110, rows);
+        gateScreen.feed(screen);
+        await gateScreen.read();
+        const written: string[] = [];
+        const session = {
+          id: 'term-2300', pid: 1234, status: 'running' as const, writable: true, isUserIdle: () => true, composing: false,
+          command: how.command ?? 'claude', launchArgs: [] as string[], cwd: '/tmp/ws', gateScreen, lastDataAt: 0, lastInputAt: 0, inputSeq: 0,
+          info: { cols: how.cols ?? 110, rows }, bytesWritten: screen.length,
+          write(data: string, origin?: string) {
+            if (how.takes?.(written) === false) return false;
+            written.push(data);
+            if (origin !== 'delivery') {
+              session.lastInputAt = Date.now();
+              session.inputSeq += data.length;
+            }
+            if (data === '\x03') how.onCtrlC?.(bytes => { gateScreen.feed(bytes); session.bytesWritten += bytes.length; }, session.write);
+            return true;
+          },
+        };
+        mockParseJsonBody.mockResolvedValue({ to: '2300', message: how.message ?? 'stop and report', workspace: '/tmp/ws', options: { interrupt: true, raw: true, ...how.options } });
+        mockResolveTarget.mockReturnValue({ terminalId: 'term-2300', workspacePath: '/tmp/ws', agent: 'builder-bugfix-2300' });
+        mockGetTerminalManager.mockReturnValue({ getSession: () => session, listSessions: () => [] });
+        const before = new Set(rowsNow().map(row => row.id));
+        const { res, statusCode, body } = makeRes();
+        await handleRequest(makeReq('POST', '/api/send'), res, makeCtx());
+        await how.settle?.();
+        const answeredAfter = [...written];
+        // Nothing is written after the answer: give a late write its time to show.
+        await new Promise(resolve => setTimeout(resolve, 200));
+        expect(written).toEqual(answeredAfter);
+        return { written, status: statusCode(), parsed: JSON.parse(body()), rows: rowsNow().filter(row => !before.has(row.id)) };
+      }
+      const rowsNow = () => sendDbHolder.db.prepare('SELECT * FROM mailbox').all() as DbMailbox[];
+
+      const WHOLE = ['\x03', 'stop and report', '\r'];
+
+      it.each<[string, string, number]>([
+        ['an idle box', IDLE, 32],
+        ['a box holding a draft', `${recording('gate/claude-draft.busy.txt')}\x1b[?25h`, 32],
+        ['a turn under way', captured('long-110', 3_000), 40],
+      ])('%s: the Ctrl+C, the message and its Enter, and the row is delivered', async (_what, screen, rows) => {
+        const { written, parsed, rows: made } = await interrupted(screen, rows);
+        expect(written).toEqual(WHOLE);
+        expect(parsed).toMatchObject({ ok: true, delivered: true, held: false });
+        expect(parsed).not.toHaveProperty('interruptNote');
+        expect(made.map(row => [row.id, row.status])).toEqual([[parsed.mailboxId, 'delivered']]);
+      });
+
+      it.each<[string, string, Record<string, unknown>]>([
+        ['/config', PANEL, {}],
+        ['/config, with --force', PANEL, { force: true }],
+        ['/rewind, which draws no echo and a marker of its own', recording('panels/claude-2.1.346-rewind-110x40.txt'), {}],
+      ])('an open panel, %s: not even the Ctrl+C, no row, and the sender is told why', async (_what, screen, options) => {
+        const { written, status, parsed, rows } = await interrupted(screen, 40, { options });
+        expect(written).toEqual([]);
+        expect(status).toBe(409);
+        expect(parsed.error).toBe('NO_INPUT_BOX');
+        expect(parsed.message).toContain("Not sent, not even the Ctrl+C: 'builder-bugfix-2300''s screen shows no input box, so a panel or menu is probably open");
+        expect(parsed.message).toContain('Sent without --interrupt, the message waits');
+        expect(parsed.message.endsWith('--force does not override this.')).toBe(true);
+        expect(rows).toEqual([]);
+      });
+
+      it('a permission dialog, which the Ctrl+C declines: the message goes into the box that comes back', async () => {
+        const { written, parsed, rows } = await interrupted(PERMISSION, 40, { onCtrlC: feed => feed(CLEAR + IDLE) });
+        expect(written).toEqual(WHOLE);
+        expect(parsed).toMatchObject({ delivered: true, held: false });
+        expect(rows.map(row => row.status)).toEqual(['delivered']);
+      });
+
+      it.each<[string, string, string, Record<string, unknown>]>([
+        ['a permission dialog still up', PERMISSION, '', {}],
+        ['a permission dialog still up, with --force', PERMISSION, '', { force: true }],
+        ['a panel drawn over the box', IDLE, CLEAR + PANEL, {}],
+        ['a panel drawn over the box, with --force', IDLE, CLEAR + PANEL, { force: true }],
+      ])('after the Ctrl+C, %s: nothing more, and the message waits in the inbox', async (what, screen, drawn, options) => {
+        const { written, status, parsed, rows } = await interrupted(screen, 40, { options, onCtrlC: feed => feed(drawn) });
+        expect(written).toEqual(['\x03']);
+        expect(status).toBe(200);
+        expect(parsed).toMatchObject({ ok: true, delivered: false, held: true, deferred: true, reason: 'busy' });
+        expect(parsed.interruptNote).toBe(
+          `The Ctrl+C was sent to 'builder-bugfix-2300', but not the message: ${what.startsWith('a panel')
+            ? 'its screen then showed no input box, so a panel or menu is probably open'
+            : 'it is still at a permission prompt or a question'}. The message waits in the inbox.`,
+        );
+        expect(rows.map(row => [row.id, row.status, row.body])).toEqual([[parsed.mailboxId, 'held', 'stop and report']]);
+      });
+
+      it('someone types after the Ctrl+C: their draft is not sent for them, and the message waits', async () => {
+        const { written, parsed } = await interrupted(IDLE, 32, { onCtrlC: (_feed, write) => { setTimeout(() => write('a draft'), 100); } });
+        expect(written).toEqual(['\x03', 'a draft']);
+        expect(parsed).toMatchObject({ held: true, reason: 'busy' });
+        expect(parsed.interruptNote).toContain('something else was typed there after it');
+      });
+
+      it('two interrupts at once: the second Ctrl+C never follows the first straight away, which would end an idle Claude Code', async () => {
+        let second: Promise<unknown> | undefined;
+        const { written } = await interrupted(IDLE, 32, {
+          onCtrlC: () => {
+            if (second !== undefined) return;
+            const { res } = makeRes();
+            second = handleRequest(makeReq('POST', '/api/send'), res, makeCtx());
+          },
+          settle: () => second!,
+        });
+        expect(written).toEqual([...WHOLE, ...WHOLE]);
+      });
+
+      it.each<[string, string, number, number, Record<string, unknown>]>([
+        ['the account dialog', 'dialogs/claude-account-dialog-98x46.txt', 98, 46, {}],
+        ['the account dialog, with --force', 'dialogs/claude-account-dialog-98x46.txt', 98, 46, { force: true }],
+        ['a first-run screen, with --force', 'first-run/claude-folder-trust.txt', 110, 32, { force: true }],
+      ])('%s: not even the Ctrl+C, and no row', async (_what, file, cols, rows, options) => {
+        const { written, status, parsed, rows: made } = await interrupted(recording(file), rows, { cols, options });
+        expect(written).toEqual([]);
+        expect(status).toBe(409);
+        expect(parsed.error).toBe('DIALOG_SHOWING');
+        expect(made).toEqual([]);
+      });
+
+      it('the account dialog drawn after the Ctrl+C: nothing more', async () => {
+        const { written, parsed, rows } = await interrupted(IDLE, 46, { cols: 98, onCtrlC: feed => feed(CLEAR + recording('dialogs/claude-account-dialog-98x46.txt')) });
+        expect(written).toEqual(['\x03']);
+        expect(parsed).toMatchObject({ held: true, detail: 'dialog:account' });
+        expect(parsed.interruptNote).toContain('it is now waiting at a Claude Code dialog: it asks which account');
+        expect(rows.map(row => row.status)).toEqual(['held']);
+      });
+
+      it('a terminal that stops taking bytes: never marked delivered', async () => {
+        const { parsed, rows } = await interrupted(IDLE, 32, { takes: written => written.length < 2 });
+        expect(parsed).toMatchObject({ delivered: false, held: true });
+        expect(parsed.interruptNote).toContain('stopped taking input during the interrupt');
+        expect(rows.map(row => row.status)).toEqual(['held']);
+      });
+
+      it.each<[string, string, string, number]>([
+        ['codex', 'gate/codex-idle.clean.txt', 'codex', 32],
+        ['agy', 'gate/agy15-idle.clean.txt', 'agy', 32],
+      ])('%s at its input box: all of it', async (_what, file, command, rows) => {
+        expect((await interrupted(recording(file), rows, { command })).written).toEqual(WHOLE);
+      });
+
+      it.each<[string, string, string]>([
+        ['codex', 'gate/codex-picker.busy.txt', 'codex'],
+        ['agy', 'gate/agy15-trust.busy.txt', 'agy'],
+      ])('%s at a dialog, with --force too: nothing at all', async (_what, file, command) => {
+        const { written, parsed } = await interrupted(recording(file), 32, { command, options: { force: true } });
+        expect(written).toEqual([]);
+        expect(parsed.error).toBe('NO_INPUT_BOX');
+      });
+
+      describe('an app Tower has no profile for, so cannot look at', () => {
+        it('is sent nothing, and the refusal names the choice to write without looking', async () => {
+          const { written, status, parsed, rows } = await interrupted('some other app', 32, { command: 'opencode' });
+          expect(written).toEqual([]);
+          expect(status).toBe(409);
+          expect(parsed.error).toBe('NO_INPUT_BOX');
+          expect(parsed.message).toContain("Tower cannot read the screen of the app running in 'builder-bugfix-2300'");
+          expect(parsed.message).toContain('To write without looking, repeat with --force: the Ctrl+C, the message and Enter then go to whatever is on that screen, a dialog included.');
+          expect(rows).toEqual([]);
+        });
+
+        it('with --force is written to without looking, and the row is delivered', async () => {
+          const { written, parsed, rows } = await interrupted('some other app', 32, { command: 'opencode', options: { force: true } });
+          expect(written).toEqual(WHOLE);
+          expect(parsed).toMatchObject({ delivered: true, held: false });
+          expect(rows.map(row => row.status)).toEqual(['delivered']);
+        });
+      });
+    });
+
     it('leaves normal sends unaffected when escape is absent (Spec 1273 regression guard)', async () => {
       mockParseJsonBody.mockResolvedValue({ to: 'architect', message: 'hello', workspace: '/tmp/ws' });
       mockResolveTarget.mockReturnValue({
@@ -3889,12 +4080,12 @@ describe('tower-routes', () => {
       mockGetTerminalManager.mockReturnValue({
         // Issue #1567: the interrupt path resolves the recipient's write strategy from the
         // session's identity, which every real PtySession carries.
-        getSession: () => ({
-          write: mockWrite, pid: 1234, writable: true, isUserIdle: () => false, composing: true,
-          command: 'claude', launchArgs: [] as string[], cwd: '/tmp/ws',
-        }),
+        getSession: () => session,
         listSessions: () => [],
       });
+      // Typing this very moment: the Ctrl+C does not wait for them.
+      const session = { ...gateSession(mockWrite, '❯ half-typed dra'), isUserIdle: () => false, composing: true, lastInputAt: Date.now() };
+      session.gateScreen.feed('\x1b[1;17H'); // the cursor at the end of their draft, where Claude Code keeps it
       const req = makeReq('POST', '/api/send');
       const ctx = makeCtx();
       const { res, statusCode, body } = makeRes();
@@ -3904,7 +4095,8 @@ describe('tower-routes', () => {
       const parsed = JSON.parse(body());
       expect(parsed.deferred).toBe(false);
       // Should have written Ctrl+C and the message
-      expect(mockWrite).toHaveBeenCalled();
+      expect(mockWrite.mock.calls[0][0]).toBe('\x03');
+      expect(mockWrite.mock.calls.at(-1)![0]).toBe('\r');
     });
 
     // Issue #1567: the interrupt bypasses the GATE, not the per-harness write strategy.
@@ -5451,14 +5643,14 @@ describe('tower-routes', () => {
     describe('interrupt honours the per-harness write strategy (Issue #1567)', () => {
       const LONG = 'u'.repeat(300); // over BRACKET_MIN_BYTES → the bracketed/chunked path
 
-      async function interruptTo(command: string): Promise<string[]> {
+      async function interruptTo(command: string, screen: { gateScreen?: SessionScreen } = {}): Promise<string[]> {
         mockParseJsonBody.mockResolvedValue({
           to: 'architect', message: LONG, workspace: '/tmp/ws', options: { interrupt: true },
         });
         mockResolveTarget.mockReturnValue({ terminalId: 'term-001', workspacePath: '/tmp/ws', agent: 'architect' });
         const mockWrite = vi.fn();
         mockGetTerminalManager.mockReturnValue({
-          getSession: () => ({ ...gateSession(mockWrite, '❯ '), command }),
+          getSession: () => ({ ...gateSession(mockWrite, '❯ '), command, ...screen }),
           listSessions: () => [],
         });
         const { res, statusCode } = makeRes();
@@ -5475,7 +5667,10 @@ describe('tower-routes', () => {
       });
 
       it('a long interrupt to agy (opted out) is chunked but NOT bracketed', async () => {
-        const writes = await interruptTo('agy');
+        // agy's own idle box: the interrupt writes only onto one Tower reads (Issue #2300).
+        const gateScreen = new SessionScreen(110, 32);
+        gateScreen.feed(fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'gate', 'agy15-idle.clean.txt'), 'utf8'));
+        const writes = await interruptTo('agy', { gateScreen });
         expect(writes[0]).toBe('\x03');
         expect(writes.some((w) => w.includes(PASTE_BEGIN) || w.includes(PASTE_END))).toBe(false);
         expect(writes.slice(1, -1).join('')).toContain(LONG);
@@ -5679,10 +5874,9 @@ describe('tower-routes', () => {
     }, 10_000);
 
     it('a body-bearing interrupt that crosses the wait ceiling reports degraded (Issue #1365)', async () => {
-      // codex review of PR #1492: the interrupt claims its mailbox row `delivered` BEFORE the
-      // write (un-claiming would risk a double delivery), so if the ceiling expires and the
-      // write goes out unserialized — possibly interleaving with the delivery it skipped — an
-      // unqualified `delivered: true` would be a lie of omission. The response must say so.
+      // codex review of PR #1492: if the ceiling expires and the write goes out unserialized —
+      // possibly interleaving with the delivery it skipped — an unqualified `delivered: true`
+      // would be a lie of omission. The response must say so.
       mockParseJsonBody.mockResolvedValue({
         to: 'architect', message: 'urgent', workspace: '/tmp/ws', options: { interrupt: true },
       });
@@ -5697,6 +5891,7 @@ describe('tower-routes', () => {
 
       // Occupy the terminal with a DELIVERY write long enough to outlast the ceiling. A
       // delivery is the only thing the ceiling is allowed to bypass.
+      const passed = watchBypasses('term-ceiling');
       const holder = trySubmitToSession('term-ceiling', () => 4000);
 
       const req = makeReq('POST', '/api/send');
@@ -5706,10 +5901,33 @@ describe('tower-routes', () => {
 
       expect(statusCode()).toBe(200);
       const parsed = JSON.parse(body());
-      expect(parsed.delivered).toBe(true); // claim-first is preserved...
+      expect(parsed.delivered).toBe(true);
       expect(parsed.degraded).toBe(true); // ...but the sender is told it was not serialized
       expect(parsed.degradedReason).toBe('submit-wait-ceiling-expired');
       expect(mockWrite).toHaveBeenCalled(); // the escape hatch still landed
+      expect(passed.raced()).toBe(true); // and so is the delivery it passed
+      passed.release();
+      await holder;
+    }, 10_000);
+
+    it('an interrupt refused after it crossed the ceiling wrote nothing, so the delivery it passed is not sent twice (Issue #2300)', async () => {
+      mockParseJsonBody.mockResolvedValue({ to: 'architect', message: 'urgent', workspace: '/tmp/ws', options: { interrupt: true } });
+      mockResolveTarget.mockReturnValue({ terminalId: 'term-ceiling', workspacePath: '/tmp/ws', agent: 'architect' });
+      const mockWrite = vi.fn();
+      const gateScreen = new SessionScreen(110, 40);
+      gateScreen.feed(fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'panels', 'claude-2.1.346-config-open-110x40.txt'), 'utf8'));
+      mockGetTerminalManager.mockReturnValue({
+        getSession: () => ({ ...gateSession(mockWrite, '❯ ', true, 'term-ceiling'), gateScreen }),
+        listSessions: () => [],
+      });
+      const passed = watchBypasses('term-ceiling');
+      const holder = trySubmitToSession('term-ceiling', () => 4000);
+      const { res, statusCode } = makeRes();
+      await handleRequest(makeReq('POST', '/api/send'), res, makeCtx());
+      expect(statusCode()).toBe(409);
+      expect(mockWrite).not.toHaveBeenCalled();
+      expect(passed.raced()).toBe(false);
+      passed.release();
       await holder;
     }, 10_000);
   });
@@ -6100,6 +6318,29 @@ describe('tower-routes', () => {
 
         expect(mockWrite).not.toHaveBeenCalled(); // the inside-the-lock isStillLive() re-check bailed
         expect(mailbox.getById(sendDbHolder.db, parsed.mailboxId)?.status).toBe('held'); // not falsely delivered
+      });
+
+      // Issue #2300: a ^C whose message cannot follow it only stops the work.
+      it.each<[string, string, string, boolean]>([
+        ['at its input box', 'gate/claude-idle.clean.txt', 'claude', true],
+        ['with a panel open', 'panels/claude-2.1.346-config-open-110x40.txt', 'claude', false],
+        ['in an app Tower has no profile for', 'gate/claude-idle.clean.txt', 'opencode', false],
+      ])('an agent %s when it is due (Issue #2300)', async (_what, file, command, sent) => {
+        const gateScreen = new SessionScreen(110, 40);
+        gateScreen.feed(fs.readFileSync(path.join(import.meta.dirname, 'fixtures', file), 'utf8'));
+        await gateScreen.read();
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+        mockParseJsonBody.mockResolvedValue({ to: 'architect', message: 'urgent', workspace: '/tmp/ws', options: { interrupt: true, deliverAfter: 5 } });
+        mockResolveTarget.mockReturnValue({ terminalId: 'term-i', workspacePath: '/tmp/ws', agent: 'architect' });
+        const mockWrite = vi.fn();
+        mockGetTerminalManager.mockReturnValue({ getSession: () => ({ ...gateSession(mockWrite, '❯ '), id: 'term-i', command, gateScreen }), listSessions: () => [] });
+        const { res, body } = makeRes();
+        await handleRequest(makeReq('POST', '/api/send'), res, makeCtx());
+        await vi.advanceTimersByTimeAsync(5000);
+        vi.useRealTimers();
+        await new Promise(resolve => setTimeout(resolve, 50));
+        expect(mockWrite.mock.calls.map(([data]) => data).includes('\x03')).toBe(sent);
+        expect(mailbox.getById(sendDbHolder.db, JSON.parse(body()).mailboxId)?.status).toBe('held');
       });
     });
   });

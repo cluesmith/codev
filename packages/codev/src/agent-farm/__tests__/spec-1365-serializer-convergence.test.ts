@@ -119,7 +119,10 @@ function makeComposer(id = 'term-1') {
   };
 }
 
-/** The immediate `--interrupt` submission, exactly as tower-routes issues it. */
+/**
+ * A `^C` and its message in one hold of the lock. Tower's own interrupt looks at the screen in between
+ * (Issue #2300, `writeInterrupt`); what these tests need of it is the one hold.
+ */
 function interruptSubmission(session: { id: string; write(d: string): boolean }, body: string) {
   return () => {
     session.write('\x03');
