@@ -47,3 +47,51 @@ parsing. The replay script hit it by feeding a whole log at once; Tower's log sh
 happened in production, so it is not this bug.
 
 Reported to the architect with a proposed scope; waiting for an answer before writing any fix.
+
+## 2026-12-14 fix
+
+The architect's answers, in order. First: name the old-session-process case on every surface,
+notice an architect's stuck mail, and put the terminal log's length in the gate's log lines; no
+real Claude Code repro (the November shape stays open). Then the owner's word changed the cut: the
+owner keeps finding these agents ready, so naming the cause is not enough, and the hold must end
+without a person and without a restart. The architect asked two questions in order.
+
+**Re-read instead of re-ask: yes.** The pre-fix shellper appends every byte to its replay before
+`broadcast()` (only broadcast drops), and on HELLO writes the replay with a plain `socket.write`.
+A HELLO as a `'terminal'` client (the type `afx attach` uses) opens a second connection that the
+shellper never takes for Tower's, so Tower's own connection stays, and HELLO is all that is sent.
+Proven by running the pre-fix shellper's own code from git on synthetic output: Tower's backed-up
+connection got 69,632 of 1,200,036 bytes and no input row; the second connection's replay ended
+exactly as the redraw did. New in the evidence: in the latest case the gate's first read, before
+any ask, already had no composer. The copy seeded whole from the replay at a Tower restart had been
+cut by the app's own large draw seconds later, so asks are not the only thing that cuts it.
+
+So for a session whose process says it does not report gaps, the gate no longer asks the app to
+redraw. It reads the replay over a second connection and rebuilds its copy from it, as an adoption
+does. It runs only when the gate reads no composer, after 1.5 s without output, and only if the app
+has drawn since the last re-read; a replay read while the app drew is not used. Measured cost per
+re-read: an agy-sized replay is about 1 MB, read and parsed in about 25 ms; the 10,000-line cap is
+about 1.7 MB in about 35 ms; the 8 MiB cap, the most a replay can be, in about 115 ms. The test
+runs against a frozen copy of the pre-fix shellper code kept under the terminal tests' fixtures,
+because a shallow CI checkout cannot reach the old commit.
+
+**"No input box seen is not busy": split out as #2259.** The design went to the architect:
+deliver on the app's own lifecycle report of idle, plus quiet output, nobody at the line, no
+recognised dialog, and the asks or re-read spent. The gap it cannot close yet is the dialogs no
+harness reports (account and limit notices, pickers, rating prompts that take digit keys), which
+a wrong copy can hide. #2259 starts after this PR merges, since it changes the same code.
+
+Also built, as the smaller half:
+- an architect's mail held on a screen Tower cannot verify is noticed to the workspace's front
+  door, once per episode, through the gate, never for a person typing and never to itself;
+- a hold that lasts on an old session process is worded as that on every surface (owner notice,
+  LIVENESS, the sender's warning, `afx inbox`, `afx status`): Tower rebuilds the copy from the
+  replay, and only if that copy too shows no input box is a new session process the remedy;
+- `afx machine` names, under each workspace, the agents still on such a process (a read-only
+  list for planning restarts). Not `/health`: that route is served without Tower's key, and agent
+  names do not belong there;
+- the gate's no-composer log lines give the terminal log's length at the read.
+
+The old-process check is strict: only a process that said so on WELCOME counts as old, never a
+client that carries no such field. One existing test pinned "never a notice about an architect";
+it now pins the new rule.
