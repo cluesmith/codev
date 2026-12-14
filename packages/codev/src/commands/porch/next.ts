@@ -35,7 +35,8 @@ import {
   allPlanPhasesComplete,
 } from './plan.js';
 import { buildPhasePrompt } from './prompts.js';
-import { parseVerdict, parseLaneSkip, formatReviewerCount, allApprove } from './verdict.js';
+import { formatReviewerCount, allApprove } from './verdict.js';
+import { findReviewFiles, reviewFileName } from './review-round.js';
 import { gateNoticeCommand } from './notify.js';
 import { requestGate } from './gate-request.js';
 import { loadCheckOverrides, resolveMaxIterations, resolveVerifyLanes } from './config.js';
@@ -61,51 +62,16 @@ import type {
   ReviewResult,
 } from './types.js';
 
-
 /**
- * Find review files for the current iteration in the project directory.
- * Review files are created by the `consult` CLI and follow the pattern:
- *   <id>-<phase>-iter<N>-<model>.txt
- */
-function findReviewFiles(
-  workspaceRoot: string,
-  state: ProjectState,
-  verifyModels: string[]
-): ReviewResult[] {
-  const projectDir = getProjectDir(workspaceRoot, state.id, state.title);
-  if (!fs.existsSync(projectDir)) return [];
-
-  const results: ReviewResult[] = [];
-  const phase = state.current_plan_phase || state.phase;
-
-  for (const model of verifyModels) {
-    const fileName = `${state.id}-${phase}-iter${state.iteration}-${model}.txt`;
-    const filePath = path.join(projectDir, fileName);
-
-    if (fs.existsSync(filePath)) {
-      const content = fs.readFileSync(filePath, 'utf-8');
-      const verdict = parseVerdict(content);
-      const skipped = parseLaneSkip(content);
-      results.push({ model, verdict, file: filePath, ...(skipped !== null ? { skipped } : {}) });
-    }
-  }
-
-  return results;
-}
-
-/**
- * Compute the expected review file path for a given model.
- * This must match the pattern used by findReviewFiles().
+ * Where the current round's review by `model` goes: the `--output` handed to `consult`. The same
+ * name findReviewFiles reads (both come from reviewFileName).
  */
 function getReviewFilePath(
   workspaceRoot: string,
   state: ProjectState,
   model: string
 ): string {
-  const projectDir = getProjectDir(workspaceRoot, state.id, state.title);
-  const phase = state.current_plan_phase || state.phase;
-  const fileName = `${state.id}-${phase}-iter${state.iteration}-${model}.txt`;
-  return path.join(projectDir, fileName);
+  return path.join(getProjectDir(workspaceRoot, state.id, state.title), reviewFileName(state, `${model}.txt`));
 }
 
 /**
@@ -117,10 +83,7 @@ function findRebuttalFile(
   state: ProjectState,
   iteration: number
 ): string | null {
-  const projectDir = getProjectDir(workspaceRoot, state.id, state.title);
-  const phase = state.current_plan_phase || state.phase;
-  const fileName = `${state.id}-${phase}-iter${iteration}-rebuttals.md`;
-  const filePath = path.join(projectDir, fileName);
+  const filePath = path.join(getProjectDir(workspaceRoot, state.id, state.title), reviewFileName(state, 'rebuttals.md', iteration));
   return fs.existsSync(filePath) ? filePath : null;
 }
 
@@ -588,7 +551,7 @@ async function handleBuildVerify(
       };
     }
 
-    const reviews = findReviewFiles(workspaceRoot, state, effectiveModels);
+    const reviews = findReviewFiles(getProjectDir(workspaceRoot, state.id, state.title), state, effectiveModels);
 
     // No review files yet — emit consultation tasks
     if (reviews.length === 0) {
@@ -603,10 +566,7 @@ async function handleBuildVerify(
         const context = buildReviewContext(workspaceRoot, state);
         if (context) {
           const projectDir = getProjectDir(workspaceRoot, state.id, state.title);
-          const contextPath = path.join(
-            projectDir,
-            `${state.id}-${state.current_plan_phase || state.phase}-iter${state.iteration}-context.md`
-          );
+          const contextPath = path.join(projectDir, reviewFileName(state, 'context.md'));
           fs.writeFileSync(contextPath, context);
           contextFlag = ` --context "${contextPath}"`;
         }
@@ -637,10 +597,7 @@ async function handleBuildVerify(
       let contextFlagPartial = '';
       if (state.iteration > 1) {
         const projectDir = getProjectDir(workspaceRoot, state.id, state.title);
-        const contextPath = path.join(
-          projectDir,
-          `${state.id}-${state.current_plan_phase || state.phase}-iter${state.iteration}-context.md`
-        );
+        const contextPath = path.join(projectDir, reviewFileName(state, 'context.md'));
         if (fs.existsSync(contextPath)) {
           contextFlagPartial = ` --context "${contextPath}"`;
         }
@@ -748,16 +705,12 @@ async function handleBuildVerify(
     // No rebuttal yet — emit "write rebuttal" task (do NOT increment iteration).
     // Rebuttals are required even when we will re-iter; they record the
     // builder's response to feedback and become part of the audit trail.
-    const reviewInfo = reviews.map(r => {
-      const phase = state.current_plan_phase || state.phase;
-      const fileName = `${state.id}-${phase}-iter${state.iteration}-${r.model}.txt`;
-      return `- ${fileName} (${r.skipped !== undefined ? `SKIPPED: ${r.skipped}` : r.verdict})`;
-    }).join('\n');
+    const reviewInfo = reviews.map(r =>
+      `- ${path.basename(r.file)} (${r.skipped !== undefined ? `SKIPPED: ${r.skipped}` : r.verdict})`,
+    ).join('\n');
 
     const projectDir = getProjectDir(workspaceRoot, state.id, state.title);
-    const phase = state.current_plan_phase || state.phase;
-    const rebuttalFileName = `${state.id}-${phase}-iter${state.iteration}-rebuttals.md`;
-    const rebuttalPath = path.join(projectDir, rebuttalFileName);
+    const rebuttalPath = path.join(projectDir, reviewFileName(state, 'rebuttals.md'));
     // At the round limit there is no next round, so the builder must revise now (#2152): with
     // SPIR/ASPIR specify and plan at one round, the first round is the last.
     const maxIterations = resolveMaxIterations(workspaceRoot, protocol, state.phase);

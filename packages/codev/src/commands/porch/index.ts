@@ -8,7 +8,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import chalk from 'chalk';
-import { globSync } from 'glob';
 import type { ProjectState, Protocol, PlanPhase } from './types.js';
 import {
   stalledRefreshes,
@@ -72,6 +71,7 @@ import {
 } from './checks.js';
 import { loadCheckOverrides, resolveConsultationModels, resolveVerifyLanes } from './config.js';
 import { parseLaneSkip, formatReviewerCount } from './verdict.js';
+import { findReviewFiles, latestReviewFileThisPass, reviewRoundNumber, reviewRoundsOnFile } from './review-round.js';
 import { notifyTerminal, gateApprovedMessage, gateNoticeCommand } from './notify.js';
 import { requestGate } from './gate-request.js';
 import { repair, repairApply } from './repair.js';
@@ -87,6 +87,7 @@ import {
 import { gateEnded, gatePrNumber, prStateLine, prStateWords, type PrState } from '../../lib/pr-state.js';
 import { readPrState, readPrStates } from '../../lib/pr-state-read.js';
 import { loadConfig } from '../../lib/config.js';
+import { porchAutoOpenEnabled } from '../../lib/real-io.js';
 import { version } from '../../version.js';
 
 // ============================================================================
@@ -651,67 +652,12 @@ export async function done(workspaceRoot: string, projectId: string, resolver?: 
     return;
   }
 
-  // Enforce verification for build_verify phases (config-aware)
+  // Enforce verification for build_verify phases (config-aware): the current round's review, as
+  // the phase's verify requires it. `porch gate` asks the same question (#2271).
   const verifyConfig = getVerifyConfig(protocol, state.phase);
-  if (verifyConfig) {
-    // Resolve effective models through the SAME resolver `porch next` uses, so the lanes demanded
-    // here are exactly the lanes that were emitted. The former local copy silently disagreed with
-    // `next` on single-string values and on invalid lane names.
-    //
-    // The `catch` that used to wrap this is deliberately gone. Swallowing a config error and
-    // continuing on protocol defaults meant a typo in `porch.consultation` changed which lanes
-    // porch required without saying so — `next` would refuse to run while `done` quietly demanded
-    // a different set. Config errors now surface here as they already did in `next`. This is a
-    // real behavior change: a workspace whose config is malformed today limps along on protocol
-    // defaults and will now fail loudly.
-    const { models: effectiveModels, mode: consultMode, offByDefault } = resolveVerifyLanes(
-      workspaceRoot, state, verifyConfig,
-    );
-
-    // "none" mode: skip verification
-    if (consultMode === 'none') {
-      console.log(chalk.dim(offByDefault
-        ? `  (no consultation — the protocol runs "${verifyConfig.type}" reviews only when porch.consultation names them)`
-        : '  (consultation skipped — configured: none)'));
-    } else if (consultMode === 'parent') {
-      // "parent" mode: the architect's review gate stands in for review files and is enforced the
-      // same way. Passing it unapproved skips the review the mode exists for, and strands the
-      // gate pending where porch pending and the dashboard keep showing it (#836).
-      const reviewGate = currentPhaseReviewGate(protocol, state);
-      if (state.gates[reviewGate]?.status !== 'approved') {
-        console.log('');
-        console.log(chalk.red('ARCHITECT REVIEW REQUIRED'));
-        console.log(`\n  Gate ${reviewGate} is not approved (porch.consultation: "parent").`);
-        console.log(`\n  Run: porch next ${state.id} (to request it)`);
-        process.exit(1);
-      }
-      console.log(chalk.dim(`  (architect review ${reviewGate} approved — configured: parent)`));
-    } else {
-      // Normal mode: check for review files from effective models
-      const projectDir = getProjectDir(workspaceRoot, state.id, state.title);
-      const phase = state.current_plan_phase || state.phase;
-      const missingModels: string[] = [];
-
-      for (const model of effectiveModels) {
-        // Look for any review file for this model+phase (any iteration). The pattern is relative
-        // to `cwd`, never joined onto projectDir: glob treats '\' as an escape character, so a
-        // Windows absolute path in the pattern matched nothing and `done` always refused.
-        const pattern = `${state.id}-${phase}-iter*-${model}.txt`;
-        const matches = globSync(pattern, { cwd: projectDir });
-        if (matches.length === 0) {
-          missingModels.push(model);
-        }
-      }
-
-      if (missingModels.length > 0) {
-        console.log('');
-        console.log(chalk.red('VERIFICATION REQUIRED'));
-        console.log(`\n  ${effectiveModels.length}-way review not completed. Missing: ${missingModels.join(', ')}`);
-        console.log(`\n  Run: porch next ${state.id} (to trigger verification)`);
-        process.exit(1);
-      }
-    }
-  }
+  const round = currentReviewRound(workspaceRoot, state, protocol);
+  if (round.open) refuseOpenReviewRound(round);
+  if (round.note) console.log(chalk.dim(round.note));
 
   // SPIR/ASPIR verify with no ask (Spec 1229, contract 6): the human's verify-approval is asked
   // only when the architect asks. Record the skip and finish in one write; the gate is left as it
@@ -812,6 +758,72 @@ function planStepReviewShape(workspaceRoot: string, state: ProjectState, protoco
 }
 
 /**
+ * Whether a phase's current review round is still open: what its verify requires and is not in.
+ * `done` and `gate` both ask, so neither reaches a gate on a round nobody reviewed — after a
+ * rollback, the rounds before it are not the current one (#2271, review-round.ts).
+ *
+ * Lanes resolve through the SAME resolver `porch next` uses, so the lanes demanded here are exactly
+ * the lanes it emitted, and a config error surfaces instead of falling back to protocol defaults.
+ * A phase with no consultation (configured "none", or an opt-in review not turned on) has nothing
+ * to wait for, and a lane that skips without blocking (an unauthenticated agy) still writes its
+ * review file, so it counts as in.
+ */
+type ReviewRound =
+  | { open: false; note?: string }
+  | { open: true; heading: string; detail: string; run: string };
+
+function currentReviewRound(workspaceRoot: string, state: ProjectState, protocol: Protocol): ReviewRound {
+  const verifyConfig = getVerifyConfig(protocol, state.phase);
+  if (!verifyConfig) return { open: false };
+  const { models, mode, offByDefault } = resolveVerifyLanes(workspaceRoot, state, verifyConfig);
+
+  if (mode === 'none') {
+    return {
+      open: false,
+      note: offByDefault
+        ? `  (no consultation — the protocol runs "${verifyConfig.type}" reviews only when porch.consultation names them)`
+        : '  (consultation skipped — configured: none)',
+    };
+  }
+
+  if (mode === 'parent') {
+    // The architect's review gate stands in for review files and is enforced the same way.
+    // Passing it unapproved skips the review the mode exists for, and strands the gate pending
+    // where porch pending and the dashboard keep showing it (#836).
+    const reviewGate = currentPhaseReviewGate(protocol, state);
+    if (state.gates[reviewGate]?.status !== 'approved') {
+      return {
+        open: true,
+        heading: 'ARCHITECT REVIEW REQUIRED',
+        detail: `Gate ${reviewGate} is not approved (porch.consultation: "parent").`,
+        run: `porch next ${state.id} (to request it)`,
+      };
+    }
+    return { open: false, note: `  (architect review ${reviewGate} approved — configured: parent)` };
+  }
+
+  const reviewed = new Set(findReviewFiles(getProjectDir(workspaceRoot, state.id, state.title), state, models).map(r => r.model));
+  const missing = models.filter(m => !reviewed.has(m));
+  if (missing.length > 0) {
+    return {
+      open: true,
+      heading: 'VERIFICATION REQUIRED',
+      detail: `${models.length}-way review not completed. Missing: ${missing.join(', ')}`,
+      run: `porch next ${state.id} (to trigger verification)`,
+    };
+  }
+  return { open: false };
+}
+
+function refuseOpenReviewRound(round: Extract<ReviewRound, { open: true }>): never {
+  console.log('');
+  console.log(chalk.red(round.heading));
+  console.log(`\n  ${round.detail}`);
+  console.log(`\n  Run: ${round.run}`);
+  process.exit(1);
+}
+
+/**
  * How many of a phase's reviewers really ran, for a gate `done` requests directly — a once phase's
  * builder-run review, which no verify loop has collected (#2049). Reads each lane's latest review
  * file; a lane with none on file counts as skipped. Null when the phase runs no consultation, or
@@ -829,10 +841,8 @@ function phaseReviewerCount(workspaceRoot: string, state: ProjectState, protocol
     : resolveConsultationModels(workspaceRoot, consultation.models, state.protocol, consultation.type);
   if (mode !== 'normal' || models.length === 0) return null;
   const projectDir = getProjectDir(workspaceRoot, state.id, state.title);
-  const phase = state.current_plan_phase || state.phase;
   const lanes = models.map((model) => {
-    const latest = globSync(`${state.id}-${phase}-iter*-${model}.txt`, { cwd: projectDir })
-      .sort((a, b) => Number(b.match(/-iter(\d+)-/)?.[1]) - Number(a.match(/-iter(\d+)-/)?.[1]))[0];
+    const latest = latestReviewFileThisPass(projectDir, state, model);
     if (!latest) return { model, skipped: 'no review on file' };
     const skipped = parseLaneSkip(fs.readFileSync(path.join(projectDir, latest), 'utf-8'));
     return skipped !== null ? { model, skipped } : { model };
@@ -930,8 +940,11 @@ export async function gate(workspaceRoot: string, projectId: string, resolver?: 
     return;
   }
 
-  // Mark gate as requested
+  // Mark gate as requested — not before the phase's current review round is in (#2271): a gate
+  // `porch gate` requests is reached on the same terms as one `porch done` requests.
   if (!state.gates[gateName]?.requested_at) {
+    const round = currentReviewRound(workspaceRoot, state, protocol);
+    if (round.open) refuseOpenReviewRound(round);
     const warning = requestGate(state, gateName);
     if (warning) console.error(chalk.yellow(warning));
     await writeStateAndCommit(statusPath, state, `chore(porch): ${state.id} ${gateName} gate-requested`);
@@ -948,7 +961,7 @@ export async function gate(workspaceRoot: string, projectId: string, resolver?: 
     if (fs.existsSync(fullPath)) {
       console.log(`  Artifact: ${artifact}`);
       const config = loadConfig(workspaceRoot);
-      if (config.porch?.autoOpenArtifacts !== false) {
+      if (config.porch?.autoOpenArtifacts !== false && porchAutoOpenEnabled()) {
         console.log('');
         console.log(chalk.cyan('  Opening artifact for human review...'));
         // Use afx open to display in annotation viewer
@@ -1274,6 +1287,27 @@ export async function rollback(
     state.context = context;
   }
 
+  // The review rounds already on file for the target phase and every later one (plan phases too)
+  // stop counting: each redone phase owes a new round, numbered after them, and the files stay
+  // on disk as a record (#2271). Phases before the target keep theirs: they are not redone.
+  const earlierPhases = new Set(protocol.phases.slice(0, targetIndex).map(p => p.id));
+  const planPhasesRedone = protocol.phases.slice(targetIndex).some(p => isPhased(protocol, p.id));
+  const protocolPhases = new Set(protocol.phases.map(p => p.id));
+  const priorRounds = { ...state.prior_review_rounds };
+  const reviewsOwed: string[] = [];
+  const projectDir = getProjectDir(workspaceRoot, state.id, state.title);
+  for (const [key, round] of reviewRoundsOnFile(projectDir, state.id)) {
+    const redone = protocolPhases.has(key) ? !earlierPhases.has(key) : planPhasesRedone;
+    if (!redone) continue;
+    priorRounds[key] = Math.max(priorRounds[key] ?? 0, round);
+    reviewsOwed.push(key);
+  }
+  if (reviewsOwed.length > 0) state.prior_review_rounds = priorRounds;
+  // In protocol order, plan phases where their phase stands, so the notice reads the same everywhere.
+  const phasedIndex = protocol.phases.findIndex(p => isPhased(protocol, p.id));
+  const owedOrder = (key: string) => (protocolPhases.has(key) ? protocol.phases.findIndex(p => p.id === key) : phasedIndex + 0.5);
+  reviewsOwed.sort((a, b) => owedOrder(a) - owedOrder(b) || a.localeCompare(b));
+
   // Reset state to target phase
   const previousPhase = state.phase;
   state.phase = targetPhase;
@@ -1311,6 +1345,14 @@ export async function rollback(
   console.log(chalk.green(`ROLLED BACK: ${previousPhase} → ${targetPhase}`));
   console.log(`  Project: ${state.id}`);
   console.log(`  Protocol: ${state.protocol}`);
+  if (reviewsOwed.length > 0) {
+    const nextRounds = reviewsOwed
+      .map(key => `${key} (next round: iter${reviewRoundNumber(priorRounds, key, 1)})`)
+      .join(', ');
+    console.log(`  Reviews owed again: ${nextRounds}.`);
+    console.log('  The earlier review files stay on disk as a record and no longer count;');
+    console.log('  porch next hands out the new round after the build.');
+  }
   console.log(`\n  Run: porch status ${state.id}`);
   console.log('');
 }

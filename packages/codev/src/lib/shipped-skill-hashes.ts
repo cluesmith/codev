@@ -172,6 +172,7 @@ export const SHIPPED_SKILL_HASHES: Record<string, readonly string[]> = {
   ],
   '.claude/skills/porch': [
     '14c57063702f0441629fe78160a3df4ef617184bb0b851f36a7d8fcf374c9c62',
+    '16dedd55c8d0b6bea93d1b91b4f9424e14fd8f401f17b69ddbeafb9e2e9e3806',
     '3103d29c1d940e361eb1f7c286e2dabcfe23e2f6bcf25d008a11ce07836799dc',
     '37f8ec0dbd8d8361f6398449d043ebda2cf0d5cea4aafd24b9788bdc7eaa682f',
     '437bc48bbe866d1a1a1f8ad8ff1dd1d8099138666f6457309260cdf279088b65',
@@ -184,6 +185,7 @@ export const SHIPPED_SKILL_HASHES: Record<string, readonly string[]> = {
     'b1f49ca7947d0216a150c9160c0e1ca3720904b5a727c4d438520462dde9aa0d',
     'b811a74a097a7b9ddf00b7f30a907186026220d09625a675dfa805e6bdf2128f',
     'cbea3254263c98713076ebf666e0805e029cfc809229e7fbf1f71c87dd5a0767',
+    'cd5949a3e8f2ecfa28f65b6b715c8c26bd0ff57dbb0936aa95635e34ed8186c2',
     'dbb6d5225a68e48b783df7d1ca874a3c936b11f46a244b7b63988535f74dfd89',
     'e9d8f0c576d654b819ee6755cf55ce7d73e88966816a5776c17b1a563aca0c79',
     'ea7d889e1369d51eae4d1217f215dcc5be04ae694b9b1124ee3cd41cdb930bdf',
@@ -343,6 +345,7 @@ export const SHIPPED_SKILL_HASHES: Record<string, readonly string[]> = {
   ],
   '.codex/skills/porch': [
     '14c57063702f0441629fe78160a3df4ef617184bb0b851f36a7d8fcf374c9c62',
+    '16dedd55c8d0b6bea93d1b91b4f9424e14fd8f401f17b69ddbeafb9e2e9e3806',
     '3103d29c1d940e361eb1f7c286e2dabcfe23e2f6bcf25d008a11ce07836799dc',
     '37f8ec0dbd8d8361f6398449d043ebda2cf0d5cea4aafd24b9788bdc7eaa682f',
     '437bc48bbe866d1a1a1f8ad8ff1dd1d8099138666f6457309260cdf279088b65',
@@ -353,6 +356,7 @@ export const SHIPPED_SKILL_HASHES: Record<string, readonly string[]> = {
     '97fba15b2e5f7e4aa42cd7d172c11aa915a8562da4e06d46fb1ab2c062c3b3cf',
     'b1f49ca7947d0216a150c9160c0e1ca3720904b5a727c4d438520462dde9aa0d',
     'b811a74a097a7b9ddf00b7f30a907186026220d09625a675dfa805e6bdf2128f',
+    'cd5949a3e8f2ecfa28f65b6b715c8c26bd0ff57dbb0936aa95635e34ed8186c2',
     'dbb6d5225a68e48b783df7d1ca874a3c936b11f46a244b7b63988535f74dfd89',
     'e9d8f0c576d654b819ee6755cf55ce7d73e88966816a5776c17b1a563aca0c79',
     'ea7d889e1369d51eae4d1217f215dcc5be04ae694b9b1124ee3cd41cdb930bdf',
