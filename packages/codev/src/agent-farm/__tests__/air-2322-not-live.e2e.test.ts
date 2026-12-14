@@ -27,7 +27,7 @@ describe('installed but not live (#2322)', () => {
   }
 
   async function start(): Promise<void> {
-    tower = await startTower(port, {}, { server: path.join(installed, 'dist/agent-farm/servers/tower-server.js') });
+    tower = await startTower(port, { CODEV_TOWER_MACHINE_MANAGER: 'off' }, { server: path.join(installed, 'dist/agent-farm/servers/tower-server.js') });
   }
 
   async function stop(): Promise<void> {

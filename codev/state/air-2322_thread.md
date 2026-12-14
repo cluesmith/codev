@@ -35,3 +35,11 @@ Packed the package, unpacked it into a scratch folder, and ran its own `codev` a
 - Pages at 390, 800 and 1440 px: `codev/reviews/air-2322/`.
 
 The error text in `notLive` carries no path: `GET /api/version` answers without a key.
+
+## Checks
+
+- First `porch done`: 4 failures. Mine: the e2e test named `tower-server.js` without setting
+  `CODEV_TOWER_MACHINE_MANAGER: 'off'` itself (`startTower` does, but the scan reads the file); now set.
+  Known busy-machine fault `bugfix-1871-cloud-identity`: took its test-only fix (c7b6a8d12 from builder/aspir-2294)
+  by cherry-pick, as the architect's brief says. Flaky: `bugfix-1814-check-timeout` ("timeout kills
+  grandchildren"), 3168 ms against a 3000 ms bound with the 1-minute load near 25; passed when run again alone.
