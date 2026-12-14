@@ -1224,6 +1224,19 @@ describe('Issue #2275: a restart follows the conversation to where it went on', 
       expect(holderOf).not.toHaveBeenCalled();
     });
 
+    it('is undefined, reading nothing, when every launch is forced fresh (CODEV_SKIP_RESUME=1)', async () => {
+      record(A, 1);
+      record(B, 2, A);
+      const holderOf = vi.fn(async () => 'free' as const);
+      vi.stubEnv('CODEV_SKIP_RESUME', '1');
+      try {
+        expect(await resolveArchitectChain(workspace, 'main', A, { homeDir: fakeHome, holderOf })).toBeUndefined();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+      expect(holderOf).not.toHaveBeenCalled();
+    });
+
     it('names the end and its holder', async () => {
       record(A, 1);
       record(B, 2, A);

@@ -552,6 +552,8 @@ export async function resolveArchitectChain(
     holderOf?: (sessionId: string) => Promise<SessionHolder>;
   },
 ): Promise<ArchitectChain | undefined> {
+  // A launch that resumes nothing (Issue #1149's hatch) has no use for the chain or its census.
+  if (skipResumeRequested()) return undefined;
   const end = architectConversationEnd(workspacePath, name, storedSessionId, { homeDir: opts?.homeDir, log: opts?.log });
   if (end === storedSessionId) return undefined;
   const holderOf = opts?.holderOf ?? (async (sessionId: string): Promise<SessionHolder> => {

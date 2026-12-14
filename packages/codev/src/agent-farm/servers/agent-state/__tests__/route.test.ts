@@ -235,6 +235,12 @@ describe('handleAgentLifecycle: validation', () => {
     expect(store.get(WS, 'builder-spir-1595')).toMatchObject({ record: RECORD });
   });
 
+  it('keeps a record on a needs-input report (every event since Issue #2274)', async () => {
+    const res = await post(report({ event: 'needs-input', needsInput: { kind: 'permission', tool: 'Bash' }, record: RECORD }));
+    expect(res.status).toBe(204);
+    expect(store.get(WS, 'builder-spir-1595')).toMatchObject({ record: RECORD });
+  });
+
   it('accepts a record exactly at its limit', async () => {
     expect((await post(report({ record: `/${'r'.repeat(4095)}` }))).status).toBe(204);
   });
