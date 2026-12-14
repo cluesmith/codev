@@ -1385,10 +1385,9 @@ export async function skipPhase(
   }
 
   // A skip that hands work on (to the next plan phase, or to review) crosses the
-  // same context-refresh boundary the normal advance would. Porch can only emit
-  // a refresh TASK from `porch next`, at the transition; recording the boundary
-  // here would mark it consumed without any builder ever receiving the task, and
-  // the next `porch next` would acknowledge it. So say so instead (#1900).
+  // same context-refresh boundary the normal advance would. skip-phase records no
+  // offer for it, so porch will not serve or track that refresh; it says so here
+  // instead (#1900), and the builder runs /builder-refresh on that advice.
   const crossed = moveToReview
     ? { boundary: enterBoundary(state.phase), declared: declaresEnter(protocol, state.phase) }
     : wasCurrent && state.current_plan_phase

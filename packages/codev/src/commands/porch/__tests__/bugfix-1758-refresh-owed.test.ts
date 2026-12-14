@@ -161,7 +161,7 @@ describe('#1758: done is the receipt afx self-refresh leaves as it clears', () =
     {
       name: 'for another boundary',
       arrange: () => writeReceipt({ boundary: 'enter:implement', consumedAt: Date.now() }),
-      why: /is for 'enter:implement', not `plan-phase:phase_2_b`/,
+      why: /is for `enter:implement`, not `plan-phase:phase_2_b`/,
     },
     {
       name: 'run without --boundary',
@@ -171,7 +171,7 @@ describe('#1758: done is the receipt afx self-refresh leaves as it clears', () =
     {
       name: 'begun but not cleared (not consumed)',
       arrange: () => writeReceipt({ boundary: 'plan-phase:phase_2_b' }),
-      why: /begun but has not cleared/,
+      why: /begun but did not reach its clear/,
     },
     {
       name: 'consumed before this boundary was offered',

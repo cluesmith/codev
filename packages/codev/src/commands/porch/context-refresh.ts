@@ -212,7 +212,7 @@ export function checkRefreshReceipt(root: string, record: RefreshRecord): Receip
   const receipt = (parsed && typeof parsed === 'object' ? parsed : {}) as Record<string, unknown>;
 
   if (receipt.boundary !== record.boundary) {
-    const named = typeof receipt.boundary === 'string' ? `'${receipt.boundary}'` : 'no boundary';
+    const named = typeof receipt.boundary === 'string' ? `\`${receipt.boundary}\`` : 'no boundary';
     return {
       done: false,
       why:
@@ -224,10 +224,12 @@ export function checkRefreshReceipt(root: string, record: RefreshRecord): Receip
     return {
       done: false,
       why:
-        'A refresh for this boundary was begun but has not cleared: the challenge at ' +
-        `\`${receiptPath}\` is not marked consumed.`,
+        'A refresh for this boundary was begun but did not reach its clear (its execute step has ' +
+        `not run, or refused): the challenge at \`${receiptPath}\` is not marked consumed.`,
     };
   }
+  // An offer time porch cannot parse does not reject the receipt: the boundary
+  // and the consumed mark already tie it to this refresh.
   const offered = Date.parse(offeredAt(record) ?? '');
   if (!Number.isNaN(offered) && receipt.consumedAt < offered) {
     return {

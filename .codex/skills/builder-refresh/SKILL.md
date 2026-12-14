@@ -147,6 +147,10 @@ or an `afx` older than porch that deletes it), **do not refresh a second time**.
 context was cleared, so the refresh happened; run the skip command that task gives, with the
 reason it has written.
 
+The same holds when the architect refreshed you (`afx refresh`) while a boundary was owed:
+that clear leaves no receipt, so porch serves the boundary again. Do not refresh a second
+time; record it with `porch skip-refresh --reason "refreshed by the architect at <boundary>"`.
+
 **If the re-entry never arrives**, nothing is lost. `.builder-reorient.md` is on disk and
 the architect can send you back with one message. Say so if you notice.
 
