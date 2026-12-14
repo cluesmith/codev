@@ -30,3 +30,19 @@ The second matters beyond this dialog: any dialog the gate does not know falls t
   only for a terminal someone has looked at and seen the normal input box in.
 - Considered and left out: checking that the cursor sits on the selected choice. It does in both
   recordings, but nobody recorded it for the incident's screen, so a wrong guess would miss the dialog.
+
+## Review
+
+CMAP on PR #2287: claude APPROVE, codex REQUEST_CHANGES. Codex found no code defect; it asked only for
+the dashboard browser suite, which was still running. Taken from claude: a stale test title, and the
+no-detail notice now says "before any key or interrupt" like its sibling.
+
+Claude also said a dialog hold never reaches the owner. For a builder it does. For an ARCHITECT it was
+right, and it mattered: a held architect was noticed only for a screen Tower cannot verify (#1897), so
+naming this dialog would have silenced the notice one gets today. An architect at a dialog is now
+noticed to the front door too, and is not counted among the "others" at it. This adds notices for
+architects at the plain dialog as well; a person has to choose there, and nothing else clears it.
+
+Browser: the dialog-state suite passes on a throwaway Tower at desktop width; screenshots at 390 and
+1280 in `codev/reviews/bugfix-2286/`. At 390 the held-messages badge is not in the header, so that
+suite's popover case cannot run there; this PR does not touch it.

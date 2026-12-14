@@ -1863,7 +1863,7 @@ export class MailboxDrainer {
    * held row has been deliverable-but-stuck past the owner-notice threshold, alarm the agent's
    * OWNER exactly once per episode via {@link DeliveryPorts.escalateHeldToOwner} — the live
    * binding resolves the recipient architect (spawning → workspace `main` → first-registered),
-   * notices an architect only for a screen it cannot verify (Issue #1897), and enqueues ONE coalesced, gate-delivered
+   * notices an architect only for a screen it cannot verify (Issue #1897) or a dialog (Issue #2286), and enqueues ONE coalesced, gate-delivered
    * notice. When a previously-notified agent's eligible held set drains, the pending notice is
    * cleared via {@link DeliveryPorts.clearHeldOwnerNotice}. VISIBILITY ONLY — never delivers.
    *

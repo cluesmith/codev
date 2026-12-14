@@ -146,11 +146,11 @@ describe('Tower, with stand-in sessions', () => {
   const shellpers: StandInShellper[] = [];
 
   /** A live session for `agent` (an architect unless `builder`) on a session process of the given age. */
-  function standIn(agent: string, old: boolean, kind: 'architect' | 'builder' = 'architect'): string {
-    const info = manager.createSessionRaw({ label: agent, cwd: WS, command: 'agy', args: [] });
+  function standIn(agent: string, old: boolean, kind: 'architect' | 'builder' = 'architect', command = 'agy', screen = 'transcript\r\n'): string {
+    const info = manager.createSessionRaw({ label: agent, cwd: WS, command, args: [] });
     const shellper = new StandInShellper(!old);
     shellpers.push(shellper);
-    manager.getSession(info.id)!.attachShellper(shellper as unknown as IShellperClient, Buffer.from('transcript\r\n'), 4242);
+    manager.getSession(info.id)!.attachShellper(shellper as unknown as IShellperClient, Buffer.from(screen), 4242);
     const entry = getWorkspaceTerminals().get(WS) ?? { architects: new Map(), builders: new Map(), shells: new Map(), fileTabs: new Map() };
     (kind === 'architect' ? entry.architects : entry.builders).set(agent, info.id);
     getWorkspaceTerminals().set(WS, entry);
@@ -208,6 +208,32 @@ describe('Tower, with stand-in sessions', () => {
   it.each(['user-text', 'composer-redraw', null])('(a) nothing for an architect held %s: a person typing, or a hold that clears by itself', (detail) => {
     standIn('scout', false);
     expect(notice('scout', detail)).toEqual({ answered: false, rows: [] });
+  });
+
+  it("an architect at Claude Code's account dialog is noticed too: only a person clears it (Issue #2286)", async () => {
+    const dialog = [
+      '─'.repeat(60),
+      '  This session belongs to another account',
+      '  Started as    dana@example.org',
+      '  Logged in as  robin@example.com',
+      '  ❯ Exit Claude Code',
+      '    Change login',
+      '  enter to confirm · esc to exit',
+      '',
+      '  Background update waiting while this panel is open',
+    ].join('\r\n');
+    setArchitectByName(WS, 'scout', { name: 'scout', cmd: 'claude', startedAt: '2026-01-01T00:00:00.000Z' });
+    const ids = [standIn('scout', false, 'architect', 'claude', dialog), standIn('bugfix-9', false, 'builder', 'claude', dialog)];
+    for (const id of ids) await manager.getSession(id)!.gateScreen!.read();
+
+    const { answered, rows } = notice('scout', 'dialog:account');
+    expect(answered).toBe(true);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].to_agent).toBe('main');
+    expect(rows[0].body).toMatch(/^Message delivery is STUCK for architect 'scout' @ ws\. /);
+    expect(rows[0].body).toContain('Esc ends the session, so no key may be sent to it');
+    // The others at it: the builder, never the architect the notice is about.
+    expect(rows[0].body).toContain("Others on this machine show it too: in this workspace, 'bugfix-9': the cause is machine-wide");
   });
 
   it('(a) nothing when the stuck architect is the front door itself: there is no one else to tell', () => {

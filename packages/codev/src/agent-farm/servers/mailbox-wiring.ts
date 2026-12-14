@@ -753,8 +753,8 @@ export function formatOwnerNoticeBody(
   return (
     `${head} Its composer never classifies as a ready prompt, so nothing is being delivered ` +
     `(cron nudges included). ` +
-    `Remedy: run 'afx inbox' to inspect; look at its terminal first, and only if the app shows its normal ` +
-    `input box, 'afx interrupt ${info.toAgent}' clears a stuck composer.`
+    `Remedy: run 'afx inbox' to inspect; look at its terminal before any key or interrupt, and only if the app ` +
+    `shows its normal input box, 'afx interrupt ${info.toAgent}' clears a stuck composer.`
   );
 }
 
@@ -886,18 +886,19 @@ function screenPeers(): ScreenPeer[] {
   return peers;
 }
 
-/** Who else shows the dialog a starving builder's held mail waits at (Issue #2146); undefined for any other hold. */
+/** Who else shows the dialog a starving agent's held mail waits at (Issue #2146); undefined for any other hold. */
 function othersAtStarvingScreen(workspacePath: string, toAgent: string, detail: string | null): OthersAtScreen | undefined {
   if (!isRecognisedScreen(detail) || dialogOfDetail(detail) === null) return undefined;
   const key = workspaceKey(workspacePath);
-  const self = getWorkspaceTerminals().get(key)?.builders.get(toAgent) ?? null;
+  const entry = getWorkspaceTerminals().get(key);
+  const self = entry?.builders.get(toAgent) ?? entry?.architects.get(toAgent) ?? null;
   return othersAtScreen(detail, screenPeers(), key, self);
 }
 
 /**
  * Raise a starvation notice to a starving agent's OWNER architect (Spec 1313 round 3, change
  * 3). An agent that is itself an architect is noticed only when Tower cannot verify its screen
- * (Issue #1897), to the workspace's front door, and never when it is the front door: the alarm
+ * (Issue #1897) or finds it at a dialog (Issue #2286), to the workspace's front door, and never when it is the front door: the alarm
  * would land in the same starved mailbox. The recipient is the starving builder's spawning
  * architect (affinity), else the workspace's `main`, else the first-registered architect — via
  * the shared registry resolver. The last step is this notice's own: the builder's own
@@ -914,12 +915,12 @@ function othersAtStarvingScreen(workspacePath: string, toAgent: string, detail: 
 function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
   // The Machine Manager has no owner: its senders are told instead (Spec 2041).
   if (info.workspacePath === null) return escalateHeldToSenders({ ...info, workspacePath: null }, log);
-  // An architect's held mail is noticed only when Tower cannot verify its screen (Issue #1897): a
-  // draft, an input settle or a redraw in progress clears by itself, and a person typing is never
-  // reported. The notice goes to the workspace's front door, never to the architect itself, whose
+  // An architect's held mail is noticed only when Tower cannot verify its screen (Issue #1897), or
+  // finds it at a dialog a person must answer (Issue #2286): a draft, an input settle or a redraw in
+  // progress clears by itself, and a person typing is never reported. The notice goes to the workspace's front door, never to the architect itself, whose
   // mailbox is the one that is stuck; when the stuck one IS the front door, there is no one to tell.
   const architect = getArchitectByName(info.workspacePath, info.toAgent) !== null;
-  if (architect && !isUnverifiedScreen(info.detail)) return false;
+  if (architect && !isUnverifiedScreen(info.detail) && dialogOfDetail(info.detail) === null) return false;
   // Issue #2182: once per episode, across Tower restarts. The drainer's guard is in memory and
   // starts empty on boot; the rows say whether this episode was already told (a notice since
   // which the agent's mail has stayed held), so a restart (an install, say) does not tell it again.

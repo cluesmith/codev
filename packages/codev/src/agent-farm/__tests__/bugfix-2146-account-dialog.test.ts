@@ -171,7 +171,7 @@ describe('Issue #2146 — anchored to the live bottom of the screen', () => {
     expect(recognizeDialog('claude', ['─'.repeat(40), ...choice].join('\n'))).toBe('choice');
   });
 
-  it('a footer that does not end the screen, or no selected choice, or a rule between them, is not a dialog', () => {
+  it('a footer with a composer below it, or no selected choice, or a rule between them, is not a dialog', () => {
     expect(recognizeDialog('claude', [...choice, '─'.repeat(40), '❯ ', '─'.repeat(40), '  status line'].join('\n'))).toBeNull();
     expect(recognizeDialog('claude', [choice[0], choice[3], choice[5]].join('\n'))).toBeNull();
     expect(recognizeDialog('claude', [choice[0], choice[2], '─'.repeat(40), choice[5]].join('\n'))).toBeNull();
