@@ -213,7 +213,8 @@ import {
 import { agentStateStore } from './agent-state/store.js';
 import { resolveAgentIdentity } from './agent-state/identity.js';
 import { machineManagerAgentState } from './agent-state/machine-scope.js';
-import { ForeignSessions, derivedFromRecord, lookupSessionInDirs } from './agent-state/foreign-session.js';
+import { ForeignSessions, lookupSessionInDirs } from './agent-state/foreign-session.js';
+import { derivedFromRecord } from '../utils/session-lineage.js';
 import { acceptReportedRecord, claudeHome } from './conversation/record-location.js';
 import { claudeProjectDirNames } from '../utils/claude-session-discovery.js';
 import { architectsNotStarted } from './architects-not-started.js';

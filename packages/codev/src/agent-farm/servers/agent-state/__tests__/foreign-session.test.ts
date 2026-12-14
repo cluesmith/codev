@@ -11,7 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkspaceLaunchIdentity } from '@cluesmith/codev-types';
 import { acceptReportedRecord } from '../../conversation/record-location.js';
 import { claudeProjectDirNames, encodeClaudeProjectDir } from '../../../utils/claude-session-discovery.js';
-import { DERIVED_FROM_HEAD_BYTES, ForeignSessions, derivedFromIds, derivedFromRecord, lookupSessionInDirs, type FolderLookup } from '../foreign-session.js';
+import { ForeignSessions, lookupSessionInDirs, type FolderLookup } from '../foreign-session.js';
+import { DERIVED_FROM_HEAD_BYTES, derivedFromIds, derivedFromRecord } from '../../../utils/session-lineage.js';
 
 const A = 'aaaaaaaa-0000-0000-0000-000000000001';
 const B = 'bbbbbbbb-0000-0000-0000-000000000002';

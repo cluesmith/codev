@@ -21,13 +21,15 @@
  * an architect, a session is foreign too when a sibling's row names it, or names one of the sessions
  * its record says it was derived from (its `derived-from` lines, read from the record's head), and
  * this architect's row does not: the daemon moved the sibling's conversation. Only that one step is
- * read; a longer lineage is issue #2275's. A record's lineage is read again only when its size has
- * changed, so a line appended later is still seen, and never once the record is past the head read.
+ * read here; the longer chain (`utils/session-lineage.ts`) serves the view and a restart. A record's
+ * lineage is read again only when its size has changed, so a line appended later is still seen, and
+ * never once the record is past the head read.
  */
 
-import { closeSync, openSync, readSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { WorkspaceLaunchIdentity } from '@cluesmith/codev-types';
+import { DERIVED_FROM_HEAD_BYTES } from '../../utils/session-lineage.js';
 
 export type SessionVerdict = 'own' | 'foreign' | 'unknown';
 
@@ -65,52 +67,6 @@ export function lookupSessionInDirs(home: string, dirNames: readonly string[], s
     }
   }
   return unreadable ? 'unreadable' : 'absent';
-}
-
-/** How much of a record's head is read for its `derived-from` lines. */
-export const DERIVED_FROM_HEAD_BYTES = 256 * 1024;
-
-/** The session ids in the `derived-from` lines of `head` (a record's first bytes). */
-export function derivedFromIds(head: string): string[] {
-  const ids: string[] = [];
-  const lines = head.split('\n');
-  // The last piece may be a line cut short by the read: never parsed.
-  for (const line of lines.slice(0, -1)) {
-    if (!line.includes('"derived-from"')) continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (typeof parsed !== 'object' || parsed === null || (parsed as { type?: unknown }).type !== 'derived-from') continue;
-    const sessions = (parsed as { sessions?: unknown }).sessions;
-    if (!Array.isArray(sessions)) continue;
-    for (const session of sessions) {
-      const id = (session as { id?: unknown } | null)?.id;
-      if (typeof id === 'string' && id !== '') ids.push(id);
-    }
-  }
-  return ids;
-}
-
-/** The sessions record `path` says it was derived from, read from its first bytes; none when unreadable. */
-export function derivedFromRecord(path: string): string[] {
-  let fd: number;
-  try {
-    fd = openSync(path, 'r');
-  } catch {
-    return [];
-  }
-  try {
-    const buffer = Buffer.alloc(DERIVED_FROM_HEAD_BYTES);
-    const read = readSync(fd, buffer, 0, buffer.length, 0);
-    return derivedFromIds(buffer.subarray(0, read).toString('utf8'));
-  } catch {
-    return [];
-  } finally {
-    closeSync(fd);
-  }
 }
 
 /** The folder the agent's harness runs in: what its resume looks from. */

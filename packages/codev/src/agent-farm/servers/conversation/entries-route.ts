@@ -86,7 +86,7 @@ export async function handleConversationEntries(
   }
 
   // Only the current session's record is paged: a cursor for any other is stale, read or not.
-  const sessionId = currentSessionId(agent, deps.store);
+  const sessionId = currentSessionId(agent, deps.store, deps.follow);
   if (sessionId === null || cursor.sessionId !== sessionId) {
     answer(res, 409, { error: 'CURSOR_STALE' });
     return;

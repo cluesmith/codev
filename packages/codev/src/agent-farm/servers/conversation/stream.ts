@@ -54,7 +54,7 @@ import { isClaudeVersionVerified } from './claude-contract-versions.js';
 import type { ConversationCounters } from './counters.js';
 import type { LiveAttachment, LiveCards } from './live/tracker.js';
 import type { RecordLease, RecordListener, RecordMisfit, RecordReader, RecordReaderRegistry } from './record-reader.js';
-import { currentSessionId, findSessionRecord, sessionUndetermined } from './session-record.js';
+import { currentSessionId, findSessionRecord, sessionUndetermined, type FollowSession } from './session-record.js';
 import { EVENT_STREAM_HEADERS } from '../event-stream-headers.js';
 import {
   CONVERSATION_VIEW_SETTING_CHANGED,
@@ -126,6 +126,8 @@ export interface ConversationDeps {
   streamCap?: number;
   /** The live cards (R6); without them a stream carries no `live` events. */
   live?: Pick<LiveCards, 'attach'>;
+  /** Issue #2275: follows a session's chain of derived records; without it the session is shown as served. */
+  follow?: FollowSession;
 }
 
 function answerJson(res: http.ServerResponse, status: number, body: object, headers: Record<string, string> = {}): void {
@@ -308,7 +310,7 @@ class ConversationStream {
     this.res.on('error', closed);
     // The first events are sent in order, ahead of anything a refresh would send.
     await this.enqueue(async () => {
-      const sessionId = currentSessionId(this.agent, this.deps.store);
+      const sessionId = currentSessionId(this.agent, this.deps.store, this.deps.follow);
       this.sessionId = sessionId;
       const attached = await this.attachSession(sessionId, after);
       if (this.closed) return;
@@ -415,7 +417,7 @@ class ConversationStream {
       return;
     }
     this.agent = lookup.agent;
-    const sessionId = currentSessionId(this.agent, this.deps.store);
+    const sessionId = currentSessionId(this.agent, this.deps.store, this.deps.follow);
     const changed = sessionId !== this.sessionId;
     // Issue #2252: still without a record, the session may have become known, or stopped being.
     const undeterminedChanged = this.lease === null && sessionUndetermined(this.agent, this.deps.store) !== this.undetermined;
@@ -434,6 +436,8 @@ class ConversationStream {
       return;
     }
     this.asWindow(() => this.announce(sessionId, attached));
+    // The stored activity is shown only for the session shown (see sendState).
+    if (changed) this.sendState();
   }
 
   /** Send `session` and what joining its record gave, then the tail's held events. */
@@ -560,9 +564,14 @@ class ConversationStream {
     return { type: 'entries', sessionId, entries, initial: false, cursor, hasEarlier: false };
   }
 
-  /** The agent's stored activity, sent at connect and whenever it changes. */
+  /**
+   * The agent's stored activity, sent at connect and whenever it or the session shown changes. Issue
+   * #2275: activity stored for another session than the one shown (the view followed a moved
+   * conversation that sends no reports) is not this conversation's: not known.
+   */
   private sendState(): void {
-    const stored = this.deps.store.get(this.agent.stateKey.workspacePath, this.agent.stateKey.agentId);
+    const served = this.deps.store.get(this.agent.stateKey.workspacePath, this.agent.stateKey.agentId);
+    const stored = served !== undefined && this.sessionId !== null && served.sessionId !== this.sessionId ? undefined : served;
     const event: ConversationStreamEvent = {
       type: 'state',
       activity: stored?.activity ?? null,

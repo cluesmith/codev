@@ -14,7 +14,8 @@
 import { readFileSync } from 'node:fs';
 import type http from 'node:http';
 import type { PtySession } from '../../../terminal/pty-session.js';
-import { getArchitectByName, getMachineManagerRecord, setArchitectSessionId } from '../../state.js';
+import { getArchitectByName, getArchitects, getMachineManagerRecord, setArchitectSessionId } from '../../state.js';
+import { SessionLineage } from '../../utils/session-lineage.js';
 import { normalizeWorkspacePath } from '../../utils/workspace-path.js';
 import { InterruptWatch } from '../agent-state/interrupt-watch.js';
 import { MACHINE_SCOPE_KEY, machineManagerAgentState } from '../agent-state/machine-scope.js';
@@ -31,6 +32,7 @@ import { conversationViewSetting } from './setting.js';
 import { LiveCards, liveExtractionOn } from './live/tracker.js';
 import { MachineManagerAgentLookup } from './machine-agent.js';
 import { SessionFollow } from './session-follow.js';
+import { followAgentSession } from './session-record.js';
 import { ConversationStreams, type ConversationDeps, type ConversationLog } from './stream.js';
 
 /**
@@ -192,6 +194,9 @@ export function interruptWritten(terminalId: string, at?: number): void {
 function towerDeps(log: ConversationLog): ConversationDeps {
   if (deps === null) {
     const home = claudeHome(process.env);
+    const lineage = new SessionLineage();
+    // Each fork a view's chain stopped at is logged once, not at every session check.
+    const forksLogged = new Set<string>();
     deps = {
       setting: conversationViewSetting,
       agents: conversationAgents(),
@@ -201,6 +206,19 @@ function towerDeps(log: ConversationLog): ConversationDeps {
       counters: conversationCounters,
       log,
       live: startConversationLive(log),
+      follow: (agent, sessionId) => followAgentSession(
+        lineage, home, agent, sessionId,
+        () => getArchitects(agent.stateKey.workspacePath)
+          .filter(row => row.name !== agent.id && row.sessionId)
+          .map(row => row.sessionId as string),
+        (at, children) => {
+          const key = `${agent.kind}\0${agent.id}\0${at}`;
+          if (forksLogged.has(key)) return;
+          if (forksLogged.size >= 1_000) forksLogged.clear();
+          forksLogged.add(key);
+          log('INFO', `conversation: ${agent.kind} '${agent.id}': its conversation continued in ${children} records from session ${at.slice(0, 8)}…; the view shows that session and follows none of them`);
+        },
+      ),
     };
   }
   return deps;

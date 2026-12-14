@@ -3,23 +3,58 @@
  * R3.1, R3.2). One answer for the stream and the entries route alike.
  *
  * - The session is the agent's current harness session as Tower serves it (the agent-state store,
- *   Spec 1595), else the session it was launched with.
+ *   Spec 1595), else the session it was launched with; then, given `follow`, the end of that
+ *   session's chain of derived records (issue #2275: a conversation the background daemon moved).
  * - Its record is the path the reporter gave for that session when R3.1's check accepts it, else
  *   the one found where resume looks, under the same check. A refused path is ignored and counted.
  */
 
+import { join } from 'node:path';
+import { claudeProjectDirNames } from '../../utils/claude-session-discovery.js';
+import type { SessionLineage } from '../../utils/session-lineage.js';
 import type { AgentStateStore } from '../agent-state/store.js';
 import type { ConversationAgentInfo } from './agents.js';
 import { countRejectedRecord, type ConversationCounters } from './counters.js';
 import { acceptReportedRecord, discoverRecord } from './record-location.js';
 
+/** Where the conversation of `agent` in `sessionId` is now: the end of that session's chain. Never throws. */
+export type FollowSession = (agent: ConversationAgentInfo, sessionId: string) => string;
+
 /**
- * The agent's current session id: the served one, else the launch one; null when Tower knows
- * neither. Throws when the launch session is needed and cannot be read.
+ * Issue #2275: the end of the chain from `sessionId` among the records of the agent's project folders
+ * (see `SessionLineage`). An architect's chain never enters a session a sibling's row names (read by
+ * `siblingSessions`), so siblings sharing a folder never cross. The Machine Manager is not followed
+ * (its session has its own lookup, #2252). A failed read keeps `sessionId`: a chain read in part could
+ * stop anywhere. `onFork` hears where a chain stopped at a fork.
  */
-export function currentSessionId(agent: ConversationAgentInfo, store: AgentStateStore): string | null {
+export function followAgentSession(
+  lineage: SessionLineage,
+  claudeHome: string,
+  agent: ConversationAgentInfo,
+  sessionId: string,
+  siblingSessions: () => string[],
+  onFork?: (at: string, children: number) => void,
+): string {
+  if (agent.kind === 'machine-manager') return sessionId;
+  try {
+    const dirs = claudeProjectDirNames(agent.cwd).map(name => join(claudeHome, 'projects', name));
+    const exclude = new Set(agent.kind === 'architect' ? siblingSessions().filter(id => id !== sessionId) : []);
+    const followed = lineage.follow(dirs, sessionId, exclude);
+    if (followed.fork !== undefined) onFork?.(followed.fork.at, followed.fork.children.length);
+    return followed.end;
+  } catch {
+    return sessionId;
+  }
+}
+
+/**
+ * The agent's current session id: the served one, else the launch one, followed by `follow` when
+ * given; null when Tower knows neither. Throws when the launch session is needed and cannot be read.
+ */
+export function currentSessionId(agent: ConversationAgentInfo, store: AgentStateStore, follow?: FollowSession): string | null {
   const stored = store.get(agent.stateKey.workspacePath, agent.stateKey.agentId);
-  return stored?.sessionId ?? agent.launchSessionId();
+  const sessionId = stored?.sessionId ?? agent.launchSessionId();
+  return sessionId === null || follow === undefined ? sessionId : follow(agent, sessionId);
 }
 
 /**
