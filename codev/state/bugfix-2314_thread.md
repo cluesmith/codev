@@ -29,3 +29,23 @@ requested."). It must not count, or one wrong resume hides the chain for good.
 **Adjacent, fixed here.** A `claude -p` run from an agent's shell also writes a `derived-from` line, with
 `via: subprocess`. It is not where the conversation went. The exit lines happened to hide this at a
 restart too; with the new rule it would be followed, so the chain leaves such records out.
+
+## Fix
+
+- The chain compares the last thing said in each record (read from the record's end), not file times.
+  File times still narrow which records are read.
+- A start, respawn or crash relaunch that resumes a record although something was said later in one
+  derived from it says so in a WARNING (log, and the launch notice). It is asked of the records alone,
+  apart from what the chain decided, so a reason nobody thought of is not silent either. This bug would
+  have shown itself with it.
+- Regression test from the real shape: 8 cases, all failing on main's code. On a scratch Tower, with
+  the stop itself writing the exit lines: main's build resumes the stale record in silence, for
+  `add-architect` and for a workspace start after everything was stopped (a reboot); the fixed build
+  comes back in the derived conversation in both.
+
+**An architect already resumed into the stale record.** Not spoken to there: its next restart brings the
+other record back by itself. Spoken to there: the stored record truly is the later one, so it stays, in
+this fix as before it. To bring the other back: say a line in it (`claude attach <id>` opens the
+daemon's session), then stop and add the architect again; the derived record is then the later one and
+is followed, as a copy. What was said in the stale record since stays on disk in that record, not in the
+conversation. A file touched by the stop no longer undoes this, which before the fix it did.
