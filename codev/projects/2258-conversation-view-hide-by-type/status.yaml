@@ -1,7 +1,7 @@
 id: '2258'
 title: conversation-view-hide-by-type
 protocol: air
-phase: implement
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-14T00:51:20.473Z'
-updated_at: '2026-12-14T00:51:20.622Z'
+updated_at: '2026-12-14T01:22:34.674Z'
