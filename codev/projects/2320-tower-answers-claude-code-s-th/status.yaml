@@ -31,7 +31,7 @@ build_complete: true
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T20:21:15.677Z'
-updated_at: '2026-12-14T23:26:07.581Z'
+updated_at: '2026-12-14T23:26:14.765Z'
 context_refreshes:
   - boundary: plan-phase:temporary_width
     offered_at: '2026-12-14T21:49:27.097Z'
@@ -49,3 +49,8 @@ context_refreshes:
     offered_at: '2026-12-14T23:07:35.753Z'
     acknowledged_at: '2026-12-14T23:09:18.533Z'
 pr_ready_for_human: true
+pr_history:
+  - phase: review
+    pr_number: 2329
+    branch: builder/aspir-2320
+    created_at: '2026-12-14T23:26:14.671Z'
