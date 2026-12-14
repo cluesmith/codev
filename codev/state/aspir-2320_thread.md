@@ -70,3 +70,9 @@ The third check passed whole.
 
 **Phase 2, the temporary width.** `PtySession.widen` uses the repaint nudge's own flag and restore, so no
 nudge or redraw starts while a terminal is wide, and no window is told of the width.
+Phase 2's check passed whole.
+
+Phases 3 to 5 were written ahead in a scratch copy while the checks ran: one check over 80 terminals costs
+about 16 ms with no dialog and 43 ms with all of them at it, and the trial on a throwaway Tower with a
+stand-in program passes. Each rule that keeps a key out of the dialog was broken on purpose once, and a
+test failed each time. Committed phase by phase, each through porch's check.
