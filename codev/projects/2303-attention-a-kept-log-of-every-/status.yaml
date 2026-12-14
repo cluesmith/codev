@@ -1,17 +1,38 @@
 id: '2303'
 title: attention-a-kept-log-of-every-
 protocol: aspir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: log_store
+    title: The log's tables, and the one function that fills them
+    status: in_progress
+  - id: capture
+    title: Tower records where it already reads, and at the ruling
+    status: pending
+  - id: history_command
+    title: afx attention history, and show for a closed item
+    status: pending
+  - id: removal_keeps
+    title: Removing a workspace keeps its log
+    status: pending
+  - id: move_carries
+    title: Export and import carry the log
+    status: pending
+  - id: docs_proof
+    title: The documents, and the whole path shown running
+    status: pending
+current_plan_phase: log_store
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T14:37:09.577Z'
-updated_at: '2026-12-14T15:08:53.075Z'
+updated_at: '2026-12-14T15:12:02.540Z'
+context_refreshes:
+  - boundary: enter:implement
+    offered_at: '2026-12-14T15:12:02.273Z'
