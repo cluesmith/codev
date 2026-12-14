@@ -85,6 +85,10 @@ porch skip-phase 42 phase_3 --reason "dropped by owner: superseded by #57" --a-h
 
 The phase is marked `skipped` with the reason (keep it to one short line) and drops out of the plan; `porch status` keeps listing it, with the reason, after implement. Skipping the last unsettled phase advances to review. Completed phases cannot be skipped — use `porch rollback <id> implement` to redo implementation. If the skip crosses a context-refresh boundary, porch says so: run `/builder-refresh`, then `porch next`.
 
+## Rolling back
+
+`porch rollback <id> <phase>` resets that phase and every later one: gates, build state, plan phases. Each reset phase owes a new review round. Porch numbers it after the rounds already on file, so the old review files stay on disk as a record and no longer count. Run `porch next`: it hands out the build, then the new round's `consult` commands, then the gate. Do not run the reviews by hand.
+
 ## Checking pending gates
 
 ```bash

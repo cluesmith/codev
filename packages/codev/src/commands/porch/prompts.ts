@@ -21,6 +21,7 @@ import { getForgeCommand, loadForgeConfig } from '../../lib/forge.js';
 import { resolveCodevFile, resolveCodevIncludes } from '../../lib/skeleton.js';
 import { readHotTierFiles } from '../../lib/managed-block.js';
 import { resolveConsultationModels } from './config.js';
+import { reviewFileName } from './review-round.js';
 
 /**
  * Get project summary from GitHub Issues, with spec-file fallback.
@@ -285,9 +286,7 @@ function buildHistoryHeader(history: IterationRecord[], currentIteration: number
 
   // Add rebuttal instructions
   const projectDir = getProjectDir(workspaceRoot, state.id, state.title);
-  const phase = state.current_plan_phase || state.phase;
-  const rebuttalFileName = `${state.id}-${phase}-iter${currentIteration - 1}-rebuttals.md`;
-  const rebuttalPath = path.join(projectDir, rebuttalFileName);
+  const rebuttalPath = path.join(projectDir, reviewFileName(state, 'rebuttals.md', currentIteration - 1));
 
   lines.push('## Rebuttals (Dispute False Positives)');
   lines.push('');

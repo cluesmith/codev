@@ -244,6 +244,12 @@ export interface ProjectState {
     at: string;                            // ISO timestamp
   };
   /**
+   * Review rounds already on file, by phase or plan phase, when a rollback reset it (#2271). The
+   * current pass's round N is written and read as iter<prior + N> (review-round.ts), so a redone
+   * phase owes a new review and the old files stay on disk as a record. Absent means none.
+   */
+  prior_review_rounds?: Record<string, number>;
+  /**
    * Canonical signal that CMAP for the PR-creating phase has completed and a
    * human reviewer is now the bottleneck. Set true the moment porch auto-requests
    * the `pr` gate (all five PR-emitting protocols carry `gate: "pr"` on their
