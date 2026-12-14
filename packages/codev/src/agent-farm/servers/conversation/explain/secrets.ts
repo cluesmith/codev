@@ -6,7 +6,8 @@
  * of a longer one. A guard against common shapes, not a guarantee.
  *
  * These run on Tower's one thread over up to 16 KB of text that may be made to be slow. So no shape has
- * an unbounded run before a secret name, a value is looked at only near its start, and an option's name is read backwards from the secret name that ends it.
+ * an unbounded run before a secret name, a value is looked at only near its start, and an option's name
+ * is read backwards from the secret name that ends it.
  */
 
 import { CREDENTIAL_SHAPES, type CredentialShape } from '@cluesmith/codev-types';
