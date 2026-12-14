@@ -101,6 +101,8 @@ interface Machine {
   decisions?: (workspacePaths: readonly string[]) => Promise<DecisionsFileRead[]>;
   /** Spec 2045: each workspace's builders' recorded spawners; by default none is recorded. */
   builderOwners?: (workspacePath: string) => ReadonlyMap<string, string>;
+  /** Spec 2269: each workspace's requests waiting on the owner; by default none. */
+  waitingRequests?: (workspacePath: string) => number;
 }
 
 /** A workspace with no Decisions file, as the parse cache reads it. */
@@ -143,6 +145,7 @@ function sources(m: Machine, statfsCalls: string[] = []): MachineStatusSources {
     },
     origin: readOriginUrl,
     decisions: m.decisions ?? (async (paths) => paths.map(() => ({ ...NO_DECISIONS_FILE }))),
+    waitingRequests: m.waitingRequests ?? (() => 0),
     builderOwners: m.builderOwners ?? (() => new Map()),
     codevVersion: '9.9.9',
     harnesses: () => HARNESSES.map((h) => ({ ...h })),

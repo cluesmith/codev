@@ -208,6 +208,18 @@ export interface DbAttentionThread {
 }
 
 /**
+ * Database row type for the attention_request_done table (Spec 2269): one request the owner ended.
+ * See ATTENTION_REQUEST_DONE_SCHEMA.
+ */
+export interface DbAttentionRequestDone {
+  workspace_path: string;
+  /** The request's id, beginning `request.`. */
+  item_id: string;
+  /** Epoch ms. */
+  at: number;
+}
+
+/**
  * Database row type for the mailbox table (Spec 1313).
  *
  * Rows address AGENTS (`to_agent` within `workspace_path`), not PTYs, so a

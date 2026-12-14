@@ -1491,11 +1491,12 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     });
 
   // Attention commands (Spec 2209): the file behind the Attention tab (Issue #1840's `afx decisions`,
-  // which stays as the same commands under its old name), and the owner's questions on an item.
+  // which stays as the same commands under its old name), the owner's questions on an item, and the
+  // owner's requests to `main` (Spec 2269).
   const attentionCmd = program
     .command('attention')
     .alias('decisions')
-    .description("The Attention tab: its file, and the owner's questions on its items with your answers");
+    .description("The Attention tab: its file, the owner's questions on its items and requests to main, with your answers");
 
   attentionCmd
     .command('init')
@@ -1541,8 +1542,16 @@ export async function runAgentFarm(args: string[]): Promise<void> {
 
   attentionCmd
     .command('answer <id> <number> [answer]')
-    .description("Answer the owner's question <number> on item <id>, or answer it again to replace the answer; run it from an architect's terminal")
+    .description("Answer the owner's question <number> on item or request <id>, or answer it again to replace the answer; run it from an architect's terminal")
     .option('--file <path>', 'Read the answer from a file instead')
+    .addHelpText(
+      'after',
+      [
+        '',
+        '<id> is an item\'s (web-4) or a request\'s (request.3f9a2c1b). The owner sees the answer under the',
+        "question: on the item, or in the request's thread. To ask the owner something back, ask it in the answer.",
+      ].join('\n'),
+    )
     .action(async (id: string, number: string, answer: string | undefined, options: { file?: string }) => {
       const { attentionAnswer } = await import('./commands/attention.js');
       try {
@@ -1555,11 +1564,24 @@ export async function runAgentFarm(args: string[]): Promise<void> {
 
   attentionCmd
     .command('show <id>')
-    .description("Print an item's questions and answers, whether or not it is still open")
+    .description("Print an item's or a request's questions and answers, whether it is open, closed or done")
     .action(async (id: string) => {
       const { attentionShow } = await import('./commands/attention.js');
       try {
         await attentionShow({ id });
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  attentionCmd
+    .command('requests')
+    .description("List the owner's open requests to main: whom each waits on, when it started, and the owner's latest words")
+    .action(async () => {
+      const { attentionRequests } = await import('./commands/attention.js');
+      try {
+        await attentionRequests();
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));
         process.exit(1);

@@ -6,6 +6,7 @@
 
 export type {
   DecisionImageResult,
+  DecisionRequestResult,
   DecisionRulingResult,
   DecisionsFetchResult,
   DecisionsViewHost,
@@ -41,6 +42,14 @@ export type { KindGroup as DecisionKindGroup } from './components/decisions/kind
 export { architectOfItemId as architectOfDecisionId } from './components/decisions/itemId.js';
 // Issue #2268: a question with its architect, as the Machine list's closed row shows it too.
 export { isPendingQuestion, PendingWord, pendingWord } from './components/decisions/Thread.js';
+// Spec 2269: the request form and a request's card, for the Tower page's landing list.
+export { RequestForm } from './components/decisions/RequestForm.js';
+export type { RequestFormProps } from './components/decisions/RequestForm.js';
+export { RequestCard } from './components/decisions/RequestCard.js';
+export type { RequestCardProps } from './components/decisions/RequestCard.js';
+export { useRequestForm } from './components/decisions/useRequestForm.js';
+export { requestTitle, waitsOnOwner } from './components/decisions/requests.js';
+export type { RequestFormState, SendRequest } from './components/decisions/useRequestForm.js';
 export type {
   Draft,
   DocumentGone,
@@ -50,8 +59,11 @@ export type {
   HeldSend,
   QuestionDraft,
   QuestionHandlers,
+  ReplyDraft,
+  RequestHandlers,
   RulingDocument,
   RulingHandlers,
+  RulingRequests,
   RulingState,
   RulingStore,
   SentWithRuling,

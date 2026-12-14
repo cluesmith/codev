@@ -98,9 +98,12 @@ import {
   handleDecisionsRule,
   handleDecisionsThread,
   handleDecisionsWorkspaceStopped,
+  handleRequestsDone,
+  handleRequestsGet,
+  handleRequestsPost,
   type DecisionsRouteKind,
 } from './decisions/routes.js';
-import type { ThreadPorts, ThreadReader } from './decisions/thread.js';
+import type { ThreadPorts } from './decisions/thread.js';
 import { decisionsFilePresent } from './decisions/file.js';
 import { hasTeam, loadTeamMembers, loadMessages, type TeamMember, type TeamMessage } from '../../lib/team.js';
 import { fetchTeamGitHubData, type TeamMemberGitHubData } from '../../lib/team-github.js';
@@ -243,7 +246,7 @@ import {
   startTimeLookupFor,
 } from './shellper-husk-sweep.js';
 import { fleetMemory, isTowerShellper, readMachineStatus, towerMachineStatusSources } from './machine-status.js';
-import { readMachineDecisions, towerMachineDecisionsSources, towerWorkspaceAttention, withMachineThreads } from './machine-decisions.js';
+import { readMachineDecisions, towerMachineDecisionsSources, towerThreadReader, towerWorkspaceAttention, withMachineThreads } from './machine-decisions.js';
 import { SharedMachineAgentsRead, machineAgentsReport, towerMachineAgentsSources } from './machine-agents.js';
 import { readMachineUsage, towerMachineUsageSources } from './machine-usage.js';
 import { REMOVE_RECORDS_ROUTE, handleRemoveRecords, towerWorkspaceRemovalDeps } from './workspace-removal.js';
@@ -2087,7 +2090,7 @@ async function handleMachineStatus(res: http.ServerResponse, ctx: RouteContext):
  * has not changed since the last read is only stat'ed.
  */
 async function handleMachineDecisions(res: http.ServerResponse): Promise<void> {
-  const report = withMachineThreads(await readMachineDecisions(towerMachineDecisionsSources()), decisionsThreadReader);
+  const report = withMachineThreads(await readMachineDecisions(towerMachineDecisionsSources()), towerThreadReader);
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(report));
 }
@@ -2905,18 +2908,9 @@ async function deliverTabMessage(workspacePath: string, toAgent: string, id: str
   log('INFO', `Attention tab message ${fate} → ${toAgent} @ ${path.basename(workspacePath)} (message id ${id.slice(0, 8)}...)`);
 }
 
-/** Spec 2209: a workspace's questions and answers, and the architects who may be asked. */
-function decisionsThreadReader(workspacePath: string): ThreadReader {
-  return {
-    db: getGlobalDb(),
-    workspacePath: normalizeWorkspacePath(workspacePath),
-    architects: () => getArchitects(workspacePath).map((architect) => architect.name),
-  };
-}
-
-/** Spec 2209: the same, and the inbox a question is sent through. */
+/** Spec 2209: Tower's thread reader ({@link towerThreadReader}), and the inbox a question is sent through. */
 function decisionsThreadPorts(workspacePath: string, log: RouteContext['log']): ThreadPorts {
-  const reader = decisionsThreadReader(workspacePath);
+  const reader = towerThreadReader(workspacePath);
   return {
     ...reader,
     saveMessage: (to, message, messageId) => { saveTabMessage(reader.workspacePath, to, message, messageId); },
@@ -4396,6 +4390,9 @@ const DECISIONS_ROUTES: Readonly<Record<string, DecisionsRouteKind | undefined>>
   'POST decisions/rule': 'rule',
   'POST decisions/ask': 'ask',
   'POST decisions/answer': 'answer',
+  'GET decisions/requests': 'read',
+  'POST decisions/requests': 'request',
+  'POST decisions/requests/done': 'done',
 };
 
 async function handleWorkspaceRoutes(
@@ -4607,8 +4604,9 @@ async function handleWorkspaceRoutes(
       return handleWorkspaceTeam(res, workspacePath);
     }
 
-    // GET /api/decisions, POST /api/decisions/rule — the Attention tab (Spec 1819) — and the
-    // questions on its items (Spec 2209): POST /api/decisions/ask and /answer, GET /api/decisions/thread.
+    // GET /api/decisions, POST /api/decisions/rule — the Attention tab (Spec 1819) — the
+    // questions on its items (Spec 2209): POST /api/decisions/ask and /answer, GET /api/decisions/thread —
+    // and the owner's requests (Spec 2269): GET and POST /api/decisions/requests, POST …/requests/done.
     // The file is the configured one; none of these takes a path from the request.
     // Issue #2156: nothing of a stopped workspace is read, so every decisions route refuses
     // one before its config is loaded.
@@ -4620,7 +4618,7 @@ async function handleWorkspaceRoutes(
       }
     }
     if (req.method === 'GET' && apiPath === 'decisions') {
-      return handleDecisionsGet(res, workspacePath, decisionsThreadReader(workspacePath));
+      return handleDecisionsGet(res, workspacePath, towerThreadReader(workspacePath));
     }
     // GET /api/decisions/image?path= — an image an item references (#1938), contained by the route.
     if (req.method === 'GET' && apiPath === 'decisions/image') {
@@ -4628,16 +4626,26 @@ async function handleWorkspaceRoutes(
     }
     if (req.method === 'POST' && apiPath === 'decisions/rule') {
       const notify = (message: string) => notifyHubOfRuling(workspacePath, message, ctx.log);
-      return handleDecisionsRule(req, res, workspacePath, ctx.log, notify, decisionsThreadReader(workspacePath));
+      return handleDecisionsRule(req, res, workspacePath, ctx.log, notify, towerThreadReader(workspacePath));
     }
     if (req.method === 'POST' && apiPath === 'decisions/ask') {
       return handleDecisionsAsk(req, res, workspacePath, ctx.log, decisionsThreadPorts(workspacePath, ctx.log));
     }
     if (req.method === 'POST' && apiPath === 'decisions/answer') {
-      return handleDecisionsAnswer(req, res, workspacePath, ctx.log, decisionsThreadReader(workspacePath));
+      return handleDecisionsAnswer(req, res, workspacePath, ctx.log, towerThreadReader(workspacePath));
     }
     if (req.method === 'GET' && apiPath === 'decisions/thread') {
-      return handleDecisionsThread(res, workspacePath, url.searchParams.get('id'), decisionsThreadReader(workspacePath));
+      return handleDecisionsThread(res, workspacePath, url.searchParams.get('id'), towerThreadReader(workspacePath));
+    }
+    // Spec 2269: the owner's requests to the workspace's `main` architect, which read no decisions file.
+    if (req.method === 'GET' && apiPath === 'decisions/requests') {
+      return handleRequestsGet(res, towerThreadReader(workspacePath));
+    }
+    if (req.method === 'POST' && apiPath === 'decisions/requests') {
+      return handleRequestsPost(req, res, ctx.log, decisionsThreadPorts(workspacePath, ctx.log));
+    }
+    if (req.method === 'POST' && apiPath === 'decisions/requests/done') {
+      return handleRequestsDone(req, res, ctx.log, decisionsThreadPorts(workspacePath, ctx.log));
     }
 
     // GET /api/annotate/:tabId/* — Serve rich annotator template and sub-APIs

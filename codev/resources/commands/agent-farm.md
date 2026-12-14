@@ -1928,7 +1928,7 @@ It checks:
 
 ### afx attention answer
 
-Answer the owner's question on an Attention item (Spec 2209). Run it from an architect's terminal.
+Answer the owner's question on an Attention item (Spec 2209), or on a request to `main` (Spec 2269). Run it from an architect's terminal.
 
 ```bash
 afx attention answer <id> <number> [<answer>] [--file <path>]
@@ -1938,17 +1938,31 @@ afx attention answer web-4 1 'No. A refresh that fails still signs the user out 
 
 The owner's question reaches the architect the item's id names as a message, `QUESTION <id> #<n>: <title>` with the owner's words quoted after `> `, ending with this command. Give the answer once: in quotes after the question's number, or in a file with `--file`. Tower records it, and the owner sees it under the question at the tab's next read; the decisions file is not touched. Answering the same question again replaces the answer, whoever gave it: the earlier one stays on the item where it was, dimmed, struck through and marked Superseded, and the command says that this answer replaces it. Nothing is deleted, and an answer to another question replaces nothing. The same words from the same architect are recorded once, so to give again an answer a later one replaced, change its words. Refused, saying why: from any terminal but an architect's, a question number the item does not have, an empty answer or one over 10,000 characters, an item that has left `## Open`, and a workspace that is not running. A Tower older than questions says so.
 
+A request's id, such as `request.3f9a2c1b`, is answered the same way. The owner's words on a request arrive as `REQUEST <request-id> #<n>`, quoted after `> ` and ending with this command; the answer shows in the request's thread on the Attention page, and the command says so. To ask the owner something back, ask it in the answer, since a later answer to the same question replaces it. Refused, too, once the owner has ended the request with Done.
+
 ---
 
 ### afx attention show
 
-Print an item's questions and answers, whether or not it is still open (Spec 2209).
+Print an item's questions and answers, whether or not it is still open (Spec 2209), or a request's (Spec 2269).
 
 ```bash
 afx attention show <id>
 ```
 
-Prints the item's id and whether it is open, then each question in order, with who it went to, when, and whether it is waiting, not yet delivered (with the inbox's reason) or dismissed, and each answer under its question, `(superseded)` after the time of one a later answer replaces. Questions the hub pasted into the item's text come first. Run it from the workspace.
+Prints the item's id and whether it is open, then each question in order, with who it went to, when, and whether it is waiting, not yet delivered (with the inbox's reason) or dismissed, and each answer under its question, `(superseded)` after the time of one a later answer replaces. Questions the hub pasted into the item's text come first. A request's id prints the request's thread, with `(open)` or, once the owner has ended it, `(done)` after the id. Run it from the workspace.
+
+---
+
+### afx attention requests
+
+List the owner's open requests to the workspace's `main` architect (Spec 2269).
+
+```bash
+afx attention requests
+```
+
+Prints each open request: its id, whether it waits on `main` (with the number of the question owed) or on the owner, when it started, and the first line of the owner's latest words. Those waiting on `main` come first, then those waiting on the owner, each oldest first. With none, it prints `No open requests.` Read-only, from any terminal in the workspace. [`afx attention answer`](#afx-attention-answer) answers one, and [`afx attention show`](#afx-attention-show) prints its thread. A request the owner ended is not listed.
 
 ---
 
@@ -2629,6 +2643,8 @@ Turn the tab on with `afx attention init`. It creates the decisions file from it
 When a workspace has a pending-decisions file, the dashboard shows an **Attention** tab (Spec 1819; the Decisions tab before Spec 2209), with the number of items waiting on the owner beside its name. The tab is a view of that file. Each item under `## Open` is one of four kinds, named by a `**Kind:**` line under its heading: a **decision** to make, a **task** only the owner can do, **information** to see, or an **operational** problem with the running system; an item without the line is a decision. The items are grouped by kind (Operational, Tasks, Decisions, Information), each becoming a card with a click box per word (on a decision, the first, the recommended one, is marked) and a comment box. Submitting writes the chosen word, then the comment, on the lines right after the item's `**Your word:**` line, exactly as the owner would type them, and changes nothing else. `## Ruled` is shown below as a collapsed, read-only list under the label "Closed". An image in an item's markdown shows inline: a relative path is read from the decisions file's directory (keep the files in `decision-assets/` beside it), a `/`-rooted one from the workspace root, and only PNG, JPEG, GIF, WebP and SVG files up to 10 MB inside the workspace are shown; any other image appears as its alt text and path, marked not loaded. While the tab is open it re-reads the file every 2 seconds, so edits made elsewhere appear without a reload, and an unsent draft survives them.
 
 **Questions.** Above its word, every open item has a box to ask the architect that owns it, named by the item's id ("Ask web" on `web-4`), or the hub when no architect of that name is registered. The question goes through the inbox and its gate, under a `[USER via Attention tab]` header, as `QUESTION <id> #<n>: <title>` with the owner's words quoted after `> ` and the command that answers it, [`afx attention answer`](#afx-attention-answer). Asking never touches the file or the ruling being written below it, and can be done any number of times. Each question shows on the item with its state (waiting for the answer, not yet delivered and why, or dismissed) and, once answered, its answers. The file is not the only state: Tower keeps the questions and answers in its database, under the workspace and the item's id, and they survive a restart and a rewrite of the item. [`afx attention show`](#afx-attention-show) prints them, also once the item has closed.
+
+**Requests.** At the top of the view, the owner can send the workspace's `main` architect a request ("Ask <workspace>'s main architect"); on the machine's landing page, for a running workspace they choose. A request is not an item and never enters the file: Tower keeps it as a thread of its own under an id it makes, `request.` and eight hex characters (`afx attention lint` reports an item whose id takes that prefix). It reaches `main` through the inbox and its gate as `REQUEST <request-id> #1 from the owner`, with the owner's words quoted after `> ` and the command that answers it. `main` answers with [`afx attention answer`](#afx-attention-answer), and asks the owner anything back inside its answer; the owner replies in the request's card, and each reply is the next number. The requests show in a Requests group above the items, and one whose last entry is an answer counts as waiting on the owner. The owner ends a request with Done; if `main` still owed an answer, it is sent `DONE <request-id>: the owner ended this request; no answer is needed.` [`afx attention requests`](#afx-attention-requests) lists the open ones.
 
 The file's format and the process around it are in [`decision-protocol.md`](../decision-protocol.md): one hub architect, `main`, is the only agent that edits the file, other architects send it their items, and the hub relays each word. The tab reads exactly the item format that document describes.
 

@@ -9,13 +9,13 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, within, waitFor } from '@testing-library/react';
-import type { DecisionItem, DecisionsDocument, MachineDecisionsReport } from '@cluesmith/codev-types';
+import type { DecisionItem, DecisionRequest, DecisionRequests, DecisionsDocument, MachineDecisionsReport } from '@cluesmith/codev-types';
 import { encodeWorkspacePath } from '@cluesmith/codev-sdk/workspace';
 import { pendingWord } from '@cluesmith/codev-workspace-views';
 import { DecisionsPanel } from '../../src/machine/DecisionsPanel.js';
 import type { DecisionsPanelProps } from '../../src/machine/DecisionsPanel.js';
 import type { ReadSnapshot } from '../../src/machine/machineReads.js';
-import { ago, decisionsReport, decisionsWorkspace, HOUR, item, MIN, NOW, option } from './fixtures.js';
+import { ago, answerEntry, askedEntry, decisionsReport, decisionsWorkspace, HOUR, item, MIN, NOW, option, request, requestsOf } from './fixtures.js';
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -487,5 +487,288 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1', { bodyMarkdown: '[the PR](https://example.com/pr/1)' })])]));
     act(() => { fireEvent.click(screen.getByText('the PR')); });
     expect(open).toHaveBeenCalledWith('https://example.com/pr/1', '_blank', 'noopener');
+  });
+});
+
+describe('Spec 2269: requests on the landing page', () => {
+  const A = 'request.0000000a';
+  const B = 'request.0000000b';
+  const PENDING = request(A, 'Rebuild the docs index\nand tell me when it is done.', 2 * HOUR);
+  const ANSWERED = request(B, 'Which port does the trial Tower use?', 3 * HOUR, true);
+
+  const formBox = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: /main architect$/ });
+  const form = () => formBox().closest('form')!;
+  const sendButton = () => within(form()).getByRole<HTMLButtonElement>('button', { name: /^(Send|Sending…)$/ });
+  const selector = () => within(form()).getByRole<HTMLSelectElement>('combobox', { name: 'Workspace to ask' });
+  const groupHeading = () => requestsGroup().querySelector('.codev-machine-decisions__group-heading');
+  const requestsGroup = () => screen.getByRole('group', { name: 'Requests' });
+  const requestRows = () => [...requestsGroup().querySelectorAll<HTMLElement>('.codev-machine-request')];
+  const requestRow = (title: string) => {
+    const row = requestRows().find((r) => r.querySelector('.codev-machine-decision__question')?.textContent === title);
+    if (!row) throw new Error(`No request row ${title}`);
+    return row;
+  };
+  const showRequest = (workspace: string, title: string) => {
+    act(() => { fireEvent.click(screen.getByRole('button', { name: `Show ${workspace}'s request: ${title}` })); });
+  };
+  const ok = (id: string, requests: DecisionRequests) => jsonResponse(200, { ok: true, id, requests });
+
+  describe('the form', () => {
+    it('is not shown by a Tower that sends no requests', () => {
+      renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1')])]));
+      expect(screen.queryByRole('textbox', { name: /main architect$/ })).toBeNull();
+      expect(screen.queryByText(/has a main architect/)).toBeNull();
+    });
+
+    it('is one line when no running workspace has a main architect', () => {
+      renderPanel(decisionsReport([decisionsWorkspace('alpha', [], { requests: requestsOf('alpha', [], null) })]));
+      expect(screen.getByText('No running workspace has a main architect.')).toBeInTheDocument();
+      expect(screen.queryByRole('textbox', { name: /main architect$/ })).toBeNull();
+    });
+
+    it('chooses the one workspace with a main, offering no other, and sends once words are typed', () => {
+      renderPanel(decisionsReport([
+        decisionsWorkspace('alpha', [], { requests: requestsOf('alpha', []) }),
+        decisionsWorkspace('beta', [], { requests: requestsOf('beta', [], null) }),
+      ]));
+      expect(within(selector()).getAllByRole('option').map((o) => o.textContent)).toEqual(['alpha']);
+      expect(selector()).toHaveValue(ALPHA);
+      expect(formBox()).toHaveAccessibleName("Ask alpha's main architect");
+      expect(form()).toHaveTextContent('Do not type a password or key here.');
+      expect(sendButton()).toBeDisabled();
+      act(() => { fireEvent.change(formBox(), { target: { value: 'Rebuild it.' } }); });
+      expect(sendButton()).toBeEnabled();
+    });
+
+    it('starts on "Choose a workspace" with several, and keeps Send disabled until one is chosen', () => {
+      renderPanel(decisionsReport([
+        decisionsWorkspace('beta', [], { requests: requestsOf('beta', []) }),
+        decisionsWorkspace('alpha', [], { requests: requestsOf('alpha', []) }),
+      ]));
+      expect(within(selector()).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose a workspace', 'alpha', 'beta']);
+      expect(selector()).toHaveValue('');
+      act(() => { fireEvent.change(formBox(), { target: { value: 'Rebuild it.' } }); });
+      expect(sendButton()).toBeDisabled();
+      act(() => { fireEvent.change(selector(), { target: { value: BETA } }); });
+      expect(sendButton()).toBeEnabled();
+      expect(formBox()).toHaveAccessibleName("Ask beta's main architect");
+    });
+
+    it('forgets a choice whose workspace leaves the read, so Send waits for another', () => {
+      const both = decisionsReport([
+        decisionsWorkspace('alpha', [], { requests: requestsOf('alpha', []) }),
+        decisionsWorkspace('beta', [], { requests: requestsOf('beta', []) }),
+        decisionsWorkspace('gamma', [], { requests: requestsOf('gamma', []) }),
+      ]);
+      const { rerender, props } = renderPanel(both);
+      act(() => { fireEvent.change(selector(), { target: { value: BETA } }); });
+      act(() => { fireEvent.change(formBox(), { target: { value: 'Rebuild it.' } }); });
+      rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([both.workspaces[0], both.workspaces[2]]))} />);
+      expect(selector()).toHaveValue('');
+      expect(sendButton()).toBeDisabled();
+      // The words stay.
+      expect(formBox()).toHaveValue('Rebuild it.');
+    });
+
+    it("sends to the chosen workspace's requests route; the box clears and the request shows as a row at once", async () => {
+      const sent = requestsOf('beta', [PENDING]);
+      fetchMock.mockImplementation(async () => ok(A, sent));
+      const { onRuled } = renderPanel(decisionsReport([
+        decisionsWorkspace('alpha', [item('main-1')], { requests: requestsOf('alpha', []) }),
+        decisionsWorkspace('beta', [], { hasFile: false, open: null, requests: requestsOf('beta', []) }),
+      ]));
+      act(() => { fireEvent.change(selector(), { target: { value: BETA } }); });
+      act(() => { fireEvent.change(formBox(), { target: { value: '  Rebuild the docs index\nand tell me when it is done. ' } }); });
+      await act(async () => { fireEvent.click(sendButton()); });
+
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe(`./workspace/${encodeWorkspacePath(BETA)}/api/decisions/requests`);
+      expect(Object.values(init.headers as Record<string, string>)).toContain('machine-test-key');
+      expect(JSON.parse(String(init.body))).toEqual({ text: 'Rebuild the docs index\nand tell me when it is done.', requestId: expect.any(String) });
+      expect(formBox()).toHaveValue('');
+      expect(onRuled).toHaveBeenCalledTimes(1);
+      // Without the next read.
+      expect(requestRow('Rebuild the docs index')).toHaveTextContent('beta');
+    });
+
+    it('keeps the words with the reason on a refusal, and a retry sends the same press id', async () => {
+      fetchMock.mockImplementation(async () => jsonResponse(409, { ok: false, code: 'workspace-stopped', message: 'alpha is not running, and this request was not sent. Start it, then send it again.' }));
+      renderPanel(decisionsReport([decisionsWorkspace('alpha', [], { requests: requestsOf('alpha', []) })]));
+      act(() => { fireEvent.change(formBox(), { target: { value: 'Rebuild it.' } }); });
+      await act(async () => { fireEvent.click(sendButton()); });
+      expect(within(form()).getByRole('alert')).toHaveTextContent('alpha is not running, and this request was not sent.');
+      expect(formBox()).toHaveValue('Rebuild it.');
+      await act(async () => { fireEvent.click(sendButton()); });
+      const ids = fetchMock.mock.calls.map(([, init]) => JSON.parse(String((init as RequestInit).body)).requestId);
+      expect(ids).toHaveLength(2);
+      expect(ids[1]).toBe(ids[0]);
+    });
+  });
+
+  describe('the Requests group', () => {
+    it('lists every workspace\'s open requests above the kind groups, oldest first, each row with its workspace, words, age and where it stands', () => {
+      renderPanel(decisionsReport([
+        decisionsWorkspace('alpha', [item('main-1')], { requests: requestsOf('alpha', [PENDING]) }),
+        decisionsWorkspace('beta', [], { requests: requestsOf('beta', [ANSWERED]) }),
+      ]));
+      const groups = screen.getAllByRole('group').map((g) => g.getAttribute('aria-label'));
+      expect(groups).toEqual(['Requests', 'Decisions']);
+      expect(requestRows().map((r) => r.querySelector('.codev-machine-decision__question')?.textContent))
+        .toEqual(['Which port does the trial Tower use?', 'Rebuild the docs index']);
+      const pending = requestRow('Rebuild the docs index');
+      expect(pending.querySelector('.codev-machine-decision__ref')).toHaveTextContent('alpha');
+      expect(pending).toHaveTextContent('2 h');
+      // Issue #2268: with main, it shows the pending word, as an item's row does.
+      const word = pending.querySelector('.decisions-pending')!;
+      expect(word.querySelector('[aria-hidden="true"]')).toHaveTextContent(new RegExp(`^${pendingWord(A, 1)}…$`));
+      expect(word.querySelector('.decisions-visually-hidden')).toHaveTextContent('waiting for main');
+      expect(within(requestRow('Which port does the trial Tower use?')).getByText('answered')).toHaveClass('codev-machine-decision__answered');
+      // The row's link opens its workspace's Attention tab.
+      const link = within(pending).getByRole('link', { name: "Open alpha's Attention tab" });
+      expect(link.getAttribute('href')).toBe(`./workspace/${encodeWorkspacePath(ALPHA)}/?tab=decisions`);
+    });
+
+    it('counts only the requests waiting on the owner: in the heading, the group and the menu', () => {
+      renderPanel(decisionsReport([
+        decisionsWorkspace('alpha', [item('main-1')], { requests: requestsOf('alpha', [PENDING]) }),
+        decisionsWorkspace('beta', [], { requests: requestsOf('beta', [ANSWERED]) }),
+      ]));
+      expect(screen.getByRole('heading', { name: 'Attention' }).parentElement).toHaveTextContent('Attention· 2 waiting');
+      expect(groupHeading()).toHaveTextContent(/^Requests1$/);
+      const menu = screen.getByRole('combobox', { name: 'Workspace' });
+      expect(within(menu).getAllByRole('option').map((o) => o.textContent)).toEqual(['All workspaces (2)', 'alpha (1)', 'beta (1)']);
+    });
+
+    it('has no group count while every request waits on main, and never says nothing needs attention while one is open', () => {
+      renderPanel(decisionsReport([decisionsWorkspace('alpha', [], { requests: requestsOf('alpha', [PENDING]) })]));
+      expect(groupHeading()).toHaveTextContent(/^Requests$/);
+      expect(screen.getByRole('heading', { name: 'Attention' }).parentElement).toHaveTextContent('Attention· 0 waiting');
+      expect(screen.queryByText('Nothing needs your attention.')).toBeNull();
+    });
+
+    it('lists a workspace with only a request in the menu, and narrows the requests to the one chosen', () => {
+      renderPanel(decisionsReport([
+        decisionsWorkspace('alpha', [item('main-1')]),
+        decisionsWorkspace('beta', [], { hasFile: false, open: null, requests: requestsOf('beta', [PENDING]) }),
+      ]));
+      const menu = () => screen.getByRole('combobox', { name: 'Workspace' });
+      expect(within(menu()).getAllByRole('option').map((o) => o.textContent)).toEqual(['All workspaces (1)', 'alpha (1)', 'beta (0)']);
+      act(() => { fireEvent.change(menu(), { target: { value: ALPHA } }); });
+      expect(screen.queryByRole('group', { name: 'Requests' })).toBeNull();
+      act(() => { fireEvent.change(menu(), { target: { value: BETA } }); });
+      expect(requestRows()).toHaveLength(1);
+      expect(rows().filter((r) => !r.classList.contains('codev-machine-request'))).toHaveLength(0);
+    });
+
+    it('opens a lone request in place, to its card with its thread', () => {
+      renderPanel(decisionsReport([decisionsWorkspace('alpha', [], { requests: requestsOf('alpha', [ANSWERED]) })]));
+      const card = within(requestRow('Which port does the trial Tower use?')).getByRole('article', { name: 'Which port does the trial Tower use?' });
+      expect(card).toHaveTextContent(B);
+      expect(card).toHaveTextContent('Answer to request.0000000b.');
+      // Open, the row shows the thread itself, not where it stands.
+      expect(requestRow('Which port does the trial Tower use?').querySelector('.codev-machine-decision__meta')).not.toHaveTextContent('answered');
+    });
+
+    it('opens the request row the Overview sent the person to', () => {
+      const report = decisionsReport([decisionsWorkspace('alpha', [item('main-1')], { requests: requestsOf('alpha', [ANSWERED]) })]);
+      const key = `request:${JSON.stringify([ALPHA, B])}`;
+      renderPanel(report, { reveal: { key, seq: 1 } });
+      expect(requestRow('Which port does the trial Tower use?')).toHaveAttribute('data-expanded', 'true');
+      expect(screen.getByRole('article', { name: 'Which port does the trial Tower use?' })).toBeInTheDocument();
+    });
+  });
+
+  describe("a request's card", () => {
+    it("replies through its workspace's requests route, and shows the thread the reply returned without waiting for a read", async () => {
+      const replied: DecisionRequest = {
+        ...ANSWERED,
+        qa: [...ANSWERED.qa, askedEntry(2, 'Yes, start it.', 0)],
+        waitingOn: 'architect',
+      };
+      fetchMock.mockImplementation(async () => ok(B, requestsOf('alpha', [replied])));
+      const { onRuled } = renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1')], { requests: requestsOf('alpha', [ANSWERED]) })]));
+      showRequest('alpha', 'Which port does the trial Tower use?');
+      const card = () => screen.getByRole('article', { name: 'Which port does the trial Tower use?' });
+      act(() => { fireEvent.change(within(card()).getByRole('textbox', { name: 'Ask main' }), { target: { value: 'Yes, start it.' } }); });
+      await act(async () => { fireEvent.click(within(card()).getByRole('button', { name: 'Send' })); });
+
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe(`./workspace/${encodeWorkspacePath(ALPHA)}/api/decisions/requests`);
+      expect(JSON.parse(String(init.body))).toEqual({ id: B, text: 'Yes, start it.', requestId: expect.any(String) });
+      expect(onRuled).toHaveBeenCalledTimes(1);
+      expect(within(card()).getByRole('textbox', { name: 'Ask main' })).toHaveValue('');
+      expect(card()).toHaveTextContent('Yes, start it.');
+      // No longer waiting on the owner.
+      expect(screen.getByRole('heading', { name: 'Attention' }).parentElement).toHaveTextContent('Attention· 1 waiting');
+    });
+
+    it('ends the request with Done through the done route, and its row leaves at once', async () => {
+      fetchMock.mockImplementation(async () => ok(B, requestsOf('alpha', [])));
+      renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1')], { requests: requestsOf('alpha', [ANSWERED]) })]));
+      showRequest('alpha', 'Which port does the trial Tower use?');
+      await act(async () => { fireEvent.click(within(screen.getByRole('article', { name: 'Which port does the trial Tower use?' })).getByRole('button', { name: 'Done' })); });
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe(`./workspace/${encodeWorkspacePath(ALPHA)}/api/decisions/requests/done`);
+      expect(JSON.parse(String(init.body))).toEqual({ id: B });
+      expect(screen.queryByRole('group', { name: 'Requests' })).toBeNull();
+    });
+
+    it("works in a workspace whose file cannot be read, and leaves what the read said of the file", async () => {
+      fetchMock.mockImplementation(async () => ok(B, requestsOf('alpha', [])));
+      renderPanel(decisionsReport([
+        decisionsWorkspace('alpha', [], { open: null, reason: 'the Decisions file could not be read: EACCES', requests: requestsOf('alpha', [ANSWERED]) }),
+      ]));
+      expect(screen.getByRole('note')).toHaveTextContent('its Decisions file could not be read: the Decisions file could not be read: EACCES');
+      await act(async () => { fireEvent.click(within(screen.getByRole('article', { name: 'Which port does the trial Tower use?' })).getByRole('button', { name: 'Done' })); });
+      expect(screen.queryByRole('group', { name: 'Requests' })).toBeNull();
+      // The requests patch set the requests alone: the file is still the one the read could not read.
+      expect(screen.getByRole('note')).toHaveTextContent('its Decisions file could not be read');
+    });
+
+    it('keeps a reply typed in a workspace with no decisions file across reads: a request needs no file', () => {
+      const report = () => decisionsReport([decisionsWorkspace('alpha', [], { hasFile: false, open: null, requests: requestsOf('alpha', [ANSWERED]) })]);
+      const { rerender, props } = renderPanel(report());
+      const box = () => within(screen.getByRole('article', { name: 'Which port does the trial Tower use?' })).getByRole('textbox', { name: 'Ask main' });
+      act(() => { fireEvent.change(box(), { target: { value: 'Yes.' } }); });
+      rerender(<DecisionsPanel {...props} snapshot={snapshot(report())} />);
+      expect(box()).toHaveValue('Yes.');
+      expect(screen.queryByRole('region', { name: 'Held drafts in alpha' })).toBeNull();
+    });
+
+    it('holds a reply whose request was ended elsewhere at the top, and the list never says nothing needs attention while it is held', () => {
+      const { rerender, props } = renderPanel(decisionsReport([decisionsWorkspace('alpha', [], { requests: requestsOf('alpha', [ANSWERED]) })]));
+      act(() => {
+        fireEvent.change(within(screen.getByRole('article', { name: 'Which port does the trial Tower use?' })).getByRole('textbox', { name: 'Ask main' }), { target: { value: 'Yes, start it.' } });
+      });
+      rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [], { requests: requestsOf('alpha', []) })]))} />);
+      const held = screen.getByRole('region', { name: 'Held drafts in alpha' });
+      expect(held).toHaveTextContent('This request was ended, so your reply was not sent.');
+      expect(held).toHaveTextContent('Yes, start it.');
+      expect(screen.queryByText('Nothing needs your attention.')).toBeNull();
+      act(() => { fireEvent.click(within(held).getByRole('button', { name: 'Discard' })); });
+      expect(screen.getByText('Nothing needs your attention.')).toBeInTheDocument();
+    });
+
+    it('holds a reply when its workspace stops, as a draft is held', () => {
+      const { rerender, props } = renderPanel(decisionsReport([
+        decisionsWorkspace('alpha', [item('main-1')]),
+        decisionsWorkspace('beta', [], { requests: requestsOf('beta', [ANSWERED]) }),
+      ]));
+      showRequest('beta', 'Which port does the trial Tower use?');
+      act(() => {
+        fireEvent.change(within(screen.getByRole('article', { name: 'Which port does the trial Tower use?' })).getByRole('textbox', { name: 'Ask main' }), { target: { value: 'Yes.' } });
+      });
+      rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [item('main-1')])]))} />);
+      expect(screen.getByRole('region', { name: 'Held drafts in beta' })).toHaveTextContent('Its workspace is no longer running, so this reply was not sent.');
+    });
+  });
+
+  it('answers a later answer on its row, as a read brings it', () => {
+    const { rerender, props } = renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1')], { requests: requestsOf('alpha', [PENDING]) })]));
+    expect(requestRow('Rebuild the docs index').querySelector('.decisions-pending')).not.toBeNull();
+    const answered: DecisionRequest = { ...PENDING, qa: [{ ...PENDING.qa[0], answered: true } as typeof PENDING.qa[0], answerEntry(1, 'Done.', 0)], waitingOn: 'owner' };
+    rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [item('main-1')], { requests: requestsOf('alpha', [answered]) })]))} />);
+    expect(within(requestRow('Rebuild the docs index')).getByText('answered')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Attention' }).parentElement).toHaveTextContent('Attention· 2 waiting');
   });
 });

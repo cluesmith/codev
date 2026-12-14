@@ -486,6 +486,21 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_attention_thread_request ON attention_thre
 `;
 
 /**
+ * Spec 2269: the requests the owner ended, one row each. A request is a thread in `attention_thread`
+ * under a Tower-made id (`item_id`, beginning `request.`); pressing Done adds its row here, and rows
+ * are only ever added. `at` is epoch ms. Removing a workspace removes its own. Created by
+ * GLOBAL_SCHEMA and migration v32.
+ */
+export const ATTENTION_REQUEST_DONE_SCHEMA = `
+CREATE TABLE IF NOT EXISTS attention_request_done (
+  workspace_path TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (workspace_path, item_id)
+);
+`;
+
+/**
  * Global registry schema (global.db)
  * Stores terminal sessions and migrations across all workspaces
  */
@@ -649,4 +664,5 @@ ${PEER_SCHEMA}
 ${OWNER_INPUT_BLOCKS_SCHEMA}
 ${WORKSPACE_IMPORTS_SCHEMA}
 ${OWNER_SETTINGS_SCHEMA}
-${ATTENTION_THREAD_SCHEMA}`;
+${ATTENTION_THREAD_SCHEMA}
+${ATTENTION_REQUEST_DONE_SCHEMA}`;

@@ -44,7 +44,7 @@ import { getInstances } from './tower-instances.js';
 import { getTerminalManager, getWorkspaceTerminals } from './tower-terminals.js';
 import { workspaceKey } from '../utils/workspace-path.js';
 import { getMachineManagerStatus } from './machine-manager.js';
-import { assertOneReadEach, machineWorkspaceDecisions, towerRunningDecisions } from './machine-decisions.js';
+import { assertOneReadEach, machineWorkspaceDecisions, towerRunningDecisions, towerWaitingRequests } from './machine-decisions.js';
 import type { DecisionsFileRead } from './decisions/parse-cache.js';
 import { builderRoleId, loadStoredBuilderIdentities, type StoredBuilderIdentity } from './overview.js';
 import type { TerminalEntry } from './tower-types.js';
@@ -148,6 +148,12 @@ export interface MachineStatusSources {
    * Asked only for the running workspaces (Issue #2156).
    */
   decisions(workspacePaths: readonly string[]): Promise<DecisionsFileRead[]>;
+  /**
+   * Spec 2269: how many of the workspace's open requests wait on the owner, which its count of open
+   * decisions adds. Asked only for a running workspace with a readable Decisions file; throws when
+   * the requests cannot be read.
+   */
+  waitingRequests(workspacePath: string): number;
   /**
    * Spec 2045: the architect recorded as each of the workspace's builders' spawner, by the
    * builder's lowercased role id (its terminal's id); a builder with none recorded is absent.
@@ -303,7 +309,12 @@ export async function readMachineStatus(sources: MachineStatusSources): Promise<
     };
     if (!w.running) return { ...listed, ...NOT_READ_WHILE_STOPPED };
     const i = nextRead++;
-    return { ...listed, repository: origins[i].url, repositoryReason: origins[i].reason, ...machineWorkspaceDecisions(decisions[i]) };
+    return {
+      ...listed,
+      repository: origins[i].url,
+      repositoryReason: origins[i].reason,
+      ...machineWorkspaceDecisions(decisions[i], () => sources.waitingRequests(w.workspacePath)),
+    };
   });
 
   const load = sources.loadUnavailable === null ? sources.loadavg() : null;
@@ -388,6 +399,7 @@ export function towerMachineStatusSources(shellperSocketDir: () => string | null
     },
     origin: (workspacePath) => readOriginUrl(workspacePath),
     decisions: (workspacePaths) => towerRunningDecisions(workspacePaths),
+    waitingRequests: (workspacePath) => towerWaitingRequests(workspacePath),
     builderOwners: (workspacePath) => builderOwnersOf(loadStoredBuilderIdentities(workspacePath)),
     predatesOutputFix: towerPredatesOutputFix,
     codevVersion,

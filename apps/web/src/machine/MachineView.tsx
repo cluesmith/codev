@@ -18,7 +18,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { buildDecisionsList, openDecisionCounts, sameDecisionCounts } from './decisionsList.js';
+import { buildDecisionsList, decisionsWaiting, openDecisionCounts, sameDecisionCounts } from './decisionsList.js';
 import { DecisionsPanel } from './DecisionsPanel.js';
 import { OverviewView } from './OverviewView.js';
 import type { OverviewTab } from './OverviewView.js';
@@ -126,7 +126,7 @@ export function MachineView({ host, input, reads, clock, expansion, panels }: Ma
 
   // The Decisions and Workspaces tabs' labels carry what is waiting there: the list's number while the
   // decisions read gives the counts, else the sum of the workspaces' counts from `/api/machine` (#2250).
-  const waiting = countsFromDecisions ? (decisionsList?.rows.length ?? 0) : [...counts.values()].reduce((sum, n) => sum + n, 0);
+  const waiting = countsFromDecisions ? (decisionsList === null ? 0 : decisionsWaiting(decisionsList)) : [...counts.values()].reduce((sum, n) => sum + n, 0);
   const tabCounts = machineTabCounts(waiting, tree);
   useEffect(() => {
     host.showTabCounts({ decisions: tabCounts.decisions, workspaces: tabCounts.workspaces });

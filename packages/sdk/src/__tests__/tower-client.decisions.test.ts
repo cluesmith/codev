@@ -4,7 +4,7 @@
  * dashboard shows is lost on the way: a refusal keeps its `code` and `message` whatever its HTTP
  * status, an image keeps its bytes and type, and "Tower answered with something else" stays
  * distinct from "Tower was not reached". None of them ever rejects. The last three carry the
- * questions on an item and their answers (Spec 2209).
+ * questions on an item and their answers (Spec 2209), and the owner's requests (Spec 2269).
  */
 
 import { describe, it, expect, vi } from 'vitest';
@@ -159,6 +159,55 @@ describe('askDecision and answerDecision (Spec 2209)', () => {
     expect(await older.askDecision(WS, ASK)).toEqual({ kind: 'unreadable', status: 404 });
     expect(await older.answerDecision(WS, ANSWER)).toEqual({ kind: 'unreadable', status: 404 });
     expect(await clientWith(refusedConnection()).client.askDecision(WS, ASK)).toEqual({ kind: 'unreachable', error: 'Tower not running' });
+  });
+});
+
+describe("answerDecision on a request, and getDecisionRequests (Spec 2269)", () => {
+  const ANSWER = { id: 'request.3f9a2c1b', number: 1, answer: 'Done: it was a flaky test.', from: 'main' };
+  const THREAD = { id: 'request.3f9a2c1b', open: true, qa: [] };
+  const REQUESTS = { to: 'main', workspaceName: 'project', open: [{ id: 'request.3f9a2c1b', qa: [], waitingOn: 'owner' }] };
+
+  it("reads an answer on a request as the request's thread, and an item's as the document", async () => {
+    expect(await clientWith({ status: 200, body: { ok: true, thread: THREAD } }).client.answerDecision(WS, ANSWER))
+      .toEqual({ kind: 'verdict', status: 200, verdict: { ok: true, thread: THREAD } });
+    expect(await clientWith({ status: 200, body: { ok: true, document: DOCUMENT } }).client.answerDecision(WS, ANSWER))
+      .toEqual({ kind: 'verdict', status: 200, verdict: { ok: true, document: DOCUMENT } });
+  });
+
+  it.each([
+    ['neither a document nor a thread', { ok: true }],
+    ['a thread without its entries', { ok: true, thread: { id: 'request.3f9a2c1b', open: true } }],
+  ])('is unreadable when an answer is %s', async (_what, body) => {
+    expect(await clientWith({ status: 200, body }).client.answerDecision(WS, ANSWER)).toEqual({ kind: 'unreadable', status: 200 });
+  });
+
+  it("keeps an answer's refusal with its code and message", async () => {
+    const refusal = { ok: false, code: 'request-done', message: 'The owner ended request request.3f9a2c1b, so the answer was not recorded; no answer is needed.' };
+    expect(await clientWith({ status: 409, body: refusal }).client.answerDecision(WS, ANSWER)).toEqual({ kind: 'verdict', status: 409, verdict: refusal });
+  });
+
+  it("reads the workspace's open requests with the key", async () => {
+    const { client, calls } = clientWith({ status: 200, body: { ok: true, requests: REQUESTS } });
+    expect(await client.getDecisionRequests(WS)).toEqual({ kind: 'verdict', status: 200, verdict: { ok: true, requests: REQUESTS } });
+    expect(calls[0].url).toBe(`${BASE}/requests`);
+    expect(calls[0].init.method).toBeUndefined();
+    expect(headersOf(calls[0].init)['codev-tower-key']).toBe('secret-key');
+  });
+
+  it.each([
+    ['no requests', { ok: true }],
+    ['requests without their list', { ok: true, requests: { to: 'main', workspaceName: 'project' } }],
+    ['requests without the workspace name', { ok: true, requests: { to: 'main', open: [] } }],
+    ['requests whose recipient is neither a name nor null', { ok: true, requests: { workspaceName: 'project', open: [] } }],
+  ])('is unreadable when a requests body is %s', async (_what, body) => {
+    expect(await clientWith({ status: 200, body }).client.getDecisionRequests(WS)).toEqual({ kind: 'unreadable', status: 200 });
+  });
+
+  it('keeps a refusal, is unreadable from a Tower without the route, and unreachable when it is down', async () => {
+    const refusal = { ok: false, code: 'workspace-stopped', message: 'project is not running, so its Attention items are not read. Start it to see them.' };
+    expect(await clientWith({ status: 409, body: refusal }).client.getDecisionRequests(WS)).toEqual({ kind: 'verdict', status: 409, verdict: refusal });
+    expect(await clientWith({ status: 404, body: { error: 'Not found' } }).client.getDecisionRequests(WS)).toEqual({ kind: 'unreadable', status: 404 });
+    expect(await clientWith(refusedConnection()).client.getDecisionRequests(WS)).toEqual({ kind: 'unreachable', error: 'Tower not running' });
   });
 });
 

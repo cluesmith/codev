@@ -75,6 +75,7 @@ function ports(): ThreadPorts {
     db,
     workspacePath: workspace,
     architects: () => architects,
+    workspaceName: () => 'one',
     saveMessage: (to, message, id) => {
       enqueue(db, { id, workspacePath: workspace, toAgent: to, body: message, formattedMessage: message, fromAgent: 'decisions-tab', fromWorkspace: workspace });
     },
@@ -409,6 +410,8 @@ describe('a workspace that is not running', () => {
     ['rule', 'alpha is not running, so its Attention items are not read and this ruling was not written. Start it, then send the ruling again.'],
     ['ask', 'alpha is not running, so its Attention items are not read and this question was not sent. Start it, then ask again.'],
     ['answer', 'alpha is not running, so its Attention items are not read and this answer was not recorded. Start it, then answer again.'],
+    ['request', 'alpha is not running, so its Attention items are not read and this request was not sent. Start it, then send it again.'],
+    ['done', 'alpha is not running, so its Attention items are not read and this request was not ended. Start it, then press Done again.'],
   ])('%s says what was not done', (route, message) => {
     const r = makeRes();
     handleDecisionsWorkspaceStopped(r.res, 'alpha', route);

@@ -17,7 +17,7 @@
  * cannot be read never fails the whole read: its own `error` or `reason` says why.
  */
 
-import type { ArchitectNotStarted, DecisionsDocument, PlanPhase } from './api.js';
+import type { ArchitectNotStarted, DecisionRequests, DecisionsDocument, PlanPhase } from './api.js';
 import type { ServedAgentState } from './agent-state.js';
 import type { MachineHarnessName } from './machine-status.js';
 
@@ -143,7 +143,7 @@ export interface MachineDecisionsReport {
  * ones included, so a held draft can be worded as the tab words it. The `## Ruled` history is left
  * out: the Machine view never shows it, and it is the bulk of a long-lived file.
  */
-export type MachineDecisionsOpen = Omit<DecisionsDocument, 'ruledMarkdown'>;
+export type MachineDecisionsOpen = Omit<DecisionsDocument, 'ruledMarkdown' | 'requests'>;
 
 export interface MachineDecisionsWorkspace {
   path: string;
@@ -164,6 +164,12 @@ export interface MachineDecisionsWorkspace {
   open: MachineDecisionsOpen | null;
   /** Why `hasFile` or `open` is null other than for a missing file, for a person; null otherwise. */
   reason: string | null;
+  /**
+   * Spec 2269: the workspace's open requests to its `main` architect, whether or not it has a
+   * Decisions file (so with `open: null` too). Laid over this Tower's own read for its page; absent
+   * from another Tower's read and from an older Tower.
+   */
+  requests?: DecisionRequests;
 }
 
 // ---------------------------------------------------------------------------

@@ -10,14 +10,19 @@ import {
   decisionPending,
   decisionRecommendation,
   decisionsMenu,
+  decisionsWaiting,
   initialDecisionExpansion,
   narrowDecisionsList,
   openDecisionCounts,
+  requestState,
+  requestTargets,
   sameDecisionCounts,
   rulingInputs,
+  waitingRequestCount,
 } from '../../src/machine/decisionsList.js';
 import type { MachineStatus, MachineWorkspace } from '@cluesmith/codev-types';
-import { HOUR, MIN, NOW, ago, decisionsReport, decisionsWorkspace, item, option } from './fixtures.js';
+import { pendingWord } from '@cluesmith/codev-workspace-views';
+import { HOUR, MIN, NOW, ago, answerEntry, askedEntry, decisionsReport, decisionsWorkspace, item, option, request, requestsOf } from './fixtures.js';
 
 const stamped = (id: string, msAgo: number, extra = {}) => item(id, { stamp: { raw: 'r', instant: ago(msAgo) }, ...extra });
 const unstamped = (id: string) => item(id, { stamp: null });
@@ -43,7 +48,7 @@ describe('membership', () => {
       decisionsWorkspace('codev', []),
       decisionsWorkspace('bare', [], { hasFile: false, open: null }),
     ]), NOW);
-    expect(list).toEqual({ rows: [], groups: [], notes: [] });
+    expect(list).toEqual({ rows: [], groups: [], notes: [], requests: [] });
   });
 });
 
@@ -293,10 +298,157 @@ describe('open decision counts', () => {
 describe('ruling inputs', () => {
   it('reconciles drafts against the whole open section, and holds them when the file or the workspace is gone', () => {
     const ws = decisionsWorkspace('codev', [item('main-1', { currentRuling: 'approve' })]);
-    expect(rulingInputs(ws)).toEqual({ doc: ws.open, gone: null });
-    expect(rulingInputs(decisionsWorkspace('codev', [], { hasFile: false, open: null }))).toEqual({ doc: null, gone: 'file-missing' });
-    expect(rulingInputs(decisionsWorkspace('codev', [], { hasFile: true, open: null, reason: 'EACCES' }))).toEqual({ doc: null, gone: null });
+    expect(rulingInputs(ws)).toEqual({ doc: ws.open, gone: null, requests: null });
+    expect(rulingInputs(decisionsWorkspace('codev', [], { hasFile: false, open: null }))).toEqual({ doc: null, gone: 'file-missing', requests: null });
+    expect(rulingInputs(decisionsWorkspace('codev', [], { hasFile: true, open: null, reason: 'EACCES' }))).toEqual({ doc: null, gone: null, requests: null });
     // No longer in the read: it stopped, and its items left the list.
-    expect(rulingInputs(null)).toEqual({ doc: null, gone: 'workspace-stopped' });
+    expect(rulingInputs(null)).toEqual({ doc: null, gone: 'workspace-stopped', requests: null });
+  });
+
+  it("gives a workspace's requests, read apart from its file, so its replies are reconciled with no file too (Spec 2269)", () => {
+    const requests = requestsOf('codev', [request('request.0000000a', 'Rebuild it.', HOUR)]);
+    expect(rulingInputs(decisionsWorkspace('codev', [], { hasFile: false, open: null, requests }))).toEqual({ doc: null, gone: 'file-missing', requests });
+    expect(rulingInputs(decisionsWorkspace('codev', [], { hasFile: true, open: null, reason: 'EACCES', requests }))).toEqual({ doc: null, gone: null, requests });
+  });
+});
+
+describe('requests (Spec 2269)', () => {
+  const A = 'request.0000000a';
+  const B = 'request.0000000b';
+  const C = 'request.0000000c';
+
+  it("lists every running workspace's open requests, oldest first across workspaces, a workspace with no file or an unreadable one included", () => {
+    const list = buildDecisionsList(decisionsReport([
+      decisionsWorkspace('shop-api', [], { hasFile: false, open: null, requests: requestsOf('shop-api', [request(A, 'Rebuild the docs index\nand tell me.', 2 * HOUR)]) }),
+      decisionsWorkspace('codev', [item('main-1')], { requests: requestsOf('codev', [request(B, 'Which port?', 3 * HOUR, true), request(C, 'Start it.', 10 * MIN)]) }),
+      decisionsWorkspace('locked', [], { open: null, reason: 'EACCES', requests: requestsOf('locked', []) }),
+    ]), NOW);
+    expect(list.requests.map((r) => [r.workspaceName, r.request.id, r.title, r.age])).toEqual([
+      ['codev', B, 'Which port?', '3 h'],
+      ['shop-api', A, 'Rebuild the docs index', '2 h'],
+      ['codev', C, 'Start it.', '10 min'],
+    ]);
+    expect(list.requests[0].key).toBe(`request:${JSON.stringify(['/Users/dev/codev', B])}`);
+    // Requests are not items.
+    expect(list.rows.map((r) => r.item.id)).toEqual(['main-1']);
+  });
+
+  it('keeps Tower\'s order for requests with no instant, after the dated ones, by workspace name', () => {
+    const undated = (id: string) => ({ ...request(id, id, HOUR), qa: [askedEntry(1, id, HOUR, { instant: undefined })] });
+    const list = buildDecisionsList(decisionsReport([
+      decisionsWorkspace('beta', [], { requests: requestsOf('beta', [undated(C)]) }),
+      decisionsWorkspace('alpha', [], { requests: requestsOf('alpha', [undated(B), request(A, 'Dated.', 5 * MIN), undated('request.0000000d')]) }),
+    ]), NOW);
+    expect(list.requests.map((r) => r.request.id)).toEqual([A, B, 'request.0000000d', C]);
+    expect(list.requests[1].age).toBeNull();
+  });
+
+  it('lists nothing from a Tower that sends no requests', () => {
+    expect(buildDecisionsList(decisionsReport([decisionsWorkspace('codev', [item('main-1')])]), NOW).requests).toEqual([]);
+  });
+
+  it('counts a request as waiting on the owner only once its last word is the architect\'s, beside the items', () => {
+    const list = buildDecisionsList(decisionsReport([
+      decisionsWorkspace('codev', [item('main-1'), item('main-2', { currentRuling: 'approve' })], {
+        requests: requestsOf('codev', [request(A, 'Waits on main.', HOUR), request(B, 'Answered.', HOUR, true)]),
+      }),
+    ]), NOW);
+    expect(waitingRequestCount(list)).toBe(1);
+    expect(decisionsWaiting(list)).toBe(2);
+  });
+
+  describe('where a request stands', () => {
+    it.each([
+      ['its one question with main', request(A, 'Go.', HOUR), { state: 'waiting for main', pending: 1 }],
+      ['answered', request(A, 'Go.', HOUR, true), { state: 'answered', pending: null }],
+      ['a reply with main after an answer',
+        { id: A, qa: [askedEntry(1, 'Go.', HOUR, { answered: true }), answerEntry(1, 'Which?', 50 * MIN), askedEntry(2, 'That one.', 40 * MIN)], waitingOn: 'architect' as const },
+        { state: 'waiting for main', pending: 2 }],
+      ['its latest question answered, an earlier one not (the owner replied before the answer)',
+        { id: A, qa: [askedEntry(1, 'Go.', HOUR), askedEntry(2, 'Also this.', 50 * MIN, { answered: true }), answerEntry(2, 'Both done.', 40 * MIN)], waitingOn: 'owner' as const },
+        { state: 'answered', pending: null }],
+      ['held at the inbox: with main but not yet given', { id: A, qa: [askedEntry(1, 'Go.', HOUR, { delivery: 'held', deliveryReason: 'main is not running' })], waitingOn: 'architect' as const },
+        { state: 'waiting for main', pending: null }],
+      ['a message someone dismissed', { id: A, qa: [askedEntry(1, 'Go.', HOUR, { delivery: 'dismissed' })], waitingOn: 'architect' as const },
+        { state: 'main did not get it', pending: null }],
+    ])('%s', (_what, req, expected) => {
+      expect(requestState(req)).toEqual(expected);
+    });
+
+    it('is on the row, with its title from the first line of the first words', () => {
+      const [row] = buildDecisionsList(decisionsReport([
+        decisionsWorkspace('codev', [], { requests: requestsOf('codev', [request(A, '\n  Rebuild the docs index  \nthen tell me.', HOUR)]) }),
+      ]), NOW).requests;
+      expect(row).toMatchObject({ title: 'Rebuild the docs index', state: 'waiting for main', pending: 1, waitingOn: 'architect' });
+      // The row's pending word is the card's, keyed by the request.
+      expect(pendingWord(row.request.id, 1)).toBe(pendingWord(A, 1));
+    });
+  });
+
+  describe('the workspace menu', () => {
+    const report = () => decisionsReport([
+      decisionsWorkspace('shop-api', [item('main-1')]),
+      decisionsWorkspace('codev', [], { hasFile: false, open: null, requests: requestsOf('codev', [request(A, 'Waits on main.', HOUR)]) }),
+      decisionsWorkspace('docs', [], { requests: requestsOf('docs', [request(B, 'Answered.', HOUR, true), request(C, 'Waits.', HOUR)]) }),
+    ]);
+
+    it('offers a workspace with only a request, counting what waits on the owner', () => {
+      expect(decisionsMenu(buildDecisionsList(report(), NOW))).toEqual([
+        { path: '/Users/dev/codev', name: 'codev', waiting: 0 },
+        { path: '/Users/dev/docs', name: 'docs', waiting: 1 },
+        { path: '/Users/dev/shop-api', name: 'shop-api', waiting: 1 },
+      ]);
+    });
+
+    it('counts a workspace with only a request toward the two a menu needs', () => {
+      expect(decisionsMenu(buildDecisionsList(decisionsReport([
+        decisionsWorkspace('shop-api', [item('main-1')]),
+        decisionsWorkspace('codev', [], { requests: requestsOf('codev', [request(A, 'Waits on main.', HOUR)]) }),
+      ]), NOW))).toHaveLength(2);
+      expect(decisionsMenu(buildDecisionsList(decisionsReport([
+        decisionsWorkspace('codev', [item('main-1')], { requests: requestsOf('codev', [request(A, 'Waits on main.', HOUR)]) }),
+      ]), NOW))).toEqual([]);
+    });
+
+    it("narrows the requests to one workspace's", () => {
+      const list = buildDecisionsList(report(), NOW);
+      expect(narrowDecisionsList(list, '/Users/dev/docs').requests.map((r) => r.request.id)).toEqual([B, C]);
+      expect(narrowDecisionsList(list, '/Users/dev/shop-api').requests).toEqual([]);
+      expect(narrowDecisionsList(list, '/Users/dev/shop-api').rows.map((r) => r.item.id)).toEqual(['main-1']);
+    });
+  });
+
+  it('opens a lone request when it is all the list holds, and nothing when a request and an item are listed', () => {
+    const one = buildDecisionsList(decisionsReport([decisionsWorkspace('codev', [], { requests: requestsOf('codev', [request(A, 'Go.', HOUR)]) })]), NOW);
+    expect(initialDecisionExpansion(one)).toEqual(new Set([one.requests[0].key]));
+    const two = buildDecisionsList(decisionsReport([decisionsWorkspace('codev', [item('main-1')], { requests: requestsOf('codev', [request(A, 'Go.', HOUR)]) })]), NOW);
+    expect(initialDecisionExpansion(two).size).toBe(0);
+  });
+
+  it('adds the requests waiting on the owner to a workspace\'s count, a workspace with no file included', () => {
+    const counts = openDecisionCounts(decisionsReport([
+      decisionsWorkspace('codev', [item('main-1')], { requests: requestsOf('codev', [request(A, 'Answered.', HOUR, true), request(B, 'Waits.', HOUR)]) }),
+      decisionsWorkspace('nofile', [], { hasFile: false, open: null, requests: requestsOf('nofile', [request(C, 'Answered.', HOUR, true)]) }),
+    ]), null);
+    expect(Object.fromEntries(counts)).toEqual({ '/Users/dev/codev': 2, '/Users/dev/nofile': 1 });
+  });
+
+  describe("the form's workspaces", () => {
+    it('are the running workspaces whose main is registered, by name, and no others', () => {
+      expect(requestTargets(decisionsReport([
+        decisionsWorkspace('shop-api', [], { requests: requestsOf('shop-api', []) }),
+        decisionsWorkspace('nomain', [], { requests: requestsOf('nomain', [], null) }),
+        decisionsWorkspace('codev', [], { hasFile: false, open: null, requests: requestsOf('codev', []) }),
+      ]))).toEqual([{ path: '/Users/dev/codev', name: 'codev' }, { path: '/Users/dev/shop-api', name: 'shop-api' }]);
+    });
+
+    it('are none, not absent, when no running workspace has a main or none is running', () => {
+      expect(requestTargets(decisionsReport([decisionsWorkspace('nomain', [], { requests: requestsOf('nomain', [], null) })]))).toEqual([]);
+      expect(requestTargets(decisionsReport([]))).toEqual([]);
+    });
+
+    it('are absent from a Tower that sends no requests', () => {
+      expect(requestTargets(decisionsReport([decisionsWorkspace('codev', [])]))).toBeNull();
+    });
   });
 });

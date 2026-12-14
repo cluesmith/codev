@@ -1,15 +1,27 @@
 /**
- * The questions and answers on Attention items (Spec 2209): every read and write of the
- * `attention_thread` table, but for removing a workspace's rows with its others
+ * The questions and answers on Attention items (Spec 2209), and the owner's requests to a workspace's
+ * `main` architect (Spec 2269): every read and write of the `attention_thread` and
+ * `attention_request_done` tables, but for removing a workspace's rows with its others
  * (`servers/workspace-removal.ts`) and respelling its path (`canonicalize-workspace-paths.ts`).
+ *
+ * A request is a thread under a Tower-made id beginning `request.`: the owner's words are its
+ * questions, the architects' its answers, and Done is a row of `attention_request_done`.
  *
  * Rows are only added. Each function takes the database explicitly, as `db/mailbox.ts` does, and
  * `workspacePath` is an addressing key the caller has already canonicalized.
  */
 
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
+import { REQUEST_ID_PREFIX, isRequestId } from '@cluesmith/codev-types';
 import type { DbAttentionThread } from './types.js';
+
+/**
+ * The rows of a workspace's requests, as an index range: every id from `request.` up to, not
+ * including, `request/` (`/` is the character after `.`), which is every id beginning `request.`.
+ * A range uses the `(workspace_path, item_id, …)` index, which a case-insensitive `LIKE` would not.
+ */
+const REQUEST_RANGE = `item_id >= '${REQUEST_ID_PREFIX}' AND item_id < '${REQUEST_ID_PREFIX.slice(0, -1)}/'`;
 
 /** A question to record. */
 export interface NewQuestion {
@@ -56,20 +68,33 @@ export function recordQuestion(
     .transaction((): RecordQuestionResult => {
       const before = askedBefore(db, question);
       if (before !== 'no') return { recorded: false, before };
-      const { workspacePath, itemId, to, text, requestId } = question;
-      const { last } = db
-        .prepare("SELECT COALESCE(MAX(number), 0) AS last FROM attention_thread WHERE workspace_path = ? AND item_id = ? AND kind = 'question'")
-        .get(workspacePath, itemId) as { last: number };
-      const number = last + 1;
-      const messageId = randomUUID();
-      db.prepare(
-        `INSERT INTO attention_thread (workspace_path, item_id, number, kind, agent, text, at, request_id, message_id)
-         VALUES (?, ?, ?, 'question', ?, ?, ?, ?, ?)`,
-      ).run(workspacePath, itemId, number, to, text, now, requestId, messageId);
-      saveMessage(number, messageId);
-      return { recorded: true, number, messageId };
+      return insertQuestion(db, question, saveMessage, now);
     })
     .immediate();
+}
+
+/**
+ * Add `question` as the next question of its thread and save its message, inside the caller's
+ * transaction. The one numbering and message-saving path, for an item's question and a request's words.
+ */
+function insertQuestion(
+  db: Database.Database,
+  question: NewQuestion,
+  saveMessage: (number: number, messageId: string) => void,
+  now: number,
+): { recorded: true; number: number; messageId: string } {
+  const { workspacePath, itemId, to, text, requestId } = question;
+  const { last } = db
+    .prepare("SELECT COALESCE(MAX(number), 0) AS last FROM attention_thread WHERE workspace_path = ? AND item_id = ? AND kind = 'question'")
+    .get(workspacePath, itemId) as { last: number };
+  const number = last + 1;
+  const messageId = randomUUID();
+  db.prepare(
+    `INSERT INTO attention_thread (workspace_path, item_id, number, kind, agent, text, at, request_id, message_id)
+     VALUES (?, ?, ?, 'question', ?, ?, ?, ?, ?)`,
+  ).run(workspacePath, itemId, number, to, text, now, requestId, messageId);
+  saveMessage(number, messageId);
+  return { recorded: true, number, messageId };
 }
 
 /** An answer to record. */
@@ -85,27 +110,37 @@ export interface NewAnswer {
 
 /**
  * Record an answer. `already` when this architect gave this question this answer before (nothing is
- * added), `question-unknown` when the item has no such question.
+ * added), `question-unknown` when the item has no such question. On a request (Spec 2269):
+ * `request-unknown` when it has no thread, and `request-done` once the owner ended it, checked in
+ * the same transaction as the insert, so an answer racing Done either lands before it or is refused.
  */
 export function recordAnswer(
   db: Database.Database,
   answer: NewAnswer,
   now: number = Date.now(),
-): 'recorded' | 'already' | 'question-unknown' {
+): 'recorded' | 'already' | 'question-unknown' | 'request-unknown' | 'request-done' {
   const { workspacePath, itemId, number, from, text } = answer;
-  const added = db
-    .prepare(
-      `INSERT INTO attention_thread (workspace_path, item_id, number, kind, agent, text, at)
-       SELECT workspace_path, item_id, number, 'answer', ?, ?, ? FROM attention_thread
-       WHERE workspace_path = ? AND item_id = ? AND number = ? AND kind = 'question'
-       ON CONFLICT DO NOTHING`,
-    )
-    .run(from, text, now, workspacePath, itemId, number);
-  if (added.changes > 0) return 'recorded';
-  const asked = db
-    .prepare("SELECT 1 FROM attention_thread WHERE workspace_path = ? AND item_id = ? AND number = ? AND kind = 'question'")
-    .get(workspacePath, itemId, number);
-  return asked ? 'already' : 'question-unknown';
+  return db
+    .transaction(() => {
+      if (isRequestId(itemId)) {
+        if (!hasThread(db, workspacePath, itemId)) return 'request-unknown';
+        if (isRequestDone(db, workspacePath, itemId)) return 'request-done';
+      }
+      const added = db
+        .prepare(
+          `INSERT INTO attention_thread (workspace_path, item_id, number, kind, agent, text, at)
+           SELECT workspace_path, item_id, number, 'answer', ?, ?, ? FROM attention_thread
+           WHERE workspace_path = ? AND item_id = ? AND number = ? AND kind = 'question'
+           ON CONFLICT DO NOTHING`,
+        )
+        .run(from, text, now, workspacePath, itemId, number);
+      if (added.changes > 0) return 'recorded';
+      const asked = db
+        .prepare("SELECT 1 FROM attention_thread WHERE workspace_path = ? AND item_id = ? AND number = ? AND kind = 'question'")
+        .get(workspacePath, itemId, number);
+      return asked ? 'already' : 'question-unknown';
+    })
+    .immediate();
 }
 
 /**
@@ -131,4 +166,231 @@ export function readThreads(
     else threads.set(row.item_id, [row]);
   }
   return threads;
+}
+
+// --- Requests (Spec 2269) ---
+
+/** A new request to record: the owner's first words to the workspace's `main`. */
+export interface NewRequest {
+  workspacePath: string;
+  /** The architect it goes to: `main`. */
+  to: string;
+  text: string;
+  /** The press of Send it comes from: unique in the workspace. */
+  requestId: string;
+}
+
+export type RecordRequestResult =
+  | { recorded: true; id: string; number: 1; messageId: string }
+  /** This press made request `id` before, so nothing was saved. */
+  | { recorded: false; before: 'same'; id: string }
+  /** The press id was used for other words, or for something other than a new request. */
+  | { recorded: false; before: 'different' };
+
+/**
+ * How many ids `recordRequest` draws before it fails. An id is 32 random bits, so even one draw that is
+ * already used is rare; sixteen in a row means the drawing is broken, not unlucky.
+ */
+const REQUEST_ID_DRAWS = 16;
+
+/** A request id: `request.` and 8 lowercase hex characters. */
+export function newRequestId(): string {
+  return `${REQUEST_ID_PREFIX}${randomBytes(4).toString('hex')}`;
+}
+
+/**
+ * Record a new request and save its first message, both or neither, in one immediate transaction.
+ * The press id is looked up first: a row that is question 1 of a request with the same words is this
+ * press, and its request's id is answered, even after Done. Otherwise an id is drawn from `newId`, and
+ * drawn again while any `attention_thread` or `attention_request_done` row of the workspace has it,
+ * so new words never join an existing (maybe ended) thread.
+ */
+export function recordRequest(
+  db: Database.Database,
+  request: NewRequest,
+  saveMessage: (id: string, messageId: string) => void,
+  options: { now?: number; newId?: () => string } = {},
+): RecordRequestResult {
+  const { now = Date.now(), newId = newRequestId } = options;
+  return db
+    .transaction((): RecordRequestResult => {
+      const before = requestedBefore(db, request);
+      if (before.before !== 'no') return { recorded: false, ...before };
+      const id = unusedRequestId(db, request.workspacePath, newId);
+      const { messageId } = insertQuestion(
+        db,
+        { workspacePath: request.workspacePath, itemId: id, to: request.to, text: request.text, requestId: request.requestId },
+        (_number, messageId) => saveMessage(id, messageId),
+        now,
+      );
+      return { recorded: true, id, number: 1, messageId };
+    })
+    .immediate();
+}
+
+/**
+ * Whether a press of Send for a new request was recorded before: not at all, as question 1 of a
+ * request with these words (`id` names that request), or as anything else.
+ */
+export function requestedBefore(
+  db: Database.Database,
+  request: Pick<NewRequest, 'workspacePath' | 'text' | 'requestId'>,
+): { before: 'no' } | { before: 'same'; id: string } | { before: 'different' } {
+  const press = db
+    .prepare('SELECT item_id, number, kind, text FROM attention_thread WHERE workspace_path = ? AND request_id = ?')
+    .get(request.workspacePath, request.requestId) as Pick<DbAttentionThread, 'item_id' | 'number' | 'kind' | 'text'> | undefined;
+  if (!press) return { before: 'no' };
+  const same = isRequestId(press.item_id) && press.kind === 'question' && press.number === 1 && press.text === request.text;
+  return same ? { before: 'same', id: press.item_id } : { before: 'different' };
+}
+
+function unusedRequestId(db: Database.Database, workspacePath: string, newId: () => string): string {
+  for (let draw = 0; draw < REQUEST_ID_DRAWS; draw++) {
+    const id = newId();
+    if (!isRequestId(id)) throw new Error(`A drawn request id must begin ${REQUEST_ID_PREFIX}: ${id}`);
+    if (!hasThread(db, workspacePath, id) && !isRequestDone(db, workspacePath, id)) return id;
+  }
+  throw new Error(`No unused request id after ${REQUEST_ID_DRAWS} draws`);
+}
+
+export type RecordReplyResult =
+  | { recorded: true; number: number; messageId: string }
+  | { recorded: false; before: Exclude<AskedBefore, 'no'> }
+  | { recorded: false; refused: 'request-unknown' | 'request-done' };
+
+/**
+ * Record the owner's reply on request `question.itemId` and save its message, both or neither: the
+ * next question number, also while the latest is unanswered. A repeated press is answered first, even
+ * after Done, as `recordQuestion` answers one. Then a request with no thread is refused
+ * `request-unknown`, and an ended one `request-done`, in the same transaction as the insert.
+ */
+export function recordRequestReply(
+  db: Database.Database,
+  question: NewQuestion,
+  saveMessage: (number: number, messageId: string) => void,
+  now: number = Date.now(),
+): RecordReplyResult {
+  return db
+    .transaction((): RecordReplyResult => {
+      const before = askedBefore(db, question);
+      if (before !== 'no') return { recorded: false, before };
+      const status = requestStatus(db, question.workspacePath, question.itemId);
+      if (status !== 'open') return { recorded: false, refused: status };
+      return insertQuestion(db, question, saveMessage, now);
+    })
+    .immediate();
+}
+
+export interface RecordDoneResult {
+  outcome: 'recorded' | 'already' | 'request-unknown';
+  /**
+   * Whether the request's latest question had no answer when Done was newly recorded: the case in
+   * which `main` is told the request ended. Decided in Done's own transaction, so an answer racing it
+   * is ordered one way only. Always false unless `outcome` is `recorded`.
+   */
+  owed: boolean;
+}
+
+/**
+ * Record that the owner ended request `id`. `already` when it was ended before (nothing is added),
+ * `request-unknown` when the workspace has no such request.
+ */
+export function recordRequestDone(
+  db: Database.Database,
+  workspacePath: string,
+  id: string,
+  now: number = Date.now(),
+): RecordDoneResult {
+  return db
+    .transaction((): RecordDoneResult => {
+      if (!isRequestId(id) || !hasThread(db, workspacePath, id)) return { outcome: 'request-unknown', owed: false };
+      const added = db
+        .prepare('INSERT INTO attention_request_done (workspace_path, item_id, at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING')
+        .run(workspacePath, id, now);
+      if (added.changes === 0) return { outcome: 'already', owed: false };
+      return { outcome: 'recorded', owed: latestQuestionOwed(db, workspacePath, id) };
+    })
+    .immediate();
+}
+
+/** Whether the owner ended request `id`. */
+export function isRequestDone(db: Database.Database, workspacePath: string, id: string): boolean {
+  return db.prepare('SELECT 1 FROM attention_request_done WHERE workspace_path = ? AND item_id = ?').get(workspacePath, id) !== undefined;
+}
+
+/**
+ * Where request `id` stands in this workspace: `open`, ended by the owner (`request-done`), or not one
+ * of its requests (`request-unknown`). The reply route reads it before it looks for a recipient, so an
+ * ended or unknown request is refused as such whoever is registered; recordRequestReply reads it again
+ * in its own transaction, which a Done racing the reply cannot pass.
+ */
+export function requestStatus(db: Database.Database, workspacePath: string, id: string): 'open' | 'request-done' | 'request-unknown' {
+  if (!isRequestId(id) || !hasThread(db, workspacePath, id)) return 'request-unknown';
+  return isRequestDone(db, workspacePath, id) ? 'request-done' : 'open';
+}
+
+/** A request as stored: its rows in thread order, and whether the owner ended it. */
+export interface StoredRequest {
+  id: string;
+  rows: DbAttentionThread[];
+  done: boolean;
+}
+
+/**
+ * The workspace's requests, oldest first (by when their first words were recorded), each with its
+ * rows in thread order (each question, then its answers). Ended ones only with `includeDone`.
+ */
+export function readRequests(
+  db: Database.Database,
+  workspacePath: string,
+  options: { includeDone?: boolean } = {},
+): StoredRequest[] {
+  // An ended request's rows are left in the table, not read: every poll reads only the open ones.
+  const openOnly = options.includeDone
+    ? ''
+    : ' AND NOT EXISTS (SELECT 1 FROM attention_request_done d WHERE d.workspace_path = attention_thread.workspace_path AND d.item_id = attention_thread.item_id)';
+  const rows = db
+    .prepare(`SELECT * FROM attention_thread WHERE workspace_path = ? AND ${REQUEST_RANGE}${openOnly} ORDER BY item_id, number, kind = 'answer', id`)
+    .all(workspacePath) as DbAttentionThread[];
+  const done = new Set(
+    options.includeDone
+      ? (db.prepare(`SELECT item_id FROM attention_request_done WHERE workspace_path = ? AND ${REQUEST_RANGE}`).all(workspacePath) as Array<{ item_id: string }>)
+        .map((r) => r.item_id)
+      : [],
+  );
+  const requests = new Map<string, StoredRequest>();
+  for (const row of rows) {
+    const request = requests.get(row.item_id);
+    if (request) request.rows.push(row);
+    else requests.set(row.item_id, { id: row.item_id, rows: [row], done: done.has(row.item_id) });
+  }
+  const started = (r: StoredRequest) => Math.min(...r.rows.map((row) => row.at));
+  return [...requests.values()]
+    .filter((r) => options.includeDone || !r.done)
+    .sort((a, b) => started(a) - started(b) || a.rows[0].id - b.rows[0].id);
+}
+
+/** Whether a stored request waits on the owner: its latest question has an answer. */
+export function waitsOnOwner(request: Pick<StoredRequest, 'rows'>): boolean {
+  const latest = Math.max(...request.rows.filter((r) => r.kind === 'question').map((r) => r.number));
+  return request.rows.some((r) => r.kind === 'answer' && r.number === latest);
+}
+
+/** How many of the workspace's open requests wait on the owner: the count the Attention surfaces add. */
+export function waitingRequestCount(db: Database.Database, workspacePath: string): number {
+  return readRequests(db, workspacePath).filter(waitsOnOwner).length;
+}
+
+function hasThread(db: Database.Database, workspacePath: string, itemId: string): boolean {
+  return db.prepare('SELECT 1 FROM attention_thread WHERE workspace_path = ? AND item_id = ? LIMIT 1').get(workspacePath, itemId) !== undefined;
+}
+
+function latestQuestionOwed(db: Database.Database, workspacePath: string, id: string): boolean {
+  const { latest } = db
+    .prepare("SELECT MAX(number) AS latest FROM attention_thread WHERE workspace_path = ? AND item_id = ? AND kind = 'question'")
+    .get(workspacePath, id) as { latest: number | null };
+  if (latest === null) return false;
+  return db
+    .prepare("SELECT 1 FROM attention_thread WHERE workspace_path = ? AND item_id = ? AND number = ? AND kind = 'answer'")
+    .get(workspacePath, id, latest) === undefined;
 }

@@ -565,6 +565,31 @@
   list-style: none;
 }
 
+/* Spec 2269: the request form under the heading, the workspace to ask chosen inside its label; or the
+   one line in its place when no running workspace has a main architect. */
+.codev-machine .codev-machine-decisions__form {
+  padding: 0 12px 10px;
+}
+
+.codev-machine .codev-machine-decisions__form .decisions-request,
+.codev-machine p.codev-machine-decisions__form {
+  margin: 0;
+}
+
+/* The selector sits in a label written in small capitals: it keeps the workspace's name as written,
+   and a long name is cut rather than pushing the page sideways. */
+.codev-machine .codev-machine-decisions__target {
+  flex: none;
+  max-width: 100%;
+  margin: 0 2px;
+  padding: 2px 6px;
+  font-size: 12px;
+  text-transform: none;
+  letter-spacing: normal;
+  text-overflow: ellipsis;
+  vertical-align: baseline;
+}
+
 /* Spec 2209 (D5): the workspace menu, under the heading, when more than one workspace has something waiting. */
 .codev-machine .codev-machine-decisions__menu {
   display: flex;
@@ -1171,6 +1196,10 @@
   }
 
   .codev-machine .codev-machine-decision__body {
+    padding: 0 8px 10px;
+  }
+
+  .codev-machine .codev-machine-decisions__form {
     padding: 0 8px 10px;
   }
 

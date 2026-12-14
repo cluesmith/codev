@@ -1,4 +1,5 @@
-import type { DecisionItem, DecisionKind } from '@cluesmith/codev-types';
+import type { DecisionItem, DecisionKind, DecisionsDocument } from '@cluesmith/codev-types';
+import { waitsOnOwner } from './requests.js';
 
 /**
  * Spec 2209: what each kind of item is called, and the label over the owner's word. Kept here, not
@@ -69,4 +70,12 @@ export function groupByKind<T>(items: readonly T[], itemOf: (entry: T) => Pick<D
 /** Whether an item waits on the owner: nothing written yet under its word line, whatever its kind (Spec 2209: the one count). */
 export function isWaiting(item: Pick<DecisionItem, 'currentRuling'>): boolean {
   return item.currentRuling === '';
+}
+
+/**
+ * Spec 2269: everything in a document that waits on the owner: its items with nothing written under
+ * their word line, and its open requests whose last word is the architect's.
+ */
+export function waitingCount(doc: Pick<DecisionsDocument, 'items' | 'requests'>): number {
+  return doc.items.filter(isWaiting).length + (doc.requests?.open.filter(waitsOnOwner).length ?? 0);
 }

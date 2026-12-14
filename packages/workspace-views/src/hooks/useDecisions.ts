@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import type { DecisionsDocument } from '@cluesmith/codev-types';
+import type { DecisionRequests, DecisionsDocument } from '@cluesmith/codev-types';
 import type { DecisionsFetchResult, DecisionsViewHost } from '../host.js';
 
 /** How often the open, visible Decisions view re-reads the file. */
@@ -51,9 +51,10 @@ function pageVisible(): boolean {
  *   `DECISIONS_POLL_MS`; stops while the view is inactive or the page hidden.
  * - Never overlaps fetches: a tick while one is in flight is skipped.
  * - Never regresses: every fetch start and every `applyDocument` (the document a
- *   successful write returns) takes a new generation, and a response is applied
- *   only if its generation is still the latest — so a poll that started before a
- *   write and lands after it is dropped rather than overwriting the newer document.
+ *   successful write returns) or `applyRequests` (Spec 2269: the requests a request
+ *   action returns) takes a new generation, and a response is applied only if its
+ *   generation is still the latest — so a poll that started before a write and
+ *   lands after it is dropped rather than overwriting the newer document.
  * - An unchanged `version` leaves the state object as it was, so React bails out
  *   of the update and nothing below re-renders.
  * - `read` may be a new function on every render (an inline arrow): the hook always
@@ -102,5 +103,19 @@ export function useDecisions(read: DecisionsViewHost['read'], isActive: boolean)
     setState(prev => nextState(prev, { kind: 'document', document: doc }));
   }, []);
 
-  return { state, applyDocument };
+  /**
+   * Spec 2269: the document as it stands with the requests a request action returned. Its `version`
+   * is left as read: Tower's covers the requests, so the next poll, which carries them, replaces it.
+   * Nothing to patch while there is no document.
+   */
+  const applyRequests = useCallback((requests: DecisionRequests) => {
+    generation.current++;
+    setState(prev => {
+      if (prev.status === 'ready') return { status: 'ready', document: { ...prev.document, requests } };
+      if (prev.status === 'error' && prev.lastDocument) return { ...prev, lastDocument: { ...prev.lastDocument, requests } };
+      return prev;
+    });
+  }, []);
+
+  return { state, applyDocument, applyRequests };
 }

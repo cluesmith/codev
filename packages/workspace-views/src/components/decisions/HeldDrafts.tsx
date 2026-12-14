@@ -1,8 +1,11 @@
 import type { ReactNode } from 'react';
 import type { HeldDraft, HeldReason, HeldSend, SentWithRuling } from './rulingState.js';
 
-/** `what` is the draft as its notice names it: a "draft" (of a ruling) or a "question" (Spec 2209). */
-const HELD_REASON_TEXT: Record<HeldReason, (id: string, what: 'draft' | 'question') => ReactNode> = {
+/** What a held draft is called: a "draft" (of a ruling), a "question" (Spec 2209) or a "reply" (on a request, Spec 2269). */
+type HeldWhat = 'draft' | 'question' | 'reply';
+
+/** `what` is the draft as its notice names it. */
+const HELD_REASON_TEXT: Record<HeldReason, (id: string, what: HeldWhat) => ReactNode> = {
   'file-missing': (_id, what) => <>The decisions file is gone, so this {what} was not sent.</>,
   // Spec 2045: only a page listing several workspaces' items (the Tower page's Machine view) holds a draft for this.
   'workspace-stopped': (_id, what) => <>Its workspace is no longer running, so this {what} was not sent.</>,
@@ -16,7 +19,13 @@ const HELD_REASON_TEXT: Record<HeldReason, (id: string, what: 'draft' | 'questio
   ),
   'not-writable': id => <>The tab can no longer write a ruling for {id}, so this draft was not sent.</>,
   'no-recipient': id => <>No architect can be asked about {id} any more, so this question was not sent.</>,
+  // Spec 2269: a reply's only, whether the request was ended here or elsewhere.
+  'request-ended': () => <>This request was ended, so your reply was not sent.</>,
 };
+
+function heldWhat(kind: HeldDraft['kind']): HeldWhat {
+  return kind === 'ruling' ? 'draft' : kind;
+}
 
 export interface HeldDraftsProps {
   held: readonly HeldDraft[];
@@ -60,7 +69,7 @@ function HeldCards({ held, domId, onDiscard, send, scope }: Omit<HeldDraftsProps
   return (
     <section className="decisions-held" aria-label={scope ? `Held drafts in ${scope}` : 'Held drafts'}>
       {held.map(draft => {
-        const what = draft.kind === 'question' ? 'question' : 'draft';
+        const what = heldWhat(draft.kind);
         const sendable = send?.sendable.has(draft.key) === true;
         const sending = send?.sending.has(draft.key) === true;
         return (

@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, cleanup } from '@testing-library/react';
-import type { DecisionItem, DecisionsDocument } from '@cluesmith/codev-types';
+import type { DecisionItem, DecisionRequests, DecisionsDocument } from '@cluesmith/codev-types';
 import type { DecisionsFetchResult } from '../host.js';
 import { useDecisions, DECISIONS_POLL_MS } from '../hooks/useDecisions.js';
 
@@ -267,5 +267,56 @@ describe('useDecisions — not-found and error states', () => {
       message: 'The codev config could not be loaded: bad JSON',
       lastDocument: null,
     });
+  });
+});
+
+describe('useDecisions — applyRequests (Spec 2269)', () => {
+  const REQUESTS: DecisionRequests = { to: 'main', workspaceName: 'codev', open: [{ id: 'request.0a1b2c3d', qa: [], waitingOn: 'architect' }] };
+
+  it('lays the requests an action returned over the document, keeping its version', async () => {
+    mockRead.mockResolvedValue(documentResult('v1'));
+    const { result } = renderHook(() => useDecisions(read, true));
+    await flush();
+    act(() => result.current.applyRequests(REQUESTS));
+    expect(result.current.state).toEqual({ status: 'ready', document: { ...makeDocument('v1'), requests: REQUESTS } });
+  });
+
+  it('is replaced by the next poll, which carries the requests under a new version', async () => {
+    mockRead.mockResolvedValueOnce(documentResult('v1'));
+    const { result } = renderHook(() => useDecisions(read, true));
+    await flush();
+    act(() => result.current.applyRequests(REQUESTS));
+    mockRead.mockResolvedValueOnce(documentResult('v2'));
+    await advance(DECISIONS_POLL_MS);
+    expect(result.current.state).toEqual({ status: 'ready', document: makeDocument('v2') });
+  });
+
+  it('discards a poll that started before it and lands after it', async () => {
+    mockRead.mockResolvedValueOnce(documentResult('v1'));
+    const { result } = renderHook(() => useDecisions(read, true));
+    await flush();
+    const slow = deferred();
+    mockRead.mockReturnValueOnce(slow.promise);
+    await advance(DECISIONS_POLL_MS);
+    act(() => result.current.applyRequests(REQUESTS));
+    slow.resolve(documentResult('v0-stale'));
+    await flush();
+    expect(result.current.state).toEqual({ status: 'ready', document: { ...makeDocument('v1'), requests: REQUESTS } });
+  });
+
+  it('patches the last document kept under an error, and nothing while there is none', async () => {
+    mockRead.mockResolvedValueOnce(documentResult('v1'));
+    const { result } = renderHook(() => useDecisions(read, true));
+    await flush();
+    mockRead.mockResolvedValueOnce({ kind: 'error', message: 'Could not reach Tower' });
+    await advance(DECISIONS_POLL_MS);
+    act(() => result.current.applyRequests(REQUESTS));
+    expect(result.current.state).toEqual({ status: 'error', message: 'Could not reach Tower', lastDocument: { ...makeDocument('v1'), requests: REQUESTS } });
+
+    mockRead.mockResolvedValueOnce({ kind: 'not-found', message: 'No file.' });
+    await advance(DECISIONS_POLL_MS);
+    const before = result.current.state;
+    act(() => result.current.applyRequests(REQUESTS));
+    expect(result.current.state).toBe(before);
   });
 });

@@ -11,7 +11,22 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
-import { askedBefore, readThreads, recordAnswer, recordQuestion, type NewQuestion } from '../db/attention-thread.js';
+import {
+  askedBefore,
+  isRequestDone,
+  newRequestId,
+  readRequests,
+  readThreads,
+  recordAnswer,
+  recordQuestion,
+  recordRequest,
+  recordRequestDone,
+  recordRequestReply,
+  waitingRequestCount,
+  waitsOnOwner,
+  type NewQuestion,
+  type NewRequest,
+} from '../db/attention-thread.js';
 import { dismiss, enqueue, getById, markDelivered, setHeldVerdict } from '../db/mailbox.js';
 import { messageLimitError } from '../utils/message-format.js';
 import { parseDecisions, toDecisionsDocument } from '../servers/decisions/parse.js';
@@ -321,7 +336,7 @@ describe('withThreads', () => {
   ].join('\n');
   const parsed = () => toDecisionsDocument(parseDecisions(FILE), 'codev/decisions.md');
   let architects: string[];
-  const reader = (): ThreadReader => ({ db, workspacePath: WS, architects: () => architects });
+  const reader = (): ThreadReader => ({ db, workspacePath: WS, architects: () => architects, workspaceName: () => 'one' });
   const item = (id: string) => withThreads(parsed(), reader()).items.find((i) => i.id === id)!;
 
   beforeEach(() => {
@@ -401,6 +416,49 @@ describe('withThreads', () => {
     expect(withThreads({ ...parsed(), version: 'another file' }, reader()).version).not.toBe(version());
   });
 
+  /** A request to `main` in this workspace (Spec 2269), its first message saved as Tower saves it. */
+  function request(text: string, workspacePath = WS): string {
+    const made = recordRequest(db, { workspacePath, to: 'main', text, requestId: `press-${++press}` }, (_id, messageId) => saveMessage('main', workspacePath)(1, messageId), { now: AT });
+    if (!made.recorded) throw new Error('not recorded');
+    return made.id;
+  }
+
+  it('carries the open requests; its version changes with a request, an answer, a reply and a Done, and not with another workspace (Spec 2269)', () => {
+    const overlaid = () => withThreads(parsed(), reader());
+    expect(overlaid().requests).toEqual({ to: 'main', workspaceName: 'one', open: [] });
+    let last = overlaid().version;
+    const moved = (): void => {
+      const version = overlaid().version;
+      expect(version).not.toBe(last);
+      last = version;
+    };
+    const id = request('Can you look at the flaky test?');
+    moved();
+    expect(overlaid().requests!.open).toEqual([expect.objectContaining({ id, waitingOn: 'architect' })]);
+    expect(recordAnswer(db, { workspacePath: WS, itemId: id, number: 1, from: 'main', text: 'Looking.' }, AT + 60_000)).toBe('recorded');
+    moved();
+    expect(overlaid().requests!.open[0].waitingOn).toBe('owner');
+    expect(recordRequestReply(db, { workspacePath: WS, itemId: id, to: 'main', text: 'And the other one?', requestId: 'reply' }, saveMessage('main'), AT + 120_000))
+      .toMatchObject({ recorded: true, number: 2 });
+    moved();
+    expect(overlaid().requests!.open[0].waitingOn).toBe('architect');
+    expect(recordRequestDone(db, WS, id).outcome).toBe('recorded');
+    moved();
+    expect(overlaid().requests!.open).toEqual([]);
+    request('Not this workspace', '/w/two');
+    expect(overlaid().version).toBe(last);
+  });
+
+  it("gives an item whose id begins request. no one to ask and no recorded thread, not even its namesake request's (Spec 2269)", () => {
+    const id = request('Can you look at the flaky test?');
+    const file = FILE.replace('## Ruled', `### ${id} · Kept for requests\n\n**Your word:** \`yes\` / \`no\`\n\n## Ruled`);
+    const overlaid = withThreads(toDecisionsDocument(parseDecisions(file), 'codev/decisions.md'), reader());
+    expect(overlaid.items.map((i) => [i.id, i.questionTo, i.qa.length])).toEqual([
+      ['main-1', 'main', 2], ['ops-2', 'ops', 0], ['ops-9', null, 0], ['ops-9', null, 0], [id, null, 0],
+    ]);
+    expect(overlaid.requests!.open.map((r) => [r.id, r.qa.length])).toEqual([[id, 1]]);
+  });
+
   describe("what it says of a question's message", () => {
     const state = () => {
       const entry = item('main-1').qa.at(-1)!;
@@ -436,5 +494,228 @@ describe('withThreads', () => {
       dismiss(db, id, AT);
       expect(state()).toEqual(['dismissed', undefined]);
     });
+  });
+});
+
+// --- Requests (Spec 2269) ---
+
+/** Ids drawn in order, as `recordRequest`'s `newId` would draw them at random. */
+function drawing(...ids: string[]): () => string {
+  return () => {
+    const id = ids.shift();
+    if (id === undefined) throw new Error('drew more ids than the test gave');
+    return id;
+  };
+}
+
+let requestPress = 0;
+function send(request: Partial<NewRequest> = {}, options: { at?: number; newId?: () => string } = {}) {
+  const full: NewRequest = { workspacePath: WS, to: 'main', text: 'Can you look at the flaky test?', requestId: `send-${++requestPress}`, ...request };
+  const saved: string[] = [];
+  const result = recordRequest(db, full, (_id, messageId) => {
+    saveMessage(full.to, full.workspacePath)(1, messageId);
+    saved.push(messageId);
+  }, { now: options.at ?? AT, newId: options.newId });
+  return { result, saved };
+}
+
+function sent(request: Partial<NewRequest> = {}, options: { at?: number; newId?: () => string } = {}): string {
+  const { result } = send(request, options);
+  if (!result.recorded) throw new Error('not recorded');
+  return result.id;
+}
+
+function reply(id: string, text: string, requestId = `reply-${++requestPress}`, at = AT + 120_000) {
+  return recordRequestReply(db, { workspacePath: WS, itemId: id, to: 'main', text, requestId }, saveMessage('main'), at);
+}
+
+describe('recording a new request (Spec 2269)', () => {
+  it('makes a request id, records the words as question 1 to main, and saves its message with it', () => {
+    const { result, saved } = send({ requestId: 'p' }, { newId: drawing('request.3f9a2c1b') });
+    expect(result).toEqual({ recorded: true, id: 'request.3f9a2c1b', number: 1, messageId: saved[0] });
+    expect(entries('request.3f9a2c1b')).toEqual([[1, 'question', 'main', 'Can you look at the flaky test?']]);
+    expect(getById(db, saved[0])).toMatchObject({ to_agent: 'main', status: 'held' });
+  });
+
+  it('draws ids of the form request. and 8 lowercase hex characters', () => {
+    for (let i = 0; i < 20; i++) expect(newRequestId()).toMatch(/^request\.[0-9a-f]{8}$/);
+    expect(sent()).toMatch(/^request\.[0-9a-f]{8}$/);
+  });
+
+  it("draws again while the id is any thread's, or an ended request's, in the workspace", () => {
+    sent({}, { newId: drawing('request.00000001') });
+    db.prepare('INSERT INTO attention_request_done (workspace_path, item_id, at) VALUES (?, ?, ?)').run(WS, 'request.00000002', AT);
+    const id = sent({}, { newId: drawing('request.00000001', 'request.00000002', 'request.00000003') });
+    expect(id).toBe('request.00000003');
+    expect(entries('request.00000001')).toHaveLength(1);
+  });
+
+  it("does not draw again for another workspace's id", () => {
+    sent({ workspacePath: '/w/two' }, { newId: drawing('request.00000001') });
+    expect(sent({}, { newId: drawing('request.00000001') })).toBe('request.00000001');
+  });
+
+  it('fails loudly, recording nothing, when no unused id is drawn', () => {
+    sent({}, { newId: drawing('request.00000001') });
+    expect(() => send({}, { newId: () => 'request.00000001' })).toThrow(/No unused request id/);
+    expect(() => send({}, { newId: () => 'main-1' })).toThrow(/must begin request\./);
+    expect(count('attention_thread')).toBe(1);
+    expect(count('mailbox')).toBe(1);
+  });
+
+  it('keeps neither when the message cannot be saved', () => {
+    expect(() => recordRequest(db, { workspacePath: WS, to: 'main', text: 'x', requestId: 'p' }, () => {
+      throw new Error('disk full');
+    })).toThrow('disk full');
+    expect(count('attention_thread')).toBe(0);
+  });
+
+  it('answers a repeated press with the same id, recording and saving nothing, even after Done', () => {
+    const id = sent({ requestId: 'one-press' });
+    expect(send({ requestId: 'one-press' }).result).toEqual({ recorded: false, before: 'same', id });
+    recordRequestDone(db, WS, id, AT);
+    expect(send({ requestId: 'one-press' }).result).toEqual({ recorded: false, before: 'same', id });
+    expect(count('attention_thread')).toBe(1);
+    expect(count('mailbox')).toBe(1);
+  });
+
+  it('answers a repeated press made through a second connection to the same database the same way', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'attention-request-'));
+    const other = () => new Database(join(dir, 'global.db'));
+    try {
+      db.close();
+      db = other();
+      db.exec(GLOBAL_SCHEMA);
+      const second = other();
+      try {
+        const first = recordRequest(db, { workspacePath: WS, to: 'main', text: 'Same?', requestId: 'p' }, () => {});
+        const again = recordRequest(second, { workspacePath: WS, to: 'main', text: 'Same?', requestId: 'p' }, () => {
+          throw new Error('a repeated press must save nothing');
+        });
+        if (!first.recorded) throw new Error('not recorded');
+        expect(again).toEqual({ recorded: false, before: 'same', id: first.id });
+      } finally {
+        second.close();
+      }
+    } finally {
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+      db = new Database(':memory:');
+    }
+  });
+
+  it("refuses a press id used for other words, an item's question, or a reply", () => {
+    const id = sent({ requestId: 'p' });
+    expect(send({ requestId: 'p', text: 'Other words' }).result).toEqual({ recorded: false, before: 'different' });
+    ask({ requestId: 'asked' });
+    expect(send({ requestId: 'asked', text: 'Why?' }).result).toEqual({ recorded: false, before: 'different' });
+    reply(id, 'More.', 'replied');
+    expect(send({ requestId: 'replied', text: 'More.' }).result).toEqual({ recorded: false, before: 'different' });
+  });
+});
+
+describe("recording the owner's reply on a request (Spec 2269)", () => {
+  it('takes the next number, also while the latest question is unanswered', () => {
+    const id = sent();
+    expect(reply(id, 'Also the other one.')).toMatchObject({ recorded: true, number: 2 });
+    expect(recordAnswer(db, { workspacePath: WS, itemId: id, number: 1, from: 'main', text: 'Looking.' }, AT)).toBe('recorded');
+    expect(reply(id, 'Thanks.')).toMatchObject({ recorded: true, number: 3 });
+    expect(entries(id)).toEqual([
+      [1, 'question', 'main', 'Can you look at the flaky test?'], [1, 'answer', 'main', 'Looking.'],
+      [2, 'question', 'main', 'Also the other one.'],
+      [3, 'question', 'main', 'Thanks.'],
+    ]);
+  });
+
+  it('refuses a request with no thread, and an id that is not a request', () => {
+    expect(reply('request.00000009', 'Hello?')).toEqual({ recorded: false, refused: 'request-unknown' });
+    ask();
+    expect(reply('main-1', 'Into an item?')).toEqual({ recorded: false, refused: 'request-unknown' });
+    expect(entries('main-1')).toHaveLength(1);
+  });
+
+  it('refuses a done request and saves nothing, but answers a repeated press after Done as the first', () => {
+    const id = sent();
+    expect(reply(id, 'More.', 'press-a')).toMatchObject({ recorded: true, number: 2 });
+    recordRequestDone(db, WS, id, AT);
+    expect(reply(id, 'More.', 'press-a')).toEqual({ recorded: false, before: 'same' });
+    expect(reply(id, 'Even more.')).toEqual({ recorded: false, refused: 'request-done' });
+    expect(entries(id)).toHaveLength(2);
+    expect(count('mailbox')).toBe(2);
+  });
+});
+
+describe('ending a request (Spec 2269)', () => {
+  it('records Done once, and refuses an unknown request or an id that is not one', () => {
+    const id = sent();
+    expect(recordRequestDone(db, WS, id, AT)).toEqual({ outcome: 'recorded', owed: true });
+    expect(recordRequestDone(db, WS, id, AT + 1)).toEqual({ outcome: 'already', owed: false });
+    expect(recordRequestDone(db, WS, 'request.00000009', AT)).toEqual({ outcome: 'request-unknown', owed: false });
+    ask();
+    expect(recordRequestDone(db, WS, 'main-1', AT)).toEqual({ outcome: 'request-unknown', owed: false });
+    expect(db.prepare('SELECT workspace_path, item_id, at FROM attention_request_done').all()).toEqual([{ workspace_path: WS, item_id: id, at: AT }]);
+    expect(isRequestDone(db, WS, id)).toBe(true);
+    expect(isRequestDone(db, '/w/two', id)).toBe(false);
+  });
+
+  it("is owed when Done comes before main's answer, and not when the answer comes first", () => {
+    const before = sent();
+    expect(recordRequestDone(db, WS, before, AT).owed).toBe(true);
+    expect(recordAnswer(db, { workspacePath: WS, itemId: before, number: 1, from: 'main', text: 'Late.' }, AT)).toBe('request-done');
+
+    const after = sent();
+    expect(recordAnswer(db, { workspacePath: WS, itemId: after, number: 1, from: 'main', text: 'Done it.' }, AT)).toBe('recorded');
+    expect(recordRequestDone(db, WS, after, AT).owed).toBe(false);
+  });
+
+  it('is owed when the latest reply has no answer, though an earlier question has one', () => {
+    const id = sent();
+    recordAnswer(db, { workspacePath: WS, itemId: id, number: 1, from: 'main', text: 'Which one?' }, AT);
+    reply(id, 'The nightly one.');
+    expect(recordRequestDone(db, WS, id, AT).owed).toBe(true);
+  });
+
+  it('an answer to a done request records nothing; one to an unknown request is refused as such', () => {
+    const id = sent();
+    recordRequestDone(db, WS, id, AT);
+    expect(recordAnswer(db, { workspacePath: WS, itemId: id, number: 1, from: 'main', text: 'Here.' }, AT)).toBe('request-done');
+    expect(recordAnswer(db, { workspacePath: WS, itemId: 'request.00000009', number: 1, from: 'main', text: 'Here.' }, AT)).toBe('request-unknown');
+    expect(entries(id)).toHaveLength(1);
+  });
+});
+
+describe("reading a workspace's requests (Spec 2269)", () => {
+  it('lists open requests oldest first, each in thread order, and ended ones only when asked', () => {
+    const later = sent({ text: 'Second' }, { at: AT + 10, newId: drawing('request.00000001') });
+    const first = sent({ text: 'First' }, { at: AT, newId: drawing('request.ffffffff') });
+    recordAnswer(db, { workspacePath: WS, itemId: first, number: 1, from: 'main', text: 'Yes.' }, AT + 20);
+    reply(first, 'And?');
+    const ended = sent({ text: 'Third' }, { at: AT + 30 });
+    recordRequestDone(db, WS, ended, AT + 40);
+    sent({ workspacePath: '/w/two' });
+    ask();
+
+    const open = readRequests(db, WS);
+    expect(open.map((r) => r.id)).toEqual([first, later]);
+    expect(open[0].rows.map((r) => [r.number, r.kind, r.text])).toEqual([[1, 'question', 'First'], [1, 'answer', 'Yes.'], [2, 'question', 'And?']]);
+    expect(open.every((r) => !r.done)).toBe(true);
+    const all = readRequests(db, WS, { includeDone: true });
+    expect(all.map((r) => [r.id, r.done])).toEqual([[first, false], [later, false], [ended, true]]);
+  });
+
+  it("counts the open requests that wait on the owner: those whose latest question has an answer", () => {
+    const answered = sent();
+    recordAnswer(db, { workspacePath: WS, itemId: answered, number: 1, from: 'main', text: 'Done.' }, AT);
+    const replied = sent();
+    recordAnswer(db, { workspacePath: WS, itemId: replied, number: 1, from: 'main', text: 'Which?' }, AT);
+    reply(replied, 'This one.');
+    sent();
+    const ended = sent();
+    recordAnswer(db, { workspacePath: WS, itemId: ended, number: 1, from: 'main', text: 'Done.' }, AT);
+    recordRequestDone(db, WS, ended, AT);
+
+    expect(readRequests(db, WS).map(waitsOnOwner)).toEqual([true, false, false]);
+    expect(waitingRequestCount(db, WS)).toBe(1);
+    expect(waitingRequestCount(db, '/w/two')).toBe(0);
   });
 });

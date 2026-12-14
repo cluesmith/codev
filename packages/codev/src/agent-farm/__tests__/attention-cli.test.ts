@@ -1,13 +1,14 @@
 /**
  * Spec 2209 — `afx attention answer` and `afx attention show`: who may answer, what is sent to
- * Tower, what each of Tower's refusals prints, and how a thread reads in a terminal.
+ * Tower, what each of Tower's refusals prints, and how a thread reads in a terminal. Spec 2269 —
+ * both on a request's id, and `afx attention requests`.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { DecisionQaEntry, DecisionThread } from '@cluesmith/codev-types';
+import type { DecisionQaEntry, DecisionRequest, DecisionThread } from '@cluesmith/codev-types';
 
 const sender = vi.hoisted(() => ({ from: 'architect:main', workspace: '/w/one' as string | undefined, root: '/w/one' as string | null }));
 vi.mock('../commands/send.js', () => ({
@@ -15,10 +16,13 @@ vi.mock('../commands/send.js', () => ({
   detectWorkspaceRoot: () => sender.root,
 }));
 
-const client = vi.hoisted(() => ({ probeHealth: vi.fn(), answerDecision: vi.fn(), getDecisionThread: vi.fn() }));
-vi.mock('../lib/tower-client.js', () => ({ getTowerClient: () => client }));
+const client = vi.hoisted(() => ({ probeHealth: vi.fn(), answerDecision: vi.fn(), getDecisionThread: vi.fn(), getDecisionRequests: vi.fn() }));
+vi.mock('../lib/tower-client.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/tower-client.js')>()),
+  getTowerClient: () => client,
+}));
 
-const { answeredMessage, attentionAnswer, attentionShow, renderThread } = await import('../commands/attention.js');
+const { answeredMessage, attentionAnswer, attentionRequests, attentionShow, renderRequests, renderThread } = await import('../commands/attention.js');
 
 let dir: string;
 let printed: string[];
@@ -29,6 +33,7 @@ beforeEach(() => {
   client.probeHealth.mockReset().mockResolvedValue({ state: 'running' });
   client.answerDecision.mockReset().mockResolvedValue({ kind: 'verdict', status: 200, verdict: { ok: true, document: { items: [] } } });
   client.getDecisionThread.mockReset();
+  client.getDecisionRequests.mockReset();
   printed = [];
   vi.spyOn(console, 'log').mockImplementation((...args) => { printed.push(args.join(' ')); });
 });
@@ -201,5 +206,106 @@ describe('afx attention show', () => {
     await expect(attentionShow({ id: 'main-99' })).rejects.toThrow('There is no open item main-99');
     sender.root = null;
     await expect(attentionShow({ id: 'main-1' })).rejects.toThrow('This directory is in no workspace.');
+  });
+});
+
+describe('a request (Spec 2269)', () => {
+  const ID = 'request.3f9a2c1b';
+  type Answer = Extract<DecisionQaEntry, { kind: 'answer' }>;
+  type Asked = Extract<DecisionQaEntry, { kind: 'asked' }>;
+  const asked = (number: number, markdown: string, answered: boolean, time = `2026-12-11 02:0${number} UTC`): Asked =>
+    ({ kind: 'asked', number, time, markdown, to: 'main', answered, delivery: 'delivered' });
+  const reply = (number: number, markdown: string, superseded = false): Answer =>
+    ({ kind: 'answer', number, name: 'main', time: '2026-12-11 02:30 UTC', markdown, ...(superseded ? { superseded: true as const } : {}) });
+
+  describe('afx attention answer', () => {
+    it("reads Tower's answer as the request's thread, and says the owner sees it there", async () => {
+      client.answerDecision.mockResolvedValue({ kind: 'verdict', status: 200, verdict: { ok: true, thread: { id: ID, open: true, qa: [asked(1, 'Why did CI fail?', true), reply(1, 'A flaky test.')] } } });
+      await attentionAnswer({ id: ID, number: '1', answer: 'A flaky test.' });
+      expect(client.answerDecision.mock.calls).toEqual([['/w/one', { id: ID, number: 1, answer: 'A flaky test.', from: 'main' }]]);
+      expect(printed).toEqual([expect.stringContaining(`Answered question 1 on ${ID}; the owner sees it in the request's thread.`)]);
+    });
+
+    it("a second answer to the same question replaces the first in the request's thread", async () => {
+      client.answerDecision.mockResolvedValue({ kind: 'verdict', status: 200, verdict: { ok: true, thread: { id: ID, open: true, qa: [asked(1, 'Why?', true), reply(1, 'Flaky.', true), reply(1, 'A real failure.')] } } });
+      await attentionAnswer({ id: ID, number: '1', answer: 'A real failure.' });
+      expect(printed).toEqual([expect.stringContaining(`Answered question 1 on ${ID}. It replaces the earlier answer, which now shows as superseded in the request's thread.`)]);
+    });
+
+    it("gives Tower's own words when the owner has ended the request", async () => {
+      const message = `The owner ended request ${ID}, so the answer was not recorded; no answer is needed.`;
+      client.answerDecision.mockResolvedValue(refusal('request-done', message));
+      await expect(attentionAnswer({ id: ID, number: '1', answer: 'x' })).rejects.toThrow(message);
+      expect(printed).toEqual([]);
+    });
+  });
+
+  describe('afx attention show', () => {
+    const THREAD: DecisionThread = { id: ID, open: true, qa: [asked(1, 'Why did CI fail?', true), reply(1, 'A flaky test.')] };
+
+    it('prints a request as an item, open or done', () => {
+      expect(renderThread(THREAD)).toEqual([
+        `${ID} (open)`,
+        '', 'Question 1 to main, 2026-12-11 02:01 UTC:', '  Why did CI fail?',
+        '', "main's answer to question 1, 2026-12-11 02:30 UTC:", '  A flaky test.',
+      ]);
+      expect(renderThread({ ...THREAD, open: false })[0]).toBe(`${ID} (done)`);
+    });
+  });
+
+  describe('afx attention requests', () => {
+    const request = (id: string, waitingOn: DecisionRequest['waitingOn'], qa: DecisionQaEntry[]): DecisionRequest => ({ id, qa, waitingOn });
+    const answered = request('request.00000001', 'owner', [asked(1, 'Run the e2e suite on main.\nThen tell me.', true, '2026-12-10 09:00 UTC'), reply(1, 'It passed.')]);
+    const owed = request('request.00000002', 'architect', [
+      asked(1, 'Why did CI fail?', true, '2026-12-11 01:00 UTC'), reply(1, 'A flaky test. Shall I retry it?'),
+      asked(2, 'Yes, retry it.\nTwice if needed.', false, '2026-12-11 01:10 UTC'),
+    ]);
+    const fresh = request('request.00000003', 'architect', [asked(1, 'Look at the slow page.', false, '2026-12-12 08:00 UTC')]);
+    const FOOTER = 'Answer one: afx attention answer <id> <n> --file <file>. Print its thread: afx attention show <id>.';
+
+    it('says when there are none', () => {
+      expect(renderRequests({ to: 'main', workspaceName: 'one', open: [] })).toEqual(['No open requests.']);
+    });
+
+    it("lists those waiting on main first, then those waiting on the owner, each oldest first, with the owner's latest words", () => {
+      expect(renderRequests({ to: 'main', workspaceName: 'one', open: [answered, owed, fresh] })).toEqual([
+        'request.00000002 · waiting on main for an answer to question 2 · started 2026-12-11 01:00 UTC', '  > Yes, retry it.', '',
+        'request.00000003 · waiting on main for an answer to question 1 · started 2026-12-12 08:00 UTC', '  > Look at the slow page.', '',
+        'request.00000001 · answered, waiting on the owner · started 2026-12-10 09:00 UTC', '  > Run the e2e suite on main.', '',
+        FOOTER,
+      ]);
+    });
+
+    it("names a request Tower sent without the owner's words as a fault, not an empty request", () => {
+      expect(() => renderRequests({ to: 'main', workspaceName: 'one', open: [request('request.00000004', 'architect', [])] }))
+        .toThrow("Tower sent request request.00000004 without the owner's words.");
+    });
+
+    it("reads the workspace's requests from any terminal", async () => {
+      sender.from = 'builder-spir-9';
+      client.getDecisionRequests.mockResolvedValue({ kind: 'verdict', status: 200, verdict: { ok: true, requests: { to: 'main', workspaceName: 'one', open: [fresh] } } });
+      await attentionRequests();
+      expect(client.getDecisionRequests.mock.calls).toEqual([['/w/one']]);
+      expect(printed).toEqual(['request.00000003 · waiting on main for an answer to question 1 · started 2026-12-12 08:00 UTC', '  > Look at the slow page.', '', FOOTER]);
+    });
+
+    it('is the command afx attention requests runs', async () => {
+      client.getDecisionRequests.mockResolvedValue({ kind: 'verdict', status: 200, verdict: { ok: true, requests: { to: 'main', workspaceName: 'one', open: [] } } });
+      const { runAgentFarm } = await import('../cli.js');
+      await runAgentFarm(['attention', 'requests']);
+      expect(client.getDecisionRequests.mock.calls).toEqual([['/w/one']]);
+      expect(printed).toEqual(['No open requests.']);
+    });
+
+    it("gives Tower's own words when it refuses, says when Tower is older, and when there is no workspace", async () => {
+      const stopped = 'one is not running, so its Attention items are not read. Start it to see them.';
+      client.getDecisionRequests.mockResolvedValue(refusal('workspace-stopped', stopped));
+      await expect(attentionRequests()).rejects.toThrow(stopped);
+      client.getDecisionRequests.mockResolvedValue({ kind: 'unreadable', status: 404 });
+      await expect(attentionRequests()).rejects.toThrow(/older than this CLI: it keeps no requests from the Attention page/);
+      sender.root = null;
+      await expect(attentionRequests()).rejects.toThrow('This directory is in no workspace.');
+      expect(printed).toEqual([]);
+    });
   });
 });

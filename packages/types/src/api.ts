@@ -827,6 +827,19 @@ export interface TeamApiResponse {
 export const DECISIONS_API = 1;
 
 /**
+ * Spec 2269: how every request id begins. Tower makes a request's id (`request.` and 8 hex
+ * characters); a dot is never in an architect's name, so no `<architect>-<n>` item id takes it, and
+ * the lint refuses it in the decisions file. The views keep a copy of the literal, held to this one by
+ * a test, since they import this package as types only.
+ */
+export const REQUEST_ID_PREFIX = 'request.';
+
+/** Spec 2269: whether an Attention id is a request's: one that begins {@link REQUEST_ID_PREFIX}. */
+export function isRequestId(id: string): boolean {
+  return id.startsWith(REQUEST_ID_PREFIX);
+}
+
+/**
  * A heading timestamp, resolved to an instant only from the zone written in it or, failing
  * that, the file's `_Zone: …_` line.
  */
@@ -951,6 +964,11 @@ export interface DecisionsDocument {
   /** `## Ruled` section content (markdown), '' when absent. */
   ruledMarkdown: string;
   problems: DecisionsFileProblem[];
+  /**
+   * Spec 2269: the workspace's open requests to its `main` architect, laid over the file by the
+   * workspace's own Tower (its `version` covers them). Absent from an older Tower.
+   */
+  requests?: DecisionRequests;
 }
 
 export interface DecisionsRuleRequest {
@@ -1016,7 +1034,11 @@ export type DecisionsRefusalCode =
   /** Spec 2209: the item's kind is not one of the four, so it takes no word until it is fixed. */
   | 'unknown-kind'
   /** Issue #2156: the workspace is not running, so its decisions are not read (its config is not even loaded). */
-  | 'workspace-stopped';
+  | 'workspace-stopped'
+  /** Spec 2269: the workspace has no request of that id. */
+  | 'request-unknown'
+  /** Spec 2269: the owner ended the request, so nothing more is added to it. */
+  | 'request-done';
 
 /** GET …/api/decisions. */
 export type DecisionsReadResponse =
@@ -1028,9 +1050,17 @@ export type DecisionsRuleResponse =
   | { ok: true; document: DecisionsDocument }
   | { ok: false; code: DecisionsRefusalCode; message: string };
 
-/** POST …/api/decisions/ask and …/answer; on success, the document re-read, with the new entry. */
+/** POST …/api/decisions/ask; on success, the document re-read, with the new entry. */
 export type DecisionsAskResponse = DecisionsReadResponse;
-export type DecisionsAnswerResponse = DecisionsReadResponse;
+
+/**
+ * POST …/api/decisions/answer; on success, for an item, the document re-read with the new entry,
+ * and for a request (Spec 2269), which is not in the document, the request's thread.
+ */
+export type DecisionsAnswerResponse =
+  | { ok: true; document: DecisionsDocument }
+  | { ok: true; thread: DecisionThread }
+  | { ok: false; code: DecisionsRefusalCode; message: string };
 
 /** One item's questions and answers, whether or not the item is still open (Spec 2209). */
 export interface DecisionThread {
@@ -1043,6 +1073,54 @@ export interface DecisionThread {
 /** GET …/api/decisions/thread?id=. */
 export type DecisionsThreadResponse =
   | { ok: true; thread: DecisionThread }
+  | { ok: false; code: DecisionsRefusalCode; message: string };
+
+/**
+ * Spec 2269: one of the owner's open requests to a workspace's `main` architect: a thread under a
+ * Tower-made id beginning `request.` ({@link isRequestId}). The owner's words are its `asked`
+ * entries, the architects' its answers.
+ */
+export interface DecisionRequest {
+  id: string;
+  qa: DecisionQaEntry[];
+  /** `owner` when its latest question has an answer; otherwise `architect`, who owes one. */
+  waitingOn: 'owner' | 'architect';
+}
+
+/** Spec 2269: a workspace's open requests, oldest first, and whom a new one goes to. */
+export interface DecisionRequests {
+  /** The architect a new request goes to: `main`, or null when the workspace has none registered. */
+  to: string | null;
+  /** The workspace's name, for "Ask <name>'s main architect". */
+  workspaceName: string;
+  open: DecisionRequest[];
+}
+
+/**
+ * POST …/api/decisions/requests (Spec 2269): the owner's new request to `main` when `id` is absent,
+ * or a reply on request `id`.
+ */
+export interface DecisionsRequestBody {
+  id?: string;
+  text: string;
+  /**
+   * Made by the page for one press of Send, and unique in the workspace: the same one sent again,
+   * with the same text (and request), records and sends nothing more.
+   */
+  requestId: string;
+}
+
+/** POST …/api/decisions/requests/done (Spec 2269): the owner ends request `id`. */
+export interface DecisionsRequestDoneBody {
+  id: string;
+}
+
+/**
+ * GET and POST …/api/decisions/requests, and POST …/requests/done (Spec 2269): the workspace's open
+ * requests. A POST names the request it recorded or ended as `id`.
+ */
+export type DecisionsRequestsResponse =
+  | { ok: true; id?: string; requests: DecisionRequests }
   | { ok: false; code: DecisionsRefusalCode; message: string };
 
 // --- Workspace address name (PUT /api/workspaces/:encodedPath/address-name) ---

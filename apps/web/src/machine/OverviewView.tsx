@@ -113,7 +113,9 @@ function DecisionsBlock({ list, problem, showReadProblems, onGo, onTab }: {
               <span className="codev-machine-overview__text">{line.title}</span>
               {/* The kind and age together, one unit: never split across two lines (architect, 2026-12-11). */}
               <span className="codev-machine-overview__meta">
-                <span className="codev-machine-decision__kind codev-machine-nowrap" data-kind={line.kind}>{decisionKindName(line.kind)}</span>
+                <span className="codev-machine-decision__kind codev-machine-nowrap" data-kind={line.kind}>
+                  {line.kind === 'request' ? 'Request' : decisionKindName(line.kind)}
+                </span>
                 {line.age && <span className="codev-machine-muted codev-machine-nowrap">{line.age}</span>}
               </span>
             </Line>

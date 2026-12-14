@@ -1063,6 +1063,46 @@ a.attention-row {
   color: var(--codev-wv-fg-secondary, #a0a0a0);
 }
 
+/* Spec 2269: the request form, above the Requests group, and the line in its place where there is no main. */
+.decisions-request,
+.decisions-request-none {
+  margin: 8px 0 16px;
+}
+
+.decisions-request-label {
+  display: block;
+}
+
+/* A workspace's name as written, inside a label written in capitals. */
+.decisions-request-who {
+  text-transform: none;
+}
+
+/* Spec 2269: the line under a request's box and a reply's, rather than above as on a task. */
+.decisions-request .decisions-no-secrets,
+.decisions-ask .decisions-no-secrets {
+  margin: 6px 0 0;
+}
+
+.decisions-request .decisions-error {
+  margin: 6px 0 0;
+}
+
+/* Spec 2269: a request is named by its words, so its id stays quiet. */
+.decisions-request-id {
+  font-family: var(--codev-wv-font-mono, monospace);
+  color: var(--codev-wv-fg-muted, #666666);
+}
+
+.decisions-request-end .decisions-error {
+  margin: 6px 0 0;
+}
+
+.decisions-discard-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .decisions-options {
   margin-bottom: 8px;
 }
@@ -1293,7 +1333,7 @@ a.attention-row {
   cursor: pointer;
 }
 
-.decisions-discard-btn:hover {
+.decisions-discard-btn:hover:not(:disabled) {
   background: var(--codev-wv-bg-hover, #333333);
   color: var(--codev-wv-fg, #e0e0e0);
 }
@@ -1332,7 +1372,8 @@ a.attention-row {
   }
 
   .decisions-submit-btn,
-  .decisions-ask-btn {
+  .decisions-ask-btn,
+  .decisions-request-end .decisions-discard-btn {
     padding: 8px 18px;
     font-size: var(--codev-wv-font-size-lg, 14px);
   }

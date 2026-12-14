@@ -7,3 +7,14 @@ export function architectOfItemId(id: string): string | null {
   const match = /^(.+)-\d+$/.exec(id);
   return match ? match[1] : null;
 }
+
+/**
+ * Spec 2269: how every request id begins. Equal to codev-types' `REQUEST_ID_PREFIX` (a test holds them
+ * together); a literal here because the views import codev-types as types only.
+ */
+export const REQUEST_ID_PREFIX = 'request.';
+
+/** Spec 2269: whether an Attention id is a request's: one that begins {@link REQUEST_ID_PREFIX}, the one test Tower uses too. */
+export function isRequestId(id: string): boolean {
+  return id.startsWith(REQUEST_ID_PREFIX);
+}

@@ -10,7 +10,10 @@ import {
   builder,
   decisionsReport,
   decisionsWorkspace,
+  HOUR,
   item,
+  request,
+  requestsOf,
   served,
   workspace,
 } from './fixtures.js';
@@ -56,8 +59,9 @@ const fullDecisions = () => decisionsReport([
     }),
     item('main-4', { stamp: { raw: '9:00', instant: '2026-12-02T09:00:00.000Z', timeOnly: true } }),
   ]),
-  decisionsWorkspace('bare', [], { hasFile: false, open: null }),
-  decisionsWorkspace('bad', [], { hasFile: null, filePath: null, open: null, reason: 'invalid path' }),
+  // Spec 2269: a workspace's open requests, with no Decisions file too.
+  decisionsWorkspace('bare', [], { hasFile: false, open: null, requests: requestsOf('bare', [request('request.0000000a', 'Go.', HOUR), request('request.0000000b', 'Which?', HOUR, true)]) }),
+  decisionsWorkspace('bad', [], { hasFile: null, filePath: null, open: null, reason: 'invalid path', requests: requestsOf('bad', [], null) }),
 ]);
 
 /** `report` with one nested value replaced, by a path of keys and indexes. */
@@ -105,6 +109,12 @@ describe('the decisions read', () => {
     expect(isMachineDecisionsReport(fullDecisions())).toBe(true);
   });
 
+  it('accepts a read with no requests, as an older Tower or another Tower gives it (Spec 2269)', () => {
+    const report = fullDecisions();
+    for (const ws of report.workspaces) delete ws.requests;
+    expect(isMachineDecisionsReport(report)).toBe(true);
+  });
+
   it.each([
     ['no answer', null, null],
     ['a workspace that is null', ['workspaces', 0], null],
@@ -131,6 +141,13 @@ describe('the decisions read', () => {
     ['a time-only flag that is not true', ['workspaces', 0, 'open', 'items', 3, 'stamp', 'timeOnly'], false],
     ['a file problem of no known kind', ['workspaces', 0, 'open', 'problems'], ['on-fire']],
     ['a workspace with no file flag', ['workspaces', 1, 'hasFile'], 'no'],
+    ['requests that are null', ['workspaces', 1, 'requests'], null],
+    ['requests with no open list', ['workspaces', 1, 'requests', 'open'], undefined],
+    ['requests to no name', ['workspaces', 1, 'requests', 'to'], 5],
+    ['requests with no workspace name', ['workspaces', 1, 'requests', 'workspaceName'], undefined],
+    ['a request with no id', ['workspaces', 1, 'requests', 'open', 0, 'id'], undefined],
+    ['a request waiting on nobody known', ['workspaces', 1, 'requests', 'open', 0, 'waitingOn'], 'builder'],
+    ['a request whose thread entry is of no known kind', ['workspaces', 1, 'requests', 'open', 1, 'qa', 1, 'kind'], 'remark'],
   ])('refuses %s', (_name, path, value) => {
     const body = path === null ? value : withValue(fullDecisions(), path, value);
     expect(isMachineDecisionsReport(body)).toBe(false);

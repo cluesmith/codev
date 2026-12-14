@@ -884,7 +884,8 @@ afx attention init              # Create the decisions file; turns on the Attent
 afx attention lint [file]       # Check items before posting: exit 0 clean, 1 findings, 2 unreadable
 afx attention answer <id> <n> --file <path>   # Answer the owner's question <n> on item <id>, from an architect's terminal
 afx attention answer <id> <n> '<answer>'      # The same, with the answer in quotes
-afx attention show <id>         # An item's questions and answers, open or closed
+afx attention show <id>         # An item's questions and answers, open or closed; a request's, open or done
+afx attention requests          # The owner's open requests to main: whom each waits on, and the latest words
 ```
 
 The owner's question arrives as a message, `QUESTION <id> #<n>: <title>`, with their words quoted
@@ -892,6 +893,10 @@ after `> ` and the command that answers it; it goes to the architect the item's 
 `main`. The answer shows on the item; the file is not touched. Answering the same question again
 replaces the answer: the earlier one stays on the item, struck through and marked superseded
 (`(superseded)` in `afx attention show`), and the command says so. Nothing is deleted.
+The owner can also send `main` a request from the Attention page, outside the file. It arrives as
+`REQUEST <request-id> #<n>` (ids begin `request.`, which no item's id may) and is answered with
+the same `afx attention answer`; ask the owner anything back inside the answer. The owner ends it
+with Done, and `main`, if it still owed an answer, gets one `DONE <request-id>` line.
 `afx decisions init` and `afx decisions lint` are the same commands, under their old name.
 
 ## Other commands

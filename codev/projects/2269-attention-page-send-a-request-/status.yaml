@@ -1,0 +1,72 @@
+id: '2269'
+title: attention-page-send-a-request-
+protocol: aspir
+phase: verified
+plan_phases:
+  - id: request_storage
+    title: 'Request storage: the Done table and request records'
+    status: complete
+  - id: tower_routes
+    title: 'Tower: request routes and messages'
+    status: complete
+  - id: tower_overlay_counts
+    title: 'Tower: requests on every read, and the waiting counts'
+    status: complete
+  - id: cli_lint_docs
+    title: Command line, lint and the architects' docs
+    status: complete
+  - id: workspace_views
+    title: 'Attention view: the form, the Requests group and the dashboard host'
+    status: complete
+  - id: landing_page
+    title: 'Landing page: the workspace selector, request rows and counts'
+    status: complete
+  - id: browser_acceptance
+    title: Browser acceptance on a scratch Tower
+    status: complete
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-14T08:11:12.359Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2285
+    approved_at: '2026-12-14T09:18:54.589Z'
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+opt_in_reviews: true
+started_at: '2026-12-14T02:57:41.582Z'
+updated_at: '2026-12-14T09:21:49.192Z'
+context_refreshes:
+  - boundary: plan-phase:tower_routes
+    at: '2026-12-14T04:24:09.005Z'
+    acknowledged_at: '2026-12-14T04:24:13.483Z'
+  - boundary: plan-phase:tower_overlay_counts
+    at: '2026-12-14T04:44:08.477Z'
+    acknowledged_at: '2026-12-14T04:45:00.357Z'
+  - boundary: plan-phase:cli_lint_docs
+    at: '2026-12-14T05:05:47.924Z'
+    acknowledged_at: '2026-12-14T05:06:41.418Z'
+  - boundary: plan-phase:workspace_views
+    at: '2026-12-14T05:25:16.394Z'
+    acknowledged_at: '2026-12-14T05:26:09.640Z'
+  - boundary: plan-phase:landing_page
+    at: '2026-12-14T06:18:18.310Z'
+    acknowledged_at: '2026-12-14T06:19:17.702Z'
+  - boundary: plan-phase:browser_acceptance
+    at: '2026-12-14T06:42:28.400Z'
+    acknowledged_at: '2026-12-14T06:43:25.806Z'
+  - boundary: enter:review
+    at: '2026-12-14T07:28:20.378Z'
+    acknowledged_at: '2026-12-14T07:28:27.071Z'
+pr_history:
+  - phase: review
+    pr_number: 2285
+    branch: builder/aspir-2269
+    created_at: '2026-12-14T07:33:40.649Z'
+pr_ready_for_human: false
+context:
+  verify_skip_reason: not requested

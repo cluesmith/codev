@@ -27,6 +27,7 @@ import type { AddressBookResponse, OverviewData, TerminalSizePayload } from '@cl
 import type { RouteContext } from '../servers/tower-routes.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import * as mailbox from '../db/mailbox.js';
+import { recordAnswer, recordRequest } from '../db/attention-thread.js';
 import { MAX_MESSAGE_BYTES, MAX_SENDER_ID_LENGTH } from '../utils/message-format.js';
 import { workspaceKey } from '../utils/workspace-path.js';
 import { SessionScreen } from '../../terminal/session-screen.js';
@@ -1630,7 +1631,10 @@ describe('tower-routes', () => {
           ['GET', 'api/decisions/thread?id=main-11', 'are not read. Start it to see them.'],
           ['POST', 'api/decisions/ask', 'are not read and this question was not sent. Start it, then ask again.'],
           ['POST', 'api/decisions/answer', 'are not read and this answer was not recorded. Start it, then answer again.'],
-        ])('%s %s answers workspace-stopped before the request is read (Spec 2209)', async (method, route, said) => {
+          ['GET', 'api/decisions/requests', 'are not read. Start it to see them.'],
+          ['POST', 'api/decisions/requests', 'are not read and this request was not sent. Start it, then send it again.'],
+          ['POST', 'api/decisions/requests/done', 'are not read and this request was not ended. Start it, then press Done again.'],
+        ])('%s %s answers workspace-stopped before the request is read (Specs 2209, 2269)', async (method, route, said) => {
           const { status, body } = await request(method, route);
           expect(mockParseJsonBody).not.toHaveBeenCalled();
           expect(status).toBe(409);
@@ -1816,6 +1820,54 @@ describe('tower-routes', () => {
               await handleRequest(makeReq('GET', `/workspace/${encoded}/${route}`), res, makeCtx());
               expect(statusCode()).not.toBe(200);
             }
+          });
+        });
+
+        // Spec 2269: a request goes the way a question does, to `main`, and needs no decisions file.
+        describe("the owner's request to main (Spec 2269)", () => {
+          async function post(route: string, body: Record<string, unknown>, ctx = makeCtx()) {
+            mockParseJsonBody.mockResolvedValueOnce(body);
+            const { res, statusCode, body: answered } = makeRes();
+            await handleRequest(makeReq('POST', `/workspace/${encoded}/${route}`), res, ctx);
+            return { status: statusCode(), body: JSON.parse(answered()) };
+          }
+
+          beforeEach(() => {
+            fs.rmSync(decisionsFile, { force: true });
+          });
+
+          it('reaches a live main as the owner, framed from the Attention tab; Done while it owes an answer tells it', async () => {
+            const writes = liveArchitects('main');
+            register('main');
+            const ctx = makeCtx();
+
+            const sent = await post('api/decisions/requests', { text: 'Can you look at the flaky test?', requestId: 'press-1' }, ctx);
+            expect(sent.status).toBe(200);
+            const id = sent.body.id as string;
+            expect(id).toMatch(/^request\.[0-9a-f]{8}$/);
+            const rows = allRows();
+            expect(rows).toHaveLength(1);
+            expect(rows[0]).toMatchObject({ workspace_path: workspace, to_agent: 'main', from_agent: 'decisions-tab', status: 'delivered' });
+            expect(rows[0].formatted_message).toMatch(new RegExp(`^### \\[USER via Attention tab → main \\| .+\\] ###\\nREQUEST ${id.replace('.', '\\.')} #1 from the owner\\n> Can you look at the flaky test\\?\\n`));
+            expect(writes.main.mock.calls.map(([data]) => data).join('')).toContain(`afx attention answer ${id} 1 --file <file>`);
+
+            const listed = await request('GET', 'api/decisions/requests');
+            expect(listed.body.requests.open).toMatchObject([{ id, waitingOn: 'architect', qa: [{ kind: 'asked', delivery: 'delivered' }] }]);
+
+            expect((await post('api/decisions/requests/done', { id }, ctx)).body).toMatchObject({ ok: true, id, requests: { open: [] } });
+            const notice = allRows().at(-1)!;
+            expect(notice).toMatchObject({ to_agent: 'main', status: 'delivered', body: `DONE ${id}: the owner ended this request; no answer is needed.` });
+            const shown = await request('GET', `api/decisions/thread?id=${id}`);
+            expect(shown.body.thread).toMatchObject({ id, open: false });
+          });
+
+          it('waits for an offline main, saying why', async () => {
+            liveArchitects();
+            register('main');
+            expect((await post('api/decisions/requests', { text: 'Anyone there?', requestId: 'press-1' })).status).toBe(200);
+            expect(allRows()).toMatchObject([{ status: 'held', reason: 'no-live-pty' }]);
+            const listed = await request('GET', 'api/decisions/requests');
+            expect(listed.body.requests.open[0].qa[0]).toMatchObject({ delivery: 'held', deliveryReason: 'main is not running' });
           });
         });
 
@@ -2817,6 +2869,22 @@ describe('tower-routes', () => {
 
       it('no file: hasFile false and 0 waiting', async () => {
         expect((await overviewOf(attentionWorkspace('no-file', null))).attention).toEqual({ hasFile: false, waiting: 0 });
+      });
+
+      it("adds the workspace's requests that wait on the owner, where it has a file (Spec 2269)", async () => {
+        const withFile = attentionWorkspace('requests-with-file', '# Decisions\n\n## Open\n\n### main-1 · Ship it?\n\n**Your word:** `yes` / `no`\n');
+        const noFile = attentionWorkspace('requests-no-file', null);
+        for (const workspacePath of [withFile, noFile]) {
+          for (const text of ['Answered, so it waits on the owner', 'Still with main']) {
+            const made = recordRequest(sendDbHolder.db, { workspacePath, to: 'main', text, requestId: text }, () => {});
+            if (!made.recorded) throw new Error('not recorded');
+            if (text.startsWith('Answered')) {
+              expect(recordAnswer(sendDbHolder.db, { workspacePath, itemId: made.id, number: 1, from: 'main', text: 'Done.' })).toBe('recorded');
+            }
+          }
+        }
+        expect((await overviewOf(withFile)).attention).toEqual({ hasFile: true, waiting: 2 });
+        expect((await overviewOf(noFile)).attention).toEqual({ hasFile: false, waiting: 0 });
       });
 
       it('a file that cannot be read is null, never 0 waiting', async () => {

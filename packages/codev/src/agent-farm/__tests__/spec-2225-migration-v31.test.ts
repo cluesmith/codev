@@ -15,6 +15,8 @@ import { GLOBAL_CURRENT_VERSION, runGlobalMigrations } from '../db/migrations.js
 
 const STEP = 31;
 const STEP_LOG = '[info] terminal_sessions may hold a shell on the machine (Spec 2225)';
+/** v32 (Spec 2269) runs after it, adding one table of its own. */
+const NEXT_LOG = '[info] Added the attention_request_done table (Spec 2269)';
 
 /** `terminal_sessions` and its indexes as v30 has them (and v29 before it). */
 const V30_TERMINAL_SESSIONS = `
@@ -108,8 +110,8 @@ afterEach(() => {
 });
 
 describe('Spec 2225 — migration v31 (a shell on the machine)', () => {
-  it('is the newest step', () => {
-    expect(GLOBAL_CURRENT_VERSION).toBe(STEP);
+  it('is not the newest step: v32 (Spec 2269) follows it', () => {
+    expect(GLOBAL_CURRENT_VERSION).toBe(STEP + 1);
   });
 
   it('keeps every row of every type, column for column, and adds none', () => {
@@ -121,8 +123,8 @@ describe('Spec 2225 — migration v31 (a shell on the machine)', () => {
 
     expect(rowsOf(db, 'terminal_sessions')).toEqual(before);
     expect(rowsOf(db, 'known_workspaces')).toEqual([{ workspace_path: '/w/one', name: 'one' }]);
-    expect(logs).toEqual([STEP_LOG]);
-    expect(markers()).toEqual(Array.from({ length: STEP }, (_, i) => i + 1));
+    expect(logs).toEqual([STEP_LOG, NEXT_LOG]);
+    expect(markers()).toEqual(Array.from({ length: STEP + 1 }, (_, i) => i + 1));
   });
 
   it('keeps the indexes and everything else in the database, and leaves no temporary table', () => {
@@ -133,7 +135,7 @@ describe('Spec 2225 — migration v31 (a shell on the machine)', () => {
 
     migrate();
 
-    expect(objects()).toEqual(before);
+    expect(objects().filter((o) => (o as { tbl_name: string }).tbl_name !== 'attention_request_done')).toEqual(before);
     expect(indexes(db)).toEqual(indexesBefore);
   });
 

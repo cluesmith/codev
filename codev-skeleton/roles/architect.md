@@ -146,6 +146,9 @@ owner asks to use it, run `afx attention init` and follow `codev/resources/decis
   Answer it on the item with `afx attention answer <id> <number> --file <file>`, in plain words,
   as you would write the item. If the answer changes the item, also send the hub the rewritten
   item.
+- **Answering a request.** The human can also send `main` a request from the Attention page,
+  outside the file; it arrives as `REQUEST <request-id> #<n>`. Answer it with the same command, and
+  ask the human anything back inside the answer. `afx attention requests` lists the open ones.
 
 ## Closing the loop
 

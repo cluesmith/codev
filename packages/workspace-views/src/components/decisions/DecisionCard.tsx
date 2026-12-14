@@ -236,7 +236,8 @@ export interface DecisionCardProps {
 export function DecisionCard({ item, ruling, handlers, scope, anchored = true }: DecisionCardProps) {
   const questionId = useId();
   const idLabelId = useId();
-  const heldDraft = ruling.held.filter(draft => draft.id === item.id).at(-1);
+  // Spec 2269: never a held reply, which is a request's, whatever its id.
+  const heldDraft = ruling.held.filter(draft => draft.kind !== 'reply' && draft.id === item.id).at(-1);
   const anchor = anchored && item.id !== '';
   const kind = kindOf(item);
   const asks = handlers.question !== undefined && item.currentRuling === '' && typeof item.questionTo === 'string';

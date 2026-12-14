@@ -19,25 +19,43 @@
  *   next read (asked for at once), so the ruled item leaves the list without waiting for it.
  * - A workspace that leaves the read (it stopped) keeps its store, and its unsent drafts are held at
  *   the top with Discard (R3): its items left the list.
+ * - **Requests** (Spec 2269): a form at the top sends a request to the `main` of the workspace chosen
+ *   in its selector; every running workspace's open requests are rows of a Requests group above the
+ *   kind groups, each opening in place to the request's card, whose reply and Done go through that
+ *   workspace's host and store. The requests an action returns stand in for that workspace's until the
+ *   next read (asked for at once), so a sent request shows without waiting for it.
  */
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import ChevronRight from 'lucide-react/icons/chevron-right';
-import type { DecisionsDocument, MachineDecisionsReport, MachineDecisionsWorkspace, MachineIdeAvailability } from '@cluesmith/codev-types';
+import type { DecisionRequests, DecisionsDocument, MachineDecisionsReport, MachineDecisionsWorkspace, MachineIdeAvailability } from '@cluesmith/codev-types';
 import {
   DECISIONS_FILE_PROBLEM_TEXT,
   DecisionCard,
   DecisionsHostProvider,
   HeldDrafts,
   PendingWord,
+  RequestCard,
+  RequestForm,
+  useRequestForm,
   useRulingState,
 } from '@cluesmith/codev-workspace-views';
-import type { DecisionsViewHost } from '@cluesmith/codev-workspace-views';
+import type { DecisionsViewHost, SendRequest } from '@cluesmith/codev-workspace-views';
 import { getAuthHeaders } from '../lib/api.js';
 import { createDecisionsHost } from '../lib/decisionsHost.js';
-import { buildDecisionsList, decisionRef, decisionsMenu, initialDecisionExpansion, narrowDecisionsList, rulingInputs } from './decisionsList.js';
-import type { MachineDecisionRow, MachineDecisionsList, MachineDecisionsNote } from './decisionsList.js';
+import {
+  buildDecisionsList,
+  decisionRef,
+  decisionsMenu,
+  decisionsWaiting,
+  initialDecisionExpansion,
+  narrowDecisionsList,
+  requestTargets,
+  rulingInputs,
+  waitingRequestCount,
+} from './decisionsList.js';
+import type { MachineDecisionRow, MachineDecisionsList, MachineDecisionsNote, MachineRequestRow, RequestTarget } from './decisionsList.js';
 import { capitalized, MACHINE_NOUN } from './machineNoun.js';
 import { readProblem, readProblemText } from './machineReads.js';
 import type { ReadSnapshot } from './machineReads.js';
@@ -70,19 +88,39 @@ interface PanelRow extends MachineDecisionRow {
   anchored: boolean;
 }
 
-/** The report, with a workspace's open section replaced by the document a ruling returned. */
-function patchedReport(report: MachineDecisionsReport, patch: ReadonlyMap<string, DecisionsDocument>): MachineDecisionsReport {
-  if (patch.size === 0) return report;
+/** What a workspace's actions returned since the report was read, by workspace path. */
+interface ReportPatch {
+  report: MachineDecisionsReport;
+  /** The document a ruling or a question returned. */
+  docs: ReadonlyMap<string, DecisionsDocument>;
+  /** Spec 2269: the requests a request, a reply or a Done returned. */
+  requests: ReadonlyMap<string, DecisionRequests>;
+}
+
+/**
+ * The report, with a workspace's open section replaced by the document a ruling returned, and (Spec
+ * 2269) its requests by those a request action returned. A requests patch sets the requests and nothing
+ * else: a workspace with no file, or one that could not be read, keeps what the read said of its file.
+ */
+function patchedReport(report: MachineDecisionsReport, patch: Omit<ReportPatch, 'report'>): MachineDecisionsReport {
+  if (patch.docs.size === 0 && patch.requests.size === 0) return report;
   return {
     ...report,
     workspaces: report.workspaces.map((ws) => {
-      const doc = patch.get(ws.path);
-      if (!doc) return ws;
-      const { ruledMarkdown: _ruled, ...open } = doc;
-      return { ...ws, hasFile: true, filePath: open.path, open, reason: null };
+      const doc = patch.docs.get(ws.path);
+      const requests = patch.requests.get(ws.path);
+      let next = ws;
+      if (doc) {
+        const { ruledMarkdown: _ruled, requests: _requests, ...open } = doc;
+        next = { ...next, hasFile: true, filePath: open.path, open, reason: null };
+      }
+      if (requests) next = { ...next, requests };
+      return next;
     }),
   };
 }
+
+const NO_PATCH: Omit<ReportPatch, 'report'> = { docs: new Map(), requests: new Map() };
 
 /** The list, each row with whether its card carries the item's anchor. */
 type PanelList = Omit<MachineDecisionsList, 'rows' | 'groups'> & {
@@ -101,6 +139,7 @@ function panelList(list: MachineDecisionsList): PanelList {
   const panelRow = (row: MachineDecisionRow): PanelRow => ({ ...row, anchored: firstListed.get(anchorKey(row)) === row.position });
   return {
     notes: list.notes,
+    requests: list.requests,
     rows: list.rows.map(panelRow),
     groups: list.groups.map((group) => ({ ...group, items: group.items.map(panelRow) })),
   };
@@ -135,22 +174,26 @@ function useSlots() {
   return { slots, refFor };
 }
 
-function WorkspaceRulingScope({ path, name, workspace, host, rows, expanded, slots, heldSlot, onDocument, onHolds }: {
+function WorkspaceRulingScope({ path, name, workspace, host, rows, requestRows, expanded, slots, heldSlot, onDocument, onRequests, onHolds }: {
   path: string;
   name: string;
   /** Its entry in the latest read; null after it left the read (it stopped). */
   workspace: MachineDecisionsWorkspace | null;
   host: DecisionsViewHost;
   rows: readonly PanelRow[];
+  /** Spec 2269: its open requests' rows. */
+  requestRows: readonly MachineRequestRow[];
   expanded: ReadonlySet<string>;
   slots: ReadonlyMap<string, HTMLElement>;
   heldSlot: HTMLElement | undefined;
   onDocument: (doc: DecisionsDocument) => void;
-  /** #2244: whether this workspace holds a draft or question at the top of the list. */
+  /** Spec 2269: the requests a reply or a Done returned. */
+  onRequests: (requests: DecisionRequests) => void;
+  /** #2244: whether this workspace holds a draft, question or reply at the top of the list. */
   onHolds: (path: string, holds: boolean) => void;
 }) {
   const inputs = rulingInputs(workspace);
-  const store = useRulingState(inputs.doc, inputs.gone, host, onDocument);
+  const store = useRulingState(inputs.doc, inputs.gone, host, onDocument, { requests: inputs.requests, onRequests });
   const holds = store.ruling.held.length > 0;
   // Before paint: the list above must never show "Nothing needs your attention." beside a held card, even for a frame.
   useLayoutEffect(() => {
@@ -175,6 +218,15 @@ function WorkspaceRulingScope({ path, name, workspace, host, rows, expanded, slo
         if (!slot) return null;
         return createPortal(
           <DecisionCard item={row.item} ruling={store.ruling} handlers={store.handlers} scope={path} anchored={row.anchored} />,
+          slot,
+          row.key,
+        );
+      })}
+      {requestRows.map((row) => {
+        const slot = expanded.has(row.key) ? slots.get(row.key) : undefined;
+        if (!slot) return null;
+        return createPortal(
+          <RequestCard request={row.request} to={inputs.requests?.to ?? null} ruling={store.ruling} handlers={store.handlers} />,
           slot,
           row.key,
         );
@@ -234,6 +286,94 @@ function DecisionRowView({ row, expanded, onToggle, bodyRef, ide, onOpenIde }: {
   );
 }
 
+/**
+ * Spec 2269: one of the owner's open requests: its workspace, the first line of its first words, its
+ * age and where it stands (with the pending word while main has it, as an item's row shows a question).
+ * It opens in place to the request's card.
+ */
+function RequestRowView({ row, expanded, onToggle, bodyRef, ide, onOpenIde }: {
+  row: MachineRequestRow;
+  expanded: boolean;
+  onToggle: () => void;
+  bodyRef: (element: HTMLElement | null) => void;
+  ide: MachineIdeAvailability;
+  onOpenIde: (folder: string) => void;
+}) {
+  const bodyId = useId();
+  // An open row shows its thread itself.
+  const state = expanded ? null : row.state;
+  const dashboard = decisionDashboardTarget({ workspacePath: row.workspacePath, workspaceName: row.workspaceName, itemId: '' });
+  return (
+    <li className="codev-machine-decision codev-machine-request" data-row-key={row.key} data-expanded={expanded ? 'true' : undefined}>
+      <div className="codev-machine-decision__row">
+        <button
+          type="button"
+          className="codev-machine-chevron"
+          aria-expanded={expanded}
+          aria-controls={expanded ? bodyId : undefined}
+          aria-label={`${expanded ? 'Hide' : 'Show'} ${row.workspaceName}'s request: ${row.title}`}
+          onClick={onToggle}
+        >
+          <ChevronRight aria-hidden="true" focusable="false" size={14} />
+        </button>
+        <div className="codev-machine-decision__main">
+          <a className="codev-machine-decision__ref" href={dashboard.href} {...NEW_TAB} title={dashboard.label}>{row.workspaceName}</a>
+          {/* The words open the row too, for a pointer; the button before it is the control. */}
+          <span className="codev-machine-decision__question" onClick={onToggle}>{row.title}</span>
+          <span className="codev-machine-decision__meta">
+            {row.age && <span className="codev-machine-muted codev-machine-nowrap">{row.age}</span>}
+            {state && (
+              <span className={row.waitingOn === 'owner' ? 'codev-machine-decision__answered' : 'codev-machine-muted'}>
+                {row.pending === null ? state : <PendingWord itemId={row.request.id} number={row.pending} label={state} />}
+              </span>
+            )}
+          </span>
+        </div>
+        <OpenIcons
+          dashboard={dashboard}
+          ide={decisionIdeTarget({ workspacePath: row.workspacePath, workspaceName: row.workspaceName }, ide)}
+          onOpenIde={onOpenIde}
+        />
+      </div>
+      {expanded && <div id={bodyId} className="codev-machine-decision__body" ref={bodyRef} />}
+    </li>
+  );
+}
+
+/**
+ * Spec 2269: the request form, with the workspace to send to chosen in its label. It offers the running
+ * workspaces whose `main` is registered: one is chosen already; of several, none is until the owner
+ * picks one, and Send waits for that, so a request never goes to a workspace the owner did not pick.
+ * With none it is one line saying so.
+ */
+function LandingRequestForm({ targets, send }: { targets: readonly RequestTarget[]; send: SendRequest }) {
+  const form = useRequestForm(send);
+  const [picked, setPicked] = useState<string | null>(null);
+  if (targets.length === 0) {
+    return <p className="decisions-ask-none decisions-request-none codev-machine-decisions__form">No running {MACHINE_NOUN.one} has a main architect.</p>;
+  }
+  const only = targets.length === 1 ? targets[0] : null;
+  // A choice whose workspace stopped, or lost its main, is no choice: Send waits for another.
+  const target = only ?? targets.find((t) => t.path === picked) ?? null;
+  const selector = (
+    <select
+      className="codev-machine-filter__input codev-machine-decisions__target"
+      aria-label={`${capitalized(MACHINE_NOUN.one)} to ask`}
+      value={target?.path ?? ''}
+      disabled={form.sending}
+      onChange={(event) => setPicked(event.target.value === '' ? null : event.target.value)}
+    >
+      {only === null && <option value="">Choose a {MACHINE_NOUN.one}</option>}
+      {targets.map((t) => <option key={t.path} value={t.path}>{t.name}</option>)}
+    </select>
+  );
+  return (
+    <div className="codev-machine-decisions__form">
+      <RequestForm workspaceName={target?.name ?? null} to="main" target={target?.path ?? null} form={form} selector={selector} />
+    </div>
+  );
+}
+
 function NoteLine({ note }: { note: MachineDecisionsNote }) {
   return (
     <p className="codev-machine-note" role="note">
@@ -251,15 +391,17 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
   const sectionRef = useRef<HTMLElement>(null);
   const report = snapshot.data;
 
-  // After a ruling, the returned document for that workspace, until the next read replaces the report.
-  const [patch, setPatch] = useState<{ report: MachineDecisionsReport; docs: ReadonlyMap<string, DecisionsDocument> } | null>(null);
+  // After a ruling, the returned document for that workspace, and after a request action its returned
+  // requests (Spec 2269), until the next read replaces the report.
+  const [patch, setPatch] = useState<ReportPatch | null>(null);
   const effective = useMemo(
-    () => (report === null ? null : patchedReport(report, patch?.report === report ? patch.docs : new Map())),
+    () => (report === null ? null : patchedReport(report, patch?.report === report ? patch : NO_PATCH)),
     [report, patch],
   );
   const list = useMemo(() => (effective === null ? null : buildDecisionsList(effective, now)), [effective, now]);
   const view = useMemo(() => (list === null ? null : panelList(list)), [list]);
   const menu = useMemo(() => (list === null ? [] : decisionsMenu(list)), [list]);
+  const targets = useMemo(() => (effective === null ? null : requestTargets(effective)), [effective]);
 
   // The workspace menu's choice; null for every workspace. Not remembered: a reload clears it. Once the
   // chosen workspace has nothing left (or the menu is gone), everything shows again.
@@ -289,14 +431,14 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
   // The first row is open when the first list with items holds one (R3), so a lone decision arriving
   // on an empty list opens; after that, what the person opens.
   const [expanded, setExpanded] = useState<ReadonlySet<string> | null>(null);
-  if (expanded === null && view !== null && view.rows.length > 0) setExpanded(initialDecisionExpansion(view));
+  if (expanded === null && view !== null && view.rows.length + view.requests.length > 0) setExpanded(initialDecisionExpansion(view));
   // A row the Overview sent the person to opens, beside what is open already.
   const [revealed, setRevealed] = useState<{ key: string; seq: number } | null>(null);
   if (reveal !== null && reveal.seq !== revealed?.seq) {
     setRevealed(reveal);
     setExpanded((prev) => new Set(prev ?? []).add(reveal.key));
     // The menu gives way to a row it hid.
-    const target = view?.rows.find((row) => row.key === reveal.key);
+    const target = view?.rows.find((row) => row.key === reveal.key) ?? view?.requests.find((row) => row.key === reveal.key);
     if (target !== undefined && chosen !== null && target.workspacePath !== chosen) setChosen(null);
   }
   useEffect(() => {
@@ -318,14 +460,14 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
 
   // One host per workspace, kept: the card keys its effects on its host.
   const hosts = useRef(new Map<string, DecisionsViewHost>());
-  const hostFor = (path: string) => {
+  const hostFor = useCallback((path: string) => {
     let host = hosts.current.get(path);
     if (!host) {
       host = createDecisionsHost(dashboardBase(path).replace(/^\.\//, baseUrl), getAuthHeaders);
       hosts.current.set(path, host);
     }
     return host;
-  };
+  }, [baseUrl]);
 
   const reportRef = useRef(report);
   reportRef.current = report;
@@ -338,10 +480,10 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
       callback = (doc) => {
         const current = reportRef.current;
         if (current !== null) {
-          setPatch((prev) => ({
-            report: current,
-            docs: new Map(prev?.report === current ? prev.docs : []).set(path, doc),
-          }));
+          setPatch((prev) => {
+            const kept = prev?.report === current ? prev : NO_PATCH;
+            return { report: current, docs: new Map(kept.docs).set(path, doc), requests: kept.requests };
+          });
         }
         onRuledRef.current();
       };
@@ -349,6 +491,33 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
     }
     return callback;
   };
+  // Spec 2269: the requests a request, a reply or a Done returned, for that workspace alone.
+  const requestsCallbacks = useRef(new Map<string, (requests: DecisionRequests) => void>());
+  const onRequestsFor = useCallback((path: string) => {
+    let callback = requestsCallbacks.current.get(path);
+    if (!callback) {
+      callback = (requests) => {
+        const current = reportRef.current;
+        if (current !== null) {
+          setPatch((prev) => {
+            const kept = prev?.report === current ? prev : NO_PATCH;
+            return { report: current, docs: kept.docs, requests: new Map(kept.requests).set(path, requests) };
+          });
+        }
+        onRuledRef.current();
+      };
+      requestsCallbacks.current.set(path, callback);
+    }
+    return callback;
+  }, []);
+  // Spec 2269: the form's request goes to the chosen workspace's main through that workspace's host.
+  const sendRequest = useCallback<SendRequest>(async (path, body) => {
+    const host = hostFor(path);
+    if (!host.sendRequest) throw new Error('this page sends no requests');
+    const result = await host.sendRequest(body);
+    if (result.kind === 'requests') onRequestsFor(path)(result.requests);
+    return result;
+  }, [hostFor, onRequestsFor]);
 
   const { slots, refFor } = useSlots();
   const problem = readProblem(snapshot);
@@ -360,9 +529,10 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
     <section className="codev-machine-decisions" aria-labelledby={headingId} ref={sectionRef}>
       <header className="codev-machine-decisions__header">
         <h2 id={headingId} className="codev-machine-heading">Attention</h2>
-        {view && <span className="codev-machine-decisions__count">· {view.rows.length} waiting</span>}
+        {view && <span className="codev-machine-decisions__count">· {decisionsWaiting(view)} waiting</span>}
         <span className="codev-machine-muted codev-machine-decisions__about">everything waiting on you, by kind, oldest first</span>
       </header>
+      {targets && <LandingRequestForm targets={targets} send={sendRequest} />}
       {menu.length > 0 && view && (
         <div className="codev-machine-decisions__menu">
           <label className="codev-machine-filter" htmlFor={menuId}>
@@ -373,7 +543,7 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
               value={chosen ?? ''}
               onChange={(event) => setChosen(event.target.value === '' ? null : event.target.value)}
             >
-              <option value="">All {MACHINE_NOUN.many} ({view.rows.length})</option>
+              <option value="">All {MACHINE_NOUN.many} ({decisionsWaiting(view)})</option>
               {menu.map((ws) => <option key={ws.path} value={ws.path}>{ws.name} ({ws.waiting})</option>)}
             </select>
           </label>
@@ -387,7 +557,30 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
       {view === null && problem === null && showReadProblem && <p className="codev-machine-note">Reading what waits on you…</p>}
       {byName.map(([path]) => <div key={path} className="codev-machine-decisions__held" ref={refFor(`held:${path}`)} />)}
       {view && view.notes.map((note) => <NoteLine key={note.key} note={note} />)}
-      {view && view.rows.length === 0 && holding.size === 0 && <p className="codev-machine-empty">Nothing needs your attention.</p>}
+      {view && view.rows.length === 0 && view.requests.length === 0 && holding.size === 0 && (
+        <p className="codev-machine-empty">Nothing needs your attention.</p>
+      )}
+      {shown && shown.requests.length > 0 && (
+        <div className="codev-machine-decisions__group" data-kind="requests" role="group" aria-label="Requests">
+          <h3 className="codev-machine-decisions__group-heading">
+            Requests
+            {waitingRequestCount(shown) > 0 && <span className="codev-machine-decisions__group-count">{waitingRequestCount(shown)}</span>}
+          </h3>
+          <ul className="codev-machine-decisions__list">
+            {shown.requests.map((row) => (
+              <RequestRowView
+                key={row.key}
+                row={row}
+                expanded={open.has(row.key)}
+                onToggle={() => toggle(row.key)}
+                bodyRef={refFor(row.key)}
+                ide={shownIde}
+                onOpenIde={onOpenIde}
+              />
+            ))}
+          </ul>
+        </div>
+      )}
       {shown && shown.groups.map((group) => (
         <div key={group.kind} className="codev-machine-decisions__group" data-kind={group.kind} role="group" aria-label={group.heading}>
           <h3 className="codev-machine-decisions__group-heading">
@@ -417,10 +610,12 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
           workspace={workspaces.get(path) ?? null}
           host={hostFor(path)}
           rows={view?.rows.filter((row) => row.workspacePath === path) ?? []}
+          requestRows={view?.requests.filter((row) => row.workspacePath === path) ?? []}
           expanded={open}
           slots={slots}
           heldSlot={slots.get(`held:${path}`)}
           onDocument={onDocumentFor(path)}
+          onRequests={onRequestsFor(path)}
           onHolds={onHolds}
         />
       ))}

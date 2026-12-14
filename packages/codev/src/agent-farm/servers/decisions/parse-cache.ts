@@ -23,7 +23,7 @@ import { configuredDecisionsPath, resolveDecisionsPath, type ResolvedDecisionsPa
 import { parseDecisions, toDecisionsDocument } from './parse.js';
 
 /** One workspace's Decisions file, as the Machine view's reads report it. */
-export type DecisionsFileRead = Omit<MachineDecisionsWorkspace, 'path' | 'name'>;
+export type DecisionsFileRead = Omit<MachineDecisionsWorkspace, 'path' | 'name' | 'requests'>;
 
 /** What the cache reads the disk and parses with, so tests can watch and steer it. */
 export interface DecisionsParseCacheDeps {

@@ -80,6 +80,7 @@ const WORKSPACE_TABLES = [
   'mailbox',
   'file_tabs',
   'attention_thread',
+  'attention_request_done',
 ] as const;
 
 function tableExists(db: Database.Database, name: string): boolean {
@@ -248,6 +249,19 @@ function moveAttentionThread(db: Database.Database, from: string, to: string, re
   }
 }
 
+/**
+ * `attention_request_done` (Spec 2269): a request ended under both spellings is ended once, so the
+ * canonical row is kept and the moving one dropped and reported. Request ids are random, so two
+ * spellings share one only by chance.
+ */
+function moveRequestsDone(db: Database.Database, from: string, to: string, report: CanonicalizeReport): void {
+  db.prepare('UPDATE OR IGNORE attention_request_done SET workspace_path = ? WHERE workspace_path = ?').run(to, from);
+  const left = db.prepare('DELETE FROM attention_request_done WHERE workspace_path = ? RETURNING item_id').all(from) as Array<{ item_id: string }>;
+  for (const row of left) {
+    report.dropped.push({ table: 'attention_request_done', key: `${from} ${row.item_id}` });
+  }
+}
+
 /** Whether a surviving architect or builder row in `workspace` points at this terminal. */
 function referencedByAgent(db: Database.Database, workspace: string, terminalId: string): boolean {
   for (const table of ['architect', 'builders']) {
@@ -338,6 +352,8 @@ export function canonicalizeWorkspacePathRows(db: Database.Database, opts: Canon
           moveTerminalSessions(db, from, to, opts, report);
         } else if (table === 'attention_thread') {
           moveAttentionThread(db, from, to, report);
+        } else if (table === 'attention_request_done') {
+          moveRequestsDone(db, from, to, report);
         } else {
           db.prepare(`UPDATE ${table} SET workspace_path = ? WHERE workspace_path = ?`).run(to, from);
         }
