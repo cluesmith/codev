@@ -1,7 +1,7 @@
 id: '2289'
 title: conversation-view-explain-a-sh
 protocol: aspir
-phase: implement
+phase: review
 plan_phases:
   - id: shared_contract
     title: Shared wire contract and credential table
@@ -17,19 +17,19 @@ plan_phases:
     status: complete
   - id: real_towers_and_docs
     title: Real-Tower proof, documentation and screenshots
-    status: in_progress
-current_plan_phase: real_towers_and_docs
+    status: complete
+current_plan_phase: null
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T13:26:18.333Z'
-updated_at: '2026-12-14T19:29:30.986Z'
+updated_at: '2026-12-14T19:29:37.236Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-14T13:49:57.990Z'
@@ -46,3 +46,5 @@ context_refreshes:
   - boundary: plan-phase:real_towers_and_docs
     offered_at: '2026-12-14T17:33:09.687Z'
     acknowledged_at: '2026-12-14T17:34:20.788Z'
+  - boundary: enter:review
+    offered_at: '2026-12-14T19:29:37.111Z'
