@@ -8,10 +8,10 @@ plan_phases:
     status: complete
   - id: capture
     title: Tower records where it already reads, and at the ruling
-    status: in_progress
+    status: complete
   - id: history_command
     title: afx attention history, and show for a closed item
-    status: pending
+    status: in_progress
   - id: removal_keeps
     title: Removing a workspace keeps its log
     status: pending
@@ -21,18 +21,18 @@ plan_phases:
   - id: docs_proof
     title: The documents, and the whole path shown running
     status: pending
-current_plan_phase: capture
+current_plan_phase: history_command
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T14:37:09.577Z'
-updated_at: '2026-12-14T17:43:23.317Z'
+updated_at: '2026-12-14T17:43:31.934Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-14T15:12:02.273Z'
@@ -40,3 +40,5 @@ context_refreshes:
   - boundary: plan-phase:capture
     offered_at: '2026-12-14T16:24:45.919Z'
     acknowledged_at: '2026-12-14T16:25:45.863Z'
+  - boundary: plan-phase:history_command
+    offered_at: '2026-12-14T17:43:31.799Z'
