@@ -1,7 +1,7 @@
 id: '2289'
 title: conversation-view-explain-a-sh
 protocol: aspir
-phase: verify
+phase: verified
 plan_phases:
   - id: shared_contract
     title: Shared wire contract and credential table
@@ -33,7 +33,7 @@ build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T13:26:18.333Z'
-updated_at: '2026-12-14T23:43:28.073Z'
+updated_at: '2026-12-14T23:43:39.361Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-14T13:49:57.990Z'
@@ -59,3 +59,5 @@ pr_history:
     branch: builder/aspir-2289
     created_at: '2026-12-14T19:32:52.540Z'
 pr_ready_for_human: false
+context:
+  verify_skip_reason: not requested
