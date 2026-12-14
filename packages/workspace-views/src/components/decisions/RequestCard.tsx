@@ -44,7 +44,8 @@ export function RequestCard({ request, to, ruling, handlers }: RequestCardProps)
         <span className="decisions-request-id">{request.id}</span>
       </div>
       <h3 id={titleId} className="decisions-card-question">{requestTitle(request)}</h3>
-      <Thread entries={request.qa} />
+      {/* Issue #2268: folded, with the pending word, as an item's thread is; keyed by the request's id. */}
+      <Thread itemId={request.id} entries={request.qa} />
       {reply && (to === null ? <p className="decisions-ask-none">{NO_MAIN_TEXT}</p> : (
         <form className="decisions-ask" onSubmit={handleSubmit}>
           <label htmlFor={boxId} className="decisions-section-label decisions-ask-label">Ask <span className="decisions-ask-who">{to}</span></label>

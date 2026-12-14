@@ -4,8 +4,8 @@
  * its request leaves, a host without the new actions, and a Tower that sends no requests.
  *
  * The polling hook is replaced by a stateful fake, as in DecisionsView.ask.test.tsx, so a test can push
- * the document a poll would bring. The thread's own drawing (Thread.tsx, Issue #2268) is not checked
- * here: only the entries handed to it.
+ * the document a poll would bring. The thread's own drawing is Thread.tsx's (Issue #2268, tested with
+ * it); here only that a request's thread folds and shows the pending word as an item's does.
  */
 import { useCallback, useState } from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
@@ -32,6 +32,7 @@ vi.mock('../hooks/useDecisions.js', () => ({
 }));
 
 import { DecisionsView } from '../components/DecisionsView.js';
+import { pendingWord } from '../components/decisions/Thread.js';
 import { fakeDecisionsHost, fakeRequestsHost } from './fakeHost.js';
 
 let host = fakeRequestsHost();
@@ -225,6 +226,33 @@ describe('the Requests group', () => {
       expect.stringContaining('Which port does the trial Tower use?'),
       expect.stringContaining('Port 4300. Shall I start it?'),
     ]);
+  });
+
+  it('folds a request\'s earlier exchanges, as an item\'s thread folds (Issue #2268)', () => {
+    const long: DecisionRequest = {
+      id: 'request.5c6d7e8f',
+      qa: [
+        asked(1, 'First question.', { answered: true }), answer(1, 'First answer.'),
+        asked(2, 'Second question.', { answered: true }), answer(2, 'Second answer.'),
+        asked(3, 'Third question.'),
+      ],
+      waitingOn: 'architect',
+    };
+    show(requestsOf([long]));
+    const shown = card('First question.');
+    expect(within(shown).getAllByRole('listitem').map(entry => entry.textContent)).toEqual([
+      expect.stringContaining('Second question.'),
+      expect.stringContaining('Second answer.'),
+      expect.stringContaining('Third question.'),
+    ]);
+    fireEvent.click(within(shown).getByRole('button', { name: /2 earlier questions and answers/ }));
+    expect(within(shown).getAllByRole('listitem')).toHaveLength(5);
+  });
+
+  it('shows the pending word, keyed by the request, on a question still with main (Issue #2268)', () => {
+    show(requestsOf([PENDING]));
+    expect(within(card(PENDING_TITLE)).getByText(pendingWord(PENDING.id, 1))).toBeInTheDocument();
+    expect(within(card(PENDING_TITLE)).getByText("Waiting for main's answer")).toBeInTheDocument();
   });
 
   it('counts the requests waiting on the owner, in its heading and in the view\'s count', () => {

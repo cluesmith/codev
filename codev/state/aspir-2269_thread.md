@@ -188,3 +188,10 @@
   review": hook timed out in 10 s) and `commands/check/__tests__/check-pr-readonly.test.ts`
   (Scenario 23: the stub `pr-view` timed out after 20 s). Both pass alone (99 tests). Named for the
   review's Flaky Tests; the check was run again.
+- Phase 5's re-run check passed (build 32 s, tests 787 s).
+- At the Phase 5 → 6 boundary, on the architect's word, main was merged in (#2268's thread fold, PR
+  #2273, 97559ebf6). The only conflict was the views' `index.ts`, where both sides added exports; both
+  kept. The `afx` skill files merged on their own, and the skill hash list was regenerated after the
+  merge commit (run before it, the generator dropped two hashes from main's side of the history; after
+  it, it only adds the merged copy's). A request's card now passes its id to `Thread`, so a request's
+  thread folds and shows the pending word as an item's does; two view tests hold that.
