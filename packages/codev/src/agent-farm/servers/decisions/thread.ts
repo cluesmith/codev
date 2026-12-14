@@ -20,7 +20,7 @@ import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { heldForAgentWords } from '@cluesmith/codev-sdk/hold-verdict';
 import { isRequestId, type DecisionItem, type DecisionQaEntry, type DecisionRequests, type DecisionsDocument, type DecisionThread, type StuckTerminal } from '@cluesmith/codev-types';
-import { isRequestDone, readRequests, readThreads, waitsOnOwner } from '../../db/attention-thread.js';
+import { isRequestDone, readRequests, readThreads, waitsOnOwner, wasDismissed } from '../../db/attention-thread.js';
 import { getById as getMessage, reportedDetail, reportedReason } from '../../db/mailbox.js';
 import type { DbAttentionThread } from '../../db/types.js';
 import { shellWord } from '../../../lib/shell-quote.js';
@@ -121,7 +121,7 @@ export function recordedRequests(reader: ThreadReader): DecisionRequests {
     open: readRequests(reader.db, reader.workspacePath).map((request) => ({
       id: request.id,
       qa: recordedEntries(reader.db, request.rows),
-      waitingOn: waitsOnOwner(request) ? 'owner' : 'architect',
+      waitingOn: waitsOnOwner(reader.db, request) ? 'owner' : 'architect',
     })),
   };
 }
@@ -136,9 +136,9 @@ export function requestThread(reader: ThreadReader, id: string): DecisionThread 
 /** What became of a question's message to `agent`. */
 function deliveryOf(db: Database.Database, agent: string, messageId: string): Pick<Extract<DecisionQaEntry, { kind: 'asked' }>, 'delivery' | 'deliveryReason'> {
   const message = getMessage(db, messageId);
+  if (wasDismissed(message)) return { delivery: 'dismissed' };
   // The inbox forgets a message 30 days after it is settled: the question still waits for its answer.
   if (message === null || message.status === 'delivered') return { delivery: 'delivered' };
-  if (message.status !== 'held') return { delivery: 'dismissed' };
   const reason = reportedReason(message);
   return reason === null ? { delivery: 'held' } : { delivery: 'held', deliveryReason: heldForAgentWords(agent, reason, reportedDetail(message)) };
 }

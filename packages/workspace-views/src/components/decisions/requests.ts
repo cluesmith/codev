@@ -10,7 +10,7 @@ export function requestTitle(request: Pick<DecisionRequest, 'id' | 'qa'>): strin
   return line ?? request.id;
 }
 
-/** Spec 2269: whether a request waits on the owner: its latest question has an answer, so the last word is the architect's. */
+/** Spec 2269: whether a request waits on the owner, as Tower says: its latest question has an answer, or its architect never got it. */
 export function waitsOnOwner(request: Pick<DecisionRequest, 'waitingOn'>): boolean {
   return request.waitingOn === 'owner';
 }

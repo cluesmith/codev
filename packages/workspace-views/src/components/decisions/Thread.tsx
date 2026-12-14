@@ -190,7 +190,7 @@ export function Thread({ itemId, entries }: { itemId: string; entries: readonly 
   const [open, setOpen] = useState(false);
   const listId = useId();
   const folded = foldedEntries(entries);
-  // A request is answered once its latest question is (`waitingOn`), whatever an earlier one lacks.
+  // A request is answered once its latest question is, whatever an earlier one lacks.
   const latest = entries.filter((entry): entry is Asked => entry.kind === 'asked').at(-1);
   const answered = isRequestId(itemId) && latest?.answered === true;
   return (

@@ -18,8 +18,8 @@
  * - **Requests** (Spec 2269): each workspace's open requests to its `main`, in a list of their own
  *   beside the items, oldest first. They need no Decisions file, so a workspace with none, or with one
  *   that cannot be read, lists its requests too. One counts as waiting on the owner while its last word
- *   is the architect's; one the architect is still answering is listed, and counted apart as responding
- *   (Issue #2295), never as waiting.
+ *   is the architect's, or the architect never got it; one the architect is still answering is listed,
+ *   and counted apart as responding (Issue #2295), never as waiting.
  * - **Stuck terminals** (Spec 2294): each workspace's, with a Decisions file or without, and the Machine
  *   Manager's, which belongs to no workspace. Oldest first, in a list of their own, counted apart too.
  */
@@ -84,7 +84,7 @@ export interface MachineRequestRow {
   request: DecisionRequest;
   /** The first line of the owner's first words. */
   title: string;
-  /** `owner` when its last word is the architect's: it then counts as waiting on the owner. */
+  /** Whose turn it is, from Tower's own rule; `owner` counts as waiting on the owner. */
   waitingOn: DecisionRequest['waitingOn'];
   /** Where it stands: "main is responding", "not yet with main", "main did not get it", or "answered". */
   state: string;
@@ -243,13 +243,13 @@ function workspaceRows(ws: MachineDecisionsWorkspace, now: number): MachineDecis
 }
 
 /**
- * Spec 2269: where a request stands, from Tower's own rule (`waitingOn`): answered once its latest
+ * Spec 2269: where a request stands, whoever's turn it is: answered once its latest
  * question has an answer; otherwise who is responding to it (Issue #2295: never that it waits), or
  * that its message has not reached them, and its number while it is with them, for the pending word.
  */
-export function requestState(request: Pick<DecisionRequest, 'qa' | 'waitingOn'>): { state: string; pending: number | null } {
+export function requestState(request: Pick<DecisionRequest, 'qa'>): { state: string; pending: number | null } {
   const latest = request.qa.filter((entry): entry is Extract<DecisionQaEntry, { kind: 'asked' }> => entry.kind === 'asked').at(-1);
-  if (waitsOnOwner(request) || latest === undefined) return { state: 'answered', pending: null };
+  if (latest === undefined || latest.answered) return { state: 'answered', pending: null };
   const to = latest.to ?? 'main';
   if (latest.delivery === 'dismissed') return { state: `${to} did not get it`, pending: null };
   if (latest.delivery === 'held') return { state: `not yet with ${to}`, pending: null };

@@ -30,7 +30,7 @@ import {
 import { dismiss, enqueue, getById, markDelivered, setHeldVerdict } from '../db/mailbox.js';
 import { messageLimitError } from '../utils/message-format.js';
 import { parseDecisions, toDecisionsDocument } from '../servers/decisions/parse.js';
-import { isEmptyText, MAX_THREAD_TEXT_LENGTH, nobodyToAsk, questionMessage, questionRecipient, recordedEntries, withThreads, type ThreadReader } from '../servers/decisions/thread.js';
+import { isEmptyText, MAX_THREAD_TEXT_LENGTH, nobodyToAsk, questionMessage, questionRecipient, recordedEntries, recordedRequests, withThreads, type ThreadReader } from '../servers/decisions/thread.js';
 
 const WS = '/w/one';
 const AT = Date.UTC(2026, 11, 11, 2, 5, 30);
@@ -714,8 +714,31 @@ describe("reading a workspace's requests (Spec 2269)", () => {
     recordAnswer(db, { workspacePath: WS, itemId: ended, number: 1, from: 'main', text: 'Done.' }, AT);
     recordRequestDone(db, WS, ended, AT);
 
-    expect(readRequests(db, WS).map(waitsOnOwner)).toEqual([true, false, false]);
+    expect(readRequests(db, WS).map((request) => waitsOnOwner(db, request))).toEqual([true, false, false]);
     expect(openRequestCounts(db, WS)).toEqual({ waiting: 1, responding: 2 });
     expect(openRequestCounts(db, '/w/two')).toEqual({ waiting: 0, responding: 0 });
+  });
+
+  it('a request whose latest message was dismissed waits on the owner, to ask again or end it; one held or delivered does not (Issue #2295)', () => {
+    const id = sent();
+    const messageOf = (number: number) => readThreads(db, WS, [id]).get(id)!.find((row) => row.kind === 'question' && row.number === number)!.message_id!;
+    const reader: ThreadReader = { db, workspacePath: WS, architects: () => ['main'], workspaceName: () => 'one' };
+    const turn = () => ({ counts: openRequestCounts(db, WS), waitingOn: recordedRequests(reader).open[0].waitingOn });
+    const responding = { counts: { waiting: 0, responding: 1 }, waitingOn: 'architect' };
+    const waiting = { counts: { waiting: 1, responding: 0 }, waitingOn: 'owner' };
+
+    // Held at the inbox: on its way.
+    expect(getById(db, messageOf(1))!.status).toBe('held');
+    expect(turn()).toEqual(responding);
+    dismiss(db, messageOf(1), AT);
+    expect(turn()).toEqual(waiting);
+    // The owner asks again: the architect's turn, until this one is dismissed too.
+    reply(id, 'Once more.');
+    expect(turn()).toEqual(responding);
+    markDelivered(db, messageOf(2), AT);
+    expect(turn()).toEqual(responding);
+    reply(id, 'And this.');
+    dismiss(db, messageOf(3), AT);
+    expect(turn()).toEqual(waiting);
   });
 });

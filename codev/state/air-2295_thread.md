@@ -78,3 +78,28 @@ cleanup: React runs it before the new card has read the record, so it is cleared
 Not taken: counting requests only for a workspace with no file, not for one whose file cannot be read.
 The decisions read counts such a workspace's requests too, so the label would have changed from tab to
 tab. The comment said otherwise and is corrected; a test now holds the two reads to the same numbers.
+
+Every branch that changes the afx skill records the hash of its own version of it, so two of them merged
+one after the other leave the merged version unrecorded and a test fails on main. Before the gate, main
+was merged in and `generate-skill-hashes` run: nothing changed. To do again before the merge if main's
+afx skill has moved by then (#2290 changes it too).
+
+The dashboard suite passed on the last commit that changes code, and the PR's checks on the merge of main
+after it. At the `pr` gate, waiting for the owner's word.
+
+## A dismissed request waits on the owner
+
+Claude's second review asked whether a request `main` never got should count as responding. The
+architect's ruling: one whose message was dismissed waits on the owner, who must ask again or end it;
+one still on its way stays under Responding. The rule is Tower's alone (`waitsOnOwner` in
+`db/attention-thread.ts`, sent as `waitingOn`), so the counts and groups followed without a change in
+the views. Two places had taken "waits on the owner" to mean "answered" and now ask the thread itself:
+the landing page's row and `afx attention requests`.
+
+A limit that was there before: the inbox forgets a message 30 days after it is settled, and Tower then
+reads its question as delivered. A request left dismissed that long goes back to "main is responding".
+
+In one local run the browser scenario "with main offline … main started again" failed once on a desktop:
+the Attention view left the page while the test waited in it. Six more runs passed. The likely cause is
+in the test: the dashboard shows `main`'s new terminal when it appears, and the test goes back to
+Attention once, perhaps before that. Left running.

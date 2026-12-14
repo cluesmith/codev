@@ -152,9 +152,9 @@ export interface MachineWorkspace {
 
 /** Issue #2295: a workspace's open requests, by whose turn it is. A request is in exactly one of the two. */
 export interface MachineRequestCounts {
-  /** Answered: they wait on the owner. `openDecisions`, where it is a number, has them in it already. */
+  /** Answered, or never received (dismissed): they wait on the owner. `openDecisions`, where it is a number, has them in it already. */
   waiting: number;
-  /** An architect is still answering them, so nothing of them waits on the owner. */
+  /** An architect is still answering them, or they are on their way to one, so nothing of them waits on the owner. */
   responding: number;
 }
 

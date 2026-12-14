@@ -14,7 +14,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { REQUEST_ID_PREFIX, isRequestId, type MachineRequestCounts } from '@cluesmith/codev-types';
-import type { DbAttentionThread } from './types.js';
+import { getById as getMessage } from './mailbox.js';
+import type { DbAttentionThread, DbMailbox } from './types.js';
 
 /**
  * The rows of a workspace's requests, as an index range: every id from `request.` up to, not
@@ -370,19 +371,29 @@ export function readRequests(
     .sort((a, b) => started(a) - started(b) || a.rows[0].id - b.rows[0].id);
 }
 
-/** Whether a stored request waits on the owner: its latest question has an answer. */
-export function waitsOnOwner(request: Pick<StoredRequest, 'rows'>): boolean {
-  const latest = Math.max(...request.rows.filter((r) => r.kind === 'question').map((r) => r.number));
-  return request.rows.some((r) => r.kind === 'answer' && r.number === latest);
+/** Whether a question's message was cleared from the inbox undelivered, so its agent never gets it. */
+export function wasDismissed(message: Pick<DbMailbox, 'status'> | null): boolean {
+  return message !== null && message.status !== 'delivered' && message.status !== 'held';
+}
+
+/**
+ * Whether a stored request waits on the owner: its latest question has an answer, or (Issue #2295) its
+ * message was dismissed, so no answer is coming until the owner asks again. One held is on its way.
+ */
+export function waitsOnOwner(db: Database.Database, request: Pick<StoredRequest, 'rows'>): boolean {
+  const latest = request.rows.filter((r) => r.kind === 'question').reduce((a, b) => (b.number > a.number ? b : a));
+  if (request.rows.some((r) => r.kind === 'answer' && r.number === latest.number)) return true;
+  // The table's CHECK gives every question its message.
+  return wasDismissed(getMessage(db, latest.message_id!));
 }
 
 /**
  * The workspace's open requests, counted by whose turn it is (Issue #2295): those waiting on the owner,
- * the count the Attention surfaces add, and those an architect is still answering.
+ * the count the Attention surfaces add, and the rest, with an architect or on their way to one.
  */
 export function openRequestCounts(db: Database.Database, workspacePath: string): MachineRequestCounts {
   const open = readRequests(db, workspacePath);
-  const waiting = open.filter(waitsOnOwner).length;
+  const waiting = open.filter((request) => waitsOnOwner(db, request)).length;
   return { waiting, responding: open.length - waiting };
 }
 

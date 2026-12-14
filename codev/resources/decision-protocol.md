@@ -570,7 +570,8 @@ Answer it in plain words: afx attention answer request.3f9a2c1b 1 --file <file>
 - **The owner's reply** is the next number, and arrives headed
   `REQUEST request.3f9a2c1b #2, the owner's reply (afx attention show request.3f9a2c1b prints the thread)`,
   ending with the command that answers it. The owner may reply before an answer arrives: the
-  request waits on `main` until its latest question is answered.
+  request waits on `main` until its latest question is answered. If that question's message is
+  dismissed from the inbox before `main` gets it, the request waits on the owner, to ask again or end it.
 - **Done.** The owner ends a request with Done, and it leaves the page. If it was still waiting
   for an answer, `main` is sent one line,
   `DONE request.3f9a2c1b: the owner ended this request; no answer is needed.` An answer or a reply

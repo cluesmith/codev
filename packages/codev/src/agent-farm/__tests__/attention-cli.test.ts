@@ -279,7 +279,7 @@ describe('a request (Spec 2269)', () => {
     it('says a request whose message has not reached main is not with it yet, and one nobody got, so', () => {
       const undelivered = (over: Partial<Extract<DecisionQaEntry, { kind: 'asked' }>>) => {
         const entry = asked(1, 'Look.', false, '2026-12-12 08:00 UTC');
-        return renderRequests({ to: 'main', workspaceName: 'one', open: [request('request.00000005', 'architect', [{ ...entry, ...over } as DecisionQaEntry])] })[0];
+        return renderRequests({ to: 'main', workspaceName: 'one', open: [request('request.00000005', over.delivery === 'dismissed' ? 'owner' : 'architect', [{ ...entry, ...over } as DecisionQaEntry])] })[0];
       };
       expect(undelivered({ delivery: 'held', deliveryReason: 'main is not running' })).toBe('request.00000005 · question 1 is not yet with main: main is not running · started 2026-12-12 08:00 UTC');
       expect(undelivered({ delivery: 'held' })).toBe('request.00000005 · question 1 is not yet with main · started 2026-12-12 08:00 UTC');
