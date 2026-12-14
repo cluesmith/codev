@@ -1,7 +1,7 @@
 id: bugfix-2274
 title: conversation-view-a-line-claud
 protocol: bugfix
-phase: investigate
+phase: fix
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-14T03:36:50.293Z'
-updated_at: '2026-12-14T03:36:50.648Z'
+updated_at: '2026-12-14T04:45:56.790Z'
