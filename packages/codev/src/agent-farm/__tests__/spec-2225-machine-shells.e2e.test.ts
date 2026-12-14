@@ -12,7 +12,7 @@
  * Every process signalled here is one this test's Tower started.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -102,6 +102,14 @@ describe.skipIf(process.platform === 'win32')('Spec 2225 — machine shells on a
     await tower.start();
     await tower.waitUntil(() => tower.machineManagerRows().length > 0, 30_000, 'the Machine Manager to start');
   }, 60_000);
+
+  // A shell a failed case left open is closed here, so the next case starts from the two it expects (#2277).
+  afterEach(async () => {
+    if (!tower?.handle) return;
+    for (const shell of await list()) {
+      if (shell.id !== one?.id && shell.id !== two?.id) await fetch(`${tower.base}/api/machine-shells/${shell.id}`, { method: 'DELETE' });
+    }
+  });
 
   afterAll(async () => {
     if (!tower) return;
@@ -197,13 +205,16 @@ describe.skipIf(process.platform === 'win32')('Spec 2225 — machine shells on a
   it('one that exits while Tower is stopped, and one whose session process is killed, are gone after the start', async () => {
     const leaving = await open();
     const killed = await open();
-    await type(leaving.id, 'sleep 2; exit\n');
     const killedPid = shellRows().find((row) => row.id === killed.id)!.shellper_pid;
+    // It leaves when told to, by a file made once Tower has stopped: never before, however slow the machine (#2277).
+    const leave = path.join(tower.home, 'leave');
+    await type(leaving.id, `echo PID:$$; until [ -e "${leave}" ]; do sleep 0.1; done; exit\n`);
+    const leavingPid = Number((await waitForScreen(leaving.id, /^PID:(\d+)$/m, 'the pid of the shell that will leave'))[1]);
 
     await tower.stop();
     process.kill(killedPid, 'SIGTERM');
-    await waitUntil(() => !alive(killedPid), 10_000, 'the killed session process to end');
-    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    fs.writeFileSync(leave, '');
+    await waitUntil(() => !alive(killedPid) && !alive(leavingPid), 10_000, 'the shell told to leave and the killed session process to end');
     await tower.start();
 
     expect((await list()).map((s) => s.id)).toEqual([one.id]);

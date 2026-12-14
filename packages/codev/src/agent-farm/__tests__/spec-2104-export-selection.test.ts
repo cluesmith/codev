@@ -63,6 +63,9 @@ describe('Spec 2104 export rows (X4, C8)', () => {
   function seed(setup?: (db: Database.Database) => void): void {
     dbPath = join(scratch, 'global.db');
     const db = new Database(dbPath);
+    // One commit for it all. Each statement used to be its own, dozens of them, and each waits for the
+    // disk: on a busy Windows runner one seed ran past 30 s (#2277).
+    db.exec('BEGIN');
     db.exec(GLOBAL_SCHEMA);
     db.prepare("INSERT INTO known_workspaces (workspace_path, name, last_launched_at, address_name) VALUES (?, 'repo', '2026-12-01 00:00:00', 'myrepo')").run(WS);
     db.prepare("INSERT INTO known_workspaces (workspace_path, name) VALUES (?, 'other')").run(OTHER);
@@ -87,6 +90,7 @@ describe('Spec 2104 export rows (X4, C8)', () => {
     mail.run('m3', WS, 'delivered');
     mail.run('m4', OTHER, 'held');
     setup?.(db);
+    db.exec('COMMIT');
     db.close();
   }
 

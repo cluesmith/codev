@@ -14,6 +14,7 @@
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { writeShScript } from './warm-executables.js';
 
 function hasJq(): boolean {
   try {
@@ -116,11 +117,9 @@ export function graphqlKey(op: string, opts: { section?: 'closed' | 'merged'; cu
 export class FakeGh {
   constructor(readonly dir: string) {
     fs.mkdirSync(path.join(dir, 'routes'), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'gh'), FAKE_GH);
-    fs.chmodSync(path.join(dir, 'gh'), 0o755);
+    writeShScript(path.join(dir, 'gh'), FAKE_GH);
     fs.mkdirSync(path.join(dir, 'guard'));
-    fs.writeFileSync(path.join(dir, 'guard', 'gh'), GUARD_GH);
-    fs.chmodSync(path.join(dir, 'guard', 'gh'), 0o755);
+    writeShScript(path.join(dir, 'guard', 'gh'), GUARD_GH);
   }
 
   /** The PATH entries to put first: the fake, then the guard that keeps a real gh from running. */

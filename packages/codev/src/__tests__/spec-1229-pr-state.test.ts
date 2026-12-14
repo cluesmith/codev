@@ -23,6 +23,7 @@ import {
   type PrState,
 } from '../lib/pr-state.js';
 import { readPrState, setPrStateReaderForTests } from '../lib/pr-state-read.js';
+import { writeShScript } from './helpers/warm-executables.js';
 
 const MERGED_AT = '2026-12-01T12:00:00.000Z';
 const HEAD = 'a'.repeat(40);
@@ -245,7 +246,7 @@ describe.skipIf(process.platform === 'win32')('readPrState against a local pr-vi
   /** A pr-view script answering with `body` (shell), recording the PR number it was asked for. */
   function prViewScript(body: string): string {
     const script = path.join(root, 'pr-view.sh');
-    fs.writeFileSync(script, `#!/bin/sh\necho "$CODEV_PR_NUMBER" > '${path.join(root, 'asked')}'\n${body}\n`, { mode: 0o755 });
+    writeShScript(script, `#!/bin/sh\necho "$CODEV_PR_NUMBER" > '${path.join(root, 'asked')}'\n${body}\n`); // not a new executable: its first run is slow on macOS (#2277)
     return script;
   }
 

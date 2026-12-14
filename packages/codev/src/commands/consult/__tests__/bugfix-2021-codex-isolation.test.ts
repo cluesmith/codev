@@ -9,10 +9,11 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { writeNodeScript, writeShScript } from '../../../__tests__/helpers/warm-executables.js';
 
 /** When set, the next `execFileSync` throws this instead of running (the listing's timeout). */
 let nextExecFailure: unknown;
@@ -58,8 +59,7 @@ function writeFakeCodex(listing: { stdout: string; stderr?: string; exitCode?: n
   const file = join(tmpDir, 'fake-codex');
   const reply = join(tmpDir, 'listing.json');
   writeFileSync(reply, JSON.stringify(listing));
-  writeFileSync(file, `#!${process.execPath}
-const fs = require('fs');
+  writeNodeScript(file, `const fs = require('fs');
 const argv = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(join(tmpDir, 'invocations.jsonl'))}, JSON.stringify({ argv, cwd: process.cwd() }) + '\\n');
 if (argv[0] === '--version') { console.log('codex-cli 9.9.9'); process.exit(0); }
@@ -81,8 +81,7 @@ if (argv[0] === 'exec') {
   process.exit(0);
 }
 process.exit(64);
-`);
-  chmodSync(file, 0o755);
+`); // not a new executable: its first run is slow on macOS (#2277)
   mkdirSync(join(workspace, '.codev'), { recursive: true });
   writeFileSync(join(workspace, '.codev', 'config.json'), JSON.stringify({ consult: { codexPath: file } }));
   return file;
@@ -223,8 +222,7 @@ describe('the command to run by hand', () => {
     mkdirSync(dir);
     const out = join(tmpDir, 'argv.txt');
     const command = join(tmpDir, `codex $(touch PWNED-command)`);
-    writeFileSync(command, `#!/bin/sh\nprintf '%s\\n' "$PWD" "$@" > ${JSON.stringify(out)}\n`);
-    chmodSync(command, 0o755);
+    writeShScript(command, `#!/bin/sh\nprintf '%s\\n' "$PWD" "$@" > ${JSON.stringify(out)}\n`);
 
     const line = codexMcpListByHand({ command, args: [] }, dir, 'linux');
     execFileSync('/bin/sh', ['-c', line], { cwd: tmpDir });

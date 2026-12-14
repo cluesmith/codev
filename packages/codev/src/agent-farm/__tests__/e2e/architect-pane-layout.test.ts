@@ -26,6 +26,11 @@ const WORKSPACE_PATH = resolve(import.meta.dirname, '../../../../../../');
 const ENCODED_PATH = Buffer.from(WORKSPACE_PATH).toString('base64url');
 const DASH_URL = `${TOWER_URL}/workspace/${ENCODED_PATH}/`;
 
+// #2277: a poll of `/api/state` still in flight when the test ends has no page left to answer.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 test.describe('Bugfix #766: multi-architect pane fills SplitPane left side', () => {
   test('N=2 architect-pane-body fills the SplitPane left side', async ({ page }) => {
     // Mock /api/state with two architects so the N>1 branch in App.tsx renders

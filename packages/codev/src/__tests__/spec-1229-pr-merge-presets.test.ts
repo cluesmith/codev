@@ -14,6 +14,7 @@ import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { writeShScript } from './helpers/warm-executables.js';
 
 const FORGE_DIR = path.resolve(__dirname, '..', '..', 'scripts', 'forge');
 const HEAD = '0123456789abcdef0123456789abcdef01234567';
@@ -48,7 +49,7 @@ posix('Spec 1229 S8: pr-merge presets bind the head when CODEV_PR_HEAD_SHA is se
     out = path.join(root, 'out');
     fs.mkdirSync(bin);
     fs.mkdirSync(out);
-    for (const name of ['gh', 'glab', 'tea']) fs.writeFileSync(path.join(bin, name), STUB(name), { mode: 0o755 });
+    for (const name of ['gh', 'glab', 'tea']) writeShScript(path.join(bin, name), STUB(name));
   });
 
   afterAll(() => {
