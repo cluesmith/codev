@@ -7,18 +7,32 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { SessionScreen } from '../../terminal/session-screen.js';
-import { BOX_LOOK_MS, type BoxClock } from '../servers/conversation/input/composer.js';
+import { BOX_LOOK_MS, readBox, type BoxClock } from '../servers/conversation/input/composer.js';
 import { CLAUDE_PROFILE } from '../servers/gate-profiles.js';
-import { ctrlCWouldStrandMail, writeInterrupt, type EnterSession } from '../servers/interrupt-enter.js';
+import { loadCapture } from '../servers/conversation/live/__tests__/harness.js';
+import { INTERRUPT_KEY_BYTES, delayedInterruptKey, writeInterrupt, type EnterSession, type InterruptKey } from '../servers/interrupt-enter.js';
 import { INPUT_SETTLE_BEFORE_WRITE_MS } from '../servers/mailbox-delivery.js';
 
 const recorded = (file: string): string => readFileSync(join(import.meta.dirname, 'fixtures', file), 'utf8');
 const IDLE = recorded('gate/claude-idle.clean.txt');
+/** The box back after a dialog, under which Claude Code hides the cursor. */
+const BOX_BACK = `${IDLE}\x1b[?25h`;
 const PANEL = recorded('panels/claude-2.1.346-config-open-110x40.txt');
 const T0 = 1_000_000;
 
+/** What a capture shows at `t`, and after every frame from then on. */
+function* shownFrom(name: string, t: number): Generator<{ t: number; bytes: string }> {
+  const { prelude, frames } = loadCapture(name);
+  let bytes = prelude;
+  for (const [i, frame] of frames.entries()) {
+    bytes += frame.d;
+    if ((frames[i + 1]?.t ?? Infinity) > t) yield { t: frame.t, bytes };
+  }
+}
+const PROMPT = [...shownFrom('permission', 2_200)][0].bytes;
+
 /** A session showing `bytes`, typed into a moment ago, and an interrupt of it: the writes, each with its time. */
-async function interrupting(bytes: string, at: Record<number, string | (() => void)> = {}) {
+async function interrupting(bytes: string, at: Record<number, string | (() => void)> = {}, askReportedAt = Infinity) {
   const screen = new SessionScreen(110, 40);
   screen.feed(bytes);
   await screen.read();
@@ -47,7 +61,9 @@ async function interrupting(bytes: string, at: Record<number, string | (() => vo
       return true;
     },
   };
-  const outcome = writeInterrupt(session, CLAUDE_PROFILE, { ctrlC: () => session.write('\x03'), message: 'stop', noEnter: true, withoutLooking: false }, clock);
+  const outcome = writeInterrupt(session, CLAUDE_PROFILE, {
+    firstKey: key => session.write(INTERRUPT_KEY_BYTES[key]), askReported: () => clock.at - T0 >= askReportedAt, message: 'stop', noEnter: true, withoutLooking: false,
+  }, clock);
   return { outcome: await outcome, writes, session, screen };
 }
 
@@ -78,7 +94,7 @@ describe('Issue #2300 — an interrupt\'s two looks', () => {
 
   it('a panel up for the whole second look: held, the Ctrl+C alone', async () => {
     const { outcome, writes } = await interrupting(IDLE, { 50: PANEL, [BOX_LOOK_MS + 100]: IDLE });
-    expect(outcome).toEqual({ status: 'held', saw: 'no-box' });
+    expect(outcome).toEqual({ status: 'held', key: 'ctrl-c', saw: 'no-box' });
     expect(writes).toEqual([[0, '\x03']]);
   });
 
@@ -89,27 +105,77 @@ describe('Issue #2300 — an interrupt\'s two looks', () => {
     const session: EnterSession = { gateScreen: screen, lastInputAt: 0, inputSeq: 0, write: data => { writes.push(data); return true; } };
     let now = 0;
     const clock: BoxClock = { now: () => now, sleep: async ms => { now += ms; } };
-    expect(await writeInterrupt(session, CLAUDE_PROFILE, { ctrlC: () => session.write('\x03'), message: 'stop', noEnter: true, withoutLooking: true }, clock))
+    expect(await writeInterrupt(session, CLAUDE_PROFILE, { firstKey: key => session.write(INTERRUPT_KEY_BYTES[key]), askReported: () => true, message: 'stop', noEnter: true, withoutLooking: true }, clock))
       .toEqual({ status: 'refused', saw: 'unread' });
     expect(writes).toEqual([]);
   });
 
-  it('a Ctrl+C the terminal did not take: held, and no message', async () => {
-    const { session } = await interrupting(IDLE);
+  it('a permission prompt: Esc, and the message once the box is back', async () => {
+    const { outcome, writes } = await interrupting(PROMPT, { 50: BOX_BACK }, 0);
+    expect(outcome).toEqual({ status: 'written' });
+    expect(writes).toEqual([[0, '\x1b'], [INPUT_SETTLE_BEFORE_WRITE_MS, 'stop']]);
+  });
+
+  it('a permission prompt just drawn, its report still on its way: Esc when the report is in', async () => {
+    const { writes } = await interrupting(PROMPT, {}, 100);
+    expect(writes).toEqual([[100, '\x1b']]);
+  });
+
+  it('a permission prompt never reported: refused as a panel is, with nothing written', async () => {
+    const { outcome, writes } = await interrupting(PROMPT);
+    expect(outcome).toEqual({ status: 'refused', saw: 'no-box' });
+    expect(writes).toEqual([]);
+  });
+
+  it('a prompt that gave way to a panel while it looked: no Esc, whatever was reported', async () => {
+    const { outcome, writes } = await interrupting(PROMPT, { 50: PANEL }, 100);
+    expect(outcome).toEqual({ status: 'refused', saw: 'no-box' });
+    expect(writes).toEqual([]);
+  });
+
+  it('a prompt that stays after the Esc: held, the Esc alone, never a second key', async () => {
+    const { outcome, writes } = await interrupting(PROMPT, {}, 0);
+    expect(outcome).toEqual({ status: 'held', key: 'esc', saw: 'ask' });
+    expect(writes).toEqual([[0, '\x1b']]);
+  });
+
+  it.each<[string, InterruptKey]>([[IDLE, 'ctrl-c'], [PROMPT, 'esc']])('a first key the terminal did not take: held, and no message', async (bytes, key) => {
+    const { session } = await interrupting(bytes);
     const clock: BoxClock = { now: () => T0 + 10_000, sleep: async () => undefined };
-    expect(await writeInterrupt(session, CLAUDE_PROFILE, { ctrlC: () => false, message: 'stop', noEnter: true, withoutLooking: false }, clock))
-      .toEqual({ status: 'held', saw: 'no-ctrl-c' });
+    expect(await writeInterrupt(session, CLAUDE_PROFILE, { firstKey: () => false, askReported: () => true, message: 'stop', noEnter: true, withoutLooking: false }, clock))
+      .toEqual({ status: 'held', key, saw: 'no-key' });
   });
 });
 
-describe('a Ctrl+C whose message waits in the inbox (--delay)', () => {
-  it.each<[string, string, 'no-box' | null]>([['the box', IDLE, null], ['an open panel', PANEL, 'no-box']])('%s', async (_what, bytes, expected) => {
+/** Why an ask gets Esc: what Claude Code 2.1.347 drew after one Ctrl+C at its permission prompt, sent by Tower. */
+it('recorded: one Ctrl+C leaves the permission prompt up, and no input box comes back', async () => {
+  const { interrupt } = loadCapture('permission-ctrl-c').expected;
+  const after = [...shownFrom('permission-ctrl-c', interrupt!.sentAt)];
+  const readings = [];
+  for (const { bytes } of after) {
+    const screen = new SessionScreen(110, 40);
+    screen.feed(bytes);
+    await screen.read();
+    readings.push(readBox({ gateScreen: screen, lastInputAt: 0 }, T0));
+  }
+  // The prompt; "ctrl+c again to cancel" in its footer, which reads as no settled screen; the prompt again.
+  const prompt = expect.objectContaining({ box: 'none', ask: true });
+  expect(readings).toEqual([prompt, { settled: false, why: 'drawing' }, prompt, prompt]);
+});
+
+describe('the key of an interrupt whose message waits in the inbox (--delay)', () => {
+  it.each<[string, string, boolean, ReturnType<typeof delayedInterruptKey>]>([
+    ['the box', IDLE, false, { key: 'ctrl-c' }],
+    ['an open panel', PANEL, true, { saw: 'no-box' }],
+    ['a permission prompt', PROMPT, true, { key: 'esc' }],
+    ['a permission prompt not reported', PROMPT, false, { saw: 'no-box' }],
+  ])('%s', async (_what, bytes, reported, expected) => {
     const { session } = await interrupting(bytes);
-    expect(ctrlCWouldStrandMail(session, CLAUDE_PROFILE)).toBe(expected);
+    expect(delayedInterruptKey(session, CLAUDE_PROFILE, () => reported)).toEqual(expected);
   });
 
   it('an app with no profile', async () => {
     const { session } = await interrupting(IDLE);
-    expect(ctrlCWouldStrandMail(session, null)).toBe('no-profile');
+    expect(delayedInterruptKey(session, null, () => true)).toEqual({ saw: 'no-profile' });
   });
 });

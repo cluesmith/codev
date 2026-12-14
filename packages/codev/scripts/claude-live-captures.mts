@@ -33,8 +33,9 @@
  * timeline: when the box held text and when it was empty, as seen at a quiet moment after each key.
  *
  * Issue #2300 adds `interrupt-permission`: with Claude Code's permission dialog up, a message sent as
- * `afx send --interrupt` sends it. Tower writes the Ctrl+C and, once it sees the input box, the message;
- * no key is sent here. Its turn ends when the screen is quiet, whatever came of the message.
+ * `afx send --interrupt` sends it. Tower writes Esc and, once it sees the input box, the message; no key is
+ * sent here. Its turn ends when the screen is quiet, whatever came of the message. `permission-ctrl-c` is this
+ * scenario as first run, when Tower wrote a Ctrl+C there: the recording that showed one does not decline.
  *
  * Usage (from packages/codev, after the build):
  *   pnpm claude-live-captures [--port 14338] [--out <dir>] [--only long-110,permission] [--thinking off]

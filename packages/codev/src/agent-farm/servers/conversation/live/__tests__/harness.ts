@@ -52,6 +52,8 @@ export interface Expected {
   draft?: string;
   /** Spec 2141's captures: what Claude Code's box held from `t` on, seen at a quiet moment after the key named. */
   box?: Array<{ t: number; box: 'empty' | 'text'; after: string }>;
+  /** Issue #2300's captures: the `afx send --interrupt` Tower was given at the permission prompt, and its answer. */
+  interrupt?: { sentAt: number; answeredAt: number; delivered: boolean; note: string | null };
 }
 
 export interface Capture {

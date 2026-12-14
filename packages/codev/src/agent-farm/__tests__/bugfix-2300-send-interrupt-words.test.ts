@@ -1,5 +1,5 @@
 /**
- * Issue #2300: what `afx send --interrupt` prints when Tower sent nothing, or sent the Ctrl+C alone.
+ * Issue #2300: what `afx send --interrupt` prints when Tower sent nothing, or sent its first key alone.
  *
  * What Tower writes and answers is tested at the route (tower-routes.test.ts); this pins the client half:
  * the real sdk Tower client, answered by a stub transport (never a live Tower), hands the words through
@@ -69,7 +69,7 @@ describe('Issue #2300 — afx send --interrupt', () => {
   });
 
   it('the Ctrl+C sent and the message not: held, and why, never delivered', async () => {
-    const note = notWrittenNote('builder-spir-7', 'no-box');
+    const note = notWrittenNote('builder-spir-7', 'ctrl-c', 'no-box');
     answer = { status: 200, body: { ok: true, resolvedTo: 'builder-spir-7', delivered: false, held: true, reason: 'busy', detail: 'user-text', mailboxId: 'm1', interruptNote: note } };
     expect(await send({ builder: 'builder-spir-7', message: 'stop', interrupt: true })).toBe('held');
     expect(logged[0]).toContain('info: Message held for builder-spir-7 (busy:user-text) — message id m1');
@@ -78,7 +78,7 @@ describe('Issue #2300 — afx send --interrupt', () => {
   });
 
   it('--all says so for each builder it happened to', async () => {
-    const note = notWrittenNote('builder-spir-7', 'ask');
+    const note = notWrittenNote('builder-spir-7', 'esc', 'ask');
     answer = { status: 200, body: { ok: true, resolvedTo: 'x', delivered: false, held: true, reason: 'busy', interruptNote: note } };
     expect(await send({ all: true, builder: 'stop', interrupt: true })).toBe('held');
     expect(logged.filter(line => line === `warn: ${note}`)).toHaveLength(2);
@@ -88,7 +88,7 @@ describe('Issue #2300 — afx send --interrupt', () => {
     ['one send', { builder: 'builder-spir-7', message: 'stop' }, 1],
     ['--all', { all: true, builder: 'stop' }, 2],
   ])('--json, %s: the object alone on stdout, the words on stderr', async (_what, options, times) => {
-    const note = notWrittenNote('builder-spir-7', 'no-box');
+    const note = notWrittenNote('builder-spir-7', 'ctrl-c', 'no-box');
     answer = { status: 200, body: { ok: true, resolvedTo: 'builder-spir-7', delivered: false, held: true, reason: 'busy', detail: 'user-text', mailboxId: 'm1', interruptNote: note } };
     const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const out = vi.spyOn(console, 'log').mockImplementation(() => undefined);
