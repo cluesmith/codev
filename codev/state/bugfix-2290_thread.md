@@ -49,3 +49,9 @@ a letter into a panel on a real Claude Code.
 - First `porch done`: two failures of 17,326. Mine: the edited `afx` skill needed its shipped-hash history
   regenerated. Not mine: `record-reader.test.ts` "reads the same entries both ways…" timed out at 5 s on a
   busy machine; alone it passes.
+- The pull request's browser tests found two faults in scenarios, none in the product: one sent `/cost` as a
+  command that prints, which the view now refuses (it opens the usage panel), and my own expected a notice to
+  go away on typing. Both fixed; the input suite passes whole. On Windows the only failure of this branch was the
+  skill hash, fixed; `air-2282-machine-manager-role` and one `attention` test in `tower-routes` fail on `main` too.
+- **Paused before porch's next step** (architect, by the owner's word): work stays local, commits included, until
+  the architect says where it goes. `porch done` pushes, so it waits.

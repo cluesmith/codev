@@ -169,17 +169,17 @@ const typingWithDefaults: InputScenario = {
     await expect(rowOf(driver, 'The build passes now.')).toBeVisible();
 
     // A command the person types is their own line: drawn when the record shows it, never hidden.
-    await sendLine(driver, '/cost');
-    await expect(rowOf(driver, '/cost').locator('.cv-sent-word')).toHaveText('Sent');
+    await sendLine(driver, '/context');
+    await expect(rowOf(driver, '/context').locator('.cv-sent-word')).toHaveText('Sent');
     await driver.append([
-      user([text('<command-name>/cost</command-name>\n<command-message>cost</command-message>\n<command-args></command-args>')], { origin: { kind: 'human' } }),
-      system('local_command', { content: '<local-command-stdout>Total cost: $0.00</local-command-stdout>' }),
+      user([text('<command-name>/context</command-name>\n<command-message>context</command-message>\n<command-args></command-args>')], { origin: { kind: 'human' } }),
+      system('local_command', { content: '<local-command-stdout>Context usage: 1%</local-command-stdout>' }),
     ]);
     await expect(driver.view.locator('.cv-list > article[data-kind="slash"]')).toHaveCount(1);
     await expect(driver.view.locator('.cv-list > article[data-item-id^="sent:"]')).toHaveCount(0);
     await expect.poll(() => runWords(hidden)).toEqual(['1 step hidden']);
 
-    expect(await settledLines(driver)).toEqual(['fix the build', '/cost']);
+    expect(await settledLines(driver)).toEqual(['fix the build', '/context']);
     await expect(driver.box).toBeEditable();
   },
 };
@@ -990,8 +990,10 @@ const menuGuard: InputScenario = {
     const notice = driver.view.locator('.cv-input-notice');
     // `/settings` is `/config` by another name (Issue #2290).
     for (const bare of ['/settings', '/model']) {
-      await driver.box.fill(bare);
+      // Each refusal's own notice: the one before it is dismissed first.
+      if (bare === '/model') await pressIt(driver, notice.getByRole('button', { name: 'Dismiss' }));
       await expect(notice).toHaveCount(0);
+      await driver.box.fill(bare);
       await sendIt(driver);
       await expect(notice).toContainText('This opens a menu in the terminal.');
       await expect(driver.box).toHaveValue(bare);
