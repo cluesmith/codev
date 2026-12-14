@@ -6,8 +6,8 @@
  * within two minutes of receiving an ESC keystroke. These tests pin the pieces
  * that recovery depends on, several of which are otherwise implicit:
  *
- *  - the exact byte sequence (ESC, then Enter by default — the Enter is what
- *    lets messages queued during the wedge process);
+ *  - the exact byte (ESC; the Enter that lets messages queued during the wedge process
+ *    follows only onto an input box, `bugfix-2290-interrupt-enter.test.ts`);
  *  - that a lone `\x1b` survives `handleSend`'s `trim()`/non-empty guard, an
  *    accidental invariant the manual recipe has always relied on;
  *  - that ESC delivery is never deferred by the send buffer — an interrupt that
@@ -18,7 +18,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   writeEscapeToSession,
   ESC,
-  ESCAPE_ENTER_DELAY_MS,
 } from '../servers/message-write.js';
 import type { PtySession } from '../../terminal/pty-session.js';
 
@@ -38,25 +37,16 @@ describe('writeEscapeToSession (Spec 1273)', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it('writes ESC immediately, then Enter after the enter delay', () => {
+  it('writes ESC immediately, and nothing after it by a timer of its own', () => {
     const session = makeSession();
 
-    const endTime = writeEscapeToSession(session, false);
+    const endTime = writeEscapeToSession(session);
 
     // ESC must not be delayed — the builder is wedged *now*.
     expect(session.writeCalls).toEqual([ESC]);
+    expect(endTime).toBe(0);
 
-    vi.advanceTimersByTime(ESCAPE_ENTER_DELAY_MS);
-    expect(session.writeCalls).toEqual([ESC, '\r']);
-    expect(endTime).toBe(ESCAPE_ENTER_DELAY_MS);
-  });
-
-  it('writes ESC alone when noEnter is set', () => {
-    const session = makeSession();
-
-    writeEscapeToSession(session, true);
-
-    vi.advanceTimersByTime(1000);
+    vi.advanceTimersByTime(5000);
     expect(session.writeCalls).toEqual([ESC]);
   });
 

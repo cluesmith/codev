@@ -1865,6 +1865,12 @@ inside a single turn, every `afx send` — including your order to stop — queu
 ends. ESC interrupts the running tool and ends the turn, after which the queued messages process. The
 trailing Enter (default) is what lets them through.
 
+**The Enter is sent only to an input box** (Issue #2290). After the ESC, Tower looks at the builder's
+screen for up to a second and writes the Enter only when it reads the app's input box there. With a
+panel open (Claude Code's `/config`, where one ESC only leaves the search field), an Enter would act on
+the panel, so none is sent, with `--force` too, and the command says so. An app whose screen Tower
+cannot read (one with no render-gate profile) gets the ESC alone.
+
 Distinct from `afx send --interrupt`, which sends Ctrl+C.
 
 **At a dialog, Tower refuses the keys** (Issue #2146). When the builder's screen shows a Claude Code

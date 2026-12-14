@@ -75,8 +75,15 @@ Set a concept to `null` to disable it. The feature that uses it will gracefully 
 | `pr-create` | `CODEV_PR_TITLE`, `CODEV_PR_BODY`, `CODEV_PR_BASE`, `CODEV_PR_HEAD`, `CODEV_PR_REPO`, `CODEV_PR_DRAFT` | JSON `{number, url}` | Open a PR (title + body required — set the body to `""` for none; rest optional. Gitea also reads `CODEV_PR_LOGIN`) |
 | `pr-merge` | `CODEV_PR_NUMBER` | — | Merge a PR |
 | `pr-search` | `CODEV_SEARCH_QUERY` | JSON array | Search PRs |
-| `pr-view` | `CODEV_PR_NUMBER`, `CODEV_INCLUDE_COMMENTS` | JSON or text | View PR details |
-| `pr-diff` | `CODEV_PR_NUMBER`, `CODEV_DIFF_NAME_ONLY` | text | Get PR diff |
+| `pr-view` | `CODEV_PR_NUMBER`, `CODEV_INCLUDE_COMMENTS` | JSON; text with `CODEV_INCLUDE_COMMENTS=1` | View PR details |
+| `pr-diff` | `CODEV_PR_NUMBER`, `CODEV_DIFF_NAME_ONLY` (optional; nothing in Codev sets it) | text | Get PR diff |
+
+`consult --type pr` reads the pull request with `pr-search`, `pr-view` and `pr-diff`, as this
+workspace's settings name them. If one of them fails, times out or is disabled, or `pr-view` prints
+no JSON, the review stops and names it; only the comments may be missing, and the prompt then says why. A `pr-diff` that
+prints nothing also stops the review, unless `pr-view` reports `changedFiles: 0`. For a diff the
+forge cannot give, `--base <branch>` takes it from git and `pr-diff` is not run. The list of
+changed files is read from the diff's file headers, so a `pr-diff` command needs no names-only form.
 
 ### Merge Mechanics (read-only, used by `codev check`)
 
@@ -98,11 +105,12 @@ runs (the latest attempt for each name) and its legacy commit statuses:
 An empty array means nothing reported on the commit. A failure exits non-zero; it is never
 an empty array.
 
-`pr-view` also carries optional fields that `codev check` reads. Consumers that do not know
+`pr-view` also carries optional fields that `codev check` and `consult` read. Consumers that do not know
 them are unaffected.
 
 | Field | Meaning | github | gitlab | gitea |
 |---|---|---|---|---|
+| `changedFiles` | number of files the PR changes (read by `consult`) | `changedFiles` | — | `changed_files` |
 | `headRefOid` | full SHA of the PR head | `headRefOid` | `sha` | `head.sha` |
 | `isDraft` | draft flag | `isDraft` | `draft` | `draft` |
 | `mergeable` | `MERGEABLE` / `CONFLICTING` / `UNKNOWN` | `mergeable` | from `detailed_merge_status` | from `mergeable` |
@@ -326,7 +334,7 @@ Some Gitea concepts (`pr-search`, `pr-diff`) are disabled by default since `tea`
 {
   "forge": {
     "provider": "gitea",
-    "pr-diff": "curl -s https://gitea.example.com/api/v1/repos/owner/repo/pulls/$CODEV_PR_NUMBER.diff"
+    "pr-diff": "curl -sSf https://gitea.example.com/api/v1/repos/owner/repo/pulls/$CODEV_PR_NUMBER.diff"
   }
 }
 ```

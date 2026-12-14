@@ -98,7 +98,7 @@ vi.mock('../metrics.js', () => ({
 
 // No PR for the issue, so the spec and plan are read from the test workspace.
 vi.mock('../../../lib/forge.js', () => ({
-  executeForgeCommandSync: vi.fn(() => null),
+  executeForgeCommandDetailed: vi.fn(async () => ({ data: [], error: null })),
 }));
 
 vi.mock('@openai/codex-sdk', () => ({

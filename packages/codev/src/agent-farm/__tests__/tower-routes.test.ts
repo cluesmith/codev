@@ -9,6 +9,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { PASTE_BEGIN, PASTE_END } from '../servers/message-write.js';
 import http from 'node:http';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,7 +30,7 @@ import { GLOBAL_SCHEMA } from '../db/schema.js';
 import * as mailbox from '../db/mailbox.js';
 import { recordAnswer, recordRequest, recordRequestTracked } from '../db/attention-thread.js';
 import { MAX_MESSAGE_BYTES, MAX_SENDER_ID_LENGTH } from '../utils/message-format.js';
-import { workspaceKey } from '../utils/workspace-path.js';
+import { normalizeWorkspacePath, workspaceKey } from '../utils/workspace-path.js';
 import { SessionScreen } from '../../terminal/session-screen.js';
 import { describeNeedsInput, isAtDialog } from '@cluesmith/codev-sdk/builder-helpers';
 // Issue #1473: a REAL PtySession for the raw-write route test. The claim under test is that the
@@ -71,6 +72,7 @@ const { mockGetInstances, mockGetTerminalManager, mockGetSession,
   mockIsStartupReconcileSettled,
   mockWhenStartupReconcileSettled,
   mockIsWorkspaceRunning,
+  workspacePaths,
   sendDbHolder } = vi.hoisted(() => ({
   mockGetInstances: vi.fn(),
   // Issue #2156: the decisions routes serve a running workspace only; running by default here.
@@ -108,6 +110,8 @@ const { mockGetInstances, mockGetTerminalManager, mockGetSession,
   mockGetAllKnownWorkspacePaths: vi.fn((): string[] => []),
   mockIsStartupReconcileSettled: vi.fn(() => true),
   mockWhenStartupReconcileSettled: vi.fn(async () => {}),
+  // Issue #2298: paths are keyed as given by default; a test about spellings sets `real`.
+  workspacePaths: { real: false },
   // Holder for the in-memory global.db used by the Spec 1313 send path (mailbox
   // persist + gate delivery). Re-created per test in beforeEach.
   sendDbHolder: { db: null as unknown as import('better-sqlite3').Database },
@@ -224,7 +228,7 @@ vi.mock('../servers/tower-utils.js', async (importActual) => {
   const actual = await importActual<typeof import('../servers/tower-utils.js')>();
   return {
     isRateLimited: vi.fn(() => false),
-    normalizeWorkspacePath: (p: string) => p,
+    normalizeWorkspacePath: (p: string) => (workspacePaths.real ? actual.normalizeWorkspacePath(p) : p),
     getWorkspaceName: actual.getWorkspaceName,
     getLanguageForExt: (ext: string) => ext,
     getMimeTypeForFile: actual.getMimeTypeForFile,
@@ -2989,7 +2993,8 @@ describe('tower-routes', () => {
       it("adds the workspace's requests that wait on the owner, where it has a file (Spec 2269)", async () => {
         const withFile = attentionWorkspace('requests-with-file', '# Decisions\n\n## Open\n\n### main-1 · Ship it?\n\n**Your word:** `yes` / `no`\n');
         const noFile = attentionWorkspace('requests-no-file', null);
-        for (const workspacePath of [withFile, noFile]) {
+        // Stored under the key Tower stores them under: on Windows the temp dir may be an 8.3 short name.
+        for (const workspacePath of [withFile, noFile].map(normalizeWorkspacePath)) {
           for (const text of ['Answered, so it waits on the owner', 'Still with main']) {
             const made = recordRequest(sendDbHolder.db, { workspacePath, to: 'main', text, requestId: text }, () => {});
             if (!made.recorded) throw new Error('not recorded');
@@ -3028,6 +3033,114 @@ describe('tower-routes', () => {
         const overview = await overviewOf(attentionWorkspace('stopped', '# Decisions\n\n## Open\n\n### main-1 · Ship it?\n\n**Your word:** `yes`\n'));
         expect('attention' in overview).toBe(false);
       });
+    });
+  });
+
+  // =========================================================================
+  // Issue #2298: a request belongs to the directory, however a client spells it
+  // =========================================================================
+
+  describe("the owner's requests under another spelling of the workspace (Issue #2298)", () => {
+    let dir: string;
+    /** The workspace by its key. */
+    let workspace: string;
+    let origHome: string | undefined;
+
+    beforeEach(() => {
+      workspacePaths.real = true;
+      dir = normalizeWorkspacePath(fs.mkdtempSync(path.join(os.tmpdir(), 'request-spellings-')));
+      origHome = process.env.HOME;
+      process.env.HOME = path.join(dir, 'home');
+      workspace = path.join(dir, 'Owner Requests Workspace');
+      fs.mkdirSync(path.join(workspace, 'codev', 'state'), { recursive: true });
+      fs.writeFileSync(
+        path.join(workspace, 'codev', 'state', 'pending-decisions.md'),
+        '# Decisions\n\n## Open\n\n### main-1 · Ship it?\n\n**Your word:** `yes` / `no`\n',
+      );
+      setArchitectByName(workspace, 'main', { name: 'main', cmd: 'claude', startedAt: '2026-12-14T00:00:00.000Z' });
+    });
+
+    afterEach(() => {
+      workspacePaths.real = false;
+      process.env.HOME = origHome;
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    /** The directory's 8.3 short name, or null on a volume that keeps none. */
+    function shortName(directory: string): string | null {
+      const short = execFileSync('cmd.exe', ['/d', '/c', `for %I in ("${directory}") do @echo %~sI`], {
+        encoding: 'utf8', windowsVerbatimArguments: true,
+      }).trim();
+      return short.toLowerCase() === directory.toLowerCase() ? null : short;
+    }
+
+    const SPELLINGS: Array<[label: string, spell: (directory: string) => string | null]> = process.platform === 'win32'
+      ? [
+          ['its 8.3 short name', shortName],
+          ['another letter case', (d) => d.toLowerCase()],
+          ['a trailing separator', (d) => `${d}\\`],
+          ['forward slashes', (d) => d.replaceAll('\\', '/')],
+        ]
+      : [
+          ['a symbolic link to it', (d) => { fs.symlinkSync(d, `${d} link`); return `${d} link`; }],
+          ['a trailing separator', (d) => `${d}/`],
+        ];
+
+    async function answered(method: string, url: string, sent?: Record<string, unknown>) {
+      if (sent !== undefined) mockParseJsonBody.mockResolvedValueOnce(sent);
+      const { res, statusCode, body } = makeRes();
+      await handleRequest(makeReq(method, url), res, makeCtx());
+      expect(statusCode(), `${method} ${url}: ${body()}`).toBe(200);
+      return JSON.parse(body());
+    }
+
+    /** A decisions route of the workspace, addressed as `at` spells it. */
+    const decisions = (at: string, method: string, sub: string, sent?: Record<string, unknown>) =>
+      answered(method, `/workspace/${Buffer.from(at).toString('base64url')}/api/decisions${sub}`, sent);
+
+    /** Each count and machine-wide list that takes requests in, with the workspace listed as `at` spells it. */
+    async function seenAs(at: string) {
+      mockGetInstances.mockResolvedValue([{ workspacePath: at, workspaceName: 'alpha', running: true, terminals: [] }]);
+      const overview = await answered('GET', `/api/overview?workspace=${encodeURIComponent(at)}`);
+      const machine = await answered('GET', '/api/machine');
+      const report = await answered('GET', '/api/machine/decisions') as MachineDecisionsReport;
+      return {
+        waiting: overview.attention.waiting,
+        openDecisions: machine.workspaces[0].openDecisions,
+        requests: report.workspaces[0].requests!.open.map(({ id, waitingOn }) => ({ id, waitingOn })),
+      };
+    }
+
+    it.for(SPELLINGS)('%s: every route that takes a request, and every count, finds the one workspace', async ([, spell], ctx) => {
+      const spelled = spell(workspace);
+      if (spelled === null) return ctx.skip('this volume keeps no 8.3 names');
+      expect(spelled).not.toBe(workspace);
+
+      // What one spelling writes the other reads, both ways round. The file's one item waits throughout.
+      for (const [write, read] of [[spelled, workspace], [workspace, spelled]]) {
+        const press = { text: 'Can you look at the flaky test?', requestId: `press at ${write}` };
+        const { id } = await decisions(write, 'POST', '/requests', press);
+        expect((await decisions(read, 'POST', '/requests', press)).id).toBe(id);
+        expect((await decisions(read, 'GET', '/requests')).requests.open).toMatchObject([{ id, waitingOn: 'architect' }]);
+        expect(await seenAs(read)).toEqual({ waiting: 1, openDecisions: 1, requests: [{ id, waitingOn: 'architect' }] });
+
+        await decisions(write, 'POST', '/answer', { id, number: 1, answer: 'Fixed.', from: 'main' });
+        expect((await decisions(read, 'GET', '')).document.requests.open).toMatchObject([{ id, waitingOn: 'owner' }]);
+        expect(await seenAs(read)).toEqual({ waiting: 2, openDecisions: 2, requests: [{ id, waitingOn: 'owner' }] });
+
+        await decisions(write, 'POST', '/requests', { id, text: 'And the other one?', requestId: `reply at ${write}` });
+        const thread = (await decisions(read, 'GET', `/thread?id=${id}`)).thread;
+        expect(thread.open).toBe(true);
+        expect(thread.qa.map((entry: { kind: string; number: number }) => [entry.kind, entry.number])).toEqual([['asked', 1], ['answer', 1], ['asked', 2]]);
+
+        expect((await decisions(write, 'POST', '/requests/done', { id })).requests.open).toEqual([]);
+        expect((await decisions(read, 'GET', `/thread?id=${id}`)).thread.open).toBe(false);
+        expect(await seenAs(read)).toEqual({ waiting: 1, openDecisions: 1, requests: [] });
+      }
+
+      for (const table of ['attention_thread', 'attention_request_done', 'mailbox']) {
+        expect(sendDbHolder.db.prepare(`SELECT DISTINCT workspace_path FROM ${table}`).pluck().all(), table).toEqual([workspace]);
+      }
     });
   });
 
@@ -3490,7 +3603,7 @@ describe('tower-routes', () => {
       const mockWrite = vi.fn();
       mockGetTerminalManager.mockReturnValue({
         // isUserIdle() === false is what forces deferral on the normal send path.
-        getSession: () => ({ write: mockWrite, pid: 1234, writable: true, isUserIdle: () => false, composing: false }),
+        getSession: () => ({ write: mockWrite, pid: 1234, writable: true, isUserIdle: () => false, composing: false, command: 'claude', gateScreen: null }),
         listSessions: () => [],
       });
       const req = makeReq('POST', '/api/send');
@@ -3559,7 +3672,7 @@ describe('tower-routes', () => {
         agent: 'builder-aspir-1273',
       });
       mockGetTerminalManager.mockReturnValue({
-        getSession: () => ({ write: vi.fn(), pid: 1234, writable: true, isUserIdle: () => true, composing: false }),
+        getSession: () => ({ write: vi.fn(), pid: 1234, writable: true, isUserIdle: () => true, composing: false, command: 'claude', gateScreen: null }),
         listSessions: () => [],
       });
       const req = makeReq('POST', '/api/send');
@@ -3759,6 +3872,83 @@ describe('tower-routes', () => {
         expect(parsed.error).toBe('DIALOG_SHOWING');
         expect(mockWrite).not.toHaveBeenCalled();
         expect(rows().length).toBe(before);
+      });
+    });
+
+    // Issue #2290: the Enter after the ESC goes only onto an input box seen after it.
+    describe('the Enter after an ESC (Issue #2290)', () => {
+      async function interrupted(screen: string, cols: number, rows: number, options: Record<string, unknown> = {}, command = 'claude', onEsc?: (write: (data: string) => boolean, written: string[]) => void) {
+        const gateScreen = new SessionScreen(cols, rows);
+        gateScreen.feed(fs.readFileSync(path.join(import.meta.dirname, 'fixtures', screen), 'utf8'));
+        await gateScreen.read();
+        const written: string[] = [];
+        const session = {
+          id: 'term-2290', pid: 1234, status: 'running' as const, writable: true, isUserIdle: () => true, composing: false,
+          command, launchArgs: [] as string[], cwd: '/tmp/ws', gateScreen, lastDataAt: 0, lastInputAt: 0, inputSeq: 0,
+          write(data: string) {
+            written.push(data);
+            session.lastInputAt = Date.now();
+            session.inputSeq += data.length;
+            if (data === '\x1b') onEsc?.(session.write, written);
+            return true;
+          },
+        };
+        mockParseJsonBody.mockResolvedValue({ to: '2290', message: '\x1b', workspace: '/tmp/ws', options: { escape: true, ...options } });
+        mockResolveTarget.mockReturnValue({ terminalId: 'term-2290', workspacePath: '/tmp/ws', agent: 'builder-bugfix-2290' });
+        mockGetTerminalManager.mockReturnValue({ getSession: () => session, listSessions: () => [] });
+        const { res, statusCode, body } = makeRes();
+        await handleRequest(makeReq('POST', '/api/send'), res, makeCtx());
+        expect(statusCode()).toBe(200);
+        return { written, parsed: JSON.parse(body()) };
+      }
+
+      const PANEL = 'panels/claude-2.1.346-config-after-one-esc-110x40.txt';
+
+      it('on the input box: the ESC, the Enter, and the answer says it went', async () => {
+        const { written, parsed } = await interrupted('gate/claude-idle.clean.txt', 110, 32);
+        expect(written).toEqual(['\x1b', '\r']);
+        expect(parsed).toMatchObject({ ok: true, enterSent: true });
+      });
+
+      it.each([['', {}], [' with --force too', { force: true }]])('on a panel the ESC left open%s: the ESC alone, and the answer says so', async (_what, options) => {
+        const { written, parsed } = await interrupted(PANEL, 110, 40, options);
+        expect(written).toEqual(['\x1b']);
+        expect(parsed).toMatchObject({ ok: true, enterSent: false });
+      });
+
+      it('a draft another writer, queued behind the ESC, puts in the box before the Enter: not sent for them', async () => {
+        const { written, parsed } = await interrupted('gate/claude-idle.clean.txt', 110, 32, {}, 'claude', write => {
+          void submitToSession('term-2290', () => { write('a draft'); return 0; });
+        });
+        expect(written).toEqual(['\x1b', 'a draft']);
+        expect(parsed).toMatchObject({ ok: true, enterSent: false });
+      });
+
+      it('a mail delivery trying at every turn: never between the ESC and its Enter', async () => {
+        let delivered: Promise<void> | undefined;
+        const { written } = await interrupted('gate/claude-idle.clean.txt', 110, 32, {}, 'claude', (_write, writes) => {
+          delivered = (async () => {
+            // Every step the route takes is a chance for it: no timer in between, then one at a time.
+            for (let i = 0; i < 2_000; i += 1) {
+              if (await trySubmitToSession('term-2290', () => { writes.push('mail'); return 0; })) return;
+              if (i > 100) await new Promise(resolve => setTimeout(resolve, 5));
+            }
+          })();
+        });
+        await delivered;
+        expect(written).toEqual(['\x1b', '\r', 'mail']);
+      });
+
+      it('an app Tower has no profile for: the ESC alone', async () => {
+        const { written, parsed } = await interrupted('gate/claude-idle.clean.txt', 110, 32, {}, 'opencode');
+        expect(written).toEqual(['\x1b']);
+        expect(parsed.enterSent).toBe(false);
+      });
+
+      it('--no-enter: the ESC alone, and nothing is said of an Enter', async () => {
+        const { written, parsed } = await interrupted('gate/claude-idle.clean.txt', 110, 32, { noEnter: true });
+        expect(written).toEqual(['\x1b']);
+        expect(parsed).not.toHaveProperty('enterSent');
       });
     });
 

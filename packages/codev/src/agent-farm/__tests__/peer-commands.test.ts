@@ -116,7 +116,8 @@ function tower(towerId: string, slug: string): PeerListingTower {
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'peer-commands-'));
-  const db = new Database(join(dir, 'global.db'));
+  // In memory: on Windows, creating the schema on disk for every test takes seconds (Issue #2298).
+  const db = new Database(':memory:');
   db.exec(GLOBAL_SCHEMA);
   // This Tower has listed its peers once (phase 7 fetches the listing; here it is seeded).
   store.writeListing(db, { relay: { protocols: [1] }, limits: { messagesPerTowerPerMinute: 60, messagesPerPairPerMinute: 30, queriesPerPairPerMinute: 10 }, towers: [tower(MBP, 'mbp'), tower(DEVVM, 'devvm')], fetchedFor: FETCHED_FOR }, T0);
