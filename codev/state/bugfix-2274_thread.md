@@ -276,3 +276,21 @@ Consequences, and what the architect decided:
   session C and the architect's process is killed. The relaunch is
   `--resume C --fork-session --session-id E`, the row names E, the log says the holder stays
   alive, and the holder is still running. 28 of 28 checks pass. Nothing was left running.
+
+## CMAP round 5, CI, and the gate (2026-12-14)
+
+- Round 5: claude approved. Codex asked for changes, its only point that the CI runs it saw were
+  for an older head; they were then run on the new one. From claude's notes:
+  - Fixed: with `CODEV_SKIP_RESUME=1` the chain and its process census were read for nothing.
+  - Fixed: a record kept on a `needs-input` report had no test.
+  - Named in the PR as known gaps: a fork a person makes by hand looks like the daemon's move, and
+    there is no Claude Code version check for the copy.
+- Windows CI failed two of the new placement tests. Their processes had no creation times, and on
+  Windows that correctly reads as "cannot tell". The census always gives one; the tests now do too.
+- Green before the gate: every PR check and the Windows suites on the last code commit, and the
+  dashboard suite on the commit before it (the last one changes only a test's fixtures).
+- Flaky, left running and named in the PR: `spec-2225-machine-shells.e2e.test.ts` (failed once in CI,
+  passed on the next head and locally) and `tripwire-wiring.test.ts` (a 5 s import timeout in two
+  local full runs, passes alone).
+- The owner approved the `pr` gate on 2026-12-14, relayed by the architect. After the approved head
+  only porch's records and this thread change.
