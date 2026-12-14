@@ -172,3 +172,16 @@
 - CI's Tower integration job then failed on `peer-surfaces.e2e.test.ts`, not this branch's code: it dismissed a
   message while Tower was trying to send it, and took the designed "look again" for a failure. Fixed here on the
   architect's word, test code only; forced, the old file fails its three tests and the new one passes.
+
+## Verify (14 Dec)
+
+- The owner approved the PR. main was merged in once more, with no conflict; on the merged tree the type checks, the
+  guard against tests that write a new executable, this feature's unit tests (Tower and page), the scratch-Tower
+  e2e (10 of 10) and the Explain browser scenarios (11 of 11) passed.
+- Shown running: the head's own build (its build stamp names the head) on two scratch Towers, each with its own
+  home, state and socket folders, in a browser at 390 and 1280 px, with a stub model. What was seen: Explain under
+  a command shows the model's reading and the note under it; asked again after reopening the call, after a reload
+  and from a second workspace, the model was called once; a provider's refusal is one line with its status, and
+  the key it echoed is nowhere; a command holding a key is not sent; with no block there is no button, and the
+  block written into the owner's file brings it after a reload, with no restart. 5 of 5, first run.
+- No real model was called for this step: the real path was seen before the gate.
