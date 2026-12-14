@@ -47,3 +47,64 @@ one-write guard against repeated clears and change only what counts as done.
 **Environment notes:** the worktree had no `node_modules`. I ran
 `pnpm install --frozen-lockfile --offline` (local store only, no downloads), then built the
 types, sdk and core packages so vitest can resolve them.
+
+## 2026-12-14 — fix
+
+**What changed** (commits `f8987ff46` Fix, `4294cf967` Test):
+- `porch/context-refresh.ts`: records are `offered_at`, then `acknowledged_at` (done) or
+  `skipped_at` plus `skip_reason`. `refreshOutcome()` reads done, skipped, owed or legacy.
+  `checkRefreshReceipt()` reads the consumed challenge at the worktree root and says why
+  whenever it cannot count it. The task text gives the re-serve explanation, the skip
+  command with the project id, what skip is for, and the line for a harness with no
+  in-session clear.
+- `porch/next.ts`: the owed check runs right after the terminal check, before every
+  transition. The inferred `acknowledgeRefreshes` is gone.
+- `porch/index.ts`: new `porch skip-refresh [id] --reason`, with no human flag. Status shows
+  ✓ done, ⊘ skipped (with the reason), … owed (! once stalled), or ? "outcome not
+  recorded" for old records.
+- `afx self-refresh`: the consumed challenge is kept as the receipt, so it is no longer
+  deleted after the clear. A harness with no in-session clear (the new
+  `HarnessCannotResetError`) gets a refusal naming `porch skip-refresh --reason "harness
+  <name> has no in-session clear"` when there is a boundary.
+- The skills (builder-refresh and porch, in both trees and for both providers) and
+  `arch.md` are updated, and the shipped skill hashes regenerated.
+
+**Decisions:**
+- Clears stay at most one per boundary. The receipt is written BEFORE the clear, so an
+  ambiguous `clear-failed` counts as done: that is the safe direction, with no second
+  clear.
+- A receipt is accepted only when it names the boundary and was consumed at or after
+  `offered_at`. That stops a stale receipt from an earlier run with the same boundary id
+  counting.
+- A failed commit of the done record is not fatal. The receipt stays, so the next call
+  records it, the same treatment the old ack write had.
+- `skip-phase` is unchanged. It still prints its "refresh due" advice and records
+  nothing, which is consistent under the new contract.
+
+**Tests:** the regression file has 17 tests. Before the fix, the headline test failed on
+its assertion. As a mutation check, disabling the owed check fails 9 of the 17 on their
+assertions. The Spec 1470 tests were moved to the new contract. The integration test
+copies the real orchestrator's consumed challenge into the worktree porch reads, so the
+two sides are shown to agree.
+
+**Merged origin/main** (`3fdcf12e6`, the phone keyboard) at the architect's word. It has
+no files in common with this branch and merged cleanly.
+
+## 2026-12-14 — pr
+
+`porch done` for fix passed both checks on the merged head: build, and the full
+`packages/codev` suite.
+
+**The built CLI on a scratch project.** I pointed the Tower port at an unused port, so no
+live Tower was involved. The advance offers `plan-phase:phase_2`, and the re-run serves it
+again with "still owed: no refresh receipt". Status shows it owed. `porch skip-refresh
+--reason "harness codex has no in-session clear"` records it, and next hands the build
+task. With a receipt in place, `enter:review` goes straight to the review task and is not
+served twice. Status ends with ⊘ for the skipped boundary (and its reason) and ✓ for
+`enter:review`. `skip-refresh` with nothing owed refuses and writes nothing. Each record
+is its own porch commit.
+
+**apps/web after the merge.** Under this machine's Node 26, 255 tests in 22 files fail.
+The common cause is that `localStorage` is undefined: Node 26's own Web Storage global
+shadows jsdom's. With `NODE_OPTIONS=--no-experimental-webstorage` the whole apps/web suite passes (111 files; 1900 passed, 1 skipped).
+CI runs Node 22. This branch changes nothing in apps/web.
