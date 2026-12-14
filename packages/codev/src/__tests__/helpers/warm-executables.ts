@@ -85,3 +85,12 @@ export function writeShScript(file: string, script: string): void {
   fs.rmSync(file, { force: true });
   fs.symlinkSync(RUN_BESIDE, file);
 }
+
+/**
+ * As {@link writeShScript}, for a stand-in written in JavaScript (CommonJS): `file` execs node on
+ * `<file>.cjs`, so the program keeps the PID its caller started.
+ */
+export function writeNodeScript(file: string, source: string): void {
+  fs.writeFileSync(`${file}.cjs`, source);
+  writeShScript(file, `#!/bin/sh\nexec "${process.execPath}" "\${0%.body}.cjs" "$@"\n`);
+}

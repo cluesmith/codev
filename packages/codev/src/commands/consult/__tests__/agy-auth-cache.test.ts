@@ -31,7 +31,7 @@ import {
 } from '../agy-auth-cache.js';
 import { _runAgyConsultation } from '../index.js';
 import { removeFakeCliTempDir } from './fake-cli-temp-dir.js';
-import { writeShScript } from '../../../__tests__/helpers/warm-executables.js';
+import { writeNodeScript } from '../../../__tests__/helpers/warm-executables.js';
 
 /**
  * Skipped on native Windows by owner ruling until #1925 finds and fixes the cause:
@@ -96,15 +96,14 @@ if (process.env.FAKE_AGY_MODE === 'unauth' || process.env.FAKE_AGY_MODE === 'una
  * which the lane resolves to `node <entry>` exactly as it does for an npm-installed CLI.
  */
 function installFakeAgy(installDir: string): string {
-  const source = path.join(installDir, 'agy.cjs');
-  fs.writeFileSync(source, FAKE_AGY_SOURCE);
   if (process.platform === 'win32') {
+    fs.writeFileSync(path.join(installDir, 'agy.cjs'), FAKE_AGY_SOURCE);
     const shim = path.join(installDir, 'agy.cmd');
     fs.writeFileSync(shim, '@ECHO off\r\nSETLOCAL\r\nSET dp0=%~dp0\r\n"%_prog%" "%dp0%\\agy.cjs" %*\r\n');
     return shim;
   }
   const bin = path.join(installDir, 'agy');
-  writeShScript(bin, `#!/bin/sh\nexec "${process.execPath}" "${source}" "$@"\n`);
+  writeNodeScript(bin, FAKE_AGY_SOURCE);
   return bin;
 }
 
