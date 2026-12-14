@@ -239,6 +239,7 @@ describe('a restart that still resumes an older record says so, in the log and t
     expect(result.launchNotice).toMatch(older('second'));
     // The warning has a line of its own; the launch record's notice follows it.
     expect(result.launchNotice?.split('\n')[0]).toContain(`claude --resume ${DERIVED} --fork-session`);
+    expect(result.launchNotice).toContain('only where exactly one later record goes on from it');
     expect(result.launchNotice?.split('\n')[1]).toContain('had no launch record');
     expect(warnings()).toEqual(expect.arrayContaining([expect.stringMatching(older('second'))]));
   });
@@ -262,6 +263,8 @@ describe('a restart that still resumes an older record says so, in the log and t
     const result = await launchInstance(workspace);
     expect(result.success).toBe(true);
     expect(result.launchNotices).toEqual(expect.arrayContaining([expect.stringMatching(older('main'))]));
+    // It says who has it, so a fork a sibling goes on in on purpose reads as that.
+    expect(result.launchNotices?.join('\n')).toContain("Architect 'second' has that record, so it is not followed.");
     expect(warnings()).toEqual(expect.arrayContaining([expect.stringMatching(older('main'))]));
   });
 

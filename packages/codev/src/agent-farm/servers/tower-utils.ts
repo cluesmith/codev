@@ -523,8 +523,15 @@ export function olderResumeWarning(
     return `WARNING: architect '${name}' resumes session ${resumed}, and Codev could not read whether its conversation went on in another record (${err instanceof Error ? err.message : err}). What was said there, if it did, is missing from this one.`;
   }
   if (!later) return undefined;
+  let owner: string | undefined;
+  try {
+    owner = getArchitects(workspacePath).find(row => row.name !== name && row.sessionId === later.id)?.name;
+  } catch { /* rows unreadable: the rule is given in general */ }
+  const why = owner
+    ? `Architect '${owner}' has that record, so it is not followed.`
+    : 'Codev follows a conversation only where exactly one later record goes on from it and no other agent has that record.';
   const time = (ms: number): string => (Number.isFinite(ms) ? `was last spoken in at ${new Date(ms).toISOString()}` : 'was never spoken in');
-  return `WARNING: architect '${name}' resumes an older record of its conversation. Session ${resumed} ${time(later.fromSaid)}; session ${later.id}, derived from it, ${time(later.said)}, and what was said there is missing from this one. Codev follows a conversation only where exactly one later record goes on from it and no other agent has that record. To read the later one: claude --resume ${later.id} --fork-session`;
+  return `WARNING: architect '${name}' resumes an older record of its conversation. Session ${resumed} ${time(later.fromSaid)}; session ${later.id}, derived from it, ${time(later.said)}, and what was said there is missing from this one. ${why} To read the later one: claude --resume ${later.id} --fork-session`;
 }
 
 /** POSIX: every process's pid, parent and command line, read synchronously. Throws when `ps` fails. */

@@ -49,3 +49,19 @@ this fix as before it. To bring the other back: say a line in it (`claude attach
 daemon's session), then stop and add the architect again; the derived record is then the later one and
 is followed, as a copy. What was said in the stale record since stays on disk in that record, not in the
 conversation. A file touched by the stop no longer undoes this, which before the fix it did.
+
+## PR
+
+PR #2318. Reviews: codex APPROVE, claude APPROVE, nothing blocking. From claude's comments:
+- Taken: the warning names the sibling architect that has the later record, so a fork a sibling goes on in
+  on purpose does not read as a fault at every workspace start.
+- Taken: a test for a compacted record whose only entry is its summary. In real records every such summary
+  is a plain user entry, not `isMeta`, which the rule relies on.
+- Not taken: a cap on how far back a record's last entry is looked for. Past a cap, a record not read would
+  look like one where nothing was said. In real records the entry is within 500 KB of the end, always.
+
+The first full suite run failed in one unrelated file (`bugfix-1871-cloud-identity.test.ts`, which waited
+on late file-change reports); a sibling builder's test-only commit for it is cherry-picked here.
+
+A command that restarts one architect is warranted, as a follow-up: the CLI's remove-then-add deletes the
+row and with it the link to the conversation.

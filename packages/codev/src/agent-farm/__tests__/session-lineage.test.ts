@@ -267,6 +267,17 @@ describe('Issue #2314: what was said decides, not the file\'s last write', () =>
     expect(lineage.follow([dir], A)).toEqual({ end: B });
   });
 
+  it('follows a record a compaction wrote, its summary the only thing in it yet', () => {
+    record(A, 1);
+    const file = path.join(dir, `${B}.jsonl`);
+    append(file, 2,
+      { type: 'derived-from', v: 1, sessionId: B, sessions: [{ type: 'claude_code_session', id: A, via: 'compact' }] },
+      { type: 'system', subtype: 'compact_boundary', timestamp: new Date(minuteMs(2)).toISOString(), sessionId: B },
+      entry(B, 2, { isCompactSummary: true, isVisibleInTranscriptOnly: true, isSidechain: false }),
+    );
+    expect(new SessionLineage().follow([dir], A)).toEqual({ end: B });
+  });
+
   it('does not follow a record a `claude -p` the agent ran left (via subprocess)', () => {
     record(A, 1);
     const file = record(B, 2);

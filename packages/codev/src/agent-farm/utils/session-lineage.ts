@@ -27,7 +27,11 @@ import { join } from 'node:path';
 /** How much of a record's head is read for its `derived-from` lines. */
 export const DERIVED_FROM_HEAD_BYTES = 256 * 1024;
 
-/** How much of a record's end is read for its last conversation entry; four times more while none is in it. */
+/**
+ * How much of a record's end is read first for its last conversation entry. While none is in it, four
+ * times more, up to the whole record: to stop short would take a record not read for one with nothing
+ * said. The entry is near the end in practice, and a record is read again only when its size changes.
+ */
 export const LAST_ENTRY_TAIL_BYTES = 256 * 1024;
 
 /** The last conversation entry's time in a record that holds none: before any other. */
