@@ -85,8 +85,16 @@ issue #1318, so main should know; the rest of that issue is untouched.
 ### Names this plan leaves alone
 
 `apps/vscode/src/views/builder-diff-cache.ts` and the settings it shares with the Pull Requests view keep
-their names. Issue #2031 renames them after this merges. The plan needs no change in
-`contextual-panel/` or the markdown preview files.
+their names. Issue #2031 renames them after this merges.
+
+Files that `pir-1131` is also editing, and exactly what this plan touches in them:
+
+| File | Touched |
+|---|---|
+| `markdown-preview/preview-provider.ts` | One check in the message handler, before its three comment branches (phase 8). Nothing in lines 282 to 342 |
+| `comments/plan-review.ts` | One condition in `isEligibleDocument` (phase 8) |
+| `contextual-panel/panel-provider.ts` | Nothing. The window passes a different pin from `extension.ts` (phase 7) |
+| `contextual-panel/document-review.ts` and the rest of the preview | Nothing |
 
 ## Test ground rules
 
@@ -139,6 +147,9 @@ PR comes from a fork.
 - [ ] `parseReviewWorktreePath(p)` returns `{ workspaceRoot, prId, worktreePath }` for a path at or
       inside `.reviews/pr-<digits>`, on either separator. The last match wins. A separator or the end
       must follow the digits, so `.reviews/pr-42.comments.json` does not match.
+- [ ] `mayRunPullRequestCode(row)`, in the same file: true when `origin` is `same`, or
+      `forkConfirmedSha` equals `headSha`. Pure, over the served row's fields. It is rule 4, written and
+      tested once. Setup and dev in the CLI, dev in the extension, and Tower all call it.
 - [ ] `isManagedWorktreePath(p)`: a builder's or a review worktree. The workspace lists, registration,
       import and removal use it. Activation refuses a review worktree and names the parent workspace.
 - [ ] `afx send` from a review worktree resolves the parent workspace, as from a builder worktree.
@@ -166,7 +177,9 @@ PR comes from a fork.
 
 #### Test Plan
 
-- **Unit**: the path rule (POSIX and Windows spellings, nesting, the queue file); migration and state on
+- **Unit**: the path rule (POSIX and backslash paths with a drive letter, nesting, the queue file);
+  `mayRunPullRequestCode` for each origin, confirmed, not confirmed, and confirmed at another commit;
+  migration and state on
   a temporary database; two claims at once, a dead pid, a reused pid; the exclude line with the file
   absent, empty, without a final newline, already holding the existing Codev block, and in a workspace
   whose `.git` is a file; `init` writes the ignore entry while `adopt` and `update` add none; `pr-view`
@@ -265,6 +278,14 @@ recreated at the recorded commit, after clearing git's entry for that one path.
 - [ ] Each item of `GET /api/terminals` has `cwd`. A running `pr#<id>` in another folder is a different
       target and gets the swap question. With no `cwd`, it is taken to be this workspace's.
 - [ ] `devCommand` is read from the workspace, never from the PR's tree.
+- [ ] The CLI checks `mayRunPullRequestCode` before it starts dev.
+- [ ] **Tower checks it too.** `POST /api/terminals` with `type: 'dev'` and a folder inside a review worktree,
+      or a `pr#<id>` role, is refused with 403 unless the row exists and the rule holds. This is cheap: one
+      row read, and only for such requests. It goes by folder as well as by name, so leaving out the label
+      does not avoid it. It makes the rule hold for every caller that starts dev. It is not a sandbox: a
+      caller with the local key can still start any command as an ordinary terminal.
+- [ ] Callers check first, because the sdk's `createTerminal` returns only null on a refusal and would lose
+      the reason.
 
 #### Acceptance Criteria
 
@@ -272,7 +293,8 @@ recreated at the recorded commit, after clearing git's entry for that one path.
 
 #### Test Plan
 
-- **Unit**: each swap pair; the same PR number in two workspaces; a list without `cwd`.
+- **Unit**: each swap pair; the same PR number in two workspaces; a list without `cwd`; Tower refuses dev
+  for an unconfirmed fork by folder and by role, and allows a builder's, main's and a confirmed fork's.
 - **End to end**, test Tower: a PR that changes a small server's reply. `afx dev --pr` serves the PR's
   reply at the same port that main's dev used.
 
@@ -406,7 +428,8 @@ Tower serves review worktrees, and commands that act on a whole workspace handle
 
 - [ ] `reviewWorktrees`: the row, `presence` (`present`, `missing`, `incomplete`) and `prState` (`open`,
       `merged`, `closed`, `unknown`). A Tower with this change always sends the array, so absent means an
-      older one.
+      older one. No field may change from one fetch to the next unless something real changed: the
+      extension compares the whole payload to decide whether to redraw (#2036).
 - [ ] Their PR numbers join the set already given to `resolvePrStates`. A failed read is `unknown`.
 - [ ] `afx workspace remove` names review worktrees apart from builders' and judges them with phase 5's
       `review-loss.ts`, so it finds what `afx pr remove` finds. It looks for queue files directly, since
@@ -438,14 +461,16 @@ Everything part A does is available from the PR's row.
 #### Files to Create / Modify
 
 - Modify `apps/vscode/src/views/pull-requests.ts`, `views/builder-diff-cache.ts`, `views/dev-format.ts`,
-  `views/overview-signature.ts`, `load-worktree-config.ts`, `extension.ts`, `package.json`
+  `load-worktree-config.ts`, `extension.ts`, `package.json`. `views/overview-signature.ts` needs no change:
+  the new field is already part of the payload it compares
 - Create `apps/vscode/src/views/pull-request-row.ts` (description and `contextValue`; pure),
   `apps/vscode/src/commands/pull-request-worktree.ts`
 - Modify for windows opened on a review worktree: `workspace-detector.ts`, `connection-manager.ts`,
   `terminal-resolve.ts`, `commands/dev-shared.ts`
 - Tests: create `__tests__/pull-request-row.test.ts`, `pull-request-worktree-commands.test.ts`,
   `review-worktree-window.test.ts`; extend `pull-requests-provider.test.ts`, `menu-when-clauses.test.ts`,
-  `contributes-commands.test.ts`, `workspace-detector.test.ts`, `workspace-dev-slot.test.ts`
+  `contributes-commands.test.ts`, `workspace-detector.test.ts`, `workspace-dev-slot.test.ts`,
+  `overview-cache-2036.test.ts`, `contextual-panel-pin.test.ts`, `contextual-panel-provider.test.ts`
 
 #### Deliverables
 
@@ -457,14 +482,20 @@ Everything part A does is available from the PR's row.
       `codev.hasDevCommand` key. Run Worktree Setup uses a new `codev.hasWorktreeSetup` key, set at the
       same place from the same config read.
 - [ ] Checkout, setup, refresh and remove run the CLI in a visible terminal at the main workspace root.
-      Only a numeric id is ever put in the command. Dev uses the existing `startDevForTarget`, after
-      checking that the worktree is present and that rule 4 holds, as the CLI does.
+      Only a numeric id is ever put in the command. Dev uses the existing `startDevForTarget`, which does
+      not run the CLI. So every way to start dev for a PR first checks that the worktree is present and
+      calls `mayRunPullRequestCode` on the served row: the row action, a review worktree window's own dev
+      action, and switching or restarting dev.
 - [ ] Review worktrees whose PR is not in the open list follow the open rows. Their files are listed from
       Codev's own refs, with no forge call and no fetch. Reveal and file navigation find them too.
 - [ ] Descriptions cover D9's labels, `state unknown` and `incomplete`. A row is redrawn when its diff
       loads a head other than the worktree's, so `update available` appears.
 - [ ] A window opened on a review worktree attaches read-only to the parent, hides what a builder
       worktree window hides, and has the PR as its dev target.
+- [ ] That includes the Codev panel's Attention list, which would show the parent's builders and gates
+      (#1809). The window passes `pr#<id>` as the panel's existing pin. Attention is then off, and since no
+      builder id can match `pr#<id>`, no builder's queue actions appear there either. The panel says which PR
+      the window is pinned to. Opening a plan or spec still shows it.
 
 #### Acceptance Criteria
 
@@ -475,7 +506,11 @@ Everything part A does is available from the PR's row.
 
 - **Unit**: every menu clause against every row value, and against file and folder rows; description for
   each state; each command's exact terminal text and folder, including from a review worktree window; a
-  merged row's file list makes no forge call.
+  merged row's file list makes no forge call; each way to start dev is refused for an unconfirmed fork.
+- **Unit, the panel**: pinned to `pr#42`, it posts no Attention, and drops the diff and terminal of
+  `42`, `pr-42` and `builder-pir-42`.
+- **Unit, redraw**: two fetches of an idle workspace with review worktrees give the same signature; a new
+  head, setup state or PR state gives a different one.
 
 ### Phase 8: Extension: worktree diffs, comment lenses and the PR queue
 
@@ -491,10 +526,12 @@ The reviewer comments on the PR's real files, and the comments last.
   `pr-review/comments.ts` (threads), `pr-review/store.ts`, `pr-review/anchor.ts` (line mapping through
   git)
 - Modify `apps/vscode/src/commands/view-diff.ts`, `commands/diff-nav.ts`, `comments/plan-review.ts`,
-  `views/pull-request-row.ts`, `extension.ts`, `package.json`
+  `markdown-preview/preview-provider.ts`, `commands/review.ts`, `views/pull-request-row.ts`, `extension.ts`,
+  `package.json`
 - Tests: create `__tests__/pr-review-files.test.ts`, `pr-review-codelens.test.ts`,
   `pr-review-comments.test.ts`, `pr-review-store.test.ts`, `pr-review-anchor.test.ts`; extend
-  `pull-request-diff.test.ts`, `pull-request-nav.test.ts`, `contributes-review-queue.test.ts`
+  `pull-request-diff.test.ts`, `pull-request-nav.test.ts`, `contributes-review-queue.test.ts`,
+  `preview-edit-delete.test.ts`, `plan-review-append.test.ts`; create `review-marker-gate.test.ts`
 
 **Separate from the builder code on purpose.** The builder lens registry also drives Forward to Builder,
 the hunk keys and the Agents tree. A PR entry in it would be read as a builder id. So PR files get their
@@ -507,13 +544,23 @@ own provider, comment controller and context key, and reuse only the pure helper
       worktree file. Otherwise it opens the read-only diff. Next and previous file still work.
 - [ ] Comment lenses, gutter `+` and a context-menu action on every tracked file of a review worktree,
       however it was opened. Single-change lenses only for files in the PR's diff. Never a forward lens.
-- [ ] The plan-review comment surface stays off these files: it would write into the reviewer's checkout.
+- [ ] **No `REVIEW` marker is ever written into a review worktree.** Such a comment would never reach the PR,
+      and the changed file would block every refresh. Three places write markers, and all three are off for
+      a path inside one, by the path rule:
+      - the plan-review gutter comments, in `isEligibleDocument`;
+      - the Markdown Preview's add, edit and delete. The check is in the host's message handler, which every
+        one of them passes through, remote canvas commands included. The preview's comment box itself stays,
+        since the canvas has no read-only mode. So the refusal says to comment in the editor instead and
+        offers **Copy Text**, and nothing typed is lost;
+      - the **Codev: Add Review Comment** command, which has no path check today.
 - [ ] Lines are recorded as in Codev's head ref. A line only in the reviewer's edit, an unsaved file, and
       a file that is not in the commit are refused with the reason, and the text stays in its box.
 - [ ] The lens at the top of a file comments on the whole file. Such a thread has no range and shows at the
       top, as builder file comments do.
 - [ ] Threads show at the line's present position. Outdated ones say so.
 - [ ] Edit, delete and Discard Review Comments. Locked comments say why they cannot change.
+- [ ] This is the extension's third comment controller. Every menu entry for it names it
+      (`commentController == codev-pr-review`), as the entries of the other two name theirs.
 - [ ] The store uses phase 4's file and watches `.reviews/pr-*.comments.json` under the parent workspace.
       In a review worktree window that is outside the open folder, where VS Code watches one level only;
       this pattern needs only one. The row shows the pending count.
@@ -528,6 +575,9 @@ own provider, comment controller and context key, and reuse only the pure helper
 - **Unit**: each refusal; mapping with edits above, on and below the line; two stores on one file; a
   reload; remap after a refresh; a tracked, an untracked and an ignored file; no builder command ever
   receives a PR id.
+- **Unit, markers**: each of the three writers, on a spec inside a review worktree, changes nothing; on the
+  same spec in main and in a builder worktree it works as before.
+- **Unit, menus**: no builder or plan-review action on a PR thread, and no PR action on theirs.
 
 ### Phase 9: Forge concept `pr-review`
 
@@ -715,6 +765,12 @@ webview bundle. Every value from a PR or comment is escaped.
       it names the limit and the comment, and the confirm button is off.
 - [ ] What is confirmed is the snapshot on screen. If the queue file differs from it, or Tower answers
       `changed`, nothing is posted and a new preview is needed.
+- [ ] **One panel per PR.** Submit Review while that PR's preview is open shows the same panel. The host keeps
+      the snapshot, so a panel that was hidden shows the same one again.
+- [ ] A preview is never rebuilt by itself. When the queue no longer matches, the panel says so, turns the
+      confirm off and offers **Rebuild Preview**.
+- [ ] A window reload closes the panel and sends nothing: it registers no serializer, so VS Code does not
+      restore it.
 - [ ] Comparing the queue with the snapshot and writing `submission` as `unknown` are **one** locked queue
       change, before the post, so an edit from another window cannot fall between them.
 - [ ] Then each answer settles it: `posted` removes those comments and sets `lastReview`. `failed`, `changed`, `busy` and `unsupported` clear it. `unknown` leaves it.
@@ -733,6 +789,9 @@ webview bundle. Every value from a PR or comment is escaped.
   equals the preview's model; each answer's effect on the queue file; a reload between the write and the
   answer; a comment added before the retry; an edit from another window at the moment of the confirm; each
   limit; an unknown account; posted but message failed; hostile text in the template.
+- **Unit, the panel's life**: a second Submit Review for the same PR creates no second panel, and for another
+  PR does; hidden then shown, the snapshot is the same even after the queue changed, with the confirm off;
+  Rebuild makes a new one; after a reload there is no panel, no request was made and the queue is as it was.
 
 ### Phase 13: Adopter docs, rendered check and native Windows run
 
@@ -750,6 +809,7 @@ Adopters can learn the feature, and the whole of it is shown working.
   `codev/resources/commands/forge.md`; `codev/resources/commands/codev.md` and its skeleton copy
 - `apps/vscode/README.md`
 - `apps/vscode/scripts/cockpit-harness/fixtures.mjs`, `cockpit-verify.mjs` and its stubs
+- `.github/workflows/windows.yml`
 - Tests: create `packages/codev/src/__tests__/spec-2325-docs.test.ts`
 
 #### Deliverables
@@ -757,10 +817,17 @@ Adopters can learn the feature, and the whole of it is shown working.
 - [ ] The commands, the fork rule, what Codev does not guarantee, refresh and removal, and the
       `pr-review` contract.
 - [ ] A scripted check in the isolated editor and Tower: check out from the row, run dev, open a file,
-      comment, reload, preview, post to the stub forge, remove. With screenshots.
+      comment, reload, preview, post to the stub forge, remove.
+- [ ] **Ready to hand to the owner before the `pr` gate:** the check's screenshots in one folder, numbered in
+      the order above, with a one-page index saying what each shows; and the exact commands to open the same
+      isolated editor on the PR's head for a hands-on run.
 - [ ] Windows: `gh workflow run windows.yml --ref builder/spir-2325 -f purpose='Spec 2325 review worktrees'
       -f suites=true`, linked in the PR. An earlier targeted run after phase 5 (`-f filter=spec-2325`) finds
       platform problems while they are cheap.
+- [ ] That workflow runs the sdk and codev unit suites, but only one test file of `apps/vscode`. So
+      `.github/workflows/windows.yml` also gets the `pr-review-store` and `pr-review-anchor` tests, which
+      handle paths and git. The PR says what still has no Windows run: the rest of the extension's tests,
+      and the extension in a real Windows editor.
 
 #### Acceptance Criteria
 

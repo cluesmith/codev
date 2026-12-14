@@ -52,3 +52,9 @@ reason for a preview panel of its own.
 
 The owner asked whether PR comments share the builder's queue file. They do not, and phase 4's title now
 says so.
+
+Architect vscode reviewed the extension half at `bfa91d8e4`: four changes to the plan, none to the spec,
+all confirmed in the code and added. No `REVIEW` marker may be written into a review worktree, and the
+`Codev: Add Review Comment` command turned out to be a third writer besides the two named. The Codev
+panel is hidden by passing `pr#<id>` as its existing pin, so `panel-provider.ts` does not change. The fork
+rule is one shared function, and Tower applies it too. The preview panel's life is spelled out.
