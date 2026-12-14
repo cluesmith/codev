@@ -564,9 +564,10 @@ probing simultaneously. `codev doctor`'s agy check shares the same cache.
 
 An `agy` that says nothing for 3 seconds gives no verdict, so the next waiting
 consult starts its own and the rest go on waiting (#2309). An `agy` that is slow
-to say it is signed out is therefore started once or twice more, not once per
-consult. When `agy` is signed in and no verdict is cached, each consult in a burst
-starts about 3 seconds after the one before it, until the first review finishes.
+to say it is signed out is therefore started once more for each 3 seconds it stays
+silent, not by every consult at once. When `agy` is signed in and no verdict is
+cached, each consult in a burst starts about 3 seconds after the one before it,
+until the first review finishes.
 
 Verdicts expire on their own — sign in with `agy` in another terminal and the lane
 recovers within the unauth TTL, no cache clearing required. The cache only ever
