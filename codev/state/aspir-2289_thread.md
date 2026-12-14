@@ -33,3 +33,13 @@
   route), one home for the tool names, the slow-pattern test over all thirteen shapes, key rotation and
   memory-before-BUSY tests, `USERPROFILE` beside `HOME`. Phase 4 stays one phase, in two commits.
 - Measured: the slowest credential pattern takes 45 ms on a 16 KB command made for it.
+
+## Phase 1, shared contract (14 Dec)
+
+- The ten credential shapes moved, unchanged, from the box's `neverKept.ts` to codev-types
+  (`credential-shapes.ts`); the box's own test file passes with no edit.
+- A refusal's type is a union: `CONFIG_INVALID` always carries `setting`, `PROVIDER_REFUSED` always
+  `providerStatus`, and no other code carries either.
+- Page sizes before any change (minified, then gzipped): the view's chunk 113.06 kB / 35.06, its CSS
+  11.56 / 2.83, the main bundle 1,347.63 / 402.12, the pane's script 1,280.44 / 382.85, its CSS
+  84.19 / 14.73. Phase 4 compares with these.
