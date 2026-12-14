@@ -131,6 +131,13 @@ describe('ForeignSessions (Issue #2274)', () => {
     expect(throwing.judge(architect(here, 'main'), B, file)).toBe('unknown');
   });
 
+  it('a report carrying its record is never refused on a kept verdict when its own check throws', () => {
+    const file = record(elsewhere, B);
+    expect(judge.judge(architect(here), B, file)).toBe('foreign');
+    lookupSession = () => { throw new Error('EIO'); };
+    expect(judge.judge(architect(here), B, file)).toBe('unknown');
+  });
+
   it('a verdict of the agent\'s own is not kept: a sibling\'s lineage written after the first report makes it foreign', () => {
     const file = record(here, B);
     expect(judge.judge(architect(here, 'main'), B, file)).toBe('own');

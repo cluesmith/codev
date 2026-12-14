@@ -133,7 +133,8 @@ export class ForeignSessions {
       const reported = this.deps.acceptRecord(record, sessionId, home);
       verdict = 'path' in reported ? this.verdict(identity, folder, sessionId, home, reported.path) : 'unknown';
     } catch {
-      return this.foreign.has(key) ? 'foreign' : 'unknown';
+      // Judged nothing: a report carrying its record is never refused on a verdict it did not get.
+      return 'unknown';
     }
     if (verdict === 'foreign') {
       if (this.foreign.size >= MAX_VERDICTS) this.foreign.clear();
