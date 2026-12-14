@@ -11,25 +11,25 @@ plan_phases:
     status: complete
   - id: answer_and_record
     title: 'One answer: checks, keys, outcome, record'
-    status: in_progress
+    status: complete
   - id: check_and_say
     title: The 10-second check, its rules, and what is said
-    status: pending
+    status: in_progress
   - id: trial_and_docs
     title: The whole path on a trial Tower, and the documentation
     status: pending
-current_plan_phase: answer_and_record
+current_plan_phase: check_and_say
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T20:21:15.677Z'
-updated_at: '2026-12-14T22:28:22.607Z'
+updated_at: '2026-12-14T22:29:07.161Z'
 context_refreshes:
   - boundary: plan-phase:temporary_width
     offered_at: '2026-12-14T21:49:27.097Z'
@@ -37,3 +37,5 @@ context_refreshes:
   - boundary: plan-phase:answer_and_record
     offered_at: '2026-12-14T22:10:47.824Z'
     acknowledged_at: '2026-12-14T22:11:40.316Z'
+  - boundary: plan-phase:check_and_say
+    offered_at: '2026-12-14T22:29:06.893Z'
