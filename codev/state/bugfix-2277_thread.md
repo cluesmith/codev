@@ -175,3 +175,8 @@ checked: export-selection (seen on Windows only) and spec-823 (a closed page, no
   other full suites in the other slots and whatever else ran; default limits; none failed. The run with
   deliberate load is dropped. The browser scenario above is recorded as failed in 1 of 7, cause unknown, not
   fixed. Left before the gate: Windows, once #2307 is merged.
+- **Another sighting** (14 December, on other trees under load): one test each in `spec-1448-cleanup-verdict`,
+  `spec-1448-cleanup` and `check-pr-forge` passed the 20 s limit they hand to the code under test ('pr-search
+  timed out after 20s'). All three are covered: every stub they run comes from `pr-fixture`,
+  `worktree-fixture` or `stub-bin`, which use the committed script. That the new stub was what took the 20 s
+  is inferred. `CODEV_TEST_LOADED_MACHINE` does not change that limit.
