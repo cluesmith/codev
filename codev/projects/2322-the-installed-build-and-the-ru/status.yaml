@@ -1,7 +1,7 @@
 id: '2322'
 title: the-installed-build-and-the-ru
 protocol: air
-phase: implement
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-14T21:27:18.715Z'
-updated_at: '2026-12-14T21:27:18.954Z'
+updated_at: '2026-12-14T22:20:35.963Z'
