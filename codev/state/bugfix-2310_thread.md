@@ -49,3 +49,14 @@
   - `afx inbox show` says to close the panel first, and keeps "will not clear on its own" for everything else.
   - Noted in the PR: after a Tower restart, an adopted session with such a panel open can now get the one-row redraw
     request (at most twice) that `/rewind` already got. It is a resize, not a key.
+- Second round on the merged tree: both approve. Claude's one useful point taken: an ask that arrives with no words does not
+  stand before "no input box found", which says more.
+
+## Checks on the final tree
+
+- Full suite after merging main: 17,410 passed, none failed.
+- Contract check, one run on the real Claude Code 2.1.347 (haiku by `--model`, a scratch Tower): every item passes. It
+  opened and closed 11 real panels (/resume, /permissions, /mcp, /hooks, /help, /theme, /memory, /export, /tasks,
+  /workflows, /config) and the gate called each one `no-composer-marker`. No limit or account dialog came up. 2.1.347 is
+  now on the list of checked versions. `/agents` opens no menu on this version.
+- Run folders removed; nothing left running.
