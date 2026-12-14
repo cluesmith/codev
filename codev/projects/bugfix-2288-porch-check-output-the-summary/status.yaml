@@ -1,0 +1,24 @@
+id: bugfix-2288
+title: porch-check-output-the-summary
+protocol: bugfix
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-14T14:31:11.835Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2292
+    approved_at: '2026-12-14T14:33:51.015Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-14T13:18:57.339Z'
+updated_at: '2026-12-14T14:33:57.730Z'
+pr_history:
+  - phase: pr
+    pr_number: 2292
+    branch: builder/bugfix-2288
+    created_at: '2026-12-14T13:46:26.333Z'
+pr_ready_for_human: false

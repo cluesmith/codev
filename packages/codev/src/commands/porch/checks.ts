@@ -10,7 +10,7 @@ import type { Readable } from 'node:stream';
 import { promisify } from 'node:util';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { CheckResult, CheckDef } from './types.js';
+import type { CheckResult, CheckDef, CheckStream } from './types.js';
 import type { ArtifactResolver } from './artifacts.js';
 import { executeForgeCommand, getForgeCommand, loadForgeConfig } from '../../lib/forge.js';
 import { commandLaunch } from '../../lib/platform/command-launch.js';
@@ -29,7 +29,7 @@ const KILL_GRACE_MS = 5000;
 const RELAYED_SIGNALS: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 
 /**
- * Lines of a failed check's output printed at the terminal; the rest is in its log (#1853).
+ * Lines of each of a failed check's two streams printed at the terminal; the rest is in its log (#1853).
  * Enough for a test runner's failure block and summary, which come last.
  */
 export const OUTPUT_TAIL_LINES = 30;
@@ -74,21 +74,29 @@ export async function runCheck(
 
   return new Promise((resolve) => {
     let stdout = '';
-    // Both streams as one, as a terminal would have shown them: a test runner
-    // writes its warnings first and its failures last, across both (#1853).
-    // Each stream enters it a whole line at a time, so chunks from the two
-    // pipes never splice into each other mid-line.
+    // Both streams as one, in the order porch read them: a test runner writes
+    // its warnings first and its failures last, across both (#1853). That can
+    // differ from the order they were written in, since the two pipes are read
+    // separately (#2288). Each stream enters it a whole line at a time, so
+    // chunks from the two never splice into each other mid-line.
     let transcript = '';
-    const partialLine = { stdout: '', stderr: '' };
-    const record = (stream: keyof typeof partialLine, text: string) => {
-      const buffered = partialLine[stream] + text;
-      const end = buffered.lastIndexOf('\n') + 1;
-      transcript += buffered.slice(0, end);
-      partialLine[stream] = buffered.slice(end);
+    const transcriptStreams: CheckStream[] = [];
+    const partialLine: Record<CheckStream, string> = { stdout: '', stderr: '' };
+    const record = (stream: CheckStream, text: string) => {
+      const lines = (partialLine[stream] + text).split('\n');
+      partialLine[stream] = lines.pop()!;
+      for (const line of lines) {
+        transcript += `${line}\n`;
+        transcriptStreams.push(stream);
+      }
     };
     /** The transcript, with each stream's unterminated last line */
-    const fullTranscript = () =>
-      transcript + [partialLine.stdout, partialLine.stderr].filter(Boolean).map(line => `${line}\n`).join('');
+    const fullTranscript = () => {
+      for (const stream of ['stdout', 'stderr'] as const) {
+        if (partialLine[stream]) record(stream, '\n');
+      }
+      return { transcript, transcript_streams: transcriptStreams };
+    };
     let killed = false;
 
     // detached: the check leads its own process group, so a timeout can kill
@@ -151,14 +159,17 @@ export async function runCheck(
       if (isWindows()) windowsPass = setTimeout(() => killGroup('SIGKILL'), KILL_GRACE_MS);
     }, timeoutMs);
 
-    proc.stdout.on('data', (data) => {
-      const text = data.toString();
+    // Decoded by the stream, so a character split between two reads stays whole.
+    proc.stdout.setEncoding('utf8');
+    proc.stderr.setEncoding('utf8');
+
+    proc.stdout.on('data', (text: string) => {
       stdout += text;
       record('stdout', text);
     });
 
-    proc.stderr.on('data', (data) => {
-      record('stderr', data.toString());
+    proc.stderr.on('data', (text: string) => {
+      record('stderr', text);
     });
 
     proc.on('close', async (code, signal) => {
@@ -182,7 +193,7 @@ export async function runCheck(
           passed: false,
           output: stdout.trim(),
           error: `Timed out after ${timeoutMs / 1000}s (raise this check's timeout_ms if it needs longer)`,
-          transcript: fullTranscript(),
+          ...fullTranscript(),
           duration_ms: Date.now() - startTime,
         });
         return;
@@ -206,7 +217,7 @@ export async function runCheck(
           passed: false,
           output: stdout.trim(),
           error: code !== null ? `Exit code ${code}` : `Killed by ${signal}`,
-          transcript: fullTranscript(),
+          ...fullTranscript(),
           duration_ms: duration,
         });
       }
@@ -220,7 +231,7 @@ export async function runCheck(
         command,
         passed: false,
         error: err.message,
-        transcript: fullTranscript(),
+        ...fullTranscript(),
         duration_ms: Date.now() - startTime,
       });
     });
@@ -542,11 +553,32 @@ async function runPrExistsViaConcept(
 /**
  * The last `max` lines of `text`. A failing command's useful lines come last:
  * the first ones are tool and config warnings (#1853).
+ *
+ * With `streams`, the stream each line came from, it is the last `max` lines of
+ * each stream, left in place. Porch can read all of one pipe before any of the
+ * other, so the end of one stream can sit far above the end of the text (#2288).
  */
-function lastLines(text: string, max: number): string[] {
+function lastLines(text: string, max: number, streams: CheckStream[] = []): string[] {
   const lines = text.trimEnd().split('\n');
-  if (lines.length <= max) return lines;
-  return [`... (${lines.length - max} earlier lines)`, ...lines.slice(-max)];
+  const kept = new Map<CheckStream | undefined, number>();
+  const tail: string[] = [];
+  let omitted = 0;
+  const markOmitted = () => {
+    if (omitted > 0) tail.push(`... (${omitted} earlier lines)`);
+    omitted = 0;
+  };
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const count = kept.get(streams[i]) ?? 0;
+    if (count === max) {
+      omitted++;
+      continue;
+    }
+    markOmitted();
+    kept.set(streams[i], count + 1);
+    tail.push(lines[i]);
+  }
+  markOmitted();
+  return tail.reverse();
 }
 
 /**
@@ -566,7 +598,7 @@ export function formatCheckResults(results: CheckResult[]): string {
     if (result.passed) continue;
     const details = [
       ...(result.error ? lastLines(result.error, OUTPUT_TAIL_LINES) : []),
-      ...(result.transcript?.trim() ? lastLines(result.transcript, OUTPUT_TAIL_LINES) : []),
+      ...(result.transcript?.trim() ? lastLines(result.transcript, OUTPUT_TAIL_LINES, result.transcript_streams) : []),
     ];
     if (result.log_path) details.push(`Full output: ${result.log_path}`);
     if (result.log_error) details.push(`Full output could not be saved: ${result.log_error}`);
