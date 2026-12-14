@@ -13,11 +13,12 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn, ChildProcess } from 'node:child_process';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import net from 'node:net';
 import WebSocket from 'ws';
+import { socketTempRoot } from './helpers/socket-temp-root.js';
 import {
   towerWsProtocols,
   createIsolatedAgentFarmDir,
@@ -70,7 +71,7 @@ function newIsolatedAgentFarmDir(): string {
 }
 
 function newSocketDir(): string {
-  const dir = mkdtempSync('/tmp/codev-sock-');
+  const dir = mkdtempSync(join(socketTempRoot(), 'codev-sock-'));
   socketDirs.push(dir);
   return dir;
 }
