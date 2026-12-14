@@ -10,7 +10,7 @@ import { SessionScreen } from '../../terminal/session-screen.js';
 import { BOX_LOOK_MS, readBox, type BoxClock } from '../servers/conversation/input/composer.js';
 import { CLAUDE_PROFILE } from '../servers/gate-profiles.js';
 import { loadCapture } from '../servers/conversation/live/__tests__/harness.js';
-import { INTERRUPT_KEY_BYTES, delayedInterruptKey, writeInterrupt, type EnterSession, type InterruptKey } from '../servers/interrupt-enter.js';
+import { INTERRUPT_KEY_BYTES, writeDelayedInterruptKey, writeInterrupt, type EnterSession, type InterruptKey } from '../servers/interrupt-enter.js';
 import { INPUT_SETTLE_BEFORE_WRITE_MS } from '../servers/mailbox-delivery.js';
 
 const recorded = (file: string): string => readFileSync(join(import.meta.dirname, 'fixtures', file), 'utf8');
@@ -164,18 +164,29 @@ it('recorded: one Ctrl+C leaves the permission prompt up, and no input box comes
 });
 
 describe('the key of an interrupt whose message waits in the inbox (--delay)', () => {
-  it.each<[string, string, boolean, ReturnType<typeof delayedInterruptKey>]>([
-    ['the box', IDLE, false, { key: 'ctrl-c' }],
-    ['an open panel', PANEL, true, { saw: 'no-box' }],
-    ['a permission prompt', PROMPT, true, { key: 'esc' }],
-    ['a permission prompt not reported', PROMPT, false, { saw: 'no-box' }],
-  ])('%s', async (_what, bytes, reported, expected) => {
-    const { session } = await interrupting(bytes);
-    expect(delayedInterruptKey(session, CLAUDE_PROFILE, () => reported)).toEqual(expected);
+  /** The delayed key on a screen showing `bytes`: what it came to, and what was written. */
+  async function delayed(bytes: string, reported: boolean, profile: typeof CLAUDE_PROFILE | null = CLAUDE_PROFILE) {
+    const { session, writes } = await interrupting(bytes);
+    const keys: string[] = [];
+    writes.length = 0;
+    let now = T0 + 10_000;
+    const clock: BoxClock = { now: () => now, sleep: async ms => { now += ms; } };
+    const came = await writeDelayedInterruptKey(session, profile, { firstKey: key => { keys.push(key); return true; }, askReported: () => reported }, clock);
+    expect(writes).toEqual([]); // by `firstKey` alone
+    return { came, keys };
+  }
+
+  it.each<[string, string, boolean, InterruptKey[], object]>([
+    ['the box', IDLE, false, ['ctrl-c'], { key: 'ctrl-c', took: true }],
+    ['an open panel', PANEL, true, [], { saw: 'no-box' }],
+    ['a permission prompt', PROMPT, true, ['esc'], { key: 'esc', took: true }],
+    ['a permission prompt not reported', PROMPT, false, [], { saw: 'no-box' }],
+    ['a frame half drawn', `${IDLE}\x1b[?25l`, false, [], { saw: 'unread' }],
+  ])('%s', async (_what, bytes, reported, keys, came) => {
+    expect(await delayed(bytes, reported)).toMatchObject({ keys, came });
   });
 
   it('an app with no profile', async () => {
-    const { session } = await interrupting(IDLE);
-    expect(delayedInterruptKey(session, null, () => true)).toEqual({ saw: 'no-profile' });
+    expect(await delayed(IDLE, true, null)).toEqual({ keys: [], came: { saw: 'no-profile' } });
   });
 });

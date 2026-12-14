@@ -137,21 +137,44 @@ function interruptKeyNow(session: EnterSession, profile: GateProfile, askReporte
   return saw === null ? { key: 'ctrl-c' } : { saw };
 }
 
+export interface InterruptKeyWrite {
+  /** Writes the first key: false when the terminal did not take it. */
+  firstKey: (key: InterruptKey) => boolean;
+  askReported: AskReported;
+}
+
 /**
- * The key of an interrupt whose message waits in the inbox (`afx send --interrupt --delay`), or why there is
- * none: it would leave that message unwritten for sure, Tower having no profile for the app or seeing a
- * screen with no input box. Write it in the same synchronous step. A screen only a person answers is the
- * caller's check (`lockedScreen`), which it makes first.
+ * Look for a screen an interrupt has a key for, and write that key in the same synchronous step; with the
+ * input count right after it, which the look for the message starts from. Nothing is written otherwise.
  */
-export function delayedInterruptKey(
+async function writeFirstKey(
+  session: EnterSession,
+  profile: GateProfile,
+  { firstKey, askReported }: InterruptKeyWrite,
+  clock: BoxClock,
+): Promise<{ key: InterruptKey; took: boolean; inputSince: number } | { saw: NoInputBox }> {
+  let key: InterruptKey = 'ctrl-c';
+  const look = await onceClear(() => {
+    const now = interruptKeyNow(session, profile, askReported);
+    if ('saw' in now) return now.saw;
+    key = now.key;
+    return null;
+  }, () => ({ key, took: firstKey(key), inputSince: session.inputSeq }), clock);
+  return look.clear ? look.value : { saw: look.saw };
+}
+
+/**
+ * Write the key alone of an interrupt whose message waits in the inbox (`afx send --interrupt --delay`),
+ * by the same look; or say why none was: it would leave that message unwritten, Tower having no profile for
+ * the app or seeing no input box and no reported ask. Run it inside one hold of the terminal's submit lock.
+ */
+export async function writeDelayedInterruptKey(
   session: EnterSession,
   profile: GateProfile | null,
-  askReported: AskReported,
-): { key: InterruptKey } | { saw: 'no-profile' | 'no-box' } {
-  if (profile === null) return { saw: 'no-profile' };
-  const now = interruptKeyNow(session, profile, askReported);
-  if ('key' in now) return now;
-  return now.saw === 'no-box' ? { saw: now.saw } : { key: 'ctrl-c' };
+  how: InterruptKeyWrite,
+  clock: BoxClock = realBoxClock,
+): Promise<{ key: InterruptKey; took: boolean } | { saw: NoInputBox }> {
+  return profile === null ? { saw: 'no-profile' } : writeFirstKey(session, profile, how, clock);
 }
 
 /**
@@ -167,10 +190,7 @@ export type InterruptOutcome =
   | { status: 'refused'; saw: NoInputBox }
   | { status: 'held'; key: InterruptKey; saw: NotWritten };
 
-export interface InterruptWrite {
-  /** Writes the first key: false when the terminal did not take it. */
-  firstKey: (key: InterruptKey) => boolean;
-  askReported: AskReported;
+export interface InterruptWrite extends InterruptKeyWrite {
   message: string;
   noEnter: boolean;
   /** The sender's choice, for an app with no profile only: write without looking. */
@@ -214,16 +234,11 @@ export async function writeInterrupt(
     if (!firstKey(key)) return { status: 'held', key, saw: 'no-key' };
     doneIn = writeMessage(UNSEEN_MESSAGE_DELAY_MS);
   } else {
-    const chosen = (): NoInputBox | null => {
-      const now = interruptKeyNow(session, profile, askReported);
-      if ('saw' in now) return now.saw;
-      key = now.key;
-      return null;
-    };
-    const before = await onceClear(chosen, () => ({ took: firstKey(key), inputSince: session.inputSeq }), clock);
-    if (!before.clear) return { status: 'refused', saw: before.saw };
-    if (!before.value.took) return { status: 'held', key, saw: 'no-key' };
-    const noBox = stopperAfterKey(session, profile, before.value.inputSince, clock);
+    const first = await writeFirstKey(session, profile, { firstKey, askReported }, clock);
+    if ('saw' in first) return { status: 'refused', saw: first.saw };
+    key = first.key;
+    if (!first.took) return { status: 'held', key, saw: 'no-key' };
+    const noBox = stopperAfterKey(session, profile, first.inputSince, clock);
     const inTheWay = (): NoInputBox | null => noBox() ?? (key === 'esc' && claudeBoxHoldsText(session, clock.now()) ? 'draft' : null);
     const after = await onceClear(inTheWay, () => writeMessage(0), clock);
     if (!after.clear) return { status: 'held', key, saw: after.saw };
@@ -244,7 +259,7 @@ export function interruptRefusedNote(agent: string, saw: 'no-box' | 'no-profile'
   }
   return (
     `Not sent, not even the Ctrl+C: Tower sees no input box on '${agent}''s screen. A panel or menu is probably open there ` +
-    '(or the app has ended), and the message and its Enter would go into that. Look at its terminal (the Tower dashboard, ' +
+    '(or the app has ended, or draws its input box in a way Tower does not know), and the message and its Enter would go into that. Look at its terminal (the Tower dashboard, ' +
     "or 'afx attach'). Sent without --interrupt, the message waits and is delivered once the input box is back. " +
     '--force does not override this.'
   );

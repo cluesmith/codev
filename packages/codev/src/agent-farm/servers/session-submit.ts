@@ -225,10 +225,10 @@ export interface SubmitOptions {
   onCeilingExpired?: (waitedMs: number) => void;
   /**
    * Consulted immediately after the write callback returns, on the DEGRADED path only:
-   * did the write actually put bytes on the terminal? Defaults to yes.
+   * did the write actually put bytes on the terminal? Defaults to yes. Not consulted for a write
+   * that returns a promise, which says so itself (`bytesGo`).
    *
-   * The delayed `^C` re-checks `isStillLive()` and `writable` INSIDE the lock and can
-   * legitimately write nothing. Counting that as a bypass would make a concurrent delivery
+   * A write that looks at the screen INSIDE the lock can legitimately write nothing. Counting that as a bypass would make a concurrent delivery
    * report `preempted` and re-deliver — a duplicate charged for a race that never happened.
    * {@link unserializedWriteCount} answers "did bytes bypass the lock while I held it?", so
    * only bytes may bump it.

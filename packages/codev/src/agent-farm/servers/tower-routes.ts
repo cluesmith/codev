@@ -158,10 +158,10 @@ import { writeEscapeToSession } from './message-write.js';
 import { makeDeliveryPorts, getMailboxDrainer, resolveProfileForSession, agentKindOf, noInputBoxFor, predatesOutputFixFor, withHeldFacts } from './mailbox-wiring.js';
 import {
   INTERRUPT_KEY_BYTES,
-  delayedInterruptKey,
   enterAfterEscape,
   interruptRefusedNote,
   notWrittenNote,
+  writeDelayedInterruptKey,
   writeInterrupt,
   type InterruptKey,
   type InterruptOutcome,
@@ -3155,7 +3155,7 @@ function handleDelayedSend(
         // unread screen gets no ^C.
         void Promise.resolve(getTerminalManager().getSession(terminalId)?.gateScreen?.read()).then(() => submitToSession(
           terminalId,
-          () => {
+          async (bytesGo) => {
             // Re-check EVERYTHING inside the lock: the queued submission can acquire the lock only
             // AFTER a shutdown or a session teardown/respawn that landed while it waited behind an
             // in-flight write. Re-fetch the session and re-check live + writable here; bail with no
@@ -3173,15 +3173,20 @@ function handleDelayedSend(
             }
             // Issue #2300: nor where the body could not follow it: a ^C alone only stops the work. At a
             // permission prompt or a question, which a ^C does not decline, the key is Esc.
-            const first = delayedInterruptKey(live, resolveProfileForSession(live, liveAgent), () => askReported(terminalId));
-            if ('saw' in first) {
-              atScreen = first.saw;
-              return 0;
-            }
-            live.write(INTERRUPT_KEY_BYTES[first.key]); // that key only — end the turn; body follows via the gate
-            fired = first.key;
-            // Spec 2141 R7.5 (#2128): Claude Code reports no hook for the turn this ends.
-            interruptWritten(terminalId);
+            const first = await writeDelayedInterruptKey(live, resolveProfileForSession(live, liveAgent), {
+              firstKey: (key) => {
+                // It looks for up to a second, so once more right before the write.
+                if (!isStillLive() || !live.writable) return false;
+                if (!live.write(INTERRUPT_KEY_BYTES[key])) return false; // that key only — end the turn; body follows via the gate
+                bytesGo(); // only now: a key that never went raced no delivery
+                fired = key;
+                // Spec 2141 R7.5 (#2128): Claude Code reports no hook for the turn this ends.
+                interruptWritten(terminalId);
+                return true;
+              },
+              askReported: () => askReported(terminalId),
+            });
+            if ('saw' in first) atScreen = first.saw;
             return 0; // no body, no Enter on this path
           },
           undefined,
@@ -3191,10 +3196,6 @@ function handleDelayedSend(
           {
             waitCeilingMs: OPERATOR_SUBMIT_WAIT_CEILING_MS,
             onCeilingExpired: (waitedMs) => logCeilingExpired(ctx, 'delayed interrupt ^C', toAgent, terminalId, waitedMs),
-            // This is the one operator path whose write can be a NO-OP (the liveness re-check
-            // above). A degraded no-op raced nobody, so it must not bump the bypass counter —
-            // that would make a concurrent delivery hold and re-deliver for nothing.
-            wroteBytes: () => fired !== null,
           },
         ))
           .then(() =>

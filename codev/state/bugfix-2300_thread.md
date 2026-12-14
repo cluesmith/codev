@@ -68,3 +68,7 @@
   after the prompt was drawn. Without it the screen counts as a panel and nothing is sent.
 - **Esc leaves a draft in the box, Ctrl+C does not.** So after an Esc the message goes only onto an empty box;
   otherwise its Enter would send somebody's draft with it. The message then waits, and the command says why.
+- **Second round of reviews.** Claude: approve; Codex: request changes, for the checks still to run, nothing in the
+  code. Taken from Claude's comments: a delayed `--interrupt` looked once and still sent its Ctrl+C when that look
+  could not read the screen, the one exception to the rule here; it now takes the same look as the immediate one. An
+  existing test had been passing on that gap (its screen double carried no input time) and now expects no key.
