@@ -1,7 +1,7 @@
 id: '2282'
 title: machine-manager-role-a-manager
 protocol: air
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-14T07:00:00.932Z'
-updated_at: '2026-12-14T09:07:22.816Z'
+updated_at: '2026-12-14T09:07:31.991Z'
 pr_ready_for_human: false
 pr_history:
   - phase: pr
