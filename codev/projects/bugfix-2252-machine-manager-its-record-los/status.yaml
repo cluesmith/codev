@@ -1,7 +1,7 @@
 id: bugfix-2252
 title: machine-manager-its-record-los
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-13T19:56:24.289Z'
-updated_at: '2026-12-14T00:16:46.867Z'
+updated_at: '2026-12-14T00:16:49.843Z'
 pr_history:
   - phase: pr
     pr_number: 2254
