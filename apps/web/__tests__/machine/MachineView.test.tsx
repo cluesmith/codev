@@ -221,21 +221,21 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
   it('tells the page what the Decisions and Workspaces labels carry, and drops each on a live update', () => {
     const reads = machineReads();
     const { host } = renderView(reads);
-    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '1', workspaces: '1 asking' });
+    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '1', responding: null, workspaces: '1 asking' });
     act(() => {
       reads.set({
         agents: { data: agentsReport([workspace('alpha'), workspace('beta')]), readAt: NOW, failure: null },
         decisions: { data: decisionsReport([decisionsWorkspace('alpha', [])]), readAt: NOW, failure: null },
       });
     });
-    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: null, workspaces: null });
+    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: null, responding: null, workspaces: null });
     const calls = host.showTabCounts.mock.calls.length;
     // A read that changes neither count tells the page nothing.
     act(() => { reads.set({ agents: { data: agentsReport([workspace('alpha'), workspace('beta')]), readAt: NOW, failure: null } }); });
     expect(host.showTabCounts).toHaveBeenCalledTimes(calls);
   });
 
-  it('counts the requests waiting on the owner in the Attention label, the Overview and the tree chips; not those with main (Spec 2269)', () => {
+  it('counts the requests waiting on the owner in the Attention label, the Overview and the tree chips; those main is answering beside them (Spec 2269, Issue #2295)', () => {
     const reads = fakeReads({
       agents: { data: agentsReport([workspace('alpha'), workspace('beta')]), readAt: NOW, failure: null },
       decisions: {
@@ -248,12 +248,30 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
       },
     });
     const { host, overview, panels } = renderView(reads);
-    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '2', workspaces: null });
-    expect(within(overview).getByRole('link', { name: 'Attention · 2 waiting' })).toBeInTheDocument();
+    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '2', responding: '1 responding', workspaces: null });
+    expect(within(overview).getByRole('link', { name: 'Attention · 2 waiting · 1 responding' })).toBeInTheDocument();
     // The tree's chips, as the Overview's table shows them beside each workspace's name.
     const table = within(overview).getByRole('table', { name: 'Workspaces' });
-    expect(within(table).getAllByRole('row').slice(1, 3).map((row) => row.querySelector('th, td')?.textContent)).toEqual(['alpha1 waiting on you', 'beta1 waiting on you']);
-    expect(panels.workspaces).toHaveTextContent(/alpha1 architect · no builders1 waiting on you.*beta1 architect · no builders1 waiting on you/);
+    expect(within(table).getAllByRole('row').slice(1, 3).map((row) => row.querySelector('th, td')?.textContent)).toEqual(['alpha1 waiting on you1 responding', 'beta1 waiting on you']);
+    expect(panels.workspaces).toHaveTextContent(/alpha1 architect · no builders1 waiting on you1 responding.*beta1 architect · no builders1 waiting on you/);
+  });
+
+  it('an answer moves a request from responding to waiting, in the label, the heading and the chip, on the read that brings it (Issue #2295)', () => {
+    const withRequest = (answered: boolean) => ({
+      data: decisionsReport([decisionsWorkspace('alpha', [item('main-1')], { requests: requestsOf('alpha', [request('request.0000000a', 'Go.', HOUR, answered)]) })]),
+      readAt: NOW,
+      failure: null,
+    });
+    const reads = fakeReads({ agents: { data: agentsReport([workspace('alpha')]), readAt: NOW, failure: null }, decisions: withRequest(false) });
+    const { host, overview, panels } = renderView(reads);
+    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '1', responding: '1 responding', workspaces: null });
+    expect(within(overview).getByRole('link', { name: 'Attention · 1 waiting · 1 responding' })).toBeInTheDocument();
+    expect(panels.workspaces).toHaveTextContent(/1 waiting on you1 responding/);
+    act(() => { reads.set({ decisions: withRequest(true) }); });
+    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '2', responding: null, workspaces: null });
+    expect(within(overview).getByRole('link', { name: 'Attention · 2 waiting' })).toBeInTheDocument();
+    expect(panels.workspaces).toHaveTextContent(/2 waiting on you/);
+    expect(panels.workspaces).not.toHaveTextContent('responding');
   });
 
   it('a heading switches to its tab; nothing on Overview rules, starts, expands or filters', () => {
@@ -541,6 +559,22 @@ describe('#2250: off Overview and Attention, the Attention label and the chips f
       expect(chip(panels)).toBe('3 waiting on you');
     });
   }
+
+  it('the requests being answered follow /api/machine too, for a workspace with no decisions file included (Issue #2295)', () => {
+    const { host, input, panels } = leaveOverview({ tab: 'workspaces' });
+    const withRequests = (waiting: number, responding: number, at: number): MachineViewInput['reading'] => {
+      const read = reading({ alpha: 0 }, at)!;
+      Object.assign(read.machine.workspaces[0], { decisionsFile: false, openDecisions: null, openRequests: { waiting, responding } });
+      return read;
+    };
+    act(() => { input.update({ reading: withRequests(0, 1, NOW) }); });
+    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: null, responding: '1 responding', workspaces: null });
+    expect(within(panels.workspaces).getByText('1 responding')).toBeInTheDocument();
+    expect(chip(panels)).toBeNull();
+    act(() => { input.update({ reading: withRequests(1, 0, NOW + 1000) }); });
+    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '1', responding: null, workspaces: null });
+    expect(chip(panels)).toBe('1 waiting on you');
+  });
 
   it('back on Overview, the label keeps /api/machine\'s count until the decisions read answers, then takes the read\'s', () => {
     const { host, input, reads } = leaveOverview({ tab: 'workspaces' });

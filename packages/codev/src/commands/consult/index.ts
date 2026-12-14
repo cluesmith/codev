@@ -10,7 +10,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { spawn, execSync, execFileSync, type ChildProcess } from 'node:child_process';
-import { tmpdir, homedir } from 'node:os';
+import { homedir } from 'node:os';
 import { createRequire } from 'node:module';
 import chalk from 'chalk';
 import * as yaml from 'js-yaml';
@@ -30,6 +30,7 @@ import { getResolver, GitRefResolver, type ArtifactResolver } from '../porch/art
 import { LANE_SKIPPED_FIELD } from '../porch/verdict.js';
 import { reviewRoundNumber } from '../porch/review-round.js';
 import { MetricsDB } from './metrics.js';
+import { consultSandboxDir, holdSignals, reviewing, stopChild, terminateChild } from './run-lifetime.js';
 import {
   buildCodexReviewConfig,
   codexSandboxReadByHand,
@@ -55,7 +56,7 @@ import {
 import { windowsZeroCommandsMessage } from './windows/codex-sandbox.js';
 import { extractUsage, extractReviewText, type ClaudeResultLike, type UsageData } from './usage-extractor.js';
 import { executeForgeCommandDetailed } from '../../lib/forge.js';
-import { preflightAgyAuth, recordAgyAuthState, type AgyAuthPreflight, type AgyAuthState } from './agy-auth-cache.js';
+import { preflightAgyAuth, recordAgyAuthState, type AgyAuthPreflight } from './agy-auth-cache.js';
 import { readDotenvFile } from '../../lib/dotenv.js';
 import {
   CLAUDE_BIN_ENV,
@@ -818,7 +819,16 @@ export async function runCodexConsultation(
 
   // Write role to temp file — SDK requires file path for instructions
   const tempFile = path.join(consultSandboxDir(), `codev-role-${Date.now()}.md`);
-  fs.writeFileSync(tempFile, role);
+  fs.writeFileSync(tempFile, role, { mode: 0o600 });
+
+  // The SDK keeps the codex process to itself: aborting the turn stops it, and the event stream
+  // below ends once it is gone.
+  const abort = new AbortController();
+  let codexGone: (() => void) | undefined;
+  const doneReviewing = reviewing('CODEX', (gone) => {
+    codexGone = gone;
+    abort.abort();
+  });
 
   let binary: CodexBinary | undefined;
   let threadStarted = false;
@@ -850,7 +860,7 @@ export async function runCodexConsultation(
     });
 
     threadStarted = true;
-    const { events } = await thread.runStreamed(queryText);
+    const { events } = await thread.runStreamed(queryText, { signal: abort.signal });
 
     for await (const event of events) {
       if (event.type === 'item.completed') {
@@ -904,6 +914,8 @@ export async function runCodexConsultation(
     // A thread that never started cannot have rejected the model, so there is nothing to annotate.
     throw binary && threadStarted ? annotateModelError(err, 'codex', choice, binary.description) : err;
   } finally {
+    codexGone?.();
+    doneReviewing();
     // Clean up temp file
     if (fs.existsSync(tempFile)) fs.unlinkSync(tempFile);
 
@@ -968,9 +980,6 @@ export function resolveClaudeReviewCaps(workspaceRoot: string): ClaudeReviewCaps
 
 /** The stderr tail a failure message quotes, bounded like `AGY_FAILURE_TAIL_MAX_CHARS`. */
 const CLAUDE_STDERR_TAIL_MAX_CHARS = 2000;
-
-/** How long a `claude` child gets to exit after SIGTERM before it is sent SIGKILL. */
-const CLAUDE_KILL_GRACE_MS = 5000;
 
 /**
  * Appended to the claude lane's system prompt, after the role. `consultant.md` and the review
@@ -1173,15 +1182,6 @@ interface ClaudeReviewRun {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** SIGTERM now, SIGKILL if the child is still alive after `CLAUDE_KILL_GRACE_MS`. */
-function terminateChild(child: ChildProcess): void {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  child.kill('SIGTERM');
-  const escalate = setTimeout(() => child.kill('SIGKILL'), CLAUDE_KILL_GRACE_MS);
-  escalate.unref();
-  child.once('exit', () => clearTimeout(escalate));
 }
 
 /**
@@ -1439,8 +1439,8 @@ function classifyClaudeRun(
  * on success, is written verbatim to `outputPath`.
  *
  * Any failure (preflight or review) throws, writes no output, removes a stale one and records a
- * metrics row with exit code 1. SIGINT/SIGTERM mid-review terminates the child, removes the temp
- * file and any stale output, and exits 130/143 without a metrics row, as the other lanes do.
+ * metrics row with exit code 1. A signal mid-review terminates the child, removes any stale output
+ * and exits without a metrics row, as the other lanes do (see run-lifetime.ts).
  * `process.env` is never modified: the child gets its own env from the preflight.
  */
 export async function runClaudeConsultation(
@@ -1485,24 +1485,10 @@ export async function runClaudeConsultation(
     systemPromptFile = undefined;
   };
 
-  let interrupted = false;
-  const onSignal = (signal: NodeJS.Signals) => {
-    const exit = () => {
-      removeSystemPromptFile();
-      discardStaleOutput(outputPath);
-      process.exit(signal === 'SIGINT' ? 130 : 143);
-    };
-    if (interrupted || !child || child.exitCode !== null || child.signalCode !== null) {
-      exit();
-      return;
-    }
-    interrupted = true;
-    console.error(`\n[CLAUDE] ${signal} received: stopping the review`);
-    child.once('exit', exit);
-    terminateChild(child);
-  };
-  process.on('SIGINT', onSignal);
-  process.on('SIGTERM', onSignal);
+  const doneReviewing = reviewing('CLAUDE', (gone) => {
+    discardStaleOutput(outputPath);
+    stopChild(child, gone);
+  });
 
   try {
     try {
@@ -1568,8 +1554,7 @@ export async function runClaudeConsultation(
     // Only a binary that passed its preflight can have rejected the model.
     throw preflight ? annotateModelError(err, 'claude', choice, preflight.binaryLine) : err;
   } finally {
-    process.off('SIGINT', onSignal);
-    process.off('SIGTERM', onSignal);
+    doneReviewing();
     removeSystemPromptFile();
     removeClaudeTmpDir();
 
@@ -1619,11 +1604,12 @@ const AGY_MARKER_SCAN_LIMIT = 8192;
 // message, so it is capped rather than accumulated.
 const AGY_FAILURE_TAIL_MAX_CHARS = 2000;
 /**
- * How long a prober waits, marker-free, before publishing `auth` to the shared
- * cache (#1077). The OAuth banner is the very first thing an unauthenticated agy
- * emits, so silence this far in is good evidence we are signed in — and it lets
- * the processes waiting on our verdict get moving instead of stalling behind a
- * review that may run for minutes.
+ * How long a prober waits, marker-free, before it lets the next waiting process
+ * start its own agy (#1077) instead of stalling it behind a review that may run
+ * for minutes. The OAuth banner is the very first thing an unauthenticated agy
+ * emits, so silence this far in suggests we are signed in. It is not recorded as
+ * a verdict: a slow agy is silent too, and a recorded guess let every waiting
+ * process start at once, each with its own browser tab (#2309).
  */
 const AGY_AUTH_GRACE_MS = 3000;
 // An older agy's print-timeout message: on an agentic task that outruns --print-timeout,
@@ -1697,25 +1683,6 @@ function agySkipContent(reason: string, detail: AgySkipDetail = {}): string {
     lines.push(...tail.split('\n').map((l) => `> ${l}`));
   }
   return lines.join('\n');
-}
-
-/**
- * Per-process sandbox temp dir for consult artifacts: the PR diff written by
- * buildPRQuery, the large-prompt files, and codex's role file. A name in the shared
- * temp dir would collide between reviews started in the same millisecond (#2304).
- *
- * Created once per CLI invocation (each `consult` run is its own process), so the
- * sandboxed `agy` reviewer can be granted exactly this directory via `--add-dir`
- * instead of the entire OS temp dir — keeping the grant scoped to the artifacts
- * this flow creates. `mkdtempSync` yields a private, user-owned dir; callers still
- * write with mode 0o600 / flag 'wx' to defeat symlink/clobber races.
- */
-let _consultSandboxDir: string | null = null;
-function consultSandboxDir(): string {
-  if (!_consultSandboxDir) {
-    _consultSandboxDir = fs.mkdtempSync(path.join(tmpdir(), 'codev-consult-'));
-  }
-  return _consultSandboxDir;
 }
 
 function writeConsultOutput(outputPath: string | undefined, content: string): void {
@@ -1802,6 +1769,10 @@ function runAgyOnce(
       cwd: workspaceRoot,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    // Until agy has exited, not until the lane has settled: after a timeout it is still stopping.
+    const doneReviewing = reviewing('GEMINI', (gone) => stopChild(proc, gone));
+    proc.on('close', doneReviewing);
+    proc.on('error', doneReviewing);
 
     const outChunks: Buffer[] = [];
     let scanBuf = '';
@@ -1813,16 +1784,10 @@ function runAgyOnce(
 
     // When we hold the probe lock, other consult processes are polling the cache
     // for our verdict — publish it as soon as it is knowable, and always release
-    // the lock, whatever this run turns into. Both are idempotent, so a retry's
-    // second attempt publishes nothing.
+    // the lock, whatever this run turns into.
     const graceTimer = preflight.isProber
-      ? setTimeout(() => preflight.publish('auth'), AGY_AUTH_GRACE_MS)
+      ? setTimeout(() => preflight.release(), AGY_AUTH_GRACE_MS)
       : null;
-    const publishAuth = (state?: AgyAuthState) => {
-      if (graceTimer) clearTimeout(graceTimer);
-      if (state) preflight.publish(state);
-      else preflight.release();
-    };
 
     const settle = (attempt: AgyAttempt, kill = false) => {
       if (settled) return;
@@ -1831,12 +1796,12 @@ function runAgyOnce(
       if (kill) {
         try { proc.kill('SIGTERM'); } catch { /* already gone */ }
       }
+      if (graceTimer) clearTimeout(graceTimer);
       // A real review is conclusive proof agy is signed in. Any other ending tells us nothing
       // about auth — release without a verdict and let the next call re-probe. (The OAuth-marker
-      // path has already published `unauth`, so this is a no-op there. So is a retry's review:
-      // the first attempt's release closed the probe, which is fail-open and harmless.)
-      if (attempt.kind === 'review') publishAuth('auth');
-      else publishAuth();
+      // path has already recorded `unauth`.)
+      if (attempt.kind === 'review') preflight.publish('auth');
+      else preflight.release();
       resolve(attempt);
     };
 
@@ -1853,18 +1818,11 @@ function runAgyOnce(
         scanBuf += buf.toString('utf-8');
         if (AGY_OAUTH_MARKERS.some((m) => scanBuf.includes(m))) {
           // The one place we have positive proof of being signed out, so it is
-          // written unconditionally rather than through the once-only publish:
-          //   - If our own grace timer already guessed `auth` (agy took longer
-          //     than AGY_AUTH_GRACE_MS to emit its banner), that guess would
-          //     otherwise stand for the full auth TTL and every burst in that
-          //     window would spawn tabs again.
-          //   - A non-prober that failed open and spawned holds real evidence
-          //     too; discarding it would leave a misfired guess uncorrected
-          //     until the TTL lapsed, instead of on the very next spawn.
-          // recordAgyAuthState carries its own disabled-guard, so this is safe
-          // on every path.
+          // written directly rather than through publish, which does nothing for
+          // a non-prober: one that failed open and spawned, or that went by a
+          // cached `auth`, holds real evidence too. recordAgyAuthState carries
+          // its own disabled-guard, so this is safe on every path.
           recordAgyAuthState('unauth', bin);
-          publishAuth('unauth');
           settle({ kind: 'unauth' }, true);
         }
       }
@@ -1989,6 +1947,8 @@ async function runAgyConsultation(
       attempt = await runAgyOnce(bin, args, workspaceRoot, preflight, limitMs);
     }
   } finally {
+    // A spawn that throws never settles its run, which is what lets go of the lock otherwise.
+    preflight.release();
     if (tempFile && fs.existsSync(tempFile)) {
       try { fs.unlinkSync(tempFile); } catch { /* best-effort */ }
     }
@@ -2236,7 +2196,7 @@ async function dispatchConsultation(
     // an instruction that points Hermes at that file.
     if (hermesPrompt.length > CLI_PROMPT_INLINE_MAX_CHARS) {
       tempFile = path.join(consultSandboxDir(), `codev-consult-prompt-${Date.now()}.md`);
-      fs.writeFileSync(tempFile, hermesPrompt);
+      fs.writeFileSync(tempFile, hermesPrompt, { mode: 0o600 });
       const instruction = [
         `Read the full consultation prompt from this file: ${tempFile}`,
         'You have file access. Read files directly from disk to review code.',
@@ -2258,6 +2218,9 @@ async function dispatchConsultation(
       cwd: workspaceRoot,
       stdio: ['ignore', 'pipe', 'inherit'],
     });
+    const doneReviewing = reviewing(model.toUpperCase(), (gone) => stopChild(proc, gone));
+    proc.on('close', doneReviewing);
+    proc.on('error', doneReviewing);
 
     const chunks: Buffer[] = [];
 
@@ -2636,8 +2599,8 @@ function computeLocalPRDiff(
  * (#684); it also bloats prompts for Claude/Codex. This mirrors the pattern
  * used by buildImplQuery.
  *
- * The temp file is left in place for the model to read during consultation.
- * OS /tmp rotation handles cleanup.
+ * The file stays for as long as the model may read it and goes with this process's folder, when
+ * the process ends (see run-lifetime.ts). It is the whole PR: it must not outlive the review.
  *
  * When `localDiff` is provided (the base-override path, #1113), its diff and
  * changed-file list are used and the forge's `pr-diff` is not run: the host's
@@ -3251,6 +3214,16 @@ async function resolveArchitectQuery(workspaceRoot: string, type: string, option
  * Main consult entry point
  */
 export async function consult(options: ConsultOptions): Promise<void> {
+  // From before a PR's diff is written until the review is over (see run-lifetime.ts).
+  const release = holdSignals();
+  try {
+    await consultOnce(options);
+  } finally {
+    release();
+  }
+}
+
+async function consultOnce(options: ConsultOptions): Promise<void> {
   const hasPrompt = !!options.prompt || !!options.promptFile;
   const hasType = !!options.type;
 

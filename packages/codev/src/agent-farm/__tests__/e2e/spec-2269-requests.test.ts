@@ -11,7 +11,10 @@
  *   - the same from the workspace's own Attention tab, where the form has no selector;
  *   - `main` offline: the request is held and its thread says so; `main` starts again and gets it;
  *     Done while `main` still owes an answer sends it the DONE line;
- *   - a workspace with no decisions file: offered by the selector, its request shown on the Tower page.
+ *   - a workspace with no decisions file: offered by the selector, its request shown on the Tower page;
+ *   - Issue #2295: a sent request is counted as responding and not as waiting, on every surface that
+ *     counts, and its answer moves it to waiting with no page loaded again; so does its message being
+ *     dismissed, until the owner asks again.
  *
  * Isolation, as in `decisions-tab.test.ts`: it runs only through `playwright.decisions.config.ts`, which
  * refuses port 4100 and demands a state dir and a shellper socket dir of its own; every workspace is
@@ -31,7 +34,7 @@
 
 import { test, expect } from './tower-auth.js';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
-import type { DecisionRequest, DecisionRequests } from '@cluesmith/codev-types';
+import type { DecisionRequest, DecisionRequests, HeldMessage, MachineStatus, OverviewData } from '@cluesmith/codev-types';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
@@ -246,6 +249,14 @@ async function sendFromTowerPage(page: Page, ws: Workspace, text: string, shot?:
   await expect(box).toHaveValue('', { timeout: 10_000 });
 }
 
+/** The Tower page's Attention list with every row closed, from its top, so a screenshot shows the counts and the rows. */
+async function closeRows(page: Page): Promise<void> {
+  const panel = page.locator('#machine-tab-panel-decisions');
+  const opened = panel.locator('.codev-machine-chevron[aria-expanded="true"]');
+  while (await opened.count() > 0) await opened.first().click();
+  await panel.evaluate((element) => { element.scrollTop = 0; });
+}
+
 /** On the Tower page: the row of `ws`'s request titled `title`. */
 function requestRow(page: Page, ws: Workspace, title: string): Locator {
   return page.locator('#machine-tab-panel-decisions li.codev-machine-request')
@@ -275,9 +286,9 @@ async function reply(card: Locator, text: string): Promise<void> {
   await expect(box).toHaveValue('');
 }
 
-/** A question the stand-in got and has not answered shows the pending word, read as waiting for main. */
+/** A question the stand-in got and has not answered shows the pending word, and that main is responding (Issue #2295). */
 async function expectDelivered(entry: Locator): Promise<void> {
-  await expect(entry).toContainText("Waiting for main's answer", { timeout: 30_000 });
+  await expect(entry).toContainText('main is responding', { timeout: 30_000 });
   await expect(entry.locator('.decisions-pending')).toBeVisible();
 }
 
@@ -361,7 +372,7 @@ test.describe('Spec 2269: requests to a workspace\'s main', () => {
         await expect(box).toHaveValue('', { timeout: 10_000 });
 
         const id = await requestIdOf(request, ws, text);
-        const card = page.getByRole('group', { name: 'Requests' }).getByRole('article', { name: text, exact: true });
+        const card = page.getByRole('group', { name: /^(Requests|Responding)$/ }).getByRole('article', { name: text, exact: true });
         await expect(card).toBeVisible({ timeout: 10_000 });
         await expectReceived(`REQUEST ${id} #1 from the owner`);
         await expectDelivered(threadEntries(card).nth(0));
@@ -404,7 +415,7 @@ test.describe('Spec 2269: requests to a workspace\'s main', () => {
         await expect(box).toHaveValue('', { timeout: 10_000 });
 
         const id = await requestIdOf(request, ws, text);
-        const card = page.getByRole('group', { name: 'Requests' }).getByRole('article', { name: text, exact: true });
+        const card = page.getByRole('group', { name: /^(Requests|Responding)$/ }).getByRole('article', { name: text, exact: true });
         await expect(threadEntries(card).nth(0)).toContainText(/Not yet with main: /, { timeout: 15_000 });
         expect(receivedByMain().some((line) => line.includes(`REQUEST ${id}`))).toBe(false);
         expect(await scrollsSideways(page)).toBe(false);
@@ -462,4 +473,175 @@ test.describe('Spec 2269: requests to a workspace\'s main', () => {
       });
     });
   }
+
+  for (const [width, viewport] of WIDTHS) {
+    test(`on ${width}: a sent request counts as responding, never as waiting, until its answer moves it there, with no reload (Issue #2295)`, async ({ page, context, request }) => {
+      await page.setViewportSize(viewport);
+      const dashboard = await context.newPage();
+      await dashboard.setViewportSize(viewport);
+      await withMain(request, { decisionsFile: true, listed: true }, async (ws) => {
+        const text = `List the open release blockers (${viewport.width})`;
+        await openTowerAttention(page);
+        await openWorkspaceAttention(dashboard, ws);
+        for (const open of [page, dashboard]) await open.evaluate(() => { document.documentElement.dataset.loadedOnce = 'yes'; });
+
+        const label = page.locator('#machine-tab-decisions');
+        const heading = page.locator('.codev-machine-decisions__header');
+        const groups = page.locator('#machine-tab-panel-decisions').getByRole('group', { name: /^(Requests|Decisions|Responding)$/ });
+        const groupNames = () => groups.evaluateAll((all) => all.map((group) => group.getAttribute('aria-label')));
+        const dashboardTab = dashboard.getByRole('tab', { name: /Attention/ });
+        const dashboardCount = dashboard.locator('.decisions-view .decisions-count');
+        const row = requestRow(page, ws, text);
+        // What each surface says, the fixture's one open item the only thing waiting before the send.
+        const expectCounts = async (waiting: number, responding: number) => {
+          const words = responding > 0 ? `${waiting} waiting · ${responding} responding` : `${waiting} waiting`;
+          const beside = responding > 0 ? `${responding} responding` : '';
+          await expect(label).toHaveText(`Attention ${waiting}${beside && ` ${beside}`}`, { timeout: 15_000 });
+          await expect(heading).toHaveText(`Attention· ${words}by kind, oldest first`);
+          await expect(dashboardCount).toHaveText(words, { timeout: 15_000 });
+          await expect(dashboardTab).toHaveAttribute('title', `Attention: ${waiting} waiting on you${beside && `, ${beside}`}`, { timeout: 15_000 });
+          const machine = (await (await request.get(`${TOWER_URL}/api/machine`)).json()) as MachineStatus;
+          expect(machine.workspaces.find((w) => w.path === ws.root)).toMatchObject({ openDecisions: waiting, openRequests: { waiting: waiting - 1, responding } });
+          const overview = (await (await request.get(`${ws.url}api/overview`)).json()) as OverviewData;
+          expect(overview.attention).toEqual({ hasFile: true, waiting, responding });
+        };
+
+        await expectCounts(1, 0);
+        await sendFromTowerPage(page, ws, text);
+        const id = await requestIdOf(request, ws, text);
+        await expectReceived(`REQUEST ${id} #1 from the owner`);
+        await expectCounts(1, 1);
+        await expect(row).toContainText('main is responding');
+        await expect(row).not.toContainText(/waiting/i);
+        // What needs the owner comes first.
+        expect(await groupNames()).toEqual(['Decisions', 'Responding']);
+        await expect(dashboard.getByRole('article', { name: text, exact: true })).toContainText('main is responding', { timeout: 10_000 });
+        expect(await scrollsSideways(page)).toBe(false);
+        await closeRows(page);
+        await screenshot(page, `responding-attention-${viewport.width}`);
+        await dashboard.screenshot({ path: test.info().outputPath(`responding-dashboard-${viewport.width}.png`), fullPage: true });
+
+        // The other two tabs that count: the Overview's heading and table, and the workspace's chips.
+        await page.getByRole('tab', { name: /^Overview/ }).click();
+        await expect(page.getByRole('link', { name: 'Attention · 1 waiting · 1 responding' })).toBeVisible();
+        await screenshot(page, `responding-overview-${viewport.width}`);
+        await page.getByRole('tab', { name: /^Workspaces/ }).click();
+        const chips = page.locator('#machine-tab-panel-workspaces');
+        await expect(chips.getByText('1 waiting on you', { exact: true })).toBeVisible();
+        await expect(chips.getByText('1 responding', { exact: true })).toBeVisible();
+        await screenshot(page, `responding-workspaces-${viewport.width}`);
+        await showTowerAttention(page);
+
+        // The owner is typing a follow-up when the answer moves the row up: the cursor goes with it.
+        const box = (await openRow(row, text)).getByRole('textbox', { name: 'Ask main', exact: true });
+        await box.pressSequentially('And the ');
+        await answerAsMain(request, ws, id, 1, 'Two: the **migration** test and the Windows run.');
+        await expectCounts(2, 0);
+        expect(await groupNames()).toEqual(['Requests', 'Decisions']);
+        await expect(box).toBeFocused();
+        await page.keyboard.type('owners');
+        await expect(box).toHaveValue('And the owners');
+        await box.fill('');
+        await closeRows(page);
+        await expect(row).toContainText('answered');
+        await expect(row).not.toContainText('responding');
+        await screenshot(page, `answered-attention-${viewport.width}`);
+        await dashboard.screenshot({ path: test.info().outputPath(`answered-dashboard-${viewport.width}.png`), fullPage: true });
+        for (const open of [page, dashboard]) expect(await open.evaluate(() => document.documentElement.dataset.loadedOnce)).toBe('yes');
+
+        if (viewport === PHONE) {
+          // Every label at its longest, on a narrow phone: all four tabs stay in reach, none off the side.
+          await page.setViewportSize({ width: 360, height: 740 });
+          await page.evaluate(() => {
+            (window as unknown as { showMachineTabCounts: (counts: Record<string, string>) => void })
+              .showMachineTabCounts({ decisions: '12', responding: '3 responding', workspaces: '2 asking' });
+          });
+          await expect(label).toHaveText('Attention 12 3 responding');
+          for (const tab of await page.locator('#machine-tabs [role="tab"]').all()) await expect(tab).toBeInViewport({ ratio: 1 });
+          expect(await scrollsSideways(page)).toBe(false);
+          await screenshot(page, 'longest-labels-360');
+        }
+      });
+    });
+  }
+
+  for (const [width, viewport] of WIDTHS) {
+    test(`on ${width}: a request whose message is held counts as responding; dismissed, it waits on the owner until they ask again (Issue #2295)`, async ({ page, context, request }) => {
+      await page.setViewportSize(viewport);
+      const dashboard = await context.newPage();
+      await dashboard.setViewportSize(viewport);
+      await withMain(request, { decisionsFile: true, listed: true }, async (ws) => {
+        // A shell keeps the workspace running while main's terminal is closed, so its messages are held.
+        const shell = await request.post(`${ws.url}api/tabs/shell`, { data: {} });
+        expect(shell.ok(), await shell.text()).toBe(true);
+        expect((await request.delete(`${ws.url}api/tabs/architect`)).status()).toBe(204);
+        await openTowerAttention(page);
+        await openWorkspaceAttention(dashboard, ws);
+
+        const text = `Compare the two backup plans (${viewport.width})`;
+        const row = requestRow(page, ws, text);
+        const groupNames = () => page.locator('#machine-tab-panel-decisions').getByRole('group', { name: /^(Requests|Decisions|Responding)$/ })
+          .evaluateAll((all) => all.map((group) => group.getAttribute('aria-label')));
+        const expectCounts = async (waiting: number, responding: number) => {
+          const words = responding > 0 ? `${waiting} waiting · ${responding} responding` : `${waiting} waiting`;
+          await expect(page.locator('#machine-tab-decisions')).toHaveText(`Attention ${waiting}${responding > 0 ? ` ${responding} responding` : ''}`, { timeout: 15_000 });
+          await expect(page.locator('.codev-machine-decisions__header')).toHaveText(`Attention· ${words}by kind, oldest first`);
+          await expect(dashboard.locator('.decisions-view .decisions-count')).toHaveText(words, { timeout: 15_000 });
+          await expect(dashboard.getByRole('tab', { name: /Attention/ })).toHaveAttribute('title', `Attention: ${waiting} waiting on you${responding > 0 ? `, ${responding} responding` : ''}`, { timeout: 15_000 });
+          const machine = (await (await request.get(`${TOWER_URL}/api/machine`)).json()) as MachineStatus;
+          expect(machine.workspaces.find((w) => w.path === ws.root)).toMatchObject({ openDecisions: waiting, openRequests: { waiting: waiting - 1, responding } });
+        };
+
+        await sendFromTowerPage(page, ws, text);
+        const id = await requestIdOf(request, ws, text);
+        await closeRows(page);
+        await expect(row).toContainText('not yet with main', { timeout: 15_000 });
+        await expectCounts(1, 1);
+        expect(await groupNames()).toEqual(['Decisions', 'Responding']);
+
+        // What `afx inbox dismiss` does, to the one message held for this workspace's main.
+        const held = (await (await request.get(`${TOWER_URL}/api/inbox?workspace=${encodeURIComponent(ws.root)}`)).json()) as HeldMessage[];
+        const toMain = held.filter((message) => message.toAgent === 'main');
+        expect(toMain).toHaveLength(1);
+        const dismissed = await request.post(`${TOWER_URL}/api/inbox/${toMain[0].id}/dismiss`);
+        expect(dismissed.ok(), await dismissed.text()).toBe(true);
+        await expect(row).toContainText('main did not get it', { timeout: 15_000 });
+        await expectCounts(2, 0);
+        expect(await groupNames()).toEqual(['Requests', 'Decisions']);
+        await expect(dashboard.getByRole('group', { name: 'Requests' }).getByRole('article', { name: text, exact: true })).toContainText('main did not get this. Ask again.');
+        expect(await scrollsSideways(page)).toBe(false);
+        await screenshot(page, `dismissed-attention-${viewport.width}`);
+
+        // Asked again, it is on its way once more; then the owner ends it.
+        const card = await openRow(row, text);
+        await reply(card, 'Are you there?');
+        await expectCounts(1, 1);
+        expect(await groupNames()).toEqual(['Decisions', 'Responding']);
+        await card.getByRole('button', { name: 'Done', exact: true }).click();
+        await expectCounts(1, 0);
+        expect(await threadOpen(request, ws, id)).toBe(false);
+      });
+    });
+  }
+
+  test('on the Workspaces tab, the label and the chips follow a request of a workspace with no decisions file (Issue #2295)', async ({ page, request }) => {
+    await page.setViewportSize(PHONE);
+    await withMain(request, { decisionsFile: false, listed: true }, async (ws) => {
+      const text = 'Check the nightly backup ran';
+      await openTowerAttention(page);
+      await sendFromTowerPage(page, ws, text);
+      const id = await requestIdOf(request, ws, text);
+      await page.getByRole('tab', { name: /^Workspaces/ }).click();
+      const label = page.locator('#machine-tab-decisions');
+      const chips = page.locator('#machine-tab-panel-workspaces');
+      await expect(label).toHaveText('Attention 1 responding', { timeout: 15_000 });
+      await expect(chips.getByText('1 responding', { exact: true })).toBeVisible();
+      await expect(chips.getByText(/waiting on you/)).toHaveCount(0);
+      // The decisions are not read on this tab: GET /api/machine alone brings the answer.
+      await answerAsMain(request, ws, id, 1, 'It ran at 3 am and finished.');
+      await expect(label).toHaveText('Attention 1', { timeout: 45_000 });
+      await expect(chips.getByText('1 waiting on you', { exact: true })).toBeVisible();
+      await expect(chips.getByText('1 responding', { exact: true })).toHaveCount(0);
+    });
+  });
 });
