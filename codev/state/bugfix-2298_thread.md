@@ -54,3 +54,5 @@ Two failures, both in tests. Neither is a fault in Codev on Windows.
   failed; CLI suite, install check and probes passed. `peer-commands` took 1.2 s.
 - Dashboard browser suite, run 49305899147 on 415a14d2b: green. One test passed on retry,
   `spec-823-builder-attribution.test.ts`, already listed in #2277.
+- Porch's local check passed on the third try. The second was stopped at its 30 minute limit with 27
+  failures on a busy machine, in files this branch does not touch; none of them came back. The PR names them.
