@@ -65,3 +65,4 @@
   (`attention.e2e.test.ts`): still held, under the other label. Porch's suite does not run the end-to-end files, so it had
   not shown. That screen and the same one in `send-integration.e2e.test.ts` now put the cursor where the text ends;
   expectations unchanged.
+- All PR checks green on the head with that test fix. Requested the `pr` gate; waiting for the human's word.
