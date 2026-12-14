@@ -67,3 +67,8 @@ approved on its second review. At the `pr` gate.
 folder, so both changes met in three places of `consult/index.ts`. This branch's version stays in each, and
 the copy of `consultSandboxDir()` that #2308 moved is gone: with it, nothing would remove the folder. The
 tests of both changes pass on the merged tree. The forge finding above is what #2308 fixed.
+
+The Windows run is green with main merged in, and so is every PR check, each on its first attempt. The
+owner approved the `pr` gate; the architect read the merge. Porch's final record and the merge come next.
+
+For whoever comes next: the installed `consult` keeps leaving its folder until a release carries this.
