@@ -34,3 +34,11 @@
   section only with `afx manager restart --new-conversation` (the owner's word, asked at the gate);
   nothing wakes the manager when a builder or PR moves; the role has no copy under `codev/roles`.
 - The first spec reviews were stopped part way and run again on the revised spec.
+
+## Plan (2026-12-14)
+
+- Spec reviewed by two models, both asking for changes; all taken but one (cutting `afx attention
+  track`, which the issue prescribes). The one that would have been a real fault: "answers shown" read as
+  the rendered count would have made Track a no-op on any folded thread. It is the number of answer
+  entries in the document held.
+- Six phases: storage, Tower, command line and role and docs, shared view, landing page, browser.
