@@ -11,6 +11,7 @@
  * checks the built stylesheet against the page).
  */
 
+import { followVisibleArea } from '../lib/visibleArea.js';
 import { createMachineManagerPaneApi, type CodevMachineManagerPaneApi } from './paneApi.js';
 import '../components/terminal.css';
 import '@cluesmith/codev-artifact-canvas/default-theme.css';
@@ -25,3 +26,6 @@ declare global {
 }
 
 window.codevMachineManagerPane = createMachineManagerPaneApi();
+
+// Issue #2253: Tower's landing page ends above the on-screen keyboard (its body's height reads the inset).
+followVisibleArea();

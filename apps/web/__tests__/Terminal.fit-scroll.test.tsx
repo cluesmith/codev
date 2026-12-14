@@ -48,7 +48,8 @@ vi.mock('@xterm/xterm', () => {
     getSelection = vi.fn().mockReturnValue('');
     dispose = vi.fn();
     onData = vi.fn();
-    onResize = vi.fn();
+    onResize = vi.fn(() => ({ dispose: vi.fn() }));
+    onCursorMove = vi.fn(() => ({ dispose: vi.fn() }));
     onScroll = vi.fn((cb: () => void) => {
       mockOnScrollCallback = cb;
       return { dispose: vi.fn() };

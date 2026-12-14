@@ -67,13 +67,24 @@ export class ScrollKeeper extends Component<ScrollKeeperProps> {
 
   /** The scroller's own height changing (the keyboard up, the box growing): a reader at the bottom stays there. */
   private resizes: ResizeObserver | null = null;
+  /** The scroller's height when the observer last saw it. */
+  private observedHeight: number | null = null;
 
   componentDidMount(): void {
     const element = this.scroller.current;
     if (element !== null && drawn(element)) element.scrollTop = element.scrollHeight;
     if (element !== null && typeof ResizeObserver !== 'undefined') {
       this.resizes = new ResizeObserver(() => {
-        if (!drawn(element) || !this.saved.atBottom) return;
+        if (!drawn(element)) return;
+        const before = this.observedHeight;
+        this.observedHeight = element.clientHeight;
+        // At the bottom before this resize. The saved place can be newer than the resize: a scroll event
+        // queued by the last placing is measured in the frame the scroller shrank (the keyboard opening as
+        // a reply arrives; Issue #2253), against the new height, so it reads "not at the bottom". The
+        // height the scroller had says where the reader was.
+        const wasAtBottom = this.saved.atBottom
+          || (before !== null && isAtBottom({ scrollTop: element.scrollTop, scrollHeight: element.scrollHeight, clientHeight: before }));
+        if (!wasAtBottom) return;
         this.place(element, element.scrollHeight - element.clientHeight);
       });
       this.resizes.observe(element);
