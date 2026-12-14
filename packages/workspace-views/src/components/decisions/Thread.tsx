@@ -62,12 +62,13 @@ export function pendingWord(itemId: string, number: number): string {
 
 /**
  * A pending question's word and three dots drawn one by one (still, with reduced motion). A screen
- * reader hears `label`, what the line said before the word: who the question waits for.
+ * reader hears `label`, what the line said before the word: who the question waits for. A pointer
+ * resting on the word shows it too.
  */
 export function PendingWord({ itemId, number, label }: { itemId: string; number: number; label: string }) {
   return (
     <span className="decisions-pending">
-      <span aria-hidden="true">{pendingWord(itemId, number)}<span className="decisions-pending-dots">…</span></span>
+      <span aria-hidden="true" title={label}>{pendingWord(itemId, number)}<span className="decisions-pending-dots">…</span></span>
       <span className="decisions-visually-hidden">{label}</span>
     </span>
   );

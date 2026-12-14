@@ -313,6 +313,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     const pending = row().querySelector('.decisions-pending')!;
     expect(pending.querySelector('[aria-hidden="true"]')).toHaveTextContent(new RegExp(`^${pendingWord('main-1', 1)}…$`));
     expect(pending.querySelector('.decisions-visually-hidden')).toHaveTextContent('asked, waiting for main');
+    expect(pending.querySelector('[aria-hidden="true"]')).toHaveAttribute('title', 'asked, waiting for main');
     const withAnswer = item('main-1', { questionTo: 'main', qa: [{ ...question, answered: true }, { kind: 'answer', name: 'main', number: 1, time: 't', instant: ago(0), markdown: 'Because.' }] });
     rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [withAnswer, items[1]])]))} />);
     expect(within(row()).getByText('answered')).toBeInTheDocument();

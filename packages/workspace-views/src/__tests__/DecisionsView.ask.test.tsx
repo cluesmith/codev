@@ -411,6 +411,8 @@ describe('a long thread (Issue #2268)', () => {
     const word = pendingWord('web-4', 4);
     expect(drawn(state())).toBe(`${word}… · asked 10:05 AM`);
     expect(heard(state())).toBe("Waiting for web's answer · asked 10:05 AM");
+    // A pointer resting on the word shows who it waits for.
+    expect(state().querySelector('[aria-hidden="true"]')).toHaveAttribute('title', "Waiting for web's answer");
     for (let poll = 0; poll < 5; poll++) {
       push(item({ qa: [...LONG, asked(4, 'Four?')] }));
       expect(drawn(state())).toBe(`${word}… · asked 10:05 AM`);

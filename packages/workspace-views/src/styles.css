@@ -952,18 +952,17 @@ a.attention-row {
   color: inherit;
 }
 
-/* Issue #2268: a question with its architect: a word, then three dots drawn one by one. The dots are
+/* Issue #2268: a question with its architect: a word, then dots drawn one, two, three. The dots are
    one "…", uncovered a third at a time, so the line keeps its width; with reduced motion, it is still. */
 .decisions-pending-dots {
   display: inline-block;
-  animation: decisions-pending-dots 1.6s step-end infinite;
+  animation: decisions-pending-dots 1.2s step-end infinite;
 }
 
 @keyframes decisions-pending-dots {
-  0% { clip-path: inset(0 100% 0 0); }
-  25% { clip-path: inset(0 66% 0 0); }
-  50% { clip-path: inset(0 33% 0 0); }
-  75% { clip-path: inset(0 0 0 0); }
+  0% { clip-path: inset(0 66% 0 0); }
+  33% { clip-path: inset(0 33% 0 0); }
+  66% { clip-path: inset(0 0 0 0); }
 }
 
 @media (prefers-reduced-motion: reduce) {
