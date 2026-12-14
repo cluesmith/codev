@@ -95,3 +95,7 @@ e2e test of docs_proof on it. The third check lost one test, `bugfix-1871-cloud-
 watcher that was slow on this machine. Its fix is builder-aspir-2294's commit `c7b6a8d12`, that test file alone,
 cherry-picked here on the architect's word, as `8b01874f6` (PR 2297) was before it. Both leave this diff when
 their own PRs merge.
+
+**removal_keeps** is through on its first check, build and the whole unit suite. Its code was written earlier and
+nothing was added: `afx workspace remove` moves the workspace's items, threads and ended requests to a key of their
+own, inside the purge's one transaction, and says so in the preview and in the result.
