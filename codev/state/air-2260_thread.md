@@ -66,3 +66,25 @@ The architect answered: MOVE, not mirror. The draft lives in one place at a time
   - web unit tests: 1925 passed;
   - Tower unit tests: 16,866 passed and one load timeout in `claude-cli.test.ts`, which passes 3 of 3 alone.
 - Screenshots are in `codev/reviews/air-2260/`.
+
+## 2026-12-14: PR #2272 open; CMAP and the architect's integration read
+
+- PR #2272 is open; Dashboard E2E was dispatched on its first head.
+- CMAP:
+  - codex REQUEST_CHANGES:
+    - `holdsLine`'s whitespace-blind compare let a take empty, or a send press Enter on, text that differs only in whitespace;
+    - a put added a space after a trailing `@` word.
+    - Fixed with `holdsDraft`, exact except whitespace the screen doesn't show (a row break, the end, a continuation indent), and `frameDraft`, which types a draft as written.
+    - Enter alone on a held line ending in an `@` word now writes a space first.
+    - `holdsLine` itself is unchanged: Stop's paths and the interrupt watch compare text wrapped at other widths.
+  - claude COMMENT:
+    - A flip back to the view while a put was in flight left the draft at the terminal (fixed, below).
+    - A take inside a Stop's watch cancelled the hand-back: Tower now answers `busy` to a draft while a Stop's watch runs.
+    - Nits fixed.
+- The architect's case: a reconnect took on a page left open and unattended on another device.
+  - Reproduced with a new browser test (two pages on one agent): it fails on the PR head at both widths.
+  - Fix: readiness never takes by itself. Only the person's act on this page does (shown, visible again, focus in the box).
+    - An act made while not connected is taken once connected, if the page has focus.
+    - An act made while a put is in flight is taken once the put is answered.
+  - Why not `hasFocus` alone: a desktop left with its browser in front reports focus.
+- The build and the browser run waited for the owner's install, as the architect asked.

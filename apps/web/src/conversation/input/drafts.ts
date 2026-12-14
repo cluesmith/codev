@@ -57,7 +57,7 @@ const STILL_THERE: BoxNotice = { text: STILL_THERE_TEXT, openTerminal: true, cle
 function whyNot(answer: DraftAnswer): string {
   switch (answer.status) {
     case 'busy':
-      return 'the terminal was busy (a message being delivered, or its screen still changing)';
+      return 'the terminal was busy (a message being delivered, a Stop being answered, or its screen still changing)';
     case 'not-ready':
       return 'Claude Code is showing something in the terminal';
     case 'not-writable':
@@ -65,7 +65,8 @@ function whyNot(answer: DraftAnswer): string {
     case 'rejected':
       return 'Tower did not take it';
     case 'not-sent':
-      return answer.reason === 'busy' ? 'the draft was still being moved' : 'not connected';
+      if (answer.reason === 'busy') return 'the draft was still being moved';
+      return answer.reason === 'unsupported' ? 'this Tower does not move drafts' : 'not connected';
     default:
       return "Claude Code's input box holds other text";
   }

@@ -112,7 +112,14 @@ describe('decideTake: what a settled reading decides for a take', () => {
   });
 
   it('the same text on both sides: the terminal\'s copy emptied, the view keeps its own', () => {
-    expect(decideTake(text('same words'), { own: 'same  words ' })).toEqual({ clear: [CTRL_U], text: 'same  words ' });
+    expect(decideTake(text('same words'), { own: 'same words ' })).toEqual({ clear: [CTRL_U], text: 'same words ' });
+  });
+
+  it('text that differs only in white space the screen shows is other text: differs, nothing emptied', () => {
+    expect(decideTake(text('foobar'), { own: 'foo bar' })).toEqual({ outcome: { status: 'differs', text: 'foobar' } });
+    expect(decideTake(text('foo bar'), { own: 'foo  bar' })).toEqual({ outcome: { status: 'differs', text: 'foo bar' } });
+    expect(decideTake(text('foobar'), { own: 'mine', discard: 'foo bar' })).toEqual({ outcome: { status: 'differs', text: 'foobar' } });
+    expect(decidePut(text('foobar'), 'foo bar')).toEqual({ status: 'differs', text: 'foobar' });
   });
 
   it('both hold text that differs: differs, with the terminal\'s draft, nothing written', () => {
@@ -255,6 +262,12 @@ describe('putDraft on an idle Claude Code', () => {
     expect(session.writes.map(w => [w.at - start, w.data])).toEqual([[0, 'p'.repeat(100)], [15, 'p'.repeat(50)]]);
     expect(session.writes.some(w => w.data.includes('\r'))).toBe(false);
     expect(session.typed).toEqual([]);
+  });
+
+  it('a draft ending in an @ word: typed exactly as written, no space added (that space is for a line\'s Enter)', async () => {
+    const session = fakeSession(await idleScreen());
+    expect(await putDraft(session, 'look at @src/a.ts')).toEqual({ status: 'put' });
+    expect(session.writes.map(w => w.data).join('')).toBe('look at @src/a.ts');
   });
 
   it('the box holds it already: put, nothing written', async () => {

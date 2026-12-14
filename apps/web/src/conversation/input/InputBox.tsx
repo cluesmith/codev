@@ -39,7 +39,10 @@
  *   holds text) takes the terminal's draft into an empty box and empties Claude Code's; flipping to this
  *   agent's terminal (its switch, Open terminal) puts the box's draft into Claude Code's empty box and
  *   this box shows it gone there. Never on the page going hidden or away: a draft left here stays here.
- *   Both holding text that differs: one notice, Use the terminal's or Keep this one.
+ *   Only the person's own act on this page takes: a connection coming back alone (a Tower restart, a
+ *   blip) takes nothing, since another device may be in their hand; an entering made while not
+ *   connected is taken once connected, on a page with focus. Two pages on the view: the first to take
+ *   holds the draft. Both holding text that differs: one notice, Use the terminal's or Keep this one.
  *
  * Text is 16 px: Safari zooms the page into a smaller box. `enterkeyhint="send"` labels the phone's
  * return key.
@@ -136,6 +139,15 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
   /** Flipped to the terminal while a take was in flight: put once it is answered. */
   const putAfter = useRef(false);
   const putNow = useRef<() => void>(() => {});
+  /** Entered the view while a put was in flight: take once it is answered. */
+  const takeAfter = useRef(false);
+  /** Entered the view while not connected: taken when the connection is ready, if the page has focus. */
+  const enterPending = useRef(false);
+  const enterNow = useRef<() => void>(() => {});
+  const readinessNow = useRef(lines.readiness);
+  readinessNow.current = lines.readiness;
+  const shownNow = useRef(shown);
+  shownNow.current = shown;
 
   const setValue = useCallback((next: string) => {
     valueNow.current = next;
@@ -293,6 +305,8 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
     moving.current = true;
     void channel.draft(request).then(answer => {
       moving.current = false;
+      // This take answers for an entering made while it was in flight.
+      takeAfter.current = false;
       if (!live.current) return;
       applyTake(takeEffect(answer, own, why, discard), own);
       // Flipped to the terminal while this was in flight: the draft follows now.
@@ -326,16 +340,51 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
       if (effect.put !== undefined) lastPut.current = effect.put;
       if (effect.moved && valueNow.current === text && walk.current === null) setValue('');
       show(effect.notice);
+      // Back in the view while this was in flight: the draft follows the person back.
+      if (takeAfter.current) {
+        takeAfter.current = false;
+        if (shownNow.current) enterNow.current();
+      }
     });
   }, [channel, setValue, show]);
   putNow.current = put;
 
-  // Entering the view: shown, or connected while shown (Issue #2260).
+  /**
+   * The person entered the view on this page (Issue #2260): shown, visible again, or focus in the box.
+   * Taken now; after a put in flight; or, while not connected, once the connection is ready.
+   */
+  const enter = useCallback(() => {
+    if (readinessNow.current !== 'ready') {
+      enterPending.current = true;
+      return;
+    }
+    if (moving.current) {
+      takeAfter.current = true;
+      return;
+    }
+    take('enter');
+  }, [take]);
+  enterNow.current = enter;
+
+  // Entering the view: shown (Issue #2260).
   useEffect(() => {
-    if (!shown) return;
+    if (!shown) {
+      enterPending.current = false;
+      takeAfter.current = false;
+      return;
+    }
     putAfter.current = false;
-    if (lines.readiness === 'ready') take('enter');
-  }, [shown, lines.readiness, take]);
+    enterNow.current();
+  }, [shown]);
+
+  // Connected: an entering made while not connected is taken now, and only on a page with focus. A
+  // connection that comes back alone (a Tower restart, a network blip) takes nothing: a page left
+  // open on another device must not empty Claude Code's box under the person typing at the terminal.
+  useEffect(() => {
+    if (lines.readiness !== 'ready' || !enterPending.current) return;
+    enterPending.current = false;
+    if (shownNow.current && document.hasFocus()) enterNow.current();
+  }, [lines.readiness]);
 
   // Leaving the view for this agent's terminal: the draft goes there (Issue #2260).
   const wasShown = useRef(shown);
@@ -397,7 +446,7 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
       if (document.hidden) return;
       channel.wake();
       // Entering the view again (Issue #2260).
-      if (shown) take('enter');
+      if (shown) enter();
     };
     const onOnline = () => channel.wake();
     document.addEventListener('visibilitychange', onVisible);
@@ -406,7 +455,7 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('online', onOnline);
     };
-  }, [channel, shown, take]);
+  }, [channel, shown, enter]);
 
   // R8.1: focus on a fine pointer when the tab is opened in Conversation mode; never on touch. A tab
   // flipped by its own control keeps the focus there (Issue #2226: the icon keeps it, its arrow opens
@@ -562,7 +611,7 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
           spellCheck
           onChange={event => typed(event.target.value)}
           onKeyDown={onKeyDown}
-          onFocus={() => take('enter')}
+          onFocus={enter}
         />
         <SendButton disabled={empty} onSend={send} />
         <StopButton enabled={working} stopping={stopping} onStop={stop} />

@@ -741,5 +741,35 @@ test.describe('Issue #2260: one draft with Claude Code\'s input box, on the stan
         expect(driver.standInState().keys).toEqual([]);
       });
     });
+
+    test(`a second page left on the view takes nothing when its connection comes back: what is typed at the terminal stays there, until that page is used (${viewport.name})`, async ({ browser }) => {
+      await runInput(browser, viewport, async driver => {
+        await driver.open(session());
+        await driver.setState(idle());
+        // A second page on the same agent, left showing its view; this page, the one in hand, on the terminal.
+        const unattended = await driver.anotherWindow();
+        await expect(unattended.view).toBeVisible();
+        await toTerminal(driver);
+        await expect(unattended.view).toBeVisible();
+        await driver.typeAtTerminal('typed on the device in hand');
+        await standInSays(driver, state => state.box, 'typed on the device in hand');
+
+        // Both pages' connections to the terminal drop and come back, as on a Tower restart.
+        const connections = (await unattended.traffic()).connections;
+        await driver.dropConnection(300);
+        await expect.poll(async () => (await unattended.traffic()).connections, { timeout: 15_000 }).toBeGreaterThan(connections);
+        await expect(unattended.view).toHaveAttribute('data-lines', 'ready', { timeout: 15_000 });
+        // A take is answered within about a second of the connection coming back; wait well past that.
+        await unattended.page.waitForTimeout(2_500);
+        expect(driver.standInState().box).toBe('typed on the device in hand');
+        expect(driver.standInState().keys).toEqual([]);
+        await expect(unattended.box).toHaveValue('');
+
+        // That page used, by focus in its box: the draft comes to it.
+        await unattended.box.focus();
+        await expect(unattended.box).toHaveValue('typed on the device in hand');
+        await standInSays(driver, state => state.box, '');
+      });
+    });
   }
 });

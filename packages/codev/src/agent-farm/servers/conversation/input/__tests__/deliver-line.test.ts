@@ -248,8 +248,29 @@ describe('deliverLine on an idle Claude Code', () => {
     screen.feed('the same line');
     await screen.read();
     const session = fakeSession(screen);
-    expect(await deliverLine(session, 'the  same line ')).toBe('written');
+    expect(await deliverLine(session, 'the same line ')).toBe('written');
     expect(session.writes.map(w => w.data)).toEqual(['\r']);
+    expect(session.typed).toHaveLength(1);
+  });
+
+  it('the box holds this line but for white space the screen shows: composer-busy, nothing written, never Enter on other text (Issue #2260)', async () => {
+    for (const [typed, line] of [['foobar', 'foo bar'], ['foo bar', 'foobar'], ['foo bar', 'foo  bar']]) {
+      const screen = await idleScreen();
+      screen.feed(typed);
+      await screen.read();
+      const session = fakeSession(screen);
+      expect(await deliverLine(session, line), `${typed} / ${line}`).toBe('composer-busy');
+      expect(session.writes).toEqual([]);
+    }
+  });
+
+  it('the box holds this line, which ends in an @ word (Claude Code\'s file picker may be open): a space, then Enter (Issue #2260)', async () => {
+    const screen = await idleScreen();
+    screen.feed('look at @src/a.ts');
+    await screen.read();
+    const session = fakeSession(screen);
+    expect(await deliverLine(session, 'look at @src/a.ts')).toBe('written');
+    expect(session.writes.map(w => w.data)).toEqual([' ', '\r']);
     expect(session.typed).toHaveLength(1);
   });
 

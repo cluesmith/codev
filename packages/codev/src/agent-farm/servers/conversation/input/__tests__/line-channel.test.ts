@@ -572,6 +572,38 @@ describe('LineChannel drafts (Issue #2260)', () => {
     expect(answers()).toEqual([{ id: 2, status: 'put' }]);
   });
 
+  it('a draft while a Stop\'s watch for its hand-back runs: busy, nothing read or written, and the hand-back answered as before drafts', async () => {
+    const presses: Array<{ resolve(outcome: KeyOutcome): void }> = [];
+    const watches: Array<{ options: WatchHandBackOptions; resolve(back: HandBack | null): void }> = [];
+    const { channel, takes, puts, answers, sent } = drafts({
+      press: () => new Promise<KeyOutcome>(resolve => presses.push({ resolve })),
+      watch: (_session, _last, options) => new Promise<HandBack | null>(resolve => watches.push({ options, resolve })),
+    });
+    channel.take(frame('key', { id: 1, key: 'escape' }));
+    presses[0].resolve({ status: 'written' });
+    await flush();
+    channel.take(draft({ id: 1, op: 'take', text: '' }));
+    await flush();
+    channel.take(draft({ id: 2, op: 'put', text: 'mine' }));
+    await flush();
+    expect(takes).toHaveLength(0);
+    expect(puts).toHaveLength(0);
+    expect(answers()).toEqual([{ id: 1, status: 'busy' }, { id: 2, status: 'busy' }]);
+    expect(watches[0].options.stopped?.()).toBe(false);
+    watches[0].resolve({ composerBusy: true, handedBack: true });
+    await channel.settled();
+    expect(sent.filter(m => m.type === 'key-result').map(m => m.payload)).toEqual([
+      { id: 1, status: 'written' },
+      { id: 1, status: 'written', composerBusy: true, handedBack: true },
+    ]);
+    // The watch over: a take goes to the box again.
+    channel.take(draft({ id: 3, op: 'take', text: 'the line' }));
+    expect(takes.map(t => t.request)).toEqual([{ own: 'the line' }]);
+    takes[0].resolve({ status: 'taken', text: 'the line' });
+    await channel.settled();
+    expect(answers().at(-1)).toEqual({ id: 3, status: 'taken', text: 'the line' });
+  });
+
   it('one draft at a time per connection: a second while one is pending is rejected', async () => {
     const { channel, takes, answers } = drafts();
     channel.take(draft({ id: 1, op: 'take', text: '' }));

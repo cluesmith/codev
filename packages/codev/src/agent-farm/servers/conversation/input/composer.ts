@@ -212,6 +212,30 @@ function bare(text: string): string {
   return text.replace(/[\s\u00a0]+/gu, '');
 }
 
+/**
+ * Whether the box's text, as read, is exactly `text` (Issue #2260): what a draft is moved, emptied or
+ * sent on. Exact but for white space the screen does not show: at a row break (Claude Code's word wrap
+ * drops the space it breaks at, and a typed new line looks the same), at the text's end (trailing
+ * spaces are not drawn), and the indent of a continuation row; a no-break space reads as a space.
+ * `foo bar` is not `foobar`, nor `foo  bar`. Never by a paste placeholder.
+ */
+export function holdsDraft(boxText: string, text: string): boolean {
+  const want = text.replace(/ /gu, ' ').trimEnd();
+  const rows = boxText.replace(/ /gu, ' ').split('\n').map(row => row.trimEnd());
+  if (want.trim() === '' || rows.every(row => row.trim() === '')) return false;
+  let at = 0;
+  for (const [i, drawn] of rows.entries()) {
+    let row = drawn;
+    if (i > 0) {
+      while (at < want.length && /\s/u.test(want[at]!)) at += 1;
+      row = row.trimStart();
+    }
+    if (!want.startsWith(row, at)) return false;
+    at += row.length;
+  }
+  return at === want.length;
+}
+
 /** Whether the box's text, as read, is `line` (C4, R7.3): its text white space aside, or its paste placeholder. */
 export function holdsLine(boxText: string, line: LastLine): boolean {
   const held = bare(boxText);

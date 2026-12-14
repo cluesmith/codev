@@ -23,6 +23,7 @@ import { loadCapture, type Capture, type Expected } from '../../live/__tests__/h
 import {
   BOX_LOOK_INTERVAL_MS,
   BOX_LOOK_MS,
+  holdsDraft,
   lookForSettledBox,
   readAboveBox,
   readBox,
@@ -459,5 +460,32 @@ describe('what a reading of text says of the box (Issue #2260)', () => {
 
   it('the caret moved back into the text: not at its end', async () => {
     expect(await typedAtIdle('a draft\x1b[3D')).toMatchObject({ box: 'text', text: 'a draft', caretAtEnd: false });
+  });
+});
+
+describe('holdsDraft: the box holds exactly this text (Issue #2260)', () => {
+  it('exact, but for white space the screen does not show: at a row break, at the end, a no-break space', () => {
+    expect(holdsDraft('foo bar', 'foo bar')).toBe(true);
+    expect(holdsDraft('foo bar', 'foo bar  ')).toBe(true);
+    expect(holdsDraft('foo\u00a0bar', 'foo bar')).toBe(true);
+    expect(holdsDraft('please summarise the\nchange', 'please summarise the change')).toBe(true);
+    expect(holdsDraft('please summarise the\nchange', 'please summarise the\nchange')).toBe(true);
+    expect(holdsDraft('averyveryverylongwo\nrd', 'averyveryverylongword')).toBe(true);
+    expect(holdsDraft('one\n\ntwo', 'one\n\ntwo')).toBe(true);
+    expect(holdsDraft('  indented', '  indented')).toBe(true);
+  });
+
+  it('white space the screen shows is part of the text; a prefix, more, a placeholder or nothing is not the text', () => {
+    expect(holdsDraft('foobar', 'foo bar')).toBe(false);
+    expect(holdsDraft('foo bar', 'foobar')).toBe(false);
+    expect(holdsDraft('foo bar', 'foo  bar')).toBe(false);
+    expect(holdsDraft('foo bar', 'foo\nbar')).toBe(false);
+    expect(holdsDraft('  indented', 'indented')).toBe(false);
+    expect(holdsDraft('the same', 'the same line')).toBe(false);
+    expect(holdsDraft('the same line and more', 'the same line')).toBe(false);
+    expect(holdsDraft('[Pasted text #2 +1 lines]', 'a\tb')).toBe(false);
+    expect(holdsDraft('', '')).toBe(false);
+    expect(holdsDraft('   ', 'x')).toBe(false);
+    expect(holdsDraft('x', '   ')).toBe(false);
   });
 });

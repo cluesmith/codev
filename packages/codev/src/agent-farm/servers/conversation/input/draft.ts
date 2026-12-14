@@ -27,8 +27,8 @@
 
 import type { DraftStatus } from '@cluesmith/codev-types';
 import { LINE_LOCK_WAIT_MS, holdSessionToRead, watchBypasses, type BypassWatch } from '../../session-submit.js';
-import { BOX_LOOK_INTERVAL_MS, BOX_LOOK_MS, holdsLine, lookForSettledBox, readableDraft, realBoxClock, type BoxClock, type SettledBox } from './composer.js';
-import { frameLine, type LineSession } from './deliver-line.js';
+import { BOX_LOOK_INTERVAL_MS, BOX_LOOK_MS, holdsDraft, lookForSettledBox, readableDraft, realBoxClock, type BoxClock, type SettledBox } from './composer.js';
+import { frameDraft, type LineSession } from './deliver-line.js';
 import { CLEAR_KEY_GAP_MS, clearKeys } from './keys.js';
 
 /** How long, after a take's last key, it looks for the reading that shows the box empty (the input settle included). */
@@ -55,12 +55,13 @@ export interface TakeRequest {
 export type TakeDecision = { outcome: DraftOutcome } | { clear: string[]; text: string };
 
 /**
- * Whether the box's text is `text`, white space aside. Never by a paste placeholder: one does not say
- * which paste it stands for, and one the person made at the terminal would be emptied (a take), or the
- * view's draft dropped for it (a put). A draft pasted there is unreadable instead.
+ * Whether the box's text is exactly `text` ({@link holdsDraft}: only white space the screen does not
+ * show is unseen). Never by a paste placeholder: one does not say which paste it stands for, and one
+ * the person made at the terminal would be emptied (a take), or the view's draft dropped for it (a
+ * put). A draft pasted there is unreadable instead.
  */
 function holds(boxText: string, text: string | undefined): text is string {
-  return text !== undefined && text.trim() !== '' && holdsLine(boxText, { text, pasted: false });
+  return text !== undefined && holdsDraft(boxText, text);
 }
 
 /** What a settled reading decides for a take, pure. */
@@ -143,13 +144,14 @@ export async function takeDraft(session: LineSession, request: TakeRequest, opti
 
 /**
  * Put the view's draft (as `cleanLine` leaves it) into Claude Code's empty box, typed as a line is
- * (`frameLine`) with no Enter. Answers `put` when it is there; `dropped` when the terminal stopped taking
+ * but exactly as written (`frameDraft`: no space after a last `@` word, which only keeps a line's Enter
+ * from picking a file) and with no Enter. Answers `put` when it is there; `dropped` when the terminal stopped taking
  * bytes partway, or an operator's key passed the lock while it was typed (part of it may be in the box);
  * and as {@link takeDraft} for the lock and the look.
  */
 export async function putDraft(session: LineSession, text: string, options: DraftOptions = {}): Promise<DraftOutcome> {
   const clock = options.clock ?? realBoxClock;
-  const framed = frameLine(text);
+  const framed = frameDraft(text);
   let bypasses: BypassWatch | null = null;
   const held = await holdSessionToRead(session.id, 'line', async (): Promise<DraftOutcome> => {
     try {

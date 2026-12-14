@@ -105,6 +105,17 @@ function boxTurnOf(session: LineSession): number {
   return boxTurns.get(session) ?? 0;
 }
 
+/**
+ * Each terminal's Stop whose watch for its hand-back is running, by its turn (Issue #2260). A draft then
+ * waits its turn rather than taking it: the hand-back is as it was before drafts.
+ */
+const stopWatches = new WeakMap<LineSession, number>();
+
+function stopWatchRunning(session: LineSession): boolean {
+  const turn = stopWatches.get(session);
+  return turn !== undefined && turn === boxTurnOf(session);
+}
+
 /** A line Tower takes: its text as `cleanLine` left it, and how many control characters that removed. */
 interface Accepted {
   text: string;
@@ -246,11 +257,14 @@ export class LineChannel {
     if (turn === null) return;
     const superseded = (): boolean => boxTurnOf(this.deps.session) !== turn;
     let back: HandBack | null;
+    stopWatches.set(this.deps.session, turn);
     try {
       back = await (this.deps.watch ?? watchHandBack)(this.deps.session, last, { clock: this.deps.clock, stopped: () => this.closed || superseded() });
     } catch (err) {
       this.deps.log('WARN', `key ${id} on ${this.deps.session.id}: the watch after Stop failed: ${describe(err)}`);
       return;
+    } finally {
+      if (stopWatches.get(this.deps.session) === turn) stopWatches.delete(this.deps.session);
     }
     if (back === null) return;
     if (superseded()) {
@@ -294,20 +308,24 @@ export class LineChannel {
   /**
    * Take or put the draft and answer it, whatever happens. A put that throws is answered `dropped` (part
    * of it may be in the box); a take that throws, `busy` (its keys only ever empty the box, and the next
-   * take reads it afresh). A put or take is a turn at the box: a Stop's watch does not take its text for a
-   * hand-back.
+   * take reads it afresh). While a Stop's watch for its hand-back runs, `busy`, nothing read or written:
+   * the box is the watch's, and the hand-back as it was. Otherwise a put or take is a turn at the box: an
+   * earlier Stop's watch does not take its text for a hand-back.
    */
   private async drafted(id: number, op: 'take' | 'put', payload: Record<string, unknown>, bytes: number): Promise<void> {
     const started = this.now();
     let outcome: DraftOutcome;
     try {
-      takeBoxTurn(this.deps.session);
-      if (op === 'take') {
+      if (stopWatchRunning(this.deps.session)) {
+        outcome = { status: 'busy' };
+      } else if (op === 'take') {
+        takeBoxTurn(this.deps.session);
         const request: TakeRequest = { own: payload.text as string };
         if (typeof payload.put === 'string') request.put = cleanLine(payload.put)?.text;
         if (typeof payload.discard === 'string') request.discard = payload.discard;
         outcome = await (this.deps.take ?? takeDraft)(this.deps.session, request, { clock: this.deps.clock });
       } else {
+        takeBoxTurn(this.deps.session);
         const line = cleanLine(payload.text as string) as { text: string };
         outcome = await (this.deps.put ?? putDraft)(this.deps.session, line.text, { clock: this.deps.clock });
       }

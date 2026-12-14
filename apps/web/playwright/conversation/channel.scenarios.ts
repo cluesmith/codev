@@ -23,6 +23,8 @@ function boxFrames(controls: readonly string[]): string[] {
  */
 function expectEntered(frames: readonly string[]): void {
   expect(frames.slice(0, 2)).toEqual(['line-hello', 'ping']);
+  // One take at most, whatever entering moments came together (shown, focus in the box).
+  expect(frames.slice(2).length).toBeLessThanOrEqual(1);
   expect(frames.slice(2).filter(type => type !== 'draft')).toEqual([]);
 }
 
