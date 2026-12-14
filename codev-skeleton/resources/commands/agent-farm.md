@@ -1363,9 +1363,11 @@ Sends text to a builder's terminal. Useful for:
     `busy:no-region-end` / `busy:no-composer-marker` (the classifier could not verify the
     composer at all — the one hold class that does NOT clear on its own). When one lasts, every
     place that shows the hold says that Tower has found no input box in that terminal for a while,
-    and to look at it. It may be a panel or dialog open in the app (a task list, a model picker, a
-    help overlay): Esc usually closes it, and delivery resumes by itself. It may also be an app
-    whose look has changed, or one that has exited. Tower cannot tell these apart, and sends no key;
+    and to look at it before pressing any key there. It may be a panel or dialog open in the app (a
+    task list, a model picker, a help overlay): read what it asks and answer or close it as it says,
+    and delivery resumes by itself. On some dialogs one key ends the session, so Tower names a
+    dialog's keys only when it has recognised the dialog. It may also be an app whose look has
+    changed, or one that has exited. Tower cannot tell these apart, and sends no key;
   - `no-profile` — the target app has no render-gate classifier profile (only `claude`, `codex`, and `agy` are modeled),
     or Tower cannot tell which app it is: an agent started through a wrapper script is identified by the
     harness its config names (`shell.architectHarness`, `shell.builderHarness`, `shell.machineManagerHarness`).

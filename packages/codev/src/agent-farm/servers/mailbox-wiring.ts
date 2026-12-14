@@ -47,6 +47,7 @@ import {
   noSessionHold,
   NO_INPUT_BOX_WORDS,
   OLD_SESSION_PROCESS_WORDS,
+  OPEN_PANEL_REMEDY,
   recognisedScreenKeys,
   REDRAW_REMEDY,
 } from '@cluesmith/codev-sdk/hold-verdict';
@@ -736,20 +737,24 @@ export function formatOwnerNoticeBody(
   }
   if (isUnverifiableVerdict(info.reason, info.detail)) {
     // The DEFECT class: the gate could not verify the composer at all, so nothing will clear
-    // this without intervention.
+    // this without intervention. An interrupt is an Esc, which ends the session at some dialogs, and
+    // the gate does not know this screen: so a person looks first, and the interrupt is named only
+    // for a screen they have seen to be the normal input box (Issue #2286).
     return (
       `${head} The render gate CANNOT VERIFY that composer — this is not a busy human, it is a ` +
       `classifier that cannot find a bounded composer region, so the held messages will never deliver on ` +
-      `their own. Usual causes: a drifted TUI profile, a torn/mid-repaint frame, or Tower's ` +
-      `terminal dimensions diverging from the real PTY (Issue #1482). ` +
-      `Remedy: 'afx inbox' to inspect; resizing the viewer forces a repaint; ` +
-      `'afx interrupt ${info.toAgent}' clears a stuck composer.`
+      `their own. Usual causes: a panel or dialog open in the app, a drifted TUI profile, a torn/mid-repaint ` +
+      `frame, or Tower's terminal dimensions diverging from the real PTY (Issue #1482). ` +
+      `Remedy: look at its terminal before any key or interrupt: ${OPEN_PANEL_REMEDY}; only if the app shows its ` +
+      `normal input box, resizing the viewer forces a repaint and 'afx interrupt ${info.toAgent}' clears a stuck ` +
+      `composer. 'afx inbox' inspects the queue.`
     );
   }
   return (
     `${head} Its composer never classifies as a ready prompt, so nothing is being delivered ` +
     `(cron nudges included). ` +
-    `Remedy: run 'afx inbox' to inspect; 'afx interrupt ${info.toAgent}' clears a stuck composer.`
+    `Remedy: run 'afx inbox' to inspect; look at its terminal first, and only if the app shows its normal ` +
+    `input box, 'afx interrupt ${info.toAgent}' clears a stuck composer.`
   );
 }
 
@@ -1290,8 +1295,8 @@ export function redrawnNoInputBoxWords(asked: number): string {
   return (
     `Tower asked the app to redraw its screen ${times} (a resize; Tower sends no key) and its copy of the screen still ` +
     "shows no input box. If that terminal shows the app's normal input box, Tower's copy is missing part of the " +
-    "screen: press Refresh in the terminal's toolbar in the Tower dashboard, which asks the app to draw it again. If a " +
-    "panel or dialog is open in the app, Esc usually closes it (a person's key) and delivery resumes by itself"
+    "screen: press Refresh in the terminal's toolbar in the Tower dashboard, which asks the app to draw it again. " +
+    `Otherwise, look at that terminal before pressing any key there: ${OPEN_PANEL_REMEDY}`
   );
 }
 

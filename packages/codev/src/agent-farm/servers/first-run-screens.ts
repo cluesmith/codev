@@ -18,7 +18,8 @@
  *
  * Issue #2146 adds Claude Code's dialogs that wait for a choice outside first run
  * ({@link recognizeDialog}): its "This session belongs to another account" dialog by its words,
- * and any dialog of the same shape as a class. Both are anchored to the live bottom of the screen.
+ * and any dialog of the same shape as a class. Both are anchored to the live bottom of the screen:
+ * under the dialog there may be only the few lines Claude Code draws there itself (Issue #2286).
  */
 
 import type { Dialog, FirstRunScreen } from '@cluesmith/codev-sdk/hold-verdict';
@@ -121,21 +122,45 @@ const RULE = /^─{10,}$/u;
 /** How far above its footer (in non-empty lines) a dialog's selected choice may sit: its choices, wrapped. */
 const MAX_CHOICE_LINES = 12;
 
+/**
+ * How many non-empty lines Claude Code may have drawn under a dialog's footer (Issue #2286). Seen:
+ * one, `Background update waiting while this panel is open`, some blank rows below it. The rest is
+ * room for that line wrapped, and for a status line left under the dialog.
+ */
+const MAX_LINES_BELOW_DIALOG = 6;
+/**
+ * A line never found under a live dialog: an edge or the `❯` of the composer (or of another panel),
+ * or a row of the transcript, which Claude Code draws above its dialogs. A dialog quoted in a reply
+ * has the composer's below it.
+ */
+const NEVER_BELOW_DIALOG = /^(?:─{10,}|[❯⏺⎿])/u;
+
 /** The account dialog's words (Claude Code 2.1.340), each matched whole. */
 const ACCOUNT_HEADING = [/^This session belongs to another account$/u, /^Started as .+$/u, /^Logged in as .+$/u];
 const ACCOUNT_CHOICES = [option('Exit Claude Code'), option('Change login')];
 
+/** The index of the dialog footer the screen ends in, allowing for the lines drawn under a dialog; -1 when none. */
+function footerAtBottom(lines: readonly string[]): number {
+  const last = lines.length - 1;
+  for (let i = last; i >= Math.max(0, last - MAX_LINES_BELOW_DIALOG); i--) {
+    if (DIALOG_FOOTER.test(lines[i])) return i;
+    if (NEVER_BELOW_DIALOG.test(lines[i])) return -1;
+  }
+  return -1;
+}
+
 /**
  * The dialog ending the screen, split into its heading and its choices, or null when the screen
- * does not end in one. Only the live bottom of the screen counts (Issue #2146): the last line is
- * the footer, the selected choice is in the list directly above it with no rule between them, and
- * the heading runs from that choice up to the dialog's top rule (none without one). A reply or scrollback that quotes
+ * does not end in one. Only the live bottom of the screen counts (Issue #2146): the footer is the
+ * last line but for what Claude Code draws under a dialog ({@link footerAtBottom}, Issue #2286), the
+ * selected choice is in the list directly above it with no rule between them, and the heading runs
+ * from that choice up to the dialog's top rule (none without one). A reply or scrollback that quotes
  * a dialog has Claude Code's composer and status lines drawn below it, and a quote above the top
  * rule is outside the heading.
  */
 function dialogAtBottom(lines: readonly string[]): { heading: readonly string[]; choices: readonly string[] } | null {
-  const footer = lines.length - 1;
-  if (footer < 1 || !DIALOG_FOOTER.test(lines[footer])) return null;
+  const footer = footerAtBottom(lines);
+  if (footer < 1) return null;
   let selected = -1;
   for (let i = footer - 1; i >= Math.max(0, footer - MAX_CHOICE_LINES); i--) {
     if (RULE.test(lines[i])) return null;

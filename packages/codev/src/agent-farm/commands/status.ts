@@ -397,7 +397,8 @@ function renderMailboxSummary(heldCount: number, escalated: boolean, overview: O
   }
   if (stuck) {
     logger.info('  Messages have been held past their escalation age — a stuck composer may be starving delivery.');
-    logger.info(`  Inspect: ${chalk.cyan('afx inbox')}   ·   clear a stuck composer: ${chalk.cyan('afx interrupt <id>')}`);
+    // An interrupt is an Esc, which ends the session at some dialogs: only for a screen someone has looked at (Issue #2286).
+    logger.info(`  Look at that agent's terminal first. Only if it shows its normal input box, clear it: ${chalk.cyan('afx interrupt <id>')}   ·   Inspect: ${chalk.cyan('afx inbox')}`);
   }
 }
 
