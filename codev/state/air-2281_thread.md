@@ -68,3 +68,10 @@ does passes through what is removed.
   spec-823-builder-attribution "N=3", a route handler's fetch after its page closed; unrelated, named
   in the PR. The first watch of the run dropped on a GitHub TLS timeout, not a test failure.
 - Firing the pr gate. Stopping there.
+
+## Gate and merge (2026-12-14)
+
+- The human approved the pr gate (relayed by the architect, 09:06 UTC). `porch approve 2281 pr` run.
+- Merge on the architect's instruction: once `codev check pr 2283` is CLEAR on porch's final head,
+  `gh pr merge --merge --admin --match-head-commit <that head>` (porch's own merge is refused by the
+  review-required rule). No squash, no branch deletion.
