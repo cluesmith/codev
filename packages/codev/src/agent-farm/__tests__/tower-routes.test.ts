@@ -45,6 +45,8 @@ import type { IShellperClient } from '../../terminal/shellper-client.js';
 // generation); submitToSession lets a test pre-occupy a session's lock to drive the
 // shutdown-during-lock-wait window deterministically.
 import { shutdownDelayedSends } from '../servers/delayed-send.js';
+import { MailboxDrainer } from '../servers/mailbox-delivery.js';
+import { makeDeliveryPorts } from '../servers/mailbox-wiring.js';
 import { submitToSession, trySubmitToSession, resetSubmissionChains, watchBypasses } from '../servers/session-submit.js';
 import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
 import { PeerSendHeldOnFaultError, type PeerSendRequest, type PeerSendResult, type Sender } from '../peer/sender.js';
@@ -3930,6 +3932,34 @@ describe('tower-routes', () => {
         );
         expect(rows.map(row => [row.id, row.status, row.body])).toEqual([[parsed.mailboxId, 'held', 'stop and report']]);
       });
+
+      it.each<[string, string, string]>([
+        ['a permission dialog that stayed up', PERMISSION, ''],
+        ['a panel drawn over the box', IDLE, CLEAR + PANEL],
+      ])('the message that waits behind %s goes by the ordinary gate, once, when the box is back', async (_what, screen, drawn) => {
+        let feed!: (bytes: string) => void;
+        const { written, parsed } = await interrupted(screen, 40, { onCtrlC: show => { feed = show; show(drawn); } });
+        const status = () => mailbox.getById(sendDbHolder.db, parsed.mailboxId)?.status;
+        const entry = { builders: new Map([['builder-bugfix-2300', 'term-2300']]), architects: new Map(), shells: new Map(), fileTabs: new Map() };
+        vi.mocked(getWorkspaceTerminals).mockImplementation(() => new Map([['/tmp/ws', entry]]) as any);
+        // Tower's own backstop: the drainer that retries every held message.
+        const drainer = new MailboxDrainer({ intervalMs: 60_000 });
+        drainer.start(makeDeliveryPorts(() => undefined), sendDbHolder.db);
+        try {
+          await drainer.tick();
+          expect([status(), written]).toEqual(['held', ['\x03']]);
+          feed(CLEAR + IDLE);
+          await vi.waitFor(async () => {
+            await drainer.tick();
+            expect(status()).toBe('delivered');
+          }, { timeout: 8_000, interval: 250 });
+          await drainer.tick();
+          expect(written).toEqual(WHOLE);
+        } finally {
+          drainer.stop();
+          vi.mocked(getWorkspaceTerminals).mockImplementation(() => new Map());
+        }
+      }, 15_000);
 
       it('someone types after the Ctrl+C: their draft is not sent for them, and the message waits', async () => {
         const { written, parsed } = await interrupted(IDLE, 32, { onCtrlC: (_feed, write) => { setTimeout(() => write('a draft'), 100); } });
