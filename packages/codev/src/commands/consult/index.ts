@@ -13,6 +13,7 @@ import { spawn, execSync, execFileSync, type ChildProcess } from 'node:child_pro
 import { tmpdir, homedir } from 'node:os';
 import { createRequire } from 'node:module';
 import chalk from 'chalk';
+import * as yaml from 'js-yaml';
 import { Codex } from '@openai/codex-sdk';
 import { readCodevFile, findWorkspaceRoot } from '../../lib/skeleton.js';
 import { resolveDefaultBranch } from '../../lib/default-branch.js';
@@ -27,6 +28,7 @@ import {
 import type { ModelReasoningEffort } from '@openai/codex-sdk';
 import { getResolver, GitRefResolver, type ArtifactResolver } from '../porch/artifacts.js';
 import { LANE_SKIPPED_FIELD } from '../porch/verdict.js';
+import { reviewRoundNumber } from '../porch/review-round.js';
 import { MetricsDB } from './metrics.js';
 import {
   buildCodexReviewConfig,
@@ -319,6 +321,8 @@ interface BuilderProjectState {
   phase: string;
   iteration: number;
   projectDir: string;
+  /** Rounds on file before the last rollback, by phase or plan phase (#2271); absent means none. */
+  priorReviewRounds?: Record<string, number>;
 }
 
 /**
@@ -397,8 +401,17 @@ function getBuilderProjectState(workspaceRoot: string, projectId?: string): Buil
   const phase = phaseMatch?.[1]?.trim() ?? '';
   const iteration = parseInt(iterationMatch?.[1] ?? '1', 10);
   const projectDir = path.join(projectsDir, dir);
+  // A map, so read with the YAML parser rather than a line pattern. A file that will not parse is
+  // an error, never "no earlier rounds": that would number the round over the old record.
+  let parsed: { prior_review_rounds?: Record<string, number> } | null;
+  try {
+    parsed = yaml.load(content) as typeof parsed;
+  } catch (err) {
+    throw new Error(`Could not read ${statusPath}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  const priorReviewRounds = parsed?.prior_review_rounds;
 
-  return { id, title, currentPlanPhase, phase, iteration, projectDir };
+  return { id, title, currentPlanPhase, phase, iteration, projectDir, ...(priorReviewRounds ? { priorReviewRounds } : {}) };
 }
 
 /**
@@ -409,12 +422,13 @@ function getBuilderProjectState(workspaceRoot: string, projectId?: string): Buil
  *
  * Pattern: codev/projects/<id>-<name>/<id>-<phase>-iter<N>-<model>.txt
  *
- * This matches the pattern used by porch's findReviewFiles() and
- * getReviewFilePath() so porch can find the results.
+ * This matches the name porch's review-round.ts gives the round (reviewFileName),
+ * so porch can find the results.
  */
 function computePersistentOutputPath(state: BuilderProjectState, model: string): string {
   const phase = state.currentPlanPhase || state.phase;
-  const fileName = `${state.id}-${phase}-iter${state.iteration}-${model}.txt`;
+  // Numbered as porch numbers the round, so after a rollback the old round's file is not overwritten.
+  const fileName = `${state.id}-${phase}-iter${reviewRoundNumber(state.priorReviewRounds, phase, state.iteration)}-${model}.txt`;
   return path.join(state.projectDir, fileName);
 }
 

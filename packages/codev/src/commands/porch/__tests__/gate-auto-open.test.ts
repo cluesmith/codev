@@ -116,6 +116,9 @@ beforeEach(() => {
   // The spawn assertions are the POSIX launch shape; the Windows shim-resolving branch of
   // commandLaunch().spawn is covered in windows-shell-spawns.test.ts.
   forceHostPlatform('linux');
+  // Under vitest porch gate opens nothing unless a test opts in (#2271); this file tests the
+  // opening itself, against the mocked spawn.
+  process.env.CODEV_PORCH_TEST_AUTO_OPEN = '1';
 
   spawnMock.mockReset();
   unrefMock.mockReset();
@@ -125,11 +128,24 @@ beforeEach(() => {
 
 afterEach(() => {
   logSpy.mockRestore();
+  delete process.env.CODEV_PORCH_TEST_AUTO_OPEN;
   process.env.HOME = originalHome;
   fs.rmSync(testDir, { recursive: true, force: true });
 });
 
 describe('porch gate artifact auto-open', () => {
+  it('opens nothing under vitest unless the test opts in, whatever the setting (#2271)', async () => {
+    delete process.env.CODEV_PORCH_TEST_AUTO_OPEN;
+    writeArtifact('specs');
+    const statusPath = writeProjectState('specify');
+
+    await gate(testDir, '1216');
+
+    expect(spawnMock).not.toHaveBeenCalled();
+    expect(output()).not.toContain('Opening artifact for human review...');
+    expect(readState(statusPath).gates['spec-approval']).toMatchObject({ status: 'pending' });
+  });
+
   it.each(enabledCases)(
     'opens the $phase artifact when the setting is $label',
     async ({ phase, directory, gateName, value }) => {
