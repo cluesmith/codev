@@ -17,3 +17,23 @@ request (Spec 2269) is drawn.
   spec shows the terminal first with the conversation one press away. Asked the architect.
 - **Age**: the served "since" is the session's last output, so any redraw restarts it. The spec asks for
   the time Tower first read the cause.
+
+### After the reviews and the architect's answers (2026-12-14)
+
+Both reviews (Codex, Claude) asked for changes; every point is in the revised spec.
+
+- **Settled by the architect**: the terminal opens first; "N asking" goes, with nothing in its place;
+  Stuck is its own number with its own word, not part of Waiting (this replaces the proposal above).
+- **"Needs input" outlives the prompt** in two cases: an approved long command (#1851) and a refusal in
+  the dialog. The narrower judgment applies to the item, the notice and the state word, so #1851 is fixed
+  here.
+- **Clearing an ask is strict**, because going too early is the worst failure: the input box seen on two
+  complete frames at least 1 s apart, and never with a dialog or panel up. An item can stay about 20 s
+  after the answer. It relies on the box reading as #2290 corrects it, so **this does not merge before
+  #2290**. The render gate and the delivery path are not changed.
+- **Age, corrected**: at the first reading it is the screen's last output, then it is remembered in
+  memory. "When Tower first read it" would have shown 0 minutes for a dialog nobody was looking at.
+- **No item for a finished builder**: nothing could clear it but a cleanup. An exited terminal can only be
+  stuck on held messages.
+- **Recording**: the repo has real Claude Code output for a prompt approved, none for one refused. The
+  architect allowed one short recording, only with the 1-minute load under 30. Not made yet.
