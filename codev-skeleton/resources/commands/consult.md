@@ -444,7 +444,7 @@ consult -m gemini --type integration
 consult -m codex --type integration --issue 42 --base ci
 
 # PR review of a PR whose diff is too large for the forge: take it from git (#2304)
-consult -m codex --type pr --issue 42 --base main
+consult -m codex --protocol spir --type pr --issue 42 --base main
 ```
 
 **Options:**
