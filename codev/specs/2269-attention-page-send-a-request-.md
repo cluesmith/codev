@@ -171,8 +171,8 @@ page shows that something is outstanding, and nothing on it shows the answer.
   - `/api/machine`'s `openDecisions` when it is a number. Where it is null today (no file, or a
     file that cannot be read), it stays null with its reason, and the landing page's tree corrects
     from the decisions report within one read.
-- **Landing page rows:** the panel's list model carries request rows beside item rows, a row being
-  one or the other. A workspace with a listed request takes part in the workspace menu as one with
+- **Landing page rows:** the panel's list model carries a list of request rows beside its item
+  rows. A workspace with a listed request takes part in the workspace menu as one with
   a listed item does: it appears in the menu, the menu's "more than one workspace" rule counts it,
   and its count is its waiting items plus its waiting requests. The rule that opens the first row
   when the first list holds only one row counts request rows too.

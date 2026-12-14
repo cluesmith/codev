@@ -44,3 +44,14 @@
     the request path, is enough.
   - A tab whose file cannot be read has no form; requests are then on the landing page.
   - An older afx answering a request records the answer and then fails to print.
+
+## Plan (2026-12-14)
+
+- Six phases, one commit each: request storage (table v32, record/reply/done functions, removal,
+  canonicalization); Tower routes, messages, overlay and counts; CLI, lint and the architects' docs
+  in both trees; the shared Attention view with the dashboard host; the landing page; browser
+  acceptance on a scratch Tower.
+- Acceptance's `main` is `agent-stand-in.mjs … claude`, which draws Claude's empty composer so the
+  render gate delivers. It makes no model call, and its `input.jsonl` shows what main received. The
+  offline case uses `architect-stub.mjs`, whose prompt the gate does not know.
+- Issue 2268 has not merged yet. Merge main when it does, and before Phase 6's screenshots.
