@@ -3,6 +3,7 @@ import {
   DECISIONS_API as SERVED,
   REQUEST_ID_PREFIX as TOWER_REQUEST_ID_PREFIX,
   isRequestId as towerIsRequestId,
+  requestTitleLine as towerRequestTitleLine,
   type DecisionsReadResponse as TowerReadResponse,
   type DecisionsRequestsResponse as TowerRequestsResponse,
   type DecisionsRuleResponse as TowerRuleResponse,
@@ -17,6 +18,7 @@ import {
   type DecisionsViewHost,
 } from '../host.js';
 import { REQUEST_ID_PREFIX, isRequestId } from '../components/decisions/itemId.js';
+import { requestTitle } from '../components/decisions/requests.js';
 
 /**
  * #2155: a host compares a Tower's `decisionsApi` with the number these views export. The views keep
@@ -58,6 +60,14 @@ describe('a request id', () => {
   });
 });
 
+/** Spec 2299: the Machine Manager is told of a request by the title the owner sees on its card. */
+describe("a request's title", () => {
+  it.each(['Look into it', '\n\n  Look into it  \nand more', 'Look\r\nmore', '', ' \n\t\n'])('of %j is the line Tower names it by', (words) => {
+    const request = { id: 'request.3f9a2c1b', qa: [{ kind: 'asked' as const, markdown: words, time: '2026-12-14 14:02 UTC', answered: false }] };
+    expect(requestTitle(request)).toBe(towerRequestTitleLine(words) ?? request.id);
+  });
+});
+
 /**
  * Spec 2269: the request actions are optional, so a host written to the interface before them is
  * still a `DecisionsViewHost`, and the requests routes' answers fit what a host gets. `pnpm
@@ -73,6 +83,7 @@ describe('the request actions', () => {
     };
     expect(before.sendRequest).toBeUndefined();
     expect(before.endRequest).toBeUndefined();
+    expect(before.trackRequest).toBeUndefined();
   });
 
   it('take a newer Tower\'s refusal code, and everything Tower answers', () => {

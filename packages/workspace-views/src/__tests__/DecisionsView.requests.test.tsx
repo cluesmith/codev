@@ -1,7 +1,8 @@
 /**
  * Spec 2269: the owner's requests to the workspace's main architect, in the Attention view: the form,
  * the Requests group and its count, a reply and Done, refusals and a retry's press id, a reply held when
- * its request leaves, a host without the new actions, and a Tower that sends no requests.
+ * its request leaves, a host without the new actions, and a Tower that sends no requests. Spec 2299:
+ * Track, the Tracking group, and a request's return from it.
  *
  * The polling hook is replaced by a stateful fake, as in DecisionsView.ask.test.tsx, so a test can push
  * the document a poll would bring. The thread's own drawing is Thread.tsx's (Issue #2268, tested with
@@ -442,7 +443,7 @@ describe('a reply whose request leaves', () => {
     const typed: RulingState = {
       drafts: new Map(), held: [], submitting: new Set(), questions: new Map(), asking: new Set(), sendingHeld: new Set(), sentWithRuling: [],
       replies: new Map([[ANSWERED.id, { title: ANSWERED_TITLE, text: 'Yes.' }]]),
-      replying: new Set(), ending: new Set(), endRefusals: new Map(), nextHeldKey: 0,
+      replying: new Set(), ending: new Set(), tracking: new Set(), endRefusals: new Map(), nextHeldKey: 0,
     };
     // A request needs no decisions file: with its requests known, a missing file holds nothing.
     expect(reconcile(typed, null, 'file-missing', requestsOf([ANSWERED]))).toBe(typed);
@@ -461,6 +462,156 @@ describe('a reply whose request leaves', () => {
     push(requestsOf([ANSWERED]));
     expect(replyBox(ANSWERED_TITLE)).toHaveValue('Yes.');
     expect(screen.queryByRole('region', { name: 'Held drafts' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Track and the Tracking group (Spec 2299)', () => {
+  const TRACKED_AT = '2026-12-11T11:00:00.000Z';
+  const listsOf = (open: DecisionRequest[], tracked: DecisionRequest[]): DecisionRequests => ({ ...requestsOf(open), tracked });
+  const moved = (id: string, open: DecisionRequest[], tracked: DecisionRequest[]): DecisionRequestResult => ({ kind: 'requests', id, requests: listsOf(open, tracked) });
+  const aside = (request: DecisionRequest): DecisionRequest => ({ ...request, trackedAt: TRACKED_AT });
+  const trackButton = (title: string) => within(card(title)).getByRole<HTMLButtonElement>('button', { name: /^(Track|Tracking…)$/ });
+  const pressTrack = (title: string) => act(async () => { fireEvent.click(trackButton(title)); });
+  const tracking = () => screen.queryByText('Tracking', { selector: 'summary' })?.closest('details') ?? null;
+  const trackedCard = (title: string) => within(tracking()!).getByRole('article', { name: title, hidden: true });
+
+  it('is a plain button before Done, in its row and its style, on an open request whoever it waits on', () => {
+    show(listsOf([PENDING, ANSWERED], []));
+    for (const title of [PENDING_TITLE, ANSWERED_TITLE]) {
+      expect(trackButton(title)).toHaveAttribute('type', 'button');
+      expect(trackButton(title).className).toBe(doneButton(title).className);
+      expect(trackButton(title).nextElementSibling).toBe(doneButton(title));
+    }
+    expect(tracking()).toBeNull();
+  });
+
+  it('moves the request to a collapsed group with the number in it, and out of both counts', async () => {
+    host.trackRequest.mockResolvedValueOnce(moved(ANSWERED.id, [PENDING], [aside(ANSWERED)]));
+    show(listsOf([PENDING, ANSWERED], []));
+    expect(screen.getByText('1 waiting')).toBeInTheDocument();
+
+    await pressTrack(ANSWERED_TITLE);
+
+    expect(host.trackRequest).toHaveBeenCalledExactlyOnceWith({ id: ANSWERED.id, answers: 1 });
+    expect(within(group()).queryByRole('article', { name: ANSWERED_TITLE })).not.toBeInTheDocument();
+    expect(tracking()).not.toHaveAttribute('open');
+    expect(tracking()!.querySelector('summary')).toHaveTextContent('Tracking 1');
+    expect(screen.getByText('0 waiting')).toBeInTheDocument();
+  });
+
+  it('sends how many answers the document gives the request, the replaced and the folded ones included', async () => {
+    const long: DecisionRequest = {
+      id: ANSWERED.id, waitingOn: 'owner',
+      qa: [
+        asked(1, 'Which port does the trial Tower use?', { answered: true }), { ...answer(1, 'Port 4300.'), superseded: true } as DecisionQaEntry, answer(1, 'Port 4301.'),
+        asked(2, 'And the second?', { answered: true }), answer(2, 'Port 4302.'),
+        asked(3, 'And the third?', { answered: true }), answer(3, 'Port 4303.'),
+      ],
+    };
+    show(listsOf([long], []));
+    // Folded: the thread draws fewer than it holds.
+    expect(within(card(ANSWERED_TITLE)).getAllByRole('listitem').length).toBeLessThan(long.qa.length);
+    await pressTrack(ANSWERED_TITLE);
+    expect(host.trackRequest).toHaveBeenCalledExactlyOnceWith({ id: long.id, answers: 4 });
+  });
+
+  it('shows each tracked request in the group, in the order sent, with its thread, its box and Done and no Track; it sits above Closed', () => {
+    show(listsOf([], [aside(ANSWERED), aside(PENDING)]));
+    const cards = within(tracking()!).getAllByRole('article', { hidden: true });
+    expect(cards.map(shown => shown.querySelector('h3')!.textContent)).toEqual([ANSWERED_TITLE, PENDING_TITLE]);
+    const shown = within(trackedCard(ANSWERED_TITLE));
+    expect(shown.getAllByRole('listitem', { hidden: true })).toHaveLength(2);
+    expect(shown.getByRole('textbox', { hidden: true })).toBeInTheDocument();
+    expect(shown.getAllByRole('button', { hidden: true }).map(button => button.textContent)).toEqual(['Send', 'Done']);
+    expect(shown.queryByText('Tracked')).not.toBeInTheDocument();
+    expect(tracking()!.nextElementSibling!.querySelector('summary')).toHaveTextContent('Closed');
+  });
+
+  it('says nothing needs attention with only tracked requests, above the group', () => {
+    show(listsOf([], [aside(ANSWERED)]));
+    expect(screen.getByText('0 waiting')).toBeInTheDocument();
+    const nothing = screen.getByText('Nothing needs your attention.');
+    expect(nothing.compareDocumentPosition(tracking()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Requests' })).not.toBeInTheDocument();
+  });
+
+  it('a request answered since is back in the open list, says Tracked beside its id, and can be tracked again', async () => {
+    show(listsOf([], [aside(PENDING)]));
+    const back: DecisionRequest = { ...aside(PENDING), waitingOn: 'owner', qa: [asked(1, 'Rebuild the docs index', { answered: true }), answer(1, 'Done.')] };
+    push(listsOf([back], []));
+    expect(tracking()).toBeNull();
+    expect(within(card(PENDING_TITLE)).getByText(PENDING.id).nextElementSibling).toHaveTextContent('Tracked');
+    expect(screen.getByText('1 waiting')).toBeInTheDocument();
+    await pressTrack(PENDING_TITLE);
+    expect(host.trackRequest).toHaveBeenCalledExactlyOnceWith({ id: PENDING.id, answers: 1 });
+  });
+
+  it('keeps a typed reply as the request moves into the group and back, and sends it from there', async () => {
+    host.trackRequest.mockResolvedValueOnce(moved(ANSWERED.id, [], [aside(ANSWERED)]));
+    host.sendRequest.mockResolvedValueOnce(moved(ANSWERED.id, [], [aside(ANSWERED)]));
+    show(listsOf([ANSWERED], []));
+    typeReply(ANSWERED_TITLE, 'Yes, start it.');
+    await pressTrack(ANSWERED_TITLE);
+    const box = () => within(trackedCard(ANSWERED_TITLE)).getByRole<HTMLTextAreaElement>('textbox', { hidden: true });
+    expect(box()).toHaveValue('Yes, start it.');
+    push(listsOf([aside(ANSWERED)], []));
+    expect(replyBox(ANSWERED_TITLE)).toHaveValue('Yes, start it.');
+    push(listsOf([], [aside(ANSWERED)]));
+    await act(async () => { fireEvent.submit(box().closest('form')!); });
+    expect(host.sendRequest).toHaveBeenCalledExactlyOnceWith({ id: ANSWERED.id, text: 'Yes, start it.', requestId: expect.any(String) });
+    expect(box()).toHaveValue('');
+    expect(screen.queryByRole('region', { name: 'Held drafts' })).not.toBeInTheDocument();
+  });
+
+  it('Done in the group ends the request', async () => {
+    host.endRequest.mockResolvedValueOnce(moved(ANSWERED.id, [], []));
+    show(listsOf([], [aside(ANSWERED)]));
+    await act(async () => { fireEvent.click(within(trackedCard(ANSWERED_TITLE)).getByRole('button', { name: 'Done', hidden: true })); });
+    expect(host.endRequest).toHaveBeenCalledExactlyOnceWith(ANSWERED.id);
+    expect(tracking()).toBeNull();
+  });
+
+  it('while a press is in flight, says so and takes no other: Done, Send and Track all wait', async () => {
+    const reply = deferred<DecisionRequestResult>();
+    host.trackRequest.mockReturnValueOnce(reply.promise);
+    show(listsOf([ANSWERED], []));
+    typeReply(ANSWERED_TITLE, 'Yes.');
+    await pressTrack(ANSWERED_TITLE);
+    expect(trackButton(ANSWERED_TITLE)).toHaveTextContent('Tracking…');
+    for (const button of [trackButton, doneButton, replyButton]) expect(button(ANSWERED_TITLE)).toBeDisabled();
+    await act(async () => reply.resolve({ kind: 'error', message: 'Could not reach Tower: Failed to fetch' }));
+    for (const button of [trackButton, doneButton, replyButton]) expect(button(ANSWERED_TITLE)).toBeEnabled();
+  });
+
+  it("says on the card why a press did not go, in the place Done's reason has, until the next press of either", async () => {
+    host.trackRequest.mockResolvedValueOnce({ kind: 'refused', code: 'workspace-stopped', message: 'codev is not running, and this request was not tracked. Start it, then press Track again.' });
+    host.trackRequest.mockRejectedValueOnce(new Error('boom'));
+    host.endRequest.mockResolvedValueOnce({ kind: 'error', message: 'Could not reach Tower: Failed to fetch' });
+    show(listsOf([ANSWERED], []));
+    await pressTrack(ANSWERED_TITLE);
+    expect(within(card(ANSWERED_TITLE)).getByRole('alert')).toHaveTextContent('this request was not tracked');
+    await pressTrack(ANSWERED_TITLE);
+    expect(within(card(ANSWERED_TITLE)).getByRole('alert')).toHaveTextContent('The request could not be tracked: boom');
+    await pressDone(ANSWERED_TITLE);
+    expect(within(card(ANSWERED_TITLE)).getByRole('alert')).toHaveTextContent('Could not reach Tower');
+  });
+
+  it('a host without trackRequest shows no Track, and the group with what it can do; one with no request members, read-only', () => {
+    const { trackRequest: _trackRequest, ...older } = fakeRequestsHost();
+    show(listsOf([ANSWERED], [aside(PENDING)]), [], older);
+    expect(within(card(ANSWERED_TITLE)).queryByRole('button', { name: 'Track' })).not.toBeInTheDocument();
+    expect(within(trackedCard(PENDING_TITLE)).getByRole('button', { name: 'Done', hidden: true })).toBeInTheDocument();
+    cleanup();
+    show(listsOf([], [aside(PENDING)]), [], fakeDecisionsHost());
+    expect(within(trackedCard(PENDING_TITLE)).queryAllByRole('button', { hidden: true })).toHaveLength(0);
+    expect(within(trackedCard(PENDING_TITLE)).queryAllByRole('textbox', { hidden: true })).toHaveLength(0);
+  });
+
+  it('a Tower older than Track shows neither Track nor the group, whatever the host can send', () => {
+    show(requestsOf([ANSWERED]));
+    expect(doneButton(ANSWERED_TITLE)).toBeInTheDocument();
+    expect(within(card(ANSWERED_TITLE)).queryByRole('button', { name: 'Track' })).not.toBeInTheDocument();
+    expect(tracking()).toBeNull();
   });
 });
 

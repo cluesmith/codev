@@ -1098,6 +1098,16 @@ a.attention-row {
   margin: 6px 0 0;
 }
 
+/* Spec 2299: Track and Done side by side. */
+.decisions-request-end .decisions-form-actions {
+  gap: 8px;
+}
+
+/* Spec 2299: a request tracked before and answered since says so, quietly. */
+.decisions-request-tracked {
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+}
+
 .decisions-discard-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
@@ -1338,18 +1348,25 @@ a.attention-row {
   color: var(--codev-wv-fg, #e0e0e0);
 }
 
+/* Spec 2299: the Tracking group is drawn as the Closed list under it is. */
+.decisions-tracking,
 .decisions-ruled {
   margin-top: 16px;
   padding-top: 8px;
   border-top: 1px solid var(--codev-wv-border, #333333);
 }
 
+.decisions-tracking > summary,
 .decisions-ruled > summary {
   cursor: pointer;
   font-size: var(--codev-wv-font-size-md, 13px);
   font-weight: 600;
   color: var(--codev-wv-fg-secondary, #a0a0a0);
   padding: 4px 0;
+}
+
+.decisions-tracking > .decisions-cards {
+  margin-top: 8px;
 }
 
 .decisions-ruled-empty {

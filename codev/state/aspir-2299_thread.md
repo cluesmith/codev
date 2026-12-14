@@ -76,3 +76,11 @@
   workspace without them can only mean an older Tower, and that is what it says. A `TRACK` line's command is
   tested as a shell reads it, from a directory in no workspace. By hand: types clean, the SDK's client tests
   (190) and the 21 files that touch commands, roles, docs and skills (476) pass.
+- **Porch's first run of the storage phase ran out of its 30 minutes** on a busy machine. Its 63 failures were all
+  time limits, or tests knocked over by one that had timed out before them; none in a file changed here. Two
+  in `record-reader.test.ts` failed in milliseconds, so they were looked at on their own: the "both ways" test needs about
+  5 s of its 5 s limit, and once it times out it goes on running under the tests after it. With a longer limit
+  the file passes three times of three. The step is run again.
+- **The shared Attention view.** Built as planned. Done and Track share one "press" in the draft store, with one place
+  for the reason a press did not go. By hand: types clean in both packages, the six test files it touches
+  (218 tests). The packed check's second host waits for CI, since running it here would download packages.
