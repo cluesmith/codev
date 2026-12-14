@@ -628,7 +628,9 @@ afx machine attention [--tower <tower>]   # What waits on the owner in each work
 ```
 
 Each takes `--workspace <name>` and `--json`. A read carries a fixed set of fields: names, states,
-phases, gates, numbers and times, and for Attention items the title and the word. Never terminal
+phases, gates, numbers and times, and for Attention items the title and the word. On this Tower
+`afx machine attention` also prints the owner's requests, and each item's and request's code in
+brackets, the code `afx notify --item` takes (JSON: `code` on each, and `requests`). Never terminal
 contents, transcripts, message bodies or other file contents. With `--tower`, `--json` adds
 `remote: { tower, readAt, pages, complete }`; a long read arrives in pages, joined. Without
 `--tower`, `afx machine --json` is unchanged, and `afx machine --workspace <name>` gives the read's
@@ -660,6 +662,36 @@ folder-trust question, a sign-in): `afx manager attach` and answer it.
 A start resumes its recorded conversation. If another process holds that conversation, the start
 waits up to 10 s and then fails, naming the process: end it, or start with `--new-conversation`
 (the conversation before stays on disk and is not resumed).
+
+Tower tells the Machine Manager of every change on the Attention tab of every running workspace:
+one message, headed as Tower's changes on the Attention page, which names each changed item with its
+code and quotes the owner's notification rules (`notification-rules.md` in its directory). While it is busy or stopped, that one
+message waits and is kept up to date. `machineManager.attentionChanges: false` in
+`~/.codev/config.json` turns these messages off.
+
+## afx notify
+
+Notify the owner, on the Tower pages they have open. The Machine Manager runs it, when a change
+matches a rule the owner gave it, and so may the owner from a plain shell; it is refused in an
+architect's or a builder's terminal. Put what the owner must see on the Attention page instead: the
+Machine Manager is told of it.
+
+```bash
+afx notify --item <code> "<text>"   # About one Attention item or request, by its code; pressing it opens the item
+afx notify "<text>"                 # About no one item
+afx notify --file <path>            # The text from a file, which never passes through a shell
+afx notify --status                 # The browsers with notifications on, the last notifications, how many more may be sent
+```
+
+It shows as the browser's own notification from a Tower page open in a tab, once in each browser
+the owner turned on (the Attention tab, "Turn on notifications in this browser"); not on a phone.
+With no page open it waits, for up to 24 hours, and shows when one opens; a browser that cannot
+notify shows it inside the page. It prints where it was shown, or that it waits: a waiting one is
+recorded, so do not send it again. It is refused, exit 1 with the reason, for a text over 300
+characters once put on one line, an item no longer open, a code two open items share, and past the
+limit of 10 in any 10 minutes and 100 in any 24 hours (it says when the next may be sent). `--json`
+prints Tower's answer, or `{ "error", "code", "retryAt" }`. A code is the same in every message,
+after a rename and after a restart.
 
 ## afx tower
 

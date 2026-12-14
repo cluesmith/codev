@@ -154,3 +154,28 @@
 - **A later notification about the same item takes the earlier one's line** in the page's message, and both are reported.
 - **A browser that keeps nothing gets a new id at each load**, so it sees again what it only closed. Nothing can be done
   about that without storage.
+- **Phase 7, the role, the documents and the whole path (`role_docs_proof`).** The Machine Manager's role has a section on
+  notifying the person: the rules file, writing a rule in the person's words and reading the list back, weighing each change,
+  one notification for several matches, writing for someone glancing up, what it cannot keep, where a notification reaches,
+  and that a waiting one is recorded. Tracked requests are left to Phase 8, with #2299's section.
+- **The role gives no rate numbers.** The spec asks for rate limits as judgment in the role, beside Tower's hard floor. The
+  role says each notification interrupts the person and names the floor, and `afx notify --status` says how many more may go.
+  The numbers are in the skill and the command reference, which describe the command.
+- **The role's landing page said "Decisions"** for the tab the page calls Attention. Corrected in passing.
+- **The browser suite's Machine Manager is now a stand-in named `claude`, at a ready prompt**, so the inbox's gate delivers
+  it the messages of changes as it would a real one. The headline test needs that: the message must really reach it, and it
+  runs the built `afx notify` with the code taken from that message. The other tests in the suite are unchanged.
+- **The headline test first waited in vain, twice, for causes in the test.** A request sent before Tower had looked at the
+  workspace once is counted in that first look ("looked at for the first time: 1 open"), not told as sent and answered; the
+  test now waits for that first look before it sends. Then the "no page open" step found the first browser still open, so
+  `afx notify` said shown, not waiting; the test now closes it first. A failure of the step now prints the Machine Manager's
+  terminal, every message of changes with its state and the gate's reason, and the changes untold.
+- **The whole path passes**: a rule in `notification-rules.md`, a request sent and answered, the message delivered to the
+  stand-in, which runs the built `afx notify --item <code from the message>`; Chromium shows it from a tab behind others, the
+  press opens the request; with no page open it waits, and at phone width, in a browser that cannot notify, it shows in the
+  page and the press opens the request. The whole notifications suite passes (24), and the trial-Tower e2e files (53).
+- **Cost.** A harness (`packages/codev/scripts/spec-2296-cost-harness.mts`) starts a scratch Tower with 20 workspaces and
+  40 terminals, half the items' files with a time-only stamp, nothing changing and no page open, and measures Tower's CPU
+  with `attentionChanges` on and off. Tower takes ten activations a minute from one address, so it waits out the minute.
+- **Cost measured**: with nothing changing and no page open, the comparison costs 0.36% of one core (Tower at 1.09% with
+  `attentionChanges` on, 0.73% off, over ten minutes each), under the 1% target, and the time-only stamps found no change.

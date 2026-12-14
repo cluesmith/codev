@@ -18,7 +18,10 @@ import {
   keyedJson, launchWorkspaces, machineManagerAction, machineViewTab, makeWorkspaces, openTower, recordRequests, removeWorkspaces, screenshot,
   setDocumentHidden, showMachineViewTab, stopWorkspaces, type Workspaces,
 } from './machine-manager-page.js';
-import { forgetNotifications, tellManagerOfChanges } from './notifications-tower.js';
+import {
+  afxInManager, clearManagerPrompt, comparedOnce, deliveredChanges, forgetNotifications, managerMailReport, tellManagerOfChanges,
+  writeRules,
+} from './notifications-tower.js';
 import { startPrefixStandIn, type PrefixStandIn } from './prefix-stand-in.js';
 
 const TOWER = `http://localhost:${process.env.TOWER_TEST_PORT}`;
@@ -669,5 +672,150 @@ test.describe("Spec 2296: under Codev Cloud's address", () => {
     const paths = standIn.requests.map((request) => request.path).filter((path) => path.includes('/api/notifications'));
     expect(paths.length).toBeGreaterThan(3);
     for (const path of paths) expect(path.startsWith('/t/home-tower/api/notifications/')).toBe(true);
+  });
+});
+
+/**
+ * The spec's first paragraph, run whole: the person's rule in the Machine Manager's file; a request answered in
+ * a workspace; the message of changes delivered to the stand-in Machine Manager through the inbox's gate; the
+ * stand-in running the built `afx notify` with the code that message gives; a real notification; the press;
+ * the request open. Then the same with no page open, and at phone width in a browser that cannot notify.
+ * Nothing here posts a notification itself: every one is the Machine Manager's.
+ */
+test.describe('Spec 2296: the whole path', () => {
+  /** How long a change may take to reach the Machine Manager: a minute between two messages, and a tick or two. */
+  const TOLD_MS = 100_000;
+  const RULE = '- Notify me whenever any attention request comes in. (14 December 2026)';
+  let workspaces: Workspaces;
+  let bakery: string;
+  let enc: string;
+
+  test.beforeAll(async ({ browser }) => {
+    writeRules(`${RULE}\n`);
+    workspaces = makeWorkspaces('notifications-path', ['bakery']);
+    [bakery] = workspaces.paths;
+    enc = Buffer.from(bakery).toString('base64url');
+    const page = await browser.newPage({ baseURL: TOWER });
+    await openTower(page, './?pane=manager');
+    await launchWorkspaces(page, workspaces.paths);
+    await page.close();
+    // A request sent before Tower first looks at the workspace is counted in that first look, not told as sent.
+    await expect.poll(() => comparedOnce(bakery), { timeout: 30_000 }).toBe(true);
+  });
+
+  test.afterAll(async ({ browser }) => {
+    writeRules(null);
+    const page = await browser.newPage({ baseURL: TOWER });
+    try {
+      await openTower(page, './?pane=manager');
+      if (workspaces) await stopWorkspaces(page, workspaces.paths);
+    } finally {
+      await page.close();
+      removeWorkspaces(workspaces);
+    }
+  });
+
+  const panel = (page: Page) => page.getByRole('tabpanel', { name: /^Attention/ });
+
+  /** The person sends `main` a request, and `main` answers it. Its id. */
+  async function answeredRequest(text: string, answer: string): Promise<string> {
+    const asked = await keyedJson<DecisionsRequestsResponse>(sender, `./workspace/${enc}/api/decisions/requests`, { text, requestId: randomUUID() });
+    if (!asked.json.ok) throw new Error(asked.json.message);
+    const id = asked.json.id!;
+    const answered = await keyedJson<{ ok: boolean; message?: string }>(sender, `./workspace/${enc}/api/decisions/answer`, { id, number: 1, answer, from: 'main' });
+    expect(answered.json.ok, answered.json.message).toBe(true);
+    return id;
+  }
+
+  /**
+   * The message that told the Machine Manager that the request `title` was answered, once the gate delivered it.
+   * Its prompt is drawn clear again whenever a message lands on it, as the harness would clear it, so the next
+   * can be delivered.
+   */
+  async function toldOfAnswer(title: string): Promise<string> {
+    const answered = (text: string) => text.includes(`bakery · request · `) && text.includes(`answered by main`) && text.includes(`"${title}"`);
+    let seen = -1;
+    let told: string | undefined;
+    try {
+      await expect.poll(async () => {
+        const delivered = deliveredChanges();
+        told = delivered.find(answered);
+        if (told === undefined && delivered.length !== seen) {
+          seen = delivered.length;
+          await clearManagerPrompt();
+        }
+        return told !== undefined;
+      }, { timeout: TOLD_MS, intervals: [1_000] }).toBe(true);
+    } catch (err) {
+      throw new Error(`No message told the Machine Manager that "${title}" was answered:\n${managerMailReport()}`, { cause: err });
+    }
+    return told!;
+  }
+
+  /** What the Machine Manager does with that message under the person's rule: `afx notify` by the code it gives. */
+  async function managerNotifies(told: string, title: string, id: string, text: string): Promise<string> {
+    expect(told).toContain(`> ${RULE}`);
+    const code = new RegExp(`\\[([0-9a-f]{8})\\] bakery · request · [^\\n]*"${title}"`).exec(told)?.[1];
+    expect(code).toBe(attentionItemCode(bakery, id));
+    const run = await afxInManager(['notify', '--item', code!, text]);
+    expect(run.stderr).toBe('');
+    expect(run.status).toBe(0);
+    expect((await status(sender)).recent[0]).toMatchObject({ from: 'manager', text, title: `bakery · request: ${title}` });
+    return run.stdout;
+  }
+
+  test('a rule, a request answered, the Machine Manager notifies: shown from a tab behind others, and the press opens the request', async ({ browser }) => {
+    test.setTimeout(6 * 60_000);
+    const { context, page } = await turnedOn(browser);
+    await showMachineViewTab(page, 'Workspaces');
+    await setDocumentHidden(page, true);
+
+    // In a tab behind the person's other work.
+    let title = 'Look into the nightly failure';
+    let id = await answeredRequest(title, 'A full disk on the build machine.');
+    let told = await toldOfAnswer(title);
+    let text = 'bakery: your request about the nightly failure is answered';
+    expect(await managerNotifies(told, title, id, text)).toMatch(/^Shown on: [^\n]+\.\n$/);
+    const [, shown] = await made(page);
+    expect(shown).toMatchObject({ title: `bakery · request: ${title}`, body: text, events: ['show'] });
+    await press(page);
+    await setDocumentHidden(page, false); // what the browser does when the press brings the tab forward
+    await expect(panel(page).getByRole('button', { name: `Hide bakery's request: ${title}` })).toBeFocused();
+    await expect(machineViewTab(page, 'Attention')).toHaveAttribute('aria-selected', 'true');
+    await screenshot(page, 'whole-path-pressed-desktop');
+    await page.close();
+
+    // With no page open: it waits, and shows once when one opens.
+    title = 'Price the green cover';
+    id = await answeredRequest(title, 'Twelve a sheet.');
+    told = await toldOfAnswer(title);
+    text = 'bakery: the green cover is priced';
+    expect(await managerNotifies(told, title, id, text)).toBe('Waiting: no open Tower page has shown it. It shows when one opens, for up to 24 hours.\n');
+    const opened = await openAttention(context);
+    await expect.poll(async () => (await made(opened)).filter((one) => one.events.includes('show')).map((one) => one.body)).toEqual([text]);
+    await press(opened);
+    await expect(panel(opened).getByRole('button', { name: `Hide bakery's request: ${title}` })).toBeFocused();
+    const later = await openAttention(context);
+    await expect(line(later)).toContainText(ON);
+    expect(await made(later)).toEqual([]);
+    await context.close(); // the desktop browser, with notifications on, has no page open from here
+
+    // At phone width, in a browser that cannot notify: what waited shows in the page, and leads to the request.
+    title = 'Order more flour';
+    id = await answeredRequest(title, 'Ordered: it comes on Friday.');
+    told = await toldOfAnswer(title);
+    text = 'bakery: the flour is ordered';
+    expect(await managerNotifies(told, title, id, text)).toMatch(/^Waiting: /);
+    const phone = await browser.newContext({ baseURL: TOWER, viewport: PHONE });
+    await phone.addInitScript(() => { delete (window as { Notification?: unknown }).Notification; });
+    const small = await phone.newPage();
+    await openTower(small);
+    await expect(message(small).getByRole('listitem')).toHaveText([`bakery · request: ${title} ${text}`]);
+    await expect(message(small)).toBeInViewport({ ratio: 1 });
+    await screenshot(small, 'whole-path-waited-phone');
+    await message(small).getByRole('button', { name: /flour/ }).first().click();
+    await expect(panel(small).getByRole('button', { name: `Hide bakery's request: ${title}` })).toBeFocused();
+    expect(await small.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    await screenshot(small, 'whole-path-pressed-phone');
   });
 });
