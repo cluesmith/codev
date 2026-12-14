@@ -740,7 +740,8 @@ function withRole(
  * the crash relaunch and the restart options built at reconnect.
  */
 function reporterLaunch(shell: MachineManagerShell): { args: string[]; env: Record<string, string> } {
-  const injection = resolveLifecycleReporterInjection(shell.harness);
+  // Issue #2274: its own settings file names it, wherever Claude Code moves its conversation.
+  const injection = resolveLifecycleReporterInjection(shell.harness, undefined, { kind: 'machine-manager' });
   if (!injection) return { args: [], env: {} };
   return { args: injection.args, env: injection.env };
 }

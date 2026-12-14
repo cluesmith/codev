@@ -1,0 +1,42 @@
+Scratch Tower on port 4974 (before: the build given).
+1. Launch record A written and reported.
+2. The agent goes on in derived record B (derived-from A, via compact); a turn in B is reported.
+  FAIL the architect's row names B before the restart
+3. Tower restarts; nothing is reported after it.
+  FAIL the architect's row still names B after the restart
+4. The view, phone 390×844.
+  FAIL the view follows B (its newest entry is B's)
+  state line: "State not known yet"
+  FAIL the line taken reads "Sent" (it reads "Claude Code has not taken this line yet")
+  FAIL no Press Enter on the line taken
+  screenshot ../../codev/reviews/bugfix-2274/before-phone-taken.png
+5. A line no record shows, phone 390×844.
+  it reads "Claude Code has not taken this line yet"
+  FAIL never "not taken" when the state is not known
+  FAIL no Press Enter when the view cannot tell
+  screenshot ../../codev/reviews/bugfix-2274/before-phone-cannot-tell.png
+4. The view, desktop 1280×800.
+  FAIL the view follows B (its newest entry is B's)
+  state line: "State not known yet"
+  FAIL the line taken reads "Sent" (it reads "Claude Code has not taken this line yet")
+  FAIL no Press Enter on the line taken
+  screenshot ../../codev/reviews/bugfix-2274/before-desktop-taken.png
+5. A line no record shows, desktop 1280×800.
+  it reads "Claude Code has not taken this line yet"
+  FAIL never "not taken" when the state is not known
+  FAIL no Press Enter when the view cannot tell
+  screenshot ../../codev/reviews/bugfix-2274/before-desktop-cannot-tell.png
+
+Failed:
+- the architect's row names B before the restart
+- the architect's row still names B after the restart
+- the view follows B (its newest entry is B's)
+- the line taken reads "Sent" (it reads "Claude Code has not taken this line yet")
+- no Press Enter on the line taken
+- never "not taken" when the state is not known
+- no Press Enter when the view cannot tell
+- the view follows B (its newest entry is B's)
+- the line taken reads "Sent" (it reads "Claude Code has not taken this line yet")
+- no Press Enter on the line taken
+- never "not taken" when the state is not known
+- no Press Enter when the view cannot tell

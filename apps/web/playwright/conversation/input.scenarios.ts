@@ -675,7 +675,7 @@ const notTakenYet: InputScenario = {
   name: 'R8.11, SC2.24: a line Claude Code has not taken 3 s after it was written says so and offers Press Enter in the terminal, never pressed by itself; not when a turn started',
   viewports: BOTH,
   async run(driver) {
-    await driver.open(session(), { keyResults: [{ status: 'not-ready', refusal: 'not-the-line' }, 'written'] });
+    await driver.open(session(), { keyResults: ['written', { status: 'not-ready', refusal: 'not-the-line' }] });
     await driver.setState(IDLE);
     await driver.box.fill('press it for me');
     await sendIt(driver);
@@ -686,18 +686,27 @@ const notTakenYet: InputScenario = {
     await expect(pressEnter).toBeVisible();
     expect(await driver.sentKeys()).toEqual([]);
 
-    // Refused: the box does not hold this line. Then pressed.
+    // Pressed, and the record shows it: taken.
     await pressIt(driver, pressEnter);
-    const notice = driver.view.locator('.cv-input-notice');
-    await expect(notice).toContainText("Not pressed: Claude Code's input box does not hold this line.");
-    await expect(notice.getByRole('button', { name: 'Open terminal' })).toHaveCount(1);
-    await pressIt(driver, pressEnter);
-    await expect.poll(() => driver.sentKeys()).toEqual(['enter', 'enter']);
-    await expect(notice).toHaveCount(0);
-    // The record shows it: taken.
+    await expect.poll(() => driver.sentKeys()).toEqual(['enter']);
     await driver.append([prompt('press it for me')]);
     await expect(row.locator('.cv-sent-word')).toHaveText('Sent');
     await expect(row.getByRole('button', { name: 'Press Enter in the terminal' })).toHaveCount(0);
+
+    // Issue #2274: Press Enter refused, the box not holding the line: the view cannot say it was not
+    // taken (it may be in a record the view does not show). It says so, and offers the terminal.
+    await driver.box.fill('taken where the view cannot see');
+    await sendIt(driver);
+    const unseen = rowOf(driver, 'taken where the view cannot see');
+    await expect(unseen.locator('.cv-sent-word')).toHaveText('Claude Code has not taken this line yet', { timeout: 5_000 });
+    await pressIt(driver, unseen.getByRole('button', { name: 'Press Enter in the terminal' }));
+    const notice = driver.view.locator('.cv-input-notice');
+    await expect(notice).toContainText("Not pressed: Claude Code's input box does not hold this line.");
+    await expect(unseen.locator('.cv-sent-word')).toHaveText('The view cannot tell whether Claude Code took this line');
+    await expect(unseen.getByRole('button', { name: 'Press Enter in the terminal' })).toHaveCount(0);
+    await expect(unseen.getByRole('button', { name: 'Open terminal' })).toHaveCount(1);
+    await driver.append([prompt('taken where the view cannot see')]);
+    await expect(unseen.locator('.cv-sent-word')).toHaveText('Sent');
 
     // A turn starts after the line is written, the record not yet showing it: never "not taken".
     await driver.box.fill('a turn takes this');
@@ -708,6 +717,28 @@ const notTakenYet: InputScenario = {
     await driver.page.waitForTimeout(3_500);
     await expect(taken.locator('.cv-sent-word')).toHaveText('Sent');
     await expect(taken.getByRole('button', { name: 'Press Enter in the terminal' })).toHaveCount(0);
+  },
+};
+
+const stateNotKnown: InputScenario = {
+  name: 'Issue #2274: an agent that reports no state: a line the record does not show is one the view cannot place, never "not taken", and Press Enter is not offered; its record taking it ends that',
+  viewports: BOTH,
+  async run(driver) {
+    await driver.open(session());
+    await driver.setState({ activity: null, since: null, turnStart: null, needsInput: null });
+    await expect(driver.view.locator('.cv-state-line')).toContainText('State not known yet');
+    const long = 'a long line that wraps across the rows of the box and of the terminal, '.repeat(4).trim();
+    await driver.box.fill(long);
+    await sendIt(driver);
+    const row = rowOf(driver, long.slice(0, 40));
+    await expect(row.locator('.cv-sent-word')).toHaveText('Sent');
+    await expect(row.locator('.cv-sent-word')).toHaveText('The view cannot tell whether Claude Code took this line', { timeout: 5_000 });
+    await expect(row.getByRole('button', { name: 'Press Enter in the terminal' })).toHaveCount(0);
+    await expect(row.getByRole('button', { name: 'Open terminal' })).toHaveCount(1);
+    await driver.append([prompt(long)]);
+    await expect(row.locator('.cv-sent-word')).toHaveText('Sent');
+    await expect(row.getByRole('button', { name: 'Open terminal' })).toHaveCount(0);
+    expect(await driver.sentKeys()).toEqual([]);
   },
 };
 
@@ -1018,6 +1049,7 @@ export const inputScenarios: readonly InputScenario[] = [
   stopRefused,
   handBack,
   notTakenYet,
+  stateNotKnown,
   historyKeys,
   draftAcrossReload,
   twoWindows,

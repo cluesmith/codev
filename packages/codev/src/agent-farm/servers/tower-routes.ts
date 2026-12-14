@@ -202,6 +202,7 @@ import { handleAgentLifecycle } from './agent-state/route.js';
 import { handleConversationViewSetting } from './conversation/setting.js';
 import { EVENT_STREAM_HEADERS } from './event-stream-headers.js';
 import {
+  conversationAgents,
   handleConversationPage,
   handleConversationStream,
   handleMachineConversationPage,
@@ -212,6 +213,10 @@ import {
 import { agentStateStore } from './agent-state/store.js';
 import { resolveAgentIdentity } from './agent-state/identity.js';
 import { machineManagerAgentState } from './agent-state/machine-scope.js';
+import { ForeignSessions, lookupSessionInDirs } from './agent-state/foreign-session.js';
+import { derivedFromRecord } from '../utils/session-lineage.js';
+import { acceptReportedRecord, claudeHome } from './conversation/record-location.js';
+import { claudeProjectDirNames } from '../utils/claude-session-discovery.js';
 import { architectsNotStarted } from './architects-not-started.js';
 import { applyLiveAgentFacts, liveArchitects, liveBuilderRoleIds } from './live-agents.js';
 import {
@@ -287,6 +292,16 @@ const overviewCache = new OverviewCache({ probe: probeGhGraphqlRateLimit });
 // Spec 2045: the machine's agents read, built from the overview's functions and its cache's held
 // forge facts, and shared across callers as the overview's builds are.
 const machineAgentsRead = new SharedMachineAgentsRead(towerMachineAgentsSources(overviewCache));
+
+/** Issue #2274: which lifecycle reports name a session that is not the named agent's. */
+const foreignSessions = new ForeignSessions({
+  claudeHome: () => claudeHome(process.env),
+  acceptRecord: acceptReportedRecord,
+  projectDirNames: claudeProjectDirNames,
+  lookupSession: (folder, sessionId, home) => lookupSessionInDirs(home, claudeProjectDirNames(folder), sessionId),
+  derivedFrom: derivedFromRecord,
+  architectRows: workspacePath => getArchitects(workspacePath).map(row => ({ name: row.name, sessionId: row.sessionId ?? null })),
+});
 
 /**
  * What the reads of this Tower are built from (Spec 2125 section 6), for the peer routes and for a
@@ -433,10 +448,13 @@ const ROUTES: Record<string, RouteEntry> = {
   'GET /api/events':      (req, res, _url, ctx) => handleSSEEvents(req, res, ctx),
   'POST /api/notify':     (req, res, _url, ctx) => handleNotify(req, res, ctx),
   // Spec 1595: write-only lifecycle ingestion; key-authenticated like every non-public route.
-  'POST /api/agent-lifecycle': (req, res) => handleAgentLifecycle(req, res, {
+  'POST /api/agent-lifecycle': (req, res, _url, ctx) => handleAgentLifecycle(req, res, {
     store: agentStateStore,
     resolve: identity => resolveAgentIdentity(identity),
     machine: machineManagerAgentState(),
+    log: ctx.log,
+    terminalOf: agent => conversationAgents().findByStateKey(agent.workspacePath, agent.agentId)?.terminalId ?? null,
+    foreign: (identity, event) => foreignSessions.judge(identity, event.sessionId, event.record) === 'foreign',
   }),
   // Spec 2136: the owner's conversation view setting, one value for the whole Tower; also served
   // under every workspace's base (handleWorkspaceRoutes).

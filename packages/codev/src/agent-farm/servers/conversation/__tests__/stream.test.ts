@@ -30,6 +30,7 @@ import type {
 } from '@cluesmith/codev-types';
 import { GLOBAL_SCHEMA } from '../../../db/schema.js';
 import { encodeClaudeProjectDir } from '../../../utils/claude-session-discovery.js';
+import { SessionLineage } from '../../../utils/session-lineage.js';
 import { MACHINE_SCOPE_KEY, MachineManagerAgentState } from '../../agent-state/machine-scope.js';
 import { AGENT_LIFECYCLE_EVENT, AGENT_STATE_CHANGED, AgentStateStore } from '../../agent-state/store.js';
 import type { WorkspaceTerminals } from '../../tower-types.js';
@@ -41,6 +42,7 @@ import { createConversationCounters, type ConversationCounters } from '../counte
 import { handleConversationEntries } from '../entries-route.js';
 import { MachineManagerAgentLookup } from '../machine-agent.js';
 import { encodeCursor, RecordReaderRegistry } from '../record-reader.js';
+import { followAgentSession } from '../session-record.js';
 import { ConversationViewSettingStore } from '../setting.js';
 import { CONVERSATION_STREAM_QUEUE_BYTES, ConversationStreams, RECORD_UNREADABLE, type ConversationDeps } from '../stream.js';
 import { LIVE_TEXT_CAP_BYTES } from '../live/hold.js';
@@ -796,6 +798,54 @@ describe('the session', () => {
     terminals[WS].architects.delete('main');
     await stream.end();
     expect(streams.size).toBe(0);
+  });
+});
+
+describe('Issue #2275: a conversation moved to a record derived from it', () => {
+  const MOVED = '5e55a0b1-2136-4c3d-9e8f-0000000000d1';
+  const derivedFrom = (from: string) => ({ type: 'derived-from', v: 1, sessionId: MOVED, sessions: [{ type: 'claude_code_session', id: from, via: 'fork' }] });
+  let siblings: string[];
+
+  beforeEach(() => {
+    siblings = [];
+    const lineage = new SessionLineage();
+    serve(buildDeps({ follow: (agent, sessionId) => followAgentSession(lineage, home, agent, sessionId, () => siblings) }));
+  });
+
+  it('follows the newer derived record, shows no activity stored for the old session, and a line sent there arrives', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    const { session } = await firstEvents(stream);
+    expect(session).toMatchObject({ sessionId: SESSION, recordFound: true });
+    expect(await stream.until(event => event.type === 'state')).toMatchObject({ activity: 'idle' });
+
+    // The background daemon moves the conversation: a newer record, derived from it, sends no reports.
+    writeRecord(MOVED, lines(derivedFrom(SESSION), prompt('moved')));
+    expect(await stream.until(event => event.type === 'session')).toMatchObject({ sessionId: MOVED, recordFound: true });
+    expect(uuids(await stream.until(isEntries))).toEqual(['p-moved']);
+    expect(await stream.until(event => event.type === 'state')).toMatchObject({ activity: null });
+
+    appendFileSync(recordPath(MOVED), lines(prompt('sent')));
+    expect(uuids(await stream.until(isEntries))).toEqual(['p-sent']);
+
+    // The entries route pages the followed session.
+    const window = stream.events.find(event => isEntries(event) && event.sessionId === MOVED && event.initial) as ConversationEntriesEvent;
+    const { status, body } = await page('t-main', `?before=${encodeURIComponent(window.earliest!)}`);
+    // 200, not 409: a cursor is honoured only for the session the view now follows.
+    expect(status).toBe(200);
+    expect((body as ConversationEntriesPage).hasEarlier).toBe(false);
+  });
+
+  it('never enters a record a sibling architect\'s row names', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    writeRecord(MOVED, lines(derivedFrom(SESSION), prompt('moved')));
+    siblings = [MOVED];
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    const { session, window } = await firstEvents(stream);
+    expect(session).toMatchObject({ sessionId: SESSION });
+    expect(uuids(window!)).toEqual(['p-1']);
   });
 });
 

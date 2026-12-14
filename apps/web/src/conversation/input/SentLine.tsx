@@ -6,12 +6,15 @@
  * place, drawn the same and saying "Sent" (`boxPrompts.tsx`), so the item keeps its shape.
  *
  * A line Claude Code has not taken 3 s after Tower wrote it says so, with **Press Enter in the
- * terminal** (R8.11, C4): never pressed by itself.
+ * terminal** (R8.11, C4): never pressed by itself. One the view cannot place says that, with **Open
+ * terminal** (Issue #2274).
  */
 
 import type { PromptItem } from '../model/items.js';
 import { PromptView } from '../items/Prompt.js';
+import { OpenTerminalButton } from '../OpenTerminal.js';
 import { SentWord } from './boxPrompts.js';
+import type { LineDoubt } from './pending.js';
 
 /** A line the view draws as sent. */
 export interface DrawnLine {
@@ -21,8 +24,11 @@ export interface DrawnLine {
   /** When the page sent it (epoch ms): the item's time. */
   sentAt: number;
   word: string;
-  /** Claude Code has not taken it (R8.11): offer Press Enter in the terminal. */
-  notTaken: boolean;
+  /**
+   * Not shown in the record 3 s after it was written: Claude Code has not taken it (R8.11), so Press
+   * Enter in the terminal is offered; or the view cannot tell (Issue #2274), so the terminal is.
+   */
+  doubt: LineDoubt | null;
 }
 
 export function SentLineView({ line, pressEnter }: { line: DrawnLine; pressEnter?: () => void }) {
@@ -41,9 +47,10 @@ export function SentLineView({ line, pressEnter }: { line: DrawnLine; pressEnter
       after={(
         <>
           <SentWord word={line.word} removed={line.removed} sentKey={line.key} />
-          {line.notTaken && pressEnter !== undefined && (
+          {line.doubt === 'not-taken' && pressEnter !== undefined && (
             <button type="button" className="cv-control cv-press-enter" onClick={pressEnter}>Press Enter in the terminal</button>
           )}
+          {line.doubt === 'cannot-tell' && <OpenTerminalButton />}
         </>
       )}
     />

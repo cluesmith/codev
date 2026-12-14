@@ -6,9 +6,10 @@ import { buildConversation } from '../../../src/conversation/model/items.js';
 import {
   NOT_TAKEN_AFTER_MS,
   comparable,
+  lineDoubt,
   lineWord,
-  notTaken,
   seeLines,
+  type DoubtFacts,
   turnStartedSince,
   type SentLine,
 } from '../../../src/conversation/input/pending.js';
@@ -144,25 +145,37 @@ describe('lineWord (D3)', () => {
 describe('not taken yet (R8.11, SC2.24\'s "not taken" half)', () => {
   const WRITTEN_AT = 1_000_000;
   const NO = { seen: 'no' } as const;
+  /** The agent reports its state, no turn started, the box not found without the line. */
+  const CAN_TELL: DoubtFacts = { turnStarted: false, stateKnown: true, notInBox: false };
 
   it('3 s after written, the record showing nothing of it and no turn started: not taken', () => {
-    expect(notTaken('written', NO, WRITTEN_AT, WRITTEN_AT + NOT_TAKEN_AFTER_MS - 1, false)).toBe(false);
-    expect(notTaken('written', NO, WRITTEN_AT, WRITTEN_AT + NOT_TAKEN_AFTER_MS, false)).toBe(true);
+    expect(lineDoubt('written', NO, WRITTEN_AT, WRITTEN_AT + NOT_TAKEN_AFTER_MS - 1, CAN_TELL)).toBe(null);
+    expect(lineDoubt('written', NO, WRITTEN_AT, WRITTEN_AT + NOT_TAKEN_AFTER_MS, CAN_TELL)).toBe('not-taken');
   });
 
   it('a turn started since it was sent silences it; the record showing it ends it', () => {
     const later = WRITTEN_AT + NOT_TAKEN_AFTER_MS + 500;
-    expect(notTaken('written', NO, WRITTEN_AT, later, true)).toBe(false);
-    expect(notTaken('written', { seen: 'queued', itemId: 'q1' }, WRITTEN_AT, later, false)).toBe(false);
-    expect(notTaken('written', { seen: 'taken', uuid: 'u1' }, WRITTEN_AT, later, false)).toBe(false);
+    expect(lineDoubt('written', NO, WRITTEN_AT, later, { ...CAN_TELL, turnStarted: true })).toBe(null);
+    expect(lineDoubt('written', { seen: 'queued', itemId: 'q1' }, WRITTEN_AT, later, CAN_TELL)).toBe(null);
+    expect(lineDoubt('written', { seen: 'taken', uuid: 'u1' }, WRITTEN_AT, later, CAN_TELL)).toBe(null);
   });
 
   it('only a line Tower wrote', () => {
     const later = WRITTEN_AT + NOT_TAKEN_AFTER_MS + 500;
     for (const progress of ['sending', 'waiting', 'unknown', 'composer-busy'] as const) {
-      expect(notTaken(progress, NO, WRITTEN_AT, later, false)).toBe(false);
+      expect(lineDoubt(progress, NO, WRITTEN_AT, later, CAN_TELL)).toBe(null);
     }
-    expect(notTaken('written', NO, null, later, false)).toBe(false);
+    expect(lineDoubt('written', NO, null, later, CAN_TELL)).toBe(null);
+  });
+
+  it('Issue #2274: an agent that reports no state, or a box Tower found without the line: the view cannot tell, never "not taken"', () => {
+    const later = WRITTEN_AT + NOT_TAKEN_AFTER_MS + 500;
+    expect(lineDoubt('written', NO, WRITTEN_AT, later, { ...CAN_TELL, stateKnown: false })).toBe('cannot-tell');
+    expect(lineDoubt('written', NO, WRITTEN_AT, later, { ...CAN_TELL, notInBox: true })).toBe('cannot-tell');
+    expect(lineDoubt('written', NO, WRITTEN_AT + 1, WRITTEN_AT + NOT_TAKEN_AFTER_MS, { ...CAN_TELL, stateKnown: false })).toBe(null);
+    // The record showing it, or a turn starting, still ends any doubt.
+    expect(lineDoubt('written', { seen: 'taken', uuid: 'u1' }, WRITTEN_AT, later, { ...CAN_TELL, stateKnown: false })).toBe(null);
+    expect(lineDoubt('written', NO, WRITTEN_AT, later, { turnStarted: true, stateKnown: true, notInBox: true })).toBe(null);
   });
 
   it('a turn started: the reporter\'s turn start moved on, or, from a Tower without it, the agent began working', () => {

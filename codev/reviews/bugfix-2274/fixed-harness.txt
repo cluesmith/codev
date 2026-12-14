@@ -1,0 +1,60 @@
+Scratch Tower on port 4974 (fixed: this checkout's build).
+1. Launch record A written and reported.
+2. The agent goes on in derived record B (derived-from A, via compact); a turn in B is reported.
+  PASS the architect's row names B before the restart
+3. Tower restarts; nothing is reported after it.
+  PASS the architect's row still names B after the restart
+4. The view, phone 390×844.
+  PASS the view follows B (its newest entry is B's)
+  state line: "State not known yet"
+  PASS the line taken reads "Sent" (it reads "Sent")
+  PASS no Press Enter on the line taken
+  screenshot ../../codev/reviews/bugfix-2274/fixed-phone-taken.png
+5. A line no record shows, phone 390×844.
+  it reads "The view cannot tell whether Claude Code took this line"
+  PASS never "not taken" when the state is not known
+  PASS no Press Enter when the view cannot tell
+  screenshot ../../codev/reviews/bugfix-2274/fixed-phone-cannot-tell.png
+4. The view, desktop 1280×800.
+  PASS the view follows B (its newest entry is B's)
+  state line: "State not known yet"
+  PASS the line taken reads "Sent" (it reads "Sent")
+  PASS no Press Enter on the line taken
+  screenshot ../../codev/reviews/bugfix-2274/fixed-desktop-taken.png
+5. A line no record shows, desktop 1280×800.
+  it reads "The view cannot tell whether Claude Code took this line"
+  PASS never "not taken" when the state is not known
+  PASS no Press Enter when the view cannot tell
+  screenshot ../../codev/reviews/bugfix-2274/fixed-desktop-cannot-tell.png
+6. Issue #2275: the conversation moves into a holder process (as Claude Code's background daemon), in record D derived from B; nothing is reported for it.
+  PASS the view follows D (its newest entry is D's), phone 390×844
+  state line: "State not known yet"
+  PASS the line taken in D reads "Sent" (it reads "Sent"), phone 390×844
+  screenshot ../../codev/reviews/bugfix-2274/fixed-phone-moved.png
+  PASS the view follows D (its newest entry is D's), desktop 1280×800
+  state line: "State not known yet"
+  PASS the line taken in D reads "Sent" (it reads "Sent"), desktop 1280×800
+  screenshot ../../codev/reviews/bugfix-2274/fixed-desktop-moved.png
+7. The architect's process is killed (a failing exit); Tower relaunches it.
+  PASS the relaunch resumes D as a copy in a new session C
+  PASS the architect's row names C
+  PASS Tower's log says in words that the holder is left alive
+  Tower's log: "Architect 'main': its conversation had moved on to session <D>…. It continues in this architect's own terminal as a new session <C>…, with its history; another process still holds that session (such as Claude Code's background daemon). That process stays alive on session <D>…, idle; Codev does not stop it or touch it. (after a failing exit in <workspace>)"
+  PASS the holder is still running
+8. Claude Code writes the copy C (derived from D); the view follows the row.
+  PASS the view follows C (its newest entry is C's), phone 390×844
+  state line: "State not known yet"
+  PASS the line taken in C reads "Sent" (it reads "Sent"), phone 390×844
+  screenshot ../../codev/reviews/bugfix-2274/fixed-phone-restarted.png
+  PASS the view follows C (its newest entry is C's), desktop 1280×800
+  state line: "State not known yet"
+  PASS the line taken in C reads "Sent" (it reads "Sent"), desktop 1280×800
+  screenshot ../../codev/reviews/bugfix-2274/fixed-desktop-restarted.png
+9. Issue #2274: a second holder takes C, the session the row names, and the architect's process is killed again.
+  PASS the relaunch resumes C as a copy in a new session E
+  PASS the architect's row names E
+  PASS Tower's log says in words that the holder is left alive
+  Tower's log: "Architect 'main': its session <C>… is held by another process (such as Claude Code's background daemon). It continues in this architect's own terminal as a new session <E>…, with its history; that process stays alive on session <C>…, idle; Codev does not stop it or touch it. (after a failing exit in <workspace>)"
+  PASS the second holder is still running
+
+All checks passed.

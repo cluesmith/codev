@@ -993,9 +993,12 @@ export function scriptSessionForms(harness: HarnessProvider): {
  *   than resuming a stale id.
  *
  * `.builder-session-id` always holds the current id (removed while unpinned).
- * The bash script is the sole writer: after a re-mint it is the only party
- * that knows the current id, so Node- or DB-side copies would go stale
- * (consumption by recover/--resume is Issue #1112's scope).
+ * The bash script writes it at entry and after a re-mint. Tower writes it too
+ * when the builder's harness reports another session (a compaction or a fork
+ * continues the conversation in a new one, `/clear` starts one; Issue #2274),
+ * so the resume reads it back first and resumes the conversation the builder
+ * was in, not the one it was launched with. An id that is not one a launch
+ * takes is ignored (consumption by recover/--resume is Issue #1112's scope).
  */
 export function buildSessionLaunchLoop(opts: {
   /** Initial value of $codev_session_id: spawn-minted, or the discovered id on the recover path. */
@@ -1031,6 +1034,13 @@ ${mintFallback}  fi
 }
 codev_persist_session_id() {
   printf '%s\\n' "$codev_session_id" > '.builder-session-id'
+}
+codev_adopt_session_id() {
+  codev_recorded_id="$(cat '.builder-session-id' 2>/dev/null)"
+  case "$codev_recorded_id" in
+    ''|-*|*[!A-Za-z0-9-]*) ;;
+    *) codev_session_id="$codev_recorded_id" ;;
+  esac
 }
 codev_launch_entry() {
   ${entry}
@@ -1086,6 +1096,7 @@ while true; do
     echo "Agent exited (code $status). Restarting in 2 seconds... (Ctrl+C to quit)"
   else
     echo "Agent exited (code $status). Resuming the conversation in 2 seconds... (Ctrl+C to quit)"
+    codev_adopt_session_id
     codev_launch=codev_launch_resume
   fi
   sleep 2
@@ -1111,8 +1122,11 @@ function envExportBlock(env: Record<string, string>): string {
 function withLifecycleReporter(
   harness: HarnessProvider,
   baseCmd: string,
+  worktreePath: string,
 ): { command: string; env: Record<string, string> } {
-  const injection = resolveLifecycleReporterInjection(harness);
+  // Issue #2274: the builder's own settings file names it, so a conversation Claude Code moves
+  // into its background daemon still reports as this builder.
+  const injection = resolveLifecycleReporterInjection(harness, undefined, { kind: 'builder', worktreePath, towerPort: towerPort() });
   if (!injection) return { command: baseCmd, env: {} };
   return { command: `${baseCmd} ${injection.scriptFragment}`, env: injection.env };
 }
@@ -1228,7 +1242,7 @@ export async function startBuilderSession(
   }
 
   const harness = builderLaunch?.provider ?? getBuilderHarness(config.workspaceRoot);
-  const reporter = withLifecycleReporter(harness, builderLaunch?.scriptCommand ?? baseCmd);
+  const reporter = withLifecycleReporter(harness, builderLaunch?.scriptCommand ?? baseCmd, worktreePath);
   const launchCmd = reporter.command;
   let roleEnv: Record<string, string> = {};
   let roleFragment = '';
@@ -1343,7 +1357,7 @@ export function buildWorktreeLaunchScript(
   builderLaunch?: BuilderLaunch,
 ): string {
   const harness = builderLaunch?.provider ?? getBuilderHarness(workspaceRoot);
-  const reporter = withLifecycleReporter(harness, builderLaunch?.scriptCommand ?? baseCmd);
+  const reporter = withLifecycleReporter(harness, builderLaunch?.scriptCommand ?? baseCmd, worktreePath);
   const launchCmd = reporter.command;
   let roleEnv: Record<string, string> = {};
   let command = launchCmd;

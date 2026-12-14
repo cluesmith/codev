@@ -29,10 +29,11 @@ import { TypingHistory, inputKey } from './input/history.js';
 import { InputBox, type ClearScope, type InputBoxHandle } from './input/InputBox.js';
 import { LineChannel, type LineChannelSnapshot, type PageLine } from './input/lineChannel.js';
 import {
+  CANNOT_TELL_WORD,
   NOT_TAKEN_AFTER_MS,
   NOT_TAKEN_WORD,
+  lineDoubt,
   lineWord,
-  notTaken,
   seeLines,
   turnStartedSince,
   type LineSeen,
@@ -252,8 +253,13 @@ function useSentLines(channel: LineChannel | null, lines: LineChannelSnapshot | 
     const lineSeen = seen.get(line.key) ?? NOT_SEEN;
     const word = lineWord(line.progress, lineSeen);
     if (meta === undefined || word === null) return [];
-    const waiting = notTaken(line.progress, lineSeen, line.writtenAt, now, turnStartedSince(meta.turn, { activity, turnStart }));
-    return [{ key: line.key, text: line.text, removed: line.removed, sentAt: meta.sentAt, word: waiting ? NOT_TAKEN_WORD : word, notTaken: waiting }];
+    const doubt = lineDoubt(line.progress, lineSeen, line.writtenAt, now, {
+      turnStarted: turnStartedSince(meta.turn, { activity, turnStart }),
+      stateKnown: activity !== null,
+      notInBox: line.notInBox === true,
+    });
+    const said = doubt === 'not-taken' ? NOT_TAKEN_WORD : doubt === 'cannot-tell' ? CANNOT_TELL_WORD : word;
+    return [{ key: line.key, text: line.text, removed: line.removed, sentAt: meta.sentAt, word: said, doubt }];
   }), [all, seen, now, activity, turnStart]);
   const hiddenQueued = useMemo(() => {
     const ids = new Set<string>();

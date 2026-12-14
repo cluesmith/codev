@@ -57,7 +57,7 @@ const {
   machineManagerAction,
 } = await import('../servers/machine-manager.js');
 const { machineManagerAgentState, MACHINE_SCOPE_KEY } = await import('../servers/agent-state/machine-scope.js');
-const { lifecycleReporterDir, LIFECYCLE_REPORTER_SETTINGS_NAME } = await import('../utils/lifecycle-reporter.js');
+const { lifecycleReporterDir, agentSettingsPath } = await import('../utils/lifecycle-reporter.js');
 const { BUILTIN_HARNESSES, OPENCODE_HARNESS, toShellPath } = await import('../utils/harness.js');
 const { getMachineManagerRecord } = await import('../state.js');
 const { resolveMachineManagerShell } = await import('../utils/config.js');
@@ -65,7 +65,8 @@ const { encodeClaudeProjectDir } = await import('../utils/claude-session-discove
 
 /** Spec 2245: the reporter's settings, installed in the test run's sandboxed agent-farm directory. */
 // The harness hands --settings a forward-slash path (toShellPath, #1658): on Windows, not path.join's spelling.
-const REPORTER_SETTINGS = toShellPath(path.join(lifecycleReporterDir(), LIFECYCLE_REPORTER_SETTINGS_NAME));
+// Issue #2274: the Machine Manager's launch hands Claude Code its own reporter settings file.
+const REPORTER_SETTINGS = toShellPath(agentSettingsPath({ kind: 'machine-manager' }));
 
 const SHELLPER_INFO = { pid: 424_242, startTime: 1, socketPath: '/var/run/codev/mm.sock', shellperSessionId: 'shellper-mm', secret: 'k' };
 

@@ -27,7 +27,12 @@ import {
   buildArchitectFreshLaunch,
   buildArchitectReconnectRestartOptions,
   sessionHasLiveHolder,
+  architectConversationEnd,
+  resolveArchitectChain,
+  sessionHolderNow,
+  type SessionHolder,
 } from '../servers/tower-utils.js';
+import type { ArchitectLaunchSpec } from '../servers/architect-launch.js';
 
 // resolveArchitectRestart reads the architect row via getArchitectByName, and
 // buildArchitectCrashLoopFallback's onApply writes it back via
@@ -35,17 +40,20 @@ import {
 // without a live state.db.
 vi.mock('../state.js', async (importOriginal) => {
   const actual = (await importOriginal()) as typeof import('../state.js');
-  return { ...actual, getArchitectByName: vi.fn(), setArchitectSessionId: vi.fn() };
+  return { ...actual, getArchitectByName: vi.fn(), getArchitects: vi.fn(() => []), setArchitectSessionId: vi.fn() };
 });
-import { getArchitectByName, setArchitectSessionId } from '../state.js';
+import { getArchitectByName, getArchitects, setArchitectSessionId } from '../state.js';
 import { encodeClaudeProjectDir } from '../utils/claude-session-discovery.js';
-import { LIFECYCLE_REPORTER_SETTINGS_NAME, lifecycleReporterDir } from '../utils/lifecycle-reporter.js';
-import { toShellPath } from '../utils/harness.js';
+import { agentSettingsPath } from '../utils/lifecycle-reporter.js';
+import { CLAUDE_HARNESS, toShellPath } from '../utils/harness.js';
 
 /** Spec 1595: the reporter argv every Claude architect launch carries. */
 // The harness hands --settings a forward-slash path (toShellPath, #1658), so a
 // Windows reporter path is expected in that form; on POSIX it is unchanged.
-const REPORTER_ARGS = ['--settings', toShellPath(path.join(lifecycleReporterDir(), LIFECYCLE_REPORTER_SETTINGS_NAME))];
+/** Issue #2274: an architect launch hands Claude Code that architect's own reporter settings file. */
+function reporterArgs(workspacePath: string, name: string): string[] {
+  return ['--settings', toShellPath(agentSettingsPath({ kind: 'architect', workspacePath, name }))];
+}
 
 /**
  * Issue #1145: stored-id resume now requires the session jsonl to exist under
@@ -286,7 +294,7 @@ describe('resolveArchitectLaunch (Issue #832)', () => {
     const { args, env, sessionId, resumed } = resolveArchitectLaunch({
       workspacePath: workspace, name: 'reviewer', baseArgs: [], storedSessionId: 'stored-abc', homeDir: fakeHome,
     });
-    expect(args).toEqual(['--resume', 'stored-abc', ...REPORTER_ARGS]);
+    expect(args).toEqual(['--resume', 'stored-abc', ...reporterArgs(workspace, 'reviewer')]);
     expect(env).toEqual({});
     expect(sessionId).toBe('stored-abc');
     expect(resumed).toBe(true);   // drives the "Resuming…" log line at the callers
@@ -315,7 +323,7 @@ describe('resolveArchitectLaunch (Issue #832)', () => {
     const { args } = resolveArchitectLaunch({
       workspacePath: workspace, name: 'main', baseArgs: ['--foo'], storedSessionId: 'x', homeDir: fakeHome,
     });
-    expect(args).toEqual(['--foo', '--resume', 'x', ...REPORTER_ARGS]);
+    expect(args).toEqual(['--foo', '--resume', 'x', ...reporterArgs(workspace, 'main')]);
   });
 
   it('two siblings with distinct stored ids resume independently (no cross-attachment)', () => {
@@ -323,8 +331,8 @@ describe('resolveArchitectLaunch (Issue #832)', () => {
     writeSessionFixture(fakeHome, workspace, 'casa-1');
     const reviewer = resolveArchitectLaunch({ workspacePath: workspace, name: 'reviewer', baseArgs: [], storedSessionId: 'rev-1', homeDir: fakeHome });
     const casa = resolveArchitectLaunch({ workspacePath: workspace, name: 'casa', baseArgs: [], storedSessionId: 'casa-1', homeDir: fakeHome });
-    expect(reviewer.args).toEqual(['--resume', 'rev-1', ...REPORTER_ARGS]);
-    expect(casa.args).toEqual(['--resume', 'casa-1', ...REPORTER_ARGS]);
+    expect(reviewer.args).toEqual(['--resume', 'rev-1', ...reporterArgs(workspace, 'reviewer')]);
+    expect(casa.args).toEqual(['--resume', 'casa-1', ...reporterArgs(workspace, 'casa')]);
   });
 
   // Issue #1145: ownership verification ahead of the resume branch.
@@ -437,7 +445,7 @@ describe('resolveArchitectLaunch (Issue #832)', () => {
       workspacePath: workspace, name: 'main', baseArgs: [], storedSessionId: 'stored-abc',
       homeDir: fakeHome, hasLiveHolder: () => false,
     });
-    expect(args).toEqual(['--resume', 'stored-abc', ...REPORTER_ARGS]);
+    expect(args).toEqual(['--resume', 'stored-abc', ...reporterArgs(workspace, 'main')]);
     expect(sessionId).toBe('stored-abc');
     expect(resumed).toBe(true);
   });
@@ -798,7 +806,7 @@ describe('resolveArchitectRestart (Issue #832 — shellper auto-restart bake)', 
     mockGet.mockReturnValue({ name: 'reviewer', cmd: 'claude', startedAt: 'x', sessionId: 'stored-xyz' } as never);
     const { args, env, resumed, storedSessionId } = resolveArchitectRestart(workspace, 'reviewer', [], { homeDir: fakeHome });
     expect(mockGet).toHaveBeenCalledWith(workspace, 'reviewer');
-    expect(args).toEqual(['--resume', 'stored-xyz', ...REPORTER_ARGS]);
+    expect(args).toEqual(['--resume', 'stored-xyz', ...reporterArgs(workspace, 'reviewer')]);
     expect(env).toEqual({});
     expect(resumed).toBe(true);              // drives the "Resuming…" log line at the bake sites
     expect(storedSessionId).toBe('stored-xyz');
@@ -836,8 +844,8 @@ describe('resolveArchitectRestart (Issue #832 — shellper auto-restart bake)', 
     writeSessionFixture(fakeHome, workspace, 'casa-1');
     mockGet.mockImplementation((_ws: string, name: string) =>
       (name === 'reviewer' ? { sessionId: 'rev-1' } : { sessionId: 'casa-1' }) as never);
-    expect(resolveArchitectRestart(workspace, 'reviewer', [], { homeDir: fakeHome }).args).toEqual(['--resume', 'rev-1', ...REPORTER_ARGS]);
-    expect(resolveArchitectRestart(workspace, 'casa', [], { homeDir: fakeHome }).args).toEqual(['--resume', 'casa-1', ...REPORTER_ARGS]);
+    expect(resolveArchitectRestart(workspace, 'reviewer', [], { homeDir: fakeHome }).args).toEqual(['--resume', 'rev-1', ...reporterArgs(workspace, 'reviewer')]);
+    expect(resolveArchitectRestart(workspace, 'casa', [], { homeDir: fakeHome }).args).toEqual(['--resume', 'casa-1', ...reporterArgs(workspace, 'casa')]);
   });
 
   it('passes the crash-loop fallback through on resume (Issue #1149)', () => {
@@ -945,7 +953,7 @@ describe('buildArchitectCrashRelaunch (Issue #2066)', () => {
 
     // One message later the conversation exists, and only --resume is accepted.
     writeSessionFixture(fakeHome, workspace, id);
-    expect(relaunch.next()).toEqual({ args: [...BASE_ARGS, '--resume', id, ...REPORTER_ARGS], env: { BASE: '1' } });
+    expect(relaunch.next()).toEqual({ args: [...BASE_ARGS, '--resume', id, ...reporterArgs(workspace, 'main')], env: { BASE: '1' } });
   });
 
   it('a resumed launch relaunches with the args it launched with', () => {
@@ -1047,6 +1055,334 @@ describe('buildArchitectCrashRelaunch (Issue #2066)', () => {
 
 // Spec 1595 (Test 7): every architect launch form carries the lifecycle
 // reporter exactly once on Claude; a harness without the capability carries none.
+describe('Issue #2275: a restart follows the conversation to where it went on', () => {
+  const A = 'aaaaaaaa-0000-4000-8000-000000000001';
+  const B = 'bbbbbbbb-0000-4000-8000-000000000002';
+  const C = 'cccccccc-0000-4000-8000-000000000003';
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  let workspace: string;
+  let fakeHome: string;
+  let envGuard: { restore: () => void };
+  const mockGet = vi.mocked(getArchitectByName);
+  const mockSet = vi.mocked(setArchitectSessionId);
+  const mockRows = vi.mocked(getArchitects);
+  let rowSessionId: string | null;
+
+  /** A record of `sessionId` in the workspace's project folder, derived from `from`, last written at `minute`. */
+  function record(sessionId: string, minute: number, from?: string): void {
+    const dir = path.join(fakeHome, '.claude', 'projects', encodeClaudeProjectDir(workspace));
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `${sessionId}.jsonl`);
+    const lines: unknown[] = [{ type: 'mode', sessionId }];
+    if (from !== undefined) lines.push({ type: 'derived-from', v: 1, sessionId, sessions: [{ type: 'claude_code_session', id: from, via: 'fork' }] });
+    fs.writeFileSync(file, lines.map(line => `${JSON.stringify(line)}\n`).join(''));
+    const at = new Date(Date.UTC(2026, 11, 13, 5, minute));
+    fs.utimesSync(file, at, at);
+  }
+
+  function launch(holder: SessionHolder, extra: Partial<Parameters<typeof resolveArchitectLaunch>[0]> = {}) {
+    return resolveArchitectLaunch({
+      workspacePath: workspace, name: 'main', baseArgs: ['--model', 'm'], storedSessionId: A, homeDir: fakeHome,
+      hasLiveHolder: () => false, chain: { end: B, holder }, ...extra,
+    });
+  }
+
+  beforeEach(() => {
+    envGuard = isolateHarnessEnv();
+    workspace = fs.mkdtempSync(path.join(tmpdir(), 'chain-ws-'));
+    fakeHome = fs.mkdtempSync(path.join(tmpdir(), 'chain-home-'));
+    rowSessionId = A;
+    mockGet.mockReset();
+    mockGet.mockImplementation((_ws, name) => (
+      rowSessionId === null ? undefined : { name, cmd: 'claude', startedAt: 'x', sessionId: rowSessionId }
+    ) as never);
+    mockSet.mockReset();
+    mockSet.mockImplementation((_ws, _name, id) => { rowSessionId = id; });
+    mockRows.mockReset();
+    mockRows.mockReturnValue([]);
+  });
+
+  afterEach(() => {
+    fs.rmSync(workspace, { recursive: true, force: true });
+    fs.rmSync(fakeHome, { recursive: true, force: true });
+    envGuard.restore();
+  });
+
+  describe('resolveArchitectLaunch with a chain', () => {
+    beforeEach(() => {
+      record(A, 1);
+      record(B, 2, A);
+    });
+
+    it('resumes the session the conversation went on in when no process holds it', () => {
+      const result = launch('free');
+      expect(result.args).toEqual(['--model', 'm', '--resume', B, ...reporterArgs(workspace, 'main')]);
+      expect(result.sessionId).toBe(B);
+      expect(result.resumed).toBe(true);
+      expect(result.notice).toMatch(/moved on from session aaaaaaaa… to session bbbbbbbb…; resuming it there/);
+    });
+
+    it('resumes a session a process outside every agent holds as a copy under a new id, and says the holder is left alone', () => {
+      const log = vi.fn();
+      const result = launch('outside', { log });
+      const id = result.sessionId!;
+      expect(id).toMatch(UUID_RE);
+      expect(id).not.toBe(B);
+      expect(result.args).toEqual(['--model', 'm', '--resume', B, '--fork-session', '--session-id', id, ...reporterArgs(workspace, 'main')]);
+      expect(result.resumed).toBe(true);
+      expect(result.fallback?.args).toEqual(expect.arrayContaining(['--session-id', result.fallback!.sessionId]));
+      expect(result.notice).toContain(`continues in this architect's own terminal as a new session ${id.slice(0, 8)}…`);
+      expect(result.notice).toContain('That process stays alive on session bbbbbbbb…, idle; Codev does not stop it or touch it.');
+      expect(log).toHaveBeenCalledWith('INFO', expect.stringContaining(result.notice!));
+    });
+
+    it('copies too when it cannot tell whether a process holds the session, and says so', () => {
+      const result = launch('unknown');
+      expect(result.args).toEqual(expect.arrayContaining(['--resume', B, '--fork-session']));
+      expect(result.notice).toContain('Codev cannot tell whether another process still holds that session');
+    });
+
+    it('does not follow the conversation into a session another agent\'s process holds: launches as before', () => {
+      const result = launch('agent');
+      expect(result.args).toEqual(['--model', 'm', '--resume', A, ...reporterArgs(workspace, 'main')]);
+      expect(result.notice).toBeUndefined();
+    });
+
+    it('launches as before when the chain\'s end has no record in this workspace', () => {
+      const result = launch('free', { chain: { end: C, holder: 'free' } });
+      expect(result.args).toEqual(['--model', 'm', '--resume', A, ...reporterArgs(workspace, 'main')]);
+      expect(result.notice).toBeUndefined();
+    });
+
+    it('launches as before when the harness cannot copy a session that may be held', () => {
+      const { forkResumeArgs: _dropped, ...session } = CLAUDE_HARNESS.session!;
+      const provider = { ...CLAUDE_HARNESS, session };
+      const result = launch('outside', { launch: { provider } as unknown as ArchitectLaunchSpec });
+      expect(result.args).toEqual(['--model', 'm', '--resume', A, ...reporterArgs(workspace, 'main')]);
+      expect(result.notice).toBeUndefined();
+    });
+
+    it('a chain that did not move leaves the stored session\'s #1224 holder check as it was', () => {
+      const result = launch('free', { chain: { end: A, holder: 'free' }, hasLiveHolder: () => true });
+      expect(result.args).toEqual(expect.arrayContaining(['--session-id', result.sessionId!]));
+      expect(result.sessionId).not.toBe(A);
+      expect(result.args).not.toContain('--resume');
+    });
+  });
+
+  describe('architectConversationEnd', () => {
+    it('is the newest record derived from the stored session, read where the ownership check reads', () => {
+      record(A, 1);
+      record(B, 2, A);
+      record(C, 3, B);
+      expect(architectConversationEnd(workspace, 'main', A, { homeDir: fakeHome })).toBe(C);
+    });
+
+    it('reads no rows when the conversation did not go on', () => {
+      record(A, 1);
+      expect(architectConversationEnd(workspace, 'main', A, { homeDir: fakeHome })).toBe(A);
+      expect(mockRows).not.toHaveBeenCalled();
+    });
+
+    it('never enters a session a sibling architect\'s row names', () => {
+      record(A, 1);
+      record(B, 2, A);
+      mockRows.mockReturnValue([
+        { name: 'main', cmd: 'claude', startedAt: 'x', sessionId: A },
+        { name: 'second', cmd: 'claude', startedAt: 'x', sessionId: B },
+      ]);
+      expect(architectConversationEnd(workspace, 'main', A, { homeDir: fakeHome })).toBe(A);
+      // The same rows do not stop the sibling's own chain.
+      record(C, 3, B);
+      expect(architectConversationEnd(workspace, 'second', B, { homeDir: fakeHome })).toBe(C);
+    });
+
+    it('stops before a fork, keeps the record before it, and logs it', () => {
+      record(A, 1);
+      record(B, 2, A);
+      record(C, 3, A);
+      const log = vi.fn();
+      expect(architectConversationEnd(workspace, 'main', A, { homeDir: fakeHome, log })).toBe(A);
+      expect(log).toHaveBeenCalledWith('INFO', expect.stringContaining('its conversation went on in 2 records from session aaaaaaaa…; not choosing between them'));
+    });
+
+    it('keeps the stored session, logged, when the rows cannot be read', () => {
+      record(A, 1);
+      record(B, 2, A);
+      const log = vi.fn();
+      const siblings = () => { throw new Error('rows unreadable'); };
+      expect(architectConversationEnd(workspace, 'main', A, { homeDir: fakeHome, log, siblings })).toBe(A);
+      expect(log).toHaveBeenCalledWith('WARN', expect.stringContaining('could not read where its conversation went on from session aaaaaaaa…'));
+    });
+  });
+
+  describe('resolveArchitectChain', () => {
+    it('is undefined, and asks no holder, when the conversation did not go on', async () => {
+      record(A, 1);
+      const holderOf = vi.fn(async (): Promise<SessionHolder> => { throw new Error('census failed'); });
+      expect(await resolveArchitectChain(workspace, 'main', A, { homeDir: fakeHome, holderOf })).toBeUndefined();
+      expect(holderOf).not.toHaveBeenCalled();
+    });
+
+    it('is undefined, reading nothing, when every launch is forced fresh (CODEV_SKIP_RESUME=1)', async () => {
+      record(A, 1);
+      record(B, 2, A);
+      const holderOf = vi.fn(async () => 'free' as const);
+      vi.stubEnv('CODEV_SKIP_RESUME', '1');
+      try {
+        expect(await resolveArchitectChain(workspace, 'main', A, { homeDir: fakeHome, holderOf })).toBeUndefined();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+      expect(holderOf).not.toHaveBeenCalled();
+    });
+
+    it('names the end and its holder', async () => {
+      record(A, 1);
+      record(B, 2, A);
+      const holderOf = vi.fn(async () => 'outside' as const);
+      expect(await resolveArchitectChain(workspace, 'main', A, { homeDir: fakeHome, holderOf })).toEqual({ end: B, holder: 'outside' });
+      expect(holderOf).toHaveBeenCalledWith(B);
+    });
+  });
+
+  describe('sessionHolderNow', () => {
+    const own = { workspacePath: '/ws', architectName: 'main' };
+    // A daemon launchd started, hosting B; a sibling's shellper with its claude on C; this architect's
+    // own shellper, whose config still names A, the session it was launched on.
+    const table = [
+      { pid: 100, ppid: 1, cmdline: 'claude daemon' },
+      { pid: 101, ppid: 100, cmdline: `claude --resume ${A} --fork-session --session-id ${B}` },
+      { pid: 200, ppid: 1, cmdline: 'node shellper-main.js {"cwd":"/ws"}' },
+      { pid: 201, ppid: 200, cmdline: 'bash .architect-start.sh' },
+      { pid: 202, ppid: 201, cmdline: `claude --resume ${C}` },
+      { pid: 300, ppid: 1, cmdline: `node shellper-main.js {"args":["--resume","${A}"]}` },
+    ];
+    const agents = () => ({ pids: new Set([200, 300]), own: new Set([300]) });
+    const now = (id: string, list: () => typeof table = () => table) => sessionHolderNow(id, own, { list, agents });
+
+    it('places a holder the daemon runs outside every agent', () => {
+      expect(now(B)).toBe('outside');
+    });
+
+    it('places a holder below another agent\'s terminal as that agent\'s', () => {
+      expect(now(C)).toBe('agent');
+    });
+
+    it('leaves out this architect\'s own terminal, whose child just exited', () => {
+      expect(now(A, () => table.filter(entry => entry.pid !== 101))).toBe('free');
+    });
+
+    it('cannot tell when a holder\'s parent is not listed, when the table or the process read fails', () => {
+      expect(now(B, () => table.filter(entry => entry.pid !== 100))).toBe('unknown');
+      expect(sessionHolderNow(B, own, { list: () => table, agents: () => { throw new Error('table unreadable'); } })).toBe('unknown');
+      expect(sessionHolderNow(B, own, { list: () => { throw new Error('ps failed'); }, agents })).toBe('unknown');
+    });
+  });
+
+  describe('Issue #2274: the architect\'s own session, held', () => {
+    beforeEach(() => record(A, 1));
+
+    function held(holderPlace: SessionHolder | undefined, extra: Partial<Parameters<typeof resolveArchitectLaunch>[0]> = {}) {
+      return resolveArchitectLaunch({
+        workspacePath: workspace, name: 'main', baseArgs: ['--model', 'm'], storedSessionId: A, homeDir: fakeHome,
+        hasLiveHolder: () => true, ...(holderPlace && holderPlace !== 'free' ? { holderPlace } : {}), ...extra,
+      });
+    }
+
+    it('a holder outside every agent (Claude Code\'s daemon): a copy under a new id, which the row takes, said in words', () => {
+      const log = vi.fn();
+      const result = held('outside', { log });
+      const id = result.sessionId!;
+      expect(id).toMatch(UUID_RE);
+      expect(id).not.toBe(A);
+      expect(result.args).toEqual(['--model', 'm', '--resume', A, '--fork-session', '--session-id', id, ...reporterArgs(workspace, 'main')]);
+      expect(result.resumed).toBe(true);
+      expect(result.notice).toBe(`Architect 'main': its session aaaaaaaa… is held by another process (such as Claude Code's background daemon). It continues in this architect's own terminal as a new session ${id.slice(0, 8)}…, with its history; that process stays alive on session aaaaaaaa…, idle; Codev does not stop it or touch it.`);
+      expect(log).toHaveBeenCalledWith('INFO', expect.stringContaining(result.notice!));
+    });
+
+    for (const place of ['agent', 'unknown', undefined] as const) {
+      it(`a holder that is ${place === 'agent' ? 'another agent\'s process' : place === 'unknown' ? 'not placed' : 'not asked about'}: a fresh conversation, exactly as before`, () => {
+        const log = vi.fn();
+        const result = held(place, { log });
+        expect(result.sessionId).not.toBe(A);
+        expect(result.resumed).toBe(false);
+        expect(result.args).not.toContain('--resume');
+        expect(result.args).not.toContain('--fork-session');
+        expect(result.args).toEqual(expect.arrayContaining(['--session-id', result.sessionId!]));
+        expect(result.notice).toBeUndefined();
+        expect(log).toHaveBeenCalledWith('WARN', expect.stringContaining('is held by a live process; minting a fresh session'));
+      });
+    }
+
+    it('a harness that cannot copy: a fresh conversation, as before', () => {
+      const { forkResumeArgs: _dropped, ...session } = CLAUDE_HARNESS.session!;
+      const result = held('outside', { launch: { provider: { ...CLAUDE_HARNESS, session } } as unknown as ArchitectLaunchSpec });
+      expect(result.resumed).toBe(false);
+      expect(result.args).not.toContain('--resume');
+    });
+  });
+
+  describe('the crash relaunch', () => {
+    function crashRelaunch(holders: Record<string, SessionHolder> | SessionHolder, log = vi.fn()) {
+      const holderOf = vi.fn((id: string): SessionHolder => (typeof holders === 'string' ? holders : holders[id] ?? 'free'));
+      return Object.assign(buildArchitectCrashRelaunch({
+        workspacePath: workspace, architectName: 'main', baseArgs: ['--model', 'm'], baseEnv: { BASE: '1' }, homeDir: fakeHome, log,
+        holderOf,
+      }), { holderOf });
+    }
+
+    it('copies a conversation that went on into a session held outside every agent, records it on the row, and says what is left behind', () => {
+      record(A, 1);
+      record(B, 2, A);
+      const log = vi.fn();
+      const next = crashRelaunch({ [B]: 'outside' }, log).next();
+      const id = rowSessionId!;
+      expect(id).toMatch(UUID_RE);
+      expect(mockSet).toHaveBeenCalledWith(workspace, 'main', id);
+      expect(next).toEqual({ args: ['--model', 'm', '--resume', B, '--fork-session', '--session-id', id, ...reporterArgs(workspace, 'main')], env: { BASE: '1' } });
+      expect(log).toHaveBeenCalledWith('INFO', expect.stringContaining('That process stays alive on session bbbbbbbb…, idle; Codev does not stop it or touch it.'));
+    });
+
+    it('resumes where the conversation went on when no process holds it, and records that session', () => {
+      record(A, 1);
+      record(B, 2, A);
+      expect(crashRelaunch('free').next()).toEqual({ args: ['--model', 'm', '--resume', B, ...reporterArgs(workspace, 'main')], env: { BASE: '1' } });
+      expect(rowSessionId).toBe(B);
+    });
+
+    it('resumes the row\'s session as before when the conversation did not go on and nothing holds it', () => {
+      record(A, 1);
+      expect(crashRelaunch('free').next()).toEqual({ args: ['--model', 'm', '--resume', A, ...reporterArgs(workspace, 'main')], env: { BASE: '1' } });
+      expect(mockSet).not.toHaveBeenCalled();
+    });
+
+    it('Issue #2274: copies the row\'s own session when a process outside every agent holds it, and the row takes the copy', () => {
+      record(A, 1);
+      const log = vi.fn();
+      const relaunch = crashRelaunch({ [A]: 'outside' }, log);
+      const next = relaunch.next();
+      const id = rowSessionId!;
+      expect(id).toMatch(UUID_RE);
+      expect(id).not.toBe(A);
+      expect(mockSet).toHaveBeenCalledWith(workspace, 'main', id);
+      expect(next).toEqual({ args: ['--model', 'm', '--resume', A, '--fork-session', '--session-id', id, ...reporterArgs(workspace, 'main')], env: { BASE: '1' } });
+      expect(log).toHaveBeenCalledWith('INFO', expect.stringContaining('its session aaaaaaaa… is held by another process (such as Claude Code\'s background daemon)'));
+      expect(log).toHaveBeenCalledWith('INFO', expect.stringContaining('that process stays alive on session aaaaaaaa…, idle; Codev does not stop it or touch it.'));
+    });
+
+    for (const place of ['agent', 'unknown'] as const) {
+      it(`Issue #2274: an ordinary agent whose session ${place === 'agent' ? 'another agent\'s process holds' : 'Codev cannot place (Windows, a failed census)'} resumes it plainly, no new record`, () => {
+        record(A, 1);
+        expect(crashRelaunch({ [A]: place }).next()).toEqual({ args: ['--model', 'm', '--resume', A, ...reporterArgs(workspace, 'main')], env: { BASE: '1' } });
+        expect(mockSet).not.toHaveBeenCalled();
+        expect(rowSessionId).toBe(A);
+      });
+    }
+  });
+});
+
 describe('architect lifecycle reporter injection (Spec 1595)', () => {
   let workspace: string;
   let fakeHome: string;
@@ -1081,7 +1417,7 @@ describe('architect lifecycle reporter injection (Spec 1595)', () => {
   function expectReporterOnce(args: string[]): void {
     expect(reporterCount(args)).toBe(1);
     const at = args.indexOf('--settings');
-    expect(args.slice(at, at + 2)).toEqual(REPORTER_ARGS);
+    expect(args.slice(at, at + 2)).toEqual(reporterArgs(workspace, 'main'));
   }
 
   it('fresh launch without a role', () => {

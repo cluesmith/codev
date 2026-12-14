@@ -28,7 +28,7 @@ import { encodeWorkspacePath } from './helpers/tower-test-utils.js';
 import { startTwoTowers } from './helpers/two-towers.js';
 import { ROLE_SOURCE, STUB_COMMAND, TestTower, alive, readRuns, waitUntil } from './helpers/machine-manager-test-tower.js';
 import { formatAddressBook } from '../commands/workspace-list.js';
-import { LIFECYCLE_REPORTER_SETTINGS_NAME } from '../utils/lifecycle-reporter.js';
+import { agentSettingsPath } from '../utils/lifecycle-reporter.js';
 
 /** Test 6's Tower half and the acceptance checks: nothing about the Machine Manager is a workspace. */
 async function expectNothingWorkspaceShaped(tower: TestTower, terminalId: string): Promise<void> {
@@ -67,8 +67,11 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
   let terminalId = '';
   let shellperPid = 0;
   let firstSessionId = '';
-  /** Spec 2245: the lifecycle reporter's arguments, installed in this Tower's agent-farm directory. */
-  const reporter = () => ['--settings', path.join(tower.agentFarmDir, 'hooks', LIFECYCLE_REPORTER_SETTINGS_NAME)];
+  /**
+   * Spec 2245: the lifecycle reporter's arguments, installed in this Tower's agent-farm directory.
+   * Issue #2274: the Machine Manager's own settings file, named for its identity and this Tower's port.
+   */
+  const reporter = () => ['--settings', agentSettingsPath({ kind: 'machine-manager', towerPort: tower.port }, path.join(tower.agentFarmDir, 'hooks'))];
 
   beforeAll(async () => {
     tower = await TestTower.create();

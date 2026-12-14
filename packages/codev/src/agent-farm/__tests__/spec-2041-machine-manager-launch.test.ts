@@ -33,12 +33,13 @@ import {
 import { SKILL_PROVIDERS } from '../../lib/scaffold.js';
 import { getSkeletonDir } from '../../lib/skeleton.js';
 import { hashSkillDir, skillRelDir } from '../../lib/skill-refresh.js';
-import { lifecycleReporterDir, LIFECYCLE_REPORTER_SETTINGS_NAME } from '../utils/lifecycle-reporter.js';
+import { agentSettingsPath } from '../utils/lifecycle-reporter.js';
 
 const ROLE = 'THE MACHINE MANAGER ROLE';
 /** Spec 2245: the reporter's settings, installed in the test run's sandboxed agent-farm directory. */
 // The harness hands --settings a forward-slash path (toShellPath, #1658): on Windows, not path.join's spelling.
-const REPORTER_SETTINGS = toShellPath(path.join(lifecycleReporterDir(), LIFECYCLE_REPORTER_SETTINGS_NAME));
+// Issue #2274: the Machine Manager's launch hands Claude Code its own reporter settings file.
+const REPORTER_SETTINGS = toShellPath(agentSettingsPath({ kind: 'machine-manager' }));
 /** The stand-in package's copy of one skill. */
 const skillText = (provider: string, name: string) => `THE ${provider} ${name} SKILL`;
 

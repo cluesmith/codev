@@ -90,6 +90,11 @@ export interface PageLine {
   progress: LineProgress;
   /** When Tower answered `written` (epoch ms), for "has not taken this line yet" (R8.11). */
   writtenAt: number | null;
+  /**
+   * Issue #2274: Press Enter was refused `not-the-line` while this was the connection's last line:
+   * Claude Code's input box does not hold it, so the page cannot say Claude Code has not taken it.
+   */
+  notInBox?: true;
 }
 
 export interface LineChannelSnapshot {
@@ -149,6 +154,7 @@ const KEY_REFUSALS: ReadonlySet<string> = new Set<KeyRefusal>(['no-box', 'not-wo
 
 /** A key awaiting its answer, or, after a Stop's, its hand-back. */
 interface PendingKey {
+  key: PageKey;
   resolve?: (answer: KeyAnswer) => void;
   onHandBack?: (handBack: HandBack) => void;
   /** The connection's last line when the key went: what Tower compares with. */
@@ -274,7 +280,7 @@ export class LineChannel {
         this.readiness = 'not-connected';
         this.publish();
       }, LINE_ANSWER_WAIT_MS);
-      this.keys.set(id, { resolve, onHandBack, last: this.lastWritten, timer });
+      this.keys.set(id, { key, resolve, onHandBack, last: this.lastWritten, timer });
     });
   }
 
@@ -465,12 +471,21 @@ export class LineChannel {
       } else {
         this.keys.delete(id);
       }
+      if (pending.key === 'enter' && answer.refusal === 'not-the-line' && pending.last !== null) this.notInBox(pending.last.key);
       resolve(answer);
       return;
     }
     this.keys.delete(id);
     if (composerBusy !== true) return;
     pending.onHandBack?.({ line: handedBack === true ? pending.last : null });
+  }
+
+  /** Issue #2274: Tower found Claude Code's box does not hold line `key`. */
+  private notInBox(key: number): void {
+    const line = this.lines.find(candidate => candidate.key === key);
+    if (line === undefined || line.notInBox === true) return;
+    line.notInBox = true;
+    this.publish();
   }
 
   /** A draft's answer. */
@@ -533,5 +548,5 @@ export class LineChannel {
 }
 
 function sameLine(a: PageLine, b: PageLine): boolean {
-  return a.key === b.key && a.progress === b.progress && a.writtenAt === b.writtenAt;
+  return a.key === b.key && a.progress === b.progress && a.writtenAt === b.writtenAt && a.notInBox === b.notInBox;
 }
