@@ -76,9 +76,15 @@ body {
   font-size: 13px;
 }
 
+/*
+ * Issue #2253: each layout's root is the page less what the on-screen keyboard covers
+ * (`--keyboard-inset`, lib/visibleArea.ts), not 100vh: 100vh is the viewport with the browser's
+ * toolbar retracted, taller than a phone shows while the toolbar is out.
+ */
+
 /* Fullscreen terminal mode - no chrome, just the terminal */
 .fullscreen-terminal {
-  height: 100vh;
+  height: calc(100% - var(--keyboard-inset, 0px));
   width: 100vw;
   overflow: hidden;
 }
@@ -92,7 +98,7 @@ body {
 .app {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: calc(100% - var(--keyboard-inset, 0px));
 }
 
 .app-header {
@@ -496,11 +502,12 @@ body {
   min-height: 0;
 }
 
-/* Mobile layout */
+/* Mobile layout: the rest of the wrapper, under a copy's banner when there is one. */
 .mobile-layout {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  flex: 1;
+  min-height: 0;
 }
 
 .mobile-content {
@@ -999,7 +1006,7 @@ body {
 .mobile-wrapper {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: calc(100% - var(--keyboard-inset, 0px));
 }
 
 .mobile-header {
