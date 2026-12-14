@@ -52,3 +52,8 @@ integration review with `--base` stops on an empty diff too. Left: an option err
 
 Checks on the reviewed head: all CI checks and the dashboard browser suite are green. The Windows run fails the same eight
 tests in two files as `main`'s own run does (#2298 has them); this change's tests pass there.
+
+## Merge
+
+The owner approved the `pr` gate on head `0a5769784`. What follows it on this branch is porch's record and this entry. PR #2305
+(temp folders) conflicts with this one in `consult/index.ts` and merges after it, so its builder resolves that.
