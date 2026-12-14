@@ -1492,7 +1492,7 @@ Sends text to a builder's terminal. Useful for:
 - **delivered** — the message was written to the recipient's prompt after a clean render-gate pass (an empty, render-verified prompt).
 - **held** — the prompt was not clear, so the message is persisted in Tower's durable inbox and **delivers automatically** the moment the recipient's prompt is clean (after a submit, on output quiescence, or a poll backstop). The response carries a **why-held reason** and a message id:
   - `busy` — the prompt is occupied. `afx inbox` qualifies it with the gate's own detail:
-    `busy:user-text` (a draft, menu, dialog, or wrapper screen), `busy:recent-input` (the
+    `busy:user-text` (a draft, or a menu open on the prompt), `busy:recent-input` (the
     terminal received input within the last fraction of a second — a keystroke, a click, or an
     ungated `--interrupt`/`--escape` write — so the composer may be changing under the gate; it
     clears by itself a moment after the input stops), `busy:composer-redraw` (the composer is

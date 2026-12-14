@@ -196,7 +196,7 @@ function describeDetail(detail: string): string {
     case 'no-region-end':
       return `the composer marker was found but nothing bounds the region below it (a partial frame, or dimensions that do not match the real terminal) — this will not clear on its own; ${REDRAW_REMEDY}`;
     case 'no-composer-marker':
-      return `no composer marker on screen at all (a boot/wrapper screen, a drifted app profile, an unrenderable frame, or a screen copy rebuilt after a Tower restart that holds no current frame) — this will not clear on its own; ${REDRAW_REMEDY}`;
+      return `no input box on screen (an open panel or dialog, a boot/wrapper screen, a drifted app profile, an unrenderable frame, or a screen copy rebuilt after a Tower restart that holds no current frame) — this will not clear on its own; ${REDRAW_REMEDY}`;
     default:
       return 'unrecognized gate detail';
   }
