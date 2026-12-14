@@ -12,12 +12,16 @@
  * machine reads (`MachineReads`) and the clock its ages are worded against (`AgeClock`), and tells the
  * page what the Decisions and Workspaces tabs' labels carry (`host.showTabCounts`).
  *
+ * Spec 2296: an item a notification led to (`openItem`) opens as a row the Overview sends the person to does,
+ * once a decisions read that began after the press has answered; one with no row is said in a line.
+ *
  * Each section sits behind its own error boundary, so a section that cannot be drawn says so and
  * the others stay usable: the page is the person's way in to every workspace.
  */
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+import type { MachineDecisionsReport } from '@cluesmith/codev-types';
 import { buildDecisionsList, decisionsWaiting, openDecisionCounts, respondingCounts, respondingRequestCount, sameDecisionCounts } from './decisionsList.js';
 import type { MachineDecisionsList } from './decisionsList.js';
 import { DecisionsPanel } from './DecisionsPanel.js';
@@ -33,6 +37,7 @@ import { MACHINE_NOUN } from './machineNoun.js';
 import { readProblem, readProblemText } from './machineReads.js';
 import type { MachineReads } from './machineReads.js';
 import { buildMachineTree, machineRowKey } from './machineTree.js';
+import { findOpenItem, type ItemAddress } from './openItem.js';
 import { MachineTreeSection } from './MachineTreeView.js';
 import { formatReadTime, SectionBoundary, StateGlyph } from './MachineParts.js';
 
@@ -58,6 +63,16 @@ export interface MachineViewPanels {
 
 /** The tabs whose content shows the open decisions: the decisions read runs only while one is shown (R4). */
 const DECISIONS_TABS: ReadonlySet<string | null> = new Set(['overview', 'decisions']);
+
+/** Spec 2296: a press on a notification, until its item is landed on or the person leaves the tab. */
+interface Press extends ItemAddress {
+  /** The decisions as read when it was pressed: they may be older than what the notification is about. */
+  held: MachineDecisionsReport | null;
+  /** Where the focus was. */
+  focus: Element | null;
+  /** A read after the press found no such item: the line says so, and a later read that has it opens nothing. */
+  missed: boolean;
+}
 
 /** `fresh`, or the last one while both hold the same counts, so that what is built from it is not rebuilt. */
 function useKeptCounts(fresh: ReadonlyMap<string, number>): ReadonlyMap<string, number> {
@@ -148,17 +163,19 @@ export function MachineView({ host, input, reads, clock, expansion, panels }: Ma
 
   // A row the Overview sent the person to, for the visit to its tab: it ends when another tab is selected.
   const seq = useRef(0);
-  // `focusIfFree`: a landing that follows an act answered later (Add, Stop) takes the focus only if
-  // the person has not moved it on meanwhile; a visit from the Overview always takes it.
+  // `focusIfFree`: a landing that follows an act answered later (Add, Stop, a press whose read was late) takes
+  // the focus only if the person has not moved it on meanwhile; a visit from the Overview always takes it.
   const [landing, setLanding] = useState<(OverviewTarget & { seq: number; focusIfFree: boolean }) | null>(null);
   // Issue #2061: a workspace added on this visit to the Workspaces tab: its row's key, whether Tower adopted
   // its directory, and whether a read has shown it running yet (its row is then landed on).
   const [added, setAdded] = useState<{ key: string; adopted: boolean; shown: boolean } | null>(null);
+  const [press, setPress] = useState<Press | null>(null);
   const [visitTab, setVisitTab] = useState(page.tab);
   if (page.tab !== visitTab) {
     setVisitTab(page.tab);
     if (landing !== null && page.tab !== landing.tab) setLanding(null);
     if (added !== null) setAdded(null);
+    if (press !== null) setPress(null);
   }
   const land = (target: OverviewTarget, focusIfFree = false) => {
     seq.current += 1;
@@ -169,6 +186,34 @@ export function MachineView({ host, input, reads, clock, expansion, panels }: Ma
     host.selectTab(target.tab);
   };
   const showTab = (tab: OverviewTab) => host.selectTab(tab);
+
+  // Spec 2296: a press asks for a read of its own, which drops any answer already on its way: that one may be
+  // older than the item. The first good read after it decides; one that fails leaves the press waiting.
+  const { openItem } = page;
+  const pressed = useRef(0);
+  useEffect(() => {
+    if (openItem === null || openItem.seq === pressed.current) return;
+    pressed.current = openItem.seq;
+    const { workspace, item } = openItem;
+    setPress({ workspace, item, held: reads.getState().decisions.data, focus: document.activeElement, missed: false });
+    reads.decisionsChanged();
+  }, [openItem, reads]);
+  const found = press === null || decisionsList === null || state.decisions.data === null || state.decisions.data === press.held
+    ? null
+    : findOpenItem(press, state.decisions.data, decisionsList, state.agents.data);
+  const foundKey = found?.kind === 'row' ? found.key : null;
+  // A file that could not be read has not answered for its items.
+  const missing = found !== null && (found.kind === 'gone' || found.kind === 'stopped');
+  useEffect(() => {
+    if (press === null) return;
+    if (foundKey !== null) {
+      // After a read that was long in coming the person may be writing elsewhere: the focus then stays there.
+      if (!press.missed) land({ tab: 'decisions', key: foundKey }, document.activeElement !== press.focus);
+      setPress(null);
+    } else if (missing && !press.missed) {
+      setPress({ ...press, missed: true });
+    }
+  }, [press, foundKey, missing]);
 
   // R13a: with the page's stream down and the latest read reaching nothing, Tower is unreachable:
   // said once on each tab, not by each read.
@@ -250,6 +295,7 @@ export function MachineView({ host, input, reads, clock, expansion, panels }: Ma
                 onRuled={() => reads.decisionsChanged()}
                 showReadProblem={unreachable === null}
                 reveal={landing?.tab === 'decisions' ? landing : null}
+                notFound={found !== null && found.kind !== 'row' ? found.text : null}
               />
             </SectionBoundary>
           </div>

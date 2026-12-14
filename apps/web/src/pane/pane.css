@@ -1,7 +1,7 @@
 /*
- * The Machine Manager pane (Spec 2041). Every rule is scoped to .codev-mm-pane (or, for the line about
- * notifications at the end, to .codev-notify), so the page that hosts it keeps its own styles. The custom properties the shared Terminal's styles read
- * (terminal.css) are set here, on the pane, with the dashboard's values, so the pane looks
+ * The Machine Manager pane (Spec 2041). Every rule is scoped to .codev-mm-pane (or, for the notifications
+ * at the end, to .codev-notify and .codev-waited), so the page that hosts it keeps its own styles. The custom
+ * properties the shared Terminal's styles read (terminal.css) are set here, on the pane, with the dashboard's values, so the pane looks
  * the same whatever its host defines. So are the conversation view's (conversation.css; Spec 2245),
  * which the dashboard sets in its index.css, a stylesheet this bundle does not load.
  */
@@ -300,12 +300,13 @@
 }
 
 /*
- * Spec 2296: the line about this browser's notifications, at the foot of the Attention tab. It is mounted
- * outside the pane and the Machine view, so it is a root of its own with its own colours, each at least
- * 4.5:1 on the page's background.
+ * Spec 2296: the line about this browser's notifications, at the foot of the Attention tab, and the message
+ * with what waited, at the page's corner. Both are mounted outside the pane and the Machine view, so each is
+ * a root of its own with its own colours, each at least 4.5:1 on its background.
  */
 
-.codev-notify {
+.codev-notify,
+.codev-waited {
   --notify-text: #e0e0e0;
   --notify-text-quiet: #a3a3a3;
   --notify-attention: #f2b04a;
@@ -314,7 +315,10 @@
   --notify-button: #2a2a2a;
   --notify-button-hover: #333333;
   --notify-focus: #6aa5f8;
+  --notify-message: #252525;
+}
 
+.codev-notify {
   margin: 0 32px;
   padding: 12px 0 20px;
   border-top: 1px solid var(--notify-border);
@@ -381,5 +385,99 @@
 
   .codev-notify__button {
     padding: 8px 12px;
+  }
+}
+
+/* It may hold three long texts, so on a small screen it scrolls rather than cover the page. */
+.codev-waited {
+  box-sizing: border-box;
+  max-width: 420px;
+  max-height: 50vh;
+  overflow-y: auto;
+  padding: 8px;
+  background: var(--notify-message);
+  border: 1px solid var(--notify-border);
+  border-radius: 6px;
+  color: var(--notify-text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.codev-waited__lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.codev-waited__line {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 8px;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.codev-waited__line--opens {
+  cursor: pointer;
+}
+
+.codev-waited__line--opens:hover {
+  background: var(--notify-button-hover);
+}
+
+.codev-waited__title {
+  display: block;
+  font-weight: 600;
+}
+
+.codev-waited__text {
+  color: var(--notify-text-quiet);
+}
+
+.codev-waited__foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 8px;
+  color: var(--notify-text-quiet);
+}
+
+.codev-waited__close {
+  margin-left: auto;
+  padding: 4px 12px;
+  background: var(--notify-button);
+  border: 1px solid var(--notify-border);
+  border-radius: 4px;
+  color: var(--notify-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.codev-waited__close:hover {
+  background: var(--notify-button-hover);
+}
+
+.codev-waited__line--opens:focus-visible,
+.codev-waited__close:focus-visible {
+  outline: 2px solid var(--notify-focus);
+  outline-offset: 1px;
+}
+
+@media (max-width: 767px) {
+  .codev-waited {
+    max-width: none;
+  }
+
+  .codev-waited__line,
+  .codev-waited__close {
+    padding: 10px 12px;
   }
 }

@@ -10,6 +10,11 @@
  *   waits, when the page is looked at again, and a while after an ask that failed. One ask at a time: one
  *   wanted while another is on its way is made after it, since a take gives only what was there when it began.
  * - **A browser that cannot show one from a page** is found by trying: its constructor is absent, or throws.
+ * - **What waits shows in the page itself** (`waited`, drawn by `WaitedMessage`) where the browser does not show
+ *   it: notifications are off or it cannot, or it failed to show that one. Only a page that can be seen, with
+ *   its tabs, asks for those, and asking turns nothing on.
+ * - **A press** tells Tower, and leads where the notification does (`open`): its item, or the Attention tab for
+ *   several shown as one, or only the page.
  * - **A report that could not be sent** is sent before the next take, so Tower offers nothing again that was
  *   shown.
  *
@@ -21,6 +26,7 @@ import {
   NOTIFICATION_WAITING_EVENT,
   type MachineManagerState,
   type MachineManagerStateName,
+  type NotificationChannel,
   type NotificationReportRequest,
   type NotificationsManagerState,
   type NotificationTakeResponse,
@@ -38,8 +44,11 @@ export const NOTIFICATION_REQUEST_TIMEOUT_MS = 10_000;
 export const ASK_AGAIN_MS = 30_000;
 /** One that the browser has said nothing of by then is taken as shown: some never say. */
 export const SHOWN_AFTER_MS = 3_000;
-/** More than this many that waited together show as one. */
+/** More than this many that waited together show as one; the page's own message has a line for this many. */
 export const MOST_SHOWN_APART = 3;
+
+/** Where a press leads: an item, the Attention tab, or only the page, which comes forward in any case. */
+export type PressTarget = { to: 'item'; workspace: string; item: string } | { to: 'attention' } | { to: 'page' };
 
 /** A notification the browser shows. */
 export interface ShownNotification {
@@ -79,6 +88,18 @@ export interface PageNotificationsDeps {
   /** The page's directory as the browser sees it (`/`, `/t/<tower>/`): two Towers may share an origin, and so its notifications. */
   pagePath: string;
   visibility: { visible(): boolean; subscribe(listener: () => void): () => void };
+  /** Whether the page has its tabs, the Attention tab among them: `?pane=manager` has none. */
+  hasTabs: () => boolean;
+  /** Bring the page forward, and show `target` in it. Called from within the press. */
+  open: (target: PressTarget) => void;
+}
+
+/** One line of the page's own message. */
+export interface WaitedNotification {
+  /** The latest about its item. */
+  notification: TakenNotification;
+  /** Those it stands for: itself, and earlier ones about the same item. */
+  ids: readonly string[];
 }
 
 /**
@@ -98,6 +119,8 @@ export interface PageNotificationsState {
   busy: boolean;
   /** Why the last press, or the first read, failed. */
   error: string | null;
+  /** What the page shows in its own message, oldest first; empty for no message. */
+  waited: readonly WaitedNotification[];
 }
 
 export interface PageNotifications {
@@ -113,6 +136,12 @@ export interface PageNotifications {
   towerEvent(payload: unknown): void;
   /** The Machine Manager's state from the page's status poll. When it changes, Tower is asked again whether any is being chosen. */
   managerChanged(state: MachineManagerState | null): void;
+  /** The page's own message has been drawn with these. */
+  waitedShown(shown: readonly WaitedNotification[]): void;
+  /** A line of it was pressed: it leads to its item, and the line goes. */
+  openWaited(one: WaitedNotification): void;
+  /** It was closed. */
+  closeWaited(): void;
 }
 
 type Answer =
@@ -159,8 +188,18 @@ async function refusal(response: Response): Promise<{ code: string | null; messa
   }
 }
 
+/** Where a notification leads. */
+export function targetOf({ workspace, item }: TakenNotification): PressTarget {
+  return workspace === null || item === null ? { to: 'page' } : { to: 'item', workspace, item };
+}
+
+/** What a notification is about: a later one about the same item takes the place of the earlier. */
+function aboutKey(one: TakenNotification): string {
+  return JSON.stringify(one.workspace === null || one.item === null ? ['one', one.id] : ['item', one.workspace, one.item]);
+}
+
 export function createPageNotifications(deps: PageNotificationsDeps): PageNotifications {
-  let state: PageNotificationsState = { here: 'unread', manager: null, justTurnedOn: false, busy: false, error: null };
+  let state: PageNotificationsState = { here: 'unread', manager: null, justTurnedOn: false, busy: false, error: null, waited: [] };
   const listeners = new Set<() => void>();
   let running = false;
   let stopVisibility: (() => void) | null = null;
@@ -254,7 +293,10 @@ export function createPageNotifications(deps: PageNotificationsDeps): PageNotifi
     const report = unsent.get(id);
     if (report === undefined) return 'ok';
     const { kind } = await call('POST', `${encodeURIComponent(id)}/report`, report);
-    if (kind !== 'failed' && unsent.get(id) === report) unsent.delete(id);
+    if (kind === 'failed') return kind;
+    if (unsent.get(id) === report) unsent.delete(id);
+    // Tower now keeps it for the page's own message.
+    if (report.state === 'failed') mayOwePage = true;
     return kind;
   }
 
@@ -263,6 +305,7 @@ export function createPageNotifications(deps: PageNotificationsDeps): PageNotifi
       unsent.set(id, what);
       void send(id).then((kind) => {
         if (kind === 'failed') askLater();
+        else if (what.state === 'failed') ask();
       });
     }
   }
@@ -272,8 +315,8 @@ export function createPageNotifications(deps: PageNotificationsDeps): PageNotifi
   /** Those on the screen. Some browsers forget a notification's handlers with the last reference to it. */
   const showing = new Set<ShownNotification>();
 
-  /** Show one for `ids`, and report what becomes of it. */
-  function showOne(api: NotificationApi, browser: string, ids: readonly string[], title: string, options: ShowOptions): void {
+  /** Show one for `ids`, report what becomes of it, and lead a press of it to `target`. */
+  function showOne(api: NotificationApi, browser: string, ids: readonly string[], target: PressTarget, title: string, options: ShowOptions): void {
     let said = false;
     let over = false;
     const say = (what: Pick<Report, 'state' | 'reason'>): void => {
@@ -300,6 +343,7 @@ export function createPageNotifications(deps: PageNotificationsDeps): PageNotifi
     };
     notification.onclick = () => {
       say({ state: 'pressed' });
+      deps.open(target);
       notification.close();
     };
     notification.onclose = () => {
@@ -310,14 +354,40 @@ export function createPageNotifications(deps: PageNotificationsDeps): PageNotifi
 
   function show(api: NotificationApi, browser: string, taken: readonly TakenNotification[]): void {
     if (taken.length > MOST_SHOWN_APART) {
-      showOne(api, browser, taken.map((one) => one.id), `${taken.length} notifications while this page was closed`, { tag: `${deps.pagePath} waited` });
+      showOne(api, browser, taken.map((one) => one.id), { to: 'attention' }, `${taken.length} notifications while this page was closed`, { tag: `${deps.pagePath} waited` });
       return;
     }
     for (const one of taken) {
       // A later one about the same item has the same tag, so the browser puts it in the earlier one's place.
-      const about = one.workspace === null || one.item === null ? ['one', one.id] : ['item', one.workspace, one.item];
-      showOne(api, browser, [one.id], one.title, { body: one.text, tag: `${deps.pagePath} ${JSON.stringify(about)}` });
+      showOne(api, browser, [one.id], targetOf(one), one.title, { body: one.text, tag: `${deps.pagePath} ${aboutKey(one)}` });
     }
+  }
+
+  // --- The page's own message ---------------------------------------------------
+
+  /** The id of a browser that keeps none, for as long as this page is open. */
+  let unkeptId: string | null = null;
+  /** The browser id each was taken under. */
+  const takenAs = new Map<string, string>();
+  /** Those that Tower was told are shown. */
+  const toldShown = new Set<string>();
+
+  function tell(ids: readonly string[], state: Exclude<Report['state'], 'failed'>): void {
+    for (const id of ids) report([id], { browser: takenAs.get(id)!, state });
+  }
+
+  function addWaited(browser: string, taken: readonly TakenNotification[]): void {
+    if (taken.length === 0) return;
+    const waited = new Map(state.waited.map((one) => [aboutKey(one.notification), one]));
+    for (const notification of taken) {
+      takenAs.set(notification.id, browser);
+      const about = aboutKey(notification);
+      const ids = [...new Set([...(waited.get(about)?.ids ?? []), notification.id])];
+      // The latest goes last, also when it takes the place of an earlier one.
+      waited.delete(about);
+      waited.set(about, { notification, ids });
+    }
+    publish({ waited: [...waited.values()] });
   }
 
   // --- Asking for what waits --------------------------------------------------
@@ -357,6 +427,11 @@ export function createPageNotifications(deps: PageNotificationsDeps): PageNotifi
 
   /** Whether Tower knows that this browser, which may not show any now, is off. */
   let toldOff = false;
+  /**
+   * Whether Tower may hold one that this browser, though on, failed to show. Not known on loading: an earlier
+   * page may have failed to show one.
+   */
+  let mayOwePage = true;
 
   async function askNow(): Promise<void> {
     if (askTimer !== null) clearTimeout(askTimer);
@@ -370,22 +445,43 @@ export function createPageNotifications(deps: PageNotificationsDeps): PageNotifi
 
     const sent = await Promise.all([...unsent.keys()].map(send));
     if (sent.includes('failed')) return failed('what was shown could not be reported to Tower');
-    if (browser === null) return;
 
-    if (!allowed) {
+    if (allowed && browser !== null) {
+      const answer = await take(browser, 'browser-tab');
+      if (answer.kind === 'failed') return failed(answer.reason);
+      if (answer.kind === 'off') stand('off');
+      else {
+        toldOff = false;
+        stand('on', answer.body.manager);
+        show(api, browser, answer.body.notifications);
+      }
+    } else if (browser !== null && !toldOff) {
       // The permission may have been withdrawn while Tower has this browser on.
-      if (toldOff) return;
       if ((await putTarget(browser, { on: false })).kind === 'failed') return askLater();
       toldOff = true;
-      return;
     }
-    const answer = await call('POST', 'take', { browser, name: deps.name, as: 'browser-tab' });
-    if (answer.kind === 'refused' && answer.code === 'target-off') return stand('off');
-    if (answer.kind !== 'ok') return failed(answer.reason);
-    if (!isTakeResponse(answer.body)) return failed("Tower's answer was not in the expected form");
-    toldOff = false;
-    stand('on', answer.body.manager);
-    show(api, browser, answer.body.notifications);
+    await askForPage();
+  }
+
+  /** What waits and the browser does not show, for the page's own message, while the page can be seen. */
+  async function askForPage(): Promise<void> {
+    if (!deps.visibility.visible() || !deps.hasTabs() || (state.here === 'on' && !mayOwePage)) return;
+    // Tower never had a browser on whose id is made here.
+    if (storedId() === null) toldOff = true;
+    const browser = keptId() ?? (unkeptId ??= deps.newId());
+    mayOwePage = false;
+    const answer = await take(browser, 'page');
+    if (answer.kind === 'ok') return addWaited(browser, answer.body.notifications);
+    mayOwePage = true;
+    if (answer.kind === 'failed') failed(answer.reason);
+  }
+
+  async function take(browser: string, as: NotificationChannel): Promise<{ kind: 'ok'; body: NotificationTakeResponse } | { kind: 'off' } | { kind: 'failed'; reason: string }> {
+    const answer = await call('POST', 'take', { browser, name: deps.name, as });
+    if (answer.kind === 'refused' && answer.code === 'target-off') return { kind: 'off' };
+    if (answer.kind !== 'ok') return { kind: 'failed', reason: answer.reason };
+    if (!isTakeResponse(answer.body)) return { kind: 'failed', reason: "Tower's answer was not in the expected form" };
+    return { kind: 'ok', body: answer.body };
   }
 
   // --- On and off -------------------------------------------------------------
@@ -410,6 +506,10 @@ export function createPageNotifications(deps: PageNotificationsDeps): PageNotifi
     try {
       const first = new api('Notifications are on', { tag: `${deps.pagePath} on` });
       showing.add(first);
+      first.onclick = () => {
+        deps.open({ to: 'page' });
+        first.close();
+      };
       first.onclose = () => showing.delete(first);
     } catch {
       threw = true;
@@ -486,6 +586,20 @@ export function createPageNotifications(deps: PageNotificationsDeps): PageNotifi
       const before = managerBefore;
       managerBefore = manager?.state ?? null;
       if (before !== undefined && managerBefore !== before && state.here === 'on') ask();
+    },
+    waitedShown(shown) {
+      const ids = shown.flatMap((one) => one.ids).filter((id) => !toldShown.has(id));
+      for (const id of ids) toldShown.add(id);
+      tell(ids, 'shown');
+    },
+    openWaited(one) {
+      tell(one.ids, 'pressed');
+      publish({ waited: state.waited.filter((other) => other !== one) });
+      deps.open(targetOf(one.notification));
+    },
+    closeWaited() {
+      tell(state.waited.flatMap((one) => one.ids), 'closed');
+      publish({ waited: [] });
     },
   };
 }

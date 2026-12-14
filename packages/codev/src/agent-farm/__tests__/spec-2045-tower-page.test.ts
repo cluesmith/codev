@@ -408,32 +408,41 @@ describe("Spec 2245: handToPane, the page's guarded hand-off to the pane", () =>
 });
 
 describe("Spec 2296: the page's hold on this browser's notifications", () => {
-  function notificationsPage(pane: PaneGlobal | undefined) {
+  const openFromNotification = vi.fn();
+  function notificationsPage(pane: PaneGlobal | undefined, mode = 'both') {
     setPane(pane);
     const errors: unknown[][] = [];
     const page = new Function(
-      'window', 'document', 'console',
+      'window', 'document', 'console', 'openFromNotification', 'paneMode',
       `let notificationsMounted = false;\n${fnSource('mountNotifications()')}\n${fnSource('handToNotifications(method, value)')}\nreturn { mountNotifications, handToNotifications };`,
-    )(window, document, { error: (...args: unknown[]) => errors.push(args) }) as { mountNotifications(): void; handToNotifications(method: string, value: unknown): void };
+    )(window, document, { error: (...args: unknown[]) => errors.push(args) }, openFromNotification, () => mode) as { mountNotifications(): void; handToNotifications(method: string, value: unknown): void };
     return { ...page, errors };
   }
   const double = () => ({ mount: vi.fn(), towerEvent: vi.fn(), managerChanged: vi.fn() });
 
-  it('mounts their line at the foot of the Attention tab, and then hands over what it is told to', () => {
+  it('mounts their line at the foot of the Attention tab, their message at the corner, and then hands over what it is told to', () => {
     loadBody();
     const notifications = double();
     const page = notificationsPage({ notifications });
     page.handToNotifications('towerEvent', { type: 'connected' });
     expect(notifications.towerEvent).not.toHaveBeenCalled();
     page.mountNotifications();
-    const [[element]] = notifications.mount.mock.calls as [[HTMLElement]];
+    type Mounted = [{ line: HTMLElement; message: HTMLElement }, { open: unknown; hasTabs(): boolean }];
+    const [[elements, host]] = notifications.mount.mock.calls as [Mounted];
     const panel = document.getElementById('machine-tab-panel-decisions')!;
-    expect(panel.lastElementChild).toBe(element);
+    expect(panel.lastElementChild).toBe(elements.line);
+    expect(elements.message.parentElement!.id).toBe('toast-container');
+    expect(host.open).toBe(openFromNotification);
+    expect(host.hasTabs()).toBe(true);
     page.handToNotifications('towerEvent', { type: 'connected' });
     expect(notifications.towerEvent).toHaveBeenCalledWith({ type: 'connected' });
     page.handToNotifications('managerChanged', null);
     expect(notifications.managerChanged).toHaveBeenCalledWith(null);
     expect(page.errors).toEqual([]);
+
+    const alone = double();
+    notificationsPage({ notifications: alone }, 'manager').mountNotifications();
+    expect((alone.mount.mock.calls[0] as Mounted)[1].hasTabs()).toBe(false);
   });
 
   it('a script that is missing or older, or that throws, takes nothing of the page down', () => {

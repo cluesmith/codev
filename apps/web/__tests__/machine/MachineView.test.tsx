@@ -23,6 +23,7 @@ vi.mock('../../src/components/Terminal.js', () => ({ Terminal: () => null }));
 import { MachineView } from '../../src/machine/MachineView.js';
 import { createMachineInputStore, INITIAL_MACHINE_INPUT } from '../../src/machine/machineInput.js';
 import type { MachineInputStore, MachineViewHost, MachineViewInput, WorkspaceLaunch } from '../../src/machine/machineInput.js';
+import { createMachineReads } from '../../src/machine/machineReads.js';
 import type { ReadSnapshot, MachineReads, MachineReadsState } from '../../src/machine/machineReads.js';
 import type { AgeClock } from '../../src/machine/ageClock.js';
 import { createExpansionMemory } from '../../src/machine/machineExpansion.js';
@@ -504,6 +505,180 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByText(/Disk 148 GB free/)).toBeInTheDocument();
     expect(screen.getByText(/the latest read failed: Tower's answer was not in the expected form/)).toBeInTheDocument();
+  });
+});
+
+describe('Spec 2296: a press on a notification', () => {
+  const SHOP = '/Users/dev/shop';
+  const good = (data: ReturnType<typeof decisionsReport>) => ({ decisions: { data, readAt: NOW, failure: null } });
+  const shop = (...ids: string[]) => decisionsReport([decisionsWorkspace('books', [item('main-7')]), decisionsWorkspace('shop', ids.map((id) => item(id)))]);
+  const failed = { kind: 'unreachable' as const, reason: 'no answer', at: NOW };
+
+  /** The view on the page's Attention tab, as the page has selected it before it hands a press over. */
+  function attention(initial: Partial<MachineReadsState> = {}) {
+    const input = createMachineInputStore();
+    input.update({ shown: true, tab: 'decisions', streamConnected: true });
+    const view = renderView(fakeReads(initial), input);
+    let seq = 0;
+    const press = (id: string, path = SHOP) => act(() => input.update({ openItem: { workspace: path, item: id, seq: ++seq } }));
+    const read = (next: Partial<MachineReadsState>) => act(() => view.reads.set(next));
+    const opened = (id: string) => within(view.panels.decisions).queryByRole('button', { name: `Hide shop › ${id}` });
+    const said = () => view.panels.decisions.querySelector('[aria-live="polite"]')!.textContent;
+    return { ...view, press, read, opened, said };
+  }
+
+  it('waits for a read that began after it: what was read before decides nothing, and then its row is open, in view and focused', () => {
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+    const v = attention(good(shop('main-1')));
+    v.press('main-2');
+    expect(v.reads.decisionsChanged).toHaveBeenCalledTimes(1);
+    expect(v.said()).toBe('');
+    v.read(good(shop('main-2', 'main-1')));
+    const chevron = v.opened('main-2')!;
+    expect(document.activeElement).toBe(chevron);
+    expect(scroll.mock.contexts).toContain(chevron.closest('li'));
+    expect(v.said()).toBe('');
+    // The page is on the tab already: the view selects none.
+    expect(v.host.selectTab).not.toHaveBeenCalled();
+    // Later reads land on nothing again.
+    chevron.blur();
+    v.read(good(shop('main-2', 'main-1')));
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('a row that was there already still waits for the read: it may have closed meanwhile', () => {
+    const v = attention(good(shop('main-1', 'main-2')));
+    v.press('main-2');
+    expect(v.opened('main-2')).toBeNull();
+    v.read(good(shop('main-1')));
+    expect(v.said()).toBe('main-2 is no longer open.');
+  });
+
+  it('before the first read, and through reads that fail', () => {
+    const v = attention();
+    v.press('main-2');
+    expect(v.said()).toBe('');
+    v.read({ decisions: { data: null, readAt: null, failure: failed } });
+    expect(v.said()).toBe('');
+    v.read(good(shop('main-2')));
+    expect(v.opened('main-2')).toBe(document.activeElement);
+
+    const later = attention(good(shop('main-1')));
+    const before = later.reads.getState().decisions;
+    later.press('main-2');
+    later.read({ decisions: { ...before, failure: failed } });
+    expect(later.said()).toBe('');
+    later.read(good(shop('main-2')));
+    expect(later.opened('main-2')).not.toBeNull();
+  });
+
+  it('with the real reads: an answer already on its way, without the item, is dropped, and nothing says that it closed', async () => {
+    const asked: Array<(report: ReturnType<typeof decisionsReport>) => void> = [];
+    const reads = createMachineReads({
+      fetch: (url) => (url.endsWith('/decisions')
+        ? new Promise((resolve) => { asked.push((report) => resolve(new Response(JSON.stringify(report)))); })
+        : new Promise(() => {})),
+      authHeaders: () => ({}),
+    });
+    const input = createMachineInputStore();
+    input.update({ shown: true, tab: 'decisions' });
+    const panels = pagePanels();
+    render(<MachineView host={hostDouble()} input={input} reads={reads} clock={fixedClock} expansion={createExpansionMemory(null)} panels={panels} />);
+    await waitFor(() => expect(asked).toHaveLength(1));
+    act(() => input.update({ openItem: { workspace: SHOP, item: 'main-2', seq: 1 } }));
+    await waitFor(() => expect(asked).toHaveLength(2));
+    await act(async () => asked[0](shop('main-1')));
+    expect(panels.decisions).not.toHaveTextContent('main-1');
+    expect(panels.decisions).not.toHaveTextContent('no longer open');
+    await act(async () => asked[1](shop('main-1', 'main-2')));
+    await waitFor(() => expect(within(panels.decisions).getByRole('button', { name: 'Hide shop › main-2' })).toHaveFocus());
+  });
+
+  it('a request opens as an item does', () => {
+    const id = 'request.1a2b3c4d';
+    const v = attention();
+    v.press(id);
+    v.read(good(decisionsReport([decisionsWorkspace('shop', [item('main-1')], { requests: requestsOf('shop', [request(id, 'Print the cover', HOUR)]) })])));
+    expect(document.activeElement).toBe(within(v.panels.decisions).getByRole('button', { name: "Hide shop's request: Print the cover" }));
+  });
+
+  it('gone, or its workspace stopped: the line says so, in view, without the focus, until the tab is left', () => {
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+    const v = attention(good(shop('main-1')));
+    v.press('main-120');
+    v.read(good(shop('main-1')));
+    expect(v.said()).toBe('main-120 is no longer open.');
+    expect((scroll.mock.contexts.at(-1) as Element).textContent).toBe('main-120 is no longer open.');
+    expect(document.activeElement).toBe(document.body);
+
+    v.press('main-1', '/Users/dev/press');
+    expect(v.said()).toBe('');
+    v.read(good(shop('main-1')));
+    expect(v.said()).toBe('press is not running.');
+    act(() => v.input.update({ tab: 'workspaces' }));
+    expect(v.said()).toBe('');
+    act(() => v.input.update({ tab: 'decisions' }));
+    expect(v.said()).toBe('');
+  });
+
+  it('a line that stopped being true goes, and the item that came back does not take the person to it', () => {
+    const v = attention();
+    v.press('main-2');
+    v.read(good(decisionsReport([decisionsWorkspace('books', [item('main-7')])])));
+    expect(v.said()).toBe('shop is not running.');
+    v.read(good(shop('main-1')));
+    expect(v.said()).toBe('main-2 is no longer open.');
+    v.read(good(shop('main-1', 'main-2')));
+    expect(v.said()).toBe('');
+    expect(v.opened('main-2')).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('a file that cannot be read has not answered: that is said, and the item opens once it can be, leaving a focus that has moved on', () => {
+    const v = attention();
+    v.press('main-2');
+    v.read(good(decisionsReport([decisionsWorkspace('shop', [], { open: null, reason: 'EACCES' })])));
+    expect(v.said()).toBe('Whether main-2 is still open cannot be read now.');
+    const elsewhere = document.createElement('input');
+    document.body.append(elsewhere);
+    elsewhere.focus();
+    v.read(good(shop('main-1', 'main-2')));
+    expect(v.said()).toBe('');
+    expect(v.opened('main-2')).not.toBeNull();
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it('a second press takes the place of one still waiting; the same item again opens it again', () => {
+    const v = attention();
+    v.press('main-1');
+    v.press('main-2');
+    v.read(good(shop('main-1', 'main-2')));
+    expect(v.opened('main-1')).toBeNull();
+    expect(v.opened('main-2')).toBe(document.activeElement);
+    v.opened('main-2')!.blur();
+    v.press('main-2');
+    v.read(good(shop('main-1', 'main-2')));
+    expect(v.opened('main-2')).toBe(document.activeElement);
+  });
+
+  it('a tab left while it waits: the read that comes then opens nothing', () => {
+    const v = attention();
+    v.press('main-2');
+    act(() => v.input.update({ tab: 'overview' }));
+    v.read(good(shop('main-1', 'main-2')));
+    act(() => v.input.update({ tab: 'decisions' }));
+    expect(v.opened('main-2')).toBeNull();
+    expect(v.said()).toBe('');
+  });
+
+  it('the workspace menu gives way to it', () => {
+    const v = attention(good(shop('main-1')));
+    const menu = within(v.panels.decisions).getByRole('combobox', { name: /^Workspace/ });
+    fireEvent.change(menu, { target: { value: '/Users/dev/books' } });
+    v.press('main-1');
+    v.read(good(shop('main-1')));
+    expect(v.opened('main-1')).toBe(document.activeElement);
+    expect(menu).toHaveValue('');
   });
 });
 

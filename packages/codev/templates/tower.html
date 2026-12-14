@@ -974,7 +974,9 @@
     </div>
   </div>
 
-  <div class="toast-container" id="toast-container"></div>
+  <div class="toast-container" id="toast-container">
+    <div id="page-notifications-waited"></div>
+  </div>
 
   <script>
     // The noun the page shows for a workspace (Issue #2060; Spec 2093, the owner's ruling: the page
@@ -2016,8 +2018,9 @@
     //
     // The pane script's third part (codevMachineManagerPane.notifications): the line at the foot of the
     // Attention tab, and the notifications the Machine Manager sends, shown from here whichever panes are
-    // shown. It asks Tower for what waits; the page hands it the stream's events and the Machine Manager's
-    // state. Without it nothing is shown, and what waits still waits.
+    // shown: by the browser, or in a message at the page's corner where it does not show them. It asks Tower
+    // for what waits; the page hands it the stream's events and the Machine Manager's state, and opens what
+    // a press leads to. Without it nothing is shown, and what waits still waits.
 
     let notificationsMounted = false;
 
@@ -2025,7 +2028,13 @@
       const pane = window.codevMachineManagerPane;
       if (!pane || !pane.notifications) return;
       try {
-        pane.notifications.mount(document.getElementById('page-notifications'));
+        pane.notifications.mount({
+          line: document.getElementById('page-notifications'),
+          message: document.getElementById('page-notifications-waited'),
+        }, {
+          open: openFromNotification,
+          hasTabs: () => paneMode() !== 'manager',
+        });
         notificationsMounted = true;
       } catch (err) {
         console.error('Notifications mount failed:', err);
@@ -2039,6 +2048,38 @@
       } catch (err) {
         console.error('Notifications hand-off failed:', err);
       }
+    }
+
+    let openItemSeq = 0;
+
+    // A press on a notification, or the page's address naming an item: the page comes forward. `target.to` is
+    // 'page' (and nothing else changes), 'attention' (that tab), or 'item' (that tab with the item open, which
+    // the Machine view does, or says why it cannot).
+    function openFromNotification(target) {
+      window.focus();
+      if (target.to === 'page') return;
+      showTabsPane();
+      if (target.to === 'attention') {
+        showMachineTabFocused('decisions');
+        return;
+      }
+      selectMachineTab('decisions');
+      openItemSeq += 1;
+      updateMachineView({ openItem: { workspace: target.workspace, item: target.item, seq: openItemSeq } });
+    }
+
+    // Bring the tabs into view: from behind the phone's switch, and beside the Machine Manager where
+    // ?pane=manager showed it alone, which then leaves the address.
+    function showTabsPane() {
+      if (paneMode() === 'manager') {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('pane');
+        window.history.replaceState(window.history.state, '', url);
+        document.getElementById('machine-frame').dataset.pane = paneMode();
+        mountMachineView();
+        startMachinePolling();
+      }
+      showNarrowPane('tabs');
     }
 
     // Spec 2225: the phone's switch names the left pane by what it holds: the Machine Manager, and

@@ -80,10 +80,12 @@ export interface DecisionsPanelProps {
   /** The Tower page's base for workspace routes, ending in `/`; default `./`. */
   baseUrl?: string;
   /**
-   * Issue #2060: a row the Overview sent the person to: it opens, comes into view and takes the
-   * focus, once for each `seq`.
+   * Issue #2060: a row the Overview, or a notification (Spec 2296), sent the person to: it opens, comes into
+   * view and takes the focus, once for each `seq`; with `focusIfFree`, only a focus that is nowhere.
    */
-  reveal?: { key: string; seq: number } | null;
+  reveal?: { key: string; seq: number; focusIfFree?: boolean } | null;
+  /** Spec 2296: why the item a notification led to has no row here; null when nothing is to be said. */
+  notFound?: string | null;
 }
 
 /** A row with what its card needs beyond the list's model. */
@@ -390,7 +392,7 @@ function NoteLine({ note }: { note: MachineDecisionsNote }) {
   );
 }
 
-export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showReadProblem, baseUrl = './', reveal = null }: DecisionsPanelProps) {
+export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showReadProblem, baseUrl = './', reveal = null, notFound = null }: DecisionsPanelProps) {
   const headingId = useId();
   const menuId = useId();
   const sectionRef = useRef<HTMLElement>(null);
@@ -438,7 +440,7 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
   const [expanded, setExpanded] = useState<ReadonlySet<string> | null>(null);
   if (expanded === null && view !== null && view.rows.length + view.requests.length > 0) setExpanded(initialDecisionExpansion(view));
   // A row the Overview sent the person to opens, beside what is open already.
-  const [revealed, setRevealed] = useState<{ key: string; seq: number } | null>(null);
+  const [revealed, setRevealed] = useState<DecisionsPanelProps['reveal']>(null);
   if (reveal !== null && reveal.seq !== revealed?.seq) {
     setRevealed(reveal);
     setExpanded((prev) => new Set(prev ?? []).add(reveal.key));
@@ -447,14 +449,21 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
     if (target !== undefined && chosen !== null && target.workspacePath !== chosen) setChosen(null);
   }
   useEffect(() => {
-    if (revealed === null) return;
+    if (!revealed) return;
     const row = [...sectionRef.current?.querySelectorAll<HTMLElement>('[data-row-key]') ?? []]
       .find((element) => element.dataset.rowKey === revealed.key);
     // An item ruled or gone since the Overview listed it: the tab alone is shown.
     if (!row) return;
     row.scrollIntoView({ block: 'start' });
+    const { activeElement, body } = document;
+    if (revealed.focusIfFree && activeElement !== null && activeElement !== body) return;
     row.querySelector<HTMLElement>('.codev-machine-chevron')?.focus({ preventScroll: true });
   }, [revealed]);
+  // The line is at the list's top, which the person may have scrolled away from. It does not take the focus.
+  const notFoundRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (notFound !== null) notFoundRef.current?.scrollIntoView({ block: 'center' });
+  }, [notFound]);
   const open = expanded ?? new Set<string>();
   const toggle = (key: string) => setExpanded((prev) => {
     const next = new Set(prev ?? []);
@@ -563,6 +572,9 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
         {countsText && <span className="codev-machine-decisions__count">· {countsText}</span>}
         <span className="codev-machine-muted codev-machine-decisions__about">by kind, oldest first</span>
       </header>
+      <div aria-live="polite">
+        {notFound !== null && <p ref={notFoundRef} className="codev-machine-note">{notFound}</p>}
+      </div>
       {targets && <LandingRequestForm targets={targets} send={sendRequest} />}
       {menu.length > 0 && counts && (
         <div className="codev-machine-decisions__menu">

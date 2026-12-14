@@ -8,9 +8,16 @@
  * one, since a test cannot press it there.
  */
 
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import type { NotificationsResponse, NotifyResponse } from '@cluesmith/codev-types';
-import { keyedJson, machineManagerAction, openTower, recordRequests, screenshot, setDocumentHidden, showMachineViewTab } from './machine-manager-page.js';
+import type { DecisionsRequestsResponse, NotificationsResponse, NotifyResponse } from '@cluesmith/codev-types';
+import { attentionItemCode } from '../../utils/attention-item-code.js';
+import {
+  keyedJson, launchWorkspaces, machineManagerAction, machineViewTab, makeWorkspaces, openTower, recordRequests, removeWorkspaces, screenshot,
+  setDocumentHidden, showMachineViewTab, stopWorkspaces, type Workspaces,
+} from './machine-manager-page.js';
 import { forgetNotifications, tellManagerOfChanges } from './notifications-tower.js';
 import { startPrefixStandIn, type PrefixStandIn } from './prefix-stand-in.js';
 
@@ -107,8 +114,8 @@ async function shownTitles(...pages: Page[]): Promise<string[]> {
 }
 
 /** What `afx notify` asks of Tower, with the answer it waits for. */
-async function notify(from: Page, text: string): Promise<NotifyResponse> {
-  const sent = await keyedJson<NotifyResponse>(from, './api/notifications', { text, from: 'person' });
+async function notify(from: Page, text: string, item?: string): Promise<NotifyResponse> {
+  const sent = await keyedJson<NotifyResponse>(from, './api/notifications', { text, item, from: 'person' });
   expect(sent.status).toBe(200);
   return sent.json;
 }
@@ -134,14 +141,22 @@ async function pictures(page: Page, name: string): Promise<void> {
   }
 }
 
-/** A browser with notifications off, to send from. */
+/** The person's press on the `nth` the page made, sent to the browser's own notification. */
+async function press(page: Page, nth = -1): Promise<void> {
+  await page.evaluate((n) => (window as unknown as RecorderWindow).__notifications.made.at(n)!.notification.dispatchEvent(new Event('click')), nth);
+}
+
+/** The page's own message at its corner. */
+const message = (page: Page) => page.getByRole('region', { name: 'What you missed' });
+
+/** A browser to send from. It has only the Machine Manager's pane open, so it never shows one itself. */
 let sender: Page;
 
 test.beforeEach(async ({ browser }) => {
   forgetNotifications();
   const context = await browser.newContext({ baseURL: TOWER });
   sender = await context.newPage();
-  await openTower(sender);
+  await openTower(sender, './?pane=manager');
 });
 
 test.afterEach(async ({ browser }) => {
@@ -161,7 +176,8 @@ test.describe('Spec 2296: turning them on', () => {
     await expect(page.locator('#toast-container .toast').filter({ hasText: 'Builder started: spir-44' })).toBeVisible();
 
     expect(await page.evaluate(() => (window as unknown as RecorderWindow).__notifications)).toEqual({ made: [], asked: [] });
-    expect(requests.filter((url) => url.includes('/api/notifications'))).toEqual([]);
+    // It asks Tower for what its own message would show, and turns nothing on.
+    expect(requests.filter((url) => url.includes('/api/notifications') && !url.endsWith('/api/notifications/take'))).toEqual([]);
     expect((await status(page)).targets).toEqual([]);
     await pictures(page, 'off');
   });
@@ -195,8 +211,9 @@ test.describe('Spec 2296: turning them on', () => {
     const context = await newBrowser(browser, { allowed: true });
     const page = await openAttention(context);
     await expect(line(page)).toHaveText(TURN_ON);
-    expect((await notify(sender, 'Nobody is listening')).state).toBe('waiting');
+    expect(await notify(sender, 'Only the page shows it')).toMatchObject({ targets: 0, shown: [{ channel: 'page' }] });
     expect(await made(page)).toEqual([]);
+    await expect(line(page)).toHaveText(TURN_ON);
   });
 
   test('Turn off: Tower has it off, and what comes then shows in no browser', async ({ browser }) => {
@@ -204,8 +221,9 @@ test.describe('Spec 2296: turning them on', () => {
     await line(page).getByRole('button', { name: 'Turn off' }).click();
     await expect(line(page)).toHaveText(TURN_ON);
     expect((await status(page)).targets).toEqual([]);
-    expect(await notify(sender, 'After it was turned off')).toMatchObject({ state: 'waiting', targets: 0 });
+    expect(await notify(sender, 'After it was turned off')).toMatchObject({ targets: 0, shown: [{ channel: 'page' }] });
     expect(await shownTitles(page)).toEqual([]);
+    await expect(message(page)).toContainText('After it was turned off');
   });
 });
 
@@ -221,7 +239,7 @@ test.describe('Spec 2296: where it shows', () => {
     const [, one] = await made(page);
     expect(one).toEqual({ title: 'Codev', body: 'shop asks which cover to print', tag: expect.any(String), stays: true, events: ['show'] });
 
-    await page.evaluate(() => (window as unknown as RecorderWindow).__notifications.made[1].notification.dispatchEvent(new Event('click')));
+    await press(page);
     await expect.poll(async () => (await status(sender)).recent[0].shows.map((show) => show.state)).toEqual(['pressed']);
   });
 
@@ -365,6 +383,268 @@ test.describe('Spec 2296: what stands in the way', () => {
     await expect(line(pressed)).toContainText('Notifications could not be turned on: Tower could not be reached');
     expect(await made(pressed)).toEqual([]);
     await pictures(pressed, 'could-not-turn-on');
+  });
+});
+
+test.describe('Spec 2296: pressing one', () => {
+  let workspaces: Workspaces;
+  let shop: string;
+  let books: string;
+  let standIn: PrefixStandIn;
+
+  const decisionsFile = (workspace: string) => path.join(workspace, 'codev', 'state', 'pending-decisions.md');
+  function writeItems(workspace: string, ...ids: string[]): void {
+    fs.mkdirSync(path.dirname(decisionsFile(workspace)), { recursive: true });
+    fs.writeFileSync(decisionsFile(workspace), `# Pending owner decisions\n\n## Open\n\n${ids.map((id, i) => `### ${id} · 2026-12-1${i} 9:38 pm PT · Which cover should ${id} print?\n\n- **Problem:** two covers fit, and only one can be printed.\n\n**Your word:** \`blue\` / \`green\`\n`).join('\n')}`);
+  }
+  const ALL = Array.from({ length: 8 }, (_, i) => `main-${i + 1}`);
+
+  test.beforeAll(async ({ browser }) => {
+    workspaces = makeWorkspaces('notifications', ['shop', 'books']);
+    [shop, books] = workspaces.paths;
+    writeItems(shop, ...ALL);
+    writeItems(books, 'main-7');
+    const page = await browser.newPage({ baseURL: TOWER });
+    await openTower(page, './?pane=manager');
+    await launchWorkspaces(page, workspaces.paths);
+    await page.close();
+    standIn = await startPrefixStandIn({ towerPort: Number(process.env.TOWER_TEST_PORT), tower: 'home-tower', tunnelMarker: true });
+  });
+
+  test.beforeEach(() => { writeItems(shop, ...ALL); });
+
+  test.afterAll(async ({ browser }) => {
+    await standIn?.close();
+    const page = await browser.newPage({ baseURL: TOWER });
+    try {
+      await openTower(page, './?pane=manager');
+      if (workspaces) await stopWorkspaces(page, workspaces.paths);
+    } finally {
+      await page.close();
+      removeWorkspaces(workspaces);
+    }
+  });
+
+  const panel = (page: Page) => page.getByRole('tabpanel', { name: /^Attention/ });
+
+  /** Where the press ends: on the Attention tab, with the item open, in view and focused. */
+  async function isOpen(page: Page, id: string, workspace = 'shop'): Promise<void> {
+    const chevron = panel(page).getByRole('button', { name: `Hide ${workspace} › ${id}`, exact: true });
+    await expect(chevron).toBeFocused();
+    await expect(chevron).toBeInViewport();
+    await expect(panel(page).getByText('two covers fit, and only one can be printed.').first()).toBeVisible();
+    await expect(machineViewTab(page, 'Attention')).toHaveAttribute('aria-selected', 'true');
+  }
+
+  const about = (id: string, text: string, workspace = shop) => notify(sender, text, attentionItemCode(workspace, id));
+
+  test('from another tab of the page, hidden behind another window: the Attention tab, with the item open', async ({ browser }) => {
+    const { page } = await turnedOn(browser);
+    await showMachineViewTab(page, 'Workspaces');
+    await setDocumentHidden(page, true);
+    expect((await about('main-6', 'It waits on the cover')).state).toBe('shown');
+    expect((await made(page)).at(-1)).toMatchObject({ title: 'shop · main-6', body: 'It waits on the cover' });
+    await press(page);
+    // What a browser does when the press brings the tab forward.
+    await setDocumentHidden(page, false);
+    await isOpen(page, 'main-6');
+    await screenshot(page, 'pressed-desktop');
+    await expect.poll(async () => (await status(sender)).recent[0].shows.map((show) => show.state)).toEqual(['pressed']);
+
+    // Pressed here, so a browser opened later does not show it.
+    const later = await turnedOn(browser);
+    await later.page.reload();
+    await showMachineViewTab(later.page, 'Attention');
+    await expect(line(later.page)).toContainText(ON);
+    expect(await made(later.page)).toEqual([]);
+    await expect(message(later.page)).toHaveCount(0);
+  });
+
+  test("from the Machine Manager's pane at phone width, and from that pane alone", async ({ browser }) => {
+    const { context, page } = await turnedOn(browser, { size: PHONE });
+    await page.getByRole('button', { name: 'Machine Manager', exact: true }).click();
+    await expect(panel(page)).toBeHidden();
+    await about('main-5', 'It waits on the cover');
+    await press(page);
+    await isOpen(page, 'main-5');
+    await fits(page);
+    await screenshot(page, 'pressed-phone');
+    await page.close();
+
+    const alone = await context.newPage();
+    await alone.setViewportSize(DESKTOP);
+    await openTower(alone, './?pane=manager&x=1');
+    await about('main-4', 'From the pane alone');
+    await press(alone);
+    await isOpen(alone, 'main-4');
+    expect(new URL(alone.url()).search).toBe('?x=1');
+    await expect(alone.getByRole('region', { name: 'Machine Manager' }).or(alone.locator('#machine-manager-column')).first()).toBeVisible();
+  });
+
+  test('a request, opened the same way', async ({ browser }) => {
+    const enc = Buffer.from(shop).toString('base64url');
+    const asked = await keyedJson<DecisionsRequestsResponse>(sender, `./workspace/${enc}/api/decisions/requests`, { text: 'Please price the green cover', requestId: randomUUID() });
+    if (!asked.json.ok) throw new Error(asked.json.message);
+    const id = asked.json.id!;
+    try {
+      const { page } = await turnedOn(browser);
+      await showMachineViewTab(page, 'Overview');
+      await about(id, 'main has priced it');
+      expect((await made(page)).at(-1)!.title).toBe('shop · request: Please price the green cover');
+      await press(page);
+      await expect(panel(page).getByRole('button', { name: "Hide shop's request: Please price the green cover" })).toBeFocused();
+
+      const done = await keyedJson<DecisionsRequestsResponse>(sender, `./workspace/${enc}/api/decisions/requests/done`, { id });
+      expect(done.json.ok).toBe(true);
+      await press(page);
+      await expect(panel(page)).toContainText("shop's request is no longer open.");
+    } finally {
+      await keyedJson(sender, `./workspace/${enc}/api/decisions/requests/done`, { id });
+    }
+  });
+
+  test('an item closed, and a workspace stopped, between the showing and the press: the tab says so', async ({ browser }) => {
+    const { page } = await turnedOn(browser);
+    await about('main-3', 'It waits on the cover');
+    await about('main-7', 'It waits on the cover', books);
+    writeItems(shop, 'main-1');
+    await press(page, 1);
+    await expect(panel(page).getByText('main-3 is no longer open.')).toBeInViewport();
+    await screenshot(page, 'no-longer-open-desktop');
+    try {
+      await stopWorkspaces(sender, [books]);
+      await press(page, 2);
+      await expect(panel(page)).toContainText('books is not running.');
+      await expect(panel(page)).not.toContainText('main-3 is no longer open.');
+      await page.setViewportSize(PHONE);
+      await fits(page);
+      await screenshot(page, 'not-running-phone');
+    } finally {
+      await launchWorkspaces(sender, [books]);
+    }
+    // True no more, so it is said no more; and nothing opens by itself.
+    await expect(panel(page)).not.toContainText('books is not running.', { timeout: 20_000 });
+    await expect(panel(page).getByRole('button', { name: 'Show books › main-7' })).toBeVisible();
+  });
+
+  test('one about no item changes nothing in the page; several shown as one lead to the Attention tab', async ({ browser }) => {
+    const { context, page } = await turnedOn(browser);
+    await showMachineViewTab(page, 'Workspaces');
+    await notify(sender, 'Nothing to open');
+    await press(page);
+    await expect.poll(async () => (await status(sender)).recent[0].shows.map((show) => show.state)).toEqual(['pressed']);
+    await expect(machineViewTab(page, 'Workspaces')).toHaveAttribute('aria-selected', 'true');
+    await page.close();
+    for (const id of ['main-1', 'main-2', 'main-3', 'main-4']) await about(id, 'It waits on the cover');
+    const opened = await context.newPage();
+    await openTower(opened);
+    await showMachineViewTab(opened, 'Overview');
+    await expect.poll(() => shownTitles(opened)).toEqual(['4 notifications while this page was closed: ']);
+    await press(opened);
+    await expect(machineViewTab(opened, 'Attention')).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(async () => (await status(sender)).recent.slice(0, 4).map((one) => one.shows[0].state)).toEqual(['pressed', 'pressed', 'pressed', 'pressed']);
+  });
+
+  test('a browser that cannot show one, at phone width: what waited shows in the page on opening, and leads to the item', async ({ browser }) => {
+    for (const id of ['main-1', 'main-2', 'main-3', 'main-4', 'main-5']) expect((await about(id, `Ask ${id} again`)).state).toBe('waiting');
+    const phone = await browser.newContext({ baseURL: TOWER, viewport: PHONE });
+    await phone.addInitScript(() => { delete (window as { Notification?: unknown }).Notification; });
+    const page = await phone.newPage();
+    await openTower(page);
+    await expect(message(page).getByRole('listitem')).toHaveText(['shop · main-5 Ask main-5 again', 'shop · main-4 Ask main-4 again', 'shop · main-3 Ask main-3 again']);
+    await expect(message(page)).toContainText('and 2 more');
+    await expect(message(page)).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    await screenshot(page, 'what-waited-phone');
+    await page.setViewportSize(DESKTOP);
+    await screenshot(page, 'what-waited-desktop');
+    await page.setViewportSize(PHONE);
+    await expect.poll(async () => (await status(sender)).recent.slice(0, 5).flatMap((one) => one.shows.map((show) => `${show.channel} ${show.state}`))).toEqual(Array(5).fill('page shown'));
+
+    await message(page).getByRole('button', { name: /main-4/ }).click();
+    await isOpen(page, 'main-4');
+    await screenshot(page, 'what-waited-pressed-phone');
+    await expect(message(page).getByRole('listitem')).toHaveCount(3);
+    await message(page).getByRole('button', { name: 'Close' }).focus();
+    await page.keyboard.press('Escape');
+    await expect(message(page)).toHaveCount(0);
+    await expect.poll(async () => (await status(sender)).recent.slice(0, 5).map((one) => one.shows[0].state)).toEqual(['closed', 'pressed', 'closed', 'closed', 'closed']);
+    // Closed is closed: loaded again, none of it comes back, and nothing was turned on.
+    await page.reload();
+    await showMachineViewTab(page, 'Attention');
+    await expect(line(page)).toContainText('This browser cannot show notifications from a page.');
+    await expect(message(page)).toHaveCount(0);
+    expect((await status(sender)).targets).toEqual([]);
+  });
+
+  test('with notifications off, one shows in the page at once, and they stay off', async ({ browser }) => {
+    const page = await openAttention(await newBrowser(browser));
+    expect(await about('main-2', 'It waits on the cover')).toMatchObject({ state: 'shown', targets: 0, shown: [{ channel: 'page' }] });
+    await expect(message(page)).toContainText('shop · main-2');
+    await expect(line(page)).toHaveText(TURN_ON);
+    expect(await page.evaluate(() => (window as unknown as RecorderWindow).__notifications)).toEqual({ made: [], asked: [] });
+    // The page's short messages still show, under it.
+    await keyedJson(sender, './api/notify', { type: 'info', title: 'Builder started', body: 'spir-44' });
+    const toast = page.locator('#toast-container .toast').filter({ hasText: 'Builder started: spir-44' });
+    await expect(toast).toBeVisible();
+    const [above, below] = [(await message(page).boundingBox())!, (await toast.boundingBox())!];
+    expect(above.y + above.height).toBeLessThanOrEqual(below.y);
+  });
+
+  test('one that the browser fails to show is shown in the page instead', async ({ browser }) => {
+    const { page } = await turnedOn(browser);
+    await page.evaluate(() => {
+      window.Notification = new Proxy(window.Notification, { construct() { throw new TypeError('No more today'); } });
+    });
+    expect(await about('main-2', 'It waits on the cover')).toMatchObject({ state: 'shown', targets: 1, shown: [{ channel: 'page' }] });
+    await expect(message(page)).toContainText('shop · main-2');
+    await expect(line(page)).toContainText(ON);
+    expect((await status(sender)).recent[0].shows).toMatchObject([{ channel: 'page', state: 'shown', reason: 'No more today' }]);
+  });
+
+  test("the address for an item, here and under Codev Cloud's, opens it and is taken out; every request stays under the address", async ({ browser }) => {
+    const query = `workspace=${Buffer.from(shop).toString('base64url')}&item=main-6`;
+    const page = await browser.newPage({ baseURL: TOWER, viewport: DESKTOP });
+    await openTower(page, `./?pane=tabs&${query}`);
+    await isOpen(page, 'main-6');
+    expect(new URL(page.url()).search).toBe('?pane=tabs');
+    await page.goto('./?workspace=%21&item=main-6');
+    await expect.poll(() => new URL(page.url()).search).toBe('');
+    await expect(panel(page)).not.toContainText('two covers fit');
+    // Left open, it would show what comes next as well: it is another browser.
+    await page.close();
+
+    const context = await newBrowser(browser, { base: standIn.base, size: PHONE });
+    const cloud = await context.newPage();
+    const requests = recordRequests(cloud);
+    await openTower(cloud, `./?${query}`);
+    await isOpen(cloud, 'main-6');
+    expect(cloud.url()).toBe(standIn.base);
+    await about('main-2', 'Through the cloud');
+    await message(cloud).getByRole('button', { name: /main-2/ }).click();
+    await isOpen(cloud, 'main-2');
+    await expect.poll(async () => (await status(sender)).recent[0].shows.map((show) => show.state)).toEqual(['pressed']);
+    expect(requests.filter((url) => !url.startsWith(standIn.base))).toEqual([]);
+    expect(standIn.refused).toEqual([]);
+  });
+
+  test("without the Machine view, a press still brings the page's Attention tab forward", async ({ browser }) => {
+    const context = await newBrowser(browser, { allowed: true });
+    const first = await openAttention(context);
+    await line(first).getByRole('button', { name: TURN_ON }).click();
+    await expect(line(first)).toContainText(ON);
+    await first.close();
+    await context.addInitScript(() => {
+      let pane: { machine?: unknown } | undefined;
+      Object.defineProperty(window, 'codevMachineManagerPane', { configurable: true, get: () => pane, set: (value) => { pane = { ...value, machine: undefined }; } });
+    });
+    const page = await context.newPage();
+    await openTower(page);
+    await showMachineViewTab(page, 'Overview');
+    await about('main-2', 'It waits on the cover');
+    await press(page);
+    await expect(machineViewTab(page, 'Attention')).toHaveAttribute('aria-selected', 'true');
+    await expect(panel(page)).toContainText('The Machine view could not be shown');
   });
 });
 

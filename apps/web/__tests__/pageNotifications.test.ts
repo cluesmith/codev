@@ -14,6 +14,7 @@ import {
   SHOWN_AFTER_MS,
   createPageNotifications,
   type PageNotificationsDeps,
+  type PressTarget,
   type ShowOptions,
 } from '../src/pane/notifications/pageNotifications.js';
 
@@ -34,12 +35,15 @@ function towerDouble() {
   const tower = {
     on: new Set<string>(),
     waits: [] as TakenNotification[],
+    /** Those a browser failed to show: given again only for the page's own message. */
+    failed: [] as TakenNotification[],
     manager: 'listening' as NotificationsManagerState,
     requests: [] as Request[],
     /** Answers in place of the usual one when it returns something. */
     instead: null as null | ((request: Request) => Promise<Response> | Response | undefined),
   };
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+  const given = new Map<string, TakenNotification>();
   const fetch = async (url: string, init: RequestInit): Promise<Response> => {
     expect(url.startsWith('./api/notifications/')).toBe(true);
     const request: Request = {
@@ -60,14 +64,18 @@ function towerDouble() {
       return json(200, { ok: true, on: request.body.on });
     }
     if (request.path === 'take') {
-      if (!tower.on.has(request.body.browser as string)) return json(409, { ok: false, code: 'target-off', message: 'This browser does not have notifications on.' });
-      return json(200, { notifications: tower.waits.splice(0), manager: tower.manager });
+      const forPage = request.body.as === 'page';
+      if (!forPage && !tower.on.has(request.body.browser as string)) return json(409, { ok: false, code: 'target-off', message: 'This browser does not have notifications on.' });
+      const notifications = [...(forPage ? tower.failed.splice(0) : []), ...tower.waits.splice(0)];
+      for (const one of notifications) given.set(one.id, one);
+      return json(200, { notifications, manager: tower.manager });
     }
+    if (request.body.state === 'failed') tower.failed.push(given.get(request.path.split('/')[0])!);
     return json(200, { ok: true });
   };
   const paths = () => tower.requests.map((r) => `${r.method} ${r.path}`);
   const reports = () => tower.requests.filter((r) => r.path.endsWith('/report')).map((r) => [r.path.split('/')[0], r.body.state, ...(r.body.reason === undefined ? [] : [r.body.reason])]);
-  const takes = () => tower.requests.filter((r) => r.path === 'take').length;
+  const takes = (as = 'browser-tab') => tower.requests.filter((r) => r.path === 'take' && r.body.as === as).length;
   return { tower, fetch, json, paths, reports, takes };
 }
 
@@ -115,15 +123,18 @@ interface Setup {
   deps?: Partial<PageNotificationsDeps>;
   /** Tower has this browser on, under {@link ID}, and it may show them. */
   on?: boolean;
+  /** The page has its tabs, so it also asks for what its own message shows. */
+  tabs?: boolean;
 }
 
-function page({ kind = 'shows', permission, answers, stored, deps = {}, on = false }: Setup = {}) {
+function page({ kind = 'shows', permission, answers, stored, deps = {}, on = false, tabs = false }: Setup = {}) {
   const tower = towerDouble();
   const browser = browserDouble(kind, permission ?? (on ? 'granted' : 'default'), answers);
   const storage = storageDouble(stored ?? (on ? { [BROWSER_ID_KEY]: ID } : {}));
   if (on) tower.tower.on.add(ID);
   const looks = new Set<() => void>();
   const seen = { visible: true };
+  const opened: PressTarget[] = [];
   let made = 0;
   const all: PageNotificationsDeps = {
     secure: true,
@@ -143,6 +154,8 @@ function page({ kind = 'shows', permission, answers, stored, deps = {}, on = fal
         return () => { looks.delete(listener); };
       },
     },
+    hasTabs: () => tabs,
+    open: (target) => { opened.push(target); },
     ...deps,
   };
   const notifications = createPageNotifications(all);
@@ -151,7 +164,7 @@ function page({ kind = 'shows', permission, answers, stored, deps = {}, on = fal
     for (const listener of looks) listener();
   };
   const waiting = () => notifications.towerEvent({ type: 'notification-waiting' });
-  return { ...tower, browser, storage, notifications, look, waiting, here: () => notifications.get().here, deps: all };
+  return { ...tower, browser, storage, notifications, look, waiting, opened, here: () => notifications.get().here, deps: all };
 }
 
 let nth = 0;
@@ -205,7 +218,7 @@ describe('Spec 2296: whether notifications are on in this browser', () => {
     expect(p.here()).toBe('unread');
     p.notifications.start();
     await flush();
-    expect(p.notifications.get()).toEqual({ here: 'on', manager: 'not-told', justTurnedOn: false, busy: false, error: null });
+    expect(p.notifications.get()).toEqual({ here: 'on', manager: 'not-told', justTurnedOn: false, busy: false, error: null, waited: [] });
     expect(p.tower.requests).toEqual([{
       method: 'POST', path: 'take', body: { browser: ID, name: 'Chrome on Mac', as: 'browser-tab' },
       headers: { 'Content-Type': 'application/json', 'codev-tower-key': 'k' },
@@ -626,6 +639,22 @@ describe('Spec 2296: what is shown, and reported', () => {
     expect(p.reports().slice(5)).toEqual(five.map((one) => [one.id, 'pressed']));
   });
 
+  it('a press leads to the item, to the Attention tab for several shown as one, or only to the page', async () => {
+    const p = await showing([taken({ workspace: '/w/shop', item: 'main-1' }), taken({ workspace: null, item: null })]);
+    for (const { notification } of p.browser.made) notification.onclick!(new Event('click'));
+    expect(p.opened).toEqual([{ to: 'item', workspace: '/w/shop', item: 'main-1' }, { to: 'page' }]);
+
+    const several = await showing([taken(), taken(), taken(), taken()]);
+    several.browser.made[0].notification.onclick!(new Event('click'));
+    expect(several.opened).toEqual([{ to: 'attention' }]);
+
+    const first = page({ permission: 'granted' });
+    await first.notifications.turnOn();
+    first.browser.made[0].notification.onclick!(new Event('click'));
+    expect(first.opened).toEqual([{ to: 'page' }]);
+    expect(first.browser.closed).toEqual(['Notifications are on']);
+  });
+
   it('a press closes it and is the last thing told of it; closing one unpressed is told as that', async () => {
     const p = await showing([taken({ id: 'a' }), taken({ id: 'b' })]);
     const [a, b] = p.browser.made.map((m) => m.notification);
@@ -689,6 +718,181 @@ describe('Spec 2296: what is shown, and reported', () => {
     p.waiting();
     await flush();
     expect(p.paths().slice(after)).toEqual(['POST take']);
+  });
+});
+
+describe("Spec 2296: the page's own message", () => {
+  /** A page with its tabs, where this browser shows no notification itself. */
+  async function opened(setup: Setup, ...waits: TakenNotification[]) {
+    const p = page({ tabs: true, ...setup });
+    p.tower.waits.push(...waits);
+    p.notifications.start();
+    await flush();
+    const waited = () => p.notifications.get().waited;
+    return { ...p, waited, ids: () => waited().map((one) => one.ids) };
+  }
+
+  it.each([
+    ['off, never asked', {}, 'off'],
+    ['off, allowed long ago', { permission: 'granted' }, 'off'],
+    ['off, with an id', { permission: 'granted', stored: { [BROWSER_ID_KEY]: ID } }, 'off'],
+    ['refused', { permission: 'denied' }, 'blocked'],
+    ['without Notification', { kind: 'absent' }, 'cannot-show'],
+    ['not on https', { deps: { secure: false } }, 'not-secure'],
+  ] as Array<[string, Setup, string]>)('%s: what waited shows in the page, and nothing is turned on', async (_name, setup, here) => {
+    const p = await opened(setup, taken({ id: 'a' }), taken({ id: 'b' }));
+    expect(p.ids()).toEqual([['a'], ['b']]);
+    expect(p.here()).toBe(here);
+    expect(p.tower.on.size).toBe(0);
+    expect(p.tower.requests.filter((r) => r.body.on === true)).toEqual([]);
+    expect(p.browser.requested).not.toHaveBeenCalled();
+    expect(p.browser.made).toEqual([]);
+    const take = p.tower.requests.find((r) => r.body.as === 'page')!;
+    expect(take.body).toEqual({ browser: p.storage.kept.get(BROWSER_ID_KEY), name: 'Chrome on Mac', as: 'page' });
+  });
+
+  it('a new id is kept for the next page and other tabs, and Tower is not told that it is off', async () => {
+    const p = await opened({});
+    expect(p.storage.kept.get(BROWSER_ID_KEY)).toBe('new-browser-1');
+    p.look(true);
+    await flush();
+    expect(p.paths()).toEqual(['POST take', 'POST take']);
+    expect(p.tower.requests.map((r) => r.body.browser)).toEqual(['new-browser-1', 'new-browser-1']);
+  });
+
+  it('a browser that keeps nothing has one id for as long as the page is open', async () => {
+    const p = await opened({ deps: { storage: null } }, taken({ id: 'a' }));
+    p.look(true);
+    await flush();
+    const asked = p.tower.requests.map((r) => r.body.browser);
+    expect(asked).toHaveLength(2);
+    expect(new Set(asked).size).toBe(1);
+    expect(p.ids()).toEqual([['a']]);
+  });
+
+  it('a page that cannot be seen asks for nothing, and asks when it is looked at; one with no tabs never does', async () => {
+    const p = page({ tabs: true });
+    p.look(false);
+    p.notifications.start();
+    p.waiting();
+    await flush();
+    expect(p.tower.requests).toEqual([]);
+    p.tower.waits.push(taken({ id: 'a' }));
+    p.look(true);
+    await flush();
+    expect(p.notifications.get().waited).toHaveLength(1);
+
+    const none = await opened({ tabs: false }, taken());
+    expect(none.tower.requests).toEqual([]);
+    expect(none.ids()).toEqual([]);
+  });
+
+  it('drawn, then closed: each is told once, and closing empties it', async () => {
+    const p = await opened({}, taken({ id: 'a' }), taken({ id: 'b' }));
+    expect(p.reports()).toEqual([]);
+    p.notifications.waitedShown(p.waited());
+    p.notifications.waitedShown(p.waited());
+    await flush();
+    expect(p.reports()).toEqual([['a', 'shown'], ['b', 'shown']]);
+    p.notifications.closeWaited();
+    await flush();
+    expect(p.reports().slice(2)).toEqual([['a', 'closed'], ['b', 'closed']]);
+    expect(p.ids()).toEqual([]);
+    expect(p.opened).toEqual([]);
+    for (const report of p.tower.requests.filter((r) => r.path.endsWith('/report'))) expect(report.body.browser).toBe('new-browser-1');
+  });
+
+  it('a line pressed leads to its item, is told as pressed, and goes; the others stay', async () => {
+    const p = await opened({}, taken({ id: 'a', workspace: '/w/shop', item: 'main-1' }), taken({ id: 'b' }));
+    p.notifications.openWaited(p.waited()[0]);
+    await flush();
+    expect(p.opened).toEqual([{ to: 'item', workspace: '/w/shop', item: 'main-1' }]);
+    expect(p.reports()).toEqual([['a', 'pressed']]);
+    expect(p.ids()).toEqual([['b']]);
+  });
+
+  it('a later one about the same item takes its place, last, and stands for both; one about no item never does', async () => {
+    const p = await opened({}, taken({ id: 'a', item: 'main-1' }), taken({ id: 'b' }), taken({ id: 'x', workspace: null, item: null }));
+    p.tower.waits.push(taken({ id: 'c', item: 'main-1', text: 'Answered' }), taken({ id: 'y', workspace: null, item: null }));
+    p.waiting();
+    await flush();
+    expect(p.ids()).toEqual([['b'], ['x'], ['a', 'c'], ['y']]);
+    expect(p.waited()[2].notification.text).toBe('Answered');
+    p.notifications.openWaited(p.waited()[2]);
+    await flush();
+    expect(p.reports()).toEqual([['a', 'pressed'], ['c', 'pressed']]);
+  });
+
+  it('offered again because nothing was told of it in time, it is in the message once', async () => {
+    const a = taken({ id: 'a' });
+    const p = await opened({}, a);
+    p.tower.waits.push(a);
+    p.waiting();
+    await flush();
+    expect(p.ids()).toEqual([['a']]);
+  });
+
+  it('a browser that is on shows them itself; the page asks once on loading for one that an earlier page failed to show', async () => {
+    const p = await opened({ on: true }, taken({ id: 'a' }));
+    expect(p.browser.made).toHaveLength(1);
+    expect(p.ids()).toEqual([]);
+    expect([p.takes(), p.takes('page')]).toEqual([1, 1]);
+    p.waiting();
+    await flush();
+    expect([p.takes(), p.takes('page')]).toEqual([2, 1]);
+
+    const before = page({ on: true, tabs: true });
+    before.tower.failed.push(taken({ id: 'b' }));
+    before.notifications.start();
+    await flush();
+    expect(before.notifications.get()).toMatchObject({ here: 'on', waited: [{ ids: ['b'] }] });
+  });
+
+  it('one that the browser failed to show is shown in the page, once Tower knows, and when the page is looked at', async () => {
+    const p = await opened({ on: true, kind: 'fails' });
+    p.look(false);
+    p.tower.waits.push(taken({ id: 'a' }));
+    p.waiting();
+    await flush();
+    expect(p.reports()).toEqual([['a', 'failed', 'The browser would not show it.']]);
+    expect(p.ids()).toEqual([]);
+    p.look(true);
+    await flush();
+    expect(p.ids()).toEqual([['a']]);
+    expect(p.here()).toBe('on');
+
+    // In a page that is looked at, nothing more has to happen; nor when the first telling of it failed.
+    for (const kind of ['fails', 'throws'] as const) {
+      const seen = await opened({ on: true, kind });
+      seen.tower.instead = (request) => (request.body.state === 'failed' ? seen.json(500, {}) : undefined);
+      seen.tower.waits.push(taken({ id: 'b' }));
+      seen.waiting();
+      await flush();
+      expect(seen.ids()).toEqual([]);
+      seen.tower.instead = null;
+      await vi.advanceTimersByTimeAsync(ASK_AGAIN_MS);
+      expect(seen.ids()).toEqual([['b']]);
+    }
+  });
+
+  it('an ask that fails says nothing that is not so, and is made again', async () => {
+    const p = page({ tabs: true });
+    p.tower.waits.push(taken({ id: 'a' }));
+    p.tower.instead = () => p.json(500, {});
+    p.notifications.start();
+    await flush();
+    expect(p.notifications.get()).toMatchObject({ here: 'off', error: null, waited: [] });
+    p.tower.instead = null;
+    await vi.advanceTimersByTimeAsync(ASK_AGAIN_MS);
+    expect(p.notifications.get().waited).toHaveLength(1);
+  });
+
+  it('turning them on afterwards goes on under the same id', async () => {
+    const p = await opened({}, taken({ id: 'a' }));
+    await p.notifications.turnOn();
+    await flush();
+    expect(p.tower.on).toEqual(new Set(['new-browser-1']));
+    expect(p.notifications.get()).toMatchObject({ here: 'on', waited: [{ ids: ['a'] }] });
   });
 });
 

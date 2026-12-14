@@ -4,6 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { encodeWorkspacePath } from '@cluesmith/codev-sdk/workspace';
 import type { NotificationsManagerState } from '@cluesmith/codev-types';
 import { NotifyLine } from '../src/pane/notifications/NotifyLine.js';
 import { BROWSER_ID_KEY, type PageNotifications, type PageNotificationsState } from '../src/pane/notifications/pageNotifications.js';
@@ -19,7 +20,7 @@ const TURN_ON = 'Turn on notifications in this browser';
 const ON = 'Notifications show in this browser while this page is open in a tab.';
 
 function store(initial: Partial<PageNotificationsState>) {
-  let state: PageNotificationsState = { here: 'off', manager: null, justTurnedOn: false, busy: false, error: null, ...initial };
+  let state: PageNotificationsState = { here: 'off', manager: null, justTurnedOn: false, busy: false, error: null, waited: [], ...initial };
   const listeners = new Set<() => void>();
   return {
     get: () => state,
@@ -33,6 +34,9 @@ function store(initial: Partial<PageNotificationsState>) {
     turnOff: vi.fn(async () => {}),
     towerEvent: vi.fn(),
     managerChanged: vi.fn(),
+    waitedShown: vi.fn(),
+    openWaited: vi.fn(),
+    closeWaited: vi.fn(),
     set(next: Partial<PageNotificationsState>) {
       state = { ...state, ...next };
       for (const listener of listeners) listener();
@@ -136,18 +140,21 @@ describe("Spec 2296: codevMachineManagerPane.notifications, the page's hold on i
     }));
   });
 
-  function mounted() {
+  function mounted({ tabs = false } = {}) {
     const api = createMachineManagerPaneApi();
     const element = document.createElement('div');
-    document.body.append(element);
-    act(() => api.notifications.mount(element));
-    return { api, element };
+    const message = document.createElement('div');
+    document.body.append(element, message);
+    const host = { open: vi.fn(), hasTabs: () => tabs };
+    const mount = () => api.notifications.mount({ line: element, message }, host);
+    act(mount);
+    return { api, element, message, host, mount };
   }
 
   it('mounts once, asks nothing of the browser, and shows its button', async () => {
-    const { api, element } = mounted();
+    const { element, mount } = mounted();
     await waitFor(() => expect(within(element).getByRole('button', { name: TURN_ON })).toBeInTheDocument());
-    expect(() => api.notifications.mount(element)).toThrow('The notifications are already mounted');
+    expect(mount).toThrow('The notifications are already mounted');
     expect(requested).not.toHaveBeenCalled();
     expect(requests).toEqual([]);
     element.remove();
@@ -163,6 +170,54 @@ describe("Spec 2296: codevMachineManagerPane.notifications, the page's hold on i
     expect(requests.map((r) => `${r.init.method} ${r.url}`)).toEqual([`PUT ./api/notifications/targets/${id}`, 'POST ./api/notifications/take']);
     for (const { init } of requests) expect(init.headers).toMatchObject({ 'codev-tower-key': 'line-test-key' });
     element.remove();
+  });
+
+  it('mounts with nothing less than it needs', () => {
+    const { notifications } = createMachineManagerPaneApi();
+    const line = document.createElement('div');
+    const host = { open() {}, hasTabs: () => true };
+    expect(() => notifications.mount(line as never, host)).toThrow('an element for their line');
+    expect(() => notifications.mount({ line } as never, host)).toThrow('an element for their message');
+    expect(() => notifications.mount({ line, message: line }, undefined as never)).toThrow("host lacks open");
+    expect(() => notifications.mount({ line, message: line }, { open() {} } as never)).toThrow("host lacks hasTabs");
+    expect(requests).toEqual([]);
+  });
+
+  it('what waited shows in the message, is told as shown, and a press on it goes to the page', async () => {
+    const one = { id: 'n1', at: '2026-12-14T18:00:00.000Z', title: 'shop · main-1', text: 'Which cover?', workspace: '/w/shop', item: 'main-1' };
+    const waits = [one];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      requests.push({ url, init });
+      const asPage = JSON.parse(init.body as string).as === 'page';
+      return new Response(JSON.stringify(asPage ? { notifications: waits.splice(0), manager: 'listening' } : { ok: true }), { status: 200 });
+    }));
+    const { message, element, host } = mounted({ tabs: true });
+    const line = await within(message).findByRole('button', { name: 'shop · main-1 Which cover?' });
+    const reports = () => requests.filter((r) => r.url === './api/notifications/n1/report').map((r) => JSON.parse(r.init.body as string).state);
+    await waitFor(() => expect(reports()).toEqual(['shown']));
+    fireEvent.click(line);
+    expect(host.open).toHaveBeenCalledExactlyOnceWith({ to: 'item', workspace: '/w/shop', item: 'main-1' });
+    await waitFor(() => expect(reports()).toEqual(['shown', 'pressed']));
+    expect(message).toHaveTextContent('');
+    expect(within(element).getByRole('button', { name: TURN_ON })).toBeInTheDocument();
+    element.remove();
+    message.remove();
+  });
+
+  it("the item the page's address names is opened once, and taken out of the address; a malformed one is only taken out", () => {
+    const at = window.location.pathname;
+    try {
+      window.history.replaceState({ kept: 1 }, '', `?pane=tabs&workspace=${encodeWorkspacePath('/w/shop')}&item=main-1`);
+      expect(mounted().host.open.mock.calls).toEqual([[{ to: 'item', workspace: '/w/shop', item: 'main-1' }]]);
+      expect(window.location.search).toBe('?pane=tabs');
+      expect(window.history.state).toEqual({ kept: 1 });
+      expect(mounted().host.open).not.toHaveBeenCalled();
+      window.history.replaceState(null, '', '?workspace=!&item=main-1');
+      expect(mounted().host.open).not.toHaveBeenCalled();
+      expect(window.location.search).toBe('');
+    } finally {
+      window.history.replaceState(null, '', at);
+    }
   });
 
   it("takes the stream's events and the Machine Manager's state, and before mounting neither does anything", async () => {

@@ -140,3 +140,17 @@
   permission as denied, also when it is granted. Full Chromium shows a real one and says so, so the suite has a config of
   its own (`playwright.notifications.config.ts`) and a Tower of its own.
 - **`afx notify`'s limit counts a suite's notifications too**, so each test clears them in the trial Tower's database.
+- **Phase 6, a press opens the item, and what waited shows in the page (`press_opens`).** A press asks for a read of its
+  own, and nothing is decided before that read answers, so an older answer never says that a new item is closed.
+- **"No longer open" and "not running" are judged again at each read**, so the line goes when it stops being true. An item
+  that comes back then does not pull the person to it. A file that could not be read is never called closed.
+- **The focus is taken only if the person has not moved it** since the press.
+- **Pressed in a tab that shows only the Machine Manager's pane** (`?pane=manager`), the page's tabs come in beside it and
+  `pane` leaves the address. The plan kept `?pane=`, but that tab then had nowhere to show the item. `?pane=tabs` stays.
+- **The page's host is one `open(target)`**, not the plan's `openItem(workspace, item)`: a press also leads to the
+  Attention tab (several shown as one) or only to the page.
+- **With notifications off and a page in view, a notification shows in the page at once**, so `afx notify` then says "in
+  the page only".
+- **A later notification about the same item takes the earlier one's line** in the page's message, and both are reported.
+- **A browser that keeps nothing gets a new id at each load**, so it sees again what it only closed. Nothing can be done
+  about that without storage.

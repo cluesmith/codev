@@ -15,8 +15,10 @@ import { MachinePane } from './MachinePane.js';
 import { createMachineManagerStore } from './machineManagerStore.js';
 import { createMachineShellsStore } from './machineShellsStore.js';
 import { browserName } from './notifications/browserName.js';
+import { readItemAddress } from './notifications/itemAddress.js';
 import { NotifyLine } from './notifications/NotifyLine.js';
-import { createPageNotifications, type NotificationApi, type PageNotifications } from './notifications/pageNotifications.js';
+import { createPageNotifications, type NotificationApi, type PageNotifications, type PageNotificationsDeps } from './notifications/pageNotifications.js';
+import { WaitedMessage } from './notifications/WaitedMessage.js';
 
 /**
  * Spec 2045, Issue #2060: the Machine view, mounted by the Tower page into its Overview, Decisions and
@@ -33,15 +35,25 @@ export interface CodevMachinePaneApi {
   unmount(): void;
 }
 
+/** What the notifications do through the page. */
+export type NotificationsHost = Pick<PageNotificationsDeps, 'open' | 'hasTabs'>;
+
+/** Where the page has them drawn: their line (the foot of the Attention tab), and their own message (the page's corner). */
+export interface NotificationsMountElements {
+  line: HTMLElement;
+  message: HTMLElement;
+}
+
 /**
- * Spec 2296: the notifications this browser shows while the page is open in it. `mount` draws their line
- * into an element (the foot of the Attention tab) and starts asking Tower for what waits, whether or not that
- * element can be seen; `towerEvent` hands over an event from the page's one stream, its `connected` and
- * `notification-waiting` (any other is ignored); `managerChanged` the Machine Manager's state from each
+ * Spec 2296: the notifications this browser shows while the page is open in it. `mount` draws their line and
+ * their message into the page's elements and starts asking Tower for what waits, whether or not the line can
+ * be seen; then it opens the item the page's address names, if any, and takes that out of the address.
+ * Mount the Machine view first. `towerEvent` hands over an event from the page's one stream, its `connected`
+ * and `notification-waiting` (any other is ignored); `managerChanged` the Machine Manager's state from each
  * status poll.
  */
 export interface CodevNotificationsApi {
-  mount(element: HTMLElement): void;
+  mount(elements: NotificationsMountElements, host: NotificationsHost): void;
   towerEvent(payload: unknown): void;
   managerChanged(state: MachineManagerState | null): void;
 }
@@ -168,8 +180,14 @@ function randomId(): string {
 function createNotificationsApi(): CodevNotificationsApi {
   let notifications: PageNotifications | null = null;
   return {
-    mount(element) {
+    mount(elements, host) {
       if (notifications !== null) throw new Error('The notifications are already mounted');
+      for (const name of ['line', 'message'] as const) {
+        if (!(elements?.[name] instanceof HTMLElement)) throw new TypeError(`The notifications need an element for their ${name}`);
+      }
+      for (const name of ['open', 'hasTabs'] as const) {
+        if (typeof host?.[name] !== 'function') throw new TypeError(`The notifications' host lacks ${name}`);
+      }
       notifications = createPageNotifications({
         secure: window.isSecureContext,
         notificationApi: () => (window as { Notification?: NotificationApi }).Notification ?? null,
@@ -182,9 +200,16 @@ function createNotificationsApi(): CodevNotificationsApi {
         baseUrl: getApiBase(),
         pagePath: new URL(getApiBase(), window.location.href).pathname,
         visibility: pageVisibility,
+        hasTabs: () => host.hasTabs(),
+        open: (target) => host.open(target),
       });
-      createRoot(element).render(<NotifyLine notifications={notifications} />);
+      createRoot(elements.line).render(<NotifyLine notifications={notifications} />);
+      createRoot(elements.message).render(<WaitedMessage notifications={notifications} />);
       notifications.start();
+      const address = readItemAddress(window.location.href);
+      if (address === null) return;
+      window.history.replaceState(window.history.state, '', address.href);
+      if (address.item !== null) host.open({ to: 'item', ...address.item });
     },
     towerEvent(payload) {
       notifications?.towerEvent(payload);
