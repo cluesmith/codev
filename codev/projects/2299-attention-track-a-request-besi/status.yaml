@@ -1,0 +1,17 @@
+id: '2299'
+title: attention-track-a-request-besi
+protocol: aspir
+phase: specify
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+opt_in_reviews: true
+started_at: '2026-12-14T14:02:22.421Z'
+updated_at: '2026-12-14T14:02:22.661Z'
