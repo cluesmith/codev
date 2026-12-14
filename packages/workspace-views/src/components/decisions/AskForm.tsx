@@ -41,10 +41,11 @@ function noRecipientText(item: DecisionItem): string {
  * than a hint cut off where a wider font wraps it (Chrome counts a placeholder's lines in
  * `scrollHeight`). Measured again when the window's width changes, which changes the wrapping.
  *
- * A box drawn while hidden (on the Tower page, a panel behind another tab) has nothing to measure and
- * would stay with no height; so it is measured again whenever its own width changes, which it does
- * when it is shown. That fit waits a frame, so the height it sets is never a change inside the
- * observer's own callback.
+ * A hidden box (on the Tower page, in a panel behind another tab or behind an agent's session) has
+ * nothing to measure, so it is left as it is: given no height there, it would come back a line short, and
+ * the list around it would return to the wrong place (Spec 2294). It is measured when it is shown at
+ * another width than it was last measured at, or for the first time. That fit waits a frame, so the
+ * height it sets is never a change inside the observer's own callback.
  */
 export function useFitHeight(text: string, shown: boolean) {
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -52,6 +53,7 @@ export function useFitHeight(text: string, shown: boolean) {
     const box = ref.current;
     if (!box) return;
     const fit = (): void => {
+      if (box.clientWidth === 0) return; // hidden
       box.style.height = 'auto';
       const borders = box.offsetHeight - box.clientHeight;
       box.style.height = `${box.scrollHeight + borders}px`;
@@ -61,7 +63,7 @@ export function useFitHeight(text: string, shown: boolean) {
     let width = box.clientWidth;
     let frame = 0;
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
-      if (box.clientWidth === width) return;
+      if (box.clientWidth === 0 || box.clientWidth === width) return;
       width = box.clientWidth;
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(fit);

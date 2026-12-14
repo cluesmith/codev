@@ -126,7 +126,7 @@ Which terminals: every live architect and builder of a running workspace; a work
 `messages-held` only, since Tower judges nothing else about a shell; and the Machine Manager, for every
 cause but `messages-held`. A stopped workspace has none, as nothing of it is read.
 
-**What a Stuck item does not catch.** Both are limits of today's judgment, kept on purpose and repeated
+**What a Stuck item does not catch.** These are limits of today's judgment, kept on purpose and repeated
 in the pull request:
 
 - **No input box, with nothing waiting.** Tower looks for the input box only when a message is waiting
@@ -134,6 +134,11 @@ in the pull request:
 - **A permission prompt across a Tower restart.** Tower remembers reported asks in memory only. After a
   restart, an agent still at a permission prompt has no item until it reports again or a message for it
   is held. Recognised dialogs are not affected: they are read off the screen.
+- **A panel under its own echoed command**, with a message waiting (found in the browser tests; the
+  architect's decision of 2026-12-14). The delivery gate reads the echo of `/config` as text typed in the
+  input box. A builder there has an item once its message is held too long, worded as an occupied line; an
+  architect has none. #2310 corrects the gate's reading, and with it the item, the notice and the state
+  word. A panel with no echo (`/rewind`) is caught as `no-input-box`.
 
 ### 2. One judgment, three readers
 

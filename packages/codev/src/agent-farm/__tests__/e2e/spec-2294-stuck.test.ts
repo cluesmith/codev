@@ -374,7 +374,8 @@ for (const viewport of [PHONE, DESKTOP]) {
     test('at a panel with no input box and a message held: the item, in a workspace with no decisions file, until the box is back', async ({ browser }) => {
       await scenario(browser, viewport, { label: 'docs-site', decisions: false }, async (agent, { open }) => {
         const attention = await landing(await open(), 'Attention');
-        await agent.command({ op: 'dialog', kind: 'panel' });
+        // No command echoed above it: the gate reads an echo as text typed in the box, not as no box.
+        await agent.command({ op: 'dialog', kind: 'panel', echo: false });
         const sent = await agent.calls.json<{ held?: boolean; reason?: string }>('POST', '/api/send', {
           to: 'architect:main', message: 'The invented importer is ready for you.', workspace: agent.workspace.path,
         });
@@ -386,6 +387,8 @@ for (const viewport of [PHONE, DESKTOP]) {
         // Tower does not know what a key does there, and says none is safe.
         await expect(card).not.toContainText(/press (esc|enter)/i);
         await expect(machineViewTab(attention, 'Attention')).toHaveText('Attention 1 stuck');
+        // Tower's own notice of the same thing lies over the list for its four seconds.
+        await expect(attention.locator('.toast')).toHaveCount(0);
         await shot(attention, viewport, 'landing-no-input-box');
 
         // A reload returns to the list, with the item still there.
