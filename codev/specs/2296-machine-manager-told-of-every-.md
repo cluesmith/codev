@@ -287,7 +287,7 @@ Machine Manager's, once from each tab, and the person's rule would not govern th
 | What showed as a browser notification | What a person who relied on it has now |
 |---|---|
 | A message held too long; a terminal whose input box Tower cannot find | A Stuck item (#2294), and a notification when their rule asks for it |
-| The Machine Manager is not ready | Tower's own notification once a change has waited 15 minutes, if the owner keeps it (Open Questions) |
+| The Machine Manager is not ready | Tower's own notification once a change has waited 15 minutes |
 | A builder started; the architects or a project's configuration changed; a message delivered but not confirmed on screen; whatever a script sends to `POST /api/notify` | No browser notification. The message inside the page |
 
 **What is kept**: every one of these still shows as the short message inside an open page, exactly as now,
@@ -326,9 +326,9 @@ and the person would take silence for "nothing happened". So when a change has w
 minutes, and a rule exists, or the rules cannot be read, or the change is to a tracked request, Tower
 sends one notification of its own: "The Machine Manager is not listening, so you are not being notified of
 changes. Open this page to see why." Once, until a message is delivered again. It is the only one the
-Machine Manager does not decide, and it is a choice for the owner (Open Questions). With the Machine
-Manager off, or `attentionChanges` false, nothing is compared, so nothing waits and this is never sent:
-the person turned it off.
+Machine Manager does not decide, and the owner approved it. With the Machine Manager off, or
+`attentionChanges` false, nothing is compared, so nothing waits and this is never sent: the person turned
+it off.
 
 ### Edges
 
@@ -457,7 +457,7 @@ reference, and `arch.md`.
 - [ ] A workspace dashboard and the Codev IDE show neither the line nor the corner message.
 - [ ] The page works under Codev Cloud's `/t/<tower>/` address: the press and every request stay under it.
 - [ ] With a change untold for 15 minutes and a rule present, one notification says the Machine Manager is
-      not listening, and no second follows until a message has been delivered. (If the owner keeps it.)
+      not listening, and no second follows until a message has been delivered.
 - [ ] Browser tests cover each state of the page's line, with screenshots at phone width first. The
       dashboard browser suite has passed on the branch before the `pr` gate, with the run named in the PR.
 
@@ -552,11 +552,11 @@ Decided by the owner: the first row. The others are recorded for when "for now" 
 
 **Critical**: none.
 
-**Important** (the owner's; approving the spec takes the recommendation, and it can be changed at the
-gate):
+**Important**: none. One was the owner's, and is decided:
 
-1. **May Tower send one notification of its own when the Machine Manager is not listening?**
-   Recommended: yes. Without it, silence can mean "nothing happened" or "nobody is watching".
+1. **May Tower send one notification of its own when the Machine Manager is not listening?** Yes: the owner
+   approved this spec with it, 14 December 2026. Without it, silence can mean "nothing happened" or "nobody
+   is watching".
 
 **For the owner to know** (no answer needed):
 

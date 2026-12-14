@@ -39,4 +39,5 @@
 - **Tracked needs no rule.** I first wrote that a tracked request notifies only when a rule covers it. The
   architect reads the owner's words otherwise: pressing Track is the word. The message and the role text say
   so, judgment still applies, and it stops at Done.
-- **At `spec-approval`.** The spec is with the owner.
+- **Spec approved by the owner, 14 December**, as it stands and with Tower's own notification when the
+  Machine Manager is not listening. That word covers the spec gate only.
