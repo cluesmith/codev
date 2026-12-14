@@ -1,8 +1,8 @@
 /**
  * Issue #1883: on a touch device the Terminal sends soft-keyboard edits as
  * replaces (DELs, then the new text) and keeps them away from xterm's
- * append-only textarea handlers. Every other input path, such as real keys,
- * paste, the sticky modifiers and the virtual Esc/Tab, must keep working, and
+ * append-only textarea handlers. Every other input path, such as real keys
+ * (Esc, Tab and Ctrl combinations included) and paste, must keep working, and
  * none of them may make a later keyboard edit delete or resend the wrong text.
  * The desktop path is unchanged.
  *
@@ -10,7 +10,7 @@
  * pipeline, is playwright/ime-replace.spec.ts.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, fireEvent, screen } from '@testing-library/react';
+import { render, cleanup, screen } from '@testing-library/react';
 
 let capturedOnData: ((data: string) => void) | null = null;
 let customKeyHandler: ((event: KeyboardEvent) => boolean) | null = null;
@@ -77,7 +77,7 @@ function dataFrames(): string[] {
 }
 
 const originalMatchMedia = window.matchMedia;
-/** A phone: coarse pointer, narrow screen (so the virtual keyboard renders), or a desktop. */
+/** A phone: coarse pointer and narrow screen, or a desktop. */
 function emulate(device: 'phone' | 'desktop') {
   Object.defineProperty(window, 'matchMedia', {
     writable: true,
@@ -192,38 +192,18 @@ describe('Terminal mobile IME replace (Issue #1883)', () => {
       expect(dataFrames()).toEqual(['word', '\x1b[D', 's']);
     });
 
-    it('Ctrl-C through the sticky modifier sends ^C, never the c', async () => {
+    it('a hardware keyboard\'s Ctrl-C sends ^C mid-typing, and the next letter goes as itself', async () => {
       keyboardEdit('ls ');
-      fireEvent.pointerDown(screen.getByRole('button', { name: 'Ctrl' }));
-      keyboardEdit('ls c');
+      xtermKey({ key: 'c', ctrlKey: true, keyCode: 67 }, '\x03');
       await nextEvent();
-      keyboardEdit('ls c ', 'insertText');
-      expect(dataFrames()).toEqual(['ls ', '\x03', ' ']);
+      keyboardEdit('c', 'insertText');
+      expect(dataFrames()).toEqual(['ls ', '\x03', 'c']);
     });
 
-    it('a soft-keyboard Cmd-C copies, and backspacing the swallowed c sends nothing', () => {
-      keyboardEdit('ls ');
-      fireEvent.pointerDown(screen.getByRole('button', { name: 'Cmd' }));
-      keyboardEdit('ls c');
-      keyboardEdit('ls ', 'deleteContentBackward');
-      keyboardEdit('ls -l', 'insertText');
-      // The bridge's "c" reaches onData and is swallowed there; only "ls " and "-l" reach the PTY.
-      expect(dataFrames()).toEqual(['ls ', '-l']);
-    });
-
-    it('a soft-keyboard Cmd-V with no clipboard text sends nothing, and backspacing the v sends nothing', () => {
-      keyboardEdit('cat ');
-      fireEvent.pointerDown(screen.getByRole('button', { name: 'Cmd' }));
-      keyboardEdit('cat v');
-      keyboardEdit('cat ', 'deleteContentBackward');
-      keyboardEdit('cat x', 'insertText');
-      expect(dataFrames()).toEqual(['cat ', 'x']);
-    });
-
-    it('a virtual key dropped by a closed socket does not count as input', async () => {
+    it('a key dropped by a closed socket does not count as input', async () => {
       keyboardEdit('check afain');
       mockWs.readyState = 3;
-      fireEvent.pointerDown(screen.getByRole('button', { name: 'Tab' }));
+      xtermKey({ key: 'Tab', keyCode: 9 }, '\t');
       mockWs.readyState = 1;
       await nextEvent();
       keyboardEdit('check again', 'insertReplacementText');
@@ -271,9 +251,9 @@ describe('Terminal mobile IME replace (Issue #1883)', () => {
       errorSpy.mockClear();
     });
 
-    it('the keyboard\'s backspace deletes, also right after a virtual Tab', async () => {
+    it('the keyboard\'s backspace deletes, also right after a Tab key', async () => {
       keyboardEdit('src/comp');
-      fireEvent.pointerDown(screen.getByRole('button', { name: 'Tab' }));
+      xtermKey({ key: 'Tab', keyCode: 9 }, '\t');
       await nextEvent();
       xtermKey({ keyCode: 229, key: 'Unidentified' }, 'should-not-send');
       keyboardEdit('src/com', 'deleteContentBackward');
@@ -290,12 +270,12 @@ describe('Terminal mobile IME replace (Issue #1883)', () => {
       expect(dataFrames()).toEqual(['hello ', 'w']);
     });
 
-    it('virtual Esc and Tab pass through, and a later replace never deletes past them', async () => {
+    it('Esc and Tab keys pass through, and a later replace never deletes past them', async () => {
       keyboardEdit('src/comp');
-      fireEvent.pointerDown(screen.getByRole('button', { name: 'Tab' }));
+      xtermKey({ key: 'Tab', keyCode: 9 }, '\t');
       await nextEvent();
       keyboardEdit('src/compo', 'insertText');
-      fireEvent.pointerDown(screen.getByRole('button', { name: 'Esc' }));
+      xtermKey({ key: 'Escape', keyCode: 27 }, '\x1b');
       await nextEvent();
       keyboardEdit('src/compon', 'insertText');
       expect(dataFrames()).toEqual(['src/comp', '\t', 'o', '\x1b', 'n']);
@@ -312,6 +292,25 @@ describe('Terminal mobile IME replace (Issue #1883)', () => {
     xtermKey({ key: 'Enter', keyCode: 13 }, '\r');
     expect(dataFrames()).toEqual(['h', 'i', '\x1b[A', '\r']);
     expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  it('on an iPad with a hardware keyboard, Ctrl combinations, Esc and Tab reach the PTY as themselves', () => {
+    emulate('phone');
+    render(<Terminal wsPath="/ws/terminal/test" />);
+    xtermKey({ key: 'c', ctrlKey: true, keyCode: 67 }, '\x03');
+    xtermKey({ key: 'c', keyCode: 67 }, 'c');
+    xtermKey({ key: 'z', ctrlKey: true, keyCode: 90 }, '\x1a');
+    xtermKey({ key: 'Escape', keyCode: 27 }, '\x1b');
+    xtermKey({ key: 'Tab', keyCode: 9 }, '\t');
+    expect(dataFrames()).toEqual(['\x03', 'c', '\x1a', '\x1b', '\t']);
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  it('a phone draws no row of keys (Esc, Tab, Ctrl, Cmd) with the terminal (Issue #2281)', () => {
+    emulate('phone');
+    render(<Terminal wsPath="/ws/terminal/test" />);
+    expect(screen.queryByRole('toolbar')).toBeNull();
+    for (const name of ['Esc', 'Tab', 'Ctrl', 'Cmd']) expect(screen.queryByRole('button', { name })).toBeNull();
   });
 
   it('a textarea rewritten behind the bridge fails loud and resyncs without deleting or resending', () => {

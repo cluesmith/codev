@@ -6,9 +6,6 @@ import { CanvasAddon } from '@xterm/addon-canvas';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import '@xterm/xterm/css/xterm.css';
 import { FilePathLinkProvider, FilePathDecorationManager } from '../lib/filePathLinkProvider.js';
-import { VirtualKeyboard, type ModifierState } from './VirtualKeyboard.js';
-import { useMediaQuery } from '../hooks/useMediaQuery.js';
-import { MOBILE_BREAKPOINT } from '../lib/constants.js';
 import { uploadPasteImage, getWebKey } from '../lib/api.js';
 import { pasteImageFailureNotice } from '../lib/paste-image.js';
 import { ScrollController } from '../lib/scrollController.js';
@@ -35,7 +32,7 @@ import { isLinkFrame, type LinkConnection, type LinkPort, type TerminalLink } fr
 /**
  * Floating controls overlay for terminal windows — refresh (the program draws its
  * screen again) and scroll-to-bottom buttons. Uses onPointerDown+preventDefault to avoid
- * stealing focus from xterm (same pattern as VirtualKeyboard).
+ * stealing focus from xterm.
  * Spec 0364.
  */
 function TerminalControls({
@@ -275,9 +272,6 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
   const xtermRef = useRef<XTerm | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
-  const modifierRef = useRef<ModifierState>({ ctrl: false, cmd: false, clearCallback: null });
-  const foreignInputRef = useRef<(() => void) | null>(null);
-  const isMobile = useMediaQuery(`(max-width: ${MOBILE_BREAKPOINT}px)`);
   const [connStatus, setConnStatus] = useState<'connected' | 'reconnecting' | 'disconnected'>('connected');
   const reconnectRef = useRef<(() => void) | null>(null);
   // Keys typed while the socket was closed (Issue #2119), from every input path:
@@ -301,10 +295,6 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
     droppedKeysRef.current = 0;
     setDroppedKeys(0);
   }, []);
-  const handleVirtualKeySent = useCallback(() => {
-    foreignInputRef.current?.();
-    noteKeyDelivered();
-  }, [noteKeyDelivered]);
   // Spec 2202: the line naming who set the terminal's size, when this window draws a size it
   // does not fit; null otherwise. Its button takes the size for this window.
   const [sizeLine, setSizeLine] = useState<SizeLineState | null>(null);
@@ -1115,7 +1105,6 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
           return true;
         })
       : null;
-    foreignInputRef.current = imeBridge ? () => imeBridge?.noteForeignInput() : null;
 
     // Send user input to the PTY (uses wsRef so it works across reconnections)
     term.onData((data) => {
@@ -1147,51 +1136,6 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
         const filtered = stripTerminalReplies(data);
         if (!filtered) return;
         data = filtered;
-      }
-
-      // Sticky modifier handling for mobile virtual keyboard
-      const mod = modifierRef.current;
-      if ((mod.ctrl || mod.cmd) && data.length === 1) {
-        const typed = data;
-        // A soft-keyboard character the modifier swallows, or turns into a
-        // control character, sits in the textarea but never reached the PTY.
-        const swallowed = () => { if (fromIme) imeBridge?.noteSwallowedEdit(); };
-        const charCode = data.charCodeAt(0);
-        if (mod.ctrl) {
-          if (charCode >= 0x61 && charCode <= 0x7a) {
-            data = String.fromCharCode(charCode - 96);
-          } else if (charCode >= 0x41 && charCode <= 0x5a) {
-            data = String.fromCharCode(charCode - 64);
-          }
-          mod.ctrl = false;
-          mod.cmd = false;
-          mod.clearCallback?.();
-        } else if (mod.cmd) {
-          const key = data.toLowerCase();
-          if (key === 'v') {
-            navigator.clipboard?.readText().then((text) => {
-              if (text) term.paste(text);
-            }).catch(() => {});
-            mod.ctrl = false;
-            mod.cmd = false;
-            mod.clearCallback?.();
-            swallowed();
-            return;
-          }
-          if (key === 'c') {
-            const sel = term.getSelection();
-            if (sel) navigator.clipboard?.writeText(sel).catch(() => {});
-            mod.ctrl = false;
-            mod.cmd = false;
-            mod.clearCallback?.();
-            swallowed();
-            return;
-          }
-          mod.ctrl = false;
-          mod.cmd = false;
-          mod.clearCallback?.();
-        }
-        if (data !== typed) swallowed();
       }
 
       // Anything but the bridge's own edit moves the PTY line away from the
@@ -1282,7 +1226,6 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
         textarea.removeEventListener('compositionend', onCompositionEnd);
       }
       imeBridge?.dispose();
-      foreignInputRef.current = null;
       scrollCtrl.dispose();
       decorationManager?.dispose();
       linkProviderDisposable?.dispose();
@@ -1351,9 +1294,6 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
         </div>
       )}
       <TerminalControls fitRef={fitRef} wsRef={wsRef} xtermRef={xtermRef} connStatus={connStatus} toolbarExtra={toolbarExtra} onReconnect={() => reconnectRef.current?.()} />
-      {isMobile && (
-        <VirtualKeyboard wsRef={wsRef} modifierRef={modifierRef} onKeySent={handleVirtualKeySent} onKeyDropped={noteKeyDropped} />
-      )}
     </div>
   );
 }

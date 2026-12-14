@@ -8,9 +8,10 @@
  * covers and, as a browser does to bring the focused field into view, panned down by some or all of
  * that (`offsetTop`), then `resize` and `scroll` are sent, which is what Safari and Chrome on Android send
  * when the keyboard opens. The places:
- * - the terminal's cursor line and the key row under it (Esc, Tab, Ctrl, Cmd): a shell tab on the
- *   dashboard, and a machine shell in the Machine Manager's pane on the landing page (the Machine
- *   Manager's own terminal is the same AgentPane and Terminal in the same pane);
+ * - the terminal's cursor line: a shell tab on the dashboard, and a machine shell in the Machine
+ *   Manager's pane on the landing page (the Machine Manager's own terminal is the same AgentPane and
+ *   Terminal in the same pane). No row of keys is drawn under the terminal (Issue #2281): it fills its
+ *   pane to the bottom;
  * - the Attention tab's Ask box and comment box with their Ask and Submit, on both pages, on the last
  *   card, whose boxes the list could not scroll above the keyboard before.
  * The conversation view's box is apps/web's (`playwright/conversation/input.scenarios.ts`, SC2.18).
@@ -149,27 +150,30 @@ async function fillScreen(page: Page, terminal: Locator, upTo: number): Promise<
 }
 
 /**
- * The terminal with the keyboard up, then gone, in a page showing it: the cursor's line and the key row
- * in sight, with no pan, half a pan and a whole one; the grid's rows and Tower's size never changed; the
- * layout back exactly afterwards; and, with the keyboard up, a screen cleared (the cursor on the top
- * row) and filled again (the cursor at the bottom), so the line followed it.
+ * The terminal with the keyboard up, then gone, in a page showing it: the terminal filling its pane to
+ * the bottom, with no row of keys under it (Issue #2281); the cursor's line in sight, with no pan, half a
+ * pan and a whole one; the grid's rows and Tower's size never changed; the layout back exactly
+ * afterwards; and, with the keyboard up, a screen cleared (the cursor on the top row) and filled again
+ * (the cursor at the bottom), so the line followed it.
  */
 async function terminalKeepsItsLine(page: Page, terminal: Locator, terminalId: string | null, name: string, top: Locator): Promise<void> {
   const cursorLine = terminal.locator('.xterm-helper-textarea');
-  const keyRow = terminal.locator('.virtual-keyboard');
+  const terminalWindow = terminal.locator('.terminal-keyboard-window');
   const rows = terminal.locator('.xterm-rows > div');
   await plainShell(page, terminal);
   await fillScreen(page, terminal, 80);
   const rowCount = await rows.count();
   const size = terminalId === null ? null : await viewers(terminalId);
-  const parts = [cursorLine, keyRow, terminal.locator('.terminal-container'), top];
+  const parts = [cursorLine, terminalWindow, terminal.locator('.terminal-container'), top];
   const before = await Promise.all(parts.map(boxOf));
   expect(await inSight(page, cursorLine)).toBe(true);
+  await expect(terminal.getByRole('button', { name: 'Esc', exact: true })).toHaveCount(0);
+  expect(before[1].bottom, 'the terminal reaches its pane\'s bottom').toBeCloseTo((await boxOf(terminal)).bottom, 0);
+  await shot(page, `${name}-no-keyboard`);
 
   for (const pan of [0, KEYBOARD / 2, KEYBOARD]) {
     await keyboard(page, KEYBOARD, pan);
     await expect.poll(() => inSight(page, cursorLine), { message: `the cursor's line, pan ${pan}` }).toBe(true);
-    expect(await inSight(page, keyRow), `the key row, pan ${pan}`).toBe(true);
     // Unpanned, the whole page is in sight: its top too.
     if (pan === 0) expect(await inSight(page, top)).toBe(true);
     await shot(page, `${name}-keyboard-pan-${pan}`);
@@ -183,11 +187,9 @@ async function terminalKeepsItsLine(page: Page, terminal: Locator, terminalId: s
   await page.keyboard.type('clear\n');
   await expect(rows.first()).toContainText('$');
   await expect.poll(() => inSight(page, cursorLine), { message: 'the cursor on the top row' }).toBe(true);
-  expect(await inSight(page, keyRow)).toBe(true);
   await shot(page, `${name}-keyboard-cleared`);
   await fillScreen(page, terminal, 90);
   await expect.poll(() => inSight(page, cursorLine), { message: 'the cursor back at the bottom' }).toBe(true);
-  expect(await inSight(page, keyRow)).toBe(true);
   expect(await rows.count()).toBe(rowCount);
 
   // The keyboard goes: everything where it was, to the pixel.
@@ -199,7 +201,7 @@ async function terminalKeepsItsLine(page: Page, terminal: Locator, terminalId: s
   }
 }
 
-test('dashboard: a terminal tab keeps its cursor line and key row above the keyboard, never resized', async ({ page }) => {
+test('dashboard: a terminal tab keeps its cursor line above the keyboard, never resized', async ({ page }) => {
   test.setTimeout(120_000);
   const root = folderIn(tmpdir(), 'keyboard-e2e-');
   const url = workspaceUrl(root);
@@ -211,7 +213,7 @@ test('dashboard: a terminal tab keeps its cursor line and key row above the keyb
   await terminalKeepsItsLine(page, terminal, terminalId, 'dashboard-terminal', page.locator('.tab-bar'));
 });
 
-test('dashboard: under a copy\'s banner the key row is in sight, keyboard or not', async ({ page }) => {
+test('dashboard: under a copy\'s banner the terminal\'s bottom is in sight, keyboard or not', async ({ page }) => {
   test.setTimeout(60_000);
   const root = folderIn(tmpdir(), 'keyboard-e2e-copy-');
   const url = workspaceUrl(root);
@@ -226,17 +228,17 @@ test('dashboard: under a copy\'s banner the key row is in sight, keyboard or not
   await page.addInitScript(xtermDrawsAsText);
   await page.goto(`${url}?tab=${id}`);
   await expect(page.locator('.mobile-wrapper > .copy-label--banner')).toBeVisible({ timeout: 15_000 });
-  const keyRow = page.locator(`.terminal-tab-pane[data-tab-id="${id}"] .virtual-keyboard`);
-  await expect(keyRow).toBeVisible({ timeout: 15_000 });
-  expect(await inSight(page, keyRow)).toBe(true);
+  const terminalWindow = page.locator(`.terminal-tab-pane[data-tab-id="${id}"] .terminal-keyboard-window`);
+  await expect(terminalWindow).toBeVisible({ timeout: 15_000 });
+  expect(await inSight(page, terminalWindow)).toBe(true);
   await keyboard(page, KEYBOARD);
-  await expect.poll(() => inSight(page, keyRow)).toBe(true);
+  await expect.poll(() => inSight(page, terminalWindow)).toBe(true);
   await shot(page, 'dashboard-copy-banner-keyboard');
   // The page polls its state: one may be in flight as it closes.
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
-test('landing page: a machine shell keeps its cursor line and key row above the keyboard, never resized', async ({ page }) => {
+test('landing page: a machine shell keeps its cursor line above the keyboard, never resized', async ({ page }) => {
   test.setTimeout(120_000);
   await page.addInitScript(xtermDrawsAsText);
   await page.goto(`${TOWER_URL}/`);

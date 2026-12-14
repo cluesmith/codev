@@ -1,5 +1,5 @@
 /*
- * The shared Terminal's own styles: its toolbar, connection icon and mobile virtual keys.
+ * The shared Terminal's own styles: its toolbar, connection icon and notices.
  * The dashboard (through index.css) and the Machine Manager pane (Spec 2041) both import this, so
  * neither carries a copy. The colours come from the custom properties each host defines.
  */
@@ -27,45 +27,6 @@
   .xterm .xterm-helper-textarea {
     font-size: 16px;
   }
-}
-
-/* Virtual keyboard for mobile terminals (Issue #254) */
-.virtual-keyboard {
-  display: flex;
-  gap: 6px;
-  padding: 6px 8px;
-  background: var(--bg-secondary);
-  border-bottom: 1px solid var(--border-color);
-  flex-shrink: 0;
-}
-
-.virtual-key {
-  padding: 4px 12px;
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border-color);
-  border-radius: 4px;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-family: inherit;
-  cursor: pointer;
-  touch-action: manipulation;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.virtual-key:active {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.virtual-key-active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #ffffff;
-}
-
-.virtual-key-active:active {
-  background: var(--accent-hover);
 }
 
 /* Consolidated architect toolbar — all controls in one place (Bugfix #522, Spec 0364) */
@@ -134,7 +95,7 @@
 
 /*
  * Keys typed while the socket was closed were dropped (Issue #2119). Top left, clear of the
- * toolbar (top right) and of the phone's virtual keys (bottom); under the toolbar if they meet.
+ * toolbar (top right); under the toolbar if they meet.
  */
 .terminal-dropped-keys {
   position: absolute;
@@ -260,7 +221,7 @@
 
 /*
  * Spec 2136: an agent's tab (AgentPane): the terminal, with the conversation view over the whole
- * terminal area (the terminal and, on a phone, its virtual keys). The terminal keeps its size under
+ * terminal area. The terminal keeps its size under
  * the view (R2.6): the view is laid over it, never beside it.
  */
 .agent-pane {

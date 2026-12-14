@@ -48,7 +48,7 @@ export interface SyncResult {
  * What the PTY holds of the textarea's text, counted in code points.
  *
  * - Below `replaceFloor`, other input reached the PTY after the text (a key,
- *   a virtual key, a paste). A replace cannot reach back past it, because its
+ *   a paste). A replace cannot reach back past it, because its
  *   DELs would hit that input instead. Only a backspace still deletes there:
  *   the user is deleting what the line shows at the cursor, as stock xterm
  *   does. A cut or undo of hidden textarea text cannot, and fails loud.
@@ -129,13 +129,8 @@ export class TextareaMirror {
 export interface ImeInputBridge {
   /** True for a keydown the bridge handles; xterm must not process it. */
   ownsKey(event: KeyboardEvent): boolean;
-  /** Input reached the PTY outside the textarea (a key, a paste, a virtual key). */
+  /** Input reached the PTY outside the textarea (a key, a paste). */
   noteForeignInput(): void;
-  /**
-   * The bridge's last edit never reached the PTY as itself: a sticky modifier
-   * swallowed it, or turned it into a control character.
-   */
-  noteSwallowedEdit(): void;
   dispose(): void;
 }
 
@@ -228,9 +223,6 @@ export function attachImeInput(
     ownsKey: (event) => event.type === 'keydown' && event.keyCode === 229,
     // Deferred: xterm clears the textarea right after it emits a paste.
     noteForeignInput: () => queueMicrotask(() => mirror.afterForeignInput(textarea.value)),
-    // What the line holds after a control character is unknown, so nothing
-    // typed before it may be deleted or replaced.
-    noteSwallowedEdit: () => mirror.detach(textarea.value),
     dispose: () => {
       for (const type of shielded) container.removeEventListener(type, shield, true);
       container.removeEventListener('beforeinput', onBeforeInput, true);

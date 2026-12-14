@@ -292,9 +292,6 @@ async function doneWhen(page: Page, run: DoneWhen): Promise<void> {
     await expect(shellTitle(page)).toHaveText('Shell 1');
     await expect(closeButton(page)).toBeVisible();
     await expect(helperTextarea(page)).toBeFocused({ timeout: 15_000 });
-    if (run.viewport.width < 768) {
-      await expect(pane(page).locator('.virtual-key', { hasText: 'Esc' })).toBeVisible();
-    }
     await waitForPrompt(page);
     await typeLine(page, 'pwd');
     await expect.poll(async () => showsHome(await screenText(page)), { timeout: 15_000 }).toBe(true);
