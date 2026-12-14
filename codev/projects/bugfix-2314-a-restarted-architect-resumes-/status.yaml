@@ -1,7 +1,7 @@
 id: bugfix-2314
 title: a-restarted-architect-resumes-
 protocol: bugfix
-phase: investigate
+phase: fix
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-14T18:34:51.795Z'
-updated_at: '2026-12-14T18:34:52.028Z'
+updated_at: '2026-12-14T18:41:18.229Z'
