@@ -16,7 +16,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../../lib/config.js';
@@ -24,6 +24,7 @@ import { buildWorktreeLaunchScript } from '../commands/spawn-worktree.js';
 import { architectLaunchFor } from '../servers/architect-launch.js';
 import { builderLaunchOf, scriptCommandFor } from '../utils/builder-launch-record.js';
 import { defaultLaunchRecord, resolveLaunchChoice } from '../utils/launch-profiles.js';
+import { writeShScript } from '../../__tests__/helpers/warm-executables.js';
 
 /** Words that each mean something to bash unquoted, or would be split or dropped. */
 const WORDS = ['a b', "it's", 'x;y', '"q"', '*', '~/x', '', 'tab\there', 'back\\slash', '|&>', '-m', 'plain'];
@@ -55,8 +56,7 @@ beforeEach(() => {
   writeFileSync(printer, `import fs from 'node:fs';\nfs.appendFileSync(${JSON.stringify(argvLog)}, JSON.stringify(process.argv.slice(2)) + '\\n');\n`);
   mkdirSync(join(root, 'bin'));
   codex = join(root, 'bin', 'codex');
-  writeFileSync(codex, `#!/bin/sh\nexec "${process.execPath}" "${printer}" "$@"\n`);
-  chmodSync(codex, 0o755);
+  writeShScript(codex, `#!/bin/sh\nexec "${process.execPath}" "${printer}" "$@"\n`);
   // Isolate HOME: no machine config layer, and a known value for `$HOME`.
   process.env.HOME = root;
 });
@@ -84,7 +84,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2178 — a profile\'s words 
     const script = buildWorktreeLaunchScript(worktree, launch.scriptCommand, null, ws, launch);
     expect(script).toContain(`\n  ${launch.scriptCommand}\n`);
     const scriptPath = join(worktree, '.builder-start.sh');
-    writeFileSync(scriptPath, script, { mode: 0o755 });
+    writeFileSync(scriptPath, script);
     execFileSync('/bin/bash', [scriptPath], { stdio: ['ignore', 'ignore', 'ignore'], env: { ...process.env, TERM: 'dumb' } });
 
     // The architect: its argv as Tower's resolver returns it, run with no shell.
@@ -111,7 +111,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2178 — a profile\'s words 
     if (!resolution.ok) throw new Error(resolution.message);
     const launch = builderLaunchOf(resolution.record, resolution.provider);
     const scriptPath = join(worktree, '.builder-start.sh');
-    writeFileSync(scriptPath, buildWorktreeLaunchScript(worktree, launch.scriptCommand, null, ws, launch), { mode: 0o755 });
+    writeFileSync(scriptPath, buildWorktreeLaunchScript(worktree, launch.scriptCommand, null, ws, launch));
     execFileSync('/bin/bash', [scriptPath], { stdio: ['ignore', 'ignore', 'ignore'], env: { ...process.env, TERM: 'dumb' } });
     expect(received()).toEqual([[`${root}/x`, '--y']]);
   });

@@ -38,6 +38,7 @@ import { REAL_GIT } from '../../check/__tests__/helpers/git-fixture.js';
 import { useRealRepo, type RealRepo } from './helpers/real-repo.js';
 import { createScratchForge, type ScratchForge } from './helpers/scratch-forge.js';
 import { runPrintedLine } from './helpers/printed-line.js';
+import { writeShScript } from '../../../__tests__/helpers/warm-executables.js';
 
 const FORGE_TOKEN = 'tok-SECRET-repair-1229';
 const REPO = path.resolve(__dirname, '../../../../../../');
@@ -86,7 +87,7 @@ interface ForgeWrappers {
 
 function wrap(forge: ScratchForge, concept: string, body: string): void {
   const script = path.join(forge.dir, `${concept}-wrapped.sh`);
-  fs.writeFileSync(script, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  writeShScript(script, `#!/bin/sh\n${body}\n`);
   forge.config[concept] = script;
 }
 
@@ -830,7 +831,7 @@ describe.skipIf(process.platform === 'win32')('porch repair dry run (Spec 1229, 
     expect(plan.forgeCalls).toEqual({ recentlyMerged: 1, prView: 0, prSearch: 0, prSearchSkipped: 0 });
 
     const failing = path.join(forge.dir, 'recently-merged-failing.sh');
-    fs.writeFileSync(failing, '#!/bin/sh\necho "fake forge: list unavailable" >&2\nexit 1\n', { mode: 0o755 });
+    writeShScript(failing, '#!/bin/sh\necho "fake forge: list unavailable" >&2\nexit 1\n');
     fs.writeFileSync(configFile, JSON.stringify({ ...config, forge: { ...config.forge, provider: 'gitlab', 'recently-merged': failing } }));
     plan = await planRepair(repo.checkout);
     expect(leftAlone(plan, 'bugfix-601-x')).toBe('forge read failure (recently-merged: fake forge: list unavailable)');
@@ -1179,7 +1180,7 @@ describe.skipIf(process.platform === 'win32')('porch repair --apply (Spec 1229, 
     repo.cutBranch('porch-repair');
     const hooks = path.join(repo.checkout, '.git', 'hooks');
     fs.mkdirSync(hooks, { recursive: true });
-    fs.writeFileSync(path.join(hooks, 'pre-commit'), '#!/bin/sh\necho "hook: no" >&2\nexit 1\n', { mode: 0o755 });
+    writeShScript(path.join(hooks, 'pre-commit'), '#!/bin/sh\necho "hook: no" >&2\nexit 1\n');
     const before = snapshot(repo);
 
     await expect(applyRepair(repo.checkout)).rejects.toThrow(

@@ -41,6 +41,7 @@ import type {
   PrListItem,
 } from '../lib/forge-contracts.js';
 import { FakeGh, graphqlKey, operation, fields, scriptTestTimeoutMs, withJq } from './helpers/spec-1647-fake-gh.js';
+import { writeShScript } from './helpers/warm-executables.js';
 
 /** Native Windows: the script runs under Git Bash; a few tests need POSIX and skip by name. */
 const onWindows = process.platform === 'win32';
@@ -252,8 +253,7 @@ describe.skipIf(!withJq)('Spec 1647 — the github overview-bundle script', { ti
   it('the fake gh numbers concurrent calls exactly, whatever mkdir reports', async () => {
     const shimDir = path.join(root, 'shim');
     fs.mkdirSync(shimDir);
-    fs.writeFileSync(path.join(shimDir, 'mkdir'), '#!/bin/sh\nexit 0\n');
-    fs.chmodSync(path.join(shimDir, 'mkdir'), 0o755);
+    writeShScript(path.join(shimDir, 'mkdir'), '#!/bin/sh\nexit 0\n');
     pathPrefix = `${shimDir}${path.delimiter}`;
     fake.route('pr-list', { body: [] });
     const run = () => new Promise<void>((resolve, reject) => {
@@ -774,7 +774,7 @@ describe.skipIf(!withJq)('Spec 1647 — the github overview-bundle script', { ti
       const realJq = execFileSync('sh', ['-c', 'command -v jq'], { encoding: 'utf-8' }).trim();
       const shimDir = path.join(root, 'crlf-jq');
       fs.mkdirSync(shimDir);
-      fs.writeFileSync(path.join(shimDir, 'jq'), [
+      writeShScript(path.join(shimDir, 'jq'), [
         '#!/bin/sh',
         'dir="$(dirname "$0")"',
         `"${realJq}" "$@" >"$dir/out.$$"`,
@@ -783,7 +783,7 @@ describe.skipIf(!withJq)('Spec 1647 — the github overview-bundle script', { ti
         'rm -f "$dir/out.$$"',
         'exit "$s"',
         '',
-      ].join('\n'), { mode: 0o755 });
+      ].join('\n'));
       pathPrefix = `${shimDir}${path.delimiter}`;
     });
 

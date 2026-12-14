@@ -28,12 +28,14 @@ import {
   encodeWelcome,
   encodeReplay,
   encodeData,
+  encodeExit,
   encodeGap,
   encodePong,
   type ParsedFrame,
 } from '../shellper-protocol.js';
 import { ShellperClient, HELD_DATA_MAX_BYTES } from '../shellper-client.js';
 import { PtySession } from '../pty-session.js';
+import { SessionManager, getProcessStartTime } from '../session-manager.js';
 import { tmpTestEndpoint } from './shellper-test-endpoint.js';
 
 const READY = 'wrapper ready\r\n';
@@ -42,11 +44,14 @@ const READY = 'wrapper ready\r\n';
  * A shellper that answers HELLO with WELCOME, REPLAY and `data` in ONE socket write, closed by a
  * PONG: frames are handled in order, so the client's 'pong' means every DATA frame before it was.
  */
-function backToBackShellper(socketPath: string, replay: string, data: string[], after: Buffer[] = []): net.Server {
+function backToBackShellper(
+  socketPath: string, replay: string, data: string[], after: Buffer[] = [], onFrame: (frame: ParsedFrame) => void = () => {},
+): net.Server {
   const server = net.createServer((socket) => {
     const parser = createFrameParser();
     socket.pipe(parser);
     parser.on('data', (frame: ParsedFrame) => {
+      onFrame(frame);
       if (frame.type !== FrameType.HELLO) return;
       socket.write(Buffer.concat([
         encodeWelcome({ version: PROTOCOL_VERSION, pid: 4242, cols: 80, rows: 24, startTime: Date.now(), alwaysSendsReplay: true }),
@@ -170,5 +175,96 @@ describe('Issue #2131: DATA arriving with WELCOME and REPLAY is not lost', () =>
     expect(got.map((s) => [s[0], s.length])).toEqual([['b', half], ['c', half]]);
     // Issue #2234: the frame that went is output lost, and the subscriber is told so.
     expect(gaps).toEqual([{ droppedBytes: half, droppedFrames: 1 }]);
+  });
+
+  // Bugfix #2277: the EXIT of a program that ended while nobody was connected follows WELCOME and
+  // REPLAY, so it arrives as the DATA above does, and it was lost the same way: after a Tower
+  // restart the terminal of a program already gone stayed open.
+  const EXIT = { code: 3, signal: null };
+
+  it('Bugfix #2277: an EXIT arriving with WELCOME and REPLAY reaches every listener added later, once', async () => {
+    const { client, handled } = setup('', [], [encodeExit(EXIT)]);
+    const heard: string[] = [];
+
+    await client.connect();
+    client.on('exit', (exit) => heard.push(`first ${exit.code}`));
+    await client.waitForReplay().then(() => heard.push('replay'));
+    await handled;
+    await afterMicrotasks(); // as on the reconnect paths, the terminal subscribes turns later
+    client.once('exit', (exit) => heard.push(`later ${exit.code}`));
+    const removed = (): void => { heard.push('removed'); };
+    client.on('exit', removed);
+    client.off('exit', removed);
+    await afterMicrotasks();
+
+    // Before the replay's continuation: what awaits the replay asks then whether the program ended.
+    expect(heard).toEqual(['first 3', 'replay', 'later 3']);
+    expect(client.listenerCount('exit')).toBe(1);
+  });
+
+  it('Bugfix #2277: once the program is replaced, a listener added later is not told of the old one\'s exit', async () => {
+    const { client, handled } = setup('', [], [encodeExit(EXIT)]);
+    await client.connect();
+    await handled;
+    client.spawn({ command: 'sh', args: [], cwd: '/', env: {} });
+    const heard: unknown[] = [];
+    client.on('exit', (exit) => heard.push(exit));
+    await afterMicrotasks();
+    expect(heard).toEqual([]);
+  });
+
+  it('Bugfix #2277: the terminal shows what the program printed, then ends', async () => {
+    const { client, session, logPath, handled } = setup('', ['bye\r\n'], [encodeExit(EXIT)]);
+    const ended: unknown[] = [];
+    await client.connect();
+    session.attachShellper(client, await client.waitForReplay(), 4242);
+    session.on('exit', (code) => ended.push([code, fs.readFileSync(logPath, 'utf-8')]));
+    await handled;
+    await afterMicrotasks();
+    expect(ended).toEqual([[3, 'bye\r\n']]);
+  });
+
+  // Admission reads this process's start time, as the POSIX reconnect does; the client under it is the same on Windows.
+  it.skipIf(process.platform === 'win32')('Bugfix #2277: a reconnect to a program that ended lets the session go before its replay is read', async () => {
+    const socketDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shellper-early-exit-'));
+    const socketPath = path.join(socketDir, 'shellper-ended.sock');
+    const server = backToBackShellper(socketPath, '', [], [encodeExit(EXIT)]);
+    const manager = new SessionManager({ socketDir, shellperScript: '/nonexistent/shellper.js', nodeExecutable: process.execPath });
+    cleanups.push(() => manager.shutdown());
+    cleanups.push(() => server.close());
+    cleanups.push(() => fs.rmSync(socketDir, { recursive: true, force: true }));
+    const exits: unknown[] = [];
+    manager.on('session-exit', (id, exit) => exits.push([id, exit.code]));
+
+    const client = await manager.reconnectSession('ended', socketPath, process.pid, (await getProcessStartTime(process.pid))!);
+    if (!(client instanceof ShellperClient)) throw new Error('expected a connected client');
+    await client.waitForReplay();
+
+    expect(exits).toEqual([['ended', 3]]);
+    expect(manager.holdsSession('ended')).toBe(false);
+  });
+
+  // An architect's session restarts its program when it exits. One that ended while Tower was stopped
+  // used to be started again only when its EXIT happened to arrive late enough to be heard.
+  it.skipIf(process.platform === 'win32')('Bugfix #2277: a reconnect to a program that ended starts it again when the session restarts its program', async () => {
+    const socketDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shellper-early-exit-'));
+    const socketPath = path.join(socketDir, 'shellper-ended.sock');
+    let started!: (spawn: unknown) => void;
+    const spawned = new Promise((resolve) => { started = resolve; });
+    const server = backToBackShellper(socketPath, '', [], [encodeExit({ code: 0, signal: null })], (frame) => {
+      if (frame.type === FrameType.SPAWN) started(JSON.parse(frame.payload.toString('utf-8')));
+    });
+    const manager = new SessionManager({ socketDir, shellperScript: '/nonexistent/shellper.js', nodeExecutable: process.execPath });
+    cleanups.push(() => manager.shutdown());
+    cleanups.push(() => server.close());
+    cleanups.push(() => fs.rmSync(socketDir, { recursive: true, force: true }));
+
+    const client = await manager.reconnectSession('ended', socketPath, process.pid, (await getProcessStartTime(process.pid))!, {
+      command: 'agent', args: ['--go'], cwd: '/', env: {}, restartDelay: 0,
+    });
+    if (!(client instanceof ShellperClient)) throw new Error('expected a connected client');
+
+    expect(await spawned).toMatchObject({ command: 'agent', args: ['--go'] });
+    expect(manager.holdsSession('ended')).toBe(true);
   });
 });

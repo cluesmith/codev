@@ -91,7 +91,7 @@ beforeEach(() => {
   delete process.env.TOWER_ARCHITECT_CMD;
   delete process.env.CODEV_SKIP_RESUME;
   holder.db = new Database(path.join(root, 'global.db'));
-  holder.db.exec(GLOBAL_SCHEMA);
+  holder.db.exec(`BEGIN;\n${GLOBAL_SCHEMA}\nCOMMIT;`); // one commit, not one a statement: each waits for the disk, slow on Windows (#2277)
   log.mockClear();
 });
 

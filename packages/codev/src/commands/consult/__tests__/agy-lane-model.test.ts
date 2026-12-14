@@ -21,6 +21,7 @@ import * as path from 'node:path';
 import Database from 'better-sqlite3';
 import { _runAgyConsultation, resolveOptionalLaneModelChoice } from '../index.js';
 import { removeFakeCliTempDir } from './fake-cli-temp-dir.js';
+import { writeNodeScript } from '../../../__tests__/helpers/warm-executables.js';
 import { SPAWNING_TEST_TIMEOUT_MS } from '../../../__tests__/helpers/spawning-test-timeout.js';
 
 // Every test here starts the fake agy, a Node script, once or twice: about 0.3 s alone, past 5 s
@@ -43,8 +44,7 @@ const ENV_KEYS = [
  * FAKE_AGY_MODE: a clean review, a non-zero exit with diagnostic text on stderr, empty output, or
  * the OAuth banner.
  */
-const FAKE_AGY_SOURCE = `#!/usr/bin/env node
-const fs = require('node:fs');
+const FAKE_AGY_SOURCE = `const fs = require('node:fs');
 fs.appendFileSync(process.env.FAKE_AGY_LOG, process.pid + '\\n');
 fs.writeFileSync(process.env.FAKE_AGY_ARGV_LOG, JSON.stringify(process.argv.slice(2)));
 if (process.argv[2] === '--version') { console.log('1.0.10-fake'); process.exit(0); }
@@ -77,7 +77,7 @@ process.exit(0);
 
 /**
  * Install the fake agy the way the host installs a CLI and return the path to pin in
- * `CODEV_AGY_BIN`. POSIX: an executable node script. Native Windows cannot start an
+ * `CODEV_AGY_BIN`. POSIX: a script that execs node on it. Native Windows cannot start an
  * extensionless script, so there the script sits beside an npm-style `.cmd` shim, which the
  * lane resolves to `node <entry>` exactly as it does for an npm-installed CLI.
  */
@@ -89,7 +89,7 @@ function installFakeAgy(installDir: string): string {
     return shim;
   }
   const bin = path.join(installDir, 'agy');
-  fs.writeFileSync(bin, FAKE_AGY_SOURCE, { mode: 0o755 });
+  writeNodeScript(bin, FAKE_AGY_SOURCE); // not a new executable: its first run is slow on macOS (#2277)
   return bin;
 }
 

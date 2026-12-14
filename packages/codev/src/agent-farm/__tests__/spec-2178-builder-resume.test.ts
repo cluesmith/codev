@@ -19,9 +19,10 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeSpawnWorkspace, type SpawnWorkspace } from './helpers/spawn-profile-workspace.js';
+import { writeShScript } from '../../__tests__/helpers/warm-executables.js';
 
 type Session = { sessionId: string; args: string[]; scriptFragment: string };
 
@@ -308,8 +309,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2178 R5/R6 — afx spawn --r
     spawnedWorktree(codexRecord());
     const program = (dir: string) => {
       mkdirSync(join(dir, 'tools'));
-      writeFileSync(join(dir, 'tools', 'codex'), '#!/bin/sh\nexit 1\n');
-      chmodSync(join(dir, 'tools', 'codex'), 0o755);
+      writeShScript(join(dir, 'tools', 'codex'), '#!/bin/sh\nexit 1\n');
     };
 
     program(work.ws);
