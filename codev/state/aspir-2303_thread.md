@@ -89,3 +89,9 @@ of their own now.
   whole command took 637 ms (median), of which starting `afx` is 520, and one run of the 30 took over a second.
   `--json` took 1 to 2.5 seconds for 19.8 MB, and arrives whole through a pipe. No index was added: the query is
   not where the time goes.
+
+**history_command** is through on its fourth check, run on a head with `main` merged in and the documents and the
+e2e test of docs_proof on it. The third check lost one test, `bugfix-1871-cloud-identity`, which waits on a file
+watcher that was slow on this machine. Its fix is builder-aspir-2294's commit `c7b6a8d12`, that test file alone,
+cherry-picked here on the architect's word, as `8b01874f6` (PR 2297) was before it. Both leave this diff when
+their own PRs merge.
