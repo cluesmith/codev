@@ -99,3 +99,9 @@ their own PRs merge.
 **removal_keeps** is through on its first check, build and the whole unit suite. Its code was written earlier and
 nothing was added: `afx workspace remove` moves the workspace's items, threads and ended requests to a key of their
 own, inside the purge's one transaction, and says so in the preview and in the result.
+
+**move_carries** is through on its first check, build and the whole unit suite, on a head with `main` merged in. Its
+code was written earlier and nothing was added: an archive carries the workspace's items, threads and ended requests
+unless `--no-attention-history` is given, and the import writes them in its one transaction. On that build the two
+end-to-end files this branch adds or changes pass again (11 tests). The dashboard's browser suite and the Windows
+workflow are running on GitHub on this code.
