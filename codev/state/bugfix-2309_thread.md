@@ -67,3 +67,11 @@ Left alone: the lock is also kept if writing a long prompt's temp file fails, ju
 
 Merged main after PR #2308 landed: one conflict, two import lines in `consult/index.ts`, each side's
 own line kept. Build and the 605 consult and doctor tests pass on the merge.
+
+## Approved
+
+The owner approved PR #2312 (relayed by the architect). Merged main once more first, for PR #2305
+(consult's temp folder), which changes the same file: no conflict. Build and the 615 consult and
+doctor tests pass on the result, and the burst of five separate processes still gives 2 starts with
+the banner at 3.4 s. What is left is the architect's read of the merge, porch's final record and
+the merge itself.
