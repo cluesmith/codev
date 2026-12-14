@@ -3,7 +3,7 @@
  * ruled through the Attention tab's route and reduced to one line, and the built `afx attention history`
  * and `afx attention show` still have it whole, with the word and the time. The same for an item ruled
  * before anything had read it, for a request that was ended, for one ended before the upgrade, after a
- * Tower restart, and after the workspace was removed.
+ * Tower restart, on a second Tower the workspace was moved to, and after the workspace was removed.
  *
  * The architect is a stand-in named `claude` that echoes its input; no real agent is run. An isolated
  * Tower on its own port, agent-farm directory, socket directory and HOME (`TestTower`). POSIX only, for
@@ -54,6 +54,12 @@ const file = (items: string[], ruled: string[] = []) =>
 /** Text as `show` prints it, under its heading. */
 const indented = (text: string) => text.split('\n').map((line) => `  ${line}`.trimEnd()).join('\n');
 
+/** Where a command runs, and against which scratch Tower. */
+interface RunOptions {
+  cwd?: string;
+  on?: TestTower;
+}
+
 describe.skipIf(process.platform === 'win32')('Spec 2303 — the kept log, on a scratch Tower', () => {
   let tower: TestTower;
   let bin: string;
@@ -63,19 +69,19 @@ describe.skipIf(process.platform === 'win32')('Spec 2303 — the kept log, on a 
   const decisionsFile = () => path.join(workspace, DEFAULT_DECISIONS_FILE);
   const encoded = () => encodeWorkspacePath(workspace);
 
-  /** The built `afx`, in `cwd` (the workspace unless said), against this Tower only. */
-  function afx(args: string[], { cwd = workspace }: { cwd?: string } = {}): Promise<{ code: number; stdout: string; stderr: string }> {
+  /** The built `afx`, in `cwd` (the workspace unless said), against one scratch Tower only (`tower` unless said). */
+  function afx(args: string[], { cwd = workspace, on = tower }: RunOptions = {}): Promise<{ code: number; stdout: string; stderr: string }> {
     return new Promise((resolve) => {
       execFile(process.execPath, [AFX, ...args], {
         cwd,
         env: {
           PATH: guardedPath,
-          HOME: tower.home,
+          HOME: on.home,
           TMPDIR: os.tmpdir(),
           NODE_ENV: 'test',
-          AF_TEST_DB: `test-${tower.port}.db`,
-          CODEV_AGENT_FARM_DIR: tower.agentFarmDir,
-          CODEV_TOWER_PORT: String(tower.port),
+          AF_TEST_DB: `test-${on.port}.db`,
+          CODEV_AGENT_FARM_DIR: on.agentFarmDir,
+          CODEV_TOWER_PORT: String(on.port),
           CODEV_ARCHITECT_NAME: 'main',
           FORCE_COLOR: '0',
         },
@@ -87,17 +93,18 @@ describe.skipIf(process.platform === 'win32')('Spec 2303 — the kept log, on a 
   }
 
   /** What a command that must succeed printed. */
-  async function printed(args: string[], options?: { cwd?: string }): Promise<string> {
+  async function printed(args: string[], options?: RunOptions): Promise<string> {
     const run = await afx(args, options);
     expect(run.code, `${run.stdout}${run.stderr}`).toBe(0);
     return run.stdout;
   }
 
-  async function exported(...args: string[]): Promise<AttentionHistoryEntry[]> {
-    const out = JSON.parse(await printed(['attention', 'history', '--json', ...args], { cwd: tower.home })) as AttentionHistoryExport;
+  async function exportedFrom(on: TestTower, ...args: string[]): Promise<AttentionHistoryEntry[]> {
+    const out = JSON.parse(await printed(['attention', 'history', '--json', ...args], { cwd: on.home, on })) as AttentionHistoryExport;
     expect(out).toMatchObject({ format: 'codev-attention-history', version: 1 });
     return out.entries;
   }
+  const exported = (...args: string[]) => exportedFrom(tower, ...args);
 
   async function post<T>(route: string, body: unknown): Promise<T> {
     const res = await fetch(`${tower.base}/workspace/${encoded()}/api/decisions${route}`, {
@@ -140,6 +147,8 @@ describe.skipIf(process.platform === 'win32')('Spec 2303 — the kept log, on a 
     await tower.waitUntil(async () => !(await running()), 20_000, 'the workspace to stop');
   }
 
+  const scratchTower = () => TestTower.create({ CODEV_TOWER_MACHINE_MANAGER: 'off', CODEV_TOWER_HARNESS_PATH: guardedPath, PATH: guardedPath });
+
   function makeWorkspace(text: string): void {
     fs.mkdirSync(path.join(workspace, '.codev'), { recursive: true });
     fs.mkdirSync(path.dirname(decisionsFile()), { recursive: true });
@@ -163,7 +172,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2303 — the kept log, on a 
     parent = listedWorkspaceDir('spec-2303-');
     workspace = path.join(parent, 'shop');
     makeWorkspace(file([]));
-    tower = await TestTower.create({ CODEV_TOWER_MACHINE_MANAGER: 'off', CODEV_TOWER_HARNESS_PATH: guardedPath, PATH: guardedPath });
+    tower = await scratchTower();
   }, 120_000);
 
   afterAll(async () => {
@@ -298,6 +307,38 @@ describe.skipIf(process.platform === 'win32')('Spec 2303 — the kept log, on a 
     expect(await printed(['attention', 'history'], { cwd: tower.home })).toBe(listed);
     expect(await printed(['attention', 'show', 'web-2', '--workspace', 'shop'], { cwd: tower.home })).toContain(`Text:\n${indented(ITEM)}\n`);
   }, 120_000);
+
+  it('is the same, entry for entry, on a second Tower the workspace is exported to and imported on', async () => {
+    const archive = path.join(parent, 'shop.tar.gz');
+    const aside = path.join(parent, 'shop-on-the-first-machine');
+    const out = await afx(['workspace', 'export', '--output', archive]);
+    expect(out.code, `${out.stdout}${out.stderr}`).toBe(0);
+    expect(`${out.stdout}${out.stderr}`).toContain('Attention history: 3 items and 3 requests. Importing this archive needs a Codev with Attention history');
+
+    // An import puts the folder at the path it had, which has to be free.
+    const second = await scratchTower();
+    fs.renameSync(workspace, aside);
+    try {
+      await second.start();
+      const into = await afx(['workspace', 'import', archive], { cwd: parent, on: second });
+      expect(into.code, `${into.stdout}${into.stderr}`).toBe(0);
+      expect(`${into.stdout}${into.stderr}`).toContain('Tower also wrote its Attention history, 3 items and 3 requests.');
+
+      // Messages do not travel, so whether a question reached its architect is not known there.
+      const moved = (entries: AttentionHistoryEntry[]) =>
+        entries.map((e) => ({ ...e, qa: e.qa.map((entry) => ({ ...entry, delivery: undefined, deliveryReason: undefined })) }));
+      const there = await exportedFrom(second);
+      expect(there).toHaveLength(6);
+      expect(moved(there)).toEqual(moved(await exported()));
+      expect(await printed(['attention', 'history'], { cwd: second.home, on: second })).toBe(await printed(['attention', 'history'], { cwd: tower.home }));
+      expect(await printed(['attention', 'show', 'web-2', '--workspace', 'shop'], { cwd: second.home, on: second })).toContain(`Text:\n${indented(ITEM)}\n`);
+      expect(second.log()).not.toContain(PLANTED);
+    } finally {
+      await second.destroy();
+      fs.rmSync(workspace, { recursive: true, force: true });
+      fs.renameSync(aside, workspace);
+    }
+  }, 180_000);
 
   it('removing the workspace keeps its log, says so, and a new one at the same path has none of it', async () => {
     const kept = 'Kept: its Attention history, 3 items and 3 requests. It is not deleted. Read it with: afx attention history --workspace shop';

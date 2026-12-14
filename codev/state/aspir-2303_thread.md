@@ -105,3 +105,10 @@ code was written earlier and nothing was added: an archive carries the workspace
 unless `--no-attention-history` is given, and the import writes them in its one transaction. On that build the two
 end-to-end files this branch adds or changes pass again (11 tests). The dashboard's browser suite and the Windows
 workflow are running on GitHub on this code.
+
+**docs_proof** is through on its first check, build and the whole unit suite. The Windows workflow passed on this
+code, its whole unit suite included.
+
+Reading the spec's criteria one by one for the review showed one that was met by less than it asks: the move of a
+log was tested between two databases, and the spec says a second Tower. The end-to-end test now exports the workspace
+from one scratch Tower and imports it on another, and compares the two logs entry for entry. It passes, 9 tests.
