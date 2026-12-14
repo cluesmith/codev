@@ -58,3 +58,9 @@ all confirmed in the code and added. No `REVIEW` marker may be written into a re
 `Codev: Add Review Comment` command turned out to be a third writer besides the two named. The Codev
 panel is hidden by passing `pr#<id>` as its existing pin, so `panel-provider.ts` does not change. The fork
 rule is one shared function, and Tower applies it too. The preview panel's life is spelled out.
+
+The owner asked for PR comments to work the same way as builder comments ("not the 'same' file, same
+approach", relayed by main). The plan had a second set of lenses, comment controller and store. Phases 4, 8
+and 12 now share the builder's, keyed by `pr#<id>`; the queue file stays beside the worktree (D10). The
+spec needs no change: only the plan had asked for separate components. A regression test runs a builder
+and a PR side by side.

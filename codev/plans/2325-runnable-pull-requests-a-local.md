@@ -5,7 +5,8 @@
 ## Executive Summary
 
 The spec's Approach 1: a review worktree is its own kind, with its own folder, table and commands. It
-shares the setup, dev and safe-removal code that builders use.
+shares the setup, dev and safe-removal code that builders use. Reviewing one uses the same lenses, comment
+box, queue store, lists and commands as reviewing a builder; only where the comments go differs.
 
 Thirteen phases, each one commit, all in one PR. They fall into the spec's three parts, and each part
 works without the next.
@@ -94,6 +95,7 @@ Files that `pir-1131` is also editing, and exactly what this plan touches in the
 | `markdown-preview/preview-provider.ts` | One check in the message handler, before its three comment branches (phase 8). Nothing in lines 282 to 342 |
 | `comments/plan-review.ts` | One condition in `isEligibleDocument` (phase 8) |
 | `contextual-panel/panel-provider.ts` | Nothing. The window passes a different pin from `extension.ts` (phase 7) |
+| `contextual-panel/webview/main.ts` | One sentence, in the empty Code Review list (phase 8) |
 | `contextual-panel/document-review.ts` and the rest of the preview | Nothing |
 
 ## Test ground rules
@@ -305,15 +307,18 @@ recreated at the recorded commit, after clearing git's entry for that one path.
 #### Objective
 
 One implementation of the PR queue file and of "where is this line now", used by the CLI and the
-extension. This is a new file, `.reviews/pr-<id>.comments.json`. The builder queue,
-`.codev/pending-comments.json`, keeps its own file and code.
+extension. This is a new file, `.reviews/pr-<id>.comments.json`. The builder queue keeps its own file,
+`.codev/pending-comments.json`. The comment itself is one shape for both: `PendingComment`, `LineRange` and
+the add, edit and remove helpers move from the extension's `queue.ts` to the sdk, and `queue.ts` re-exports
+them. A PR comment adds `commit` and `outdated`.
 
 #### Files to Create / Modify
 
 - Create `packages/sdk/src/pr-review-queue.ts` (schema, checks, changes; pure),
   `packages/sdk/src/line-map.ts` (hunks and mapping; pure),
   `packages/sdk/src/node/pr-review-queue-file.ts` (path, lock, read, replace, key)
-- Modify `packages/sdk/package.json` (three exports)
+- Modify `packages/sdk/package.json` (three exports), `apps/vscode/src/review-queue/queue.ts` (re-exports; its
+  tests pass unedited)
 - Tests: create `packages/sdk/src/__tests__/pr-review-queue.test.ts`, `line-map.test.ts`,
   `pr-review-queue-file.test.ts`
 
@@ -494,8 +499,8 @@ Everything part A does is available from the PR's row.
       worktree window hides, and has the PR as its dev target.
 - [ ] That includes the Codev panel's Attention list, which would show the parent's builders and gates
       (#1809). The window passes `pr#<id>` as the panel's existing pin. Attention is then off, and since no
-      builder id can match `pr#<id>`, no builder's queue actions appear there either. The panel says which PR
-      the window is pinned to. Opening a plan or spec still shows it.
+      builder id can match `pr#<id>`, no builder's queue actions appear there either; from phase 8 this PR's
+      own queue does. The panel says which PR the window is pinned to. Opening a plan or spec still shows it.
 
 #### Acceptance Criteria
 
@@ -522,9 +527,11 @@ The reviewer comments on the PR's real files, and the comments last.
 
 #### Files to Create / Modify
 
-- Create `apps/vscode/src/pr-review/files.ts` (which files, changed ranges), `pr-review/codelens.ts`,
-  `pr-review/comments.ts` (threads), `pr-review/store.ts`, `pr-review/anchor.ts` (line mapping through
-  git)
+- Create `apps/vscode/src/review-queue/owner.ts` (`reviewOwner`), `pr-review/files.ts` (registers a review
+  worktree's files), `pr-review/anchor.ts` (line mapping through git)
+- Modify the shared components: `diff-inject-codelens.ts`, `comments/builder-review.ts`,
+  `review-queue/store.ts`, `review-queue/queue.ts`, `review-queue/submit.ts`, `review-queue/feedback.ts`,
+  `review-queue/overview-nudge.ts`, and one sentence in `contextual-panel/webview/main.ts`
 - Modify `apps/vscode/src/commands/view-diff.ts`, `commands/diff-nav.ts`, `comments/plan-review.ts`,
   `markdown-preview/preview-provider.ts`, `commands/review.ts`, `views/pull-request-row.ts`, `extension.ts`,
   `package.json`
@@ -533,17 +540,41 @@ The reviewer comments on the PR's real files, and the comments last.
   `pull-request-diff.test.ts`, `pull-request-nav.test.ts`, `contributes-review-queue.test.ts`,
   `preview-edit-delete.test.ts`, `plan-review-append.test.ts`; create `review-marker-gate.test.ts`
 
-**Separate from the builder code on purpose.** The builder lens registry also drives Forward to Builder,
-the hunk keys and the Agents tree. A PR entry in it would be read as a builder id. So PR files get their
-own provider, comment controller and context key, and reuse only the pure helpers
-(`buildAllLensDescriptors`, `parseHunkRanges`, `clampAnchorLines`).
+**The same components as builder comments, by the owner's decision.** One registry, lens provider, comment
+controller, `ReviewQueueStore`, set of commands and Code Review list serve both. They are keyed by one
+string today, the builder id. A PR uses `pr#<id>` there, which no builder id can equal, and one helper,
+`reviewOwner(key)`, says which kind a key is. Only these depend on the kind:
+
+| Part | Builder | PR |
+|---|---|---|
+| Queue file, read and written by the store | `.codev/pending-comments.json`, code unchanged | `.reviews/pr-<id>.comments.json`, through phase 4 (D10: a PR cannot supply it there) |
+| Which files take comments | Files opened from a diff | Every tracked file of the review worktree |
+| Comment or forward | By `codev.diffCodelensMode` | Always a comment: there is no local prompt |
+| Line numbers | As in the file | As in the commit, so a refresh can move them |
+| Submit Review | Types into the prompt | The preview (phase 12) |
+
+The risk is code that takes every key for a builder. Each reader of the registry and the store was listed
+by search, and its answer for a PR is a deliverable below.
 
 #### Deliverables
 
 - [ ] When the review worktree is at the loaded diff's head, a file row opens the merge base against the
       worktree file. Otherwise it opens the read-only diff. Next and previous file still work.
-- [ ] Comment lenses, gutter `+` and a context-menu action on every tracked file of a review worktree,
-      however it was opened. Single-change lenses only for files in the PR's diff. Never a forward lens.
+- [ ] Comment lenses, gutter `+` and the context-menu action on every tracked file of a review worktree,
+      however it was opened: opening one registers it. Single-change lenses only for files in the PR's
+      diff. Starting a builder's View Diff, which replaces the registered files, keeps the PR's.
+- [ ] Never a forward for a PR, whatever the mode: lenses say Comment, the comment box's button queues, and
+      the forward commands, keys and mode switch are not offered on PR files. They use their own context
+      key, `codev.activeEditorIsPullRequestFile`.
+- [ ] The other readers of the registry: file navigation goes to the PR's next file; the sidebar reveals the
+      PR's row; no `builder-active` event is sent; the Stream Deck's comment gestures work as on a builder
+      diff. A queue change on a PR does not ask Tower to refresh, since Tower does not serve that count and
+      each refresh makes forge calls.
+- [ ] The Codev panel's Code Review list shows a PR's pending comments, with Submit and Discard, when one of
+      its files is in front. Clicking one opens the PR's diff at that line: `codev.openBuilderDiffLocation`,
+      which the list calls, learns PR keys. `panel-provider.ts` needs no change for it; one sentence in the empty list
+      stops saying "this builder's diff". In a review worktree window the pin from phase 7 lets exactly
+      that PR's queue through.
 - [ ] **No `REVIEW` marker is ever written into a review worktree.** Such a comment would never reach the PR,
       and the changed file would block every refresh. Three places write markers, and all three are off for
       a path inside one, by the path rule:
@@ -559,15 +590,17 @@ own provider, comment controller and context key, and reuse only the pure helper
       top, as builder file comments do.
 - [ ] Threads show at the line's present position. Outdated ones say so.
 - [ ] Edit, delete and Discard Review Comments. Locked comments say why they cannot change.
-- [ ] This is the extension's third comment controller. Every menu entry for it names it
-      (`commentController == codev-pr-review`), as the entries of the other two name theirs.
-- [ ] The store uses phase 4's file and watches `.reviews/pr-*.comments.json` under the parent workspace.
-      In a review worktree window that is outside the open folder, where VS Code watches one level only;
-      this pattern needs only one. The row shows the pending count.
+- [ ] No third comment controller: PR threads belong to `codev-builder-review`. Its fixed prompt says "for
+      builder" today and becomes neutral, the one visible wording change for builders.
+- [ ] The store also watches `.reviews/pr-*.comments.json` under the parent workspace, and loads those files
+      at start as it does builders'. In a review worktree window that is outside the open folder, where VS
+      Code watches one level only; this pattern needs only one. The row shows the pending count.
 
 #### Acceptance Criteria
 
-- [ ] Builder lenses, queue and Submit Review are unchanged: their tests pass unedited.
+- [ ] Builders see no change beyond that prompt: the same lenses in both modes, the same queue file bytes, the
+      same Submit, Re-send and Mark Delivered. Their behaviour tests pass unedited. Only expectations about
+      the prompt and the menu clauses may change, and the PR lists each one.
 - [ ] A queue-named file or `.codev/pending-comments.json` committed by a PR adds no comment.
 
 #### Test Plan
@@ -577,7 +610,13 @@ own provider, comment controller and context key, and reuse only the pure helper
   receives a PR id.
 - **Unit, markers**: each of the three writers, on a spec inside a review worktree, changes nothing; on the
   same spec in main and in a builder worktree it works as before.
-- **Unit, menus**: no builder or plan-review action on a PR thread, and no PR action on theirs.
+- **Unit, builder regression** (create `review-owner-regression.test.ts`), with a builder diff and a PR file
+  open together and the same number in both ids: each comment reaches only its own queue; the builder file
+  is byte for byte what it was before this change; forward still reaches the builder's prompt; discarding
+  or submitting one leaves the other alone; palette Submit Review offers both by name.
+- **Unit, readers**: every registry and store reader listed above, given a PR key, never calls a builder
+  terminal or builder lookup.
+- **Unit, menus**: no forward or plan-review action on a PR thread.
 
 ### Phase 9: Forge concept `pr-review`
 
@@ -734,22 +773,23 @@ The reviewer sees exactly what will be sent, confirms once, and the author gets 
 - Create `apps/vscode/src/pr-review/submission.ts` (grouping, text, payload; pure),
   `pr-review/submit.ts` (the flow), `webviews/pull-request-review-panel.ts`,
   `webviews/pull-request-review.template.ts`
-- Modify `views/pull-request-row.ts`, `extension.ts`, `package.json`
+- Modify `review-queue/submit.ts` (a PR key goes to the preview), `views/pull-request-row.ts`, `extension.ts`,
+  `package.json`
 - Tests: create `__tests__/pr-submission.test.ts`, `pr-submit-flow.test.ts`,
-  `pull-request-review-template.test.ts`
+  `pull-request-review-template.test.ts`; `submit-review.test.ts` passes unedited
 
-**Why a panel of its own, and not the Codev panel's Code Review body.** The preview is the safeguard, so it
-must stay as it is until the reviewer answers it.
+Submit Review is the same command as for a builder, from the same places: the palette, the Code Review list,
+and here also the PR's row. For a builder it does what it does today. For a PR it opens the preview.
+
+**Why the preview has a panel of its own, and is not in the Codev panel.** The list of pending comments *is*
+in the Codev panel, for PRs as for builders. Only the confirm is separate. It is the safeguard, so it must
+stay as it is until the reviewer answers it.
 
 - The Codev panel shows whatever editor or terminal last had focus, and has no selection of its own
   (`contextual-panel/panel-provider.ts`). A reviewer who opens a file to check a comment, or clicks a
   terminal, would lose the preview half way through.
-- Its Code Review body is keyed by a builder id and offers the builder actions. A PR has no builder id.
 - It is a narrow bottom panel. The preview has to show up to 100 comments in full, with the recipient and
   the confirm button.
-
-The cost is a second place that shows review comments. A *read-only* list of a PR's pending comments in the
-Codev panel would be a fair later addition; only the confirm needs its own surface.
 
 The panel is plain HTML with a strict content policy, like the backlog search panel, so there is no new
 webview bundle. Every value from a PR or comment is escaped.
@@ -871,7 +911,7 @@ Test names are short for `spec-2325-<name>.test.ts` unless a full name is given.
 | Two windows: both comments kept | 4, 8 | `pr-review-queue-file.test.ts`, `pr-review-store.test.ts` |
 | Owner found here and on another Tower; message arrives; no grant names the Tower | 11, 12 | `pr-owner.e2e`, `pr-submit-flow.test.ts` |
 | `pr-review` disabled: said, queue kept | 10, 12 | `review-routes`, `pr-submit-flow.test.ts` |
-| Builder rows, lenses, queue and submit unchanged | 7, 8, 12 | The existing tests, unedited |
+| Builder rows, lenses, queue and submit unchanged | 7, 8, 12 | The existing behaviour tests, unedited; `review-owner-regression.test.ts` |
 | Native Windows | 5, 13 | The linked workflow runs |
 | Adopter docs | 13 | `docs` |
 
@@ -892,6 +932,7 @@ Test names are short for `spec-2325-<name>.test.ts` unless a full name is given.
 | Risk | Probability | Impact | Mitigation |
 |------|-------------|--------|------------|
 | Sharing setup code changes builder setup | Medium | High | The guard is optional and builders pass none; their tests stay unedited |
+| Sharing the comment components breaks builder review, or sends PR feedback to a builder | Medium | High | One helper decides the kind; every reader is listed with its answer; a regression test runs both at once |
 | Another branch takes migration 33 first | Medium | Low | Renumber at the merge; a test fails when two steps share a number |
 | A step killed part way leaves a state no command accepts | Medium | Medium | The row is first in and last out; tests kill after every step |
 | An editor or language server on the folder blocks removal | High | Low | Intended; the message names the process |
