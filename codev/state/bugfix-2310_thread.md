@@ -38,3 +38,14 @@
   the phone page lists the agent as "No input box found", no key reaches the panel, and the message goes once it closes.
 - Seen, not changed: when the forge cannot be read, the Work tab draws that error in place of the whole list, so the
   agents waiting at a dialog disappear from it too. Told the architect.
+
+## Review (PR #2317)
+
+- Codex: approve, no issues. Claude: approve, with points I checked in the code and took:
+  - A test now pins that the panel rules never turn an empty box into a hold. Breaking the order fails it.
+  - After about 15 s with mail held, a permission prompt under its echo would have been served as "no input box found" in
+    place of the agent's own "wants to run ...". That would have been new with this fix. An agent's own ask now wins;
+    #2294 has the same rule in its judgment.
+  - `afx inbox show` says to close the panel first, and keeps "will not clear on its own" for everything else.
+  - Noted in the PR: after a Tower restart, an adopted session with such a panel open can now get the one-row redraw
+    request (at most twice) that `/rewind` already got. It is a resize, not a key.

@@ -132,6 +132,8 @@ export function withRecognisedScreen(
   drawnAt: number = Date.now(),
 ): ServedAgentState | null {
   if (detail === null || served?.state === 'dead') return served;
+  // Issue #2310: an agent that says what it asks keeps its own words. A prompt is what hides the input box.
+  if (detail === NO_INPUT_BOX_SCREEN && served?.state === 'needs-input' && served.needsInput?.kind !== 'other') return served;
   const summary = detail === NO_INPUT_BOX_SCREEN ? NO_INPUT_BOX_SUMMARY : recognisedScreenWords(detail);
   return {
     state: 'needs-input',

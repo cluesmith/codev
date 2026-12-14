@@ -69,6 +69,7 @@ import { handleInboxList } from '../servers/tower-routes.js';
 import { projectAgents } from '../peer/reads.js';
 import { renderMachineAgents } from '../commands/machine-render.js';
 import { getWorkspaceTerminals } from '../servers/tower-terminals.js';
+import { agentStateStore } from '../servers/agent-state/store.js';
 import { setArchitectByName, upsertBuilder } from '../state.js';
 import * as mailbox from '../db/mailbox.js';
 import { getGlobalDb } from '../db/index.js';
@@ -338,6 +339,7 @@ describe('the live path: a stand-in agent whose input box goes, then comes back'
 
   afterEach(() => {
     vi.restoreAllMocks();
+    agentStateStore.drop(WS, AGENT);
     stopMailboxDrainer();
     getWorkspaceTerminals().delete(WS);
     manager.shutdown();
@@ -390,6 +392,26 @@ describe('the live path: a stand-in agent whose input box goes, then comes back'
       expect(notice(held)).not.toContain('OCCUPIED');
       expect(shellper.writes).toEqual([]);
     }, 30_000);
+
+  it('an agent that reported what it asks keeps its own words: the prompt is what hides its input box (Issue #2310)', async () => {
+    const rule = '─'.repeat(COLS);
+    const prompt = ['❯ list the folder', '', rule, ' Bash command', '', '   ls', '', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', '', ' Esc to cancel · Tab to amend'];
+    await standIn('claude', `\x1b[H\x1b[2J${prompt.join('\r\n')}\x1b[?25l`);
+    const agent = { kind: 'builder' as const, worktreePath: path.join(WS, '.builders', AGENT) };
+    const needsInput = { kind: 'permission' as const, tool: 'Bash', summary: 'ls' };
+    agentStateStore.apply(WS, AGENT, { agent, sessionId: 'a', event: 'needs-input', at: Date.now(), needsInput });
+    const held = enqueue('second');
+    for (let i = 0; i < 10; i++) await pass();
+    expect(served()).toMatchObject({ state: 'needs-input', needsInput });
+    // The hold itself is worded as every hold without an input box is.
+    expect(inboxFlags()).toEqual([true]);
+    expect(notice(held)).toContain(NO_INPUT_BOX_WORDS);
+
+    // An ask that says nothing of a person does not stand in the way.
+    agentStateStore.apply(WS, AGENT, { agent, sessionId: 'a', event: 'turn-ended', at: Date.now() + 1 });
+    agentStateStore.apply(WS, AGENT, { agent, sessionId: 'a', event: 'needs-input', at: Date.now() + 2, needsInput: { kind: 'other' } });
+    expect(served()).toMatchObject({ needsInput: { kind: 'dialog', screen: NO_INPUT_BOX_SCREEN } });
+  }, 30_000);
 
   it.each([
     ["agy's task list", 'agy', panelFrame(COLS, ROWS), composerFrame(COLS, ROWS)],

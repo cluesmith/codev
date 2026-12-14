@@ -299,6 +299,12 @@ describe('render-gate — synthetic branch coverage (Spec 1313)', () => {
     expect(await classifyScreen(echoed('›'), CODEX_PROFILE)).toEqual({ clean: false, reason: 'busy', detail: 'user-text' });
   });
 
+  it('the panel rules name a hold and never make one: an empty box stays clean whatever is under it (Issue #2310)', async () => {
+    // A panel's footer on the last row, and the cursor shown outside the box: both rules' conditions hold.
+    const empty = snapshotFromRaw(screen('❯ ', '──────', '  Theme', '  esc to close') + cursorAt(3, 3));
+    expect(await classifyScreen(empty, CLAUDE_PROFILE)).toEqual({ clean: true, detail: 'empty' });
+  });
+
   it('a single normal char among dim placeholder flips clean → busy', async () => {
     const clean = snapshotFromRaw(screen(`❯ ${DIM}placeholder text here${RESET}`, '──────'));
     const dirty = snapshotFromRaw(screen(`❯ ${DIM}placeholder ${RESET}x${DIM} here${RESET}`, '──────'));
