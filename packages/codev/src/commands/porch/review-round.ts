@@ -8,11 +8,13 @@
  * N is numbered after them. So a redone phase never reads the verdicts of the text it replaced,
  * and those files stay on disk untouched as a record. A key with no entry (every project that
  * was never rolled back, and every status.yaml written before this field existed) has none.
+ *
+ * `consult` imports this module for its own output path, so it imports nothing of porch's state
+ * module (whose git plumbing consult's tests mock away): callers pass the project directory.
  */
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { getProjectDir } from './state.js';
 import { parseVerdict, parseLaneSkip } from './verdict.js';
 import type { ProjectState, ReviewResult } from './types.js';
 
@@ -63,11 +65,10 @@ export function reviewRoundsOnFile(projectDir: string, projectId: string): Map<s
  * round the same way).
  */
 export function findReviewFiles(
-  workspaceRoot: string,
+  projectDir: string,
   state: ProjectState,
   models: string[],
 ): ReviewResult[] {
-  const projectDir = getProjectDir(workspaceRoot, state.id, state.title);
   if (!fs.existsSync(projectDir)) return [];
 
   const results: ReviewResult[] = [];

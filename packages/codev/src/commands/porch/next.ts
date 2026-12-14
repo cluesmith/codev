@@ -551,7 +551,7 @@ async function handleBuildVerify(
       };
     }
 
-    const reviews = findReviewFiles(workspaceRoot, state, effectiveModels);
+    const reviews = findReviewFiles(getProjectDir(workspaceRoot, state.id, state.title), state, effectiveModels);
 
     // No review files yet — emit consultation tasks
     if (reviews.length === 0) {

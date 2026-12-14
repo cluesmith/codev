@@ -801,7 +801,7 @@ function currentReviewRound(workspaceRoot: string, state: ProjectState, protocol
     return { open: false, note: `  (architect review ${reviewGate} approved — configured: parent)` };
   }
 
-  const reviewed = new Set(findReviewFiles(workspaceRoot, state, models).map(r => r.model));
+  const reviewed = new Set(findReviewFiles(getProjectDir(workspaceRoot, state.id, state.title), state, models).map(r => r.model));
   const missing = models.filter(m => !reviewed.has(m));
   if (missing.length > 0) {
     return {
