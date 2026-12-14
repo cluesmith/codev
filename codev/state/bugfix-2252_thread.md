@@ -365,3 +365,17 @@ Review round 5: codex COMMENT (no code defect), claude APPROVE. CI on that head:
   - The fit assertion now prints the measured box, the font and each line's rectangle, so a CI
     failure says why.
   - The pane suites pass, spec-2225's header measurements included (19 tests).
+
+## The pr gate and the merge (14 December)
+
+- Both reviewers were clean on the final code head df5c6a759 (codex COMMENT with no code defect,
+  claude APPROVE). Windows 49179542784, dashboard-e2e 49179545692 and every push check passed
+  there.
+- The human approved the pr gate. The architect relayed it: ruled through the Attention tab at
+  00:16 UTC, 14 December, in the word "approve". I ran
+  `porch approve bugfix-2252 pr --a-human-explicitly-approved-this`, and porch wrote its final
+  record.
+- The merge is a merge commit, never squash, of the head `codev check pr` reports CLEAR. That head
+  differs from the approved one only in porch's status.yaml and this thread.
+- Nothing of mine runs from this folder or the scratch folders. The two `codev-peers-e2e` folders
+  in /tmp date from 11 December, before this work began.
