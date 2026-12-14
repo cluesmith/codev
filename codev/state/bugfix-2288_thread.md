@@ -41,3 +41,10 @@ Cause confirmed, in `packages/codev/src/commands/porch/checks.ts`. It is the one
   alignment, and the PR body counts the gap markers in the cost. Not taken: rewording `... (n earlier lines)`, which the
   #1853 tests assert and which is still true at each gap.
 - Outcome recorded on #2277.
+
+## Approved
+
+- The owner approved the `pr` gate, relayed by the architect, with the word to merge. Every check was green on 26559fcf1;
+  only porch records and this entry come after it. Porch's final record is next, then the merge.
+- For whoever takes the rest of #2277: this one looked like the others (passes alone, fails now and then) and was not a time
+  limit at all. The count in the printed marker (`23 earlier lines`) was enough to tell the two apart.
