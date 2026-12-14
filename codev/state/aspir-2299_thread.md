@@ -112,3 +112,5 @@
   cherry-picked here; it leaves this diff when #2294 merges.
 - **The command line phase passed on its third run**, after those two test fixes. Main merged again before the next phase's checks (#2302,
   #2307, #2308: no conflict). #2302 changes the afx skill as this branch does, so the skill hashes were generated again after the merge.
+- **Main merged a third time** (#2305, one temp folder per test run), before the Attention view phase's checks: no conflict. This branch adds no
+  test config, and its tests make their folders through `tmpdir()`, so nothing here had to change for it.
