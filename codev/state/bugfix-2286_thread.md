@@ -53,3 +53,9 @@ choice: the sign-in screen with a line under it still reads as an unread screen 
 choice dialog's, and naming it lets Tower restart the agent). Its words are safe now either way.
 
 Dashboard browser suite: green on 7af14dd27; only tests and this log changed after it.
+
+## Merge
+
+The human approved the `pr` gate on a82fbf872, relayed by the architect. After that head only porch's
+records and this log change; no code does. Next: porch's final record, `codev check pr` CLEAR on the
+head it names, then a merge commit. This is the last entry.
