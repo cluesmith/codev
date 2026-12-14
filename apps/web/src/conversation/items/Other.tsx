@@ -132,6 +132,8 @@ export function HiddenRunView({ row }: { row: HiddenRunRow }) {
   return (
     <Frame id={row.id} kind={row.kind} timestamp={null} look="quiet" label={text}>
       <button type="button" className="cv-hidden-run" title="Show them here" onClick={() => openRun(row.itemIds)}>
+        {/* A folded line's closed triangle, so on a phone, where there is no hover, it reads as something that opens. */}
+        <span className="cv-chevron" aria-hidden="true">▸</span>
         {text}
       </button>
     </Frame>

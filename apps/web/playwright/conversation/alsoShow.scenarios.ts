@@ -25,7 +25,7 @@ import {
   toolUse,
   user,
 } from '../../__tests__/conversation/fixtures.js';
-import { ALSO_SHOW, alsoShowBox, control, expectNoSidewaysScroll, firstVisit, hiddenRuns, rows, rowsOf, toggleOf } from './checks.js';
+import { ALSO_SHOW, alsoShowBox, control, expectNoSidewaysScroll, firstVisit, hiddenRuns, rows, rowsOf, runWords, toggleOf } from './checks.js';
 import { DESKTOP, PHONE, type ConversationDriver, type Scenario } from './driver.js';
 
 /** A tool call and its result. */
@@ -75,7 +75,9 @@ const HIDDEN_KINDS = ['tool', 'subagent', 'thought', 'message', 'sent-message', 
 /** The rows as words, in order. */
 async function rowWords(page: Page): Promise<string[]> {
   return rows(page).evaluateAll(elements => elements.map(element => (element.getAttribute('data-kind') === 'hidden'
-    ? element.textContent ?? ''
+    // The line's words, without the closed triangle before them.
+    ? [...(element.querySelector('.cv-hidden-run')?.childNodes ?? [])]
+      .filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent ?? '').join('').trim()
     : element.getAttribute('data-kind') ?? '')));
 }
 
@@ -158,7 +160,7 @@ const eachBox: Scenario = {
     await (await alsoShowBox(page, 'Thinking')).check();
     await (await control(page, 'Expand all')).click();
     for (const toggle of await toggleOf(rowsOf(page, 'thought')).all()) await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    await expect(hiddenRuns(page)).toHaveText(['1 step hidden', '3 steps hidden', '7 steps hidden']);
+    await expect.poll(() => runWords(hiddenRuns(page))).toEqual(['1 step hidden', '3 steps hidden', '7 steps hidden']);
     await (await control(page, 'Default')).click();
 
     // Remembered on this device.
@@ -195,7 +197,7 @@ const openInPlace: Scenario = {
     await expect(toggleOf(rowsOf(page, 'tool').first())).toBeFocused();
     await expect(toggleOf(rowsOf(page, 'tool').first())).toBeInViewport();
     // The other runs stay hidden, and no box was ticked.
-    await expect(hiddenRuns(page)).toHaveText(['1 step hidden', '1 step hidden', '4 steps hidden']);
+    await expect.poll(() => runWords(hiddenRuns(page))).toEqual(['1 step hidden', '1 step hidden', '4 steps hidden']);
     for (const name of ALSO_SHOW) await expect(await alsoShowBox(page, name)).not.toBeChecked();
 
     await driver.reload();
@@ -252,7 +254,7 @@ const earlierAllHidden: Scenario = {
 
     // The latest window: its 20 oldest items are calls, one line at the top; the newest answer at the bottom.
     await expect(answer(39)).toBeInViewport();
-    await expect(hiddenRuns(page).first()).toHaveText('20 steps hidden');
+    await expect.poll(() => runWords(hiddenRuns(page).first())).toEqual(['20 steps hidden']);
     await expect(rowsOf(page, 'prompt').first()).toHaveText(/Question 0/);
 
     // Two pages back are calls only: each joins the line at the top, the list never empty, and the
@@ -261,7 +263,7 @@ const earlierAllHidden: Scenario = {
       await scrollTo(page, 'top');
       const anchor = await rowsOf(page, 'prompt').first().boundingBox();
       await earlier.click();
-      await expect(hiddenRuns(page).first()).toHaveText(count);
+      await expect.poll(() => runWords(hiddenRuns(page).first())).toEqual([count]);
       await expect.poll(async () => Math.round((await rowsOf(page, 'prompt').first().boundingBox())?.y ?? -1)).toBe(Math.round(anchor!.y));
       await expect(rowsOf(page, 'text')).toHaveCount(40);
     }
@@ -279,7 +281,7 @@ const earlierAllHidden: Scenario = {
     // At the bottom, the reader stays there as hidden work arrives.
     await scrollTo(page, 'bottom');
     await driver.append(call('late-1', 'Bash', { command: 'late 1' }, 'ok'));
-    await expect(hiddenRuns(page).last()).toHaveText('1 step hidden');
+    await expect.poll(() => runWords(hiddenRuns(page).last())).toEqual(['1 step hidden']);
     expect(await page.locator('.cv-scroll').evaluate(element => element.scrollHeight - element.scrollTop - element.clientHeight)).toBeLessThanOrEqual(8);
     await expect(newBelow).toHaveCount(0);
     // Scrolled up, the agent's next words arrive below: "New below" as before, and the reader not moved.

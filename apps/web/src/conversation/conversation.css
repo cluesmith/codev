@@ -864,6 +864,8 @@
 
 /* "N steps hidden": quiet, like a time line, and a button that shows the run in place. */
 .cv-hidden-run {
+  /* The closed triangle sits in the item's left gutter, as on a folded line, so the words stay put. */
+  margin-left: -22px;
   padding: 0;
   border: 0;
   background: none;
@@ -874,8 +876,10 @@
   cursor: pointer;
 }
 
-.cv-hidden-run:hover {
-  text-decoration: underline;
+.cv-hidden-run .cv-chevron {
+  display: inline-block;
+  width: 16px;
+  margin-right: 6px;
 }
 
 .cv-hidden-run:focus-visible {

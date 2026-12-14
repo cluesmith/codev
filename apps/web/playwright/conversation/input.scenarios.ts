@@ -26,7 +26,7 @@ import type { ConversationEntry } from '@cluesmith/codev-types';
 import { assistant, prompt, queue, resetFixtures, system, text, toolResult, toolUse, user } from '../../__tests__/conversation/fixtures.js';
 import { INPUT_STORAGE_PREFIX, inputKey, type InputRecord } from '../../src/conversation/input/history.js';
 import { pagePlace } from '../../src/conversation/storage.js';
-import { firstVisit } from './checks.js';
+import { firstVisit, runWords } from './checks.js';
 import { DESKTOP, PHONE, type InputDriver, type InputScenario } from './driver.js';
 
 const BOTH = [DESKTOP, PHONE] as const;
@@ -165,7 +165,7 @@ const typingWithDefaults: InputScenario = {
     await expect(rowOf(driver, 'fix the build')).toHaveCount(1);
     await expect(rowOf(driver, 'fix the build')).toHaveAttribute('data-kind', 'prompt');
     await expect(rowOf(driver, 'fix the build')).not.toHaveAttribute('data-item-id', /^sent:/);
-    await expect(hidden).toHaveText(['1 step hidden']);
+    await expect.poll(() => runWords(hidden)).toEqual(['1 step hidden']);
     await expect(rowOf(driver, 'The build passes now.')).toBeVisible();
 
     // A command the person types is their own line: drawn when the record shows it, never hidden.
@@ -177,7 +177,7 @@ const typingWithDefaults: InputScenario = {
     ]);
     await expect(driver.view.locator('.cv-list > article[data-kind="slash"]')).toHaveCount(1);
     await expect(driver.view.locator('.cv-list > article[data-item-id^="sent:"]')).toHaveCount(0);
-    await expect(hidden).toHaveText(['1 step hidden']);
+    await expect.poll(() => runWords(hidden)).toEqual(['1 step hidden']);
 
     expect(await settledLines(driver)).toEqual(['fix the build', '/cost']);
     await expect(driver.box).toBeEditable();

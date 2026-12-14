@@ -36,6 +36,7 @@ import {
   parseColor,
   rows,
   rowsOf,
+  runWords,
   textColours,
   toggleOf,
 } from './checks.js';
@@ -99,7 +100,7 @@ const messages: Scenario = {
     const before = await rows(page).count();
     await box.uncheck();
     await expect(drawn).toHaveCount(0);
-    await expect(hiddenRuns(page)).toHaveText(['1 step hidden', '3 steps hidden', '1 step hidden']);
+    await expect.poll(() => runWords(hiddenRuns(page))).toEqual(['1 step hidden', '3 steps hidden', '1 step hidden']);
     expect(await rows(page).count()).toBe(before - MESSAGES.length + 3);
     await expect(rowsOf(page, 'text')).toHaveCount(3);
     await expect(rowsOf(page, 'prompt')).toHaveCount(1);

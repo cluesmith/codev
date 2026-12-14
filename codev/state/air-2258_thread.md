@@ -63,3 +63,8 @@ CMAP: codex REQUEST_CHANGES, claude COMMENT.
   as static text). The architect approved the look, and the issue asked for the time-marker style.
   Raised with the architect instead.
 - Codex: the CI link was a placeholder. That was the PR body at creation. Dispatched and linked since.
+
+**Phone cue (architect, 2026-12-14):** the run line now begins with the folded items' closed triangle
+(`▸`, `.cv-chevron`, muted), in the same left gutter, so the words do not move and the row is no
+taller. The hover underline is gone (no underline, as asked; folded lines have none either). Browser
+checks read the line's words without the triangle (`runWords`). Screenshots retaken.

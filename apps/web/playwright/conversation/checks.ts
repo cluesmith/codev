@@ -56,6 +56,15 @@ export function hiddenRuns(page: Page): Locator {
   return rowsOf(page, 'hidden');
 }
 
+/** The words of these "N steps hidden" lines, in order: their text without the closed triangle before it. */
+export function runWords(lines: Locator): Promise<string[]> {
+  return lines.locator('.cv-hidden-run').evaluateAll(buttons => buttons.map(button => [...button.childNodes]
+    .filter(node => node.nodeType === Node.TEXT_NODE)
+    .map(node => node.textContent ?? '')
+    .join('')
+    .trim()));
+}
+
 /** A row's closed line is drawn on one line. */
 export async function expectOneLine(row: Locator): Promise<void> {
   const summary = toggleOf(row).locator('.cv-summary');
