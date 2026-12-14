@@ -93,3 +93,19 @@ Where the code differs from the plan, or settles what the plan left open:
   reader to name the agent's harness. A shell has none; the item says where to read the messages.
 - **A test that moves a recorded screen must resize first.** The recordings have different sizes, and one
   drawn at the wrong size reads as no input box.
+
+## Phase 2: the records in the reads
+
+The machine's decisions read, a workspace's decisions document (all four answers that carry one) and its
+overview now say what is stuck. The document's `version` covers it, so a page that polls learns of an
+item that came or went. Each is optional: absent means an older Tower, or a read for another Tower,
+and an empty list means nothing is stuck.
+
+- **The records travel beside the thread reader**, not in it. A reader answers from the database at once;
+  the stuck read asks for the workspace's terminals and is awaited.
+- **The read for another Tower carries none**, as it carries no requests. They are laid over the page's
+  own read after that one is made.
+- **Cost, with 40 terminals in four workspaces and something stuck in every way:** one query of the
+  message store, no process, and about 10 ms for the whole read (median of 60, three times).
+- `afx attention lint` now reports an id beginning `stuck.`, as it does `request.`.
+- Tests run through Tower's own request handler, not the functions behind it.

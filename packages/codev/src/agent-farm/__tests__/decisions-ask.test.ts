@@ -103,7 +103,7 @@ type Handler = typeof handleDecisionsAsk | typeof handleDecisionsAnswer;
 
 async function post(handler: Handler, body: unknown) {
   const r = makeRes();
-  await handler(makeReq(body), r.res, workspace, log, ports());
+  await handler(makeReq(body), r.res, workspace, log, ports(), async () => []);
   return { status: r.status(), body: r.json() };
 }
 
@@ -115,7 +115,7 @@ const answer = (body: Record<string, unknown> = {}) =>
 
 async function get() {
   const r = makeRes();
-  await handleDecisionsGet(r.res, workspace, ports());
+  await handleDecisionsGet(r.res, workspace, ports(), async () => []);
   return r.json().document as DecisionsDocument;
 }
 
@@ -171,7 +171,7 @@ describe('POST decisions/ask', () => {
       answered = r.status() === 200;
       throw new Error('terminal gone');
     });
-    await handleDecisionsAsk(makeReq({ id: 'main-1', question: 'Why?', requestId: 'p' }), r.res, workspace, log, ports());
+    await handleDecisionsAsk(makeReq({ id: 'main-1', question: 'Why?', requestId: 'p' }), r.res, workspace, log, ports(), async () => []);
     expect(answered).toBe(true);
     expect(qaOf(r.json().document)).toHaveLength(2);
     expect(log).toHaveBeenCalledWith('WARN', expect.stringContaining('terminal gone'));
@@ -269,7 +269,7 @@ describe('POST decisions/ask', () => {
     expect((await ask({ question: '漢'.repeat(MAX_THREAD_TEXT_LENGTH) })).status).toBe(200);
     const r = makeRes();
     const req = Object.assign(Readable.from([Buffer.alloc(MAX_RULE_BODY_BYTES + 1, 'x')]), { method: 'POST', headers: {}, complete: true });
-    await handleDecisionsAsk(req as unknown as http.IncomingMessage, r.res, workspace, log, ports());
+    await handleDecisionsAsk(req as unknown as http.IncomingMessage, r.res, workspace, log, ports(), async () => []);
     expect(r.status()).toBe(400);
     expect(r.json().code).toBe('invalid-request');
     expect(entryCount()).toBe(1);
@@ -357,7 +357,7 @@ describe('an item that changes', () => {
     expect(saved()).toEqual([expect.objectContaining({ to_agent: 'main', body: expect.stringContaining('> What about the fleet?') })]);
 
     const r = makeRes();
-    await handleDecisionsRule(makeReq({ id: 'main-1', word: 'accept', fingerprint: read.fingerprint }), r.res, workspace, log, async () => {}, ports());
+    await handleDecisionsRule(makeReq({ id: 'main-1', word: 'accept', fingerprint: read.fingerprint }), r.res, workspace, log, async () => {}, ports(), async () => []);
     expect(r.status()).toBe(409);
     expect(r.json()).toMatchObject({ ok: false, code: 'item-changed' });
     expect(fs.readFileSync(decisionsFile, 'utf8')).toBe(rewritten);
@@ -368,7 +368,7 @@ describe('POST decisions/rule', () => {
   it('answers with the questions, and takes the fingerprint of an item that has some', async () => {
     const { fingerprint } = (await ask()).body.document.items[0];
     const r = makeRes();
-    await handleDecisionsRule(makeReq({ id: 'main-1', word: 'accept', fingerprint }), r.res, workspace, log, async () => {}, ports());
+    await handleDecisionsRule(makeReq({ id: 'main-1', word: 'accept', fingerprint }), r.res, workspace, log, async () => {}, ports(), async () => []);
     expect(r.status()).toBe(200);
     expect(qaOf(r.json().document).map((e) => e.number)).toEqual([undefined, 1]);
     expect(r.json().document.items[0].currentRuling).toBe('accept');

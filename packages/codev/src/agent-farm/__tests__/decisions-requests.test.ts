@@ -119,7 +119,7 @@ async function sent(body: Record<string, unknown> = {}): Promise<string> {
 
 async function answer(body: Record<string, unknown>) {
   const r = makeRes();
-  await handleDecisionsAnswer(makeReq({ number: 1, answer: 'Looking now.', from: 'main', ...body }), r.res, workspace, log, ports());
+  await handleDecisionsAnswer(makeReq({ number: 1, answer: 'Looking now.', from: 'main', ...body }), r.res, workspace, log, ports(), async () => []);
   return { status: r.status(), body: r.json() };
 }
 
@@ -433,7 +433,7 @@ describe("a request's answer and thread", () => {
   it("is never asked about as an item: ask refuses a request's id", async () => {
     const id = await sent();
     const r = makeRes();
-    await handleDecisionsAsk(makeReq({ id, question: 'Why?', requestId: 'q' }), r.res, workspace, log, ports());
+    await handleDecisionsAsk(makeReq({ id, question: 'Why?', requestId: 'q' }), r.res, workspace, log, ports(), async () => []);
     expect(r.status()).toBe(400);
     expect(r.json()).toMatchObject({ code: 'invalid-request', message: `${id} is a request, not an item: a reply on it is sent from its own card, so the question was not sent.` });
     expect(entryCount()).toBe(1);
@@ -443,7 +443,7 @@ describe("a request's answer and thread", () => {
 describe('GET decisions: the document carries the open requests', () => {
   async function document(): Promise<DecisionsDocument> {
     const r = makeRes();
-    await handleDecisionsGet(r.res, workspace, ports());
+    await handleDecisionsGet(r.res, workspace, ports(), async () => []);
     expect(r.status()).toBe(200);
     return r.json().document;
   }

@@ -18,7 +18,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
-import { DECISIONS_API, type MachineDecisionsReport, type MachineDecisionsWorkspace, type MachineStatus } from '@cluesmith/codev-types';
+import { DECISIONS_API, type MachineDecisionsReport, type MachineDecisionsWorkspace, type MachineStatus, type StuckTerminal } from '@cluesmith/codev-types';
 import { DecisionsParseCache, type DecisionsFileRead } from '../servers/decisions/parse-cache.js';
 import { parseDecisions, toDecisionsDocument } from '../servers/decisions/parse.js';
 import { DEFAULT_DECISIONS_FILE } from '../servers/decisions/file.js';
@@ -29,6 +29,7 @@ import {
   machineWorkspaceDecisions,
   overviewAttention,
   unruledCount,
+  withMachineStuck,
   withMachineThreads,
   type MachineDecisionsSources,
   type MachineDecisionsWorkspaceSource,
@@ -55,11 +56,14 @@ async function watchedChildProcess(importOriginal: () => Promise<typeof import('
 vi.mock('node:child_process', (importOriginal) => watchedChildProcess(importOriginal as never));
 vi.mock('child_process', (importOriginal) => watchedChildProcess(importOriginal as never));
 
-const REPORT_FIELDS = Object.keys({ generatedAt: true, decisionsApi: true, workspaces: true } satisfies Record<keyof MachineDecisionsReport, true>).sort();
-// The plain read, which another Tower is sent, carries no requests (Spec 2269): only a page's read does.
+// The plain read, which another Tower is sent, carries no requests (Spec 2269) and no stuck terminals
+// (Spec 2294): only a page's read does.
+const REPORT_FIELDS = Object.keys({
+  generatedAt: true, decisionsApi: true, workspaces: true,
+} satisfies Record<Exclude<keyof MachineDecisionsReport, 'machineManagerStuck'>, true>).sort();
 const WORKSPACE_FIELDS = Object.keys({
   path: true, name: true, hasFile: true, filePath: true, open: true, reason: true,
-} satisfies Record<Exclude<keyof MachineDecisionsWorkspace, 'requests'>, true>).sort();
+} satisfies Record<Exclude<keyof MachineDecisionsWorkspace, 'requests' | 'stuck'>, true>).sort();
 
 const NOW = new Date('2026-12-02T12:00:00.000Z');
 
@@ -197,6 +201,30 @@ describe('Spec 2045 — the machine decisions read', () => {
     } finally {
       db.close();
     }
+  });
+
+  it("a page's read carries each workspace's stuck terminals, with a file or without, and the Machine Manager's (Spec 2294); the read another Tower is sent carries none", async () => {
+    const a = workspace('a', true, decisionsFile([item('main-1')]));
+    const none = workspace('none', true, null);
+    const record = (kind: StuckTerminal['kind'], agent: string): StuckTerminal => ({
+      id: `stuck.${kind}.${agent}`, kind, agent, cause: 'screen', since: NOW.toISOString(), why: 'Why.', action: 'Do.', heldMessages: 0, tabId: agent, terminalId: 't', harness: 'claude',
+    });
+    const plain = await readMachineDecisions(sources([a, none]));
+    const before = structuredClone(plain);
+    const asked: string[][] = [];
+    const forPage = await withMachineStuck(plain, async (paths) => {
+      asked.push(paths);
+      return { stuck: [[], [record('builder', 'spir-1')]], machineManager: record('machine-manager', 'manager') };
+    });
+    expect(asked).toEqual([[a.workspacePath, none.workspacePath]]);
+    expect(forPage.workspaces.map((w) => [w.name, w.open === null, w.stuck!.map(({ id }) => id)])).toEqual([
+      ['a', false, []], ['none', true, ['stuck.builder.spir-1']],
+    ]);
+    expect(forPage.machineManagerStuck!.id).toBe('stuck.machine-manager.manager');
+    expect(forPage.workspaces[0].open).not.toHaveProperty('stuck');
+    expect(plain).toEqual(before);
+    expect(plain).not.toHaveProperty('machineManagerStuck');
+    for (const w of plain.workspaces) expect(w).not.toHaveProperty('stuck');
   });
 
   it("one workspace that cannot be read leaves the others' answers intact, with its own reason", async () => {

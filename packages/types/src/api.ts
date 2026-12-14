@@ -2,6 +2,7 @@ import type { ServedAgentState } from './agent-state.js';
 import type { PeerCloudLimits, PeerListedSwitchState, PeerOutcome, PeerQueryWhat, PeerReadName, PeerRequestKind } from './peer-wire.js';
 import type { PeerReadResult } from './peer-reads.js';
 import type { MachineManagerState } from './machine-manager.js';
+import type { StuckTerminal } from './stuck.js';
 import type { WorkspaceCopyOf } from './workspace-copy.js';
 
 /**
@@ -557,6 +558,12 @@ export interface OverviewData {
    * not read (Issue #2156).
    */
   attention?: OverviewAttention | null;
+  /**
+   * Spec 2294: how many of the workspace's terminals are stuck, the number its Attention tab lists. It
+   * is no part of `attention.waiting`. Absent from an older Tower, and for a workspace that is not
+   * running.
+   */
+  stuck?: number;
 }
 
 /** Spec 2209: a workspace's Decisions file, as the overview counts it. */
@@ -969,6 +976,12 @@ export interface DecisionsDocument {
    * workspace's own Tower (its `version` covers them). Absent from an older Tower.
    */
   requests?: DecisionRequests;
+  /**
+   * Spec 2294: the workspace's stuck terminals, oldest first; empty when none is. Laid over the file by
+   * the workspace's own Tower, whose `version` covers them, and never written to it. Absent from an
+   * older Tower.
+   */
+  stuck?: StuckTerminal[];
 }
 
 export interface DecisionsRuleRequest {

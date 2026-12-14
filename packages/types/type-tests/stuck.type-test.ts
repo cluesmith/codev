@@ -5,7 +5,16 @@
  * canvas-command.type-test.ts for why it lives outside `src/`).
  */
 
-import { isStuckId, STUCK_ID_PREFIX, type StuckCause, type StuckTerminal } from '../src/index.js';
+import {
+  isStuckId,
+  STUCK_ID_PREFIX,
+  type DecisionsDocument,
+  type MachineDecisionsReport,
+  type MachineDecisionsWorkspace,
+  type OverviewData,
+  type StuckCause,
+  type StuckTerminal,
+} from '../src/index.js';
 
 const atDialog: StuckTerminal = {
   id: 'stuck.builder.spir-1',
@@ -36,4 +45,17 @@ const otherKind: StuckTerminal = { ...atDialog, kind: 'robot' };
 
 const ids: boolean[] = [isStuckId(atDialog.id), `${STUCK_ID_PREFIX}manager` === 'stuck.manager'];
 
-export { nothingToOpen, known, later, wordless, otherKind, ids };
+// Each read without its field, as an older Tower answers it, still type-checks: absent is not "none".
+declare const document: Omit<DecisionsDocument, 'stuck'>;
+declare const overview: Omit<OverviewData, 'stuck'>;
+declare const workspace: Omit<MachineDecisionsWorkspace, 'stuck'>;
+declare const report: Omit<MachineDecisionsReport, 'machineManagerStuck'>;
+const fromOlderTower: [DecisionsDocument, OverviewData, MachineDecisionsWorkspace, MachineDecisionsReport] = [
+  document, overview, workspace, report,
+];
+
+// A workspace's records are beside its open section, which has none of its own.
+// @ts-expect-error `open` omits `stuck`
+type InOpen = NonNullable<MachineDecisionsWorkspace['open']>['stuck'];
+
+export { nothingToOpen, known, later, wordless, otherKind, ids, fromOlderTower, type InOpen };

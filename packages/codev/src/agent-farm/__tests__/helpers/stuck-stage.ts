@@ -146,12 +146,13 @@ export class StuckStage {
   readonly manager: TerminalManager;
   readonly logs: string[] = [];
   readonly prStates = new Map<string, HeldForgeFacts['prStates']>();
-  private readonly workspaces: Array<{ path: string; name: string; running: boolean }> = [];
 
   constructor() {
     fakes.dir = this.dir;
     fakes.liveness.clear();
     fakes.prepared.length = 0;
+    fakes.workspaces.length = 0;
+    fakes.terminalsRead.length = 0;
     vi.useFakeTimers({ toFake: ['Date', 'setInterval'], now: START });
     this.manager = new TerminalManager({ workspaceRoot: this.dir, diskLogEnabled: false });
     fakes.manager = this.manager;
@@ -160,7 +161,7 @@ export class StuckStage {
 
   close(): void {
     stopMailboxDrainer();
-    for (const { path: root } of this.workspaces) {
+    for (const { workspacePath: root } of fakes.workspaces) {
       getWorkspaceTerminals().delete(root);
       for (const held of agentStateStore.agents()) if (held.workspacePath === root) agentStateStore.drop(root, held.agentId);
     }
@@ -181,7 +182,7 @@ export class StuckStage {
   workspace(name: string, running = true): string {
     const root = path.join(this.dir, name);
     fs.mkdirSync(root, { recursive: true });
-    this.workspaces.push({ path: root, name, running });
+    fakes.workspaces.push({ workspacePath: root, workspaceName: name, running });
     getWorkspaceTerminals().set(root, { architects: new Map(), builders: new Map(), shells: new Map(), fileTabs: new Map() });
     return root;
   }
@@ -296,7 +297,7 @@ export class StuckStage {
 
   sources(): StuckSources {
     return {
-      workspaces: async () => this.workspaces.map((w) => ({ workspacePath: w.path, workspaceName: w.name, running: w.running })),
+      workspaces: async () => fakes.workspaces,
       terminals: async (root) => this.entry(root),
       sessions: () => this.manager,
       prStates: (root) => this.prStates.get(root) ?? new Map(),

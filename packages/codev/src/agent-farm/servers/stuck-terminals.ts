@@ -173,7 +173,10 @@ function isFinished(row: OverviewBuilder, served: ServedAgentState | null, lastD
   });
 }
 
-/** The stuck terminals of one workspace, oldest first, from its rehydrated terminals entry. */
+/**
+ * The stuck terminals of one workspace, oldest first, from its rehydrated terminals entry. Several
+ * workspaces are read by {@link stuckInWorkspaces}, which queries the message store once for all.
+ */
 export function stuckInWorkspace(
   sources: Pick<StuckSources, 'sessions' | 'prStates' | 'now'>,
   workspaceRoot: string,
@@ -182,22 +185,27 @@ export function stuckInWorkspace(
   return startStuckRead(sources).inWorkspace(workspaceRoot, entry);
 }
 
+/** The stuck terminals of each of these workspaces, in their order, and the Machine Manager's record. */
+export async function stuckInWorkspaces(
+  sources: Omit<StuckSources, 'workspaces'>,
+  workspacePaths: readonly string[],
+): Promise<{ stuck: StuckTerminal[][]; machineManager: StuckTerminal | null }> {
+  const entries: Array<{ root: string; entry: WorkspaceTerminals }> = [];
+  for (const workspacePath of workspacePaths) {
+    const root = workspaceKey(workspacePath);
+    entries.push({ root, entry: await sources.terminals(root) });
+  }
+  const read = startStuckRead(sources);
+  return { stuck: entries.map(({ root, entry }) => read.inWorkspace(root, entry)), machineManager: read.machineManager() };
+}
+
 /** The stuck terminals of every running workspace, and the Machine Manager, as they are now. */
 export async function stuckTerminals(sources: StuckSources): Promise<StuckTerminals> {
   const running = (await sources.workspaces()).filter((workspace) => workspace.running);
-  const entries: Array<{ source: StuckWorkspaceSource; root: string; entry: WorkspaceTerminals }> = [];
-  for (const source of running) {
-    const root = workspaceKey(source.workspacePath);
-    entries.push({ source, root, entry: await sources.terminals(root) });
-  }
-  const read = startStuckRead(sources);
+  const { stuck, machineManager } = await stuckInWorkspaces(sources, running.map((workspace) => workspace.workspacePath));
   return {
-    workspaces: entries.map(({ source, root, entry }) => ({
-      path: source.workspacePath,
-      name: source.workspaceName,
-      stuck: read.inWorkspace(root, entry),
-    })),
-    machineManager: read.machineManager(),
+    workspaces: running.map((source, i) => ({ path: source.workspacePath, name: source.workspaceName, stuck: stuck[i] })),
+    machineManager,
   };
 }
 

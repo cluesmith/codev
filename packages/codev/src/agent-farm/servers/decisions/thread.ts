@@ -12,11 +12,14 @@
 // Spec 2269: the owner's requests to a workspace's `main` architect are threads of the same table under
 // a Tower-made id beginning `request.`. The owner's words are their questions, sent the same way, and
 // the architect answers them with the same command. They need no decisions file.
+//
+// Spec 2294: the workspace's stuck terminals are laid over the file the same way ({@link withStuck}).
+// They are judged as each document is answered, and nothing keeps them.
 
 import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { heldForAgentWords } from '@cluesmith/codev-sdk/hold-verdict';
-import { isRequestId, type DecisionItem, type DecisionQaEntry, type DecisionRequests, type DecisionsDocument, type DecisionThread } from '@cluesmith/codev-types';
+import { isRequestId, type DecisionItem, type DecisionQaEntry, type DecisionRequests, type DecisionsDocument, type DecisionThread, type StuckTerminal } from '@cluesmith/codev-types';
 import { isRequestDone, readRequests, readThreads, waitsOnOwner } from '../../db/attention-thread.js';
 import { getById as getMessage, reportedDetail, reportedReason } from '../../db/mailbox.js';
 import type { DbAttentionThread } from '../../db/types.js';
@@ -208,4 +211,17 @@ export function withThreads(document: DecisionsDocument, reader: ThreadReader): 
   const threaded = withItemThreads(document, reader);
   const requests = recordedRequests(reader);
   return { ...threaded, requests, version: versionOf([threaded.version, requests]) };
+}
+
+/** Spec 2294: the workspace's stuck terminals as they are now, oldest first. */
+export type StuckReader = () => Promise<StuckTerminal[]>;
+
+/** A document with the workspace's stuck terminals, which its `version` covers: a poll sees one come and go. */
+export function withStuck(document: DecisionsDocument, stuck: StuckTerminal[]): DecisionsDocument {
+  return { ...document, stuck, version: versionOf([document.version, stuck]) };
+}
+
+/** A workspace's document as its page reads it: {@link withThreads}, and its stuck terminals now. */
+export async function documentForPage(document: DecisionsDocument, reader: ThreadReader, stuck: StuckReader): Promise<DecisionsDocument> {
+  return withStuck(withThreads(document, reader), await stuck());
 }

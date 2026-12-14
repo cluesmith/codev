@@ -15,7 +15,8 @@
 // on the file, re-reads it, splices, and replaces it atomically; success returns the
 // document re-parsed from the bytes just written, then tells the hub architect (#1828).
 // Asking and answering only read the file: what they record is in Tower's database (thread.ts),
-// and every document answered carries it. Requests (Spec 2269) never read the file at all: answering
+// and every document answered carries it, and the workspace's stuck terminals as they are then (Spec
+// 2294). Requests (Spec 2269) never read the file at all: answering
 // or showing a request, and the three requests routes, work with no decisions file.
 // The image route is the one that takes a path, so it fails closed (see handleDecisionsImage).
 // None of them reads anything of a workspace that is not running (Issue #2156): Tower answers
@@ -59,6 +60,7 @@ import { rulingNotice, type RulingNotifier } from './notice.js';
 import { parseDecisions, toDecisionsDocument } from './parse.js';
 import { spliceRuling, type RulingRequest } from './splice.js';
 import {
+  documentForPage,
   isEmptyText,
   MAX_THREAD_TEXT_LENGTH,
   nobodyToAsk,
@@ -69,7 +71,7 @@ import {
   requestDoneNotice,
   requestMessage,
   requestThread,
-  withThreads,
+  type StuckReader,
   type ThreadPorts,
   type ThreadReader,
 } from './thread.js';
@@ -248,11 +250,16 @@ function readRuling(id: string, { fingerprint, word, comment }: Record<string, u
   return { ok: true, ruling: { id, fingerprint, word, comment } };
 }
 
-/** GET …/api/decisions — the configured file, parsed, with the questions and answers on its items. */
-export async function handleDecisionsGet(res: http.ServerResponse, workspacePath: string, threads: ThreadReader): Promise<void> {
+/** GET …/api/decisions — the configured file, parsed, with the questions and answers on its items and the stuck terminals. */
+export async function handleDecisionsGet(
+  res: http.ServerResponse,
+  workspacePath: string,
+  threads: ThreadReader,
+  stuck: StuckReader,
+): Promise<void> {
   const read = await readDocument(workspacePath);
   if (!read.ok) return sendRefusal(res, read);
-  send(res, 200, { ok: true, document: withThreads(read.document, threads) });
+  send(res, 200, { ok: true, document: await documentForPage(read.document, threads, stuck) });
 }
 
 function isImagePath(file: string): boolean {
@@ -346,6 +353,7 @@ export async function handleDecisionsRule(
   log: DecisionsLog,
   notify: RulingNotifier,
   threads: ThreadReader,
+  stuck: StuckReader,
 ): Promise<void> {
   const refuse = refuser(req, res, log, 'ruling');
 
@@ -377,7 +385,7 @@ export async function handleDecisionsRule(
   if (!outcome.ok) return refuse(outcome, ruling.id);
 
   log('INFO', `Attention ruling written for ${ruling.id} into ${displayPath}`);
-  send(res, 200, { ok: true, document: withThreads(toDecisionsDocument(parseDecisions(outcome.text), displayPath), threads) });
+  send(res, 200, { ok: true, document: await documentForPage(toDecisionsDocument(parseDecisions(outcome.text), displayPath), threads, stuck) });
 
   try {
     await notify(rulingNotice(ruling));
@@ -450,6 +458,7 @@ export async function handleDecisionsAsk(
   workspacePath: string,
   log: DecisionsLog,
   threads: ThreadPorts,
+  stuck: StuckReader,
 ): Promise<void> {
   const refuse = refuser(req, res, log, 'question');
   const lost = 'the question was not sent';
@@ -466,7 +475,7 @@ export async function handleDecisionsAsk(
   if (!read.ok) return refuse(read, id);
 
   const press = { workspacePath: threads.workspacePath, itemId: id, text, requestId };
-  const respond = (): void => send(res, 200, { ok: true, document: withThreads(read.document, threads) });
+  const respond = async (): Promise<void> => send(res, 200, { ok: true, document: await documentForPage(read.document, threads, stuck) });
   const reused = (): void => refuse(refusal('invalid-request', `This request id was already used for another question, so ${lost}.`), id);
   // A repeated press is answered first: the item may have closed since the press it repeats.
   const before = askedBefore(threads.db, press);
@@ -487,7 +496,7 @@ export async function handleDecisionsAsk(
   const result = recordQuestion(threads.db, { ...press, to }, (number, messageId) => threads.saveMessage(to, messageOf(number), messageId));
   if (!result.recorded) return result.before === 'same' ? respond() : reused();
   log('INFO', `Attention question ${id} #${result.number} recorded for ${to}`);
-  respond();
+  await respond();
 
   try {
     await threads.deliverMessage(to, result.messageId);
@@ -503,6 +512,7 @@ export async function handleDecisionsAnswer(
   workspacePath: string,
   log: DecisionsLog,
   threads: ThreadReader,
+  stuck: StuckReader,
 ): Promise<void> {
   const refuse = refuser(req, res, log, 'answer');
   const lost = 'the answer was not recorded';
@@ -524,7 +534,7 @@ export async function handleDecisionsAnswer(
   const outcome = recordAnswer(threads.db, { workspacePath: threads.workspacePath, itemId: id, number, from, text: answer });
   if (outcome === 'question-unknown') return refuse(refusal('question-unknown', `Item ${id} has no question #${number}, so ${lost}.`), id);
   log('INFO', `Attention answer to ${id} #${number} from ${from} ${outcome === 'already' ? 'was already recorded' : 'recorded'}`);
-  send(res, 200, { ok: true, document: withThreads(read.document, threads) });
+  send(res, 200, { ok: true, document: await documentForPage(read.document, threads, stuck) });
 }
 
 /**

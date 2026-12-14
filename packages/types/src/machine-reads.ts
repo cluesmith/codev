@@ -20,6 +20,7 @@
 import type { ArchitectNotStarted, DecisionRequests, DecisionsDocument, PlanPhase } from './api.js';
 import type { ServedAgentState } from './agent-state.js';
 import type { MachineHarnessName } from './machine-status.js';
+import type { StuckTerminal } from './stuck.js';
 
 // ---------------------------------------------------------------------------
 // GET /api/machine/agents
@@ -136,6 +137,11 @@ export interface MachineDecisionsReport {
   decisionsApi?: number;
   /** Each running workspace. */
   workspaces: MachineDecisionsWorkspace[];
+  /**
+   * Spec 2294: the Machine Manager's record while it is stuck, else null. Laid over this Tower's own
+   * read for its page; absent from another Tower's read and from an older Tower.
+   */
+  machineManagerStuck?: StuckTerminal | null;
 }
 
 /**
@@ -143,7 +149,7 @@ export interface MachineDecisionsReport {
  * ones included, so a held draft can be worded as the tab words it. The `## Ruled` history is left
  * out: the Machine view never shows it, and it is the bulk of a long-lived file.
  */
-export type MachineDecisionsOpen = Omit<DecisionsDocument, 'ruledMarkdown' | 'requests'>;
+export type MachineDecisionsOpen = Omit<DecisionsDocument, 'ruledMarkdown' | 'requests' | 'stuck'>;
 
 export interface MachineDecisionsWorkspace {
   path: string;
@@ -170,6 +176,12 @@ export interface MachineDecisionsWorkspace {
    * from another Tower's read and from an older Tower.
    */
   requests?: DecisionRequests;
+  /**
+   * Spec 2294: the workspace's stuck terminals, oldest first, whether or not it has a Decisions file
+   * (its `open` does not repeat them). Laid over this Tower's own read for its page; absent from
+   * another Tower's read and from an older Tower.
+   */
+  stuck?: StuckTerminal[];
 }
 
 // ---------------------------------------------------------------------------
