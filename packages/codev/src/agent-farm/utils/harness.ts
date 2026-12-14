@@ -131,6 +131,11 @@ export interface HarnessProvider {
     /** Args to RESUME an existing session by id (caller skips role injection). */
     resumeArgs(sessionId: string): string[];
     /**
+     * Optional (Issue #2275): args to resume session `fromId`'s conversation as a copy under the new id
+     * `newId`, leaving `fromId` to whatever process holds it. Without it a held session is never resumed.
+     */
+    forkResumeArgs?(fromId: string, newId: string): string[];
+    /**
      * Optional: script-fragment forms of newSessionArgs/resumeArgs for bash
      * script generation (the builder launch loop — Issue #1233), mirroring the
      * dual-form convention of buildRoleInjection/buildScriptRoleInjection and
@@ -311,6 +316,9 @@ export const CLAUDE_HARNESS: HarnessProvider = {
   session: {
     newSessionArgs: (sessionId) => ['--session-id', sessionId],
     resumeArgs: (sessionId) => ['--resume', sessionId],
+    // Issue #2275: the form Claude Code's own background daemon starts a moved conversation with; the new
+    // record's derived-from names `fromId`, and `fromId`'s holder is not disturbed (tried on Claude Code).
+    forkResumeArgs: (fromId, newId) => ['--resume', fromId, '--fork-session', '--session-id', newId],
     // Issue #1233: script-fragment forms for the builder crash-resume loop.
     // `idExpr` arrives pre-quoted (a shell variable reference, not a literal).
     newSessionScriptFragment: (idExpr) => `--session-id ${idExpr}`,

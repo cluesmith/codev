@@ -1029,6 +1029,45 @@ describe('tower-instances', () => {
       },
     ), resumeLaunchTimeoutMs());
 
+    it('Issue #2275: main row whose conversation went on in a derived session → resumes it there and says so', withSetup(
+      null,
+      async (tmpDir, _fakeHome, _uuid) => {
+        const storedId = 'aaaaaaaa-2275-4000-8000-000000000001';
+        const movedId = 'bbbbbbbb-2275-4000-8000-000000000002';
+        const resolvedTmpDir = fs.realpathSync(tmpDir);
+        const mockGet = vi.fn().mockReturnValue({
+          workspace_path: resolvedTmpDir, id: 'main', pid: 0, port: 0,
+          cmd: 'claude', started_at: 'x', terminal_id: null, session_id: storedId,
+        });
+        mockDbPrepare.mockReturnValue({ run: mockDbRun, all: mockDbAll, get: mockGet });
+        try {
+          for (const cwd of [tmpDir, resolvedTmpDir]) {
+            writePersonalClaudeSession(_fakeHome, cwd, storedId);
+            const dir = path.join(_fakeHome, '.claude', 'projects', encodeClaudeProjectDir(cwd));
+            const moved = path.join(dir, `${movedId}.jsonl`);
+            fs.writeFileSync(moved, `${JSON.stringify({ type: 'derived-from', v: 1, sessionId: movedId, sessions: [{ type: 'claude_code_session', id: storedId, via: 'fork' }] })}\n`);
+            const later = new Date(Date.now() + 60_000);
+            fs.utimesSync(moved, later, later);
+          }
+
+          const { deps, createSession } = makeCapturingDeps();
+          initInstances(deps);
+
+          const result = await launchInstance(tmpDir);
+          expect(result.success).toBe(true);
+          const callArgs = (createSession.mock.calls[0][0] as { args: string[] }).args;
+          // No process holds the moved session here: it is resumed as it is.
+          expect(callArgs).toEqual(expect.arrayContaining(['--resume', movedId]));
+          expect(callArgs).not.toContain(storedId);
+          expect(result.launchNotices).toEqual(expect.arrayContaining([
+            expect.stringContaining(`moved on from session aaaaaaaa… to session bbbbbbbb…`),
+          ]));
+        } finally {
+          mockDbPrepare.mockReturnValue({ run: mockDbRun, all: mockDbAll });
+        }
+      },
+    ), resumeLaunchTimeoutMs());
+
   });
 
   // =========================================================================

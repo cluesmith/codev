@@ -29,6 +29,7 @@ import {
   getWorkspaceName,
   isTempDirectory,
   resolveArchitectLaunch,
+  resolveArchitectChain,
   siblingRegistrationIsLive,
   buildArchitectCrashLoopFallback,
   buildArchitectCrashRelaunch,
@@ -845,7 +846,12 @@ export async function launchInstance(workspacePath: string, opts: { mainLaunch?:
             log: _deps.log,
           }));
         }
-        const { args: cmdArgs, env: harnessEnv, sessionId: mainSessionId, resumed, fallback } = resolveArchitectLaunch({
+        // Issue #2275: a conversation that went on in a derived session (moved to Claude Code's
+        // background daemon) is resumed where it went on, in this architect's own process.
+        const mainChain = storedSessionId
+          ? await resolveArchitectChain(workspacePath, DEFAULT_ARCHITECT_NAME, storedSessionId, { log: _deps.log })
+          : undefined;
+        const { args: cmdArgs, env: harnessEnv, sessionId: mainSessionId, resumed, fallback, notice: chainNotice } = resolveArchitectLaunch({
           workspacePath,
           name: DEFAULT_ARCHITECT_NAME,
           baseArgs: cmdParts.slice(1),
@@ -853,7 +859,9 @@ export async function launchInstance(workspacePath: string, opts: { mainLaunch?:
           hasLiveHolder: () => foreignMainHolder,
           log: _deps.log,
           launch: mainLaunch.spec,
+          ...(mainChain ? { chain: mainChain } : {}),
         });
+        if (chainNotice) launchNotices.push(chainNotice);
         if (resumed && mainSessionId) {
           _deps.log('INFO', `Resuming architect '${DEFAULT_ARCHITECT_NAME}' session ${mainSessionId.slice(0, 8)}… in ${workspacePath}`);
         }
@@ -1576,6 +1584,8 @@ export async function addArchitect(
   // (Spec 2178: the launch above already resolved its harness, so this guards the same.)
   let resolved;
   try {
+    // Issue #2275: as for 'main' in launchInstance.
+    const chain = storedSessionId ? await resolveArchitectChain(workspacePath, name, storedSessionId, { log: _deps.log }) : undefined;
     resolved = resolveArchitectLaunch({
       workspacePath,
       name,
@@ -1584,6 +1594,7 @@ export async function addArchitect(
       hasLiveHolder: () => foreignHolder,
       log: _deps.log,
       launch: launch.spec,
+      ...(chain ? { chain } : {}),
     });
   } catch (err) {
     if (err instanceof RetiredHarnessError) return { success: false, error: err.message };
@@ -1785,8 +1796,10 @@ export async function addArchitect(
     { kind: 'architect', scope: resolvedPath, name },
     `architect '${name}'`,
   );
-  const launchNotice = launch.notice ?? launch.freshConversation;
-  if (launchNotice) _deps.log('INFO', launchNotice);
+  const recordNotice = launch.notice ?? launch.freshConversation;
+  if (recordNotice) _deps.log('INFO', recordNotice);
+  // Issue #2275: what the launch did with a conversation that had moved on (logged where it was decided).
+  const launchNotice = [recordNotice, resolved.notice].filter(Boolean).join(' ');
   return {
     success: true,
     name,
