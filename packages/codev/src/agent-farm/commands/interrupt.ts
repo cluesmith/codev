@@ -19,6 +19,7 @@
  * commands (issue #1478).
  */
 
+import { OPEN_PANEL_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
 import type { InterruptOptions } from '../types.js';
 import { logger, fatal } from '../utils/logger.js';
 import { TowerClient } from '../lib/tower-client.js';
@@ -78,7 +79,13 @@ export async function interrupt(options: InterruptOptions): Promise<void> {
     }
 
     logger.success(`Interrupt (ESC) sent to ${result.resolvedTo ?? target}`);
-    if (!options.noEnter) {
+    if (options.noEnter) return;
+    if (result.enterSent === false) {
+      logger.warn(
+        `No Enter followed the ESC: after it, Tower saw no input box on ${result.resolvedTo ?? target}'s screen, or someone ` +
+        `typed there, so an Enter could have acted on something else. Look at its terminal before pressing any key there: ${OPEN_PANEL_REMEDY}.`,
+      );
+    } else {
       logger.info('Enter followed the ESC — any messages queued during the turn should now process.');
     }
   } catch (error) {

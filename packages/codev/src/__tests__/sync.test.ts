@@ -6,8 +6,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import { getCacheDir } from '../commands/sync.js';
-import { setFrameworkCacheDir, getFrameworkCacheDir, resolveCodevFile } from '../lib/skeleton.js';
+import { getCacheDir, getFrameworkCacheDir, resolveCodevFile } from '../lib/skeleton.js';
 
 describe('sync module', () => {
   describe('getCacheDir', () => {
@@ -37,83 +36,83 @@ describe('sync module', () => {
 });
 
 describe('framework cache in resolution chain', () => {
+  const SOURCE = 'acme/framework';
   let tmpDir: string;
+  let workspace: string;
+  let cacheDir: string;
+  const saved: Record<string, string | undefined> = {};
+
+  function writeFile(file: string, content: string): void {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content);
+  }
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codev-sync-test-'));
-    // Reset cache dir
-    setFrameworkCacheDir(null);
+    // os.homedir() reads HOME on POSIX and USERPROFILE on Windows; point both at a temp home.
+    for (const name of ['HOME', 'USERPROFILE']) {
+      saved[name] = process.env[name];
+      process.env[name] = path.join(tmpDir, 'home');
+    }
+    workspace = path.join(tmpDir, 'workspace');
+    writeFile(path.join(workspace, '.codev', 'config.json'), JSON.stringify({ framework: { source: SOURCE } }));
+    cacheDir = getCacheDir(SOURCE);
+    writeFile(path.join(cacheDir, 'roles', 'test.md'), 'cache content');
   });
 
   afterEach(() => {
-    setFrameworkCacheDir(null);
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('resolveCodevFile checks cache tier when set', () => {
-    // Create a file only in the cache
-    const cacheDir = path.join(tmpDir, 'cache');
-    fs.mkdirSync(path.join(cacheDir, 'roles'), { recursive: true });
-    fs.writeFileSync(path.join(cacheDir, 'roles', 'team-role.md'), 'team role content');
-
-    setFrameworkCacheDir(cacheDir);
-
-    // Create workspace with codev/ but no team-role.md there
-    const workspace = path.join(tmpDir, 'workspace');
-    fs.mkdirSync(path.join(workspace, 'codev'), { recursive: true });
-
-    const result = resolveCodevFile('roles/team-role.md', workspace);
-    expect(result).toBe(path.join(cacheDir, 'roles', 'team-role.md'));
+  it('resolveCodevFile checks the cache of the source the workspace names', () => {
+    expect(resolveCodevFile('roles/test.md', workspace)).toBe(path.join(cacheDir, 'roles', 'test.md'));
   });
 
   it('local files take precedence over cache', () => {
-    const cacheDir = path.join(tmpDir, 'cache');
-    fs.mkdirSync(path.join(cacheDir, 'roles'), { recursive: true });
-    fs.writeFileSync(path.join(cacheDir, 'roles', 'test.md'), 'cache content');
-
-    setFrameworkCacheDir(cacheDir);
-
-    const workspace = path.join(tmpDir, 'workspace');
-    fs.mkdirSync(path.join(workspace, 'codev', 'roles'), { recursive: true });
-    fs.writeFileSync(path.join(workspace, 'codev', 'roles', 'test.md'), 'local content');
-
-    const result = resolveCodevFile('roles/test.md', workspace);
-    expect(result).toBe(path.join(workspace, 'codev', 'roles', 'test.md'));
+    const local = path.join(workspace, 'codev', 'roles', 'test.md');
+    writeFile(local, 'local content');
+    expect(resolveCodevFile('roles/test.md', workspace)).toBe(local);
   });
 
   it('.codev/ overrides take precedence over cache', () => {
-    const cacheDir = path.join(tmpDir, 'cache');
-    fs.mkdirSync(path.join(cacheDir, 'roles'), { recursive: true });
-    fs.writeFileSync(path.join(cacheDir, 'roles', 'test.md'), 'cache content');
-
-    setFrameworkCacheDir(cacheDir);
-
-    const workspace = path.join(tmpDir, 'workspace');
-    fs.mkdirSync(path.join(workspace, '.codev', 'roles'), { recursive: true });
-    fs.writeFileSync(path.join(workspace, '.codev', 'roles', 'test.md'), 'override content');
-
-    const result = resolveCodevFile('roles/test.md', workspace);
-    expect(result).toBe(path.join(workspace, '.codev', 'roles', 'test.md'));
+    const override = path.join(workspace, '.codev', 'roles', 'test.md');
+    writeFile(override, 'override content');
+    expect(resolveCodevFile('roles/test.md', workspace)).toBe(override);
   });
 
-  it('returns null when cache not set and file not found locally', () => {
-    const workspace = path.join(tmpDir, 'workspace');
-    fs.mkdirSync(path.join(workspace, 'codev'), { recursive: true });
-
-    const result = resolveCodevFile('roles/nonexistent.md', workspace);
-    // May return skeleton file or null depending on whether skeleton exists
-    // The important thing is no crash
-    expect(result === null || typeof result === 'string').toBe(true);
+  it('returns null when neither the workspace nor its cache has the file', () => {
+    expect(resolveCodevFile('roles/nonexistent.md', workspace)).toBeNull();
   });
 
-  it('getFrameworkCacheDir returns null by default', () => {
-    setFrameworkCacheDir(null);
-    expect(getFrameworkCacheDir()).toBeNull();
+  it('finds no cache for a workspace that names no source, names "local", or names one never synced', () => {
+    const projectFile = path.join(workspace, '.codev', 'config.json');
+    for (const config of [{}, { framework: { source: 'local' } }, { framework: { source: 'acme/never-synced' } }]) {
+      writeFile(projectFile, JSON.stringify(config));
+      expect(getFrameworkCacheDir(workspace)).toBeNull();
+    }
   });
 
-  it('getFrameworkCacheDir returns the set value', () => {
-    setFrameworkCacheDir('/some/cache/dir');
-    expect(getFrameworkCacheDir()).toBe('/some/cache/dir');
-    setFrameworkCacheDir(null); // cleanup
+  it('reads the source from every file codev sync reads it from, the later file winning', () => {
+    const globalFile = path.join(tmpDir, 'home', '.codev', 'config.json');
+    const projectFile = path.join(workspace, '.codev', 'config.json');
+    const localFile = path.join(workspace, '.codev', 'config.local.json');
+    fs.mkdirSync(getCacheDir(SOURCE, 'v1'), { recursive: true });
+
+    writeFile(projectFile, '{}');
+    writeFile(globalFile, JSON.stringify({ framework: { source: SOURCE } }));
+    expect(getFrameworkCacheDir(workspace)).toBe(cacheDir);
+
+    writeFile(localFile, JSON.stringify({ framework: { ref: 'v1' } }));
+    expect(getFrameworkCacheDir(workspace)).toBe(getCacheDir(SOURCE, 'v1'));
+
+    writeFile(projectFile, JSON.stringify({ framework: { source: 'local' } }));
+    expect(getFrameworkCacheDir(workspace)).toBeNull();
+
+    writeFile(projectFile, JSON.stringify({ framework: null }));
+    expect(getFrameworkCacheDir(workspace)).toBeNull();
   });
 });

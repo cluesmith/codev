@@ -46,8 +46,11 @@ export type StandInCommand =
   | { op: 'reply'; id: string; text: string }
   /** The turn ends on screen: no status line, the idle footer. */
   | { op: 'end' }
-  /** A dialog in place of the box: an ask's (`permission`), or the account dialog only a person answers (C2). */
-  | { op: 'dialog'; kind: 'permission' | 'account' }
+  /**
+   * A dialog in place of the box: an ask's (`permission`), the account dialog only a person answers (C2),
+   * or a panel a command opened, the command echoed above it (`panel`, Issue #2290).
+   */
+  | { op: 'dialog'; kind: 'permission' | 'account' | 'panel' }
   | { op: 'close-dialog' }
   /** Every frame left unfinished (the cursor hidden) for `ms`, then a whole one (detail 8). */
   | { op: 'unsettled'; ms: number }
@@ -66,7 +69,7 @@ export interface Taken {
 export interface KeySeen {
   key: 'escape' | 'enter' | 'ctrl-c' | 'ctrl-u' | 'backspace';
   at: number;
-  on: 'idle' | 'turn' | 'permission' | 'account';
+  on: 'idle' | 'turn' | 'permission' | 'account' | 'panel';
 }
 
 /** What the stand-in holds, written after every change. */
@@ -75,7 +78,7 @@ export interface StandInState {
   done: number;
   box: string;
   turn: { prompt: string; output: boolean; queued: string[] } | null;
-  dialog: 'permission' | 'account' | null;
+  dialog: 'permission' | 'account' | 'panel' | null;
   taken: Taken[];
   keys: KeySeen[];
   /** Every paste, as received between its brackets. */
@@ -101,6 +104,22 @@ const ACCOUNT_DIALOG = (cols: number): string[] => [
   '',
   ' enter to confirm · esc to exit',
 ];
+
+/** As 2.1.346's `/config`: its echo, a rule, the tabs, a search field that has the cursor, the footer. */
+const PANEL = (cols: number): string[] => [
+  '❯ /invented-panel',
+  '',
+  '─'.repeat(cols),
+  '  Settings  Status   Config   Usage   Stats',
+  '',
+  '  ⌕ Search settings…',
+  '',
+  '  ❯ Auto-compact        off',
+  '    Show tips           on',
+  '',
+  '  ↓ to navigate · ↑ to switch tabs · esc to go back',
+];
+const PANEL_CURSOR = { up: 5, col: 5 };
 
 const PERMISSION_DIALOG = (cols: number): string[] => [
   '─'.repeat(cols),
@@ -327,8 +346,8 @@ class StandIn {
         break;
       case 'dialog': {
         this.state.dialog = command.kind;
-        const make = command.kind === 'account' ? ACCOUNT_DIALOG : PERMISSION_DIALOG;
-        this.draw(() => this.screen.dialog(make(process.stdout.columns || 80)));
+        const make = { account: ACCOUNT_DIALOG, permission: PERMISSION_DIALOG, panel: PANEL }[command.kind];
+        this.draw(() => this.screen.dialog(make(process.stdout.columns || 80), command.kind === 'panel' ? PANEL_CURSOR : undefined));
         break;
       }
       case 'close-dialog':
