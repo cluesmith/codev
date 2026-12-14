@@ -8,29 +8,31 @@ plan_phases:
     status: complete
   - id: temporary_width
     title: A terminal made wide for a moment and put back
-    status: in_progress
+    status: complete
   - id: answer_and_record
     title: 'One answer: checks, keys, outcome, record'
-    status: pending
+    status: in_progress
   - id: check_and_say
     title: The 10-second check, its rules, and what is said
     status: pending
   - id: trial_and_docs
     title: The whole path on a trial Tower, and the documentation
     status: pending
-current_plan_phase: temporary_width
+current_plan_phase: answer_and_record
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T20:21:15.677Z'
-updated_at: '2026-12-14T22:10:45.480Z'
+updated_at: '2026-12-14T22:10:47.947Z'
 context_refreshes:
   - boundary: plan-phase:temporary_width
     offered_at: '2026-12-14T21:49:27.097Z'
     acknowledged_at: '2026-12-14T22:10:45.374Z'
+  - boundary: plan-phase:answer_and_record
+    offered_at: '2026-12-14T22:10:47.824Z'
