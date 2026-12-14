@@ -54,20 +54,29 @@ export function derivedFromIds(head: string): string[] {
   return ids;
 }
 
-/** The sessions record `path` says it was derived from, read from its first bytes; none when unreadable. */
+/** Whether a read failed because the file is not there (gone since it was listed). */
+function vanished(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException).code;
+  return code === 'ENOENT' || code === 'ENOTDIR';
+}
+
+/**
+ * The sessions record `path` says it was derived from, read from its first bytes; none when the record
+ * is gone. Throws when it exists but cannot be read: an unreadable record's lineage is not known, and
+ * taking it for none could hide a fork or another agent's chain.
+ */
 export function derivedFromRecord(path: string): string[] {
   let fd: number;
   try {
     fd = openSync(path, 'r');
-  } catch {
-    return [];
+  } catch (err) {
+    if (vanished(err)) return [];
+    throw err;
   }
   try {
     const buffer = Buffer.alloc(DERIVED_FROM_HEAD_BYTES);
     const read = readSync(fd, buffer, 0, buffer.length, 0);
     return derivedFromIds(buffer.subarray(0, read).toString('utf8'));
-  } catch {
-    return [];
   } finally {
     closeSync(fd);
   }
@@ -76,9 +85,9 @@ export function derivedFromRecord(path: string): string[] {
 export interface LineageDeps {
   /** The names in a folder; none when the folder does not exist. Throws when it cannot be read. */
   readDir(dir: string): string[];
-  /** A record's size and last write. Throws when it cannot be read. */
+  /** A record's size and last write. Throws when it cannot be read; ENOENT when it is gone. */
   stat(path: string): { size: number; mtimeMs: number };
-  /** The sessions a record says it was derived from. */
+  /** The sessions a record says it was derived from; none when it is gone. Throws when it cannot be read. */
   derivedFrom(path: string): string[];
 }
 
@@ -94,8 +103,7 @@ function defaultReadDir(dir: string): string[] {
   try {
     return readdirSync(dir);
   } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT' || code === 'ENOTDIR') return [];
+    if (vanished(err)) return [];
     throw err;
   }
 }
@@ -115,8 +123,9 @@ export class SessionLineage {
 
   /**
    * The end of the chain from `start` through the records in `dirs` (absolute project folders, the
-   * first holding a session wins). Throws when a folder or a record cannot be read: the caller keeps
-   * `start` then, since a chain read in part could stop anywhere.
+   * first holding a session wins). A record gone since its folder was listed is left out. Throws when a
+   * folder or a record cannot be read: the caller keeps `start` then, since a chain read in part could
+   * stop anywhere.
    */
   follow(dirs: readonly string[], start: string, exclude: ReadonlySet<string> = new Set()): LineageEnd {
     const records = new Map<string, { path: string; size: number; mtimeMs: number }>();
@@ -125,8 +134,14 @@ export class SessionLineage {
         const id = SESSION_FILE.exec(name)?.[1];
         if (id === undefined || records.has(id)) continue;
         const path = join(dir, name);
-        const { size, mtimeMs } = this.deps.stat(path);
-        records.set(id, { path, size, mtimeMs });
+        let stats: { size: number; mtimeMs: number };
+        try {
+          stats = this.deps.stat(path);
+        } catch (err) {
+          if (vanished(err)) continue;
+          throw err;
+        }
+        records.set(id, { path, size: stats.size, mtimeMs: stats.mtimeMs });
       }
     }
     // A record's own id in its lines (a compaction kept in the same record) names no parent.

@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeClaudeProjectDir } from '../../../utils/claude-session-discovery.js';
 import { SessionLineage } from '../../../utils/session-lineage.js';
 import type { ConversationAgentInfo } from '../agents.js';
-import { followAgentSession } from '../session-record.js';
+import { followAgentSession, rememberFollow } from '../session-record.js';
 
 const A = 'aaaaaaaa-0000-4000-8000-000000000001';
 const B = 'bbbbbbbb-0000-4000-8000-000000000002';
@@ -95,5 +95,23 @@ describe('followAgentSession', () => {
     const onFork = vi.fn();
     expect(followAgentSession(new SessionLineage(), home, agent('architect'), A, () => [], onFork)).toBe(A);
     expect(onFork).toHaveBeenCalledWith(A, 2);
+  });
+});
+
+describe('rememberFollow', () => {
+  it('walks again only after the memo lapses, or for another session or agent', () => {
+    let clock = 0;
+    const follow = vi.fn((_agent: ConversationAgentInfo, sessionId: string) => `${sessionId}-end`);
+    const remembered = rememberFollow(follow, 2_000, () => clock);
+    expect(remembered(agent('architect'), A)).toBe(`${A}-end`);
+    clock = 1_999;
+    expect(remembered(agent('architect'), A)).toBe(`${A}-end`);
+    expect(follow).toHaveBeenCalledTimes(1);
+    expect(remembered(agent('architect'), B)).toBe(`${B}-end`);
+    expect(remembered(agent('builder', 'spir-9'), B)).toBe(`${B}-end`);
+    expect(follow).toHaveBeenCalledTimes(3);
+    clock = 4_500;
+    remembered(agent('architect'), B);
+    expect(follow).toHaveBeenCalledTimes(4);
   });
 });

@@ -32,7 +32,7 @@ import { conversationViewSetting } from './setting.js';
 import { LiveCards, liveExtractionOn } from './live/tracker.js';
 import { MachineManagerAgentLookup } from './machine-agent.js';
 import { SessionFollow } from './session-follow.js';
-import { followAgentSession } from './session-record.js';
+import { followAgentSession, rememberFollow } from './session-record.js';
 import { ConversationStreams, type ConversationDeps, type ConversationLog } from './stream.js';
 
 /**
@@ -206,7 +206,7 @@ function towerDeps(log: ConversationLog): ConversationDeps {
       counters: conversationCounters,
       log,
       live: startConversationLive(log),
-      follow: (agent, sessionId) => followAgentSession(
+      follow: rememberFollow((agent, sessionId) => followAgentSession(
         lineage, home, agent, sessionId,
         () => getArchitects(agent.stateKey.workspacePath)
           .filter(row => row.name !== agent.id && row.sessionId)
@@ -218,7 +218,7 @@ function towerDeps(log: ConversationLog): ConversationDeps {
           forksLogged.add(key);
           log('INFO', `conversation: ${agent.kind} '${agent.id}': its conversation continued in ${children} records from session ${at.slice(0, 8)}…; the view shows that session and follows none of them`);
         },
-      ),
+      )),
     };
   }
   return deps;

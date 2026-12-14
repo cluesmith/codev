@@ -3,7 +3,7 @@
  * scratch project folder, with each record's last write set by hand, since file times narrow the walk.
  */
 
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -149,6 +149,45 @@ describe('SessionLineage.follow', () => {
   it('throws when a folder cannot be read, so the caller keeps the start', () => {
     const lineage = new SessionLineage({ readDir: () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); } });
     expect(() => lineage.follow([dir], A)).toThrow('denied');
+  });
+
+  it('throws when a record that could be a child cannot be read, rather than take its lineage for none', () => {
+    record(A, 1);
+    record(B, 2, [A]);
+    record(C, 3, [A]);
+    const lineage = new SessionLineage({
+      derivedFrom: file => {
+        if (file.endsWith(`${C}.jsonl`)) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+        return derivedFromRecord(file);
+      },
+    });
+    // Skipping C would follow B and hide the fork.
+    expect(() => lineage.follow([dir], A)).toThrow('denied');
+  });
+
+  const posixNonRoot = process.platform === 'win32' || process.getuid?.() === 0 ? it.skip : it;
+  posixNonRoot('derivedFromRecord throws on a record it may not read, and gives none for one that is gone', () => {
+    const file = record(B, 2, [A]);
+    chmodSync(file, 0o000);
+    try {
+      expect(() => derivedFromRecord(file)).toThrow();
+    } finally {
+      chmodSync(file, 0o644);
+    }
+    expect(derivedFromRecord(path.join(dir, `${E}.jsonl`))).toEqual([]);
+  });
+
+  it('leaves out a record gone between the folder\'s listing and its stat', () => {
+    record(A, 1);
+    record(B, 2, [A]);
+    record(C, 3, [B]);
+    const lineage = new SessionLineage({
+      stat: file => {
+        if (file.endsWith(`${C}.jsonl`)) throw Object.assign(new Error('gone'), { code: 'ENOENT' });
+        return statSync(file);
+      },
+    });
+    expect(lineage.follow([dir], A)).toEqual({ end: B });
   });
 
   it('reads a folder that does not exist as empty', () => {

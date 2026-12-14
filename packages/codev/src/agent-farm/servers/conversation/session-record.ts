@@ -50,6 +50,28 @@ export function followAgentSession(
   }
 }
 
+/** How long a view's followed session is remembered: the stream checks every second. */
+export const FOLLOW_MEMO_MS = 2_000;
+
+/**
+ * Issue #2275: `follow`, remembered per agent and session for `ttlMs`, so a view's every session check
+ * and page read does not list and stat the project folders again. A moved conversation is seen at
+ * most `ttlMs` later.
+ */
+export function rememberFollow(follow: FollowSession, ttlMs: number = FOLLOW_MEMO_MS, now: () => number = Date.now): FollowSession {
+  const memo = new Map<string, { sessionId: string; end: string; at: number }>();
+  return (agent, sessionId) => {
+    const key = `${agent.kind}\0${agent.stateKey.workspacePath}\0${agent.stateKey.agentId}`;
+    const at = now();
+    const known = memo.get(key);
+    if (known !== undefined && known.sessionId === sessionId && at - known.at < ttlMs) return known.end;
+    const end = follow(agent, sessionId);
+    if (memo.size >= 1_000) memo.clear();
+    memo.set(key, { sessionId, end, at });
+    return end;
+  };
+}
+
 /**
  * The agent's current session id: the served one, else the launch one, followed by `follow` when
  * given; null when Tower knows neither. Throws when the launch session is needed and cannot be read.
