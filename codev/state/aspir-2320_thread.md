@@ -76,3 +76,18 @@ Phases 3 to 5 were written ahead in a scratch copy while the checks ran: one che
 about 16 ms with no dialog and 43 ms with all of them at it, and the trial on a throwaway Tower with a
 stand-in program passes. Each rule that keeps a key out of the dialog was broken on purpose once, and a
 test failed each time. Committed phase by phase, each through porch's check.
+
+**Phase 5, the trial Tower and the docs.** The trial-Tower test (`spec-2320-account-dialog.e2e.test.ts`, five
+cases) runs a stand-in that draws the recorded dialog under a command named `claude`; it passed whole, and
+porch's check passed whole. The docs are in both trees' command reference and in arch.md's dialogs
+paragraph. Main was merged again after it (#2318); that merge carries the same fix of the cloud-identity
+test that was cherry-picked here, so that cherry-pick is now a no-op. The clean-stop one is not on main yet.
+
+**Screenshots** (`codev/reviews/2320-tower-answers-claude-code-s-th/`), from a throwaway Tower whose Machine
+Manager is the stand-in, on Tower's page at 390×844: the dialog with its last choice wrapped at 53 columns;
+the same terminal while Tower has it at 168 columns, drawn wrapped in the narrow window, the mark moving;
+and after, the input box back at 53 columns with the notice. The program received Down, Down, Down, Enter
+and nothing else. Two things a headless browser needs for these: WebGL off (its canvas screenshots blank),
+and a device scale of 1. A script that starts a test Tower outside vitest must also point
+`CODEV_AGENT_FARM_DIR` at a scratch folder before codev-core loads, as the suites' setup does; otherwise the
+helper copies the machine's own local key into the test Tower's folder.
