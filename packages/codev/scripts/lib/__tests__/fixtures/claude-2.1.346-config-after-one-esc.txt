@@ -1,0 +1,33 @@
+❯ /config
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Settings  Status   Config   Usage   Stats
+
+  ⌕ Search settings…
+
+  ❯ Auto-compact                                    off
+    Continue automatically at usage limit           on
+    Switch models when a message is flagged         Not asked yet ›
+    Show tips                                       on
+    Reduce motion                                   off
+    Thinking mode                                   on
+    Thinking can't be turned off for Haiku 5.5
+    Prompt suggestions                              on
+    Session recap                                   on
+    Rewind code (checkpoints)                       on
+    Dynamic workflows                               on
+    Ultracode keyword trigger                       on
+    Dynamic workflow size                           medium (default)
+    Verbose output                                  off
+    Terminal progress bar                           on
+    Show turn duration                              on
+    Precompute compaction                           on
+    Time format                                     auto ›
+    Default permission mode                         Auto (default)
+    Worktree base ref                               fresh
+    Use auto mode during plan                       on
+    Respect .gitignore in file picker               on
+    ↓ 24 more
+
+  ↑/↓ to navigate · space to toggle · / to search · esc to close
+

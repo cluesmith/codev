@@ -2,7 +2,8 @@
  * Issue #2060, Spec 2093: the Overview tab's model, from the same reads the Decisions and
  * Workspaces tabs draw. Pure: no React, no DOM.
  *
- * - **Decisions**: "Decisions · N waiting", the list's first five items one line each, in its order
+ * - **Decisions**: "Attention · N waiting", with "· N responding" beside it while a request is being
+ *   answered (Issue #2295); the list's first five items one line each, in its order
  *   (by kind, then oldest first; Spec 2209), each with its kind, and "and N more". Spec 2269: after the
  *   items, the requests waiting on the owner, oldest first, counted with them; a request still with
  *   its architect is not listed here.
@@ -13,14 +14,15 @@
  *   (`compareWorkspaces`); then "Not in a workspace" when any tokens or time belong to none; then
  *   "All", the sum of the rows above. Under it, a note naming the tokens' sources and as of when, and
  *   what the time is and misses.
- * - **The tab labels**: the open decisions' count, and the tree's "N asking" chip for the whole machine.
+ * - **The tab labels**: the open decisions' count and the "N responding" chip (Issue #2295), and the tree's "N asking" chip for the whole machine.
  * - **A failed read** says so in its own block, in the words its tab uses (`readProblemText`), so a
  *   read that failed never looks like an empty list.
  */
 
 import type { DecisionKind, MachineTokenSource, MachineUsageReport, MachineUsageRow, TimeReporting } from '@cluesmith/codev-types';
+import { attentionCounts, respondingText } from '@cluesmith/codev-workspace-views';
 import type { MachineDecisionsList } from './decisionsList.js';
-import { decisionRef, decisionsWaiting } from './decisionsList.js';
+import { decisionRef, listCounts } from './decisionsList.js';
 import { capitalized, MACHINE_NOUN } from './machineNoun.js';
 import { compareWorkspaces } from './machineOrder.js';
 import { ABSENT_READ_REASON, readProblem, readProblemText } from './machineReads.js';
@@ -54,7 +56,7 @@ export interface OverviewDecisionLine {
 }
 
 export interface OverviewDecisions {
-  /** "Decisions · 3 waiting"; "Decisions" before the first answer. */
+  /** "Attention · 3 waiting", "Attention · 3 waiting · 1 responding"; "Attention" with neither, and before the first answer. */
   heading: string;
   lines: OverviewDecisionLine[];
   /** "and 4 more"; null when every open item is listed. */
@@ -103,6 +105,8 @@ export interface OverviewWorkspaceRow {
   key: string | null;
   name: string;
   decisionsChip: string | null;
+  /** "1 responding" (Issue #2295); null with no request being answered. */
+  respondingChip: string | null;
   askingChip: string | null;
   /** Its agents, for a running workspace; null otherwise. */
   counts: OverviewAgentCounts | null;
@@ -373,7 +377,7 @@ export function overviewDecisions(list: MachineDecisionsList | null, problem: Re
   ];
   const shown = lines.slice(0, OVERVIEW_DECISIONS_MAX);
   return {
-    heading: list === null ? 'Attention' : `Attention · ${decisionsWaiting(list)} waiting`,
+    heading: ['Attention', list && attentionCounts(listCounts(list))].filter(Boolean).join(' · '),
     lines: shown,
     more: lines.length > shown.length ? `and ${lines.length - shown.length} more` : null,
     empty: list !== null && lines.length === 0,
@@ -438,6 +442,7 @@ export function overviewWorkspaceTable(tree: MachineTree | null, time: OverviewT
       key: ws.key,
       name: ws.name,
       decisionsChip: ws.decisionsChip,
+      respondingChip: ws.respondingChip,
       askingChip: ws.askingChip,
       counts,
       agents: agentsCellText(counts),
@@ -460,6 +465,7 @@ export function overviewWorkspaceTable(tree: MachineTree | null, time: OverviewT
       name: node?.name ?? lastSegment(path),
       // Issue #2156: nothing of a stopped workspace is read, so it never carries a decisions count.
       decisionsChip: null,
+      respondingChip: null,
       askingChip: null,
       counts: null,
       agents: 'stopped',
@@ -470,7 +476,7 @@ export function overviewWorkspaceTable(tree: MachineTree | null, time: OverviewT
   stopped.sort(compareWorkspaces);
 
   const none: OverviewWorkspaceRow[] = usagePaths.has(null)
-    ? [{ kind: 'none', path: null, key: null, name: `Not in a ${MACHINE_NOUN.one}`, decisionsChip: null, askingChip: null, counts: null, agents: '', tokens: tokensOf(null), time: timeFigure(time, null) }]
+    ? [{ kind: 'none', path: null, key: null, name: `Not in a ${MACHINE_NOUN.one}`, decisionsChip: null, respondingChip: null, askingChip: null, counts: null, agents: '', tokens: tokensOf(null), time: timeFigure(time, null) }]
     : [];
   return [...running, ...stopped, ...none];
 }
@@ -535,12 +541,17 @@ export function overviewWorkspaces(
 export interface MachineTabCounts {
   /** "3": what waits on the owner (Spec 2209), the Overview's and the list's number. */
   decisions: string | null;
+  /** "1 responding", beside it (Issue #2295): the requests an architect is still answering. */
+  responding: string | null;
   /** "2 asking". */
   workspaces: string | null;
 }
 
-/** `waiting`: what waits on the owner across the running workspaces (0 before a read). */
-export function machineTabCounts(waiting: number, tree: MachineTree | null): MachineTabCounts {
+/**
+ * `waiting`: what waits on the owner across the running workspaces (0 before a read); `responding`: the
+ * requests their architects are still answering.
+ */
+export function machineTabCounts(waiting: number, responding: number, tree: MachineTree | null): MachineTabCounts {
   const asking = (tree?.running ?? []).reduce((sum, ws) => sum + ws.asking, 0);
-  return { decisions: waiting > 0 ? String(waiting) : null, workspaces: askingChip(asking) };
+  return { decisions: waiting > 0 ? String(waiting) : null, responding: respondingText(responding), workspaces: askingChip(asking) };
 }

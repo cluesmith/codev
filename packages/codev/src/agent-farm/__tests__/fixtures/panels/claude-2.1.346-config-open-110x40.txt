@@ -1,0 +1,39 @@
+[2C     • ~/.claude/agents/     (all projects)
+
+[2C   Docs: [4mhttps://code.claude.com/docs/en/sub-agents
+
+[38;5;246;48;5;237;24m❯[39m [38;5;231m/hooks[39m [0m
+[38;5;246m  ⎿  [0mHooks[1Cdialog[1Cdismissed
+
+[38;5;246;48;5;237m❯ [38;5;231m/config[39m                                                                                                     
+[0m
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[2C[1mSettings[0m  Status  [7;1m Config [0m  Usage   Stats
+
+[2C[38;5;153m⌕[1C[38;5;246mSearch settings…
+
+[2C❯[1C[0mAuto-compact[36Coff
+[4CContinue[1Cautomatically[1Cat[1Cusage[1Climit[11Con
+[4CSwitch[1Cmodels[1Cwhen[1Ca[1Cmessage[1Cis[1Cflagged[9CNot[1Casked[1Cyet[38;5;246m ›
+[4C[0mShow[1Ctips[39Con
+[4CReduce[1Cmotion[35Coff
+[4CThinking[1Cmode[35C[38;5;246mon
+[4CThinking can't be turned off for Haiku 5.5
+[4C[0mPrompt[1Csuggestions[30Con
+[4CSession[1Crecap[35Con
+[4CRewind[1Ccode[1C(checkpoints)[23Con
+[4CDynamic[1Cworkflows[31Con
+[4CUltracode[1Ckeyword[1Ctrigger[23Con
+[4CDynamic[1Cworkflow[1Csize[27Cmedium[1C(default)
+[4CVerbose[1Coutput[34Coff
+[4CTerminal[1Cprogress[1Cbar[27Con
+[4CShow[1Cturn[1Cduration[30Con
+[4CPrecompute[1Ccompaction[27Con
+[4CTime[1Cformat[37Cauto[38;5;246m ›
+[4C[0mDefault[1Cpermission[1Cmode[25CAuto[1C(default)
+[4CWorktree[1Cbase[1Cref[31Cfresh
+[4CUse[1Cauto[1Cmode[1Cduring[1Cplan[23Con
+[4CRespect[1C.gitignore[1Cin[1Cfile[1Cpicker[15Con
+[4C[38;5;246m↓ 24 more
+
+[2C↓ to navigate · ↑ to switch tabs · esc to go back[26A[47D[0m[?2004h[?1004h

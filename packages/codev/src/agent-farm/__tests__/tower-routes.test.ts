@@ -2868,14 +2868,14 @@ describe('tower-routes', () => {
           '### main-4 · No word line here', '',
           '## Ruled', '',
         ].join('\n'));
-        expect((await overviewOf(ws)).attention).toEqual({ hasFile: true, waiting: 3 });
+        expect((await overviewOf(ws)).attention).toEqual({ hasFile: true, waiting: 3, responding: 0 });
       });
 
       it('no file: hasFile false and 0 waiting', async () => {
         expect((await overviewOf(attentionWorkspace('no-file', null))).attention).toEqual({ hasFile: false, waiting: 0 });
       });
 
-      it("adds the workspace's requests that wait on the owner, where it has a file (Spec 2269)", async () => {
+      it("adds the workspace's requests that wait on the owner, where it has a file (Spec 2269), and counts those main is answering apart (Issue #2295)", async () => {
         const withFile = attentionWorkspace('requests-with-file', '# Decisions\n\n## Open\n\n### main-1 · Ship it?\n\n**Your word:** `yes` / `no`\n');
         const noFile = attentionWorkspace('requests-no-file', null);
         // Stored under the key Tower stores them under: on Windows the temp dir may be an 8.3 short name.
@@ -2888,7 +2888,7 @@ describe('tower-routes', () => {
             }
           }
         }
-        expect((await overviewOf(withFile)).attention).toEqual({ hasFile: true, waiting: 2 });
+        expect((await overviewOf(withFile)).attention).toEqual({ hasFile: true, waiting: 2, responding: 1 });
         expect((await overviewOf(noFile)).attention).toEqual({ hasFile: false, waiting: 0 });
       });
 
@@ -3474,7 +3474,7 @@ describe('tower-routes', () => {
       const mockWrite = vi.fn();
       mockGetTerminalManager.mockReturnValue({
         // isUserIdle() === false is what forces deferral on the normal send path.
-        getSession: () => ({ write: mockWrite, pid: 1234, writable: true, isUserIdle: () => false, composing: false }),
+        getSession: () => ({ write: mockWrite, pid: 1234, writable: true, isUserIdle: () => false, composing: false, command: 'claude', gateScreen: null }),
         listSessions: () => [],
       });
       const req = makeReq('POST', '/api/send');
@@ -3543,7 +3543,7 @@ describe('tower-routes', () => {
         agent: 'builder-aspir-1273',
       });
       mockGetTerminalManager.mockReturnValue({
-        getSession: () => ({ write: vi.fn(), pid: 1234, writable: true, isUserIdle: () => true, composing: false }),
+        getSession: () => ({ write: vi.fn(), pid: 1234, writable: true, isUserIdle: () => true, composing: false, command: 'claude', gateScreen: null }),
         listSessions: () => [],
       });
       const req = makeReq('POST', '/api/send');
@@ -3743,6 +3743,83 @@ describe('tower-routes', () => {
         expect(parsed.error).toBe('DIALOG_SHOWING');
         expect(mockWrite).not.toHaveBeenCalled();
         expect(rows().length).toBe(before);
+      });
+    });
+
+    // Issue #2290: the Enter after the ESC goes only onto an input box seen after it.
+    describe('the Enter after an ESC (Issue #2290)', () => {
+      async function interrupted(screen: string, cols: number, rows: number, options: Record<string, unknown> = {}, command = 'claude', onEsc?: (write: (data: string) => boolean, written: string[]) => void) {
+        const gateScreen = new SessionScreen(cols, rows);
+        gateScreen.feed(fs.readFileSync(path.join(import.meta.dirname, 'fixtures', screen), 'utf8'));
+        await gateScreen.read();
+        const written: string[] = [];
+        const session = {
+          id: 'term-2290', pid: 1234, status: 'running' as const, writable: true, isUserIdle: () => true, composing: false,
+          command, launchArgs: [] as string[], cwd: '/tmp/ws', gateScreen, lastDataAt: 0, lastInputAt: 0, inputSeq: 0,
+          write(data: string) {
+            written.push(data);
+            session.lastInputAt = Date.now();
+            session.inputSeq += data.length;
+            if (data === '\x1b') onEsc?.(session.write, written);
+            return true;
+          },
+        };
+        mockParseJsonBody.mockResolvedValue({ to: '2290', message: '\x1b', workspace: '/tmp/ws', options: { escape: true, ...options } });
+        mockResolveTarget.mockReturnValue({ terminalId: 'term-2290', workspacePath: '/tmp/ws', agent: 'builder-bugfix-2290' });
+        mockGetTerminalManager.mockReturnValue({ getSession: () => session, listSessions: () => [] });
+        const { res, statusCode, body } = makeRes();
+        await handleRequest(makeReq('POST', '/api/send'), res, makeCtx());
+        expect(statusCode()).toBe(200);
+        return { written, parsed: JSON.parse(body()) };
+      }
+
+      const PANEL = 'panels/claude-2.1.346-config-after-one-esc-110x40.txt';
+
+      it('on the input box: the ESC, the Enter, and the answer says it went', async () => {
+        const { written, parsed } = await interrupted('gate/claude-idle.clean.txt', 110, 32);
+        expect(written).toEqual(['\x1b', '\r']);
+        expect(parsed).toMatchObject({ ok: true, enterSent: true });
+      });
+
+      it.each([['', {}], [' with --force too', { force: true }]])('on a panel the ESC left open%s: the ESC alone, and the answer says so', async (_what, options) => {
+        const { written, parsed } = await interrupted(PANEL, 110, 40, options);
+        expect(written).toEqual(['\x1b']);
+        expect(parsed).toMatchObject({ ok: true, enterSent: false });
+      });
+
+      it('a draft another writer, queued behind the ESC, puts in the box before the Enter: not sent for them', async () => {
+        const { written, parsed } = await interrupted('gate/claude-idle.clean.txt', 110, 32, {}, 'claude', write => {
+          void submitToSession('term-2290', () => { write('a draft'); return 0; });
+        });
+        expect(written).toEqual(['\x1b', 'a draft']);
+        expect(parsed).toMatchObject({ ok: true, enterSent: false });
+      });
+
+      it('a mail delivery trying at every turn: never between the ESC and its Enter', async () => {
+        let delivered: Promise<void> | undefined;
+        const { written } = await interrupted('gate/claude-idle.clean.txt', 110, 32, {}, 'claude', (_write, writes) => {
+          delivered = (async () => {
+            // Every step the route takes is a chance for it: no timer in between, then one at a time.
+            for (let i = 0; i < 2_000; i += 1) {
+              if (await trySubmitToSession('term-2290', () => { writes.push('mail'); return 0; })) return;
+              if (i > 100) await new Promise(resolve => setTimeout(resolve, 5));
+            }
+          })();
+        });
+        await delivered;
+        expect(written).toEqual(['\x1b', '\r', 'mail']);
+      });
+
+      it('an app Tower has no profile for: the ESC alone', async () => {
+        const { written, parsed } = await interrupted('gate/claude-idle.clean.txt', 110, 32, {}, 'opencode');
+        expect(written).toEqual(['\x1b']);
+        expect(parsed.enterSent).toBe(false);
+      });
+
+      it('--no-enter: the ESC alone, and nothing is said of an Enter', async () => {
+        const { written, parsed } = await interrupted('gate/claude-idle.clean.txt', 110, 32, { noEnter: true });
+        expect(written).toEqual(['\x1b']);
+        expect(parsed).not.toHaveProperty('enterSent');
       });
     });
 

@@ -141,7 +141,7 @@ describe('Tower stop/start reconnection (Spec 0122)', () => {
 
   it('reconnects shellper sessions after Tower restart', async () => {
     // ---- Setup ----
-    socketDir = mkdtempSync(join(socketTempRoot(), 'codev-sock-reconnect-'));
+    socketDir = mkdtempSync(join(socketTempRoot(), 'codev-sock-rec-'));
     workspacePath = createTestWorkspace();
     const encoded = encodeWorkspacePath(workspacePath);
 

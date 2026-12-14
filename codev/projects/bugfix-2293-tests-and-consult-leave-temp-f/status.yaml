@@ -1,0 +1,24 @@
+id: bugfix-2293
+title: tests-and-consult-leave-temp-f
+protocol: bugfix
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-14T16:56:42.056Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2305
+    approved_at: '2026-12-14T19:21:46.555Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-14T13:53:13.801Z'
+updated_at: '2026-12-14T19:21:50.473Z'
+pr_history:
+  - phase: pr
+    pr_number: 2305
+    branch: builder/bugfix-2293
+    created_at: '2026-12-14T16:07:51.889Z'
+pr_ready_for_human: false

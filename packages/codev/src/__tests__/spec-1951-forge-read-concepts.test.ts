@@ -142,7 +142,7 @@ describe.skipIf(!posixWithJq)('Spec 1951 — github scripts honour the contracts
   it('pr-view asks gh for the new fields and passes them through', async () => {
     const pr = {
       title: 't', body: 'b', state: 'OPEN', url: 'u', author: { login: 'x' }, baseRefName: 'main',
-      headRefName: 'builder/spir-1', additions: 1, deletions: 2, headRefOid: SHA, isDraft: false,
+      headRefName: 'builder/spir-1', additions: 1, deletions: 2, changedFiles: 1, headRefOid: SHA, isDraft: false,
       mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', mergeCommit: null, mergedAt: null,
       reviewDecision: 'REVIEW_REQUIRED',
     };
@@ -151,7 +151,7 @@ describe.skipIf(!posixWithJq)('Spec 1951 — github scripts honour the contracts
     expect(result.error).toBeNull();
     expect(result.data as PrViewResult).toEqual(pr);
     const call = fs.readFileSync(path.join(tmp, 'gh-calls'), 'utf-8').trim();
-    for (const field of ['headRefOid', 'isDraft', 'mergeable', 'mergeStateStatus', 'mergeCommit', 'mergedAt', 'reviewDecision']) {
+    for (const field of ['changedFiles', 'headRefOid', 'isDraft', 'mergeable', 'mergeStateStatus', 'mergeCommit', 'mergedAt', 'reviewDecision']) {
       expect(call).toContain(field);
     }
   });
@@ -312,7 +312,7 @@ describe.skipIf(!posixWithJq)('Spec 1951 — gitlab and gitea pr-view carry the 
     const body = JSON.stringify({
       number: 7, title: 't', state: 'open', body: 'b', html_url: 'https://gt/pulls/7',
       user: { login: 'x' }, base: { ref: 'main' }, head: { ref: 'builder/spir-7', sha: SHA },
-      additions: 1, deletions: 2, draft: false, mergeable: true, merge_commit_sha: null, merged_at: null,
+      additions: 1, deletions: 2, changed_files: 3, draft: false, mergeable: true, merge_commit_sha: null, merged_at: null,
       ...pull,
     });
     writeStub(tmp, 'tea', `#!/bin/sh\ncat <<'JSON'\n${body}\nJSON\n`);
@@ -322,7 +322,7 @@ describe.skipIf(!posixWithJq)('Spec 1951 — gitlab and gitea pr-view carry the 
   it('gitea maps an open, mergeable pull', async () => {
     const result = await runGitea({});
     expect(result.data).toMatchObject({
-      headRefOid: SHA, isDraft: false, mergeable: 'MERGEABLE', mergeCommit: null, mergedAt: null, reviewDecision: null,
+      changedFiles: 3, headRefOid: SHA, isDraft: false, mergeable: 'MERGEABLE', mergeCommit: null, mergedAt: null, reviewDecision: null,
     });
   });
 
@@ -333,9 +333,10 @@ describe.skipIf(!posixWithJq)('Spec 1951 — gitlab and gitea pr-view carry the 
     });
   });
 
-  it('gitea omits headRefOid, isDraft and mergeable when the server does not send them', async () => {
-    const result = await runGitea({ head: { ref: 'b' }, draft: undefined, mergeable: undefined });
+  it('gitea omits changedFiles, headRefOid, isDraft and mergeable when the server does not send them', async () => {
+    const result = await runGitea({ changed_files: undefined, head: { ref: 'b' }, draft: undefined, mergeable: undefined });
     const data = result.data as Record<string, unknown>;
+    expect('changedFiles' in data).toBe(false);
     expect('headRefOid' in data).toBe(false);
     expect('isDraft' in data).toBe(false);
     expect('mergeable' in data).toBe(false);
