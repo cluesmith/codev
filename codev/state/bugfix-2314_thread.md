@@ -65,3 +65,13 @@ on late file-change reports); a sibling builder's test-only commit for it is che
 
 A command that restarts one architect is warranted, as a follow-up: the CLI's remove-then-add deletes the
 row and with it the link to the conversation.
+
+## Before the merge
+
+The owner approved the PR, relayed by the architect, on the condition that main is merged in and Windows is
+green on the final head. Main merged with no conflict; the PR's own change is line for line the same after
+it. On the merged tree the fix's tests, the lineage, launch and view tests (256) and the scratch-Tower run
+all pass. `porch approve` and the merge wait for the architect's read of this head and for its checks.
+
+For whoever works on this next: file times say when a record was written, never when someone spoke. Claude
+Code writes to records nobody speaks in any more, at a stop and at a resume.
