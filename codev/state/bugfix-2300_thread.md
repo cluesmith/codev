@@ -14,7 +14,26 @@
 - **One hold of the terminal's lock, not two.** `afx interrupt` (#2290) writes its Esc and its Enter in two holds.
   Two such holds here would let a second interrupt's Ctrl+C go straight after the first one's, and two in a row
   make an idle Claude Code exit. So the Ctrl+C, the look and the message stay one submission.
-- **A consequence of the rule as the issue words it**: an app Tower has no profile for (anything but Claude Code,
-  codex and agy) has no input box Tower can read, so it gets the Ctrl+C and the message is held `no-profile`.
-  Until now `--interrupt` was the one way to write to such an app. Told to the architect.
+- **An app Tower has no profile for** (anything but Claude Code, codex and agy) has no input box Tower can read, so
+  by the issue's words alone it would get the Ctrl+C and its message would be held. The architect ruled otherwise
+  (2026-12-14), and the fix follows it: never the Ctrl+C without the message where Tower can know beforehand, and
+  the one way to write to such an app stays, behind an explicit choice of the sender's that the refusal names.
 - The render gate and `composer.ts` are not changed: a sibling (#2310) works on those.
+
+## Fix
+
+- **Two looks, one hold of the lock** (`servers/interrupt-enter.ts`, `writeInterrupt`). Before the Ctrl+C: an input
+  box, or a permission prompt or question (which the Ctrl+C declines), else nothing at all is sent and the command
+  fails saying why. After it: an input box, in the same step as the write, else the message stays in the inbox and
+  goes on as an ordinary one, and the command says that the Ctrl+C went and why the message did not. Both looks are
+  the reading #2290 made; nothing new recognises a panel.
+- **`--force`** with `--interrupt` now means one thing: write without looking, to an app Tower has no profile for. On
+  the three with profiles it changes nothing. For `afx interrupt` and `afx refresh` it is as before.
+- **The row** is made `held` with the Ctrl+C and marked `delivered` only once all of the message is written. No
+  delivery can write it meanwhile: deliveries decline a terminal whose lock is taken.
+- **Found on the way**: an interrupt that gave up waiting for a long delivery counts as having raced it, and that
+  delivery is then sent again. An interrupt can now end up writing nothing, so it is counted in the step that writes
+  its first byte; otherwise a refused interrupt would have had a message delivered twice.
+- **A delayed `--interrupt`** leaves its Ctrl+C out where its message could not follow.
+- **What stays possible**: the Ctrl+C alone, when the screen after it has no input box within a second (a prompt still
+  up, a dialog drawn meanwhile, someone typing). Tower cannot know that beforehand; the command says so.
