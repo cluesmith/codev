@@ -246,6 +246,7 @@ import {
   startTimeLookupFor,
 } from './shellper-husk-sweep.js';
 import { fleetMemory, isTowerShellper, readMachineStatus, towerMachineStatusSources } from './machine-status.js';
+import { handleAttentionHistory } from './attention-history.js';
 import { readMachineDecisions, towerMachineDecisionsSources, towerThreadReader, towerWorkspaceAttention, withMachineThreads } from './machine-decisions.js';
 import { SharedMachineAgentsRead, machineAgentsReport, towerMachineAgentsSources } from './machine-agents.js';
 import { readMachineUsage, towerMachineUsageSources } from './machine-usage.js';
@@ -422,6 +423,9 @@ const ROUTES: Record<string, RouteEntry> = {
   // Spec 2045: every running workspace's open decisions, for the landing page's Machine view. Machine
   // scope and behind the key, like `/api/machine`.
   'GET /api/machine/decisions': (_req, res) => handleMachineDecisions(res),
+  // Spec 2303: the kept log of Attention items and requests, for `afx attention` on this machine alone:
+  // behind the key, and refused through Codev Cloud's tunnel. Not one of another Tower's reads.
+  'GET /api/machine/attention-history': (req, res, url) => handleAttentionHistory(req, res, url, getGlobalDb),
   // Spec 2045: every known workspace's architects and builders, for the Machine view's tree. Machine
   // scope and behind the key, like `/api/machine`.
   'GET /api/machine/agents': (req, res) => handleMachineAgents(req, res),

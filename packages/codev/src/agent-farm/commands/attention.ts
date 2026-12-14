@@ -1,9 +1,9 @@
 /**
  * `afx attention answer` and `afx attention show` (Spec 2209): the questions the owner asks on an
  * Attention item. An architect answers one, which puts the answer under the question on the item;
- * `show` prints an item's questions and answers, also once it has closed. Both take a request's id
- * too (Spec 2269): the owner's request to `main`, whose thread is all in Tower. `afx attention
- * requests` lists the workspace's open ones.
+ * `show` prints an item's questions and answers, and for a closed one all that Tower kept of it (Spec
+ * 2303, `attention-history.ts`). Both take a request's id too (Spec 2269): the owner's request to
+ * `main`, whose thread is all in Tower. `afx attention requests` lists the workspace's open ones.
  */
 
 import { readFileSync } from 'node:fs';
@@ -15,6 +15,7 @@ import { getTowerClient } from '../lib/tower-client.js';
 import { checkTower } from '../lib/tower-check.js';
 import { logger } from '../utils/logger.js';
 import { olderTowerError } from '../utils/older-tower.js';
+import { closedEntries, loggedItem, renderEntries } from './attention-history.js';
 import { detectSender, detectWorkspaceRoot } from './send.js';
 
 export interface AttentionAnswerOptions {
@@ -57,21 +58,35 @@ function answerText({ answer, file }: AttentionAnswerOptions): string {
  * Tower's answer to one of these commands, or an error that says what to do. `lacks` says what a
  * Tower older than the route does not do, finishing "it …".
  */
-async function fromTower<T extends { ok: true }>(
-  request: (client: ReturnType<typeof getTowerClient>) => Promise<DecisionsRouteResult<T | DecisionsRefusal>>,
+async function fromTower<V extends { ok: true } | DecisionsRefusal>(
+  request: (client: ReturnType<typeof getTowerClient>) => Promise<DecisionsRouteResult<V>>,
   lacks = 'takes no questions on Attention items',
-): Promise<T> {
+): Promise<Extract<V, { ok: true }>> {
   const client = getTowerClient();
+  await requireTower(client);
+  return accepted(answered(await request(client), lacks));
+}
+
+/** Throws, saying what to do, unless Tower is running. */
+export async function requireTower(client: ReturnType<typeof getTowerClient>): Promise<void> {
   const tower = await checkTower(client);
   if (tower.state !== 'running') throw new Error(tower.message);
-  const result = await request(client);
+}
+
+/** The body Tower answered with, a refusal included, or an error that says what to do ({@link fromTower}). */
+export function answered<T>(result: DecisionsRouteResult<T>, lacks: string): T {
   if (result.kind === 'unreachable') throw new Error(`Tower did not answer: ${result.error}.`);
   if (result.kind === 'unreadable') {
     if (result.status === 404) throw new Error(olderTowerError(lacks));
     throw new Error(`Tower answered with an error (HTTP ${result.status}).`);
   }
-  if (!result.verdict.ok) throw new Error(result.verdict.message);
   return result.verdict;
+}
+
+/** An answer that is not a refusal; a refusal's message is the error. */
+export function accepted<V extends { ok: true } | { ok: false; message: string }>(verdict: V): Extract<V, { ok: true }> {
+  if (!verdict.ok) throw new Error(verdict.message);
+  return verdict as Extract<V, { ok: true }>;
 }
 
 export async function attentionAnswer(options: AttentionAnswerOptions): Promise<void> {
@@ -131,9 +146,14 @@ function waitingNote(entry: Extract<DecisionQaEntry, { kind: 'asked' }>): string
 export function renderThread(thread: DecisionThread): string[] {
   // An item closes when it leaves `## Open`; the owner ends a request with Done.
   const ended = isRequestId(thread.id) ? 'done' : 'closed';
-  const lines = [`${thread.id} (${thread.open ? 'open' : ended})`];
-  if (thread.qa.length === 0) lines.push('', 'No questions.');
-  for (const entry of thread.qa) {
+  return [`${thread.id} (${thread.open ? 'open' : ended})`, ...renderQa(thread.qa)];
+}
+
+/** A thread's questions and answers, each after a blank line. */
+export function renderQa(qa: readonly DecisionQaEntry[]): string[] {
+  if (qa.length === 0) return ['', 'No questions.'];
+  const lines: string[] = [];
+  for (const entry of qa) {
     const which = entry.number === undefined ? '' : ` ${entry.number}`;
     lines.push('', entry.kind === 'asked'
       ? `Question${which}${entry.to === undefined ? '' : ` to ${entry.to}`}, ${entry.time}${waitingNote(entry)}:`
@@ -143,11 +163,22 @@ export function renderThread(thread: DecisionThread): string[] {
   return lines;
 }
 
-export async function attentionShow({ id }: { id: string }): Promise<void> {
-  const workspace = detectWorkspaceRoot();
-  if (workspace === null) throw new Error('This directory is in no workspace. Run it from the workspace root.');
-  const { thread } = await fromTower((client) => client.getDecisionThread(workspace, id));
-  for (const line of renderThread(thread)) console.log(line);
+export async function attentionShow({ id, workspace: named }: { id: string; workspace?: string }): Promise<void> {
+  const workspace = named === undefined ? detectWorkspaceRoot() : null;
+  if (named === undefined && workspace === null) throw new Error('This directory is in no workspace. Run it from the workspace root, or name one with --workspace.');
+  const client = getTowerClient();
+  await requireTower(client);
+  if (workspace === null) {
+    for (const line of await loggedItem(client, named!, id)) console.log(line);
+    return;
+  }
+  const verdict = answered(await client.getDecisionThread(workspace, id), 'takes no questions on Attention items');
+  // Spec 2303: what left the open list is in the log. A request's thread is whole as it is, and an item's
+  // that is open is on the page. `heading-missing`: not open, and never asked about.
+  const closed = verdict.ok ? !verdict.thread.open : verdict.code === 'heading-missing';
+  const logged = closed && !isRequestId(id) ? await closedEntries(client, workspace, id) : [];
+  const lines = logged.length > 0 ? renderEntries(logged) : renderThread(accepted(verdict).thread);
+  for (const line of lines) console.log(line);
 }
 
 type Asked = Extract<DecisionQaEntry, { kind: 'asked' }>;

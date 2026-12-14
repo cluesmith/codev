@@ -6,6 +6,7 @@
  * Tower validates every request again for itself: it never trusts the CLI's checks.
  */
 
+import type { DecisionKind } from './api.js';
 import type { SourceTower } from './workspace-copy.js';
 
 /** `POST`: write an imported workspace's rows, or record the answer to its trust offer. */
@@ -78,15 +79,70 @@ export interface WorkspaceRowCronTask {
   enabled: number;
 }
 
+/** One text an Attention item had (Spec 2303). Every time in this part is epoch ms. */
+export interface WorkspaceRowAttentionText {
+  at: number;
+  kind: DecisionKind | 'unknown';
+  title: string;
+  text: string;
+}
+
+/** One ruling an Attention item had (Spec 2303). */
+export interface WorkspaceRowAttentionRuling {
+  at: number;
+  route: 'tab' | 'file';
+  word: string | null;
+  text: string;
+  lifted_at: number | null;
+}
+
+/** One entry of the Attention log (Spec 2303), with its texts and rulings, each oldest first. */
+export interface WorkspaceRowAttentionItem {
+  item_id: string;
+  first_seen_at: number;
+  left_at: number | null;
+  closing_line: string | null;
+  texts: WorkspaceRowAttentionText[];
+  rulings: WorkspaceRowAttentionRuling[];
+}
+
+/**
+ * A question or an answer on an Attention item, or a request's (Specs 2209, 2269), in the order they
+ * were recorded. Its press and its message do not travel; import makes a question new ids.
+ */
+export interface WorkspaceRowAttentionThread {
+  item_id: string;
+  number: number;
+  kind: 'question' | 'answer';
+  agent: string;
+  text: string;
+  at: number;
+}
+
+/** A request the owner ended (Spec 2269). */
+export interface WorkspaceRowAttentionRequestDone {
+  item_id: string;
+  at: number;
+}
+
+/** The workspace's Attention history (Spec 2303). */
+export interface WorkspaceRowsAttention {
+  items: WorkspaceRowAttentionItem[];
+  thread: WorkspaceRowAttentionThread[];
+  requestsDone: WorkspaceRowAttentionRequestDone[];
+}
+
 /** The content of an archive's `rows.json`. */
 export interface WorkspaceRows {
   known_workspaces: WorkspaceRowKnown;
   architect: WorkspaceRowArchitect[];
   builders: WorkspaceRowBuilder[];
   cron_tasks: WorkspaceRowCronTask[];
+  /** Present only when the workspace has something logged. A Codev of before Spec 2303 refuses an archive with it. */
+  attention?: WorkspaceRowsAttention;
 }
 
-/** The four parts of `rows.json`, or the file as a whole. */
+/** The parts of `rows.json`, or the file as a whole. */
 export type WorkspaceRowsTable = keyof WorkspaceRows | 'rows.json';
 
 /** The rule a row broke (spec, "Row validation"). */
@@ -188,6 +244,8 @@ export interface ImportWritten {
   cronTasks: number;
   /** Held first messages queued, one per imported architect (spec C3). */
   firstMessages: number;
+  /** Spec 2303: the Attention history, when the archive carried one. */
+  attention?: { items: number; requests: number };
 }
 
 /** Which Tower answered a dry run, so import can name the Tower it is about to write to. */

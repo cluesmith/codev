@@ -16,7 +16,7 @@ vi.mock('../commands/send.js', () => ({
   detectWorkspaceRoot: () => sender.root,
 }));
 
-const client = vi.hoisted(() => ({ probeHealth: vi.fn(), answerDecision: vi.fn(), getDecisionThread: vi.fn(), getDecisionRequests: vi.fn() }));
+const client = vi.hoisted(() => ({ probeHealth: vi.fn(), answerDecision: vi.fn(), getDecisionThread: vi.fn(), getDecisionRequests: vi.fn(), getAttentionHistory: vi.fn() }));
 vi.mock('../lib/tower-client.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/tower-client.js')>()),
   getTowerClient: () => client,
@@ -34,6 +34,8 @@ beforeEach(() => {
   client.answerDecision.mockReset().mockResolvedValue({ kind: 'verdict', status: 200, verdict: { ok: true, document: { items: [] } } });
   client.getDecisionThread.mockReset();
   client.getDecisionRequests.mockReset();
+  // Spec 2303: nothing logged here; what `show` prints of a closed item is spec-2303-history-command's.
+  client.getAttentionHistory.mockReset().mockResolvedValue({ kind: 'verdict', status: 200, verdict: { ok: true, entries: [], more: false } });
   printed = [];
   vi.spyOn(console, 'log').mockImplementation((...args) => { printed.push(args.join(' ')); });
 });
