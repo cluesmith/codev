@@ -8,10 +8,10 @@ plan_phases:
     status: complete
   - id: tower_routes
     title: 'Tower: request routes and messages'
-    status: in_progress
+    status: complete
   - id: tower_overlay_counts
     title: 'Tower: requests on every read, and the waiting counts'
-    status: pending
+    status: in_progress
   - id: cli_lint_docs
     title: Command line, lint and the architects' docs
     status: pending
@@ -24,19 +24,21 @@ plan_phases:
   - id: browser_acceptance
     title: Browser acceptance on a scratch Tower
     status: pending
-current_plan_phase: tower_routes
+current_plan_phase: tower_overlay_counts
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T02:57:41.582Z'
-updated_at: '2026-12-14T04:43:57.286Z'
+updated_at: '2026-12-14T04:44:08.590Z'
 context_refreshes:
   - boundary: plan-phase:tower_routes
     at: '2026-12-14T04:24:09.005Z'
     acknowledged_at: '2026-12-14T04:24:13.483Z'
+  - boundary: plan-phase:tower_overlay_counts
+    at: '2026-12-14T04:44:08.477Z'
