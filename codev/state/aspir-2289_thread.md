@@ -17,3 +17,9 @@
   it). The model reasons at `"high"` unless told otherwise and cannot be told not to, hence the optional
   `reasoningEffort` and a token limit with room for thinking.
 - A command that looks like it holds a credential is refused whole, not masked.
+- The architect confirmed both choices (the machine-level file only; refuse a command that looks like it
+  holds a credential, with a simple documented test, and never log the refused text).
+- Review round: codex COMMENT, claude REQUEST_CHANGES, all answered in the spec. The one that mattered:
+  "machine config" as the other `tower` settings read it also inherits the framework cache's config, and
+  a project's `framework.source` chooses that cache. So the block is read from `~/.codev/config.json`
+  itself and nothing else.
