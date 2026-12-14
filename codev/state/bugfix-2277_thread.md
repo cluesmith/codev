@@ -191,4 +191,8 @@ checked: export-selection (seen on Windows only) and spec-823 (a closed page, no
   blocking. Taken, in test code only: the shared stub script learns of its warm-up from an environment variable,
   not an argument a stub could be given; the helper works on Node 22.0 again; one stale comment. Not taken: two
   harmless notes on `Terminal.tsx`, since the browser runs are on that code.
+- **Main merged in again** before the gate (#2302, #2305, #2308). The guard caught a new test there that writes six
+  programs a case, `bugfix-2293-temp-folder`; converted, its ten cases pass. Without this merge the guard would
+  have turned main red. Any PR that lands first and adds such a test does the same, so check main once more
+  before the merge.
 - Next: the `pr` gate, once this head's checks are green.
