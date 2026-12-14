@@ -92,7 +92,7 @@ function machineStatus(): MachineStatus {
     volumes: [{ path: '/', total: 1000 * 1024 ** 3, free: 148 * 1024 ** 3, reason: null, workspaces: [] }],
     workspaces: [],
     codevVersion: '3.3.8',
-    harnesses: [{ name: 'claude', installed: true, signedIn: true, plan: 'max', reason: null }],
+    harnesses: [{ name: 'claude', installed: true, signedIn: true, plan: 'Ultra', reason: null }],
     machineManager: null,
   } as unknown as MachineStatus;
 }
@@ -643,11 +643,11 @@ describe('Spec 2093: the Harnesses block', () => {
           {
             harness: 'claude', state: 'read', reason: null, nextTryAt: null,
             accounts: [
-              { label: 'owner@example.com', current: true, plan: 'max', asOf, groups: [{ name: null, windows: [
+              { label: 'owner@example.com', current: true, plan: 'Ultra', asOf, groups: [{ name: null, windows: [
                 { label: '5-hour', usedPercent: null, resetsAt: null },
                 { label: 'weekly', usedPercent: 93, resetsAt: new Date(NOW + 3 * DAY).toISOString() },
               ] }] },
-              { label: 'second@example.com', current: false, plan: 'pro', asOf, groups: [{ name: null, windows: [{ label: 'weekly', usedPercent: 74, resetsAt: null }] }] },
+              { label: 'second@example.com', current: false, plan: 'Pro', asOf, groups: [{ name: null, windows: [{ label: 'weekly', usedPercent: 74, resetsAt: null }] }] },
             ],
           },
           { harness: 'gemini', state: 'off', reason: OFF, nextTryAt: null, accounts: [] },
@@ -662,7 +662,7 @@ describe('Spec 2093: the Harnesses block', () => {
     const input = createMachineInputStore();
     const machine = machineStatus();
     machine.harnesses = [
-      { name: 'claude', installed: true, signedIn: true, plan: 'max', reason: null, checkedAt: null, error: null },
+      { name: 'claude', installed: true, signedIn: true, plan: 'Ultra', reason: null, checkedAt: null, error: null },
       { name: 'codex', installed: false, signedIn: null, plan: null, reason: 'not installed', checkedAt: null, error: null },
       { name: 'gemini', installed: true, signedIn: true, plan: null, reason: 'as the Gemini consult lane last recorded it, 3 h ago', checkedAt: null, error: null },
     ];
@@ -677,7 +677,7 @@ describe('Spec 2093: the Harnesses block', () => {
     expect([...rows.querySelectorAll(':scope > li')].map((li) => li.getAttribute('data-harness'))).toEqual(['claude', 'gemini']);
 
     const claude = rows.querySelector('[data-harness="claude"]') as HTMLElement;
-    expect(claude.querySelector('.codev-machine-harness__head')!.textContent).toMatch(/^Claudesigned in· Max· owner@example\.comas of /);
+    expect(claude.querySelector('.codev-machine-harness__head')!.textContent).toMatch(/^Claudesigned in· Ultra· owner@example\.comas of /);
     const windows = within(claude).getByRole('list', { name: 'Claude quota' });
     expect([...windows.querySelectorAll('li')].map((li) => [li.querySelector('.codev-machine-quota__label')!.textContent, li.querySelector('.codev-machine-quota__used')!.textContent, li.getAttribute('data-tone')]))
       .toEqual([['5-hour', 'no window open', 'normal'], ['weekly', '93%', 'warning']]);

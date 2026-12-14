@@ -478,6 +478,16 @@ describe('describeClaudeAuth', () => {
     })).toBe('claude.ai (max) — stored claude login');
   });
 
+  it('#2270: the plan by its name, from planTier where the login reports one', () => {
+    const status = { loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty', subscriptionType: 'max' };
+    expect(describeClaudeAuth({ ...base, env: {}, status: { ...status, planTier: 'max_20x' } }))
+      .toBe('claude.ai (Ultra) — stored claude login');
+    expect(describeClaudeAuth({ ...base, env: {}, status: { ...status, planTier: 'max_5x' } }))
+      .toBe('claude.ai (Max) — stored claude login');
+    expect(describeClaudeAuth({ ...base, env: {}, status: { ...status, subscriptionType: 'pro' } }))
+      .toBe('claude.ai (Pro) — stored claude login');
+  });
+
   it('an OAuth token from .env (#1754)', () => {
     expect(describeClaudeAuth({
       ...base, env: { CLAUDE_CODE_OAUTH_TOKEN: 'secret-token-value' }, fromDotenv: new Set(['CLAUDE_CODE_OAUTH_TOKEN']),
