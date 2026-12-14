@@ -1,0 +1,46 @@
+# bugfix-2290: the contract check stops at /config, and what Tower reads on an open panel
+
+## Investigate
+
+Three findings, the first two from the failed release run's own files, with nothing started.
+
+1. **The Esc was not ignored.** Claude Code 2.1.346's `/config` opens with its search field focused, footer
+   "esc to go back". The first Esc moves to the list and the footer becomes "esc to close"; the next one
+   closes it. The terminal log's last write is about 0.1 s after the check's Esc and is exactly that change.
+   So it is Claude Code's behaviour, not the check's timing. Spec 2141's review says the Esc "drew nothing in
+   8 s": mistaken. Whether older versions did the same is not known (2.1.341 passed before this item existed).
+2. **Tower reads an open panel as an input box holding text.** Claude Code echoes the command above the panel
+   (`❯ /config`) and the panel starts with a rule: to the gate's locator that is a box holding "/config".
+   On the real bytes the view's Clear it would write Ctrl+U into the panel, and Press Enter (and sending the
+   same line again) would write Enter when the panel came from a line of the view's own. Spec 2141's review
+   says all of these are refused on a panel; so did my first answer to the architect, which I had not run.
+   Corrected to them the same hour. Typing from the view is not in 4.0.0.
+3. **`/agents` with "no menu" is right**: Claude Code removed that interface after 2.1.197 and prints a
+   reminder instead.
+
+Next to it: the view's list of refused commands has 9 names and Claude Code has more that open a panel
+(`/settings` is another name for `/config`); and `afx interrupt` writes Esc and then, 50 ms later, an Enter
+onto whatever is there.
+
+The architect's words on 2026-12-14: the check may send a second Esc, only when the first changed the screen
+and the footer now reads "esc to close"; fix the list and the interrupt here too; never an Enter, a space or
+a letter into a panel on a real Claude Code.
+
+## Fix
+
+- **The view's reader** (`composer.ts`): a box holding text has the cursor in it; a screen ending in a panel's
+  footer is no box, cursor hidden or not. The second rule came from the real run's recording: 2.1.346 hides
+  the cursor on most panels, where the view used to say "the terminal was busy", and `/rewind` draws no echo
+  and selects its row with the box's own marker. All twelve panels of that run now read as no box.
+- **The render gate is untouched.** Measured first on every recorded screen: the cursor rule there would have
+  turned two real Windows Claude Code screens that deliver today into holds. The architect agreed.
+- **`afx interrupt`**: the Enter goes only onto a box read after the Esc, and not once someone typed since; the
+  answer says whether it went (`enterSent`), and the command prints it.
+- **The refusal list**: 9 names to 39, from what the real run opened and the command reference's own words.
+- **The contract check on the real 2.1.346 ran to its end: PASS** (2026-12-14), with the two fixes above in the
+  build. The second Esc closed `/config`. Asked to try commands not on the list, it opened `/help`, `/theme`,
+  `/memory`, `/export`, `/tasks`, `/workflows` (each closed by one Esc), `/diff` (a card over a box that stays
+  usable) and `/rewind`, whose panel it did not recognise: no further key, and the run ended there. The check
+  now opens an explicit set only, and stops at once when the box does not come back.
+- Not changed, and told to the architect: `afx send --interrupt` writes ^C, the message and Enter without this
+  look. It keeps its own refusal at dialogs.

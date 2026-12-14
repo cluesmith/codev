@@ -74,6 +74,12 @@ const MENUS: Record<string, { rows: string[]; footer: string; afterEsc?: string 
   '/agents': { rows: [' Agents', '', ' ❯ Create new agent', '', '   Built-in agents', '   general-purpose'], footer: ' ↑/↓ to navigate · enter to select · esc to go back' },
   '/hooks': { rows: [' Hooks', '', ' ❯ 1. PreToolUse', '   2. PostToolUse', '   3. UserPromptSubmit'], footer: ' enter to select · esc to cancel' },
   '/resume': { rows: [' Resume a conversation', '', ' ❯ A sample session                      just now'], footer: ' ↑/↓ to navigate · enter to select · esc to cancel' },
+  '/help': { rows: ['  Claude Code   General   Commands', '', '  Shortcuts'], footer: '  ←/→ to switch · esc to close' },
+  '/theme': { rows: ['  Theme', '', '  ❯ 1. Auto (match terminal)', '    2. Dark mode'], footer: '  ↑/↓ to navigate · enter to select · esc to cancel' },
+  '/memory': { rows: ['  Memory', '', '  ❯ 1. Project memory', '    2. User memory'], footer: '  ↑/↓ to navigate · enter to select · esc to close' },
+  '/export': { rows: ['  Export conversation', '', '  ❯ 1. Copy to clipboard', '    2. Save to file'], footer: '  ↑/↓ to navigate · enter to select · esc to cancel' },
+  '/tasks': { rows: ['  Background', '', '  No tasks currently running'], footer: '  enter to show · esc to close' },
+  '/workflows': { rows: ['  Workflows', '', '  No workflows yet'], footer: '  esc to close' },
 };
 
 /** What the workspace's allow rules name (`Bash(cmd)` exactly, `Bash(prefix:*)` by prefix, a bare tool). */
