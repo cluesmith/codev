@@ -562,9 +562,16 @@ to strand one tab per consult (#1077).
 
 Codev keeps a shared auth verdict in `~/.cache/codev/agy-auth.json` (0600,
 honours `XDG_CACHE_HOME`). The first call probes; the rest read the verdict and
-short-circuit, so **an unauthenticated agy is spawned at most once per TTL
+short-circuit, so **an unauthenticated agy is normally spawned once per TTL
 window** instead of once per consult. A file lock keeps parallel consults from
 probing simultaneously. `codev doctor`'s agy check shares the same cache.
+
+An `agy` that says nothing for 3 seconds gives no verdict, so the next waiting
+consult starts its own and the rest go on waiting (#2309). An `agy` that is slow
+to say it is signed out is therefore started once more for each 3 seconds it stays
+silent, not by every consult at once. When `agy` is signed in and no verdict is
+cached, each consult in a burst starts about 3 seconds after the one before it,
+until the first review finishes.
 
 Verdicts expire on their own — sign in with `agy` in another terminal and the lane
 recovers within the unauth TTL, no cache clearing required. The cache only ever
@@ -575,7 +582,7 @@ through to a normal spawn.
 |---|---|---|
 | `CODEV_AGY_AUTH_CACHE_TTL_UNAUTH_MS` | `300000` (5 min) | How long a "signed out" verdict is trusted — the sign-in recovery window. |
 | `CODEV_AGY_AUTH_CACHE_TTL_AUTH_MS` | `1800000` (30 min) | How long a "signed in" verdict is trusted. |
-| `CODEV_AGY_AUTH_CACHE_WAIT_MS` | `6000` | How long a consult waits for another process's in-flight probe before proceeding anyway. |
+| `CODEV_AGY_AUTH_CACHE_WAIT_MS` | `6000` | How long a consult waits for one other process's in-flight probe to answer or let the next start, before proceeding anyway. |
 | `CODEV_AGY_AUTH_CACHE_DIR` | `~/.cache/codev` | Cache location (mainly for tests). |
 | `CODEV_AGY_AUTH_CACHE_DISABLE` | unset | `1` restores the always-spawn behaviour. |
 
