@@ -1,0 +1,34 @@
+# bugfix-2298: the Windows suites fail on main, in two test files
+
+## Investigate
+
+Two failures, both in tests. Neither is a fault in Codev on Windows.
+
+1. `tower-routes.test.ts`, the overview's count of requests. The issue asked to treat this as a
+   product fault until shown otherwise, so I followed the key from every route. All of them take it
+   from one place, `towerThreadReader` (`servers/machine-decisions.ts`), which canonicalizes: sending,
+   replying, Done, answering, the thread, the document, the overview's `attention.waiting`,
+   `openDecisions` and both machine reads. `afx attention requests` goes through those routes.
+   The test is what differs. It puts its rows straight into the database under the raw temp path, and
+   the Windows runner's temp path is an 8.3 short name (`RUNNER~1`). Node's JS `realpathSync` leaves
+   that as it is; Tower's key is the expanded name. Tower looked under the right key and found nothing.
+2. `air-2282-machine-manager-role.test.ts` finds a section by its heading and `\n`. A Windows checkout
+   ends that line `\r\n`.
+
+## Fix
+
+- The overview test stores its rows under `normalizeWorkspacePath`, as Tower does. What it asserts is
+  unchanged.
+- New, because reading the code is not proof: one lifecycle of a request (send, the same press again,
+  list, answer, document, reply, thread, Done) with every count read after each step, where what one
+  spelling writes the other reads, both ways round. On Windows the spellings are the 8.3 short name,
+  another letter case, a trailing separator and forward slashes; elsewhere a symbolic link and a
+  trailing separator. The rows must all sit under the one key. The file's path helper is a stand-in
+  that returns paths as given, so this test switches the real one in.
+- The role test reads the role with LF endings, once, where the file is read. The check that the file
+  Tower writes is the skeleton's still compares the text exactly as it is on disk.
+- Looked for the same shape in the other tests that read skeleton or role files. None has it: each one
+  that matches across a line end already reads the file as LF or accepts either ending, and the rest
+  match within single lines or compare two files of the same checkout.
+- Checked that the new test can fail: with `towerThreadReader` keying by the path as given, both
+  spellings fail on macOS. Put back.
