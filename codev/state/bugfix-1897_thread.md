@@ -131,3 +131,23 @@ From claude's notes:
 
 The first full test run failed four `doctor.test.ts` tests at their 5 s limit while the machine
 was busy; the file passed alone and the full run passed on the retry. Named in the PR as flaky.
+
+## 2026-12-14 PR review, round 2
+
+Claude APPROVE. Codex REQUEST_CHANGES: the app draws just after the 250 ms listen while Tower's
+connection is still backed up, so the stale replay would go in. I believe that state cannot arise
+on the pre-fix process: it marks a connection backed up only after a write that was itself queued
+(and so delivered), and clears the mark at 'drain', which comes before Tower reads the last of the
+queue. After 1.5 s of quiet the connection is not backed up, and a new drop starts with a frame
+that reaches Tower and moves the byte count. A new test pins that on the pre-fix code, backing the
+connection up the way a real one does (a write that reports the socket full); the earlier test
+forces the mark and models only the window the second connection covers. The answer went to
+codex for a third round. While writing it I nearly claimed delivery re-checks the whole-screen
+byte count before writing; since #1664 it checks the input box's fingerprint. Checked and
+corrected before sending.
+
+From claude's notes, fixed: the in-flight mark now holds until the rebuilt copy is parsed, so two
+passes never overlap; tests for the session moving to another process mid-read and for a second
+pass during a re-read; `readReplay`'s comment now says a missing replay comes back empty, not as
+an error; the old-session-process words no longer claim a rebuild happened on that very pass. In
+the PR: a re-read's listen is paid inside the drainer's serial pass, once per change of screen.
