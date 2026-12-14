@@ -66,3 +66,7 @@ builder-aspir-2294 is cherry-picked here (test file only, c7b6a8d12 on its branc
 (PRs #2306, #2312).
 The second check failed on one test of `bugfix-2193-clean-stop` only, also known and not this change's. Its
 test-only fix from the same branch (e74a06f90) is cherry-picked too, as the architect said to.
+The third check passed whole.
+
+**Phase 2, the temporary width.** `PtySession.widen` uses the repaint nudge's own flag and restore, so no
+nudge or redraw starts while a terminal is wide, and no window is told of the width.

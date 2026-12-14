@@ -239,6 +239,14 @@ export class SizeHolder {
     this.record('left', null);
   }
 
+  /**
+   * Whether an `afx attach` holds the size (Spec 2320): someone typed in one, or opened one, within
+   * {@link ATTACH_HOLD_LAPSE_MS} and no window has taken the size since. Tower sees no attach's keys.
+   */
+  get heldByAttach(): boolean {
+    return this.attachHold !== null && this.attachHold.ref.id === this.holderId;
+  }
+
   /** The session is gone: no hold lapses after this. */
   dispose(): void {
     this.endAttachHold();
