@@ -11,11 +11,9 @@
 
 import type { ArchitectState, OverviewBuilder } from '@cluesmith/codev-types';
 import type { TerminalManager } from '../../terminal/pty-manager.js';
-import { NO_INPUT_BOX_SCREEN } from '@cluesmith/codev-sdk/hold-verdict';
-import { serveAgentState } from './agent-state/serve.js';
+import { serveAgentState, type AgentPorchFacts } from './agent-state/serve.js';
 import { architectLaunchFields } from './architect-launch.js';
-import { peekRecognisedScreen, withRecognisedScreen, type ServedScreen } from './recognised-screen.js';
-import { noInputBoxFor } from './mailbox-wiring.js';
+import { judgeState } from './stuck.js';
 import type { PtySession } from '../../terminal/pty-session.js';
 import { isSessionPersistent } from './tower-terminals.js';
 import type { WorkspaceTerminals } from './tower-types.js';
@@ -36,11 +34,40 @@ export function liveBuilderRoleIds(entry: WorkspaceTerminals): Set<string> {
   return roleIds;
 }
 
+/** An architect's terminal on a workspace's terminals entry, with its live session. */
+export interface LiveArchitectTerminal {
+  name: string;
+  terminalId: string;
+  session: PtySession;
+}
+
 /**
- * List a workspace's architects whose PtySession is live, built from the
- * (rehydrated) terminals entry: one entry per registered architect (stale or
- * racing registrations whose session is gone are skipped), with `main` moved to
- * index 0 so consumers can rely on `architects[0]` as the default architect.
+ * A workspace's architects whose PtySession is live, built from the (rehydrated)
+ * terminals entry: one per registered architect (stale or racing registrations
+ * whose session is gone are skipped), with `main` moved to index 0.
+ */
+export function liveArchitectTerminals(entry: WorkspaceTerminals, manager: SessionLookup): LiveArchitectTerminal[] {
+  const live: LiveArchitectTerminal[] = [];
+  for (const [name, terminalId] of entry.architects) {
+    const session = manager.getSession(terminalId);
+    if (session) live.push({ name, terminalId, session });
+  }
+  const mainIdx = live.findIndex(a => a.name === 'main');
+  if (mainIdx > 0) live.unshift(...live.splice(mainIdx, 1));
+  return live;
+}
+
+/**
+ * The dashboard's tab id for the architect listed at `index` by {@link liveArchitectTerminals}:
+ * `architect` for the first (`main` whenever it is running), `architect:<name>` for the others.
+ */
+export function architectTabId(name: string, index: number): string {
+  return index === 0 ? 'architect' : `architect:${name}`;
+}
+
+/**
+ * List a workspace's live architects ({@link liveArchitectTerminals}), `main` first, so
+ * consumers can rely on `architects[0]` as the default architect.
  *
  * The live-terminal sibling of state.ts's `getArchitects` (which reads the
  * persisted `architect` table): this one reflects which architects actually have
@@ -50,56 +77,35 @@ export function liveBuilderRoleIds(entry: WorkspaceTerminals): Set<string> {
  *
  * Spec 1595: each architect also carries its served `agentState` (read by
  * `(workspace, name)` from the agent-state store and liveness, projected per
- * request) and its session's `lastDataAt`, for the sdk's staleness rule. Issue #2146: an agent
- * whose screen shows a dialog only a person answers is served `needs-input` with its words.
+ * request) and its session's `lastDataAt`, for the sdk's staleness rule. Spec 2294: an agent
+ * that cannot go on without a person is served `needs-input`, by the judgment the Stuck items
+ * and the stuck notice share (`stuck.ts`).
  *
  * Spec 2178 (R7): each also carries what it was started on (`profile`, `harness`, or why its record
  * could not be read), from one read of the workspace's `architect` rows per call; never its command.
  */
 export function liveArchitects(entry: WorkspaceTerminals, manager: SessionLookup, workspacePath: string): ArchitectState[] {
   const agentWorkspace = normalizeWorkspacePath(workspacePath);
-  const architects: ArchitectState[] = [];
   const launchOf = entry.architects.size > 0 ? architectLaunchFields(workspacePath) : null;
-  for (const [architectName, terminalId] of entry.architects) {
-    const session = manager.getSession(terminalId);
-    if (!session) continue;
-    let lastDataAt: string | null = null;
-    if (Number.isFinite(session.lastDataAt)) lastDataAt = new Date(session.lastDataAt).toISOString();
-    architects.push({
-      name: architectName,
-      port: 0,
-      pid: session.pid || 0,
-      terminalId,
-      persistent: isSessionPersistent(terminalId, session),
-      agentState: withRecognisedScreen(
-        serveAgentState(agentWorkspace, architectName, { blocked: false, blockedSince: null, phase: '' }),
-        servedScreen(session, agentWorkspace, architectName, 'architect'),
-        session.lastDataAt,
-      ),
-      lastDataAt,
-      ...launchOf!(architectName),
-    });
-  }
-  const mainIdx = architects.findIndex(a => a.name === 'main');
-  if (mainIdx > 0) {
-    const [mainEntry] = architects.splice(mainIdx, 1);
-    architects.unshift(mainEntry);
-  }
-  return architects;
+  return liveArchitectTerminals(entry, manager).map(({ name, terminalId, session }) => ({
+    name,
+    port: 0,
+    pid: session.pid || 0,
+    terminalId,
+    persistent: isSessionPersistent(terminalId, session),
+    agentState: judgeState(
+      { kind: 'architect', scope: agentWorkspace, name },
+      session,
+      serveAgentState(agentWorkspace, name, { blocked: false, blockedSince: null, phase: '' }),
+    ).served,
+    lastDataAt: Number.isFinite(session.lastDataAt) ? new Date(session.lastDataAt).toISOString() : null,
+    ...launchOf!(name),
+  }));
 }
 
-/**
- * The screen an agent is served as waiting at: a screen only a person answers (Issue #2146), else
- * (Issue #2214) one Tower has found no input box on for a while, holding its mail (`noInputBoxFor`).
- */
-function servedScreen(
-  session: PtySession,
-  workspace: string,
-  agent: string,
-  kind: 'architect' | 'builder',
-): ServedScreen | null {
-  return peekRecognisedScreen(session, { kind, scope: workspace, name: agent })
-    ?? (noInputBoxFor(workspace, agent, session) ? NO_INPUT_BOX_SCREEN : null);
+/** The porch facts of a discovered builder that its served state is projected from. */
+export function porchFactsOf(builder: Pick<OverviewBuilder, 'blocked' | 'blockedSince' | 'phase'>): AgentPorchFacts {
+  return { blocked: builder.blocked !== null, blockedSince: builder.blockedSince, phase: builder.phase };
 }
 
 /** What `applyLiveAgentFacts` found beside the facts it wrote onto the builders. */
@@ -129,8 +135,8 @@ export interface LiveAgentFacts {
  *   liveness reports as dead). Every listed builder is registered: the list is
  *   filtered to `entry.builders`, and its `roleId` is the lowercased registry
  *   key, the same key the store and liveness use. `blocked` reuses the gate
- *   discovery already detected (no second parse of status.yaml). Issue #2146: a builder whose
- *   screen shows a dialog only a person answers is served `needs-input` with its words.
+ *   discovery already detected (no second parse of status.yaml). Spec 2294: the judgment in
+ *   `stuck.ts` decides `needs-input`, as it does for an architect.
  * - `architects` (Issue 1104): the live architects, main first, through
  *   `liveArchitects`, the same set the dashboard-state handler lists.
  */
@@ -142,7 +148,7 @@ export function applyLiveAgentFacts(
 ): LiveAgentFacts {
   const agentWorkspace = normalizeWorkspacePath(workspaceRoot);
   const builderTabIds = new Map<string, string>();
-  const screens = new Map<string, { screen: ServedScreen; drawnAt: number }>();
+  const terminals = new Map<string, { name: string; session: PtySession }>();
   for (const [builderId, terminalId] of entry.builders) {
     const ptySession = manager.getSession(terminalId);
     if (!ptySession) { continue; }
@@ -150,21 +156,17 @@ export function applyLiveAgentFacts(
     if (!builder) { continue; }
     builder.lastDataAt = new Date(ptySession.lastDataAt).toISOString();
     builderTabIds.set(builder.roleId!, builderId);
-    const screen = servedScreen(ptySession, agentWorkspace, builderId, 'builder');
-    if (screen !== null) screens.set(builder.roleId!, { screen, drawnAt: ptySession.lastDataAt });
+    terminals.set(builder.roleId!, { name: builderId, session: ptySession });
   }
 
   for (const builder of builders) {
     if (builder.roleId === null) continue;
-    builder.agentState = withRecognisedScreen(
-      serveAgentState(agentWorkspace, builder.roleId, {
-        blocked: builder.blocked !== null,
-        blockedSince: builder.blockedSince,
-        phase: builder.phase,
-      }),
-      screens.get(builder.roleId)?.screen ?? null,
-      screens.get(builder.roleId)?.drawnAt,
-    );
+    const terminal = terminals.get(builder.roleId);
+    builder.agentState = judgeState(
+      { kind: 'builder', scope: agentWorkspace, name: terminal?.name ?? builder.roleId },
+      terminal?.session,
+      serveAgentState(agentWorkspace, builder.roleId, porchFactsOf(builder)),
+    ).served;
   }
 
   return { architects: liveArchitects(entry, manager, workspaceRoot), builderTabIds };

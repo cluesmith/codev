@@ -72,3 +72,24 @@ Codex: approve, no issues. Claude: comment, six points, all checked against the 
 
 Also offered: the answered ask (phase 3) as a pull request of its own. Not taken, since the architect
 asked for it here. It is the named way out if #2290 is much delayed, and then the architect's decision.
+
+## Phase 1: one judgment
+
+`stuck.ts` decides; the state word, the notice and the item read it. `held-words.ts` holds the notice's
+words and the one rule for when a hold is called stuck. The notice's text was captured in 22 snapshots
+from the code before the move, and they pass on the code after it. The nine notice test files are
+unmodified.
+
+Where the code differs from the plan, or settles what the plan left open:
+
+- **The reads of a workspace and of the machine are in `stuck-terminals.ts`**, not in `stuck.ts`. They
+  need the lists of live agents, and those need the judgment; in one file the two would import each other.
+- **An ask with no detail counts.** Claude Code's `permission_prompt` notification says only that input is
+  needed. Only an ask that says it is of kind `other` makes no item.
+- **One state word is corrected beside the plan.** A builder at a gate whose process has exited, with a
+  dialog as its last screen, was served "needs input". It is now "blocked", as any exited terminal's last
+  screen is ignored elsewhere.
+- **A shell's item does not repeat the notice's remedy** for an app Tower does not know, which tells the
+  reader to name the agent's harness. A shell has none; the item says where to read the messages.
+- **A test that moves a recorded screen must resize first.** The recordings have different sizes, and one
+  drawn at the wrong size reads as no input box.

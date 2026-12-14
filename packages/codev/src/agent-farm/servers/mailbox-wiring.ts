@@ -30,7 +30,8 @@ import {
   type GateProfile,
   type GateVerdict,
 } from './render-gate.js';
-import { noProfileCauses, noProfileHold, resolveAgentProfile, type ConfiguredAgentKind } from './gate-profiles.js';
+import { noProfileCauses, resolveAgentProfile, type ConfiguredAgentKind } from './gate-profiles.js';
+import { formatOwnerNoticeBody, isStuckHold, type HoldFacts } from './held-words.js';
 import { sessionProfileSources, type SessionAgent } from './agent-profile.js';
 import { getGlobalDb } from '../db/index.js';
 import { getArchitectByName, getBuilder } from '../state.js';
@@ -39,17 +40,13 @@ import { formatBuilderMessage } from '../utils/message-format.js';
 import { workspaceKey } from '../utils/workspace-path.js';
 import {
   dialogOfDetail,
-  firstRunWords,
   formatVerdict,
   isRecognisedScreen,
   isUnverifiableVerdict,
   isUnverifiedScreen,
-  noSessionHold,
   NO_INPUT_BOX_WORDS,
   OLD_SESSION_PROCESS_WORDS,
   OPEN_PANEL_REMEDY,
-  recognisedScreenKeys,
-  REDRAW_REMEDY,
 } from '@cluesmith/codev-sdk/hold-verdict';
 import { othersAtScreen, type OthersAtScreen, type ScreenPeer } from './recognised-screen.js';
 import {
@@ -82,6 +79,8 @@ import {
   scopeLabel,
 } from './mailbox-delivery.js';
 import type { HeldAgentReason, MailboxEscalationPayload, NoSessionFacts } from '@cluesmith/codev-types';
+
+export { formatOwnerNoticeBody } from './held-words.js';
 
 /**
  * "Recent output" window for the liveness diagnostic (Spec 1313, Phase 7 — spec line
@@ -272,12 +271,20 @@ export async function classifyAgentScreen(session: DeliverySession, profile: Gat
  * exited to a shell all read this way, and Tower does not guess which (`NO_INPUT_BOX_WORDS`).
  */
 export function noInputBoxFor(scope: MailScope, toAgent: string, session?: DeliverySession | null): boolean {
-  if (drainer?.noInputBoxPastThreshold(scope, toAgent) !== true) return false;
+  if (!noInputBoxRunFor(scope, toAgent)) return false;
   const live = session === undefined ? resolveLiveSessionForAgent(scope, toAgent) : session;
   const view = (live as PtySession | null)?.gateScreen?.peek();
   if (!live || !view) return false;
   const profile = resolveProfileForSession(live, { kind: agentKindOf(scope, toAgent), scope, name: toAgent });
   return profile !== null && isUnverifiedScreen(classifyBuffer(view.term, view.cols, view.rows, profile).detail);
+}
+
+/**
+ * The part of {@link noInputBoxFor} that is the drainer's memory alone: `toAgent` has held mail, and its
+ * latest passes, for the liveness threshold, found no input box. False once that mail is gone.
+ */
+export function noInputBoxRunFor(scope: MailScope, toAgent: string): boolean {
+  return drainer?.noInputBoxPastThreshold(scope, toAgent) === true;
 }
 
 /**
@@ -600,165 +607,6 @@ function noticeSupersedeKey(toAgent: string): string {
 }
 
 /**
- * Human-readable notice body (metadata only — never the starved messages' contents).
- *
- * TWO notices, not one (Issue #1482). The old single body said "its composer never classifies
- * as a ready prompt" and offered `afx interrupt` for every hold, which is wrong advice in the
- * commonest case: when the detail is `user-text` a human is sitting at that composer with a
- * draft, and interrupting them is the last thing the owner should do. The gate has always
- * known which case it is; now the row carries it, so the notice can say it.
- *
- * The `streak` — how many consecutive gate checks re-confirmed the same verdict — is what
- * separates "held ~7m" (which could be one unlucky sample) from "held ~7m, re-confirmed across
- * 41 checks" (which cannot be).
- *
- * Exported for unit testing. This text is operator-facing INSTRUCTIONS during an incident, and
- * it went un-asserted long enough to ship a remedy line naming `afx interrupt` at a composer a
- * human was actively typing in. Prose that tells someone what to do to a live terminal is
- * behaviour, and gets tested like behaviour.
- */
-export function formatOwnerNoticeBody(
-  info: HeldOwnerNoticeInfo & {
-    workspacePath: string;
-    session?: NoSessionFacts;
-    othersAtScreen?: OthersAtScreen;
-    /** Issue #2214: no input box on its screen for a while ({@link noInputBoxFor}). */
-    noInputBox?: boolean;
-    /** Issue #1897: its session process predates Issue #2234's fix ({@link predatesOutputFixFor}). */
-    predatesOutputFix?: boolean;
-    /** Issue #1897: the held agent is an architect (the notice then goes to the workspace's front door). */
-    recipientKind?: 'architect' | 'builder';
-  },
-): string {
-  const mins = Math.max(1, Math.round(info.ageMs / 60_000));
-  const plural = info.heldCount === 1 ? 'message' : 'messages';
-  if (info.reason === 'no-live-pty') return noSessionNoticeBody(info, mins, plural);
-  const confirmed = info.streak > 1 ? `, re-confirmed across ${info.streak} consecutive gate checks` : '';
-  const head =
-    `Message delivery is STUCK for ${info.recipientKind ?? 'builder'} '${info.toAgent}' @ ${path.basename(info.workspacePath)}. ` +
-    `${info.heldCount} ${plural} held ~${mins}m (${formatVerdict(info.reason, info.detail)}${confirmed}).`;
-
-  const dialog = dialogOfDetail(info.detail);
-  if (dialog !== null) {
-    // Issue #2146: the gate positively identified a Claude Code dialog that waits for a choice,
-    // and `head` names it. Enter or Esc there chooses for the person (on the account dialog, both
-    // end the session), so this names no key, no command that writes to the terminal, and no
-    // way to force one: Tower refuses them there, and the person chooses.
-    return (
-      `${head} Only a person can choose, in its terminal; delivery resumes by itself once they have. ` +
-      `${recognisedScreenKeys(info.detail)}${othersAtScreenWords(dialog === 'account', info.othersAtScreen)} ` +
-      `Remedy: open its terminal (the dashboard, or 'afx attach') and let the person choose there.`
-    );
-  }
-
-  if (firstRunWords(info.detail) !== null) {
-    // Spec 2104 (F1): the gate positively identified a harness first-run screen, and `head`
-    // already names it (formatVerdict renders its words). Only a person answers it; no command an
-    // agent may run answers it for them. Like the two branches below, it names no command that
-    // writes to that terminal.
-    return (
-      `${head} Only a person can answer that, in its terminal; delivery resumes by itself once it ` +
-      `is answered. Remedy: open its terminal (the dashboard, or 'afx attach') and answer it there.`
-    );
-  }
-  if (info.detail === 'user-text') {
-    // The SAFE hold: the classifier positively identified a draft or menu in the composer.
-    //
-    // This branch names NO command that touches the terminal, deliberately — not even hedged
-    // with "only if you are sure". An operator reading a notice headed "delivery is STUCK"
-    // treats the remedy line as the instruction, and the person at that composer is mid-thought
-    // by definition of this verdict. The #1583 loop was aggravated by exactly that: an operator
-    // followed an `afx interrupt` suggestion out of this notice. A hedge is not a safeguard
-    // when the surrounding text reads as an incident.
-    return (
-      `${head} Its composer has been OCCUPIED that whole time — a draft or an open menu is on ` +
-      `the line, which usually means a human is working there, and delivery resumes by itself ` +
-      `the moment the line clears. ` +
-      `Remedy: usually none — let it clear. 'afx inbox' inspects the queue (metadata only, ` +
-      `never bodies) if you want to see what is waiting, and talking to whoever is at that ` +
-      `terminal is the only other thing worth doing.`
-    );
-  }
-  if (!isUnverifiableVerdict(info.reason, info.detail) && info.detail) {
-    // The OTHER self-clearing holds — `recent-input` (Issue #1473) and `composer-redraw`
-    // (Issue #1664). Neither is a draft, so the `user-text` wording above would be wrong; but
-    // both clear by themselves, so the defect wording below is worse than wrong — it tells the
-    // owner the mail will NEVER deliver and hands them `afx interrupt`, which kills the turn of
-    // an agent that is merely working, or wipes the line of someone who is merely typing.
-    //
-    // This branch used to not exist: the test was `if (info.detail || …)`, so every detail but
-    // `user-text` fell into the defect arm. That was already wrong for `recent-input` before
-    // this issue added a second self-clearing value to the same arm (CMAP round 3 — codex). The
-    // routing question is exactly the one `isUnverifiableVerdict` answers, so it is asked here
-    // rather than restated as a list of names that the next detail will silently fall out of.
-    //
-    // Like the `user-text` branch, this one deliberately names NO command that touches the
-    // terminal. A notice headed "delivery is STUCK" reads as an incident, and an operator takes
-    // its remedy line as the instruction (the #1583 loop was aggravated by exactly that).
-    const because =
-      info.detail === 'recent-input'
-        ? `the terminal keeps RECEIVING INPUT — keystrokes, clicks, or an interrupt/escape write ` +
-          `— and delivery pauses for a fraction of a second after each one`
-        : `the composer keeps being REPAINTED — a turn ending, a rotating placeholder, a resize ` +
-          `— and delivery pauses for a fraction of a second after each redraw`;
-    return (
-      `${head} Its composer is EMPTY and the gate can read it fine: ${because}. This clears by ` +
-      `itself, so a hold this old means the activity has been essentially continuous — someone ` +
-      `typing steadily, or something emitting on every repaint. ` +
-      `Remedy: usually none — delivery resumes on its own. 'afx inbox' inspects the queue ` +
-      `(metadata only, never bodies); if it truly never clears, what to look at is whatever ` +
-      `keeps touching that terminal, not the composer.`
-    );
-  }
-  if (info.noInputBox === true) {
-    // Issue #2214: what Tower knows of that screen, and what a person does about each thing it may
-    // be. It names no command that writes to that terminal, and no interrupt, which would end the
-    // builder's turn and leave an open panel open. Issue #1897: for a session process older than
-    // #2234's fix, whose copy Tower rebuilds from its replay, the words that say so and its remedy.
-    const words = info.predatesOutputFix === true ? OLD_SESSION_PROCESS_WORDS : NO_INPUT_BOX_WORDS;
-    return `${head} ${words}. 'afx inbox' inspects the queue.`;
-  }
-  if (info.recipientKind === 'architect' && isUnverifiedScreen(info.detail)) {
-    // Issue #1897: an architect's hold on a screen Tower cannot verify. Opening its terminal makes the
-    // app redraw; an interrupt would end the architect's turn, so none is named. An old session
-    // process's redraw would be cut, so its own words.
-    if (info.predatesOutputFix === true) return `${head} ${OLD_SESSION_PROCESS_WORDS}. 'afx inbox' inspects the queue.`;
-    return (
-      `${head} Tower finds no input box on its copy of that architect's screen, so the held messages ` +
-      `do not deliver on their own. Remedy: ${REDRAW_REMEDY}. 'afx inbox' inspects the queue.`
-    );
-  }
-  if (info.reason === 'no-profile') {
-    // Issue #2083: no profile matches the app, so the gate never reads its screen at all. Nothing
-    // at the terminal changes that — `afx interrupt` only ends the builder's turn — so this names
-    // what does, for each of the two causes. The owner notice reaches builders only (architect
-    // rows get none).
-    return `${head} ${noProfileHold('builder')}. 'afx inbox' inspects the queue.`;
-  }
-  if (isUnverifiableVerdict(info.reason, info.detail)) {
-    // The DEFECT class: the gate could not verify the composer at all, so nothing will clear
-    // this without intervention. An interrupt is an Esc, which ends the session at some dialogs, and
-    // the gate does not know this screen: so a person looks first, and the interrupt is named only
-    // for a screen they have seen to be the normal input box (Issue #2286).
-    return (
-      `${head} The render gate CANNOT VERIFY that composer — this is not a busy human, it is a ` +
-      `classifier that cannot find a bounded composer region, so the held messages will never deliver on ` +
-      `their own. Usual causes: a panel or dialog open in the app, a drifted TUI profile, a torn/mid-repaint ` +
-      `frame, or Tower's terminal dimensions diverging from the real PTY (Issue #1482). ` +
-      `Remedy: look at its terminal before any key or interrupt: ${OPEN_PANEL_REMEDY}; only if the app shows its ` +
-      `normal input box, resizing the viewer forces a repaint and 'afx interrupt ${info.toAgent}' clears a stuck ` +
-      `composer. 'afx inbox' inspects the queue.`
-    );
-  }
-  return (
-    `${head} Its composer never classifies as a ready prompt, so nothing is being delivered ` +
-    `(cron nudges included). ` +
-    `Remedy: run 'afx inbox' to inspect; look at its terminal before any key or interrupt, and only if the app ` +
-    `shows its normal input box, 'afx interrupt ${info.toAgent}' clears a stuck composer.`
-  );
-}
-
-/**
  * Issue #2189: an overview's `heldReasons` with the facts Tower's registry holds that word each
  * hold: a `no-live-pty` entry's session facts, a `no-profile` entry's agent kind, and (Issue #2214)
  * a `busy` entry's `noInputBox` when its screen has shown no input box for a while. The owner notice
@@ -798,69 +646,6 @@ function noSessionFacts(workspacePath: string, toAgent: string): NoSessionFacts 
 }
 
 /**
- * The owner notice for mail held `no-live-pty` (Issue #2182). The builder has no running session,
- * so nothing at a terminal delivers it, and `afx interrupt` (there is no session to interrupt) is
- * never named. A stopped builder's hold is by design: said once, as held until it is resumed, and
- * not as stuck. A builder whose listed session is not running was never stopped, so that is the
- * stuck case, with the same remedy. A recipient that is not a builder (a shell) has no resume
- * command: it is told what holds the mail, that nothing delivers it until it runs again, and where
- * to read or dismiss it.
- */
-function noSessionNoticeBody(
-  info: HeldOwnerNoticeInfo & { workspacePath: string; session?: NoSessionFacts },
-  mins: number,
-  plural: string,
-): string {
-  const session = info.session;
-  if (session === undefined) {
-    throw new Error(`owner notice about ${info.toAgent}: a no-live-pty hold needs its session facts`);
-  }
-  const held = `${info.heldCount} ${plural} held ~${mins}m (no-live-pty)`;
-  if (session.kind === 'builder' && session.resume === null) {
-    throw new Error(`owner notice about builder ${info.toAgent}: its session facts carry no resume command`);
-  }
-  // Issue #2189: the clauses come from the sdk, which `afx status` words the same hold with.
-  const words = noSessionHold(session);
-  if (session.kind !== 'builder') {
-    const who = session.kind === 'shell' ? `shell '${info.toAgent}'` : `'${info.toAgent}'`;
-    return (
-      `Messages for ${who} @ ${path.basename(info.workspacePath)} are ${words.state}. ${held}. ` +
-      `It is not a builder, so there is no resume command. ${words.remedy}.`
-    );
-  }
-  const where = `builder '${info.toAgent}' @ ${path.basename(info.workspacePath)}`;
-  if (!words.stuck) {
-    return (
-      `Messages for ${where} are ${words.state}. ${held}. ` +
-      `Nothing is stuck: a stopped builder's messages are kept and delivered when it runs again, ` +
-      `and this is said once. ${words.remedy}. 'afx inbox' lists what is waiting.`
-    );
-  }
-  return (
-    `Message delivery is STUCK for ${where}. ${held}. ${words.state}. ` +
-    `${words.remedy}; 'afx inbox' inspects the queue.`
-  );
-}
-
-/**
- * Who else shows the dialog now (Issue #2146), as a sentence for the owner notice: the agents of
- * the same workspace by name, the rest of the machine as a count only. For the account dialog the
- * cause is the machine's login, so it says so whenever others show it. Empty when not counted.
- */
-function othersAtScreenWords(account: boolean, others: OthersAtScreen | undefined): string {
-  if (others === undefined) return '';
-  const { sameWorkspace, elsewhere } = others;
-  if (sameWorkspace.length === 0 && elsewhere === 0) return ' No other session on this machine shows it now.';
-  const parts: string[] = [];
-  if (sameWorkspace.length > 0) parts.push(`in this workspace, ${sameWorkspace.map((a) => `'${a}'`).join(', ')}`);
-  if (elsewhere > 0) parts.push(`${elsewhere} ${elsewhere === 1 ? 'session' : 'sessions'} in other workspaces or terminals`);
-  const cause = account
-    ? ": the cause is machine-wide (this machine's Claude Code login changed), and each needs a person's choice"
-    : '';
-  return ` Others on this machine show it too: ${parts.join('; ')}${cause}.`;
-}
-
-/**
  * The live terminals of this machine, each with the workspace and agent it belongs to when it is a
  * workspace's builder or architect (in the registry's key spelling), for {@link othersAtScreen}.
  */
@@ -896,6 +681,28 @@ function othersAtStarvingScreen(workspacePath: string, toAgent: string, detail: 
 }
 
 /**
+ * The facts of `toAgent`'s hold, as the owner notice and the Stuck item (Spec 2294) both judge and word
+ * it (`held-words.ts`): `reason` and `detail` are the held rows' own, the rest is read now.
+ */
+export function holdFactsFor(
+  workspacePath: string,
+  toAgent: string,
+  reason: HoldFacts['reason'],
+  detail: HoldFacts['detail'],
+): HoldFacts {
+  return {
+    toAgent,
+    reason,
+    detail,
+    recipientKind: getArchitectByName(workspacePath, toAgent) !== null ? 'architect' : 'builder',
+    session: reason === 'no-live-pty' ? noSessionFacts(workspacePath, toAgent) : undefined,
+    // Only beside a verdict that says so, so the words never contradict the verdict they follow.
+    noInputBox: isUnverifiedScreen(detail) && noInputBoxFor(workspacePath, toAgent),
+    predatesOutputFix: predatesOutputFixFor(workspacePath, toAgent, detail),
+  };
+}
+
+/**
  * Raise a starvation notice to a starving agent's OWNER architect (Spec 1313 round 3, change
  * 3). An agent that is itself an architect is noticed only when Tower cannot verify its screen
  * (Issue #1897) or finds it at a dialog (Issue #2286), to the workspace's front door, and never when it is the front door: the alarm
@@ -915,12 +722,13 @@ function othersAtStarvingScreen(workspacePath: string, toAgent: string, detail: 
 function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
   // The Machine Manager has no owner: its senders are told instead (Spec 2041).
   if (info.workspacePath === null) return escalateHeldToSenders({ ...info, workspacePath: null }, log);
-  // An architect's held mail is noticed only when Tower cannot verify its screen (Issue #1897), or
-  // finds it at a dialog a person must answer (Issue #2286): a draft, an input settle or a redraw in
-  // progress clears by itself, and a person typing is never reported. The notice goes to the workspace's front door, never to the architect itself, whose
+  const workspace: string = info.workspacePath;
+  const hold = holdFactsFor(workspace, info.toAgent, info.reason, info.detail);
+  // An architect's held mail is noticed only when Tower calls it stuck (`isStuckHold`, which says for
+  // which screens). The notice goes to the workspace's front door, never to the architect itself, whose
   // mailbox is the one that is stuck; when the stuck one IS the front door, there is no one to tell.
-  const architect = getArchitectByName(info.workspacePath, info.toAgent) !== null;
-  if (architect && !isUnverifiedScreen(info.detail) && dialogOfDetail(info.detail) === null) return false;
+  const architect = hold.recipientKind === 'architect';
+  if (architect && !isStuckHold(hold)) return false;
   // Issue #2182: once per episode, across Tower restarts. The drainer's guard is in memory and
   // starts empty on boot; the rows say whether this episode was already told (a notice since
   // which the agent's mail has stayed held), so a restart (an install, say) does not tell it again.
@@ -933,7 +741,6 @@ function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
   // that has gone, in a workspace with no `main`) has no architect of its own, and its own send
   // is refused; this notice is Tower's, not the builder's, so it goes to the workspace's front
   // door, which is then the first registered. Someone must hear that mail is starving.
-  const workspace: string = info.workspacePath;
   let owner = architect
     ? resolveAgentInRegistry({ kind: 'architect' }, { workspace })
     : resolveAgentInRegistry({ kind: 'architect' }, { id: info.toAgent, workspace });
@@ -943,16 +750,11 @@ function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
     return false;
   }
   if (owner.agent === info.toAgent) return false; // defensive: never notify an agent about itself
-  const session = info.reason === 'no-live-pty' ? noSessionFacts(workspace, info.toAgent) : undefined;
   const body = formatOwnerNoticeBody({
     ...info,
+    ...hold,
     workspacePath: workspace,
-    session,
     othersAtScreen: othersAtStarvingScreen(workspace, info.toAgent, info.detail),
-    // Only beside the verdict the notice prints for it, so it never contradicts its own head.
-    noInputBox: isUnverifiedScreen(info.detail) && noInputBoxFor(workspace, info.toAgent),
-    predatesOutputFix: predatesOutputFixFor(workspace, info.toAgent, info.detail),
-    recipientKind: architect ? 'architect' : 'builder',
   });
   supersedeMailbox(getGlobalDb(), info.workspacePath, noticeSupersedeKey(info.toAgent), {
     workspacePath: info.workspacePath,
@@ -967,12 +769,7 @@ function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
   void ensureDrainer().scheduleDrain(owner.workspacePath, owner.agent);
   // A stopped builder's hold is by design (Issue #2182), and a recipient that is not a builder has
   // nothing to resume: each is logged as what it is, not as starvation.
-  const kind =
-    session === undefined || (session.kind === 'builder' && session.listed)
-      ? 'STARVATION'
-      : session.kind === 'builder'
-        ? 'held-until-resumed'
-        : 'held-no-session';
+  const kind = isStuckHold(hold) ? 'STARVATION' : hold.session?.kind === 'builder' ? 'held-until-resumed' : 'held-no-session';
   log(
     kind === 'STARVATION' ? 'WARN' : 'INFO',
     `[inbox] ${kind} notice → ${owner.agent} about ${info.toAgent} @ ${path.basename(info.workspacePath)} ` +
