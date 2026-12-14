@@ -24,5 +24,17 @@ Decisions, and why:
 - **The record is a file beside the terminal logs**, not Tower's log: it holds screen text and account
   names, and Tower's log is what people paste into reports.
 
-Known limit: at phone width the last choice wraps, so Tower leaves the dialog to the person. How Claude
-Code draws it there was never recorded.
+**After the architect's word and the two reviews:**
+
+- **Narrow terminals are handled, by widening.** The first draft left them to the person. Now Tower sets
+  the terminal to 168 columns for the moment of the answer, the width at which Claude Code was recorded
+  drawing this dialog whole after a resize, and puts the width back afterwards. Reading a wrapped choice
+  was the other way; no recording of one exists, and I found none in this workspace's terminal logs.
+- **The width goes back only once the dialog is gone.** A resize makes Claude Code draw again. If that put
+  the mark back on "Exit" before it had taken the Enter, the Enter would end the session.
+- **No periodic screen reading exists to share.** Agent state and the Stuck item are read on request, the
+  drainer reads only agents with held mail, and the 5-second sweep looks at processes. So there is one new
+  timer, and only a config read when the setting is absent.
+- **`afx attach` is the one writer Tower cannot see.** It does take the terminal's size when typed in, so
+  an attach holding the size means someone is there, and Tower leaves the dialog.
+- The same address on both account lines is left to the person: the dialog then cannot say which is which.
