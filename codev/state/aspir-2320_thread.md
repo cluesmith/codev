@@ -64,3 +64,5 @@ Porch's first check of the phase failed on two tests of `bugfix-1871-cloud-ident
 the system's report of a file change, which was slow. Not this change's. On the architect's word the fix of
 builder-aspir-2294 is cherry-picked here (test file only, c7b6a8d12 on its branch), and main is merged
 (PRs #2306, #2312).
+The second check failed on one test of `bugfix-2193-clean-stop` only, also known and not this change's. Its
+test-only fix from the same branch (e74a06f90) is cherry-picked too, as the architect said to.
