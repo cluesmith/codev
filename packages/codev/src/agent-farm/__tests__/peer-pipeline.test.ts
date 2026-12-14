@@ -115,7 +115,7 @@ class Pipeline {
     const mode = db.pragma('journal_mode = WAL', { simple: true });
     if (mode !== 'wal') throw new Error(`peer-pipeline: the test database did not take WAL (journal_mode is ${String(mode)})`);
     db.pragma('synchronous = FULL');
-    db.exec(GLOBAL_SCHEMA);
+    db.exec(`BEGIN;\n${GLOBAL_SCHEMA}\nCOMMIT;`); // one commit, not one a statement: each waits for the disk, slow on Windows (#2277)
     setSwitch(db, 'on', T0 - MINUTE);
     return db;
   }

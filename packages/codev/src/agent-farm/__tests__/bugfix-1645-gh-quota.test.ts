@@ -14,6 +14,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { writeShScript } from '../../__tests__/helpers/warm-executables.js';
 
 const { dbState } = vi.hoisted(() => ({ dbState: { globalDbPath: '' } }));
 vi.mock('../db/index.js', async (importOriginal) => {
@@ -36,14 +37,13 @@ beforeAll(() => {
   fs.mkdirSync(bin);
   // `gh api user` (REST) succeeds; every GraphQL-backed command is rate-limited.
   // Only the subcommand is logged: the bundle's query text spans many lines.
-  fs.writeFileSync(path.join(bin, 'gh'), [
+  writeShScript(path.join(bin, 'gh'), [
     '#!/bin/sh',
     `echo "$1 $2" >> "${callLog}"`,
     'if [ "$1 $2" = "api user" ]; then echo octocat; exit 0; fi',
     'echo "gh: API rate limit already exceeded for user ID 12345" >&2',
     'exit 1',
   ].join('\n'));
-  fs.chmodSync(path.join(bin, 'gh'), 0o755);
   process.env.PATH = `${bin}${path.delimiter}${originalPath ?? ''}`;
 });
 

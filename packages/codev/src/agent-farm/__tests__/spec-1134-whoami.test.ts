@@ -50,7 +50,7 @@ describe('Spec 1134 — afx whoami', () => {
 
   function openDb(): Database.Database {
     const db = new Database(dbState.globalDbPath);
-    db.exec(GLOBAL_SCHEMA);
+    db.exec(`BEGIN;\n${GLOBAL_SCHEMA}\nCOMMIT;`); // one commit, not one a statement: each waits for the disk, slow on Windows (#2277)
     return db;
   }
 

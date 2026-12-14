@@ -7,7 +7,6 @@
  */
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -18,6 +17,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { writeNodeScript } from '../../__tests__/helpers/warm-executables.js';
 
 const TMP_DIR = await vi.hoisted(async () => {
   const { tmpdir } = await import('node:os');
@@ -77,10 +77,9 @@ function indexEntry(id: string, version: string): Record<string, unknown> {
  */
 function fakeServer(dir: string): string {
   const path = join(dir, 'fake-ide-server');
-  writeFileSync(
+  writeNodeScript(
     path,
-    `#!/usr/bin/env node
-const fs = require('node:fs');
+    `const fs = require('node:fs');
 const path = require('node:path');
 const args = process.argv.slice(2);
 fs.appendFileSync(process.env.FAKE_ARGV_LOG, JSON.stringify(args) + '\\n');
@@ -97,7 +96,6 @@ if (process.env.FAKE_INSTALL_VERSION !== 'none') {
 fs.writeFileSync(indexPath, JSON.stringify(index));
 `,
   );
-  chmodSync(path, 0o755);
   return path;
 }
 

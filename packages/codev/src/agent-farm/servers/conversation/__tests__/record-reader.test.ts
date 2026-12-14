@@ -432,7 +432,10 @@ describe('a very long line', () => {
     expect(seen.parsed).toBeLessThanOrEqual(CHUNK);
   });
 
-  it('reads the same entries both ways, wherever lines and chunks end', async () => {
+  // One case per chunk size, each with a time of its own: in one test of 41 sizes they ran past its time on a
+  // busy machine, and the test went on writing to the record of the tests after it (#2277).
+  const CHUNK_SIZES = [...Array.from({ length: 20 }, (_, n) => n + 1), ...Array.from({ length: 21 }, (_, n) => 33 + 13 * n)];
+  it.each(CHUNK_SIZES)('reads the same entries both ways, wherever lines and chunks end: %i bytes at a time', async chunkBytes => {
     // Lines of every length around a small cap, an empty one, and one that is not JSON, met by chunks of every size.
     const CAP_SMALL = 170;
     let text = '';
@@ -445,19 +448,16 @@ describe('a very long line', () => {
       if (n % 9 === 4) text += '\n';
       if (n % 11 === 6) text += 'not json\n';
     }
-    for (let chunkBytes = 1; chunkBytes <= 300; chunkBytes += chunkBytes < 20 ? 1 : 13) {
-      writeFileSync(path, '');
-      const reader = readerFor({ chunkBytes, maxLineBytes: CAP_SMALL });
-      const heard = recorder();
-      joined(reader.follow((await reader.window()).cursor, heard.listener));
-      for (let at = 0; at < text.length; at += 97) {
-        appendFileSync(path, text.slice(at, at + 97));
-        reader.pollNow();
-      }
-      expect(heard.entries()).toEqual(expected);
-      expect(uuids((await reader.window()).entries)).toEqual(expected);
-      reader.stop();
+    writeFileSync(path, '');
+    const reader = readerFor({ chunkBytes, maxLineBytes: CAP_SMALL });
+    const heard = recorder();
+    joined(reader.follow((await reader.window()).cursor, heard.listener));
+    for (let at = 0; at < text.length; at += 97) {
+      appendFileSync(path, text.slice(at, at + 97));
+      reader.pollNow();
     }
+    expect(heard.entries()).toEqual(expected);
+    expect(uuids((await reader.window()).entries)).toEqual(expected);
   });
 });
 

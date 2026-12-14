@@ -138,7 +138,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2041-controls-'));
   holder.db = new Database(path.join(root, 'global.db'));
-  holder.db.exec(GLOBAL_SCHEMA);
+  holder.db.exec(`BEGIN;\n${GLOBAL_SCHEMA}\nCOMMIT;`); // one commit, not one a statement: each waits for the disk, slow on Windows (#2277)
   holder.rolePath = path.join(root, 'machine-manager.md');
   fs.writeFileSync(holder.rolePath, 'ROLE');
   ptys = [];

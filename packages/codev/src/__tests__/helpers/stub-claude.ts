@@ -27,6 +27,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { npmCmdShim } from './npm-cmd-shim.js';
+import { writeShScript } from './warm-executables.js';
 import { resolveGitBash } from '../../lib/platform/windows/git-bash.js';
 
 export type StubClaudeMode = 'version' | 'authStatus' | 'print';
@@ -170,7 +171,7 @@ export function createStubClaude(options: StubClaudeOptions = {}): StubClaude {
     bin = path.join(dir, 'claude.cmd');
     fs.writeFileSync(bin, npmCmdShim('stub.cjs'));
   } else {
-    fs.writeFileSync(bin, `#!/bin/sh\nexec ${shellQuote(process.execPath)} ${shellQuote(script)} "$@"\n`, { mode: 0o755 });
+    writeShScript(bin, `#!/bin/sh\nexec ${shellQuote(process.execPath)} ${shellQuote(script)} "$@"\n`);
   }
 
   const log = path.join(dir, 'invocations.jsonl');
