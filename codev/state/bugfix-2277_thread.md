@@ -112,3 +112,9 @@ checked: export-selection (seen on Windows only) and spec-823 (a closed page, no
 - **claude: APPROVE.** It pointed out that the remembered exit also reaches the automatic restart: an
   architect whose program ended while Tower was stopped is now started again on every Tower start, where
   before it depended on timing. Now in the PR text, with a test that fails without the fix.
+- **Two more sightings** (14 December): `spec-1229-pr-state` 'any other failure…' and
+  `spec-2093-agy-quota` 'another failure keeps the last reading…'. Same cause as the other stubs: a new
+  script written for each test and run inside a 5 s limit. Both now use `writeShScript`. Many other test
+  files still write their own scripts; none has been reported, so they are left alone.
+- **Windows run** 49303588010: eight failures in two files this branch does not touch, the same eight as
+  on `main` without it (#2298). Export selection took 0.7 s there, against 29 s and 66 s before.
