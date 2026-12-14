@@ -3,8 +3,8 @@
  * R14.1), loaded lazily: a page with the setting off never fetches this chunk.
  *
  * The header holds what the stream is doing when it is not live, and "View options": the fold control,
- * Hide messages, and "Not yet checked against Claude Code <version>" when the release check has not
- * passed that version. Its right end is left for the tab's one switch, the Conversation control, which
+ * "Also show" (Issue #2258), and "Not yet checked against Claude Code <version>" when the release check
+ * has not passed that version. Its right end is left for the tab's one switch, the Conversation control, which
  * the pane draws over both views and which also turns the view off (Issue #2226). Below it the list,
  * with "Show earlier" above the first item, the live cards, the start-up and "waiting in the terminal"
  * cards, and "New below ↓" when items arrive below a reader who is not at the bottom; under the list,

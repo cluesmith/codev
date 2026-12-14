@@ -16,6 +16,7 @@ import { formatBytes } from '../../src/conversation/time';
 import { readRange } from '../../src/conversation/tools/Files';
 import type { ConversationPrefs } from '../../src/conversation/usePrefs';
 import {
+  SHOW_ALL,
   assistant,
   builderFrame,
   image,
@@ -37,8 +38,11 @@ let openTerminal = vi.fn();
 function Harness({ entries, position }: { entries: ConversationEntry[]; position: FoldPosition }) {
   const [fold, setFold] = useState(() => initialFold(position));
   const prefs: ConversationPrefs = {
-    hideMessages: false,
-    setHideMessages: () => {},
+    // Every kind drawn: these tests are about how each one draws.
+    alsoShow: SHOW_ALL,
+    setAlsoShow: () => {},
+    opened: new Set(),
+    openRun: () => {},
     fold,
     setFoldPosition: next => setFold(state => setPosition(state, next)),
     toggleItem: item => setFold(state => toggle(state, item)),

@@ -34,6 +34,7 @@ import {
   type TerminalTraffic,
   type Viewport,
 } from '../../../../../../apps/web/playwright/conversation/driver.js';
+import { SHOW_ALL_STORAGE } from '../../../../../../apps/web/__tests__/conversation/fixtures.js';
 import { encodeClaudeProjectDir } from '../../utils/claude-session-discovery.js';
 import type { PrefixStandIn } from './prefix-stand-in.js';
 import { RecordFile } from './conversation-record.js';
@@ -273,11 +274,13 @@ export function outsideIn(context: BrowserContext): string[] {
 
 /**
  * A browser context as the scenarios' fixture drivers make one, recording content-policy violations,
- * switches to the terminal, and any request outside the stand-in's prefix.
+ * switches to the terminal, and any request outside the stand-in's prefix. Like theirs, it starts with
+ * every "Also show" box ticked (Issue #2258).
  */
 export async function newContext(browser: Browser, viewport: Viewport, site: ConversationSite): Promise<BrowserContext> {
   const prefix = new URL(site.standIn.base);
   const context = await browser.newContext({
+    storageState: { cookies: [], origins: [{ origin: prefix.origin, localStorage: [...SHOW_ALL_STORAGE] }] },
     viewport: { width: viewport.width, height: viewport.height },
     hasTouch: viewport.touch,
     ...(browser.browserType().name() === 'firefox' ? {} : { isMobile: viewport.touch }),
