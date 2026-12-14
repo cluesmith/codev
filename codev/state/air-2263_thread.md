@@ -52,3 +52,13 @@ Checks before commit: `npm run build` (codev) exit 0; `tsc --noEmit` exit 0; ful
 added after the real-path run (`--delay` error, `--all` recipient whose send threw → `unknown`,
 retired Machine Manager variable → `{error}`): 57 in the file. Scratch Tower stopped and its
 folders removed; nothing runs from them.
+
+Porch's implement checks passed (build 65s; tests 833s). Moved to the PR phase.
+
+Merged origin/main at the architect's request (#2255, phone keyboard: apps/web, tower.html,
+playwright configs; no file in common with this branch; clean merge). Re-ran what it touches:
+apps/web build exit 0; apps/web unit suite 111 files / 1900 tests passed with
+`NODE_OPTIONS=--no-experimental-webstorage`. Without it, 257 fail on `localStorage` being
+undefined: Node 26's own web storage shadows jsdom's, a known local environment issue (noted by
+earlier builders), unrelated to either change. The 14 codev test files that read tower.html: 589
+passed.
