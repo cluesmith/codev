@@ -81,7 +81,7 @@ function makeReq(body: unknown): http.IncomingMessage {
 }
 
 /** The questions and answers Tower keeps for a workspace (Spec 2209): none here. Theirs are decisions-ask's. */
-const threads = (ws: string): ThreadReader => ({ db, workspacePath: ws, architects: () => ['main'] });
+const threads = (ws: string): ThreadReader => ({ db, workspacePath: ws, architects: () => ['main'], workspaceName: () => 'one' });
 
 /** The version a page is given for a file's text. */
 const versionOf = (text: string): string =>

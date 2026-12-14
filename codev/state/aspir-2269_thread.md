@@ -82,3 +82,22 @@
   reads the same entries both ways…" hit its 5 s timeout, plus "following the tail > agrees with one
   read…"). It failed once in the full suite at load 32 and passed alone on re-run. This work does not
   touch conversation code.
+- Phase 1 passed porch's checks on the second run. The first run failed two `check pr` tests
+  (`check-pr-mechanics.test.ts`, `stub-bin.test.ts`), each a 10 s beforeEach timeout building the
+  stub binaries at load 25 to 28. Both pass alone. They are pre-existing and load-sensitive, and are
+  named for the review.
+- At the Phase 1 → 2 boundary porch issued a context refresh. I listed only the task titles and then
+  called `porch next` again, which moved past the boundary, so the refresh did not run. It is
+  recorded as consumed; the work goes on.
+
+## Implement: Phase 2, Tower request routes and messages
+- The three request routes are in, plus the request branches of answer, thread and ask. They read
+  no decisions file. A reply or Done on an item id is refused `invalid-request` before anything is
+  recorded.
+- Deviation: the `DecisionsAnswerResponse` widening (document | thread) moved to Phase 4, beside the
+  SDK reader and the CLI that consume it. Widening it here would break the CLI's answer command
+  between commits. The route already answers a request with `{ ok, thread }`. Until Phase 4 an
+  installed afx records such an answer and then fails to print it, which is the "older afx" case in
+  the spec.
+- The send-limit check on a request's message cannot be reached by any text the 10 000-character
+  limit allows (at most 30 KB against 48 KB). It is kept, as `ask` keeps its own, and is untested.

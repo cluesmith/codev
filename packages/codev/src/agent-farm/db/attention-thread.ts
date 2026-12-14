@@ -214,13 +214,8 @@ export function recordRequest(
   const { now = Date.now(), newId = newRequestId } = options;
   return db
     .transaction((): RecordRequestResult => {
-      const press = db
-        .prepare('SELECT item_id, number, kind, text FROM attention_thread WHERE workspace_path = ? AND request_id = ?')
-        .get(request.workspacePath, request.requestId) as Pick<DbAttentionThread, 'item_id' | 'number' | 'kind' | 'text'> | undefined;
-      if (press) {
-        const same = isRequestId(press.item_id) && press.kind === 'question' && press.number === 1 && press.text === request.text;
-        return same ? { recorded: false, before: 'same', id: press.item_id } : { recorded: false, before: 'different' };
-      }
+      const before = requestedBefore(db, request);
+      if (before.before !== 'no') return { recorded: false, ...before };
       const id = unusedRequestId(db, request.workspacePath, newId);
       const { messageId } = insertQuestion(
         db,
@@ -231,6 +226,22 @@ export function recordRequest(
       return { recorded: true, id, number: 1, messageId };
     })
     .immediate();
+}
+
+/**
+ * Whether a press of Send for a new request was recorded before: not at all, as question 1 of a
+ * request with these words (`id` names that request), or as anything else.
+ */
+export function requestedBefore(
+  db: Database.Database,
+  request: Pick<NewRequest, 'workspacePath' | 'text' | 'requestId'>,
+): { before: 'no' } | { before: 'same'; id: string } | { before: 'different' } {
+  const press = db
+    .prepare('SELECT item_id, number, kind, text FROM attention_thread WHERE workspace_path = ? AND request_id = ?')
+    .get(request.workspacePath, request.requestId) as Pick<DbAttentionThread, 'item_id' | 'number' | 'kind' | 'text'> | undefined;
+  if (!press) return { before: 'no' };
+  const same = isRequestId(press.item_id) && press.kind === 'question' && press.number === 1 && press.text === request.text;
+  return same ? { before: 'same', id: press.item_id } : { before: 'different' };
 }
 
 function unusedRequestId(db: Database.Database, workspacePath: string, newId: () => string): string {

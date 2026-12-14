@@ -131,7 +131,7 @@ describe('Spec 2045 — the machine decisions read', () => {
       const read = sources([a, b, none]);
       const plain = await readMachineDecisions(read);
       const before = structuredClone(plain);
-      const forPage = withMachineThreads(plain, (workspacePath) => ({ db, workspacePath, architects: () => ['main'] }));
+      const forPage = withMachineThreads(plain, (workspacePath) => ({ db, workspacePath, architects: () => ['main'], workspaceName: () => 'one' }));
 
       expect(forPage.workspaces.map((w) => w.open?.items[0].qa.map((e) => e.markdown))).toEqual([[], ['Why?'], undefined]);
       expect(forPage.workspaces[0].open!.items[0].questionTo).toBe('main');

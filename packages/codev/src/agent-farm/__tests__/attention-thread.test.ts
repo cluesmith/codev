@@ -336,7 +336,7 @@ describe('withThreads', () => {
   ].join('\n');
   const parsed = () => toDecisionsDocument(parseDecisions(FILE), 'codev/decisions.md');
   let architects: string[];
-  const reader = (): ThreadReader => ({ db, workspacePath: WS, architects: () => architects });
+  const reader = (): ThreadReader => ({ db, workspacePath: WS, architects: () => architects, workspaceName: () => 'one' });
   const item = (id: string) => withThreads(parsed(), reader()).items.find((i) => i.id === id)!;
 
   beforeEach(() => {

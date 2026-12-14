@@ -98,6 +98,9 @@ import {
   handleDecisionsRule,
   handleDecisionsThread,
   handleDecisionsWorkspaceStopped,
+  handleRequestsDone,
+  handleRequestsGet,
+  handleRequestsPost,
   type DecisionsRouteKind,
 } from './decisions/routes.js';
 import type { ThreadPorts, ThreadReader } from './decisions/thread.js';
@@ -2887,12 +2890,13 @@ async function deliverTabMessage(workspacePath: string, toAgent: string, id: str
   log('INFO', `Attention tab message ${fate} → ${toAgent} @ ${path.basename(workspacePath)} (message id ${id.slice(0, 8)}...)`);
 }
 
-/** Spec 2209: a workspace's questions and answers, and the architects who may be asked. */
+/** Spec 2209: a workspace's questions and answers (and Spec 2269 requests), and the architects who may be asked. */
 function decisionsThreadReader(workspacePath: string): ThreadReader {
   return {
     db: getGlobalDb(),
     workspacePath: normalizeWorkspacePath(workspacePath),
     architects: () => getArchitects(workspacePath).map((architect) => architect.name),
+    workspaceName: () => getWorkspaceName(workspacePath),
   };
 }
 
@@ -4378,6 +4382,9 @@ const DECISIONS_ROUTES: Readonly<Record<string, DecisionsRouteKind | undefined>>
   'POST decisions/rule': 'rule',
   'POST decisions/ask': 'ask',
   'POST decisions/answer': 'answer',
+  'GET decisions/requests': 'read',
+  'POST decisions/requests': 'request',
+  'POST decisions/requests/done': 'done',
 };
 
 async function handleWorkspaceRoutes(
@@ -4589,8 +4596,9 @@ async function handleWorkspaceRoutes(
       return handleWorkspaceTeam(res, workspacePath);
     }
 
-    // GET /api/decisions, POST /api/decisions/rule — the Attention tab (Spec 1819) — and the
-    // questions on its items (Spec 2209): POST /api/decisions/ask and /answer, GET /api/decisions/thread.
+    // GET /api/decisions, POST /api/decisions/rule — the Attention tab (Spec 1819) — the
+    // questions on its items (Spec 2209): POST /api/decisions/ask and /answer, GET /api/decisions/thread —
+    // and the owner's requests (Spec 2269): GET and POST /api/decisions/requests, POST …/requests/done.
     // The file is the configured one; none of these takes a path from the request.
     // Issue #2156: nothing of a stopped workspace is read, so every decisions route refuses
     // one before its config is loaded.
@@ -4620,6 +4628,16 @@ async function handleWorkspaceRoutes(
     }
     if (req.method === 'GET' && apiPath === 'decisions/thread') {
       return handleDecisionsThread(res, workspacePath, url.searchParams.get('id'), decisionsThreadReader(workspacePath));
+    }
+    // Spec 2269: the owner's requests to the workspace's `main` architect, which read no decisions file.
+    if (req.method === 'GET' && apiPath === 'decisions/requests') {
+      return handleRequestsGet(res, decisionsThreadReader(workspacePath));
+    }
+    if (req.method === 'POST' && apiPath === 'decisions/requests') {
+      return handleRequestsPost(req, res, ctx.log, decisionsThreadPorts(workspacePath, ctx.log));
+    }
+    if (req.method === 'POST' && apiPath === 'decisions/requests/done') {
+      return handleRequestsDone(req, res, ctx.log, decisionsThreadPorts(workspacePath, ctx.log));
     }
 
     // GET /api/annotate/:tabId/* — Serve rich annotator template and sub-APIs

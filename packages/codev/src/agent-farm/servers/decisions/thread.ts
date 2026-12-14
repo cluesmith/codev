@@ -8,12 +8,16 @@
 //
 // Another Tower's read gets neither (`readMachineDecisions` is sent plain): its paging compares the
 // file's own `version`, which the overlay changes.
+//
+// Spec 2269: the owner's requests to a workspace's `main` architect are threads of the same table under
+// a Tower-made id beginning `request.`. The owner's words are their questions, sent the same way, and
+// the architect answers them with the same command. They need no decisions file.
 
 import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { heldForAgentWords } from '@cluesmith/codev-sdk/hold-verdict';
-import type { DecisionItem, DecisionQaEntry, DecisionsDocument } from '@cluesmith/codev-types';
-import { readThreads } from '../../db/attention-thread.js';
+import type { DecisionItem, DecisionQaEntry, DecisionRequests, DecisionsDocument, DecisionThread } from '@cluesmith/codev-types';
+import { isRequestDone, readRequests, readThreads, waitsOnOwner } from '../../db/attention-thread.js';
 import { getById as getMessage, reportedDetail, reportedReason } from '../../db/mailbox.js';
 import type { DbAttentionThread } from '../../db/types.js';
 import { shellWord } from '../../../lib/shell-quote.js';
@@ -30,6 +34,8 @@ export interface ThreadReader {
   workspacePath: string;
   /** The names of the architects registered in it. */
   architects(): readonly string[];
+  /** The workspace's name, as Tower shows it (Spec 2269: "Ask <name>'s main architect"). */
+  workspaceName(): string;
 }
 
 /** What asking needs besides: the inbox. */
@@ -75,6 +81,53 @@ export function questionMessage(question: { id: string; number: number; title: s
   const quoted = normalizeRemoteBody(text).trim().split('\n').map((line) => `> ${line}`).join('\n');
   // The id comes from the hub's file, which nothing constrains: quoted, it is one word to any shell.
   return `${heading}\n${quoted}\n\nAnswer it on the item, in plain words: afx attention answer ${shellWord(id)} ${number} --file <file>`;
+}
+
+/**
+ * Spec 2269: one of the owner's words on a request as `main`'s terminal receives it. Quoted as a
+ * question's are, and ending with the command that answers it. The first carries a line on how the
+ * answer reaches the owner and how to ask back; a reply instead names the command that prints the
+ * whole thread.
+ */
+export function requestMessage(request: { id: string; number: number; text: string }): string {
+  const { id, number, text } = request;
+  const word = shellWord(id);
+  const heading = number === 1
+    ? `REQUEST ${id} #1 from the owner`
+    : `REQUEST ${id} #${number}, the owner's reply (afx attention show ${word} prints the thread)`;
+  const quoted = normalizeRemoteBody(text).trim().split('\n').map((line) => `> ${line}`).join('\n');
+  const hint = number === 1
+    ? 'Your answer shows in the owner\'s thread on the Attention page; to ask the owner something, ask it in your answer.\n'
+    : '';
+  return `${normalizeRemoteBody(heading).replace(/\n/g, ' ')}\n${quoted}\n\n${hint}Answer it in plain words: afx attention answer ${word} ${number} --file <file>`;
+}
+
+/** Spec 2269: the one line `main` is sent when the owner ends a request that still waits for its answer. */
+export function requestDoneNotice(id: string): string {
+  return `DONE ${id}: the owner ended this request; no answer is needed.`;
+}
+
+/**
+ * Spec 2269: the workspace's open requests as a page reads them, oldest first, and whom a new one
+ * goes to: `main`, or nobody when no architect of that name is registered.
+ */
+export function recordedRequests(reader: ThreadReader): DecisionRequests {
+  return {
+    to: reader.architects().includes(DEFAULT_ARCHITECT_NAME) ? DEFAULT_ARCHITECT_NAME : null,
+    workspaceName: reader.workspaceName(),
+    open: readRequests(reader.db, reader.workspacePath).map((request) => ({
+      id: request.id,
+      qa: recordedEntries(reader.db, request.rows),
+      waitingOn: waitsOnOwner(request) ? 'owner' : 'architect',
+    })),
+  };
+}
+
+/** Spec 2269: request `id`'s whole thread, open or ended, or null when the workspace has no such request. */
+export function requestThread(reader: ThreadReader, id: string): DecisionThread | null {
+  const rows = readThreads(reader.db, reader.workspacePath, [id]).get(id);
+  if (rows === undefined) return null;
+  return { id, open: !isRequestDone(reader.db, reader.workspacePath, id), qa: recordedEntries(reader.db, rows) };
 }
 
 /** What became of a question's message to `agent`. */
