@@ -1,7 +1,7 @@
 id: '2289'
 title: conversation-view-explain-a-sh
 protocol: aspir
-phase: specify
+phase: plan
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -10,8 +10,8 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T13:26:18.333Z'
-updated_at: '2026-12-14T13:33:41.414Z'
+updated_at: '2026-12-14T13:41:11.833Z'
