@@ -48,3 +48,16 @@ round, so they don't run it by hand.
 Regression test: 13 cases. The 6 covering the bug fail without the fix; the other 7 pin what must
 not change and pass either way. In a fresh worktree, four porch suites fail until the package is
 built (they read the built skeleton); after `npm run build` they pass.
+
+Merged main once the context-refresh fix (#2267) landed. The code merged clean; the only conflict
+was the four porch skill copies, where both added a section, and both were kept.
+
+The first fix-phase check (run before the merge, on a loaded machine) found two of mine:
+`consult.test.ts` would not load, because `consult` now imported porch's state module through
+`review-round.ts`, and those tests mock away its git plumbing; callers now pass the project
+directory instead. And the porch skill's new versions needed recording in the shipped-skill
+history. Two pre-existing tests timed out under load and pass alone: `record-reader.test.ts` and
+`claude-cli.test.ts` (scenario 9a). Both were left running and are named in the PR. The third run of
+the check passed: build and the full suite.
+
+## PR
