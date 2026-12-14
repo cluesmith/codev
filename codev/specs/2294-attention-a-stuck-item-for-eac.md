@@ -234,8 +234,9 @@ Edges:
   Attention tab and heading, and the VS Code Cockpit's Attention entry. Together the numbers equal what
   the view lists.
 - **The landing page's numbers stay current on every tab.** Today the decisions are re-read every 2 s
-  while Overview or Attention is shown, and not at all on the other tabs. They will also be re-read every
-  15 s on the other tabs, because the Workspaces tab no longer carries a number of its own. While the page
+  while Overview or Attention is shown, and not at all on the other tabs. They will also be re-read on
+  the other tabs, because the Workspaces tab no longer carries a number of its own: every 15 s, and every
+  5 s while something is stuck, so that a number that has gone out of date does not stay. While the page
   is hidden nothing is read, and it reads at once when shown again.
 
 ### 7. Contracts

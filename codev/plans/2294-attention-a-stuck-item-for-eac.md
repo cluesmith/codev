@@ -98,12 +98,17 @@ state and the notice use it, so they cannot disagree with the item that later ph
       finished builders. A workspace's builders are read from disk only when one of them has a cause,
       with the same `listWorkspaceBuilders` call and held PR states as the machine's agents read. Both
       take no request and no page, so #2296 can call them on a timer.
+- [ ] **The state word needs no message query.** `messages-held` never changes it, and "no input box" is
+      known from the drainer's memory. So the judgment has two steps: the screen and the report, which
+      `liveArchitects` and `applyLiveAgentFacts` call for each agent, and then the held messages, gathered
+      once per read and passed in, which only the reads that return records do.
 - [ ] **A screen's memory.** Per session, in memory, in a `WeakMap`, so it goes with the session: which
       screen it shows and since when. The first reading takes the time of the last output. The same
       screen keeps its time.
   - While output is unparsed, the remembered screen stands, so an item does not blink out.
-  - A remembered screen ends at a whole frame without it (the cursor shown, `isWholeFrame`), or at two
-    parsed readings without it at least 1 s apart. So a half-drawn redraw neither drops the item nor
+  - "No input box" ends at once when the messages are gone. Otherwise a remembered screen ends at a whole
+    frame without it (the cursor shown, `isWholeFrame`), or at two parsed readings without it
+    at least 1 s apart. So a half-drawn redraw neither drops the item nor
     restarts its age.
 - [ ] **Words.** `why` and `action` carry no age and no count, so the document's `version` is steady. The
       notice's text does not change by one character.
@@ -158,7 +163,8 @@ The three reads the pages already make carry the records, in optional fields.
 - `packages/types/type-tests/stuck.type-test.ts`: each read without its field still type-checks.
 - `AF/servers/decisions/thread.ts`: lays the records over a document; `version` covers them.
 - `AF/servers/decisions/routes.ts`: all four answers that carry a document carry `stuck`, so the group
-  does not vanish after a ruling.
+  does not vanish after a ruling. The records come as a function passed beside the `ThreadReader`, not
+  as a method of it: the machine read uses that reader once per workspace and must not query each time.
 - `AF/servers/decisions/lint.ts`: an item whose id begins `stuck.` is reported.
 - `AF/servers/machine-decisions.ts`: the records join this Tower's own read, where `withMachineThreads`
   does, and never a read for another Tower.
@@ -171,6 +177,8 @@ The three reads the pages already make carry the records, in optional fields.
 
 - [ ] `document.stuck`, `workspaces[].stuck` (also with no decisions file, and not repeated in `open`),
       `machineManagerStuck`, and the overview's `stuck` number.
+- [ ] The overview's number is judged for each request, beside `towerWorkspaceAttention` and outside the
+      overview's cached build, so it never disagrees with the list read a moment later.
 - [ ] `attention.waiting`, `openDecisions`, `/api/machine`, `/api/machine/agents` and `decisionsApi` are
       unchanged.
 - [ ] The reserved prefix in the decisions file's check.
@@ -187,7 +195,9 @@ Harness: the existing route tests' in-process handlers over scratch directories 
 
 - `stuck-reads.test.ts`
   - **SC15**: 40 terminals in four workspaces, several stuck. One machine read prepares the message
-    store's query once and starts no process (spies on both). The time of one read with 40 real
+    store's query once and starts no process (spies on both). The same spies cover the other reads that
+    serve a state word: one query more than today for the overview, none for `/api/state` and
+    `/api/machine/agents`. The time of one read with 40 real
     `SessionScreen`s is measured and written in the pull request.
   - **SC3**: with a fake clock, a message reaches the reporting time and the next read has the item.
   - **SC12**: the decisions file's bytes and modification time are the same after every read.
@@ -205,11 +215,21 @@ Harness: the existing route tests' in-process handlers over scratch directories 
 An agent past its permission prompt or question is served "working" or "idle", and its item goes. This
 fixes #1851. Every doubt keeps the ask.
 
+**Checked before starting.** #2290's fix and its three recorded screens must be on this branch:
+`AF/__tests__/fixtures/panels/claude-2.1.346-{config-open,config-after-one-esc,rewind}-110x40.txt`. They
+are on its branch today. They are drawn screens, not timed recordings, so no second real session is
+needed. If its merge drops them, they are taken from its branch.
+
+**If #2290 is much delayed**, the architect is asked whether to move this phase to a pull request of its
+own. The rest works without it: an answered prompt's item would stay until the next report, as the state
+word does today. That is the architect's decision, and the plan is to keep it here.
+
 #### Files to Create / Modify
 
 - `AF/servers/conversation/input/composer.ts`: one new exported reading beside `readBox`, which says the
-  input box is back, is not back, or cannot be told. It uses #2290's `cursorInBox` and `panelOn`, the
-  existing `askDialogOn` and `isWholeFrame`. `readBox` itself is not changed.
+  input box is back, is not back, or cannot be told. It is in this file because it uses the file's own
+  `askDialogOn` and `panelOn`, with #2290's `cursorInBox` and `isWholeFrame`. `readBox` itself is not
+  changed.
 - `AF/servers/agent-state/store.ts`: an entry may hold "past its ask", with what to serve instead and
   since when. A method sets or takes it back for one report (`latestHookAt`) and emits
   `AGENT_STATE_CHANGED`. Any accepted report replaces the entry, so it starts clean.
@@ -265,14 +285,14 @@ real `SessionScreen`.
 - `box-back.test.ts`, **SC14** on recorded bytes, looked at after every recorded chunk:
   - `permission`: never "back" while the prompt is up; "back" after the approval.
   - `permission-refused`: never "back" while the prompt is up; "back" at the empty box after the refusal.
-  - #2290's recordings of open panels (`config-open`, `rewind`): never "back", with the echoed command
-    above them.
+  - #2290's recorded screens of open panels, fed as output: never "back", with the echoed command above
+    them.
   - the recordings cut at every byte around the prompt's drawing and closing: no half frame is "back".
 - `ask-past.test.ts`, with a fake clock: the 5 s, the 1 s, the two readings, an unsettled reading between
   them, a prompt drawn late, a prompt seen again, a second identical report, a new report, a question, a
   terminal that is not Claude Code, the Machine Manager's store, and the one change event for each turn.
 - `stuck-judgment.test.ts`: SC8's table gains the rows for a past ask. SC4: two reads 2 s apart after the
-  recorded approval clear the item, and so does the 15 s rate.
+  recorded approval clear the item, and so do two reads 5 s apart.
 - `stream.test.ts`: the state event changes when the ask is past.
 
 ### Phase 4: The Stuck group in the shared view, the workspace page and the Cockpit
@@ -286,12 +306,14 @@ Attention say "2 stuck". A host that does not know of any of this is unaffected.
 
 #### Files to Create / Modify
 
-- `packages/workspace-views/src/host.ts`: optional `openSession(terminal)`.
+- `packages/workspace-views/src/host.ts`: optional `openSession(terminal: StuckTerminal)`. The host gets
+  the whole record, so each can use what it needs: the workspace's page its `tabId`, the landing page its
+  `terminalId` and `harness`, and an embedding page whichever it has.
 - `packages/workspace-views/src/components/decisions/StuckCard.tsx` (new),
   `components/DecisionsView.tsx`, `components/decisions/counts.ts` (from #2295), `index.ts`,
   `styles.css`.
 - `packages/workspace-views/src/__tests__/DecisionsView.stuck.test.tsx` (new), and the counts' test.
-- `apps/web/src/lib/decisionsHost.ts`, `components/App.tsx` (Open selects the agent's tab through the
+- `apps/web/src/lib/decisionsHost.ts`, `components/App.tsx` (Open selects the record's `tabId` through the
   existing `selectTab`), `hooks/useTabs.ts`, `components/TabBar.tsx`, `index.css`.
 - `apps/web/__tests__/`: `App.decisions-tab`, `useTabs.decisions`, `TabBar`, `createDecisionsHost`,
   `DecisionsView.dashboard-host`.
@@ -368,8 +390,12 @@ is gone, and the number beside Attention stays current on every tab.
       list of asking agents goes.
 - [ ] "N asking" removed from the tab, the rows and the Overview's table. The state words stay.
 - [ ] The numbers on the tab, the block's heading, the panel's heading and the workspace menu.
-- [ ] The decisions are read every 15 s on the page's other tabs, every 2 s as today on these two, never
-      while the page is hidden, and at once when it is shown again. With that, the rule that chooses
+- [ ] The decisions are read every 2 s on these two tabs, as today. On the page's other tabs they are
+      read every 15 s, and every 5 s while the last answer held a stuck terminal. Two causes need two
+      readings to clear (a screen that ends on a half frame, and an answered ask), so 15 s between them
+      would break SC4's 20 s; with 5 s the worst case is about 15 s. Nothing is read while the page is
+      hidden, and it reads at once when it is shown again. The read's existing "next read depends on the
+      answer" option carries this. With that, the rule that chooses
       between two sources for the count (#2250) keeps working. It is simplified only if the tests show
       one source is enough.
 - [ ] An older Tower's report, without the fields, is accepted.
@@ -386,8 +412,9 @@ is gone, and the number beside Attention stays current on every tab.
 Harness: the existing jsdom suites with injected fetch, timers and visibility.
 
 - `machineReads.test.ts`: the two rates, the page hidden, shown again, the tab changed. It counts the
-  requests in a simulated minute on each tab: 30 on these two as today, 4 on the others where there were
-  none, 0 while hidden.
+  requests in a simulated minute on each tab: 30 on these two as today; on the others, where there were
+  none, 4 with nothing stuck and 12 with something stuck; 0 while hidden. **SC4** there: with answers that
+  clear only at the second read, the number is gone within 20 s.
 - `decisionsList.test.ts`, `DecisionsPanel.test.tsx`: order, filter, "All" only, the numbers equal to the
   rows drawn (**SC10**).
 - `overview.test.ts`, `MachineView.test.tsx`: the five lines with stuck first; no asking list (**SC9**); the
@@ -413,7 +440,8 @@ One press on Open shows that agent's live session in the Attention tab, and the 
 - `apps/web/src/conversation/{api,streams,storage}.ts` and `ConversationView.tsx`: the stream's and the
   earlier entries' URLs take the workspace's base. The page's feeds are kept by terminal, as today,
   and each remembers its base.
-- `apps/web/src/lib/api.ts`: that base, from the page's own directory, so a path prefix is kept.
+- The base is the one the landing page already rules decisions through, `dashboardBase` in
+  `apps/web/src/machine/targets.ts`: relative to the page, so a path prefix is kept.
 - `apps/web/src/components/Terminal.tsx` is used as it is. Its image paste uploads to the page's own
   route, so it is off here, as in the Machine Manager's pane, unless the same base serves it.
 - `apps/web/src/pane/paneApi.tsx`, `pane/main.tsx`: hand the view the conversation view's setting that
@@ -471,6 +499,10 @@ say what changed.
   of the default run). The workflow runs that config already, so no workflow change.
 - `AF/__tests__/e2e/claude-stand-in.ts`, `conversation-input-driver.ts`: a command that shows a panel with
   no input box, drawn from #2290's recording. The account and permission dialogs exist.
+- `AF/__tests__/e2e/conversation-tower-driver.ts`: its `Workspace` can be made with a decisions file (an
+  invented one, in the scratch workspace), so the Attention tab exists, and with the stand-in as its
+  architect, as the input suite already has it. No third Tower: the config's main one serves the landing
+  page too, and `conversation-towers.ts` is unchanged.
 - `codev/reviews/2294-attention-a-stuck-item-for-eac/`: screenshots, phone width first.
 - `codev/resources/decision-protocol.md` and `codev-skeleton/resources/decision-protocol.md`: the
   reserved prefix beside `request.`, and that a Stuck item is Tower's and never written in the file.
@@ -539,7 +571,7 @@ directories is left running.
 | Risk | Probability | Impact | Mitigation |
 |------|-------------|--------|------------|
 | Moving the notice's words changes a notice | Low | High | The text is moved, not rewritten; nine existing test files pass unmodified |
-| `stuck.ts` and `mailbox-wiring.ts` import each other | Medium | Low | The shared words and rule are in `held-words.ts`, which imports neither |
+| `stuck.ts` and `mailbox-wiring.ts` import each other | Medium | Low | The shared words and rule are in `held-words.ts`, which imports neither of them (only the sdk's words, and a type from `recognised-screen.ts`) |
 | #2290 or #2295 changes before it merges | Medium | Medium | Phases 1 and 2 need neither; phases 3 to 5 start from the merged work, or from its branch, and main is merged again before the pull request |
 | #2299 and #2296 change the same page or read at the same time | Medium | Low | Stuck is the first group and a separate component; ids and the function are fixed in the spec |
 | An ask is taken for past while its prompt is up | Low | High | Phase 3's proof and SC14's recordings, cut at every byte |

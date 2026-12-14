@@ -57,3 +57,18 @@ Choices a reader may wonder about:
   after an answered prompt changes at its next read.
 - Phase 3 waits for #2290; phases 4 and 5 build on #2295's words. If either has not merged when its phase
   starts, its branch is merged into this one and the pull request waits for it.
+
+### After the plan's reviews
+
+Codex: approve, no issues. Claude: comment, six points, all checked against the code and taken:
+
+- The page's other tabs read every 15 s, but two causes need two readings to clear, so a number could
+  stay 30 s. They now read every 5 s while something is stuck. The spec's sentence says so too.
+- The state word costs no query of the message store; only the reads that return records make the one.
+- The overview's number is judged outside its cached build.
+- #2290's recorded panel screens exist on its branch; the plan checks for them before phase 3.
+- `openSession` gets the whole record.
+- The browser suite needs a workspace with a decisions file; its driver is in the plan now.
+
+Also offered: the answered ask (phase 3) as a pull request of its own. Not taken, since the architect
+asked for it here. It is the named way out if #2290 is much delayed, and then the architect's decision.
