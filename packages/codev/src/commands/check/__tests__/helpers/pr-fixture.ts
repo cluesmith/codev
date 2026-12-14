@@ -6,6 +6,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { writeShScript } from '../../../../__tests__/helpers/warm-executables.js';
 import type { Fixture } from './git-fixture.js';
 
 /** The `--json` field list the shipped github `pr-view` script asks `gh` for. */
@@ -106,7 +107,7 @@ export function prViewOverride(fx: Fixture): PrViewOverride {
   fs.mkdirSync(dir, { recursive: true });
   const script = path.join(dir, 'pr-view.sh');
   const d = shPath(dir);
-  fs.writeFileSync(
+  writeShScript(
     script,
     [
       '#!/bin/sh',
@@ -120,7 +121,6 @@ export function prViewOverride(fx: Fixture): PrViewOverride {
       'elif [ -f "$dir/answer.$n.json" ]; then cat "$dir/answer.$n.json"; else cat "$dir/answer.json"; fi',
       '',
     ].join('\n'),
-    { mode: 0o755 },
   );
   const text = (view: Record<string, unknown> | string): string => (typeof view === 'string' ? view : JSON.stringify(view));
   return {
@@ -170,7 +170,7 @@ export function commitChecksOverride(fx: Fixture): CommitChecksOverride {
   fs.mkdirSync(dir, { recursive: true });
   const script = path.join(dir, 'commit-checks.sh');
   const d = shPath(dir);
-  fs.writeFileSync(
+  writeShScript(
     script,
     [
       '#!/bin/sh',
@@ -183,7 +183,6 @@ export function commitChecksOverride(fx: Fixture): CommitChecksOverride {
       "else echo '[]'; fi",
       '',
     ].join('\n'),
-    { mode: 0o755 },
   );
   const text = (runs: Run[] | string): string => (typeof runs === 'string' ? runs : JSON.stringify(runs));
   return {

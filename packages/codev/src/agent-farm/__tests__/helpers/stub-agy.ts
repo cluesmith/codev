@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { writeShScript } from '../../../__tests__/helpers/warm-executables.js';
 
 const STUB = path.resolve(import.meta.dirname, 'stub-agy.mjs');
 
@@ -30,7 +31,7 @@ export interface StubAgy {
 export function createStubAgy(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codev-stub-agy-'))): StubAgy {
   fs.mkdirSync(dir, { recursive: true });
   const bin = path.join(dir, 'agy');
-  fs.writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "${STUB}" "${dir}" "$@"\n`, { mode: 0o755 });
+  writeShScript(bin, `#!/bin/sh\nexec "${process.execPath}" "${STUB}" "${dir}" "$@"\n`); // not a new executable: its first run is slow on macOS (#2277)
   const log = path.join(dir, 'invocations.jsonl');
   return {
     bin,
