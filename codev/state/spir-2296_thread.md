@@ -34,3 +34,6 @@
   what is lost and what stays. Its gate, blocked and build-failed notices are never sent: nothing calls them.
 - **Wrong in an earlier version, corrected:** "no phone browser shows a notification from a tab". Firefox on
   Android is listed as able to. A phone stops a page it is not showing, so the conclusion stands.
+- **Tracked requests added at the gate, on the architect's word.** #2299 adds Track on a request. Tracked and
+  no longer tracked are told, and every line about a tracked request says so. The spec works without #2299.
+- **At `spec-approval`.** The spec is with the owner.

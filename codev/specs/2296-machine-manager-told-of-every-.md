@@ -64,9 +64,17 @@ before:
 | On the tab | Changes told |
 |---|---|
 | An item (decision, task, information, operational) | filed; its text edited; a question asked on it; a question answered; ruled, with the word; closed (it left the open list) |
-| A request | sent; answered; the person replied; ended |
+| A request | sent; answered; the person replied; tracked, and no longer tracked (both need #2299); ended |
 | A Stuck item (needs #2294) | appeared, with its cause; cleared. One that cleared and came back between two comparisons is told by its newer start time |
 | A workspace's decisions file | cannot be read, with the reason; can be read again |
+
+**Tracked requests.** Track, beside Done on a request, is #2299's. The owner: "Tracked also means that the
+machine manager should track it." So every line about a request that is tracked carries the word
+"tracked", whatever happened to it, and the Machine Manager knows which changes it is following. A tracked
+request moves to the page's Tracking list; that is told as tracked, never as ended, and the request is
+still compared, can still be named to `afx notify`, and still opens from a notification. What the Machine
+Manager does to follow one is #2299's role text. Tracked is not a notification rule by itself, but the
+person can make it one in plain words: "notify me when anything I track is answered."
 
 Three things are not told. A workspace stopping or starting moves its items off and onto the page
 without changing them: while it is stopped nothing of it is read, and when it runs again its list is
@@ -96,7 +104,7 @@ from the sender `af-attention`. Nothing is written to its terminal directly.
 ATTENTION: 3 changes on the Attention page
 
 1. [7c1e90ab] shop · stuck since 14:02 · builder spir-44 · appeared: at a dialog that needs a person's choice
-2. [3f9a2c1b] shop · request · answered by main, waits on the person: "Look into the nightly failure"
+2. [3f9a2c1b] shop · request · tracked · answered by main, waits on the person: "Look into the nightly failure"
 3. [d04b7712] books · decision main-120 · filed, then ruled `approve`: "Which cover to print"
 
 Waiting on the person now: 4.
@@ -105,13 +113,15 @@ The person's notification rules (notification-rules.md):
 > Notify me whenever any attention request or stuck comes in.   (2026-12-14)
 
 If a change above matches a rule, run: afx notify --item <its code in brackets> "<one line for the person>"
-If none matches, do nothing.
+If none matches, send none.
+Line 2 is a request the person asked you to track.
 ```
 
 - One line for each item, with what happened to it in the order it happened: the latest five, and how many
   came before them.
 - The code in brackets names the item for `afx notify`. Tower makes it, so it is safe in a command whatever
   the item's own id holds.
+- The last line is there only when a request named above is tracked.
 - Lines are in three groups: Stuck items, then what waits on the person, then the rest. Within a group,
   the item whose latest change is oldest comes first.
 - Titles are the item's own, or the first line of a request, on one line, control characters removed,
@@ -141,8 +151,8 @@ delivered, or when the person dismissed that message from the inbox. A busy Mach
 special: the inbox delivers to its prompt, and it reads the message after its current turn.
 
 **The Machine Manager can look for itself.** `afx machine attention` on this Tower, with or without
-`--workspace`, also prints the open requests, the Stuck items and each item's code. A read of another
-Tower is unchanged.
+`--workspace`, also prints the open requests (tracked ones marked so), the Stuck items and each item's
+code. A read of another Tower is unchanged.
 
 **Turning it off.** `machineManager.attentionChanges: false` in `~/.codev/config.json` stops the
 messages, for a person who does not want the Machine Manager to spend a turn on each. The default is on.
@@ -291,7 +301,8 @@ each message of changes. Tower does not interpret it.
   read the whole list back.
 - When they ask what the rules are, read the file; do not answer from memory.
 - On a message of changes, weigh each change against the rules. A match gets one notification, and
-  several matches at once fit in one. With no match, do nothing and say nothing.
+  several matches at once fit in one. With no match, send none and say nothing. A tracked request is
+  still followed, as #2299's part of the role text says.
 - Write for someone glancing up: what it is, which workspace, what is wanted. Never a password, a key or
   anything private.
 - It acts only when a message arrives. If the person asks for something it cannot keep, such as "every
@@ -320,6 +331,8 @@ nothing is compared, so nothing waits and this is never sent: the person turned 
 | First comparison of a workspace ever (a new one, or the first run of this version) | One line for the workspace ("12 open, 3 wait on the person"), not one per item |
 | Tower restarts | Untold changes, the last comparison, the limit, the record and what waits all survive. Comparing starts once Tower has found its running workspaces again |
 | A question asked and answered between two comparisons | Both told, on one line |
+| Track is pressed | #2299 sends the Machine Manager a line of its own at once, and the next message of changes names it too. It is told twice; the second changes nothing, since the request is already on its list. With `attentionChanges` false, #2299's line still arrives |
+| Done is pressed on a tracked request | One line: "ended, no longer tracked" |
 | A workspace is renamed, or shares its directory name with another | Nothing changes: codes and stored rows go by its path. Its name is for reading, looked up when a message is written, and is its path when it has no name |
 | A workspace is removed (`afx workspace remove`) | Its comparison and untold changes go with its other records. This is the one case where an untold change is dropped: the person removed what it was about |
 | A message is delivered at the instant it is being replaced | Its changes may be told twice; none is lost |
@@ -404,6 +417,8 @@ reference, and `arch.md`.
 - [ ] 100 changes to 40 items within a minute give at most 3 messages, and every item is named in them.
       With 70 items changed at once, the first message names 50 and the next names the other 20. No message
       passes 40 KB, also with 70 items at the longest line and 4 KB of rules.
+- [ ] With #2299 merged: tracking a request and pressing Done on a tracked one are told; every line about a
+      tracked request says "tracked", and no other line does; tracking one is never told as ended.
 - [ ] With the Machine Manager stopped, 20 changes over several minutes leave exactly one held message;
       once it runs, it receives that one message naming every changed item.
 - [ ] What is different after Tower was down is told once when it starts.
@@ -449,6 +464,8 @@ reference, and `arch.md`.
   `stuck.` prefix reserved as `request.` is; the cause, what to do there, and since when. The owner's rule
   names stuck, so the plan is to ship with it, built last, once #2294 has merged. Everything else works
   without it: if #2294 slips, leaving the Stuck rows for a later PR is the architect's decision.
+- **Track is #2299's.** This work reads its mark and adds no control and no list. Everything here works
+  without it: until it merges, no request is tracked and no line says so.
 - **What waits on the person** is the one count every Attention surface uses, as #2295 leaves it: an
   unanswered request does not wait on them.
 - **Only running workspaces are read.** An unchanged decisions file costs a look at its date and size.
@@ -550,7 +567,8 @@ Functional:
    into the file by hand; a Stuck item that cleared and came back between two comparisons.
 3. A burst; 70 items at once; a held message replaced; a delivery racing a replacement; Tower restarted
    with changes untold; changes made while it was down.
-4. Workspace stopped, started, removed; a decisions file made unreadable and readable; a file caught
+4. A request tracked, answered while tracked, tracked again, ended; a notification about a tracked one, pressed.
+   Workspace stopped, started, removed; a decisions file made unreadable and readable; a file caught
    half-written.
 5. First run on a machine with items already open.
 6. `attentionChanges: false`, then true; the Machine Manager off, then on.
@@ -590,7 +608,8 @@ Non-functional:
 
 ## References
 
-- Issue #2296; related #2294 (Stuck items) and #2295 (Responding and Waiting counts).
+- Issue #2296; related #2294 (Stuck items), #2295 (Responding and Waiting counts) and #2299 (Track on a
+  request).
 - Specs 2209 and 2269 (the Attention tab and requests; PR 2285), 2041 (the Machine Manager), 1313 (the
   inbox and render gate), 2045 (the Tower page), 0081 (its first browser notifications). PR 2287 (the words
   for a stuck terminal). `docs/workspace-views.md`.
