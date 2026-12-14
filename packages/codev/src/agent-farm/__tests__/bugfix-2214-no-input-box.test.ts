@@ -407,10 +407,13 @@ describe('the live path: a stand-in agent whose input box goes, then comes back'
     expect(inboxFlags()).toEqual([true]);
     expect(notice(held)).toContain(NO_INPUT_BOX_WORDS);
 
-    // An ask that says nothing of a person does not stand in the way.
-    agentStateStore.apply(WS, AGENT, { agent, sessionId: 'a', event: 'turn-ended', at: Date.now() + 1 });
-    agentStateStore.apply(WS, AGENT, { agent, sessionId: 'a', event: 'needs-input', at: Date.now() + 2, needsInput: { kind: 'other' } });
-    expect(served()).toMatchObject({ needsInput: { kind: 'dialog', screen: NO_INPUT_BOX_SCREEN } });
+    // An ask that says nothing of a person, or nothing at all, does not stand in the way.
+    const at = Date.now();
+    for (const [i, says] of [{ needsInput: { kind: 'other' as const } }, {}].entries()) {
+      agentStateStore.apply(WS, AGENT, { agent, sessionId: 'a', event: 'turn-ended', at: at + 2 * i + 1 });
+      agentStateStore.apply(WS, AGENT, { agent, sessionId: 'a', event: 'needs-input', at: at + 2 * i + 2, ...says });
+      expect(served()).toMatchObject({ needsInput: { kind: 'dialog', screen: NO_INPUT_BOX_SCREEN } });
+    }
   }, 30_000);
 
   it.each([
