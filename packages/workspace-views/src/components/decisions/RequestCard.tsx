@@ -24,6 +24,11 @@ let typing: { requestId: string; box: HTMLTextAreaElement } | null = null;
  * the old one had, so the next key lands where the owner was typing.
  */
 function useKeptTyping(requestId: string, boxRef: RefObject<HTMLTextAreaElement | null>) {
+  // A box that left the page with no card drawn in its place is forgotten, so the request's card takes no
+  // focus if it comes back. After the commit: a new card reads the old box in the same commit, after this.
+  useLayoutEffect(() => () => queueMicrotask(() => {
+    if (typing !== null && !typing.box.isConnected) typing = null;
+  }), []);
   useLayoutEffect(() => {
     const box = boxRef.current;
     // Still on the page: the owner is typing there, in another view of the same request.

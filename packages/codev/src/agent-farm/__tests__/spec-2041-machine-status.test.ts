@@ -603,6 +603,9 @@ describe('Spec 2041 — afx machine, for a person', () => {
     expect(attention({ ...noFile, openRequests: { waiting: 0, responding: 0 } })).toEqual([]);
     expect(attention({ ...noFile, openRequests: { waiting: 0, responding: 1 } })).toEqual(['attention: 0 waiting, 1 responding']);
     expect(attention({ ...noFile, openRequests: { waiting: 1, responding: 0 } })).toEqual(['attention: 1 waiting']);
+    // A Tower older than the field says nothing of a workspace with no file; requests that could not be read are said.
+    expect(attention(noFile)).toEqual([]);
+    expect(attention({ ...noFile, openRequests: null, decisionsReason: 'no file; its requests could not be read: locked' })).toEqual(['attention: unknown (no file; its requests could not be read: locked)']);
     expect(attention({ openDecisions: null, decisionsReason: 'EACCES', openRequests: { waiting: 1, responding: 1 } })).toEqual(['attention: unknown (EACCES), 1 responding']);
   });
 

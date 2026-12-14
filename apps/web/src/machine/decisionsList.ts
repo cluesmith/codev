@@ -357,7 +357,8 @@ export function initialDecisionExpansion(list: Pick<MachineDecisionsList, 'rows'
  * counts its unruled items there, and its requests waiting on the owner (Spec 2269), as the list does;
  * before the first decisions read, it counts what `/api/machine` reported for it (R12), which Tower
  * takes from the same parse cache and the same records: its open decisions, or, where there is no count
- * of those (no file), its requests waiting on the owner, which the list shows too (Issue #2295). A
+ * of those (no file, or one that cannot be read), its requests waiting on the owner (Issue #2295), which
+ * is what the decisions read counts for it too, so a count holds when the page changes read. A
  * workspace with no count in either has none, and a stopped one never has one: neither read reads it
  * (Issue #2156).
  */
