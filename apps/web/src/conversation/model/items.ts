@@ -41,6 +41,7 @@ import {
   type SendVerdict,
   type SentMessage,
 } from './messages.js';
+import type { AlsoShow, ShowGroup } from './alsoShow.js';
 
 // --- Items ---
 
@@ -539,53 +540,68 @@ export interface SessionDividerRow {
   sessionId: string;
 }
 
-/** "Messages hidden (N)", where a run of N message items would be under Hide messages (R5.3). */
-export interface HiddenMessagesRow {
-  kind: 'hidden-messages';
-  /** By the run's first message. */
+/**
+ * "N steps hidden": a run of items the person has not chosen to show (Issue #2258), drawn as one quiet
+ * line where the run was. Pressing it shows the run in place.
+ */
+export interface HiddenRunRow {
+  kind: 'hidden';
+  /** By the run's first item. */
   id: string;
-  count: number;
+  /** The run's first entry: a frozen live card is placed among rows by it (`cards.ts`). */
+  uuid: string;
+  /** The items it stands for. */
+  itemIds: string[];
 }
 
-export type ConversationRow = ConversationItem | TimeLineRow | SessionDividerRow | HiddenMessagesRow;
+export type ConversationRow = ConversationItem | TimeLineRow | SessionDividerRow | HiddenRunRow;
 
-/** Is this one of the items Hide messages removes (R5.3)? */
-export function isMessageItem(item: ConversationItem): boolean {
-  return item.kind === 'message' || item.kind === 'sent-message' || (item.kind === 'queued' && item.message);
+/** Which "Also show" choice draws this item, or null for a kind always drawn (Issue #2258). */
+export function showGroupOf(item: ConversationItem): ShowGroup | null {
+  switch (item.kind) {
+    case 'tool':
+    case 'subagent':
+      return 'tools';
+    case 'thought':
+      return 'thinking';
+    case 'message':
+    case 'sent-message':
+      return 'messages';
+    case 'queued':
+      // A line of the person's is always drawn; one that is only another agent's message goes with messages.
+      return item.message ? 'messages' : null;
+    case 'compacted':
+      return 'compaction';
+    default:
+      return null;
+  }
 }
 
 export interface LayoutOptions {
-  /** Hide messages is on (R5.3). */
-  hideMessages: boolean;
+  /** View options' "Also show" choices. */
+  alsoShow: AlsoShow;
+  /** Items of hidden runs the person opened in place: each is drawn, whatever its box says. */
+  opened: ReadonlySet<string>;
   /** The session the items belong to, when it replaced an earlier one: the rows start with a divider. */
   newSession: string | null;
 }
 
 /**
  * The rows the list draws: the session divider, the items, and a time line wherever two drawn items
- * are more than ten minutes apart. Under Hide messages each run of message items is one
- * "Messages hidden (N)" row in its place, and time lines measure between the items still drawn.
+ * are more than ten minutes apart. Each run of items the person has not chosen to show, and has not
+ * opened in place, is one "N steps hidden" row where it was: an opened run is the items its line
+ * counted, so items that join it later (the agent still working, "Show earlier") are a run of their own.
+ * Time lines measure between the items drawn.
  */
 export function layoutConversation(
   items: readonly ConversationItem[],
   options: LayoutOptions,
-): { rows: ConversationRow[]; hiddenMessages: number } {
+): { rows: ConversationRow[]; hidden: number } {
   const rows: ConversationRow[] = [];
   if (options.newSession !== null) rows.push({ kind: 'session', id: `session:${options.newSession}`, sessionId: options.newSession });
-  let hiddenMessages = 0;
+  let hidden = 0;
   let previous: number | null = null;
-  let run: HiddenMessagesRow | null = null;
-  for (const item of items) {
-    if (options.hideMessages && isMessageItem(item)) {
-      hiddenMessages += 1;
-      if (run === null) {
-        run = { kind: 'hidden-messages', id: `hidden:${item.id}`, count: 0 };
-        rows.push(run);
-      }
-      run.count += 1;
-      continue;
-    }
-    run = null;
+  const draw = (item: ConversationItem) => {
     const at = Date.parse(item.timestamp);
     if (!Number.isNaN(at)) {
       if (previous !== null && at - previous > TIME_LINE_GAP_MS) {
@@ -594,8 +610,30 @@ export function layoutConversation(
       previous = at;
     }
     rows.push(item);
+  };
+  const isHidden = (item: ConversationItem) => {
+    const group = showGroupOf(item);
+    return group !== null && !options.alsoShow[group] && !options.opened.has(item.id);
+  };
+  for (let index = 0; index < items.length;) {
+    if (!isHidden(items[index])) {
+      draw(items[index]);
+      index += 1;
+      continue;
+    }
+    let end = index;
+    while (end < items.length && isHidden(items[end])) end += 1;
+    const run = items.slice(index, end);
+    rows.push({ kind: 'hidden', id: `hidden:${run[0].id}`, uuid: run[0].uuid, itemIds: run.map(item => item.id) });
+    hidden += run.length;
+    index = end;
   }
-  return { rows, hiddenMessages };
+  return { rows, hidden };
+}
+
+/** The hidden-run line's words: "14 steps hidden". */
+export function hiddenRunText(count: number): string {
+  return `${count} ${count === 1 ? 'step' : 'steps'} hidden`;
 }
 
 // --- A tool's primary argument ---
