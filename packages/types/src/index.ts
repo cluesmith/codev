@@ -25,6 +25,7 @@ export {
   LINE_MAX_BYTES,
   LINE_TYPED_MAX_BYTES,
   PASTE_PLACEHOLDER,
+  BOX_PLACEHOLDER,
   STOP_WATCH_MS,
   CLAUDE_MENU_COMMANDS,
   cleanLine,
@@ -39,6 +40,10 @@ export {
   type KeyStatus,
   type KeyRefusal,
   type KeyResultPayload,
+  type DraftOp,
+  type DraftPayload,
+  type DraftStatus,
+  type DraftResultPayload,
 } from './conversation-input.js';
 
 export {

@@ -169,6 +169,7 @@ export function AgentPane({
               tabId={tabId}
               pane={pane}
               shown={active && conversation}
+              terminalShown={active && !conversation}
               onSwitch={switchTo}
               onHandedBack={onHandedBack}
               link={link}

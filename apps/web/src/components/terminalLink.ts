@@ -4,7 +4,8 @@
  * Lines and keys from the box travel as control frames on the covered terminal's own WebSocket, so
  * the box is connected exactly when the terminal is, and its frames keep their order with the
  * terminal's. The `Terminal` lends its connection to a link: the link can send a control frame on it,
- * hear the frames that answer the box (`input-ready`, `pong`, `line-result`, `key-result`) and the
+ * hear the frames that answer the box (`input-ready`, `pong`, `line-result`, `key-result`,
+ * `draft-result`) and the
  * connection's state, and ask for a new connection. It holds no input logic: what to send, and when,
  * is the line channel's (`conversation/input/lineChannel.ts`, in the view's lazy chunk).
  *
@@ -12,7 +13,7 @@
  */
 
 /** The frames Tower sends in answer to the box's; the terminal hands only these to its link. */
-const LINK_FRAMES: ReadonlySet<string> = new Set(['input-ready', 'pong', 'line-result', 'key-result']);
+const LINK_FRAMES: ReadonlySet<string> = new Set(['input-ready', 'pong', 'line-result', 'key-result', 'draft-result']);
 
 /** A control frame, as it travels on the terminal's connection. */
 export interface LinkFrame {

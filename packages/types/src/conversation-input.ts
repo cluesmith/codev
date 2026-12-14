@@ -7,11 +7,14 @@
  * counts as using the terminal, so none takes or changes its size (Spec 2202).
  *
  * - `line-hello` (page → Tower, `{}`) on every (re)connect; a Tower that takes lines answers
- *   `input-ready` (`{}`) before the `pong` of the page's next `ping`.
+ *   `input-ready` (`{ drafts: true }`; an older Tower's is `{}`) before the `pong` of the page's next
+ *   `ping`.
  * - `line` ({@link LinePayload}, page → Tower); exactly one `line-result` ({@link LineResultPayload})
  *   answers each, in order.
  * - `key` ({@link KeyPayload}, page → Tower); `key-result` ({@link KeyResultPayload}) answers it. For a
  *   Stop a second `key-result` with the same id may follow within 4 s (R7.3).
+ * - `draft` ({@link DraftPayload}, page → Tower; Issue #2260), offered when `input-ready` says
+ *   `drafts: true`; exactly one `draft-result` ({@link DraftResultPayload}) answers each.
  *
  * Tower never logs a line's text.
  */
@@ -42,6 +45,12 @@ export function lineIsPasted(text: string): boolean {
  * whose white space runs are single spaces, trimmed.
  */
 export const PASTE_PLACEHOLDER = /^\[Pasted text #\d+[^\]]*\]$/u;
+
+/**
+ * A placeholder anywhere in Claude Code's input box: a paste's (`[Pasted text #2 +5 lines]`) or an
+ * image's (`[Image #1]`). The box then holds text the screen does not show (Issue #2260).
+ */
+export const BOX_PLACEHOLDER = /\[(?:Pasted text|Image) #\d+[^\]]*\]/u;
 
 /** `line` (page → Tower): one line from the box. `id` counts from 1 on each connection. */
 export interface LinePayload {
@@ -124,6 +133,64 @@ export interface KeyResultPayload {
  * the page shows Stop as stopping and takes no press.
  */
 export const STOP_WATCH_MS = 4_000;
+
+/**
+ * Moving a draft between the view's box and Claude Code's input box (Issue #2260): the draft lives where
+ * the person is. Entering the view takes the terminal's draft into the view's box and empties Claude
+ * Code's (`take`); flipping to the terminal writes the view's draft into Claude Code's empty box, with
+ * no Enter (`put`). Both are the person's own typing: no inbox row, the line's hold of the terminal's
+ * submit lock, and the decision made on a settled reading in the same step as the first byte written.
+ * Tower never logs a draft's text.
+ */
+export type DraftOp = 'take' | 'put';
+
+/** `draft` (page → Tower). `id` counts from 1 on each connection, apart from lines' and keys'. */
+export interface DraftPayload {
+  id: number;
+  op: DraftOp;
+  /** take: the view's box as it stands (empty when it holds nothing). put: the draft to write. */
+  text: string;
+  /** take: the draft the view last put into the terminal: Claude Code's box holding it is the view's own. */
+  put?: string;
+  /** take: the terminal's text the person chose to drop (the page keeps it in its history). */
+  discard?: string;
+}
+
+/**
+ * What became of a draft:
+ * - `taken`: Claude Code's box held a draft the view may hold (one it can read whole, the view's own,
+ *   or the one it put there); Tower emptied the box and a settled reading confirmed it empty. `text` is
+ *   the draft;
+ * - `not-cleared`: as `taken`, but the box could not be confirmed empty (or its caret was not at the end
+ *   of its text, so it was not emptied): the draft is in both. `text` is the draft;
+ * - `empty`: Claude Code's box holds nothing;
+ * - `differs`: Claude Code's box holds a draft the view can read whole (`text`), and the view's box
+ *   (take) or the draft (put) other text: nothing written;
+ * - `unreadable`: Claude Code's box holds text the view cannot read whole off the screen (more than one
+ *   row, a placeholder, a suggestion drawn in it): nothing written;
+ * - `put`: the draft is in Claude Code's box (written into the empty box, or there already);
+ * - `busy`, `not-ready`, `not-writable`, `dropped`, `rejected`: as a line's.
+ */
+export type DraftStatus =
+  | 'taken'
+  | 'not-cleared'
+  | 'empty'
+  | 'differs'
+  | 'unreadable'
+  | 'put'
+  | 'busy'
+  | 'not-ready'
+  | 'not-writable'
+  | 'dropped'
+  | 'rejected';
+
+/** `draft-result` (Tower → page): the answer to the `draft` with the same id. */
+export interface DraftResultPayload {
+  id: number;
+  status: DraftStatus;
+  /** With `taken`, `not-cleared` and `differs`: the draft. */
+  text?: string;
+}
 
 /** A line with its control characters removed, and how many there were (detail 3). */
 export interface CleanedLine {

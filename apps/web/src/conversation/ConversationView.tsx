@@ -70,6 +70,8 @@ export interface ConversationViewProps {
   pane: PaneId;
   /** The tab is in view in its pane, in Conversation mode: its stream is wanted. */
   shown: boolean;
+  /** The tab is in view in its pane, showing this agent's terminal (Issue #2260: the draft goes there). */
+  terminalShown: boolean;
   onSwitch(mode: TabMode): void;
   /** Tower said the view is not offered for this terminal, or could not read its record (R11.2). */
   onHandedBack(reason: HandedBack, misfit: MisfitDetail | null): void;
@@ -106,7 +108,7 @@ export function versionNote(snapshot: Pick<FeedSnapshot, 'version' | 'verified'>
   return `Not yet checked against Claude Code ${snapshot.version}`;
 }
 
-export default function ConversationView({ terminalId, tabId, pane, shown, onSwitch, onHandedBack, link }: ConversationViewProps) {
+export default function ConversationView({ terminalId, tabId, pane, shown, terminalShown, onSwitch, onHandedBack, link }: ConversationViewProps) {
   const streams = conversationStreams();
   const [feed, setFeed] = useState<ConversationFeed | null>(null);
   const lines = useLineChannel(link);
@@ -142,6 +144,7 @@ export default function ConversationView({ terminalId, tabId, pane, shown, onSwi
       feed={feed}
       snapshot={snapshot}
       shown={shown}
+      terminalShown={terminalShown}
       onSwitch={onSwitch}
       channel={lines.channel}
       lines={lines.snapshot}
@@ -271,13 +274,14 @@ interface FeedViewProps {
   feed: ConversationFeed;
   snapshot: FeedSnapshot;
   shown: boolean;
+  terminalShown: boolean;
   onSwitch(mode: TabMode): void;
   channel: LineChannel | null;
   lines: LineChannelSnapshot | null;
   history: TypingHistory;
 }
 
-function FeedView({ feed, snapshot, shown, onSwitch, channel, lines, history }: FeedViewProps) {
+function FeedView({ feed, snapshot, shown, terminalShown, onSwitch, channel, lines, history }: FeedViewProps) {
   const prefs = useConversationPrefs();
   const model = useMemo(() => buildConversation(snapshot.entries), [snapshot.entries]);
   const own = useSentLines(channel, lines, snapshot, model);
@@ -376,6 +380,7 @@ function FeedView({ feed, snapshot, shown, onSwitch, channel, lines, history }: 
           lines={lines}
           working={state?.activity === 'working'}
           shown={shown}
+          terminalShown={terminalShown}
           onSent={own.noteSent}
           seen={own.seenKeys}
           openTerminal={openTerminal}

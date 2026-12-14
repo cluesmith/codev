@@ -10,6 +10,7 @@ import { LINE_MAX_BYTES, type ControlMessage } from '@cluesmith/codev-types';
 import type { BoxClock } from '../composer.js';
 import type { DeliverLineOptions, DeliveredStatus, LineSession } from '../deliver-line.js';
 import type { HandBack, KeyOutcome, LastLine, PressedKey, WatchHandBackOptions } from '../keys.js';
+import type { DraftOutcome, TakeRequest } from '../draft.js';
 import { LineChannel, isLineFrame, type LineChannelDeps, type LineFrameType } from '../line-channel.js';
 
 /** A line's words, which no log may carry. */
@@ -52,21 +53,22 @@ const flush = async (): Promise<void> => {
 };
 
 describe('isLineFrame', () => {
-  it('takes line-hello, line and key, and nothing else', () => {
+  it('takes line-hello, line, key and draft, and nothing else', () => {
     expect(isLineFrame({ type: 'line-hello', payload: {} })).toBe(true);
     expect(isLineFrame({ type: 'line', payload: {} })).toBe(true);
     expect(isLineFrame({ type: 'key', payload: {} })).toBe(true);
-    for (const other of [{ type: 'ping', payload: {} }, { type: 'resize' }, { type: 'key-result', payload: {} }, { type: 5 }, null, 'line', 7]) {
+    expect(isLineFrame({ type: 'draft', payload: {} })).toBe(true);
+    for (const other of [{ type: 'ping', payload: {} }, { type: 'resize' }, { type: 'key-result', payload: {} }, { type: 'draft-result', payload: {} }, { type: 5 }, null, 'line', 7]) {
       expect(isLineFrame(other)).toBe(false);
     }
   });
 });
 
 describe('LineChannel', () => {
-  it('answers line-hello with input-ready before take returns (R8.9)', () => {
+  it('answers line-hello with input-ready, saying it takes drafts, before take returns (R8.9, Issue #2260)', () => {
     const { channel, sent } = harness();
     channel.take(frame('line-hello', {}));
-    expect(sent).toEqual([{ type: 'input-ready', payload: {} }]);
+    expect(sent).toEqual([{ type: 'input-ready', payload: { drafts: true } }]);
   });
 
   it('delivers a line with its control characters removed, and answers its status', async () => {
@@ -535,5 +537,114 @@ describe('LineChannel: keys (plan phase 6)', () => {
     watches[0].resolve({ composerBusy: true, handedBack: true });
     await channel.settled();
     for (const { message } of logs) expect(message).not.toContain('words');
+  });
+});
+
+describe('LineChannel drafts (Issue #2260)', () => {
+  function drafts(overrides: Partial<LineChannelDeps> = {}) {
+    const takes: Array<{ request: TakeRequest; resolve(outcome: DraftOutcome): void; reject(err: unknown): void }> = [];
+    const puts: Array<{ text: string; resolve(outcome: DraftOutcome): void; reject(err: unknown): void }> = [];
+    const made = harness({
+      take: (_session, request) => new Promise<DraftOutcome>((resolve, reject) => takes.push({ request, resolve, reject })),
+      put: (_session, text) => new Promise<DraftOutcome>((resolve, reject) => puts.push({ text, resolve, reject })),
+      ...overrides,
+    });
+    const answers = (): unknown[] => made.sent.filter(m => m.type === 'draft-result').map(m => m.payload);
+    return { ...made, takes, puts, answers };
+  }
+  const draft = (payload: unknown) => frame('draft', payload);
+
+  it('a take: what the view holds and put goes to takeDraft, and its outcome is the one answer', async () => {
+    const { channel, takes, answers } = drafts();
+    channel.take(draft({ id: 1, op: 'take', text: 'mine', put: `put\x1bearlier`, discard: 'theirs' }));
+    expect(takes.map(t => t.request)).toEqual([{ own: 'mine', put: 'putearlier', discard: 'theirs' }]);
+    takes[0].resolve({ status: 'taken', text: 'mine' });
+    await channel.settled();
+    expect(answers()).toEqual([{ id: 1, status: 'taken', text: 'mine' }]);
+  });
+
+  it('a put: its text as cleanLine leaves it goes to putDraft, answered once', async () => {
+    const { channel, puts, answers } = drafts();
+    channel.take(draft({ id: 2, op: 'put', text: `a\x1bb\x03c` }));
+    expect(puts.map(p => p.text)).toEqual(['abc']);
+    puts[0].resolve({ status: 'put' });
+    await channel.settled();
+    expect(answers()).toEqual([{ id: 2, status: 'put' }]);
+  });
+
+  it('one draft at a time per connection: a second while one is pending is rejected', async () => {
+    const { channel, takes, answers } = drafts();
+    channel.take(draft({ id: 1, op: 'take', text: '' }));
+    channel.take(draft({ id: 2, op: 'put', text: 'mine' }));
+    expect(answers()).toEqual([{ id: 2, status: 'rejected' }]);
+    takes[0].resolve({ status: 'empty' });
+    await channel.settled();
+    channel.take(draft({ id: 3, op: 'take', text: '' }));
+    expect(takes).toHaveLength(2);
+  });
+
+  it('every malformed draft is rejected, nothing taken or put', async () => {
+    const { channel, takes, puts, answers } = drafts();
+    const bad: unknown[] = [
+      { op: 'take', text: '' },
+      { id: 0, op: 'take', text: '' },
+      { id: 1, op: 'swap', text: '' },
+      { id: 2, op: 'take' },
+      { id: 3, op: 'take', text: '', put: 7 },
+      { id: 4, op: 'take', text: '', discard: null },
+      { id: 5, op: 'put', text: 'x'.repeat(LINE_MAX_BYTES + 1) },
+      { id: 6, op: 'put', text: ' \x1b\t ' },
+      null,
+    ];
+    for (const payload of bad) channel.take(draft(payload));
+    await channel.settled();
+    expect(answers()).toEqual([
+      { id: 0, status: 'rejected' },
+      { id: 0, status: 'rejected' },
+      { id: 1, status: 'rejected' },
+      { id: 2, status: 'rejected' },
+      { id: 3, status: 'rejected' },
+      { id: 4, status: 'rejected' },
+      { id: 5, status: 'rejected' },
+      { id: 6, status: 'rejected' },
+      { id: 0, status: 'rejected' },
+    ]);
+    expect([...takes, ...puts]).toEqual([]);
+  });
+
+  it('a terminal that is not Claude Code\'s: rejected, its box untouched', async () => {
+    const { channel, takes, puts, answers } = drafts({ isClaudeCode: () => false });
+    channel.take(draft({ id: 1, op: 'take', text: '' }));
+    channel.take(draft({ id: 2, op: 'put', text: 'mine' }));
+    expect(answers()).toEqual([{ id: 1, status: 'rejected' }, { id: 2, status: 'rejected' }]);
+    expect([...takes, ...puts]).toEqual([]);
+  });
+
+  it('a take that throws: busy; a put that throws: dropped; each answered once, and the next draft taken', async () => {
+    const { channel, takes, puts, answers, logs } = drafts();
+    channel.take(draft({ id: 1, op: 'take', text: '' }));
+    takes[0].reject(new Error('boom'));
+    await channel.settled();
+    channel.take(draft({ id: 2, op: 'put', text: 'mine' }));
+    puts[0].reject(new Error('boom'));
+    await channel.settled();
+    expect(answers()).toEqual([{ id: 1, status: 'busy' }, { id: 2, status: 'dropped' }]);
+    expect(logs.filter(l => l.level === 'ERROR').map(l => l.message)).toEqual(['draft 1 (take) on term-1 failed: boom', 'draft 2 (put) on term-1 failed: boom']);
+    channel.take(draft({ id: 3, op: 'take', text: '' }));
+    expect(takes).toHaveLength(2);
+  });
+
+  it('no draft\'s text in any log: its id, op, status, length and time only', async () => {
+    const { channel, takes, puts, logs } = drafts();
+    channel.take(draft({ id: 1, op: 'take', text: WORDS, put: WORDS, discard: WORDS }));
+    takes[0].resolve({ status: 'differs', text: WORDS });
+    await channel.settled();
+    channel.take(draft({ id: 2, op: 'put', text: WORDS }));
+    puts[0].resolve({ status: 'put' });
+    await channel.settled();
+    channel.take(draft({ id: 3, op: 'put', text: `${WORDS}${'x'.repeat(LINE_MAX_BYTES)}` }));
+    expect(logs.length).toBeGreaterThanOrEqual(3);
+    expect(logs.every(l => !l.message.includes(WORDS))).toBe(true);
+    expect(logs.map(l => l.message.replace(/\d+ ms/u, 'N ms'))).toContain(`draft 2 (put) on term-1: put (${WORDS.length} bytes, N ms)`);
   });
 });

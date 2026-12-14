@@ -72,7 +72,10 @@ export interface ControlMessage {
     | 'line'
     | 'line-result'
     | 'key'
-    | 'key-result';
+    | 'key-result'
+    // Issue #2260: a draft moved between the view's box and the terminal's.
+    | 'draft'
+    | 'draft-result';
   payload: Record<string, unknown>;
 }
 

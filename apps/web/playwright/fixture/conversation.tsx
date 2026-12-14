@@ -59,6 +59,7 @@ function FixtureView() {
         tabId={id}
         pane="right"
         shown
+        terminalShown={false}
         onSwitch={onSwitch}
         onHandedBack={onHandedBack}
       />

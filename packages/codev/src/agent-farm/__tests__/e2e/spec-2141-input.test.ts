@@ -14,6 +14,11 @@
  * Press Enter (C4, R8.11), the hand-back and the served state after a Stop (SC2.8 and SC2.9's automated
  * halves, R7.5), control characters (SC2.22) and the terminals that take no line (SC2.25, detail 6).
  * SC2.6's measurement runs with `CONVERSATION_EVIDENCE=<dir>`.
+ *
+ * Issue #2260, one draft with Claude Code's input box, at phone and desktop width: typed at the
+ * terminal, it is in the view's box when the view is shown; typed in the view, it is in Claude Code's
+ * box when the terminal is; sent from either, once; both holding text that differs, one notice with two
+ * actions; a paste placeholder said, never guessed. Their screenshots go to `CONVERSATION_EVIDENCE` too.
  */
 
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -30,6 +35,7 @@ import { CONVERSATION_RUN_ROOT } from './conversation-teardown.js';
 import { conversationTowers, type ConversationTower } from './conversation-towers.js';
 import { expectClean, lineAndKey, mark, siteFor, type Mark } from './conversation-suite.js';
 import { STAND_IN_TOWERS, TowerPaneDriver, type ConversationSite } from './conversation-tower-driver.js';
+import { hideAndShow } from '../../../../../../apps/web/playwright/conversation/device.js';
 import { INPUT_TABS, TowerInputDriver } from './conversation-input-driver.js';
 
 let MAIN: ConversationSite;
@@ -105,6 +111,9 @@ const FIXTURE_ONLY: ReadonlyArray<[string, string]> = [
     + 'the stand-in\'s interrupt row within a second (below: "SC2.8, SC2.9…").'],
   ['Detail 5: a Stop refused says why',
     'It scripts four refusals for four presses on one screen. On a real Tower each comes from its own screen (below: "Detail 5…").'],
+  ['R7.3, SC2.8 (automated half): a line stopped before any output comes back to the box',
+    'It scripts the line refused when sent again while Claude Code\'s box holds it. On a real Tower that line, the box\'s very text, '
+    + 'is now sent by Enter alone (Issue #2260: below, "a line handed back by Stop"); a different line is refused (below: "C1…").'],
   ['R8.11, SC2.24: a line Claude Code has not taken',
     'It scripts Press Enter refused and then written on one screen. On a real Tower each comes from its own screen (below: "R8.11, C4…").'],
 ];
@@ -277,13 +286,15 @@ test.describe('the real-Tower criteria', () => {
       await refused('while it draws', /terminal was busy/);
       await driver.page.waitForTimeout(1_500);
 
-      // Someone typing at the terminal: the line never merges with their text.
-      await driver.typeAtTerminal('someone else typing');
-      await standInSays(driver, state => state.box, 'someone else typing');
+      // Someone typing at the terminal: the line never merges with their text. Two rows, which the view
+      // cannot read whole (Issue #2260): the refusal's notice stays, with Clear it. Text it can read is
+      // the differing drafts' notice instead (below, "Issue #2260").
+      await driver.typeAtTerminal('someone else\ntyping');
+      await standInSays(driver, state => state.box, 'someone else\ntyping');
       await refused('onto their text', /input box holds text/);
-      expect(driver.standInState().box).toBe('someone else typing');
+      expect(driver.standInState().box).toBe('someone else\ntyping');
       // Emptied at the terminal before Clear it is pressed: Tower writes nothing, and says why.
-      await driver.typeAtTerminal('\x15');
+      await driver.typeAtTerminal('\x15\x7f\x15');
       await standInSays(driver, state => state.box, '');
       await press(driver, notice.getByRole('button', { name: 'Clear it' }));
       await expect(notice).toContainText("Claude Code's input box is already empty");
@@ -294,7 +305,7 @@ test.describe('the real-Tower criteria', () => {
       await driver.command({ op: 'close-dialog' });
 
       expect(driver.standInState().taken).toEqual([]);
-      expect(driver.standInState().keys.map(key => key.key)).toEqual(['ctrl-u']);
+      expect(driver.standInState().keys.map(key => key.key)).toEqual(['ctrl-u', 'backspace', 'ctrl-u']);
       // Afterwards a line goes.
       await driver.box.fill('now it goes');
       await sendIt(driver);
@@ -540,4 +551,195 @@ test.describe('the real-Tower criteria', () => {
       }
     });
   });
+});
+
+test.describe('Issue #2260: one draft with Claude Code\'s input box, on the stand-in', () => {
+  const notice = (driver: TowerInputDriver) => driver.view.locator('.cv-input-notice');
+  const control = (driver: TowerInputDriver) => driver.pane.tab(INPUT_TABS.view).getByRole('button', { name: 'Conversation view', exact: true });
+
+  /** This tab flipped to its terminal, as the person flips it. */
+  async function toTerminal(driver: TowerInputDriver): Promise<void> {
+    await press(driver, control(driver));
+    await expect(control(driver)).toHaveAttribute('aria-pressed', 'false');
+    await expect(driver.view).toBeHidden();
+  }
+
+  /** This tab flipped back to its conversation. */
+  async function toView(driver: TowerInputDriver): Promise<void> {
+    await press(driver, control(driver));
+    await expect(control(driver)).toHaveAttribute('aria-pressed', 'true');
+    await expect(driver.view).toBeVisible();
+  }
+
+  /** The page as it stands, kept with the test, and in `CONVERSATION_EVIDENCE` when set. */
+  async function shot(driver: TowerInputDriver, name: string): Promise<void> {
+    const dir = process.env.CONVERSATION_EVIDENCE;
+    const file = dir !== undefined && dir !== '' ? path.join(dir, `2260-${name}-${driver.viewport.name}.png`) : test.info().outputPath(`${name}.png`);
+    await driver.page.screenshot({ path: file });
+    await test.info().attach(name, { path: file, contentType: 'image/png' });
+  }
+
+  /** The newest entry of the box's history: Up from an empty box. The box is left as it was. */
+  async function newestInHistory(driver: TowerInputDriver): Promise<string> {
+    const before = await driver.box.inputValue();
+    await driver.box.fill('');
+    await driver.box.press('ArrowUp');
+    const newest = await driver.box.inputValue();
+    await driver.box.press('Escape');
+    await driver.box.fill(before);
+    return newest;
+  }
+
+  for (const viewport of [PHONE, DESKTOP]) {
+    test(`typed at the terminal, then the view shown: the draft is in the view's box, Claude Code's is empty, and it is sent from the view once (${viewport.name})`, async ({ browser }) => {
+      await runInput(browser, viewport, async driver => {
+        await driver.open(session());
+        await driver.setState(idle());
+        await toTerminal(driver);
+        await driver.typeAtTerminal('half a thought from the terminal');
+        await standInSays(driver, state => state.box, 'half a thought from the terminal');
+        await toView(driver);
+        await expect(driver.box).toHaveValue('half a thought from the terminal');
+        await standInSays(driver, state => state.box, '');
+        await expect(notice(driver)).toHaveCount(0);
+        await shot(driver, 'terminal-to-view');
+        await sendIt(driver);
+        await standInSays(driver, state => state.taken.map(taken => taken.text), ['half a thought from the terminal']);
+      });
+    });
+
+    test(`typed in the view, then the terminal shown: the draft is in Claude Code's box, not sent, and the view's is empty; sent from the terminal once (${viewport.name})`, async ({ browser }) => {
+      await runInput(browser, viewport, async driver => {
+        await driver.open(session());
+        await driver.setState(idle());
+        await driver.box.fill('a draft typed in the view');
+        await toTerminal(driver);
+        await standInSays(driver, state => state.box, 'a draft typed in the view');
+        // The view is hidden behind the terminal: its box read by its element, which a role query skips.
+        await expect(driver.view.locator('textarea')).toHaveValue('');
+        await shot(driver, 'view-to-terminal');
+        expect(driver.standInState().taken).toEqual([]);
+        expect(driver.standInState().keys.map(key => key.key)).toEqual([]);
+        // Sent at the terminal; back in the view, nothing is left to say.
+        await driver.typeAtTerminal('\r');
+        await standInSays(driver, state => state.taken.map(taken => taken.text), ['a draft typed in the view']);
+        await toView(driver);
+        await expect(driver.box).toHaveValue('');
+        await expect(notice(driver)).toHaveCount(0);
+        expect(driver.standInState().box).toBe('');
+      });
+    });
+
+    test(`the draft put there and back: flipped to the terminal and to the view again, it is in the view's box alone (${viewport.name})`, async ({ browser }) => {
+      await runInput(browser, viewport, async driver => {
+        await driver.open(session());
+        await driver.setState(idle());
+        await driver.box.fill('there and back');
+        await toTerminal(driver);
+        await standInSays(driver, state => state.box, 'there and back');
+        await toView(driver);
+        await expect(driver.box).toHaveValue('there and back');
+        await standInSays(driver, state => state.box, '');
+        await expect(notice(driver)).toHaveCount(0);
+        expect(driver.standInState().taken).toEqual([]);
+      });
+    });
+
+    test(`a line handed back by Stop, in both boxes: sent again from the view, it is taken once (${viewport.name})`, async ({ browser }) => {
+      await runInput(browser, viewport, async driver => {
+        await driver.open(session());
+        await driver.setState(idle());
+        await driver.box.fill('a line to stop');
+        await sendIt(driver);
+        await standInSays(driver, standIn => standIn.turn?.prompt, 'a line to stop');
+        await driver.setState(working());
+        await press(driver, driver.stopButton);
+        await expect(notice(driver)).toContainText("Claude Code's input box holds your stopped line.");
+        await expect(driver.box).toHaveValue('a line to stop');
+        expect(driver.standInState().box).toBe('a line to stop');
+        await driver.setState(idle());
+        await sendIt(driver);
+        // Enter alone onto Claude Code's copy; or, when focus in the box took it first (a desktop's Enter
+        // focuses the box), the line typed into the emptied box. Taken once either way, never merged.
+        await standInSays(driver, standIn => standIn.taken.map(taken => taken.text), ['a line to stop', 'a line to stop']);
+        await expect(driver.box).toHaveValue('');
+        await driver.page.waitForTimeout(1_000);
+        expect(driver.standInState().taken).toHaveLength(2);
+        expect(driver.standInState().box).toBe('');
+      });
+    });
+
+    test(`the same line in both boxes: sent once, by Enter alone (${viewport.name})`, async ({ browser }) => {
+      await runInput(browser, viewport, async driver => {
+        await driver.open(session());
+        await driver.setState(idle());
+        await driver.box.fill('the same line');
+        // Another window on the terminal types it too.
+        await driver.typeAtTerminal('the same line');
+        await standInSays(driver, state => state.box, 'the same line');
+        await sendIt(driver);
+        await standInSays(driver, state => state.taken.map(taken => taken.text), ['the same line']);
+        expect(driver.standInState().keys.map(key => key.key)).toEqual(['enter']);
+        await expect(driver.box).toHaveValue('');
+      });
+    });
+
+    test(`both hold text that differs: one notice with Use the terminal's and Keep this one; the text that leaves goes to the history (${viewport.name})`, async ({ browser }) => {
+      await runInput(browser, viewport, async driver => {
+        await driver.open(session());
+        await driver.setState(idle());
+        await driver.box.fill('mine');
+        await driver.typeAtTerminal('theirs');
+        await standInSays(driver, state => state.box, 'theirs');
+        // Entering the view again: the page hidden and shown.
+        await hideAndShow(driver.page);
+        await expect(notice(driver)).toContainText("Claude Code's input box holds other text: “theirs”.");
+        await expect(notice(driver).getByRole('button')).toHaveText(["Use the terminal's", 'Keep this one', '×']);
+        await shot(driver, 'differs');
+        expect(driver.standInState().box).toBe('theirs');
+
+        await press(driver, notice(driver).getByRole('button', { name: "Use the terminal's" }));
+        await expect(driver.box).toHaveValue('theirs');
+        await standInSays(driver, state => state.box, '');
+        await expect(notice(driver)).toHaveCount(0);
+        expect(await newestInHistory(driver)).toBe('mine');
+
+        await driver.box.fill('mine again');
+        await driver.typeAtTerminal('theirs again');
+        await standInSays(driver, state => state.box, 'theirs again');
+        await hideAndShow(driver.page);
+        await expect(notice(driver)).toContainText('“theirs again”');
+        await press(driver, notice(driver).getByRole('button', { name: 'Keep this one' }));
+        await standInSays(driver, state => state.box, '');
+        await expect(driver.box).toHaveValue('mine again');
+        await expect(notice(driver)).toHaveCount(0);
+        expect(await newestInHistory(driver)).toBe('theirs again');
+        expect(driver.standInState().taken).toEqual([]);
+      });
+    });
+
+    test(`a paste placeholder in Claude Code's box: said, never guessed, and a draft typed here stays here (${viewport.name})`, async ({ browser }) => {
+      await runInput(browser, viewport, async driver => {
+        await driver.open(session());
+        await driver.setState(idle());
+        await toTerminal(driver);
+        await driver.typeAtTerminal(`\x1b[200~${'a pasted line\n'.repeat(80)}\x1b[201~`);
+        await expect.poll(() => /^\[Pasted text #\d+ \+\d+ lines\]$/u.test(driver.standInState().box)).toBe(true);
+        const placeholder = driver.standInState().box;
+        await toView(driver);
+        await expect(notice(driver)).toContainText("Claude Code's input box holds text this view cannot show.");
+        await expect(notice(driver).getByRole('button', { name: 'Open terminal' })).toHaveCount(1);
+        await expect(driver.box).toHaveValue('');
+        await shot(driver, 'placeholder');
+
+        await driver.box.fill('mine');
+        await toTerminal(driver);
+        await toView(driver);
+        await expect(driver.box).toHaveValue('mine');
+        expect(driver.standInState().box).toBe(placeholder);
+        expect(driver.standInState().taken).toEqual([]);
+        expect(driver.standInState().keys).toEqual([]);
+      });
+    });
+  }
 });

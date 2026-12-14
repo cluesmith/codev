@@ -26,10 +26,12 @@
  * (R7.3). Tower never clears that box by itself.
  */
 
-import { PASTE_PLACEHOLDER, STOP_WATCH_MS, type InputKey, type KeyRefusal, type KeyStatus } from '@cluesmith/codev-types';
+import { STOP_WATCH_MS, type InputKey, type KeyRefusal, type KeyStatus } from '@cluesmith/codev-types';
 import { LINE_LOCK_WAIT_MS, holdSessionToRead } from '../../session-submit.js';
-import { BOX_LOOK_INTERVAL_MS, BOX_LOOK_MS, lookForSettledBox, readBox, realBoxClock, type BoxClock, type SettledBox } from './composer.js';
+import { BOX_LOOK_INTERVAL_MS, BOX_LOOK_MS, holdsLine, lookForSettledBox, readBox, realBoxClock, type BoxClock, type LastLine, type SettledBox } from './composer.js';
 import { LINE_PIECE_GAP_MS, type LineSession } from './deliver-line.js';
+
+export { holdsLine, type LastLine };
 
 /** The keys Tower presses for the view in this step; `shift-tab` (step 3's) is refused before this. */
 export type PressedKey = Exclude<InputKey, 'shift-tab'>;
@@ -48,28 +50,8 @@ export const CLEAR_KEY_GAP_MS = LINE_PIECE_GAP_MS;
  */
 export const CLEAR_MAX_ROWS = 50;
 
-/** The last line written on a connection: what Press Enter and the hand-back compare the box with. */
-export interface LastLine {
-  text: string;
-  /** Written as one bracketed paste (`lineIsPasted`): the box may show Claude Code's placeholder. */
-  pasted: boolean;
-}
-
 /** What a reading decides for a key: the keys to write, in order, or why nothing is written. */
 export type KeyDecision = { keys: string[] } | { refusal: KeyRefusal };
-
-/** A text with every kind of white space taken out: the box wraps a line onto rows and draws no-break spaces. */
-function bare(text: string): string {
-  return text.replace(/[\s ]+/gu, '');
-}
-
-/** Whether the box's text, as read, is `line` (C4, R7.3): its text white space aside, or its paste placeholder. */
-export function holdsLine(boxText: string, line: LastLine): boolean {
-  const held = bare(boxText);
-  if (held === '') return false;
-  if (held === bare(line.text)) return true;
-  return line.pasted && PASTE_PLACEHOLDER.test(boxText.replace(/[\s ]+/gu, ' ').trim());
-}
 
 /** Clear it's keys for a box drawing `rows` rows: Ctrl+U, then Backspace and Ctrl+U for each further row. */
 export function clearKeys(rows: number): string[] {
