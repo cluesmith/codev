@@ -50,3 +50,7 @@ Two failures, both in tests. Neither is a fault in Codev on Windows.
 - Other files build the schema on disk per test and are slow on Windows the same way, among them
   `spec-2178-architect-choice`, `spec-2225-machine-shells`, `peer-list` and
   `spec-2041-machine-manager-controls`. They passed, so they are reported for #2277 and not changed here.
+- The full Windows run after that, 49316619242 on c46a91806: green. Unit suite 16388 passed, none
+  failed; CLI suite, install check and probes passed. `peer-commands` took 1.2 s.
+- Dashboard browser suite, run 49305899147 on 415a14d2b: green. One test passed on retry,
+  `spec-823-builder-attribution.test.ts`, already listed in #2277.
