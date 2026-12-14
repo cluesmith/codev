@@ -4,6 +4,31 @@
  * neither carries a copy. The colours come from the custom properties each host defines.
  */
 
+/*
+ * Issue #2253: the on-screen keyboard shortens this window, never the grid. The grid's box is the
+ * keyboard's height (`--keyboard-inset`, lib/visibleArea.ts) taller than the window, so its size, and the
+ * terminal's, stay as they were; the window clips it and is scrolled to keep the cursor's line in view
+ * (lib/keyboardWindow.ts). Without the keyboard the inset is 0 and the grid fills the window exactly.
+ */
+.terminal-keyboard-window {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.terminal-keyboard-window > .terminal-container {
+  margin-bottom: calc(-1 * var(--keyboard-inset, 0px));
+}
+
+/* Safari zooms the page into a focused field with text under 16 px; xterm's own (hidden) field included. */
+@media (pointer: coarse) {
+  .xterm .xterm-helper-textarea {
+    font-size: 16px;
+  }
+}
+
 /* Virtual keyboard for mobile terminals (Issue #254) */
 .virtual-keyboard {
   display: flex;

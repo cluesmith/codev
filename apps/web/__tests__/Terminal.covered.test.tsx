@@ -36,7 +36,9 @@ vi.mock('@xterm/xterm', () => {
     onData = vi.fn();
     onResize = vi.fn((handler: (size: { cols: number; rows: number }) => void) => {
       resizeHandler = handler;
+      return { dispose: vi.fn() };
     });
+    onCursorMove = vi.fn(() => ({ dispose: vi.fn() }));
     onScroll = vi.fn(() => ({ dispose: vi.fn() }));
     registerLinkProvider = vi.fn(() => ({ dispose: vi.fn() }));
     parser = { registerOscHandler: vi.fn(() => ({ dispose: vi.fn() })) };
