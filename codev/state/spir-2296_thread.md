@@ -101,3 +101,15 @@
 - **The refusal at the limit says in how long the next may be sent**, not at what time, since the reader may be in
   another time zone. The answer also carries the time itself, for a program.
 - **The clock set back** does not stop notifications for as long as it was ahead.
+- **Phase 4, `afx notify` and Tower's own notification (`notify_command`).** The command sends the words as given
+  and prints Tower's answer or refusal as it came. With `--json` a refusal also carries Tower's code and the time.
+- **Asked and not answered is not "not sent".** When Tower took the request and did not answer, the command says the
+  notification may have been sent, and that `afx notify --status` lists it if it was.
+- **Words without quotes are refused**, or only the first would have been sent.
+- **"The Machine Manager is not listening" needs two minutes of Tower looking without a break**, besides the spec's 15
+  minutes. After a restart, a sleep or a time switched off, an old change is about to be told, and the notice would have
+  been false. Where nobody listens then either, it comes up to two minutes late.
+- **Dismissing the waiting message does not end that notice**, only a delivery does: a dismissal does not show that
+  anybody listens.
+- The wording for a Tower that is older or does not answer was the same in `afx machine` and `afx manager`. It is now
+  one function, and `afx notify` uses it.

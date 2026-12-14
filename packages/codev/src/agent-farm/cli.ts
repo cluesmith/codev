@@ -419,6 +419,21 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       }
     });
 
+  // Spec 2296: the Machine Manager's way to reach the person.
+  program
+    .command('notify [text]')
+    .description('Notify the person, on the Tower pages they have open (for the Machine Manager, and the person from a plain shell)')
+    .option('--item <code>', 'The Attention item it is about, by its code; pressing the notification opens it')
+    .option('--file <path>', 'Read the text from a file (it never passes through a shell)')
+    .option('--status', 'Show the browsers with notifications on, what became of the last notifications, and how many more may be sent')
+    .option('--json', "Print one JSON object: Tower's answer, or { \"error\": ... }")
+    // Words without quotes would be sent as the first one alone.
+    .allowExcessArguments(false)
+    .action(async (text: string | undefined, options: { item?: string; file?: string; status?: boolean; json?: boolean }) => {
+      const { notify } = await import('./commands/notify.js');
+      await notify({ ...options, text });
+    });
+
   // Spec 2178: what this workspace can start a builder or an architect on.
   program
     .command('profiles')

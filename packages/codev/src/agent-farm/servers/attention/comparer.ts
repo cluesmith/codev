@@ -1,7 +1,8 @@
 /**
  * Tower notices what changes on the Attention page, whether or not a page is open (Spec 2296): every
  * {@link ATTENTION_TICK_MS} it compares each running workspace's list with the one before and keeps the
- * differences in its database (`attention_changes`), from which the Machine Manager is told (`tell.ts`).
+ * differences in its database (`attention_changes`), from which the Machine Manager is told (`tell.ts`). When
+ * it has not been listening for a while, the person is told that (`not-listening.ts`).
  *
  * - The lists are read with the page's own functions, so the page and the comparison cannot disagree.
  * - Items are compared once the Decisions file has been the same in two reads in a row, so a file caught
@@ -21,16 +22,21 @@ import type { MachineManagerStateName } from '@cluesmith/codev-types';
 import { pruneToldChanges, readSeen, recordComparison } from '../../db/attention-changes.js';
 import { waitingRequestCount } from '../../db/attention-thread.js';
 import { getGlobalDb } from '../../db/index.js';
+import { towerNotificationStands } from '../../db/notifications.js';
 import type { DecisionsFileRead } from '../decisions/parse-cache.js';
 import { recordedRequests, withItemThreads, type ThreadReader } from '../decisions/thread.js';
 import { assertOneReadEach, towerDecisionsToCompare, towerThreadReader, unruledCount } from '../machine-decisions.js';
 import { machineManagerPresence } from '../machine-manager-presence.js';
+import { notificationService } from '../notifications.js';
 import { runningWorkspacePaths } from '../tower-messages.js';
 import { compareAttention } from './compare.js';
 import type { WaitingNow } from './message.js';
+import { NotListening } from './not-listening.js';
+import { readNotificationRules } from './rules.js';
 import { AttentionChangesSettingReader, type AttentionChangesSetting } from './settings.js';
 import { MAX_ATTENTION_REASON, fileReadDigest, itemEntries, requestEntries, type AttentionEntries, type AttentionFile } from './snapshot.js';
 import { AttentionTeller, towerAttentionTellerDeps } from './tell.js';
+import { machineManagerHome } from '../../utils/machine-manager-home.js';
 import { oneLine } from '../../utils/one-line.js';
 
 /** How often the running workspaces' lists are compared. */
@@ -53,7 +59,9 @@ export interface AttentionComparerDeps {
   managerState(): MachineManagerStateName | null;
   setting(): AttentionChangesSetting;
   /** Tells the Machine Manager what the comparisons found. */
-  teller: Pick<AttentionTeller, 'tell' | 'withdraw' | 'stop'>;
+  teller: Pick<AttentionTeller, 'tell' | 'untoldSince' | 'withdraw' | 'stop'>;
+  /** Tells the person when the Machine Manager has not been listening for a while. */
+  notListening: Pick<NotListening, 'look'>;
   log(level: 'INFO' | 'WARN' | 'ERROR', message: string): void;
 }
 
@@ -90,8 +98,8 @@ export class AttentionComparer {
   }
 
   /**
-   * One comparison of every running workspace, then the message to the Machine Manager when one is due. Never
-   * throws, and never runs beside another.
+   * One comparison of every running workspace, then the message to the Machine Manager when one is due, then
+   * the person's when it is not listening. Never throws, and never runs beside another.
    */
   async tick(): Promise<void> {
     if (this.ticking || this.stopped) return;
@@ -102,6 +110,7 @@ export class AttentionComparer {
       if (on === true) {
         const reads = await this.compareRunning();
         if (!this.stopped) await this.deps.teller.tell(() => this.waitingNow(reads));
+        if (!this.stopped) await this.deps.notListening.look(this.deps.teller.untoldSince());
       } else {
         // A file must be seen twice again before its items are compared.
         this.lastRead.clear();
@@ -220,6 +229,13 @@ export function towerAttentionComparerDeps(log: AttentionComparerDeps['log']): A
     managerState: () => machineManagerPresence()?.state().state ?? null,
     setting: () => setting.read(),
     teller: new AttentionTeller(towerAttentionTellerDeps(getGlobalDb, log)),
+    notListening: new NotListening({
+      now: () => Date.now(),
+      rules: () => readNotificationRules(machineManagerHome()),
+      stands: () => towerNotificationStands(getGlobalDb()),
+      send: (text) => notificationService().record({ text, from: 'tower' }),
+      log,
+    }),
     log,
   };
 }

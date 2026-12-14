@@ -28,6 +28,7 @@ import type { PeerAgentState, PeerDecisionsRead, PeerReadName, PeerReadResponse 
 import { describePeerNeedsInput } from '@cluesmith/codev-sdk/builder-helpers';
 import { getTowerClient } from '../lib/tower-client.js';
 import { attentionItemCode } from '../utils/attention-item-code.js';
+import { towerFailureError } from '../utils/older-tower.js';
 import { remoteLine, renderMachineAgents, renderMachineDecisions, renderMachineStatus, unlistedLine, type AttentionRead } from './machine-render.js';
 
 export { renderMachineStatus } from './machine-render.js';
@@ -50,7 +51,7 @@ export interface MachineReadOptions extends MachineOptions {
 export async function machineStatus(options: MachineReadOptions = {}): Promise<number> {
   if (options.tower !== undefined || options.workspace !== undefined) return machineRead('machine', options);
   const result = await getTowerClient(options.port).getMachineStatus();
-  if (!result.ok) throw notAnswered(result, 'has no /api/machine (4.0.0 named it /api/site)');
+  if (!result.ok) throw towerFailureError(result, 'has no /api/machine (4.0.0 named it /api/site)');
   if (options.json) {
     console.log(JSON.stringify(result.machine, null, 2));
     return 0;
@@ -59,26 +60,19 @@ export async function machineStatus(options: MachineReadOptions = {}): Promise<n
   return 0;
 }
 
-/** Why one of Tower's machine routes gave no answer; `older` is what a Tower that has no such route lacks. */
-function notAnswered(failure: { error: string; unknownRoute?: boolean; unanswered?: boolean }, older: string): Error {
-  if (failure.unknownRoute) return new Error(`this Tower is older: its Codev ${older}. Update it, then restart Tower`);
-  if (failure.unanswered) return new Error(`Tower did not answer (${failure.error}); is it running? Start it with \`afx tower start\``);
-  return new Error(`Tower refused: ${failure.error}`);
-}
-
 /**
  * This Tower's `decisions` read with the owner's requests and each item's code (Spec 2296). The requests are
  * read after it, so a workspace that stopped between the two has none to show, and says so.
  */
 async function withRequestsAndCodes(read: PeerDecisionsRead, port: number | undefined): Promise<AttentionRead> {
   const result = await getTowerClient(port).getMachineDecisions();
-  if (!result.ok) throw notAnswered(result, 'has no /api/machine/decisions');
+  if (!result.ok) throw towerFailureError(result, 'has no /api/machine/decisions');
   const own = new Map(result.report.workspaces.map((w) => [w.path, w]));
   return {
     ...read,
     workspaces: read.workspaces.map((w) => {
       const running = own.get(w.path);
-      if (running !== undefined && running.requests === undefined) throw notAnswered({ error: '', unknownRoute: true }, 'does not read the requests');
+      if (running !== undefined && running.requests === undefined) throw towerFailureError({ error: '', unknownRoute: true }, 'does not read the requests');
       return {
         ...w,
         items: w.items?.map((item) => ({ code: attentionItemCode(w.path, item.id), ...item })) ?? null,

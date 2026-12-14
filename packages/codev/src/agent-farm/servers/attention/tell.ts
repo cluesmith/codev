@@ -7,6 +7,8 @@
  *   read from the inbox on the next tick and kept on the change (`told_at`), since the inbox forgets its
  *   messages sooner. A message that is gone before it was read leaves its changes untold: telling one twice
  *   is allowed, losing one is not.
+ * - A delivered message also ends Tower's own notification that the Machine Manager is not listening
+ *   (`not-listening.ts`). One the person dismissed does not: it says nothing of who is listening.
  * - While the messages are off, one still held is withdrawn, so the Machine Manager is not given an old one
  *   as soon as it starts. Its changes stay untold, and are told, up to date, when they are on again.
  */
@@ -22,10 +24,12 @@ import {
   readUntold,
   untoldMessageIds,
 } from '../../db/attention-changes.js';
+import { endTowerNotification } from '../../db/notifications.js';
 import { dismissHeldWithKey, findHeldWithKey, getById, lastDeliveredWithKey, supersede } from '../../db/mailbox.js';
 import { getRegisteredWorkspaces } from '../../state.js';
 import { machineManagerHome } from '../../utils/machine-manager-home.js';
 import { formatAttentionChangesMessage } from '../../utils/message-format.js';
+import { passed } from '../../utils/passed.js';
 import { printableAddressName } from '../../utils/workspace-address.js';
 import { getMailboxDrainer, notifyHeldStateChanged } from '../mailbox-wiring.js';
 import { machineManagerPresence } from '../machine-manager-presence.js';
@@ -64,11 +68,6 @@ export interface AttentionTellerDeps {
   log(level: 'INFO' | 'WARN' | 'ERROR', message: string): void;
 }
 
-/** Whether `ms` have passed since `since`. A clock set back never makes a wait longer. */
-function passed(since: number, ms: number, now: number): boolean {
-  return now < since || now - since >= ms;
-}
-
 export class AttentionTeller {
   private stopped = false;
   /** The last message this Tower wrote, and the last change there was then, told in it or left for the next. */
@@ -95,6 +94,13 @@ export class AttentionTeller {
     this.deps.deliver();
   }
 
+  /** When the first change the Machine Manager has not been told of was found; null when it was told of all. */
+  untoldSince(): number | null {
+    const db = this.deps.db();
+    this.settle(db);
+    return firstUntoldAt(db, 0);
+  }
+
   /** The messages are off: withdraw a held one, leaving its changes untold. */
   withdraw(): void {
     const db = this.deps.db();
@@ -115,7 +121,12 @@ export class AttentionTeller {
   private settle(db: Database.Database): void {
     for (const messageId of untoldMessageIds(db)) {
       const status = getById(db, messageId)?.status;
-      if (status === 'delivered' || status === 'dismissed') markTold(db, messageId, this.deps.now());
+      if (status !== 'delivered' && status !== 'dismissed') continue;
+      const now = this.deps.now();
+      db.transaction(() => {
+        markTold(db, messageId, now);
+        if (status === 'delivered') endTowerNotification(db, now);
+      })();
     }
   }
 

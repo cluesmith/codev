@@ -97,6 +97,19 @@ export function waitingFor(db: Database.Database, browser: string, channel: Noti
     .all({ browser, channel, now }) as DbNotification[];
 }
 
+/**
+ * Whether Tower's own notification stands: it was sent and has not been ended. Tower sends only one kind, that
+ * the Machine Manager is not listening.
+ */
+export function towerNotificationStands(db: Database.Database): boolean {
+  return db.prepare("SELECT 1 FROM notifications WHERE sender = 'tower' AND ended_at IS NULL LIMIT 1").get() !== undefined;
+}
+
+/** Tower's own notification is no longer true: it waits for no browser, and the next one may be sent. */
+export function endTowerNotification(db: Database.Database, now: number): void {
+  db.prepare("UPDATE notifications SET ended_at = ? WHERE sender = 'tower' AND ended_at IS NULL").run(now);
+}
+
 /** One tab of a browser, asking for what waits. */
 export interface NotificationTaker {
   browser: string;

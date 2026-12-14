@@ -8,8 +8,9 @@
  * - A notification about an item, by the code that message gives it, reaches a page over Tower's event stream.
  * - Started: that one message is delivered onto its prompt, through the render gate. Then an edit by hand,
  *   and a request that was sent and answered, come in the next.
+ * - The Machine Manager runs the built `afx notify` in its terminal, with the code from that message.
  *
- * The last two tests need a stand-in named `claude`, whose screen the gate can read: a shell script, so POSIX only.
+ * The last three tests need a stand-in named `claude`, whose screen the gate can read: a shell script, so POSIX only.
  * On Windows the held message is checked.
  *
  * On demand, after `pnpm build`, never in porch's tests check:
@@ -191,4 +192,27 @@ describe('Spec 2296 — the Machine Manager is told of Attention changes, end to
     expect(text).toContain('Waiting on the person now: 4.');
     expect(tower.log()).not.toContain('nightly failure'); // what is logged holds no words
   }, 150_000);
+
+  it.skipIf(WINDOWS)('then it notifies the person with `afx notify`, by the code in that message', async () => {
+    const code = /\[([0-9a-f]{8})\] shop · request /.exec(delivered()[1].formatted_message)?.[1];
+    const result = path.join(tower.machineManagerHome, 'stub-afx.json');
+    const afx = async (...args: string[]): Promise<{ status: number; stdout: string; stderr: string }> => {
+      fs.rmSync(result, { force: true });
+      tower.command(`afx:${JSON.stringify(args)}`);
+      await tower.waitUntil(() => fs.existsSync(result), 30_000, `afx ${args[0]} to finish`);
+      return JSON.parse(fs.readFileSync(result, 'utf8')) as { status: number; stdout: string; stderr: string };
+    };
+    // a-browser-1 is on, and no page is open in it.
+    expect(await afx('notify', '--item', code!, "It's answered: a `full` disk")).toMatchObject({
+      status: 0, stdout: 'Waiting: no open Tower page has shown it. It shows when one opens, for up to 24 hours.\n',
+    });
+    expect(tower.query('SELECT sender, item_id, title, text FROM notifications ORDER BY rowid').at(-1)).toMatchObject({
+      sender: 'manager', item_id: expect.stringMatching(/^request\./), title: 'shop · request: Look into the nightly failure', text: "It's answered: a `full` disk",
+    });
+    const { status, stdout } = await afx('notify', '--status');
+    expect(status).toBe(0);
+    expect(stdout).toContain('Chrome on Mac: turned on');
+    expect(stdout).toContain('More may be sent now: 8.');
+    expect(await afx('notify', '--item', '00000000')).toMatchObject({ status: 1, stderr: expect.stringContaining('No item on the Attention page has the code 00000000') });
+  }, 120_000);
 });

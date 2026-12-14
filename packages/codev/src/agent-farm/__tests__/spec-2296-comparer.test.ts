@@ -79,7 +79,8 @@ function tower(...running: string[]) {
     setting: { on: true } as AttentionChangesSetting,
     logs: [] as string[],
   };
-  const teller = { tell: vi.fn(async (_waitingNow: () => WaitingNow) => {}), withdraw: vi.fn(), stop: vi.fn() };
+  const teller = { tell: vi.fn(async (_waitingNow: () => WaitingNow) => {}), untoldSince: vi.fn((): number | null => null), withdraw: vi.fn(), stop: vi.fn() };
+  const notListening = { look: vi.fn(async (_untoldSince: number | null) => {}) };
   const deps: AttentionComparerDeps = {
     db: () => db,
     now: () => Date.now(),
@@ -89,6 +90,7 @@ function tower(...running: string[]) {
     managerState: () => state.manager,
     setting: () => state.setting,
     teller,
+    notListening,
     log: (level, message) => void state.logs.push(`${level} ${message}`),
   };
   const comparer = new AttentionComparer(deps);
@@ -98,7 +100,7 @@ function tower(...running: string[]) {
       await comparer.tick();
     }
   };
-  return { state, deps, disk, cache, comparer, teller, tick };
+  return { state, deps, disk, cache, comparer, teller, notListening, tick };
 }
 
 const changes = (): DbAttentionChange[] => db.prepare('SELECT * FROM attention_changes ORDER BY id').all() as DbAttentionChange[];
@@ -539,6 +541,23 @@ describe('Spec 2296 — when the Machine Manager is told', () => {
     t.state.manager = 'stopped'; // not off: it is told once it starts
     await t.tick();
     expect(t.teller.tell).toHaveBeenCalledTimes(1);
+  });
+
+  it('then it looks whether the Machine Manager is listening, by what is still untold; never while that is off', async () => {
+    const t = tower(workspace('shop'));
+    t.teller.untoldSince.mockReturnValue(42);
+    t.teller.tell.mockImplementation(async () => void expect(t.teller.untoldSince).not.toHaveBeenCalled());
+    await t.tick();
+    expect(t.notListening.look.mock.calls).toEqual([[42]]);
+    t.state.manager = 'off';
+    await t.tick();
+    t.state.manager = 'stopped';
+    t.state.setting = { on: false };
+    await t.tick();
+    t.state.setting = { error: 'not JSON' };
+    await t.tick();
+    expect(t.notListening.look).toHaveBeenCalledTimes(1);
+    expect(t.state.logs).toEqual([expect.stringContaining('not JSON')]);
   });
 
   it('a config that cannot be read is neither on nor off: a held message stays', async () => {

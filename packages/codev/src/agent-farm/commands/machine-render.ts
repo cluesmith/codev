@@ -89,7 +89,7 @@ function orReason(value: string | null, reason: string | null | undefined): stri
 }
 
 /** "3m ago", "just now", or the time itself when its age cannot be told. */
-function ago(iso: string): string {
+export function ago(iso: string): string {
   const age = formatAge(iso);
   return age === null ? iso : age === 'just now' ? age : `${age} ago`;
 }
