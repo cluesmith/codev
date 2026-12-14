@@ -169,3 +169,6 @@
   and shown by forcing the order: the old test fails, the new one passes. The gate waited for this on purpose.
 - `spec-823-builder-attribution` needs a retry on main as well (#2321); not this branch's.
 - main merged in again; nothing of it conflicted.
+- CI's Tower integration job then failed on `peer-surfaces.e2e.test.ts`, not this branch's code: it dismissed a
+  message while Tower was trying to send it, and took the designed "look again" for a failure. Fixed here on the
+  architect's word, test code only; forced, the old file fails its three tests and the new one passes.

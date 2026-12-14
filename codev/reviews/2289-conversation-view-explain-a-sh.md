@@ -58,7 +58,8 @@ Two limits of that: the answer's room was lowered to 400 tokens for these calls 
 - **Phase 4:** the page stops waiting after 40 seconds and says "Tower did not answer."
 - **Phase 5:** `apiKeyName`, optional, was added on the owner's word: the key may be one named line of a file that holds other names, so that a key kept in such a file need not be copied. In R1.1 and R1.4.
 - **Phase 5:** main's fix for #2291 took the framework cache out of the machine's settings. The unit test that showed the old inheritance went with it; the scratch-Tower test stays.
-- **Two commits from other branches are cherry-picked**, both about tests only; each leaves this diff when its own PR merges. `124c4a639`, from PR #2297: longer test limits for a machine known to be busy, only when an environment variable asks. `872728f1e`, from `builder/aspir-2294`: `bugfix-1871-cloud-identity.test.ts` no longer waits for the system's file-change reports, on which it had failed here once.
+- **One change from another branch is in the diff**, about a test only: `872728f1e`, from `builder/aspir-2294`. `bugfix-1871-cloud-identity.test.ts` no longer waits for the system's file-change reports, on which it had failed here once. It leaves this diff when that branch's PR merges. (A second, `124c4a639`, longer test limits for a busy machine, has since reached main.)
+- **A test outside this feature is fixed**, on the architect's word: `peer-surfaces.e2e.test.ts` failed this PR's Tower integration job. It dismissed a message just as Tower was trying to send it, and took the designed answer, "is being sent now, look again", for a failure; it then left the other Tower offline, and two more tests fell with it. It now asks again, and puts that Tower back whatever happens. With the moment forced, the old file fails those three tests and the new one passes, having asked again 14 times. No code but the test's changed.
 
 ## Consultation Feedback
 
@@ -98,7 +99,7 @@ Two reviewers, Codex and Claude, as this repository's configuration sets. No rev
 - **Concern**: the name of the key's line goes into a pattern unchecked at that place. → **Addressed**: the line's name is read by one fixed pattern and compared, so no name is ever a pattern.
 - **Concern**: of a terminal colour code, the escape is removed and `[31m` stays. → **Rebutted**: R3.3 removes control characters only; what stays is harmless plain text, and an explanation seldom holds one.
 - **Concern**: the configuration is read synchronously at each `hello` and request. → **Rebutted**: it is one small local file, and reading it each time is what spares a restart (R1.5).
-- **Concern**: two commits from other branches are in the diff. → **N/A**: named under *Deviations from Plan* and in the PR, for the architect.
+- **Concern**: two commits from other branches are in the diff. → **N/A**: named under *Deviations from Plan* and in the PR, for the architect; one has since reached main.
 
 ## Lessons Learned
 
