@@ -35,7 +35,7 @@ import { stripTerminalReplies, terminalReplyMatches, escapeBytes } from './termi
  * or truncate the captured output when the session ends.
  */
 const LOG_INPUT_SIGNAL = process.env.AF_LOG_INPUT_SIGNAL === '1';
-import type { IShellperClient } from './shellper-client.js';
+import type { IShellperClient, ReplayRead } from './shellper-client.js';
 import { isDeliberateExit } from './shellper-protocol.js';
 import { killSessionTree } from '../lib/process-tree.js';
 import { PTY_TERMINAL_TYPE, withPtyTerminalType } from '../lib/agent-env.js';
@@ -238,11 +238,13 @@ export type RepaintNudgeCause = 'adopted' | 'gap' | 'composer-lost';
  * What {@link PtySession.rereadFromSessionProcess} did (Issue #1897). `reread`: the gate's screen
  * copy was rebuilt from the session process's replay; `unchanged`: the app has drawn nothing since
  * the last re-read, so the replay would rebuild the same screen; `drawing`: the app drew within the
- * quiet window, so more may be on its way; `drew-during`: the app drew while the replay was read,
- * so the replay may lack that output and was not used; `empty`: the session process sent no
+ * quiet window, so more may be on its way; `drew-during`: the app drew while the replay was read or
+ * just after it was taken, so the replay may not be the screen now and was not used; `empty`: the
+ * session process sent no
  * replay; `failed`: the second connection or its replay did not come in time; `unavailable`: no
- * session process to read, one whose output reaches Tower whole (only a shellper older than Issue
- * #2234's fix is re-read), or a re-read already in progress. Only `reread` changes anything.
+ * session process to read, Tower's connection to it is down, its output reaches Tower whole (only a
+ * shellper older than Issue #2234's fix is re-read), or a re-read is already in progress. Only
+ * `reread` changes anything.
  */
 export type ReplayRereadOutcome = 'reread' | 'unchanged' | 'drawing' | 'drew-during' | 'empty' | 'failed' | 'unavailable';
 
@@ -873,29 +875,40 @@ export class PtySession extends EventEmitter {
    *
    * Bounded by what can change its answer: it runs only after the app has been quiet for
    * `quietMs`, and only when the app has drawn since the last re-read (the same bytes rebuild the
-   * same screen). It changes nothing when the app drew while the replay was read (the replay may
-   * lack that output; a later call tries again), or when no replay came.
+   * same screen). Both are read on Tower's connection, which an old process drops output to, and
+   * still hold: the write that finds the socket full is itself sent, and the drop lasts only until
+   * 'drain', which comes once Tower has read what was queued. So output Tower never got is older than
+   * the last byte it did get, and a new drop starts with a byte that arrives. It changes nothing when
+   * the app drew while the replay was read or just after it was taken (`bytesAfter`, counted on the
+   * second connection, which receives every byte written after its replay), or when no replay came;
+   * a later call tries again.
    */
   async rereadFromSessionProcess(quietMs: number = REREAD_QUIET_MS): Promise<ReplayRereadOutcome> {
     const client = this.shellperClient;
-    if (!this.canRereadReplay || !client?.readReplay || this._rereadInFlight) return 'unavailable';
+    // A dead Tower connection would get a whole copy of a screen it no longer follows.
+    if (!this.canRereadReplay || !client?.readReplay || !client.connected || this._rereadInFlight) return 'unavailable';
     const before = this.ringBuffer.bytesWritten;
     if (before === this._rereadAtBytes) return 'unchanged';
     if (Date.now() - this._lastDataAt < quietMs) return 'drawing';
     this._rereadInFlight = true;
     const started = Date.now();
-    let replay: Buffer;
+    let read: ReplayRead;
     try {
-      replay = await client.readReplay();
+      read = await client.readReplay();
     } catch (err) {
       this._lastReread = { bytes: 0, ms: Date.now() - started, error: err instanceof Error ? err.message : String(err) };
       return 'failed';
     } finally {
       this._rereadInFlight = false;
     }
+    const { replay } = read;
     this._lastReread = { bytes: replay.length, ms: Date.now() - started };
     if (this.shellperClient !== client) return 'unavailable';
-    if (this.ringBuffer.bytesWritten !== before) return 'drew-during';
+    // The app drew after the replay was taken (seen on the second connection, which an old process
+    // never drops output to before its first frame), or just before it (on its way to Tower when the
+    // replay came): the replay is not the screen now. Tower's connection alone cannot tell, as an old
+    // process drops output to it while it is backed up.
+    if (read.bytesAfter > 0 || this.ringBuffer.bytesWritten !== before) return 'drew-during';
     if (replay.length === 0) return 'empty';
     // A full reset (RIS) first, so the copy is rebuilt from nothing as an adoption's is: nothing of
     // the cut copy survives, and ESC ends any sequence a cut left unfinished in the parser. Fed, not
@@ -1085,9 +1098,12 @@ export class PtySession extends EventEmitter {
   /**
    * Fold one output chunk into the persistent gate mirror (Spec 1313 render-gate round 2),
    * creating it lazily on the first byte. Called at EVERY point the mirror is fed —
-   * `onPtyData` (live output, in lockstep with the ring) and the `attachShellper` seed — so
-   * the mirror's rendered screen and `ringBuffer.bytesWritten` (the gate's monotone change
-   * token) can never drift apart on the live path. Creating it on the first byte (not at
+   * `onPtyData` (live output, in lockstep with the ring), the `attachShellper` seed, and the
+   * re-read of an old session process's replay ({@link rereadFromSessionProcess}, Issue #1897) —
+   * so the mirror's rendered screen and `ringBuffer.bytesWritten` (the gate's monotone change
+   * token) can never drift apart on the live path. The re-read is the one feed that moves the
+   * screen without moving the token: it runs only inside the gate's redraw step, whose caller
+   * classifies again and replaces its cached verdict as soon as it returns. Creating it on the first byte (not at
    * construction) means a session that never emits output costs nothing, while any session
    * that does is mirrored from its very first LIVE byte. On adopt/reconnect the seed is the
    * FULL shellper replay (≤8 MB wire cap), not the ring's 1 MiB `capRingSeed` tail

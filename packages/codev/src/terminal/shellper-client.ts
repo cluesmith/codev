@@ -56,6 +56,22 @@ export const LEGACY_REPLAY_TIMEOUT_MS = 50;
  */
 export const REREAD_TIMEOUT_MS = 5_000;
 
+/**
+ * Issue #1897: how long {@link ShellperClient.readReplay} keeps its connection open after the
+ * replay, listening for output. A process registers a connection and writes WELCOME and the replay
+ * before it handles any more output, so every DATA frame on that connection was written after the
+ * replay was taken, and the first one reaches it even if the connection then backs up. Tower's own
+ * connection cannot show this: an old process drops output to it while it is backed up.
+ */
+export const REREAD_SETTLE_MS = 250;
+
+/** Issue #1897: a replay read over a second connection, and the output the app wrote after it was taken. */
+export interface ReplayRead {
+  replay: Buffer;
+  /** Bytes of output the second connection received after the replay, within {@link REREAD_SETTLE_MS}. */
+  bytesAfter: number;
+}
+
 // #2131: bound on PTY output held for a client nobody has subscribed to yet.
 // The hold normally spans microseconds (connect → attach); the bound only
 // matters for a connected client that is never consumed, which keeps the most
@@ -117,7 +133,7 @@ export interface IShellperClient extends EventEmitter {
    * ({@link ShellperClient.readReplay}). Optional for the test-double reason given at
    * {@link IShellperClient.welcomeCommand}; a client without it is never re-read.
    */
-  readReplay?(timeoutMs?: number): Promise<Buffer>;
+  readReplay?(timeoutMs?: number): Promise<ReplayRead>;
   readonly connected: boolean;
   /**
    * Epoch (ms) of the last PTY byte the shellper has seen.
@@ -658,24 +674,33 @@ export class ShellperClient extends EventEmitter implements IShellperClient {
 
   /**
    * Issue #1897: the session process's replay as it is now, read over a SECOND connection to the
-   * same process, which is closed again as soon as the replay is in. That connection says HELLO as a
+   * same process, kept open {@link REREAD_SETTLE_MS} after the replay to count the output the app
+   * writes after it was taken (`bytesAfter`), then closed. That connection says HELLO as a
    * `'terminal'` client: a shellper replaces only a `'tower'` connection, so this one leaves this
    * client's connection, and everything it carries, as it is. It sends nothing after HELLO (no input,
    * no resize, no signal), so the app sees nothing. A shellper keeps every byte the app wrote in its
    * replay before it sends any of it on, so this holds output a shellper older than Issue #2234 never
    * forwarded. Rejects when the connection or the replay does not come within `timeoutMs`; an empty
-   * buffer is a replay the shellper did not send, never a screen with nothing on it.
+   * `replay` is one the shellper did not send, never a screen with nothing on it.
    */
-  async readReplay(timeoutMs: number = REREAD_TIMEOUT_MS): Promise<Buffer> {
+  async readReplay(timeoutMs: number = REREAD_TIMEOUT_MS, settleMs: number = REREAD_SETTLE_MS): Promise<ReplayRead> {
     const side = new ShellperClient(this.socketPath, 'terminal', this.auth);
     side.on('error', () => {}); // a failed read rejects below; nothing reaches this client
+    let bytesAfter = 0;
+    side.on('data', (chunk: Buffer) => { bytesAfter += chunk.length; });
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error(`no replay from the session process within ${timeoutMs} ms`)), timeoutMs);
     });
     try {
       await Promise.race([side.connect(), deadline]);
-      return await Promise.race([side.waitForReplay(timeoutMs), deadline]);
+      const replay = await Promise.race([side.waitForReplay(timeoutMs), deadline]);
+      clearTimeout(timer);
+      // Listen on (REREAD_SETTLE_MS), then let the sockets be read once more (I/O runs before
+      // setImmediate), so output already on its way to Tower is counted too.
+      await new Promise((resolve) => setTimeout(resolve, settleMs));
+      await new Promise((resolve) => setImmediate(resolve));
+      return { replay, bytesAfter };
     } finally {
       clearTimeout(timer);
       side.disconnect();

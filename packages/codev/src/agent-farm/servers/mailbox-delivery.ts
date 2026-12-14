@@ -871,6 +871,9 @@ function ringToken(session: DeliverySession, profile: GateProfile): string {
  * value; the `!session.writable` filter still keeps a torn-down session out of the memo anyway.)
  * CMAP round 1/2: Gemini/Codex/Claude. Holding the session pins it for at most one tick (the
  * drainer prunes to the held-agent set each tick).
+ * One feed moves the screen without moving the token: `requestRepaint`'s re-read of an old
+ * session process's replay (Issue #1897). It is safe because {@link deliverAgentMail} classifies
+ * again and replaces this entry whenever `requestRepaint` reports the screen rebuilt.
  * Keyed/bounded by {@link MailboxDrainer}; see {@link deliverAgentMail}.
  */
 interface CachedVerdict {

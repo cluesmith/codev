@@ -397,7 +397,7 @@ const REREAD_SKIP_WORDS: Record<Exclude<ReplayRereadOutcome, 'reread' | 'drawing
   'drew-during': 'the app drew while the replay was read, so the replay was not used; the next pass reads it again',
   empty: 'the session process sent no replay',
   failed: 'the second connection or its replay did not come',
-  unavailable: 'the session cannot be re-read now (its session process changed, or a re-read is already in progress)',
+  unavailable: "the session cannot be re-read now (Tower's connection to its session process is down or changed, or a re-read is already in progress)",
 };
 
 /**
