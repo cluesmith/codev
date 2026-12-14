@@ -816,7 +816,7 @@ export async function runCodexConsultation(
   console.error(`[CODEX] auth: ${describeCodexAuth(process.env, dotenvKeys)}`);
 
   // Write role to temp file — SDK requires file path for instructions
-  const tempFile = path.join(tmpdir(), `codev-role-${Date.now()}.md`);
+  const tempFile = path.join(consultSandboxDir(), `codev-role-${Date.now()}.md`);
   fs.writeFileSync(tempFile, role);
 
   let binary: CodexBinary | undefined;
@@ -1699,8 +1699,9 @@ function agySkipContent(reason: string, detail: AgySkipDetail = {}): string {
 }
 
 /**
- * Per-process sandbox temp dir for consult artifacts (the PR diff written by
- * buildPRQuery, and the large-prompt file written by runAgyConsultation).
+ * Per-process sandbox temp dir for consult artifacts: the PR diff written by
+ * buildPRQuery, the large-prompt files, and codex's role file. A name in the shared
+ * temp dir would collide between reviews started in the same millisecond (#2304).
  *
  * Created once per CLI invocation (each `consult` run is its own process), so the
  * sandboxed `agy` reviewer can be granted exactly this directory via `--add-dir`
@@ -2233,7 +2234,7 @@ async function dispatchConsultation(
     // For very large prompts, write the full prompt to a temp file and pass
     // an instruction that points Hermes at that file.
     if (hermesPrompt.length > CLI_PROMPT_INLINE_MAX_CHARS) {
-      tempFile = path.join(tmpdir(), `codev-consult-prompt-${Date.now()}.md`);
+      tempFile = path.join(consultSandboxDir(), `codev-consult-prompt-${Date.now()}.md`);
       fs.writeFileSync(tempFile, hermesPrompt);
       const instruction = [
         `Read the full consultation prompt from this file: ${tempFile}`,
