@@ -195,3 +195,40 @@
   merge commit (run before it, the generator dropped two hashes from main's side of the history; after
   it, it only adds the merged copy's). A request's card now passes its id to `Thread`, so a request's
   thread folds and shows the pending word as an item's does; two view tests hold that.
+
+## Implement: Phase 6, the landing page: selector, request rows, counts
+- The Tower page's Attention panel has the request form under its heading: "Ask [workspace]'s main
+  architect", one box, the no-secrets line, Send. The selector lists the running workspaces whose
+  `main` is registered, by name. With one it is chosen; with several it starts on "Choose a
+  workspace" and Send stays disabled until one is picked; a pick whose workspace leaves the read is
+  forgotten, so Send waits again (the words stay). With none, one line: "No running workspace has a
+  main architect." A Tower whose read carries no requests shows no form.
+- The selector is named "Workspace to ask" for a screen reader, not "Workspace": the panel's list menu
+  already has that name, and two controls with one name could not be told apart (a test caught it).
+- Every running workspace's open requests are rows of a Requests group above the kind groups, oldest
+  first across workspaces: the workspace (linking to its Attention tab), the first line of the owner's
+  first words, the age since it was first asked, and where it stands ("waiting for main" with the
+  pending word as an item's row shows it, "answered", or "main did not get it"). A row opens in place
+  to the request's card (thread, reply, Done) through the same portal slots as an item's card.
+- "Where it stands" follows Tower's `waitingOn`, not the item rule (latest unanswered question): the
+  owner may reply before main answers, and if main then answers the latest question, the request
+  waits on the owner although an earlier question has no answer. The row and the counts agree.
+- Counts: the panel's "N waiting", the menu's counts, the tab label, the tree chips and the Overview
+  add the requests waiting on the owner. A workspace with only a request is in the menu (count 0 when
+  it waits on main) and counts toward the two a menu needs. A lone request opens, as a lone item does.
+  The Overview's Attention block lists the requests waiting on the owner after the items, kind
+  "Request", within the five and "and N more"; a line opens its row.
+- After a send, a reply or a Done, the returned requests go into a requests patch for that workspace
+  alone (beside the ruling's document patch, both dropped on the next read, which is asked for at
+  once). It sets `requests` and nothing else, so an unreadable file's note stays. The document patch
+  now strips the document's own `requests` rather than copying it into `open`.
+- Fix in the views (`rulingState.ts` `replyTarget`): with `gone: 'file-missing'` every reply was held.
+  On the landing page a workspace with no decisions file gets that `gone` while its requests are read
+  apart from the file, so every reply typed there would have been held on the next read. Now a missing
+  file holds a reply only when the requests are not known (the tab, whose requests go with its
+  document); a stopped workspace still holds it. A view test pins `reconcile`; a panel test types a
+  reply in a no-file workspace across a read. README updated.
+- New views exports for the landing page: `requestTitle`, `waitsOnOwner` (for the PR's list of
+  changes for the embedding page).
+- `reportShapes`: a decisions workspace's optional `requests` is checked down to each entry; a read
+  without it (older Tower) still passes.

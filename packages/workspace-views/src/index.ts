@@ -48,6 +48,7 @@ export type { RequestFormProps } from './components/decisions/RequestForm.js';
 export { RequestCard } from './components/decisions/RequestCard.js';
 export type { RequestCardProps } from './components/decisions/RequestCard.js';
 export { useRequestForm } from './components/decisions/useRequestForm.js';
+export { requestTitle, waitsOnOwner } from './components/decisions/requests.js';
 export type { RequestFormState, SendRequest } from './components/decisions/useRequestForm.js';
 export type {
   Draft,

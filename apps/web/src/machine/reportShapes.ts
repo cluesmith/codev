@@ -119,6 +119,13 @@ const isDecisionItem = shape({
   writable: isBoolean,
 });
 
+/** Spec 2269: a workspace's open requests to its `main`; absent from an older Tower's read and another Tower's. */
+const isDecisionRequests = shape({
+  to: nullOr(isString),
+  workspaceName: isString,
+  open: arrayOf(shape({ id: isString, qa: arrayOf(isQaEntry), waitingOn: oneOf('owner', 'architect') })),
+});
+
 const isDecisionsWorkspace = shape({
   path: isString,
   name: isString,
@@ -131,6 +138,7 @@ const isDecisionsWorkspace = shape({
     problems: arrayOf(oneOf('open-missing', 'open-multiple', 'ruled-multiple')),
   })),
   reason: nullOr(isString),
+  requests: optional(isDecisionRequests),
 });
 
 const isDecisionsReport = shape({

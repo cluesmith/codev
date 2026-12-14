@@ -15,12 +15,18 @@
  * - **Notes.** A file that cannot be read gives one note with its reason, and no items. A
  *   file-level problem gives one note naming it (worded at render by the tab's own text), beside
  *   whatever items the parser still gives. A workspace with no file gives nothing.
+ * - **Requests** (Spec 2269): each workspace's open requests to its `main`, in a list of their own
+ *   beside the items, oldest first. They need no Decisions file, so a workspace with none, or with one
+ *   that cannot be read, lists its requests too. One counts as waiting on the owner while its last word
+ *   is the architect's; one still with the architect is listed and not counted.
  */
 
 import type {
   DecisionItem,
   DecisionKind,
   DecisionQaEntry,
+  DecisionRequest,
+  DecisionRequests,
   DecisionsDocument,
   DecisionsFileProblem,
   MachineDecisionsReport,
@@ -28,7 +34,16 @@ import type {
   MachineStatus,
 } from '@cluesmith/codev-types';
 import { formatAgeWords } from '@cluesmith/codev-sdk/builder-helpers';
-import { architectOfDecisionId, decisionKindOf, decisionKindRecommends, groupDecisionsByKind, isDecisionWaiting, isPendingQuestion } from '@cluesmith/codev-workspace-views';
+import {
+  architectOfDecisionId,
+  decisionKindOf,
+  decisionKindRecommends,
+  groupDecisionsByKind,
+  isDecisionWaiting,
+  isPendingQuestion,
+  requestTitle,
+  waitsOnOwner,
+} from '@cluesmith/codev-workspace-views';
 import type { DecisionKindGroup, DocumentGone } from '@cluesmith/codev-workspace-views';
 import { compareText, compareWorkspaces } from './machineOrder.js';
 
@@ -54,6 +69,27 @@ export interface MachineDecisionRow {
   kind: DecisionKind | 'unknown';
 }
 
+/** Spec 2269: one of a workspace's open requests to its `main`, as the list's Requests group shows it. */
+export interface MachineRequestRow {
+  /** Unique in the list, stable across reads: the workspace and the request's id. */
+  key: string;
+  workspacePath: string;
+  workspaceName: string;
+  request: DecisionRequest;
+  /** The first line of the owner's first words. */
+  title: string;
+  /** `owner` when its last word is the architect's: it then counts as waiting on the owner. */
+  waitingOn: DecisionRequest['waitingOn'];
+  /** Where it stands: "waiting for main", "main did not get it", or "answered". */
+  state: string;
+  /** Issue #2268: the number of its latest question while that is with the architect: the row shows it pending. */
+  pending: number | null;
+  /** When the owner first wrote it (epoch ms); null from a Tower that records no instant. */
+  instant: number | null;
+  /** Its age in words ("12 min"); null with no instant. */
+  age: string | null;
+}
+
 export type MachineDecisionsNote =
   | { key: string; kind: 'file-problem'; workspacePath: string; workspaceName: string; problem: DecisionsFileProblem }
   | { key: string; kind: 'unreadable'; workspacePath: string; workspaceName: string; reason: string };
@@ -65,6 +101,18 @@ export interface MachineDecisionsList {
   groups: DecisionKindGroup<MachineDecisionRow>[];
   /** One muted line each, by workspace name. */
   notes: MachineDecisionsNote[];
+  /** Spec 2269: every running workspace's open requests, oldest first, waiting on the owner or not. */
+  requests: MachineRequestRow[];
+}
+
+/** Spec 2269: how many of the list's requests wait on the owner. */
+export function waitingRequestCount(list: Pick<MachineDecisionsList, 'requests'>): number {
+  return list.requests.filter((row) => waitsOnOwner(row)).length;
+}
+
+/** Spec 2269: everything in the list waiting on the owner: its items, and its requests whose last word is the architect's. */
+export function decisionsWaiting(list: Pick<MachineDecisionsList, 'rows' | 'requests'>): number {
+  return list.rows.length + waitingRequestCount(list);
 }
 
 /** "alpha › main-14": a row's workspace and item id, as the list and the Overview name it. */
@@ -162,6 +210,53 @@ function workspaceRows(ws: MachineDecisionsWorkspace, now: number): MachineDecis
   return rows;
 }
 
+/**
+ * Spec 2269: where a request stands, from Tower's own rule (`waitingOn`): answered once its latest
+ * question has an answer; otherwise with whom that question waits, and its number while it is with
+ * them, for the pending word.
+ */
+export function requestState(request: Pick<DecisionRequest, 'qa' | 'waitingOn'>): { state: string; pending: number | null } {
+  const latest = request.qa.filter((entry): entry is Extract<DecisionQaEntry, { kind: 'asked' }> => entry.kind === 'asked').at(-1);
+  if (waitsOnOwner(request) || latest === undefined) return { state: 'answered', pending: null };
+  const to = latest.to ?? 'main';
+  if (latest.delivery === 'dismissed') return { state: `${to} did not get it`, pending: null };
+  return { state: `waiting for ${to}`, pending: isPendingQuestion(latest) ? latest.number : null };
+}
+
+function requestInstant(request: DecisionRequest): number | null {
+  const iso = request.qa.find((entry) => entry.kind === 'asked')?.instant;
+  if (iso === undefined) return null;
+  const at = Date.parse(iso);
+  return Number.isNaN(at) ? null : at;
+}
+
+/** Each request with its place in its workspace's list (Tower's, oldest first), for ties. */
+function workspaceRequests(ws: MachineDecisionsWorkspace, now: number): Array<MachineRequestRow & { position: number }> {
+  return (ws.requests?.open ?? []).map((request, position) => {
+    const instant = requestInstant(request);
+    return {
+      key: `request:${JSON.stringify([ws.path, request.id])}`,
+      workspacePath: ws.path,
+      workspaceName: ws.name,
+      request,
+      title: requestTitle(request),
+      waitingOn: request.waitingOn,
+      ...requestState(request),
+      instant,
+      age: instant === null ? null : formatAgeWords(new Date(instant).toISOString(), now),
+      position,
+    };
+  });
+}
+
+function compareRequests(a: MachineRequestRow & { position: number }, b: MachineRequestRow & { position: number }): number {
+  if (a.instant !== null && b.instant !== null && a.instant !== b.instant) return a.instant - b.instant;
+  if ((a.instant === null) !== (b.instant === null)) return a.instant === null ? 1 : -1;
+  return compareText(a.workspaceName, b.workspaceName)
+    || compareText(a.workspacePath, b.workspacePath)
+    || a.position - b.position;
+}
+
 function workspaceNotes(ws: MachineDecisionsWorkspace): MachineDecisionsNote[] {
   const base = { workspacePath: ws.path, workspaceName: ws.name };
   if (ws.reason !== null) {
@@ -182,10 +277,11 @@ export function buildDecisionsList(report: MachineDecisionsReport, now: number):
     rows: groups.flatMap((group) => group.items),
     groups,
     notes: byName.flatMap(workspaceNotes),
+    requests: byName.flatMap((ws) => workspaceRequests(ws, now)).sort(compareRequests).map(({ position: _position, ...row }) => row),
   };
 }
 
-/** One workspace in the list's menu (Spec 2209): its name, and how many of its items wait. */
+/** One workspace in the list's menu (Spec 2209): its name, and how many of its items and requests wait on the owner. */
 export interface DecisionsMenuWorkspace {
   path: string;
   name: string;
@@ -193,43 +289,56 @@ export interface DecisionsMenuWorkspace {
 }
 
 /**
- * The workspaces the list's menu offers, by name: those with something waiting. Empty when fewer
- * than two have, since a menu of one would hide nothing.
+ * The workspaces the list's menu offers, by name: those with something listed, an item or a request
+ * (Spec 2269), each counting what of it waits on the owner. Empty when fewer than two have, since a
+ * menu of one would hide nothing.
  */
-export function decisionsMenu(list: Pick<MachineDecisionsList, 'rows'>): DecisionsMenuWorkspace[] {
+export function decisionsMenu(list: Pick<MachineDecisionsList, 'rows' | 'requests'>): DecisionsMenuWorkspace[] {
   const byPath = new Map<string, DecisionsMenuWorkspace>();
-  for (const row of list.rows) {
-    const entry = byPath.get(row.workspacePath);
-    if (entry) entry.waiting += 1;
-    else byPath.set(row.workspacePath, { path: row.workspacePath, name: row.workspaceName, waiting: 1 });
-  }
+  const add = (row: { workspacePath: string; workspaceName: string }, waits: boolean) => {
+    const entry = byPath.get(row.workspacePath) ?? { path: row.workspacePath, name: row.workspaceName, waiting: 0 };
+    if (waits) entry.waiting += 1;
+    byPath.set(row.workspacePath, entry);
+  };
+  for (const row of list.rows) add(row, true);
+  for (const row of list.requests) add(row, waitsOnOwner(row));
   if (byPath.size < 2) return [];
   return [...byPath.values()].sort((a, b) => compareText(a.name, b.name) || compareText(a.path, b.path));
 }
 
 /**
- * The list as the menu narrows it: the chosen workspace's rows alone, each group with what is left
- * in it, an emptied group left out. `null` chooses every workspace. The notes are not narrowed: each
- * says a file could not be read, which a menu must not hide.
+ * The list as the menu narrows it: the chosen workspace's rows and requests alone, each group with
+ * what is left in it, an emptied group left out. `null` chooses every workspace. The notes are not
+ * narrowed: each says a file could not be read, which a menu must not hide.
  */
 export function narrowDecisionsList(list: MachineDecisionsList, workspacePath: string | null): MachineDecisionsList {
   if (workspacePath === null) return list;
   const groups = list.groups
     .map((group) => ({ ...group, items: group.items.filter((row) => row.workspacePath === workspacePath) }))
     .filter((group) => group.items.length > 0);
-  return { rows: groups.flatMap((group) => group.items), groups, notes: list.notes };
+  return {
+    rows: groups.flatMap((group) => group.items),
+    groups,
+    notes: list.notes,
+    requests: list.requests.filter((row) => row.workspacePath === workspacePath),
+  };
 }
 
-/** The rows open when the list is first shown: the first row when it is the only one, else none. */
-export function initialDecisionExpansion(list: MachineDecisionsList): Set<string> {
-  return list.rows.length === 1 ? new Set([list.rows[0].key]) : new Set();
+/**
+ * The rows open when the list is first shown: the only one, item or request (Spec 2269), when the list
+ * holds one; else none.
+ */
+export function initialDecisionExpansion(list: Pick<MachineDecisionsList, 'rows' | 'requests'>): Set<string> {
+  const all = [...list.requests, ...list.rows];
+  return all.length === 1 ? new Set([all[0].key]) : new Set();
 }
 
 /**
  * Each running workspace's open decisions, for the tree's chips. One the decisions read answered for
- * counts its unruled items there, as the list does; before the first decisions read, it counts what
- * `/api/machine` reported for it (R12), which Tower takes from the same parse cache. A workspace with
- * no count in either has none, and a stopped one never has one: neither read reads it (Issue #2156).
+ * counts its unruled items there, and its requests waiting on the owner (Spec 2269), as the list does;
+ * before the first decisions read, it counts what `/api/machine` reported for it (R12), which Tower
+ * takes from the same parse cache and the same records. A workspace with no count in either has none,
+ * and a stopped one never has one: neither read reads it (Issue #2156).
  */
 export function openDecisionCounts(decisions: MachineDecisionsReport | null, machine: MachineStatus | null): Map<string, number> {
   const counts = new Map<string, number>();
@@ -237,7 +346,8 @@ export function openDecisionCounts(decisions: MachineDecisionsReport | null, mac
     if (ws.openDecisions !== null) counts.set(ws.path, ws.openDecisions);
   }
   for (const ws of decisions?.workspaces ?? []) {
-    counts.set(ws.path, ws.open === null ? 0 : ws.open.items.filter(isUnruled).length);
+    const items = ws.open === null ? 0 : ws.open.items.filter(isUnruled).length;
+    counts.set(ws.path, items + (ws.requests?.open.filter(waitsOnOwner).length ?? 0));
   }
   return counts;
 }
@@ -257,9 +367,33 @@ export function sameDecisionCounts(a: ReadonlyMap<string, number>, b: ReadonlyMa
  * the tab words it. `ws` is the workspace's entry in the latest read, or null when the read no
  * longer lists it (it stopped): its items left the list, so its drafts are held (R3), as they are
  * when the read found no file. An unreadable file is neither, so its drafts wait for the next good
- * read.
+ * read. Spec 2269: and its open requests, read apart from the file, which a reply is reconciled
+ * against; null from a Tower that sends none, which keeps every reply.
  */
-export function rulingInputs(ws: MachineDecisionsWorkspace | null): { doc: Pick<DecisionsDocument, 'items'> | null; gone: DocumentGone | null } {
-  if (ws === null) return { doc: null, gone: 'workspace-stopped' };
-  return { doc: ws.open, gone: ws.hasFile === false ? 'file-missing' : null };
+export function rulingInputs(ws: MachineDecisionsWorkspace | null): {
+  doc: Pick<DecisionsDocument, 'items'> | null;
+  gone: DocumentGone | null;
+  requests: DecisionRequests | null;
+} {
+  if (ws === null) return { doc: null, gone: 'workspace-stopped', requests: null };
+  return { doc: ws.open, gone: ws.hasFile === false ? 'file-missing' : null, requests: ws.requests ?? null };
+}
+
+/** Spec 2269: a running workspace the request form can send to, its `main` being registered. */
+export interface RequestTarget {
+  path: string;
+  name: string;
+}
+
+/**
+ * Spec 2269: the request form's workspace choices, by name: the running workspaces whose `main` is
+ * registered, and no others. Null when the read carries no requests at all (a Tower older than
+ * requests): the page then shows no form.
+ */
+export function requestTargets(report: MachineDecisionsReport): RequestTarget[] | null {
+  if (report.workspaces.length > 0 && report.workspaces.every((ws) => ws.requests === undefined)) return null;
+  return report.workspaces
+    .filter((ws) => ws.requests?.to === 'main')
+    .sort(compareWorkspaces)
+    .map((ws) => ({ path: ws.path, name: ws.name }));
 }

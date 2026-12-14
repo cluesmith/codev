@@ -84,8 +84,11 @@ A page that shows cards outside the view (several workspaces' items in one list)
 on a workspace's requests in the same `useRulingState` store as its items, through its optional
 fifth argument, `{ requests, onRequests }`: the workspace's open requests as last read (null while
 none are read), and where to put the requests an action returns. A store called with four arguments
-keeps nothing of requests, as before. `RequestForm`, `useRequestForm` and `RequestCard` are exported
-for such a page.
+keeps nothing of requests, as before. A request needs no decisions file, so a store given the
+requests keeps a reply when its `gone` is `'file-missing'`, and holds it only when the request
+leaves them or `gone` is `'workspace-stopped'`. `RequestForm`, `useRequestForm` and `RequestCard`
+are exported for such a page, with `requestTitle` (the first line of a request's first words) and
+`waitsOnOwner` (its last word is the architect's), which name and count a request as the view does.
 
 **Content policy.** A workspace image reaches the view as a `Blob` from `host.image()`, and the view
 shows it through a `blob:` URL, or a `data:` URL for an SVG. A page with a Content-Security-Policy

@@ -36,6 +36,8 @@ import {
   item,
   MIN,
   NOW,
+  request,
+  requestsOf,
   served,
   workspace,
 } from './fixtures.js';
@@ -165,6 +167,37 @@ describe('Issue #2060: the Overview, Attention block', () => {
       empty: false,
       note: { text: 'Reading what waits on you…', alert: false },
     });
+  });
+
+  it('lists the requests waiting on the owner after the items, oldest first, and counts them; not those with main (Spec 2269)', () => {
+    const list = buildDecisionsList(decisionsReport([
+      decisionsWorkspace('alpha', [item('main-1')], {
+        requests: requestsOf('alpha', [request('request.0000000a', 'Which port?', 2 * HOUR, true), request('request.0000000b', 'Still with main.', 3 * HOUR)]),
+      }),
+      decisionsWorkspace('beta', [], { hasFile: false, open: null, requests: requestsOf('beta', [request('request.0000000c', 'Start it?\nNow.', 5 * HOUR, true)]) }),
+    ]), NOW);
+    const block = overviewDecisions(list, null, time);
+    expect(block.heading).toBe('Attention · 3 waiting');
+    expect(block.lines.map((line) => [line.ref, line.title, line.kind, line.age])).toEqual([
+      ['alpha › main-1', 'Question main-1?', 'decision', '1 h'],
+      ['beta', 'Start it?', 'request', '5 h'],
+      ['alpha', 'Which port?', 'request', '2 h'],
+    ]);
+    // A line lands on its row in the Attention tab.
+    expect(block.lines[1].key).toBe(list.requests.find((row) => row.request.id === 'request.0000000c')!.key);
+    expect(block.empty).toBe(false);
+  });
+
+  it('counts requests in the five and in "and N more", and is empty when only requests with main are open (Spec 2269)', () => {
+    const answered = (n: number) => request(`request.0000000${n}`, `Request ${n}`, n * HOUR, true);
+    const list = buildDecisionsList(decisionsReport([
+      decisionsWorkspace('alpha', Array.from({ length: 4 }, (_, i) => item(`main-${i + 1}`)), { requests: requestsOf('alpha', [answered(1), answered(2), answered(3)]) }),
+    ]), NOW);
+    const block = overviewDecisions(list, null, time);
+    expect(block.lines.map((line) => line.kind)).toEqual(['decision', 'decision', 'decision', 'decision', 'request']);
+    expect(block.more).toBe('and 2 more');
+    const withMain = buildDecisionsList(decisionsReport([decisionsWorkspace('alpha', [], { requests: requestsOf('alpha', [request('request.0000000a', 'Go.', HOUR)]) })]), NOW);
+    expect(overviewDecisions(withMain, null, time)).toMatchObject({ heading: 'Attention · 0 waiting', lines: [], empty: true });
   });
 
   it('a read that failed says so: never as an empty list', () => {

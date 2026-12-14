@@ -27,7 +27,7 @@ import type { ReadSnapshot, MachineReads, MachineReadsState } from '../../src/ma
 import type { AgeClock } from '../../src/machine/ageClock.js';
 import { createExpansionMemory } from '../../src/machine/machineExpansion.js';
 import { createMachineManagerPaneApi } from '../../src/pane/paneApi.js';
-import { agentsReport, ago, architect, builder, DAY, decisionsReport, decisionsWorkspace, item, NOW, served, workspace } from './fixtures.js';
+import { agentsReport, ago, architect, builder, DAY, decisionsReport, decisionsWorkspace, HOUR, item, NOW, request, requestsOf, served, workspace } from './fixtures.js';
 
 /** A `MachineReads` whose state the test sets. */
 function fakeReads(initial: Partial<MachineReadsState> = {}) {
@@ -233,6 +233,27 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
     // A read that changes neither count tells the page nothing.
     act(() => { reads.set({ agents: { data: agentsReport([workspace('alpha'), workspace('beta')]), readAt: NOW, failure: null } }); });
     expect(host.showTabCounts).toHaveBeenCalledTimes(calls);
+  });
+
+  it('counts the requests waiting on the owner in the Attention label, the Overview and the tree chips; not those with main (Spec 2269)', () => {
+    const reads = fakeReads({
+      agents: { data: agentsReport([workspace('alpha'), workspace('beta')]), readAt: NOW, failure: null },
+      decisions: {
+        data: decisionsReport([
+          decisionsWorkspace('alpha', [item('main-1')], { requests: requestsOf('alpha', [request('request.0000000a', 'With main.', HOUR)]) }),
+          decisionsWorkspace('beta', [], { hasFile: false, open: null, requests: requestsOf('beta', [request('request.0000000b', 'Answered.', HOUR, true)]) }),
+        ]),
+        readAt: NOW,
+        failure: null,
+      },
+    });
+    const { host, overview, panels } = renderView(reads);
+    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '2', workspaces: null });
+    expect(within(overview).getByRole('link', { name: 'Attention · 2 waiting' })).toBeInTheDocument();
+    // The tree's chips, as the Overview's table shows them beside each workspace's name.
+    const table = within(overview).getByRole('table', { name: 'Workspaces' });
+    expect(within(table).getAllByRole('row').slice(1, 3).map((row) => row.querySelector('th, td')?.textContent)).toEqual(['alpha1 waiting on you', 'beta1 waiting on you']);
+    expect(panels.workspaces).toHaveTextContent(/alpha1 architect · no builders1 waiting on you.*beta1 architect · no builders1 waiting on you/);
   });
 
   it('a heading switches to its tab; nothing on Overview rules, starts, expands or filters', () => {

@@ -3,7 +3,9 @@
  * Workspaces tabs draw. Pure: no React, no DOM.
  *
  * - **Decisions**: "Decisions · N waiting", the list's first five items one line each, in its order
- *   (by kind, then oldest first; Spec 2209), each with its kind, and "and N more".
+ *   (by kind, then oldest first; Spec 2209), each with its kind, and "and N more". Spec 2269: after the
+ *   items, the requests waiting on the owner, oldest first, counted with them; a request still with
+ *   its architect is not listed here.
  * - **Workspaces** (Spec 2093 R3): "Workspaces · N running", never a stopped count; every agent
  *   that is asking, in the tree's words and order; then the table: one row per running workspace in
  *   the tree's order (by name), each with its chips, its Agents cell, its Tokens cell and its Your time
@@ -18,7 +20,7 @@
 
 import type { DecisionKind, MachineTokenSource, MachineUsageReport, MachineUsageRow, TimeReporting } from '@cluesmith/codev-types';
 import type { MachineDecisionsList } from './decisionsList.js';
-import { decisionRef } from './decisionsList.js';
+import { decisionRef, decisionsWaiting } from './decisionsList.js';
 import { capitalized, MACHINE_NOUN } from './machineNoun.js';
 import { compareWorkspaces } from './machineOrder.js';
 import { ABSENT_READ_REASON, readProblem, readProblemText } from './machineReads.js';
@@ -43,12 +45,12 @@ export interface OverviewNote {
 
 export interface OverviewDecisionLine {
   key: string;
-  /** "alpha › main-14". */
+  /** "alpha › main-14"; a request's workspace, "alpha" (Spec 2269). */
   ref: string;
   title: string;
   age: string | null;
-  /** Spec 2209: the item's kind (`decisionKindOf`), as the list's row and its group name it. */
-  kind: DecisionKind | 'unknown';
+  /** Spec 2209: the item's kind (`decisionKindOf`), as the list's row and its group name it; `request` for a request (Spec 2269). */
+  kind: DecisionKind | 'unknown' | 'request';
 }
 
 export interface OverviewDecisions {
@@ -364,13 +366,17 @@ function readNote(hasData: boolean, problem: ReadProblem | null, subject: string
 }
 
 export function overviewDecisions(list: MachineDecisionsList | null, problem: ReadProblem | null, formatTime: (epochMs: number) => string): OverviewDecisions {
-  const rows = list?.rows ?? [];
-  const shown = rows.slice(0, OVERVIEW_DECISIONS_MAX);
+  const lines: OverviewDecisionLine[] = [
+    ...(list?.rows ?? []).map((row) => ({ key: row.key, ref: decisionRef(row), title: row.item.question, age: row.age, kind: row.kind })),
+    ...(list?.requests ?? []).filter((row) => row.waitingOn === 'owner')
+      .map((row) => ({ key: row.key, ref: row.workspaceName, title: row.title, age: row.age, kind: 'request' as const })),
+  ];
+  const shown = lines.slice(0, OVERVIEW_DECISIONS_MAX);
   return {
-    heading: list === null ? 'Attention' : `Attention · ${rows.length} waiting`,
-    lines: shown.map((row) => ({ key: row.key, ref: decisionRef(row), title: row.item.question, age: row.age, kind: row.kind })),
-    more: rows.length > shown.length ? `and ${rows.length - shown.length} more` : null,
-    empty: list !== null && rows.length === 0,
+    heading: list === null ? 'Attention' : `Attention · ${decisionsWaiting(list)} waiting`,
+    lines: shown,
+    more: lines.length > shown.length ? `and ${lines.length - shown.length} more` : null,
+    empty: list !== null && lines.length === 0,
     note: readNote(list !== null, problem, 'what waits on you', 'Reading what waits on you…', formatTime),
   };
 }

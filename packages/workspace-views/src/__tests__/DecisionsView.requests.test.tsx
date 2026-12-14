@@ -33,6 +33,8 @@ vi.mock('../hooks/useDecisions.js', () => ({
 
 import { DecisionsView } from '../components/DecisionsView.js';
 import { pendingWord } from '../components/decisions/Thread.js';
+import { reconcile } from '../components/decisions/rulingState.js';
+import type { RulingState } from '../components/decisions/rulingState.js';
 import { fakeDecisionsHost, fakeRequestsHost } from './fakeHost.js';
 
 let host = fakeRequestsHost();
@@ -434,6 +436,22 @@ describe('a reply whose request leaves', () => {
     typeReply(ANSWERED_TITLE, '  ');
     push(requestsOf([]));
     expect(screen.queryByRole('region', { name: 'Held drafts' })).not.toBeInTheDocument();
+  });
+
+  it('is kept by a store that reads the requests apart from a missing file (the landing page), and held when the workspace stops', () => {
+    const typed: RulingState = {
+      drafts: new Map(), held: [], submitting: new Set(), questions: new Map(), asking: new Set(), sendingHeld: new Set(), sentWithRuling: [],
+      replies: new Map([[ANSWERED.id, { title: ANSWERED_TITLE, text: 'Yes.' }]]),
+      replying: new Set(), ending: new Set(), endRefusals: new Map(), nextHeldKey: 0,
+    };
+    // A request needs no decisions file: with its requests known, a missing file holds nothing.
+    expect(reconcile(typed, null, 'file-missing', requestsOf([ANSWERED]))).toBe(typed);
+    expect(reconcile(typed, null, 'file-missing', requestsOf([])).held).toEqual([
+      { key: 0, kind: 'reply', id: ANSWERED.id, question: ANSWERED_TITLE, text: 'Yes.', reason: 'request-ended' },
+    ]);
+    expect(reconcile(typed, null, 'workspace-stopped', requestsOf([ANSWERED])).held).toEqual([
+      { key: 0, kind: 'reply', id: ANSWERED.id, question: ANSWERED_TITLE, text: 'Yes.', reason: 'workspace-stopped' },
+    ]);
   });
 
   it('is kept, not held, while a read carries no requests', () => {

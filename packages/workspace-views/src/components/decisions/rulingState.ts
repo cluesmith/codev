@@ -245,11 +245,13 @@ function questionTarget(doc: RulingDocument | null, id: string, gone: DocumentGo
 
 /**
  * Spec 2269: the open request a reply typed on `id` goes to, or why the reply must be held: the
- * request was ended, or every draft is held (`gone`). Null while that cannot be told: nothing is read
- * yet, or the Tower sends no requests.
+ * request was ended, or its workspace stopped. Null while that cannot be told: nothing is read yet, or
+ * the Tower sends no requests. A request needs no decisions file, so a missing file holds a reply only
+ * where its requests went with the file (the tab's document); the landing page, which reads a
+ * workspace's requests apart from its file, keeps it.
  */
 function replyTarget(requests: DecisionRequests | null, id: string, gone: DocumentGone | null): DecisionRequest | HeldReason | null {
-  if (gone) return gone;
+  if (gone === 'workspace-stopped' || (gone !== null && requests === null)) return gone;
   if (!requests) return null;
   return requests.open.find(request => request.id === id) ?? 'request-ended';
 }

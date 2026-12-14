@@ -5,6 +5,9 @@
 import type {
   DecisionItem,
   DecisionOption,
+  DecisionQaEntry,
+  DecisionRequest,
+  DecisionRequests,
   ServedAgentState,
   MachineAgentsReport,
   MachineAgentsWorkspace,
@@ -123,4 +126,26 @@ export function decisionsWorkspace(name: string, items: DecisionItem[], extra: P
 
 export function decisionsReport(workspaces: MachineDecisionsWorkspace[]): MachineDecisionsReport {
   return { generatedAt: new Date(NOW).toISOString(), workspaces };
+}
+
+/** Spec 2269: the owner's question `number` on a request, `msAgo` before `NOW`; with `main` and unanswered unless said. */
+export function askedEntry(number: number, markdown: string, msAgo: number, extra: Partial<Extract<DecisionQaEntry, { kind: 'asked' }>> = {}): DecisionQaEntry {
+  return { kind: 'asked', number, markdown, time: 't', instant: ago(msAgo), to: 'main', answered: false, delivery: 'delivered', ...extra };
+}
+
+/** Spec 2269: `main`'s answer to question `number`. */
+export function answerEntry(number: number, markdown: string, msAgo: number): DecisionQaEntry {
+  return { kind: 'answer', name: 'main', number, markdown, time: 't', instant: ago(msAgo) };
+}
+
+/** Spec 2269: a request first asked `msAgo` before `NOW`: waiting on main, or (`answered`) answered and waiting on the owner. */
+export function request(id: string, words: string, msAgo: number, answered = false): DecisionRequest {
+  return answered
+    ? { id, qa: [askedEntry(1, words, msAgo, { answered: true }), answerEntry(1, `Answer to ${id}.`, msAgo - MIN)], waitingOn: 'owner' }
+    : { id, qa: [askedEntry(1, words, msAgo)], waitingOn: 'architect' };
+}
+
+/** Spec 2269: a workspace's open requests as Tower lays them over its read. */
+export function requestsOf(name: string, open: DecisionRequest[], to: string | null = 'main'): DecisionRequests {
+  return { to, workspaceName: name, open };
 }
