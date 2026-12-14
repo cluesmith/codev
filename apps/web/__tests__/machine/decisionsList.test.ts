@@ -7,6 +7,7 @@ import {
   architectOfItemId,
   buildDecisionsList,
   decisionAsked,
+  decisionPending,
   decisionRecommendation,
   decisionsMenu,
   initialDecisionExpansion,
@@ -201,6 +202,20 @@ describe('where an item\'s questions stand (Spec 2209)', () => {
     ['a question the hub pasted into the file', [asked(false, { to: undefined, number: undefined })], 'asked, waiting for an answer'],
   ])('%s', (_what, qa, words) => {
     expect(decisionAsked({ qa })).toBe(words);
+  });
+
+  // Issue #2268: the question the row names, when it is with its architect, is shown pending as on the card.
+  it.each([
+    ['nothing asked', [], null],
+    ['a question with its architect', [asked(false, { delivery: 'delivered' })], 1],
+    ['one answered, a second with its architect', [asked(true), answer, asked(false, { number: 2, to: 'main' })], 2],
+    ['a first with its architect, a second answered', [asked(false), asked(true, { number: 2 }), answer], 1],
+    ['the latest waiting not yet delivered, an earlier one with its architect', [asked(false), asked(false, { number: 2, delivery: 'held' })], null],
+    ['a message someone dismissed', [asked(false, { delivery: 'dismissed' })], null],
+    ['a question the hub pasted into the file', [asked(false, { to: undefined, number: undefined })], null],
+    ['every question answered', [asked(true), answer], null],
+  ])('pending: %s', (_what, qa, number) => {
+    expect(decisionPending({ qa })).toBe(number);
   });
 });
 

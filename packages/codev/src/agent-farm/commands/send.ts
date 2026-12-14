@@ -27,7 +27,17 @@ import { ARCHITECT_NAME_PATTERN, MAX_ARCHITECT_NAME_LENGTH } from '../utils/arch
 import { MAX_MESSAGE_BYTES, messageLimitError } from '../utils/message-format.js';
 import { dialogOfDetail, formatVerdict, isUnverifiableVerdict, isUnverifiedScreen, NO_LIVE_PTY_WAIT, NO_INPUT_BOX_WORDS, OLD_SESSION_PROCESS_WORDS, recognisedScreenKeys, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
 import { parseAddress, MACHINE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
-import { MAX_REQUEST_BODY_BYTES, type RemoteSendAnswer } from '@cluesmith/codev-types';
+import {
+  MAX_REQUEST_BODY_BYTES,
+  REMOTE_HELD_ON_FAULT_ERROR,
+  REMOTE_REFUSED_ERROR,
+  type RemoteSendAnswer,
+  type SendAllJson,
+  type SendJsonRemote,
+  type SendJsonResult,
+  type UnverifiedCause,
+} from '@cluesmith/codev-types';
+import { printJson } from '../utils/json-output.js';
 import { olderTowerError } from '../utils/older-tower.js';
 import { namesATower } from '../utils/agent-names.js';
 import {
@@ -343,6 +353,64 @@ function classify(result: SendResult): SendOutcome {
   return 'delivered';
 }
 
+/**
+ * Issue #2263: one send as `afx send --json` prints it. The outcome is {@link classify}'s, with a
+ * failed send told apart: `held` when Tower stored it on a fault (`REMOTE_HELD_ON_FAULT`), `refused`
+ * when Tower answered with a code, and `unknown` when there was no answer to read. Every reason is
+ * the code Tower gave, never its words.
+ */
+export function sendJsonResult(to: string, result: SendResult): SendJsonResult {
+  const { outcome, reason } = jsonOutcome(result);
+  return {
+    to,
+    resolvedTo: result.resolvedTo ?? null,
+    outcome,
+    reason,
+    detail: outcome === 'held' ? (result.detail ?? null) : null,
+    messageId: result.mailboxId ?? result.refusal?.mailboxId ?? null,
+    remote: remoteJson(to, result),
+  };
+}
+
+/** The outcome and its code, from {@link classify}'s outcome with a failure told apart. */
+function jsonOutcome(result: SendResult): Pick<SendJsonResult, 'outcome' | 'reason'> {
+  const outcome = classify(result);
+  switch (outcome) {
+    case 'delivered':
+    case 'scheduled':
+      return { outcome, reason: null };
+    case 'held':
+      return { outcome, reason: result.reason ?? null };
+    case 'unverified':
+      return { outcome, reason: unverifiedCause(result) };
+    case 'failed':
+      if (result.errorCode === REMOTE_HELD_ON_FAULT_ERROR) return { outcome: 'held', reason: REMOTE_HELD_ON_FAULT_ERROR };
+      if (result.errorCode === undefined) return { outcome: 'unknown', reason: null };
+      return { outcome: 'refused', reason: result.refusal?.reason ?? result.errorCode };
+  }
+}
+
+/** Why a delivery is unverified, as {@link classify} found it: the cause Tower named, a header not seen, or an unserialized write. */
+function unverifiedCause(result: SendResult): UnverifiedCause | string | null {
+  if (result.unverifiedCause !== undefined) return result.unverifiedCause;
+  if (result.verified === false) return 'no-echo';
+  return result.degradedReason ?? null;
+}
+
+/** For a recipient on another Tower, what is known of the far end; `null` for one on this Tower. */
+function remoteJson(to: string, result: SendResult): SendJsonRemote | null {
+  const { remote, refusal } = result;
+  if (remote === undefined && refusal === undefined && !namesATower(to)) return null;
+  return {
+    tower: remote?.peer ?? refusal?.peer ?? null,
+    heldWhere: remote?.heldWhere ?? null,
+    ahead: remote?.ahead ?? null,
+    duplicate: remote?.duplicate ?? null,
+    refusedBy: refusal?.refusedBy ?? null,
+    retryAfterSec: refusal?.retryAfterSec ?? null,
+  };
+}
+
 /** Backoff before retry `n` (1-based): 1s, 2s, 4s, then 8s. */
 export function retryDelayMs(n: number): number {
   return Math.min(1000 * 2 ** (n - 1), 8000);
@@ -365,6 +433,21 @@ function retryBudget(retries: number): (what: string) => Promise<boolean> {
 }
 
 type SendMessageOptions = Parameters<TowerClient['sendMessage']>[2];
+
+/** The request's options for one recipient, from the sender and the command's flags: one place for every send path. */
+function messageOptions(from: string, workspace: string | undefined, options: SendOptions): SendMessageOptions {
+  return {
+    from,
+    workspace,
+    fromWorkspace: workspace,
+    raw: options.raw,
+    noEnter: options.noEnter,
+    interrupt: options.interrupt,
+    force: options.force,
+    // Spec 1307: each target's delivery is scheduled independently.
+    deliverAfter: options.delay,
+  };
+}
 
 /**
  * Send once, resending only after a refused connection: the request never reached Tower, so
@@ -505,6 +588,8 @@ interface SendToAllResults {
   /** Spec 1307 `--delay`: accepted for later delivery, not sent now. */
   scheduled: string[];
   failed: string[];
+  /** Issue #2263: each recipient's outcome, as `--json` prints it, in the order sent. */
+  entries: SendJsonResult[];
 }
 
 async function sendToAll(
@@ -523,28 +608,23 @@ async function sendToAll(
   // Spec 1307 `--delay` + Spec 1313 mailbox: scheduled (delayed) and held
   // (persisted, awaiting a clean prompt) are tracked separately from delivered.
   // Reporting either as "Delivered" would claim a delivery that hasn't happened.
-  const results: SendToAllResults = { worst: 'delivered', delivered: [], held: [], scheduled: [], failed: [] };
+  const results: SendToAllResults = { worst: 'delivered', delivered: [], held: [], scheduled: [], failed: [], entries: [] };
 
   if (state.builders.length === 0) {
-    logger.warn('No active builders found.');
+    // Under --json, stdout carries only the object.
+    if (options.json) console.error('No active builders found.');
+    else logger.warn('No active builders found.');
     // #1950: a broadcast that reached nobody is not a success. Only `--exit-code` reads this.
     results.worst = 'failed';
     return results;
   }
 
   for (const builder of state.builders) {
+    let entered = false;
     try {
-      const result = await sendWithRetry(client, builder.id, message, {
-        from,
-        workspace,
-        fromWorkspace: workspace,
-        raw: options.raw,
-        noEnter: options.noEnter,
-        interrupt: options.interrupt,
-        force: options.force,
-        // Spec 1307: each target's delivery is scheduled independently.
-        deliverAfter: options.delay,
-      }, retry);
+      const result = await sendWithRetry(client, builder.id, message, messageOptions(from, workspace, options), retry);
+      results.entries.push(sendJsonResult(builder.id, result));
+      entered = true;
       if (!result.ok) {
         throw new Error(result.error || 'Unknown error');
       }
@@ -567,6 +647,10 @@ async function sendToAll(
       }
     } catch (error) {
       logger.error(`Failed to send to ${builder.id}: ${error instanceof Error ? error.message : String(error)}`);
+      // A send that threw has no answer to read: what became of it is not known.
+      if (!entered) {
+        results.entries.push({ to: builder.id, resolvedTo: null, outcome: 'unknown', reason: null, detail: null, messageId: null, remote: null });
+      }
       results.failed.push(builder.id);
       results.worst = 'failed';
     }
@@ -584,6 +668,12 @@ async function sendToAll(
  * Returns the outcome (with `--all`, the most severe across recipients) for `--exit-code`.
  */
 export async function send(options: SendOptions): Promise<SendOutcome> {
+  // Issue #2263: under --json a send that cannot be made throws, and the CLI prints `{ "error": … }`.
+  // Typed on the const, so the compiler reads each call as one that never returns.
+  const fail: (why: string) => never = (why) => {
+    if (options.json) throw new Error(why);
+    return fatal(why);
+  };
   // Determine the message
   let message = options.message;
   let target = options.builder;
@@ -596,7 +686,7 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
   // under `--raw --no-enter` it would otherwise submit the line.
   if (options.messageFile) {
     if (message !== undefined || (options.all && target !== undefined)) {
-      fatal('Give the message on the command line or with --message-file, not both.');
+      fail('Give the message on the command line or with --message-file, not both.');
     }
     message = readFileContent(options.messageFile, 'Message file', toAnotherTower).replace(/\r?\n$/, '');
   }
@@ -614,15 +704,15 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
 
   // Validate inputs
   if (!message) {
-    fatal('No message provided. Usage: afx send <builder> "message" or afx send --all "message"');
+    fail('No message provided. Usage: afx send <builder> "message" or afx send --all "message"');
   }
 
   if (!options.all && !target) {
-    fatal('Must specify a builder ID or use --all flag. Usage: afx send <builder> "message"');
+    fail('Must specify a builder ID or use --all flag. Usage: afx send <builder> "message"');
   }
 
   if (options.all && target) {
-    fatal('Cannot use --all with a specific builder ID.');
+    fail('Cannot use --all with a specific builder ID.');
   }
 
   // Append file content to message if --file specified
@@ -637,9 +727,9 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
   // A recipient on another Tower is sized by Tower's sender, in the contract's order of
   // refusals and on the body once normalised (Spec 1967), so it is not checked here.
   const tooLarge = toAnotherTower ? null : messageLimitError(message);
-  if (tooLarge) fatal(tooLarge);
+  if (tooLarge) fail(tooLarge);
 
-  logger.header('Sending Instruction');
+  if (!options.json) logger.header('Sending Instruction');
 
   // Detect sender identity and its workspace: builder ID if in a worktree, the Machine Manager
   // (no workspace, Spec 2041), otherwise this terminal's architect — `architect:<name>` when
@@ -652,11 +742,11 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
   try {
     ({ from, workspace } = detectSender());
   } catch (err) {
-    fatal(err instanceof Error ? err.message : String(err));
+    fail(err instanceof Error ? err.message : String(err));
   }
   // `--all` is every builder of the sender's workspace, and the Machine Manager has none.
   if (options.all && from === MACHINE_MANAGER_ADDRESS && workspace === undefined) {
-    fatal(
+    fail(
       'The Machine Manager belongs to no workspace, so it has no builders for --all to reach. ' +
         'Send to each by its address: afx send <workspace>:<id> "…" (`afx workspace list` shows them).',
     );
@@ -672,7 +762,7 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
   while (tower.state !== 'running') {
     const why = tower.state === 'not-running' ? 'Tower is not running' : `Tower did not answer ${tower.route} (${tower.error})`;
     if (!(await retry(`${why}; nothing has been sent.`))) {
-      fatal(tower.message);
+      fail(tower.message);
     }
     tower = await checkTower(client, gate);
   }
@@ -680,6 +770,11 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
   if (options.all) {
     // Broadcast to all builders
     const results = await sendToAll(client, message, workspace, from, options, retry);
+    if (options.json) {
+      const all: SendAllJson = { results: results.entries };
+      printJson(all);
+      return results.worst;
+    }
 
     if (results.delivered.length > 0) {
       logger.success(`Delivered to ${results.delivered.length} builder(s): ${results.delivered.join(', ')}`);
@@ -704,18 +799,10 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
     }
     return results.worst;
   } else {
+    if (options.json) return sendOneJson(client, target!, message, messageOptions(from, workspace, options), retry);
     // Send to specific target (architect, builder, or cross-project address)
     try {
-      const result = await sendWithRetry(client, target!, message, {
-        from,
-        workspace,
-        fromWorkspace: workspace,
-        raw: options.raw,
-        noEnter: options.noEnter,
-        interrupt: options.interrupt,
-        force: options.force,
-        deliverAfter: options.delay,
-      }, retry);
+      const result = await sendWithRetry(client, target!, message, messageOptions(from, workspace, options), retry);
 
       if (!result.ok) {
         const explained =
@@ -826,4 +913,29 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
       fatal(error instanceof Error ? error.message : String(error));
     }
   }
+}
+
+/**
+ * Issue #2263: one send under `--json`. The object is printed whatever the outcome; the exit is the
+ * CLI's, as without `--json`. A not-found that means the running Tower is older than the address
+ * form it was given is no answer about the message, so it is thrown, and printed as `{ "error": … }`.
+ */
+async function sendOneJson(
+  client: TowerClient,
+  target: string,
+  message: string,
+  opts: SendMessageOptions,
+  retry: (what: string) => Promise<boolean>,
+): Promise<SendOutcome> {
+  const result = await sendWithRetry(client, target, message, opts, retry);
+  if (!result.ok) {
+    const older = await explainNotFound(client, target, result);
+    if (older !== null) throw new Error(older);
+    // A refusal by another Tower without its reason and refuser is half an answer, as in `peer show`.
+    if (result.errorCode === REMOTE_REFUSED_ERROR && result.refusal === undefined) {
+      throw new Error(result.error || 'The message was refused, without the reason.');
+    }
+  }
+  printJson(sendJsonResult(target, result));
+  return classify(result);
 }

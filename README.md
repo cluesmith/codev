@@ -1,7 +1,7 @@
 # Codev: A Human-Agent Software Development OS
 
 [![npm version](https://img.shields.io/npm/v/@cluesmith/codev.svg)](https://www.npmjs.com/package/@cluesmith/codev)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Discord](https://img.shields.io/badge/Discord-Join%20us-5865F2?logo=discord&logoColor=white)](https://discord.gg/mJ92DhDa6n)
 [![LinkedIn](https://img.shields.io/badge/LinkedIn-Follow-0A66C2?logo=linkedin&logoColor=white)](https://www.linkedin.com/company/codev-os/)
 [![Website](https://img.shields.io/badge/Website-codevos.ai-blue)](https://codevos.ai)
@@ -562,7 +562,9 @@ We especially welcome contributions to **Agent Farm** - help us make it work wit
 
 ## License
 
-MIT - See LICENSE file for details
+Apache 2.0 - See LICENSE file for details
+
+The Claude, OpenAI and Gemini marks the dashboard shows as program icons are trademarks of Anthropic, OpenAI and Google, used here only to say which program an agent runs.
 
 ---
 

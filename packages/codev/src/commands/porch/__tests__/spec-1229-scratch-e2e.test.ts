@@ -249,7 +249,16 @@ class Project {
         continue;
       }
       const subject = response.status === 'tasks' ? response.tasks?.[0]?.subject : undefined;
-      if (subject === 'Refresh your context') continue;
+      if (subject === 'Refresh your context') {
+        // A refresh is owed until done (#1758): the builder refreshes, and the
+        // receipt `afx self-refresh` leaves in the worktree is what porch reads.
+        const boundary = /CONTEXT REFRESH BOUNDARY: `([^`]+)`/.exec(response.tasks?.[0]?.description ?? '')?.[1];
+        fs.writeFileSync(
+          path.join(this.repo.checkout, '.builder-refresh-challenge'),
+          JSON.stringify({ nonce: 'n', issuedAt: Date.now(), boundary, consumedAt: Date.now() }),
+        );
+        continue;
+      }
       if (subject === VERIFY_TASK) {
         await this.verify();
         continue;

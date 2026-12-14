@@ -37,7 +37,8 @@ import { setPrStateReaderForTests } from '../../../lib/pr-state-read.js';
 // expectation drift from the code that produces it. The first draft of this
 // test did hardcode it, guessed `plan_phase:`, and failed against correct
 // behaviour — a test asserting its author's memory of a format string.
-import { enterBoundary, planPhaseBoundary } from '../context-refresh.js';
+import { enterBoundary, owedRefresh, planPhaseBoundary } from '../context-refresh.js';
+import { CHALLENGE_FILE_NAME } from '../../../agent-farm/commands/reset/constants.js';
 import {
   PROJECT_ID,
   SPIR_ON_ENTER,
@@ -103,8 +104,10 @@ interface RunResult {
  *
  * The behaviours that matter, because they are what a real builder does and
  * what the at-most-once guarantee is defined against:
- *  - on a refresh task, call `next()` AGAIN (the builder returns and asks for
- *    work) rather than treating the refresh as the phase's work;
+ *  - on a refresh task, refresh: what `afx self-refresh` leaves behind is the
+ *    receipt (its challenge, consumed for that boundary), which porch reads on
+ *    the next `next()` as the refresh done (#1758). Asking for work without it
+ *    is served the same task again;
  *  - approve gates only when parked at one;
  *  - write approving reviews whenever a consultation is requested;
  *  - record its PR when porch asks for it before the merge (Spec 1229).
@@ -148,7 +151,13 @@ async function drive(): Promise<RunResult> {
 
     if (isRefreshTask(response)) {
       refreshTasksSeen++;
-      // A returning builder acknowledges by asking for work again.
+      // The compliant builder refreshes; the receipt is what porch sees of it.
+      const owed = owedRefresh(state);
+      if (!owed) throw new Error('refresh task served with no owed boundary');
+      fs.writeFileSync(
+        path.join(root, CHALLENGE_FILE_NAME),
+        JSON.stringify({ nonce: 'n', issuedAt: Date.now(), boundary: owed.boundary, consumedAt: Date.now() }),
+      );
       continue;
     }
 
@@ -412,20 +421,20 @@ describe('the at-most-once guard, after a real run', () => {
   });
 });
 
-describe('acknowledgment across a full run', () => {
-  it('leaves nothing looking stalled when the builder kept returning', async () => {
+describe('done across a full run', () => {
+  it('records every boundary done when the builder refreshed at each, and serves none twice', async () => {
     setupSpir();
-    const { boundaries } = await drive();
+    const { boundaries, refreshTasksSeen } = await drive();
 
     const final = readState(root);
-    const unacked = (final.context_refreshes ?? []).filter(r => !r.acknowledged_at);
+    const notDone = (final.context_refreshes ?? []).filter(r => !r.acknowledged_at);
 
-    expect(boundaries.length, 'no boundaries fired — nothing to acknowledge').toBeGreaterThan(0);
-    // The driver always calls `next()` again after a refresh, which is exactly
-    // what a compliant builder does — so nothing should look stalled.
+    expect(boundaries.length, 'no boundaries fired — nothing to record').toBeGreaterThan(0);
     expect(
-      unacked.map(r => r.boundary),
-      'boundaries left looking stalled after a healthy run',
+      notDone.map(r => r.boundary),
+      'boundaries left owed after a healthy run',
     ).toEqual([]);
+    // One task per boundary: a receipt read on the first return ends it.
+    expect(refreshTasksSeen).toBe(boundaries.length);
   });
 });

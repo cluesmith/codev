@@ -40,6 +40,8 @@ export {
 } from './components/decisions/kinds.js';
 export type { KindGroup as DecisionKindGroup } from './components/decisions/kinds.js';
 export { architectOfItemId as architectOfDecisionId } from './components/decisions/itemId.js';
+// Issue #2268: a question with its architect, as the Machine list's closed row shows it too.
+export { isPendingQuestion, PendingWord, pendingWord } from './components/decisions/Thread.js';
 // Spec 2269: the request form and a request's card, for the Tower page's landing list.
 export { RequestForm } from './components/decisions/RequestForm.js';
 export type { RequestFormProps } from './components/decisions/RequestForm.js';

@@ -1,0 +1,24 @@
+id: '2257'
+title: program-icons-use-the-programs
+protocol: air
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-14T01:14:09.458Z'
+    reviewers: '0 of 2 reviewers ran; codex skipped: no review on file; claude skipped: no review on file'
+    pr: 2261
+    approved_at: '2026-12-14T02:34:32.663Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-14T00:50:59.821Z'
+updated_at: '2026-12-14T02:34:44.824Z'
+pr_history:
+  - phase: pr
+    pr_number: 2261
+    branch: builder/air-2257
+    created_at: '2026-12-14T01:14:02.950Z'
+pr_ready_for_human: false

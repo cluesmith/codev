@@ -266,7 +266,7 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true }:
         </div>
       )}
       {item.bodyMarkdown && <div className="decisions-card-body"><DecisionsMarkdown source={item.bodyMarkdown} /></div>}
-      {item.qa.length > 0 && <Thread entries={item.qa} />}
+      {item.qa.length > 0 && <Thread itemId={item.id} entries={item.qa} />}
       {/* Once for the card, above the boxes it is about (architect, 2026-12-11). */}
       {kind === 'task' && (asks || item.writable) && <NoSecrets />}
       {handlers.question && item.currentRuling === '' && (

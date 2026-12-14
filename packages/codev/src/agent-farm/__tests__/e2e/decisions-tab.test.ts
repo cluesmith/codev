@@ -405,13 +405,28 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
 
         await answer(1, 'It missed 40 accounts.');
         await answer(2, 'Not safely.');
-        await expect(threadEntries(main)).toHaveCount(4, { timeout: 10_000 });
+        // Issue #2268: the first exchange is answered and holds neither the last question nor the
+        // newest answer, so it folds behind one line; opened, it stands where it was.
+        const earlier = main.getByRole('button', { name: '2 earlier questions and answers' });
+        await expect(earlier).toHaveAttribute('aria-expanded', 'false', { timeout: 10_000 });
+        await expect(threadEntries(main)).toHaveCount(2);
+        await earlier.click();
+        await expect(threadEntries(main)).toHaveCount(4);
         // One answer to a question: as it always was.
         await expect(main.locator('.decisions-thread-superseded')).toHaveCount(0);
         await expect(main.getByText('Superseded', { exact: true })).toHaveCount(0);
 
         await answer(1, 'It missed 400 accounts: the first count left out the accounts connected later.');
-        await expect(threadEntries(main)).toHaveCount(5, { timeout: 10_000 });
+        // The thread stays open as the new answer arrives. Q1 now holds the newest answer, so only the
+        // answer it replaced folds; folded, it is not in the page.
+        const fold = main.getByRole('button', { name: '1 earlier answer' });
+        await expect(fold).toHaveAttribute('aria-expanded', 'true', { timeout: 10_000 });
+        await expect(threadEntries(main)).toHaveCount(5);
+        await fold.click();
+        await expect(threadEntries(main)).toHaveCount(4);
+        await expect(main.getByText('It missed 40 accounts.', { exact: true })).toHaveCount(0);
+        await fold.click();
+        await expect(threadEntries(main)).toHaveCount(5);
         const [, first, second, , other] = await threadEntries(main).all();
         await expect(first).toHaveClass(/decisions-thread-superseded/);
         await expect(first.locator('.decisions-thread-label')).toContainText('Superseded');
@@ -438,7 +453,8 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
           .filter({ has: page.locator('.codev-machine-decision__ref', { hasText: ref }) });
         await row.getByRole('button', { name: `Show ${ref}` }).click();
         const towerCard = row.getByRole('article', { name: QUESTION.main, exact: true });
-        await expect(threadEntries(towerCard)).toHaveCount(5, { timeout: 10_000 });
+        await towerCard.getByRole('button', { name: '1 earlier answer' }).click({ timeout: 10_000 });
+        await expect(threadEntries(towerCard)).toHaveCount(5);
         await expect(threadEntries(towerCard).nth(1)).toHaveClass(/decisions-thread-superseded/);
         await expect(threadEntries(towerCard).nth(1).locator('.decisions-thread-label')).toContainText('Superseded');
         await expect(threadEntries(towerCard).nth(2)).not.toHaveClass(/decisions-thread-superseded/);

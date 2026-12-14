@@ -26,11 +26,12 @@ import {
   declaresEnter,
   declaresPlanPhaseAdvance,
   enterBoundary,
-  hasRefreshed,
+  isRecorded,
   planPhaseBoundary,
-  recordRefresh,
+  recordOffer,
   shouldRefresh,
 } from '../context-refresh.js';
+import { CHALLENGE_FILE_NAME } from '../../../agent-farm/commands/reset/constants.js';
 import type { ProjectState, Protocol } from '../types.js';
 import {
   OMIT,
@@ -120,6 +121,16 @@ const writeApprovedSpec = () => writeApprovedSpecAt(root);
 const writeApprovingReviews = (phase: string, iteration: number) =>
   writeApprovingReviewsAt(root, phase, iteration);
 
+const OFFERED = '2026-01-01T00:00:00.000Z';
+
+/** The receipt `afx self-refresh` leaves as it clears: its challenge, consumed (#1758). */
+function writeReceipt(boundary: string, consumedAt = Date.parse(OFFERED) + 1000): void {
+  fs.writeFileSync(
+    path.join(root, CHALLENGE_FILE_NAME),
+    JSON.stringify({ nonce: 'n', issuedAt: consumedAt - 1, boundary, consumedAt }),
+  );
+}
+
 beforeEach(() => {
   writeCounter.count = 0;
   root = fs.mkdtempSync(path.join(tmpdir(), 'porch-1470-trigger-'));
@@ -158,27 +169,33 @@ describe('boundary declaration lookup', () => {
   });
 });
 
-describe('at-most-once record', () => {
+describe('offered-once record', () => {
   it('records a boundary once and is idempotent on repeat', () => {
     const state = baseState();
-    recordRefresh(state, 'enter:plan', 'T1');
-    recordRefresh(state, 'enter:plan', 'T2');
+    recordOffer(state, 'enter:plan', 'T1');
+    recordOffer(state, 'enter:plan', 'T2');
     expect(state.context_refreshes).toHaveLength(1);
-    expect(state.context_refreshes?.[0].at).toBe('T1');
+    expect(state.context_refreshes?.[0]).toEqual({ boundary: 'enter:plan', offered_at: 'T1' });
   });
 
   it('shouldRefresh is false once recorded, and false when undeclared', () => {
     const state = baseState();
     expect(shouldRefresh(state, true, 'enter:plan')).toBe(true);
-    recordRefresh(state, 'enter:plan', 'T1');
+    recordOffer(state, 'enter:plan', 'T1');
     expect(shouldRefresh(state, true, 'enter:plan')).toBe(false);
     expect(shouldRefresh(baseState(), false, 'enter:plan')).toBe(false);
   });
 
-  it('hasRefreshed tolerates a state predating the field', () => {
+  it('shouldRefresh is false for a record from before #1758 too', () => {
+    // A legacy record (`at`, no `offered_at`) is never offered again.
+    const state = baseState({ context_refreshes: [{ boundary: 'enter:plan', at: 'T1' }] });
+    expect(shouldRefresh(state, true, 'enter:plan')).toBe(false);
+  });
+
+  it('isRecorded tolerates a state predating the field', () => {
     const legacy = baseState();
     delete legacy.context_refreshes;
-    expect(hasRefreshed(legacy, 'enter:plan')).toBe(false);
+    expect(isRecorded(legacy, 'enter:plan')).toBe(false);
   });
 
   it('derives ids from the transition', () => {
@@ -232,15 +249,19 @@ describe('gate-approved transition', () => {
     expect(instructsPorchDone).toBe(false);
   });
 
-  it('emits normal tasks on the SECOND call — at most once', async () => {
+  it('serves the SAME refresh on the second call while it is owed, and records it once (#1758)', async () => {
     writeProtocol(spirLike());
     writeState(baseState({ phase: 'specify', gates: { 'spec-approval': { status: 'approved' } } }));
 
     const first = await next(root, PROJECT_ID);
     expect(isRefreshTask(first)).toBe(true);
 
+    writeCounter.count = 0;
     const second = await next(root, PROJECT_ID);
-    expect(isRefreshTask(second)).toBe(false);
+    expect(isRefreshTask(second)).toBe(true);
+    expect(second.tasks?.[0].description).toContain('enter:plan');
+    // Served again, not offered again: no write, still one record.
+    expect(writeCounter.count).toBe(0);
     expect(readState().context_refreshes).toHaveLength(1);
   });
 
@@ -790,40 +811,30 @@ describe('pre-approval chains', () => {
 // Porch acknowledges a refresh when the builder comes back
 // ---------------------------------------------------------------------------
 
-describe('refresh acknowledgment', () => {
-  it('marks the boundary acknowledged on the first normal-path call', async () => {
-    // Asserts the WIRING. Verified by mutation: disabling the acknowledgment in
-    // next() left 454 porch tests green, because the helpers were tested in
-    // isolation and nothing checked next() calls them — the same gap that hid
-    // the copied fs binding and the missing re-entry marker.
-    //
-    // Reaching the normal path is the ONLY evidence porch has that a builder
-    // came back, so this is what makes "recorded but never acknowledged" mean
-    // "nobody returned".
+describe('refresh done (#1758: the receipt, not a request for work)', () => {
+  const owedPlan = () =>
+    baseState({
+      phase: 'plan',
+      iteration: 1,
+      build_complete: false,
+      context_refreshes: [{ boundary: 'enter:plan', offered_at: OFFERED }],
+    });
+
+  it('records the boundary done when the receipt is there, and returns the work', async () => {
+    // Asserts the WIRING, not only the helper: next() must read the receipt.
     writeProtocol(spirLike());
-    writeState(
-      baseState({
-        phase: 'plan',
-        iteration: 1,
-        build_complete: false,
-        context_refreshes: [{ boundary: 'enter:plan', at: 'T1' }],
-      }),
-    );
+    writeState(owedPlan());
+    writeReceipt('enter:plan');
 
     const response = await next(root, PROJECT_ID);
 
-    // A normal build task, not a refresh — the boundary is already recorded.
     expect(isRefreshTask(response)).toBe(false);
-
     const after = readState();
     expect(after.context_refreshes?.[0].acknowledged_at).toBeTruthy();
-    expect(after.context_refreshes?.[0].at).toBe('T1');
+    expect(after.context_refreshes?.[0].offered_at).toBe(OFFERED);
   });
 
-  it('does NOT acknowledge while the refresh task is still being emitted', async () => {
-    // The boundary is recorded and the task returned in the same call. If that
-    // call also acknowledged, every refresh would look completed the instant it
-    // was requested and the stall signal would never fire at all.
+  it('does NOT record done while the refresh task is still being emitted', async () => {
     writeProtocol(spirLike());
     writeState(baseState({ phase: 'specify', gates: { 'spec-approval': { status: 'approved' } } }));
 
@@ -835,14 +846,10 @@ describe('refresh acknowledgment', () => {
     expect(after.context_refreshes?.[0].acknowledged_at).toBeUndefined();
   });
 
-  it('acknowledges only once, not on every subsequent call', async () => {
+  it('records done only once, not on every subsequent call', async () => {
     writeProtocol(spirLike());
-    writeState(
-      baseState({
-        phase: 'plan',
-        context_refreshes: [{ boundary: 'enter:plan', at: 'T1' }],
-      }),
-    );
+    writeState(owedPlan());
+    writeReceipt('enter:plan');
 
     await next(root, PROJECT_ID);
     const firstAck = readState().context_refreshes?.[0].acknowledged_at;
@@ -851,39 +858,48 @@ describe('refresh acknowledgment', () => {
     writeCounter.count = 0;
     await next(root, PROJECT_ID);
 
-    // Same timestamp, and no further state write: the acknowledgment costs one
-    // write per refresh, not one per porch next.
     expect(readState().context_refreshes?.[0].acknowledged_at).toBe(firstAck);
     expect(writeCounter.count).toBe(0);
   });
 
-  it('never lets a failed acknowledgment break porch next', async () => {
-    // The acknowledgment commits and pushes, and writeStateAndCommit throws on
-    // failure. It is the ONLY write on the normal task-emission path, so an
-    // unguarded failure would mean a network blip during a push stops a builder
-    // getting its next task — because a VISIBILITY record could not be filed.
-    // Bookkeeping must never gate the work it is bookkeeping for.
+  it('never lets a failed done-record break porch next, and records it on the next call', async () => {
+    // The refresh happened (the receipt says so), so a push failure must not
+    // hold a refreshed builder back. The receipt stays, so the next call
+    // records it.
     writeProtocol(spirLike());
-    writeState(
-      baseState({
-        phase: 'plan',
-        context_refreshes: [{ boundary: 'enter:plan', at: 'T1' }],
-      }),
-    );
+    writeState(owedPlan());
+    writeReceipt('enter:plan');
 
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     writeShouldThrow.value = true;
     try {
       const response = await next(root, PROJECT_ID);
-      // Tasks still returned — the builder can work.
       expect(response.status).toBe('tasks');
-      expect(response.tasks?.length).toBeGreaterThan(0);
+      expect(isRefreshTask(response)).toBe(false);
     } finally {
       writeShouldThrow.value = false;
+      vi.restoreAllMocks();
     }
-
-    // And the boundary stays unacknowledged, so the next call retries rather
-    // than losing the record.
     expect(readState().context_refreshes?.[0].acknowledged_at).toBeUndefined();
+
+    await next(root, PROJECT_ID);
+    expect(readState().context_refreshes?.[0].acknowledged_at).toBeTruthy();
+  });
+
+  it('a record from before #1758 is neither served again nor stamped', async () => {
+    // Written when the offer WAS the outcome. A running project must not repeat
+    // it, and porch no longer infers "acknowledged" from a request for work.
+    writeProtocol(spirLike());
+    writeState(
+      baseState({ phase: 'plan', context_refreshes: [{ boundary: 'enter:plan', at: 'T1' }] }),
+    );
+
+    writeCounter.count = 0;
+    const response = await next(root, PROJECT_ID);
+
+    expect(isRefreshTask(response)).toBe(false);
+    expect(writeCounter.count).toBe(0);
+    expect(readState().context_refreshes?.[0]).toEqual({ boundary: 'enter:plan', at: 'T1' });
   });
 
   it('leaves a project with no refreshes untouched', async () => {
@@ -932,14 +948,14 @@ describe('states predating this feature', () => {
 // ---------------------------------------------------------------------------
 
 describe('non-blocking', () => {
-  it('normal tasks are reachable in one further call from a fired boundary', async () => {
-    // The builder-side command never writes status.yaml, so there is no
-    // completion signal — a refresh that fails is simply skipped, and the
-    // phase's work is never held hostage to it.
+  it('normal tasks are reachable in one further call once the refresh is done', async () => {
+    // The builder-side command never writes status.yaml; the receipt it leaves
+    // is what porch reads (#1758). One completed refresh, one call, the work.
     writeProtocol(spirLike());
     writeState(baseState({ phase: 'specify', gates: { 'spec-approval': { status: 'approved' } } }));
 
     expect(isRefreshTask(await next(root, PROJECT_ID))).toBe(true);
+    writeReceipt('enter:plan', Date.now());
     const second = await next(root, PROJECT_ID);
     expect(isRefreshTask(second)).toBe(false);
     expect(second.tasks?.length).toBeGreaterThan(0);
