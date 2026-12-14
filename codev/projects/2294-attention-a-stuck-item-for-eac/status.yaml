@@ -1,0 +1,17 @@
+id: '2294'
+title: attention-a-stuck-item-for-eac
+protocol: aspir
+phase: specify
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+opt_in_reviews: true
+started_at: '2026-12-14T13:55:03.072Z'
+updated_at: '2026-12-14T13:55:03.256Z'
