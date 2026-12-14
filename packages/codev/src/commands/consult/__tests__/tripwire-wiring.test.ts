@@ -23,6 +23,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createStubClaude, type StubClaude } from '../../../__tests__/helpers/stub-claude.js';
+// Loaded once, here: loading it takes seconds on a busy machine, and a test that loads it counts them (#2277).
+import { consult } from '../index.js';
 
 vi.mock('chalk', () => ({
   default: {
@@ -97,8 +99,6 @@ const banner = () => stderr.join('\n');
 
 describe('the tripwire is wired into consult() (#1649)', () => {
   it('fires when the lane modifies a tracked file under review', async () => {
-    vi.resetModules();
-    const { consult } = await import('../index.js');
     laneThatWrites(`printf '// REVERTED FOR VACUITY CHECK\\n' > app.ts`);
 
     await consult({ model: 'claude', prompt: 'review app.ts' });
@@ -108,8 +108,6 @@ describe('the tripwire is wired into consult() (#1649)', () => {
   });
 
   it('fires when the lane creates a file', async () => {
-    vi.resetModules();
-    const { consult } = await import('../index.js');
     laneThatWrites(`printf 'diff' > suggested.patch`);
 
     await consult({ model: 'claude', prompt: 'review app.ts' });
@@ -119,8 +117,6 @@ describe('the tripwire is wired into consult() (#1649)', () => {
   });
 
   it('stays quiet when the lane only reads', async () => {
-    vi.resetModules();
-    const { consult } = await import('../index.js');
     laneThatReads();
 
     await consult({ model: 'claude', prompt: 'review app.ts' });
@@ -129,8 +125,6 @@ describe('the tripwire is wired into consult() (#1649)', () => {
   });
 
   it('fires even when the lane throws — an unrestored edit is likeliest then', async () => {
-    vi.resetModules();
-    const { consult } = await import('../index.js');
     pinLane(
       `printf 'half-applied edit\\n' > app.ts`,
       [
@@ -147,8 +141,6 @@ describe('the tripwire is wired into consult() (#1649)', () => {
   });
 
   it('does not name the lane\'s own --output file', async () => {
-    vi.resetModules();
-    const { consult } = await import('../index.js');
     laneThatReads();
 
     // Relative, as a human would type it — the case a raw workspaceRoot prefix
@@ -163,8 +155,6 @@ describe('the tripwire is wired into consult() (#1649)', () => {
     // The case a workspaceRoot-based resolution got wrong: the file lands at
     // <subdir>/review.txt because lanes write with a bare fs.writeFileSync and
     // consult never chdirs, but the exclusion named `review.txt`.
-    vi.resetModules();
-    const { consult } = await import('../index.js');
     laneThatReads();
 
     fs.mkdirSync(path.join(repo, 'subdir'), { recursive: true });
@@ -177,8 +167,6 @@ describe('the tripwire is wired into consult() (#1649)', () => {
   });
 
   it('appends the warning below the verdict in the review file', async () => {
-    vi.resetModules();
-    const { consult } = await import('../index.js');
     laneThatWrites(`printf 'mutated\\n' > app.ts`);
 
     await consult({ model: 'claude', prompt: 'review app.ts', output: 'review.txt' });
@@ -192,8 +180,6 @@ describe('the tripwire is wired into consult() (#1649)', () => {
   it('fires when the lane COMMITS, which leaves the tree clean', async () => {
     // A file comparison is a poor witness here: `git commit` takes the dirty
     // tree clean, so the lane's own edit disappears from `git status`.
-    vi.resetModules();
-    const { consult } = await import('../index.js');
     laneThatWrites(
       `printf 'export const answer = 43;\\n' > app.ts && git add app.ts && ` +
       `git commit -qm 'a commit the reviewer had no business making'`,
@@ -208,8 +194,6 @@ describe('the tripwire is wired into consult() (#1649)', () => {
   it('fires on a clean ref switch, where nothing on disk changes at all', async () => {
     // No file differs, `git status` is identical either side, and the review is
     // still of a different ref than the builder believes.
-    vi.resetModules();
-    const { consult } = await import('../index.js');
     const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf-8' });
     git('branch', 'feature');
 
@@ -223,8 +207,6 @@ describe('the tripwire is wired into consult() (#1649)', () => {
   });
 
   it('says so when the tree becomes unreadable, rather than reporting no changes', async () => {
-    vi.resetModules();
-    const { consult } = await import('../index.js');
     // The repository disappearing mid-review is not "nothing changed".
     laneThatWrites('rm -rf .git');
 

@@ -4,7 +4,7 @@
  * server binaries (small shell scripts in a temp dir).
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +23,7 @@ import {
   parseIdeServerVersion,
   runIdeServerCommand,
 } from '../lib/ide-version.js';
+import { writeShScript } from '../../__tests__/helpers/warm-executables.js';
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const EMBEDDED_MANIFEST = join(PACKAGE_ROOT, 'ide-extension', 'manifest.json');
@@ -166,8 +167,7 @@ describe.skipIf(posixStubsOnly)('checkIdeServerVersion', () => {
 
   function fakeServer(name: string, body: string): string {
     const path = join(dir, name);
-    writeFileSync(path, `#!/bin/sh\n${body}\n`);
-    chmodSync(path, 0o755);
+    writeShScript(path, `#!/bin/sh\n${body}\n`);
     return path;
   }
 

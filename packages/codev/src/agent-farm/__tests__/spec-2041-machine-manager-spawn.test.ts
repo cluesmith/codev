@@ -86,7 +86,7 @@ function mmRows(): unknown[] {
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2041-spawn-'));
   holder.db = new Database(path.join(root, 'global.db'));
-  holder.db.exec(GLOBAL_SCHEMA);
+  holder.db.exec(`BEGIN;\n${GLOBAL_SCHEMA}\nCOMMIT;`); // one commit, not one a statement: each waits for the disk, slow on Windows (#2277)
   holder.rolePath = path.join(root, 'machine-manager.md');
   fs.writeFileSync(holder.rolePath, 'ROLE');
   holder.failSave = false;
