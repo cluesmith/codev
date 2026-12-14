@@ -1,0 +1,14 @@
+id: bugfix-2309
+title: a-slow-signed-out-agy-lets-a-w
+protocol: bugfix
+phase: investigate
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-14T16:52:32.892Z'
+updated_at: '2026-12-14T16:52:33.130Z'
