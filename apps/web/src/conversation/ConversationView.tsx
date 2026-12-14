@@ -16,7 +16,7 @@
  * Given its terminal's link (Spec 2141), the view keeps a line channel on it, and under the state line
  * the box that sends on it (`input/InputBox.tsx`). Each line sent is drawn as the person's prompt until
  * the record shows it (`input/pending.ts`, D3). `data-lines` on the view says whether its Tower takes
- * lines. The view pads its bottom by what the on-screen keyboard covers of it, so the box stays in view.
+ * lines. The page ends above the on-screen keyboard (`lib/visibleArea.ts`, Issue #2253), so the box does too.
  * The box's history and draft are kept per tab on the device (`input/history.ts`); "View options" holds
  * the two clear actions and says what is never kept (R8.4), so the header gains no control (D2).
  */
@@ -40,7 +40,6 @@ import {
   type TurnSeen,
 } from './input/pending.js';
 import type { DrawnLine } from './input/SentLine.js';
-import { useKeyboardInset } from './input/useKeyboardInset.js';
 import { ConversationControls, ConversationList } from './ConversationList.js';
 import { buildConversation } from './model/items.js';
 import { ScrollKeeper } from './ScrollKeeper.js';
@@ -285,10 +284,8 @@ function FeedView({ feed, snapshot, shown, terminalShown, onSwitch, channel, lin
   const prefs = useConversationPrefs();
   const model = useMemo(() => buildConversation(snapshot.entries), [snapshot.entries]);
   const own = useSentLines(channel, lines, snapshot, model);
-  const view = useRef<HTMLDivElement>(null);
   const box = useRef<InputBoxHandle>(null);
   const pressEnter = useCallback(() => box.current?.pressEnter(), []);
-  const inset = useKeyboardInset(view);
   const openTerminal = useCallback(() => onSwitch('terminal'), [onSwitch]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [newBelow, setNewBelow] = useState(false);
@@ -311,14 +308,11 @@ function FeedView({ feed, snapshot, shown, terminalShown, onSwitch, channel, lin
   const newest = snapshot.entries[snapshot.entries.length - 1]?.uuid;
   return (
     <div
-      ref={view}
       className="cv-view"
-      style={inset > 0 ? { paddingBottom: inset } : undefined}
       data-entries={snapshot.entries.length}
       data-newest={newest}
       data-record-found={snapshot.recordFound === null ? undefined : String(snapshot.recordFound)}
       data-lines={lines?.readiness}
-      data-keyboard-inset={inset}
     >
       <div className="cv-header">
         <span className="cv-stream-status" role="status">{words}</span>

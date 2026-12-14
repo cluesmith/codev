@@ -7,6 +7,8 @@
  * `?tabs=` is a JSON list of `{ id, terminalId, harness, kind, pane }`; each pane has a tab list, every
  * tab stays mounted and the one selected is shown (App.tsx's persistent tabs). A tab's area is
  * `[data-tab-id="<id>"]`; its terminal's socket path is `/ws/terminal/<terminalId>`.
+ *
+ * As the dashboard does, the page follows the on-screen keyboard (Issue #2253): it ends above it.
  */
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -14,6 +16,7 @@ import '../../src/index.css';
 import { AgentPane } from '../../src/components/AgentPane.js';
 import { Terminal } from '../../src/components/Terminal.js';
 import { useConversationSetting, type ConversationSetting } from '../../src/conversation/useConversationSetting.js';
+import { followVisibleArea } from '../../src/lib/visibleArea.js';
 import { installFakePty } from './fake-pty-socket.js';
 
 export interface FixtureTab {
@@ -25,6 +28,7 @@ export interface FixtureTab {
 }
 
 installFakePty({ replayComplete: true, sizes: true });
+followVisibleArea();
 
 const tabs = JSON.parse(new URLSearchParams(window.location.search).get('tabs') ?? '[]') as FixtureTab[];
 
@@ -72,7 +76,7 @@ function Pane({ pane, setting }: { pane: 'left' | 'right'; setting: Conversation
 function FixturePanes() {
   const setting = useConversationSetting();
   return (
-    <main style={{ display: 'flex', height: '100vh' }}>
+    <main style={{ display: 'flex', height: 'calc(100% - var(--keyboard-inset, 0px))' }}>
       <Pane pane="left" setting={setting} />
       <Pane pane="right" setting={setting} />
     </main>

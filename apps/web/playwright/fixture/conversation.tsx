@@ -8,6 +8,8 @@
  * found (`true`, `false`, or absent before Tower said); `body[data-cv-open-terminal]` counts the switches to the terminal
  * (Open terminal, or the Conversation control: this page has no terminal to switch to);
  * `body[data-cv-handed-back]` is why the view gave the tab back, if it did.
+ *
+ * As the dashboard does, the page follows the on-screen keyboard (Issue #2253): it ends above it.
  */
 import { useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -17,6 +19,7 @@ import ConversationView from '../../src/conversation/ConversationView.js';
 import { conversationStreams } from '../../src/conversation/streams.js';
 import type { TabMode } from '../../src/conversation/storage.js';
 import type { ConversationSetting } from '../../src/conversation/useConversationSetting.js';
+import { followVisibleArea } from '../../src/lib/visibleArea.js';
 
 const id = new URLSearchParams(window.location.search).get('id') ?? '';
 
@@ -52,7 +55,7 @@ function FixtureView() {
   }, []);
 
   return (
-    <main className="cv-fixture agent-pane" style={{ height: '100vh' }}>
+    <main className="cv-fixture agent-pane" style={{ height: 'calc(100% - var(--keyboard-inset, 0px))' }}>
       <ConversationControl setting={setting} mode="conversation" showing onSwitch={onSwitch} handedBack={null} />
       <ConversationView
         terminalId={id}
@@ -67,4 +70,5 @@ function FixtureView() {
   );
 }
 
+followVisibleArea();
 createRoot(document.getElementById('root')!).render(<FixtureView />);

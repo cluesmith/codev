@@ -29,6 +29,10 @@
       --status-stopped: #666;
     }
 
+    html {
+      height: 100%;
+    }
+
     body {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       background: var(--bg-primary);
@@ -38,8 +42,9 @@
       /* Spec 2041: the header, then the two panes filling the rest; each pane scrolls on its own. */
       display: flex;
       flex-direction: column;
-      height: 100vh;
-      height: 100dvh;
+      /* Issue #2253: the page less what the on-screen keyboard covers, which the pane script
+         (pane/machine-manager-pane.js) measures and sets; neither 100vh nor 100dvh shrinks for it. */
+      height: calc(100% - var(--keyboard-inset, 0px));
       overflow: hidden;
     }
 

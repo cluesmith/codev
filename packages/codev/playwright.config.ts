@@ -58,6 +58,13 @@ export const SIZE_HOLDER_SUITE = '**/spec-2202-size-holder.test.ts';
 export const REFRESH_SUITE = '**/bugfix-2210-refresh.test.ts';
 
 /**
+ * The on-screen keyboard suite (Issue #2253) opens shells in a throwaway workspace and on the machine,
+ * and launches a throwaway workspace's stub architect, so it runs through
+ * `playwright.decisions.config.ts` with the suites above.
+ */
+export const KEYBOARD_SUITE = '**/bugfix-2253-keyboard.test.ts';
+
+/**
  * The Peers panel suite and the held-count suite (Spec 1967), the dialog-state suite (Issue
  * #2146), the merged-gate suite (Spec 1229), the Try now suite (Issue #2193) and the profile-labels
  * suite (Spec 2178) run only through
@@ -100,7 +107,7 @@ export const MACHINE_CONVERSATION_SUITE = ['**/spec-2245-*.test.ts'];
 
 export default defineConfig({
   testDir: './src/agent-farm/__tests__/e2e',
-  testIgnore: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, FILE_VIEWER_SUITE, PASTE_LIMIT_SUITE, SIZE_HOLDER_SUITE, REFRESH_SUITE, ...PEERS_SUITE, ...MACHINE_MANAGER_SUITE, ...CONVERSATION_SUITE, ...MACHINE_CONVERSATION_SUITE],
+  testIgnore: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, FILE_VIEWER_SUITE, PASTE_LIMIT_SUITE, SIZE_HOLDER_SUITE, REFRESH_SUITE, KEYBOARD_SUITE, ...PEERS_SUITE, ...MACHINE_MANAGER_SUITE, ...CONVERSATION_SUITE, ...MACHINE_CONVERSATION_SUITE],
   timeout: 60_000,
   retries: 0,
   globalSetup: './src/agent-farm/__tests__/e2e/global-setup.ts',
