@@ -50,3 +50,12 @@ Verification:
 PR #2261 opened, review in its body. CMAP skipped (AIR's optional pass: small UI change, artwork
 pinned by hash, rendered result reviewed by the architect). Browser suite (dashboard-e2e) dispatched
 on the head that carries this entry.
+
+## 2026-12-14 — gate approved
+
+Browser suite dashboard-e2e success on 02e1780c1 (run 49190275048), the last code head; the later
+commits are porch records only. PR checks pass. #2255 merged to main meanwhile: a trial merge was
+clean with no file in common, so the head stayed as it was (the architect's instruction). The owner
+approved the pr gate (RULED main-260, relayed by the architect); `porch approve 2257 pr` run. The
+merge follows porch's merge task, with `--admin` per the architect, since the repository's
+review-required rule refuses porch's own merge.
