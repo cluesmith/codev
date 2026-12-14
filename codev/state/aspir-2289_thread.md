@@ -147,3 +147,14 @@
   for the system to report a file change and is slow to hear of it on a busy machine. Not this branch's. Its fix
   from `builder/aspir-2294` (that test file only) is cherry-picked here on the architect's word, and main merged
   in again before the next run.
+
+## Review (14 Dec)
+
+- The whole diff against main was read again before the PR: one comment reflowed, nothing else changed. No
+  address in it but this machine, reserved example names, and the documentation's two providers.
+- The real-Tower browser suites had last run before `apiKeyName` and the last two merges of main, so the browser
+  workflow (those suites, and the page's scenarios in Firefox and WebKit) and the Windows workflow are dispatched
+  on the branch, on `79c1a18e1`. Their results go in the PR.
+- Two lessons written: a setting that can send a local file's contents out is read from the owner's file only;
+  a set-up guide is followed word for word before it is called done.
+- Still not shown: an explanation from a real model. The PR says so first.
