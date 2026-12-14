@@ -162,3 +162,14 @@ Consequences, and what the architect decided:
   passes the check, and the session follow can then write the moved conversation into this
   architect's row; Machine Manager reports were never judged, and its session follow (#2252) has
   no resume check.
+
+## CMAP on the PR, round 3
+
+- codex APPROVE, no issues. claude APPROVE, nothing blocking.
+- Taken from claude's notes: the lineage memo now keeps a record's lineage once the record is past
+  the head that is read (appends land beyond it), so an architect's every hook no longer re-reads
+  256 KB; and arch.md says the per-agent file's `env` reaches the whole session, so a reader must
+  treat an empty identity variable as unset.
+- For the architect, not changed: after one refused Press Enter, that line offers only the
+  terminal from then on; and the #2275 sibling case (a sibling's row stale by two compactions or
+  more) can write the moved conversation into this architect's row, not only misread it.

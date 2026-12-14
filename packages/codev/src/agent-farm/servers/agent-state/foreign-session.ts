@@ -22,7 +22,7 @@
  * its record says it was derived from (its `derived-from` lines, read from the record's head), and
  * this architect's row does not: the daemon moved the sibling's conversation. Only that one step is
  * read; a longer lineage is issue #2275's. A record's lineage is read again only when its size has
- * changed, so a line appended later is still seen.
+ * changed, so a line appended later is still seen, and never once the record is past the head read.
  */
 
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
@@ -159,11 +159,12 @@ export class ForeignSessions {
     return this.siblings(identity, sessionId, recordPath) ? 'foreign' : 'own';
   }
 
-  /** The sessions the record says it was derived from, read again only when its size has changed. */
+  /** The sessions the record says it was derived from, read again only when its head may have changed. */
   private derivedFrom(recordPath: string): string[] {
     const size = statSync(recordPath).size;
     const known = this.lineage.get(recordPath);
-    if (known !== undefined && known.size === size) return known.from;
+    // A record already past the head that is read has that head for good: appends land beyond it.
+    if (known !== undefined && (known.size === size || known.size >= DERIVED_FROM_HEAD_BYTES)) return known.from;
     const from = this.deps.derivedFrom(recordPath);
     if (this.lineage.size >= MAX_VERDICTS) this.lineage.clear();
     this.lineage.set(recordPath, { size, from });

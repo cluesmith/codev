@@ -170,6 +170,14 @@ describe('ForeignSessions (Issue #2274)', () => {
     expect(readLineage).toHaveBeenCalledTimes(2);
   });
 
+  it('a record past the head that is read has its lineage read once, however it grows', () => {
+    const file = record(here, B, [derivedFrom(A), { type: 'user', text: 'x'.repeat(DERIVED_FROM_HEAD_BYTES) }]);
+    expect(judge.judge(architect(here, 'main'), B, file)).toBe('own');
+    appendFileSync(file, `${JSON.stringify({ type: 'assistant', sessionId: B })}\n`);
+    expect(judge.judge(architect(here, 'main'), B, file)).toBe('own');
+    expect(readLineage).toHaveBeenCalledTimes(1);
+  });
+
   it('an architect\'s own compaction (derived from its own row\'s session) stays its own', () => {
     const file = record(here, B, [derivedFrom(A), { type: 'user', sessionId: B }]);
     expect(judge.judge(architect(here, 'main'), B, file)).toBe('own');
