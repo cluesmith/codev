@@ -1977,7 +1977,7 @@ SCRIPTS.decisions = async (R, context, page) => {
     const gamma = path.join(R.opts.fixtures, 'gamma');
     const init = spawnSync(process.execPath, [path.join(REPO, 'packages/codev/bin/afx.js'), 'attention', 'init'], { cwd: gamma, env: process.env, encoding: 'utf-8', timeout: 60_000 });
     if (init.status !== 0) throw new Error(`afx attention init exited ${init.status}: ${init.stderr || init.stdout}`);
-    await waitFor('the new file in place of the empty state', async () => (await status.count()) === 0 && /0 waiting/.test(await frame.locator('.decisions-count').textContent().catch(() => '')), 15_000);
+    await waitFor('the new file in place of the empty state', async () => (await status.count()) === 0 && (await frame.getByText('Nothing needs your attention.', { exact: true }).count()) === 1 && (await frame.locator('.decisions-count').count()) === 0, 15_000);
     const initShot = await R.shot(page, 'initialized');
     addOpenItem(path.join(gamma, DECISIONS_PATH), GAMMA_1, '1 open — main-1.');
     await waitFor('gamma\'s first item', async () => (await decisionCard(frame, 'main-1').count()) === 1, 15_000);

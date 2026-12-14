@@ -104,8 +104,8 @@ export interface MachineVolume {
 /**
  * Issue #2156: Tower serves information only on running workspaces. A stopped one is listed (path,
  * name, `running: false`, no agents) so it can be started, and nothing of it is read: its
- * `repository`, `repositoryReason`, `decisionsFile`, `openDecisions` and `decisionsReason` are all
- * null, the reasons included.
+ * `repository`, `repositoryReason`, `decisionsFile`, `openDecisions`, `openRequests` and
+ * `decisionsReason` are all null, the reasons included.
  */
 export interface MachineWorkspace {
   path: string;
@@ -133,15 +133,29 @@ export interface MachineWorkspace {
    */
   decisionsFile: boolean | null;
   /**
-   * Spec 2045: its unruled items under `## Open`, as the Decisions tab's parser reads them; null
-   * when there is no file or it cannot be read, and for a stopped workspace.
+   * Spec 2045: what waits on the owner there: its unruled items under `## Open`, as the Decisions
+   * tab's parser reads them, and (Spec 2269) its open requests that are answered; null when there is
+   * no file or it cannot be read, and for a stopped workspace.
    */
   openDecisions: number | null;
   /**
-   * Spec 2045: why `decisionsFile` or `openDecisions` is null; null when both are set, and for a
-   * stopped workspace.
+   * Issue #2295: its open requests (Spec 2269), counted whatever its Decisions file; null when they
+   * cannot be read, and for a stopped workspace (not read). An older Tower omits it.
+   */
+  openRequests?: MachineRequestCounts | null;
+  /**
+   * Spec 2045: why `decisionsFile`, `openDecisions` or `openRequests` is null; null when all are set,
+   * and for a stopped workspace.
    */
   decisionsReason: string | null;
+}
+
+/** Issue #2295: a workspace's open requests, by whose turn it is. A request is in exactly one of the two. */
+export interface MachineRequestCounts {
+  /** Answered, or never received (dismissed): they wait on the owner. `openDecisions`, where it is a number, has them in it already. */
+  waiting: number;
+  /** An architect is still answering them, or they are on their way to one, so nothing of them waits on the owner. */
+  responding: number;
 }
 
 export interface MachineAgent {

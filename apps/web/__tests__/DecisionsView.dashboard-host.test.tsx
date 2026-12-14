@@ -183,6 +183,6 @@ describe('the dashboard as the Decisions view\'s host', () => {
     expect(init?.method).toBe('POST');
     expect(init?.headers).toEqual({ 'Content-Type': 'application/json', [TOWER_KEY_HEADER]: 'the-key' });
     expect(JSON.parse(String(init?.body))).toEqual({ text: 'Tidy the backlog.', requestId: expect.stringMatching(/^[0-9a-f]{32}$/) });
-    expect(await screen.findByRole('group', { name: 'Requests' })).toBeInTheDocument();
+    expect(await screen.findByRole('group', { name: 'Responding' })).toBeInTheDocument();
   });
 });
