@@ -1,0 +1,14 @@
+id: '2295'
+title: attention-a-responding-count-b
+protocol: air
+phase: implement
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-14T13:56:32.440Z'
+updated_at: '2026-12-14T13:56:32.681Z'
