@@ -42,3 +42,10 @@ What fixing cause 1 exposes, all in the same read:
 Left as they are: GitLab's and Gitea's `pr-view` give no comments, so a review there shows the PR's JSON under "Comments". And
 in a builder worktree the PR is searched with `head:<branch>`, GitHub's search syntax, so on GitLab the review stops with "No PR
 found". Both are loud or harmless, and neither can be checked here without `glab` and `tea`.
+
+## Review
+
+PR #2308. Codex: APPROVE, no issues. Claude: APPROVE, notes only. Taken up: the concept table says that `pr-view` prints JSON
+and that nothing sets `CODEV_DIFF_NAME_ONLY`; CRLF file headers; a test of the "no file header" text; the PR body says that an
+integration review with `--base` stops on an empty diff too. Left: an option error still leaves an earlier verdict at
+`--output`, as before this change.
