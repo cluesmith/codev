@@ -37,3 +37,13 @@
 - **A delayed `--interrupt`** leaves its Ctrl+C out where its message could not follow.
 - **What stays possible**: the Ctrl+C alone, when the screen after it has no input box within a second (a prompt still
   up, a dialog drawn meanwhile, someone typing). Tower cannot know that beforehand; the command says so.
+
+## Checks
+
+- Without the fix 19 of the cases fail; with it the whole unit suite and the build pass.
+- The first full run failed only in `bugfix-1871-cloud-identity.test.ts`, which waits on file-change reports that are
+  slow on this machine. Taken from #2294's branch, on the architect's word: the commit that makes that file fire its
+  watcher itself (test file only).
+- The architect agrees with the one case kept (the Ctrl+C at a permission prompt) and asked for two things: a test
+  of what becomes of the held message (it goes by the ordinary gate, once, when the box is back), and one look at
+  what a real Claude Code draws after that Ctrl+C, after the reviews.
