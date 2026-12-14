@@ -20,22 +20,22 @@ plan_phases:
     status: complete
   - id: landing_session
     title: The session opened in place on the landing page
-    status: in_progress
+    status: complete
   - id: browser_proof
     title: Browser proof, screenshots and documents
-    status: pending
-current_plan_phase: landing_session
+    status: in_progress
+current_plan_phase: browser_proof
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T13:55:03.072Z'
-updated_at: '2026-12-14T22:50:31.839Z'
+updated_at: '2026-12-14T22:50:40.770Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-14T14:23:46.783Z'
@@ -55,3 +55,5 @@ context_refreshes:
   - boundary: plan-phase:landing_session
     offered_at: '2026-12-14T22:29:33.670Z'
     acknowledged_at: '2026-12-14T22:31:00.124Z'
+  - boundary: plan-phase:browser_proof
+    offered_at: '2026-12-14T22:50:40.673Z'
