@@ -35,3 +35,23 @@ what the reviews ask for changes the work already written.
 **A correction.** The spec says recording adds no read. It adds no read of the file, and one extra parse for
 each changed file (none for an unchanged one): the shared cache drops the parts the log needs, and changing
 what its `parse` returns would break the tests of 2296 that count its calls.
+
+## Both reviews are in, and what they changed
+
+Spec: Codex asked for changes, Claude commented. Plan: both commented. Every point is taken but one.
+
+- New: `afx attention show <id> --workspace <name>` reads the log alone, so it reaches a stopped or a removed
+  workspace. Without it a removed workspace's items could be listed but never opened.
+- New: `afx workspace export --no-attention-history`. An archive's rows may be 64 MiB and the log has no limit, so
+  an export over that is refused before anything is written, naming the option. It also makes an archive an older
+  Codev takes.
+- Kept, against one review: the log travels by default. The architect had accepted that an older Codev refuses
+  such an archive.
+- What is not captured is written out in the spec: an item seen by one read alone, and a ruling the database
+  refused if `main` then moves the item before another read.
+- Text under the word line with no word in it is called a comment wherever it is printed. It may be a question.
+- The tables moved from the spec to the plan.
+
+Where this meets the others: #2296's comparison reads through the same parse cache, so it feeds the log by that
+alone, and neither has a table the other needs. Only the migration's number can clash: whichever merges second
+takes the next one.

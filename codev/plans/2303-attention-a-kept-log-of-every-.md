@@ -41,6 +41,7 @@ Each settles something the spec leaves to the plan. The reviewers should look at
 | D1 | The recorder is handed the file's text and a version, and works out the list itself only when it is about to store one | The shared cache drops the parts the log needs (offsets, `## Ruled`). Changing what its `parse` returns would break #2296's tests, which count calls to it. The cost is one more parse for each changed file, and none for an unchanged one |
 | D2 | The cache keeps the text it last parsed, beside its parse | The list is stored at the second read, when the cache no longer reads the file. Some 100 KB for each running workspace |
 | D3 | The "same for a second" rule is one small in-memory record for each workspace, shared by the cache, the tab's route and the ruling route | One rule in one place. After a ruling it holds the version just written, so a read that started before the ruling cannot undo it |
+| D9 | A file's version is the `version` that `parseDecisions` already gives it: the SHA-256 of its content. "No file" is a fixed word that is no hash | Every caller has it from the one parser, so the cache, the routes and a ruling cannot disagree. The cache's own key (time, size, inode) is not it, and never reaches the recorder |
 | D4 | The recorder reaches the routes as an optional member of `ThreadReader` | That is what every decisions route is already handed. Optional, so the tests of the branches in flight still compile and pass; the e2e test proves Tower provides it |
 | D5 | Rulings typed in backticks count as the word | An owner typing by hand may write `` `fix` ``, as the option is written |
 | D6 | An open item in a removed workspace is not updated: "workspace removed" is worked out from the removal's own row | Fewer writes, and it cannot disagree with it |
@@ -49,7 +50,8 @@ Each settles something the spec leaves to the plan. The reviewers should look at
 
 ## The tables
 
-One migration, v33, in one transaction; the same text in the base schema. Times are epoch ms.
+One migration, v33, in one transaction; the same text in the base schema. If another branch takes v33 first, this
+one takes the next number, and the migration's test starts from the version before it. Times are epoch ms.
 
 | Table | Columns |
 |---|---|
@@ -109,7 +111,10 @@ Modify:
       4. a ruling that differs from the one standing lifts that one and, unless empty, is added, with route
          `tab` when it is the item `tabRuling` names, else `file`;
       5. an unpaired open entry has left;
-      6. closing lines follow the spec's two rows on them.
+      6. closing lines, for each id with lines in `## Ruled`, over that id's closed entries, newest first. First
+         an entry keeps the line it holds if the file still has it. Then one whose line has grown takes the line
+         that begins with the one it holds. Then entries with none take the lines left, in the file's order, which
+         is newest first. A line is used once, and a line the file no longer has stays on its entry.
 - [ ] Calling it twice with the same list changes nothing.
 - [ ] Tests for this phase.
 
@@ -226,9 +231,14 @@ Modify:
       `limit`, `more`) is decided on ids and times alone; texts are read only for those returned.
 - [ ] **Order**: newest `at` first; equal times by items before requests, then the later row first, so the order
       never changes between two reads.
+- [ ] **The route's parameters**, each at most once, any other refused `invalid-request`: `workspace` (a name or an
+      absolute path), `id`, `since` (ISO 8601 with its zone), `limit` (1 to 1,000; absent, no limit) and `open`
+      (`1` alone). The other refusals are `workspace-unknown` and `workspace-ambiguous`.
 - [ ] **A name** finds present workspaces by `findRegisteredWorkspace`, and removed ones by name or path.
+      A path is compared as written and as Tower spells it, which is how the removed one's was stored.
 - [ ] **Through the tunnel**: refused by `isOverTunnel`, before anything is read.
-- [ ] **`history`**: 50 without `--since`; `--json` writes nothing but the file to standard output.
+- [ ] **`history`**: 50 without `--since`; `--json` asks with `open=1` and no `limit`, so it is the whole log, and
+      writes nothing but the file to standard output. With an older Tower it says so, and to restart it.
 - [ ] **`show`**: an open item and a request print what they print today, from the same call. A closed one asks
       the log by id. With an older Tower it prints what it prints today.
 - [ ] **`show <id> --workspace <name>`**: from the log alone, whatever the workspace's state: each entry of that id,
@@ -253,7 +263,7 @@ Modify:
 
 ### Phase 4: Removing a workspace keeps its log
 
-**Dependencies**: Phase 3
+**Dependencies**: Phase 1 for the rows; Phase 3 for the command its message names
 
 #### Objective
 
@@ -334,8 +344,9 @@ A workspace moved to another machine has the same log there.
 
 #### Test Plan
 
-- `spec-2303-move.test.ts`: the round trip between two temporary databases; each refusal; rows already there;
-  sources at v17, v30, v32 and v33.
+- `spec-2303-move.test.ts`: the round trip between two temporary databases, with an item text of 200 KiB in it (the
+  other rows' limit is 64 KiB, and must not reach the log); each refusal; rows already there; sources at v17, v30,
+  v32 and v33.
 - The existing 2104 tests pass: an archive without the part is accepted as before.
 
 ### Phase 6: The documents, and the whole path shown running
@@ -361,7 +372,8 @@ An agent or a person can find the command, and the acceptance path is shown on a
 - [ ] **The e2e test** on a scratch Tower (`TestTower`, its own port, folder, socket folder and HOME; a stand-in
       `main`): spec test scenarios 12 and 13, through the built `afx`.
 - [ ] **An upgrade**: the same Tower started on a database at v32 that holds threads and an ended request.
-- [ ] **The measurement** with 5,000 entries, in the review.
+- [ ] **The measurement** with 5,000 entries, in the review: `history` in under a second, `--json` in under five. If
+      either is missed, an index for the standing ruling, `(item, lifted_at)`, is the first thing to try.
 - [ ] **The browser suite** of the dashboard, dispatched on the branch, passes.
 - [ ] **Windows**: the on-demand workflow on the branch passes, since stored paths are touched.
 
@@ -398,7 +410,7 @@ and the others use temporary databases and folders.
 | Removal keeps the log; a new workspace at the path has none | `spec-2303-removal`; `e2e` |
 | Export and import, whole and malformed; `--no-attention-history` | `spec-2303-move` |
 | No page file changes; the routes' answers byte for byte | `git diff --stat` in the review; `spec-2303-capture` |
-| 5,000 entries | Measured in Phase 6, in the review |
+| 5,000 entries: under 1 s, and under 5 s for `--json` | Measured in Phase 6, in the review |
 | The dashboard's browser suite | `dashboard-e2e.yml` on the branch, before the gate |
 
 Nothing new is installed or packaged: the types, the SDK and the CLI are built by the existing `pnpm build`, in
@@ -411,7 +423,7 @@ that order, and CI runs the unit suites of all three.
 | #2296 and #2299 add migrations and removal rows in the same places | High | Low | The second to merge takes the next number and keeps both lists; main is merged before the PR |
 | #2296's tests count the cache's calls | Medium | Low | Its `stat`, `readFile` and `parse` are called exactly as before (D1) |
 | A large export holds Tower up while it is read and written out | Low | Low | Measured in Phase 6. Only `afx` asks, and rarely |
-| The pairing of duplicate ids is wrong in some order of edits | Low | Low | Nothing is ever deleted, so a wrong pairing costs an extra entry, never a text. Tests cover renames and swaps |
+| The pairing of duplicate ids is wrong in some order of edits | Low | Low | Nothing is ever deleted, so no text is lost, but an edit or a closing line could be listed under the other entry of the same id. Equal texts pair first, so this needs two items of one id edited in one save. Tests cover renames, swaps and several closing lines under one id |
 | A review changes the design after code is written | Medium | Medium | Each phase is its own commit, so a change lands in one place |
 
 ## Documentation Updates
