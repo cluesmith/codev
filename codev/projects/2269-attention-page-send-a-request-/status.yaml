@@ -1,17 +1,38 @@
 id: '2269'
 title: attention-page-send-a-request-
 protocol: aspir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: request_storage
+    title: 'Request storage: the Done table and request records'
+    status: in_progress
+  - id: tower_routes
+    title: 'Tower: request routes and messages'
+    status: pending
+  - id: tower_overlay_counts
+    title: 'Tower: requests on every read, and the waiting counts'
+    status: pending
+  - id: cli_lint_docs
+    title: Command line, lint and the architects' docs
+    status: pending
+  - id: workspace_views
+    title: 'Attention view: the form, the Requests group and the dashboard host'
+    status: pending
+  - id: landing_page
+    title: 'Landing page: the workspace selector, request rows and counts'
+    status: pending
+  - id: browser_acceptance
+    title: Browser acceptance on a scratch Tower
+    status: pending
+current_plan_phase: request_storage
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T02:57:41.582Z'
-updated_at: '2026-12-14T03:16:42.546Z'
+updated_at: '2026-12-14T03:24:15.699Z'
