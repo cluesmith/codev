@@ -1,17 +1,41 @@
 id: '2294'
 title: attention-a-stuck-item-for-eac
 protocol: aspir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: stuck_judgment
+    title: One judgment for the state word, the notice and the item
+    status: in_progress
+  - id: stuck_reads
+    title: Stuck terminals in Tower's reads
+    status: pending
+  - id: answered_asks
+    title: An answered ask stops counting
+    status: pending
+  - id: shared_view
+    title: The Stuck group in the shared view, the workspace page and the Cockpit
+    status: pending
+  - id: landing_items
+    title: Stuck items and counts on the landing page
+    status: pending
+  - id: landing_session
+    title: The session opened in place on the landing page
+    status: pending
+  - id: browser_proof
+    title: Browser proof, screenshots and documents
+    status: pending
+current_plan_phase: stuck_judgment
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T13:55:03.072Z'
-updated_at: '2026-12-14T14:18:07.621Z'
+updated_at: '2026-12-14T14:23:47.144Z'
+context_refreshes:
+  - boundary: enter:implement
+    offered_at: '2026-12-14T14:23:46.783Z'
