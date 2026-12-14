@@ -52,3 +52,11 @@ before the fourth. Codex approved; Claude found real holes, all fixed in the pla
   dialog unchanged and nothing chosen, so it no longer does. This narrows the rule the architect agreed to;
   told them.
 - One check of 80 terminals takes about 17 ms.
+- **An attempt cut short by time is gone on with** (the architect's idea). Tower knows how many Downs it
+  sent and saw land, so at a later check it can go on if the mark is exactly there. Never with a Down that
+  has not landed: after the last choice a late Down could take the mark round to "Exit".
+
+## Implement
+
+**Phase 1, the setting and the strict reading.** `readAccountDialog` sits on the recogniser's own
+`dialogAtBottom`; the only change there is that it also hands back the footer and what is under it.

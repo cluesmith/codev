@@ -215,7 +215,8 @@ calls it yet.
 9. 30 seconds after the Enter the screen is written once more when the outcome came earlier.
 
 The result says which of these it was: look again later; left, with the reason; could not read it wide;
-or an attempt, with its outcome and whether someone's own input or resize stopped it.
+not finished, with the progress; or an attempt, with its outcome and whether someone's own input or resize
+stopped it.
 
 **How the lock is let go in time.** No wait inside the hold is open-ended: the widening ends by itself
 after 2 seconds, the loop looks with `peek()` and never waits for the screen, and each turn of it begins
@@ -223,8 +224,12 @@ by asking whether the 5 seconds are over. The hold is not raced against a timer 
 loser of such a race would still be running with the lock gone, and could write.
 
 **When the time runs out after a Down.** The dialog is as it was, or has Tower's own mark move in it, and
-nothing was chosen. It is the appearance's one attempt, outcome `stopped`, and it does not stop Tower
-answering the others (spec R8).
+nothing was chosen. The answer then returns `not finished` with its progress: how many Downs it sent, the
+two accounts, and the `inputSeq` right after the last one. Given that progress at a later check, the same
+code starts from there: the mark must be as many choices down as Downs were sent (so every one has
+landed), the accounts and `inputSeq` the same. With no progress the number is 0, which is "the mark on
+Exit", so there is one rule and not two. In a narrow terminal the marked choice may be wrapped, so after two
+Downs the mark is judged on the widened screen. It does not stop Tower answering the others (spec R8).
 
 **Where the terminal's log stood** is `PtySession.diskLogLength`, which exists, with the log's file name
 and the time. The log starts again at 0 when it is rotated (50 MB); the record then says the second
@@ -252,6 +257,9 @@ added to `PtySession`.
 - [ ] The hold never lasts longer than 5 seconds and one look (50 ms): for a program that redraws late
       after the widening, one that never does, and one that stops answering after the first and the second
       Down. The first key is not sent with less than 2.5 seconds left.
+- [ ] Time running out after one Down, after two, and after three: given its progress, the next call sends
+      only the keys still missing. It sends nothing while a Down has not landed, after other input, with
+      the mark elsewhere, or with other accounts.
 - [ ] While it holds the lock a delivery declines (`trySubmitToSession` is false) and an operator's write
       waits for it. The lock is free during the 30-second watch.
 - [ ] The width is put back in every ending, and after an Enter not before the dialog has gone.
@@ -289,8 +297,8 @@ this phase the feature works.
 
 #### The rules, as kept in memory
 
-For each terminal: whether this appearance was attempted, how often it was widened, when the last attempt
-was, and the reason last logged. For the machine: whether Tower has stopped answering, after which agent,
+For each terminal: whether this appearance was attempted, its unfinished progress, how often it was tried
+and widened (three each), when the last attempt was, and the reason last logged. For the machine: whether Tower has stopped answering, after which agent,
 and the setting it stopped under. The appearance ends when a check, or the watch of Phase 3, has read the
 input box. An entry goes with its terminal. The setting is compared by its choice and its set of accounts
 in lower case.
@@ -312,7 +320,8 @@ in lower case.
       and logged; after 10 minutes it is answered.
 - [ ] After an outcome that is not `closed`, no other terminal is answered, until the choice or the set of
       accounts changes or the setting is removed and put back. Not so after someone's own input or resize,
-      nor when the time ran out with the dialog otherwise unchanged.
+      nor when the time ran out with the dialog otherwise unchanged. That one is gone on with at the next
+      checks, three tries in all, and then left with a notice.
 - [ ] Three widenings that could not be read, no fourth, and then the notice of R10 once.
 - [ ] One notice for a check with keys sent, naming at most three agents and counting the rest. No log
       line and no notice holds an account, for every reason and outcome, and for a config file that does
@@ -418,7 +427,8 @@ unit suite. Screenshots come from a trial Tower in a browser, never the machine'
 | #2300 rewrites `interrupt-enter.ts` and parts of `session-submit.ts` | High | Low | Nothing is called from the first; the second is a header change |
 | The fake terminal agrees with the code and not with Claude Code | Medium | Medium | It draws in the recorded byte form. What was never recorded (Down, the Enter's effect) is named in the spec's assumptions and fails to "no key" |
 | A busy machine redraws slower than the limits, before the first key | Medium | Low | Nothing is sent; looked at again, up to three times where a widening was needed |
-| The same after a Down: the appearance's one attempt is used, and the mark is off "Exit", so Tower never answers it | Low | Low: that one dialog is the person's, and the notice says so | At least 2.5 seconds for three small redraws; it does not stop Tower answering the others |
+| The same after a Down, so the mark is off "Exit" | Low | Low | At least 2.5 seconds for three small redraws; the attempt is gone on with at later checks, three tries in all; it does not stop Tower answering the others |
+| A late Down lands after Tower's last reading and moves the mark off the choice before the Enter | Very low | High | No key is sent while a Down has not been seen to land, so no Down is ever outstanding when the Enter goes |
 
 ## Documentation Updates
 

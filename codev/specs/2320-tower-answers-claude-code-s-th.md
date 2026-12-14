@@ -191,8 +191,9 @@ lock:
 
 - the screen is R2's (after R3's widening where that was needed), with every byte the terminal has sent
   already read into Tower's copy;
-- the mark is on `Exit Claude Code`, where Claude Code draws it. Anywhere else, someone has moved it,
-  and the dialog is theirs;
+- the mark is on `Exit Claude Code`, where Claude Code draws it, or, when Tower goes on with its own
+  unfinished attempt (R8), where its own Downs put it. Anywhere else, someone has moved it, and the dialog
+  is theirs;
 - nothing was put into the terminal through Tower in the last 5 seconds;
 - no `afx attach` holds the terminal's size. Tower does not see an attach's keys, but typing in one takes
   the size, and it keeps it for 10 minutes after the last key unless another window takes it;
@@ -261,19 +262,27 @@ one outcome:
 - **something else**: after 30 seconds neither is so (another dialog, a sign-in screen, a screen Tower
   cannot read), or the session has ended. The record says which.
 
-An attempt that stopped before Enter has the outcome **stopped**, with the step and the reason.
+An attempt that stopped before Enter has the outcome **stopped**, with the step and the reason. One whose
+time ran out and that will be gone on with (R8) is recorded as **not finished**.
 
 ### R8. Once per appearance, and no loop
 
 - An attempt begins with the first key. One appearance of the dialog gets at most one attempt, whatever
   came of it. The appearance ends when Tower has read Claude Code's input box on that terminal again.
+- **An attempt whose time ran out before any Enter is not over.** On a busy machine many terminals are
+  slow at once, and leaving each to the person would bring back the walk through all of them. Tower goes
+  on with it at a later check, from where it was, when all of this holds: the dialog is the same, with the
+  same accounts; every Down Tower sent has landed, so the mark is exactly where they put it; nothing else
+  was put into the terminal since; and the rest of R5. While a Down has not landed, Tower sends nothing: it
+  could still move the mark after Tower's last reading. Three tries in all for one appearance, then the
+  dialog is left, and a notice says so. No Enter is ever sent twice.
 - If the dialog comes back on the same terminal within 10 minutes of an attempt, Tower does not answer
   it and says so: the choice did not hold. After 10 minutes a new appearance is answered as any other.
 - After an outcome other than "closed", Tower answers no further terminal on this machine, so an
   unexpected effect is not repeated on every agent. There are two exceptions, both before any Enter: an
   attempt that stopped because someone else put input into that terminal or resized it, and one whose time
-  ran out with the dialog unchanged but for Tower's own moves of the mark. The second is a program slow to
-  draw on a busy machine: nothing was chosen, so nothing unexpected can have followed.
+  ran out with the dialog unchanged but for Tower's own moves of the mark, also after its third try.
+  Nothing was chosen, so nothing unexpected can have followed.
 - Tower starts answering again when the setting is changed, or removed and put back (with a check in
   between), or when Tower restarts. "Changed" means another choice or another set of accounts. Reordering
   the list, letter case and spacing in the file are not a change.
@@ -403,6 +412,9 @@ record is. It says plainly that:
       key is sent at all.
 - [ ] One appearance gets one attempt, also when it ends "still there" or "stopped". The dialog returning
       within 10 minutes is not answered.
+- [ ] An attempt whose time ran out after one Down, or two, is finished at a later check with only the keys
+      still missing, so the program receives the same four keys in all. It is not gone on with while a Down
+      has not landed, after anyone's input, or with the mark anywhere else; and not more than three tries.
 - [ ] After an outcome other than "closed", no other terminal is answered until the setting changes or
       Tower restarts, except after an attempt that stopped because of someone's own input or resize, or
       because the time ran out with the dialog unchanged.
@@ -529,7 +541,7 @@ list reordered, letter case changed, removed and put back.
 closing after a Down; the accounts changing after a Down; input arriving between two keys; an `afx
 attach` holding the size before the first key, and taking it between two keys; a key typed in a real `afx
 attach` during the sequence, which moves the mark; another writer holding the lock; the session ending;
-the 5-second limit; the record file not writable, already there with wider access, and not an ordinary
+the 5-second limit, and going on with the attempt afterwards; the record file not writable, already there with wider access, and not an ordinary
 file.
 
 **After the Enter:** closed with an empty box; closed with text in the box; still there; another dialog;
