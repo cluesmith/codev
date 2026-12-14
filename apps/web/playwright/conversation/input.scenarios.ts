@@ -23,9 +23,10 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Locator, type Page } from '@playwright/test';
 import type { ConversationEntry } from '@cluesmith/codev-types';
-import { assistant, prompt, queue, resetFixtures, text } from '../../__tests__/conversation/fixtures.js';
+import { assistant, prompt, queue, resetFixtures, system, text, toolResult, toolUse, user } from '../../__tests__/conversation/fixtures.js';
 import { INPUT_STORAGE_PREFIX, inputKey, type InputRecord } from '../../src/conversation/input/history.js';
 import { pagePlace } from '../../src/conversation/storage.js';
+import { firstVisit, runWords } from './checks.js';
 import { DESKTOP, PHONE, type InputDriver, type InputScenario } from './driver.js';
 
 const BOTH = [DESKTOP, PHONE] as const;
@@ -140,6 +141,46 @@ const headline: InputScenario = {
     expect(sizeFrames(after.controls)).toEqual(sizeFrames(before.controls));
     expect({ connections: after.connections, resizes: after.resizes, frames: after.frames })
       .toEqual({ connections: before.connections, resizes: before.resizes, frames: before.frames });
+  },
+};
+
+const typingWithDefaults: InputScenario = {
+  name: 'Issue #2258: on a first visit, with the agent\'s work hidden, the box works as before: the person\'s lines and the command they type stay drawn',
+  viewports: BOTH,
+  async run(driver) {
+    await driver.open(session());
+    await firstVisit(driver.page, () => driver.reload());
+    await driver.setState(IDLE);
+    const hidden = driver.view.locator('.cv-list > article[data-kind="hidden"]');
+
+    await sendLine(driver, 'fix the build');
+    await expect(rowOf(driver, 'fix the build').locator('.cv-sent-word')).toHaveText('Sent');
+    // The record shows the line, then the agent's work (hidden) and its words.
+    await driver.append([
+      prompt('fix the build'),
+      assistant('w1', [toolUse('w1', 'Bash', { command: 'npm run build' })]),
+      user([toolResult('w1', 'built')]),
+      assistant('w2', [text('The build passes now.')]),
+    ]);
+    await expect(rowOf(driver, 'fix the build')).toHaveCount(1);
+    await expect(rowOf(driver, 'fix the build')).toHaveAttribute('data-kind', 'prompt');
+    await expect(rowOf(driver, 'fix the build')).not.toHaveAttribute('data-item-id', /^sent:/);
+    await expect.poll(() => runWords(hidden)).toEqual(['1 step hidden']);
+    await expect(rowOf(driver, 'The build passes now.')).toBeVisible();
+
+    // A command the person types is their own line: drawn when the record shows it, never hidden.
+    await sendLine(driver, '/cost');
+    await expect(rowOf(driver, '/cost').locator('.cv-sent-word')).toHaveText('Sent');
+    await driver.append([
+      user([text('<command-name>/cost</command-name>\n<command-message>cost</command-message>\n<command-args></command-args>')], { origin: { kind: 'human' } }),
+      system('local_command', { content: '<local-command-stdout>Total cost: $0.00</local-command-stdout>' }),
+    ]);
+    await expect(driver.view.locator('.cv-list > article[data-kind="slash"]')).toHaveCount(1);
+    await expect(driver.view.locator('.cv-list > article[data-item-id^="sent:"]')).toHaveCount(0);
+    await expect.poll(() => runWords(hidden)).toEqual(['1 step hidden']);
+
+    expect(await settledLines(driver)).toEqual(['fix the build', '/cost']);
+    await expect(driver.box).toBeEditable();
   },
 };
 
@@ -959,6 +1000,7 @@ const menuHint: InputScenario = {
 
 export const inputScenarios: readonly InputScenario[] = [
   headline,
+  typingWithDefaults,
   sentWithin,
   refusals,
   unsupported,

@@ -2,7 +2,9 @@
  * What the conversation view remembers per device (Spec 2136, R2.5, R5.3, R5.13), in the browser's
  * storage under `codev.conversationView.v1.`:
  *
- * - `hideMessages`: `true` or `false` (Hide messages; off by default);
+ * - `show.tools`, `show.thinking`, `show.messages`, `show.compaction`: `true` or `false` (View
+ *   options' "Also show", Issue #2258; each off by default). With no `show.messages`, the earlier
+ *   `hideMessages` (Hide messages) is its choice the other way round, so a device keeps what it chose;
  * - `fold`: `default`, `expanded` or `collapsed` (Expand all / Collapse all; `default` by default);
  * - `tab:<tower path>|<workspace>|<tab id>`: `conversation` or `terminal` (the per-tab switch; no key
  *   means `terminal`: only flipping a tab shows its conversation, Issue #2226).
@@ -11,6 +13,7 @@
  * default, and a write says it was not stored.
  */
 
+import { SHOW_GROUPS, type AlsoShow, type ShowGroup } from './model/alsoShow.js';
 import { FOLD_POSITIONS, type FoldPosition } from './model/positions.js';
 
 export const STORAGE_PREFIX = 'codev.conversationView.v1.';
@@ -49,12 +52,29 @@ function write(key: string, value: string, storage: ViewStorage | null): boolean
   }
 }
 
-export function readHideMessages(storage: ViewStorage | null = localStorageOrNull()): boolean {
-  return read('hideMessages', storage) === 'true';
+/** A stored `true` or `false`, or null for anything else. */
+function readBoolean(key: string, storage: ViewStorage | null): boolean | null {
+  const value = read(key, storage);
+  return value === 'true' ? true : value === 'false' ? false : null;
 }
 
-export function writeHideMessages(hide: boolean, storage: ViewStorage | null = localStorageOrNull()): boolean {
-  return write('hideMessages', String(hide), storage);
+/** One "Also show" choice: stored, else (messages) the earlier Hide messages turned round, else off. */
+function readShow(group: ShowGroup, storage: ViewStorage | null): boolean {
+  const stored = readBoolean(`show.${group}`, storage);
+  if (stored !== null) return stored;
+  if (group === 'messages') {
+    const hideMessages = readBoolean('hideMessages', storage);
+    if (hideMessages !== null) return !hideMessages;
+  }
+  return false;
+}
+
+export function readAlsoShow(storage: ViewStorage | null = localStorageOrNull()): AlsoShow {
+  return Object.fromEntries(SHOW_GROUPS.map(group => [group, readShow(group, storage)])) as Record<ShowGroup, boolean>;
+}
+
+export function writeAlsoShow(group: ShowGroup, show: boolean, storage: ViewStorage | null = localStorageOrNull()): boolean {
+  return write(`show.${group}`, String(show), storage);
 }
 
 export function readFoldPosition(storage: ViewStorage | null = localStorageOrNull()): FoldPosition {
