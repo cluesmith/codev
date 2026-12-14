@@ -88,10 +88,10 @@ All new, in `packages/codev/src/agent-farm/servers/conversation/explain/` unless
 
 | File | Holds |
 |---|---|
-| `config.ts` | `readExplainConfig(file)`: `absent`, `unreadable`, `invalid` (the setting and what is wrong, with no value) or `ready` (R1.1 to R1.6). It reads the one file it is given and nothing else; only `ENOENT` is absent. It does not use `lib/config.ts`'s `readJsonFile`, which warns and answers null for a file it may not open, or `loadMachineConfig`, which merges the framework cache. `readExplainKey(path)`: R1.4's checks, the file's kind and size before its content. |
+| `config.ts` | `readExplainConfig(file)`: `absent`, `unreadable`, `invalid` (the setting and what is wrong, with no value) or `ready` (R1.1 to R1.6). It reads the one file it is given and nothing else; only `ENOENT` is absent. It does not use `lib/config.ts`'s `readJsonFile`, which answers null for a file it may not open and quotes the parse error for one that is not JSON, or `loadMachineConfig`, which merges the framework cache. It logs nothing: its caller does (phase 3). `readExplainKey(path)`: R1.4's checks, the file's kind and size before its content. |
 | `secrets.ts` | `looksSecret(command)`: the shape's name or null: the shared ten, then Assigned, Option and In a URL (R5.2) |
 | `provider.ts` | The fixed system message; `askProvider(config, key, command, ports)`: R3.1's request, R3.3's check of the answer, the byte limit on the body while it is read |
-| `explainer.ts` | `Explainer.explain(config, command)`: the secret check, memory (R7), joining a call in flight, the limit of four, the key file, the call, and one log line (R5.3). `stop()` aborts every call (R4.4). Ports: `fetch`, clock, log |
+| `explainer.ts` | `Explainer.explain(config, command)`: the secret check, memory (R7), joining a call in flight, the limit of four, the key file, the call, and one log line (R5.3). The configuration is handed to it, already read; it never reads that file. `stop()` aborts every call (R4.4). Ports: `fetch`, clock, log |
 | `__tests__/config.test.ts`, `__tests__/secrets.test.ts`, `__tests__/provider.test.ts`, `__tests__/explainer.test.ts` | Below |
 | `packages/codev/src/agent-farm/__tests__/helpers/explain-provider-stub.ts` | The one stub provider: an HTTP server on `127.0.0.1` and a free port, which keeps each request's headers and body and answers as scripted: an answer, a status, an error body that echoes the key, a redirect, a hang, a hang after the headers, a body over the limit, a cut answer, no `finish_reason` |
 | `packages/codev/src/lib/config.ts` | `tower.explainCommands` in `CodevConfig`'s type, its comment saying who reads it and from where. No behaviour change |
@@ -108,8 +108,10 @@ Details to hold to:
 - **In flight and memory** are keyed by a hash of the endpoint, model, effort and command, so memory
   holds explanations and not commands. The entry is made before the first `await`, so two requests in
   one tick share a call. It is removed when the call ends, however it ends.
-- **The patterns** are linear in the command's length in practice: no unbounded run is placed before a
-  secret name, and the option's name is read backwards from it.
+- **The patterns** run on Tower's one thread, so none may be slow on a 16 KB command made to be. Tower's
+  three put no unbounded run before a secret name; the option's name is read backwards from it. The
+  slowest of all thirteen is one of the ten (Assigned secret): a trial on this plan's worst inputs took
+  45 ms, so they move unchanged.
 
 #### Deliverables
 
@@ -133,7 +135,8 @@ Unit tests, in the default suite (`vitest run`), with files in a temporary direc
 - `secrets.test.ts`: for each of the three shapes, matches and near misses (`$API_KEY`, `--token "$T"`,
   `--password-file /x`, `MAX_TOKENS=…`, a value of 7 and of 8 characters, a URL with a port and an `@`
   later); one command for each of the ten; strings joined at run time, as the box's test does, so no line
-  looks like a credential. Commands of 16 KB made to be slow for these patterns finish within a second.
+  looks like a credential. Commands of 16 KB made to be slow finish within a second over all thirteen
+  shapes (`token=` repeated is the worst for the ten).
 - `provider.test.ts`, against the stub: exactly R3.1's fields, `reasoning_effort` only when set; quotes,
   line breaks and instructions in a command arrive inside the user message's JSON with the system message
   unchanged (SC6); every answer R3.3 accepts and refuses; redirect not followed (the stub's second path is
@@ -142,7 +145,8 @@ Unit tests, in the default suite (`vitest run`), with files in a temporary direc
 - `explainer.test.ts`: two asks at once and a later one make one call; a changed model asks again; a
   failure is not kept; the 501st answer drops the least lately used; a fifth command is `BUSY` while a
   same-command ask joins, and a place is free after a failure; a secret calls nothing and logs the shape's
-  name only; an answer in memory needs no key file; `stop()` aborts.
+  name only; an answer in memory needs no key file, and is given while all four places are taken; a key file
+  changed between two commands sends the new key with the second (R1.4); `stop()` aborts.
 
 ### Phase 3: The route and the stream's flag
 
@@ -157,8 +161,8 @@ it. Each request and each `hello` reads the configuration as it is then.
 
 | File | Change |
 |---|---|
-| `packages/codev/src/agent-farm/servers/conversation/explain/route.ts` (new) | `handleConversationExplain`: R2.2's order up to the service, then its outcome as a status and JSON. Uses `readBody` and `refuseOversizedBody` (128 KB), as the setting's route does |
-| `packages/codev/src/agent-farm/servers/conversation/tower.ts` | Tower's one `Explainer`, made on first use over `~/.codev/config.json`; `handleExplain` for the routes; the flag's reader given to both sets of streams (the workspaces' and the Machine Manager's); stopped in `stopConversationView()` |
+| `packages/codev/src/agent-farm/servers/conversation/explain/route.ts` (new) | `handleConversationExplain`: reads the configuration once per request, since R2.2 settles the block before the body, then R2.2's order up to the service, then the outcome as a status and JSON. Uses `readBody` and `refuseOversizedBody` (128 KB), as the setting's route does |
+| `packages/codev/src/agent-farm/servers/conversation/tower.ts` | Tower's one `Explainer`, made on first use; one `explainConfig()` over `~/.codev/config.json`, which the route and both sets of streams (the workspaces' and the Machine Manager's) read through; stopped in `stopConversationView()` |
 | `packages/codev/src/agent-farm/servers/conversation/stream.ts` | `ConversationDeps` gains `explainOffered?: () => boolean`, asked at each supported `hello`; without it there is no flag, so the in-process stream tests read no configuration |
 | `packages/codev/src/agent-farm/servers/tower-routes.ts` | `api/conversation-view/explain` at the root (every method listed, so others answer 405 and not 404, as for the setting) and under a workspace's base |
 | `packages/codev/src/agent-farm/servers/conversation/explain/__tests__/route.test.ts` (new) | The order of refusals |
@@ -166,12 +170,23 @@ it. Each request and each `hello` reads the configuration as it is then.
 | `packages/codev/src/agent-farm/servers/conversation/__tests__/tower-machine.test.ts` | The machine's streams are given the flag's reader too |
 | `packages/codev/src/agent-farm/__tests__/spec-2289-explain.e2e.test.ts` (new) | The route on a scratch Tower |
 
+**When the button is offered.** `explainOffered()` is true for a block that is usable *or* malformed, and
+false for an absent block and for a file that cannot be read or is not JSON (R1.6). A malformed block
+must still draw the button: its press is how the person learns which setting is wrong.
+
+**Who logs a bad configuration.** `explainConfig()` in `tower.ts`, the one reader in front of both users.
+A file that cannot be read is logged once, at `WARN`, and again only after a reading in between has
+succeeded; it is read at every `hello`, so without that Tower would log at every page load. A malformed
+block is logged by the route, at the press, with the setting and what is wrong. Neither line holds a value
+or an error's own message.
+
 Codev Cloud needs no change: its tunnel refuses only `api/tunnel`, `api/ide`, `api/shutdown` and
 `api/agent-lifecycle` (`tunnel-client.ts`), so a phone reaches this route as it does the setting's.
 
 #### Deliverables
 
 - [ ] The route at both places, and the flag on both kinds of stream
+- [ ] A bad configuration's log lines
 - [ ] The service stopped with Tower
 
 #### Acceptance Criteria
@@ -186,11 +201,15 @@ Codev Cloud needs no change: its tunnel refuses only `api/tunnel`, `api/ide`, `a
   fails both gives the earlier code; the exact JSON of each refusal; a body of another shape, one key too
   many, and white space only.
 - `spec-2289-explain.e2e.test.ts` (run with `vitest.e2e.config.ts`; CI runs it in the Tower integration
-  job): `startTower` with a scratch `HOME`, state and socket directories and a free port, as
+  job): `startTower` with a scratch `HOME` (and `USERPROFILE`, which is the
+  home directory on Windows), state and socket directories and a free port, as
   `spec-2136-setting.e2e.test.ts` does. The configuration is written, changed and removed while Tower
-  runs (R1.5). The same block in a workspace's `.codev/config.json`, its `config.local.json` and a
+  runs (R1.5); a stream opened on a malformed block has the flag, and on a file that is not JSON has not,
+  with one log line for several streams and requests. The same block in a workspace's `.codev/config.json`, its `config.local.json` and a
   framework cache's `config.json` still answers `NOT_CONFIGURED`; for the cache, the workspace names a
-  `framework.source` whose cache directory is already under the scratch `HOME`, so nothing is fetched.
+  `framework.source` whose cache directory is already under the scratch `HOME`, so nothing is fetched. (That the
+  block comes from one file is already so by construction, `readExplainConfig` being given its path. If
+  the cache's part proves hard to set up here, a unit test of `explainConfig()` shows it instead.)
   After successes and every failure, the marker key is searched for in every response's headers and body,
   Tower's output and every file under its state directory; a marker in the command is searched for in the
   last two.
@@ -208,17 +227,24 @@ none.
 
 | File | Change |
 |---|---|
-| `apps/web/src/conversation/explain/Explain.tsx` (new) | `ExplainContext` (`(command) => Promise<ExplainResult>`, or null: not offered) and the button with R6.2's five states. `aria-disabled` while asking, so the focus stays. The explanation through `ClippedPlain` |
+| `apps/web/src/conversation/explain/Explain.tsx` (new) | `ExplainContext` (`(command) => Promise<ExplainResult>`, or null: not offered) and the `Explain` component: the three tools' names and the whole rule for showing the button (R6.1), so it draws nothing for any other tool, an empty command or no context; R6.2's five states; `aria-disabled` while asking, so the focus stays; the explanation through `ClippedPlain` |
 | `apps/web/src/conversation/explain/words.ts` (new) | R6.3's line for every code, as an exhaustive map |
 | `apps/web/src/conversation/api.ts` | `explainCommand(command)`: the request, its reply checked, a refusal as its line; anything outside the contract is "Tower did not answer." |
 | `apps/web/src/conversation/streams.ts` | `FeedSnapshot.explainCommands`, set by each supported `hello` (so a reconnect adds or removes the button) |
-| `apps/web/src/conversation/ConversationView.tsx` | Gives the context around the list |
-| `apps/web/src/conversation/tools/Bash.tsx`, `tools/Generic.tsx` | The button under Command; and under Input for `PowerShell` and `Monitor` with a `command` (R6.1) |
+| `apps/web/src/conversation/ConversationList.tsx`, `ConversationView.tsx` | The list takes `explain` as a prop and provides the context, beside Open terminal's; the view gives it when the snapshot says so |
+| `apps/web/src/conversation/tools/Bash.tsx`, `tools/Generic.tsx` | One line each, `<Explain item={item} />`, under Command and under Input |
 | `apps/web/src/conversation/conversation.css` | The explanation, its note and the failure line; the button is a `.cv-control`, which is already 44 px high on touch |
 | `apps/web/playwright/fixture/stub-tower.ts` | `explainCommands` in its `hello` and the route, scripted through `__stub/explain`, counting its calls |
 | `apps/web/playwright/conversation/explain.scenarios.ts`, `apps/web/playwright/conversation-explain.spec.ts` (new) | The browser scenarios |
 | `apps/web/playwright.config.ts`, `.github/workflows/dashboard-e2e.yml` | The new spec in both lists of conversation specs (Firefox and WebKit too) |
 | `apps/web/__tests__/conversation/explain.test.tsx` (new), `__tests__/conversation/streams.test.ts` | Below |
+
+Three things need no code. An opened call's body is unmounted when it closes (`Foldable`), so the
+component's own state gives R6.5. The list is already a polite log region. `apiUrl` already gives the root
+route on the Machine Manager's page and the workspace's elsewhere.
+
+The phase is committed in two steps: the component with its unit tests, then the stub Tower and the
+browser scenarios.
 
 A command Tower cut on its way to the page shows its cut mark and, being over the cap, is answered by
 `COMMAND_TOO_LONG`; the page needs no rule of its own for it.

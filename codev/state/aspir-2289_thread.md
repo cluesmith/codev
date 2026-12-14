@@ -23,3 +23,13 @@
   "machine config" as the other `tower` settings read it also inherits the framework cache's config, and
   a project's `framework.source` chooses that cache. So the block is read from `~/.codev/config.json`
   itself and nothing else.
+
+## Plan (14 Dec)
+
+- Five phases, from the contract outwards: shared types and the credential table, the service, the route
+  and the stream's flag, the button, then real Towers with documentation and screenshots.
+- Review round: codex COMMENT, claude COMMENT. Taken: who logs an unreadable config and only once, when
+  the button is offered (a malformed block yes, an unreadable file no), one owner of the config read (the
+  route), one home for the tool names, the slow-pattern test over all thirteen shapes, key rotation and
+  memory-before-BUSY tests, `USERPROFILE` beside `HOME`. Phase 4 stays one phase, in two commits.
+- Measured: the slowest credential pattern takes 45 ms on a 16 KB command made for it.
