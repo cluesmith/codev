@@ -8,10 +8,10 @@ plan_phases:
     status: complete
   - id: tower_route_messages
     title: 'Tower: the Track route, the tracked list on every read, and the Machine Manager''s lines'
-    status: in_progress
+    status: complete
   - id: cli_role_docs
     title: Command line, the Machine Manager's role, and the docs
-    status: pending
+    status: in_progress
   - id: workspace_views
     title: 'Attention view: Track, the Tracking group and the dashboard host'
     status: pending
@@ -21,18 +21,18 @@ plan_phases:
   - id: browser_acceptance
     title: Browser acceptance on a scratch Tower, with screenshots
     status: pending
-current_plan_phase: tower_route_messages
+current_plan_phase: cli_role_docs
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T14:02:22.421Z'
-updated_at: '2026-12-14T18:13:56.145Z'
+updated_at: '2026-12-14T18:14:04.190Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-14T14:24:49.086Z'
@@ -40,3 +40,5 @@ context_refreshes:
   - boundary: plan-phase:tower_route_messages
     offered_at: '2026-12-14T17:28:45.175Z'
     acknowledged_at: '2026-12-14T17:29:45.953Z'
+  - boundary: plan-phase:cli_role_docs
+    offered_at: '2026-12-14T18:14:03.961Z'
