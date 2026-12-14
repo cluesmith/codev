@@ -183,3 +183,8 @@
   work (terminal, agent pane, prefs): `localStorage` is undefined there, since Node 26's own global
   replaces jsdom's. Under Node 22, CI's version, the whole suite passes (112 files, 1953 tests).
   Run it with a Node 22 first on PATH.
+- Phase 5's first `porch done` failed on two pre-existing, load-sensitive timeouts, in files this work
+  does not touch: `commands/consult/__tests__/claude-cli-lane.test.ts` ("a default successful
+  review": hook timed out in 10 s) and `commands/check/__tests__/check-pr-readonly.test.ts`
+  (Scenario 23: the stub `pr-view` timed out after 20 s). Both pass alone (99 tests). Named for the
+  review's Flaky Tests; the check was run again.
