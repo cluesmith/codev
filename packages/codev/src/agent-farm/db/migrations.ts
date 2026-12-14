@@ -25,6 +25,7 @@ import { existsSync, readdirSync, renameSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
+  ATTENTION_LOG_SCHEMA,
   ATTENTION_REQUEST_DONE_SCHEMA,
   ATTENTION_THREAD_SCHEMA,
   MAILBOX_COLUMNS,
@@ -41,7 +42,7 @@ import {
 } from './schema.js';
 
 /** Current migration version — bump when adding new migrations. */
-export const GLOBAL_CURRENT_VERSION = 32;
+export const GLOBAL_CURRENT_VERSION = 33;
 
 /**
  * The migration that gives an architect row its launch record (Spec 2178). A Tower whose
@@ -884,6 +885,17 @@ export function runGlobalMigrations(
       db.prepare('INSERT INTO _migrations (version) VALUES (32)').run();
     })();
     log('[info] Added the attention_request_done table (Spec 2269)');
+  }
+
+  // Migration v33: the kept log of Attention items (Spec 2303). Four new tables, empty, from the same
+  // text as GLOBAL_SCHEMA; no existing table changes.
+  const v33 = db.prepare('SELECT version FROM _migrations WHERE version = 33').get();
+  if (!v33) {
+    db.transaction(() => {
+      db.exec(ATTENTION_LOG_SCHEMA);
+      db.prepare('INSERT INTO _migrations (version) VALUES (33)').run();
+    })();
+    log('[info] Added the Attention log tables (Spec 2303)');
   }
 }
 

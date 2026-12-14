@@ -97,8 +97,8 @@ afterEach(() => {
 });
 
 describe('Spec 2104 — migration v26 (workspace_imports, imported_from)', () => {
-  it('is not the newest step: v27 (Spec 2125), v28 (Spec 2136), v29 (Spec 2178), v30 (Spec 2209), v31 (Spec 2225) and v32 (Spec 2269) follow it', () => {
-    expect(GLOBAL_CURRENT_VERSION).toBe(32);
+  it('is not the newest step: v27 (Spec 2125), v28 (Spec 2136), v29 (Spec 2178), v30 (Spec 2209), v31 (Spec 2225), v32 (Spec 2269) and v33 (Spec 2303) follow it', () => {
+    expect(GLOBAL_CURRENT_VERSION).toBe(33);
   });
 
   it('walks a v25 database to v26, adding the table and the columns and keeping every row', () => {
