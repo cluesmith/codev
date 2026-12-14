@@ -143,3 +143,7 @@
   would need expanding is refused, not sent as it stands. Porch's first run for this phase was stopped for it.
 - The first real call, through a scratch Tower's own route: refused by the provider, HTTP 403. One call, no retry.
   The way to a provider's refusal and its one line is shown for real; a real explanation is not, yet.
+- Porch's check for this phase: one failure in 17,473 tests, `bugfix-1871-cloud-identity.test.ts`, which waits
+  for the system to report a file change and is slow to hear of it on a busy machine. Not this branch's. Its fix
+  from `builder/aspir-2294` (that test file only) is cherry-picked here on the architect's word, and main merged
+  in again before the next run.
