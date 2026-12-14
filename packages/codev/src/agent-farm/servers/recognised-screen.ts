@@ -25,7 +25,7 @@ import type { ScreenView } from '../../terminal/session-screen.js';
 import { classifyBuffer, recognisedScreenDetail } from './render-gate.js';
 import { resolveAgentProfile } from './gate-profiles.js';
 import { sessionProfileSources, type SessionAgent } from './agent-profile.js';
-import { submitToSession, type SubmitOptions } from './session-submit.js';
+import { submitToSession, type LockedWrite, type SubmitOptions } from './session-submit.js';
 
 /** The only harness whose screens are recognized (`first-run-screens.ts`). */
 const CLAUDE_APP = 'claude';
@@ -83,7 +83,7 @@ export async function submitUnlessRecognisedScreen(
   terminalId: string,
   session: ScreenSession,
   agent: SessionAgent | undefined,
-  write: () => number,
+  write: LockedWrite,
   options: Omit<SubmitOptions, 'wroteBytes'> = {},
 ): Promise<{ refused: RecognisedScreenDetail | 'unread' | null; bypassed: boolean }> {
   for (let attempt = 0; attempt < SCREEN_READ_ATTEMPTS; attempt++) {
@@ -92,9 +92,9 @@ export async function submitUnlessRecognisedScreen(
     let bypassed = false;
     await submitToSession(
       terminalId,
-      () => {
+      (bytesGo) => {
         found = lockedScreen(session, agent);
-        return found === 'clear' ? write() : 0;
+        return found === 'clear' ? write(bytesGo) : 0;
       },
       undefined,
       {
@@ -149,22 +149,24 @@ export function withRecognisedScreen(
 /**
  * Why Tower did not write `keys` into `agent`'s terminal, which shows `detail` (Issue #2146): what
  * the screen is, what a key would do there, what to do instead, and, last, how to force it. A
- * refused `afx send --interrupt` also says its message can wait instead (`withMessage`). For a
- * screen that never stayed still long enough to read (`unread`), it says so.
+ * refused `afx send --interrupt` says its message can wait instead (`withMessage`), and that
+ * `--force` does not override the refusal (Issue #2300). For a screen that never stayed still long
+ * enough to read (`unread`), it says so.
  */
 export function keysRefusedMessage(agent: string, detail: RecognisedScreenDetail | 'unread', keys: string, withMessage = false): string {
   if (detail === 'unread') {
     return (
       `Not sent: '${agent}''s screen kept changing, so Tower could not read it to check for a dialog only a ` +
       `person answers (where ${keys} would answer it for them). Try again in a moment. ` +
-      `To send ${keys} without that check, repeat with --force.`
+      (withMessage ? '--force does not override this.' : `To send ${keys} without that check, repeat with --force.`)
     );
   }
-  const waits = withMessage ? 'Sent without --interrupt, the message waits and is delivered once they have. ' : '';
+  const last = withMessage
+    ? 'Sent without --interrupt, the message waits and is delivered once they have. --force does not override this.'
+    : `To send ${keys} anyway, repeat with --force.`;
   return (
     `Not sent: '${agent}' is ${recognisedScreenWords(detail)}. ${recognisedScreenKeys(detail)} ` +
-    `Instead, open its terminal (the Tower dashboard, or 'afx attach') and let the person answer it there. ${waits}` +
-    `To send ${keys} anyway, repeat with --force.`
+    `Instead, open its terminal (the Tower dashboard, or 'afx attach') and let the person answer it there. ${last}`
   );
 }
 

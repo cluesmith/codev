@@ -89,8 +89,9 @@
  *
  * The lock is a leaf around the WRITE only, never the gate classify. `--interrupt` is the
  * human's escape hatch for a wedged agent; making it queue behind a screen classification
- * would be a real regression for the one action that must always get through. The line holder
- * below is the one exception, and bounded.
+ * would be a real regression for the one action that must always get through. Two exceptions,
+ * both bounded: the line holder below, and an interrupt's own looks (`interrupt-enter.ts`, Issues
+ * #2290 and #2300), at most 1 s before its `^C` and 1 s after its `^C` or Esc.
  *
  * ### Asymmetric acquisition: deliveries decline, operators wait
  *
@@ -365,6 +366,9 @@ export function isSubmissionInFlight(sessionId: string): boolean {
   return chains.has(sessionId);
 }
 
+/** What runs under the lock: see `write` of {@link submitToSession}. `bytesGo` is for one that returns a promise. */
+export type LockedWrite = (bytesGo: () => void) => number | Promise<number>;
+
 /**
  * Run a write against a session so that it completes before any other
  * submission to the same session begins.
@@ -374,13 +378,17 @@ export function isSubmissionInFlight(sessionId: string): boolean {
  *                   keystroke (the Enter) has been written. This is exactly what
  *                   `writeMessageToSession` / `writeEscapeToSession` already
  *                   return, so callers pass them through unchanged.
+ *                   A write that looks at the screen around its keys returns a
+ *                   promise of that instead; the lock is held until it settles
+ *                   (Issue #2300). It may write nothing in the end, so it calls
+ *                   `bytesGo` itself, in the step that writes its first byte.
  * @param clock      injectable sleeper; real timers by default
  * @param options    {@link SubmitOptions} — the operator paths pass a wait ceiling
  * @returns resolves once the submission is complete
  */
 export function submitToSession(
   sessionId: string,
-  write: () => number,
+  write: LockedWrite,
   clock: SubmitClock = realClock,
   options: SubmitOptions = {},
 ): Promise<void> {
@@ -422,14 +430,17 @@ export function submitToSession(
     } else {
       await previousSettled;
     }
-    const completesInMs = write();
+    const countBypass = (): void => {
+      if (!bypassed) return;
+      unserializedWrites.set(sessionId, unserializedWriteCount(sessionId) + 1);
+    };
+    const written = write(countBypass);
     // Count the bypass only once bytes actually went out: a degraded write that declined to
     // write anything raced nobody. Placed straight after `write()` with NO await in between,
     // so a delivery holding the line still cannot observe our bytes without also observing
     // the bump when it re-samples after its own write.
-    if (bypassed && (options.wroteBytes?.() ?? true)) {
-      unserializedWrites.set(sessionId, unserializedWriteCount(sessionId) + 1);
-    }
+    if (typeof written === 'number' && (options.wroteBytes?.() ?? true)) countBypass();
+    const completesInMs = typeof written === 'number' ? written : await written;
     // Wait out the scheduled Enter. Zero means the write was fully synchronous
     // (`noEnter`), so there is nothing pending to wait for.
     if (completesInMs > 0) await clock.sleep(completesInMs);

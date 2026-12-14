@@ -150,9 +150,16 @@ export const REMOTE_HELD_ON_FAULT_ERROR = 'REMOTE_HELD_ON_FAULT';
  * `POST /api/send`'s `error` for an `escape` or `interrupt` send Tower refused because the
  * recipient's screen shows a dialog or first-run screen only a person answers (Issue #2146). A
  * 409 whose `message` says what the screen is, what to do instead and, last, that `force` sends
- * it anyway.
+ * the `escape` anyway, or does not override it for an `interrupt` (Issue #2300).
  */
 export const DIALOG_SHOWING_ERROR = 'DIALOG_SHOWING';
+
+/**
+ * `POST /api/send`'s `error` for an `interrupt` send Tower refused because it saw no input box to write
+ * the message in (Issue #2300): a panel or menu is open, or Tower has no profile for the app, where
+ * `force` writes without looking. A 409 whose `message` says which. Nothing was written or stored.
+ */
+export const NO_INPUT_BOX_ERROR = 'NO_INPUT_BOX';
 
 /** Who refused a send to another Tower. */
 export type RemoteRefuser = 'this-tower' | 'cloud' | 'peer';
