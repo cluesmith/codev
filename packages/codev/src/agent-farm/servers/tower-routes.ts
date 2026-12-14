@@ -137,7 +137,7 @@ import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
 import { PeerSendHeldOnFaultError, type PeerSendResult } from '../peer/sender.js';
 import { agentIdReservationError, isRemoteAddress, localAddressOnlyMessage, namesATower } from '../utils/agent-names.js';
 import { formatAddress, MACHINE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
-import { loadConfig, resolvePeerSettings } from '../../lib/config.js';
+import { loadMachineLayers, resolvePeerSettings } from '../../lib/config.js';
 import {
   formatArchitectMessage,
   formatArchitectToBuilderMessage,
@@ -155,6 +155,7 @@ import {
 import type { PtySession } from '../../terminal/pty-session.js';
 import { writeMessageToSession, writeEscapeToSession, writeStrategyForApp } from './message-write.js';
 import { makeDeliveryPorts, getMailboxDrainer, resolveProfileForSession, agentKindOf, noInputBoxFor, predatesOutputFixFor, withHeldFacts } from './mailbox-wiring.js';
+import { enterAfterEscape } from './interrupt-enter.js';
 import { keysRefusedMessage, lockedScreen, submitUnlessRecognisedScreen } from './recognised-screen.js';
 import { warnIfMailWillBeHeld } from './agent-profile.js';
 import { agentKey, deliverAgentMailSerialized, scopeLabel, type DeliveryOutcome, type DeliveryPorts } from './mailbox-delivery.js';
@@ -535,8 +536,8 @@ function peerRouteDeps(ctx: RouteContext): PeerRouteDeps {
       const cloud = readCloudConfig();
       return { name: cloud?.tower_name ?? null, towerId: cloud?.tower_id ?? null };
     },
-    // Tower-global, from the user-global layer, as the mailbox settings are read.
-    settings: () => resolvePeerSettings(loadConfig(homedir())),
+    // Tower-global, from the machine's config, as the mailbox settings are read.
+    settings: () => resolvePeerSettings(loadMachineLayers()),
     cloud: peerCloudRouteDeps,
     reads: towerPeerReadSources(() => ctx.getShellperManager()?.socketDir ?? null),
     log: ctx.log,
@@ -3554,26 +3555,31 @@ async function handleSend(
 
   // Spec 1273: `escape` delivers a bare ESC keystroke and returns. Explicit human
   // bypass — no gate, no mailbox row. ESC ends the running turn so already-queued
-  // messages process; the trailing Enter (default) is what lets them through
-  // (matching the verified recovery `afx send <b> --raw "$(printf '\x1b')"`).
+  // messages process; the trailing Enter (default) is what lets them through, and goes
+  // only onto an input box seen after the ESC, forced or not (Issue #2290).
   if (escape) {
-    // Awaited: the response must not claim delivery before the ESC and its
-    // Enter have actually been written (Spec 1273 verify).
+    // Awaited: the response must not claim delivery before the ESC has actually been
+    // written, nor answer for its Enter before that is decided (Spec 1273 verify).
     // Issue #1365: escape is an operator submission — it blocks behind an in-flight write
     // (including a gated mailbox delivery, which now takes this same lock) so its ESC and
     // Enter can no longer truncate a delivery mid-pace, but only up to the wait ceiling.
+    let enter: Promise<boolean> | undefined;
     const escapeWrite = await submitKeys(() => {
-      const enterAfterMs = writeEscapeToSession(session, noEnter);
+      const wroteForMs = writeEscapeToSession(session);
       // Spec 2141 R7.5 (#2128): Claude Code reports no hook for the turn the ESC ends; the interrupt
       // watch reads the end off the screen.
       interruptWritten(result.terminalId);
-      return enterAfterMs;
+      // Queued here, not after the await: nothing finds the lock free between the ESC and its Enter.
+      if (!noEnter) enter = enterAfterEscape(result.terminalId, session, resolveProfileForSession(session, screenAgent));
+      return wroteForMs;
     }, 'ESC');
     if (escapeWrite.refused !== null) {
       refuseKeys(escapeWrite.refused);
       return;
     }
     const escapeDegraded = escapeWrite.bypassed;
+    const enterSent = await enter;
+    if (enterSent === false) ctx.log('INFO', `Interrupt (ESC) → ${toAgent}: no Enter written (no input box seen after the ESC, or something was typed)`);
     broadcastMessage({
       type: 'message',
       from: { project: path.basename(senderWorkspace), agent: from ?? 'unknown' },
@@ -3588,6 +3594,7 @@ async function handleSend(
       terminalId: result.terminalId,
       resolvedTo: toAgent,
       deferred: false,
+      ...(enterSent === undefined ? {} : { enterSent }),
       ...(escapeDegraded ? { degraded: true, degradedReason: DEGRADED_SUBMIT_REASON } : {}),
     });
     return;

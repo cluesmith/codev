@@ -204,7 +204,7 @@ describe('PtySession input signal (Issue #1473)', () => {
       const { writeEscapeToSession } = await import('../../agent-farm/servers/message-write.js');
       const { session } = makeSession();
 
-      writeEscapeToSession(session, true);
+      writeEscapeToSession(session);
 
       expect(session.inputSeq).toBe(1);
     });

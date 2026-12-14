@@ -101,7 +101,8 @@ Everything below lives in `.codev/config.json` and flows through the standard fi
 stack, lowest priority to highest:
 
 1. built-in defaults
-2. `<cache>/config.json` — remote framework base config
+2. `<cache>/config.json` — base config of the framework this project's `framework.source` names,
+   once synced ([codev sync](codev.md#codev-sync))
 3. `~/.codev/config.json` — global, per-user, across all projects
 4. `.codev/config.json` — project, checked in
 5. `.codev/config.local.json` — project, per-engineer, gitignored
