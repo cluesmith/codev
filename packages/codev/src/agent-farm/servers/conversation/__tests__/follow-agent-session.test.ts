@@ -72,7 +72,16 @@ describe('followAgentSession', () => {
     expect(siblings).not.toHaveBeenCalled();
   });
 
+  it('reads no sibling rows when the conversation did not go on', () => {
+    record(A, 1);
+    const siblings = vi.fn(() => [B]);
+    expect(followAgentSession(new SessionLineage(), home, agent('architect'), A, siblings)).toBe(A);
+    expect(siblings).not.toHaveBeenCalled();
+  });
+
   it('keeps the session when the chain cannot be read', () => {
+    record(A, 1);
+    record(B, 2, A);
     const lineage = new SessionLineage({ readDir: () => { throw new Error('denied'); } });
     expect(followAgentSession(lineage, home, agent('architect'), A, () => [])).toBe(A);
     const throwing = () => { throw new Error('rows unreadable'); };

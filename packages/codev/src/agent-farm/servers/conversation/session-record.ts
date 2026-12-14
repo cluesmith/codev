@@ -38,8 +38,11 @@ export function followAgentSession(
   if (agent.kind === 'machine-manager') return sessionId;
   try {
     const dirs = claudeProjectDirNames(agent.cwd).map(name => join(claudeHome, 'projects', name));
-    const exclude = new Set(agent.kind === 'architect' ? siblingSessions().filter(id => id !== sessionId) : []);
-    const followed = lineage.follow(dirs, sessionId, exclude);
+    let followed = lineage.follow(dirs, sessionId);
+    // Siblings' rows are read only when the conversation went on (the walk again is from remembered heads).
+    if (agent.kind === 'architect' && (followed.end !== sessionId || followed.fork !== undefined)) {
+      followed = lineage.follow(dirs, sessionId, new Set(siblingSessions().filter(id => id !== sessionId)));
+    }
     if (followed.fork !== undefined) onFork?.(followed.fork.at, followed.fork.children.length);
     return followed.end;
   } catch {
