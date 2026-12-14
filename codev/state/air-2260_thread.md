@@ -88,3 +88,7 @@ The architect answered: MOVE, not mirror. The draft lives in one place at a time
     - An act made while a put is in flight is taken once the put is answered.
   - Why not `hasFocus` alone: a desktop left with its browser in front reports focus.
 - The build and the browser run waited for the owner's install, as the architect asked.
+- After the install, main (`f15275776`) was merged in cleanly.
+  - Conversation suite: 119 passed.
+  - The new two-page test failed only at desktop width, and only in its last step: the box there had focused itself, so `focus()` fired no event. The step now clicks away and back; it then passed 6 of 6.
+  - Flaky under load: `record-reader.test.ts`, 4 failures in one run; it passes 56 of 56 alone.

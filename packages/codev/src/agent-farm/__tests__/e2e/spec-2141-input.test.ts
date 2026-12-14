@@ -765,7 +765,9 @@ test.describe('Issue #2260: one draft with Claude Code\'s input box, on the stan
         expect(driver.standInState().keys).toEqual([]);
         await expect(unattended.box).toHaveValue('');
 
-        // That page used, by focus in its box: the draft comes to it.
+        // That page used, by focus in its box: the draft comes to it. (On a fine pointer the box focused
+        // itself when shown: away and back, as a person clicks into it.)
+        await unattended.box.blur();
         await unattended.box.focus();
         await expect(unattended.box).toHaveValue('typed on the device in hand');
         await standInSays(driver, state => state.box, '');
