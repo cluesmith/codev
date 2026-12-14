@@ -101,6 +101,11 @@ const ROWS: Row[] = [
   { what: 'an unspecified ask: its word stays, and it is no record', state: 'needs-input', notice: false, cause: null, set: async () => { await builder(SCREENS.picker); stage.report(ws, B, { event: 'needs-input', needsInput: { kind: 'other' } }); } },
   { what: 'a finished turn, at an empty input box', state: 'idle', notice: false, cause: null, set: async () => { await builder(SCREENS.emptyBox); stage.report(ws, B, { event: 'turn-ended' }); } },
   { what: 'a running turn', state: 'working', notice: false, cause: null, set: async () => { await builder(SCREENS.emptyBox); stage.report(ws, B, { event: 'turn-started' }); } },
+  // -- an ask, whose prompt is also what hides the input box: the agent's own words name it ------
+  { what: 'a permission prompt, and no input box for ten checks', state: 'needs-input', notice: false, cause: 'asks', set: async () => { await builder(SCREENS.picker); stage.report(ws, B, ask); stage.hold(ws, B); await stage.pass(CHECKS); } },
+  { what: 'a permission prompt, and messages held long with no input box', state: 'needs-input', notice: true, cause: 'asks', set: async () => { await builder(SCREENS.picker); stage.report(ws, B, ask); heldLong(); await stage.pass(CHECKS); } },
+  { what: 'an unspecified ask, and no input box for ten checks', state: 'needs-input', notice: false, cause: 'no-input-box', set: async () => { await builder(SCREENS.picker); stage.report(ws, B, { event: 'needs-input', needsInput: { kind: 'other' } }); stage.hold(ws, B); await stage.pass(CHECKS); } },
+  { what: 'an ask at a recognised dialog: the dialog names it', state: 'needs-input', notice: false, cause: 'screen', set: async () => { await builder(SCREENS.accountDialog); stage.report(ws, B, ask); } },
   // -- messages held -----------------------------------------------------------------------------
   { what: "a builder's draft over messages held long", state: null, notice: true, cause: 'messages-held', set: async () => { await builder(SCREENS.draft); heldLong(); await stage.pass(); } },
   { what: "a builder's draft over a message just held", state: null, notice: false, cause: null, set: async () => { await builder(SCREENS.draft); stage.hold(ws, B); await stage.pass(); } },
@@ -114,6 +119,7 @@ const ROWS: Row[] = [
   { what: 'at a gate, with an ask reported', state: 'blocked', notice: false, cause: null, set: async () => { await builder(SCREENS.picker, { status: AT_GATE }); stage.report(ws, B, ask); } },
   { what: 'at a gate and at a dialog', state: 'needs-input', notice: false, cause: 'screen', set: () => builder(SCREENS.accountDialog, { status: AT_GATE }) },
   { what: 'at a gate with no input box', state: 'needs-input', notice: false, cause: 'no-input-box', set: async () => { await builder(SCREENS.picker, { status: AT_GATE }); stage.hold(ws, B); await stage.pass(CHECKS); } },
+  { what: 'at a gate, with an ask reported and no input box', state: 'needs-input', notice: false, cause: 'no-input-box', set: async () => { await builder(SCREENS.picker, { status: AT_GATE }); stage.report(ws, B, ask); stage.hold(ws, B); await stage.pass(CHECKS); } },
   { what: 'at a gate, its messages held long by a draft', state: 'blocked', notice: true, cause: 'messages-held', set: async () => { await builder(SCREENS.draft, { status: AT_GATE }); heldLong(); await stage.pass(); } },
   { what: 'exited, its last screen a dialog', state: 'dead', notice: false, cause: null, set: async () => { await builder(SCREENS.accountDialog); stage.exited(ws, B); } },
   { what: 'exited at a gate, its last screen a dialog', state: 'blocked', notice: false, cause: null, set: async () => { await builder(SCREENS.accountDialog, { status: AT_GATE }); stage.exited(ws, B); } },
@@ -393,6 +399,18 @@ describe('SC16: how old a screen is', () => {
     mailbox.dismiss(getGlobalDb(), held);
     await stage.pass();
     expect(await stage.item(ws, B)).toBeUndefined();
+  });
+
+  it("an ask keeps its words and its time when Tower then finds no input box, which names it once the ask is over", async () => {
+    await builder(SCREENS.picker);
+    stage.report(ws, B, ask);
+    const before = await stage.item(ws, B);
+    expect(before).toMatchObject({ cause: 'asks', why: 'At a permission prompt: Bash ls', heldMessages: 0 });
+    stage.hold(ws, B);
+    await stage.pass(CHECKS);
+    expect(await stage.item(ws, B)).toEqual({ ...before, heldMessages: 1 });
+    stage.report(ws, B, { event: 'turn-ended' });
+    expect(await stage.item(ws, B)).toMatchObject({ id: before!.id, cause: 'no-input-box', heldMessages: 1 });
   });
 
   it('a closed terminal leaves nothing: one in its place starts its own time', async () => {

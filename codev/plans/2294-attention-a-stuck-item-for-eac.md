@@ -87,7 +87,7 @@ state and the notice use it, so they cannot disagree with the item that later ph
 
 - [ ] **The judgment.** From what Tower holds about one agent (its session if it has one, its reported
       state, whether it is finished or at a gate, its held messages) it returns the served state and the
-      record or null. Causes are tried in the spec's order: `screen`, `no-input-box`, `asks`,
+      record or null. Causes are tried in the spec's order: `screen`, `asks`, `no-input-box`,
       `messages-held`. In this phase an ask counts as it does today, except `other`, which makes no
       record.
 - [ ] **The exclusions** of the spec's section 1: an exited terminal can only be `messages-held`; a gate

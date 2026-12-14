@@ -4,8 +4,8 @@
  * Three readers use it, so they cannot disagree: the agent's served state (`live-agents.ts`), the Stuck
  * item (`stuck-terminals.ts`), and the owner notice, whose rule and words it shares (`held-words.ts`).
  * Nothing here is a new detector. The causes, in the order that names a terminal with several, are a
- * screen Tower recognises as one only a person answers, no input box for a while with mail held, an ask
- * the agent reported, and mail held past the time Tower reports it.
+ * screen Tower recognises as one only a person answers, an ask the agent reported, no input box for a
+ * while with mail held, and mail held past the time Tower reports it.
  *
  * It has two steps. {@link judgeState} reads the screen and the report, and decides the served state with
  * no query. It also tells the report store when the screen shows that a reported ask has been answered,
@@ -129,6 +129,11 @@ function servedAsExited(served: ServedAgentState | null): boolean {
   return served?.state === 'dead' || (served?.state === 'blocked' && served.alive === false);
 }
 
+/** Whether the agent is served at an ask that says a person is needed, which kind `other` does not. */
+function isAsk(served: ServedAgentState | null): served is ServedAgentState & { state: 'needs-input' } {
+  return served?.state === 'needs-input' && served.needsInput?.kind !== 'other';
+}
+
 /**
  * Where an agent's reports are held, and its key there. The Machine Manager's are in a store of their
  * own, and no liveness sweep covers it (Spec 2245).
@@ -150,7 +155,9 @@ const NO_GATE: AgentPorchFacts = { blocked: false, blockedSince: null, phase: ''
  * answer exactly when there is a cause, with one exception: an ask of kind `other` keeps its state and is
  * no cause, because it does not say that a person is needed.
  *
- * An ask that Claude Code's screen shows to be past is served as working or idle, and is no cause.
+ * An ask that Claude Code's screen shows to be past is served as working or idle, and is no cause. One
+ * that stands names the agent before "no input box found" does: a prompt is what hides the box, and the
+ * agent's own words for it say more.
  */
 export function judgeState(
   agent: JudgedAgent,
@@ -175,14 +182,14 @@ export function judgeState(
     seenScreens.delete(session);
   } else if (session) {
     const stopped = screenStoppedAt(session, agent, now);
-    if (stopped !== null) {
+    if (stopped !== null && !(stopped.screen === NO_INPUT_BOX_SCREEN && isAsk(served))) {
       return {
         served: withRecognisedScreen(served, stopped.screen, stopped.since),
         cause: { cause: stopped.screen === NO_INPUT_BOX_SCREEN ? 'no-input-box' : 'screen', since: stopped.since, screen: stopped.screen },
       };
     }
   }
-  if (served?.state === 'needs-input' && served.needsInput?.kind !== 'other') {
+  if (isAsk(served)) {
     return { served, cause: { cause: 'asks', since: Date.parse(served.since), needsInput: served.needsInput } };
   }
   return { served, cause: null };
@@ -226,7 +233,7 @@ export function stuckRecord(
 }
 
 interface NamedCause {
-  cause: 'screen' | 'no-input-box' | 'asks' | 'messages-held';
+  cause: 'screen' | 'asks' | 'no-input-box' | 'messages-held';
   since: number;
   /** Whole sentences, but for an ask's, which ends in the agent's own words and so takes no full stop. */
   why: string;

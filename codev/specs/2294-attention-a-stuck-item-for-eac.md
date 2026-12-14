@@ -72,8 +72,8 @@ four rows above, and one is narrowed.
 | Cause | Counts when | After how long |
 |---|---|---|
 | `screen` | Tower recognises a screen only a person answers | At once |
-| `no-input-box` | Tower has found no input box while messages are held | 10 checks in a row, about 15 s |
 | `asks` | The agent reported a permission prompt or a question, and has not got past it (below) | At once |
+| `no-input-box` | Tower has found no input box while messages are held | 10 checks in a row, about 15 s |
 | `messages-held` | Its oldest deliverable message has been held past the time Tower reports it, and the hold is one Tower words as STUCK | 3 minutes by default |
 
 **Getting past an ask.** A reported ask is over when the agent reports anything else, or when Tower's
@@ -94,6 +94,8 @@ does not merge before that fix. It changes neither the delivery gate nor the del
 **An agent that finished its turn and sits at an empty input box is never stuck.**
 
 One terminal gives at most one item. When several causes hold, the first in the table's order names it.
+An ask comes before "no input box": a prompt is what hides the box, and the agent's own words for it say
+more.
 The number of held messages is said whichever names it.
 
 **Changing cause.** The item's `id` stays the same for as long as any cause holds. `why`, `action` and

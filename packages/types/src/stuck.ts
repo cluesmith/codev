@@ -13,13 +13,13 @@ export type StuckTerminalKind = 'architect' | 'builder' | 'shell' | 'machine-man
  * What stops it, in the order that names a terminal with more than one:
  *
  * - `screen`: it shows a screen Tower recognises as one only a person answers;
- * - `no-input-box`: Tower has found no input box on it for a while, and messages are held for it;
  * - `asks`: the agent reported a permission prompt or a question;
+ * - `no-input-box`: Tower has found no input box on it for a while, and messages are held for it;
  * - `messages-held`: its messages have been held past the time Tower reports it.
  *
  * An open set: a reader that does not know a cause shows `why` and `action` as they are.
  */
-export type StuckCause = 'screen' | 'no-input-box' | 'asks' | 'messages-held' | (string & {});
+export type StuckCause = 'screen' | 'asks' | 'no-input-box' | 'messages-held' | (string & {});
 
 /**
  * One stuck terminal. It names no workspace: a reader takes it from the workspace it is listed under.
