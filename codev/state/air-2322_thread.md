@@ -48,3 +48,11 @@ The error text in `notLive` carries no path: `GET /api/version` answers without 
 
 - PR #2328 opened; review in its body. Dashboard browser suite dispatched on the branch: run 49407597760.
 - CMAP (codex, claude) running.
+- Main merged in (#2297): its guard against unit tests that write new executables passes on the merged tree. Main
+  does not carry c7b6a8d12, so the cherry-pick stays.
+- CMAP: codex REQUEST_CHANGES (only: dispatch the Windows run for a change that spawns git). Dispatched on the
+  merged head, run 49408669223 (the first, on the head before the merge, cancelled while queued). claude APPROVE,
+  with notes taken: the keyless-route comment names what `/api/version` now carries; `TowerLiveness` no longer
+  inherits `notLive`; a test for a `package.json` with no version. Kept: the page header shows
+  `(commit not recorded)` for a build with no stamp, as the issue asks ("never guessed"); the two small file reads
+  per `/api/version` (the route is probed, not polled).

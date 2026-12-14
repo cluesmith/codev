@@ -111,6 +111,8 @@ describe('installed but not live', () => {
     expect(notLiveNotice(running, dist)).toBe(`${words}package.json: ENOENT`);
     fs.writeFileSync(path.join(root, 'package.json'), '{"version":');
     expect(notLiveNotice(running, dist)).toBe(`${words}package.json: not readable`);
+    fs.writeFileSync(path.join(root, 'package.json'), '{}');
+    expect(notLiveNotice(running, dist)).toBe(`${words}package.json names no version`);
   });
 });
 

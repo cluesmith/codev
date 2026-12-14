@@ -2050,7 +2050,7 @@ export const TOWER_LIVENESS_ROUTE = '/health/live';
  * whose event loop is already starved. `GET /health` keeps the census for the callers that want
  * it. A Tower from before this route answers it with its catch-all 404.
  */
-export interface TowerLiveness extends TowerVersionInfo {
+export interface TowerLiveness extends Omit<TowerVersionInfo, 'notLive'> {
   status: 'healthy';
   /**
    * The global.db schema version this Tower's code migrates to at boot: a constant of the
