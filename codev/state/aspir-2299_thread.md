@@ -18,3 +18,19 @@
   frame. It needs the `[USER via Attention tab]` frame, as to an architect.
 - `afx send manager` refuses mail to a Machine Manager that is turned off. The issue says the press
   works and the message waits, so these lines are saved whatever its state.
+
+### Scope widened by the owner's two answers (same day, through `main`)
+
+- "Only requests for now": no Track on decisions. "Tracked also means that the machine manager should
+  track it": the manager follows a tracked request until Done. Added: a section in its role text,
+  `afx attention tracked` (machine-wide, with threads), `afx attention show --workspace`, and the
+  command in the `TRACK` line.
+- **Raised before building:** the manager cannot answer in a thread today, and letting it would strike
+  through the architect's own answer (#2248) or count as the answer the architect still owes. `main`
+  decided: the manager asks that workspace's architect to put the news in the thread as a whole answer;
+  no new permission. The weak spot (the architect may not act) is said in the spec; #2296's notify
+  replaces the path.
+- **Facts accepted:** a new conversation gets the role but no first turn; a running manager gets the new
+  section only with `afx manager restart --new-conversation` (the owner's word, asked at the gate);
+  nothing wakes the manager when a builder or PR moves; the role has no copy under `codev/roles`.
+- The first spec reviews were stopped part way and run again on the revised spec.

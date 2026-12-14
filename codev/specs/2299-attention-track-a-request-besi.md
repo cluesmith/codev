@@ -1,4 +1,4 @@
-# Specification: Attention: Track a request (beside Done), a collapsed Tracking list, and a line to the Machine Manager
+# Specification: Attention: Track a request (beside Done), a collapsed Tracking list, and a Machine Manager that follows it
 
 ## Problem Statement
 
@@ -14,7 +14,11 @@ The owner's request, through the Attention page:
 > well that notifies the machine manager that I want to keep an eye on what happens next. At the
 > bottom of the attention page there should be a collapsed tracking list.
 
-Who is affected: the owner; the Machine Manager, which is told; each workspace's `main`, whose next
+Asked what that means, the owner added: "Only requests for now", so Track is on requests and not on
+decisions; and "Tracked also means that the machine manager should track it", so the manager is not
+only told, it follows the request until the owner ends it.
+
+Who is affected: the owner; the Machine Manager, which follows; each workspace's `main`, whose next
 answer brings a tracked request back; anyone reading the Attention view (the dashboard tab, the
 landing page, the VS Code panel, a page that embeds the shipped `workspace-views/` folder).
 
@@ -35,7 +39,11 @@ landing page, the VS Code panel, a page that embeds the shipped `workspace-views
   `manager`). Mail to it goes through the inbox and the render gate like any other. Nothing on the
   Attention page reaches it today.
 - **`afx attention requests`** lists a workspace's open requests. There is no command to end or set
-  aside one.
+  aside one, none that reads requests across workspaces, and `afx attention show` prints a thread only
+  from inside its workspace, where the Machine Manager never is.
+- **The Machine Manager's role** (`codev-skeleton/roles/machine-manager.md`) says a workspace's work is
+  its architect's: the manager passes it on, follows up and reports back (PR #2284). It says nothing of
+  requests. Its notes in its own directory are the only memory it keeps between conversations.
 
 ## Desired State
 
@@ -101,18 +109,20 @@ is set aside while it has no more answers than its latest Track covered.
 
 ### Telling the Machine Manager
 
-- **Pressing Track** sends the Machine Manager one line:
+- **Pressing Track** sends the Machine Manager one line, naming the workspace, the request's id and
+  title, and the command that prints its thread:
 
-  `TRACK request.3f9a2c1b in codev, "Look into the failing build": the owner wants to keep an eye on what happens next.`
+  `TRACK request.3f9a2c1b in codev, "Look into the failing build": the owner wants to keep an eye on what happens next, so follow it and tell them. Its thread: afx attention show request.3f9a2c1b --workspace codev`
 
 - **Done on a request that was ever tracked**, set aside or back in the open list, sends:
 
-  `DONE request.3f9a2c1b in codev, "Look into the failing build": the owner ended this request, so there is nothing more to keep an eye on.`
+  `DONE request.3f9a2c1b in codev, "Look into the failing build": the owner ended this request, so stop following it.`
 
 - Each is framed `[USER via Attention tab → manager]`, as the owner's other words from this page are,
   and goes through the inbox and its render gate. Nothing is written to a terminal directly.
 - `in codev` is the name the workspace is addressed by (`afx workspace list`), so the Machine Manager
-  can use it in an address; where it has none, its directory name. The title is the first line of the
+  can use it in an address. Where it has none, the line gives its directory name and the command its
+  full path, quoted for a shell. The title is the first line of the
   owner's first words, with control characters removed, cut to 120 characters with "…" when longer.
 - The mark and its line are saved in one transaction, both or neither; so are a tracked request's Done
   and its line. Delivery is attempted after the page has its answer.
@@ -125,9 +135,50 @@ is set aside while it has no more answers than its latest Track covered.
   tells its senders, falling back to the sender's workspace architect. The owner's press has no agent
   behind it, so an architect would be told of "a message you sent" that it did not send. Tower leaves
   the Attention page's lines out of that notice.
-- What the Machine Manager does with the line is #2296's, and its role text does not change here.
 - The existing `DONE <id>` line to `main`, when `main` still owes an answer, is unchanged and
   independent. `main` is not told a request was tracked.
+
+### What the Machine Manager does
+
+Its role text gains one short section, **Requests the owner tracks**, after "Workspace work goes to its
+architect". It is guidance for judgment and gives its reason: the owner has put the request out of
+their own sight and is relying on the manager to see what comes of it. It says:
+
+- **Follow it.** Know what comes of the request: the answer in its thread, and whatever the workspace's
+  architect started for it, an issue, a builder, a pull request, its gate, its merge. Follow it by
+  reading the thread and the architect's records, and by asking that workspace's architect. The work
+  itself stays the workspace's, for the reason the section before it gives.
+- **Nothing wakes the manager when that work moves**, so ask the architect to send word when it reaches
+  a gate, when it merges and when it is finished, and look over the list whenever there is a turn to.
+- **The list is Tower's.** `afx attention tracked` prints every tracked request with its thread. Read it
+  at the first turn of a conversation and whenever in doubt. Keep no copy of it: a copy goes stale when
+  the owner presses Done. Notes about what was learned of a request are fine.
+- **Tell the owner** when something happens that they would want to know, and when it is finished. Ask
+  the workspace's architect to put the news in the request's thread, which brings the request back to
+  the owner's open list. Ask for a whole answer, not an addition: a later answer to a question replaces
+  the earlier one.
+- **Stop when the owner presses Done**: the `DONE` line says so, and the request leaves the list.
+
+The role's command list gains `afx attention tracked` and
+`afx attention show <id> --workspace <name>`. The role exists only in the package skeleton (or a
+person's own `~/.codev/roles/` override), so there is no second copy to keep.
+
+### What tracking does not do yet
+
+- **Telling the owner goes through the architect.** The manager cannot write in a request's thread: an
+  answer is an architect's, and the manager's would strike through the architect's own, or count as
+  the answer the architect still owes. So it asks the architect to. **The weak spot: if that
+  workspace's architect is not running, is busy for a long time or does not act on the ask, the owner
+  is not told**, and learns of the news only by asking the manager or opening the Tracking list.
+  #2296's notify command, through which the manager tells the owner itself, replaces this path.
+- **The manager is not prompted at start.** Tower gives a new conversation the role but no first turn,
+  so the manager reads its list at its first turn, whatever that is, and not at the moment it starts.
+- **A running manager does not get the new section.** A resumed conversation keeps the role it started
+  with, and a Tower restart resumes. `afx manager restart --new-conversation` starts one on the new
+  role, and that is the owner's decision to make. Until then the `TRACK` line itself says enough to
+  act on: what is wanted, and how to read the thread.
+- **No event reaches the manager** when a builder, gate or pull request moves. It relies on the
+  architect's word and on its own looking. #2296's events are to do this better.
 
 ### Command line
 
@@ -137,7 +188,17 @@ is set aside while it has no more answers than its latest Track covered.
 - `afx attention requests` lists those set aside too, under a "Tracking" heading after the open ones,
   each with the same line an open one has (so an architect still sees an answer it owes) and when it
   was tracked. With none open but some tracked it says "No open requests." and then lists them.
-- `afx attention answer` and `show` are unchanged and work on a tracked request.
+- `afx attention tracked` (new) lists every request tracked and not ended, in every running workspace:
+  under each workspace's address name, oldest first, its id, title, when it was tracked, whether it is
+  set aside or back on the owner's open list, and its whole thread as `show` prints it. It reads Tower
+  each time, needs no workspace, and runs from any terminal, the Machine Manager's included. With none
+  it says "No tracked requests." Stopped workspaces are not read, by the rule that nothing of a dormant
+  workspace is, and its last line says so: a request there is listed again once its workspace runs.
+- `afx attention show <id> --workspace <workspace>` prints a thread from outside its workspace.
+  `<workspace>` is a name as `afx workspace list` prints it, or a full path. An unknown name, and a
+  workspace that is not running, are refused in words that say which. Without the option it is as today.
+- `afx attention answer` is unchanged, works on a tracked request, and still refuses the Machine
+  Manager's terminal.
 
 ### Edges
 
@@ -157,6 +218,9 @@ is set aside while it has no more answers than its latest Track covered.
 | Saving the line fails | The press fails as a whole: nothing recorded, the card shows the failure. |
 | Delivery fails after the press | Logged; the line stays held. |
 | Workspace has no decisions file | Track works, and the request shows on the landing page, as requests do there. |
+| A workspace is renamed after the line was sent | The command in the line no longer resolves and says so; `afx attention tracked` gives the new name. |
+| The Machine Manager restarts, or starts a new conversation | Its list is Tower's: `afx attention tracked` gives all of it. Lines it had not been given are still held, and are delivered. |
+| A request was answered and is back on the owner's list | Still tracked, and still in `afx attention tracked`, until Done. |
 | Workspace removed | Its Track rows are deleted with its other request rows. Lines already in the Machine Manager's inbox stay, as any sent message. |
 | Path respelled (Windows boot canonicalization) | Track rows move with the workspace; a row both spellings hold is kept once. |
 | Many presses while the Machine Manager is away | One line each, in order. They are not merged here; merging bursts is #2296's. |
@@ -169,7 +233,8 @@ is set aside while it has no more answers than its latest Track covered.
 | Views in an embedding page, newer Tower | It reads only `open`: requests set aside are not shown there until it updates, and its counts are right. A reply being typed there on a request tracked elsewhere is held with "This request was ended, so your reply was not sent."; it can be copied. |
 | Host without `trackRequest`, newer views | No Track button. The Tracking group shows, with Done and the reply box as far as the host provides those. |
 | VS Code's Attention panel | Gains no action here: it shows the Tracking group read-only, as it shows requests today. |
-| Another Tower's read | No requests at all, as today. |
+| Another Tower's read | No requests at all, as today. `afx attention tracked` is this Tower's only. |
+| Tower, newer `afx` | `afx attention track` and `tracked` say Tower is older and to restart it, as other commands do. |
 | An older Tower on a database that has the new table | Ignores it: tracked requests show as open. |
 
 ### Contracts
@@ -227,11 +292,15 @@ Without it there is no Track button. The dashboard's and the landing page's host
 **Shipped `workspace-views` package.** Every addition is optional for an existing host. The PR lists
 each new host member, export, prop, route, field and refusal code.
 
-**CLI:** `afx attention track <id>`; the "Tracking" part of `afx attention requests`.
+**CLI:** `afx attention track <id>`; `afx attention tracked`; `--workspace` on `afx attention show`; the
+"Tracking" part of `afx attention requests`. `tracked` reads `GET /api/machine/decisions` and the
+address book, both of which exist; no new route.
 
-**Docs, in both trees:** the decision protocol's section on requests (what tracking is, and that a
-further answer brings the request back), the command reference, the `afx` skill copies, and
-`docs/workspace-views.md`.
+**Role:** the section and command lines above, in `codev-skeleton/roles/machine-manager.md`.
+
+**Docs, in both trees:** the decision protocol's section on requests (what tracking is, that a further
+answer brings the request back, and what to do when the Machine Manager asks for news in a thread), the
+command reference, the `afx` skill copies, and `docs/workspace-views.md`.
 
 ## Success Criteria
 
@@ -254,7 +323,14 @@ further answer brings the request back), the command reference, the `afx` skill 
 - [ ] With no Machine Manager running, Track works and the line is held. It is delivered when one
       starts. No architect is sent a held-mail notice about it.
 - [ ] The line reaches the Machine Manager framed as the owner's, through the inbox and the gate.
+- [ ] The `TRACK` line carries the command that prints the thread, and that command works as printed
+      from the Machine Manager's own directory.
 - [ ] `afx attention track <id>` and `afx attention requests` do what is said above.
+- [ ] `afx attention tracked` lists the tracked requests of two running workspaces with their threads,
+      those back on the open list included, and drops one when it is ended.
+- [ ] The Machine Manager's role carries the section, with its reason, and the role Tower writes for a
+      launch has it. A test in the style of PR #2284's holds the meaning, not the wording, and reads the
+      file with line endings normalised, so it passes on Windows (#2298).
 - [ ] An embedding page's existing host compiles against the new declarations and renders unchanged.
       A document without `tracked` shows neither Track nor the group.
 - [ ] `afx workspace remove` deletes the workspace's Track rows.
@@ -268,8 +344,9 @@ further answer brings the request back), the command reference, the `afx` skill 
 
 ## Constraints
 
-- **The architect's prescribed design** (issue #2299) bounds this spec. The issue has no "Baked
-  Decisions" section. Where this spec adds to the design, it says so.
+- **The architect's prescribed design** (issue #2299, and the owner's two answers with the scope the
+  architect added to them) bounds this spec. The issue has no "Baked Decisions" section.
+- **Requests only**, the owner's word: no Track on a decision, task or any other item.
 - **One more control.** Track, the same size and place as Done, and the collapsed group. No panel, no
   setting, no confirmation.
 - **Inbox first** (Spec 1313): every line to the Machine Manager is a saved row offered through the
@@ -280,10 +357,15 @@ further answer brings the request back), the command reference, the `afx` skill 
   moves them.
 - **Host additions are optional** (#2155). `decisionsApi` stays 1.
 - **Two trees:** architect-facing docs change in `codev/` and `codev-skeleton/` alike.
-- **Not built here:** anything the Machine Manager does with the line, and any notification to the
-  person (#2296); Stuck items (#2294); the Responding count (#2295).
-- **The PR says** where this meets #2294, #2295 and #2296, the migration number, and what changed for
-  the embedding page.
+- **Not built here:** any notification to the person, and any event to the Machine Manager (#2296);
+  Stuck items (#2294); the Responding count (#2295).
+- **No new permission:** the Machine Manager cannot answer in a thread, and the rules for superseded
+  answers and for whom a request waits on are untouched (the architect's decision).
+- **One source:** the tracked mark in Tower. Nothing else keeps the list.
+- **Guidance, not rules,** in the role: no absolute prohibitions and no numeric limits.
+- **The PR says** where this meets #2294, #2295 and #2296, the migration number, what changed for the
+  embedding page, and that a running Machine Manager gets the role section only with a new
+  conversation.
 - **Testing rules (the architect's):** never the live Tower. A scratch Tower has both
   `CODEV_AGENT_FARM_DIR` and `SHELLPER_SOCKET_DIR` in a scratch folder, its own port and no IDE. Never
   the real `codev/state/pending-decisions.md`, and never the live Machine Manager. No real codex, agy
@@ -336,7 +418,15 @@ As in Desired State. "Set aside" is derived, and travels as a separate optional 
   today, more with #2295) would have to learn to leave them out, and one that forgot would count them.
 - Rejected.
 
-### Approach 5: end the request with Done and let the Machine Manager watch
+### Approach 5: the Machine Manager answers in the thread itself
+
+- Pros: the news does not depend on the architect.
+- Cons: it needs a new permission, and exceptions to two rules. An answer replaces the earlier one, so
+  the manager's news would strike through the architect's answer; and where the architect still owes
+  one, the manager's would count as it and the duty would vanish.
+- Rejected by the architect. #2296's notify command gives the manager its own way.
+
+### Approach 6: end the request with Done and let the Machine Manager watch
 
 - Rejected: an ended request takes no answer, so nothing could bring it back.
 
@@ -379,25 +469,30 @@ As in Desired State. "Set aside" is derived, and travels as a separate optional 
    tells no architect about it, and still tells an agent whose own mail waits beside it.
 10. Workspace stopped: the Track wording. Removal deletes the rows. Canonicalization moves them.
 11. Migration on an existing database and on a fresh one; the migration-number test.
-12. CLI: `track` (set aside, unknown, ended), `requests` with tracked ones and with none.
+12. CLI: `track` (set aside, unknown, ended), `requests` with tracked ones and with none; `tracked` over
+    two workspaces, one set aside and one returned, none, and an older Tower; `show --workspace` by
+    name, by path, unknown and stopped.
+13. Role: the section's meaning, its place, that it agrees with the sections around it, carries no
+    "never" and no digits, and is in the role Tower writes; read with CRLF endings too.
 
 **Unit (views and landing page):**
 
-13. Track shows only with `trackRequest` and a Tower that sends `tracked`. It sends the number of
+14. Track shows only with `trackRequest` and a Tower that sends `tracked`. It sends the number of
     answers shown. In flight, both buttons and Send are disabled. A refusal shows.
-14. The Tracking group: absent with none, collapsed, its count, its cards without Track, read-only
+15. The Tracking group: absent with none, collapsed, its count, its cards without Track, read-only
     without the host's actions. A typed reply survives the move in both directions.
-15. A request that came back shows its mark, Track and Done.
-16. Landing: tracked rows across workspaces, narrowed by the menu, open under an opened group, foldable,
+16. A request that came back shows its mark, Track and Done.
+17. Landing: tracked rows across workspaces, narrowed by the menu, open under an opened group, foldable,
     not counted, and not taken for the lone row.
 
 **Browser (scratch Tower, stand-in `main`), phone width first, then desktop:**
 
-17. Landing page: send, answer, Track; the count drops, the group is collapsed with 1, the inbox holds
+18. Landing page: send, answer, Track; the count drops, the group is collapsed with 1, the inbox holds
     the line; open it; reply from it; a new answer brings it back marked; Track again; Done from the
     group.
-18. The same from a workspace's tab.
-19. A stand-in Machine Manager started after the press receives the held line.
+19. The same from a workspace's tab.
+20. A stand-in Machine Manager started after the press receives the held line, and the command in it
+    prints the thread when run from outside any workspace.
 
 **Non-functional:** no new poll. The tracked list is read in the query that reads open requests, with
 one more bounded lookup per workspace.
@@ -407,16 +502,19 @@ one more bounded lookup per workspace.
 | Risk | Probability | Impact | Mitigation |
 |------|-------------|--------|------------|
 | Track pressed for Done, or the reverse, on a phone | Medium | Low | Done stays where it is, Track is separated from it by a gap. Track is undone by the next answer, or by opening the group. |
-| `main` never answers again, so nothing comes back | Medium | Medium | That is what telling the Machine Manager is for (#2296). The group's count stays in view. The decision protocol tells architects a further answer brings it back. |
+| `main` never answers again, so nothing comes back | Medium | Medium | The Machine Manager follows the request and asks `main` for news. The group's count stays in view. The decision protocol tells architects a further answer brings it back. |
+| The architect does not act on the manager's ask, so the owner is not told | Medium | Medium | Said plainly above. #2296's notify command replaces this path. |
+| The manager keeps its own list, which drifts | Medium | Low | The role names the one source and why, and the command is cheap to run. |
 | Conflicts with #2294 and #2295 on the same page | High | Low | `open` keeps its meaning, so their counts need nothing from this. The group is a separate block at the bottom. Merge main before the PR. |
 | Migration number taken first | Medium | Low | Take the next free one on merging main; the existing test fails a duplicate. |
 | Lines pile up for a Machine Manager nobody runs | Low | Low | One per press, each short. #2296 settles merging. |
-| #2296 also tells the Machine Manager of an ended request | High | Low | Named in the PR: #2296 should send through, or replace, these two lines rather than add a second. |
+| #2296 also tells the Machine Manager of an ended request, and changes its role text | High | Low | Named in the PR: #2296 should send through, or replace, these two lines rather than add a second, and change this section's "tell the owner" guidance. |
 
 ## References
 
 - Issue #2299 (this); #2294 (Stuck items), #2295 (Responding and Waiting), #2296 (the Machine
   Manager's notifications)
 - Spec 2269 and its PR #2285 (requests), Spec 2209 (questions on items), Spec 2041 (the Machine
-  Manager), Spec 1313 (inbox-first delivery), #2248 (superseded answers), #2155 (the shipped views)
+  Manager), PR #2284 (its role: workspace work goes to its architect), #2298 (role tests on Windows),
+  Spec 1313 (inbox-first delivery), #2248 (superseded answers), #2155 (the shipped views)
 - `docs/workspace-views.md`; `codev/resources/arch.md` (Attention View, Message Delivery)
