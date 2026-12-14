@@ -71,3 +71,14 @@ time, the send route's literal codes read from its source); `REMOTE_HELD_ON_FAUL
 messaging constant; the reach type says peer list reads registration from the last listing.
 Left: `detail` on DIALOG_SHOWING (the wire carries only prose there); peer commands printing via
 their injected output. 60 tests in the file; neighbouring codev suites 1154 and sdk 89 passed.
+
+The pr gate was approved by the human (relayed by the architect, 03:02 UTC 14 Dec). The
+architect's order: no merge until #2264 (held-messages fix) is on main. Merged origin/main at
+adff224cd into this branch as 04083f48e: no conflict in inbox.ts or send.ts. #2264 adds
+`predatesOutputFix` and its words on the paths for a person; the --json paths return before them,
+and it adds no reason or error code. After the merge: types and sdk rebuilt, codev typecheck
+clean, 16 codev files 1176 passed, sdk 628 passed. The architect read the merge and gave the go.
+Merge last: porch's final record, then `gh pr merge 2266 --merge --admin --match-head-commit` on
+that head once `codev check pr 2266` is CLEAR and checks are green (porch's own merge is refused by
+GitHub's review-required rule, per the architect). Nothing runs from this worktree or my scratch
+folders.
