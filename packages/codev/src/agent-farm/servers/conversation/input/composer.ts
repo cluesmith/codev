@@ -38,6 +38,7 @@ import { BOX_PLACEHOLDER, PASTE_PLACEHOLDER } from '@cluesmith/codev-types';
 import { isRecognisedScreen, type RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
 import type { PtySession } from '../../../../terminal/pty-session.js';
 import type { ScreenView } from '../../../../terminal/session-screen.js';
+import type { InputBoxSeen } from '../../agent-state/store.js';
 import { CLAUDE_PROFILE } from '../../gate-profiles.js';
 import { INPUT_SETTLE_BEFORE_WRITE_MS } from '../../mailbox-delivery.js';
 import { classifyBuffer, isLocated, locateComposerRegion } from '../../render-gate.js';
@@ -181,6 +182,27 @@ export function readBox(session: BoxSession, now: number): BoxReading {
   // under. Only their reading counts, and it can only refuse.
   if (reading.box === 'none' && (reading.screen !== null || reading.ask || panel)) return reading;
   return { settled: false, why: 'drawing' };
+}
+
+/**
+ * Whether Claude Code has its input box back, so that an ask it reported can be over: it reports
+ * nothing when a person answers one. Null when the reading is not settled, which proves nothing.
+ *
+ * Taking an open prompt for an answered one is the worst mistake here, so this asks for more than
+ * {@link readBox} does. That needs a whole frame with the box on it, the cursor in the box unless it is
+ * empty, and no ask, panel or screen only a person answers. Here the screen must not end in the footer
+ * of a dialog or panel either, whatever box is drawn above it.
+ *
+ * It is `idle` when the box is empty and nothing on the screen says that Claude Code is working. Text in
+ * the box, with no such sign, does not say which: a person can type at any time.
+ */
+export function readBoxBack(session: BoxSession, now: number): InputBoxSeen | null {
+  const reading = readBox(session, now);
+  if (!reading.settled) return null;
+  if (reading.box === 'none') return { back: false };
+  const { term, rows } = session.gateScreen!.peek()!; // what `readBox` has just read
+  if (panelOn(viewportLines(term, rows))) return { back: false };
+  return { back: true, idle: reading.working ? false : reading.box === 'empty' ? true : null };
 }
 
 /** Where the box's text ends on screen and whether any of it is drawn dim (Issue #2260). */

@@ -11,7 +11,7 @@
 
 import type { ArchitectState, OverviewBuilder } from '@cluesmith/codev-types';
 import type { TerminalManager } from '../../terminal/pty-manager.js';
-import { serveAgentState, type AgentPorchFacts } from './agent-state/serve.js';
+import type { AgentPorchFacts } from './agent-state/serve.js';
 import { architectLaunchFields } from './architect-launch.js';
 import { judgeState } from './stuck.js';
 import type { PtySession } from '../../terminal/pty-session.js';
@@ -96,7 +96,6 @@ export function liveArchitects(entry: WorkspaceTerminals, manager: SessionLookup
     agentState: judgeState(
       { kind: 'architect', scope: agentWorkspace, name },
       session,
-      serveAgentState(agentWorkspace, name, { blocked: false, blockedSince: null, phase: '' }),
     ).served,
     lastDataAt: Number.isFinite(session.lastDataAt) ? new Date(session.lastDataAt).toISOString() : null,
     ...launchOf!(name),
@@ -160,12 +159,12 @@ export function applyLiveAgentFacts(
   }
 
   for (const builder of builders) {
-    if (builder.roleId === null) continue;
+    if (!builder.roleId) continue;
     const terminal = terminals.get(builder.roleId);
     builder.agentState = judgeState(
       { kind: 'builder', scope: agentWorkspace, name: terminal?.name ?? builder.roleId },
       terminal?.session,
-      serveAgentState(agentWorkspace, builder.roleId, porchFactsOf(builder)),
+      porchFactsOf(builder),
     ).served;
   }
 

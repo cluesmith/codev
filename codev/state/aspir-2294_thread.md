@@ -109,3 +109,24 @@ and an empty list means nothing is stuck.
   message store, no process, and about 10 ms for the whole read (median of 60, three times).
 - `afx attention lint` now reports an id beginning `stuck.`, as it does `request.`.
 - Tests run through Tower's own request handler, not the functions behind it.
+
+## Phase 3: an answered ask stops counting (#1851)
+
+Claude Code reports nothing when a person answers its prompt. The judgment now reads the input box of an
+agent whose last report is an ask, and tells the report store what it saw. Two readings at least a second
+apart that find the box back, none of them in the first five seconds after the report, end the ask. One
+reading without the box brings it back.
+
+- **#2290's branch is merged into this one**, because the reading relies on its fix: a command echoed
+  above an open panel is not the input box. This pull request waits for that one.
+- **The reading asks for more than #2290's does.** An empty box counts only when the screen does not end
+  in a dialog's or a panel's footer. When the box cannot be read with confidence, the ask stays.
+- **Idle takes the same proof as the box.** A draft in the box says nothing about what the agent does, so
+  it neither proves idle nor, once idle is proven, turns the word to working.
+- **An ask of kind `other` is left as it is**, as the spec has it.
+- **Nothing in the render gate or the delivery path changed.**
+- **A real recording:** one short Claude Code 2.1.346 session on a scratch Tower, made with the
+  repository's capture script, its permission prompt answered No. It shows the fault as reported: the
+  last state Claude Code gave is "needs input", with the agent back at an empty box. The rows were read
+  in full before it was committed, and nothing was left running.
+- Only a read corrects the word; there is no timer. With only VS Code open, it changes at the next read.

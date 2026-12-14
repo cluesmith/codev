@@ -8,9 +8,12 @@
  * the agent reported, and mail held past the time Tower reports it.
  *
  * It has two steps. {@link judgeState} reads the screen and the report, and decides the served state with
- * no query. {@link stuckRecord} adds the held mail, which its caller reads once for every terminal, and
- * words the record. Both run on read: no timer, no process, nothing stored. The only memory is how long
- * a terminal has shown a screen ({@link seenScreens}), held with the session and gone with it.
+ * no query. It also tells the report store when the screen shows that a reported ask has been answered,
+ * which Claude Code does not report (#1851). {@link stuckRecord} adds the held mail, which its caller
+ * reads once for every terminal, and words the record. Both run on read: no timer, no process, nothing
+ * stored. The only memory is how long a terminal has shown a screen ({@link seenScreens}), held with the
+ * session and gone with it, and the readings that show an ask to be past, held with its report and gone
+ * with that.
  */
 
 import type { NeedsInputDetail, ServedAgentState, StuckTerminal, StuckTerminalKind } from '@cluesmith/codev-types';
@@ -25,8 +28,12 @@ import {
 import type { PtySession } from '../../terminal/pty-session.js';
 import type { MailScope, StarvingAgent } from '../db/mailbox.js';
 import type { SessionAgent } from './agent-profile.js';
+import { MACHINE_SCOPE_KEY, machineManagerAgentState } from './agent-state/machine-scope.js';
+import { serveAgentState, type AgentPorchFacts } from './agent-state/serve.js';
+import { agentStateStore, type AgentStateStore } from './agent-state/store.js';
+import { readBoxBack } from './conversation/input/composer.js';
 import { isWholeFrame } from './conversation/live/contract.js';
-import { noProfileHold } from './gate-profiles.js';
+import { CLAUDE_PROFILE, noProfileHold } from './gate-profiles.js';
 import { holdWords, isStuckHold } from './held-words.js';
 import {
   getMailboxDrainer,
@@ -123,17 +130,47 @@ function servedAsExited(served: ServedAgentState | null): boolean {
 }
 
 /**
- * Step one: the agent's served state, and the cause when it is stopped. `served` is the state from its
- * report, its porch gate and its process (`serveAgentState`). It is `needs-input` in the answer exactly
- * when there is a cause, with one exception: an ask of kind `other` keeps its state and is no cause,
- * because it does not say that a person is needed.
+ * Where an agent's reports are held, and its key there. The Machine Manager's are in a store of their
+ * own, and no liveness sweep covers it (Spec 2245).
+ */
+function reportsOf(agent: JudgedAgent): { store: AgentStateStore; workspacePath: string; agentId: string; swept: boolean } {
+  if (agent.scope === null) {
+    return { store: machineManagerAgentState().store, workspacePath: MACHINE_SCOPE_KEY, agentId: MACHINE_SCOPE_KEY, swept: false };
+  }
+  // A builder reports under its role id, the lower-case form of the name it is registered by.
+  const agentId = agent.kind === 'builder' ? agent.name.toLowerCase() : agent.name;
+  return { store: agentStateStore, workspacePath: agent.scope, agentId, swept: true };
+}
+
+const NO_GATE: AgentPorchFacts = { blocked: false, blockedSince: null, phase: '' };
+
+/**
+ * Step one: the agent's served state, and the cause when it is stopped. The state starts from its report,
+ * its porch gate (`porch`; null for none) and its process (`serveAgentState`). It is `needs-input` in the
+ * answer exactly when there is a cause, with one exception: an ask of kind `other` keeps its state and is
+ * no cause, because it does not say that a person is needed.
+ *
+ * An ask that Claude Code's screen shows to be past is served as working or idle, and is no cause.
  */
 export function judgeState(
   agent: JudgedAgent,
   session: PtySession | null | undefined,
-  served: ServedAgentState | null,
+  porch: AgentPorchFacts | null = null,
   now: number = Date.now(),
 ): StateJudgment {
+  const { store, workspacePath, agentId, swept } = reportsOf(agent);
+  const reported = store.get(workspacePath, agentId);
+  if (session?.gateScreen && reported?.activity === 'needs-input' && reported.needsInput?.kind !== 'other'
+    && resolveProfileForSession(session, sessionAgentOf(agent))?.app === CLAUDE_PROFILE.app) {
+    const box = readBoxBack(session, now);
+    if (box !== null) store.inputBoxRead(workspacePath, agentId, box, now);
+  }
+  const served = serveAgentState(workspacePath, agentId, porch ?? NO_GATE, {
+    store,
+    now: () => now,
+    ...(swept ? {} : { liveness: () => undefined }),
+  });
+
   if (session && servedAsExited(served)) {
     seenScreens.delete(session);
   } else if (session) {

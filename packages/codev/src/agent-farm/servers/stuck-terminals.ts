@@ -14,8 +14,7 @@ import { MACHINE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
 import { isMachineFinishedBuilder, machineActivityState } from '@cluesmith/codev-sdk/builder-helpers';
 import { getGlobalDb } from '../db/index.js';
 import { findStarvingAgents, type MailScope, type StarvingAgent } from '../db/mailbox.js';
-import { MACHINE_SCOPE_KEY, machineManagerAgentState } from './agent-state/machine-scope.js';
-import { serveAgentState, type AgentPorchFacts } from './agent-state/serve.js';
+import type { AgentPorchFacts } from './agent-state/serve.js';
 import {
   architectTabId,
   liveArchitectTerminals,
@@ -81,8 +80,6 @@ export interface StuckRead {
   machineManager(): StuckTerminal | null;
 }
 
-const NO_GATE: AgentPorchFacts = { blocked: false, blockedSince: null, phase: '' };
-
 /** Start a read: the one query of the message store. */
 export function startStuckRead(sources: Pick<StuckSources, 'sessions' | 'prStates' | 'now'>): StuckRead {
   const now = sources.now();
@@ -96,23 +93,23 @@ export function startStuckRead(sources: Pick<StuckSources, 'sessions' | 'prState
 
     liveArchitectTerminals(entry, manager).forEach(({ name, terminalId, session }, index) => {
       const subject: StuckSubject = { agent: { kind: 'architect', scope, name }, session, terminalId, tabId: architectTabId(name, index) };
-      const { cause } = judgeState(subject.agent, session, serveAgentState(scope, name, NO_GATE), now);
+      const { cause } = judgeState(subject.agent, session, null, now);
       const record = stuckRecord(subject, cause, heldFor(scope, name), now);
       if (record !== null) found.push({ record, finished: false });
     });
 
-    const judgeBuilder = (name: string, terminalId: string, porch: AgentPorchFacts) => {
+    const judgeBuilder = (name: string, terminalId: string, porch: AgentPorchFacts | null) => {
       const subject: StuckSubject = { agent: { kind: 'builder', scope, name }, session: manager.getSession(terminalId), terminalId, tabId: name };
-      const { served, cause } = judgeState(subject.agent, subject.session, serveAgentState(scope, name.toLowerCase(), porch), now);
+      const { served, cause } = judgeState(subject.agent, subject.session, porch, now);
       return { served, session: subject.session, record: stuckRecord(subject, cause, heldFor(scope, name), now) };
     };
     // First without the porch facts, which are on disk. A gate or a finished phase only ever takes a
     // cause away, so a builder with none here has none.
-    const stopped = [...entry.builders].filter(([name, terminalId]) => judgeBuilder(name, terminalId, NO_GATE).record !== null);
+    const stopped = [...entry.builders].filter(([name, terminalId]) => judgeBuilder(name, terminalId, null).record !== null);
     const rows = stopped.length > 0 ? builderRows(workspaceRoot, entry) : new Map<string | null, OverviewBuilder>();
     for (const [name, terminalId] of stopped) {
       const row = rows.get(name.toLowerCase());
-      const { served, session, record } = judgeBuilder(name, terminalId, row ? porchFactsOf(row) : NO_GATE);
+      const { served, session, record } = judgeBuilder(name, terminalId, row ? porchFactsOf(row) : null);
       // With no row (its worktree could not be read), nothing says it is finished: it is kept.
       if (record !== null) found.push({ record, finished: row !== undefined && isFinished(row, served, session?.lastDataAt, now) });
     }
@@ -148,12 +145,7 @@ export function startStuckRead(sources: Pick<StuckSources, 'sessions' | 'prState
         terminalId,
         tabId: null,
       };
-      // Its reports are in a store of their own, and no liveness sweep covers it (Spec 2245).
-      const served = serveAgentState(MACHINE_SCOPE_KEY, MACHINE_SCOPE_KEY, NO_GATE, {
-        store: machineManagerAgentState().store,
-        liveness: () => undefined,
-      });
-      return stuckRecord(subject, judgeState(subject.agent, session, served, now).cause, heldFor(null, MACHINE_MANAGER_ADDRESS), now);
+      return stuckRecord(subject, judgeState(subject.agent, session, null, now).cause, heldFor(null, MACHINE_MANAGER_ADDRESS), now);
     },
   };
 }

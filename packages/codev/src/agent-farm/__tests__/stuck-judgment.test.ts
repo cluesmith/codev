@@ -4,8 +4,9 @@
  * SC8's table drives every cause and every exclusion of the spec's section 1, for an architect, a
  * builder, a shell and the Machine Manager, through the served state Tower's lists carry, the owner
  * notice the real drainer sends and the Stuck items, and holds each to the four rules that keep them in
- * step. Then what the table cannot show: how one item changes cause, how old a screen is (SC16), and
- * Claude Code's own events for a turn that ended (SC13).
+ * step. Then what the table cannot show: how one item changes cause, how old a screen is (SC16),
+ * Claude Code's own events for a turn that ended (SC13), and a prompt answered in its terminal, which
+ * Claude Code does not report (SC4, #1851).
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,8 +26,10 @@ import { isStuckId, type AgentLifecycleEvent } from '@cluesmith/codev-types';
 import { AT_GATE, redrawn, SCREENS, START, StuckStage, WHOLE_FRAME, type Screen } from './helpers/stuck-stage.js';
 import { getGlobalDb } from '../db/index.js';
 import * as mailbox from '../db/mailbox.js';
+import { MACHINE_SCOPE_KEY, machineManagerAgentState } from '../servers/agent-state/machine-scope.js';
 import { parseLifecycleEvent } from '../servers/agent-state/route.js';
 import { startStuckRead } from '../servers/stuck-terminals.js';
+import { loadCapture } from '../servers/conversation/live/__tests__/harness.js';
 import { LIFECYCLE_REPORTER_SCRIPT } from '../utils/lifecycle-reporter.js';
 
 const MINUTE = 60_000;
@@ -63,6 +66,15 @@ interface Row {
 }
 
 const builder = (screen: Screen, more: { status?: string[]; command?: string } = {}) => stage.builder(ws, 'bugfix-7', { screen, ...more });
+/** Claude Code at an empty input box, and at one with "esc to interrupt" under it, its frame whole. */
+const AT_BOX: Screen = { ...SCREENS.emptyBox, raw: `${SCREENS.emptyBox.raw}${WHOLE_FRAME}` };
+/** The agent reports `event`, and Tower reads its screen twice, once the prompt has had its time to be drawn. */
+const askedAndRead = (event: Pick<AgentLifecycleEvent, 'event'> & Partial<AgentLifecycleEvent> = ask) => {
+  stage.report(ws, B, event);
+  stage.at(5_000);
+  stage.served(ws, B);
+  stage.at(6_000);
+};
 const heldLong = (agent = B) => stage.hold(ws, agent, { at: LONG_AGO });
 
 const ROWS: Row[] = [
@@ -80,6 +92,10 @@ const ROWS: Row[] = [
   { what: 'no input box, messages held long', state: 'needs-input', notice: true, cause: 'no-input-box', set: async () => { await builder(SCREENS.picker); heldLong(); await stage.pass(CHECKS); } },
   // -- a reported ask ----------------------------------------------------------------------------
   { what: 'a permission prompt', state: 'needs-input', notice: false, cause: 'asks', set: async () => { await builder(SCREENS.picker); stage.report(ws, B, ask); } },
+  { what: 'a prompt refused: back at its empty box (#1851)', state: 'idle', notice: false, cause: null, set: async () => { await builder(AT_BOX); askedAndRead(); } },
+  { what: 'a prompt refused, and messages held long by the draft typed since', state: 'working', notice: true, cause: 'messages-held', set: async () => { await builder({ ...SCREENS.draft, raw: `${SCREENS.draft.raw}${WHOLE_FRAME}` }); askedAndRead(); heldLong(); await stage.pass(); } },
+  { what: 'the same screen at an app that is not Claude Code: its ask stays', state: 'needs-input', notice: false, cause: 'asks', set: async () => { await builder(AT_BOX, { command: 'codex' }); askedAndRead(); } },
+  { what: 'an unspecified ask at an empty box: its word stays', state: 'needs-input', notice: false, cause: null, set: async () => { await builder(AT_BOX); askedAndRead({ event: 'needs-input', needsInput: { kind: 'other' } }); } },
   { what: 'a question', state: 'needs-input', notice: false, cause: 'asks', set: async () => { await builder(SCREENS.picker); stage.report(ws, B, { event: 'needs-input', needsInput: { kind: 'question' } }); } },
   { what: "Claude Code's permission notification, which carries no detail", state: 'needs-input', notice: false, cause: 'asks', set: async () => { await builder(SCREENS.picker); stage.report(ws, B, { event: 'needs-input' }); } },
   { what: 'an unspecified ask: its word stays, and it is no record', state: 'needs-input', notice: false, cause: null, set: async () => { await builder(SCREENS.picker); stage.report(ws, B, { event: 'needs-input', needsInput: { kind: 'other' } }); } },
@@ -442,5 +458,60 @@ describe("SC13: an architect's finished turn, through Claude Code's own events a
     await architect.show(SCREENS.emptyBox);
     await apply(4 * MINUTE, { hook_event_name: 'Stop', stop_hook_active: false });
     expect(await stage.item(ws, 'main')).toBeUndefined();
+  });
+});
+
+describe('SC4, #1851: a prompt answered in its terminal, which Claude Code does not report', () => {
+  /** A builder that shows a recorded turn up to `until`, its prompt reported at the stage's start. */
+  async function recorded(name: string, until: number): Promise<void> {
+    const { cols, rows, prelude, frames } = loadCapture(name);
+    const agent = await builder({ raw: prelude, cols, rows });
+    stage.report(ws, B, ask);
+    await agent.draw(frames.filter(({ t }) => t <= until).map(({ d }) => d).join(''));
+  }
+  /** The prompt up, and the approved command started: times in the recording `permission`. */
+  const PROMPT_UP = 2_241;
+  const APPROVED = 2_300;
+
+  it.each([2_000, 5_000])('approved, the command still running: gone at the second read after its five seconds, %i ms apart', async (apart) => {
+    await recorded('permission', APPROVED);
+    stage.at(4_000);
+    expect(await stage.item(ws, B)).toMatchObject({ cause: 'asks' });
+    stage.at(5_000);
+    expect(await stage.item(ws, B)).toMatchObject({ cause: 'asks' });
+    stage.at(5_000 + apart);
+    expect(await stage.item(ws, B)).toBeUndefined();
+    expect(stage.served(ws, B)).toMatchObject({ state: 'working', since: new Date(START + 5_000).toISOString() });
+    // However long the command runs.
+    stage.at(60 * MINUTE);
+    expect(await stage.item(ws, B)).toBeUndefined();
+    expect(stage.served(ws, B)).toMatchObject({ state: 'working' });
+  });
+
+  it('refused: the same, and idle', async () => {
+    await recorded('permission-refused', Number.POSITIVE_INFINITY);
+    stage.at(5_000);
+    expect(await stage.item(ws, B)).toMatchObject({ cause: 'asks' });
+    stage.at(7_000);
+    expect(await stage.item(ws, B)).toBeUndefined();
+    expect(stage.served(ws, B)).toMatchObject({ state: 'idle' });
+  });
+
+  it('left open: kept, however often and however late it is read', async () => {
+    await recorded('permission', PROMPT_UP);
+    for (const ms of [5_000, 7_000, 12_000, 10 * MINUTE, 60 * MINUTE]) {
+      stage.at(ms);
+      expect(await stage.item(ws, B)).toMatchObject({ cause: 'asks', since: new Date(START).toISOString() });
+    }
+  });
+
+  it('the Machine Manager: the same, from its own reports', async () => {
+    await stage.machineManager({ screen: AT_BOX });
+    stage.report(null, 'manager', ask);
+    stage.at(5_000);
+    expect((await stage.read()).machineManager).toMatchObject({ cause: 'asks' });
+    stage.at(7_000);
+    expect((await stage.read()).machineManager).toBeNull();
+    expect(machineManagerAgentState().store.get(MACHINE_SCOPE_KEY, MACHINE_SCOPE_KEY)?.pastAsk?.served).toMatchObject({ activity: 'idle' });
   });
 });
