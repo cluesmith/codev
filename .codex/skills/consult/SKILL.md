@@ -43,7 +43,7 @@ The claude and codex lanes print what they authenticate with, e.g. `[CLAUDE] aut
 -t, --type <type>            Review type (see below)
 --issue <number>             Issue or PR number (required in architect context)
 --branch <ref>               Read spec/plan from this git ref instead of the workspace
---base <ref>                 --type integration only: diff against this base branch
+--base <ref>                 --type integration or pr only: diff from git, against this base branch
 --model-id <id>              Override the lane's provider model id for this call
 --output <path>              Save result to file
 --plan-phase <phase>         Scope review to a plan phase (porch use)
