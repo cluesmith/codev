@@ -70,7 +70,7 @@ describe('the words', () => {
   it('say what Tower does for an old session process, and give a new one as the remedy only for a normal input box', () => {
     expect(OLD_SESSION_PROCESS_WORDS).toMatch(/^Tower has found no input box in its terminal for a while\. /);
     expect(OLD_SESSION_PROCESS_WORDS).toContain("Its session process started before Tower's fix for lost output (Issue #2234)");
-    expect(OLD_SESSION_PROCESS_WORDS).toContain("Tower rebuilds its copy of the screen from that process's own record of the output instead of asking for a redraw");
+    expect(OLD_SESSION_PROCESS_WORDS).toContain("Tower rebuilds its copy of the screen from that process's own record of the output whenever the app has drawn, instead of asking for a redraw");
     expect(OLD_SESSION_PROCESS_WORDS).toContain("if a panel or dialog is open in the app, Esc usually closes it (a person's key: Tower sends none)");
     expect(OLD_SESSION_PROCESS_WORDS.endsWith(`if the app shows its normal input box, ${NEW_SESSION_PROCESS_REMEDY}`)).toBe(true);
     expect(NEW_SESSION_PROCESS_REMEDY).toContain('relaunching the app inside the same terminal keeps the old process');

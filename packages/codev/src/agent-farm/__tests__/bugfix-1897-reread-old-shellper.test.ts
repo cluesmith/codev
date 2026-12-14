@@ -220,6 +220,29 @@ describe('#1897 the pre-fix session process keeps in its replay what it never se
     expect(t.pty.resizes).toEqual([]);
   }, 20_000);
 
+  it('a drop always begins with a byte that reaches Tower, so a draw after a re-read is never taken for "unchanged"', async () => {
+    // The pre-fix process marks a connection backed up only on a write that was itself queued, and
+    // clears the mark at 'drain', which comes before Tower has read what was queued. So after the
+    // quiet window Tower's connection is not backed up, and a new drop starts with a frame that arrives.
+    const t = await towerOn('pre-fix');
+    t.pty.draw(smallFrame());
+    await settled(t.session);
+    await drawWhileBackedUp(t, largeFrame());
+    expect(await t.session.rereadFromSessionProcess(0)).toBe('reread');
+    expect(await detail(t.session)).toBe('empty');
+    const tower = [...t.connections().values()].find((c) => c.clientType === 'tower')!;
+    expect(tower.paused).toBe(false);
+
+    // The app opens a large panel (no input rows) while Tower's connection reports itself full again.
+    const ring = t.session.ringBuffer.bytesWritten;
+    await drawWhileBackedUp(t, '\x1b[H\x1b[2J' + 'panel row '.repeat(20_000) + PANEL);
+    expect(t.session.ringBuffer.bytesWritten).toBeGreaterThan(ring); // the first frame arrived
+    expect(await detail(t.session)).not.toBe('empty'); // never the replay's input box
+    expect(await t.session.rereadFromSessionProcess(0)).toBe('reread'); // not 'unchanged'
+    expect(await detail(t.session)).not.toBe('empty');
+    expect(t.pty.writes).toEqual([]);
+  }, 20_000);
+
   it('a session on a current session process is never re-read: its output reaches Tower whole', async () => {
     const t = await towerOn('current');
     expect(t.client.reportsGaps).toBe(true);
@@ -361,6 +384,31 @@ describe('#1897 a re-read changes nothing when it cannot be sure of the replay',
     expect(await session.rereadFromSessionProcess(0)).toBe('unavailable');
     expect(reads).toBe(0);
     expect(await detail(session)).toBe('no-composer-marker');
+  });
+
+  it('the session moves to another session process while the replay is read: unavailable, the copy as it was', async () => {
+    const client = standInClient();
+    const session = await cutSession(client);
+    client.onRead = async () => {
+      session.detachShellper(); // Tower lets this process go mid-read
+      return Buffer.from(smallFrame());
+    };
+    expect(await session.rereadFromSessionProcess(0)).toBe('unavailable');
+    expect(await detail(session)).toBe('no-composer-marker');
+  });
+
+  it('a second pass while a re-read is under way reads nothing, until the first has rebuilt the copy', async () => {
+    const client = standInClient();
+    const session = await cutSession(client);
+    let reads = 0;
+    let release: (replay: Buffer) => void = () => {};
+    client.onRead = () => { reads++; return new Promise<Buffer>((resolve) => { release = resolve; }); };
+    const first = session.rereadFromSessionProcess(0);
+    expect(await session.rereadFromSessionProcess(0)).toBe('unavailable');
+    release(Buffer.from(smallFrame()));
+    expect(await first).toBe('reread');
+    expect(reads).toBe(1);
+    expect(await detail(session)).toBe('empty');
   });
 
   it("ShellperClient.readReplay gives up on a process that does not answer, and closes its connection", async () => {
