@@ -57,9 +57,18 @@ describe('Spec 2320 — the answer', () => {
     expect(warnings).toEqual([]);
   });
 
-  it('matches a listed account without letter case or spacing', async () => {
+  it('matches a listed account without letter case, and only that', async () => {
     const on = await terminal();
-    expect(await answer(on, null, ['  Robin@Example.com '])).toMatchObject({ outcome: 'closed' });
+    expect(await answer(on, null, ['Robin@Example.com'])).toMatchObject({ outcome: 'closed' });
+  });
+
+  it('does not match a listed account with spaces around it, wide or narrow', async () => {
+    for (const cols of [120, 47]) {
+      const on = await terminal({ cols });
+      expect(await answer(on, null, [` ${LOGGED_IN_AS} `])).toMatchObject({ kind: 'leave', reason: 'not-listed', widened: false });
+      expect(on.keys).toEqual([]);
+      expect(on.sizesSet).toEqual([]);
+    }
   });
 
   it('holds the lock through the keys and lets it go after the Enter', async () => {
@@ -152,6 +161,29 @@ describe('Spec 2320 — no key at all', () => {
     expect(await answer(on)).toMatchObject({ kind: 'leave', reason: 'no-record' });
     expect(on.keys).toEqual([]);
     expect(fs.existsSync(path.join(logDir, 'elsewhere'))).toBe(false);
+  });
+});
+
+describe('Spec 2320 — a failure that is not the record', () => {
+  it('before any key: rejects, sends nothing, and leaves the width and the lock as they were', async () => {
+    const on = await terminal({ cols: 47 });
+    on.widen = () => Promise.reject(new Error('the session process went away'));
+    await expect(answer(on)).rejects.toThrow('the session process went away');
+    expect(on.keys).toEqual([]);
+    expect(on.sizesSet).toEqual([]);
+    expect(isSubmissionInFlight(on.id)).toBe(false);
+  });
+
+  it('after the Enter: the outcome says the screen could not be read, and the width comes back', async () => {
+    const on = await terminal({ cols: 47, afterEnter: 'dialog' });
+    on.onKey = (key) => {
+      if (key !== ENTER) return;
+      clock.after(1, () => { (on.gateScreen as { peek: () => unknown }).peek = () => { throw new Error('the screen was disposed'); }; });
+    };
+    expect(await answer(on)).toMatchObject({ kind: 'attempt', outcome: 'something-else', widened: true });
+    expect(on.keys).toEqual(FOUR);
+    expect(on.sizesSet).toEqual(['168x40', '47x40']);
+    expect(record(on)).toContain('the screen could not be read after the Enter (the screen was disposed)');
   });
 });
 
@@ -292,6 +324,21 @@ describe('Spec 2320 — a narrow terminal', () => {
     expect(await answer(on)).toMatchObject({ kind: 'unreadable', widened: true });
     expect(on.keys).toEqual([]);
     expect(on.sizesSet).toEqual(['168x40', '47x40']);
+  });
+
+  it('gets no key and its width back when Tower begins stopping during the widening', async () => {
+    const on = await terminal({ cols: 47 });
+    const widen = on.widen.bind(on);
+    on.widen = (cols) => {
+      clock.after(100, () => { stopping = true; });
+      return widen(cols);
+    };
+    expect(await answer(on)).toMatchObject({ kind: 'later', widened: true });
+    expect(on.keys).toEqual([]);
+    expect(on.sizesSet).toEqual(['168x40', '47x40']);
+    expect(record(on)).toContain('No key sent: Tower is stopping');
+    await clock.sleep(0);
+    expect(isSubmissionInFlight(on.id)).toBe(false);
   });
 
   it('is left for now when its size cannot be changed', async () => {

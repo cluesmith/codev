@@ -160,7 +160,7 @@ describe('Spec 2320 — after an attempt that did not close the dialog', () => {
     expect(b.keys).toEqual([]);
     expect(logs.filter((line) => line.includes('stopped answering after a (demo)'))).toHaveLength(1);
 
-    setting = () => on(` ${LOGGED_IN_AS.toUpperCase()}`, LOGGED_IN_AS);
+    setting = () => on(LOGGED_IN_AS.toUpperCase(), LOGGED_IN_AS);
     await checks(running);
     expect(b.keys).toEqual([]);
 

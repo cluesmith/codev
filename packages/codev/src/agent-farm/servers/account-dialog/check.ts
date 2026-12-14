@@ -84,7 +84,7 @@ const realClock: AnswerClock = {
 
 /** The setting by its meaning: the choice, and the accounts as a set without letter case. */
 function settingKey(setting: ClaudeAccountDialogSetting): string {
-  const accounts = [...new Set(setting.accounts.map((account) => account.trim().toLowerCase()))].sort();
+  const accounts = [...new Set(setting.accounts.map((account) => account.toLowerCase()))].sort();
   return JSON.stringify([setting.choose, accounts]);
 }
 
@@ -222,7 +222,7 @@ export class AccountDialogCheck {
         seen.unfinished++;
         const over = seen.unfinished >= TRIES;
         const record = answer.file === null ? '' : ` Record: ${answer.file}`;
-        this.deps.log(over ? 'WARN' : 'INFO', `${where}: the time ran out before the Enter, with nothing chosen (try ${seen.unfinished} of ${TRIES}); ${over ? 'left to a person' : 'Tower goes on at the next check'}.${record}`);
+        this.deps.log(over ? 'WARN' : 'INFO', `${where}: not finished before the Enter, with nothing chosen: the time ran out, or Tower's last Down had not landed yet (try ${seen.unfinished} of ${TRIES}); ${over ? 'left to a person' : 'Tower goes on at the next check'}.${record}`);
         if (over) {
           seen.finished = true;
           this.forget(seen);

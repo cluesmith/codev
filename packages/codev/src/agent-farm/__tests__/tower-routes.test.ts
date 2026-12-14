@@ -3644,12 +3644,17 @@ describe('tower-routes', () => {
           tower: { claudeAccountDialog: { choose: "Continue, and don't ask again", accounts: ['robin@example.com'] } },
         }));
         const origHome = process.env.HOME;
+        const origProfile = process.env.USERPROFILE;
+        // `os.homedir()` reads USERPROFILE on Windows, HOME elsewhere.
         process.env.HOME = home;
+        process.env.USERPROFILE = home;
         try {
           expect(loadMachineConfig().tower?.claudeAccountDialog).toBeDefined();
           expect(await send(options, mockWrite)).toEqual(without);
         } finally {
           process.env.HOME = origHome;
+          if (origProfile === undefined) delete process.env.USERPROFILE;
+          else process.env.USERPROFILE = origProfile;
           fs.rmSync(home, { recursive: true, force: true });
         }
         expect(without.status).toBe(409);

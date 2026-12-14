@@ -85,6 +85,11 @@ describe('Spec 2320 — tower.claudeAccountDialog', () => {
     ['an account that is no text', { choose: CHOOSE, accounts: [ACCOUNT, 7] }, /\.accounts in/],
     ['an empty account', { choose: CHOOSE, accounts: [ACCOUNT, ' '] }, /\.accounts in/],
   ];
+  it('a tower section that is not an object is named, and not quoted: it may hold the accounts', () => {
+    writeMachine([{ claudeAccountDialog: { choose: CHOOSE, accounts: [ACCOUNT] } }]);
+    expect(() => loadMachineConfig()).toThrow(/^tower in .* must be an object, got a list$/);
+  });
+
   for (const [what, value, names] of malformed) {
     it(`${what}: an error that names the key and no account`, () => {
       writeMachine({ claudeAccountDialog: value });

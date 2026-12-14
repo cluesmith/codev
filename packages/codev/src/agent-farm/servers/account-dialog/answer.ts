@@ -33,7 +33,7 @@ import type { AccountChoice, AccountDialogReading } from '../first-run-screens.j
 import { lockedAccountDialog, lockedScreen } from '../recognised-screen.js';
 import { screenLines } from '../render-gate.js';
 import { holdSessionToRead, isSubmissionInFlight, watchBypasses, type BypassWatch } from '../session-submit.js';
-import { AccountDialogRecord } from './record.js';
+import { AccountDialogRecord, AccountDialogRecordError } from './record.js';
 
 /** The longest the submit lock is held, the widening included. */
 export const HOLD_MS = 5_000;
@@ -186,14 +186,15 @@ function look(terminal: DialogTerminal, accounts: readonly string[], progress: A
   const moved = (): Look => (downs > 0 && at === downs - 1 ? { go: null, answer: { kind: 'unfinished' } } : leave('mark-moved'));
   if (reading.exact) {
     if (same(reading.startedAs, reading.loggedInAs)) return leave('same-account');
-    if (!accounts.some((account) => same(account.trim(), reading.loggedInAs))) return leave('not-listed');
+    // The whole text, ignoring only letter case (R1): a listed account with spaces around it names no account.
+    if (!accounts.some((account) => same(account, reading.loggedInAs))) return leave('not-listed');
     if (progress && !(reading.startedAs === progress.startedAs && reading.loggedInAs === progress.loggedInAs)) return leave('mark-moved');
     return at === downs ? { go: 'answer', reading } : moved();
   }
   if (session.info.cols >= WIDE_COLS) return leave('not-known');
   // Too narrow to read in full, perhaps. The line that names the account may be wrapped too.
   const shown = reading.loggedInAs.toLowerCase();
-  if (shown === '' || !accounts.some((account) => account.trim().toLowerCase().startsWith(shown))) return leave('not-listed');
+  if (shown === '' || !accounts.some((account) => account.toLowerCase().startsWith(shown))) return leave('not-listed');
   // The first two choices fit any width the dialog is recognised at; the mark on a wrapped one is read wide.
   if (at === -1) return downs >= ORDER.indexOf('copy') ? { go: 'widen', reading } : leave('not-known');
   return at === downs ? { go: 'widen', reading } : moved();
@@ -276,7 +277,7 @@ async function underLock(
       for (;;) {
         found = look(terminal, accounts, progress, clock.now());
         const unread = found.go === null && found.answer.kind === 'later';
-        if (!unread || until - clock.now() < FIRST_KEY_NEEDS_MS) break;
+        if (!unread || until - clock.now() < FIRST_KEY_NEEDS_MS || deps.stopping()) break;
         await clock.sleep(LOOK_MS);
       }
       if (!widened.stands()) return { kind: 'unreadable', widened: true };
@@ -304,6 +305,8 @@ async function underLock(
     return { entered: result.entered, record, restore: widened && (() => widened!.restore()) };
   } catch (err) {
     // The record could not be opened or written before a key: nothing was sent here (`sendKeys` has its own).
+    // Anything else is no reason to name the record: it rejects, after the width and the record are seen to.
+    if (!(err instanceof AccountDialogRecordError)) throw err;
     return { kind: 'leave', reason: 'no-record', detail: message(err), widened: widened !== null };
   } finally {
     if (!entered) {
@@ -365,6 +368,12 @@ async function sendKeys(
   };
 
   for (;;) {
+    // Before every write, the first included: Tower may have begun stopping while the terminal was widened.
+    if (deps.stopping()) {
+      if (sent > sentBefore) return stopped('Tower is stopping');
+      note(record, deps, (to) => to.line('No key sent: Tower is stopping'));
+      return { kind: 'later', why: 'Tower is stopping', widened };
+    }
     // Here the reading just made, in this same step, shows the mark exactly `sent` choices down.
     const key = sent < DOWNS ? DOWN : ENTER;
     try {
@@ -419,45 +428,60 @@ async function watch(terminal: DialogTerminal, held: Extract<Held, { entered: nu
 
   let outcome: AttemptOutcome | null = null;
   let detail = '';
-  while (outcome === null) {
-    await clock.sleep(WATCH_LOOK_MS);
-    const now = clock.now();
-    const over = now - entered >= WATCH_MS || deps.stopping();
-    const shown = lockedScreen(session, agent);
-    if (session.status !== 'running') {
-      [outcome, detail] = ['something-else', 'the session ended'];
-      break;
+  // The record goes to `deps.after` for the screen 30 s after the Enter; until then it is closed here.
+  let handedOn = false;
+  try {
+    while (outcome === null) {
+      await clock.sleep(WATCH_LOOK_MS);
+      const now = clock.now();
+      const over = now - entered >= WATCH_MS || deps.stopping();
+      if (session.status !== 'running') {
+        [outcome, detail] = ['something-else', 'the session ended'];
+        break;
+      }
+      let shown: ReturnType<typeof lockedScreen>;
+      let reading: ReturnType<typeof readBox> | null;
+      try {
+        shown = lockedScreen(session, agent);
+        reading = shown === 'clear' ? readBox(session, now) : null;
+      } catch (err) {
+        // The Enter was sent: this is still the attempt's outcome, never a second try.
+        [outcome, detail] = ['something-else', `the screen could not be read after the Enter (${message(err)})`];
+        break;
+      }
+      const box = reading !== null && reading.settled && reading.box !== 'none';
+      // A dialog half redrawn is not one that has gone.
+      const gone = shown !== 'unread' && shown !== DIALOG && (box || now - session.lastDataAt >= DRAWN_QUIET_MS);
+      if (gone) putBack();
+      if (box) [outcome, detail] = ['closed', 'the dialog closed and the input box is on the screen'];
+      else if (over && shown === DIALOG) [outcome, detail] = ['still-there', 'the dialog is still on the screen'];
+      else if (over) [outcome, detail] = ['something-else', shown === 'clear' || shown === 'unread' ? 'no input box could be read' : `the screen shows ${shown}`];
     }
-    const reading = shown === 'clear' ? readBox(session, now) : null;
-    const box = reading !== null && reading.settled && reading.box !== 'none';
-    // A dialog half redrawn is not one that has gone.
-    const gone = shown !== 'unread' && shown !== DIALOG && (box || now - session.lastDataAt >= DRAWN_QUIET_MS);
-    if (gone) putBack();
-    if (box) [outcome, detail] = ['closed', 'the dialog closed and the input box is on the screen'];
-    else if (over && shown === DIALOG) [outcome, detail] = ['still-there', 'the dialog is still on the screen'];
-    else if (over) [outcome, detail] = ['something-else', shown === 'clear' || shown === 'unread' ? 'no input box could be read' : `the screen shows ${shown}`];
-  }
-  putBack();
+    putBack();
 
-  const rows = await screenRows(session);
-  note(record, deps, (to) => {
-    to.line(`Outcome, ${((clock.now() - entered) / 1000).toFixed(1)} s after the Enter: ${outcome}, ${detail}`);
-    to.screen('The screen at the outcome', rows);
-    to.line(logPosition(terminal));
-  });
-  const left = WATCH_MS - (clock.now() - entered);
-  if (left <= 0 || deps.stopping()) {
-    record.close();
-  } else {
-    deps.after(left, () => {
-      void screenRows(session).then((later) => {
-        note(record, deps, (to) => {
-          to.screen(`The screen ${WATCH_MS / 1000} s after the Enter${session.status === 'running' ? '' : ' (the session has ended)'}`, later);
-          to.line(logPosition(terminal));
-        });
-        record.close();
-      });
+    const rows = await screenRows(session);
+    note(record, deps, (to) => {
+      to.line(`Outcome, ${((clock.now() - entered) / 1000).toFixed(1)} s after the Enter: ${outcome}, ${detail}`);
+      to.screen('The screen at the outcome', rows);
+      to.line(logPosition(terminal));
     });
+    const left = WATCH_MS - (clock.now() - entered);
+    if (left > 0 && !deps.stopping()) {
+      deps.after(left, () => {
+        void screenRows(session).then((later) => {
+          note(record, deps, (to) => {
+            to.screen(`The screen ${WATCH_MS / 1000} s after the Enter${session.status === 'running' ? '' : ' (the session has ended)'}`, later);
+            to.line(logPosition(terminal));
+          });
+          record.close();
+        });
+      });
+      handedOn = true;
+    }
+  } finally {
+    // Whatever happened above, the terminal does not stay wide (which would also keep its nudges off).
+    putBack();
+    if (!handedOn) record.close();
   }
   return { kind: 'attempt', outcome, detail, byOthers: false, file: record.file, widened };
 }

@@ -15,6 +15,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isWindows } from '../../../lib/platform.js';
 
+/** The record could not be opened or written: the one failure that leaves a dialog for want of its record. */
+export class AccountDialogRecordError extends Error {}
+
+const failed = (err: unknown): AccountDialogRecordError =>
+  err instanceof AccountDialogRecordError ? err : new AccountDialogRecordError(err instanceof Error ? err.message : String(err));
+
 /** The record file of a terminal. */
 export function accountDialogRecordPath(logDir: string, terminalId: string): string {
   return path.join(logDir, `account-dialog-${terminalId}.log`);
@@ -29,6 +35,14 @@ export class AccountDialogRecord {
 
   /** Open the terminal's record for appending, readable and writable by the user only. */
   static open(logDir: string, terminalId: string, now: () => number = Date.now): AccountDialogRecord {
+    try {
+      return AccountDialogRecord.opened(logDir, terminalId, now);
+    } catch (err) {
+      throw failed(err);
+    }
+  }
+
+  private static opened(logDir: string, terminalId: string, now: () => number): AccountDialogRecord {
     const file = accountDialogRecordPath(logDir, terminalId);
     fs.mkdirSync(logDir, { recursive: true });
     // Looked at before it is opened: opening a pipe would wait for its reader, and a link could lead
@@ -66,7 +80,11 @@ export class AccountDialogRecord {
   }
 
   private write(text: string): void {
-    if (this.fd === null) throw new Error(`${this.file} is closed`);
-    fs.writeSync(this.fd, text);
+    if (this.fd === null) throw new AccountDialogRecordError(`${this.file} is closed`);
+    try {
+      fs.writeSync(this.fd, text);
+    } catch (err) {
+      throw failed(err);
+    }
   }
 }

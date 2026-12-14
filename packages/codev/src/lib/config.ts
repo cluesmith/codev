@@ -654,7 +654,8 @@ function validateTowerConfig(config: CodevConfig): void {
   const section: unknown = config.tower;
   if (section === undefined) return;
   if (!isPlainObject(section)) {
-    throw new Error(`tower in ~/.codev/config.json must be an object, got ${JSON.stringify(section)}`);
+    // Not quoted: the section may hold tower.claudeAccountDialog's accounts (Spec 2320), and this error reaches Tower's log.
+    throw new Error(`tower in ~/.codev/config.json must be an object, got ${Array.isArray(section) ? 'a list' : section === null ? 'null' : typeof section}`);
   }
   if (section.quotaCalls !== undefined && typeof section.quotaCalls !== 'boolean') {
     throw new Error(`tower.quotaCalls in ~/.codev/config.json must be true or false, got ${JSON.stringify(section.quotaCalls)}`);

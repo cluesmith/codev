@@ -150,9 +150,39 @@ phases had no consultation, which is ASPIR's default.
 - **Concern**: `claudeNamedStub` was fixed to one script → **Addressed**: it takes the script as a
   parameter.
 
-### Review Phase
+### PR Review (Round 1)
 
-Recorded here once porch runs it.
+#### Codex (REQUEST_CHANGES)
+- **Concern**: accounts in the setting were trimmed before matching, but R1 says the comparison ignores
+  only letter case → **Addressed**: no trimming, either in matching (wide or narrow) or in telling whether
+  the setting changed. A listed account with spaces around it names no account. New tests cover both
+  widths.
+- **Concern**: a stop that began during the widening could still let the first Down through, because
+  `sendKeys` checked for it only between keys → **Addressed**: it now checks before every write, the
+  first included, and the look after the widening also ends on a stop. A new test stops Tower during
+  the widening: no key is sent, the width comes back and the lock is free.
+
+#### Claude (COMMENT)
+- **Concern**: the new `tower-routes.test.ts` case set only `HOME`, and `os.homedir()` reads
+  `USERPROFILE` on Windows → **Addressed**: both are set and restored.
+- **Concern**: `watch()` had no `finally` around putting the width back. A throw there would leave the
+  terminal wide with the repaint nudge's flag set, and leak the record's file → **Addressed**: an error
+  reading the screen after the Enter is now the attempt's outcome ("something else", the screen could
+  not be read). It is never a reason to try again. The width and the record are always seen to in a
+  `finally`. Tested.
+- **Concern**: `underLock`'s catch called every error "no record" → **Addressed**: the record throws its
+  own `AccountDialogRecordError`. Anything else rejects after the width, record and lock are seen to.
+  Tested.
+- **Concern**: the "not finished" log line said "the time ran out" also when Tower's last Down had not yet
+  landed → **Addressed**: it now names both causes.
+- **Concern**: `configError` cleaned only the JSON-parse message, so `tower … must be an object, got <JSON>`
+  could quote accounts → **Addressed** at the source: that message no longer quotes the `tower` section.
+  Tested.
+- **Concern**: the shutdown comment's "about 2 seconds" was optimistic → **Addressed** by the stop check
+  above. A stop during the widening now ends the hold once `widen` returns (2 s at most).
+- **Concern**: a check waits out each answer's 30 s watch, so many dialogs at once make a long pass →
+  **N/A**: this is what the spec asks for (R4, one terminal at a time; R7, the watch). It holds no lock,
+  and the next check is skipped, not stacked.
 
 ## Lessons Learned
 
