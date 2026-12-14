@@ -66,3 +66,8 @@
   not shown. That screen and the same one in `send-integration.e2e.test.ts` now put the cursor where the text ends;
   expectations unchanged.
 - All PR checks green on the head with that test fix. Requested the `pr` gate; waiting for the human's word.
+- The owner approved (main-290), on the condition that main is merged in and every check is green first time. Main merged
+  with no conflict. On the merged tree: the hash generator changed nothing; the type check is clean; the 10 test files
+  around the change (413 tests), both end-to-end files (12) and the two browser tests at a panel pass; all 2,214 recorded
+  readings give the same held or deliverable as before the fix, with the same five labels. Waiting for the architect to
+  read the merge before `porch approve`.
