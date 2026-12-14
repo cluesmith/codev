@@ -55,3 +55,9 @@ Spec: Codex asked for changes, Claude commented. Plan: both commented. Every poi
 Where this meets the others: #2296's comparison reads through the same parse cache, so it feeds the log by that
 alone, and neither has a table the other needs. Only the migration's number can clash: whichever merges second
 takes the next one.
+
+## Implement, phase by phase through porch (14 December)
+
+**log_store** is through: build and the whole unit suite pass on a head that already holds the code of phases 1 to
+5. The code of all five was read again against the plan, with no gap found. Suite runs take turns between builders
+now, so each phase's check waits for its turn.
