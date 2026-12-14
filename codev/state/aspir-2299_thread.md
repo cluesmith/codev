@@ -107,3 +107,6 @@
   stop together took 1.50 to 1.58 s in five runs of five, the sign-in 25 to 395 ms of it. Fixed here, in the test only: it times from the
   reconnect, and no limit is longer. With a fault planted in the stop it still fails, unless the machine is so busy that the new
   connection's close takes as long as the old one's.
+- **Its second run failed on `bugfix-1871-cloud-identity.test.ts`** ("invalid_api_key after a successful connect…", #2313), which waits
+  for the system to report a file change. At the architect's word the fix from #2294's branch (`c7b6a8d12`, that test file only) is
+  cherry-picked here; it leaves this diff when #2294 merges.
