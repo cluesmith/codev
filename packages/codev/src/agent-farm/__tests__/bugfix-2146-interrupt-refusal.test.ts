@@ -36,7 +36,7 @@ vi.mock('../commands/send.js', async (importOriginal) => ({
 const logged: string[] = [];
 vi.mock('../utils/logger.js', () => ({
   logger: {
-    info: vi.fn((m: string) => logged.push(m)), warn: vi.fn(), error: vi.fn(), debug: vi.fn(),
+    info: vi.fn((m: string) => logged.push(m)), warn: vi.fn((m: string) => logged.push(m)), error: vi.fn(), debug: vi.fn(),
     success: vi.fn((m: string) => logged.push(m)), header: vi.fn(), kv: vi.fn(), blank: vi.fn(), row: vi.fn(),
   },
   fatal: vi.fn((msg: string) => { throw new Error(`FATAL: ${msg}`); }),
@@ -69,5 +69,23 @@ describe('Issue #2146 — afx interrupt at a dialog', () => {
     await interrupt({ builder: 'spir-7', force: true });
     expect((requests[0].options as Record<string, unknown>).force).toBe(true);
     expect(logged).toContain('Interrupt (ESC) sent to builder-spir-7');
+  });
+
+  // Issue #2290: whether the Enter followed is Tower's answer, never assumed. An older Tower says nothing
+  // and always wrote it.
+  it.each([
+    ['sent', { enterSent: true }, 'Enter followed the ESC'],
+    ['an older Tower', {}, 'Enter followed the ESC'],
+    ['not sent', { enterSent: false }, 'No Enter followed the ESC: after it, Tower saw no input box on builder-spir-7\'s screen'],
+  ])('says what became of the Enter: %s', async (_what, field, words) => {
+    answer = { status: 200, body: { ok: true, resolvedTo: 'builder-spir-7', ...field } };
+    await interrupt({ builder: 'spir-7' });
+    expect(logged.filter(line => line.includes('Enter followed'))).toEqual([expect.stringContaining(words)]);
+  });
+
+  it('says nothing of an Enter with --no-enter', async () => {
+    answer = { status: 200, body: { ok: true, resolvedTo: 'builder-spir-7' } };
+    await interrupt({ builder: 'spir-7', noEnter: true });
+    expect(logged.filter(line => line.includes('Enter'))).toEqual([]);
   });
 });

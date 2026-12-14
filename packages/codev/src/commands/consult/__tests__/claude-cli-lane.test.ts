@@ -971,7 +971,7 @@ describe('SIGTERM while the review runs (scenario 23a)', () => {
       expect(fs.existsSync(outputPath)).toBe(false);
       expect(fs.existsSync(review.systemPrompt!.path)).toBe(false);
       expect(consultStderr).toContain('[CLAUDE] SIGTERM received: stopping the review');
-      fs.rmSync(flagValue(review.argv, '--add-dir'), { recursive: true, force: true });
+      expect(fs.existsSync(flagValue(review.argv, '--add-dir'))).toBe(false);
     } finally {
       consult.kill('SIGKILL');
     }

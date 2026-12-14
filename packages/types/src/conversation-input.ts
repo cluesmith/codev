@@ -238,18 +238,24 @@ export function cleanLine(text: string): CleanedLine | null {
  * Claude Code's commands that, typed bare, open a menu or a full-screen screen in the terminal (Spec
  * 2136 R10.2): the box does not send one and offers Open terminal instead; the same command with
  * arguments (`/model haiku`) is sent. Part of the contract for the Claude Code version it was checked
- * against (R11.1): the release contract check reads this list.
+ * against (R11.1): the release contract check reads this list, and opens the ones that are safe to.
+ *
+ * Derived on 2.1.346 (Issue #2290), never from memory: opened on a real Claude Code, or said by its command
+ * reference (code.claude.com/docs/en/commands) to open one. It goes stale as Claude Code adds commands. One
+ * it does not name is sent and its panel opens; Tower then reads a panel, not a box (`composer.ts`), and
+ * every line and key is refused with Open terminal until a person closes it there.
  */
 export const CLAUDE_MENU_COMMANDS: readonly string[] = [
-  '/model',
-  '/config',
-  '/resume',
-  '/permissions',
-  '/mcp',
-  '/agents',
-  '/hooks',
-  '/login',
-  '/logout',
+  // Opened on 2.1.346: each drew a panel (`/diff`, a card above the box).
+  '/config', '/resume', '/permissions', '/mcp', '/hooks', '/help', '/theme', '/memory', '/export', '/tasks', '/workflows', '/rewind', '/diff',
+  // Tabs of `/config`'s panel.
+  '/status', '/usage', '/stats',
+  // The command reference's word: they open a menu, a picker, a dialog or a list.
+  '/model', '/plugin', '/skills', '/advisor', '/autocompact', '/teleport', '/access', '/import', '/rate-limit-options', '/feedback', '/bug',
+  // Other names for the above.
+  '/settings', '/continue', '/allowed-tools', '/bashes', '/checkpoint', '/undo', '/cost', '/tp', '/share',
+  // The sign-in; and `/agents`, whose menu versions up to 2.1.197 open (2.1.346 prints a line instead).
+  '/login', '/logout', '/agents',
 ];
 
 /**

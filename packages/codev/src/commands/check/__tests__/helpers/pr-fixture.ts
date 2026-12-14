@@ -11,7 +11,7 @@ import type { Fixture } from './git-fixture.js';
 
 /** The `--json` field list the shipped github `pr-view` script asks `gh` for. */
 export const PR_VIEW_FIELDS =
-  'title,body,state,url,author,baseRefName,headRefName,additions,deletions,headRefOid,isDraft,mergeable,mergeStateStatus,mergeCommit,mergedAt,reviewDecision';
+  'title,body,state,url,author,baseRefName,headRefName,additions,deletions,changedFiles,headRefOid,isDraft,mergeable,mergeStateStatus,mergeCommit,mergedAt,reviewDecision';
 
 export const PR_NUMBER = 7;
 export const PR_BRANCH = 'builder/spir-7';

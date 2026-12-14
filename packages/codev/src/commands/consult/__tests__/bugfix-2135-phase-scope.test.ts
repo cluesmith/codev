@@ -77,7 +77,7 @@ afterAll(() => {
 });
 
 /** The impl review prompt for `planPhase`, at commit `sha` (a detached checkout). */
-function promptAt(sha: string, planPhase?: string): string {
+async function promptAt(sha: string, planPhase?: string): Promise<string> {
   git('checkout', '-q', '--detach', sha);
   return resolveBuilderQuery(root, 'impl', { projectId: '42', planPhase } as Parameters<typeof resolveBuilderQuery>[2]);
 }
@@ -90,42 +90,42 @@ function fileList(prompt: string): string[] {
 const short = (sha: string) => git('rev-parse', '--short', sha);
 
 describe('consult: a phase review lists that phase\'s files (#2135)', () => {
-  it('the first phase starts at the branch\'s base', () => {
-    const prompt = promptAt(at.w1, 'p1');
+  it('the first phase starts at the branch\'s base', async () => {
+    const prompt = await promptAt(at.w1, 'p1');
     expect(fileList(prompt)).toEqual([STATUS, 'one.ts']);
     expect(prompt).toContain(`These are plan phase "p1"'s files: changed since the branch's base ${short(at.base)} (it is the first phase).`);
   });
 
-  it('a later phase starts where porch recorded the previous phase done, and counts what earlier phases changed', () => {
-    const second = promptAt(at.w2, 'p2');
+  it('a later phase starts where porch recorded the previous phase done, and counts what earlier phases changed', async () => {
+    const second = await promptAt(at.w2, 'p2');
     expect(fileList(second)).toEqual(['two.ts']);
     expect(second).toContain(`These are plan phase "p2"'s files: changed since ${short(at.t1)}, where porch recorded plan phase "p1" done.`);
     expect(second).toContain(`Earlier phases changed 2 files, not listed; \`git diff --stat ${short(at.base)} ${short(at.t1)}\` lists them.`);
     expect(second).toContain('The files above are the canonical scope of this phase\'s review.');
 
-    const third = promptAt(at.w3, 'p3');
+    const third = await promptAt(at.w3, 'p3');
     expect(fileList(third)).toEqual(['three.ts']);
     expect(third).toContain(`changed since ${short(at.t2)}, where porch recorded plan phase "p2" done.`);
     expect(third).toContain('Earlier phases changed 3 files, not listed;');
   });
 
-  it('a stale local default branch changes nothing: the base is the remote-tracking branch\'s', () => {
-    expect(fileList(promptAt(at.w1, 'p1'))).not.toContain('upstream.txt');
+  it('a stale local default branch changes nothing: the base is the remote-tracking branch\'s', async () => {
+    expect(fileList(await promptAt(at.w1, 'p1'))).not.toContain('upstream.txt');
     // The whole-branch review (no plan phase) too.
-    const whole = promptAt(at.w3);
+    const whole = await promptAt(at.w3);
     expect(fileList(whole)).toEqual([STATUS, 'one.ts', 'three.ts', 'two.ts']);
     expect(whole).not.toContain('These are plan phase');
   });
 
-  it('with no record of the previous phase done, lists the whole branch and says why', () => {
+  it('with no record of the previous phase done, lists the whole branch and says why', async () => {
     // At w1, porch has not yet recorded p1 done, so p2's start is not known.
-    const prompt = promptAt(at.w1, 'p2');
+    const prompt = await promptAt(at.w1, 'p2');
     expect(fileList(prompt)).toEqual([STATUS, 'one.ts']);
     expect(prompt).toContain(
       `This is the whole branch's file list, since its base ${short(at.base)}: where plan phase "p2" starts is not known `
         + '(porch\'s record does not show plan phase "p1" (the one before "p2") done on this branch).',
     );
-    const unknown = promptAt(at.w3, 'p9');
+    const unknown = await promptAt(at.w3, 'p9');
     expect(unknown).toContain('(porch\'s record has no plan phase "p9")');
   });
 });

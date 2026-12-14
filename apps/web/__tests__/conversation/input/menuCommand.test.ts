@@ -4,8 +4,14 @@ import { describe, expect, it } from 'vitest';
 import { CLAUDE_MENU_COMMANDS, menuCommand } from '@cluesmith/codev-types';
 
 describe('menuCommand (R10.2)', () => {
-  it('holds the commands the spec lists for Claude Code', () => {
-    expect([...CLAUDE_MENU_COMMANDS]).toEqual(['/model', '/config', '/resume', '/permissions', '/mcp', '/agents', '/hooks', '/login', '/logout']);
+  it('holds the commands the spec lists for Claude Code, and no name twice', () => {
+    expect(CLAUDE_MENU_COMMANDS).toEqual(expect.arrayContaining(['/model', '/config', '/resume', '/permissions', '/mcp', '/agents', '/hooks', '/login', '/logout']));
+    expect(new Set(CLAUDE_MENU_COMMANDS).size).toBe(CLAUDE_MENU_COMMANDS.length);
+  });
+
+  it('holds the panels seen on 2.1.346, and a panel\'s other name (Issue #2290)', () => {
+    for (const command of ['/help', '/theme', '/memory', '/export', '/tasks', '/workflows', '/rewind', '/diff']) expect(menuCommand(command)).toBe(command);
+    for (const alias of ['/settings', '/continue', '/allowed-tools', '/undo']) expect(menuCommand(alias)).toBe(alias);
   });
 
   it('a bare menu command is held, whatever white space or case is around it', () => {
@@ -18,7 +24,7 @@ describe('menuCommand (R10.2)', () => {
     expect(menuCommand('/model haiku')).toBeNull();
     expect(menuCommand('/resume 1234')).toBeNull();
     expect(menuCommand('/models')).toBeNull();
-    expect(menuCommand('/clear')).toBeNull();
+    for (const prints of ['/clear', '/compact', '/context', '/copy', '/effort', '/init']) expect(menuCommand(prints)).toBeNull();
     expect(menuCommand('model')).toBeNull();
     expect(menuCommand('use /model to switch')).toBeNull();
   });

@@ -189,6 +189,12 @@ export interface PrViewResult {
   headRefName: string;
   additions: number;
   deletions: number;
+  /**
+   * How many files the PR changes: GitHub `changedFiles`, Gitea `changed_files`. Optional. When
+   * `pr-diff` prints nothing, `consult` takes the PR as empty only if this is 0, and otherwise
+   * stops the review.
+   */
+  changedFiles?: number;
   /*
    * The fields below are optional and additive (Spec 1951, consumed by `codev check`).
    * A preset that cannot supply one omits it; the consumer then reports the dependent
@@ -333,7 +339,10 @@ export interface PrCreateResult {
   url: string;
 }
 
-/** Output of the `pr-diff` concept command: raw diff text, not JSON. */
+/**
+ * Output of the `pr-diff` concept command: raw diff text, not JSON. `consult` reads the changed
+ * files from its file headers (`diff --git`, `---`, `+++`).
+ */
 // Returns diff text on stdout. Use `raw: true` option.
 
 /** Output of the `pr-merge` concept command: exit code only, no JSON. */
