@@ -19,6 +19,7 @@ import { spawn as cpSpawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { socketTempRoot } from '../../agent-farm/__tests__/helpers/socket-temp-root.js';
 import { descendantsOf, isRunning, killProcessAndGroup, stopShellperTree } from './shellper-tree-teardown.js';
 
 // POSIX-only assertions: the shellper hosts a /bin/sh child on a Unix-domain
@@ -43,7 +44,7 @@ describe.skipIf(process.platform === 'win32')('Bugfix #324: shellper survives pa
   });
 
   it('shellper spawned with file stderr survives parent exit', async () => {
-    tmpDir = mkdtempSync('/tmp/codev-shellper-survive-');
+    tmpDir = mkdtempSync(path.join(socketTempRoot(), 'codev-sock-surv-'));
     const socketPath = path.join(tmpDir, 'shellper-test.sock');
     const stderrLogPath = path.join(tmpDir, 'shellper-test.log');
 
@@ -150,7 +151,7 @@ describe.skipIf(process.platform === 'win32')('Bugfix #324: shellper survives pa
     // then close our end of the pipe. The shellper should NOT crash thanks
     // to the error handlers.
 
-    tmpDir = mkdtempSync('/tmp/codev-shellper-epipe-');
+    tmpDir = mkdtempSync(path.join(socketTempRoot(), 'codev-sock-epipe-'));
     const socketPath = path.join(tmpDir, 'shellper-epipe.sock');
 
     const shellperScript = path.resolve(
@@ -254,7 +255,7 @@ describe.skipIf(process.platform === 'win32')('Bugfix #324: shellper survives pa
   }, 20000);
 
   it('teardown ends the PTY child, which is outside the shellper process group (#2174)', async () => {
-    tmpDir = mkdtempSync('/tmp/codev-shellper-teardown-');
+    tmpDir = mkdtempSync(path.join(socketTempRoot(), 'codev-sock-tear-'));
     const socketPath = path.join(tmpDir, 'shellper-teardown.sock');
     const readyPath = path.join(tmpDir, 'pty-child-ready');
     const stderrLogPath = path.join(tmpDir, 'shellper-teardown.log');
