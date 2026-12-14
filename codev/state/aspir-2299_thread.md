@@ -129,3 +129,6 @@
   and a card the owner is typing a reply in comes back open, with the words and the cursor, when an answer brings its request back.
 - **A tracked request whose reply `main` never got stays in Tracking.** #2306 made a dismissed request wait on the owner; a tracked one comes back only with an
   answer, as the spec has it, and its thread says `main` did not get the reply.
+- **PR #2324 opened, and both PR reviews are in.** Codex found nothing in the code and asked for the two requested workflow runs to pass first. Claude approved.
+  One of Claude's small points was a real fault, fixed with a test: `afx attention tracked` sorted by a time that is only to the minute, so two requests
+  started in the same minute could print in the wrong order.

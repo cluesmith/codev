@@ -267,6 +267,9 @@ export async function attentionTrack({ id }: { id: string }): Promise<void> {
   logger.success(`Tracked ${id}: it is in the owner's Tracking list until an architect answers it again, and the Machine Manager follows it.`);
 }
 
+/** When a request's first words were recorded, to sort by: the exact instant Tower sends, since `time` is only to the minute. */
+const startedAt = (first: Asked): string => first.instant ?? first.time;
+
 /**
  * Every tracked request not yet ended, as `afx attention tracked` prints them (Spec 2299): under each
  * running workspace's address name (its path where it has none), oldest first by when it was started,
@@ -280,7 +283,7 @@ export function renderTracked(report: MachineDecisionsReport, workspaces: readon
     const aside = new Set(requests.tracked);
     const tracked = [...requests.open, ...requests.tracked]
       .flatMap((request) => (request.trackedAt === undefined ? [] : [{ request, trackedAt: request.trackedAt, started: ownersWords(request).first }]))
-      .sort((a, b) => (a.started.time < b.started.time ? -1 : a.started.time > b.started.time ? 1 : 0));
+      .sort((a, b) => (startedAt(a.started) < startedAt(b.started) ? -1 : startedAt(a.started) > startedAt(b.started) ? 1 : 0));
     if (tracked.length === 0) continue;
     lines.push(workspaces.find((workspace) => isSameWorkspace(workspace.path, workspacePath))?.addressName ?? workspacePath, '');
     for (const { request, trackedAt, started } of tracked) {

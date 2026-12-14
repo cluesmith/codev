@@ -416,6 +416,14 @@ describe('a request (Spec 2269)', () => {
       ]);
     });
 
+    it('puts two started in the same minute in the order they were started', async () => {
+      const startedAt = (id: string, instant: string): DecisionRequest =>
+        ({ id, qa: [{ ...asked(1, 'Tidy the docs.', true, '2026-12-11 09:00 UTC'), instant }, reply(1, 'Started.')], waitingOn: 'owner', trackedAt: at });
+      read(workspace('/w/one', [startedAt('request.00000002', '2026-12-11T09:00:40.000Z')], [startedAt('request.00000001', '2026-12-11T09:00:05.000Z')]));
+      await attentionTracked();
+      expect(printed.filter((line) => line.startsWith('request.')).map((line) => line.slice(0, 16))).toEqual(['request.00000001', 'request.00000002']);
+    });
+
     it('says when there are none, and that stopped workspaces are not read', async () => {
       read(workspace('/w/one', [request('request.00000002', '2026-12-10 09:00 UTC', 'Not tracked.')], []));
       await attentionTracked();

@@ -131,7 +131,24 @@ ASPIR.
 
 ### PR Phase (Round 1)
 
-Not run yet when this was written: the PR is opened first.
+#### Codex (REQUEST_CHANGES)
+Nothing in the code. Both points are about the workflows run on request.
+- **Concern**: the dashboard and Windows runs had not finished → **Addressed**: the `pr` gate is asked for only
+  once both have passed, and the PR names the runs.
+- **Concern**: the checklist line for `dashboard-e2e.yml` was not ticked → **Addressed**: it is ticked once the
+  run has passed, not when it is started.
+
+#### Claude (APPROVE)
+- **Concern**: `afx attention tracked` sorts by a time that is only to the minute → **Addressed**: the spec says
+  oldest first, and a request back on the open list was printed before one started earlier in the same minute.
+  It sorts by the exact instant Tower sends with each entry, and a test holds it.
+- **Concern**: a workspace whose `requests` were null would be reported as an older Tower → **Rebutted**: the type
+  has no null. `requests` is absent only from another Tower's read or an older Tower's, and the command reads
+  this machine's Tower, which fills it for every workspace.
+- **Concern**: a Track line is not checked against the 48 KB message limit → **Rebutted**: its title is cut at 120
+  characters, its id has a fixed form, and the rest is a workspace's name or path, which the system limits to a
+  few KB.
+- **Concern**: the workflow runs → as for Codex.
 
 ## Lessons Learned
 
