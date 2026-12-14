@@ -1,7 +1,7 @@
 id: bugfix-2286
 title: stuck-delivery-notice-the-acco
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-14T09:52:16.286Z'
-updated_at: '2026-12-14T13:00:00.091Z'
+updated_at: '2026-12-14T13:00:09.973Z'
 pr_history:
   - phase: pr
     pr_number: 2287
