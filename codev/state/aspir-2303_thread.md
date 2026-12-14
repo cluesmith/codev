@@ -61,3 +61,12 @@ takes the next one.
 **log_store** is through: build and the whole unit suite pass on a head that already holds the code of phases 1 to
 5. The code of all five was read again against the plan, with no gap found. Suite runs take turns between builders
 now, so each phase's check waits for its turn.
+
+**capture** is through on its third check. The first two checks lost 8 tests and then 1 to the 5 and 10 second
+limits, with several builders' suites running at once: a different set each time, none in a file this branch
+changes, and all passing when run alone. The third ran with `CODEV_TEST_LOADED_MACHINE=1`, which gives a run on a
+busy machine the limits Windows already has. That commit belongs to PR 2297 (bugfix 2277) and is cherry-picked
+here on the architect's word; it leaves this diff when that PR merges. GitHub's runs keep the short limits.
+
+While waiting, the tests of phases 3 to 5 were read against the plan's lists and the spec's scenarios: nothing is
+missing.
