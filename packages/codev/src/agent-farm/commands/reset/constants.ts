@@ -72,7 +72,9 @@ export const DEFAULT_QUIESCE_POST_ESCALATION_TIMEOUT_MS = 30_000;
  * The challenge file the two-step self-refresh handshake writes (Spec 1470).
  *
  * `afx self-refresh --begin` mints a nonce and records it here; the execute step
- * verifies the builder's save against THAT nonce and then deletes the file.
+ * verifies the builder's save against THAT nonce, then marks the file consumed
+ * before it clears and leaves it in place. Porch reads a consumed challenge for
+ * its owed boundary as the receipt that the refresh was done (#1758).
  *
  * The handshake exists because the nonce cannot be minted by the executing
  * command. `verifyReceipt` requires the nonce to already be INSIDE

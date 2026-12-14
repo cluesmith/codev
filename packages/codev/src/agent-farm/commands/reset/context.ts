@@ -130,6 +130,24 @@ export class ContextResolutionError extends Error {
   }
 }
 
+/**
+ * The builder's harness cannot clear its context in-session.
+ *
+ * A distinct class so `afx self-refresh` can tell this refusal from the others:
+ * it is the one no retry can fix, so its message names the way out of a refresh
+ * porch keeps serving (#1758). Still a {@link ContextResolutionError}, so every
+ * existing catch of that class is unchanged.
+ */
+export class HarnessCannotResetError extends ContextResolutionError {
+  constructor(
+    message: string,
+    readonly harnessName: string,
+  ) {
+    super(message);
+    this.name = 'HarnessCannotResetError';
+  }
+}
+
 // ============================================================================
 // porch status.yaml
 // ============================================================================
@@ -697,10 +715,11 @@ export function resolveBuilderContext(options: ResolveContextOptions): ResolvedB
     );
   }
   if (!harness.supportsContextReset) {
-    throw new ContextResolutionError(
+    throw new HarnessCannotResetError(
       `Harness '${harnessName}' has no in-session context reset, so 'afx refresh' cannot clear this ` +
         `builder's context. Only the claude harness supports it today. ` +
         `To give this builder a fresh window, stop it and respawn without --resume.`,
+      harnessName,
     );
   }
 

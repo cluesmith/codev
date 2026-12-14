@@ -90,16 +90,28 @@ untouched. One does not. Read which you got.
 | challenge missing / already consumed / for a different boundary | Run the begin step again |
 | invalid parameters | A flag is out of range — nothing was read or written |
 | challenge could not be marked consumed | Nothing was cleared, but a re-entry **is** already queued and will arrive; ignore it. Retrying queues a second one |
+| harness has no in-session clear | This harness cannot refresh itself at all; the refusal prints the `porch skip-refresh` to run, its reason already written |
 
-For any of these: **report it and carry on.**
+For any of these: **fix what it names and run the two commands again.** The boundary stays
+owed until a refresh completes: `porch next` serves the refresh task again rather than your
+next build task.
+
+### When the refresh cannot be done: skip it, on the record
+
+`porch skip-refresh` is for two cases only:
+
+- **a refresh that cannot be done**: your harness has no in-session clear, or a refusal you
+  cannot fix;
+- **a refresh the architect told you to pass over.**
+
+It is not the way past a refresh you could run. Use the command porch's refresh task gives
+(it carries your project id), with a reason that says which case this is. The reason is free
+text and is shown in `porch status` beside the boundary, marked skipped, never done. Then
+tell the architect and carry on:
 
 ```bash
-afx send architect "Context refresh refused at <boundary>: <the reason it printed>"
+afx send architect "Context refresh skipped at <boundary>: <the reason>"
 ```
-
-Then run `porch next` for your normal tasks. **The refresh never blocks your work** — the
-boundary is recorded as consumed either way, so a failed refresh costs you some context and
-nothing else.
 
 ### `clear-failed` — you cannot assume anything
 
@@ -110,6 +122,8 @@ an error, so from inside this turn it is genuinely unknown whether your context 
 - A re-entry message **is** already queued and will arrive shortly. If your context was
   cleared, that message is your re-orientation. If it was not, the message is harmless and
   can be ignored.
+- Porch reads this boundary as done: the challenge was marked consumed before the clear was
+  sent, so it does not serve the refresh again and cannot clear you a second time.
 - Do not start new work in this state.
 - Tell the architect explicitly that the outcome is ambiguous:
 
@@ -124,15 +138,23 @@ carries your identity, protocol, project, worktree and branch, and points at
 `.builder-reorient.md` — the full spawn-quality frame, on disk.
 
 It will tell you to run `porch next`. Do that; porch's state is untouched by the clear and
-its next task emission *is* your re-orientation.
+its next task emission *is* your re-orientation. Porch finds the receipt this refresh left
+(the consumed challenge, kept on disk), records the boundary done, and hands you your next
+task.
+
+If porch serves the refresh task again saying it cannot read the receipt (removed by hand,
+or an `afx` older than porch that deletes it), **do not refresh a second time**. Your
+context was cleared, so the refresh happened; run the skip command that task gives, with the
+reason it has written.
 
 **If the re-entry never arrives**, nothing is lost. `.builder-reorient.md` is on disk and
 the architect can send you back with one message. Say so if you notice.
 
 ## What this does not do
 
-- It does not write `status.yaml`. Only porch does, and the boundary is already recorded
-  there before you are asked to refresh.
+- It does not write `status.yaml`. Only porch does: it records the boundary as offered
+  before you are asked, and as done when it reads the receipt this refresh leaves. Do not
+  delete `.builder-refresh-challenge`; it is that receipt.
 - It does not decide *whether* to refresh. Porch decided that.
-- It does not retry. A boundary is refreshed at most once, so a refusal means this boundary
-  simply does not get a refresh.
+- It does not decide when to ask again. Porch serves an owed boundary on every `porch next`
+  until it is done or skipped, and never offers a done or skipped boundary again.

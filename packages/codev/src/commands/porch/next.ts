@@ -41,13 +41,14 @@ import { requestGate } from './gate-request.js';
 import { loadCheckOverrides, resolveMaxIterations, resolveVerifyLanes } from './config.js';
 import { getResolver, type ArtifactResolver } from './artifacts.js';
 import {
-  acknowledgeRefreshes,
   buildRefreshTask,
+  checkRefreshReceipt,
   declaresEnter,
   declaresPlanPhaseAdvance,
   enterBoundary,
+  owedRefresh,
   planPhaseBoundary,
-  recordRefresh,
+  recordOffer,
   shouldRefresh,
 } from './context-refresh.js';
 
@@ -201,9 +202,11 @@ function buildReviewContext(
  * Fold a context-refresh boundary into a pending transition (Spec 1470).
  *
  * Called by every transition site AFTER the phase fields are mutated but BEFORE
- * `writeStateAndCommit`, so the boundary record and the transition land in one
- * write. That atomicity is the whole at-most-once mechanism: there is no moment
- * at which the state says "transitioned" but not "refreshed here".
+ * `writeStateAndCommit`, so the offer and the transition land in one write. That
+ * atomicity is what keeps a boundary from being offered twice: there is no
+ * moment at which the state says "transitioned" but not "offered here". What
+ * the offer is NOT is the outcome (#1758): the boundary is owed until it is done
+ * or skipped, and {@link owedRefreshResponse} serves it again until then.
  *
  * Returns the response to hand back when a refresh fires, or `null` to continue
  * the normal path. A firing boundary returns INSTEAD of recursing into `next()`,
@@ -220,14 +223,66 @@ function refreshResponse(
   declared: boolean,
 ): PorchNextResponse | null {
   if (!shouldRefresh(state, declared, boundary)) return null;
-  recordRefresh(state, boundary, new Date().toISOString());
+  recordOffer(state, boundary, new Date().toISOString());
   return {
     status: 'tasks',
     phase: state.phase,
     iteration: state.iteration,
     plan_phase: state.current_plan_phase || undefined,
-    tasks: [buildRefreshTask(boundary)],
+    tasks: [buildRefreshTask(boundary, state.id)],
   };
+}
+
+/**
+ * An offered boundary stays owed until it is done or skipped (#1758).
+ *
+ * Returns the refresh task, served again with what porch could not see, while
+ * the boundary is owed. When the receipt `afx self-refresh` leaves as it clears
+ * shows the refresh done, records `acknowledged_at` and returns `null` so the
+ * normal path runs: the re-oriented builder's first `porch next` gets its work.
+ *
+ * Runs before every transition, so nothing advances behind an owed refresh and
+ * no second boundary can be offered while one is owed.
+ */
+async function owedRefreshResponse(
+  state: ProjectState,
+  statusPath: string,
+): Promise<PorchNextResponse | null> {
+  const owed = owedRefresh(state);
+  if (!owed) return null;
+
+  // The receipt is at the root of the worktree that owns status.yaml, which is
+  // where `afx self-refresh` ran.
+  const receipt = checkRefreshReceipt(getArtifactRoot(statusPath), owed);
+  if (!receipt.done) {
+    return {
+      status: 'tasks',
+      phase: state.phase,
+      iteration: state.iteration,
+      plan_phase: state.current_plan_phase || undefined,
+      tasks: [buildRefreshTask(owed.boundary, state.id, receipt.why)],
+    };
+  }
+
+  owed.acknowledged_at = new Date().toISOString();
+  try {
+    await writeStateAndCommit(
+      statusPath,
+      state,
+      `chore(porch): ${state.id} context refresh done at ${owed.boundary}`,
+    );
+  } catch (err) {
+    // Not fatal, and the only write in `next()` treated so. The refresh DID
+    // happen (the receipt says so), so the builder gets its work now; failing
+    // here would hold a refreshed builder back because a push failed. The
+    // receipt stays on disk, so the next `porch next` records it again.
+    console.error(
+      `porch: the context refresh at ${owed.boundary} is done, but its record could not be ` +
+        `committed (${err instanceof Error ? err.message : String(err)}). ` +
+        'The next porch next records it again.',
+    );
+  }
+  return null;
 }
 
 export async function next(workspaceRoot: string, projectId: string): Promise<PorchNextResponse> {
@@ -252,6 +307,11 @@ export async function next(workspaceRoot: string, projectId: string): Promise<Po
   if (isTerminalPhase(state.phase) || !phaseConfig) {
     return buildMergeTask(workspaceRoot, getArtifactRoot(statusPath), state, protocol);
   }
+
+  // An owed context refresh comes before anything else, the next build task and
+  // every transition included (#1758).
+  const owedRefreshTask = await owedRefreshResponse(state, statusPath);
+  if (owedRefreshTask) return owedRefreshTask;
 
   // Check for pre-approved artifacts (skip build+verify)
   if (isBuildVerify(protocol, state.phase) && !state.build_complete && state.iteration === 1) {
@@ -378,36 +438,6 @@ export async function next(workspaceRoot: string, projectId: string): Promise<Po
   }
 
   // Handle build_verify / per_plan_phase phases
-  // Reaching here means the builder came back and asked for work — which is the
-  // only evidence porch has that a refresh completed. Record it once per
-  // boundary, so a boundary that is recorded but never acknowledged means
-  // nobody returned. This is the ONLY write on the normal path, and it happens
-  // at most once per refresh rather than once per call.
-  if (acknowledgeRefreshes(state, new Date().toISOString())) {
-    try {
-      await writeStateAndCommit(
-        statusPath,
-        state,
-        `chore(porch): ${state.id} acknowledge context refresh`,
-      );
-    } catch {
-      // Swallowed DELIBERATELY, and this is the only place in `next()` where
-      // that is right.
-      //
-      // `writeStateAndCommit` commits and pushes, and throws on failure. This
-      // acknowledgment is the ONLY write on the normal task-emission path, so
-      // without this catch a network blip during a push would make `porch next`
-      // fail outright — and a builder would be unable to get its next task
-      // because a VISIBILITY record could not be filed. Bookkeeping must never
-      // gate the work it is bookkeeping for.
-      //
-      // Losing it is cheap and self-healing: the boundary stays unacknowledged,
-      // the next `porch next` tries again, and the only cost of a persistent
-      // failure is a stall warning for a builder that is in fact fine — which is
-      // the safe direction for this particular signal.
-    }
-  }
-
   if (isBuildVerify(protocol, state.phase)) {
     return await handleBuildVerify(workspaceRoot, projectId, state, protocol, phaseConfig, statusPath, resolver);
   }

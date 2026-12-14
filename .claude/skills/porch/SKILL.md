@@ -25,6 +25,8 @@ porch repair [--apply]         List records stranded by the old merge order and 
 porch rollback <id> <phase>    Rewind to an earlier phase
 porch skip-phase <id> <plan-phase> --reason "..." --a-human-explicitly-approved-this
                                Drop one unbuilt plan phase from an approved plan
+porch skip-refresh [id] --reason "..."
+                               Record the owed context refresh as skipped (one that cannot be done, or the architect said to pass over)
 porch init <protocol> <id> <name>   Initialize a new project
 ```
 
@@ -84,6 +86,10 @@ porch skip-phase 42 phase_3 --reason "dropped by owner: superseded by #57" --a-h
 **Who runs `porch skip-phase`:** the builder, in its own worktree, after the architect relays the human's decision — as with `porch approve`. Porch commits and pushes `status.yaml` in whichever checkout it runs from, so run from the main workspace root it can land on `main`.
 
 The phase is marked `skipped` with the reason (keep it to one short line) and drops out of the plan; `porch status` keeps listing it, with the reason, after implement. Skipping the last unsettled phase advances to review. Completed phases cannot be skipped — use `porch rollback <id> implement` to redo implementation. If the skip crosses a context-refresh boundary, porch says so: run `/builder-refresh`, then `porch next`.
+
+## Context refreshes
+
+At a boundary its protocol declares (SPIR and ASPIR: entering plan, implement and review, and each advance between plan phases), `porch next` hands a **context-refresh task** instead of the next build task. The boundary is then **owed**: every `porch next` serves that task again until it is **done** or **skipped**. Done is recorded when porch finds the receipt `afx self-refresh` leaves as it clears (`.builder-refresh-challenge`, marked consumed). Skipped is recorded by `porch skip-refresh`, which is only for a refresh that cannot be done (a harness with no in-session clear, a refusal that cannot be fixed) or one the architect said to pass over. Its reason is free text and is shown in `porch status`. A boundary that is done or skipped is never offered again. `porch status` lists each boundary as done (✓), skipped (⊘, with the reason), owed (…, or ! once it has been owed for 10 minutes), or, for records from before porch kept outcomes, "offered, outcome not recorded".
 
 ## Checking pending gates
 
