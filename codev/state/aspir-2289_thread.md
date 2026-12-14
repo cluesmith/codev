@@ -108,3 +108,10 @@
   runs them on the branch before the `pr` gate.
 - Beyond the plan's words: the page stops waiting after 40 s (Tower's own 30 s and 10 more) and says
   "Tower did not answer."
+- Phase 4's checks passed on the first run (build 46 s, tests 745 s), with the longer test limits for a
+  busy machine: one commit of PR 2297's is cherry-picked here for that, and leaves this branch's diff when
+  2297 merges. GitHub's runs keep the usual limits.
+- Page sizes, before this project and after phase 4 (minified kB, then gzipped, both builds measured the
+  same way): the view's chunk 113.06 / 34.98 to 114.35 / 35.39; its CSS 11.56 / 2.83 to 11.77 / 2.87; the
+  main bundle 1,347.63 / 400.91 to 1,349.48 / 401.63; the pane's script 1,280.44 / 381.66 to
+  1,283.54 / 382.98; its CSS 84.19 / 14.59 to 84.40 / 14.63.
