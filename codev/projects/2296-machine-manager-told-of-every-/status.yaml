@@ -5,10 +5,10 @@ phase: implement
 plan_phases:
   - id: changes_noticed
     title: Tower notices every change on the Attention page
-    status: in_progress
+    status: complete
   - id: manager_told
     title: The Machine Manager is told, in one message that waits
-    status: pending
+    status: in_progress
   - id: notifications_kept
     title: Notifications are recorded, limited and offered to each browser once
     status: pending
@@ -27,7 +27,7 @@ plan_phases:
   - id: stuck_tracked
     title: Stuck items and tracked requests
     status: pending
-current_plan_phase: changes_noticed
+current_plan_phase: manager_told
 gates:
   spec-approval:
     status: approved
@@ -44,11 +44,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T13:58:49.739Z'
-updated_at: '2026-12-14T17:28:43.501Z'
+updated_at: '2026-12-14T17:29:00.927Z'
 context_refreshes:
   - boundary: enter:plan
     offered_at: '2026-12-14T14:27:39.850Z'
@@ -56,3 +56,5 @@ context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-14T16:53:38.430Z'
     acknowledged_at: '2026-12-14T16:55:04.877Z'
+  - boundary: plan-phase:manager_told
+    offered_at: '2026-12-14T17:29:00.742Z'
