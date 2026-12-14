@@ -11,7 +11,7 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import http from 'node:http';
 import { Readable } from 'node:stream';
-import { mkdirSync, rmSync } from 'node:fs';
+import fs, { mkdirSync, rmSync } from 'node:fs';
 
 const { TEST_DIR, PREV_AGENT_FARM_DIR_ENV } = vi.hoisted(() => {
   const { resolve } = require('node:path');
@@ -80,6 +80,12 @@ describe('Issue #1871: Tower follows the cloud identity', () => {
   let cloudUrl: string;
   let logs: string[];
   let deps: TunnelDeps;
+  /**
+   * Tell the Tower its config directory changed, as its watcher would. Fired by hand (issue #2313):
+   * the system reports a write when it likes, seconds late on a busy machine, and a late report of a
+   * test's first write replaced the client in the middle of the test.
+   */
+  let configChanged: () => void;
 
   function registration(overrides: Partial<CloudConfig> = {}): CloudConfig {
     return { tower_id: 'tw-1', tower_name: 'mac', api_key: API_KEY, server_url: cloudUrl, ...overrides };
@@ -97,6 +103,11 @@ describe('Issue #1871: Tower follows the cloud identity', () => {
       terminalManager: null,
     };
     vi.spyOn(console, 'error').mockImplementation(() => {});
+    configChanged = () => { throw new Error('the Tower is not watching its config directory'); };
+    vi.spyOn(fs, 'watch').mockImplementation(((dir: string, listener: fs.WatchListener<string>) => {
+      if (dir === process.env.CODEV_AGENT_FARM_DIR) configChanged = () => listener('change', 'cloud-config.json');
+      return { close: () => {} } as fs.FSWatcher;
+    }) as typeof fs.watch);
   });
 
   afterEach(async () => {
@@ -193,8 +204,8 @@ describe('Issue #1871: Tower follows the cloud identity', () => {
       await vi.advanceTimersByTimeAsync(calculateBackoff(1, () => 0) + 100);
     }
 
-    // Each starts from the identity the cloud confirms, so auth_ok writes nothing
-    // and the config watcher stays out of the way until the test writes.
+    // Each starts from the identity the cloud confirms, so auth_ok writes nothing.
+    // The config watcher stays out of the way until the test calls configChanged().
     it('invalid_api_key after a successful connect marks the config deregistered and stops retrying', async () => {
       writeCloudConfig(registration({ tower_name: 'mac-2', display_name: 'mac' }));
       await connectThenDelete();
@@ -235,6 +246,7 @@ describe('Issue #1871: Tower follows the cloud identity', () => {
       const replaced = registration({ api_key: 'ctk_ReplacedKey0002', tower_name: 'mac-2', display_name: 'mac' });
       cloud.configure({ acceptKey: replaced.api_key });
       writeCloudConfig(replaced);
+      configChanged();
 
       // The config watcher swaps the client instead of keeping the stale one.
       await until(async () => cloud.authKeys.at(-1) === replaced.api_key && (await tunnelStatus()).state === 'connected');
