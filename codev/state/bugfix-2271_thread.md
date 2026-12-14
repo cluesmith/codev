@@ -83,3 +83,15 @@ config hides which defaults are still live.
 Claude's two minor findings were also taken: `consult` names a status file it cannot parse, and the
 round helpers have direct tests. The lanes were not rerun after these follow-ups: they are confined
 to test hygiene and an error message, and the round logic is unchanged.
+
+## Gate and merge
+
+The first Windows run went red after every test file had passed: four unhandled `spawn afx ENOENT`
+errors, the real `afx open` from this test as first written, which on Windows finds no `afx`. The
+architect dispatched it again on the head with the follow-ups, and that run was green. The PR links
+the green run and says why the first one failed.
+
+Before the merge, at the architect's request: main had changed the shipped skill hash list since
+this branch point. A trial merge of main (not committed) was clean, and the skill-refresh test
+passed on the merged tree. The human approved the `pr` gate, and the merge followed porch's
+final record.
