@@ -26,23 +26,29 @@ import {
   listProtocolNames,
   canonicalProtocolName,
   listReviewTypes,
-  setFrameworkCacheDir,
+  getCacheDir,
   getSkeletonDir,
 } from '../lib/skeleton.js';
 import { loadConfig, findConfigSource } from '../lib/config.js';
 
 let tmpDir: string;
 let origHome: string | undefined;
+let origUserProfile: string | undefined;
 
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'consult-lanes-test-'));
   origHome = process.env.HOME;
+  origUserProfile = process.env.USERPROFILE;
+  // os.homedir() reads HOME on POSIX and USERPROFILE on Windows; point both at the fake home.
   process.env.HOME = path.join(tmpDir, 'fake-home');
+  process.env.USERPROFILE = path.join(tmpDir, 'fake-home');
   fs.mkdirSync(path.join(tmpDir, 'fake-home', '.codev'), { recursive: true });
 });
 
 afterEach(() => {
   process.env.HOME = origHome;
+  if (origUserProfile === undefined) delete process.env.USERPROFILE;
+  else process.env.USERPROFILE = origUserProfile;
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
@@ -299,20 +305,15 @@ describe('key-space discovery (scenario 16)', () => {
   });
 
   it('lists protocol names from the framework cache tier', () => {
-    const cacheDir = path.join(tmpDir, 'fake-cache');
-    const dir = path.join(cacheDir, 'protocols', 'cached-proto');
+    const dir = path.join(getCacheDir('acme/framework'), 'protocols', 'cached-proto');
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'protocol.json'), JSON.stringify({ name: 'cached-proto', alias: 'cp', phases: [] }));
+    writeProjectConfig(tmpDir, { framework: { source: 'acme/framework' } });
 
-    setFrameworkCacheDir(cacheDir);
-    try {
-      const names = listProtocolNames(tmpDir);
-      expect(names.has('cached-proto')).toBe(true);
-      expect(names.has('cp')).toBe(true);
-      expect(canonicalProtocolName(tmpDir, 'cp')).toBe('cached-proto');
-    } finally {
-      setFrameworkCacheDir(null);
-    }
+    const names = listProtocolNames(tmpDir);
+    expect(names.has('cached-proto')).toBe(true);
+    expect(names.has('cp')).toBe(true);
+    expect(canonicalProtocolName(tmpDir, 'cp')).toBe('cached-proto');
   });
 
   it('lists protocol names from the installed skeleton tier', () => {

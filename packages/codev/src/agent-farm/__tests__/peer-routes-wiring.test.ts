@@ -37,7 +37,7 @@ vi.mock('../lib/cloud-config.js', () => ({
 }));
 vi.mock('../../lib/config.js', async (importActual) => ({
   ...(await importActual<typeof import('../../lib/config.js')>()),
-  loadConfig: () => ({ peer: { recordRetentionDays: 7, limits: { acceptedPerPeerPerMinute: 20 } } }),
+  loadMachineLayers: () => ({ peer: { recordRetentionDays: 7, limits: { acceptedPerPeerPerMinute: 20 } } }),
 }));
 
 // Stub the rest of the tower-routes import graph (standard route-test preamble).
