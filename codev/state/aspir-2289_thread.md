@@ -49,3 +49,15 @@
     unavailable, with the first stderr line": got "timed out after 5s".
   - `packages/codev/src/agent-farm/__tests__/spec-2093-agy-quota.test.ts`, "another failure keeps the last
     reading, with the first line of agy's error, capped": the test's own 5 s timeout.
+
+## Phase 2, the service (14 Dec), built ahead of porch on the architect's word
+
+- `servers/conversation/explain/`: `config.ts`, `secrets.ts`, `provider.ts`, `explainer.ts`; one stub
+  provider in `__tests__/helpers/explain-provider-stub.ts`. Not reachable yet (phase 3). 137 unit tests.
+- The outcome type is the wire's own reply or refusal, so a route cannot pass on what it never gets.
+- Two details of the guard settled while building, written into R5.2: an option's value may stand on a line
+  continued with `\` but not on the next command's line; and a quoted value starting with another quote is
+  the `"'$TOKEN'"` idiom, a reference.
+- Tower's three patterns take under 1 ms on the worst 16 KB found; the box's "Assigned secret" 42 ms.
+- A gap left as the spec has it, for the architect: a header with a longer name (`-H "X-Api-Key: …"`) is
+  caught by neither table unless the key itself has a known shape.

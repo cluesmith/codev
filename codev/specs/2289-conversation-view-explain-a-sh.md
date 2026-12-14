@@ -198,7 +198,7 @@ plus three of its own.
 | Shape | Looks like a credential when |
 |---|---|
 | Assigned | a **secret name**, then `=` (spaces allowed around it), then a **literal value**; or a secret name in quotes, then `:`, then a literal value in quotes (JSON; each quote may have a backslash before it) |
-| Option | an option (`-` or `--`) whose name ends in a secret name, then white space, then a literal value that does not start with `-` |
+| Option | an option (`-` or `--`) whose name ends in a secret name, then white space on the same line or over a line continued with `\`, then a literal value that does not start with `-` |
 | In a URL | `://`, a user name or none, `:`, a password, `@`, where the password does not start with `$` |
 
 A **secret name** is any name *ending* in `password`, `passwd`, `pwd`, `passphrase`, `secret`, `token`,
@@ -206,7 +206,8 @@ A **secret name** is any name *ending* in `password`, `passwd`, `pwd`, `passphra
 So `OPENAI_API_KEY`, `PGPASSWORD` and `--auth-token` are, and `MAX_TOKENS`, `TOKENIZER` and
 `--password-file` are not. A **literal value** is 8 characters or more, up to the closing quote when it
 is quoted and to the next white space when not, whose first character is not `$`, a backtick, `/`, `~`,
-`.` or `<`: those start a reference, a path or a placeholder. A value that begins literally and then
+`.` or `<`: those start a reference, a path or a placeholder. Nor is a quoted value
+literal that begins with another quote: in `'{"token":"'$TOKEN'"}'` that closes the string around a reference. A value that begins literally and then
 holds a reference (`abc$VAR`) is literal. Percent-encoding is read as it stands.
 
 The command is refused whole, not masked: a mask is only as good as the pattern's idea of where the
