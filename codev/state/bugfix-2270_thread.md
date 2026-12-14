@@ -58,3 +58,12 @@ name; `max` with no known tier stays `max` as reported (pin both with tests). Do
   `codev doctor`, because it also runs codex and agy.
 - Local only: `MachineView.test.tsx` "mounts the view once…" fails on this Mac because Node 26
   leaves `localStorage` undefined (`reading 'getItem'`); CI runs Node 22. It doesn't touch my change.
+- The first `porch done` for the fix phase: build ok; full suite 16854 passed, 1 failed:
+  `skill-refresh.test.ts` "lists the current version of every shipped skill". Editing the consult
+  skill's example changed its hash. I regenerated `shipped-skill-hashes.ts` and that test now
+  passes. Re-running `porch done` waits for the architect's word: the machine's load is over 30
+  and the Tower install is coming.
+- The second `porch done` (load 25–29): 3 tests hit the 5 s timeout, all unrelated: two in
+  `spec-1951-forge-read-concepts.test.ts`, one in `spec-2104-sign-in-gate.test.ts`. They pass alone
+  and passed in the first run. I reported them to the architect as flaky and waited for the load to
+  drop under 25. The third `porch done`: build ✓, tests ✓. Advanced to the PR phase.
