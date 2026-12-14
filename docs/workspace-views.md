@@ -65,6 +65,28 @@ through a host object your page implements (`DecisionsViewHost`, `WorkViewHost`;
   without `ask` shows no box to ask an item's architect a question (the questions and answers
   already on it still show).
 
+**Requests.** A Tower that takes requests carries, in its document, the workspace's open requests to
+its `main` architect (`document.requests`), and the Attention view shows them in a Requests group
+above the items. Two host members, both optional, act on them:
+
+- `sendRequest(body)` sends the owner's new request (`{ text, requestId }`) or a reply on one
+  (`{ id, text, requestId }`). With it the view shows the form at its top, "Ask <workspace>'s main
+  architect", and a reply box on each request.
+- `endRequest(id)` ends a request. With it each request shows Done.
+
+Each answers a `DecisionRequestResult`: `{ kind: 'requests', id, requests }` with the workspace's
+open requests as Tower now has them, or a refusal or an error, as `rule` does. A host without them
+shows the requests read-only: their threads, no form, no reply box, no Done. So a host written
+before them keeps working unchanged, and a Tower whose document has no `requests` shows neither the
+form nor the group.
+
+A page that shows cards outside the view (several workspaces' items in one list) keeps the replies
+on a workspace's requests in the same `useRulingState` store as its items, through its optional
+fifth argument, `{ requests, onRequests }`: the workspace's open requests as last read (null while
+none are read), and where to put the requests an action returns. A store called with four arguments
+keeps nothing of requests, as before. `RequestForm`, `useRequestForm` and `RequestCard` are exported
+for such a page.
+
 **Content policy.** A workspace image reaches the view as a `Blob` from `host.image()`, and the view
 shows it through a `blob:` URL, or a `data:` URL for an SVG. A page with a Content-Security-Policy
 must allow both: `img-src 'self' blob: data:`. An `http(s)` image in an item loads as the browser
@@ -107,12 +129,17 @@ declared in `@cluesmith/codev-types` and exported as types from `host.js`.
 | `POST api/decisions/rule` with a `DecisionsRuleRequest` body | `DecisionsRuleResponse`: on success the document re-read from the file just written |
 | `POST api/decisions/ask` with a `DecisionsAskRequest` body | the same, the question on its item. The view makes the `requestId` and sends the same one again after a failure, so pass the body on as it is |
 | `GET api/decisions/image?path=<path as the item writes it>` | the image's bytes, or a refusal as JSON |
+| `GET api/decisions/requests` | `DecisionsRequestsResponse`: `{ ok: true, requests }`, the workspace's open requests. The view reads them inside `GET api/decisions`; a host need not call this |
+| `POST api/decisions/requests` with a `DecisionsRequestBody` | `{ ok: true, id, requests }`: a new request to the workspace's `main` without `id`, the owner's reply on request `id` with one. The view makes the `requestId` and sends the same one again after a failure, so pass the body on as it is |
+| `POST api/decisions/requests/done` with a `DecisionsRequestDoneBody` (`{ id }`) | `{ ok: true, id, requests }`: the request ended, and gone from `requests` |
 
 **Refusal codes are an open set.** A Tower may answer a code your host does not know; show its
 `message`, which is written for a person. The response types in `host.js` say so: `code` is one of
 the codes this version knows or any other string, so a `switch` on it needs a `default`. A page that gathers decisions from many workspaces treats
 `not-found`, `config-error` and `workspace-stopped` (a workspace that is not running) as nothing to
-show for that workspace. A workspace with a broken config, a retired `af-config.json` among them,
+show for that workspace. The requests routes add `request-unknown` (no request of that id) and
+`request-done` (the owner ended it, so nothing more is added to it), and answer `no-recipient` when
+the workspace has no `main`. A workspace with a broken config, a retired `af-config.json` among them,
 also reports `decisionsEnabled: false`, so a host that reads that first never asks it.
 
 ### `decisionsApi`: the version of these routes
@@ -126,7 +153,7 @@ A host reads a Tower's `decisionsApi` before it shows the Attention views:
 The views in this folder are written for `decisionsApi` 1, which `host.js` exports as
 `DECISIONS_API` for a host to compare with. A Tower raises the number only for a
 change a host must know about (a route or field removed, or its meaning changed); a new optional
-field, route or refusal code does not raise it.
+field, route or refusal code does not raise it. Requests are such an addition: the version stays 1.
 
 - **The number is the one your copy speaks:** show the views.
 - **It is absent:** the Tower predates the field (Codev 4.0.0 or earlier). Its workspace routes,

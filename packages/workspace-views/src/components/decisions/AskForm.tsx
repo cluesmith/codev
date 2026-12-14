@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef } from 'react';
 import type { FormEvent } from 'react';
 import type { DecisionItem } from '@cluesmith/codev-types';
-import { architectOfItemId } from './itemId.js';
+import { architectOfItemId, isRequestId, REQUEST_ID_PREFIX } from './itemId.js';
 import type { QuestionDraft, QuestionHandlers } from './rulingState.js';
 
 /**
@@ -12,15 +12,23 @@ export function NoSecrets() {
   return <p className="decisions-no-secrets">Do not type a password or key here.</p>;
 }
 
+/**
+ * Spec 2269: why nobody can be asked, where the workspace has no `main` (the request form's line, and
+ * an item's whose id names nobody else).
+ */
+export const NO_MAIN_TEXT = 'main is not an architect in this workspace, so there is nobody to ask.';
+
 /** Why nobody can be asked about an item Tower gives no recipient for. */
 function noRecipientText(item: DecisionItem): string {
   if (item.id === '') return 'This item has no id, so a question about it cannot be sent.';
+  // Spec 2269: Tower gives such an item no recipient, so that it never shares a thread with a request.
+  if (isRequestId(item.id)) return `This item's id begins ${REQUEST_ID_PREFIX}, which is kept for requests, so a question about it cannot be sent.`;
   if (item.problems.includes('duplicate-id')) return 'Another open item has the same id, so a question about this one cannot be sent.';
   // Tower asks the architect the id names, else the hub, main (named in text here as elsewhere in
   // these views, which import nothing of the sdk's but its builder helpers): so neither is one here.
   // Tower's refusal says the same (`nobodyToAsk`).
   const named = architectOfItemId(item.id);
-  if (named === null || named === 'main') return 'main is not an architect in this workspace, so there is nobody to ask.';
+  if (named === null || named === 'main') return NO_MAIN_TEXT;
   return `Neither ${named}, whose item this is, nor main is an architect in this workspace, so there is nobody to ask.`;
 }
 
@@ -33,7 +41,7 @@ function noRecipientText(item: DecisionItem): string {
  * than a hint cut off where a wider font wraps it (Chrome counts a placeholder's lines in
  * `scrollHeight`). Measured again when the window's width changes, which changes the wrapping.
  */
-function useFitHeight(text: string, shown: boolean) {
+export function useFitHeight(text: string, shown: boolean) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const box = ref.current;

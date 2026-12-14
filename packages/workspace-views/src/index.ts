@@ -6,6 +6,7 @@
 
 export type {
   DecisionImageResult,
+  DecisionRequestResult,
   DecisionRulingResult,
   DecisionsFetchResult,
   DecisionsViewHost,
@@ -39,6 +40,13 @@ export {
 } from './components/decisions/kinds.js';
 export type { KindGroup as DecisionKindGroup } from './components/decisions/kinds.js';
 export { architectOfItemId as architectOfDecisionId } from './components/decisions/itemId.js';
+// Spec 2269: the request form and a request's card, for the Tower page's landing list.
+export { RequestForm } from './components/decisions/RequestForm.js';
+export type { RequestFormProps } from './components/decisions/RequestForm.js';
+export { RequestCard } from './components/decisions/RequestCard.js';
+export type { RequestCardProps } from './components/decisions/RequestCard.js';
+export { useRequestForm } from './components/decisions/useRequestForm.js';
+export type { RequestFormState, SendRequest } from './components/decisions/useRequestForm.js';
 export type {
   Draft,
   DocumentGone,
@@ -48,8 +56,11 @@ export type {
   HeldSend,
   QuestionDraft,
   QuestionHandlers,
+  ReplyDraft,
+  RequestHandlers,
   RulingDocument,
   RulingHandlers,
+  RulingRequests,
   RulingState,
   RulingStore,
   SentWithRuling,

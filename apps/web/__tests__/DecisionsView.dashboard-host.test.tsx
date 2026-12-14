@@ -7,7 +7,7 @@
  * POSTed with the key. (The view's own behaviour is tested in the package against a fake host.)
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, waitFor, fireEvent, within } from '@testing-library/react';
 import { TOWER_KEY_HEADER } from '@cluesmith/codev-types';
 import type { DecisionItem, DecisionsDocument } from '@cluesmith/codev-types';
 import { DecisionsView } from '../src/components/DecisionsView.js';
@@ -72,6 +72,10 @@ beforeEach(() => {
     if (path.includes('api/decisions/image')) return imageReply();
     if (path.endsWith('api/decisions/rule') && init?.method === 'POST') {
       return json(200, { ok: true, document: { ...document_, version: 'v2' } });
+    }
+    if (path.endsWith('api/decisions/requests') && init?.method === 'POST') {
+      const made = { id: 'request.0a1b2c3d', qa: [], waitingOn: 'architect' };
+      return json(200, { ok: true, id: made.id, requests: { to: 'main', workspaceName: 'codev', open: [made] } });
     }
     if (path.endsWith('api/decisions')) return json(200, { ok: true, document: document_ });
     throw new Error(`unexpected request: ${path}`);
@@ -165,5 +169,20 @@ describe('the dashboard as the Decisions view\'s host', () => {
     expect(init?.method).toBe('POST');
     expect(init?.headers).toEqual({ 'Content-Type': 'application/json', [TOWER_KEY_HEADER]: 'the-key' });
     expect(JSON.parse(String(init?.body))).toEqual({ id: 'web-4', fingerprint: 'fp-web-4', word: 'accept' });
+  });
+
+  it('shows the request form and POSTs a request with the key (Spec 2269)', async () => {
+    document_ = { ...makeDocument({}), requests: { to: 'main', workspaceName: 'codev', open: [] } };
+    render(<DecisionsView isActive />);
+    const box = await screen.findByRole('textbox', { name: /^Ask codev ?'s main architect$/ });
+    fireEvent.change(box, { target: { value: 'Tidy the backlog.' } });
+    fireEvent.click(within(box.closest('form')!).getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(box).toHaveValue(''));
+    const [url, init] = fetchMock.mock.calls.find(([u]) => String(u).endsWith('api/decisions/requests'))!;
+    expect(String(url)).toBe('./api/decisions/requests');
+    expect(init?.method).toBe('POST');
+    expect(init?.headers).toEqual({ 'Content-Type': 'application/json', [TOWER_KEY_HEADER]: 'the-key' });
+    expect(JSON.parse(String(init?.body))).toEqual({ text: 'Tidy the backlog.', requestId: expect.stringMatching(/^[0-9a-f]{32}$/) });
+    expect(await screen.findByRole('group', { name: 'Requests' })).toBeInTheDocument();
   });
 });

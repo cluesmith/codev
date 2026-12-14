@@ -20,10 +20,13 @@
  */
 
 import type {
+  DecisionRequests,
   DecisionsAskRequest,
   DecisionsDocument,
   DecisionsReadResponse as TowerReadResponse,
   DecisionsRefusalCode,
+  DecisionsRequestBody,
+  DecisionsRequestsResponse as TowerRequestsResponse,
   DecisionsRuleRequest,
   DecisionsRuleResponse as TowerRuleResponse,
   OverviewBuilder,
@@ -43,9 +46,13 @@ export const DECISIONS_API = 1;
  */
 export type {
   DecisionItem,
+  DecisionRequest,
+  DecisionRequests,
   DecisionsAskRequest,
   DecisionsDocument,
   DecisionsRefusalCode,
+  DecisionsRequestBody,
+  DecisionsRequestDoneBody,
   DecisionsRuleRequest,
 } from '@cluesmith/codev-types';
 
@@ -71,6 +78,14 @@ export type DecisionsRuleResponse =
   | { ok: false; code: OpenRefusalCode; message: string };
 
 /**
+ * Spec 2269: `GET` and `POST …/api/decisions/requests` and `POST …/requests/done` as a host receives
+ * them: Tower's shape, with the refusal's `code` open.
+ */
+export type DecisionsRequestsResponse =
+  | Extract<TowerRequestsResponse, { ok: true }>
+  | { ok: false; code: OpenRefusalCode; message: string };
+
+/**
  * Spec 1819: the outcome of reading the workspace's decisions file. Never thrown —
  * a refusal or a transport failure is something the Decisions view shows.
  */
@@ -86,6 +101,17 @@ export type DecisionsFetchResult =
  */
 export type DecisionRulingResult =
   | { kind: 'document'; document: DecisionsDocument }
+  | { kind: 'refused'; code: OpenRefusalCode; message: string }
+  | { kind: 'error'; message: string };
+
+/**
+ * Spec 2269: the outcome of sending the owner's request or reply, or of ending a request. Never
+ * thrown: the form or the card shows a refusal or a transport failure and keeps the owner's words.
+ * Success carries the workspace's open requests as Tower now has them, and the id of the request
+ * recorded or ended.
+ */
+export type DecisionRequestResult =
+  | { kind: 'requests'; id: string; requests: DecisionRequests }
   | { kind: 'refused'; code: OpenRefusalCode; message: string }
   | { kind: 'error'; message: string };
 
@@ -138,6 +164,15 @@ export interface DecisionsViewHost {
    * document, the question in it. Without it, items show no question box.
    */
   ask?(request: DecisionsAskRequest): Promise<DecisionRulingResult>;
+  /**
+   * Spec 2269: send the owner's new request to the workspace's `main` architect (no `id`), or the
+   * owner's reply on request `id`. Without it, there is no request form and no reply box: the
+   * requests the document carries still show, read-only. Not `request`, which a host class may
+   * already have as a helper of its own (the VS Code webview's has).
+   */
+  sendRequest?(body: DecisionsRequestBody): Promise<DecisionRequestResult>;
+  /** Spec 2269: end request `id` (its Done). Without it, a request shows no Done. */
+  endRequest?(id: string): Promise<DecisionRequestResult>;
   /**
    * An image an item names by its workspace path (as written: relative to the decisions file, or
    * `/`-rooted at the workspace). The view aborts `signal` when the image leaves the screen, and

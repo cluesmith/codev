@@ -391,7 +391,7 @@ and against a Tower that sends no requests.
   - So `useRulingState` gains an optional fifth argument, `{ requests, onRequests }`. It keeps reply
     drafts by request id, reconciled against `requests.open`. A draft whose request leaves becomes
     a `HeldDraft` of kind `'reply'`, reason `'request-ended'`, from the same key allocator.
-  - `handlers.request` (`onEdit`, `onReply`, `onDone`) is present only when the host has `request`
+  - `handlers.request` (`onEdit`, `onReply`, `onDone`) is present only when the host has `sendRequest`
     or `endRequest`.
   - One `HeldDrafts` renders everything held. A held reply is never sendable, because its request
     has ended.
@@ -406,14 +406,17 @@ and against a Tower that sends no requests.
 #### Files to Create / Modify
 
 - `packages/workspace-views/src/host.ts`:
-  - The optional `request?(body)` and `endRequest?(id)`, and `DecisionRequestResult`.
+  - The optional `sendRequest?(body)` and `endRequest?(id)`, and `DecisionRequestResult`. (Named
+    `request?` when this plan was written; renamed in Phase 5, since the VS Code webview's host class
+    already has a private `request` helper, which the view would have taken for the action.)
   - Type re-exports of `DecisionRequest`, `DecisionRequests` and the request bodies.
 - `packages/workspace-views/src/components/decisions/rulingState.ts`:
   - The fifth argument and the reply drafts.
   - `HeldDraft.kind` gains `'reply'` and `HeldReason` gains `'request-ended'`.
   - `handlers.request`.
   - `newRequestId` exported for the form hook.
-- `packages/workspace-views/src/components/decisions/requestForm.ts` (new): `useRequestForm(send)`,
+- `packages/workspace-views/src/components/decisions/useRequestForm.ts` (new; first planned as
+  `requestForm.ts`, which differs from `RequestForm.tsx` only in case): `useRequestForm(send)`,
   holding the text, the last press `{ text, requestId, target }` and the refusal. The same press id
   is sent again while the text and target are unchanged, and a new one is made otherwise.
 - `packages/workspace-views/src/components/decisions/RequestForm.tsx` (new):
@@ -450,7 +453,7 @@ and against a Tower that sends no requests.
   tokens only (`styles-tokens.test.ts`).
 - `apps/web/src/lib/api.ts`: `postDecisionRequest` and `postDecisionRequestDone`, with a response
   reader for `{ ok, id, requests }` beside `requestDecisions`.
-- `apps/web/src/lib/decisionsHost.ts`: `request` and `endRequest` in `createDecisionsHost`.
+- `apps/web/src/lib/decisionsHost.ts`: `sendRequest` and `endRequest` in `createDecisionsHost`.
 - `docs/workspace-views.md`, for the embedding page:
   - the two optional host members, and `useRulingState`'s optional fifth argument;
   - the read-only behaviour without the new host members, and nothing shown without `requests`;
@@ -485,13 +488,13 @@ and against a Tower that sends no requests.
 #### Test Plan
 
 - `packages/workspace-views/src/__tests__/DecisionsView.requests.test.tsx` (new), with `fakeHost.ts`
-  gaining optional `request` and `endRequest` fakes. It covers the form, the group, reply and Done,
+  gaining optional `sendRequest` and `endRequest` fakes. It covers the form, the group, reply and Done,
   refusals, press-id reuse, held replies, read-only rendering, an older Tower's document, and the
   counts.
 - `packages/workspace-views/src/__tests__/decisions-api.test.ts`: the old-shape host still assigns,
   and `isRequestId`'s prefix equals codev-types'.
 - `useDecisions.test.ts`: `applyRequests` and the generation.
-- `apps/web/__tests__/createDecisionsHost.test.ts`: the host has `request` and `endRequest`, aimed
+- `apps/web/__tests__/createDecisionsHost.test.ts`: the host has `sendRequest` and `endRequest`, aimed
   at the workspace's base.
 - `apps/web/__tests__/postDecisionRequest.test.ts` (new), in the pattern of `fetchDecisions.test.ts`:
   the two posts, their response reader, refusals and transport errors.

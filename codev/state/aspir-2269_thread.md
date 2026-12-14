@@ -143,3 +143,43 @@
   four afx skill copies (their hash history regenerated).
 - The CLI test now runs `afx attention requests` through the real command parser. Its tower-client
   mock became partial to allow that.
+
+## Implement: Phase 5, the Attention view: form, Requests group, dashboard host
+- #2268 was still open at the start of this phase (its PR not merged), so main was not merged in. The
+  new view tests check only what this work adds: the entries handed to `Thread`, reply, Done. Nothing
+  of `Thread`'s own drawing. Main must have #2268 before Phase 7.
+- The workspace's own Attention tab now has the form ("Ask <workspace>'s main architect", the
+  no-secrets line under the box, Send), and a Requests group under it, above the kind groups. Each
+  request is a card: its id muted, its title (the first line of the owner's first words), its
+  thread, a reply box ("Ask main", placeholder "Your reply") and Done. The header's "N waiting" and
+  the group's count include requests whose last word is main's.
+- A host without the new actions shows requests read-only, and a document with no `requests` shows
+  neither the form nor the group. The dashboard's host (`createDecisionsHost`) implements both
+  actions, so the Tower page's per-workspace hosts have them for Phase 6. The VS Code host does not.
+- Reply drafts live in the ruling store (its optional fifth argument, `{ requests, onRequests }`).
+  A reply whose request leaves is held at the top: "This request was ended, so your reply was not
+  sent." It is never sendable. Done with a reply still typed holds the reply the same way. Done is
+  disabled while a reply is in flight.
+- Deviation: the host members are `sendRequest?` and `endRequest?`, not `request?` as the spec had
+  it. The VS Code webview's host class already has a private `request` helper. Private is
+  compile-time only, so at runtime the view would have taken that helper for the action: the panel
+  would have shown a form that cannot send. An embedding page's host class could have the same
+  helper. `pnpm --filter codev-vscode check-types` caught it. Spec (Contracts → Host) and plan are
+  updated, and a view test holds that a host's own `request` member shows no form.
+- Deviation: the form's hook is `useRequestForm.ts`, not `requestForm.ts`. The plan's name differs from
+  `RequestForm.tsx` only in case, and the two collide on a case-insensitive file system.
+- `reconcile` now treats items and replies apart: items when a document or a reason it is gone is
+  known, replies when the requests or that reason are known. So the landing page (Phase 6) can pass
+  a workspace's requests with no decisions document.
+- `apps/web` `api.ts`: the fetch-and-parse and the refusal mapping are shared between the document
+  routes and the new requests routes (`callDecisions`, `refusalOrError`), so both read responses
+  the same way.
+- `docs/workspace-views.md` (the shipped folder's README): the two optional host members, the fifth
+  store argument, read-only rendering without them, nothing shown without `requests`, the three
+  routes, `request-unknown` and `request-done`, and that `decisionsApi` stays 1.
+- Not yet seen in a browser: the form, cards and held reply are styled with `--codev-wv-*` tokens
+  only. Phase 7 renders them on a scratch Tower, phone width first.
+- `apps/web`'s suite on this machine's default Node (26) fails 256 tests in 22 files untouched by this
+  work (terminal, agent pane, prefs): `localStorage` is undefined there, since Node 26's own global
+  replaces jsdom's. Under Node 22, CI's version, the whole suite passes (112 files, 1953 tests).
+  Run it with a Node 22 first on PATH.

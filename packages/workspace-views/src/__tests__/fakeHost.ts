@@ -1,6 +1,6 @@
 /** Fake hosts for the views' tests: every member a spy, answering what each test sets. */
 import { vi } from 'vitest';
-import type { DecisionImageResult, DecisionRulingResult, DecisionsFetchResult, DecisionsViewHost, WorkViewHost } from '../host.js';
+import type { DecisionImageResult, DecisionRequestResult, DecisionRulingResult, DecisionsFetchResult, DecisionsViewHost, WorkViewHost } from '../host.js';
 
 export function fakeDecisionsHost() {
   return {
@@ -9,6 +9,15 @@ export function fakeDecisionsHost() {
     image: vi.fn<(path: string, signal: AbortSignal) => Promise<DecisionImageResult>>(async () => ({ kind: 'not-loaded', message: 'image is not set up in this test' })),
     openExternal: vi.fn<(url: string) => void>(),
     showImage: vi.fn<(image: { src: string; alt: string }) => void>(),
+  } satisfies DecisionsViewHost;
+}
+
+/** Spec 2269: a Decisions host that also sends and ends requests. */
+export function fakeRequestsHost() {
+  return {
+    ...fakeDecisionsHost(),
+    sendRequest: vi.fn<NonNullable<DecisionsViewHost['sendRequest']>>(async (): Promise<DecisionRequestResult> => ({ kind: 'error', message: 'sendRequest is not set up in this test' })),
+    endRequest: vi.fn<NonNullable<DecisionsViewHost['endRequest']>>(async (): Promise<DecisionRequestResult> => ({ kind: 'error', message: 'endRequest is not set up in this test' })),
   } satisfies DecisionsViewHost;
 }
 

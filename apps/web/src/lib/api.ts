@@ -120,9 +120,11 @@ import type {
   HeldMessage,
   PeerOutboxResponse,
   DashboardState,
+  DecisionRequests,
   DecisionsAskRequest,
   DecisionsDocument,
   DecisionsRefusalCode,
+  DecisionsRequestBody,
   DecisionsRuleRequest,
 } from '@cluesmith/codev-types';
 
@@ -142,8 +144,8 @@ export async function fetchTeam(): Promise<TeamApiResponse> {
 
 // Spec 1819 / #1938: the decisions results the dashboard's host returns. They are the shared
 // Decisions view's host contract (Spec 1963), so they are defined with it.
-export type { DecisionsFetchResult, DecisionRulingResult, DecisionImageResult } from '@cluesmith/codev-workspace-views';
-import type { DecisionsFetchResult, DecisionRulingResult, DecisionImageResult } from '@cluesmith/codev-workspace-views';
+export type { DecisionsFetchResult, DecisionRulingResult, DecisionImageResult, DecisionRequestResult } from '@cluesmith/codev-workspace-views';
+import type { DecisionsFetchResult, DecisionRulingResult, DecisionImageResult, DecisionRequestResult } from '@cluesmith/codev-workspace-views';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -164,31 +166,72 @@ export interface DecisionsEndpoint {
 /** The dashboard's own workspace. */
 const DASHBOARD_DECISIONS: DecisionsEndpoint = { base: getApiBase(), authHeaders: getAuthHeaders };
 
-/**
- * Spec 1819: one request to a decisions route. Every decisions response carries `ok`;
- * anything else (a 401's plain-text body, a dispatcher `{ error }`) is an error.
- */
-async function requestDecisions(endpoint: DecisionsEndpoint, path: string, init: RequestInit): Promise<DecisionRulingResult> {
+/** A decisions route's answer as JSON, with its status; or why there is none. */
+type DecisionsReply =
+  | { kind: 'reply'; status: number; body: unknown }
+  | { kind: 'error'; message: string };
+
+/** One request to a decisions route, read as JSON. Never thrown. */
+async function callDecisions(endpoint: DecisionsEndpoint, path: string, init: RequestInit): Promise<DecisionsReply> {
   let res: Response;
   try {
     res = await fetch(endpoint.base + path, init);
   } catch (err) {
     return { kind: 'error', message: `Could not reach Tower: ${err instanceof Error ? err.message : String(err)}` };
   }
-  let body: unknown;
   try {
-    body = await res.json();
+    return { kind: 'reply', status: res.status, body: await res.json() };
   } catch {
-    return { kind: 'error', message: `Unexpected response from Tower (HTTP ${res.status})` };
+    return { kind: 'error', message: unexpectedReply(res.status) };
   }
+}
+
+function unexpectedReply(status: number): string {
+  return `Unexpected response from Tower (HTTP ${status})`;
+}
+
+/**
+ * Every decisions route refuses as `{ ok: false, code, message }`; anything else that is not the
+ * route's success (a 401's plain-text body, a dispatcher `{ error }`) is an error.
+ */
+function refusalOrError(reply: { status: number; body: unknown }): Extract<DecisionRulingResult, { kind: 'refused' | 'error' }> {
+  const { body } = reply;
+  if (isRecord(body) && body.ok === false && typeof body.code === 'string' && typeof body.message === 'string') {
+    return { kind: 'refused', code: body.code as DecisionsRefusalCode, message: body.message };
+  }
+  return { kind: 'error', message: unexpectedReply(reply.status) };
+}
+
+/** Spec 1819: one request to a decisions route whose success carries the document. */
+async function requestDecisions(endpoint: DecisionsEndpoint, path: string, init: RequestInit): Promise<DecisionRulingResult> {
+  const reply = await callDecisions(endpoint, path, init);
+  if (reply.kind === 'error') return reply;
+  const { body } = reply;
   if (isRecord(body) && body.ok === true && isRecord(body.document)
     && typeof body.document.version === 'string' && Array.isArray(body.document.items)) {
     return { kind: 'document', document: body.document as unknown as DecisionsDocument };
   }
-  if (isRecord(body) && body.ok === false && typeof body.code === 'string' && typeof body.message === 'string') {
-    return { kind: 'refused', code: body.code as DecisionsRefusalCode, message: body.message };
+  return refusalOrError(reply);
+}
+
+/** Spec 2269: whether a value has the shape of the workspace's open requests. */
+function isDecisionRequests(value: unknown): value is DecisionRequests {
+  return isRecord(value) && Array.isArray(value.open) && typeof value.workspaceName === 'string'
+    && (value.to === null || typeof value.to === 'string');
+}
+
+/**
+ * Spec 2269: one POST to a requests route, whose success carries the id of the request recorded or
+ * ended and the workspace's open requests.
+ */
+async function requestRequests(endpoint: DecisionsEndpoint, path: string, request: object): Promise<DecisionRequestResult> {
+  const reply = await callDecisions(endpoint, path, postInit(endpoint, request));
+  if (reply.kind === 'error') return reply;
+  const { body } = reply;
+  if (isRecord(body) && body.ok === true && typeof body.id === 'string' && isDecisionRequests(body.requests)) {
+    return { kind: 'requests', id: body.id, requests: body.requests };
   }
-  return { kind: 'error', message: `Unexpected response from Tower (HTTP ${res.status})` };
+  return refusalOrError(reply);
 }
 
 /** Spec 1819: read the decisions document (Spec 2045: of the workspace at `endpoint`, the dashboard's by default). */
@@ -224,12 +267,16 @@ export async function fetchDecisionImage(
   }
 }
 
-function postDecisions(endpoint: DecisionsEndpoint, path: string, request: object): Promise<DecisionRulingResult> {
-  return requestDecisions(endpoint, path, {
+function postInit(endpoint: DecisionsEndpoint, request: object): RequestInit {
+  return {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...endpoint.authHeaders() },
     body: JSON.stringify(request),
-  });
+  };
+}
+
+function postDecisions(endpoint: DecisionsEndpoint, path: string, request: object): Promise<DecisionRulingResult> {
+  return requestDecisions(endpoint, path, postInit(endpoint, request));
 }
 
 /** Spec 1819: write the owner's ruling into the decisions file; success carries the re-parsed document. */
@@ -246,6 +293,25 @@ export async function postDecisionQuestion(
   endpoint: DecisionsEndpoint = DASHBOARD_DECISIONS,
 ): Promise<DecisionRulingResult> {
   return postDecisions(endpoint, 'api/decisions/ask', request);
+}
+
+/**
+ * Spec 2269: send the owner's new request to the workspace's `main` (no `id`), or the owner's reply on
+ * request `id`; success carries the workspace's open requests.
+ */
+export async function postDecisionRequest(
+  request: DecisionsRequestBody,
+  endpoint: DecisionsEndpoint = DASHBOARD_DECISIONS,
+): Promise<DecisionRequestResult> {
+  return requestRequests(endpoint, 'api/decisions/requests', request);
+}
+
+/** Spec 2269: end request `id` (the owner's Done); success carries the workspace's open requests. */
+export async function postDecisionRequestDone(
+  id: string,
+  endpoint: DecisionsEndpoint = DASHBOARD_DECISIONS,
+): Promise<DecisionRequestResult> {
+  return requestRequests(endpoint, 'api/decisions/requests/done', { id });
 }
 
 export async function fetchOverview(): Promise<OverviewData> {

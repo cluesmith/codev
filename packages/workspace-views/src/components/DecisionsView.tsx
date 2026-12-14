@@ -1,13 +1,18 @@
-import { useEffect, useRef } from 'react';
-import type { DecisionsDocument } from '@cluesmith/codev-types';
+import { useCallback, useEffect, useRef } from 'react';
+import type { DecisionRequests, DecisionsDocument } from '@cluesmith/codev-types';
 import { useDecisions } from '../hooks/useDecisions.js';
 import type { DecisionsViewHost } from '../host.js';
 import { DecisionCard, decisionCardDomId, decisionCardKeys } from './decisions/DecisionCard.js';
 import { DecisionsMarkdown } from './decisions/DecisionsMarkdown.js';
 import { DECISIONS_FILE_PROBLEM_TEXT } from './decisions/fileProblems.js';
 import { HeldDrafts } from './decisions/HeldDrafts.js';
-import { groupByKind, isWaiting } from './decisions/kinds.js';
+import { groupByKind, isWaiting, waitingCount } from './decisions/kinds.js';
 import { DecisionsHostProvider } from './decisions/HostContext.js';
+import { RequestCard } from './decisions/RequestCard.js';
+import { RequestForm } from './decisions/RequestForm.js';
+import { useRequestForm } from './decisions/useRequestForm.js';
+import type { RequestFormState, SendRequest } from './decisions/useRequestForm.js';
+import { waitsOnOwner } from './decisions/requests.js';
 import { useRulingState } from './decisions/rulingState.js';
 import type { RulingHandlers, RulingState } from './decisions/rulingState.js';
 
@@ -27,12 +32,56 @@ interface DecisionsViewProps {
   onFocusItemConsumed?: () => void;
 }
 
-function DecisionsBody({ doc, ruling, handlers }: { doc: DecisionsDocument; ruling: RulingState; handlers: RulingHandlers }) {
+interface RequestsProps {
+  requests: DecisionRequests;
+  /** The request form's draft; null where the host sends no requests, and there is then no form. */
+  form: RequestFormState | null;
+  ruling: RulingState;
+  handlers: RulingHandlers;
+}
+
+/**
+ * Spec 2269: the form that sends the workspace's `main` a request, and the open requests as a group of
+ * their own, oldest first, its count the requests waiting on the owner.
+ */
+function Requests({ requests, form, ruling, handlers }: RequestsProps) {
+  const waiting = requests.open.filter(waitsOnOwner).length;
+  return (
+    <>
+      {form && <RequestForm workspaceName={requests.workspaceName} to={requests.to} target={requests.workspaceName} form={form} />}
+      {requests.open.length > 0 && (
+        <div className="decisions-group" data-kind="requests" role="group" aria-label="Requests">
+          <h3 className="decisions-group-heading">
+            Requests
+            {waiting > 0 && <span className="decisions-group-count">{waiting}</span>}
+          </h3>
+          <div className="decisions-cards">
+            {requests.open.map(request => (
+              <RequestCard key={request.id} request={request} to={requests.to} ruling={ruling} handlers={handlers} />
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+interface DecisionsBodyProps {
+  doc: DecisionsDocument;
+  ruling: RulingState;
+  handlers: RulingHandlers;
+  form: RequestFormState | null;
+}
+
+function DecisionsBody({ doc, ruling, handlers, form }: DecisionsBodyProps) {
   // Keyed over the whole file, in its order, before grouping: a card's key and anchor do not depend on its group.
   const keys = decisionCardKeys(doc.items);
   const groups = groupByKind(doc.items.map((item, index) => ({ item, ...keys[index] })), (entry) => entry.item);
+  // Spec 2269: from a Tower that sends requests; an older one's document carries none, and shows neither form nor group.
+  const openRequests = doc.requests?.open.length ?? 0;
   return (
     <>
+      {doc.requests && <Requests requests={doc.requests} form={form} ruling={ruling} handlers={handlers} />}
       {doc.problems.map(problem => (
         <div key={problem} className="decisions-notice" role="status">{DECISIONS_FILE_PROBLEM_TEXT[problem]}</div>
       ))}
@@ -61,8 +110,9 @@ function DecisionsBody({ doc, ruling, handlers }: { doc: DecisionsDocument; ruli
           );
         })
       ) : (
-        // #2244: not while something the owner wrote is held at the top.
-        !doc.problems.includes('open-missing') && ruling.held.length === 0 && <div className="decisions-empty">Nothing needs your attention.</div>
+        // #2244: not while something the owner wrote is held at the top; Spec 2269: nor while a request is open.
+        !doc.problems.includes('open-missing') && ruling.held.length === 0 && openRequests === 0
+          && <div className="decisions-empty">Nothing needs your attention.</div>
       )}
       <details className="decisions-ruled">
         <summary>Closed</summary>
@@ -82,12 +132,27 @@ function DecisionsBody({ doc, ruling, handlers }: { doc: DecisionsDocument; ruli
  */
 export function DecisionsView({ host, isActive, focusItem, onFocusItemConsumed }: DecisionsViewProps) {
   // Called through the host, so a class instance keeps its `this`.
-  const { state, applyDocument } = useDecisions(() => host.read(), isActive);
+  const { state, applyDocument, applyRequests } = useDecisions(() => host.read(), isActive);
   const doc = state.status === 'ready' ? state.document
     : state.status === 'error' ? state.lastDocument
       : null;
 
-  const { ruling, handlers, onDiscard, heldDomId, heldSend } = useRulingState(doc, state.status === 'not-found' ? 'file-missing' : null, host, applyDocument);
+  const { ruling, handlers, onDiscard, heldDomId, heldSend } = useRulingState(
+    doc,
+    state.status === 'not-found' ? 'file-missing' : null,
+    host,
+    applyDocument,
+    { requests: doc?.requests ?? null, onRequests: applyRequests },
+  );
+
+  // Spec 2269: the request form goes to this workspace's main whatever it names as its target.
+  const sendRequest = useCallback<SendRequest>(async (_target, body) => {
+    if (!host.sendRequest) throw new Error('this page sends no requests');
+    const result = await host.sendRequest(body);
+    if (result.kind === 'requests') applyRequests(result.requests);
+    return result;
+  }, [host, applyRequests]);
+  const requestForm = useRequestForm(sendRequest);
 
   // R10: the deep link's item, once a document is on screen. Each target is acted on once, so a
   // host that keeps passing it does not have focus pulled back to the card on every re-read.
@@ -116,7 +181,7 @@ export function DecisionsView({ host, isActive, focusItem, onFocusItemConsumed }
         <div className="decisions-content">
           <div className="decisions-header">
             <h2 className="decisions-title">Attention</h2>
-            {doc && <span className="decisions-count">{doc.items.filter(isWaiting).length} waiting</span>}
+            {doc && <span className="decisions-count">{waitingCount(doc)} waiting</span>}
           </div>
           {doc && <div className="decisions-path"><code>{doc.path}</code></div>}
           {state.status === 'loading' && <div className="decisions-loading">Loading…</div>}
@@ -130,7 +195,7 @@ export function DecisionsView({ host, isActive, focusItem, onFocusItemConsumed }
           {(ruling.held.length > 0 || ruling.sentWithRuling.length > 0) && (
             <HeldDrafts held={ruling.held} domId={heldDomId} onDiscard={onDiscard} send={heldSend} sent={ruling.sentWithRuling} />
           )}
-          {doc && <DecisionsBody doc={doc} ruling={ruling} handlers={handlers} />}
+          {doc && <DecisionsBody doc={doc} ruling={ruling} handlers={handlers} form={host.sendRequest ? requestForm : null} />}
         </div>
       </div>
     </DecisionsHostProvider>

@@ -284,7 +284,7 @@ The document's `version` covers its requests, so a poll sees a change.
 **Host** (`DecisionsViewHost`, both optional):
 
 ```ts
-request?(r: { id?: string; text: string; requestId: string }): Promise<DecisionRequestResult>;
+sendRequest?(r: { id?: string; text: string; requestId: string }): Promise<DecisionRequestResult>;
 endRequest?(id: string): Promise<DecisionRequestResult>;
 type DecisionRequestResult =
   | { kind: 'requests'; id: string; requests: DecisionRequests }
@@ -292,9 +292,13 @@ type DecisionRequestResult =
   | { kind: 'error'; message: string };
 ```
 
-Without `request`, there is no form and no reply box. Without `endRequest`, there is no Done. The
+Without `sendRequest`, there is no form and no reply box. Without `endRequest`, there is no Done. The
 dashboard's and the landing page's hosts implement both. `docs/workspace-views.md` documents them and
 the routes.
+
+(Named `request?` until Phase 5 of the plan: a host class may already have a member of that name as
+a helper of its own, as the VS Code webview's host has, and the view would then take it for the
+action and show a form that cannot send. `sendRequest` keeps an existing host working unchanged.)
 
 **CLI:** `afx attention requests`. `afx attention answer` and `afx attention show` accept a request
 id.
@@ -335,7 +339,7 @@ answered with `afx attention answer`, and `afx attention requests`.
 - [ ] The owner can reply while `main` still owes an answer, and the request keeps waiting on
       `main`.
 - [ ] `afx workspace remove` deletes the workspace's requests and Done rows.
-- [ ] The embedding page's existing host (no `request`/`endRequest`) still compiles against the new
+- [ ] The embedding page's existing host (no `sendRequest`/`endRequest`) still compiles against the new
       `host.d.ts` and renders, with requests read-only.
 - [ ] Unit tests cover the new table functions, the routes (each refusal), the overlay and its
       version, the counts, the lint and parser rule, the CLI output, and the views (form, selector,
@@ -457,7 +461,7 @@ file.
    **No:** its requests are on the landing page only.
 2. Should Done tell `main` when `main` still owes an answer? **Yes:** the one-line `DONE` notice
    (Desired State). No notice when `main`'s answer was the last entry.
-3. Should the VS Code Attention panel's host gain `request` and `endRequest`? **Not in this
+3. Should the VS Code Attention panel's host gain `sendRequest` and `endRequest`? **Not in this
    issue:** it shows requests read-only.
 
 The architect also agreed the `request.<8 hex>` id, the reserved-prefix lint, the new requests
@@ -513,7 +517,7 @@ route, the note without a check, and asking back inside the answer.
     chosen, words kept on refusal, a new press id when the words or workspace change, the no-`main`
     line.
 16. Requests group: oldest first, the waiting-on-owner count, the card (id, thread, reply box, Done),
-    and read-only rendering when the host lacks `request`/`endRequest`.
+    and read-only rendering when the host lacks `sendRequest`/`endRequest`.
 17. A reply draft held when its request leaves, with the ended-request wording.
 18. Landing panel: request rows, opening in place (a lone request opens), the menu listing a
     workspace that has only a request and narrowing them, tree and Overview counts.
