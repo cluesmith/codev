@@ -104,7 +104,7 @@ beforeEach(() => {
   home = path.join(root, 'home');
   fs.mkdirSync(home);
   holder.db = new Database(path.join(root, 'global.db'));
-  holder.db.exec(GLOBAL_SCHEMA);
+  holder.db.exec(`BEGIN;\n${GLOBAL_SCHEMA}\nCOMMIT;`); // one commit, not one a statement: each waits for the disk, slow on Windows (#2277)
   holder.manager = makeManager();
   holder.failSave = false;
   holder.alive.clear();

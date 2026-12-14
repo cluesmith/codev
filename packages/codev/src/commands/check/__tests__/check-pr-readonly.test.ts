@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkPr } from '../pr.js';
 import type { Check, CommandOptions, ErrorReport, PrReport } from '../report.js';
 import type { SpawnFn } from '../runner.js';
+import { writeShScript } from '../../../__tests__/helpers/warm-executables.js';
 import { useFakeHome } from './helpers/fake-home.js';
 import { createFixture, DISCOVERY_ARGV, linkedSpelling, recordingSpawn, snapshotRepoState, type Fixture } from './helpers/git-fixture.js';
 import {
@@ -295,7 +296,7 @@ describe('Spec 1951 — check pr on real repositories', { timeout: 30_000 }, () 
 
   it('Scenario 12b: a hanging anchoring pr-view is exit 2 within the time limit', async () => {
     const hang = path.join(fx.root, 'forge', 'hang.sh');
-    fs.writeFileSync(hang, '#!/bin/sh\nexec sleep 10\n', { mode: 0o755 });
+    writeShScript(hang, '#!/bin/sh\nexec sleep 10\n');
     writeConfig(fx, { forge: { 'pr-view': hang } });
     const started = Date.now();
 

@@ -15,10 +15,11 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { validateCodexPath } from '../../../lib/consult-lanes.js';
+import { writeShScript } from '../../../__tests__/helpers/warm-executables.js';
 
 let mockConstructorArgs: Record<string, unknown> | undefined;
 let mockStartThreadArgs: Record<string, unknown> | undefined;
@@ -81,10 +82,9 @@ function writeConfig(config: unknown): string {
 }
 
 /** A stand-in codex binary that answers `--version` like the real CLI. */
-function writeFakeCodex(mode: number): string {
+function writeFakeCodex(options: { executable: boolean } = { executable: true }): string {
   const file = join(tmpDir, 'fake-codex');
-  writeFileSync(file, '#!/bin/sh\necho "codex-cli 9.9.9"\n');
-  chmodSync(file, mode);
+  (options.executable ? writeShScript : writeFileSync)(file, '#!/bin/sh\necho "codex-cli 9.9.9"\n');
   return file;
 }
 
@@ -140,7 +140,7 @@ describe('consult.codexPath (#1880)', () => {
   // Spec 1658 (M13): the stand-in codex is a #!/bin/sh script, which Windows cannot run; the
   // Windows behaviour of consult.codexPath is finding M13 in the Spec 1658 review.
   it.skipIf(process.platform === 'win32')('runs the configured binary and reports its path, version, and config source', async () => {
-    const codex = writeFakeCodex(0o755);
+    const codex = writeFakeCodex();
     const configFile = writeConfig({ consult: { codexPath: codex } });
 
     await runCodexConsultation('q', 'role', tmpDir);
@@ -162,7 +162,7 @@ describe('consult.codexPath (#1880)', () => {
   // Spec 1658 (M13): the stand-in codex is a #!/bin/sh script, which Windows cannot run; the
   // Windows behaviour of consult.codexPath is finding M13 in the Spec 1658 review.
   it.skipIf(process.platform === 'win32')('a path that is not executable fails loudly and never falls back to the bundled CLI', async () => {
-    writeConfig({ consult: { codexPath: writeFakeCodex(0o644) } });
+    writeConfig({ consult: { codexPath: writeFakeCodex({ executable: false }) } });
 
     await expect(runCodexConsultation('q', 'role', tmpDir))
       .rejects.toThrow(/Cannot run the codex binary .*fake-codex.*EACCES[\s\S]*does not fall back/);
@@ -195,7 +195,7 @@ describe('subscription billing (#1880 owner constraint)', () => {
     expect(mockConstructorArgs).not.toHaveProperty('apiKey');
     expect(mockStartThreadArgs).not.toHaveProperty('apiKey');
 
-    writeConfig({ consult: { codexPath: writeFakeCodex(0o755) } });
+    writeConfig({ consult: { codexPath: writeFakeCodex() } });
     await runCodexConsultation('q', 'role', tmpDir);
     expect(mockConstructorArgs).not.toHaveProperty('apiKey');
     expect(mockStartThreadArgs).not.toHaveProperty('apiKey');

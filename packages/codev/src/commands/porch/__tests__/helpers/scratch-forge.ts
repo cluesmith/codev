@@ -28,6 +28,7 @@ import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { getKnownConcepts } from '../../../../lib/forge.js';
 import { REAL_GIT } from '../../../check/__tests__/helpers/git-fixture.js';
+import { writeShScript } from '../../../../__tests__/helpers/warm-executables.js';
 
 export type FakePrState = 'OPEN' | 'MERGED' | 'CLOSED';
 
@@ -233,19 +234,17 @@ export function createScratchForge(root: string, bare: string): ScratchForge {
   for (const concept of getKnownConcepts()) config[concept] = null;
   for (const concept of SCRATCH_CONCEPTS) {
     const script = path.join(dir, `${concept}.sh`);
-    fs.writeFileSync(
+    writeShScript(
       script,
       `#!/bin/sh\nSCRATCH_FORGE='${settings}' exec "${process.execPath}" "${forgeJs}" ${concept}\n`,
-      { mode: 0o755 },
     );
     config[concept] = shellSafePath(script);
   }
 
   for (const cli of FORGE_CLIS) {
-    fs.writeFileSync(
+    writeShScript(
       path.join(trapBin, cli),
       `#!/bin/sh\nprintf '%s\\n' "${cli} $*" >> "${trapLog}"\necho "scratch forge: a real forge CLI was run: ${cli} $*" >&2\nexit 127\n`,
-      { mode: 0o755 },
     );
   }
 

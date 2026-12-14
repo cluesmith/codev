@@ -25,7 +25,6 @@ function writeLaunchScript(code: number): string {
   const script = buildWorktreeLaunchScript(worktree, baseCmd, null, worktree);
   const scriptPath = path.join(worktree, 'launch.sh');
   fs.writeFileSync(scriptPath, script);
-  fs.chmodSync(scriptPath, 0o755);
   return scriptPath;
 }
 
