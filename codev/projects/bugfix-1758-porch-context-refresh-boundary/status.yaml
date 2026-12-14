@@ -1,7 +1,7 @@
 id: bugfix-1758
 title: porch-context-refresh-boundary
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-14T02:00:57.094Z'
-updated_at: '2026-12-14T03:36:59.448Z'
+updated_at: '2026-12-14T03:37:12.908Z'
 pr_history:
   - phase: pr
     pr_number: 2267
