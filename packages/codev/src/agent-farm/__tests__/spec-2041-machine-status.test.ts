@@ -22,6 +22,7 @@ import type {
   MachineMemory,
   MachineStatus,
   MachineVolume,
+  MachineRequestCounts,
   MachineWorkspace,
 } from '@cluesmith/codev-types';
 import type { ProcessCensusEntry } from '../servers/process-census.js';
@@ -53,7 +54,7 @@ const VOLUME_FIELDS = Object.keys({
 } satisfies Record<keyof MachineVolume, true>).sort();
 const WORKSPACE_FIELDS = Object.keys({
   path: true, name: true, running: true, agents: true, repository: true, repositoryReason: true,
-  decisionsFile: true, openDecisions: true, decisionsReason: true,
+  decisionsFile: true, openDecisions: true, openRequests: true, decisionsReason: true,
 } satisfies Record<keyof MachineWorkspace, true>).sort();
 const AGENT_FIELDS = Object.keys({
   kind: true, id: true, name: true, spawnedByArchitect: true, predatesOutputFix: true,
@@ -101,14 +102,14 @@ interface Machine {
   decisions?: (workspacePaths: readonly string[]) => Promise<DecisionsFileRead[]>;
   /** Spec 2045: each workspace's builders' recorded spawners; by default none is recorded. */
   builderOwners?: (workspacePath: string) => ReadonlyMap<string, string>;
-  /** Spec 2269: each workspace's requests waiting on the owner; by default none. */
-  waitingRequests?: (workspacePath: string) => number;
+  /** Spec 2269: each workspace's open requests by whose turn it is; by default none. */
+  requestCounts?: (workspacePath: string) => MachineRequestCounts;
 }
 
 /** A workspace with no Decisions file, as the parse cache reads it. */
 const NO_DECISIONS_FILE: DecisionsFileRead = { hasFile: false, filePath: DEFAULT_DECISIONS_FILE, open: null, reason: null };
 const NO_DECISIONS_FIELDS = {
-  decisionsFile: false, openDecisions: null, decisionsReason: `there is no Decisions file at ${DEFAULT_DECISIONS_FILE}`,
+  decisionsFile: false, openDecisions: null, openRequests: { waiting: 0, responding: 0 }, decisionsReason: `there is no Decisions file at ${DEFAULT_DECISIONS_FILE}`,
 };
 
 /** Sources for a machine described by `m`, recording each `statfs` call. */
@@ -145,7 +146,7 @@ function sources(m: Machine, statfsCalls: string[] = []): MachineStatusSources {
     },
     origin: readOriginUrl,
     decisions: m.decisions ?? (async (paths) => paths.map(() => ({ ...NO_DECISIONS_FILE }))),
-    waitingRequests: m.waitingRequests ?? (() => 0),
+    requestCounts: m.requestCounts ?? (() => ({ waiting: 0, responding: 0 })),
     builderOwners: m.builderOwners ?? (() => new Map()),
     codevVersion: '9.9.9',
     harnesses: () => HARNESSES.map((h) => ({ ...h })),
@@ -291,7 +292,7 @@ describe('Spec 2041 — machine status', () => {
       },
       {
         path: b.workspacePath, name: 'b', running: false, agents: [],
-        repository: null, repositoryReason: null, decisionsFile: null, openDecisions: null, decisionsReason: null,
+        repository: null, repositoryReason: null, decisionsFile: null, openDecisions: null, openRequests: null, decisionsReason: null,
       },
     ]);
     expect(JSON.stringify(status)).not.toContain(TOKEN);
@@ -431,7 +432,7 @@ describe('Issue #2156 — nothing of a stopped workspace is read', () => {
     expect(asked.decisions).toEqual([live.workspacePath]);
     expect(status.workspaces).toEqual([
       expect.objectContaining({ path: live.workspacePath, running: true, ...NO_DECISIONS_FIELDS }),
-      expect.objectContaining({ path: dormant.workspacePath, running: false, decisionsFile: null, openDecisions: null, decisionsReason: null }),
+      expect.objectContaining({ path: dormant.workspacePath, running: false, decisionsFile: null, openDecisions: null, openRequests: null, decisionsReason: null }),
     ]);
   });
 
@@ -476,7 +477,7 @@ describe('Issue #2156 — nothing of a stopped workspace is read', () => {
       }));
       expect(status.workspaces[1]).toEqual({
         path: dormant.workspacePath, name: 'dormant', running: false, agents: [],
-        repository: null, repositoryReason: null, decisionsFile: null, openDecisions: null, decisionsReason: null,
+        repository: null, repositoryReason: null, decisionsFile: null, openDecisions: null, openRequests: null, decisionsReason: null,
       });
       expect(JSON.stringify(status)).not.toContain('af-config.json');
     } finally {
@@ -580,6 +581,34 @@ describe('Spec 2041 — afx machine, for a person', () => {
     ]);
   });
 
+  it('Issue #2295: the requests being answered are printed beside what waits, never in it, and nothing at none', async () => {
+    const { renderMachineStatus } = await import('../commands/machine.js');
+    const attention = (over: Partial<MachineWorkspace>): string[] => {
+      const workspace: MachineWorkspace = {
+        path: '/ws/a', name: 'a', running: true, agents: [], repository: null, repositoryReason: 'no origin remote',
+        decisionsFile: true, openDecisions: 2, decisionsReason: null, ...over,
+      };
+      const machine = {
+        load: null, loadReason: 'not read', cpus: 8,
+        memory: { total: 1, available: null, availableBasis: 'x', availableReason: null, free: 1, fleetRss: null, byWorkspace: [], reason: 'not read' },
+        volumes: [], workspaces: [workspace], codevVersion: '9.9.9', harnesses: [], machineManager: MACHINE_MANAGER,
+      } satisfies MachineStatus;
+      return renderMachineStatus(machine).filter((line) => line.includes('attention:')).map((line) => line.trim());
+    };
+    expect(attention({ openRequests: { waiting: 1, responding: 3 } })).toEqual(['attention: 2 waiting, 3 responding']);
+    expect(attention({ openRequests: { waiting: 1, responding: 0 } })).toEqual(['attention: 2 waiting']);
+    // A Tower older than the field.
+    expect(attention({})).toEqual(['attention: 2 waiting']);
+    const noFile = { decisionsFile: false, openDecisions: null, decisionsReason: 'there is no Decisions file at x.md' };
+    expect(attention({ ...noFile, openRequests: { waiting: 0, responding: 0 } })).toEqual([]);
+    expect(attention({ ...noFile, openRequests: { waiting: 0, responding: 1 } })).toEqual(['attention: 0 waiting, 1 responding']);
+    expect(attention({ ...noFile, openRequests: { waiting: 1, responding: 0 } })).toEqual(['attention: 1 waiting']);
+    // A Tower older than the field says nothing of a workspace with no file; requests that could not be read are said.
+    expect(attention(noFile)).toEqual([]);
+    expect(attention({ ...noFile, openRequests: null, decisionsReason: 'no file; its requests could not be read: locked' })).toEqual(['attention: unknown (no file; its requests could not be read: locked)']);
+    expect(attention({ openDecisions: null, decisionsReason: 'EACCES', openRequests: { waiting: 1, responding: 1 } })).toEqual(['attention: unknown (EACCES), 1 responding']);
+  });
+
   it('#2270: a signed-in harness\'s line names its plan, as the report names it', async () => {
     const { renderMachineStatus } = await import('../commands/machine.js');
     const machine = (harness: MachineHarness): MachineStatus => ({
@@ -602,7 +631,7 @@ describe('Spec 2041 — afx machine, for a person', () => {
         { kind: 'shell', id: 'shell-1', name: 'Shell 1', spawnedByArchitect: null, predatesOutputFix: false },
       ],
       repository: null, repositoryReason: 'no origin remote',
-      decisionsFile: true, openDecisions: 2, decisionsReason: null,
+      decisionsFile: true, openDecisions: 2, openRequests: { waiting: 1, responding: 1 }, decisionsReason: null,
     } satisfies MachineWorkspace;
     vi.resetModules();
     vi.doMock('../lib/tower-client.js', async (importOriginal) => ({

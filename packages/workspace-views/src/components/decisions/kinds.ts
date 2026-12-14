@@ -1,5 +1,5 @@
 import type { DecisionItem, DecisionKind, DecisionsDocument } from '@cluesmith/codev-types';
-import { waitsOnOwner } from './requests.js';
+import { isResponding, waitsOnOwner } from './requests.js';
 
 /**
  * Spec 2209: what each kind of item is called, and the label over the owner's word. Kept here, not
@@ -78,4 +78,9 @@ export function isWaiting(item: Pick<DecisionItem, 'currentRuling'>): boolean {
  */
 export function waitingCount(doc: Pick<DecisionsDocument, 'items' | 'requests'>): number {
   return doc.items.filter(isWaiting).length + (doc.requests?.open.filter(waitsOnOwner).length ?? 0);
+}
+
+/** Issue #2295: a document's open requests an architect is still answering, which {@link waitingCount} never counts. */
+export function respondingCount(doc: Pick<DecisionsDocument, 'requests'>): number {
+  return doc.requests?.open.filter(isResponding).length ?? 0;
 }

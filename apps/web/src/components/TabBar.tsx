@@ -14,6 +14,15 @@ export const TAB_ICONS: Record<Tab['type'], string> = {
   decisions: '⚖️',
 };
 
+/** A tab's title: its label, and what its numbers count ("Attention: 2 waiting on you, 1 responding"). */
+function tabTitle({ label, count, responding }: Tab): string {
+  const counts = [
+    ...(count === undefined ? [] : [`${count} waiting on you`]),
+    ...(responding === undefined ? [] : [`${responding} responding`]),
+  ];
+  return counts.length === 0 ? label : `${label}: ${counts.join(', ')}`;
+}
+
 interface TabBarProps {
   tabs: Tab[];
   activeTabId: string;
@@ -42,11 +51,12 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onRefresh }: TabBarProp
           aria-selected={tab.id === activeTabId}
           className={`tab ${tab.id === activeTabId ? 'tab-active' : ''}`}
           onClick={() => onSelectTab(tab.id)}
-          title={tab.count === undefined ? tab.label : `${tab.label}: ${tab.count} waiting on you`}
+          title={tabTitle(tab)}
         >
           <span className="tab-icon" aria-hidden="true">{TAB_ICONS[tab.type]}</span>
           <span className="tab-label">{tab.label}</span>
           {tab.count !== undefined && <span className="tab-count">{tab.count}</span>}
+          {tab.responding !== undefined && <span className="tab-responding">{tab.responding} responding</span>}
           {tab.closable && (
             <span
               className="tab-close"

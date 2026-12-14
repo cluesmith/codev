@@ -1,0 +1,20 @@
+/** Issue #2295: the words every Attention heading counts in. */
+import { describe, expect, it } from 'vitest';
+import { attentionCounts, attentionCountsShort, respondingText } from '../components/decisions/counts.js';
+
+describe('the Attention counts in words', () => {
+  it.each([
+    [{ waiting: 3, responding: 1 }, '3 waiting · 1 responding', '3 waiting · 1 responding'],
+    [{ waiting: 3, responding: 0 }, '3 waiting', '3'],
+    [{ waiting: 0, responding: 2 }, '2 responding', '2 responding'],
+    [{ waiting: 0, responding: 0 }, null, null],
+  ])('%o: each said only while it is not zero', (counts, heading, short) => {
+    expect(attentionCounts(counts)).toBe(heading);
+    expect(attentionCountsShort(counts)).toBe(short);
+  });
+
+  it('says the requests being answered alone, for a chip', () => {
+    expect(respondingText(1)).toBe('1 responding');
+    expect(respondingText(0)).toBeNull();
+  });
+});

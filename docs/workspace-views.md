@@ -66,8 +66,13 @@ through a host object your page implements (`DecisionsViewHost`, `WorkViewHost`;
   already on it still show).
 
 **Requests.** A Tower that takes requests carries, in its document, the workspace's open requests to
-its `main` architect (`document.requests`), and the Attention view shows them in a Requests group
-above the items. Two host members, both optional, act on them:
+its `main` architect (`document.requests`). One `main` has answered waits on the owner: it is in the
+view's waiting count and in a Requests group above the items. So is one whose message was dismissed
+before `main` got it: the owner asks again, or ends it. One `main` is still answering is not
+(#2295): the view counts it as responding, beside the waiting count ("1 waiting · 1 responding", each
+only when it is not zero), and shows it in a Responding group below the items, saying "main is
+responding". A host has nothing to do for this: the view counts what the document carries. Two host members, both
+optional, act on requests:
 
 - `sendRequest(body)` sends the owner's new request (`{ text, requestId }`) or a reply on one
   (`{ id, text, requestId }`). With it the view shows the form at its top, "Ask <workspace>'s main
@@ -88,7 +93,10 @@ keeps nothing of requests, as before. A request needs no decisions file, so a st
 requests keeps a reply when its `gone` is `'file-missing'`, and holds it only when the request
 leaves them or `gone` is `'workspace-stopped'`. `RequestForm`, `useRequestForm` and `RequestCard`
 are exported for such a page, with `requestTitle` (the first line of a request's first words) and
-`waitsOnOwner` (its last word is the architect's), which name and count a request as the view does.
+`waitsOnOwner` (its last word is the architect's, or its architect never got it), which name and count a request as the view does;
+its opposite `isResponding` and `respondingLabel("main")` ("main is responding"); and
+`attentionCounts({ waiting, responding })` ("1 waiting · 1 responding"; null with neither), with the
+short form `attentionCountsShort` for a menu, which say the counts in the view's words.
 
 **Content policy.** A workspace image reaches the view as a `Blob` from `host.image()`, and the view
 shows it through a `blob:` URL, or a `data:` URL for an SVG. A page with a Content-Security-Policy

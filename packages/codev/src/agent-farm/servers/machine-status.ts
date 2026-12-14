@@ -26,6 +26,7 @@ import type {
   MachineHarness,
   MachineHarnessName,
   MachineManagerState,
+  MachineRequestCounts,
   MachineStatus,
   MachineVolume,
   MachineWorkspace,
@@ -44,7 +45,7 @@ import { getInstances } from './tower-instances.js';
 import { getTerminalManager, getWorkspaceTerminals } from './tower-terminals.js';
 import { workspaceKey } from '../utils/workspace-path.js';
 import { getMachineManagerStatus } from './machine-manager.js';
-import { assertOneReadEach, machineWorkspaceDecisions, towerRunningDecisions, towerWaitingRequests } from './machine-decisions.js';
+import { assertOneReadEach, machineWorkspaceDecisions, towerRequestCounts, towerRunningDecisions } from './machine-decisions.js';
 import type { DecisionsFileRead } from './decisions/parse-cache.js';
 import { builderRoleId, loadStoredBuilderIdentities, type StoredBuilderIdentity } from './overview.js';
 import type { TerminalEntry } from './tower-types.js';
@@ -149,11 +150,11 @@ export interface MachineStatusSources {
    */
   decisions(workspacePaths: readonly string[]): Promise<DecisionsFileRead[]>;
   /**
-   * Spec 2269: how many of the workspace's open requests wait on the owner, which its count of open
-   * decisions adds. Asked only for a running workspace with a readable Decisions file; throws when
-   * the requests cannot be read.
+   * The workspace's open requests (Spec 2269): those waiting on the owner, which its count of open
+   * decisions adds, and those an architect is still answering (Issue #2295). Asked only for a running
+   * workspace; throws when they cannot be read.
    */
-  waitingRequests(workspacePath: string): number;
+  requestCounts(workspacePath: string): MachineRequestCounts;
   /**
    * Spec 2045: the architect recorded as each of the workspace's builders' spawner, by the
    * builder's lowercased role id (its terminal's id); a builder with none recorded is absent.
@@ -272,8 +273,9 @@ const NOT_READ_WHILE_STOPPED = {
   repositoryReason: null,
   decisionsFile: null,
   openDecisions: null,
+  openRequests: null,
   decisionsReason: null,
-} as const satisfies Pick<MachineWorkspace, 'repository' | 'repositoryReason' | 'decisionsFile' | 'openDecisions' | 'decisionsReason'>;
+} as const satisfies Pick<MachineWorkspace, 'repository' | 'repositoryReason' | 'decisionsFile' | 'openDecisions' | 'openRequests' | 'decisionsReason'>;
 
 /** Read the machine's status. Never throws for an unreadable figure: it is null with a reason. */
 export async function readMachineStatus(sources: MachineStatusSources): Promise<MachineStatus> {
@@ -313,7 +315,7 @@ export async function readMachineStatus(sources: MachineStatusSources): Promise<
       ...listed,
       repository: origins[i].url,
       repositoryReason: origins[i].reason,
-      ...machineWorkspaceDecisions(decisions[i], () => sources.waitingRequests(w.workspacePath)),
+      ...machineWorkspaceDecisions(decisions[i], () => sources.requestCounts(w.workspacePath)),
     };
   });
 
@@ -399,7 +401,7 @@ export function towerMachineStatusSources(shellperSocketDir: () => string | null
     },
     origin: (workspacePath) => readOriginUrl(workspacePath),
     decisions: (workspacePaths) => towerRunningDecisions(workspacePaths),
-    waitingRequests: (workspacePath) => towerWaitingRequests(workspacePath),
+    requestCounts: (workspacePath) => towerRequestCounts(workspacePath),
     builderOwners: (workspacePath) => builderOwnersOf(loadStoredBuilderIdentities(workspacePath)),
     predatesOutputFix: towerPredatesOutputFix,
     codevVersion,

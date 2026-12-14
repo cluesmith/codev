@@ -18,7 +18,8 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { buildDecisionsList, decisionsWaiting, openDecisionCounts, sameDecisionCounts } from './decisionsList.js';
+import { buildDecisionsList, decisionsWaiting, openDecisionCounts, respondingCounts, respondingRequestCount, sameDecisionCounts } from './decisionsList.js';
+import type { MachineDecisionsList } from './decisionsList.js';
 import { DecisionsPanel } from './DecisionsPanel.js';
 import { OverviewView } from './OverviewView.js';
 import type { OverviewTab } from './OverviewView.js';
@@ -57,6 +58,13 @@ export interface MachineViewPanels {
 
 /** The tabs whose content shows the open decisions: the decisions read runs only while one is shown (R4). */
 const DECISIONS_TABS: ReadonlySet<string | null> = new Set(['overview', 'decisions']);
+
+/** `fresh`, or the last one while both hold the same counts, so that what is built from it is not rebuilt. */
+function useKeptCounts(fresh: ReadonlyMap<string, number>): ReadonlyMap<string, number> {
+  const [counts, setCounts] = useState(fresh);
+  if (counts !== fresh && !sameDecisionCounts(counts, fresh)) setCounts(fresh);
+  return counts;
+}
 
 export interface MachineViewProps {
   host: MachineViewHost;
@@ -109,11 +117,16 @@ export function MachineView({ host, input, reads, clock, expansion, panels }: Ma
     () => openDecisionCounts(countsFromDecisions ? state.decisions.data : null, page.reading?.machine ?? null),
     [countsFromDecisions, state.decisions.data, page.reading],
   );
-  const [counts, setCounts] = useState(freshCounts);
-  if (counts !== freshCounts && !sameDecisionCounts(counts, freshCounts)) setCounts(freshCounts);
+  const counts = useKeptCounts(freshCounts);
+  // Issue #2295: the requests being answered, from the same read, kept in the same way.
+  const freshResponding = useMemo(
+    () => respondingCounts(countsFromDecisions ? state.decisions.data : null, page.reading?.machine ?? null),
+    [countsFromDecisions, state.decisions.data, page.reading],
+  );
+  const respondingByPath = useKeptCounts(freshResponding);
   const tree = useMemo(
-    () => (state.agents.data === null ? null : buildMachineTree({ agents: state.agents.data, openDecisions: counts, now: agentsNow })),
-    [state.agents.data, counts, agentsNow],
+    () => (state.agents.data === null ? null : buildMachineTree({ agents: state.agents.data, openDecisions: counts, responding: respondingByPath, now: agentsNow })),
+    [state.agents.data, counts, respondingByPath, agentsNow],
   );
   // The Overview's block and the Decisions label (while the decisions read gives the counts) count the
   // open decisions as last read, without the Decisions tab's ruled document laid over them
@@ -126,11 +139,12 @@ export function MachineView({ host, input, reads, clock, expansion, panels }: Ma
 
   // The Decisions and Workspaces tabs' labels carry what is waiting there: the list's number while the
   // decisions read gives the counts, else the sum of the workspaces' counts from `/api/machine` (#2250).
-  const waiting = countsFromDecisions ? (decisionsList === null ? 0 : decisionsWaiting(decisionsList)) : [...counts.values()].reduce((sum, n) => sum + n, 0);
-  const tabCounts = machineTabCounts(waiting, tree);
+  const labelCount = (inList: (list: MachineDecisionsList) => number, byPath: ReadonlyMap<string, number>) =>
+    countsFromDecisions ? (decisionsList === null ? 0 : inList(decisionsList)) : [...byPath.values()].reduce((sum, n) => sum + n, 0);
+  const tabCounts = machineTabCounts(labelCount(decisionsWaiting, counts), labelCount(respondingRequestCount, respondingByPath), tree);
   useEffect(() => {
-    host.showTabCounts({ decisions: tabCounts.decisions, workspaces: tabCounts.workspaces });
-  }, [host, tabCounts.decisions, tabCounts.workspaces]);
+    host.showTabCounts({ decisions: tabCounts.decisions, responding: tabCounts.responding, workspaces: tabCounts.workspaces });
+  }, [host, tabCounts.decisions, tabCounts.responding, tabCounts.workspaces]);
 
   // A row the Overview sent the person to, for the visit to its tab: it ends when another tab is selected.
   const seq = useRef(0);

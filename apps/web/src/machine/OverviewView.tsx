@@ -185,6 +185,7 @@ function WorkspacesBlock({ tree, problem, usage, showReadProblems, onGo, onTab }
                 <>
                   <span className="codev-machine-overview__name">{row.name}</span>
                   {row.decisionsChip && <span className="codev-machine-chip" data-tone="attention">{row.decisionsChip}</span>}
+                  {row.respondingChip && <span className="codev-machine-chip">{row.respondingChip}</span>}
                   {row.askingChip && <span className="codev-machine-chip" data-tone="attention">{row.askingChip}</span>}
                 </>
               );
