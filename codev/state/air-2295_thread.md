@@ -78,3 +78,11 @@ cleanup: React runs it before the new card has read the record, so it is cleared
 Not taken: counting requests only for a workspace with no file, not for one whose file cannot be read.
 The decisions read counts such a workspace's requests too, so the label would have changed from tab to
 tab. The comment said otherwise and is corrected; a test now holds the two reads to the same numbers.
+
+Every branch that changes the afx skill records the hash of its own version of it, so two of them merged
+one after the other leave the merged version unrecorded and a test fails on main. Before the gate, main
+was merged in and `generate-skill-hashes` run: nothing changed. To do again before the merge if main's
+afx skill has moved by then (#2290 changes it too).
+
+The dashboard suite passed on the last commit that changes code, and the PR's checks on the merge of main
+after it. At the `pr` gate, waiting for the owner's word.
