@@ -7,8 +7,9 @@
  * (12-15 observed in the wild).
  *
  * The lane's guarantee, pinned below: across a burst against an unauthenticated
- * agy, **agy is spawned at most once per TTL window**. Every other call decides
- * from the shared filesystem cache and never spawns.
+ * agy, **agy is spawned once per TTL window**, and every other call decides from the
+ * shared filesystem cache and never spawns. An agy that is slow to say it is signed
+ * out costs one more spawn for each 3 s it stays silent, never the whole burst (#2309).
  *
  * These tests use a fake `agy` (via `CODEV_AGY_BIN`) that records every
  * invocation as a per-PID file — so "did we spawn?" is asserted against observed
@@ -18,6 +19,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -26,7 +28,6 @@ import {
   recordAgyAuthState,
   clearAgyAuthCache,
   preflightAgyAuth,
-  waitForAgyAuthState,
   agyAuthCacheDir,
 } from '../agy-auth-cache.js';
 import { _runAgyConsultation } from '../index.js';
@@ -105,6 +106,15 @@ function installFakeAgy(installDir: string): string {
   return bin;
 }
 
+/**
+ * Run the fake agy once before a test that times it, and forget that run: macOS scans a new
+ * executable on its first run, which takes seconds on a busy machine.
+ */
+function runFakeAgyOnceUntimed(): void {
+  execFileSync(fakeAgy, ['--version']);
+  for (const pid of spawnedPids()) fs.unlinkSync(path.join(spawnDir, String(pid)));
+}
+
 /** Invocations of the fake agy so far — i.e. how many browser tabs would exist. */
 function spawnCount(): number {
   return spawnedPids().length;
@@ -116,7 +126,7 @@ function spawnedPids(): number[] {
   return fs.readdirSync(spawnDir).map(Number);
 }
 
-function setMode(mode: 'auth' | 'unauth'): void {
+function setMode(mode: 'auth' | 'unauth' | 'unauth-slow'): void {
   process.env.FAKE_AGY_MODE = mode;
 }
 
@@ -289,16 +299,6 @@ describeOffWindows('agy auth-state cache', () => {
     expect(checkCachedAgyAuth(fakeAgy)).toBeNull();
   });
 
-  it('stops waiting and returns null when no verdict arrives', async () => {
-    const started = Date.now();
-    expect(await waitForAgyAuthState(fakeAgy, 150)).toBeNull();
-    expect(Date.now() - started).toBeGreaterThanOrEqual(140);
-  });
-
-  it('returns the verdict as soon as another process publishes it', async () => {
-    setTimeout(() => recordAgyAuthState('unauth', fakeAgy), 50);
-    expect(await waitForAgyAuthState(fakeAgy, 3000)).toBe('unauth');
-  });
 });
 
 describeOffWindows('agy auth pre-flight', () => {
@@ -339,6 +339,50 @@ describeOffWindows('agy auth pre-flight', () => {
     const second = await preflightAgyAuth(fakeAgy);
     expect(second.isProber).toBe(true);
     second.release();
+  });
+
+  it('stops waiting and proceeds when the lock holder never answers', async () => {
+    process.env.CODEV_AGY_AUTH_CACHE_WAIT_MS = '150';
+    const holder = await preflightAgyAuth(fakeAgy);
+    const started = Date.now();
+    const waiter = await preflightAgyAuth(fakeAgy);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(140);
+    expect(waiter.action).toBe('proceed');
+    expect(waiter.isProber).toBe(false);
+    holder.release();
+  });
+
+  it('skips as soon as another process publishes a signed-out verdict', async () => {
+    const holder = await preflightAgyAuth(fakeAgy);
+    const waiting = preflightAgyAuth(fakeAgy);
+    setTimeout(() => holder.publish('unauth'), 50);
+    expect((await waiting).action).toBe('skip');
+  });
+
+  it('gives waiters the lock one at a time, however long the line (#2309)', async () => {
+    // The wait limit is per holder. Counted over the whole wait, the last in this line would run
+    // out of it (4 x 600 ms > 2000 ms) and start beside another.
+    process.env.CODEV_AGY_AUTH_CACHE_WAIT_MS = '2000';
+    let holding = 0;
+    let mostAtOnce = 0;
+    const turns = await Promise.all(Array.from({ length: 5 }, async () => {
+      const pre = await preflightAgyAuth(fakeAgy);
+      mostAtOnce = Math.max(mostAtOnce, ++holding);
+      await new Promise((r) => setTimeout(r, 600));
+      holding--;
+      pre.release();   // nothing learnt: the next in line finds out for itself
+      return pre;
+    }));
+    expect(turns.map((t) => t.isProber)).toEqual([true, true, true, true, true]);
+    expect(mostAtOnce).toBe(1);
+  }, 30_000);
+
+  it('records what a run reveals after it has let go of the lock (#2309)', async () => {
+    const pre = await preflightAgyAuth(fakeAgy);
+    pre.release();
+    expect(checkCachedAgyAuth(fakeAgy)).toBeNull();
+    pre.publish('auth');
+    expect(checkCachedAgyAuth(fakeAgy)).toBe('auth');
   });
 
   it('reclaims a lock abandoned by a crashed prober', async () => {
@@ -414,13 +458,14 @@ describeOffWindows('gemini lane burst behaviour (#1077 regression)', () => {
   }, 30_000);
 
   it('re-probes after the unauth TTL lapses, recovering once the user signs in', async () => {
-    process.env.CODEV_AGY_AUTH_CACHE_TTL_UNAUTH_MS = '50';
     setMode('unauth');
     muteStdout();
 
     await runLane(1);
     expect(checkCachedAgyAuth(fakeAgy)).toBe('unauth');
 
+    // Shortened only now: on a busy machine 50 ms passed before the check above (#1596).
+    process.env.CODEV_AGY_AUTH_CACHE_TTL_UNAUTH_MS = '50';
     // User completes OAuth in another window; the stale verdict times out.
     setMode('auth');
     await new Promise((r) => setTimeout(r, 80));
@@ -444,12 +489,23 @@ describeOffWindows('gemini lane burst behaviour (#1077 regression)', () => {
     }
   }, 30_000);
 
-  it('lets a late OAuth banner overwrite the speculative auth verdict', async () => {
-    // The lane guesses `auth` after a marker-free grace period so waiters are not
-    // stuck behind a long review. If agy is merely slow to print its banner, that
-    // guess is wrong — and left standing it would cache `auth` for the full auth
-    // TTL, re-opening a tab on every consult in that window. Positive marker
-    // evidence must win regardless of arrival order.
+  it('starts agy at most twice across a 5-wide burst when the banner is slow (#2309)', async () => {
+    // The banner comes after the 3 s the lane waits for one, so the first caller has let the
+    // next one start by then. Only that one: the others were all let through at once, a tab each.
+    setMode('unauth-slow');
+    process.env.FAKE_AGY_BANNER_DELAY_MS = '3400';
+    runFakeAgyOnceUntimed();
+    muteStdout();
+
+    await runLane(5);
+
+    expect(spawnCount()).toBeLessThanOrEqual(2);
+    expect(checkCachedAgyAuth(fakeAgy)).toBe('unauth');
+  }, 30_000);
+
+  it('records a late OAuth banner', async () => {
+    // agy can be slow to print its banner. A lane that has stopped waiting for one must still
+    // record it, or the next consult opens another tab.
     setMode('unauth-slow');
     process.env.FAKE_AGY_BANNER_DELAY_MS = '3400';   // > the lane's 3s grace
     muteStdout();
@@ -473,6 +529,18 @@ describeOffWindows('gemini lane burst behaviour (#1077 regression)', () => {
 
     expect(checkCachedAgyAuth(fakeAgy)).toBe('unauth');
   }, 30_000);
+
+  it('lets go of the lock when agy cannot be started at all', async () => {
+    muteStdout();
+
+    // A NUL in an argument makes spawn throw instead of emitting an error.
+    await expect(_runAgyConsultation('bad\0prompt', 'be terse', dir, path.join(dir, 'review.txt')))
+      .rejects.toThrow(/null bytes/);
+
+    const next = await preflightAgyAuth(fakeAgy);
+    expect(next.isProber).toBe(true);
+    next.release();
+  });
 
   it('keeps spawning per call when the cache is disabled (pre-#1077 behaviour)', async () => {
     process.env.CODEV_AGY_AUTH_CACHE_DISABLE = '1';
