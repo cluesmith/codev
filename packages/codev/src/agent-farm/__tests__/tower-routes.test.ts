@@ -3009,13 +3009,15 @@ describe('tower-routes', () => {
 
       it('leaves out a request the owner tracked, until an architect answers it again (Spec 2299)', async () => {
         const ws = attentionWorkspace('tracked-request', '# Decisions\n\n## Open\n');
-        const made = recordRequest(sendDbHolder.db, { workspacePath: ws, to: 'main', text: 'Look', requestId: 'p' }, () => {});
+        // Stored under the key Tower stores them under: on Windows the temp dir may be an 8.3 short name.
+        const workspacePath = normalizeWorkspacePath(ws);
+        const made = recordRequest(sendDbHolder.db, { workspacePath, to: 'main', text: 'Look', requestId: 'p' }, () => {});
         if (!made.recorded) throw new Error('not recorded');
-        const answer = (text: string) => recordAnswer(sendDbHolder.db, { workspacePath: ws, itemId: made.id, number: 1, from: 'main', text });
+        const answer = (text: string) => recordAnswer(sendDbHolder.db, { workspacePath, itemId: made.id, number: 1, from: 'main', text });
         const waiting = async () => (await overviewOf(ws)).attention?.waiting;
         answer('Started.');
         expect(await waiting()).toBe(1);
-        expect(recordRequestTracked(sendDbHolder.db, { workspacePath: ws, id: made.id }, () => {})).toBe('recorded');
+        expect(recordRequestTracked(sendDbHolder.db, { workspacePath, id: made.id }, () => {})).toBe('recorded');
         expect(await waiting()).toBe(0);
         answer('Finished.');
         expect(await waiting()).toBe(1);

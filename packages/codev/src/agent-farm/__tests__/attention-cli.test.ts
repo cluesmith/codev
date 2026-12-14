@@ -443,15 +443,21 @@ describe('a request (Spec 2269)', () => {
   });
 
   describe('afx attention show --workspace (Spec 2299)', () => {
+    // A path Tower could hold on this system: on Windows one with a drive, as a typed path resolves to.
+    const TWO = path.resolve('/w/Two');
+
     beforeEach(() => {
       Object.assign(sender, { from: 'manager', workspace: undefined, root: null });
       client.getDecisionThread.mockResolvedValue({ kind: 'verdict', status: 200, verdict: { ok: true, thread: { id: ID, open: true, qa: [] } } });
+      client.getAddressBook.mockResolvedValue({ ok: true, result: { workspaces: [
+        inBook('/w/one', 'one'), inBook(TWO, 'shop'), inBook('/w/stopped', 'stopped', false),
+      ] } });
     });
 
-    it.each([['its name', 'shop'], ['its name in any case', 'Shop'], ['its full path', '/w/Two'], ['its path with a slash at the end', '/w/Two/']])(
+    it.each([['its name', 'shop'], ['its name in any case', 'Shop'], ['its full path', TWO], ['its path with a slash at the end', `${TWO}${path.sep}`]])(
       'reads the workspace named by %s, from outside every workspace', async (_what, named) => {
         await attentionShow({ id: ID, workspace: named });
-        expect(client.getDecisionThread.mock.calls).toEqual([['/w/Two', ID]]);
+        expect(client.getDecisionThread.mock.calls).toEqual([[TWO, ID]]);
         expect(printed[0]).toBe(`${ID} (open)`);
       },
     );
