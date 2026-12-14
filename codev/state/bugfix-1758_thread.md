@@ -108,3 +108,18 @@ is its own porch commit.
 The common cause is that `localStorage` is undefined: Node 26's own Web Storage global
 shadows jsdom's. With `NODE_OPTIONS=--no-experimental-webstorage` the whole apps/web suite passes (111 files; 1900 passed, 1 skipped).
 CI runs Node 22. This branch changes nothing in apps/web.
+
+**CMAP on PR #2267:** codex APPROVE (HIGH, no issues); claude APPROVE (HIGH, non-blocking
+points only). From claude's list, three are fixed in `fb74c669f`:
+- the stale skip-phase comment;
+- the builder-refresh skill now names the architect's `afx refresh` case (no receipt, so
+  skip-refresh rather than a second clear);
+- receipt-message wording and quote style, plus a comment on the NaN guard.
+
+One is declined: an aggregate skip count in `porch status`. Each skip already shows as its
+own ⊘ line with its reason, and skips carry no limit by the architect's word.
+
+Possible follow-up, not done here (it changes skip-phase's behaviour, not just a comment):
+now that an offer means owed, skip-phase could record the offer for a boundary it crosses.
+porch next would then serve that refresh, instead of skip-phase printing advice that porch
+does not track.
