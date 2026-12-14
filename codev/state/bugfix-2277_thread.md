@@ -103,3 +103,12 @@ checked: export-selection (seen on Windows only) and spec-823 (a closed page, no
 - **Dynamic imports.** The tripwire and doctor tests load the module under test before the first test.
 - **Export selection (Windows).** The database is seeded in one commit instead of one per statement.
 - **Attribution (Spec 823).** Routes are dropped after each test, so a read in flight cannot fail it.
+
+## Review
+
+- Build and the full unit suite passed as porch's own checks, without added load. PR #2297 is open.
+- **codex: REQUEST_CHANGES**, on the loaded runs still owed and the two GitHub workflows then still
+  running; no fault in the code. Right, so it stays open until they are done.
+- **claude: APPROVE.** It pointed out that the remembered exit also reaches the automatic restart: an
+  architect whose program ended while Tower was stopped is now started again on every Tower start, where
+  before it depended on timing. Now in the PR text, with a test that fails without the fix.
