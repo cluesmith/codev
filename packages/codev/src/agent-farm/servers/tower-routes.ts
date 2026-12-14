@@ -3563,11 +3563,14 @@ async function handleSend(
     // Issue #1365: escape is an operator submission — it blocks behind an in-flight write
     // (including a gated mailbox delivery, which now takes this same lock) so its ESC and
     // Enter can no longer truncate a delivery mid-pace, but only up to the wait ceiling.
+    let enter: Promise<boolean> | undefined;
     const escapeWrite = await submitKeys(() => {
       const wroteForMs = writeEscapeToSession(session);
       // Spec 2141 R7.5 (#2128): Claude Code reports no hook for the turn the ESC ends; the interrupt
       // watch reads the end off the screen.
       interruptWritten(result.terminalId);
+      // Queued here, not after the await: nothing finds the lock free between the ESC and its Enter.
+      if (!noEnter) enter = enterAfterEscape(result.terminalId, session, resolveProfileForSession(session, screenAgent));
       return wroteForMs;
     }, 'ESC');
     if (escapeWrite.refused !== null) {
@@ -3575,9 +3578,7 @@ async function handleSend(
       return;
     }
     const escapeDegraded = escapeWrite.bypassed;
-    const enterSent = noEnter
-      ? undefined
-      : await enterAfterEscape(result.terminalId, session, resolveProfileForSession(session, screenAgent));
+    const enterSent = await enter;
     if (enterSent === false) ctx.log('INFO', `Interrupt (ESC) → ${toAgent}: no Enter written (no input box seen after the ESC, or something was typed)`);
     broadcastMessage({
       type: 'message',

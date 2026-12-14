@@ -28,7 +28,7 @@ describe('a second Esc into a panel', () => {
   });
 
   it('is refused when the footer offers anything but closing, or there is none', () => {
-    const footer = AFTER_ONE_ESC.findIndex(row => MENU_FOOTER.test(row));
+    const footer = AFTER_ONE_ESC.findLastIndex(row => MENU_FOOTER.test(row));
     const reading = (words: string) => AFTER_ONE_ESC.map((row, i) => (i === footer ? words : row));
     expect(secondEscCloses(OPENED, reading('  enter to confirm · esc to exit'))).toBe(false);
     expect(secondEscCloses(OPENED, reading('  ↑/↓ to navigate · enter to select · esc to cancel'))).toBe(false);
