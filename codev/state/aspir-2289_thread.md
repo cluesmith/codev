@@ -59,5 +59,6 @@
   continued with `\` but not on the next command's line; and a quoted value starting with another quote is
   the `"'$TOKEN'"` idiom, a reference.
 - Tower's three patterns take under 1 ms on the worst 16 KB found; the box's "Assigned secret" 42 ms.
-- A gap left as the spec has it, for the architect: a header with a longer name (`-H "X-Api-Key: …"`) is
-  caught by neither table unless the key itself has a known shape.
+- The guard also catches a key after a colon (`-H "X-Api-Key: …"`), a form the spec had missed: a secret
+  name, a colon, then 8 characters or more with a digit among them. The architect's decision on my
+  question, 14:54 UTC. The digit lets prose by (`git commit -m "auth token: rotation"`).

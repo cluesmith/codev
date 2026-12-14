@@ -6,8 +6,7 @@
  * of a longer one. A guard against common shapes, not a guarantee.
  *
  * These run on Tower's one thread over up to 16 KB of text that may be made to be slow. So no shape has
- * an unbounded run before a secret name, a value is looked at for its first 8 characters only, and an
- * option's name is read backwards from the secret name that ends it.
+ * an unbounded run before a secret name, a value is looked at only near its start, and an option's name is read backwards from the secret name that ends it.
  */
 
 import { CREDENTIAL_SHAPES, type CredentialShape } from '@cluesmith/codev-types';
@@ -27,6 +26,12 @@ const QUOTED = `(?:"[^"'${NOT_LITERAL}][^"]{7}|'[^"'${NOT_LITERAL}][^']{7})`;
 /** A literal value, quoted or up to the next white space. */
 const LITERAL = `(?:${QUOTED}|[^\\s"'${NOT_LITERAL}]\\S{7})`;
 
+/**
+ * After a colon, as in a header (`X-Api-Key: …`): a literal value with a digit near its start. Prose has
+ * the colon too (`git commit -m "auth token: rotation"`), and seldom the digit.
+ */
+const AFTER_COLON = `["']?(?=[^\\s"']{0,63}\\d)[^\\s"'${NOT_LITERAL}][^\\s"']{7}`;
+
 /** Between an option and its value: white space on the line, or the line continued with a backslash. */
 const OPTION_GAP = '(?:[ \\t]|\\\\\\r?\\n)+';
 
@@ -34,7 +39,7 @@ const OPTION_GAP = '(?:[ \\t]|\\\\\\r?\\n)+';
 const COMMAND_SHAPES: readonly CredentialShape[] = [
   {
     name: 'Assigned credential',
-    pattern: new RegExp(`${SECRET_NAME}(?: *= *${LITERAL}|\\\\?["']\\s*:\\s*\\\\?${QUOTED})`, 'iu'),
+    pattern: new RegExp(`${SECRET_NAME}(?: *= *${LITERAL}|\\\\?["']\\s*:\\s*\\\\?${QUOTED}| *: *${AFTER_COLON})`, 'iu'),
   },
   {
     name: 'Credential option',

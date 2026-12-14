@@ -43,6 +43,9 @@ const CAUGHT: Array<[string, string]> = [
   ['Assigned credential', `MY_TOKEN=${join('abc', '$VAR', 'xyz')}`],
   ['Assigned credential', `curl -d '{"user":"me","userPassword": "${VALUE}"}' https://api.example`],
   ['Assigned credential', `curl -d "{\\"client_secret\\":\\"${VALUE}\\"}" https://api.example`],
+  ['Assigned credential', `curl -H "X-Api-Key: ${run(16)}" https://api.example`],
+  ['Assigned credential', `curl -H X-Auth-Token:${run(8)} https://api.example`],
+  ['Assigned credential', `printf 'db_password: "${run(8)}"' > app.yml`],
   ['Credential option', `mysql --password ${VALUE} db`],
   ['Credential option', `tool -token "${VALUE}"`],
   ['Credential option', `tool --api-key\t'${VALUE}'`],
@@ -76,6 +79,11 @@ const LET_BY: string[] = [
   `MY_PASSWORD=${SHORT} run`,
   `MY_PASSWORD="${SHORT}" run`,
   `tool --password ${SHORT}`,
+  `curl -H "X-Api-Key: ${run(7)}" https://api.example`,
+  // After a colon, a reference, or prose: its next word has no digit.
+  'curl -H "X-Api-Key: $API_KEY_2" https://api.example',
+  'git commit -m "auth token: rotation of the 2025 keys"',
+  'git commit -m "fix(token): refresh 30 seconds early"',
   // The next line is another command, not the option's value.
   'gh auth login --with-token\nkubectl get pods',
   // No password in the URL.
@@ -109,7 +117,7 @@ describe('looksSecret (R5.2)', () => {
   it('is quick on commands made to be slow', () => {
     const fill = (text: string) => text.repeat(Math.ceil(EXPLAIN_COMMAND_MAX_BYTES / text.length)).slice(0, EXPLAIN_COMMAND_MAX_BYTES);
     const slow = [
-      'token=', 'token ', 'token    ', 'token', '--token ', '--token \\\n', 'token="', 'token="aaa', 'token=====', '"token":',
+      'token=', 'token ', 'token    ', 'token', '--token ', '--token \\\n', 'token="', 'token="aaa', 'token=====', '"token":', 'token:', 'token:a', 'token: aaaaaaaa ',
       '-----BEGIN ', '://', '://a:', '://a:b', 'eyJaaaaaaaaaaa.', 'bearer ', 'sk-', 'a', '-', '=', ' ',
     ].map(fill);
     slow.push(`--token${' '.repeat(EXPLAIN_COMMAND_MAX_BYTES - 7)}`, `-${fill('token').slice(1)}`, `token${'\\\n'.repeat(8_000)}`);
