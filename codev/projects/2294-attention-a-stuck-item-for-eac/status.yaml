@@ -1,7 +1,7 @@
 id: '2294'
 title: attention-a-stuck-item-for-eac
 protocol: aspir
-phase: specify
+phase: plan
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -10,8 +10,8 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T13:55:03.072Z'
-updated_at: '2026-12-14T14:03:44.759Z'
+updated_at: '2026-12-14T14:09:22.205Z'
