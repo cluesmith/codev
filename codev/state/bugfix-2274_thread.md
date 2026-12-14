@@ -235,3 +235,44 @@ Consequences, and what the architect decided:
 - CI's Tower Integration Tests failed on the previous head. The Machine Manager e2e test still
   expected the shared reporter settings file, which I missed in the per-agent change. It is fixed,
   and passes locally 8/8 on a fresh build. The full codev suite: 16984 passed.
+
+## CMAP round 4, main merged, and Option A (2026-12-14)
+
+- Round 4: codex and claude both asked for changes. Both named the conflict with main. It was one
+  file, `apps/web/src/conversation/input/lineChannel.ts`, against #2260's drafts. I merged main
+  and kept both private methods (`notInBox` and `draftResult`). After the merge, `packages/types`
+  had to be rebuilt, or main's draft constants read as undefined in the codev tests.
+- Codex: an unreadable record's head was taken for "no lineage", which could hide a fork. Now
+  `derivedFromRecord` throws for a record that exists but cannot be read; a gone record still
+  reads as none. Every caller keeps the start on a throw.
+- Claude raised two smaller points:
+  - A record that disappears between the folder listing and its stat is now left out rather
+    than ending the walk.
+  - The view's follow is now remembered per agent and session for 2 s.
+- Claude's builder point raised a decision, and the architect took it: Option A, with one line
+  drawn inside it.
+  - The case: an architect launched after the install reports as itself from the daemon, so its
+    row follows the move, and the daemon holds that very session. The chain's end is the row, so
+    nothing in (b) applied, and #1224's rule (a foreign holder means a fresh conversation) threw
+    the conversation away.
+  - A holder is now placed by its chain of parents against Tower's agents: every agent row in
+    the terminal table, plus any shellper whose config names an architect or the Machine Manager.
+    - Outside every agent → a copy, and the row takes it.
+    - Another agent's process (or one under this architect's own leftover terminal) → fresh, as
+      before.
+    - Not placeable → each path as before: fresh at workspace start and sibling respawn, a plain
+      resume in the crash relaunch.
+  - The crash relaunch leaves this architect's own live terminal out, since its child just exited
+    and its shellper's config still names the launch session.
+  - On Windows a parent created after its child, or not listed, ends the chain; no creation time
+    means cannot tell.
+  - A moved conversation whose end another agent holds is not followed.
+  - Builders and the Machine Manager are unchanged.
+- The ordinary-agent check the architect asked for already held: an architect that never moved,
+  whose holder is unknown or a failed census, resumes plainly with no new record. A test now
+  shows it.
+- Harness: the stand-in daemon now starts as a child of init, as the real daemon does, since its
+  parents now decide. A new step 9 covers the case Option A is for: a second holder takes the row's
+  session C and the architect's process is killed. The relaunch is
+  `--resume C --fork-session --session-id E`, the row names E, the log says the holder stays
+  alive, and the holder is still running. 28 of 28 checks pass. Nothing was left running.
