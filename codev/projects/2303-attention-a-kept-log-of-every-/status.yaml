@@ -32,10 +32,11 @@ build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T14:37:09.577Z'
-updated_at: '2026-12-14T16:24:46.124Z'
+updated_at: '2026-12-14T16:25:46.099Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-14T15:12:02.273Z'
     acknowledged_at: '2026-12-14T15:17:43.911Z'
   - boundary: plan-phase:capture
     offered_at: '2026-12-14T16:24:45.919Z'
+    acknowledged_at: '2026-12-14T16:25:45.863Z'
