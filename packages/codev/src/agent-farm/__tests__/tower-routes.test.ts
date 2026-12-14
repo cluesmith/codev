@@ -2872,14 +2872,14 @@ describe('tower-routes', () => {
           '### main-4 · No word line here', '',
           '## Ruled', '',
         ].join('\n'));
-        expect((await overviewOf(ws)).attention).toEqual({ hasFile: true, waiting: 3 });
+        expect((await overviewOf(ws)).attention).toEqual({ hasFile: true, waiting: 3, responding: 0 });
       });
 
       it('no file: hasFile false and 0 waiting', async () => {
         expect((await overviewOf(attentionWorkspace('no-file', null))).attention).toEqual({ hasFile: false, waiting: 0 });
       });
 
-      it("adds the workspace's requests that wait on the owner, where it has a file (Spec 2269)", async () => {
+      it("adds the workspace's requests that wait on the owner, where it has a file (Spec 2269), and counts those main is answering apart (Issue #2295)", async () => {
         const withFile = attentionWorkspace('requests-with-file', '# Decisions\n\n## Open\n\n### main-1 · Ship it?\n\n**Your word:** `yes` / `no`\n');
         const noFile = attentionWorkspace('requests-no-file', null);
         // Stored under the key Tower stores them under: on Windows the temp dir may be an 8.3 short name.
@@ -2892,7 +2892,7 @@ describe('tower-routes', () => {
             }
           }
         }
-        expect((await overviewOf(withFile)).attention).toEqual({ hasFile: true, waiting: 2 });
+        expect((await overviewOf(withFile)).attention).toEqual({ hasFile: true, waiting: 2, responding: 1 });
         expect((await overviewOf(noFile)).attention).toEqual({ hasFile: false, waiting: 0 });
       });
 

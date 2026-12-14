@@ -273,6 +273,20 @@ describe('workspace rows (R5)', () => {
     expect(quiet).toMatchObject({ decisionsChip: '1 waiting on you', askingChip: null });
   });
 
+  it('carries the requests being answered as a chip of their own, never in what waits (Issue #2295)', () => {
+    const { running } = buildMachineTree({
+      agents: agentsReport([workspace('codev'), workspace('docs'), workspace('quiet')]),
+      openDecisions: new Map([['/Users/dev/codev', 1]]),
+      responding: new Map([['/Users/dev/codev', 2], ['/Users/dev/docs', 1], ['/Users/dev/quiet', 0]]),
+      now: NOW,
+    });
+    expect(running.map((ws) => [ws.name, ws.decisionsChip, ws.respondingChip])).toEqual([
+      ['codev', '1 waiting on you', '2 responding'],
+      ['docs', null, '1 responding'],
+      ['quiet', null, null],
+    ]);
+  });
+
   it('leaves folded (finished) builders out of its asking, working and activity figures', () => {
     const ws = only(tree([workspace('codev', {
       architects: [architect('main', { agentState: served('idle', { since: ago(3 * DAY) }) })],

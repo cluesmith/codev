@@ -40,9 +40,10 @@ export interface MachineViewHost {
   selectTab(id: string): void;
   /**
    * What the Decisions and Workspaces tabs' labels carry (Issue #2060): the open decisions' count ("3")
-   * and the asking chip ("2 asking"); null for nothing. Called whenever either changes.
+   * with the responding chip beside it ("1 responding", Issue #2295), and the asking chip ("2 asking");
+   * null for nothing. Called whenever one changes.
    */
-  showTabCounts(counts: { decisions: string | null; workspaces: string | null }): void;
+  showTabCounts(counts: { decisions: string | null; responding: string | null; workspaces: string | null }): void;
   /**
    * The view could not be drawn and is gone (R19b): the page shows its own fallback, the escape
    * hatch, with `reason`. Called at most once, after `mount` has returned (React reports such a
