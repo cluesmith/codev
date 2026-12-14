@@ -17,6 +17,7 @@ import { workflowRunsOverride } from '../commands/check/__tests__/helpers/deploy
 import { commitChecksOverride, prViewOverride } from '../commands/check/__tests__/helpers/pr-fixture.js';
 import { createStubBin } from '../commands/check/__tests__/helpers/stub-bin.js';
 import { prSearchOverride } from '../commands/check/__tests__/helpers/worktree-fixture.js';
+import { createStubAgy } from '../agent-farm/__tests__/helpers/stub-agy.js';
 import { createStubClaude } from './helpers/stub-claude.js';
 import { writeShScript } from './helpers/warm-executables.js';
 
@@ -52,13 +53,13 @@ describe('bugfix #2277: writeShScript', () => {
     expect(() => writeShScript(path.join(dir, 'tool'), '#!/usr/bin/env bash\necho x\n')).toThrow(/must start with #!\/bin\/sh/);
   });
 
-  it.skipIf(process.platform === 'win32')('every stub of the check, consult and doctor tests executes the one committed file', async () => {
+  it.skipIf(process.platform === 'win32')('every stub of the check, consult, doctor and agy quota tests executes the one committed file', async () => {
     const fx = createFixture();
     const claude = createStubClaude();
     try {
       const bin = await createStubBin(path.join(fx.root, 'bin'));
       const stubs = [
-        claude.bin, path.join(bin.dir, 'git'), path.join(bin.dir, 'gh'),
+        claude.bin, createStubAgy(path.join(fx.root, 'agy')).bin, path.join(bin.dir, 'git'), path.join(bin.dir, 'gh'),
         prViewOverride(fx).script, commitChecksOverride(fx).script, workflowRunsOverride(fx).script, prSearchOverride(fx).script,
       ];
       const committed = fs.statSync(COMMITTED).ino;
