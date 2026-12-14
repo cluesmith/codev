@@ -71,3 +71,6 @@
   around the change (413 tests), both end-to-end files (12) and the two browser tests at a panel pass; all 2,214 recorded
   readings give the same held or deliverable as before the fix, with the same five labels. Waiting for the architect to
   read the merge before `porch approve`.
+- Main moved (PR 2297, a guard against tests that write executables). Merged again, no conflict. On that tree: the guard,
+  the type check, the 10 test files around the change, both end-to-end files and the two browser tests pass; the 2,214
+  readings are unchanged. The bugfix-1871 cherry-pick stays: main's copy of that test is still the old one.
