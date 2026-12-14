@@ -124,12 +124,8 @@ checked: export-selection (seen on Windows only) and spec-823 (a closed page, no
   files still write their own scripts; none has been reported, so they are left alone.
 - **Windows run** 49303588010: eight failures in two files this branch does not touch, the same eight as
   on `main` without it (#2298). Export selection took 0.7 s there, against 29 s and 66 s before.
-- **Nothing goes to GitHub for now** (architect, 14 December 14:44 UTC): no push, PR edit, comment or
-  workflow dispatch until the architect names a new remote. `porch done` and `porch approve` push by
-  themselves, so neither is run before then. Local commits go on as before.
 - **Dashboard run** 49303580598, dispatched before the pause: every step passed, with no retries. It ran
-  with both product fixes in; only tests and this thread changed afterwards. The PR text does not say so
-  yet, as it cannot be edited for now.
+  with both product fixes in; only tests and this thread changed afterwards.
 - **Another sighting** (14 December): record reader, 'reads the same entries both ways…', timed out once in
   a full run on another builder's tree. Already fixed here: it is the case that read 41 chunk sizes inside
   one 5 s limit, and that tree does not have the change.
