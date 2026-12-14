@@ -16,6 +16,7 @@ import { DERIVED_FROM_HEAD_BYTES, ForeignSessions, derivedFromIds, derivedFromRe
 const A = 'aaaaaaaa-0000-0000-0000-000000000001';
 const B = 'bbbbbbbb-0000-0000-0000-000000000002';
 const C = 'cccccccc-0000-0000-0000-000000000003';
+const D = 'dddddddd-0000-0000-0000-000000000004';
 
 let root: string;
 let home: string;
@@ -24,6 +25,7 @@ let elsewhere: string;
 let rows: Array<{ name: string; sessionId: string | null }>;
 let judge: ForeignSessions;
 let lookupSession: (folder: string, sessionId: string, claudeHome: string) => FolderLookup;
+let readLineage: ReturnType<typeof vi.fn<(recordPath: string) => string[]>>;
 
 function architect(workspacePath: string, name = 'main'): WorkspaceLaunchIdentity {
   return { kind: 'architect', workspacePath, name };
@@ -56,7 +58,7 @@ beforeEach(() => {
     acceptRecord: acceptReportedRecord,
     projectDirNames: claudeProjectDirNames,
     lookupSession: (folder, sessionId, claudeHome) => lookupSession(folder, sessionId, claudeHome),
-    derivedFrom: derivedFromRecord,
+    derivedFrom: (readLineage = vi.fn(derivedFromRecord)),
     architectRows: vi.fn(() => rows),
   });
 });
@@ -83,7 +85,7 @@ describe('ForeignSessions (Issue #2274)', () => {
     expect(judge.judge(architect(here), B, file)).toBe('unknown');
     // A record in the agent's own folder is its own without a lookup.
     lookupSession = () => { throw new Error('not looked up'); };
-    expect(judge.judge(architect(here), C, record(here, C))).toBe('own');
+    expect(judge.judge(architect(here), D, record(here, D))).toBe('own');
   });
 
   it('a session\'s first report, before Claude Code writes its record: not judged, applied as today', () => {
@@ -150,6 +152,22 @@ describe('ForeignSessions (Issue #2274)', () => {
     // 'second' is in C; Claude Code's daemon, started by 'main', now hosts that conversation as B.
     const file = record(here, B, [derivedFrom(C), { type: 'user', sessionId: B }]);
     expect(judge.judge(architect(here, 'main'), B, file)).toBe('foreign');
+  });
+
+  it('a sibling architect\'s own session, reported under this architect, is foreign', () => {
+    // 'second' is in C; a report of C itself names 'main'.
+    expect(judge.judge(architect(here, 'main'), C, record(here, C))).toBe('foreign');
+    expect(judge.judge(architect(here, 'second'), C, record(here, C))).toBe('own');
+  });
+
+  it('a record\'s lineage is read again only when its size has changed', () => {
+    const file = record(here, B, [derivedFrom(A), { type: 'user', sessionId: B }]);
+    expect(judge.judge(architect(here, 'main'), B, file)).toBe('own');
+    expect(judge.judge(architect(here, 'main'), B, file)).toBe('own');
+    expect(readLineage).toHaveBeenCalledTimes(1);
+    appendFileSync(file, `${JSON.stringify({ type: 'assistant', sessionId: B })}\n`);
+    expect(judge.judge(architect(here, 'main'), B, file)).toBe('own');
+    expect(readLineage).toHaveBeenCalledTimes(2);
   });
 
   it('an architect\'s own compaction (derived from its own row\'s session) stays its own', () => {

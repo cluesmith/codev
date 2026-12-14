@@ -150,3 +150,15 @@ Consequences, and what the architect decided:
   `.builder-`, which cleanup counts as spawn's own file. Recorded in the PR: the real run covered
   architect identities only. A builder-started daemon hosting an architect also needs Claude Code
   to apply the file's empty worktree variable; if it does not, the guard refuses that report.
+
+## CMAP on the PR, round 2
+
+- codex REQUEST_CHANGES: when a report carrying its record hit a throwing check, the judge fell
+  back to the kept foreign verdict. Now it returns unknown. Test added.
+- claude APPROVE, with notes. Fixed: a sibling's row naming the reported session itself is
+  foreign too (one more cheap step); a record's lineage is memoized by path and size, so the
+  per-report cost stays small and an appended line is still seen; a stranded doc comment in the
+  route. Named in the PR and left for #2275: a sibling's row stale by two or more compactions
+  passes the check, and the session follow can then write the moved conversation into this
+  architect's row; Machine Manager reports were never judged, and its session follow (#2252) has
+  no resume check.
