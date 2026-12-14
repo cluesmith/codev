@@ -442,16 +442,19 @@ consult -m gemini --type integration
 
 # Integration review anchored on a long-lived integration branch (#1113)
 consult -m codex --type integration --issue 42 --base ci
+
+# PR review of a PR whose diff is too large for the forge: take it from git (#2304)
+consult -m codex --type pr --issue 42 --base main
 ```
 
 **Options:**
 - `--protocol <name>` — Protocol: spir, aspir, air, bugfix, maintain
 - `-t, --type <type>` — Review type: spec, plan, impl, pr, phase, integration
 - `--issue <number>` — Issue number (required from architect context)
-- `--base <ref>` — **`--type integration` only.** Anchor the diff on this base branch (e.g. `ci`), computed locally as `git diff origin/<base>...origin/<head>` (three-dot, merge-base anchored). Use in repos with a long-lived integration branch ahead of the default branch so the review sees only the PR's actual change, not the whole integration-over-trunk delta. Unresolvable refs fail loudly with a `git fetch` hint (no silent fallback to the local checkout). Defaults to config `consult.integrationBranch`; with neither set, the integration review uses the PR's host-recorded base (`gh pr diff`), unchanged.
+- `--base <ref>` — **`--type integration` and `--type pr` only.** Anchor the diff on this base branch (e.g. `ci`), computed locally as `git diff origin/<base>...origin/<head>` (three-dot, merge-base anchored). For a PR whose diff the forge cannot give (GitHub refuses more than 20,000 lines), give the branch it merges into: the review stops on such a PR, and its error names the branch. For `--type integration`, use it in repos with a long-lived integration branch ahead of the default branch so the review sees only the PR's actual change, not the whole integration-over-trunk delta. Unresolvable refs fail loudly with a `git fetch` hint (no silent fallback to the local checkout). An integration review defaults to config `consult.integrationBranch`. With no base set, the diff is the one the forge gives, against the PR's host-recorded base (the `pr-diff` forge command).
 
 **Config (`.codev/config.json`):**
-`integrationBranch` is the repo-wide default base for `--type integration`, overridden by `--base`.
+`integrationBranch` is the repo-wide default base for `--type integration`, overridden by `--base`. `--type pr` does not read it.
 
 ```json
 {

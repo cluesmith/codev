@@ -63,7 +63,7 @@ describe.skipIf(process.platform === 'win32')('#2304 consult reads the PR throug
     ws = path.join(root, parent, `ws-${pr}`);
     put(path.join(ws, 'codev/roles/consultant.md'), '# Role: Consultant\n');
     for (const type of ['pr', 'spec']) put(path.join(ws, `codev/consult-types/${type}-review.md`), `Review the ${type}.\n`);
-    put(path.join(ws, 'view.json'), JSON.stringify({ title: 'PR on the own forge', changedFiles: 1 }));
+    put(path.join(ws, 'view.json'), JSON.stringify({ title: 'PR on the own forge', baseRefName: 'trunk', changedFiles: 1 }));
     put(path.join(ws, 'own.diff'), OWN_DIFF);
     // `cat` of a relative path: the commands run in the workspace.
     put(path.join(ws, '.codev/config.json'), JSON.stringify({
@@ -73,6 +73,8 @@ describe.skipIf(process.platform === 'win32')('#2304 consult reads the PR throug
         'pr-diff': 'cat own.diff',
         ...forge,
       },
+      // The base of integration reviews only: a `pr` review that read it would fail on it.
+      consult: { integrationBranch: 'no-such-branch' },
     }));
     execFileSync('git', ['init', '-q', '-b', 'own-branch', ws]);
     process.chdir(ws);
@@ -141,8 +143,67 @@ describe.skipIf(process.platform === 'win32')('#2304 consult reads the PR throug
 
   it('stops, naming pr-diff and its error, when the diff command fails', async () => {
     workspace({ 'pr-diff': 'echo "diff too large" >&2; exit 1' });
-    await expect(reviewPR()).rejects.toThrow('The pr-diff forge command failed: diff too large');
+    await expect(reviewPR()).rejects.toThrow(
+      'The pr-diff forge command failed: diff too large\nTo review the diff from git instead, run the same command with --base trunk',
+    );
     expect(reviewed()).toBeNull();
+  });
+
+  describe('with --base, when the forge cannot give the diff', () => {
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: ws, stdio: 'pipe' });
+    const commit = (file: string, content: string) => {
+      put(path.join(ws, file), content);
+      git('add', file);
+      git('commit', '-q', '-m', file);
+    };
+    /** The PR's branch, `own-branch`, one commit ahead of `trunk`, both on a bare `origin`. */
+    const withOrigin = (parent?: string) => {
+      workspace({ 'pr-diff': 'echo run >> pr-diff-runs; echo "diff too large" >&2; exit 1' }, parent);
+      const origin = `${ws}-origin.git`;
+      execFileSync('git', ['init', '-q', '--bare', origin]);
+      git('remote', 'add', 'origin', origin);
+      commit('shared.txt', 'shared\n');
+      git('push', '-q', 'origin', 'HEAD:refs/heads/trunk');
+      commit('from-git.ts', 'change read from git\n');
+      git('push', '-q', 'origin', 'own-branch');
+    };
+    const expectReviewedFromGit = () => {
+      const prompt = reviewed()!;
+      expect(prompt).toContain('PR on the own forge');
+      expect(prompt).toContain('## Changed Files (1)\n- from-git.ts\n');
+      expect(diffFile(prompt)).toContain('+change read from git');
+      expect(fs.existsSync(path.join(ws, 'pr-diff-runs'))).toBe(false);
+    };
+
+    it('reviews the diff from git, without running pr-diff', async () => {
+      withOrigin();
+      await consult({ model: 'hermes', type: 'pr', issue: '42', base: 'trunk' });
+      expectReviewedFromGit();
+    });
+
+    it('does the same in a builder worktree', async () => {
+      withOrigin('main/.builders');
+      put(path.join(ws, 'codev/projects/bugfix-42-x/status.yaml'), 'id: bugfix-42\ntitle: x\nprotocol: bugfix\nphase: pr\niteration: 1\n');
+      await consult({ model: 'hermes', type: 'pr', base: 'trunk' });
+      expectReviewedFromGit();
+    });
+
+    it('stops when git finds no difference for a PR with changes', async () => {
+      withOrigin();
+      git('push', '-q', 'origin', 'own-branch:trunk'); // as after the merge
+      await expect(consult({ model: 'hermes', type: 'pr', issue: '42', base: 'trunk' })).rejects.toThrow(
+        `Git finds no difference between PR #${pr} and the base branch given, but pr-view counts 1 changed file(s)`,
+      );
+      expect(reviewed()).toBeNull();
+    });
+  });
+
+  it('leaves no earlier verdict at the output path when it stops', async () => {
+    workspace({ 'pr-diff': 'exit 1' });
+    const output = path.join(ws, 'review.txt');
+    put(output, 'VERDICT: APPROVE\n');
+    await expect(consult({ model: 'hermes', type: 'pr', issue: '42', output })).rejects.toThrow('The pr-diff forge command failed');
+    expect(fs.existsSync(output)).toBe(false);
   });
 
   it('stops when the diff command fails after printing part of the diff', async () => {
@@ -166,14 +227,14 @@ describe.skipIf(process.platform === 'win32')('#2304 consult reads the PR throug
 
   it('stops when the diff command prints nothing for a PR with changes', async () => {
     workspace({ 'pr-diff': 'true' });
-    await expect(reviewPR()).rejects.toThrow(`The pr-diff forge command printed nothing for PR #${pr}, and pr-view counts 1 changed file(s)`);
+    await expect(reviewPR()).rejects.toThrow(`The pr-diff forge command printed nothing for PR #${pr}, but pr-view counts 1 changed file(s).\nTo review the diff from git instead, run the same command with --base trunk`);
     expect(reviewed()).toBeNull();
   });
 
   it('stops when the diff command prints nothing and pr-view does not count the changed files', async () => {
     workspace({ 'pr-diff': 'true' });
     put(path.join(ws, 'view.json'), JSON.stringify({ title: 'PR on the own forge', additions: 0, deletions: 0 }));
-    await expect(reviewPR()).rejects.toThrow('does not say that the PR has no changes');
+    await expect(reviewPR()).rejects.toThrow('but pr-view does not say that the PR has no changes');
     expect(reviewed()).toBeNull();
   });
 

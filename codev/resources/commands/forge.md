@@ -81,7 +81,8 @@ Set a concept to `null` to disable it. The feature that uses it will gracefully 
 `consult --type pr` reads the pull request with `pr-search`, `pr-view` and `pr-diff`, as this
 workspace's settings name them. If one of them fails, times out or is disabled, the review stops
 and names it; only the comments may be missing, and the prompt then says why. A `pr-diff` that
-prints nothing also stops the review, unless `pr-view` reports `changedFiles: 0`. The list of
+prints nothing also stops the review, unless `pr-view` reports `changedFiles: 0`. For a diff the
+forge cannot give, `--base <branch>` takes it from git and `pr-diff` is not run. The list of
 changed files is read from the diff's file headers, so a `pr-diff` command needs no names-only form.
 
 ### Merge Mechanics (read-only, used by `codev check`)

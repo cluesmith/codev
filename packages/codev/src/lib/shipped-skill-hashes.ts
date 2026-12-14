@@ -153,6 +153,7 @@ export const SHIPPED_SKILL_HASHES: Record<string, readonly string[]> = {
   '.claude/skills/consult': [
     '1ca473f62885088632ec05a6c14a7defc5e7ffad59fafd86f1afd58d6e419ab5',
     '253bf8b698f0fef437552a0dc81e52764d1c6b25994fab0820edd17f829fa0a5',
+    '34c952d13488367ecd555d0ac059a94a7a9650adad35dc3d5e88913074b4a3b9',
     '50d6f2e3c28d2d4da69401f8e554d42926d3826cc2f16d5ac3eb7ea73048ba87',
     '8824d4c16d933e4c284a52dc1755b49a842fe30cece2cb0bede32a0364d37554',
     '8a8476ac7360644ac6a22e2ffd1ac057baee63d3417300dd24411e9d580eaf6e',
@@ -334,6 +335,7 @@ export const SHIPPED_SKILL_HASHES: Record<string, readonly string[]> = {
   ],
   '.codex/skills/consult': [
     '1ca473f62885088632ec05a6c14a7defc5e7ffad59fafd86f1afd58d6e419ab5',
+    '34c952d13488367ecd555d0ac059a94a7a9650adad35dc3d5e88913074b4a3b9',
     '50d6f2e3c28d2d4da69401f8e554d42926d3826cc2f16d5ac3eb7ea73048ba87',
     '9d75d339dc41ecec2912f522f8937ea41f13d34cbae5668a7a72cf57f9b4e886',
     '9f28d6fa4fae0c3ee9daf2fbfc3d86c5e41b01f948312424951106d1dcffa0a1',

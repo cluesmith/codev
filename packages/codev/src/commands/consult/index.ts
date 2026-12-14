@@ -135,10 +135,11 @@ export interface ConsultOptions {
   // Defaults to the PR's headRefName when --issue resolves to a PR.
   // Closes #777 Defect A.
   branch?: string;
-  // Integration-branch override for `--type integration` (#1113). When set,
-  // the integration diff is computed locally as a three-dot diff anchored on
-  // this base (origin/<base>...origin/<head>) instead of `gh pr diff` (the
-  // PR's host-recorded base). Falls back to config `consult.integrationBranch`.
+  // For `--type integration` (#1113) and `--type pr` (#2304). When set, the diff
+  // is computed locally as a three-dot diff anchored on this base
+  // (origin/<base>...origin/<head>) instead of read from the forge (the PR's
+  // host-recorded base). Only an integration review falls back to config
+  // `consult.integrationBranch`.
   base?: string;
   // Per-invocation model override (spec 1286). Outranks `consult.models.<lane>`; applies to
   // whichever lane `-m` selected, so there are deliberately no per-lane variants of this flag.
@@ -2401,19 +2402,35 @@ async function fetchPRData(workspaceRoot: string, prId: string): Promise<{ view:
 }
 
 /**
- * Fetch the full PR diff via the pr-diff forge concept command. It is empty only when `view`, the
- * PR as `pr-view` reported it, says that no file changed.
+ * The full diff of PR `prId`: from git when `localDiff` holds it (`--base`), else via the pr-diff
+ * forge concept command. It is empty only when `view`, the PR as `pr-view` reported it, says that
+ * no file changed.
+ *
+ * @throws when the diff cannot be read or is empty for a PR that may have changes. A forge can
+ * refuse a diff outright (GitHub's limit is 20,000 lines), so the error names the way past that.
  */
-async function fetchPRDiff(workspaceRoot: string, prId: string, view: Record<string, unknown>): Promise<string> {
-  const diff = await readForge(workspaceRoot, 'pr-diff', { CODEV_PR_NUMBER: prId }, true);
-  if (typeof diff === 'string') return diff;
+async function readPRDiff(
+  workspaceRoot: string,
+  prId: string,
+  view: Record<string, unknown>,
+  localDiff?: { diff: string },
+): Promise<string> {
+  const base = typeof view.baseRefName === 'string' ? view.baseRefName : '<the branch the PR merges into>';
+  const wayThrough = `To review the diff from git instead, run the same command with --base ${base}`;
+  let diff: unknown;
+  try {
+    diff = localDiff ? localDiff.diff : await readForge(workspaceRoot, 'pr-diff', { CODEV_PR_NUMBER: prId }, true);
+  } catch (err) {
+    throw new Error(`${err instanceof Error ? err.message : String(err)}\n${wayThrough}`);
+  }
+  if (typeof diff === 'string' && diff !== '') return diff;
   if (view.changedFiles === 0) return '';
-  throw new Error(
-    `The pr-diff forge command printed nothing for PR #${prId}, and pr-view ` +
-    (typeof view.changedFiles === 'number'
-      ? `counts ${view.changedFiles} changed file(s).`
-      : 'does not say that the PR has no changes (it reports no `changedFiles` count).'),
-  );
+  const count = typeof view.changedFiles === 'number'
+    ? `pr-view counts ${view.changedFiles} changed file(s)`
+    : 'pr-view does not say that the PR has no changes (it reports no `changedFiles` count)';
+  throw new Error(localDiff
+    ? `Git finds no difference between PR #${prId} and the base branch given, but ${count}.`
+    : `The pr-diff forge command printed nothing for PR #${prId}, but ${count}.\n${wayThrough}`);
 }
 
 /**
@@ -2593,7 +2610,7 @@ function computeLocalPRDiff(
     }
   } catch (err) {
     throw new Error(
-      `Cannot compute integration diff scope (origin/${baseRef}...origin/${headRef}). ` +
+      `Cannot compute the diff from git (origin/${baseRef}...origin/${headRef}). ` +
       `Ensure both refs are fetched: \`git fetch origin ${baseRef} ${headRef}\`. ` +
       `Underlying error: ${err instanceof Error ? err.message : String(err)}`,
     );
@@ -2622,10 +2639,10 @@ function computeLocalPRDiff(
  * The temp file is left in place for the model to read during consultation.
  * OS /tmp rotation handles cleanup.
  *
- * When `localDiff` is provided (the `--type integration` base-override path,
- * #1113), its diff and changed-file list are used and the forge's `pr-diff` is
- * not run: the host's diff can be too large to read there. PR info and comments
- * are still fetched normally.
+ * When `localDiff` is provided (the base-override path, #1113), its diff and
+ * changed-file list are used and the forge's `pr-diff` is not run: the host's
+ * diff can be too large to read there. PR info and comments are still fetched
+ * normally.
  */
 async function buildPRQuery(
   workspaceRoot: string,
@@ -2633,7 +2650,7 @@ async function buildPRQuery(
   localDiff?: { diff: string; changedFiles: string[] },
 ): Promise<string> {
   const { view, comments } = await fetchPRData(workspaceRoot, prId);
-  const diff = localDiff ? localDiff.diff : await fetchPRDiff(workspaceRoot, prId, view);
+  const diff = await readPRDiff(workspaceRoot, prId, view, localDiff);
   const changedFiles = localDiff ? localDiff.changedFiles : filesInDiff(diff);
 
   // Private-per-user dir to avoid world-readable /tmp diffs + symlink/clobber
@@ -2656,6 +2673,25 @@ async function buildPRQuery(
     diffBytes,
     diffLines,
   });
+}
+
+/**
+ * Build the query for a `pr` or `integration` review of PR `prId`, whose head branch is `headRef`.
+ * Both take the diff from git when given `--base`; only an integration review reads a base from
+ * the config.
+ */
+async function buildPRReviewQuery(
+  workspaceRoot: string,
+  type: 'pr' | 'integration',
+  prId: string,
+  headRef: string,
+  baseOption?: string,
+): Promise<string> {
+  console.error(`PR: #${prId}${type === 'integration' ? ' (integration review)' : ''}`);
+  const base = type === 'integration' ? resolveIntegrationBase(workspaceRoot, baseOption) : baseOption;
+  if (!base) return buildPRQuery(workspaceRoot, prId);
+  console.error(`Diff base: origin/${base} (three-dot diff vs origin/${headRef})`);
+  return buildPRQuery(workspaceRoot, prId, computeLocalPRDiff(workspaceRoot, base, headRef));
 }
 
 /**
@@ -3019,12 +3055,6 @@ async function resolveBuilderQuery(workspaceRoot: string, type: string, options:
       return buildImplQuery(workspaceRoot, spec, plan, options.planPhase, undefined, scope);
     }
 
-    case 'pr': {
-      const prId = await findPRForCurrentBranch(workspaceRoot);
-      console.error(`PR: #${prId}`);
-      return await buildPRQuery(workspaceRoot, prId);
-    }
-
     case 'phase': {
       const currentPhase = options.planPhase ?? projectState.currentPlanPhase;
       if (!currentPhase) {
@@ -3038,18 +3068,12 @@ async function resolveBuilderQuery(workspaceRoot: string, type: string, options:
       return buildPhaseQuery(workspaceRoot, currentPhase, spec, plan);
     }
 
+    case 'pr':
     case 'integration': {
       const prId = await findPRForCurrentBranch(workspaceRoot);
-      console.error(`PR: #${prId} (integration review)`);
-      const base = resolveIntegrationBase(workspaceRoot, options.base);
-      if (base) {
-        // Head is the builder's current branch (== the PR's head by construction).
-        const headRef = execSync('git branch --show-current', { cwd: workspaceRoot, encoding: 'utf-8' }).trim();
-        console.error(`Integration base: origin/${base} (three-dot diff vs origin/${headRef})`);
-        const localDiff = computeLocalPRDiff(workspaceRoot, base, headRef);
-        return await buildPRQuery(workspaceRoot, prId, localDiff);
-      }
-      return await buildPRQuery(workspaceRoot, prId);
+      // Head is the builder's current branch (== the PR's head by construction).
+      const headRef = execSync('git branch --show-current', { cwd: workspaceRoot, encoding: 'utf-8' }).trim();
+      return buildPRReviewQuery(workspaceRoot, type, prId, headRef, options.base);
     }
 
     default:
@@ -3212,22 +3236,10 @@ async function resolveArchitectQuery(workspaceRoot: string, type: string, option
       return buildImplQuery(workspaceRoot, spec, plan, options.planPhase, diffRef);
     }
 
-    case 'pr': {
-      const pr = await findPRForIssue(workspaceRoot, issueId);
-      console.error(`PR: #${pr.number}`);
-      return await buildPRQuery(workspaceRoot, String(pr.number));
-    }
-
+    case 'pr':
     case 'integration': {
       const pr = await findPRForIssue(workspaceRoot, issueId);
-      console.error(`PR: #${pr.number} (integration review)`);
-      const base = resolveIntegrationBase(workspaceRoot, options.base);
-      if (base) {
-        console.error(`Integration base: origin/${base} (three-dot diff vs origin/${pr.headRefName})`);
-        const localDiff = computeLocalPRDiff(workspaceRoot, base, pr.headRefName);
-        return await buildPRQuery(workspaceRoot, String(pr.number), localDiff);
-      }
-      return await buildPRQuery(workspaceRoot, String(pr.number));
+      return buildPRReviewQuery(workspaceRoot, type, String(pr.number), pr.headRefName, options.base);
     }
 
     default:
@@ -3263,12 +3275,12 @@ export async function consult(options: ConsultOptions): Promise<void> {
     throw new Error('--protocol requires --type. Example: consult -m gemini --protocol spir --type spec');
   }
 
-  // --base is an integration-review-only override (#1113). Reject it on other
-  // types rather than silently ignoring it (fail-fast).
-  if (options.base && options.type !== 'integration') {
+  // --base is for the two PR reviews (#1113, #2304). Reject it on other types
+  // rather than silently ignoring it (fail-fast).
+  if (options.base && options.type !== 'integration' && options.type !== 'pr') {
     throw new Error(
-      '--base only applies to --type integration.\n' +
-      'It overrides the integration diff base, e.g. consult -m codex --type integration --issue 42 --base ci'
+      '--base only applies to --type integration and --type pr.\n' +
+      'It takes the PR\'s diff from git, against this branch, e.g. consult -m codex --type integration --issue 42 --base ci'
     );
   }
 
@@ -3330,10 +3342,16 @@ export async function consult(options: ConsultOptions): Promise<void> {
     // Determine context: builder (auto-detect) vs architect (--issue or not in builder)
     const inBuilder = isBuilderContext() && !options.issue;
 
-    if (inBuilder) {
-      query = await resolveBuilderQuery(workspaceRoot, type, options);
-    } else {
-      query = await resolveArchitectQuery(workspaceRoot, type, options);
+    try {
+      if (inBuilder) {
+        query = await resolveBuilderQuery(workspaceRoot, type, options);
+      } else {
+        query = await resolveArchitectQuery(workspaceRoot, type, options);
+      }
+    } catch (err) {
+      // No review is run, so an earlier one at this path must not pass for it (as in the lanes).
+      discardStaleOutput(options.output);
+      throw err;
     }
   } else {
     // General mode
