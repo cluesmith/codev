@@ -95,3 +95,39 @@ Also built, as the smaller half:
 The old-process check is strict: only a process that said so on WELCOME counts as old, never a
 client that carries no such field. One existing test pinned "never a notice about an architect";
 it now pins the new rule.
+
+## 2026-12-14 PR review
+
+PR #2264. CMAP: codex REQUEST_CHANGES, claude APPROVE.
+
+**Codex found a real gap, now fixed.** The re-read judged "the app drew during the read" only by
+Tower's own connection. An old process drops output to that connection while it is backed up, so
+a draw just after the replay was taken could be invisible to Tower, and the gate would have
+installed a stale replay with an input box the app no longer shows. The pre-fix process registers
+a new connection before it writes that connection's replay, in the same tick, so every DATA frame
+on the second connection is output written after the replay was taken, and the first one arrives
+even if that connection backs up. `readReplay` now listens there for 250 ms after the replay, and
+any byte there (or on Tower's own connection) means the replay is not used. A new test on the
+pre-fix code keeps Tower's connection backed up while the app draws a panel just after the replay
+is taken: it fails without the listen (the stale input box went in) and passes with it.
+
+Why quiet on Tower's connection is still sound evidence for an old process: the write that finds
+the socket full is itself sent, and the drop ends at 'drain', once Tower has read what was queued.
+So output Tower never got is older than the last byte it did get, and a new drop always starts
+with a byte that arrives.
+
+Codex also asked for `Fixes #1897`; kept "Part of #1897", the architect's decision.
+
+From claude's notes:
+- fixed: two comments that said the gate's screen copy and its change token always move together
+  (the re-read moves the copy alone; safe because the caller classifies again at once);
+- fixed: a session whose connection to its process is down is not re-read;
+- in the PR: the live conversation card's turn mark is dropped by a re-read, as by any seed;
+- in the PR, not changed: no cooldown between re-reads (bounded to about one per 3 s while the
+  screen keeps changing; a cooldown would delay delivery after a person closes a panel);
+- left for the architect: for old processes the redraw request is now unreachable. A request
+  followed by a re-read would be safe, since the replay holds the whole answer; it may matter for
+  Claude Code's November shape (#2259).
+
+The first full test run failed four `doctor.test.ts` tests at their 5 s limit while the machine
+was busy; the file passed alone and the full run passed on the retry. Named in the PR as flaky.
