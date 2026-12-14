@@ -109,3 +109,9 @@ The architect answered: MOVE, not mirror. The draft lives in one place at a time
     - an empty reading clears a stale "holds text" notice.
 - While rewriting `holdsDraft` I found the earlier Edit had written literal U+00A0 bytes into its regexes; now the ` ` escape.
 - The browser test for the lost answer holds Tower's frames, then drops the socket: before the claim it fails at both widths (the box stays empty); with it, it passes. Conversation suite: 122 passed.
+
+## 2026-12-14: the gate and the merge
+
+- Dashboard E2E on `8840182e4` passed, along with all 11 PR checks. The gate message went to the architect.
+- The owner approved the pr gate (relayed by the architect, 05:44 UTC). I ran `porch approve`, then porch wrote its final record.
+- The merge is of the head after this entry: it differs from the reviewed `8840182e4` only in porch's `status.yaml` and this thread.
