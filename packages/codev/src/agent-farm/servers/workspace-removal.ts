@@ -211,6 +211,7 @@ export function purgeWorkspaceRecords(
       importRecords: remove('workspace_imports'),
       threadEntries: remove('attention_thread'),
       requestsEnded: remove('attention_request_done'),
+      trackRecords: remove('attention_request_tracked'),
       peerGrants: removeGrantsForWorkspace(db, workspacePath),
       heldMailDismissed: dismissHeldForWorkspace(db, workspacePath, now),
       delayedSendsCancelled: undueSendsFrom(db, workspacePath, now).filter((id) => dismissMail(db, id, now)).length,

@@ -1,11 +1,15 @@
 /**
  * The questions and answers on Attention items (Spec 2209), and the owner's requests to a workspace's
- * `main` architect (Spec 2269): every read and write of the `attention_thread` and
- * `attention_request_done` tables, but for removing a workspace's rows with its others
- * (`servers/workspace-removal.ts`) and respelling its path (`canonicalize-workspace-paths.ts`).
+ * `main` architect (Spec 2269): every read and write of the `attention_thread`,
+ * `attention_request_done` and `attention_request_tracked` tables, but for removing a workspace's rows
+ * with its others (`servers/workspace-removal.ts`) and respelling its path
+ * (`canonicalize-workspace-paths.ts`).
  *
  * A request is a thread under a Tower-made id beginning `request.`: the owner's words are its
- * questions, the architects' its answers, and Done is a row of `attention_request_done`.
+ * questions, the architects' its answers, and Done is a row of `attention_request_done`. Each press of
+ * Track (Spec 2299) is a row of `attention_request_tracked` saying how many answers it covers; whether
+ * a request is set aside is worked out from those rows and never stored, so an answer needs to clear
+ * nothing.
  *
  * Rows are only added. Each function takes the database explicitly, as `db/mailbox.ts` does, and
  * `workspacePath` is an addressing key the caller has already canonicalized.
@@ -14,7 +18,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { REQUEST_ID_PREFIX, isRequestId } from '@cluesmith/codev-types';
-import type { DbAttentionThread } from './types.js';
+import type { DbAttentionRequestTracked, DbAttentionThread } from './types.js';
 
 /**
  * The rows of a workspace's requests, as an index range: every id from `request.` up to, not
@@ -159,6 +163,11 @@ export function readThreads(
        ORDER BY number, kind = 'answer', id`,
     )
     .all(workspacePath, JSON.stringify(itemIds)) as DbAttentionThread[];
+  return threadsOf(rows);
+}
+
+/** Rows by their item's id, each item's in the order given. */
+function threadsOf(rows: readonly DbAttentionThread[]): Map<string, DbAttentionThread[]> {
   const threads = new Map<string, DbAttentionThread[]>();
   for (const row of rows) {
     const thread = threads.get(row.item_id);
@@ -202,8 +211,8 @@ export function newRequestId(): string {
  * Record a new request and save its first message, both or neither, in one immediate transaction.
  * The press id is looked up first: a row that is question 1 of a request with the same words is this
  * press, and its request's id is answered, even after Done. Otherwise an id is drawn from `newId`, and
- * drawn again while any `attention_thread` or `attention_request_done` row of the workspace has it,
- * so new words never join an existing (maybe ended) thread.
+ * drawn again while any row of the workspace's threads or of its Done or Track marks has it, so new
+ * words never join an existing (maybe ended) thread or start out set aside.
  */
 export function recordRequest(
   db: Database.Database,
@@ -248,7 +257,7 @@ function unusedRequestId(db: Database.Database, workspacePath: string, newId: ()
   for (let draw = 0; draw < REQUEST_ID_DRAWS; draw++) {
     const id = newId();
     if (!isRequestId(id)) throw new Error(`A drawn request id must begin ${REQUEST_ID_PREFIX}: ${id}`);
-    if (!hasThread(db, workspacePath, id) && !isRequestDone(db, workspacePath, id)) return id;
+    if (!hasThread(db, workspacePath, id) && !isRequestDone(db, workspacePath, id) && latestTrack(db, workspacePath, id) === undefined) return id;
   }
   throw new Error(`No unused request id after ${REQUEST_ID_DRAWS} draws`);
 }
@@ -293,13 +302,16 @@ export interface RecordDoneResult {
 
 /**
  * Record that the owner ended request `id`. `already` when it was ended before (nothing is added),
- * `request-unknown` when the workspace has no such request.
+ * `request-unknown` when the workspace has no such request. When Done is newly recorded on a request
+ * that was ever tracked (Spec 2299), `saveTrackedMessage` is called with the owner's first words, to
+ * save the line that tells its follower: both or neither, and last, as in {@link recordQuestion}.
  */
 export function recordRequestDone(
   db: Database.Database,
   workspacePath: string,
   id: string,
   now: number = Date.now(),
+  saveTrackedMessage?: (firstWords: string) => void,
 ): RecordDoneResult {
   return db
     .transaction((): RecordDoneResult => {
@@ -308,7 +320,52 @@ export function recordRequestDone(
         .prepare('INSERT INTO attention_request_done (workspace_path, item_id, at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING')
         .run(workspacePath, id, now);
       if (added.changes === 0) return { outcome: 'already', owed: false };
-      return { outcome: 'recorded', owed: latestQuestionOwed(db, workspacePath, id) };
+      const owed = latestQuestionOwed(db, workspacePath, id);
+      if (saveTrackedMessage && latestTrack(db, workspacePath, id) !== undefined) saveTrackedMessage(firstWords(db, workspacePath, id));
+      return { outcome: 'recorded', owed };
+    })
+    .immediate();
+}
+
+/** A press of Track to record (Spec 2299). */
+export interface NewTrack {
+  workspacePath: string;
+  /** The request's id. */
+  id: string;
+  /**
+   * How many of the request's answers the owner had been shown, superseded ones included: the press
+   * covers those and no later one, so an answer that raced it is never set aside unseen. Absent, all
+   * recorded so far.
+   */
+  answers?: number;
+}
+
+/**
+ * Record that the owner tracks a request, and save the line that tells its follower, both or neither:
+ * `saveMessage` is called with the owner's first words, last, as in {@link recordQuestion}. `already`
+ * when an earlier press covers as many answers or more, which a repeated and a stale press both are:
+ * nothing is added and nothing saved. Refused, recording nothing: `request-unknown`, `request-done`,
+ * and `answers-unknown` when the press covers more answers than are recorded.
+ */
+export function recordRequestTracked(
+  db: Database.Database,
+  track: NewTrack,
+  saveMessage: (firstWords: string) => void,
+  now: number = Date.now(),
+): 'recorded' | 'already' | 'request-unknown' | 'request-done' | 'answers-unknown' {
+  const { workspacePath, id } = track;
+  return db
+    .transaction(() => {
+      const status = requestStatus(db, workspacePath, id);
+      if (status !== 'open') return status;
+      const recorded = answerCount(readThreads(db, workspacePath, [id]).get(id) ?? []);
+      const answers = track.answers ?? recorded;
+      if (answers > recorded) return 'answers-unknown';
+      const latest = latestTrack(db, workspacePath, id);
+      if (latest !== undefined && latest.answers >= answers) return 'already';
+      db.prepare('INSERT INTO attention_request_tracked (workspace_path, item_id, answers, at) VALUES (?, ?, ?, ?)').run(workspacePath, id, answers, now);
+      saveMessage(firstWords(db, workspacePath, id));
+      return 'recorded';
     })
     .immediate();
 }
@@ -329,11 +386,15 @@ export function requestStatus(db: Database.Database, workspacePath: string, id: 
   return isRequestDone(db, workspacePath, id) ? 'request-done' : 'open';
 }
 
-/** A request as stored: its rows in thread order, and whether the owner ended it. */
+/** A request as stored: its rows in thread order, whether the owner ended it, and its tracking. */
 export interface StoredRequest {
   id: string;
   rows: DbAttentionThread[];
   done: boolean;
+  /** When the owner last pressed Track on it (epoch ms), or null when never (Spec 2299). */
+  trackedAt: number | null;
+  /** Whether it is set aside: tracked, not ended, and with no answer its latest Track did not cover. */
+  setAside: boolean;
 }
 
 /**
@@ -346,27 +407,38 @@ export function readRequests(
   options: { includeDone?: boolean } = {},
 ): StoredRequest[] {
   // An ended request's rows are left in the table, not read: every poll reads only the open ones.
-  const openOnly = options.includeDone
+  const openOnly = (table: string) => (options.includeDone
     ? ''
-    : ' AND NOT EXISTS (SELECT 1 FROM attention_request_done d WHERE d.workspace_path = attention_thread.workspace_path AND d.item_id = attention_thread.item_id)';
+    : ` AND NOT EXISTS (SELECT 1 FROM attention_request_done d WHERE d.workspace_path = ${table}.workspace_path AND d.item_id = ${table}.item_id)`);
   const rows = db
-    .prepare(`SELECT * FROM attention_thread WHERE workspace_path = ? AND ${REQUEST_RANGE}${openOnly} ORDER BY item_id, number, kind = 'answer', id`)
+    .prepare(`SELECT * FROM attention_thread WHERE workspace_path = ? AND ${REQUEST_RANGE}${openOnly('attention_thread')} ORDER BY item_id, number, kind = 'answer', id`)
     .all(workspacePath) as DbAttentionThread[];
+  if (rows.length === 0) return [];
+  // Each request's latest Track: the row covering the most answers, whose `at` SQLite gives with MAX.
+  const tracks = new Map(
+    (db
+      .prepare(`SELECT item_id, MAX(answers) AS answers, at FROM attention_request_tracked WHERE workspace_path = ?${openOnly('attention_request_tracked')} GROUP BY item_id`)
+      .all(workspacePath) as Track[])
+      .map((track) => [track.item_id, track]),
+  );
   const done = new Set(
     options.includeDone
       ? (db.prepare(`SELECT item_id FROM attention_request_done WHERE workspace_path = ? AND ${REQUEST_RANGE}`).all(workspacePath) as Array<{ item_id: string }>)
         .map((r) => r.item_id)
       : [],
   );
-  const requests = new Map<string, StoredRequest>();
-  for (const row of rows) {
-    const request = requests.get(row.item_id);
-    if (request) request.rows.push(row);
-    else requests.set(row.item_id, { id: row.item_id, rows: [row], done: done.has(row.item_id) });
-  }
   const started = (r: StoredRequest) => Math.min(...r.rows.map((row) => row.at));
-  return [...requests.values()]
-    .filter((r) => options.includeDone || !r.done)
+  return [...threadsOf(rows)]
+    .map(([id, thread]): StoredRequest => {
+      const track = tracks.get(id);
+      return {
+        id,
+        rows: thread,
+        done: done.has(id),
+        trackedAt: track?.at ?? null,
+        setAside: track !== undefined && !done.has(id) && answerCount(thread) <= track.answers,
+      };
+    })
     .sort((a, b) => started(a) - started(b) || a.rows[0].id - b.rows[0].id);
 }
 
@@ -376,9 +448,34 @@ export function waitsOnOwner(request: Pick<StoredRequest, 'rows'>): boolean {
   return request.rows.some((r) => r.kind === 'answer' && r.number === latest);
 }
 
-/** How many of the workspace's open requests wait on the owner: the count the Attention surfaces add. */
+/**
+ * How many of the workspace's open requests wait on the owner: the count the Attention surfaces add.
+ * One set aside is in the Tracking list, not the open one, so it is not counted (Spec 2299).
+ */
 export function waitingRequestCount(db: Database.Database, workspacePath: string): number {
-  return readRequests(db, workspacePath).filter(waitsOnOwner).length;
+  return readRequests(db, workspacePath).filter((request) => !request.setAside && waitsOnOwner(request)).length;
+}
+
+/** How many answers a thread holds, superseded ones included: what a press of Track covers is counted so. */
+function answerCount(rows: readonly DbAttentionThread[]): number {
+  return rows.filter((row) => row.kind === 'answer').length;
+}
+
+type Track = Pick<DbAttentionRequestTracked, 'item_id' | 'answers' | 'at'>;
+
+/** The press of Track on request `id` that covers the most answers, or undefined when it has none. */
+function latestTrack(db: Database.Database, workspacePath: string, id: string): Track | undefined {
+  return db
+    .prepare('SELECT item_id, answers, at FROM attention_request_tracked WHERE workspace_path = ? AND item_id = ? ORDER BY answers DESC LIMIT 1')
+    .get(workspacePath, id) as Track | undefined;
+}
+
+/** The owner's first words on request `id`, which has a thread. */
+function firstWords(db: Database.Database, workspacePath: string, id: string): string {
+  const { text } = db
+    .prepare("SELECT text FROM attention_thread WHERE workspace_path = ? AND item_id = ? AND kind = 'question' ORDER BY number LIMIT 1")
+    .get(workspacePath, id) as Pick<DbAttentionThread, 'text'>;
+  return text;
 }
 
 function hasThread(db: Database.Database, workspacePath: string, itemId: string): boolean {

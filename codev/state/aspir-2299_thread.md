@@ -50,3 +50,13 @@
   text about tracked requests to the same file. This project's `TRACK` line stays. Whichever merges second
   fits its words to the first, so the role section ends with how to tell the owner, where a "how to
   notify" paragraph can follow.
+
+## Implement (2026-12-14)
+
+- **Storage.** Migration v33 is free on main as of this phase, so `attention_request_tracked` takes it.
+  "Set aside" is computed in `readRequests`, the one read of open requests, and the waiting count reads
+  it there. A request id is also not drawn again while a Track row has it, so new words can never start
+  out set aside. `afx workspace remove` prints the rows it deletes as "Track records": they are presses,
+  not requests, and one request may have several.
+- The worktree had no dependencies installed. An offline install from the local store worked; nothing was
+  downloaded.

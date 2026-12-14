@@ -22,6 +22,7 @@ import {
   recordRequest,
   recordRequestDone,
   recordRequestReply,
+  recordRequestTracked,
   waitingRequestCount,
   waitsOnOwner,
   type NewQuestion,
@@ -542,11 +543,12 @@ describe('recording a new request (Spec 2269)', () => {
     expect(sent()).toMatch(/^request\.[0-9a-f]{8}$/);
   });
 
-  it("draws again while the id is any thread's, or an ended request's, in the workspace", () => {
+  it("draws again while the id is any thread's, or an ended or tracked request's, in the workspace", () => {
     sent({}, { newId: drawing('request.00000001') });
     db.prepare('INSERT INTO attention_request_done (workspace_path, item_id, at) VALUES (?, ?, ?)').run(WS, 'request.00000002', AT);
-    const id = sent({}, { newId: drawing('request.00000001', 'request.00000002', 'request.00000003') });
-    expect(id).toBe('request.00000003');
+    db.prepare('INSERT INTO attention_request_tracked (workspace_path, item_id, answers, at) VALUES (?, ?, ?, ?)').run(WS, 'request.00000003', 0, AT);
+    const id = sent({}, { newId: drawing('request.00000001', 'request.00000002', 'request.00000003', 'request.00000004') });
+    expect(id).toBe('request.00000004');
     expect(entries('request.00000001')).toHaveLength(1);
   });
 
@@ -717,5 +719,224 @@ describe("reading a workspace's requests (Spec 2269)", () => {
     expect(readRequests(db, WS).map(waitsOnOwner)).toEqual([true, false, false]);
     expect(waitingRequestCount(db, WS)).toBe(1);
     expect(waitingRequestCount(db, '/w/two')).toBe(0);
+  });
+});
+
+// --- Tracking (Spec 2299) ---
+
+/** The first words given to each saved line, in order: one entry per line saved. */
+let lines: string[] = [];
+beforeEach(() => {
+  lines = [];
+});
+
+const track = (id: string, answers?: number, at = AT, on = db) =>
+  recordRequestTracked(on, { workspacePath: WS, id, ...(answers === undefined ? {} : { answers }) }, (firstWords) => lines.push(firstWords), at);
+
+const answerIt = (id: string, text: string, number = 1, from = 'main') =>
+  recordAnswer(db, { workspacePath: WS, itemId: id, number, from, text }, AT);
+
+const trackRows = () => db.prepare('SELECT item_id, answers, at FROM attention_request_tracked ORDER BY item_id, answers').all();
+
+/** Each open request as `[id, setAside, trackedAt]`. */
+const standing = (workspacePath = WS) => readRequests(db, workspacePath).map((r) => [r.id, r.setAside, r.trackedAt]);
+
+describe('tracking a request (Spec 2299)', () => {
+  it('records how many answers the press covers, saves one line with the first words, and sets the request aside', () => {
+    const id = sent({ text: 'Look into it\nand tell me' });
+    answerIt(id, 'Started.');
+    reply(id, 'Good.');
+
+    expect(track(id, 1, AT + 5)).toBe('recorded');
+
+    expect(trackRows()).toEqual([{ item_id: id, answers: 1, at: AT + 5 }]);
+    expect(lines).toEqual(['Look into it\nand tell me']);
+    expect(standing()).toEqual([[id, true, AT + 5]]);
+  });
+
+  it('can be pressed before any answer, and covers none', () => {
+    const id = sent();
+    expect(track(id, 0)).toBe('recorded');
+    expect(standing()).toEqual([[id, true, AT]]);
+    answerIt(id, 'Here it is.');
+    expect(standing()).toEqual([[id, false, AT]]);
+  });
+
+  it('covers every recorded answer when the press does not say how many', () => {
+    const id = sent();
+    answerIt(id, 'One.');
+    answerIt(id, 'Two.');
+    expect(track(id)).toBe('recorded');
+    expect(trackRows()).toEqual([{ item_id: id, answers: 2, at: AT }]);
+    expect(standing()).toEqual([[id, true, AT]]);
+  });
+
+  it('keeps in the open list, marked, a request whose newest answer the press did not cover', () => {
+    const id = sent();
+    answerIt(id, 'Shown.');
+    answerIt(id, 'Came before the press did.', 1, 'ops');
+    expect(track(id, 1)).toBe('recorded');
+    expect(standing()).toEqual([[id, false, AT]]);
+    expect(lines).toHaveLength(1);
+  });
+
+  it("stays set aside through the owner's reply and the same answer given again", () => {
+    const id = sent();
+    answerIt(id, 'Started.');
+    track(id, 1);
+    expect(reply(id, 'And the other one?')).toMatchObject({ recorded: true, number: 2 });
+    expect(answerIt(id, 'Started.')).toBe('already');
+    expect(standing()).toEqual([[id, true, AT]]);
+  });
+
+  it.each([
+    ['an answer to the latest question', (id: string) => answerIt(id, 'Both.', 2)],
+    ['one that supersedes an earlier answer', (id: string) => answerIt(id, 'Finished.')],
+    ["another architect's", (id: string) => answerIt(id, 'Started.', 1, 'ops')],
+  ])('comes back, keeping its mark, on a new answer: %s', (_which, answered) => {
+    const id = sent();
+    answerIt(id, 'Started.');
+    reply(id, 'And the other one?');
+    track(id, 1);
+    expect(answered(id)).toBe('recorded');
+    expect(standing()).toEqual([[id, false, AT]]);
+  });
+
+  it('is set aside again by Track again, with another line, and says when it was last tracked', () => {
+    const id = sent();
+    answerIt(id, 'Started.');
+    track(id, 1, AT);
+    answerIt(id, 'Finished.');
+    expect(track(id, 2, AT + 9)).toBe('recorded');
+    expect(standing()).toEqual([[id, true, AT + 9]]);
+    expect(trackRows()).toEqual([{ item_id: id, answers: 1, at: AT }, { item_id: id, answers: 2, at: AT + 9 }]);
+    expect(lines).toHaveLength(2);
+  });
+
+  it('records and saves nothing for a repeated press, or a stale one that covers fewer answers', () => {
+    const id = sent();
+    answerIt(id, 'Started.');
+    answerIt(id, 'Finished.');
+    track(id, 2, AT);
+    for (const answers of [2, 1, 0, undefined]) expect(track(id, answers, AT + 9), String(answers)).toBe('already');
+    expect(trackRows()).toEqual([{ item_id: id, answers: 2, at: AT }]);
+    expect(lines).toHaveLength(1);
+  });
+
+  it('records one row and saves one line for the same press through two connections to one database', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'attention-track-'));
+    const open = () => new Database(join(dir, 'global.db'));
+    try {
+      db.close();
+      db = open();
+      db.exec(GLOBAL_SCHEMA);
+      const second = open();
+      try {
+        const id = sent();
+        second.pragma('busy_timeout = 0');
+        // While the first press is being saved the second cannot begin: it waits, or fails, whole.
+        const first = recordRequestTracked(db, { workspacePath: WS, id, answers: 0 }, () => {
+          expect(() => track(id, 0, AT, second)).toThrow(/locked/);
+          lines.push('first');
+        }, AT);
+        expect(first).toBe('recorded');
+        expect(track(id, 0, AT + 1, second)).toBe('already');
+        expect(trackRows()).toEqual([{ item_id: id, answers: 0, at: AT }]);
+        expect(lines).toEqual(['first']);
+      } finally {
+        second.close();
+      }
+    } finally {
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+      db = new Database(':memory:');
+    }
+  });
+
+  it('refuses an unknown request, an item, an ended request and more answers than are recorded, recording nothing', () => {
+    ask();
+    const id = sent();
+    answerIt(id, 'Started.');
+    sent({ workspacePath: '/w/two' }, { newId: drawing('request.00000002') });
+    expect(track('request.00000009')).toBe('request-unknown');
+    expect(track('request.00000002')).toBe('request-unknown');
+    expect(track('main-1')).toBe('request-unknown');
+    expect(track(id, 2)).toBe('answers-unknown');
+    recordRequestDone(db, WS, id, AT);
+    expect(track(id, 1)).toBe('request-done');
+    expect(trackRows()).toEqual([]);
+    expect(lines).toEqual([]);
+  });
+
+  it('keeps no row when the line cannot be saved', () => {
+    const id = sent();
+    expect(() => recordRequestTracked(db, { workspacePath: WS, id }, () => {
+      throw new Error('disk full');
+    })).toThrow('disk full');
+    expect(trackRows()).toEqual([]);
+    expect(standing()).toEqual([[id, false, null]]);
+  });
+});
+
+describe('ending a request that was tracked (Spec 2299)', () => {
+  const end = (id: string) => recordRequestDone(db, WS, id, AT + 20, (firstWords) => lines.push(`ended: ${firstWords}`));
+
+  it('saves one line, set aside or back in the open list, and none when it is pressed again', () => {
+    const aside = sent({ text: 'Aside' });
+    const back = sent({ text: 'Back' });
+    for (const id of [aside, back]) track(id, 0);
+    answerIt(back, 'News.');
+    lines = [];
+
+    expect(end(aside)).toEqual({ outcome: 'recorded', owed: true });
+    expect(end(back)).toEqual({ outcome: 'recorded', owed: false });
+    expect(end(aside)).toEqual({ outcome: 'already', owed: false });
+
+    expect(lines).toEqual(['ended: Aside', 'ended: Back']);
+    expect(standing()).toEqual([]);
+    expect(readRequests(db, WS, { includeDone: true }).map((r) => [r.id, r.done, r.setAside, r.trackedAt]))
+      .toEqual([[aside, true, false, AT], [back, true, false, AT]]);
+  });
+
+  it('saves none for a request never tracked, or one tracked only in another workspace', () => {
+    const id = sent({}, { newId: drawing('request.00000001') });
+    sent({ workspacePath: '/w/two' }, { newId: drawing('request.00000001') });
+    recordRequestTracked(db, { workspacePath: '/w/two', id }, () => {}, AT);
+    expect(end(id)).toEqual({ outcome: 'recorded', owed: true });
+    expect(end('request.00000009')).toEqual({ outcome: 'request-unknown', owed: false });
+    expect(lines).toEqual([]);
+  });
+
+  it('leaves the request open and tracked when the line cannot be saved', () => {
+    const id = sent();
+    track(id);
+    expect(() => recordRequestDone(db, WS, id, AT, () => {
+      throw new Error('disk full');
+    })).toThrow('disk full');
+    expect(isRequestDone(db, WS, id)).toBe(false);
+    expect(standing()).toEqual([[id, true, AT]]);
+  });
+});
+
+describe("reading a workspace's tracked requests (Spec 2299)", () => {
+  it('keeps the order the requests were started in, and says nothing of another workspace', () => {
+    const first = sent({}, { at: AT });
+    const second = sent({}, { at: AT + 1 });
+    const third = sent({ workspacePath: '/w/two' }, { at: AT + 2 });
+    track(second, 0, AT + 30);
+    track(first, 0, AT + 40);
+    expect(standing()).toEqual([[first, true, AT + 40], [second, true, AT + 30]]);
+    expect(standing('/w/two')).toEqual([[third, false, null]]);
+  });
+
+  it('counts none set aside as waiting on the owner, and one that came back as it was before', () => {
+    const open = sent();
+    const aside = sent();
+    for (const id of [open, aside]) answerIt(id, 'Started.');
+    expect(waitingRequestCount(db, WS)).toBe(2);
+    track(aside, 1);
+    expect(waitingRequestCount(db, WS)).toBe(1);
+    answerIt(aside, 'Finished.');
+    expect(waitingRequestCount(db, WS)).toBe(2);
   });
 });
