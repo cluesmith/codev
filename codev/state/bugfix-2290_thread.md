@@ -47,5 +47,5 @@ a letter into a panel on a real Claude Code.
 - **Browser check** on a throwaway Tower with a stand-in: a command the view does not know opens a panel, and
   every line after it is refused with Open terminal (`codev/reviews/bugfix-2290/`, 390 and 1280 wide).
 - First `porch done`: two failures of 17,326. Mine: the edited `afx` skill needed its shipped-hash history
-  regenerated. Not mine: `record-reader.test.ts` "reads the same entries both ways…" timed out at 5 s with the
-  machine at load 40-55; alone it passes in 3 s.
+  regenerated. Not mine: `record-reader.test.ts` "reads the same entries both ways…" timed out at 5 s on a
+  busy machine; alone it passes.
