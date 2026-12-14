@@ -1,7 +1,7 @@
 id: '2268'
 title: attention-thread-show-the-last
 protocol: air
-phase: implement
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-14T02:57:36.606Z'
-updated_at: '2026-12-14T02:57:36.757Z'
+updated_at: '2026-12-14T03:34:46.272Z'
