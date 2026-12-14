@@ -7,8 +7,9 @@
  * (12-15 observed in the wild).
  *
  * The lane's guarantee, pinned below: across a burst against an unauthenticated
- * agy, **agy is spawned at most once per TTL window**. Every other call decides
- * from the shared filesystem cache and never spawns.
+ * agy, **agy is spawned once per TTL window**, and every other call decides from the
+ * shared filesystem cache and never spawns. An agy that is slow to say it is signed
+ * out costs one more spawn for each 3 s it stays silent, never the whole burst (#2309).
  *
  * These tests use a fake `agy` (via `CODEV_AGY_BIN`) that records every
  * invocation as a per-PID file — so "did we spawn?" is asserted against observed
@@ -528,6 +529,18 @@ describeOffWindows('gemini lane burst behaviour (#1077 regression)', () => {
 
     expect(checkCachedAgyAuth(fakeAgy)).toBe('unauth');
   }, 30_000);
+
+  it('lets go of the lock when agy cannot be started at all', async () => {
+    muteStdout();
+
+    // A NUL in an argument makes spawn throw instead of emitting an error.
+    await expect(_runAgyConsultation('bad\0prompt', 'be terse', dir, path.join(dir, 'review.txt')))
+      .rejects.toThrow(/null bytes/);
+
+    const next = await preflightAgyAuth(fakeAgy);
+    expect(next.isProber).toBe(true);
+    next.release();
+  });
 
   it('keeps spawning per call when the cache is disabled (pre-#1077 behaviour)', async () => {
     process.env.CODEV_AGY_AUTH_CACHE_DISABLE = '1';
