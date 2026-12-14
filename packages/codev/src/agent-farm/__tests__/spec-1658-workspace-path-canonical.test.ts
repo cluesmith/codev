@@ -192,7 +192,7 @@ describe('canonicalizeWorkspacePathRows (boot, Windows)', () => {
     dir = mkdtempSync(join(tmpdir(), 'm6-db-'));
     mkdirSync(dir, { recursive: true });
     db = new Database(join(dir, 'global.db'));
-    db.exec(GLOBAL_SCHEMA);
+    db.exec(`BEGIN;\n${GLOBAL_SCHEMA}\nCOMMIT;`); // one commit, not one a statement: each waits for the disk, slow on Windows (#2277)
     alivePids = new Set();
   });
 

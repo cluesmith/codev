@@ -1058,14 +1058,6 @@ async function _reconcileTerminalSessionsInner(): Promise<void> {
       // Ring seed capped (client fallback payload, 1 MiB); mirror seeded with the
       // full replay so the snapshot serves the real screen (PIR #1354).
       ptySession.attachShellper(client, capRingSeed(fullReplay, dbSession.id), dbSession.shellper_pid!, shellperSessId, { mirrorSeed: fullReplay, adopted: true });
-      // Drain this session's seed parse before adopting the next (PIR #1354): the
-      // parse runs in the emulator's own small time slices (never blocking serving),
-      // and sequencing bounds the transient seed backlog to ONE session's replay
-      // instead of the whole fleet's. Skipped for seeds the ring cap wouldn't have
-      // trimmed — for those the mirror work is unchanged from before this feature.
-      if (fullReplay.length > RING_SEED_MAX_BYTES) {
-        await ptySession.gateScreen?.read();
-      }
       // Architect sessions with a live auto-restart config keep WebSocket clients
       // connected on exit. Gate on `restartOptions`: a retired-harness architect
       // (#1338) resolves to `undefined` here, so `reconnectSession` was told NOT to
@@ -1134,6 +1126,17 @@ async function _reconcileTerminalSessionsInner(): Promise<void> {
     matchedSessionIds.add(dbSession.id);
     shellperReconnected++;
     _deps.log('INFO', `Reconnected shellper session → ${session.id} (${dbSession.type} for ${path.basename(workspacePath)})`);
+
+    // Drain this session's seed parse before adopting the next (PIR #1354): the
+    // parse runs in the emulator's own small time slices (never blocking serving),
+    // and sequencing bounds the transient seed backlog to ONE session's replay
+    // instead of the whole fleet's. Skipped for seeds the ring cap wouldn't have
+    // trimmed — for those the mirror work is unchanged from before this feature.
+    // Last in the pass (#2277): a program that ended while Tower was stopped is told of during this
+    // wait, and what removes its terminal and its row (the exit handler above) must be there by then.
+    if (ptySession && (replayData?.length ?? 0) > RING_SEED_MAX_BYTES) {
+      await ptySession.gateScreen?.read();
+    }
   }
 
   // ---- Phase 2: Sweep stale SQLite rows ----

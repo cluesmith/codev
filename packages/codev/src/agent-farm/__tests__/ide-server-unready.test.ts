@@ -12,6 +12,7 @@ import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { writeShScript } from '../../__tests__/helpers/warm-executables.js';
 
 const TMP_DIR = await vi.hoisted(async () => {
   const { tmpdir } = await import('node:os');
@@ -71,7 +72,7 @@ function freePort(): Promise<number> {
 describe.skipIf(onWindows)('a Codev IDE server that never listens (POSIX)', () => {
   beforeAll(() => {
     fs.mkdirSync(ROOT, { recursive: true });
-    fs.writeFileSync(LAUNCHER, `#!/bin/sh\nexec "${process.execPath}" "${STUB}" "$@"\n`, { mode: 0o755 });
+    writeShScript(LAUNCHER, `#!/bin/sh\nexec "${process.execPath}" "${STUB}" "$@"\n`);
     Object.assign(process.env, STUB_ENV);
   });
 

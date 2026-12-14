@@ -18,12 +18,19 @@
  * contents in place. Call this from a hook, or before the timed call, never inside the part a
  * limit measures. The files are run concurrently: four take about as long as two in a row.
  *
+ * A stub that a test makes again and again should use `writeShScript` instead (#2277). The check
+ * takes new files one at a time for the whole machine, so under load each waits for every other
+ * process's new files too, and hooks that warmed two files a test ran past their 10 s.
+ *
  * Linux has no such cost and the extra run takes a few ms there; it still runs, so a broken helper
  * fails in CI too. Windows cannot exec a `#!` file, so there the files are only written.
  */
 
 import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
+import { createRequire } from 'node:module';
+import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const EXIT_AT_ONCE = '#!/bin/sh\nexit 0\n';
 
@@ -48,4 +55,48 @@ export async function writeWarmExecutables(files: Record<string, string>): Promi
   if (process.platform !== 'win32') await Promise.all(paths.map(runOnce));
   // In place: the same file, so it stays warm.
   for (const file of paths) fs.writeFileSync(file, files[file]);
+}
+
+const SH = '#!/bin/sh\n';
+const RUN_BESIDE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'run-beside.sh');
+
+// One run as the helper loads, outside every test's time: the first in a new checkout takes the
+// first-run cost for them all. Required, not imported: some tests that use this mock the import.
+if (process.platform !== 'win32') {
+  const { spawnSync } = createRequire(import.meta.url)('node:child_process') as typeof import('node:child_process');
+  const warmUp = spawnSync(RUN_BESIDE, { env: { ...process.env, CODEV_STUB_WARM_UP: '1' } });
+  if (warmUp.status !== 0) throw new Error(`the warm-up run of ${RUN_BESIDE} failed`, { cause: warmUp.error });
+  // Read-only, so a test that writes to its stub, and so through the link, fails instead of changing
+  // the script every other test runs. Set here: git keeps no write permission.
+  fs.chmodSync(RUN_BESIDE, 0o555);
+}
+
+/**
+ * Write a `#!/bin/sh` script that can be executed at `file`, with no new executable file and so no
+ * first-run cost, however many are written (#2277). `file` is a symlink to one committed script,
+ * which runs the contents, written beside it as `<file>.body`, with `sh`: there `$0` is that path.
+ * To change the script, call this again: writing to `file` itself fails, as the committed script is
+ * made read-only. Nothing may chmod it.
+ *
+ * On Windows `file` is the script itself: Git Bash runs one by its path, and a symlink needs a
+ * privilege there.
+ */
+export function writeShScript(file: string, script: string): void {
+  if (!script.startsWith(SH)) throw new Error(`${file} must start with #!/bin/sh: its #! line is not what starts it`);
+  if (process.platform === 'win32') {
+    fs.writeFileSync(file, script);
+    return;
+  }
+  fs.writeFileSync(`${file}.body`, script);
+  fs.rmSync(file, { force: true });
+  fs.symlinkSync(RUN_BESIDE, file);
+}
+
+/**
+ * As {@link writeShScript}, for a stand-in written in JavaScript (CommonJS): `file` execs node on
+ * `<file>.cjs`, so the program keeps the PID its caller started.
+ */
+export function writeNodeScript(file: string, source: string): void {
+  fs.writeFileSync(`${file}.cjs`, source);
+  writeShScript(file, `#!/bin/sh\nexec "${process.execPath}" "\${0%.body}.cjs" "$@"\n`);
 }

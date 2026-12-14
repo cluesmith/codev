@@ -13,9 +13,10 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { writeShScript } from '../../../__tests__/helpers/warm-executables.js';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..', '..', '..', '..', '..');
 
@@ -68,9 +69,7 @@ export function makeSpawnWorkspace(prefix: string): SpawnWorkspace {
   const printer = join(bins, 'print-argv.mjs');
   writeFileSync(printer, 'process.stdout.write(JSON.stringify(process.argv.slice(2)));\n');
   for (const name of ['codex', 'agy', 'claude', 'opencode'] as const) {
-    const file = join(bins, name);
-    writeFileSync(file, `#!/bin/sh\nexec "${process.execPath}" "${printer}" "$@"\n`);
-    chmodSync(file, 0o755);
+    writeShScript(join(bins, name), `#!/bin/sh\nexec "${process.execPath}" "${printer}" "$@"\n`);
   }
 
   const forge = join(root, 'fake-forge.cjs');

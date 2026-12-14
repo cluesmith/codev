@@ -11,6 +11,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { gitArgv, gitComplaint, type GitArgvResult } from '../lib/git-argv.js';
+import { writeShScript } from '../../__tests__/helpers/warm-executables.js';
 
 const isWindows = process.platform === 'win32';
 
@@ -21,7 +22,7 @@ describe.skipIf(isWindows)('bugfix #2137: gitArgv time limit', () => {
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bugfix-2137-'));
     // Sleeps for the seconds given as its first argument, then exits 0.
-    fs.writeFileSync(path.join(dir, 'git'), '#!/bin/sh\nsleep "$1"\nexit 0\n', { mode: 0o755 });
+    writeShScript(path.join(dir, 'git'), '#!/bin/sh\nsleep "$1"\nexit 0\n');
     savedPath = process.env.PATH;
     process.env.PATH = `${dir}${path.delimiter}${savedPath ?? ''}`;
   });

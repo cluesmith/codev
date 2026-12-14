@@ -17,6 +17,7 @@ import * as path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { npmCmdShim } from '../../../__tests__/helpers/npm-cmd-shim.js';
 import { readClaudeFixture, STUB_LOGGED_IN_STATUS } from '../../../__tests__/helpers/stub-claude.js';
+import { writeNodeScript, writeShScript } from '../../../__tests__/helpers/warm-executables.js';
 
 /** Loaded into consult's own process: the `tsx` command is a second process, which keeps SIGHUP to itself. */
 const TSX = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
@@ -35,8 +36,7 @@ esac
 type Ending = 'review' | 'fail' | 'wait';
 
 /** Reads `reviewer.json` beside it, so it needs nothing from the environment a lane gives it. */
-const REVIEWER = `#!/usr/bin/env node
-const fs = require('node:fs');
+const REVIEWER = `const fs = require('node:fs');
 const path = require('node:path');
 const { temp, ending, claudeAuth, claudeStream } = JSON.parse(fs.readFileSync(path.join(__dirname, 'reviewer.json'), 'utf-8'));
 const args = process.argv.slice(2);
@@ -89,15 +89,17 @@ function startConsult(model: string, ending: Ending): { consult: ChildProcess; e
   execFileSync('git', ['init', '-q'], { cwd: ws });
 
   const windows = process.platform === 'win32';
-  for (const name of windows ? ['reviewer.cjs'] : ['agy', 'claude', 'codex', 'hermes']) {
-    fs.writeFileSync(path.join(bin, name), REVIEWER, { mode: 0o755 });
+  if (windows) {
+    fs.writeFileSync(path.join(bin, 'reviewer.cjs'), REVIEWER);
+    fs.writeFileSync(path.join(bin, 'claude.cmd'), npmCmdShim('reviewer.cjs'));
+  } else {
+    for (const name of ['agy', 'claude', 'codex', 'hermes']) writeNodeScript(path.join(bin, name), REVIEWER);
   }
-  if (windows) fs.writeFileSync(path.join(bin, 'claude.cmd'), npmCmdShim('reviewer.cjs'));
   fs.writeFileSync(path.join(bin, 'reviewer.json'), JSON.stringify({
     temp, ending, claudeAuth: JSON.stringify(STUB_LOGGED_IN_STATUS), claudeStream: readClaudeFixture('claude-stream-success.jsonl'),
   }));
 
-  fs.writeFileSync(path.join(bin, 'gh'), GH, { mode: 0o755 });
+  writeShScript(path.join(bin, 'gh'), GH);
   fs.writeFileSync(path.join(ws, '.codev', 'config.json'), JSON.stringify({
     consult: windows ? {} : { codexPath: path.join(bin, 'codex') },
   }));

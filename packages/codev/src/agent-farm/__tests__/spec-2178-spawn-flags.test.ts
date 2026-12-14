@@ -23,6 +23,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { SpawnOptions } from '../types.js';
 import { makeSpawnWorkspace, type SpawnWorkspace } from './helpers/spawn-profile-workspace.js';
+import { writeShScript } from '../../__tests__/helpers/warm-executables.js';
 
 interface TerminalRequest {
   command: string;
@@ -172,7 +173,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2178 R4h — a fresh spawn o
     await expectRefused(options, 'which is not installed here');
 
     mkdirSync(join(work.ws, 'tools'));
-    writeFileSync(join(work.ws, 'tools', 'codex'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    writeShScript(join(work.ws, 'tools', 'codex'), '#!/bin/sh\nexit 1\n');
     await spawn(options);
     expect(record(onlyWorktree('task-'))).toMatchObject({ command: ['./tools/codex'] });
   });

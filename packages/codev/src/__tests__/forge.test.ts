@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { writeFileSync, mkdirSync, rmSync, chmodSync } from 'node:fs';
+import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
@@ -25,6 +25,7 @@ import {
   isHybridProvider,
   resolveIssueIdKind,
 } from '../lib/forge.js';
+import { writeShScript } from './helpers/warm-executables.js';
 
 // =============================================================================
 // Test fixtures: mock scripts for deterministic execution tests
@@ -37,57 +38,46 @@ beforeAll(() => {
   mkdirSync(MOCK_SCRIPTS_DIR, { recursive: true });
 
   // Script that outputs valid JSON
-  writeFileSync(join(MOCK_SCRIPTS_DIR, 'json-output.sh'),
+  writeShScript(join(MOCK_SCRIPTS_DIR, 'json-output.sh'),
     '#!/bin/sh\necho \'{"title":"Test Issue","state":"open"}\'\n');
-  chmodSync(join(MOCK_SCRIPTS_DIR, 'json-output.sh'), 0o755);
 
   // Script that outputs a JSON array
-  writeFileSync(join(MOCK_SCRIPTS_DIR, 'json-array.sh'),
+  writeShScript(join(MOCK_SCRIPTS_DIR, 'json-array.sh'),
     '#!/bin/sh\necho \'[{"number":1,"title":"PR One"},{"number":2,"title":"PR Two"}]\'\n');
-  chmodSync(join(MOCK_SCRIPTS_DIR, 'json-array.sh'), 0o755);
 
   // Script that outputs plain text (not JSON)
-  writeFileSync(join(MOCK_SCRIPTS_DIR, 'text-output.sh'),
+  writeShScript(join(MOCK_SCRIPTS_DIR, 'text-output.sh'),
     '#!/bin/sh\necho "nharward"\n');
-  chmodSync(join(MOCK_SCRIPTS_DIR, 'text-output.sh'), 0o755);
 
   // Script that outputs nothing (empty stdout)
-  writeFileSync(join(MOCK_SCRIPTS_DIR, 'empty-output.sh'),
+  writeShScript(join(MOCK_SCRIPTS_DIR, 'empty-output.sh'),
     '#!/bin/sh\n');
-  chmodSync(join(MOCK_SCRIPTS_DIR, 'empty-output.sh'), 0o755);
 
   // Script that exits with non-zero
-  writeFileSync(join(MOCK_SCRIPTS_DIR, 'fail.sh'),
+  writeShScript(join(MOCK_SCRIPTS_DIR, 'fail.sh'),
     '#!/bin/sh\nexit 1\n');
-  chmodSync(join(MOCK_SCRIPTS_DIR, 'fail.sh'), 0o755);
 
   // Script that echoes a CODEV_* env var as JSON
-  writeFileSync(join(MOCK_SCRIPTS_DIR, 'echo-env.sh'),
+  writeShScript(join(MOCK_SCRIPTS_DIR, 'echo-env.sh'),
     '#!/bin/sh\necho "{\\"issue_id\\": \\"$CODEV_ISSUE_ID\\", \\"branch\\": \\"$CODEV_BRANCH_NAME\\"}"\n');
-  chmodSync(join(MOCK_SCRIPTS_DIR, 'echo-env.sh'), 0o755);
 
   // Script that outputs invalid JSON
-  writeFileSync(join(MOCK_SCRIPTS_DIR, 'invalid-json.sh'),
+  writeShScript(join(MOCK_SCRIPTS_DIR, 'invalid-json.sh'),
     '#!/bin/sh\necho "not valid json {"\n');
-  chmodSync(join(MOCK_SCRIPTS_DIR, 'invalid-json.sh'), 0o755);
 
   // Script that outputs raw diff text
-  writeFileSync(join(MOCK_SCRIPTS_DIR, 'diff-output.sh'),
+  writeShScript(join(MOCK_SCRIPTS_DIR, 'diff-output.sh'),
     '#!/bin/sh\necho "diff --git a/file.ts b/file.ts"\necho "--- a/file.ts"\necho "+++ b/file.ts"\n');
-  chmodSync(join(MOCK_SCRIPTS_DIR, 'diff-output.sh'), 0o755);
 
   // Script opening with `. "$(dirname "$0")/_lib.sh"` — the shape #1146's read
   // scripts use. Without treating `.`/`source` as builtins, extractExecutable
   // would report the executable as literally "." and `codev doctor` would warn
   // that "." is missing from PATH instead of naming the real CLI (gh).
   writeFileSync(join(MOCK_SCRIPTS_DIR, 'lib.sh'), '#!/bin/sh\n');
-  chmodSync(join(MOCK_SCRIPTS_DIR, 'lib.sh'), 0o755);
   writeFileSync(join(MOCK_SCRIPTS_DIR, 'dot-source.sh'),
     `#!/bin/sh\n. "\${0%/*}/lib.sh"\ngh issue view "$1"\n`);
-  chmodSync(join(MOCK_SCRIPTS_DIR, 'dot-source.sh'), 0o755);
   writeFileSync(join(MOCK_SCRIPTS_DIR, 'source-keyword.sh'),
     `#!/bin/sh\nsource "\${0%/*}/lib.sh"\ngh issue view "$1"\n`);
-  chmodSync(join(MOCK_SCRIPTS_DIR, 'source-keyword.sh'), 0o755);
 
   // .codev/config.json with forge overrides
   mkdirSync(join(TEST_DIR, '.codev'), { recursive: true });
@@ -823,8 +813,7 @@ describe('resolveAllConcepts', () => {
 describe('executeForgeCommandDetailed (#1645)', () => {
   const SCRIPT = join(MOCK_SCRIPTS_DIR, 'rate-limited.sh');
   beforeAll(() => {
-    writeFileSync(SCRIPT, '#!/bin/sh\necho "gh: API rate limit already exceeded for user ID 1" >&2\nexit 1\n');
-    chmodSync(SCRIPT, 0o755);
+    writeShScript(SCRIPT, '#!/bin/sh\necho "gh: API rate limit already exceeded for user ID 1" >&2\nexit 1\n');
   });
 
   it('surfaces stderr and the exit code of a failing concept', async () => {
