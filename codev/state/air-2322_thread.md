@@ -18,3 +18,20 @@
   `codev-skeleton`): a checkout with a stray file at its root would otherwise always read as changed.
 - **Pages:** the commit goes beside the version in the three places that show it (dashboard header, Overview's
   Codev figure, the Machine tab's Codev fact). The phone layout has no header version, so nothing is added there.
+
+## Run for real (trial Tower from the packed package, scratch folders, its own port)
+
+Packed the package, unpacked it into a scratch folder, and ran its own `codev` and `afx`:
+
+- `codev --version` → `4.0.0`; `codev doctor` → `✓ @cluesmith/codev 4.0.0 · 7df4fbf8c · built 2026-12-14 21:43Z`.
+- Tower started from it: `afx tower status` and `afx status` show the same build, no second line.
+- Files removed (mid-install): `Could not tell whether the installed build is live: package.json: ENOENT`.
+- Another build installed over it: both commands say `Installed but not live: … is newer than the running Tower.
+  A restart makes it live.`
+- A restart that did not happen (the first try: `afx tower stop` found no `lsof` on my stripped PATH): the line
+  stayed. After a real restart it was gone and the new build showed.
+- The older build put back over the newer one: the line says "is not the one the running Tower started with",
+  not "newer".
+- Pages at 390, 800 and 1440 px: `codev/reviews/air-2322/`.
+
+The error text in `notLive` carries no path: `GET /api/version` answers without a key.
