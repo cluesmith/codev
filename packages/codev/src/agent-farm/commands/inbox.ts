@@ -30,7 +30,7 @@ import { getConfig } from '../utils/config.js';
 import { MAX_SENDER_ID_LENGTH } from '../utils/message-format.js';
 import { olderTowerError } from '../utils/older-tower.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
-import { dialogOfDetail, dialogWords, firstRunWords, formatVerdict, NO_LIVE_PTY_WAIT, NO_INPUT_BOX_WORDS, recognisedScreenKeys, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
+import { dialogOfDetail, dialogWords, firstRunWords, formatVerdict, NO_LIVE_PTY_WAIT, NO_INPUT_BOX_WORDS, OLD_SESSION_PROCESS_WORDS, recognisedScreenKeys, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
 import { lastPathSegment } from '../../lib/host-paths.js';
 import { readMachineManagerFlag, RETIRED_MACHINE_MANAGER_ENV_MESSAGE } from '../utils/machine-manager-identity.js';
 
@@ -64,6 +64,8 @@ interface InboxRow {
   remoteOwnerEmail?: string | null;
   /** Issue #2214: Tower has found no input box on the recipient's screen for a while; absent otherwise, and from an older Tower. */
   noInputBox?: true;
+  /** Issue #1897: beside `noInputBox`, the recipient's session process is older than Issue #2234's fix; absent otherwise. */
+  predatesOutputFix?: true;
 }
 
 interface InboxListOptions {
@@ -114,6 +116,8 @@ interface InboxMessage {
   releasedAt?: number | null;
   /** Issue #2214: Tower has found no input box on the recipient's screen for a while; absent otherwise, and from an older Tower. */
   noInputBox?: true;
+  /** Issue #1897: beside `noInputBox`, the recipient's session process is older than Issue #2234's fix; absent otherwise. */
+  predatesOutputFix?: true;
 }
 
 /** `GET /api/inbox/:id` for a message for another Tower (Spec 1967), in any state. */
@@ -255,7 +259,11 @@ function renderWaitingForLocalAgent(rows: readonly InboxRow[], now: number): voi
   });
   // Issue #2214: once per agent whose screen has shown no input box for a while, what holds its mail and what to do.
   const noInputBoxAgents = [...new Set(rows.filter((row) => row.noInputBox === true).map((row) => row.toAgent))];
-  for (const agent of noInputBoxAgents) logger.info(`${agent}: ${NO_INPUT_BOX_WORDS}.`);
+  // Issue #1897: an agent on a session process older than #2234's fix gets the words with its remedy.
+  const oldProcessAgents = new Set(rows.filter((row) => row.predatesOutputFix === true).map((row) => row.toAgent));
+  for (const agent of noInputBoxAgents) {
+    logger.info(`${agent}: ${oldProcessAgents.has(agent) ? OLD_SESSION_PROCESS_WORDS : NO_INPUT_BOX_WORDS}.`);
+  }
 }
 
 /** Group 2: mail from another Tower held for a human's release, with the two commands that end the hold. */
@@ -411,7 +419,8 @@ export async function inboxShow(id: string, options: InboxShowOptions = {}): Pro
   // Issue #1482: spelled out rather than shown as the list's `reason:detail` sub-code, because
   // this is the view an operator opens when the sub-code is the thing they do not understand.
   // Issue #2214: the same words here once the gate has found no input box for a while.
-  if (row.detail) logger.kv('Detail', `${row.detail} — ${row.noInputBox === true ? NO_INPUT_BOX_WORDS : describeDetail(row.detail)}`);
+  const noInputBoxWords = row.predatesOutputFix === true ? OLD_SESSION_PROCESS_WORDS : NO_INPUT_BOX_WORDS;
+  if (row.detail) logger.kv('Detail', `${row.detail} — ${row.noInputBox === true ? noInputBoxWords : describeDetail(row.detail)}`);
   logger.kv('From → To', `${from} → ${row.toAgent}`);
   if (row.remoteOwnerEmail) logger.kv('Owner', row.remoteOwnerEmail);
   logger.kv('Workspace', row.workspacePath ?? MACHINE_SCOPE_LABEL);

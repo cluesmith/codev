@@ -1736,6 +1736,12 @@ export class TowerClient {
      * `NO_INPUT_BOX_WORDS`). Absent otherwise, and from older Towers.
      */
     noInputBox?: true;
+    /**
+     * Issue #1897: on such a hold, true when the recipient's session process is older than Issue
+     * #2234's fix and can drop the end of a redraw on its way to Tower (the sdk's
+     * `OLD_SESSION_PROCESS_WORDS`). Absent otherwise, and from older Towers.
+     */
+    predatesOutputFix?: true;
   }> {
     const body = JSON.stringify({
       to,
@@ -1781,6 +1787,7 @@ export class TowerClient {
       remote?: RemoteSendAnswer;
       recipientNote?: string;
       noInputBox?: boolean;
+      predatesOutputFix?: boolean;
     }>(
       '/api/send',
       { method: 'POST', body },
@@ -1820,6 +1827,7 @@ export class TowerClient {
       unverifiedCause: result.data!.unverifiedCause,
       ...(typeof result.data!.recipientNote === 'string' ? { recipientNote: result.data!.recipientNote } : {}),
       ...(result.data!.noInputBox === true ? { noInputBox: true as const } : {}),
+      ...(result.data!.predatesOutputFix === true ? { predatesOutputFix: true as const } : {}),
       ...(remote === undefined ? {} : { remote }),
     };
   }

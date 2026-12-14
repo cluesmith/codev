@@ -56,7 +56,7 @@ const WORKSPACE_FIELDS = Object.keys({
   decisionsFile: true, openDecisions: true, decisionsReason: true,
 } satisfies Record<keyof MachineWorkspace, true>).sort();
 const AGENT_FIELDS = Object.keys({
-  kind: true, id: true, name: true, spawnedByArchitect: true,
+  kind: true, id: true, name: true, spawnedByArchitect: true, predatesOutputFix: true,
 } satisfies Record<keyof MachineAgent, true>).sort();
 const HARNESS_FIELDS = Object.keys({
   name: true, installed: true, signedIn: true, plan: null, reason: true, checkedAt: true, error: true,
@@ -279,9 +279,9 @@ describe('Spec 2041 — machine status', () => {
       {
         path: a.workspacePath, name: 'a', running: true,
         agents: [
-          { kind: 'builder', id: 'spir-7', name: 'spir-7', spawnedByArchitect: null },
-          { kind: 'shell', id: 'shell-1', name: 'Shell 1', spawnedByArchitect: null },
-          { kind: 'architect', id: 'architect:review', name: 'review', spawnedByArchitect: null },
+          { kind: 'builder', id: 'spir-7', name: 'spir-7', spawnedByArchitect: null, predatesOutputFix: false },
+          { kind: 'shell', id: 'shell-1', name: 'Shell 1', spawnedByArchitect: null, predatesOutputFix: false },
+          { kind: 'architect', id: 'architect:review', name: 'review', spawnedByArchitect: null, predatesOutputFix: false },
         ],
         repository: 'https://github.com/org/a.git', repositoryReason: null,
         ...NO_DECISIONS_FIELDS,
@@ -522,7 +522,7 @@ describe('Spec 2041 — afx machine, for a person', () => {
       ],
       workspaces: [
         {
-          path: '/ws/a', name: 'a', running: true, agents: [{ kind: 'architect', id: 'architect', name: 'main', spawnedByArchitect: null }],
+          path: '/ws/a', name: 'a', running: true, agents: [{ kind: 'architect', id: 'architect', name: 'main', spawnedByArchitect: null, predatesOutputFix: false }],
           repository: 'https://github.com/org/a.git', repositoryReason: null, decisionsFile: true, openDecisions: 3, decisionsReason: null,
         },
         // Issue #2156: nothing of a stopped workspace is read, so it prints its line and nothing more.
@@ -581,10 +581,10 @@ describe('Spec 2041 — afx machine, for a person', () => {
     const served = {
       path: '/ws/a', name: 'a', running: true,
       agents: [
-        { kind: 'architect', id: 'architect', name: 'main', spawnedByArchitect: null },
-        { kind: 'builder', id: 'builder-spir-7', name: 'builder-spir-7', spawnedByArchitect: 'review' },
-        { kind: 'builder', id: 'builder-spir-8', name: 'builder-spir-8', spawnedByArchitect: null },
-        { kind: 'shell', id: 'shell-1', name: 'Shell 1', spawnedByArchitect: null },
+        { kind: 'architect', id: 'architect', name: 'main', spawnedByArchitect: null, predatesOutputFix: false },
+        { kind: 'builder', id: 'builder-spir-7', name: 'builder-spir-7', spawnedByArchitect: 'review', predatesOutputFix: false },
+        { kind: 'builder', id: 'builder-spir-8', name: 'builder-spir-8', spawnedByArchitect: null, predatesOutputFix: false },
+        { kind: 'shell', id: 'shell-1', name: 'Shell 1', spawnedByArchitect: null, predatesOutputFix: false },
       ],
       repository: null, repositoryReason: 'no origin remote',
       decisionsFile: true, openDecisions: 2, decisionsReason: null,

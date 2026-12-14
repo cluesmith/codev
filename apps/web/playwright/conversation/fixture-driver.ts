@@ -21,6 +21,7 @@ import {
   type Viewport,
 } from './driver.js';
 import { breakStorage, coverBottom, deviceStorage, hideAndShow, putDeviceStorage } from './device.js';
+import { SHOW_ALL_STORAGE } from '../../__tests__/conversation/fixtures.js';
 
 const ORIGIN = 'http://localhost:5197';
 const BASE = '/playwright/fixture/';
@@ -31,8 +32,13 @@ function unique(): string {
   return `${process.pid}-${made}-${Date.now()}`;
 }
 
+/**
+ * A device of its own, on its own Tower. It starts with every "Also show" box ticked (Issue #2258): the
+ * scenarios draw every kind unless one forgets that choice (`firstVisit`).
+ */
 async function newContext(browser: Browser, viewport: Viewport, tower: string): Promise<BrowserContext> {
   const context = await browser.newContext({
+    storageState: { cookies: [], origins: [{ origin: ORIGIN, localStorage: [...SHOW_ALL_STORAGE] }] },
     baseURL: ORIGIN,
     viewport: { width: viewport.width, height: viewport.height },
     hasTouch: viewport.touch,

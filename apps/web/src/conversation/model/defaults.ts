@@ -39,7 +39,7 @@ export interface KindDefault {
   canClose: boolean;
 }
 
-/** R5.14, row by row, and R5.3's marker for hidden messages. */
+/** R5.14, row by row, and Issue #2258's marker for a hidden run. */
 export const KIND_DEFAULTS: Readonly<Record<FoldKind, KindDefault>> = {
   prompt: { kind: 'prompt', open: true, closed: 'never', canClose: false },
   text: { kind: 'text', open: true, closed: 'first-line', canClose: true },
@@ -61,8 +61,8 @@ export const KIND_DEFAULTS: Readonly<Record<FoldKind, KindDefault>> = {
   time: { kind: 'time', open: true, closed: 'never', canClose: false },
   startup: { kind: 'startup', open: true, closed: 'never', canClose: false },
   'terminal-only': { kind: 'terminal-only', open: true, closed: 'never', canClose: false },
-  // R5.3's "Messages hidden (N)": a one-line marker, like a time line.
-  'hidden-messages': { kind: 'hidden-messages', open: true, closed: 'never', canClose: false },
+  // Issue #2258's "N steps hidden": a one-line marker, like a time line.
+  hidden: { kind: 'hidden', open: true, closed: 'never', canClose: false },
 };
 
 /**

@@ -8,13 +8,18 @@ import {
   EntryLog,
   TIME_LINE_GAP_MS,
   buildConversation,
-  isMessageItem,
+  hiddenRunText,
   layoutConversation,
   primaryArgument,
+  showGroupOf,
   type ConversationItem,
+  type ConversationRow,
+  type HiddenRunRow,
   type ToolItem,
 } from '../../src/conversation/model/items';
+import { SHOW_GROUPS, SHOW_NONE, type ShowGroup } from '../../src/conversation/model/alsoShow';
 import {
+  SHOW_ALL,
   advance,
   architectFrame,
   assistant,
@@ -355,7 +360,7 @@ describe('queued lines (R8.10; SC1.15, model half)', () => {
   it('draws a queued message as a message', () => {
     const list = items([queue('enqueue', builderFrame('builder-y', 'architect', 'Queued while you worked'))]);
     expect(list[0]).toMatchObject({ kind: 'queued', message: true });
-    expect(isMessageItem(list[0])).toBe(true);
+    expect(showGroupOf(list[0])).toBe('messages');
   });
 
   it('ignores a dequeue or remove of a line it never held', () => {
@@ -390,11 +395,6 @@ describe('messages among the items (R5.2, R5.8)', () => {
 
   it('treats a prompt with no origin as the person\'s (records from before origins)', () => {
     expect(items([user([text('typed')])])[0].kind).toBe('prompt');
-  });
-
-  it('counts the agent\'s own afx send, a message received and a queued message as messages, and nothing else', () => {
-    const list = items(everyKindSession());
-    expect(list.filter(isMessageItem).map(item => item.kind)).toEqual(['message', 'message', 'sent-message']);
   });
 });
 
@@ -471,38 +471,100 @@ describe('the item count agrees with ConversationItemCounter', () => {
   });
 });
 
-describe('rows: time lines, the session divider and Hide messages', () => {
+const NONE_OPENED: ReadonlySet<string> = new Set();
+const ALL = { alsoShow: SHOW_ALL, opened: NONE_OPENED, newSession: null };
+const DEFAULTS = { alsoShow: SHOW_NONE, opened: NONE_OPENED, newSession: null };
+
+/** A row as a word: an item's kind, or "hidden N" for a hidden run. */
+const rowWord = (row: ConversationRow) => (row.kind === 'hidden' ? `hidden ${row.itemIds.length}` : row.kind);
+
+/** A tool call's use and result. */
+function call(id: string, name: string, input: unknown): ConversationEntry[] {
+  return [assistant(`m-${id}`, [toolUse(id, name, input)]), user([toolResult(id, 'ok')])];
+}
+
+describe('rows: time lines and the session divider', () => {
   it('draws a time line between two items more than ten minutes apart, and not at ten exactly', () => {
     const first = prompt('one');
     advance(TIME_LINE_GAP_MS - 1000);
     const second = prompt('two');
     advance(TIME_LINE_GAP_MS);
     const third = prompt('three');
-    const { rows } = layoutConversation(items([first, second, third]), { hideMessages: false, newSession: null });
+    const { rows } = layoutConversation(items([first, second, third]), ALL);
     expect(rows.map(row => row.kind)).toEqual(['prompt', 'prompt', 'time', 'prompt']);
     expect(rows[2]).toMatchObject({ id: `time:entry:${third.uuid}`, timestamp: third.timestamp, gapMs: TIME_LINE_GAP_MS + 1000 });
   });
 
   it('starts with a divider when the session replaced another', () => {
-    const { rows } = layoutConversation(items([prompt('hi')]), { hideMessages: false, newSession: 'session-2' });
+    const { rows } = layoutConversation(items([prompt('hi')]), { ...ALL, newSession: 'session-2' });
     expect(rows[0]).toEqual({ kind: 'session', id: 'session:session-2', sessionId: 'session-2' });
   });
+});
 
-  it('removes every message item under Hide messages, counts them and keeps the agent\'s replies', () => {
-    const list = items(everyKindSession());
-    const shown = layoutConversation(list, { hideMessages: false, newSession: null });
-    const hidden = layoutConversation(list, { hideMessages: true, newSession: null });
-    expect(shown.hiddenMessages).toBe(0);
-    expect(shown.rows.some(row => row.kind === 'hidden-messages')).toBe(false);
-    expect(hidden.hiddenMessages).toBe(3);
-    // The three messages are consecutive: one "Messages hidden (3)" in their place.
-    expect(hidden.rows).toHaveLength(shown.rows.length - 3 + 1);
-    const at = shown.rows.findIndex(row => row.kind === 'message');
-    expect(hidden.rows[at]).toEqual({ kind: 'hidden-messages', id: `hidden:${shown.rows[at].id}`, count: 3 });
-    expect(hidden.rows.filter(row => row.kind === 'text')).toEqual(shown.rows.filter(row => row.kind === 'text'));
+describe('"Also show" and the hidden runs (Issue #2258)', () => {
+  /** Every kind, and a queued line that is only another agent's message. */
+  const session = () => [...everyKindSession(), queue('enqueue', builderFrame('builder-q', 'architect', 'Queued for you'))];
+  const ALWAYS = ['prompt', 'text', 'question', 'plan', 'slash', 'interrupted', 'api-error', 'terminal-only', 'queued'];
+  const GROUP_KINDS: Record<ShowGroup, string[]> = {
+    tools: ['tool', 'subagent'],
+    thinking: ['thought'],
+    messages: ['message', 'sent-message', 'queued message'],
+    compaction: ['compacted'],
+  };
+  const kindOf = (item: ConversationItem) => (item.kind === 'queued' && item.message ? 'queued message' : item.kind);
+
+  it('draws the kinds always shown and those of each box ticked, in every combination, and stands for every other item', () => {
+    const list = items(session());
+    for (let mask = 0; mask < 16; mask += 1) {
+      const alsoShow = Object.fromEntries(SHOW_GROUPS.map((group, bit) => [group, (mask & (1 << bit)) !== 0])) as Record<ShowGroup, boolean>;
+      const { rows, hidden } = layoutConversation(list, { alsoShow, opened: NONE_OPENED, newSession: null });
+      const drawn = rows.flatMap(row => (row.kind === 'hidden' || row.kind === 'time' || row.kind === 'session' ? [] : [row]));
+      const expected = [...ALWAYS, ...SHOW_GROUPS.flatMap(group => (alsoShow[group] ? GROUP_KINDS[group] : []))];
+      expect(new Set(drawn.map(kindOf)), JSON.stringify(alsoShow)).toEqual(new Set(expected));
+      const hiddenIds = rows.flatMap(row => (row.kind === 'hidden' ? row.itemIds : []));
+      expect(hiddenIds).toHaveLength(hidden);
+      expect([...drawn.map(item => item.id), ...hiddenIds].sort()).toEqual(list.map(item => item.id).sort());
+    }
   });
 
-  it('marks each run of hidden messages where it was, with its own count', () => {
+  it('puts tool calls, thinking, messages between agents and compaction notes under a box, and nothing else', () => {
+    const list = items(session());
+    expect(Object.fromEntries(list.map(item => [kindOf(item), showGroupOf(item)]))).toEqual({
+      prompt: null,
+      thought: 'thinking',
+      text: null,
+      tool: 'tools',
+      message: 'messages',
+      'sent-message': 'messages',
+      subagent: 'tools',
+      question: null,
+      plan: null,
+      // The person's own command at the terminal, and their own queued line: always drawn.
+      slash: null,
+      compacted: 'compaction',
+      interrupted: null,
+      'api-error': null,
+      'terminal-only': null,
+      queued: null,
+      'queued message': 'messages',
+    });
+  });
+
+  it('with the defaults, leaves one line where each hidden run was, with its count', () => {
+    const list = items(everyKindSession());
+    const { rows } = layoutConversation(list, DEFAULTS);
+    expect(rows.map(rowWord)).toEqual([
+      'prompt', 'hidden 1', 'text', 'hidden 7', 'question', 'plan', 'slash', 'hidden 1',
+      'interrupted', 'interrupted', 'api-error', 'terminal-only', 'terminal-only', 'queued',
+    ]);
+    const run = rows[3] as HiddenRunRow;
+    const steps = list.slice(3, 10);
+    expect(run).toEqual({ kind: 'hidden', id: `hidden:${steps[0].id}`, uuid: steps[0].uuid, itemIds: steps.map(item => item.id) });
+    expect(hiddenRunText(run.itemIds.length)).toBe('7 steps hidden');
+    expect(hiddenRunText(1)).toBe('1 step hidden');
+  });
+
+  it('hides messages alone with only Messages between agents unticked, each run counted where it was', () => {
     const list = items([
       prompt(builderFrame('b1', 'architect', 'one')),
       prompt('mine'),
@@ -510,20 +572,49 @@ describe('rows: time lines, the session divider and Hide messages', () => {
       prompt(builderFrame('b3', 'architect', 'three')),
       queue('enqueue', builderFrame('b4', 'architect', 'queued')),
     ]);
-    const { rows, hiddenMessages } = layoutConversation(list, { hideMessages: true, newSession: null });
-    expect(hiddenMessages).toBe(4);
-    expect(rows.map(row => (row.kind === 'hidden-messages' ? `hidden ${row.count}` : row.kind))).toEqual(['hidden 1', 'prompt', 'hidden 3']);
+    const { rows, hidden } = layoutConversation(list, { ...ALL, alsoShow: { ...SHOW_ALL, messages: false } });
+    expect(hidden).toBe(4);
+    expect(rows.map(rowWord)).toEqual(['hidden 1', 'prompt', 'hidden 3']);
   });
 
-  it('measures a time line between the items still drawn when messages are hidden', () => {
+  it('draws a run opened in place, the items its line counted; items joining it later are a run of their own', () => {
+    const ask = [prompt('Fix it')];
+    const read = call('a', 'Read', { file_path: '/repo/a.ts' });
+    const edit = call('b', 'Edit', { file_path: '/repo/a.ts' });
+    const reply = [assistant('r1', [text('Done.')])];
+    const bash = call('c', 'Bash', { command: 'npm test' });
+    const before = items([...ask, ...read, ...edit, ...reply]);
+    const run = layoutConversation(before, DEFAULTS).rows.find((row): row is HiddenRunRow => row.kind === 'hidden')!;
+    expect(run.itemIds).toEqual(['tool:a', 'tool:b']);
+    const opened = new Set(run.itemIds);
+    expect(layoutConversation(before, { ...DEFAULTS, opened }).rows.map(rowWord)).toEqual(['prompt', 'tool', 'tool', 'text']);
+    // A run after the reply is another run, still hidden.
+    const after = items([...ask, ...read, ...edit, ...reply, ...bash]);
+    expect(layoutConversation(after, { ...DEFAULTS, opened }).rows.map(rowWord)).toEqual(['prompt', 'tool', 'tool', 'text', 'hidden 1']);
+    // Grown at its end (the agent still working) and joined at its start ("Show earlier"): the opened
+    // items stay drawn, and what joined is one line of its own, so a page of earlier calls never
+    // floods in unasked.
+    const grown = items([...read, ...edit, ...bash]);
+    expect(layoutConversation(grown, { ...DEFAULTS, opened }).rows.map(rowWord)).toEqual(['tool', 'tool', 'hidden 1']);
+    const joined = items([...call('x', 'Grep', { pattern: 'a' }), ...call('y', 'Grep', { pattern: 'b' }), ...read, ...edit]);
+    expect(layoutConversation(joined, { ...DEFAULTS, opened }).rows.map(rowWord)).toEqual(['hidden 2', 'tool', 'tool']);
+    expect(layoutConversation(grown, DEFAULTS).rows.map(rowWord)).toEqual(['hidden 3']);
+  });
+
+  it('measures a time line between the items still drawn', () => {
     const first = prompt('one');
     advance(6 * 60 * 1000);
     const message = prompt(builderFrame('builder-q', 'architect', 'ping'));
     advance(6 * 60 * 1000);
     const last = prompt('two');
     const list = items([first, message, last]);
-    expect(layoutConversation(list, { hideMessages: false, newSession: null }).rows.some(row => row.kind === 'time')).toBe(false);
-    expect(layoutConversation(list, { hideMessages: true, newSession: null }).rows.map(row => row.kind)).toEqual(['prompt', 'hidden-messages', 'time', 'prompt']);
+    expect(layoutConversation(list, ALL).rows.some(row => row.kind === 'time')).toBe(false);
+    expect(layoutConversation(list, DEFAULTS).rows.map(row => row.kind)).toEqual(['prompt', 'hidden', 'time', 'prompt']);
+  });
+
+  it('counts the agent\'s own afx send, a message received and a queued message as messages, and nothing else', () => {
+    const list = items(session());
+    expect(list.filter(item => showGroupOf(item) === 'messages').map(kindOf)).toEqual(['message', 'message', 'sent-message', 'queued message']);
   });
 });
 

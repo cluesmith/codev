@@ -119,20 +119,25 @@ describe('Issue #1477 — escalateHeldToOwner owner-resolution wiring', () => {
     vi.restoreAllMocks();
   });
 
-  it('never raises a notice about a starving ARCHITECT — not even to a different architect', () => {
+  it('notices a starving ARCHITECT only on a screen Tower cannot verify, to the front door, never itself (Issue #1897)', () => {
     setArchitectByName(WS, 'main', architect('main'));
     setArchitectByName(WS, 'zeta', architect('zeta'));
 
-    // The starving agent IS an architect. Without the skip, `zeta` would resolve an owner
-    // (`main`, a DIFFERENT agent, so the self-notify guard would not catch it) and the alarm
-    // would become mail about mail. `afx status` covers the starving-architect case instead.
-    expect(ports().escalateHeldToOwner!(info({ toAgent: 'zeta' }))).toBe(false);
-    // The degenerate single-architect case is silent too. (NB: it is stopped by this same
-    // architect-skip guard, not by the later `owner.agent === info.toAgent` one — under the real
-    // resolver that second guard is unreachable, since resolving to an architect requires it to be
-    // registered, which the skip already caught. No test here claims to cover it.)
+    // A person typing at its line is never reported, and a draft or a redraw clears by itself.
+    expect(ports().escalateHeldToOwner!(info({ toAgent: 'zeta', detail: 'user-text' }))).toBe(false);
+    expect(ports().escalateHeldToOwner!(info({ toAgent: 'zeta', detail: 'composer-redraw' }))).toBe(false);
+    expect(listHeld(getGlobalDb(), WS)).toHaveLength(0);
+    // The front door itself: its own mailbox is the stuck one and there is no one else to tell,
+    // which the `owner.agent === info.toAgent` guard stops.
     expect(ports().escalateHeldToOwner!(info({ toAgent: 'main' }))).toBe(false);
     expect(listHeld(getGlobalDb(), WS)).toHaveLength(0);
+    // Another architect whose screen Tower cannot verify (`no-region-end`): its front door hears of it.
+    expect(ports().escalateHeldToOwner!(info({ toAgent: 'zeta' }))).toBe(true);
+    const held = listHeld(getGlobalDb(), WS);
+    expect(held).toHaveLength(1);
+    expect(held[0].to_agent).toBe('main');
+    expect(held[0].body).toMatch(/^Message delivery is STUCK for architect 'zeta' @ /);
+    expect(held[0].body).not.toContain('afx interrupt');
   });
 
   it('routes the notice to the starving builder\'s SPAWNING architect (affinity beats main)', () => {
