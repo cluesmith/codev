@@ -100,8 +100,8 @@ Modify:
 #### Acceptance Criteria
 
 - [ ] Every row of the spec's Edges table that is about items, ids, texts or closing lines holds.
-- [ ] Text is stored character for character: CRLF, emoji, right-to-left text. A lone surrogate, which SQLite
-      cannot store, is replaced as `storedText` does for questions, and the digest is of what is stored.
+- [ ] Text is stored character for character: CRLF, emoji, right-to-left text. (It comes from the file's bytes
+      decoded as UTF-8, so it never holds a lone surrogate.)
 - [ ] Build and tests pass.
 
 #### Test Plan
@@ -337,8 +337,8 @@ An agent or a person can find the command, and the acceptance path is shown on a
       `main`): spec test scenarios 12 and 13, through the built `afx`.
 - [ ] **An upgrade**: the same Tower started on a database at v32 that holds threads and an ended request.
 - [ ] **The measurement** with 5,000 entries, in the review.
-- [ ] **The browser suite** of the dashboard, dispatched on the branch when the architect says where, passes.
-- [ ] **Windows**: the on-demand workflow on the branch, since stored paths are touched, where the architect says.
+- [ ] **The browser suite** of the dashboard, dispatched on the branch, passes.
+- [ ] **Windows**: the on-demand workflow on the branch passes, since stored paths are touched.
 
 #### Acceptance Criteria
 
@@ -357,7 +357,7 @@ As above. The parity tests of the skeleton's copies and the skill hashes pass.
 | #2296's tests count the cache's calls | Medium | Low | Its `stat`, `readFile` and `parse` are called exactly as before (D1) |
 | A large export holds Tower up while it is read and written out | Low | Low | Measured in Phase 6. Only `afx` asks, and rarely |
 | The pairing of duplicate ids is wrong in some order of edits | Low | Low | Nothing is ever deleted, so a wrong pairing costs an extra entry, never a text. Tests cover renames and swaps |
-| Reviews of the spec, held back until there is a place to push, change the design | Medium | Medium | Each phase is its own commit, so a change lands in one place |
+| A review changes the design after code is written | Medium | Medium | Each phase is its own commit, so a change lands in one place |
 
 ## Documentation Updates
 

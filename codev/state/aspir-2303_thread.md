@@ -28,6 +28,10 @@ page change are dropped. What is left is the record, `afx attention history` (wi
 show` for a closed item, and the workspace export. No page file changes, so this no longer meets 2294 or 2295,
 and meets 2299 only at the migration number and the removal report.
 
-**Paused before porch.** Nothing is pushed until the architect names a remote. `porch done` commits and pushes
-in one step (`writeStateAndCommit`), and so do some paths of `porch next`, so neither is run until then. The
-spec is committed locally and has not been consulted on.
+**Built ahead, then back to porch in order.** The plan and phases 1 to 3 were written in the worktree while
+pushing was on hold. Pushing is open again since 15:02 UTC, so porch's steps run in order from the spec, and
+what the reviews ask for changes the work already written.
+
+**A correction.** The spec says recording adds no read. It adds no read of the file, and one extra parse for
+each changed file (none for an unchanged one): the shared cache drops the parts the log needs, and changing
+what its `parse` returns would break the tests of 2296 that count its calls.

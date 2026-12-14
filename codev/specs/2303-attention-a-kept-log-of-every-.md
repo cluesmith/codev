@@ -495,7 +495,7 @@ the on-demand workflow, since stored paths are touched.
 | Nobody knows the log exists, since no page shows it | Medium | Low | The decision protocol and the `afx` skill name the command, so an agent asked "what did I decide" finds it |
 | A workspace is removed to be rid of its words, and they stay | Low | Medium | The command says what it keeps, before and after |
 | Two open changes add to the same migration list | High | Low | Merge main before the PR; take the next free number |
-| The shared cache is also what #2296 tests by counting its reads | Medium | Low | Recording adds no read and no parse. Its builder is told what changes there |
+| The shared cache is also what #2296 tests by counting its reads | Medium | Low | Recording adds no read of the file. A changed file is parsed once more, outside the cache; an unchanged one is not. Its builder is told what changes there |
 | The database grows | Low | Low | A thousand items a year with their edits is some 20 MB |
 | The closing line's form drifts from the protocol | Medium | Low | Only its first word, the id, is looked for. Without it the entry still has everything else |
 
