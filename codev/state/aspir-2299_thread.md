@@ -84,3 +84,7 @@
 - **The shared Attention view.** Built as planned. Done and Track share one "press" in the draft store, with one place
   for the reason a press did not go. By hand: types clean in both packages, the six test files it touches
   (218 tests). The packed check's second host waits for CI, since running it here would download packages.
+- **The Tower page.** Tracked rows are a list of their own, so no count on the page had to change. Their rows are
+  open inside the collapsed group, so one click shows each request; each can be folded. By hand: types clean;
+  296 of 297 tests in the five files pass. The other, in `MachineView.test.tsx` ("mounts the view once…"), fails the same
+  way without this change: Node 26 leaves `localStorage` undefined in it, and CI runs Node 22.

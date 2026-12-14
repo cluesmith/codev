@@ -119,11 +119,17 @@ const isDecisionItem = shape({
   writable: isBoolean,
 });
 
-/** Spec 2269: a workspace's open requests to its `main`; absent from an older Tower's read and another Tower's. */
+const isDecisionRequest = shape({ id: isString, qa: arrayOf(isQaEntry), waitingOn: oneOf('owner', 'architect'), trackedAt: optional(isString) });
+
+/**
+ * Spec 2269: a workspace's requests to its `main`; absent from an older Tower's read and another
+ * Tower's. A Tower older than Track (Spec 2299) sends no `tracked`.
+ */
 const isDecisionRequests = shape({
   to: nullOr(isString),
   workspaceName: isString,
-  open: arrayOf(shape({ id: isString, qa: arrayOf(isQaEntry), waitingOn: oneOf('owner', 'architect') })),
+  open: arrayOf(isDecisionRequest),
+  tracked: optional(arrayOf(isDecisionRequest)),
 });
 
 const isDecisionsWorkspace = shape({
