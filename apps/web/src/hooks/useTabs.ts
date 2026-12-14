@@ -36,6 +36,8 @@ export interface Tab {
    * when something waits.
    */
   count?: number;
+  /** Issue #2295: the requests an architect is still answering, beside `count`; only when there are any. */
+  responding?: number;
 }
 
 /**
@@ -99,6 +101,8 @@ function buildTabs(state: DashboardState | null, showDecisions: boolean, attenti
     // when nothing waits, when the file cannot be read, and from a Tower that serves no count.
     const waiting = attention?.waiting ?? 0;
     if (waiting > 0) tab.count = waiting;
+    const responding = attention?.responding ?? 0;
+    if (responding > 0) tab.responding = responding;
     tabs.push(tab);
   }
 

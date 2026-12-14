@@ -243,6 +243,15 @@ describe('Issue #2060: the tabs are Overview, Decisions, Workspaces and Machine'
     page.showMachineTabCounts({ decisions: null, workspaces: '1 asking' });
     expect(decisions.textContent).toBe('Attention');
     expect(workspaces.textContent).toBe('Workspaces 1 asking');
+    // Issue #2295: the requests being answered, beside the count or alone.
+    page.showMachineTabCounts({ decisions: '3', responding: '1 responding', workspaces: '1 asking' });
+    expect(decisions.textContent).toBe('Attention 3 1 responding');
+    expect(decisions.querySelector('.machine-tab-count--responding')?.textContent).toBe('1 responding');
+    page.showMachineTabCounts({ decisions: null, responding: '2 responding', workspaces: '1 asking' });
+    expect(decisions.textContent).toBe('Attention 2 responding');
+    expect(workspaces.textContent).toBe('Workspaces 1 asking');
+    page.showMachineTabCounts({ decisions: '4', responding: null, workspaces: '1 asking' });
+    expect(decisions.textContent).toBe('Attention 4');
     page.showMachineTabCounts({ decisions: '<b>', workspaces: '' });
     expect(decisions.querySelector('b')).toBeNull();
     expect(decisions.textContent).toBe('Attention <b>');
