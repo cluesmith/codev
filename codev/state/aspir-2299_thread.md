@@ -110,3 +110,5 @@
 - **Its second run failed on `bugfix-1871-cloud-identity.test.ts`** ("invalid_api_key after a successful connect…", #2313), which waits
   for the system to report a file change. At the architect's word the fix from #2294's branch (`c7b6a8d12`, that test file only) is
   cherry-picked here; it leaves this diff when #2294 merges.
+- **The command line phase passed on its third run**, after those two test fixes. Main merged again before the next phase's checks (#2302,
+  #2307, #2308: no conflict). #2302 changes the afx skill as this branch does, so the skill hashes were generated again after the merge.
