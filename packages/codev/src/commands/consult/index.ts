@@ -10,7 +10,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { spawn, execSync, execFileSync, type ChildProcess } from 'node:child_process';
-import { tmpdir, homedir } from 'node:os';
+import { homedir } from 'node:os';
 import { createRequire } from 'node:module';
 import chalk from 'chalk';
 import * as yaml from 'js-yaml';
@@ -30,6 +30,7 @@ import { getResolver, GitRefResolver, type ArtifactResolver } from '../porch/art
 import { LANE_SKIPPED_FIELD } from '../porch/verdict.js';
 import { reviewRoundNumber } from '../porch/review-round.js';
 import { MetricsDB } from './metrics.js';
+import { consultSandboxDir, holdSignals, reviewing, stopChild, terminateChild } from './run-lifetime.js';
 import {
   buildCodexReviewConfig,
   codexSandboxReadByHand,
@@ -54,7 +55,7 @@ import {
 } from './codex-commands.js';
 import { windowsZeroCommandsMessage } from './windows/codex-sandbox.js';
 import { extractUsage, extractReviewText, type ClaudeResultLike, type UsageData } from './usage-extractor.js';
-import { executeForgeCommandSync } from '../../lib/forge.js';
+import { executeForgeCommandDetailed } from '../../lib/forge.js';
 import { preflightAgyAuth, recordAgyAuthState, type AgyAuthPreflight, type AgyAuthState } from './agy-auth-cache.js';
 import { readDotenvFile } from '../../lib/dotenv.js';
 import {
@@ -135,10 +136,11 @@ export interface ConsultOptions {
   // Defaults to the PR's headRefName when --issue resolves to a PR.
   // Closes #777 Defect A.
   branch?: string;
-  // Integration-branch override for `--type integration` (#1113). When set,
-  // the integration diff is computed locally as a three-dot diff anchored on
-  // this base (origin/<base>...origin/<head>) instead of `gh pr diff` (the
-  // PR's host-recorded base). Falls back to config `consult.integrationBranch`.
+  // For `--type integration` (#1113) and `--type pr` (#2304). When set, the diff
+  // is computed locally as a three-dot diff anchored on this base
+  // (origin/<base>...origin/<head>) instead of read from the forge (the PR's
+  // host-recorded base). Only an integration review falls back to config
+  // `consult.integrationBranch`.
   base?: string;
   // Per-invocation model override (spec 1286). Outranks `consult.models.<lane>`; applies to
   // whichever lane `-m` selected, so there are deliberately no per-lane variants of this flag.
@@ -816,8 +818,17 @@ export async function runCodexConsultation(
   console.error(`[CODEX] auth: ${describeCodexAuth(process.env, dotenvKeys)}`);
 
   // Write role to temp file — SDK requires file path for instructions
-  const tempFile = path.join(tmpdir(), `codev-role-${Date.now()}.md`);
-  fs.writeFileSync(tempFile, role);
+  const tempFile = path.join(consultSandboxDir(), `codev-role-${Date.now()}.md`);
+  fs.writeFileSync(tempFile, role, { mode: 0o600 });
+
+  // The SDK keeps the codex process to itself: aborting the turn stops it, and the event stream
+  // below ends once it is gone.
+  const abort = new AbortController();
+  let codexGone: (() => void) | undefined;
+  const doneReviewing = reviewing('CODEX', (gone) => {
+    codexGone = gone;
+    abort.abort();
+  });
 
   let binary: CodexBinary | undefined;
   let threadStarted = false;
@@ -849,7 +860,7 @@ export async function runCodexConsultation(
     });
 
     threadStarted = true;
-    const { events } = await thread.runStreamed(queryText);
+    const { events } = await thread.runStreamed(queryText, { signal: abort.signal });
 
     for await (const event of events) {
       if (event.type === 'item.completed') {
@@ -903,6 +914,8 @@ export async function runCodexConsultation(
     // A thread that never started cannot have rejected the model, so there is nothing to annotate.
     throw binary && threadStarted ? annotateModelError(err, 'codex', choice, binary.description) : err;
   } finally {
+    codexGone?.();
+    doneReviewing();
     // Clean up temp file
     if (fs.existsSync(tempFile)) fs.unlinkSync(tempFile);
 
@@ -967,9 +980,6 @@ export function resolveClaudeReviewCaps(workspaceRoot: string): ClaudeReviewCaps
 
 /** The stderr tail a failure message quotes, bounded like `AGY_FAILURE_TAIL_MAX_CHARS`. */
 const CLAUDE_STDERR_TAIL_MAX_CHARS = 2000;
-
-/** How long a `claude` child gets to exit after SIGTERM before it is sent SIGKILL. */
-const CLAUDE_KILL_GRACE_MS = 5000;
 
 /**
  * Appended to the claude lane's system prompt, after the role. `consultant.md` and the review
@@ -1172,15 +1182,6 @@ interface ClaudeReviewRun {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** SIGTERM now, SIGKILL if the child is still alive after `CLAUDE_KILL_GRACE_MS`. */
-function terminateChild(child: ChildProcess): void {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  child.kill('SIGTERM');
-  const escalate = setTimeout(() => child.kill('SIGKILL'), CLAUDE_KILL_GRACE_MS);
-  escalate.unref();
-  child.once('exit', () => clearTimeout(escalate));
 }
 
 /**
@@ -1438,8 +1439,8 @@ function classifyClaudeRun(
  * on success, is written verbatim to `outputPath`.
  *
  * Any failure (preflight or review) throws, writes no output, removes a stale one and records a
- * metrics row with exit code 1. SIGINT/SIGTERM mid-review terminates the child, removes the temp
- * file and any stale output, and exits 130/143 without a metrics row, as the other lanes do.
+ * metrics row with exit code 1. A signal mid-review terminates the child, removes any stale output
+ * and exits without a metrics row, as the other lanes do (see run-lifetime.ts).
  * `process.env` is never modified: the child gets its own env from the preflight.
  */
 export async function runClaudeConsultation(
@@ -1484,24 +1485,10 @@ export async function runClaudeConsultation(
     systemPromptFile = undefined;
   };
 
-  let interrupted = false;
-  const onSignal = (signal: NodeJS.Signals) => {
-    const exit = () => {
-      removeSystemPromptFile();
-      discardStaleOutput(outputPath);
-      process.exit(signal === 'SIGINT' ? 130 : 143);
-    };
-    if (interrupted || !child || child.exitCode !== null || child.signalCode !== null) {
-      exit();
-      return;
-    }
-    interrupted = true;
-    console.error(`\n[CLAUDE] ${signal} received: stopping the review`);
-    child.once('exit', exit);
-    terminateChild(child);
-  };
-  process.on('SIGINT', onSignal);
-  process.on('SIGTERM', onSignal);
+  const doneReviewing = reviewing('CLAUDE', (gone) => {
+    discardStaleOutput(outputPath);
+    stopChild(child, gone);
+  });
 
   try {
     try {
@@ -1567,8 +1554,7 @@ export async function runClaudeConsultation(
     // Only a binary that passed its preflight can have rejected the model.
     throw preflight ? annotateModelError(err, 'claude', choice, preflight.binaryLine) : err;
   } finally {
-    process.off('SIGINT', onSignal);
-    process.off('SIGTERM', onSignal);
+    doneReviewing();
     removeSystemPromptFile();
     removeClaudeTmpDir();
 
@@ -1698,24 +1684,6 @@ function agySkipContent(reason: string, detail: AgySkipDetail = {}): string {
   return lines.join('\n');
 }
 
-/**
- * Per-process sandbox temp dir for consult artifacts (the PR diff written by
- * buildPRQuery, and the large-prompt file written by runAgyConsultation).
- *
- * Created once per CLI invocation (each `consult` run is its own process), so the
- * sandboxed `agy` reviewer can be granted exactly this directory via `--add-dir`
- * instead of the entire OS temp dir — keeping the grant scoped to the artifacts
- * this flow creates. `mkdtempSync` yields a private, user-owned dir; callers still
- * write with mode 0o600 / flag 'wx' to defeat symlink/clobber races.
- */
-let _consultSandboxDir: string | null = null;
-function consultSandboxDir(): string {
-  if (!_consultSandboxDir) {
-    _consultSandboxDir = fs.mkdtempSync(path.join(tmpdir(), 'codev-consult-'));
-  }
-  return _consultSandboxDir;
-}
-
 function writeConsultOutput(outputPath: string | undefined, content: string): void {
   if (!outputPath || content.length === 0) return;
   const outputDir = path.dirname(outputPath);
@@ -1800,6 +1768,10 @@ function runAgyOnce(
       cwd: workspaceRoot,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    // Until agy has exited, not until the lane has settled: after a timeout it is still stopping.
+    const doneReviewing = reviewing('GEMINI', (gone) => stopChild(proc, gone));
+    proc.on('close', doneReviewing);
+    proc.on('error', doneReviewing);
 
     const outChunks: Buffer[] = [];
     let scanBuf = '';
@@ -2233,8 +2205,8 @@ async function dispatchConsultation(
     // For very large prompts, write the full prompt to a temp file and pass
     // an instruction that points Hermes at that file.
     if (hermesPrompt.length > CLI_PROMPT_INLINE_MAX_CHARS) {
-      tempFile = path.join(tmpdir(), `codev-consult-prompt-${Date.now()}.md`);
-      fs.writeFileSync(tempFile, hermesPrompt);
+      tempFile = path.join(consultSandboxDir(), `codev-consult-prompt-${Date.now()}.md`);
+      fs.writeFileSync(tempFile, hermesPrompt, { mode: 0o600 });
       const instruction = [
         `Read the full consultation prompt from this file: ${tempFile}`,
         'You have file access. Read files directly from disk to review code.',
@@ -2256,6 +2228,9 @@ async function dispatchConsultation(
       cwd: workspaceRoot,
       stdio: ['ignore', 'pipe', 'inherit'],
     });
+    const doneReviewing = reviewing(model.toUpperCase(), (gone) => stopChild(proc, gone));
+    proc.on('close', doneReviewing);
+    proc.on('error', doneReviewing);
 
     const chunks: Buffer[] = [];
 
@@ -2356,56 +2331,119 @@ function getDiffStat(workspaceRoot: string, ref: string): { stat: string; files:
 }
 
 /**
- * Fetch PR metadata via forge concept commands (no diff — that's fetched separately).
+ * One forge read for a review, with the command this workspace's forge settings name (#2304).
+ * Null means the command succeeded and printed nothing (or, unless `raw`, nothing that is JSON).
+ *
+ * @throws when the command fails, times out or is disabled, naming it: a failed read must never
+ * reach a reviewer as an empty one.
  */
-function fetchPRData(prId: string): { info: string; changedFiles: string[]; comments: string } {
-  console.error(`Fetching PR #${prId} data...`);
-
-  try {
-    const prView = executeForgeCommandSync('pr-view', {
-      CODEV_PR_NUMBER: prId,
-    });
-    const info = typeof prView === 'string' ? prView : JSON.stringify(prView);
-
-    const diffResult = executeForgeCommandSync('pr-diff', {
-      CODEV_PR_NUMBER: prId,
-      CODEV_DIFF_NAME_ONLY: '1',
-    }, { raw: true });
-    const nameOnly = typeof diffResult === 'string' ? diffResult : '';
-    const changedFiles = nameOnly.trim().split('\n').filter(Boolean);
-
-    let comments = '(No comments)';
-    try {
-      // Fetch PR comments via pr-view concept with CODEV_INCLUDE_COMMENTS flag
-      const commentsResult = executeForgeCommandSync('pr-view', {
-        CODEV_PR_NUMBER: prId,
-        CODEV_INCLUDE_COMMENTS: '1',
-      }, { raw: true });
-      if (commentsResult && typeof commentsResult === 'string' && commentsResult.trim()) {
-        comments = commentsResult;
-      }
-    } catch {
-      // No comments or error fetching
-    }
-
-    return { info, changedFiles, comments };
-  } catch (err) {
-    throw new Error(`Failed to fetch PR data: ${err}`);
+async function readForge(
+  workspaceRoot: string,
+  concept: string,
+  env: Record<string, string>,
+  raw = false,
+): Promise<unknown | null> {
+  const { data, error } = await executeForgeCommandDetailed(concept, env, { cwd: workspaceRoot, workspaceRoot, raw });
+  if (error) {
+    const reason = error.timedOut ? 'it timed out' : error.stderr.trim() || error.message;
+    throw new Error(`The ${concept} forge command failed: ${reason}`);
   }
+  return data;
 }
 
 /**
- * Fetch the full PR diff via the pr-diff forge concept command.
+ * Fetch PR metadata via forge concept commands (no diff — that's fetched separately).
  */
-function fetchPRDiff(prId: string): string {
-  try {
-    const result = executeForgeCommandSync('pr-diff', {
-      CODEV_PR_NUMBER: prId,
-    }, { raw: true });
-    return typeof result === 'string' ? result : '';
-  } catch (err) {
-    throw new Error(`Failed to fetch PR diff for #${prId}: ${err}`);
+async function fetchPRData(workspaceRoot: string, prId: string): Promise<{ view: Record<string, unknown>; comments: string }> {
+  console.error(`Fetching PR #${prId} data...`);
+
+  const view = await readForge(workspaceRoot, 'pr-view', { CODEV_PR_NUMBER: prId });
+  if (view === null || typeof view !== 'object') {
+    throw new Error(`The pr-view forge command printed no JSON for PR #${prId}.`);
   }
+
+  // A review can do without the comments, but the prompt must not say there are none when the read failed.
+  let comments: string;
+  try {
+    const text = await readForge(workspaceRoot, 'pr-view', { CODEV_PR_NUMBER: prId, CODEV_INCLUDE_COMMENTS: '1' }, true);
+    comments = typeof text === 'string' ? text : '(No comments)';
+  } catch (err) {
+    comments = `(Comments could not be read. ${err instanceof Error ? err.message : String(err)})`;
+  }
+
+  return { view: view as Record<string, unknown>, comments };
+}
+
+/**
+ * The full diff of PR `prId`: from git when `localDiff` holds it (`--base`), else via the pr-diff
+ * forge concept command. It is empty only when `view`, the PR as `pr-view` reported it, says that
+ * no file changed.
+ *
+ * @throws when the diff cannot be read or is empty for a PR that may have changes. A forge can
+ * refuse a diff outright (GitHub's limit is 20,000 lines), so the error names the way past that.
+ */
+async function readPRDiff(
+  workspaceRoot: string,
+  prId: string,
+  view: Record<string, unknown>,
+  localDiff?: { diff: string },
+): Promise<string> {
+  const base = typeof view.baseRefName === 'string' ? view.baseRefName : '<the branch the PR merges into>';
+  const wayThrough = `To review the diff from git instead, run the same command with --base ${base}`;
+  let diff: unknown;
+  try {
+    diff = localDiff ? localDiff.diff : await readForge(workspaceRoot, 'pr-diff', { CODEV_PR_NUMBER: prId }, true);
+  } catch (err) {
+    throw new Error(`${err instanceof Error ? err.message : String(err)}\n${wayThrough}`);
+  }
+  if (typeof diff === 'string' && diff !== '') return diff;
+  if (view.changedFiles === 0) return '';
+  const count = typeof view.changedFiles === 'number'
+    ? `pr-view counts ${view.changedFiles} changed file(s)`
+    : 'pr-view does not say that the PR has no changes (it reports no `changedFiles` count)';
+  throw new Error(localDiff
+    ? `Git finds no difference between PR #${prId} and the base branch given, but ${count}.`
+    : `The pr-diff forge command printed nothing for PR #${prId}, but ${count}.\n${wayThrough}`);
+}
+
+/**
+ * The files a unified diff changes, from its file headers. Read from the diff rather than asked
+ * for separately: not every `pr-diff` command has a names-only form (GitLab's `glab` has none).
+ * Hunks are skipped by their line counts, so a changed line that looks like a header is not one.
+ */
+function filesInDiff(diff: string): string[] {
+  const files: string[] = [];
+  let oldLeft = 0;
+  let newLeft = 0;
+  let oldPath = '';
+  let fromGitLine = false;
+  for (const line of diff.split(/\r?\n/)) {
+    if (oldLeft > 0 || newLeft > 0) {
+      if (line.startsWith('\\')) continue;
+      if (!line.startsWith('+')) oldLeft--;
+      if (!line.startsWith('-')) newLeft--;
+      continue;
+    }
+    const hunk = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line);
+    const gitLine = /^diff --git .* "?b\/(.*?)"?$/.exec(line);
+    const oldFile = /^--- "?a\/(.*?)"?\t?$/.exec(line);
+    const newFile = /^\+\+\+ (?:"?b\/(.*?)"?|\/dev\/null)\t?$/.exec(line);
+    if (hunk) {
+      oldLeft = Number(hunk[1] ?? 1);
+      newLeft = Number(hunk[2] ?? 1);
+    } else if (gitLine) {
+      // The only header of a rename, a mode change or a binary file; `+++` is exact where there is one.
+      files.push(gitLine[1]);
+      fromGitLine = true;
+    } else if (oldFile) {
+      oldPath = oldFile[1];
+    } else if (newFile) {
+      if (fromGitLine) files.pop();
+      files.push(newFile[1] ?? oldPath);
+      fromGitLine = false;
+    }
+  }
+  return [...new Set(files)];
 }
 
 /**
@@ -2426,7 +2464,9 @@ function composePRQueryText(params: {
   diffLines: number;
 }): string {
   const { prId, info, changedFiles, comments, diffPath, diffBytes, diffLines } = params;
-  const fileList = changedFiles.map(f => `- ${f}`).join('\n');
+  const fileList = changedFiles.length === 0 && diffBytes > 0
+    ? '(No file header was recognized in the diff; see the diff file for the files it changes.)'
+    : changedFiles.map(f => `- ${f}`).join('\n');
   const diffSizeKb = (diffBytes / 1024).toFixed(1);
 
   return `Review Pull Request #${prId}
@@ -2543,7 +2583,7 @@ function computeLocalPRDiff(
     }
   } catch (err) {
     throw new Error(
-      `Cannot compute integration diff scope (origin/${baseRef}...origin/${headRef}). ` +
+      `Cannot compute the diff from git (origin/${baseRef}...origin/${headRef}). ` +
       `Ensure both refs are fetched: \`git fetch origin ${baseRef} ${headRef}\`. ` +
       `Underlying error: ${err instanceof Error ? err.message : String(err)}`,
     );
@@ -2569,17 +2609,22 @@ function computeLocalPRDiff(
  * (#684); it also bloats prompts for Claude/Codex. This mirrors the pattern
  * used by buildImplQuery.
  *
- * The temp file is left in place for the model to read during consultation.
- * OS /tmp rotation handles cleanup.
+ * The file stays for as long as the model may read it and goes with this process's folder, when
+ * the process ends (see run-lifetime.ts). It is the whole PR: it must not outlive the review.
  *
- * When `localDiff` is provided (the `--type integration` base-override path,
- * #1113), its diff and changed-file list are used instead of `gh pr diff` /
- * the host-recorded base — PR info and comments are still fetched normally.
+ * When `localDiff` is provided (the base-override path, #1113), its diff and
+ * changed-file list are used and the forge's `pr-diff` is not run: the host's
+ * diff can be too large to read there. PR info and comments are still fetched
+ * normally.
  */
-function buildPRQuery(prId: string, localDiff?: { diff: string; changedFiles: string[] }): string {
-  const prData = fetchPRData(prId);
-  const diff = localDiff ? localDiff.diff : fetchPRDiff(prId);
-  const changedFiles = localDiff ? localDiff.changedFiles : prData.changedFiles;
+async function buildPRQuery(
+  workspaceRoot: string,
+  prId: string,
+  localDiff?: { diff: string; changedFiles: string[] },
+): Promise<string> {
+  const { view, comments } = await fetchPRData(workspaceRoot, prId);
+  const diff = await readPRDiff(workspaceRoot, prId, view, localDiff);
+  const changedFiles = localDiff ? localDiff.changedFiles : filesInDiff(diff);
 
   // Private-per-user dir to avoid world-readable /tmp diffs + symlink/clobber
   // races: consultSandboxDir() is a fresh mkdtempSync dir owned by us (and the
@@ -2594,13 +2639,32 @@ function buildPRQuery(prId: string, localDiff?: { diff: string; changedFiles: st
 
   return composePRQueryText({
     prId,
-    info: prData.info,
+    info: JSON.stringify(view),
     changedFiles,
-    comments: prData.comments,
+    comments,
     diffPath,
     diffBytes,
     diffLines,
   });
+}
+
+/**
+ * Build the query for a `pr` or `integration` review of PR `prId`, whose head branch is `headRef`.
+ * Both take the diff from git when given `--base`; only an integration review reads a base from
+ * the config.
+ */
+async function buildPRReviewQuery(
+  workspaceRoot: string,
+  type: 'pr' | 'integration',
+  prId: string,
+  headRef: string,
+  baseOption?: string,
+): Promise<string> {
+  console.error(`PR: #${prId}${type === 'integration' ? ' (integration review)' : ''}`);
+  const base = type === 'integration' ? resolveIntegrationBase(workspaceRoot, baseOption) : baseOption;
+  if (!base) return buildPRQuery(workspaceRoot, prId);
+  console.error(`Diff base: origin/${base} (three-dot diff vs origin/${headRef})`);
+  return buildPRQuery(workspaceRoot, prId, computeLocalPRDiff(workspaceRoot, base, headRef));
 }
 
 /**
@@ -2841,15 +2905,20 @@ KEY_ISSUES: [List of critical issues if any, or "None"]`;
 }
 
 /**
+ * Search PRs via the pr-search forge concept. An empty list is the forge's answer, never a failed read.
+ */
+async function searchPRs(workspaceRoot: string, query: string): Promise<Array<{ number: number; headRefName: string; baseRefName?: string }>> {
+  const prs = await readForge(workspaceRoot, 'pr-search', { CODEV_SEARCH_QUERY: query });
+  if (!Array.isArray(prs)) throw new Error('The pr-search forge command printed no JSON list.');
+  return prs;
+}
+
+/**
  * Find PR number for the current branch via pr-search forge concept.
  */
-function findPRForCurrentBranch(workspaceRoot: string): string {
+async function findPRForCurrentBranch(workspaceRoot: string): Promise<string> {
   const branchName = execSync('git branch --show-current', { cwd: workspaceRoot, encoding: 'utf-8' }).trim();
-  const result = executeForgeCommandSync('pr-search', {
-    CODEV_SEARCH_QUERY: `head:${branchName}`,
-  }, { cwd: workspaceRoot });
-
-  const prs = Array.isArray(result) ? result as Array<{ number: number }> : [];
+  const prs = await searchPRs(workspaceRoot, `head:${branchName}`);
   if (prs.length === 0 || !prs[0]?.number) {
     throw new Error(`No PR found for branch: ${branchName}`);
   }
@@ -2872,12 +2941,8 @@ function findPRForCurrentBranch(workspaceRoot: string): string {
  * override (which is the kind of thing users only discover at the worst
  * possible moment), substitute the repo's default branch and warn loudly.
  */
-function findPRForIssue(workspaceRoot: string, issueId: string): { number: number; headRefName: string; baseRefName: string } {
-  const result = executeForgeCommandSync('pr-search', {
-    CODEV_SEARCH_QUERY: issueId,
-  }, { cwd: workspaceRoot });
-
-  const prs = Array.isArray(result) ? result as Array<{ number: number; headRefName: string; baseRefName?: string }> : [];
+async function findPRForIssue(workspaceRoot: string, issueId: string): Promise<{ number: number; headRefName: string; baseRefName: string }> {
+  const prs = await searchPRs(workspaceRoot, issueId);
   if (prs.length === 0 || !prs[0]?.number) {
     throw new Error(`No PR found for issue #${issueId}`);
   }
@@ -2926,7 +2991,7 @@ export function phaseScopeLines(workspaceRoot: string, planPhase: string, scope:
 /**
  * Resolve query for builder context (auto-detected from porch state)
  */
-function resolveBuilderQuery(workspaceRoot: string, type: string, options: ConsultOptions): string {
+async function resolveBuilderQuery(workspaceRoot: string, type: string, options: ConsultOptions): Promise<string> {
   const projectState = getBuilderProjectState(workspaceRoot, options.projectId);
   const projectId = projectState.id;
 
@@ -2963,12 +3028,6 @@ function resolveBuilderQuery(workspaceRoot: string, type: string, options: Consu
       return buildImplQuery(workspaceRoot, spec, plan, options.planPhase, undefined, scope);
     }
 
-    case 'pr': {
-      const prId = findPRForCurrentBranch(workspaceRoot);
-      console.error(`PR: #${prId}`);
-      return buildPRQuery(prId);
-    }
-
     case 'phase': {
       const currentPhase = options.planPhase ?? projectState.currentPlanPhase;
       if (!currentPhase) {
@@ -2982,18 +3041,12 @@ function resolveBuilderQuery(workspaceRoot: string, type: string, options: Consu
       return buildPhaseQuery(workspaceRoot, currentPhase, spec, plan);
     }
 
+    case 'pr':
     case 'integration': {
-      const prId = findPRForCurrentBranch(workspaceRoot);
-      console.error(`PR: #${prId} (integration review)`);
-      const base = resolveIntegrationBase(workspaceRoot, options.base);
-      if (base) {
-        // Head is the builder's current branch (== the PR's head by construction).
-        const headRef = execSync('git branch --show-current', { cwd: workspaceRoot, encoding: 'utf-8' }).trim();
-        console.error(`Integration base: origin/${base} (three-dot diff vs origin/${headRef})`);
-        const localDiff = computeLocalPRDiff(workspaceRoot, base, headRef);
-        return buildPRQuery(prId, localDiff);
-      }
-      return buildPRQuery(prId);
+      const prId = await findPRForCurrentBranch(workspaceRoot);
+      // Head is the builder's current branch (== the PR's head by construction).
+      const headRef = execSync('git branch --show-current', { cwd: workspaceRoot, encoding: 'utf-8' }).trim();
+      return buildPRReviewQuery(workspaceRoot, type, prId, headRef, options.base);
     }
 
     default:
@@ -3008,14 +3061,15 @@ function resolveBuilderQuery(workspaceRoot: string, type: string, options: Consu
  *   1. Explicit `--branch <ref>` → read from that ref.
  *   2. PR exists for the issue → read from `origin/<headRefName>`. This is
  *      the routine "architect supplying missing consult" case.
- *   3. Neither → fall back to the local workspace, with a warning so the
- *      architect knows the verdict may target a stale artifact.
+ *   3. Neither, or the PR search failed → fall back to the local workspace,
+ *      with a warning that says which, so the architect knows the verdict may
+ *      target a stale artifact.
  */
-function resolveArtifactSource(
+async function resolveArtifactSource(
   workspaceRoot: string,
   issueId: string,
   branchOption: string | undefined,
-): { resolver: ArtifactResolver; sourceLabel: string } {
+): Promise<{ resolver: ArtifactResolver; sourceLabel: string }> {
   if (branchOption) {
     return {
       resolver: new GitRefResolver(workspaceRoot, branchOption),
@@ -3024,15 +3078,15 @@ function resolveArtifactSource(
   }
 
   try {
-    const pr = findPRForIssue(workspaceRoot, issueId);
+    const pr = await findPRForIssue(workspaceRoot, issueId);
     const ref = `origin/${pr.headRefName}`;
     return {
       resolver: new GitRefResolver(workspaceRoot, ref),
       sourceLabel: `${ref} (PR #${pr.number})`,
     };
-  } catch {
+  } catch (err) {
     console.error(
-      `Warning: no PR found for issue #${issueId} and no --branch given; ` +
+      `Warning: ${err instanceof Error ? err.message : String(err)}\nNo --branch given; ` +
       `reading spec/plan from local workspace. Verdicts may not reflect ` +
       `the in-progress version.`,
     );
@@ -3046,7 +3100,7 @@ function resolveArtifactSource(
 /**
  * Resolve query for architect context (requires --issue)
  */
-function resolveArchitectQuery(workspaceRoot: string, type: string, options: ConsultOptions): string {
+async function resolveArchitectQuery(workspaceRoot: string, type: string, options: ConsultOptions): Promise<string> {
   if (type === 'phase') {
     throw new Error('--type phase requires a builder worktree. Phases only exist in builders and require the phase commit to exist.');
   }
@@ -3062,7 +3116,7 @@ function resolveArchitectQuery(workspaceRoot: string, type: string, options: Con
 
   switch (type) {
     case 'spec': {
-      const { resolver, sourceLabel } = resolveArtifactSource(workspaceRoot, issueId, options.branch);
+      const { resolver, sourceLabel } = await resolveArtifactSource(workspaceRoot, issueId, options.branch);
       const spec = findSpecContent(workspaceRoot, issueId, resolver);
       if (!spec) throw new Error(`Spec ${issueId} not found at ${sourceLabel}`);
       const plan = findPlanContent(workspaceRoot, issueId, resolver);
@@ -3073,7 +3127,7 @@ function resolveArchitectQuery(workspaceRoot: string, type: string, options: Con
     }
 
     case 'plan': {
-      const { resolver, sourceLabel } = resolveArtifactSource(workspaceRoot, issueId, options.branch);
+      const { resolver, sourceLabel } = await resolveArtifactSource(workspaceRoot, issueId, options.branch);
       const plan = findPlanContent(workspaceRoot, issueId, resolver);
       if (!plan) throw new Error(`Plan ${issueId} not found at ${sourceLabel}`);
       const spec = findSpecContent(workspaceRoot, issueId, resolver);
@@ -3084,7 +3138,7 @@ function resolveArchitectQuery(workspaceRoot: string, type: string, options: Con
     }
 
     case 'impl': {
-      const pr = findPRForIssue(workspaceRoot, issueId);
+      const pr = await findPRForIssue(workspaceRoot, issueId);
       // Fetch both the PR head and its base so the diff has local refs to
       // work with. Fetch failures are non-fatal in the already-cached case,
       // but auth/network failures can leave us with stale local tracking
@@ -3155,22 +3209,10 @@ function resolveArchitectQuery(workspaceRoot: string, type: string, options: Con
       return buildImplQuery(workspaceRoot, spec, plan, options.planPhase, diffRef);
     }
 
-    case 'pr': {
-      const pr = findPRForIssue(workspaceRoot, issueId);
-      console.error(`PR: #${pr.number}`);
-      return buildPRQuery(String(pr.number));
-    }
-
+    case 'pr':
     case 'integration': {
-      const pr = findPRForIssue(workspaceRoot, issueId);
-      console.error(`PR: #${pr.number} (integration review)`);
-      const base = resolveIntegrationBase(workspaceRoot, options.base);
-      if (base) {
-        console.error(`Integration base: origin/${base} (three-dot diff vs origin/${pr.headRefName})`);
-        const localDiff = computeLocalPRDiff(workspaceRoot, base, pr.headRefName);
-        return buildPRQuery(String(pr.number), localDiff);
-      }
-      return buildPRQuery(String(pr.number));
+      const pr = await findPRForIssue(workspaceRoot, issueId);
+      return buildPRReviewQuery(workspaceRoot, type, String(pr.number), pr.headRefName, options.base);
     }
 
     default:
@@ -3182,6 +3224,16 @@ function resolveArchitectQuery(workspaceRoot: string, type: string, options: Con
  * Main consult entry point
  */
 export async function consult(options: ConsultOptions): Promise<void> {
+  // From before a PR's diff is written until the review is over (see run-lifetime.ts).
+  const release = holdSignals();
+  try {
+    await consultOnce(options);
+  } finally {
+    release();
+  }
+}
+
+async function consultOnce(options: ConsultOptions): Promise<void> {
   const hasPrompt = !!options.prompt || !!options.promptFile;
   const hasType = !!options.type;
 
@@ -3206,12 +3258,12 @@ export async function consult(options: ConsultOptions): Promise<void> {
     throw new Error('--protocol requires --type. Example: consult -m gemini --protocol spir --type spec');
   }
 
-  // --base is an integration-review-only override (#1113). Reject it on other
-  // types rather than silently ignoring it (fail-fast).
-  if (options.base && options.type !== 'integration') {
+  // --base is for the two PR reviews (#1113, #2304). Reject it on other types
+  // rather than silently ignoring it (fail-fast).
+  if (options.base && options.type !== 'integration' && options.type !== 'pr') {
     throw new Error(
-      '--base only applies to --type integration.\n' +
-      'It overrides the integration diff base, e.g. consult -m codex --type integration --issue 42 --base ci'
+      '--base only applies to --type integration and --type pr.\n' +
+      'It takes the PR\'s diff from git, against this branch, e.g. consult -m codex --type integration --issue 42 --base ci'
     );
   }
 
@@ -3273,10 +3325,16 @@ export async function consult(options: ConsultOptions): Promise<void> {
     // Determine context: builder (auto-detect) vs architect (--issue or not in builder)
     const inBuilder = isBuilderContext() && !options.issue;
 
-    if (inBuilder) {
-      query = resolveBuilderQuery(workspaceRoot, type, options);
-    } else {
-      query = resolveArchitectQuery(workspaceRoot, type, options);
+    try {
+      if (inBuilder) {
+        query = await resolveBuilderQuery(workspaceRoot, type, options);
+      } else {
+        query = await resolveArchitectQuery(workspaceRoot, type, options);
+      }
+    } catch (err) {
+      // No review is run, so an earlier one at this path must not pass for it (as in the lanes).
+      discardStaleOutput(options.output);
+      throw err;
     }
   } else {
     // General mode
@@ -3355,6 +3413,7 @@ export {
   computePersistentOutputPath as _computePersistentOutputPath,
   getBuilderProjectState as _getBuilderProjectState,
   resolveBuilderQuery as _resolveBuilderQuery,
+  filesInDiff as _filesInDiff,
   MODEL_CONFIGS as _MODEL_CONFIGS,
   MODEL_ALIASES as _MODEL_ALIASES,
   runAgyConsultation as _runAgyConsultation,

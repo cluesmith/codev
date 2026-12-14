@@ -1,4 +1,5 @@
 /** The probe run for `signal-guard.test.ts`: the unit suite's signal guard around the probe tests. */
+import '../../../../../../scripts/test-run-temp.mjs';
 import { defineConfig } from 'vitest/config';
 import { fileURLToPath } from 'node:url';
 
