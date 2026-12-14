@@ -14,6 +14,9 @@ import type { MachineViewPanels } from '../machine/MachineView.js';
 import { MachinePane } from './MachinePane.js';
 import { createMachineManagerStore } from './machineManagerStore.js';
 import { createMachineShellsStore } from './machineShellsStore.js';
+import { browserName } from './notifications/browserName.js';
+import { NotifyLine } from './notifications/NotifyLine.js';
+import { createPageNotifications, type NotificationApi, type PageNotifications } from './notifications/pageNotifications.js';
 
 /**
  * Spec 2045, Issue #2060: the Machine view, mounted by the Tower page into its Overview, Decisions and
@@ -31,13 +34,26 @@ export interface CodevMachinePaneApi {
 }
 
 /**
+ * Spec 2296: the notifications this browser shows while the page is open in it. `mount` draws their line
+ * into an element (the foot of the Attention tab) and starts asking Tower for what waits, whether or not that
+ * element can be seen; `towerEvent` hands over an event from the page's one stream, its `connected` and
+ * `notification-waiting` (any other is ignored); `managerChanged` the Machine Manager's state from each
+ * status poll.
+ */
+export interface CodevNotificationsApi {
+  mount(element: HTMLElement): void;
+  towerEvent(payload: unknown): void;
+  managerChanged(state: MachineManagerState | null): void;
+}
+
+/**
  * What the pane's script gives the page that hosts it (Spec 2041), as `window.codevMachineManagerPane`,
  * the bundle's one global: `mount` renders the left pane into an element, once: the Machine Manager's
  * terminal and, since Spec 2225, the machine shells', calling `onShellsPresent` with whether there is a
  * machine shell, at first and whenever that changes (the page names its phone switch's button by it);
  * `update` hands it the Machine Manager's state from the page's status poll (`/api/status`'s
  * `machineManager`), before or after mounting; `machine` is the Machine view (Spec 2045; its three tabs
- * since #2060).
+ * since #2060); `notifications` is this browser's notifications (Spec 2296).
  *
  * Spec 2245: `towerEvent` hands the pane an event from the page's own stream, with whether that stream
  * came back after being down (`afterGap`): the conversation view's setting broadcast, or the stream's
@@ -49,6 +65,7 @@ export interface CodevMachineManagerPaneApi {
   update(state: MachineManagerState | null): void;
   towerEvent(payload: unknown, afterGap: boolean): void;
   machine: CodevMachinePaneApi;
+  notifications: CodevNotificationsApi;
 }
 
 /** The page's panels for the view's three tabs. */
@@ -135,6 +152,49 @@ function createMachinePaneApi(): CodevMachinePaneApi {
   };
 }
 
+const pageVisibility = {
+  visible: () => document.visibilityState === 'visible',
+  subscribe(listener: () => void) {
+    document.addEventListener('visibilitychange', listener);
+    return () => document.removeEventListener('visibilitychange', listener);
+  },
+};
+
+/** 32 hex digits. `crypto.randomUUID` is missing from a page that is not secure. */
+function randomId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function createNotificationsApi(): CodevNotificationsApi {
+  let notifications: PageNotifications | null = null;
+  return {
+    mount(element) {
+      if (notifications !== null) throw new Error('The notifications are already mounted');
+      notifications = createPageNotifications({
+        secure: window.isSecureContext,
+        notificationApi: () => (window as { Notification?: NotificationApi }).Notification ?? null,
+        name: browserName(navigator),
+        userAgent: navigator.userAgent,
+        storage: browserStorage(),
+        newId: randomId,
+        fetch: (url, init) => window.fetch(url, init),
+        authHeaders: getAuthHeaders,
+        baseUrl: getApiBase(),
+        pagePath: new URL(getApiBase(), window.location.href).pathname,
+        visibility: pageVisibility,
+      });
+      createRoot(element).render(<NotifyLine notifications={notifications} />);
+      notifications.start();
+    },
+    towerEvent(payload) {
+      notifications?.towerEvent(payload);
+    },
+    managerChanged(state) {
+      notifications?.managerChanged(state);
+    },
+  };
+}
+
 export function createMachineManagerPaneApi(): CodevMachineManagerPaneApi {
   const store = createMachineManagerStore();
   // The conversation view's setting on this page: the bundle's own store, read when the pane mounts.
@@ -150,11 +210,8 @@ export function createMachineManagerPaneApi(): CodevMachineManagerPaneApi {
         fetch: (url, init) => window.fetch(url, init),
         authHeaders: getAuthHeaders,
         baseUrl: getApiBase(),
-        isVisible: () => document.visibilityState === 'visible',
-        onVisibilityChange: (listener) => {
-          document.addEventListener('visibilitychange', listener);
-          return () => document.removeEventListener('visibilitychange', listener);
-        },
+        isVisible: pageVisibility.visible,
+        onVisibilityChange: pageVisibility.subscribe,
       });
       root = createRoot(element);
       root.render(
@@ -174,5 +231,6 @@ export function createMachineManagerPaneApi(): CodevMachineManagerPaneApi {
       settingStore.onEvent(payload, { afterGap: afterGap === true });
     },
     machine: createMachinePaneApi(),
+    notifications: createNotificationsApi(),
   };
 }

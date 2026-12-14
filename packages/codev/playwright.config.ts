@@ -112,9 +112,16 @@ export const CONVERSATION_SUITE = ['**/spec-2136-conversation.test.ts', '**/spec
  */
 export const MACHINE_CONVERSATION_SUITE = ['**/spec-2245-*.test.ts'];
 
+/**
+ * The Tower page's notifications (Spec 2296) need full Chromium and a Tower whose limit and browsers each
+ * test clears, so they run only through `playwright.notifications.config.ts`, which starts a fresh Tower
+ * with directories of its own.
+ */
+export const NOTIFICATIONS_SUITE = ['**/spec-2296-*.test.ts'];
+
 export default defineConfig({
   testDir: './src/agent-farm/__tests__/e2e',
-  testIgnore: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, FILE_VIEWER_SUITE, PASTE_LIMIT_SUITE, SIZE_HOLDER_SUITE, REFRESH_SUITE, KEYBOARD_SUITE, REQUESTS_SUITE, ...PEERS_SUITE, ...MACHINE_MANAGER_SUITE, ...CONVERSATION_SUITE, ...MACHINE_CONVERSATION_SUITE],
+  testIgnore: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, FILE_VIEWER_SUITE, PASTE_LIMIT_SUITE, SIZE_HOLDER_SUITE, REFRESH_SUITE, KEYBOARD_SUITE, REQUESTS_SUITE, ...PEERS_SUITE, ...MACHINE_MANAGER_SUITE, ...CONVERSATION_SUITE, ...MACHINE_CONVERSATION_SUITE, ...NOTIFICATIONS_SUITE],
   timeout: 60_000,
   retries: 0,
   globalSetup: './src/agent-farm/__tests__/e2e/global-setup.ts',

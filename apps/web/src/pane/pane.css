@@ -1,6 +1,6 @@
 /*
- * The Machine Manager pane (Spec 2041). Every rule is scoped to .codev-mm-pane, so the page that
- * hosts it keeps its own styles. The custom properties the shared Terminal's styles read
+ * The Machine Manager pane (Spec 2041). Every rule is scoped to .codev-mm-pane (or, for the line about
+ * notifications at the end, to .codev-notify), so the page that hosts it keeps its own styles. The custom properties the shared Terminal's styles read
  * (terminal.css) are set here, on the pane, with the dashboard's values, so the pane looks
  * the same whatever its host defines. So are the conversation view's (conversation.css; Spec 2245),
  * which the dashboard sets in its index.css, a stylesheet this bundle does not load.
@@ -297,4 +297,89 @@
 .codev-mm-pane__button--danger {
   border-color: var(--status-error);
   color: var(--status-error);
+}
+
+/*
+ * Spec 2296: the line about this browser's notifications, at the foot of the Attention tab. It is mounted
+ * outside the pane and the Machine view, so it is a root of its own with its own colours, each at least
+ * 4.5:1 on the page's background.
+ */
+
+.codev-notify {
+  --notify-text: #e0e0e0;
+  --notify-text-quiet: #a3a3a3;
+  --notify-attention: #f2b04a;
+  --notify-error: #f87171;
+  --notify-border: #343434;
+  --notify-button: #2a2a2a;
+  --notify-button-hover: #333333;
+  --notify-focus: #6aa5f8;
+
+  margin: 0 32px;
+  padding: 12px 0 20px;
+  border-top: 1px solid var(--notify-border);
+  color: var(--notify-text-quiet);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.codev-notify__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.codev-notify__words,
+.codev-notify__note {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.codev-notify__note {
+  margin-top: 6px;
+}
+
+.codev-notify__note--in-the-way {
+  color: var(--notify-attention);
+}
+
+.codev-notify__note--error {
+  color: var(--notify-error);
+}
+
+.codev-notify__button {
+  padding: 4px 12px;
+  background: var(--notify-button);
+  border: 1px solid var(--notify-border);
+  border-radius: 4px;
+  color: var(--notify-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.codev-notify__button:hover {
+  background: var(--notify-button-hover);
+}
+
+.codev-notify__button[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.codev-notify__button:focus-visible,
+.codev-notify__words:focus-visible {
+  outline: 2px solid var(--notify-focus);
+  outline-offset: 1px;
+}
+
+@media (max-width: 767px) {
+  .codev-notify {
+    margin: 0 12px;
+  }
+
+  .codev-notify__button {
+    padding: 8px 12px;
+  }
 }

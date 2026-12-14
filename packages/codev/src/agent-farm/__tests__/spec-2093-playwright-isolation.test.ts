@@ -57,6 +57,7 @@ describe('Spec 2093 — every browser-suite Tower reads usage from a fixture hom
       'playwright.decisions.config.ts',
       'playwright.machine-conversation.config.ts',
       'playwright.machine-manager.config.ts',
+      'playwright.notifications.config.ts',
       'playwright.peers.config.ts',
     ]);
   });

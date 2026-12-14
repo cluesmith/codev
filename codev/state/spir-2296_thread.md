@@ -121,3 +121,22 @@
   wherever lines and chunks end"). Alone it takes under 2 seconds and passes. The machine was busy, so the architect's commit for
   that from PR #2297 is taken (`6f92958d2`): `CODEV_TEST_LOADED_MACHINE=1` gives one run the longer limits Windows already has.
   The default is unchanged, and CI does not set it.
+- **`main` merged in before Phase 5** (#2306 and others). The machine config's new parts and this branch's `configFilesStamp`
+  both stay. What waits on the person is now counted by #2306's `openRequestCounts`, so a request whose message was
+  dismissed counts. A dismissal is told to the Machine Manager as no change: it is the person's own press, and the spec's
+  table does not name it.
+- **Phase 5, the page (`page_shows`).** Only Tower knows whether a browser is on. The page keeps a random id and asks under it
+  whenever the browser allows notifications, so a permission given long ago turns nothing on, and one tab's press is
+  known to the others without a message between them.
+- **One ask at a time, and a press waits its turn**, so an answer on its way when "Turn off" is pressed cannot turn the
+  line on again. An ask that failed is made again after 30 seconds, besides the moments the spec names.
+- **A report that could not be sent goes before the next ask**, or Tower would offer again what was already shown.
+- **The line follows the Machine Manager without a look away**: the page already reads its state every 5 seconds, and asks
+  Tower again when it changes.
+- **A browser that keeps nothing is not turned on**, and the line says why: each of its tabs would be a browser of its own.
+- **Two Towers behind Codev Cloud share one origin**, and so its notifications. Each tag names its Tower's address, so one
+  Tower's notification never takes the place of another's.
+- **The browser suite needs full Chromium.** The headless shell the other suites run in reports every notification
+  permission as denied, also when it is granted. Full Chromium shows a real one and says so, so the suite has a config of
+  its own (`playwright.notifications.config.ts`) and a Tower of its own.
+- **`afx notify`'s limit counts a suite's notifications too**, so each test clears them in the trial Tower's database.

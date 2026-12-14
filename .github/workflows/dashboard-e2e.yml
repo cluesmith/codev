@@ -37,7 +37,9 @@ jobs:
       - name: Install Playwright browsers
         id: install-browsers
         working-directory: packages/codev
-        run: pnpm exec playwright install chromium
+        # --with-deps: the notifications suite runs in full Chromium, which needs system libraries that the
+        # headless shell does not.
+        run: pnpm exec playwright install --with-deps chromium
 
       - name: Run Playwright tests
         working-directory: packages/codev
@@ -106,6 +108,16 @@ jobs:
         env:
           TOWER_TEST_PORT: '14106'
         run: pnpm exec playwright test --config playwright.machine-conversation.config.ts --retries 3
+
+      # Spec 2296: the Tower page's notifications, in full Chromium, which shows real ones (the headless
+      # shell refuses them). Its config starts one fresh Tower, with the state, socket and home directories
+      # it makes and removes, whose Machine Manager is a stub.
+      - name: Run the Tower page's notification tests
+        if: ${{ !cancelled() && steps.install-browsers.outcome == 'success' }}
+        working-directory: packages/codev
+        env:
+          TOWER_TEST_PORT: '14108'
+        run: pnpm exec playwright test --config playwright.notifications.config.ts --retries 3
 
       # Spec 2136: the conversation page scenarios on the stub Tower, in Firefox and WebKit as well as
       # Chromium (every PR runs them in Chromium only).

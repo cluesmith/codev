@@ -939,6 +939,7 @@
       <div class="machine-tab-panel" id="machine-tab-panel-decisions" role="tabpanel" aria-labelledby="machine-tab-decisions" tabindex="0" hidden>
         <div id="machine-decisions-view"></div>
         <section class="machine-hatch-elsewhere" hidden><p class="machine-hatch-reason"></p></section>
+        <div id="page-notifications"></div>
       </div>
 
       <div class="machine-tab-panel" id="machine-tab-panel-workspaces" role="tabpanel" aria-labelledby="machine-tab-workspaces" tabindex="0" hidden>
@@ -1043,15 +1044,6 @@
       // The two panes first (Spec 2041): nothing below may wait on them.
       initMachineLayout();
 
-      // Request notification permission
-      if ('Notification' in window && Notification.permission === 'default') {
-        try {
-          await Notification.requestPermission();
-        } catch (e) {
-          // Ignore errors, notifications are optional
-        }
-      }
-
       // Abort SSE connection on page unload to free connection slots.
       // fetch+ReadableStream SSE doesn't auto-close like EventSource,
       // so without this, reloads leak connections until Chrome's 6-per-origin
@@ -1063,7 +1055,7 @@
         }
       });
 
-      // Subscribe to SSE for push notifications
+      // Tower's events, as they happen
       subscribeToEvents();
 
       await refresh();
@@ -1075,7 +1067,7 @@
       setInterval(refreshPeers, PEERS_REFRESH_MS);
     }
 
-    // SSE subscription for real-time notifications
+    // SSE subscription for Tower's events
     // Uses fetch + ReadableStream to support Authorization header
     let sseController = null;
 
@@ -1154,9 +1146,11 @@
 
     // One event from Tower's stream. Any event may mean an agent or a workspace changed, so the Machine
     // view reads its agents again. overview-changed comes with every agent's state change and every
-    // held-mail change (Spec 1595): it refreshes the Machine view and nothing else, never a toast or a
-    // browser notification (Spec 2045 R15). The conversation view's setting is the Machine Manager
-    // pane's alone (Spec 2245): handed to it, and never shown either. Every other event is shown, as before.
+    // held-mail change (Spec 1595): it refreshes the Machine view and nothing else, never a toast
+    // (Spec 2045 R15). The conversation view's setting is the Machine Manager pane's alone (Spec 2245):
+    // handed to it, and never shown either. That a notification waits says nothing of any agent, and is for
+    // the page's notifications alone (Spec 2296). Every other event is shown as a toast; none is shown as a
+    // browser notification, which is the Machine Manager's to send.
     function handleTowerEvent(data) {
       if (data.type === 'connected') {
         console.log('SSE connected:', data.id);
@@ -1165,6 +1159,11 @@
         const afterGap = streamConnected === false;
         setStreamConnected(true);
         handToPane({ type: 'connected' }, afterGap);
+        handToNotifications('towerEvent', { type: 'connected' });
+        return;
+      }
+      if (data.type === 'notification-waiting') {
+        handToNotifications('towerEvent', data);
         return;
       }
       nudgeMachineView();
@@ -1174,19 +1173,6 @@
         return;
       }
 
-      // Show browser notification. No icon: Tower serves no favicon file, and an
-      // absolute path would leave Codev Cloud's /t/<tower>/ prefix (Spec 2041).
-      if ('Notification' in window && Notification.permission === 'granted') {
-        const notification = new Notification(data.title, {
-          body: data.body,
-          tag: 'tower-notification-' + data.id,
-        });
-
-        // Auto-close after 5 seconds
-        setTimeout(() => notification.close(), 5000);
-      }
-
-      // Also show in-app toast
       showToast(`${data.title}: ${data.body}`, data.type || 'info');
 
       // Refresh to show updated status
@@ -1212,6 +1198,7 @@
         updateMachineView({ cloud: cloudForMachineView(cloudStatus) });
         // After today's page is drawn, and guarded: the pane cannot take the right pane down.
         updateMachineManagerPane(data.machineManager || null);
+        handToNotifications('managerChanged', data.machineManager || null);
       } catch (err) {
         console.error('Refresh error:', err);
         showToast('Failed to refresh: ' + err.message, 'error');
@@ -1975,6 +1962,7 @@
       const mountPanes = () => {
         mountMachineManagerPane();
         mountMachineView();
+        mountNotifications();
       };
       if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', mountPanes);
@@ -2021,6 +2009,35 @@
         pane.towerEvent(data, afterGap);
       } catch (err) {
         console.error('Machine Manager pane event failed:', err);
+      }
+    }
+
+    // --- This browser's notifications (Spec 2296) --------------------------------
+    //
+    // The pane script's third part (codevMachineManagerPane.notifications): the line at the foot of the
+    // Attention tab, and the notifications the Machine Manager sends, shown from here whichever panes are
+    // shown. It asks Tower for what waits; the page hands it the stream's events and the Machine Manager's
+    // state. Without it nothing is shown, and what waits still waits.
+
+    let notificationsMounted = false;
+
+    function mountNotifications() {
+      const pane = window.codevMachineManagerPane;
+      if (!pane || !pane.notifications) return;
+      try {
+        pane.notifications.mount(document.getElementById('page-notifications'));
+        notificationsMounted = true;
+      } catch (err) {
+        console.error('Notifications mount failed:', err);
+      }
+    }
+
+    function handToNotifications(method, value) {
+      if (!notificationsMounted) return;
+      try {
+        window.codevMachineManagerPane.notifications[method](value);
+      } catch (err) {
+        console.error('Notifications hand-off failed:', err);
       }
     }
 
