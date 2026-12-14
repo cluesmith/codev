@@ -64,3 +64,7 @@ Two failures, both in tests. Neither is a fault in Codev on Windows.
 - Claude suggests a follow-up: pin the skeleton's Markdown to LF in `.gitattributes`, which would end the
   line-ending fault at the checkout instead of in each test. Not done here: it changes what every Windows
   checkout holds. Passed to the architect.
+- The architect decided against the `.gitattributes` follow-up for now: the test reads either ending and
+  the package is built with LF. An issue is filed if a product reader is ever shown to break on CRLF.
+- The owner approved the `pr` gate on 5f3ee56d2. Next: porch's final record, then the merge. After it, the
+  Windows workflow runs on main and the result goes to the architect.
