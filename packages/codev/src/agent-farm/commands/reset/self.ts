@@ -27,13 +27,17 @@
  *
  *   begin   → mint nonce, write the challenge file, return the save request
  *   (builder writes .builder-state.md, reproducing the nonce)
- *   execute → verify against THAT nonce, assemble, schedule, clear, consume
- *             the challenge
+ *   execute → verify against THAT nonce, assemble, schedule, mark the
+ *             challenge consumed, clear
  *
- * The challenge is deleted on use and overwritten by every `begin`, which is
- * what stops a stale `.builder-state.md` from an EARLIER boundary passing the
- * gate. The driven path gets that freshness for free from being externally
- * driven; the self path has to earn it.
+ * The challenge is single-use (marked consumed before the clear) and overwritten
+ * by every `begin`, which is what stops a stale `.builder-state.md` from an
+ * EARLIER boundary passing the gate. The driven path gets that freshness for
+ * free from being externally driven; the self path has to earn it.
+ *
+ * The consumed challenge is LEFT on disk. It is the receipt porch reads, on the
+ * builder's next `porch next`, as this boundary's refresh done (#1758): until
+ * porch sees it the boundary stays owed and its task is served again.
  *
  * ## Ordering, and the one place it differs from `/arch-save`
  *
@@ -108,7 +112,6 @@ import type { ResolvedBuilderContext } from './context.js';
 /** Filesystem surface. Superset of the receipt gate's, plus writes and delete. */
 export interface SelfRefreshFsPort extends ReceiptFsPort {
   write(path: string, content: string): void;
-  remove(path: string): void;
 }
 
 /** Wall clock and sleep, injected so tests run instantly and deterministically. */
@@ -187,8 +190,7 @@ export type SelfRefreshStepName =
    */
   | 'clear-attempted'
   /** Logged only after `sendRaw` returned successfully. */
-  | 'clear'
-  | 'challenge-consumed';
+  | 'clear';
 
 export interface SelfRefreshStep {
   name: SelfRefreshStepName;
@@ -365,8 +367,8 @@ export function buildBoundarySaveRequest(
     `The save must be at least ${DEFAULT_MIN_BYTES} bytes to be accepted — not as a`,
     'word count to pad out, but because a file below it is indistinguishable from a',
     'stub. If you genuinely have less than that to say, you are probably omitting',
-    'receipts or standing orders. This boundary is refreshed AT MOST ONCE and is',
-    'never retried, so a save rejected here means the refresh simply does not happen.',
+    'receipts or standing orders. A save rejected here clears nothing: fix it and run',
+    'the execute step again. Until a refresh completes, porch keeps this boundary owed.',
     '',
     'Pointers, not prose. When the file is written, run the execute step.',
     '',
@@ -665,14 +667,13 @@ export async function runSelfRefresh(
   // Gate 1 — the challenge must exist and be readable.
   // ------------------------------------------------------------------
   // Without it there is no nonce to verify against, so freshness is
-  // unprovable. Refusing here is what makes "run execute twice" safe: the
-  // first run consumes the challenge, the second finds nothing.
+  // unprovable. Running execute twice is refused below instead: the first run
+  // marks the challenge consumed, and the second finds it so.
   const rawChallenge = fs.read(challengePath);
   if (rawChallenge === null) {
     return abort(
       'no-challenge',
-      `No refresh challenge at ${challengePath}. Run the begin step first ` +
-        `(a challenge is consumed by each execute, so this also means "already refreshed").`,
+      `No refresh challenge at ${challengePath}. Run the begin step first.`,
     );
   }
 
@@ -686,12 +687,13 @@ export async function runSelfRefresh(
   }
   const challenge = parsedChallenge.challenge;
   if (challenge.consumedAt !== undefined) {
-    // Burned by an earlier execute whose delete did not land. Refusing here is
-    // what makes the pre-clear mark sufficient on its own.
+    // Burned by an earlier execute, and left on disk as porch's receipt (#1758).
+    // Refusing here is what makes the pre-clear mark sufficient on its own.
     return abort(
       'no-challenge',
-      `Refresh challenge at ${challengePath} was already consumed. A challenge is ` +
-        `single-use; run the begin step again if you mean to refresh once more.`,
+      `Refresh challenge at ${challengePath} was already consumed: this refresh already ` +
+        `ran. A challenge is single-use; run the begin step again if you mean to refresh ` +
+        `once more.`,
     );
   }
   // A challenge is for ONE boundary at ONE moment. Both checks close the same
@@ -857,15 +859,17 @@ export async function runSelfRefresh(
   // ------------------------------------------------------------------
   // Burn the challenge BEFORE clearing, not after.
   // ------------------------------------------------------------------
-  // Deleting it afterwards is not enough: if the delete fails, the challenge and
-  // the already-verified state file both remain, so a second `execute` would
-  // sail through every gate and clear the builder AGAIN — scheduling a second
-  // re-entry into a context that just lost the first one.
+  // Deleting it afterwards would not be enough: if the delete failed, the
+  // challenge and the already-verified state file would both remain, so a second
+  // `execute` would sail through every gate and clear the builder AGAIN —
+  // scheduling a second re-entry into a context that just lost the first one.
   //
   // Marking is a write rather than a delete, and it happens while aborting is
-  // still free. If it fails we stop here with nothing destroyed. The delete
-  // after the clear is then pure tidiness: the mark alone already makes the
-  // challenge unusable.
+  // still free. If it fails we stop here with nothing destroyed. The mark alone
+  // makes the challenge unusable, and it is also the RECEIPT: porch reads a
+  // consumed challenge for its owed boundary as the refresh done (#1758). That
+  // is why the mark comes before the clear, and why the file is not deleted
+  // after it.
   try {
     fs.write(
       challengePath,
@@ -907,16 +911,8 @@ export async function runSelfRefresh(
   }
   step('clear');
 
-  // Tidy up. Genuinely optional now: the challenge was marked consumed before
-  // the clear, so even if this delete fails the file cannot be replayed — a
-  // marked challenge is refused at the gate above. Never turn a completed
-  // refresh into a failure over housekeeping.
-  try {
-    fs.remove(challengePath);
-    step('challenge-consumed');
-  } catch {
-    // Left on disk, already neutralised. The next `begin` overwrites it.
-  }
+  // The consumed challenge stays where it is: porch reads it as the receipt
+  // (#1758), and the next `begin` overwrites it.
 
   return {
     outcome: 'completed',

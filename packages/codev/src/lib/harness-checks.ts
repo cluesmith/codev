@@ -30,6 +30,7 @@ import {
   type ClaudeAuthMode,
   type ClaudeAuthStatus,
 } from './claude-cli.js';
+import { claudePlanName } from './claude-plan.js';
 
 /** One row of `codev doctor`. */
 export interface CheckResult {
@@ -379,7 +380,7 @@ export interface ClaudeLogin {
   result: CheckResult;
   /** True or false as claude reported it; null when it could not be read. */
   loggedIn: boolean | null;
-  /** The login's `subscriptionType` (`max`, `pro`); null when claude reported none. */
+  /** The login's plan, named by `claudePlanName` (`Ultra`, `Pro`); null when claude reported none. */
   plan: string | null;
 }
 
@@ -426,7 +427,7 @@ export async function verifyClaudeViaCli(
   return {
     result: { status: 'ok', version: `logged in (${status.authMethod})`, ...(withheldNote ? { note: withheldNote } : {}) },
     loggedIn: true,
-    plan: status.subscriptionType || null,
+    plan: claudePlanName(status),
   };
 }
 
@@ -444,7 +445,7 @@ export interface HarnessCheck {
   installed: boolean;
   /** True or false as the CLI reported it; null when not checked or not readable. */
   signedIn: boolean | null;
-  /** The plan the login reports (Spec 2093): claude's `subscriptionType`; null for the others. */
+  /** The plan the login reports (Spec 2093): claude's, named by `claudePlanName`; null for the others. */
   plan: string | null;
   /** For a person: why `signedIn` is null, or what the check said when either is false. */
   reason: string | null;

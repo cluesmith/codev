@@ -14,8 +14,9 @@
  * - **Stale.** A token whose `expiresAt` has passed makes no call (`stale`).
  * - **The credential.** Read fresh for each attempt and dropped after it: the token lives only in a
  *   local of the attempt. It is never refreshed, written, logged or put in an error; from it Tower
- *   keeps only `expiresAt`, `accountUuid` and `subscriptionType`. Errors carry the step and the
- *   HTTP status only.
+ *   keeps only `expiresAt`, `accountUuid` and the plan, named from `subscriptionType` and
+ *   `rateLimitTier` as `claude auth status` names it (#2270). Errors carry the step and the HTTP
+ *   status only.
  * - **Accounts.** The account signed in now is read live; each other account seen signed in since
  *   Tower started keeps its last reading, shown as another account.
  *
@@ -27,6 +28,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { MachineHarnessQuota, MachineQuotaAccount, MachineQuotaWindow } from '@cluesmith/codev-types';
 import type { ClaudeKeychainItem, UsagePaths } from './usage-home.js';
+import { claudePlanName, planTierFromRateLimitTier } from '../../../lib/claude-plan.js';
 
 /** The least time between two attempts. */
 export const CLAUDE_USAGE_FLOOR_MS = 10 * 60_000;
@@ -124,7 +126,8 @@ function timeOf(value: unknown): string | null {
 
 /**
  * The credential's facts and its token, or why there is none. `claudeAiOauth` carries the access
- * token, `expiresAt` (epoch ms), `accountUuid` and `subscriptionType`.
+ * token, `expiresAt` (epoch ms), `accountUuid`, `subscriptionType` and `rateLimitTier`; it carries no
+ * `planTier`, so the known `rateLimitTier`s stand for it.
  */
 function parseCredential(text: string): { token: string; facts: CredentialFacts } | 'none' | 'malformed' {
   let parsed: unknown;
@@ -141,7 +144,10 @@ function parseCredential(text: string): { token: string; facts: CredentialFacts 
     facts: {
       expiresAt: typeof oauth.expiresAt === 'number' && Number.isFinite(oauth.expiresAt) ? oauth.expiresAt : null,
       accountUuid: typeof oauth.accountUuid === 'string' && oauth.accountUuid !== '' ? oauth.accountUuid : null,
-      plan: typeof oauth.subscriptionType === 'string' && oauth.subscriptionType !== '' ? oauth.subscriptionType : null,
+      plan: claudePlanName({
+        subscriptionType: typeof oauth.subscriptionType === 'string' ? oauth.subscriptionType : null,
+        planTier: planTierFromRateLimitTier(typeof oauth.rateLimitTier === 'string' ? oauth.rateLimitTier : null),
+      }),
     },
   };
 }

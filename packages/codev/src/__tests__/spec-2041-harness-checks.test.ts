@@ -15,7 +15,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createStubClaude, STUB_LOGGED_OUT_STATUS, type StubClaude, type StubClaudeOptions } from './helpers/stub-claude.js';
+import { createStubClaude, STUB_LOGGED_IN_STATUS, STUB_LOGGED_OUT_STATUS, type StubClaude, type StubClaudeOptions } from './helpers/stub-claude.js';
 import { SPAWNING_TEST_TIMEOUT_MS } from './helpers/spawning-test-timeout.js';
 
 // Every test here runs doctor or a harness check over stub CLIs: up to 1.4 s alone, 9 processes
@@ -191,7 +191,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — doctor\'s harness s
       'AI Model Verification (checking auth & connectivity)',
       '',
       '  ⋯ Claude       verifying...',
-      '  ✓ Claude       logged in (claude.ai)',
+      '  ✓ Claude       logged in (claude.ai) · max',
       '  ⋯ Codex        verifying...',
       '  ✗ Codex        auth error (Run "codex login status" in this directory and confirm it works without codev first)',
     ]);
@@ -258,7 +258,8 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — Tower reads the sam
       login: { stderr: 'Not logged in. Run `codex login` to authenticate.', exitCode: 1 },
     });
 
-    // Spec 2093: claude's plan is the login's `subscriptionType`; the others report none.
+    // Spec 2093: claude's plan is the login's, named by `claudePlanName` (#2270): the stub's `max`
+    // with no planTier is Max or Ultra, so it is as reported. The others report none.
     expect(await check('claude')).toEqual({ name: 'claude', installed: true, signedIn: true, plan: 'max', reason: null });
     expect(await check('codex')).toEqual({
       name: 'codex',
@@ -283,6 +284,13 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — Tower reads the sam
       reason: 'sign-in not checked: opencode is multi-provider and has no login of its own',
     });
     expect(await check('codex')).toEqual({ name: 'codex', installed: true, signedIn: true, plan: null, reason: null });
+  });
+
+  it('#2270: a login on the Ultra plan is named Ultra, one on Max named Max', async () => {
+    pinClaude({ authStatus: { stdout: `${JSON.stringify({ ...STUB_LOGGED_IN_STATUS, planTier: 'max_20x' })}\n` } });
+    expect(await check('claude')).toMatchObject({ signedIn: true, plan: 'Ultra' });
+    pinClaude({ authStatus: { stdout: `${JSON.stringify({ ...STUB_LOGGED_IN_STATUS, planTier: 'max_5x' })}\n` } });
+    expect(await check('claude')).toMatchObject({ signedIn: true, plan: 'Max' });
   });
 
   it('claude logged out is installed and not signed in; below the floor, its sign-in is not checked', async () => {

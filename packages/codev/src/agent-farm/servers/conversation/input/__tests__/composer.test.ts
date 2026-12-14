@@ -23,9 +23,11 @@ import { loadCapture, type Capture, type Expected } from '../../live/__tests__/h
 import {
   BOX_LOOK_INTERVAL_MS,
   BOX_LOOK_MS,
+  holdsDraft,
   lookForSettledBox,
   readAboveBox,
   readBox,
+  readableDraft,
   type BoxClock,
   type BoxReading,
   type SettledBox,
@@ -395,5 +397,100 @@ describe('readAboveBox: the turn\'s prompt and its interrupt row (Spec 2141 R7.5
     screen.feed('just a shell $ ');
     expect(readAboveBox(await screen.read())).toBeNull();
     screen.dispose();
+  });
+});
+
+describe('what a reading of text says of the box (Issue #2260)', () => {
+  const texts = (name: string) => settled(replayed(name).readings).flatMap(r => (r.reading.box === 'text' ? [r.reading] : []));
+
+  it.each(ALL_CAPTURES)('%s: its rows are the rows drawn, the caret at their end, nothing dim; only one row reads whole', name => {
+    const readings = texts(name);
+    expect(readings.length).toBeGreaterThan(0);
+    for (const reading of readings) {
+      expect(reading.rows).toBe(reading.text.split('\n').length);
+      expect(reading.caretAtEnd).toBe(true);
+      expect(reading.dim).toBe(false);
+      expect(readableDraft(reading)).toBe(reading.rows === 1 ? reading.text : null);
+    }
+  });
+
+  it('draft-while-working: the draft typed at the terminal reads whole, one row', () => {
+    const drafts = texts('draft-while-working').filter(r => r.text === 'A draft line that is not sent yet');
+    expect(drafts.length).toBeGreaterThan(100);
+    for (const reading of drafts) expect(readableDraft(reading)).toBe('A draft line that is not sent yet');
+  });
+
+  it('stop-text-40: the prompt word-wrapped onto five rows does not read whole (a wrap and a new line look alike)', () => {
+    const prompt = texts('stop-text-40').filter(r => words(r.text).endsWith('about how windmills grind grain.'));
+    expect(prompt.length).toBeGreaterThan(0);
+    for (const reading of prompt) {
+      expect(reading.rows).toBe(5);
+      expect(readableDraft(reading)).toBeNull();
+    }
+  });
+
+  /** The stop-text capture's idle box with `typed` fed after its caret. */
+  async function typedAtIdle(typed: string): Promise<SettledBox> {
+    const capture = loadCapture('stop-text');
+    const session = await showing(capture.prelude + capture.frames.map(f => f.d).join('') + typed, capture.cols, capture.rows);
+    const reading = readBox(session, 1e12);
+    if (!reading.settled) throw new Error(`not settled: ${reading.why}`);
+    return reading;
+  }
+
+  it('one row typed: read whole, the caret at its end', async () => {
+    expect(await typedAtIdle('a draft typed at the terminal')).toMatchObject({ box: 'text', text: 'a draft typed at the terminal', rows: 1, caretAtEnd: true, dim: false });
+    const reading = await typedAtIdle('a draft typed at the terminal');
+    expect(reading.box === 'text' && readableDraft(reading)).toBe('a draft typed at the terminal');
+  });
+
+  it('a paste placeholder: the text it stands for is not on screen, so not read whole', async () => {
+    const reading = await typedAtIdle('see [Pasted text #1 +12 lines]');
+    expect(reading).toMatchObject({ box: 'text', rows: 1 });
+    expect(reading.box === 'text' && readableDraft(reading)).toBeNull();
+    const image = await typedAtIdle('[Image #2]');
+    expect(image.box === 'text' && readableDraft(image)).toBeNull();
+  });
+
+  it('a character drawn dim (a suggestion, not the person\'s): not read whole', async () => {
+    const reading = await typedAtIdle('typed \x1b[2msuggested\x1b[22m');
+    expect(reading).toMatchObject({ box: 'text', dim: true });
+    expect(reading.box === 'text' && readableDraft(reading)).toBeNull();
+  });
+
+  it('the caret moved back into the text: not at its end', async () => {
+    expect(await typedAtIdle('a draft\x1b[3D')).toMatchObject({ box: 'text', text: 'a draft', caretAtEnd: false });
+  });
+});
+
+describe('holdsDraft: the box holds exactly this text (Issue #2260)', () => {
+  it('exact, but for white space the screen does not show: at a row break, at the end, a no-break space', () => {
+    expect(holdsDraft('foo bar', 'foo bar')).toBe(true);
+    expect(holdsDraft('foo bar', 'foo bar  ')).toBe(true);
+    expect(holdsDraft('foo\u00a0bar', 'foo bar')).toBe(true);
+    expect(holdsDraft('please summarise the\nchange', 'please summarise the change')).toBe(true);
+    expect(holdsDraft('please summarise the\nchange', 'please summarise the\nchange')).toBe(true);
+    expect(holdsDraft('averyveryverylongwo\nrd', 'averyveryverylongword')).toBe(true);
+    expect(holdsDraft('one\n\ntwo', 'one\n\ntwo')).toBe(true);
+    expect(holdsDraft('  indented', '  indented')).toBe(true);
+    expect(holdsDraft('foo\n  bar', 'foo\n  bar')).toBe(true);
+    expect(holdsDraft('foo\nbar', 'foo   bar')).toBe(true);
+  });
+
+  it('white space the screen shows is part of the text; a prefix, more, a placeholder or nothing is not the text', () => {
+    expect(holdsDraft('foobar', 'foo bar')).toBe(false);
+    expect(holdsDraft('foo bar', 'foobar')).toBe(false);
+    expect(holdsDraft('foo bar', 'foo  bar')).toBe(false);
+    expect(holdsDraft('foo bar', 'foo\nbar')).toBe(false);
+    expect(holdsDraft('  indented', 'indented')).toBe(false);
+    // A continuation row's own leading spaces are text: Claude Code's indent is already off.
+    expect(holdsDraft('foo\n  bar', 'foo bar')).toBe(false);
+    expect(holdsDraft('foo\n  bar', 'foo\nbar')).toBe(false);
+    expect(holdsDraft('the same', 'the same line')).toBe(false);
+    expect(holdsDraft('the same line and more', 'the same line')).toBe(false);
+    expect(holdsDraft('[Pasted text #2 +1 lines]', 'a\tb')).toBe(false);
+    expect(holdsDraft('', '')).toBe(false);
+    expect(holdsDraft('   ', 'x')).toBe(false);
+    expect(holdsDraft('x', '   ')).toBe(false);
   });
 });

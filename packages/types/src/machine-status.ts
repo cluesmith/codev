@@ -178,8 +178,9 @@ export interface MachineHarness {
    */
   signedIn: boolean | null;
   /**
-   * Spec 2093 (R7e): the plan its sign-in reports, as the harness names it (`max`, `pro`); null when
-   * the check reads none. Claude's is `subscriptionType` from `claude auth status --json`.
+   * Spec 2093 (R7e): the plan its sign-in reports; null when the check reads none. Claude's is named
+   * by Codev from `claude auth status --json` (`Ultra`, `Max`, `Pro`; a value Codev does not know as
+   * reported, #2270); the others' as the harness names it.
    */
   plan: string | null;
   /** For a person: why a figure is null, or what the check said when one is false. */

@@ -121,8 +121,10 @@ export const SHIPPED_SKILL_HASHES: Record<string, readonly string[]> = {
   ],
   '.claude/skills/builder-refresh': [
     '01a52fdcc30fbb12f1173c70bf38db68d4adb48e1de9e3d909d3f58dc553e61e',
+    '19bff5d39f3dc794cd884f6aa33b04491e5ebcc0f6371645d485869562099513',
     'a7119e4e9d5d5420925ef8838e04dafc1f7e7037dad1b6e9cf370bc1f16d3ca1',
     'ab303b1ef6fe0b0b45cff515414b74417b1e5dbf7df17ed23e972ff382d3333e',
+    'd7febe1c45ac238e5255dbdd2ea358484899a018c31ea7b098e184f6b36a669f',
   ],
   '.claude/skills/codev': [
     '06997102df1b212be17370d45be797b204c6a2695fe24c1b89b12318d36da36a',
@@ -155,6 +157,7 @@ export const SHIPPED_SKILL_HASHES: Record<string, readonly string[]> = {
     '9d75d339dc41ecec2912f522f8937ea41f13d34cbae5668a7a72cf57f9b4e886',
     '9f28d6fa4fae0c3ee9daf2fbfc3d86c5e41b01f948312424951106d1dcffa0a1',
     'aaf54b22ca4c6d39497934b29407fe97f3580f9c866e4706a7827fa812e44e28',
+    'b63b96db1b9ca60ceed2fb8a0f835312e1c1ce0588dcbb149224445fc69976a5',
     'c2697868ed6a0f25d4e116877bd7699aef9259e11f3e27131e2c01af4c4a5f61',
     'dd036518b2ae7fc82d483a467577d22941cf9ec4742d14943a9f2c1f0b60d924',
     'dfa095714c460375c900d7491ba6e045136594d211381cf78cb15b8356c90041',
@@ -183,6 +186,7 @@ export const SHIPPED_SKILL_HASHES: Record<string, readonly string[]> = {
     'cbea3254263c98713076ebf666e0805e029cfc809229e7fbf1f71c87dd5a0767',
     'dbb6d5225a68e48b783df7d1ca874a3c936b11f46a244b7b63988535f74dfd89',
     'e9d8f0c576d654b819ee6755cf55ce7d73e88966816a5776c17b1a563aca0c79',
+    'ea7d889e1369d51eae4d1217f215dcc5be04ae694b9b1124ee3cd41cdb930bdf',
   ],
   '.claude/skills/runnable-worktrees': [
     '371d5dc88ddbcce63649aa325fbf55945283f61cb91c44e157b280c293c4f264',
@@ -300,8 +304,10 @@ export const SHIPPED_SKILL_HASHES: Record<string, readonly string[]> = {
   ],
   '.codex/skills/builder-refresh': [
     '01a52fdcc30fbb12f1173c70bf38db68d4adb48e1de9e3d909d3f58dc553e61e',
+    '19bff5d39f3dc794cd884f6aa33b04491e5ebcc0f6371645d485869562099513',
     'a7119e4e9d5d5420925ef8838e04dafc1f7e7037dad1b6e9cf370bc1f16d3ca1',
     'ab303b1ef6fe0b0b45cff515414b74417b1e5dbf7df17ed23e972ff382d3333e',
+    'd7febe1c45ac238e5255dbdd2ea358484899a018c31ea7b098e184f6b36a669f',
   ],
   '.codex/skills/codev': [
     '06997102df1b212be17370d45be797b204c6a2695fe24c1b89b12318d36da36a',
@@ -324,6 +330,7 @@ export const SHIPPED_SKILL_HASHES: Record<string, readonly string[]> = {
     '50d6f2e3c28d2d4da69401f8e554d42926d3826cc2f16d5ac3eb7ea73048ba87',
     '9d75d339dc41ecec2912f522f8937ea41f13d34cbae5668a7a72cf57f9b4e886',
     '9f28d6fa4fae0c3ee9daf2fbfc3d86c5e41b01f948312424951106d1dcffa0a1',
+    'b63b96db1b9ca60ceed2fb8a0f835312e1c1ce0588dcbb149224445fc69976a5',
     'dd036518b2ae7fc82d483a467577d22941cf9ec4742d14943a9f2c1f0b60d924',
     'dfa095714c460375c900d7491ba6e045136594d211381cf78cb15b8356c90041',
     'f7007e62436ad1c048ea9044b49d25ab5d21b438f844dc1170885d6d531c2156',
@@ -348,6 +355,7 @@ export const SHIPPED_SKILL_HASHES: Record<string, readonly string[]> = {
     'b811a74a097a7b9ddf00b7f30a907186026220d09625a675dfa805e6bdf2128f',
     'dbb6d5225a68e48b783df7d1ca874a3c936b11f46a244b7b63988535f74dfd89',
     'e9d8f0c576d654b819ee6755cf55ce7d73e88966816a5776c17b1a563aca0c79',
+    'ea7d889e1369d51eae4d1217f215dcc5be04ae694b9b1124ee3cd41cdb930bdf',
   ],
   '.codex/skills/runnable-worktrees': [
     '371d5dc88ddbcce63649aa325fbf55945283f61cb91c44e157b280c293c4f264',

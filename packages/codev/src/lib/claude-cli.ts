@@ -22,6 +22,7 @@ import { findOnHostPath, spawnableOnHost } from './host-executable.js';
 import { isWindows } from './platform.js';
 import { assertClaudeLaneAllowedUnderTest } from './test-env.js';
 import { loadConfig, findConfigSource } from './config.js';
+import { claudePlanName } from './claude-plan.js';
 import type { ClaudeAuthMode } from './consult-lanes.js';
 
 export type { ClaudeAuthMode } from './consult-lanes.js';
@@ -367,10 +368,12 @@ export interface ClaudeAuthStatus {
   authMethod: string;
   apiProvider?: string;
   subscriptionType?: string;
+  /** `max_5x`, `max_20x`: tells Max from Ultra, which share `subscriptionType` `max` (#2270). */
+  planTier?: string;
   apiKeySource?: string;
 }
 
-const OPTIONAL_STATUS_FIELDS = ['apiProvider', 'subscriptionType', 'apiKeySource'] as const;
+const OPTIONAL_STATUS_FIELDS = ['apiProvider', 'subscriptionType', 'planTier', 'apiKeySource'] as const;
 
 function parseClaudeAuthStatus(bin: string, stdout: string): ClaudeAuthStatus {
   const unparseable = (why: string) => new Error(
@@ -515,10 +518,10 @@ function claudeCredentialInUse(env: Record<string, string>, fromDotenv: Readonly
 /**
  * The content of the `[CLAUDE] auth:` line, e.g.
  *
- *   claude.ai (max) — stored claude login
+ *   claude.ai (Ultra) — stored claude login
  *   oauth_token — CLAUDE_CODE_OAUTH_TOKEN (from .env)
  *   api_key (ANTHROPIC_API_KEY) — ANTHROPIC_API_KEY (from shell), consult.claudeAuth="api-key" in /repo/.codev/config.json
- *   claude.ai (max) — stored claude login; ignoring ANTHROPIC_API_KEY (from .env) — set consult.claudeAuth to "api-key" to bill the API instead
+ *   claude.ai (Max) — stored claude login; ignoring ANTHROPIC_API_KEY (from .env) — set consult.claudeAuth to "api-key" to bill the API instead
  *
  * Built only from the fields `ClaudeAuthStatus` carries, so no email, org name or credential value
  * can reach it.
@@ -527,7 +530,8 @@ export function describeClaudeAuth(d: ClaudeAuthDescription): string {
   const { status } = d;
   let line = status.authMethod;
   if (status.apiKeySource) line += ` (${status.apiKeySource})`;
-  if (status.subscriptionType) line += ` (${status.subscriptionType})`;
+  const plan = claudePlanName(status);
+  if (plan) line += ` (${plan})`;
   if (status.apiProvider && status.apiProvider !== 'firstParty') line += ` via ${status.apiProvider}`;
   line += ` — ${status.loggedIn ? claudeCredentialInUse(d.env, d.fromDotenv) : 'not logged in'}`;
   if (d.mode === 'api-key') {

@@ -11,10 +11,21 @@ import type { PaneDriver } from './driver.js';
 import { expectConversation, type PaneScenario } from './view.scenarios.js';
 
 /** The control frames only the conversation view's box sends. */
-const BOX_FRAMES = ['line-hello', 'ping', 'line', 'key'];
+const BOX_FRAMES = ['line-hello', 'ping', 'line', 'key', 'draft'];
 
 function boxFrames(controls: readonly string[]): string[] {
   return controls.filter(type => BOX_FRAMES.includes(type));
+}
+
+/**
+ * What a tab turned to its conversation sends: the hello and ping, then, to a Tower that moves drafts
+ * (a real one; the stub Tower does not), the take of Claude Code's draft on entering (Issue #2260).
+ */
+function expectEntered(frames: readonly string[]): void {
+  expect(frames.slice(0, 2)).toEqual(['line-hello', 'ping']);
+  // One take at most, whatever entering moments came together (shown, focus in the box).
+  expect(frames.slice(2).length).toBeLessThanOrEqual(1);
+  expect(frames.slice(2).filter(type => type !== 'draft')).toEqual([]);
 }
 
 /** The tab's control frames once none has been sent for a while: the page has settled. */
@@ -48,7 +59,7 @@ const nothingNewOff: PaneScenario = {
     await driver.tab('architect').getByRole('button', { name: 'Conversation view', exact: true }).click();
     await expectConversation(driver.tab('architect'));
     await expect(driver.tab('architect').locator('.cv-view')).toHaveAttribute('data-lines', 'ready');
-    expect(boxFrames(await settledControls(driver, 'architect'))).toEqual(['line-hello', 'ping']);
+    expectEntered(boxFrames(await settledControls(driver, 'architect')));
     expect(boxFrames(await settledControls(driver, 'builder-codex'))).toEqual([]);
   },
 };
@@ -70,7 +81,7 @@ const turnedOnMidSession: PaneScenario = {
 
     const after = await settledControls(driver, 'architect');
     expect(after.slice(0, controls.length)).toEqual(controls);
-    expect(after.slice(controls.length)).toEqual(['line-hello', 'ping']);
+    expectEntered(after.slice(controls.length));
     const now = await driver.terminalTraffic('architect');
     expect({ connections: now.connections, resizes: now.resizes, frames: now.frames }).toEqual({
       connections: 1,

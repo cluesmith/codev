@@ -1225,8 +1225,9 @@ export async function doctor(): Promise<number> {
   if (claude.bin) {
     console.log(chalk.blue(`  ⋯ ${'Claude'.padEnd(12)} verifying...`));
     process.stdout.write('\x1b[1A\x1b[2K');
-    const claudeResult = (await verifyClaudeViaCli(claude.bin, claudeWorkspaceRoot, claudeEnv)).result;
-    printStatus('Claude', claudeResult);
+    const claudeLogin = await verifyClaudeViaCli(claude.bin, claudeWorkspaceRoot, claudeEnv);
+    const claudeResult = claudeLogin.result;
+    printStatus('Claude', claudeLogin.plan ? { ...claudeResult, version: `${claudeResult.version} · ${claudeLogin.plan}` } : claudeResult);
     if (claudeResult.status === 'ok') {
       aiCliCount++;
     } else {

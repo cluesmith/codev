@@ -23,25 +23,49 @@
  * compare with the last line this connection wrote. A Stop that was written also arms Tower's interrupt
  * watch (`interrupted`), which ends the served turn when the screen shows it ended (R7.5).
  *
+ * A `draft` (Issue #2260: `take` on entering the view, `put` on flipping to the terminal) is answered by
+ * one `draft-result` when it is done: `takeDraft` or `putDraft` decides and writes it, under the lock
+ * like a line. A take that empties the box is kept by its `token`, in memory, for a `claim` from a page
+ * whose answer was lost: a claim is answered from there alone, once, never touching the box. A draft is
+ * `rejected`, with nothing written, when its id is not a whole number of at least 1 (answered with id
+ * 0), its op is not `take`, `put` or `claim`, a text is not a string or is longer than `LINE_MAX_BYTES`,
+ * a token is not one, a claim has none, a put's text is nothing but white space once its control
+ * characters are removed, a take or put is already pending on this connection, or the terminal's agent
+ * is not Claude Code. `input-ready` says `drafts: true`, so a page sends them only to a Tower that takes
+ * them.
+ *
  * Nothing here is size: a line never takes or changes the terminal's size (Spec 2202), and the
  * connection hands these frames here before its keyboard input path, never through it.
  *
- * Logged: each line's id, length, status and time, never its text; each key's id, name, status and time.
+ * Logged: each line's id, length, status and time, never its text; each key's id, name, status and time;
+ * each draft's id, op, length, status and time, never its text or token.
  */
 
-import { LINE_MAX_BYTES, cleanLine, lineIsPasted, type ControlMessage, type InputKey, type KeyResultPayload, type LineStatus } from '@cluesmith/codev-types';
+import {
+  DRAFT_KEPT_MS,
+  DRAFT_TOKEN_MAX,
+  LINE_MAX_BYTES,
+  cleanLine,
+  lineIsPasted,
+  type ControlMessage,
+  type DraftResultPayload,
+  type InputKey,
+  type KeyResultPayload,
+  type LineStatus,
+} from '@cluesmith/codev-types';
 import type { BoxClock } from './composer.js';
 import { deliverLine, type DeliverLineOptions, type DeliveredStatus, type LineSession } from './deliver-line.js';
+import { putDraft, takeDraft, type DraftOptions, type DraftOutcome, type TakeRequest } from './draft.js';
 import { pressKey, watchHandBack, type HandBack, type KeyOutcome, type LastLine, type PressedKey, type PressKeyOptions, type WatchHandBackOptions } from './keys.js';
 
 /** The control frames a line channel takes. */
-export type LineFrameType = 'line-hello' | 'line' | 'key';
+export type LineFrameType = 'line-hello' | 'line' | 'key' | 'draft';
 
 /** A decoded control frame that is the line channel's, not the terminal's. */
 export function isLineFrame(message: unknown): message is ControlMessage & { type: LineFrameType } {
   if (typeof message !== 'object' || message === null) return false;
   const type = (message as { type?: unknown }).type;
-  return type === 'line-hello' || type === 'line' || type === 'key';
+  return type === 'line-hello' || type === 'line' || type === 'key' || type === 'draft';
 }
 
 const INPUT_KEYS: ReadonlySet<string> = new Set<InputKey>(['escape', 'enter', 'shift-tab', 'clear-composer']);
@@ -59,6 +83,9 @@ export interface LineChannelDeps {
   press?: (session: LineSession, key: PressedKey, last: LastLine | null, options: PressKeyOptions) => Promise<KeyOutcome>;
   /** The watch after a Stop; `watchHandBack` by default (tests replace it). */
   watch?: (session: LineSession, last: LastLine | null, options: WatchHandBackOptions) => Promise<HandBack | null>;
+  /** A draft's take and put; `takeDraft` and `putDraft` by default (tests replace them). */
+  take?: (session: LineSession, request: TakeRequest, options: DraftOptions) => Promise<DraftOutcome>;
+  put?: (session: LineSession, text: string, options: DraftOptions) => Promise<DraftOutcome>;
   /** Passed to the delivery and the keys, and times each line and key for the log. */
   clock?: BoxClock;
   /** A Stop's Esc was written: Tower's interrupt watch looks for the turn's end (R7.5). */
@@ -83,6 +110,66 @@ function boxTurnOf(session: LineSession): number {
   return boxTurns.get(session) ?? 0;
 }
 
+/**
+ * Each terminal's Stop whose watch for its hand-back is running, by its turn (Issue #2260). A draft then
+ * waits its turn rather than taking it: the hand-back is as it was before drafts.
+ */
+const stopWatches = new WeakMap<LineSession, number>();
+
+function stopWatchRunning(session: LineSession): boolean {
+  const turn = stopWatches.get(session);
+  return turn !== undefined && turn === boxTurnOf(session);
+}
+
+/**
+ * Each terminal's taken drafts, by their take's token (Issue #2260): a take emptied Claude Code's box and
+ * its answer alone carries the text, so it is kept for a claim should that answer be lost. In memory
+ * only, never logged or stored; given once, to a claim with that token on this terminal, and dropped
+ * there, at {@link DRAFT_KEPT_MS}, or, past {@link KEPT_MAX} on one terminal, the oldest first.
+ */
+const keptDrafts = new WeakMap<LineSession, Map<string, { text: string; until: number; timer: ReturnType<typeof setTimeout> }>>();
+
+/** A terminal's takes running now, by token: a claim waits for its take to finish. */
+const takesRunning = new WeakMap<LineSession, Map<string, Promise<unknown>>>();
+
+/** The most taken drafts kept for one terminal: a bound on memory, far past what a person makes in the time. */
+const KEPT_MAX = 32;
+
+/** A take's or claim's token: letters, digits, `-` and `_`. */
+const TOKEN = new RegExp(`^[A-Za-z0-9_-]{1,${DRAFT_TOKEN_MAX}}$`, 'u');
+
+function keepDraft(session: LineSession, token: string, text: string, now: number): void {
+  let kept = keptDrafts.get(session);
+  if (kept === undefined) {
+    kept = new Map();
+    keptDrafts.set(session, kept);
+  }
+  dropKept(session, token);
+  for (const oldest of kept.keys()) {
+    if (kept.size < KEPT_MAX) break;
+    dropKept(session, oldest);
+  }
+  const timer = setTimeout(() => dropKept(session, token), DRAFT_KEPT_MS);
+  timer.unref?.();
+  kept.set(token, { text, until: now + DRAFT_KEPT_MS, timer });
+}
+
+function dropKept(session: LineSession, token: string): void {
+  const kept = keptDrafts.get(session);
+  const entry = kept?.get(token);
+  if (entry === undefined) return;
+  clearTimeout(entry.timer);
+  kept!.delete(token);
+}
+
+/** The draft kept by `token`, given once: dropped as it is given. Null when none is kept, or its time is up. */
+function claimKept(session: LineSession, token: string, now: number): string | null {
+  const entry = keptDrafts.get(session)?.get(token);
+  if (entry === undefined) return null;
+  dropKept(session, token);
+  return now < entry.until ? entry.text : null;
+}
+
 /** A line Tower takes: its text as `cleanLine` left it, and how many control characters that removed. */
 interface Accepted {
   text: string;
@@ -98,14 +185,17 @@ export class LineChannel {
   /** The last line this connection wrote: what Press Enter and a Stop's hand-back compare with. */
   private lastLine: LastLine | null = null;
   private closed = false;
+  /** A draft from this connection awaits its result. */
+  private draftPending = false;
 
   constructor(private readonly deps: LineChannelDeps) {}
 
   /** A `line-hello`, `line` or `key` frame from this connection. Never throws. */
   take(message: ControlMessage & { type: LineFrameType }): void {
     try {
-      if (message.type === 'line-hello') this.send({ type: 'input-ready', payload: {} });
+      if (message.type === 'line-hello') this.send({ type: 'input-ready', payload: { drafts: true } });
       else if (message.type === 'line') this.line(message.payload);
+      else if (message.type === 'draft') this.draft(message.payload);
       else this.key(message.payload);
     } catch (err) {
       this.deps.log('ERROR', `line channel on ${this.deps.session.id}: ${describe(err)}`);
@@ -221,11 +311,14 @@ export class LineChannel {
     if (turn === null) return;
     const superseded = (): boolean => boxTurnOf(this.deps.session) !== turn;
     let back: HandBack | null;
+    stopWatches.set(this.deps.session, turn);
     try {
       back = await (this.deps.watch ?? watchHandBack)(this.deps.session, last, { clock: this.deps.clock, stopped: () => this.closed || superseded() });
     } catch (err) {
       this.deps.log('WARN', `key ${id} on ${this.deps.session.id}: the watch after Stop failed: ${describe(err)}`);
       return;
+    } finally {
+      if (stopWatches.get(this.deps.session) === turn) stopWatches.delete(this.deps.session);
     }
     if (back === null) return;
     if (superseded()) {
@@ -234,6 +327,100 @@ export class LineChannel {
     }
     this.deps.log('INFO', `key ${id} on ${this.deps.session.id}: the box holds text after Stop${back.handedBack ? ', the line handed back' : ''}`);
     this.answerKey({ id, status: 'written', composerBusy: true, handedBack: back.handedBack });
+  }
+
+  /** A `draft`: rejected at once, or taken or put and answered when done (Issue #2260). */
+  private draft(payload: unknown): void {
+    const id = idOf(payload);
+    const op = (payload as { op?: unknown } | null)?.op;
+    const bytes = textBytes(payload);
+    const refusal = id === null ? 'its id is not a whole number of at least 1' : this.draftRefusal(payload);
+    if (refusal !== null) {
+      this.deps.log('WARN', `draft ${id ?? '?'} on ${this.deps.session.id} rejected (${bytes ?? '?'} bytes): ${refusal}`);
+      this.answerDraft({ id: id ?? 0, status: 'rejected' });
+      return;
+    }
+    // A claim never touches the box: it waits on nothing pending, and nothing waits on it.
+    if (op !== 'claim') this.draftPending = true;
+    this.track(this.drafted(id as number, op as 'take' | 'put' | 'claim', payload as Record<string, unknown>, bytes as number));
+  }
+
+  /** Why a draft with a good id is not taken, or null when it is. */
+  private draftRefusal(payload: unknown): string | null {
+    const { op, text, put, discard, token } = payload as { op?: unknown; text?: unknown; put?: unknown; discard?: unknown; token?: unknown };
+    if (op !== 'take' && op !== 'put' && op !== 'claim') return 'its op is not take, put or claim';
+    if (this.draftPending && op !== 'claim') return 'a draft is already pending on this connection';
+    if (token !== undefined && (typeof token !== 'string' || !TOKEN.test(token))) return 'its token is not one';
+    if (op === 'claim' && token === undefined) return 'a claim has no token';
+    // A take's `put` and `discard` may be left out; its text and a put's may not.
+    const texts = op === 'take' ? [text, ...[put, discard].filter(value => value !== undefined)] : [text];
+    for (const value of texts) {
+      if (typeof value !== 'string') return 'a text is not a string';
+      if (Buffer.byteLength(value, 'utf8') > LINE_MAX_BYTES) return `a text is longer than ${LINE_MAX_BYTES} bytes`;
+    }
+    if (op === 'put' && cleanLine(text as string) === null) return 'nothing to put but white space once control characters are removed';
+    return this.notClaudeCode();
+  }
+
+  /**
+   * Take or put the draft and answer it, whatever happens. A put that throws is answered `dropped` (part
+   * of it may be in the box); a take that throws, `busy` (its keys only ever empty the box, and the next
+   * take reads it afresh). While a Stop's watch for its hand-back runs, `busy`, nothing read or written:
+   * the box is the watch's, and the hand-back as it was. Otherwise a put or take is a turn at the box: an
+   * earlier Stop's watch does not take its text for a hand-back.
+   */
+  private async drafted(id: number, op: 'take' | 'put' | 'claim', payload: Record<string, unknown>, bytes: number): Promise<void> {
+    const started = this.now();
+    const session = this.deps.session;
+    const token = typeof payload.token === 'string' ? payload.token : null;
+    let outcome: DraftOutcome;
+    try {
+      if (op === 'claim') {
+        // From memory only, never the box: after its take, should that still be running.
+        await takesRunning.get(session)?.get(token as string)?.catch(() => undefined);
+        const text = claimKept(session, token as string, this.now());
+        outcome = text === null ? { status: 'empty' } : { status: 'taken', text };
+      } else if (stopWatchRunning(session)) {
+        outcome = { status: 'busy' };
+      } else if (op === 'take') {
+        takeBoxTurn(session);
+        const request: TakeRequest = { own: payload.text as string };
+        if (typeof payload.put === 'string') request.put = cleanLine(payload.put)?.text;
+        if (typeof payload.discard === 'string') request.discard = payload.discard;
+        const taking = (this.deps.take ?? takeDraft)(session, request, { clock: this.deps.clock });
+        if (token !== null) {
+          let running = takesRunning.get(session);
+          if (running === undefined) {
+            running = new Map();
+            takesRunning.set(session, running);
+          }
+          running.set(token, taking);
+        }
+        try {
+          outcome = await taking;
+          if (token !== null && outcome.status === 'taken' && outcome.text !== undefined) keepDraft(session, token, outcome.text, this.now());
+        } finally {
+          if (token !== null && takesRunning.get(session)?.get(token) === taking) takesRunning.get(session)!.delete(token);
+        }
+      } else {
+        takeBoxTurn(this.deps.session);
+        const line = cleanLine(payload.text as string) as { text: string };
+        outcome = await (this.deps.put ?? putDraft)(this.deps.session, line.text, { clock: this.deps.clock });
+      }
+    } catch (err) {
+      // Bytes may have gone out before the fault: a put says so; a take, whose keys only empty the box,
+      // says the box could not be read.
+      this.deps.log('ERROR', `draft ${id} (${op}) on ${this.deps.session.id} failed: ${describe(err)}`);
+      outcome = { status: op === 'put' ? 'dropped' : 'busy' };
+    } finally {
+      if (op !== 'claim') this.draftPending = false;
+    }
+    this.deps.log('INFO', `draft ${id} (${op}) on ${this.deps.session.id}: ${outcome.status} (${bytes} bytes, ${this.now() - started} ms)`);
+    this.answerDraft({ id, ...outcome });
+  }
+
+  private answerDraft(payload: DraftResultPayload): void {
+    this.send({ type: 'draft-result', payload: payload as unknown as Record<string, unknown> });
   }
 
   /** Tell the interrupt watch a Stop was written; a fault there leaves the key's answer and its hand-back watch alone. */

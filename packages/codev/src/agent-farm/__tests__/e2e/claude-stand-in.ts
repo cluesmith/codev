@@ -9,7 +9,8 @@
  *
  * - Typed characters go into its box; LF is a new line in the box (as Claude Code takes the LF that
  *   Tower types for one); Backspace takes back a character, the new line at a row's start included;
- *   Ctrl+U empties the row the cursor is on. A bracketed paste goes in whole; one longer than
+ *   Ctrl+U empties the box's last line, where its caret is (the box is drawn word-wrapped, the cursor
+ *   left at the caret, as Claude Code draws it). A bracketed paste goes in whole; one longer than
  *   {@link PLACEHOLDER_OVER} characters shows as Claude Code's placeholder, `[Pasted text #N +M lines]`.
  * - Enter takes the box's text, if it holds any: idle, as a turn's prompt (echoed, the status line and
  *   "esc to interrupt" drawn); during a turn, queued, as Claude Code queues a line.

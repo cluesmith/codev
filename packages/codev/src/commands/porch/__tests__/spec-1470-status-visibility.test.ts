@@ -16,9 +16,11 @@
  * to avoid false positives during a long build is far too long to catch the
  * stall it exists for.
  *
- * So porch records the fact. Reaching the normal path means a builder came back
- * and asked for work — the only evidence porch has — and a boundary recorded but
- * never acknowledged therefore means exactly one thing: nobody returned.
+ * So porch records the fact. Since #1758 the fact is the outcome itself: done
+ * (porch read the receipt `afx self-refresh` leaves as it clears) or skipped
+ * (`porch skip-refresh`). A boundary offered and still owed past the grace
+ * period means the builder has not refreshed, or cleared and did not return.
+ * A request for work is no longer read as either: that inference is the bug.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -28,9 +30,10 @@ import { tmpdir } from 'node:os';
 import * as yaml from 'js-yaml';
 import {
   REFRESH_STALL_GRACE_MS,
-  acknowledgeRefreshes,
+  owedRefresh,
+  owedRefreshes,
+  refreshOutcome,
   stalledRefreshes,
-  unacknowledgedRefreshes,
 } from '../context-refresh.js';
 import { status } from '../index.js';
 import type { ProjectState } from '../types.js';
@@ -55,85 +58,64 @@ function stateWith(
   };
 }
 
-describe('acknowledgeRefreshes', () => {
-  it('marks an unacknowledged boundary and reports that it changed', () => {
-    const state = stateWith([{ boundary: 'enter:review', at: 'T1' }]);
-
-    expect(acknowledgeRefreshes(state, 'T2')).toBe(true);
-    expect(state.context_refreshes?.[0].acknowledged_at).toBe('T2');
+describe('refreshOutcome: offered, done, skipped, and before #1758', () => {
+  it('reads each recorded fact as its own outcome', () => {
+    expect(refreshOutcome({ boundary: 'b', offered_at: 'T1' })).toBe('owed');
+    expect(refreshOutcome({ boundary: 'b', offered_at: 'T1', acknowledged_at: 'T2' })).toBe('done');
+    expect(refreshOutcome({ boundary: 'b', offered_at: 'T1', skipped_at: 'T2', skip_reason: 'r' })).toBe('skipped');
   });
 
-  it('writes at most ONCE per boundary', () => {
-    // The acknowledgment costs a state write. Once per refresh is acceptable;
-    // once per `porch next` would put a commit on every task emission.
-    const state = stateWith([{ boundary: 'enter:review', at: 'T1' }]);
-
-    expect(acknowledgeRefreshes(state, 'T2')).toBe(true);
-    expect(acknowledgeRefreshes(state, 'T3')).toBe(false);
-    expect(acknowledgeRefreshes(state, 'T4')).toBe(false);
-    // And the original timestamp survives — it records when the builder
-    // returned, not when someone last looked.
-    expect(state.context_refreshes?.[0].acknowledged_at).toBe('T2');
+  it('reads a record carrying `at` as legacy, acknowledged or not', () => {
+    // Before #1758 `acknowledged_at` meant only "a builder asked for work".
+    expect(refreshOutcome({ boundary: 'b', at: 'T1' })).toBe('legacy');
+    expect(refreshOutcome({ boundary: 'b', at: 'T1', acknowledged_at: 'T2' })).toBe('legacy');
   });
 
-  it('acknowledges every outstanding boundary, not just the newest', () => {
+  it('owedRefresh finds the offered boundary, never a legacy or settled one', () => {
     const state = stateWith([
       { boundary: 'enter:plan', at: 'T1' },
-      { boundary: 'enter:implement', at: 'T2' },
+      { boundary: 'enter:implement', offered_at: 'T2', acknowledged_at: 'T3' },
+      { boundary: 'plan-phase:phase_2', offered_at: 'T4', skipped_at: 'T5', skip_reason: 'r' },
+      { boundary: 'plan-phase:phase_3', offered_at: 'T6' },
     ]);
-
-    expect(acknowledgeRefreshes(state, 'T3')).toBe(true);
-    expect(state.context_refreshes?.every(r => r.acknowledged_at === 'T3')).toBe(true);
-  });
-
-  it('leaves already-acknowledged records alone', () => {
-    const state = stateWith([
-      { boundary: 'enter:plan', at: 'T1', acknowledged_at: 'T2' },
-      { boundary: 'enter:implement', at: 'T3' },
-    ]);
-
-    expect(acknowledgeRefreshes(state, 'T4')).toBe(true);
-    expect(state.context_refreshes?.[0].acknowledged_at).toBe('T2');
-    expect(state.context_refreshes?.[1].acknowledged_at).toBe('T4');
-  });
-
-  it('is a no-op with no refreshes at all', () => {
-    const none = stateWith(undefined);
-    expect(acknowledgeRefreshes(none, 'T1')).toBe(false);
-    const empty = stateWith([]);
-    expect(acknowledgeRefreshes(empty, 'T1')).toBe(false);
+    expect(owedRefresh(state)?.boundary).toBe('plan-phase:phase_3');
+    expect(owedRefresh(stateWith(undefined))).toBeUndefined();
   });
 });
 
-describe('unacknowledgedRefreshes', () => {
-  it('reports a boundary nobody returned from', () => {
+describe('owedRefreshes', () => {
+  it('reports a boundary offered and neither done nor skipped', () => {
     const state = stateWith([
-      { boundary: 'enter:plan', at: 'T1', acknowledged_at: 'T2' },
-      { boundary: 'enter:review', at: 'T3' },
+      { boundary: 'enter:plan', offered_at: 'T1', acknowledged_at: 'T2' },
+      { boundary: 'enter:review', offered_at: 'T3' },
     ]);
 
-    const stalled = unacknowledgedRefreshes(state);
-    expect(stalled).toHaveLength(1);
-    expect(stalled[0].boundary).toBe('enter:review');
-    expect(stalled[0].at).toBe('T3');
+    const owed = owedRefreshes(state);
+    expect(owed).toHaveLength(1);
+    expect(owed[0].boundary).toBe('enter:review');
+    expect(owed[0].at).toBe('T3');
   });
 
-  it('reports nothing for a healthy project', () => {
+  it('reports nothing for a healthy project, skipped boundaries included', () => {
     // The signal only means something if it is usually silent.
     const state = stateWith([
-      { boundary: 'enter:plan', at: 'T1', acknowledged_at: 'T2' },
-      { boundary: 'enter:implement', at: 'T3', acknowledged_at: 'T4' },
+      { boundary: 'enter:plan', offered_at: 'T1', acknowledged_at: 'T2' },
+      { boundary: 'enter:implement', offered_at: 'T3', skipped_at: 'T4', skip_reason: 'no clear' },
     ]);
-    expect(unacknowledgedRefreshes(state)).toHaveLength(0);
+    expect(owedRefreshes(state)).toHaveLength(0);
+  });
+
+  it('reports nothing for a record from before #1758: its offer consumed it', () => {
+    expect(owedRefreshes(stateWith([{ boundary: 'enter:review', at: 'T1' }]))).toHaveLength(0);
   });
 
   it('reports nothing when no refresh has happened', () => {
-    expect(unacknowledgedRefreshes(stateWith(undefined))).toHaveLength(0);
+    expect(owedRefreshes(stateWith(undefined))).toHaveLength(0);
   });
 
   it('reports the raw fact regardless of age — history, not judgement', () => {
-    const justNow = stateWith([{ boundary: 'enter:review', at: new Date().toISOString() }]);
-    expect(unacknowledgedRefreshes(justNow)).toHaveLength(1);
+    const justNow = stateWith([{ boundary: 'enter:review', offered_at: new Date().toISOString() }]);
+    expect(owedRefreshes(justNow)).toHaveLength(1);
   });
 });
 
@@ -141,27 +123,28 @@ describe('stalledRefreshes — the grace period', () => {
   const now = Date.parse('2026-08-19T12:00:00Z');
 
   it('does NOT warn while a healthy refresh is still in flight', () => {
-    // The defect this fixes: warning on any unacknowledged boundary meant a
-    // stall was reported during EVERY normal refresh. A signal that fires
-    // during normal operation is not a signal.
+    // Warning on any owed boundary would report a stall during EVERY normal
+    // refresh. A signal that fires during normal operation is not a signal.
     const inFlight = stateWith([
-      { boundary: 'enter:review', at: new Date(now - 30_000).toISOString() },
+      { boundary: 'enter:review', offered_at: new Date(now - 30_000).toISOString() },
     ]);
     expect(stalledRefreshes(inFlight, now)).toHaveLength(0);
   });
 
   it('warns once the boundary is older than the grace period', () => {
     const stalled = stateWith([
-      { boundary: 'enter:review', at: new Date(now - REFRESH_STALL_GRACE_MS - 1000).toISOString() },
+      { boundary: 'enter:review', offered_at: new Date(now - REFRESH_STALL_GRACE_MS - 1000).toISOString() },
     ]);
     const result = stalledRefreshes(stalled, now);
     expect(result).toHaveLength(1);
     expect(result[0].ageMs).toBeGreaterThan(REFRESH_STALL_GRACE_MS);
   });
 
-  it('never warns about an acknowledged boundary, however old', () => {
+  it('never warns about a done, skipped or legacy boundary, however old', () => {
     const old = stateWith([
-      { boundary: 'enter:implement', at: '2020-01-01T00:00:00Z', acknowledged_at: '2020-01-01T00:00:30Z' },
+      { boundary: 'enter:implement', offered_at: '2020-01-01T00:00:00Z', acknowledged_at: '2020-01-01T00:00:30Z' },
+      { boundary: 'enter:review', offered_at: '2020-01-01T00:00:00Z', skipped_at: '2020-01-01T00:00:30Z', skip_reason: 'r' },
+      { boundary: 'enter:plan', at: '2020-01-01T00:00:00Z' },
     ]);
     expect(stalledRefreshes(old, now)).toHaveLength(0);
   });
@@ -169,33 +152,17 @@ describe('stalledRefreshes — the grace period', () => {
   it('treats an unparseable timestamp as stalled rather than ignoring it', () => {
     // NaN comparisons are all false, so a naive filter would silently never
     // warn. A record we cannot age is a record we cannot vouch for.
-    const broken = stateWith([{ boundary: 'enter:review', at: 'not-a-date' }]);
+    const broken = stateWith([{ boundary: 'enter:review', offered_at: 'not-a-date' }]);
     expect(stalledRefreshes(broken, now)).toHaveLength(1);
   });
 
   it('is exactly at the boundary inclusive, so the threshold is not off by one', () => {
     const exact = stateWith([
-      { boundary: 'enter:review', at: new Date(now - REFRESH_STALL_GRACE_MS).toISOString() },
+      { boundary: 'enter:review', offered_at: new Date(now - REFRESH_STALL_GRACE_MS).toISOString() },
     ]);
     expect(stalledRefreshes(exact, now)).toHaveLength(1);
   });
 });
-
-describe('the two functions agree', () => {
-  it('acknowledging clears exactly what unacknowledgedRefreshes reported', () => {
-    // Guards against the pair drifting apart — one reading a field the other
-    // does not write would make the warning permanent or never appear.
-    const state = stateWith([
-      { boundary: 'enter:plan', at: 'T1' },
-      { boundary: 'plan-phase:phase_2', at: 'T2' },
-    ]);
-
-    expect(unacknowledgedRefreshes(state)).toHaveLength(2);
-    acknowledgeRefreshes(state, 'T3');
-    expect(unacknowledgedRefreshes(state)).toHaveLength(0);
-  });
-});
-
 
 // ---------------------------------------------------------------------------
 // status() itself — the wiring, not just the helpers
@@ -284,35 +251,67 @@ describe('status() output', () => {
 
   it('shows NO stall warning for a healthy project', async () => {
     writeProject([
-      { boundary: 'enter:plan', at: '2026-08-19T10:00:00Z', acknowledged_at: '2026-08-19T10:00:20Z' },
+      { boundary: 'enter:plan', offered_at: '2026-08-19T10:00:00Z', acknowledged_at: '2026-08-19T10:00:20Z' },
     ]);
 
     await status(root, '9470');
 
-    expect(out()).not.toMatch(/never acknowledged/);
+    expect(out()).not.toMatch(/still owed/);
     expect(out()).not.toMatch(/⚠/);
   });
 
-  it('shows a refresh in flight as in-flight, not as a fault', async () => {
-    writeProject([{ boundary: 'enter:review', at: new Date().toISOString() }]);
+  it('shows an owed refresh in flight as owed, not as a fault', async () => {
+    writeProject([{ boundary: 'enter:review', offered_at: new Date().toISOString() }]);
 
     await status(root, '9470');
 
-    expect(out()).toMatch(/in flight/i);
-    expect(out()).not.toMatch(/never acknowledged/);
+    expect(out()).toMatch(/owed: porch next serves it until done or skipped/);
+    expect(out()).not.toMatch(/still owed/);
+    expect(out()).not.toMatch(/⚠/);
   });
 
   it('warns AND gives the recovery command once a refresh is stalled', async () => {
     const old = new Date(Date.now() - REFRESH_STALL_GRACE_MS - 60_000).toISOString();
-    writeProject([{ boundary: 'enter:review', at: old }]);
+    writeProject([{ boundary: 'enter:review', offered_at: old }]);
 
     await status(root, '9470');
 
-    expect(out()).toMatch(/never acknowledged/);
+    expect(out()).toMatch(/offered and still owed/);
     // The recovery line matters as much as the warning: whoever reads this is
     // not necessarily whoever built the feature.
     expect(out()).toMatch(/afx send/);
     expect(out()).toMatch(/\.builder-reorient\.md/);
+  });
+
+  it('tells done, skipped, owed and pre-#1758 records apart (#1758)', async () => {
+    writeProject([
+      { boundary: 'enter:plan', at: '2026-08-19T09:00:00Z', acknowledged_at: '2026-08-19T09:00:10Z' },
+      { boundary: 'enter:implement', offered_at: '2026-08-19T10:00:00Z', acknowledged_at: '2026-08-19T10:05:00Z' },
+      {
+        boundary: 'plan-phase:phase_2_b',
+        offered_at: '2026-08-19T11:00:00Z',
+        skipped_at: '2026-08-19T11:01:00Z',
+        skip_reason: 'harness codex has no in-session clear',
+      },
+      { boundary: 'plan-phase:phase_3_c', offered_at: new Date().toISOString() },
+    ]);
+
+    await status(root, '9470');
+
+    const line = (boundary: string) => logged.find(l => l.includes(boundary)) ?? '';
+    // Done: a tick, the offer and the done time.
+    expect(line('enter:implement')).toMatch(/✓/);
+    expect(line('enter:implement')).toMatch(/done 2026-08-19T10:05:00Z/);
+    // Skipped: never a tick, and the reason is shown.
+    expect(line('plan-phase:phase_2_b')).toMatch(/⊘/);
+    expect(line('plan-phase:phase_2_b')).not.toMatch(/✓/);
+    expect(line('plan-phase:phase_2_b')).toMatch(/harness codex has no in-session clear/);
+    // Owed: never a tick.
+    expect(line('plan-phase:phase_3_c')).not.toMatch(/✓/);
+    expect(line('plan-phase:phase_3_c')).toMatch(/owed/);
+    // Before #1758, acknowledged or not: offered, outcome not recorded; no tick.
+    expect(line('enter:plan')).not.toMatch(/✓/);
+    expect(line('enter:plan')).toMatch(/outcome not recorded/);
   });
 
   it('says nothing at all when no refresh has happened', async () => {
@@ -353,7 +352,7 @@ describe('status() output', () => {
 
   it('--json carries the new fields without dropping the old ones', async () => {
     const old = new Date(Date.now() - REFRESH_STALL_GRACE_MS - 60_000).toISOString();
-    writeProject([{ boundary: 'enter:review', at: old }]);
+    writeProject([{ boundary: 'enter:review', offered_at: old }]);
 
     await status(root, '9470', undefined, { json: true });
 

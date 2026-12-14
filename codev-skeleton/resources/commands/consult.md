@@ -630,7 +630,7 @@ Every run prints two lines before the review starts:
 
 ```
 [CLAUDE] binary: /Users/you/.local/bin/claude, 2.1.326 (from PATH)
-[CLAUDE] auth: claude.ai (max) — stored claude login; ignoring ANTHROPIC_API_KEY (from .env) — set consult.claudeAuth to "api-key" to bill the API instead
+[CLAUDE] auth: claude.ai (Ultra) — stored claude login; ignoring ANTHROPIC_API_KEY (from .env) — set consult.claudeAuth to "api-key" to bill the API instead
 ```
 
 The auth line names the auth method `claude auth status` reports, the credential in use and

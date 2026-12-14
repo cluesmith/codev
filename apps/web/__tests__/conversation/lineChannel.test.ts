@@ -557,3 +557,88 @@ describe('keys (plan phase 6: Stop, Press Enter, Clear it)', () => {
     await expect(stop).resolves.toEqual({ status: 'unknown' });
   });
 });
+
+describe('drafts (Issue #2260)', () => {
+  /** Tower answers the hello: this one takes lines, and drafts. */
+  function readyForDrafts(): void {
+    connection.answer('input-ready', { drafts: true });
+    connection.answer('pong');
+  }
+  const drafts = (): Array<Record<string, unknown>> => connection.sent.filter(frame => frame.type === 'draft').map(frame => frame.payload);
+
+  beforeEach(() => {
+    connection = new FakeConnection('open');
+    channel = new LineChannel(connection.link);
+  });
+
+  it('a Tower whose input-ready says drafts: one draft frame, ids from 1, resolved by its draft-result', async () => {
+    readyForDrafts();
+    expect(channel.movesDrafts).toBe(true);
+    const answer = channel.draft({ op: 'take', text: '', put: 'earlier' });
+    expect(drafts()).toEqual([{ id: 1, op: 'take', text: '', put: 'earlier' }]);
+    connection.answer('draft-result', { id: 1, status: 'taken', text: 'half a thought' });
+    expect(await answer).toEqual({ status: 'taken', text: 'half a thought' });
+    const next = channel.draft({ op: 'put', text: 'mine' });
+    expect(drafts().at(-1)).toEqual({ id: 2, op: 'put', text: 'mine' });
+    connection.answer('draft-result', { id: 2, status: 'put' });
+    expect(await next).toEqual({ status: 'put' });
+    // A take's token, and a claim by it, go as given.
+    const claimed = channel.draft({ op: 'claim', text: '', token: 'ab12' });
+    expect(drafts().at(-1)).toEqual({ id: 3, op: 'claim', text: '', token: 'ab12' });
+    connection.answer('draft-result', { id: 3, status: 'taken', text: 'lost in a dead second' });
+    expect(await claimed).toEqual({ status: 'taken', text: 'lost in a dead second' });
+  });
+
+  it('a Tower whose input-ready says nothing of drafts (an older one): not sent, unsupported; lines still go', async () => {
+    connection.ready();
+    expect(channel.snapshot().readiness).toBe('ready');
+    expect(channel.movesDrafts).toBe(false);
+    expect(await channel.draft({ op: 'put', text: 'mine' })).toEqual({ status: 'not-sent', reason: 'unsupported' });
+    expect(drafts()).toEqual([]);
+  });
+
+  it('not connected: not sent, saying so; nothing sent', async () => {
+    expect(await channel.draft({ op: 'take', text: '' })).toEqual({ status: 'not-sent', reason: 'checking' });
+    expect(drafts()).toEqual([]);
+  });
+
+  it('one at a time: a second while one is in flight is not sent (busy)', async () => {
+    readyForDrafts();
+    void channel.draft({ op: 'take', text: '' });
+    expect(await channel.draft({ op: 'put', text: 'mine' })).toEqual({ status: 'not-sent', reason: 'busy' });
+    expect(drafts()).toHaveLength(1);
+  });
+
+  it('an answer for another id, or with a status not known, is not this draft\'s', async () => {
+    readyForDrafts();
+    let settled = false;
+    const answer = channel.draft({ op: 'take', text: '' }).then(a => {
+      settled = true;
+      return a;
+    });
+    connection.answer('draft-result', { id: 9, status: 'taken' });
+    connection.answer('draft-result', { id: 1, status: 'moved' });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    connection.answer('draft-result', { id: 1, status: 'empty' });
+    expect(await answer).toEqual({ status: 'empty' });
+  });
+
+  it('the connection lost before the answer: unknown; and the next connection must say drafts again', async () => {
+    readyForDrafts();
+    const answer = channel.draft({ op: 'put', text: 'mine' });
+    connection.is('waiting');
+    expect(await answer).toEqual({ status: 'unknown' });
+    connection.is('open');
+    connection.ready();
+    expect(channel.movesDrafts).toBe(false);
+  });
+
+  it('no answer in time: unknown, and the connection is taken as gone', async () => {
+    readyForDrafts();
+    const answer = channel.draft({ op: 'take', text: '' });
+    vi.advanceTimersByTime(LINE_ANSWER_WAIT_MS);
+    expect(await answer).toEqual({ status: 'unknown' });
+    expect(channel.snapshot().readiness).toBe('not-connected');
+  });
+});
