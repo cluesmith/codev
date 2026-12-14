@@ -1,7 +1,7 @@
 id: bugfix-2300
 title: afx-send-interrupt-can-write-i
 protocol: bugfix
-phase: investigate
+phase: fix
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-14T18:45:31.461Z'
-updated_at: '2026-12-14T18:45:31.578Z'
+updated_at: '2026-12-14T18:51:17.781Z'
