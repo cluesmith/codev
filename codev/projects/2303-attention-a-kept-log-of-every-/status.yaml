@@ -11,28 +11,28 @@ plan_phases:
     status: complete
   - id: history_command
     title: afx attention history, and show for a closed item
-    status: in_progress
+    status: complete
   - id: removal_keeps
     title: Removing a workspace keeps its log
-    status: pending
+    status: in_progress
   - id: move_carries
     title: Export and import carry the log
     status: pending
   - id: docs_proof
     title: The documents, and the whole path shown running
     status: pending
-current_plan_phase: history_command
+current_plan_phase: removal_keeps
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T14:37:09.577Z'
-updated_at: '2026-12-14T19:37:28.487Z'
+updated_at: '2026-12-14T19:37:35.438Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-14T15:12:02.273Z'
@@ -43,3 +43,5 @@ context_refreshes:
   - boundary: plan-phase:history_command
     offered_at: '2026-12-14T17:43:31.799Z'
     acknowledged_at: '2026-12-14T17:44:33.996Z'
+  - boundary: plan-phase:removal_keeps
+    offered_at: '2026-12-14T19:37:35.222Z'
