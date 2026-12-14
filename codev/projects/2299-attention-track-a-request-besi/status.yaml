@@ -1,17 +1,38 @@
 id: '2299'
 title: attention-track-a-request-besi
 protocol: aspir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: track_storage
+    title: 'Storage: the tracked table and what is set aside'
+    status: in_progress
+  - id: tower_route_messages
+    title: 'Tower: the Track route, the tracked list on every read, and the Machine Manager''s lines'
+    status: pending
+  - id: cli_role_docs
+    title: Command line, the Machine Manager's role, and the docs
+    status: pending
+  - id: workspace_views
+    title: 'Attention view: Track, the Tracking group and the dashboard host'
+    status: pending
+  - id: landing_page
+    title: 'Landing page: the Tracking group across workspaces'
+    status: pending
+  - id: browser_acceptance
+    title: Browser acceptance on a scratch Tower, with screenshots
+    status: pending
+current_plan_phase: track_storage
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T14:02:22.421Z'
-updated_at: '2026-12-14T14:19:36.783Z'
+updated_at: '2026-12-14T14:24:49.395Z'
+context_refreshes:
+  - boundary: enter:implement
+    offered_at: '2026-12-14T14:24:49.086Z'
