@@ -41,3 +41,19 @@
   so, judgment still applies, and it stops at Done.
 - **Spec approved by the owner, 14 December**, as it stands and with Tower's own notification when the
   Machine Manager is not listening. That word covers the spec gate only.
+
+## Plan
+
+- **Seven phases.** Noticing, telling, `afx notify`, showing, opening, the role with the documents and the
+  whole path, then Stuck items and tracked requests. Only the last one waits on #2294 and #2299, so the rest
+  can be finished first.
+- **The comparison uses Tower's in-memory list of running workspaces**, not the one the page's reads use: that
+  one can reconnect a session, which a timer must not do with no page open.
+- **Checked before relying on it:** Playwright's headless shell reports notification permission as denied even
+  when a test grants it. Full Chromium shows a real one and sends its `show` event, so the new browser suite
+  has its own configuration.
+- **Trial Towers in existing suites turn the messages off**, since those suites count what their stand-in
+  Machine Manager receives. The new suites turn them on.
+- **Small additions to the spec's tables**, each with its reason in the plan: an item's title beside what was
+  last compared (a closed item is gone when its line is written), and an end for Tower's own "not listening"
+  notification, so it is not shown after it has stopped being true.
