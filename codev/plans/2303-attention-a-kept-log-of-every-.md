@@ -206,6 +206,7 @@ Create:
 - `packages/types/src/attention-history.ts`: the entry, the route's answer and its refusal codes, the export file.
 - `AF/servers/attention-history.ts`: the query's check, which workspace a name means, the entries, the route.
 - `AF/commands/attention-history.ts`: the two commands' output.
+- `AF/utils/instant.ts`: a day or a time with its zone, read strictly.
 - `T/spec-2303-history.test.ts`, `T/spec-2303-history-command.test.ts`,
   `packages/sdk/src/__tests__/attention-history.test.ts`.
 
@@ -213,9 +214,10 @@ Modify:
 
 - `packages/types/src/index.ts`; `packages/sdk/src/tower-client.ts`: `getAttentionHistory(query)`, with a longer
   timeout than other reads, since an export may be large.
-- `AF/db/attention-log.ts`: the reads.
+- `AF/db/attention-log.ts`: the reads; `AF/db/attention-thread.ts`: every request's times, in one read.
 - `AF/servers/tower-routes.ts`: `GET /api/machine/attention-history`.
-- `AF/commands/attention.ts`: `show` asks the log when the thread route says the item is closed or unknown.
+- `AF/commands/attention.ts`: `show` asks the log when the thread route says the item is closed or unknown, and
+  alone with `--workspace`.
 - `AF/cli.ts`: the command and its options.
 
 #### Deliverables
@@ -371,6 +373,36 @@ An agent or a person can find the command, and the acceptance path is shown on a
 #### Test Plan
 
 As above. The parity tests of the skeleton's copies and the skill hashes pass.
+
+## Where each success criterion is checked
+
+`e2e` is `T/spec-2303-log.e2e.test.ts`, on a scratch Tower through the built `afx`. No test reads the live Tower,
+the home folder or a real decisions file: `TestTower` gives each its own port, folder, socket folder and HOME,
+and the others use temporary databases and folders.
+
+| Criterion | Test |
+|---|---|
+| Filed, read, ruled on the tab, reduced to one line, listed and printed; the same when nothing read it first | `e2e`; `spec-2303-capture` |
+| A ruling typed in the file; closed with only a closing line | `spec-2303-attention-log`, `spec-2303-capture`, `spec-2303-history` |
+| An ended request, also one ended before the upgrade | `spec-2303-history`; `e2e` (started on a v32 database) |
+| The same after a restart, and after an upgrade with the other tables unchanged | `e2e`; `spec-2303-migration` |
+| `--json` equals the database, row by row | `spec-2303-history`; `e2e` |
+| Edited twice; an id used again | `spec-2303-attention-log`, `spec-2303-history-command` |
+| Half-written; deleted and restored | `spec-2303-recorder`, `spec-2303-capture` |
+| No query for an unchanged list, no timer, no read of a file | `spec-2303-capture` (statements and reads counted) |
+| Two reads through the shared cache record; one does not | `spec-2303-capture`, `spec-2303-recorder` |
+| Unwritable tables; no word in Tower's log | `spec-2303-capture`; `e2e` (Tower's log searched for planted words) |
+| `history` over running, stopped and removed workspaces, and its options | `spec-2303-history`, `spec-2303-history-command`; `e2e` |
+| Escape sequences | `spec-2303-history-command` |
+| The tunnel | `spec-2303-history` |
+| Removal keeps the log; a new workspace at the path has none | `spec-2303-removal`; `e2e` |
+| Export and import, whole and malformed; `--no-attention-history` | `spec-2303-move` |
+| No page file changes; the routes' answers byte for byte | `git diff --stat` in the review; `spec-2303-capture` |
+| 5,000 entries | Measured in Phase 6, in the review |
+| The dashboard's browser suite | `dashboard-e2e.yml` on the branch, before the gate |
+
+Nothing new is installed or packaged: the types, the SDK and the CLI are built by the existing `pnpm build`, in
+that order, and CI runs the unit suites of all three.
 
 ## Risks and Mitigation
 
