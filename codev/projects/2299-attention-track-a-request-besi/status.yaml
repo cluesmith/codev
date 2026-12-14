@@ -14,25 +14,25 @@ plan_phases:
     status: complete
   - id: workspace_views
     title: 'Attention view: Track, the Tracking group and the dashboard host'
-    status: in_progress
+    status: complete
   - id: landing_page
     title: 'Landing page: the Tracking group across workspaces'
-    status: pending
+    status: in_progress
   - id: browser_acceptance
     title: Browser acceptance on a scratch Tower, with screenshots
     status: pending
-current_plan_phase: workspace_views
+current_plan_phase: landing_page
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T14:02:22.421Z'
-updated_at: '2026-12-14T20:16:34.408Z'
+updated_at: '2026-12-14T20:16:42.117Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-14T14:24:49.086Z'
@@ -46,3 +46,5 @@ context_refreshes:
   - boundary: plan-phase:workspace_views
     offered_at: '2026-12-14T19:44:28.367Z'
     acknowledged_at: '2026-12-14T19:53:48.392Z'
+  - boundary: plan-phase:landing_page
+    offered_at: '2026-12-14T20:16:41.994Z'
