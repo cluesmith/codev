@@ -19,27 +19,21 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
 
-// Sentinel that only appears in the stubbed `gh pr diff` output — if it shows up
-// in the diff file the model reads, the dispatch wrongly used the host base.
-const GH_PR_DIFF_SENTINEL = 'GH_PR_DIFF_SENTINEL_must_not_be_used';
+// The host cannot give its diff: too large to read there is what --base is for. A failed forge
+// read stops a review (#2304), so the dispatch must not ask for it.
+const HOST_DIFF_ERROR = 'the diff exceeded the maximum number of lines';
 
 vi.mock('../lib/forge.js', () => ({
-  executeForgeCommandSync: vi.fn((concept: string, env: Record<string, string>) => {
+  executeForgeCommandDetailed: vi.fn(async (concept: string, env: Record<string, string>) => {
     if (concept === 'pr-search') {
       // findPRForIssue → PR #42, head `feature`, base `main` (the host base).
-      return [{ number: 42, headRefName: 'feature', baseRefName: 'main' }];
+      return { data: [{ number: 42, headRefName: 'feature', baseRefName: 'main' }], error: null };
     }
     if (concept === 'pr-view') {
-      if (env?.CODEV_INCLUDE_COMMENTS) return '(No comments)';
-      return JSON.stringify({ title: 'Test PR', state: 'OPEN' });
+      if (env?.CODEV_INCLUDE_COMMENTS) return { data: '(No comments)', error: null };
+      return { data: { title: 'Test PR', state: 'OPEN' }, error: null };
     }
-    if (concept === 'pr-diff') {
-      // Name-only: the ballooned host-base file set (includes ci-over-main files).
-      if (env?.CODEV_DIFF_NAME_ONLY) return ['ci-big.txt', 'feature.txt', 'shared.txt'].join('\n');
-      // Full `gh pr diff`: the host-base diff the fix must NOT use when --base is set.
-      return `diff --git a/ci-big.txt b/ci-big.txt\n+${GH_PR_DIFF_SENTINEL}\n`;
-    }
-    return '';
+    return { data: null, error: { message: HOST_DIFF_ERROR, stderr: HOST_DIFF_ERROR, exitCode: 1, timedOut: false } };
   }),
 }));
 
@@ -92,8 +86,8 @@ describe('#1113 integration dispatch consumes the local three-dot diff (not gh p
     vi.clearAllMocks();
   });
 
-  it('--base ci anchors the diff on the integration branch end-to-end', () => {
-    const query = resolveArchitectQuery(workDir, 'integration', {
+  it('--base ci anchors the diff on the integration branch end-to-end', async () => {
+    const query = await resolveArchitectQuery(workDir, 'integration', {
       model: 'codex',
       type: 'integration',
       issue: '42',
@@ -101,19 +95,23 @@ describe('#1113 integration dispatch consumes the local three-dot diff (not gh p
     });
 
     // Changed-files list is the local three-dot set (feature.txt only), NOT the
-    // ballooned host-base name-only list (which also had ci-big.txt + shared.txt).
+    // host-base set (which also has ci-big.txt).
     expect(query).toContain('## Changed Files (1)');
     expect(query).toContain('- feature.txt');
     expect(query).not.toContain('- ci-big.txt');
     expect(query).not.toContain('- shared.txt');
 
     // The diff written to disk (what the reviewer reads) is the real local
-    // three-dot diff, NOT the stubbed `gh pr diff` host-base output.
+    // three-dot diff.
     const m = query.match(/\*\*Diff file\*\*: `([^`]+)`/);
     expect(m).toBeTruthy();
     const diffOnDisk = fs.readFileSync(m![1], 'utf-8');
     expect(diffOnDisk).toContain('the actual PR change');
-    expect(diffOnDisk).not.toContain(GH_PR_DIFF_SENTINEL);
     expect(diffOnDisk).not.toContain('ci line 0'); // ci-over-main delta excluded
+  });
+
+  it('with no base set, the review needs the host\'s diff and stops when it cannot be read (#2304)', async () => {
+    await expect(resolveArchitectQuery(workDir, 'integration', { model: 'codex', type: 'integration', issue: '42' }))
+      .rejects.toThrow(`The pr-diff forge command failed: ${HOST_DIFF_ERROR}`);
   });
 });

@@ -33,7 +33,7 @@ function makeFakeAgyProc(opts: { stdout?: string; stderr?: string; code?: number
 
 // Mock forge module (imported by consult/index.ts)
 vi.mock('../lib/forge.js', () => ({
-  executeForgeCommandSync: vi.fn(() => null),
+  executeForgeCommandDetailed: vi.fn(async () => ({ data: null, error: null })),
 }));
 
 // Mock child_process
@@ -228,7 +228,8 @@ describe('consult command', () => {
       expect(args[0]).toBe('chat');
       expect(args[1]).toBe('-q');
       expect(args[2]).toContain('Read the full consultation prompt from this file');
-      expect(args[2]).toContain('codev-consult-prompt-');
+      // In this process's own directory: a name in the shared one collides between reviews (#2304).
+      expect(args[2]).toMatch(/codev-consult-\w+[\\/]codev-consult-prompt-/);
       expect(args[2]).not.toContain(largePrompt.slice(0, 1024));
     });
 

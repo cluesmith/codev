@@ -12,7 +12,7 @@ import * as os from 'node:os';
 import { deepMerge, loadConfig, resolveProjectConfigPath, resolveLocalConfigPath } from '../lib/config.js';
 import { getActivityHooks } from '../agent-farm/utils/config.js';
 import { getDefaultCommand, getForgeCommand, loadForgeConfig, resolveOverviewPlan, validateForgeConfig } from '../lib/forge.js';
-import { setFrameworkCacheDir } from '../lib/skeleton.js';
+import { getCacheDir } from '../lib/skeleton.js';
 import { forceHostPlatform } from './helpers/host-platform.js';
 
 // Helpers
@@ -54,6 +54,12 @@ function writeProjectConfig(workspaceRoot: string, config: Record<string, unknow
 function writeGlobalConfig(config: Record<string, unknown>) {
   fs.mkdirSync(globalCodevDir, { recursive: true });
   fs.writeFileSync(path.join(globalCodevDir, 'config.json'), JSON.stringify(config, null, 2));
+}
+
+/** The `config.json` of a synced framework, which a workspace gets by naming `source`. */
+function writeFrameworkCacheConfig(source: string, config: Record<string, unknown>) {
+  fs.mkdirSync(getCacheDir(source), { recursive: true });
+  fs.writeFileSync(path.join(getCacheDir(source), 'config.json'), JSON.stringify(config, null, 2));
 }
 
 function writeLocalConfig(workspaceRoot: string, config: Record<string, unknown>) {
@@ -314,10 +320,6 @@ describe('loadConfig', () => {
 // =============================================================================
 
 describe('loadConfig forge section layering', () => {
-  afterEach(() => {
-    setFrameworkCacheDir(null);
-  });
-
   it('a project "overview-bundle": null survives a global forge object, and the overview runs four calls', () => {
     writeGlobalConfig({ forge: { 'pr-list': 'global-pr-list' } });
     writeProjectConfig(tmpDir, { forge: { 'overview-bundle': null } });
@@ -329,11 +331,8 @@ describe('loadConfig forge section layering', () => {
   });
 
   it('a project null survives a framework-cache forge object', () => {
-    const cacheDir = path.join(tmpDir, 'framework-cache');
-    fs.mkdirSync(cacheDir, { recursive: true });
-    fs.writeFileSync(path.join(cacheDir, 'config.json'), JSON.stringify({ forge: { 'issue-list': 'cache-issue-list' } }));
-    setFrameworkCacheDir(cacheDir);
-    writeProjectConfig(tmpDir, { forge: { 'recently-merged': null } });
+    writeFrameworkCacheConfig('acme/framework', { forge: { 'issue-list': 'cache-issue-list' } });
+    writeProjectConfig(tmpDir, { framework: { source: 'acme/framework' }, forge: { 'recently-merged': null } });
     const forge = loadConfig(tmpDir).forge!;
     expect(forge['recently-merged']).toBeNull();
     expect(forge['issue-list']).toBe('cache-issue-list');
@@ -364,12 +363,9 @@ describe('loadConfig forge section layering', () => {
   });
 
   it('keeps a key present in only one layer, across all four file layers', () => {
-    const cacheDir = path.join(tmpDir, 'framework-cache');
-    fs.mkdirSync(cacheDir, { recursive: true });
-    fs.writeFileSync(path.join(cacheDir, 'config.json'), JSON.stringify({ forge: { 'issue-view': 'cache-view' } }));
-    setFrameworkCacheDir(cacheDir);
+    writeFrameworkCacheConfig('acme/framework', { forge: { 'issue-view': 'cache-view' } });
     writeGlobalConfig({ forge: { provider: 'gitlab', 'team-activity': null } });
-    writeProjectConfig(tmpDir, { forge: { 'pr-list': 'project-pr-list' } });
+    writeProjectConfig(tmpDir, { framework: { source: 'acme/framework' }, forge: { 'pr-list': 'project-pr-list' } });
     writeLocalConfig(tmpDir, { forge: { 'on-it-timestamps': null } });
     expect(loadConfig(tmpDir).forge).toEqual({
       'issue-view': 'cache-view',

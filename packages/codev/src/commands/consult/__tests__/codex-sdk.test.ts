@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { existsSync, mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -250,6 +250,23 @@ describe('runCodexConsultation() with mocked SDK', () => {
     await expect(
       runCodexConsultation('test query', 'You are a reviewer', tmpDir),
     ).rejects.toThrow('Unrecoverable stream failure');
+  });
+
+  it('leaves alone the role file of a review another process started in the same millisecond (#2304)', async () => {
+    setupMockCodex([
+      { type: 'turn.completed', usage: { input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 } },
+    ]);
+    const now = Date.now();
+    const others = join(tmpdir(), `codev-role-${now}.md`);
+    writeFileSync(others, 'the other review\'s role');
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await runCodexConsultation('test query', 'You are a reviewer', tmpDir);
+      expect(readFileSync(others, 'utf-8')).toBe('the other review\'s role');
+    } finally {
+      vi.mocked(Date.now).mockRestore();
+      rmSync(others, { force: true });
+    }
   });
 
   it('passes correct config to Codex constructor and startThread', async () => {
