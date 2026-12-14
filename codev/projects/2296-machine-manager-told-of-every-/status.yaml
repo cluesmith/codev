@@ -14,10 +14,10 @@ plan_phases:
     status: complete
   - id: notify_command
     title: afx notify, and Tower's own notification when nobody is listening
-    status: in_progress
+    status: complete
   - id: page_shows
     title: The Tower page shows each notification once in each browser
-    status: pending
+    status: in_progress
   - id: press_opens
     title: Pressing a notification opens its item, and what waited shows in the page
     status: pending
@@ -27,7 +27,7 @@ plan_phases:
   - id: stuck_tracked
     title: Stuck items and tracked requests
     status: pending
-current_plan_phase: notify_command
+current_plan_phase: page_shows
 gates:
   spec-approval:
     status: approved
@@ -44,11 +44,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T13:58:49.739Z'
-updated_at: '2026-12-14T20:58:15.199Z'
+updated_at: '2026-12-14T20:58:25.821Z'
 context_refreshes:
   - boundary: enter:plan
     offered_at: '2026-12-14T14:27:39.850Z'
@@ -65,3 +65,5 @@ context_refreshes:
   - boundary: plan-phase:notify_command
     offered_at: '2026-12-14T19:22:48.845Z'
     acknowledged_at: '2026-12-14T19:24:16.529Z'
+  - boundary: plan-phase:page_shows
+    offered_at: '2026-12-14T20:58:25.557Z'
