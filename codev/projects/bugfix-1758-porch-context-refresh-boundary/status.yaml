@@ -1,0 +1,14 @@
+id: bugfix-1758
+title: porch-context-refresh-boundary
+protocol: bugfix
+phase: investigate
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-14T02:00:57.094Z'
+updated_at: '2026-12-14T02:00:57.361Z'
