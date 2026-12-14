@@ -92,3 +92,9 @@
   line shows the command and not its Description, so a test must look for the call by its command.
 - Local unit runs of `apps/web` on Node 26 need `NODE_OPTIONS=--no-experimental-webstorage` (known; CI is on
   an older Node).
+- Phase 3's checks passed on the first run (build 66 s, tests 1,166 s).
+- A fault in phase 4's draft, found by reading its diff and not by any of its tests: a new session on the same
+  stream (an agent's `/clear`) turned the button off, because the page forgot what `hello` had said and a new
+  session brings no `hello`. Fixed, with a test that fails on the old draft. Builders clear their context at
+  every phase, so it would have been met daily.
+- Phase 5's two suites type-check; they have not been run.
