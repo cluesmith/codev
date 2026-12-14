@@ -60,3 +60,7 @@ before the fourth. Codex approved; Claude found real holes, all fixed in the pla
 
 **Phase 1, the setting and the strict reading.** `readAccountDialog` sits on the recogniser's own
 `dialogAtBottom`; the only change there is that it also hands back the footer and what is under it.
+Porch's first check of the phase failed on two tests of `bugfix-1871-cloud-identity` only: they waited for
+the system's report of a file change, which was slow. Not this change's. On the architect's word the fix of
+builder-aspir-2294 is cherry-picked here (test file only, c7b6a8d12 on its branch), and main is merged
+(PRs #2306, #2312).
