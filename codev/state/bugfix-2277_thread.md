@@ -73,9 +73,15 @@ start `node`, over and over (what other builders' suites do to a machine).
 2. The Refresh suite, 15 runs of each case, 18 busy loops and 5 script loops: stopped in its first
    minute on the architect's word, no case finished. No evidence either way.
 
-**Still owed**, held until the architect's word because another run needs the machine quiet: the Refresh
-case under the load that broke it, the listed unit files under load, a full unit suite run under load,
-and the full unit suite without load on the final commits.
+3. The Refresh suite again, 15 runs of each case, 18 busy loops and 5 script loops: 45 of 45 passed. The
+   case that failed in two of five before the fix passed 15 of 15.
+4. The listed unit files with the two later sightings and the exit tests (14 files), 8 busy loops and 3
+   script loops: 625 passed, 1 skipped. The longest single test took 4.9 s, where the same load before
+   the fix had 7.3 s; the record reader 1.6 s against the 5 s it ran out at; the stub `claude` tests
+   0.4 s against 2.5 s; the forge concepts 0.3 s against 3.8 s.
+5. The machine-shells e2e, three runs, the same load: 9 of 9 each time.
+
+In runs 3 to 5 other work had the machine busier than in the runs before the fix.
 
 ### Not the full temp folder (#2293)
 
