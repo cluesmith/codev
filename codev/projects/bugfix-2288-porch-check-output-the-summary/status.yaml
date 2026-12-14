@@ -1,0 +1,14 @@
+id: bugfix-2288
+title: porch-check-output-the-summary
+protocol: bugfix
+phase: investigate
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-14T13:18:57.339Z'
+updated_at: '2026-12-14T13:18:57.523Z'
