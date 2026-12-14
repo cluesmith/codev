@@ -1,0 +1,30 @@
+Scratch Tower on port 4974 (fixed: this checkout's build).
+1. Launch record A written and reported.
+2. The agent goes on in derived record B (derived-from A, via compact); a turn in B is reported.
+  PASS the architect's row names B before the restart
+3. Tower restarts; nothing is reported after it.
+  PASS the architect's row still names B after the restart
+4. The view, phone 390×844.
+  PASS the view follows B (its newest entry is B's)
+  state line: "State not known yet"
+  PASS the line taken reads "Sent" (it reads "Sent")
+  PASS no Press Enter on the line taken
+  screenshot ../../codev/reviews/bugfix-2274/fixed-phone-taken.png
+5. A line no record shows, phone 390×844.
+  it reads "The view cannot tell whether Claude Code took this line"
+  PASS never "not taken" when the state is not known
+  PASS no Press Enter when the view cannot tell
+  screenshot ../../codev/reviews/bugfix-2274/fixed-phone-cannot-tell.png
+4. The view, desktop 1280×800.
+  PASS the view follows B (its newest entry is B's)
+  state line: "State not known yet"
+  PASS the line taken reads "Sent" (it reads "Sent")
+  PASS no Press Enter on the line taken
+  screenshot ../../codev/reviews/bugfix-2274/fixed-desktop-taken.png
+5. A line no record shows, desktop 1280×800.
+  it reads "The view cannot tell whether Claude Code took this line"
+  PASS never "not taken" when the state is not known
+  PASS no Press Enter when the view cannot tell
+  screenshot ../../codev/reviews/bugfix-2274/fixed-desktop-cannot-tell.png
+
+All checks passed.

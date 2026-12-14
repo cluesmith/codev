@@ -1,0 +1,137 @@
+# bugfix-2274 thread
+
+## 2026-12-14 03:45 UTC: investigate, cause found (no code yet)
+
+Evidence read, read-only, as the architect allowed: Tower's log around the send, and the shape
+(types, field names, lengths) of the transcript the agent writes. No text of the conversation.
+
+What happened, in order:
+
+- The agent is a long-running architect. Its Claude Code was launched with lifecycle hooks, resuming
+  session A. At a compaction (Dec 13 00:04 UTC) Claude Code went on in a new record, B: B's
+  `derived-from` record names A, via compact and fork. Same process, same terminal.
+- Hooks reported B's id afterwards (the interrupt watch, which arms only on a stored turn, ran on
+  Dec 13 after the fork), so the view followed B for as long as Tower's in-memory agent state held it.
+- Tower restarted at 00:33 UTC Dec 14. Agent state is memory-only, so it was empty, and the
+  architect's row still names A (Tower logs "Resuming architect … session A" on every restart). The
+  stream fell back to A, whose record stopped growing at the compaction.
+- The line was written at 03:34:43.528 (319 bytes, `written`). Claude Code recorded it in B at
+  03:34:43.545 as a user entry with string content of 318 ASCII characters, with no newline. The byte
+  of difference is white space, which the page's match ignores. The page was not following B, so it
+  never saw the entry.
+- The prompt's turn-started report did not take effect: the status line stayed "State not known
+  yet", and any accepted report would have shown Working and moved the stream to B. The log can't
+  say why. Refusals on the lifecycle route and the reporter's own timeouts are not logged.
+- So the page had neither route: no record entry (wrong file) and no turn start (no report). After
+  3 s it said "has not taken this line yet" and offered Press Enter. Tower's box reading then
+  answered, correctly, `not-the-line` twice (03:34:56, 03:34:58), because the box was empty: the
+  line had been taken.
+
+Ruled out: the wrapped rows (the record holds the line whole), the text match (white space only),
+string content (Tower makes it a text block), the 03:36:44 "ended a stream of architect main" warning
+(a different agent; its 97-byte window is a `session { recordFound: false }` frame).
+
+Open with the architect: which fix scope, before building.
+
+## Scope set by the architect (03:46 UTC)
+
+(1) A report naming another session writes it to the agent's stored session: the architect's row,
+and for builders `.builder-session-id`, which the builder's loop now reads back before a crash
+resume. (3) Never "not taken" when the view cannot tell. (4) Find why that session's reports did not
+take effect, and log a refused or unapplied report by code and terminal. (2), following the lineage
+when no report names the session, is its own issue after this one.
+
+Builders had the same gap: the view reads `.builder-session-id`, which only the launch loop wrote,
+and the loop's crash resume used its own shell variable, so after a fork both named the launch session.
+
+## (4), working notes
+
+- What the reporter gets at launch, and whether a restart changes it: the identity from env
+  (workspace path and name, or the worktree), the port from env, and the key read from the local key
+  file on every hook. There is no terminal id and no per-Tower token. The script path is fixed, and
+  Tower rewrites the script on start. Nothing in it is invalidated by a restart.
+- The architect read the live Tower (03:59): that agent's state is null 18 min after the 03:41
+  restart, with a turn at 03:47. Many agents had not reported since the restart, every architect
+  of that workspace among them.
+- What I compared across the running agent processes: their launch env (no key override, no other
+  state dir, port 4100; same for both groups), `node` on each one's PATH (resolves for all), the
+  workspace's architect rows (clean paths), and the workspace's and user's Claude settings (no hook
+  switch-off). The Claude Code versions differ: some processes are on an early-December version,
+  the rest on later ones. That agent is on the newest.
+
+## (4), the cause (04:05 UTC)
+
+The conversation does not run in the agent's process any more. At Dec 13 00:04 UTC (the "fork")
+Claude Code moved it into its background daemon (`claude daemon run`): a `bg-pty-host`, then
+`claude --session-id B --fork-session --resume A --settings <our reporter settings>`. The agent's
+own process is now only the terminal attached to it, and B's entries carry `sessionKind: "bg"`.
+That hosted process inherits the daemon's environment, and the daemon was started days earlier by
+an architect of another workspace. So every hook of this conversation posts that other architect's
+identity. Tower resolves it and applies it there. This agent's state stays null after every
+restart. Its Stop hook did run (B's own hook summary at 03:48:03 lists the reporter, no error).
+The architect's read agrees: the other workspace's architect shows "working" at the times this
+agent's terminal was busy.
+
+Consequences, and what the architect decided:
+- (1)'s write is guarded. A session is recorded only when the agent's own resume can open it (its
+  record is in that agent's project folder). Otherwise this case would write B into the other
+  architect's row, and its next restart would `--resume` a conversation its project does not hold.
+- Tower refuses a positively foreign report: 409 FOREIGN_SESSION, one log line, nothing changed.
+  It is never a 400, because the reporter resends a 400 without its record. Foreign means the
+  record (the hook's own transcript path, which the reporter now sends on every event) exists in
+  the projects folder, and a resume from the named agent's folder does not find the session. Also
+  foreign: for an architect, a record derived from a session that a sibling architect's row names
+  and its own does not, since siblings share a project folder. A record not found, or outside the
+  projects folder, is applied as before. A verdict once reached for the agent and session is kept.
+- The root, identity carried in the environment, is to be fixed by a per-agent settings file
+  carrying the identity in Claude Code's `env` key, since `--settings` does travel to the hosted
+  process. That waits on one real Claude Code run, on the architect's terms. If the file's `env`
+  does not win over the inherited environment, it goes into issue 2275 instead.
+- This agent itself gets nothing from (1): no report of its own reaches Tower. Following it needs
+  lineage (issue 2275). Until then (3) says the view cannot tell.
+
+## The real run, and the root fix (04:16 UTC onward)
+
+- One real Claude Code run, on the architect's terms: `claude -p --model haiku`, one short prompt,
+  in a new scratch folder against a scratch Tower (its own port, agent-farm and socket folders). A
+  wrong identity was in its environment and the right one in the `--settings` file's `env`.
+  SessionStart, UserPromptSubmit and Stop all posted the right one, and the scratch Tower applied
+  it. Exit 0, no stderr, no dialog. Nothing left running; the scratch folder was removed. The run
+  wrote its own record under the Claude projects folder, which was left as written.
+- So the root fix is built. Every Tower launch (architects, builders, the Machine Manager) hands
+  Claude Code a settings file of the agent's own: `<agent-farm dir>/hooks/agents/<16 hex>.json`
+  (folder 0700, file 0600). It holds the shared hooks plus `env` with that agent's identity
+  variables, every other identity variable set empty (a builder's worktree outranks an architect's
+  name in the reporter, and the daemon's inherited one must not win), and Tower's port. There is
+  no secret: the key is still read from `local-key` at each hook. The launch environment carries
+  the same values as before, so a Claude Code that ignored the file's `env` would behave as today.
+- The name is a hash of the env, so one agent gets one file, and each test or scratch Tower writes
+  under its own agent-farm folder (the architect's point (a)).
+- At start, Tower deletes the file of an agent positively gone: a builder whose worktree folder is
+  missing; an architect whose workspace folder is missing, or whose rows, read cleanly, lack its
+  name. It keeps a file it cannot parse or judge (a read that throws, a stat other than ENOENT),
+  and the Machine Manager's always (point (b)).
+- Agents already running keep the shared file until next started. A moved conversation among them
+  is refused from the install on, not misattributed (point (c)).
+- The no-Tower CLI path (`afx architect` without Tower) keeps the shared file; it has no rows to
+  name.
+
+## Acceptance and tests (~04:40 to 05:00 UTC)
+
+- The harness (`packages/codev/scripts/bugfix-2274-restart-follow-harness.mts`) runs a scratch
+  Tower with the stand-in architect. Two things I had to learn the hard way: a restarted Tower does
+  not reconnect a session whose workspace is under /tmp or /var/folders, and it refuses to activate
+  a folder inside a builder worktree. So the workspace lives under /var/tmp, and the sockets, HOME
+  and agent-farm folder under /tmp. Both are removed at teardown.
+- With this branch: every check passes at phone and desktop width. Against the main branch's
+  build: 12 of 12 fail, and the screenshot is the owner's (the view stuck on the launch record,
+  "Claude Code has not taken this line yet", Press Enter, "State not known yet").
+  Screenshots and the checks are in `codev/reviews/bugfix-2274/`.
+- Reviewing against the fix phase's checklist, I tightened the foreign check. `findSessionFile`
+  is an existsSync, so an unreadable folder looked like "not there". Foreign now also needs the
+  record's own project folder (a key comparison, no read) to be another project's.
+- Suites: codev full run green apart from two files. foreign-session failed only because I edited
+  its source and test mid-run (it passes clean). `consult/tripwire-wiring.test.ts` timed out at
+  5 s on a dynamic import, a different case in each of two full runs; it passes alone. apps/web is
+  green on Node 26 only with `--no-experimental-webstorage`: Node 26's own localStorage global
+  shadows jsdom's (CI's unit job pins Node 22). Neither is this change.
