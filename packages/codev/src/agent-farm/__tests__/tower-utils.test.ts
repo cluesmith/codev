@@ -39,13 +39,16 @@ vi.mock('../state.js', async (importOriginal) => {
 });
 import { getArchitectByName, setArchitectSessionId } from '../state.js';
 import { encodeClaudeProjectDir } from '../utils/claude-session-discovery.js';
-import { LIFECYCLE_REPORTER_SETTINGS_NAME, lifecycleReporterDir } from '../utils/lifecycle-reporter.js';
+import { agentSettingsPath } from '../utils/lifecycle-reporter.js';
 import { toShellPath } from '../utils/harness.js';
 
 /** Spec 1595: the reporter argv every Claude architect launch carries. */
 // The harness hands --settings a forward-slash path (toShellPath, #1658), so a
 // Windows reporter path is expected in that form; on POSIX it is unchanged.
-const REPORTER_ARGS = ['--settings', toShellPath(path.join(lifecycleReporterDir(), LIFECYCLE_REPORTER_SETTINGS_NAME))];
+/** Issue #2274: an architect launch hands Claude Code that architect's own reporter settings file. */
+function reporterArgs(workspacePath: string, name: string): string[] {
+  return ['--settings', toShellPath(agentSettingsPath({ kind: 'architect', workspacePath, name }))];
+}
 
 /**
  * Issue #1145: stored-id resume now requires the session jsonl to exist under
@@ -286,7 +289,7 @@ describe('resolveArchitectLaunch (Issue #832)', () => {
     const { args, env, sessionId, resumed } = resolveArchitectLaunch({
       workspacePath: workspace, name: 'reviewer', baseArgs: [], storedSessionId: 'stored-abc', homeDir: fakeHome,
     });
-    expect(args).toEqual(['--resume', 'stored-abc', ...REPORTER_ARGS]);
+    expect(args).toEqual(['--resume', 'stored-abc', ...reporterArgs(workspace, 'reviewer')]);
     expect(env).toEqual({});
     expect(sessionId).toBe('stored-abc');
     expect(resumed).toBe(true);   // drives the "Resuming…" log line at the callers
@@ -315,7 +318,7 @@ describe('resolveArchitectLaunch (Issue #832)', () => {
     const { args } = resolveArchitectLaunch({
       workspacePath: workspace, name: 'main', baseArgs: ['--foo'], storedSessionId: 'x', homeDir: fakeHome,
     });
-    expect(args).toEqual(['--foo', '--resume', 'x', ...REPORTER_ARGS]);
+    expect(args).toEqual(['--foo', '--resume', 'x', ...reporterArgs(workspace, 'main')]);
   });
 
   it('two siblings with distinct stored ids resume independently (no cross-attachment)', () => {
@@ -323,8 +326,8 @@ describe('resolveArchitectLaunch (Issue #832)', () => {
     writeSessionFixture(fakeHome, workspace, 'casa-1');
     const reviewer = resolveArchitectLaunch({ workspacePath: workspace, name: 'reviewer', baseArgs: [], storedSessionId: 'rev-1', homeDir: fakeHome });
     const casa = resolveArchitectLaunch({ workspacePath: workspace, name: 'casa', baseArgs: [], storedSessionId: 'casa-1', homeDir: fakeHome });
-    expect(reviewer.args).toEqual(['--resume', 'rev-1', ...REPORTER_ARGS]);
-    expect(casa.args).toEqual(['--resume', 'casa-1', ...REPORTER_ARGS]);
+    expect(reviewer.args).toEqual(['--resume', 'rev-1', ...reporterArgs(workspace, 'reviewer')]);
+    expect(casa.args).toEqual(['--resume', 'casa-1', ...reporterArgs(workspace, 'casa')]);
   });
 
   // Issue #1145: ownership verification ahead of the resume branch.
@@ -437,7 +440,7 @@ describe('resolveArchitectLaunch (Issue #832)', () => {
       workspacePath: workspace, name: 'main', baseArgs: [], storedSessionId: 'stored-abc',
       homeDir: fakeHome, hasLiveHolder: () => false,
     });
-    expect(args).toEqual(['--resume', 'stored-abc', ...REPORTER_ARGS]);
+    expect(args).toEqual(['--resume', 'stored-abc', ...reporterArgs(workspace, 'main')]);
     expect(sessionId).toBe('stored-abc');
     expect(resumed).toBe(true);
   });
@@ -798,7 +801,7 @@ describe('resolveArchitectRestart (Issue #832 — shellper auto-restart bake)', 
     mockGet.mockReturnValue({ name: 'reviewer', cmd: 'claude', startedAt: 'x', sessionId: 'stored-xyz' } as never);
     const { args, env, resumed, storedSessionId } = resolveArchitectRestart(workspace, 'reviewer', [], { homeDir: fakeHome });
     expect(mockGet).toHaveBeenCalledWith(workspace, 'reviewer');
-    expect(args).toEqual(['--resume', 'stored-xyz', ...REPORTER_ARGS]);
+    expect(args).toEqual(['--resume', 'stored-xyz', ...reporterArgs(workspace, 'reviewer')]);
     expect(env).toEqual({});
     expect(resumed).toBe(true);              // drives the "Resuming…" log line at the bake sites
     expect(storedSessionId).toBe('stored-xyz');
@@ -836,8 +839,8 @@ describe('resolveArchitectRestart (Issue #832 — shellper auto-restart bake)', 
     writeSessionFixture(fakeHome, workspace, 'casa-1');
     mockGet.mockImplementation((_ws: string, name: string) =>
       (name === 'reviewer' ? { sessionId: 'rev-1' } : { sessionId: 'casa-1' }) as never);
-    expect(resolveArchitectRestart(workspace, 'reviewer', [], { homeDir: fakeHome }).args).toEqual(['--resume', 'rev-1', ...REPORTER_ARGS]);
-    expect(resolveArchitectRestart(workspace, 'casa', [], { homeDir: fakeHome }).args).toEqual(['--resume', 'casa-1', ...REPORTER_ARGS]);
+    expect(resolveArchitectRestart(workspace, 'reviewer', [], { homeDir: fakeHome }).args).toEqual(['--resume', 'rev-1', ...reporterArgs(workspace, 'reviewer')]);
+    expect(resolveArchitectRestart(workspace, 'casa', [], { homeDir: fakeHome }).args).toEqual(['--resume', 'casa-1', ...reporterArgs(workspace, 'casa')]);
   });
 
   it('passes the crash-loop fallback through on resume (Issue #1149)', () => {
@@ -945,7 +948,7 @@ describe('buildArchitectCrashRelaunch (Issue #2066)', () => {
 
     // One message later the conversation exists, and only --resume is accepted.
     writeSessionFixture(fakeHome, workspace, id);
-    expect(relaunch.next()).toEqual({ args: [...BASE_ARGS, '--resume', id, ...REPORTER_ARGS], env: { BASE: '1' } });
+    expect(relaunch.next()).toEqual({ args: [...BASE_ARGS, '--resume', id, ...reporterArgs(workspace, 'main')], env: { BASE: '1' } });
   });
 
   it('a resumed launch relaunches with the args it launched with', () => {
@@ -1081,7 +1084,7 @@ describe('architect lifecycle reporter injection (Spec 1595)', () => {
   function expectReporterOnce(args: string[]): void {
     expect(reporterCount(args)).toBe(1);
     const at = args.indexOf('--settings');
-    expect(args.slice(at, at + 2)).toEqual(REPORTER_ARGS);
+    expect(args.slice(at, at + 2)).toEqual(reporterArgs(workspace, 'main'));
   }
 
   it('fresh launch without a role', () => {

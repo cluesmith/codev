@@ -124,6 +124,29 @@ describe('PIR #1233 — crash restarts resume the conversation', () => {
     expect(argvOf(invocations[1])).toEqual(['--resume', SPAWN_ID, CRASH_RESUME_NUDGE]);
   });
 
+  it('Issue #2274: a crash resumes the session Tower recorded in .builder-session-id (a compaction moved the conversation), not the launch one', () => {
+    const forked = 'bbbbbbbb-5555-6666-7777-888888888888';
+    const agent = writeFakeAgent([137, 0]);
+    // While the first run is alive, Tower records the session its reports name.
+    writeFileSync(join(dir, 'before-first-exit'), forked);
+    writeFileSync(agent, readFileSync(agent, 'utf-8').replace(
+      `n=$(cat '${dir}/count')`,
+      `n=$(cat '${dir}/count')\n[ "$n" = 0 ] && printf '%s\\n' "$(cat '${dir}/before-first-exit')" > .builder-session-id`,
+    ));
+    const invocations = runLoop(buildLoop(agent), 0);
+    expect(argvOf(invocations[1])).toEqual(['--resume', forked, CRASH_RESUME_NUDGE]);
+  });
+
+  it('Issue #2274: an id in .builder-session-id that a launch does not take is ignored; the crash resumes the loop\'s own', () => {
+    const agent = writeFakeAgent([137, 0]);
+    writeFileSync(agent, readFileSync(agent, 'utf-8').replace(
+      `n=$(cat '${dir}/count')`,
+      `n=$(cat '${dir}/count')\n[ "$n" = 0 ] && printf '%s\\n' 'not an id; rm -rf x' > .builder-session-id`,
+    ));
+    const invocations = runLoop(buildLoop(agent), 0);
+    expect(argvOf(invocations[1])).toEqual(['--resume', SPAWN_ID, CRASH_RESUME_NUDGE]);
+  });
+
   it('persists the current session id to .builder-session-id', () => {
     const agent = writeFakeAgent([0]);
     runLoop(buildLoop(agent), 0);

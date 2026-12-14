@@ -24,6 +24,11 @@ import {
   buildLifecycleReporterSettings,
   ensureLifecycleReporterInstalled,
   resolveLifecycleReporterInjection,
+  agentSettingsName,
+  lifecycleReporterAgentsDir,
+  pruneAgentSettings,
+  reporterIdentityEnv,
+  type AgentGoneChecks,
 } from '../agent-farm/utils/lifecycle-reporter.js';
 import {
   CLAUDE_HARNESS,
@@ -62,7 +67,7 @@ afterAll(() => {
 // ---------------------------------------------------------------------------
 
 /** `old-tower` answers 400 to a body carrying `record`, as a Tower older than Spec 2136 does. */
-type StubMode = 'accept' | 'hang' | 'error' | 'reject' | 'old-tower';
+type StubMode = 'accept' | 'hang' | 'error' | 'reject' | 'old-tower' | 'foreign';
 
 interface Received {
   method: string;
@@ -100,6 +105,9 @@ async function startStub(mode: StubMode): Promise<Stub> {
       } else if (mode === 'old-tower') {
         res.writeHead(204);
         res.end();
+      } else if (mode === 'foreign') {
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end('{"error":"FOREIGN_SESSION"}');
       }
     });
   });
@@ -422,15 +430,14 @@ describe('lifecycle reporter record field', () => {
   });
 
   it.each([
-    ['PostToolUse', hook('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' }, transcript_path: RECORD })],
-    ['PermissionRequest', hook('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'ls' }, transcript_path: RECORD })],
-    ['Notification', hook('Notification', { notification_type: 'idle_prompt', transcript_path: RECORD })],
-    ['Stop', hook('Stop', { transcript_path: RECORD })],
-  ])('%s carries no record', async (_label, payload) => {
+    ['PostToolUse', hook('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' }, transcript_path: RECORD }), 'tool-activity'],
+    ['PermissionRequest', hook('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'ls' }, transcript_path: RECORD }), 'needs-input'],
+    ['Notification', hook('Notification', { notification_type: 'idle_prompt', transcript_path: RECORD }), 'turn-ended'],
+    ['Stop', hook('Stop', { transcript_path: RECORD }), 'turn-ended'],
+  ])('Issue #2274: %s carries transcript_path as record too, for Tower to check the session is the agent\'s', async (_label, payload, event) => {
     const { bodies } = await report(payload);
-    expect(bodies).toHaveLength(1);
-    expect(bodies[0]).not.toHaveProperty('record');
-    expect(parseLifecycleEvent(bodies[0])).not.toBeNull();
+    expect(bodies).toEqual([expect.objectContaining({ event, record: RECORD })]);
+    expect(parseLifecycleEvent(bodies[0])).toMatchObject({ event, record: RECORD });
   });
 
   it.each([
@@ -473,9 +480,16 @@ describe('lifecycle reporter record field', () => {
     expect(stub.received).toHaveLength(2);
   });
 
+  it('Issue #2274: does not resend a report Tower refused as another agent\'s session (409): without its record it would pass', async () => {
+    const stub = await startStub('foreign');
+    const result = await runReporter(hook('Stop', { transcript_path: RECORD }), reporterEnv(stub.port));
+    expect(result).toMatchObject({ code: 0, stdout: '', stderr: '' });
+    expect(stub.received).toHaveLength(1);
+  });
+
   it('does not resend a rejected report that carried no record', async () => {
     const stub = await startStub('reject');
-    const result = await runReporter(hook('Stop', { transcript_path: RECORD }), reporterEnv(stub.port));
+    const result = await runReporter(hook('Stop', {}), reporterEnv(stub.port));
     expect(result).toMatchObject({ code: 0, stdout: '', stderr: '' });
     expect(stub.received).toHaveLength(1);
   });
@@ -657,6 +671,110 @@ describe('ensureLifecycleReporterInstalled', () => {
     for (const file of [settingsPath, path.join(dir, LIFECYCLE_REPORTER_SCRIPT_NAME)]) {
       expect(fs.readFileSync(file, 'utf8')).not.toContain(KEY);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Issue #2274: each agent's own settings file
+// ---------------------------------------------------------------------------
+
+describe('Issue #2274: an agent\'s own settings file names it, so a conversation moved to Claude Code\'s daemon still reports as itself', () => {
+  const WS = '/work/project';
+
+  it('holds the shared hooks plus the agent\'s identity and Tower\'s port in env, under the hooks folder in use, and no secret', () => {
+    const dir = path.join(base, 'agent-file', 'hooks');
+    const settingsPath = ensureLifecycleReporterInstalled(dir, { kind: 'architect', workspacePath: WS, name: 'second', towerPort: 4321 });
+    expect(path.dirname(settingsPath)).toBe(lifecycleReporterAgentsDir(dir));
+    expect(lifecycleReporterAgentsDir(dir)).toBe(path.join(dir, 'agents'));
+    const env = { CODEV_BUILDER_WORKTREE: '', CODEV_ARCHITECT_WORKSPACE: WS, CODEV_ARCHITECT_NAME: 'second', CODEV_MACHINE_MANAGER: '', CODEV_TOWER_PORT: '4321' };
+    expect(path.basename(settingsPath)).toBe(agentSettingsName(env));
+    const script = path.join(dir, LIFECYCLE_REPORTER_SCRIPT_NAME);
+    const written = JSON.parse(fs.readFileSync(settingsPath, 'utf8')) as { env: unknown; hooks: unknown };
+    expect(written.env).toEqual(env);
+    expect(written.hooks).toEqual((JSON.parse(buildLifecycleReporterSettings(script)) as { hooks: unknown }).hooks);
+    expect(fs.readFileSync(settingsPath, 'utf8')).not.toContain(KEY);
+    // The shared file is still installed, for processes launched before.
+    expect(fs.existsSync(path.join(dir, LIFECYCLE_REPORTER_SETTINGS_NAME))).toBe(true);
+    if (process.platform !== 'win32') {
+      expect(fs.statSync(lifecycleReporterAgentsDir(dir)).mode & 0o777).toBe(0o700);
+      expect(fs.statSync(settingsPath).mode & 0o777).toBe(0o600);
+    }
+  });
+
+  it('one file per agent: the same identity, the same file; each kind names itself as its launch environment does', () => {
+    const dir = path.join(base, 'agent-files', 'hooks');
+    const builder = { kind: 'builder' as const, worktreePath: `${WS}/.builders/bugfix-1`, towerPort: 4100 };
+    expect(ensureLifecycleReporterInstalled(dir, builder)).toBe(ensureLifecycleReporterInstalled(dir, builder));
+    expect(ensureLifecycleReporterInstalled(dir, { kind: 'architect', workspacePath: WS, name: 'main', towerPort: 4100 }))
+      .not.toBe(ensureLifecycleReporterInstalled(dir, { kind: 'architect', workspacePath: WS, name: 'second', towerPort: 4100 }));
+    expect(reporterIdentityEnv(builder)).toEqual({
+      CODEV_BUILDER_WORKTREE: builder.worktreePath, CODEV_ARCHITECT_WORKSPACE: '', CODEV_ARCHITECT_NAME: '', CODEV_MACHINE_MANAGER: '', CODEV_TOWER_PORT: '4100',
+    });
+    expect(reporterIdentityEnv({ kind: 'machine-manager' }, 4100)).toEqual({
+      CODEV_BUILDER_WORKTREE: '', CODEV_ARCHITECT_WORKSPACE: '', CODEV_ARCHITECT_NAME: '', CODEV_MACHINE_MANAGER: '1', CODEV_TOWER_PORT: '4100',
+    });
+  });
+
+  it('the injection hands the harness the agent\'s own file', () => {
+    const dir = path.join(base, 'agent-injection', 'hooks');
+    const injection = resolveLifecycleReporterInjection(CLAUDE_HARNESS, dir, { kind: 'machine-manager', towerPort: 4100 });
+    const own = path.join(lifecycleReporterAgentsDir(dir), agentSettingsName(reporterIdentityEnv({ kind: 'machine-manager' }, 4100)));
+    expect(injection?.args).toEqual(['--settings', toShellPath(own)]);
+  });
+
+  it('the hook run under a settings file\'s env reports the agent it names, over another agent\'s identity inherited (the daemon case)', async () => {
+    const dir = path.join(base, 'agent-env-run', 'hooks');
+    const settingsPath = ensureLifecycleReporterInstalled(dir, { kind: 'architect', workspacePath: WS, name: 'second', towerPort: 4100 });
+    // The test's own stub Tower, never the port the file names.
+    const { CODEV_TOWER_PORT: _port, ...env } = (JSON.parse(fs.readFileSync(settingsPath, 'utf8')) as { env: Record<string, string> }).env;
+    // Claude Code applies the file's env over the process's (shown on a real Claude Code for #2274).
+    // Here the reporter runs with what the hook then has: a builder's identity inherited from
+    // whoever started the daemon, with the file's env over it.
+    const { bodies } = await report(hook('Stop', {}), env);
+    expect(bodies[0]).toMatchObject({ agent: { kind: 'architect', workspacePath: WS, name: 'second' } });
+  });
+});
+
+describe('Issue #2274: pruning the settings files of agents that are gone', () => {
+  const WS = '/work/project';
+
+  function install(dir: string): Record<string, string> {
+    return {
+      gone: ensureLifecycleReporterInstalled(dir, { kind: 'builder', worktreePath: '/gone/worktree', towerPort: 4100 }),
+      here: ensureLifecycleReporterInstalled(dir, { kind: 'builder', worktreePath: '/here/worktree', towerPort: 4100 }),
+      removed: ensureLifecycleReporterInstalled(dir, { kind: 'architect', workspacePath: WS, name: 'removed', towerPort: 4100 }),
+      main: ensureLifecycleReporterInstalled(dir, { kind: 'architect', workspacePath: WS, name: 'main', towerPort: 4100 }),
+      workspaceGone: ensureLifecycleReporterInstalled(dir, { kind: 'architect', workspacePath: '/gone/workspace', name: 'main', towerPort: 4100 }),
+      machine: ensureLifecycleReporterInstalled(dir, { kind: 'machine-manager', towerPort: 4100 }),
+    };
+  }
+
+  const checks: AgentGoneChecks = {
+    architectNames: workspace => (workspace === WS ? ['main'] : []),
+    folderExists: folder => !folder.startsWith('/gone/'),
+  };
+
+  it('deletes only the files of agents positively gone; keeps the Machine Manager\'s and every live agent\'s', () => {
+    const dir = path.join(base, 'prune', 'hooks');
+    const files = install(dir);
+    fs.writeFileSync(path.join(lifecycleReporterAgentsDir(dir), '0123456789abcdef.json'), 'not json');
+    expect(pruneAgentSettings(checks, dir)).toBe(3);
+    const left = (name: string) => fs.existsSync(files[name]);
+    expect([left('gone'), left('removed'), left('workspaceGone')]).toEqual([false, false, false]);
+    expect([left('here'), left('main'), left('machine')]).toEqual([true, true, true]);
+    expect(fs.existsSync(path.join(lifecycleReporterAgentsDir(dir), '0123456789abcdef.json'))).toBe(true);
+  });
+
+  it('keeps every file when the rows or a folder cannot be read', () => {
+    const dir = path.join(base, 'prune-unreadable', 'hooks');
+    const files = install(dir);
+    const failing: AgentGoneChecks = {
+      architectNames: () => { throw new Error('database is locked'); },
+      folderExists: () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); },
+    };
+    expect(pruneAgentSettings(failing, dir)).toBe(0);
+    for (const file of Object.values(files)) expect(fs.existsSync(file)).toBe(true);
+    expect(pruneAgentSettings(checks, path.join(base, 'prune-none', 'hooks'))).toBe(0);
   });
 });
 

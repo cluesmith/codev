@@ -106,7 +106,10 @@ const FIXTURE_ONLY: ReadonlyArray<[string, string]> = [
   ['Detail 5: a Stop refused says why',
     'It scripts four refusals for four presses on one screen. On a real Tower each comes from its own screen (below: "Detail 5…").'],
   ['R8.11, SC2.24: a line Claude Code has not taken',
-    'It scripts Press Enter refused and then written on one screen. On a real Tower each comes from its own screen (below: "R8.11, C4…").'],
+    'It scripts Press Enter written and then refused on one screen. On a real Tower each comes from its own screen (below: "R8.11, C4…").'],
+  ['Issue #2274: an agent that reports no state',
+    'This driver reports the agent\'s session when it opens the view, so its state is always known. A session reporting nothing '
+    + 'after a Tower restart was run on a scratch Tower for #2274 (its review folder).'],
 ];
 
 function fixtureOnly(name: string): string | undefined {
@@ -349,22 +352,26 @@ test.describe('the real-Tower criteria', () => {
       await expect(row.locator('.cv-sent-word')).toHaveText('Claude Code has not taken this line yet', { timeout: 5_000 });
       const pressEnter = row.getByRole('button', { name: 'Press Enter in the terminal' });
 
-      // The box holds something else: refused, nothing written.
+      // The box holds something else: refused, nothing written. Issue #2274: the view no longer says the
+      // line was not taken, nor offers Press Enter again; it says it cannot tell, and offers the terminal.
       await driver.typeAtTerminal('\x15something else');
       await standInSays(driver, state => state.box, 'something else');
       await press(driver, pressEnter);
       const notice = driver.view.locator('.cv-input-notice');
       await expect(notice).toContainText("Not pressed: Claude Code's input box does not hold this line.");
       expect(driver.standInState().taken).toEqual([]);
+      await expect(row.locator('.cv-sent-word')).toHaveText('The view cannot tell whether Claude Code took this line');
+      await expect(row.getByRole('button', { name: 'Press Enter in the terminal' })).toHaveCount(0);
+      await expect(row.getByRole('button', { name: 'Open terminal' })).toHaveCount(1);
 
-      // The line again: pressed, and taken.
+      // The line again, Enter pressed at the terminal: taken, and the record shows it.
       await driver.typeAtTerminal('\x15press it for me');
       await standInSays(driver, state => state.box, 'press it for me');
-      await press(driver, pressEnter);
+      await driver.typeAtTerminal('\r');
       await standInSays(driver, state => state.taken.map(taken => taken.text), ['press it for me']);
       await driver.append([prompt('press it for me')]);
       await expect(row.locator('.cv-sent-word')).toHaveText('Sent');
-      expect(await driver.sentKeys()).toEqual(['enter', 'enter']);
+      expect(await driver.sentKeys()).toEqual(['enter']);
     });
   });
 

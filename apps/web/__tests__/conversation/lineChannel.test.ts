@@ -420,6 +420,23 @@ describe('keys (plan phase 6: Stop, Press Enter, Clear it)', () => {
     await expect(enter).resolves.toEqual({ status: 'written' });
   });
 
+  it('Issue #2274: Press Enter refused not-the-line marks the line Tower compared with as not in the box; other answers mark nothing', async () => {
+    ready();
+    expect(channel.send('a line Claude Code took').sent).toBe(true);
+    connection.answer('line-result', { id: 1, status: 'written' });
+    const first = channel.press('enter');
+    connection.answer('key-result', { id: 1, status: 'not-ready', refusal: 'no-box' });
+    await first;
+    const clear = channel.press('clear-composer');
+    connection.answer('key-result', { id: 2, status: 'not-ready', refusal: 'not-the-line' });
+    await clear;
+    expect(channel.snapshot().lines[0].notInBox).toBeUndefined();
+    const enter = channel.press('enter');
+    connection.answer('key-result', { id: 3, status: 'not-ready', refusal: 'not-the-line' });
+    await expect(enter).resolves.toEqual({ status: 'not-ready', refusal: 'not-the-line' });
+    expect(channel.snapshot().lines[0].notInBox).toBe(true);
+  });
+
   it('ignores an answer to no key, a status it does not know, and a refusal it does not know', async () => {
     ready();
     const stop = channel.press('escape');

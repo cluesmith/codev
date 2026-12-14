@@ -72,8 +72,8 @@ vi.mock('../../../../terminal/index.js', () => ({ DEFAULT_COLS: 120, defaultSess
 
 const { handleRequest } = await import('../../tower-routes.js');
 const { resetExpectedKeyCache } = await import('../../../utils/server-utils.js');
-const { AgentStateStore, agentStateStore } = await import('../store.js');
-const { handleAgentLifecycle, MAX_LIFECYCLE_BODY_BYTES } = await import('../route.js');
+const { AgentStateStore, agentStateStore, AGENT_LIFECYCLE_EVENT } = await import('../store.js');
+const { handleAgentLifecycle, MAX_LIFECYCLE_BODY_BYTES, UNAPPLIED_LOG_EVERY_MS, resetUnappliedLog } = await import('../route.js');
 const { invalidateAgentIdentityMemo } = await import('../identity.js');
 const { MACHINE_SCOPE_KEY, MachineManagerAgentState, machineManagerAgentState } = await import('../machine-scope.js');
 type RouteContext = import('../../tower-routes.js').RouteContext;
@@ -200,9 +200,6 @@ describe('handleAgentLifecycle: validation', () => {
     ['an unknown needs-input kind', report({ event: 'needs-input', needsInput: { kind: 'menu' } })],
     ['an unknown needs-input key', report({ event: 'needs-input', needsInput: { kind: 'other', html: '<b>' } })],
     ['a control character in the summary', report({ event: 'needs-input', needsInput: { kind: 'permission', summary: 'a\nb' } })],
-    ['record on a tool-activity event', report({ event: 'tool-activity', record: RECORD })],
-    ['record on a needs-input event', report({ event: 'needs-input', record: RECORD })],
-    ['record on a turn-ended event', report({ event: 'turn-ended', record: RECORD })],
     ['a relative record', report({ record: 'projects/p/session-1.jsonl' })],
     ['an empty record', report({ record: '' })],
     ['a record that is not a string', report({ record: 42 })],
@@ -232,7 +229,7 @@ describe('handleAgentLifecycle: validation', () => {
     });
   }
 
-  it.each([['session-started'], ['turn-started']])('keeps a record on a %s report (Spec 2136)', async (event) => {
+  it.each([['session-started'], ['turn-started'], ['tool-activity'], ['turn-ended']])('keeps a record on a %s report (Spec 2136; every event since Issue #2274)', async (event) => {
     const res = await post(report({ event, record: RECORD }));
     expect(res.status).toBe(204);
     expect(store.get(WS, 'builder-spir-1595')).toMatchObject({ record: RECORD });
@@ -254,6 +251,84 @@ describe('handleAgentLifecycle: validation', () => {
   it('rejects a body over 8 KB with a 413', async () => {
     const res = await post(JSON.stringify(report({ pad: 'x'.repeat(MAX_LIFECYCLE_BODY_BYTES) })));
     expect(res.status).toBe(413);
+  });
+
+  describe('Issue #2274: a report that does not take effect is logged, by its code and agent, never its content', () => {
+    let log: ReturnType<typeof vi.fn>;
+    let clock: number;
+
+    beforeEach(() => {
+      resetUnappliedLog();
+      log = vi.fn();
+      clock = NOW;
+    });
+
+    async function logged(body: unknown, terminalOf = (): string | null => 't-1'): Promise<number> {
+      const res = makeRes();
+      const raw = typeof body === 'string' ? body : JSON.stringify(body);
+      await handleAgentLifecycle(makeReq(raw), res, { store, resolve, machine, log, terminalOf, now: () => clock });
+      return res.status;
+    }
+
+    it('an unknown agent: its code and the agent it names; once a minute for the same agent and code', async () => {
+      resolve.mockReturnValue(null);
+      const architect = report({ agent: { kind: 'architect', workspacePath: WS, name: 'quad' }, record: '/secret/record.jsonl' });
+      expect(await logged(architect)).toBe(404);
+      expect(log).toHaveBeenCalledWith('WARN', `Lifecycle report not applied (UNKNOWN_AGENT) for architect 'quad' of ${WS}`);
+      expect(await logged(architect)).toBe(404);
+      expect(log).toHaveBeenCalledTimes(1);
+      clock += UNAPPLIED_LOG_EVERY_MS;
+      expect(await logged(architect)).toBe(404);
+      expect(log).toHaveBeenCalledTimes(2);
+      expect(JSON.stringify(log.mock.calls)).not.toContain('session-1');
+      expect(JSON.stringify(log.mock.calls)).not.toContain('/secret/');
+    });
+
+    it('a malformed report: its code, and the agent when the identity itself parses', async () => {
+      expect(await logged('{not json')).toBe(400);
+      expect(log).toHaveBeenLastCalledWith('WARN', 'Lifecycle report not applied (INVALID_JSON) for an agent it does not name');
+      expect(await logged(report({ event: 'PreToolUse' }))).toBe(400);
+      expect(log).toHaveBeenLastCalledWith('WARN', `Lifecycle report not applied (INVALID_EVENT) for builder at ${WORKTREE}`);
+    });
+
+    it('a report from the future names the agent\'s terminal', async () => {
+      expect(await logged(report({ at: NOW + 60 * 60_000 }))).toBe(400);
+      expect(log).toHaveBeenCalledWith('WARN', `Lifecycle report not applied (AT_IN_FUTURE) for builder at ${WORKTREE} (terminal t-1)`);
+    });
+
+    it('a report naming a session positively not the agent\'s is refused with a 409, and changes nothing: not the state, not what the stream and row follow', async () => {
+      expect(await logged(report({ at: NOW - 10 }))).toBe(204);
+      const before = store.get(WS, 'builder-spir-1595');
+      const applied = vi.fn();
+      store.on(AGENT_LIFECYCLE_EVENT, applied);
+      const foreign = vi.fn(() => true);
+      const res = makeRes();
+      await handleAgentLifecycle(makeReq(JSON.stringify(report({ sessionId: 'session-2', event: 'turn-ended', record: RECORD }))), res, { store, resolve, machine, log, terminalOf: () => 't-1', now: () => clock, foreign });
+      expect(res.status).toBe(409);
+      expect(JSON.parse(res.body)).toEqual({ error: 'FOREIGN_SESSION' });
+      expect(foreign).toHaveBeenCalledWith({ kind: 'builder', worktreePath: WORKTREE }, expect.objectContaining({ sessionId: 'session-2', record: RECORD }));
+      expect(store.get(WS, 'builder-spir-1595')).toEqual(before);
+      expect(applied).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledWith('WARN', `Lifecycle report not applied (FOREIGN_SESSION) for builder at ${WORKTREE} (terminal t-1)`);
+      expect(JSON.stringify(log.mock.calls)).not.toContain('session-2');
+      store.off(AGENT_LIFECYCLE_EVENT, applied);
+    });
+
+    it('a report the check cannot place (its record not found, or none) is applied as today', async () => {
+      const res = makeRes();
+      await handleAgentLifecycle(makeReq(JSON.stringify(report({ record: RECORD }))), res, { store, resolve, machine, log, now: () => clock, foreign: () => false });
+      expect(res.status).toBe(204);
+      expect(store.get(WS, 'builder-spir-1595')).toMatchObject({ sessionId: 'session-1', record: RECORD });
+    });
+
+    it('an applied report logs nothing; a stale one for another session than the stored one does, within a session nothing', async () => {
+      expect(await logged(report({ at: NOW - 10 }))).toBe(204);
+      expect(await logged(report({ at: NOW - 20, event: 'tool-activity' }))).toBe(204);
+      expect(log).not.toHaveBeenCalled();
+      expect(await logged(report({ at: NOW - 30, sessionId: 'session-0' }))).toBe(204);
+      expect(log).toHaveBeenCalledWith('WARN', `Lifecycle report not applied (STALE_SESSION) for builder at ${WORKTREE} (terminal t-1)`);
+      expect(store.get(WS, 'builder-spir-1595')?.sessionId).toBe('session-1');
+    });
   });
 
   it('rejects an unknown agent with a 404 and leaves the store empty', async () => {

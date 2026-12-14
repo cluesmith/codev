@@ -19,7 +19,8 @@ import {
 } from '../commands/spawn-worktree.js';
 import { DEFAULT_TOWER_PORT } from '../lib/tower-client.js';
 import { join, resolve } from 'node:path';
-import { LIFECYCLE_REPORTER_SETTINGS_NAME, lifecycleReporterDir } from '../utils/lifecycle-reporter.js';
+import { agentSettingsPath } from '../utils/lifecycle-reporter.js';
+import { towerPort } from '../lib/tower-port.js';
 // node:fs is mocked below; import writeFileSync so resume-script assertions can
 // read its captured calls without a per-test dynamic import.
 import { writeFileSync } from 'node:fs';
@@ -124,9 +125,14 @@ function snapshotTemporary(worktree: string): unknown {
   return expect.stringMatching(new RegExp(`^${escapeRegExp(target)}\\.tmp-`));
 }
 
-/** Spec 1595: the reporter fragment every Claude builder launch carries. */
+/**
+ * Spec 1595: the reporter fragment every Claude builder launch carries: since Issue #2274, the
+ * builder's own settings file, naming its worktree and its Tower.
+ */
 // The harness hands the settings path to bash in forward-slash form (toShellPath), as on Windows.
-const REPORTER_FRAGMENT = `--settings '${toShellPath(join(lifecycleReporterDir(), LIFECYCLE_REPORTER_SETTINGS_NAME))}'`;
+function reporterFragment(worktreePath: string): string {
+  return `--settings '${toShellPath(agentSettingsPath({ kind: 'builder', worktreePath, towerPort: towerPort() }))}'`;
+}
 
 describe('spawn-worktree', () => {
   beforeEach(() => {
@@ -428,7 +434,7 @@ describe('spawn-worktree', () => {
       for (const name of launchers) {
         const body = launcherBody(script, name);
         expect(body, name).toBeDefined();
-        expect(body!.startsWith(`claude ${REPORTER_FRAGMENT}`), name).toBe(true);
+        expect(body!.startsWith(`claude ${reporterFragment('/tmp/ws/.builders/spir-1595')}`), name).toBe(true);
         expect(body!.split('--settings').length - 1, name).toBe(1);
       }
     });
@@ -441,14 +447,14 @@ describe('spawn-worktree', () => {
       );
       const script = findScript()!;
       for (const name of ['entry', 'pinned', 'unpinned', 'resume'] as const) {
-        expect(launcherBody(script, name)!.startsWith(`claude ${REPORTER_FRAGMENT}`), name).toBe(true);
+        expect(launcherBody(script, name)!.startsWith(`claude ${reporterFragment('/tmp/ws/.builders/spir-1595b')}`), name).toBe(true);
       }
     });
 
     it('worktree-mode Claude script carries the lifecycle reporter on every launcher', () => {
       const script = buildWorktreeLaunchScript('/tmp/ws/.builders/task-x', 'claude', { content: 'ROLE', source: 'codev' });
       for (const name of ['entry', 'pinned', 'unpinned', 'resume'] as const) {
-        expect(launcherBody(script, name)!.startsWith(`claude ${REPORTER_FRAGMENT}`), name).toBe(true);
+        expect(launcherBody(script, name)!.startsWith(`claude ${reporterFragment('/tmp/ws/.builders/task-x')}`), name).toBe(true);
       }
     });
 
@@ -490,7 +496,7 @@ describe('spawn-worktree', () => {
       // fresh command, so this asserts on the *entry* launcher specifically:
       // the resumed conversation carries its own system prompt, so role
       // injection and the initial prompt stay off this path.
-      expect(launcherBody(script!, 'entry')).toBe(`claude ${REPORTER_FRAGMENT} --resume 'abc-1234-uuid'`);
+      expect(launcherBody(script!, 'entry')).toBe(`claude ${reporterFragment('/tmp/worktree')} --resume 'abc-1234-uuid'`);
       expect(script).not.toContain('--resume,');
       expect(script).toContain('while true');
       // Resume never rewrites the prompt file: `afx refresh` reads the spawn-time
