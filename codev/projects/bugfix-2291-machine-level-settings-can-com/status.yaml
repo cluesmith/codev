@@ -1,7 +1,7 @@
 id: bugfix-2291
 title: machine-level-settings-can-com
 protocol: bugfix
-phase: fix
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-14T13:41:53.196Z'
-updated_at: '2026-12-14T13:46:24.252Z'
+updated_at: '2026-12-14T14:10:40.173Z'
