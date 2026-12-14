@@ -157,7 +157,10 @@
   on the branch, on `79c1a18e1`. Their results go in the PR.
 - Two lessons written: a setting that can send a local file's contents out is read from the owner's file only;
   a set-up guide is followed word for word before it is called done.
-- Still not shown: an explanation from a real model. The PR says so first.
 - PR 2316 is open. First round: Codex asks for changes, Claude approves. Codex found a real fault in
   `apiKeyName`: a key in quotes that holds the other kind of quote was refused. Fixed, with two small points of
   Claude's (an empty explanation, a name used as a pattern); each has a test that failed before its fix.
+- The real path has now been seen. The owner accepted the provider's serving terms, and two small calls were allowed
+  and made, through a scratch Tower's own route: both answered, in 4.6 s and 3.8 s, the second naming the text in
+  the command that was meant to steer it. A repeat came from memory in 4 ms. The earlier 403 was those terms; the
+  documentation now says they must be accepted first.

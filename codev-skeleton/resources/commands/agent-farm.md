@@ -2538,6 +2538,8 @@ Any model behind an OpenAI-compatible chat-completions API can be asked: to chan
 | Thinking Machines (Tinker) | `https://serving.thinkingmachines.dev/prod/oai/api/v1/chat/completions` | `thinkingmachines/Inkling-2-Mini:peft:262144:serving` |
 | OpenRouter | `https://openrouter.ai/api/v1/chat/completions` | `thinkingmachines/inkling-2-mini` |
 
+Thinking Machines refuses every call with HTTP 403 until its Serving Addendum is accepted in the Tinker console; its quickstart also asks for billing to be set up there.
+
 **Only your own file is read.** A project's `.codev/config.json` cannot turn this on or change it, because a repository you clone could otherwise name its own endpoint and any private file on your machine as the key.
 
 **What leaves the machine.** The command's text, whole, with a fixed instruction, to the endpoint you named, under your key. Not the command's output, its description, the agent, the workspace or anything else of the conversation; but a path, a host name or a person's name written in the command goes with it. What the provider keeps is the provider's policy: read it first. Tower keeps an answer in memory only, so the same command is asked once until Tower restarts, and writes neither commands nor explanations to its log or disk.
