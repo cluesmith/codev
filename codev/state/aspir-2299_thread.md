@@ -114,3 +114,7 @@
   #2307, #2308: no conflict). #2302 changes the afx skill as this branch does, so the skill hashes were generated again after the merge.
 - **Main merged a third time** (#2305, one temp folder per test run), before the Attention view phase's checks: no conflict. This branch adds no
   test config, and its tests make their folders through `tmpdir()`, so nothing here had to change for it.
+- **The last three phases' checks (Attention view, Tower page, browser acceptance) each passed on their first run**, on the tree with main through
+  #2305. All six plan phases have now passed porch's build and unit tests.
+- **#2306 (#2295, the Responding count) merged first.** It changes the same read, the same view and the same docs, so main is merged by hand next, before
+  the PR is opened: a tracked request has to be left out of both of its counts.
