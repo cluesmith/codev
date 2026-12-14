@@ -25,6 +25,8 @@ export interface ExplainConfig {
   model: string;
   /** The key file's full path. */
   apiKeyFile: string;
+  /** The line of the key file that holds the key, in a file of `NAME=value` lines; absent, the file is the key. */
+  apiKeyName?: string;
   /** Sent as `reasoning_effort`; absent, the field is not sent. */
   reasoningEffort?: string;
 }
@@ -46,12 +48,20 @@ export type ExplainConfigRead =
   | InvalidExplainConfig
   | { state: 'ready'; config: ExplainConfig };
 
-export type ExplainKeyRead = { ok: true; key: string } | { ok: false; problem: string };
+export type ExplainKeyRead =
+  | { ok: true; key: string }
+  | { ok: false; setting: 'apiKeyFile' | 'apiKeyName'; problem: string };
 
-/** The most a key file may hold. */
+/** The most a file that is the key may hold. */
 export const EXPLAIN_KEY_FILE_MAX_BYTES = 4 * 1024;
 
-const SETTINGS: readonly string[] = ['endpoint', 'model', 'apiKeyFile', 'reasoningEffort'];
+/** The most a file of `NAME=value` lines may hold. */
+export const EXPLAIN_NAMES_FILE_MAX_BYTES = 64 * 1024;
+
+const SETTINGS: readonly string[] = ['endpoint', 'model', 'apiKeyFile', 'apiKeyName', 'reasoningEffort'];
+
+/** A name a shell can give a variable. It goes into a pattern as it is. */
+const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /** The hosts plain `http:` may name: this machine. As `URL` gives them. */
 const THIS_MACHINE: readonly string[] = ['localhost', '127.0.0.1', '[::1]'];
@@ -64,6 +74,9 @@ export function explainSettingProblem(setting: ConversationExplainSetting, probl
   const name = setting === 'explainCommands' ? 'tower.explainCommands' : `tower.explainCommands.${setting}`;
   return `${name} in ~/.codev/config.json is not usable: ${problem}`;
 }
+
+/** Printable ASCII with no white space: what can stand in a header. */
+const IN_A_HEADER = /^[\x21-\x7e]+$/;
 
 /** An error's code (`EACCES`), the only part of it safe to show. */
 function codeOf(err: unknown): string {
@@ -109,13 +122,16 @@ function readBlock(block: unknown, home: string): ExplainConfigRead {
     return invalid('explainCommands', `it has a key Tower does not know${named}; the keys are ${SETTINGS.join(', ')}`);
   }
 
-  const { endpoint, model, apiKeyFile, reasoningEffort } = block;
+  const { endpoint, model, apiKeyFile, apiKeyName, reasoningEffort } = block;
   if (!isText(endpoint)) return invalid('endpoint', 'it must be the full URL of a chat-completions endpoint');
   const badEndpoint = endpointProblem(endpoint);
   if (badEndpoint !== null) return invalid('endpoint', badEndpoint);
   if (!isText(model)) return invalid('model', 'it must be the name of a model');
   const keyFile = isText(apiKeyFile) ? keyFilePath(apiKeyFile, home) : null;
   if (keyFile === null) return invalid('apiKeyFile', 'it must be the path of a file holding the key, absolute or starting with ~/');
+  if (apiKeyName !== undefined && !(typeof apiKeyName === 'string' && VARIABLE_NAME.test(apiKeyName))) {
+    return invalid('apiKeyName', 'it must be the name of a line in the key file (letters, digits and _), or left out');
+  }
   if (reasoningEffort !== undefined && !isText(reasoningEffort)) return invalid('reasoningEffort', 'it must be a word the endpoint knows, or left out');
 
   return {
@@ -124,6 +140,7 @@ function readBlock(block: unknown, home: string): ExplainConfigRead {
       endpoint,
       model,
       apiKeyFile: keyFile,
+      ...(apiKeyName === undefined ? {} : { apiKeyName }),
       ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
     },
   };
@@ -150,24 +167,52 @@ export function readExplainConfig(file: string, home: string = homedir()): Expla
 }
 
 /**
- * The key in `path` (R1.4): a regular file, links followed, of at most 4 KB, holding one line. What is
- * left after trimming must be printable ASCII with no white space, so it can stand in a header. The
- * file's kind and size are looked at before it is opened: opening a pipe would wait for a writer.
+ * The value of the line `name` in a file of `NAME=value` lines, or what is wrong with it. `export ` before
+ * the name, one pair of quotes around the value and a comment after it are taken off; of two lines with the
+ * name the last counts, as in a shell. Nothing is expanded, so a value that asks for it is refused, not sent
+ * as it stands. No other line's value is kept or named.
  */
-export async function readExplainKey(path: string): Promise<ExplainKeyRead> {
-  const problem = (what: string): ExplainKeyRead => ({ ok: false, problem: what });
+function valueNamed(content: string, name: string): { value: string } | { problem: string } {
+  const line = new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=(.*)$`, 'u');
+  const found = content.split(/\r?\n/).map(text => line.exec(text)?.[1].trim()).filter(value => value !== undefined).at(-1);
+  if (found === undefined) return { problem: 'the key file has no line with this name' };
+  const quoted = /^(["'])([^"']*)\1\s*(?:#.*)?$/u.exec(found);
+  if (quoted === null && /^["']/.test(found)) return { problem: 'the quotes around its value do not match' };
+  const value = quoted === null ? found.replace(/(?:^|\s)#.*$/u, '') : quoted[2];
+  if (quoted?.[1] !== "'" && /[$`\\]/.test(value)) return { problem: 'its value holds $, ` or \\, which Tower does not expand' };
+  return { value };
+}
+
+/**
+ * The key in `path` (R1.4): a regular file, links followed. Without `name` the file is the key: at most
+ * 4 KB, one line. With it the file is `NAME=value` lines, at most 64 KB, and the key is that line's value.
+ * What is left after trimming must be printable ASCII with no white space, so it can stand in a header.
+ * The file's kind and size are looked at before it is opened: opening a pipe would wait for a writer.
+ */
+export async function readExplainKey(path: string, name?: string): Promise<ExplainKeyRead> {
+  const badFile = (problem: string): ExplainKeyRead => ({ ok: false, setting: 'apiKeyFile', problem });
+  const most = name === undefined ? EXPLAIN_KEY_FILE_MAX_BYTES : EXPLAIN_NAMES_FILE_MAX_BYTES;
   let content: string;
   try {
     const file = await stat(path);
-    if (!file.isFile()) return problem('what it names is not a regular file');
-    if (file.size > EXPLAIN_KEY_FILE_MAX_BYTES) return problem('the key file is larger than 4 KB');
+    if (!file.isFile()) return badFile('what it names is not a regular file');
+    if (file.size > most) return badFile(`the key file is larger than ${most / 1024} KB`);
     content = await readFile(path, 'utf8');
   } catch (err) {
-    return problem(codeOf(err) === 'ENOENT' ? 'the key file does not exist' : `the key file cannot be read (${codeOf(err)})`);
+    return badFile(codeOf(err) === 'ENOENT' ? 'the key file does not exist' : `the key file cannot be read (${codeOf(err)})`);
   }
+
+  if (name !== undefined) {
+    const badLine = (problem: string): ExplainKeyRead => ({ ok: false, setting: 'apiKeyName', problem });
+    const found = valueNamed(content, name);
+    if ('problem' in found) return badLine(found.problem);
+    const key = found.value.trim();
+    if (key === '') return badLine('its value is empty');
+    return IN_A_HEADER.test(key) ? { ok: true, key } : badLine('its value holds white space or characters a key cannot have');
+  }
+
   const key = content.trim();
-  if (key === '') return problem('the key file is empty');
-  if (/[\r\n]/.test(key)) return problem('the key file holds more than one line');
-  if (!/^[\x21-\x7e]+$/.test(key)) return problem('the key file holds white space or characters a key cannot have');
-  return { ok: true, key };
+  if (key === '') return badFile('the key file is empty');
+  if (/[\r\n]/.test(key)) return badFile('the key file holds more than one line; if its lines are NAME=value, name one in apiKeyName');
+  return IN_A_HEADER.test(key) ? { ok: true, key } : badFile('the key file holds white space or characters a key cannot have');
 }

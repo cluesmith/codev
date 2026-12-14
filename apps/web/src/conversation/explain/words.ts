@@ -35,6 +35,7 @@ const SETTING: Readonly<Record<ConversationExplainSetting, string>> = {
   endpoint: 'tower.explainCommands.endpoint',
   model: 'tower.explainCommands.model',
   apiKeyFile: 'tower.explainCommands.apiKeyFile',
+  apiKeyName: 'tower.explainCommands.apiKeyName',
   reasoningEffort: 'tower.explainCommands.reasoningEffort',
 };
 

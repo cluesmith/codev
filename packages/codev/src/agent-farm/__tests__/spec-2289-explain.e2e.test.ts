@@ -37,6 +37,8 @@ import {
 } from './helpers/tower-test-utils.js';
 
 const KEY = 'marker-key-2289-a7c41e';
+/** Another name's value in the key file. */
+const OTHER_VALUE = 'marker-other-2289-5d08b2';
 const COMMAND_MARKER = 'marker-command-2289';
 
 describe('Spec 2289: explaining a command (scratch Tower)', () => {
@@ -271,6 +273,16 @@ describe('Spec 2289: explaining a command (scratch Tower)', () => {
     expect(await explain(fresh())).toMatchObject({ status: 500, body: { error: 'CONFIG_INVALID', setting: 'apiKeyFile' } });
   });
 
+  it('takes the key from one named line of a file that holds other names, and nothing else of it (R1.4)', async () => {
+    writeFileSync(join(home, 'keys', 'names'), `OTHER=${OTHER_VALUE}\nexport MODEL_KEY="${KEY}"\n`);
+    configure(block({ apiKeyFile: '~/keys/names', apiKeyName: 'MODEL_KEY' }));
+    expect(await explain(fresh())).toMatchObject({ status: 200 });
+    expect(stub.requests.at(-1)?.headers.authorization).toBe(`Bearer ${KEY}`);
+    configure(block({ apiKeyFile: '~/keys/names', apiKeyName: 'MODEL_KEY_2' }));
+    expect(await explain(fresh())).toMatchObject({ status: 500, body: { error: 'CONFIG_INVALID', setting: 'apiKeyName' } });
+    expect(JSON.stringify(stub.requests)).not.toContain(OTHER_VALUE);
+  });
+
   it('gives up on an answer that never comes, or never ends, after 30 seconds (R4.2)', async () => {
     configure(block());
     stub.reply = (request, res) => (request.text.includes('stalls') ? stallsHalfway : hangs)(request, res);
@@ -295,7 +307,7 @@ describe('Spec 2289: explaining a command (scratch Tower)', () => {
     expect(output).toContain('conversation: explain: answered');
     expect(output).toContain('conversation: explain: PROVIDER_TIMEOUT');
 
-    for (const text of [answered, output, held]) expect(text).not.toContain(KEY);
+    for (const text of [answered, output, held]) for (const secret of [KEY, OTHER_VALUE]) expect(text).not.toContain(secret);
     for (const text of [output, held]) {
       expect(text).not.toContain(COMMAND_MARKER);
       expect(text).not.toContain('It lists files.');

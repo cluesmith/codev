@@ -137,7 +137,25 @@ describe('Explainer', () => {
     const got = await explainer.explain(config, COMMAND);
     expect(got).toEqual({ error: 'CONFIG_INVALID', setting: 'apiKeyFile' });
     expect(stub.requests).toHaveLength(0);
-    expect(lines).toEqual(['WARN conversation: explain: tower.explainCommands.apiKeyFile in ~/.codev/config.json is not usable: the key file holds more than one line']);
+    expect(lines).toEqual(['WARN conversation: explain: tower.explainCommands.apiKeyFile in ~/.codev/config.json is not usable: the key file holds more than one line; if its lines are NAME=value, name one in apiKeyName']);
+    expectNothingLeaked(got);
+  });
+
+  it('a named line\'s value is the key, read at each call; a line that is gone is CONFIG_INVALID, named apiKeyName', async () => {
+    const named = { ...config, apiKeyName: 'MODEL_KEY' };
+    writeFileSync(config.apiKeyFile, `OTHER=another-names-value\nMODEL_KEY=${KEY}\n`);
+    await explainer.explain(named, 'echo one');
+    writeFileSync(config.apiKeyFile, 'OTHER=another-names-value\nMODEL_KEY="rotated-key"\n');
+    await explainer.explain(named, 'echo two');
+    expect(stub.requests.map(request => request.headers.authorization)).toEqual([`Bearer ${KEY}`, 'Bearer rotated-key']);
+    expect(JSON.stringify(stub.requests)).not.toContain('another-names-value');
+
+    writeFileSync(config.apiKeyFile, 'OTHER=another-names-value\n');
+    const got = await explainer.explain(named, 'echo three');
+    expect(got).toEqual({ error: 'CONFIG_INVALID', setting: 'apiKeyName' });
+    expect(stub.requests).toHaveLength(2);
+    expect(lines.at(-1)).toBe('WARN conversation: explain: tower.explainCommands.apiKeyName in ~/.codev/config.json is not usable: the key file has no line with this name');
+    expect(lines.join('\n')).not.toContain('another-names-value');
     expectNothingLeaked(got);
   });
 

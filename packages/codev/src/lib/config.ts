@@ -92,7 +92,7 @@ export interface CodevConfig {
      * from `~/.codev/config.json` itself, by `agent-farm/servers/conversation/explain/config.ts`, which
      * says why and checks it.
      */
-    explainCommands?: { endpoint: string; model: string; apiKeyFile: string; reasoningEffort?: string };
+    explainCommands?: { endpoint: string; model: string; apiKeyFile: string; apiKeyName?: string; reasoningEffort?: string };
   };
   /** Custom harness provider definitions. Keys are harness names, values define role injection. */
   harness?: Record<string, {

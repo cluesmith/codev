@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { EXPLAIN_KEY_FILE_MAX_BYTES, explainSettingProblem, readExplainConfig, readExplainKey } from '../config.js';
+import { EXPLAIN_KEY_FILE_MAX_BYTES, EXPLAIN_NAMES_FILE_MAX_BYTES, explainSettingProblem, readExplainConfig, readExplainKey } from '../config.js';
 
 const MARKER = 'pasted-key-4f9a2c';
 
@@ -38,6 +38,11 @@ describe('readExplainConfig (R1)', () => {
       state: 'ready',
       config: { ...BLOCK, apiKeyFile, reasoningEffort: 'none' },
     });
+  });
+
+  it('takes the name of a line in the key file', () => {
+    expect(read({ ...BLOCK, apiKeyName: 'MODEL_KEY' })).toMatchObject({ state: 'ready', config: { apiKeyName: 'MODEL_KEY' } });
+    expect(read(BLOCK)).not.toHaveProperty('config.apiKeyName');
   });
 
   it('is absent with no file, no tower object, no block, and null for it', () => {
@@ -82,6 +87,10 @@ describe('readExplainConfig (R1)', () => {
     ['a relative key file', { ...BLOCK, apiKeyFile: `./${MARKER}` }, 'apiKeyFile'],
     ['another user\'s home', { ...BLOCK, apiKeyFile: `~${MARKER}/key` }, 'apiKeyFile'],
     ['a key file that is not text', { ...BLOCK, apiKeyFile: { file: MARKER } }, 'apiKeyFile'],
+    ['an empty key name', { ...BLOCK, apiKeyName: '' }, 'apiKeyName'],
+    ['null for the key name', { ...BLOCK, apiKeyName: null }, 'apiKeyName'],
+    ['the key in place of its name', { ...BLOCK, apiKeyName: MARKER }, 'apiKeyName'],
+    ['a key name that is a pattern', { ...BLOCK, apiKeyName: '.*' }, 'apiKeyName'],
     ['an empty reasoning effort', { ...BLOCK, reasoningEffort: '' }, 'reasoningEffort'],
     ['null for the reasoning effort', { ...BLOCK, reasoningEffort: null }, 'reasoningEffort'],
     ['a reasoning effort that is not text', { ...BLOCK, reasoningEffort: { level: MARKER } }, 'reasoningEffort'],
@@ -139,7 +148,7 @@ describe('readExplainKey (R1.4)', () => {
     it(`refuses a file ${what}, quoting none of it`, async () => {
       if (content !== null) writeFileSync(file, content);
       const got = await readExplainKey(file);
-      expect(got).toEqual({ ok: false, problem: expect.stringMatching(problem) });
+      expect(got).toEqual({ ok: false, setting: 'apiKeyFile', problem: expect.stringMatching(problem) });
       expect(JSON.stringify(got)).not.toContain(MARKER);
       expect(JSON.stringify(got)).not.toContain(dir);
     });
@@ -152,6 +161,74 @@ describe('readExplainKey (R1.4)', () => {
   });
 
   it('refuses a directory', async () => {
-    expect(await readExplainKey(dir)).toEqual({ ok: false, problem: expect.stringContaining('not a regular file') });
+    expect(await readExplainKey(dir)).toEqual({ ok: false, setting: 'apiKeyFile', problem: expect.stringContaining('not a regular file') });
+  });
+});
+
+describe('readExplainKey, one line of a file of names (R1.4)', () => {
+  const OTHER = 'another-names-value';
+  const around = (line: string) => `# keys\nOTHER=${OTHER}\n\n${line}\nMY_MODEL_KEY=${OTHER}\nMODEL_KEY_OLD=${OTHER}\n`;
+
+  const GOOD: Array<[string, string]> = [
+    ['plain', `MODEL_KEY=${MARKER}`],
+    ['after export', `export MODEL_KEY=${MARKER}`],
+    ['in double quotes', `MODEL_KEY="${MARKER}"`],
+    ['in single quotes', `MODEL_KEY='${MARKER}'`],
+    ['with white space around it', `  MODEL_KEY = ${MARKER}  `],
+    ['with a comment after it', `MODEL_KEY=${MARKER} # from the console`],
+    ['in quotes, with a comment after it', `MODEL_KEY="${MARKER}" # from the console`],
+    ['with Windows line ends', `MODEL_KEY=${MARKER}\r`],
+    ['twice, the last one', `MODEL_KEY=${OTHER}\nMODEL_KEY=${MARKER}`],
+    ['beside one commented out', `MODEL_KEY=${MARKER}\n# MODEL_KEY=${OTHER}`],
+  ];
+  for (const [what, line] of GOOD) {
+    it(`takes the value ${what}`, async () => {
+      writeFileSync(file, around(line));
+      expect(await readExplainKey(file, 'MODEL_KEY')).toEqual({ ok: true, key: MARKER });
+    });
+  }
+
+  it('keeps a # and an = that are part of the value, and a $ in single quotes', async () => {
+    for (const [line, key] of [['MODEL_KEY=a#b=c==', 'a#b=c=='], ["MODEL_KEY='a$b'", 'a$b']]) {
+      writeFileSync(file, around(line));
+      expect(await readExplainKey(file, 'MODEL_KEY')).toEqual({ ok: true, key });
+    }
+  });
+
+  const BAD: Array<[string, string, RegExp]> = [
+    ['no such line', '', /no line with this name/],
+    ['only a commented one', `# MODEL_KEY=${MARKER}`, /no line with this name/],
+    ['the name in another case', `model_key=${MARKER}`, /no line with this name/],
+    ['no value', 'MODEL_KEY=', /is empty/],
+    ['an empty value in quotes', 'MODEL_KEY=""', /is empty/],
+    ['only a comment for a value', `MODEL_KEY= # ${MARKER}`, /is empty/],
+    ['a quote that is not closed', `MODEL_KEY="${MARKER}`, /quotes around its value do not match/],
+    ['text after the quotes', `MODEL_KEY="${MARKER}"x`, /quotes around its value do not match/],
+    ['a reference to another name', 'MODEL_KEY=$OTHER', /does not expand/],
+    ['a reference in double quotes', `MODEL_KEY="${MARKER}\${OTHER}"`, /does not expand/],
+    ['white space inside the value', `MODEL_KEY=Bearer ${MARKER}`, /white space or characters/],
+    ['a value that is not ASCII', `MODEL_KEY=${MARKER}é`, /white space or characters/],
+  ];
+  for (const [what, line, problem] of BAD) {
+    it(`refuses a file with ${what}, naming apiKeyName and quoting nothing`, async () => {
+      writeFileSync(file, around(line));
+      const got = await readExplainKey(file, 'MODEL_KEY');
+      expect(got).toEqual({ ok: false, setting: 'apiKeyName', problem: expect.stringMatching(problem) });
+      for (const held of [MARKER, OTHER, dir]) expect(JSON.stringify(got)).not.toContain(held);
+    });
+  }
+
+  it('a file that cannot be used at all is named apiKeyFile: missing, or over 64 KB', async () => {
+    expect(await readExplainKey(file, 'MODEL_KEY')).toEqual({ ok: false, setting: 'apiKeyFile', problem: 'the key file does not exist' });
+    const line = `MODEL_KEY=${MARKER}\n`;
+    writeFileSync(file, line + '#'.repeat(EXPLAIN_NAMES_FILE_MAX_BYTES - line.length));
+    expect(await readExplainKey(file, 'MODEL_KEY')).toEqual({ ok: true, key: MARKER });
+    writeFileSync(file, line + '#'.repeat(EXPLAIN_NAMES_FILE_MAX_BYTES - line.length + 1));
+    expect(await readExplainKey(file, 'MODEL_KEY')).toEqual({ ok: false, setting: 'apiKeyFile', problem: 'the key file is larger than 64 KB' });
+  });
+
+  it('without a name such a file is refused, not sent whole', async () => {
+    writeFileSync(file, around(`MODEL_KEY=${MARKER}`));
+    expect(await readExplainKey(file)).toEqual({ ok: false, setting: 'apiKeyFile', problem: expect.stringContaining('name one in apiKeyName') });
   });
 });

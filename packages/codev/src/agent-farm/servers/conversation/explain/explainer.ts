@@ -96,10 +96,10 @@ export class Explainer {
   private async ask(config: ExplainConfig, command: string, asked: string): Promise<ExplainOutcome> {
     const { log, now = Date.now, timeoutMs = EXPLAIN_TIMEOUT_MS } = this.ports;
     // At each call, so a key changed in its file is the one the next call sends.
-    const read = await readExplainKey(config.apiKeyFile);
+    const read = await readExplainKey(config.apiKeyFile, config.apiKeyName);
     if (!read.ok) {
-      log('WARN', `conversation: explain: ${explainSettingProblem('apiKeyFile', read.problem)}`);
-      return { error: 'CONFIG_INVALID', setting: 'apiKeyFile' };
+      log('WARN', `conversation: explain: ${explainSettingProblem(read.setting, read.problem)}`);
+      return { error: 'CONFIG_INVALID', setting: read.setting };
     }
     const from = now();
     const answer = await askProvider(config, read.key, command, {

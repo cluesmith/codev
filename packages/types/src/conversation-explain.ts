@@ -34,6 +34,7 @@ export type ConversationExplainSetting =
   | 'endpoint'
   | 'model'
   | 'apiKeyFile'
+  | 'apiKeyName'
   | 'reasoningEffort'
   | 'explainCommands';
 

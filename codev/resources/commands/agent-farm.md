@@ -2706,6 +2706,7 @@ The conversation view is the other way to see an agent's tab: the **Conversation
 | `endpoint` | The full URL of an OpenAI-compatible chat-completions API, used as written. `https:`, or `http:` to this machine only (`localhost`, `127.0.0.1`, `[::1]`), so a model on your own machine works too. No user name or password in it. |
 | `model` | The model's id, as that provider writes it. |
 | `apiKeyFile` | The key file's path: absolute, or starting with `~/`. It is read at each call, so a new key needs no restart. An endpoint that needs no key still needs the file, with any one word in it. The key goes in this file and nowhere else: never in `config.json`. |
+| `apiKeyName` | Optional, for a key that already stands in a file of `NAME=value` lines, such as a `.env` file: the name of its line, for example `"MY_PROVIDER_API_KEY"`. Only that line's value is used. `export`, quotes and a comment after the value are fine; nothing in the value is expanded. Leave it out when the file is the key alone. |
 | `reasoningEffort` | Optional. Sent as `reasoning_effort`; leave it out for an endpoint that refuses the field. |
 
 Any model behind an OpenAI-compatible chat-completions API can be asked: to change it, change `endpoint`, `model` and the key in the file, and leave `reasoningEffort` out unless that model takes it. The example is Inkling 2 Mini, a small model that suits this, from either of two providers. For it, set `reasoningEffort` to `"none"`: it thinks at `"high"` otherwise, which is slower and can use up the room its answer has.

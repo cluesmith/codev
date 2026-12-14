@@ -138,3 +138,8 @@
   that neither a project's files nor that cache can set this block. Comments, the architecture text and the
   spec's two mentions say so now. The block keeps a reader of its own: the shared one fails for a fault in any
   other section, and quotes a file that is not JSON.
+- Added on the owner's word: `apiKeyName`, optional, beside `apiKeyFile`, for a key that already stands in a file
+  of `NAME=value` lines and is not to be copied. Read at each call; only that line's value is used; a value that
+  would need expanding is refused, not sent as it stands. Porch's first run for this phase was stopped for it.
+- The first real call, through a scratch Tower's own route: refused by the provider, HTTP 403. One call, no retry.
+  The way to a provider's refusal and its one line is shown for real; a real explanation is not, yet.

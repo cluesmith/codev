@@ -210,6 +210,8 @@ describe('a line for every refusal (R6.3)', () => {
   });
 
   it('the whole block is named when that is what is wrong', () => {
+    expect(refusalLine({ error: 'CONFIG_INVALID', setting: 'apiKeyName' }))
+      .toBe("Explanations are not set up correctly: check tower.explainCommands.apiKeyName in ~/.codev/config.json on Tower's machine.");
     expect(refusalLine({ error: 'CONFIG_INVALID', setting: 'explainCommands' }))
       .toBe("Explanations are not set up correctly: check tower.explainCommands in ~/.codev/config.json on Tower's machine.");
   });

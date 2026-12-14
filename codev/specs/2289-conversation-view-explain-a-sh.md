@@ -66,6 +66,7 @@ R1.1. One block, `tower.explainCommands`, in the owner's own file, `~/.codev/con
 | `endpoint` | yes | The full URL Tower posts to, the chat-completions path included; used as written. `https:`, or `http:` to this machine only (`localhost`, `127.0.0.1`, `[::1]`). A user name or password in the URL is refused. |
 | `model` | yes | A non-empty string, sent as `model`, never checked against a list. |
 | `apiKeyFile` | yes | The path of a file holding the key: absolute, or starting with `~/`. A relative path is refused, so it can never be read against a project. |
+| `apiKeyName` | no | The name of one line of `apiKeyFile`, when that file is `NAME=value` lines (R1.4): letters, digits and `_`, not starting with a digit. Left out, the file is the key. |
 | `reasoningEffort` | no | A non-empty string, sent as `reasoning_effort`. Left out, the field is not sent: some endpoints refuse it. |
 
 An unknown key in the block is refused, so a typo is named rather than ignored. The block's own name has
@@ -87,7 +88,13 @@ settings do quote the bad value in their errors; this block departs from that on
 
 R1.4. **The file** is read at each call to the model, so a rotated key needs no restart. It must be a
 regular file (links followed) of at most 4 KB holding one line; surrounding white space is trimmed, and
-what is left must be printable ASCII with no white space. That the file is outside every repository is
+what is left must be printable ASCII with no white space. With `apiKeyName` (added in phase 5, on the
+owner's word that a key already kept in such a file be used where it is and not copied) the file is
+`NAME=value` lines, at most 64 KB, and the key is that one line's value, held to the same rule. `export `
+before the name, one pair of quotes and a comment after the value are taken off; the last of two such lines
+counts; a value with `$`, a backtick or a backslash outside single quotes is refused, since Tower expands
+nothing. A name with no line, or a line with no usable value, is `CONFIG_INVALID` naming `apiKeyName`.
+Nothing else in the file is kept, logged or sent. That the file is outside every repository is
 the owner's to see to: the documentation says so, with `chmod 600`. Tower does not check it.
 
 R1.5. **No restart.** The file is read when a page's conversation stream opens and at each request, and
@@ -118,7 +125,7 @@ R2.2. Every refusal is JSON, `{ "error": "<CODE>" }`, with the extra field named
 | 405 | `METHOD_NOT_ALLOWED` | Any method but `POST` |
 | 403 | `SETTING_OFF` | The conversation view is off |
 | 403 | `NOT_CONFIGURED` | No `tower.explainCommands` block |
-| 500 | `CONFIG_INVALID` | The block or the key file is not usable; `setting` names which (`endpoint`, `model`, `apiKeyFile`, `reasoningEffort`, or `explainCommands` for the block itself or a file that cannot be read) |
+| 500 | `CONFIG_INVALID` | The block or the key file is not usable; `setting` names which (`endpoint`, `model`, `apiKeyFile`, `apiKeyName`, `reasoningEffort`, or `explainCommands` for the block itself or a file that cannot be read) |
 | 400 | `INVALID_BODY` | Not the request above, or a command that is only white space |
 | 413 | `COMMAND_TOO_LONG` | The command is over the cap (R4.1), or the request body is over 128 KB |
 | 422 | `LOOKS_SECRET` | The command looks like it holds a credential (R5.2) |
