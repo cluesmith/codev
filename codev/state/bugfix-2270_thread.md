@@ -78,3 +78,9 @@ name; `max` with no known tier stays `max` as reported (pin both with tests). Do
      validated the same way and the project's rule is to fail fast;
   3. doctor puts the plan into `version`: **kept**, because the alternative changes
      `printStatus`'s signature.
+- Trial merge of main (b5c0249a2) into head 1dafa7e9a, at the architect's ask: clean, and
+  `skill-refresh.test.ts` passed 23/23 on the result. Aborted; nothing committed.
+- **Gate:** the owner approved the `pr` gate (relayed by the architect, 05:30Z 14 December). I ran
+  `porch approve`. I merge from porch's merge task once `codev check pr` reports CLEAR: a merge commit
+  with `--admin`, because GitHub's review-required rule refuses porch's own merge (the architect's
+  instruction), bound to the head porch names.
