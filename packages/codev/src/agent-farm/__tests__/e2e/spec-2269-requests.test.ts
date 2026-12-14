@@ -101,6 +101,9 @@ function makeFolder({ decisionsFile, listed }: { decisionsFile: boolean; listed:
     mkdirSync(dirname(join(root, rel)), { recursive: true });
     writeFileSync(join(root, rel), content);
   }
+  // A Codev workspace has `codev/` with or without the decisions file. Without it, a launch adopts the
+  // folder by running `npx codev adopt`, which fails where codev is not installed (CI).
+  mkdirSync(join(root, 'codev'), { recursive: true });
   return { root, name: basename(root), url: `${TOWER_URL}/workspace/${Buffer.from(root).toString('base64url')}/` };
 }
 
@@ -112,8 +115,10 @@ function mainRuns(ws: Workspace): number {
 /** Start `ws`, and wait until its `main`, the stand-in, has started one more time than before. */
 async function launch(request: APIRequestContext, ws: Workspace): Promise<void> {
   const before = mainRuns(ws);
-  const launched = await request.post(`${TOWER_URL}/api/launch`, { data: { workspacePath: ws.root } });
-  expect(await launched.json()).toMatchObject({ success: true });
+  const launched = await (await request.post(`${TOWER_URL}/api/launch`, { data: { workspacePath: ws.root } })).json();
+  expect(launched).toMatchObject({ success: true });
+  // Adopting runs `npx codev adopt`, which works only where codev is installed: never rely on it.
+  expect(launched.adopted, `${ws.name} was adopted on launch: a test workspace must already have codev/`).not.toBe(true);
   await expect.poll(() => mainRuns(ws), { message: `main of ${ws.name} starts`, timeout: 20_000 }).toBe(before + 1);
 }
 

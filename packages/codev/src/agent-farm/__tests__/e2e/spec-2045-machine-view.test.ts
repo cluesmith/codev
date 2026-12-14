@@ -1731,7 +1731,7 @@ test.describe('Spec 2209 — groups and one count, on a real Tower', () => {
     await expect(decisionRefs(page)).toHaveText(['view-beta › main-44', 'view-alpha › main-42', 'view-alpha › main-41', 'view-beta › main-43'], { timeout: 15_000 });
     await expect(decisionsSection(page).locator('.codev-machine-decisions__group-heading')).toHaveText(['Operational1', 'Tasks1', 'Decisions1', 'Information1']);
 
-    const menu = decisionsSection(page).getByRole('combobox', { name: 'Workspace' });
+    const menu = decisionsSection(page).getByRole('combobox', { name: 'Workspace', exact: true });
     await menu.selectOption({ label: 'view-alpha (2)' });
     await expect(decisionRefs(page)).toHaveText(['view-alpha › main-42', 'view-alpha › main-41']);
     // The tab and the heading still count everything waiting.
@@ -1741,7 +1741,7 @@ test.describe('Spec 2209 — groups and one count, on a real Tower', () => {
     await expect.poll(() => page.evaluate(() => localStorage.getItem('codev-tower-key') !== null)).toBe(true);
     await showMachineViewTab(page, 'Attention');
     await expect(decisionRefs(page)).toHaveText(['view-beta › main-44', 'view-alpha › main-42', 'view-alpha › main-41', 'view-beta › main-43'], { timeout: 15_000 });
-    await expect(decisionsSection(page).getByRole('combobox', { name: 'Workspace' })).toHaveValue('');
+    await expect(decisionsSection(page).getByRole('combobox', { name: 'Workspace', exact: true })).toHaveValue('');
   });
 });
 

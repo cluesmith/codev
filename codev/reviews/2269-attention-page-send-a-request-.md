@@ -97,7 +97,7 @@ already on main: a text box drawn while hidden was left with no height.
   - The views' `replyTarget` no longer holds every reply on `gone: 'file-missing'`. It now holds one
     only when the requests are not known, otherwise every reply typed for a no-file workspace on
     the Tower page would have been held.
-- **Phase 7 (browser acceptance):**
+- **Phase 7 (browser acceptance):** (see also the PR round's dashboard-run fixes)
   - `main` is `helpers/agent-stand-in.mjs … claude`, not a plain shell, because a plain shell's
     prompt is not one the render gate knows. The stand-in draws Claude's empty composer and records
     what it receives. The plan already said so; the spec's success criterion still says "a plain
@@ -175,10 +175,46 @@ Per-phase implementation reviews are off for ASPIR, so the plan phases had none.
 - **Concern**: Phase 2 too large → **Addressed**: split into Phases 2 and 3.
 - **Concern**: `LIKE` misses the index → **Addressed**: a range query on `item_id`.
 
-### PR Phase
+### PR Phase (Round 1)
 
-The PR's consultation runs after this document is committed. Its concerns and their dispositions
-will be added here in the next iteration.
+The codex lane's first run failed because the model was at capacity, and the same command was run
+again.
+
+#### Codex (REQUEST_CHANGES)
+- **Concern**: the reply route checked whether `main` is registered before checking whether the
+  request is ended or unknown. In a workspace whose `main` had gone, a reply on an ended request was
+  therefore refused `no-recipient`, not the specified `request-done` → **Addressed** (b1efe0f23).
+  After the repeated-press check, the route now reads `requestStatus` and refuses `request-done` /
+  `request-unknown` before it looks for `main`. `recordRequestReply` reads the same status again
+  inside its transaction, so a Done racing the reply is still caught. A new route test covers an
+  ended request and an unknown one with `main` gone, plus an open request with `main` gone, which
+  still gets `no-recipient`. With the new check removed, the test fails.
+- **Concern**: the dashboard browser run was still in progress at review time → **Addressed**. Run
+  49233843343 (at 358a5a226) finished with two real failures, both caused by this work and both now
+  fixed:
+  - The new suite's no-decisions-file scenario failed at both widths. Its fixture had no `codev/`,
+    so launching it ran `npx codev adopt`, which fails on CI. The fixture now creates `codev/`, and
+    the launch helper asserts the workspace was not adopted.
+  - An existing Tower-page test (`spec-2045-machine-view`, S10) looked the panel's "Workspace" menu
+    up by a name that was not exact. It now also found the new "Workspace to ask" selector. Its two
+    locators now use `exact: true`.
+
+  The run was dispatched again on the fixed head and is named in the PR.
+
+#### Claude (APPROVE)
+- **Concern**: `readRequests` read every row of every ended request on each poll, although the spec
+  says ended requests are excluded → **Addressed**: the row query skips ended requests with
+  `NOT EXISTS` on `attention_request_done`, unless `includeDone` is passed. `attention_request_done`
+  is still never pruned. It holds one small row per ended request, and a poll reads it only through
+  the primary key, so pruning is left out (Follow-up Items).
+- **Concern**: `requestTargets` returns `[]`, not `null`, for a read with no running workspace →
+  **Rebutted**, with a comment added. With no running workspace an older and a newer Tower cannot be
+  told apart, and the one line the empty list draws ("No running workspace has a main architect.")
+  is true of either.
+- **Concern**: reply refusal ordering → **Addressed** (codex's first concern, above).
+- **Concern**: held reply drafts carry no `sent`, which is left implicit → **Addressed**: a comment
+  at `reconcile`'s reply branch says a held reply is never sent again.
+- **Concern**: the review's PR-phase section was a placeholder → **Addressed**: this section.
 
 ## Lessons Learned
 
@@ -259,6 +295,18 @@ will be added here in the next iteration.
     when: the control is only mounted once it is visible.
   - Came from: something that went wrong (pre-existing, found by following the owner's path in the
     browser).
+- Routed: cold — Testing — [From 2269] A scratch workspace for a real-Tower test needs `codev/`, or
+  launching it runs `npx codev adopt`, which succeeds only where codev is installed. Create it, and
+  assert the launch response's `adopted` is not true.
+  - Applies when: a browser or e2e suite launches a throwaway workspace through Tower. Does not apply
+    when: the suite registers the workspace without launching it.
+  - Came from: something that went wrong (passed locally, failed on CI).
+- Routed: cold — Testing — [From 2269] Playwright's accessible-name match is a case-insensitive
+  substring unless `exact: true`. A new control whose name contains an existing one's breaks loose
+  locators for the old one.
+  - Applies when: naming a new control, or writing a `getByRole`/`getByLabel` locator. Does not apply
+    when: the test uses testing-library, whose string names are exact by default.
+  - Came from: something that went wrong (caught by the dashboard CI run).
 - Routed: cold — Documentation — [From 2269] Regenerate the shipped skill hashes after a merge commit,
   not before it, or the generator drops hashes from main's side of the history.
   - Applies when: main is merged into a branch that also changed an afx skill copy.
@@ -297,4 +345,6 @@ alone. All were left running, not skipped.
   issue).
 - An `afx` older than its Tower records an answer to a request and then fails to print it. This
   arises only across installs, since both ship in one package.
+- `attention_request_done` and an ended request's `attention_thread` rows are kept forever. Pruning
+  them would need a retention rule (Claude's PR review).
 - The pre-existing flaky tests above, for whoever owns those suites.
