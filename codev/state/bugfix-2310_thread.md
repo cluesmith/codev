@@ -16,3 +16,18 @@
   - a permission prompt has the same fault while the turn's prompt is still on screen above it.
 - **What a panel is called.** `no-composer-marker`, as `/rewind` already is: "no input box". No new code: #2214's
   words, the notice, the state and the Stuck item already go by it, and older CLIs know it.
+
+## Fix
+
+- The two rules of #2290 are now the gate's (`isTypedText` in `render-gate.ts`, asked only of a screen that is already
+  held), and `readBox` takes the gate's word. One copy. `GateProfile.echoesAbovePanels` keeps it to Claude Code, the only
+  app it was measured on.
+- The cursor counts only while it is shown. A test pins it on the recording with a draft in half-drawn frames.
+- Found on the way: an "update waiting" line that Claude Code can draw under an open panel (#2286 recorded it) hid the
+  footer from the old last-row rule. The footer is now looked for as #2286 looks for a dialog's.
+- 2,214 readings of every recorded screen (Claude Code, codex, agy), before and after: held or deliverable is the same on
+  all of them. Five labels change: the two `/config` screens, and three frames of one permission prompt under its echo.
+- Eight synthetic gate tests left the cursor shown and outside the box, which no recorded screen with typed text has. Five
+  say they model Windows' hidden parked cursor; now they hide it. Their expectations are unchanged.
+- The contract check now also asks the gate at each menu it opens. The architect allowed one run on the real
+  Claude Code, after the reviews.
