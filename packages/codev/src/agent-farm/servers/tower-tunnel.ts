@@ -40,7 +40,7 @@ import {
   tunnelStableMs,
 } from '../peer/cloud-wiring.js';
 import type { PeerReadSources } from '../peer/reads.js';
-import { loadConfig, resolvePeerSettings } from '../../lib/config.js';
+import { loadMachineLayers, resolvePeerSettings } from '../../lib/config.js';
 import { liveGrantWorld, resolveRemoteRecipient } from './tower-messages.js';
 import { discoverableWorkspaces } from './tower-address-book.js';
 import { deliverRemoteWithin, noticeToSender, notifyHeldStateChanged } from './mailbox-wiring.js';
@@ -259,8 +259,8 @@ const PEER_OPTIONS: TunnelPeerOptions = {
     now: Date.now,
     world: liveGrantWorld,
     registration: currentRegistration,
-    // Tower-global, from the user-global layer, as the mailbox settings are read.
-    limits: () => resolvePeerSettings(loadConfig(os.homedir())).limits,
+    // Tower-global, from the machine's config, as the mailbox settings are read.
+    limits: () => resolvePeerSettings(loadMachineLayers()).limits,
     resolveRecipient: resolveRemoteRecipient,
     discoverable: discoverableWorkspaces,
     reads: {

@@ -1024,7 +1024,7 @@ Claude's from Claude's usage endpoint with the sign-in Claude Code stores, and G
 machine, at most once a minute. Claude's endpoint and `agy usage` are not documented by their
 makers. Tower never refreshes, writes or logs a sign-in, and runs `agy usage` only when agy is
 known to be signed in. To turn the Claude and Gemini reads off, set `tower.quotaCalls` to `false`
-in `~/.codev/config.json` (the machine config, never a project's):
+in `~/.codev/config.json` (the machine config, never a project's or a synced framework's):
 
 ```json
 { "tower": { "quotaCalls": false } }
@@ -2437,7 +2437,8 @@ refreshes the snapshot from the main workspace.
 
 ### Inbox retention and escalation
 
-`afx send`'s inbox (Spec 1313) has two Tower-global knobs under a `mailbox` key:
+`afx send`'s inbox (Spec 1313) has two Tower-global knobs under a `mailbox` key in
+`~/.codev/config.json`:
 
 ```json
 {
@@ -2451,7 +2452,7 @@ refreshes the snapshot from the main workspace.
 - `mailbox.retentionDays` (default `30`) — how long a **terminal** inbox row (delivered, superseded, or dismissed) is retained before Tower prunes it. **Held** rows are never pruned — they persist until they deliver, are superseded, or are dismissed via `afx inbox`.
 - `mailbox.escalationSeconds` (default `60`) — how long a row may stay **held** before it crosses the escalation age. At that point the drainer marks the row `escalated`, emits the escalation broadcast, and moves the dashboard / VSCode held-count indicator into its attention state. This is **visibility only** — crossing the escalation age never triggers delivery (there is no force path; a held message still delivers only onto a verified-empty prompt).
 
-Both are Tower-global (they apply to the whole Tower, not per-project) and optional — omit them to use the defaults above.
+Both are Tower-global (they apply to the whole Tower; a project's config and a synced framework's are not read for them) and optional — omit them to use the defaults above.
 
 ### Remote messaging limits
 

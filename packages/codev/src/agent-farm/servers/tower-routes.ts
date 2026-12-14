@@ -138,7 +138,7 @@ import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
 import { PeerSendHeldOnFaultError, type PeerSendResult } from '../peer/sender.js';
 import { agentIdReservationError, isRemoteAddress, localAddressOnlyMessage, namesATower } from '../utils/agent-names.js';
 import { formatAddress, MACHINE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
-import { loadConfig, resolvePeerSettings } from '../../lib/config.js';
+import { loadMachineLayers, resolvePeerSettings } from '../../lib/config.js';
 import {
   formatArchitectMessage,
   formatArchitectToBuilderMessage,
@@ -536,8 +536,8 @@ function peerRouteDeps(ctx: RouteContext): PeerRouteDeps {
       const cloud = readCloudConfig();
       return { name: cloud?.tower_name ?? null, towerId: cloud?.tower_id ?? null };
     },
-    // Tower-global, from the user-global layer, as the mailbox settings are read.
-    settings: () => resolvePeerSettings(loadConfig(homedir())),
+    // Tower-global, from the machine's config, as the mailbox settings are read.
+    settings: () => resolvePeerSettings(loadMachineLayers()),
     cloud: peerCloudRouteDeps,
     reads: towerPeerReadSources(() => ctx.getShellperManager()?.socketDir ?? null),
     log: ctx.log,
