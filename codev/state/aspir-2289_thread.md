@@ -1,0 +1,19 @@
+# aspir-2289: conversation view, explain a shell command
+
+## 2026-12-14, specify
+
+- The owner's request, prescribed by the architect in the issue. Built now: the press, and any configured
+  OpenAI-compatible endpoint. With the owner: press or automatic, and which provider and key.
+- No real provider call from me or the tests without the architect's word. Stub endpoints only.
+- **Narrowed one prescribed point**: "read from the usual config files" became the machine config only
+  (`tower.explainCommands` in `~/.codev/config.json`). A project's file arrives with a clone, and this
+  block names an endpoint and a file whose contents are sent as the key, so a repository could have
+  sent any private file out on the first press.
+- The view draws Claude Code agents only, so "every harness whose commands the view draws" is: agent
+  tabs and the Machine Manager's pane, and three tools that hold a shell command (`Bash`, `PowerShell`,
+  `Monitor`), with or without a description.
+- Provider facts come from its own pages, not from listings: third-party pages disagreed on the model
+  id's spelling, and the API reference leaves the base URL as a placeholder (the serving quickstart has
+  it). The model reasons at `"high"` unless told otherwise and cannot be told not to, hence the optional
+  `reasoningEffort` and a token limit with room for thinking.
+- A command that looks like it holds a credential is refused whole, not masked.
