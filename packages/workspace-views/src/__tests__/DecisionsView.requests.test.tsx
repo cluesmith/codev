@@ -48,8 +48,10 @@ function answer(number: number, markdown: string): DecisionQaEntry {
   return { kind: 'answer', name: 'main', number, markdown, time: '2026-12-11 10:12 UTC', instant: at('10:12') };
 }
 
-/** A request waiting on main: its one question unanswered. */
+/** A request main is answering: its one question unanswered. */
 const PENDING: DecisionRequest = { id: 'request.0a1b2c3d', qa: [asked(1, 'Rebuild the docs index\nand tell me when it is done.')], waitingOn: 'architect' };
+/** The same once main has answered it. */
+const rebuilt = (): DecisionRequest => ({ ...PENDING, qa: [{ ...PENDING.qa[0], answered: true } as DecisionQaEntry, answer(1, 'Rebuilt.')], waitingOn: 'owner' });
 /** A request whose last word is main's. */
 const ANSWERED: DecisionRequest = {
   id: 'request.4e5f6a7b',
@@ -112,7 +114,11 @@ const sendButton = () => within(form()).getByRole<HTMLButtonElement>('button');
 const pressSend = () => act(async () => { fireEvent.click(within(form()).getByRole('button')); });
 
 const group = () => screen.getByRole('group', { name: 'Requests' });
-const card = (title: string) => within(group()).getByRole('article', { name: title });
+const responding = () => screen.getByRole('group', { name: 'Responding' });
+const heading = (of: HTMLElement) => within(of).getAllByRole('heading')[0];
+/** The top line: the view's title and its counts. */
+const topLine = () => screen.getByRole('heading', { name: 'Attention' }).parentElement;
+const card = (title: string) => screen.getByRole('article', { name: title });
 const replyBox = (title: string) => within(card(title)).getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask main' });
 const typeReply = (title: string, text: string) => fireEvent.change(replyBox(title), { target: { value: text } });
 const replyButton = (title: string) => within(replyBox(title).closest('form')!).getByRole<HTMLButtonElement>('button');
@@ -216,13 +222,15 @@ describe('the request form', () => {
 });
 
 describe('the Requests group', () => {
-  it('sits under the form and above the kind groups, oldest first, each card named by its first words with its thread', () => {
-    show(requestsOf([PENDING, ANSWERED]), [ITEM]);
-    const decisions = screen.getByRole('group', { name: 'Decisions' });
+  it('sits under the form and above the kind groups, oldest first; the requests being answered come after everything that waits (Issue #2295)', () => {
+    const later: DecisionRequest = { id: 'request.77777777', qa: [asked(1, 'Tidy the backlog.', { answered: true }), answer(1, 'Tidied.')], waitingOn: 'owner' };
+    show(requestsOf([PENDING, ANSWERED, later]), [ITEM]);
     expect(form().compareDocumentPosition(group()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(group().compareDocumentPosition(decisions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const titles = within(group()).getAllByRole('article').map(article => within(article).getByRole('heading').textContent);
-    expect(titles).toEqual([PENDING_TITLE, ANSWERED_TITLE]);
+    expect(screen.getAllByRole('group').map(g => g.getAttribute('aria-label')).filter(name => ['Requests', 'Decisions', 'Responding'].includes(name ?? '')))
+      .toEqual(['Requests', 'Decisions', 'Responding']);
+    const titles = (of: HTMLElement) => within(of).getAllByRole('article').map(article => within(article).getByRole('heading').textContent);
+    expect(titles(group())).toEqual([ANSWERED_TITLE, 'Tidy the backlog.']);
+    expect(titles(responding())).toEqual([PENDING_TITLE]);
     expect(within(card(PENDING_TITLE)).getByText(PENDING.id)).toHaveClass('decisions-request-id');
     const entries = within(within(card(ANSWERED_TITLE)).getByRole('list', { name: 'Questions and answers' })).getAllByRole('listitem');
     expect(entries.map(entry => entry.textContent)).toEqual([
@@ -252,23 +260,88 @@ describe('the Requests group', () => {
     expect(within(shown).getAllByRole('listitem')).toHaveLength(5);
   });
 
-  it('shows the pending word, keyed by the request, on a question still with main (Issue #2268)', () => {
+  it('shows the pending word, keyed by the request, on a question still with main (Issue #2268), and says main is responding, never that it waits (Issue #2295)', () => {
     show(requestsOf([PENDING]));
+    const state = card(PENDING_TITLE).querySelector('.decisions-thread-awaiting')!;
     expect(within(card(PENDING_TITLE)).getByText(pendingWord(PENDING.id, 1))).toBeInTheDocument();
-    expect(within(card(PENDING_TITLE)).getByText("Waiting for main's answer")).toBeInTheDocument();
+    expect(state).toHaveTextContent(/^\w+… · main is responding · asked 10:05 AM$/);
+    // Read by everyone, not by a screen reader alone.
+    expect(state.querySelector('.decisions-visually-hidden')).toBeNull();
+    expect(card(PENDING_TITLE)).not.toHaveTextContent(/waiting/i);
   });
 
-  it('counts the requests waiting on the owner, in its heading and in the view\'s count', () => {
+  it('says an earlier question the answer passed over has none, not that main is responding: the request is answered (Issue #2295)', () => {
+    const passedOver: DecisionRequest = {
+      id: 'request.5c6d7e8f',
+      qa: [asked(1, 'Start it.'), asked(2, 'Or not?', { answered: true }), answer(2, 'Started.')],
+      waitingOn: 'owner',
+    };
+    show(requestsOf([passedOver]));
+    const states = card('Start it.').querySelectorAll('.decisions-thread-awaiting');
+    expect([...states].map(state => state.textContent)).toEqual(['No answer to this one · asked 10:05 AM']);
+    expect(screen.getByText('1 waiting')).toBeInTheDocument();
+  });
+
+  it('counts in each group what it holds, and at the top what waits and, beside it, what main is answering (Issue #2295)', () => {
     show(requestsOf([PENDING, ANSWERED]), [ITEM]);
-    expect(within(group()).getByRole('heading', { name: /^Requests/ })).toHaveTextContent('Requests1');
-    // One item waiting, and one request whose last word is main's; the one waiting on main is not counted.
-    expect(screen.getByText('2 waiting')).toBeInTheDocument();
+    expect(heading(group())).toHaveTextContent(/^Requests1$/);
+    expect(heading(responding())).toHaveTextContent(/^Responding1$/);
+    // One item waiting, and one request whose last word is main's; the one main is answering is counted apart.
+    expect(topLine()).toHaveTextContent(/^Attention2 waiting · 1 responding$/);
   });
 
-  it('has no count while every request waits on main', () => {
+  it('moves a request from responding to waiting when its answer arrives; each count shows only while it is not zero (Issue #2295)', () => {
     show(requestsOf([PENDING]));
-    expect(within(group()).getByRole('heading', { name: 'Requests' }).querySelector('.decisions-group-count')).toBeNull();
-    expect(screen.getByText('0 waiting')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Requests' })).not.toBeInTheDocument();
+    expect(within(responding()).getByRole('article', { name: PENDING_TITLE })).toBeInTheDocument();
+    expect(topLine()).toHaveTextContent(/^Attention1 responding$/);
+    push(requestsOf([rebuilt()]));
+    expect(within(group()).getByRole('article', { name: PENDING_TITLE })).toBeInTheDocument();
+    expect(topLine()).toHaveTextContent(/^Attention1 waiting$/);
+    expect(screen.queryByText(/responding/i)).not.toBeInTheDocument();
+    push(requestsOf([]));
+    expect(topLine()).toHaveTextContent(/^Attention$/);
+  });
+
+  it('shows a request main did not get with what waits on the owner, saying so (Issue #2295)', () => {
+    const dismissed: DecisionRequest = { ...PENDING, qa: [{ ...PENDING.qa[0], delivery: 'dismissed' } as DecisionQaEntry], waitingOn: 'owner' };
+    show(requestsOf([dismissed]));
+    expect(within(group()).getByRole('article', { name: PENDING_TITLE })).toHaveTextContent('main did not get this. Ask again.');
+    expect(screen.queryByRole('group', { name: 'Responding' })).not.toBeInTheDocument();
+    expect(topLine()).toHaveTextContent(/^Attention1 waiting$/);
+  });
+
+  it('keeps the owner typing where they were when the answer moves the request (Issue #2295)', () => {
+    show(requestsOf([PENDING]));
+    replyBox(PENDING_TITLE).focus();
+    typeReply(PENDING_TITLE, 'And the search index too.');
+    (replyBox(PENDING_TITLE) as HTMLTextAreaElement).setSelectionRange(3, 7);
+    push(requestsOf([rebuilt()]));
+    const box = replyBox(PENDING_TITLE) as HTMLTextAreaElement;
+    expect(group()).toContainElement(box);
+    expect(box).toHaveFocus();
+    expect([box.value, box.selectionStart, box.selectionEnd]).toEqual(['And the search index too.', 3, 7]);
+  });
+
+  it('takes no focus when the owner had left the reply box before the answer moved the request (Issue #2295)', () => {
+    show(requestsOf([PENDING]));
+    replyBox(PENDING_TITLE).focus();
+    replyBox(PENDING_TITLE).blur();
+    push(requestsOf([rebuilt()]));
+    expect(document.body).toHaveFocus();
+    replyBox(PENDING_TITLE).focus();
+    formBox().focus();
+    push(requestsOf([PENDING]));
+    expect(formBox()).toHaveFocus();
+  });
+
+  it('takes no focus when a request the owner was typing on left the list and came back (Issue #2295)', async () => {
+    show(requestsOf([PENDING]));
+    replyBox(PENDING_TITLE).focus();
+    push(requestsOf([]));
+    await Promise.resolve();
+    push(requestsOf([PENDING]));
+    expect(document.body).toHaveFocus();
   });
 
   it('is not there with no open request, and then the view says nothing needs attention', () => {
@@ -365,7 +438,7 @@ describe('Done', () => {
 
     expect(host.endRequest).toHaveBeenCalledExactlyOnceWith(ANSWERED.id);
     expect(host.sendRequest).not.toHaveBeenCalled();
-    expect(within(group()).queryByRole('article', { name: ANSWERED_TITLE })).not.toBeInTheDocument();
+    expect(screen.queryByRole('article', { name: ANSWERED_TITLE })).not.toBeInTheDocument();
     expect(card(PENDING_TITLE)).toBeInTheDocument();
   });
 
@@ -474,6 +547,7 @@ describe('Track and the Tracking group (Spec 2299)', () => {
   const pressTrack = (title: string) => act(async () => { fireEvent.click(trackButton(title)); });
   const tracking = () => screen.queryByText('Tracking', { selector: 'summary' })?.closest('details') ?? null;
   const trackedCard = (title: string) => within(tracking()!).getByRole('article', { name: title, hidden: true });
+  const countsLine = () => document.querySelector('.decisions-count')?.textContent ?? null;
 
   it('is a plain button before Done, in its row and its style, on an open request whoever it waits on', () => {
     show(listsOf([PENDING, ANSWERED], []));
@@ -487,16 +561,25 @@ describe('Track and the Tracking group (Spec 2299)', () => {
 
   it('moves the request to a collapsed group with the number in it, and out of both counts', async () => {
     host.trackRequest.mockResolvedValueOnce(moved(ANSWERED.id, [PENDING], [aside(ANSWERED)]));
+    host.trackRequest.mockResolvedValueOnce(moved(PENDING.id, [], [aside(ANSWERED), aside(PENDING)]));
     show(listsOf([PENDING, ANSWERED], []));
-    expect(screen.getByText('1 waiting')).toBeInTheDocument();
+    expect(countsLine()).toBe('1 waiting · 1 responding');
 
     await pressTrack(ANSWERED_TITLE);
 
     expect(host.trackRequest).toHaveBeenCalledExactlyOnceWith({ id: ANSWERED.id, answers: 1 });
-    expect(within(group()).queryByRole('article', { name: ANSWERED_TITLE })).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Requests' })).not.toBeInTheDocument();
     expect(tracking()).not.toHaveAttribute('open');
     expect(tracking()!.querySelector('summary')).toHaveTextContent('Tracking 1');
-    expect(screen.getByText('0 waiting')).toBeInTheDocument();
+    expect(countsLine()).toBe('1 responding');
+    // Below what is being answered (Issue #2295), and above Closed.
+    expect(tracking()!.previousElementSibling).toBe(screen.getByRole('group', { name: 'Responding' }));
+
+    // One main is still answering leaves its count too.
+    await pressTrack(PENDING_TITLE);
+    expect(host.trackRequest).toHaveBeenLastCalledWith({ id: PENDING.id, answers: 0 });
+    expect(tracking()!.querySelector('summary')).toHaveTextContent('Tracking 2');
+    expect(countsLine()).toBeNull();
   });
 
   it('sends how many answers the document gives the request, the replaced and the folded ones included', async () => {
@@ -529,7 +612,7 @@ describe('Track and the Tracking group (Spec 2299)', () => {
 
   it('says nothing needs attention with only tracked requests, above the group', () => {
     show(listsOf([], [aside(ANSWERED)]));
-    expect(screen.getByText('0 waiting')).toBeInTheDocument();
+    expect(countsLine()).toBeNull();
     const nothing = screen.getByText('Nothing needs your attention.');
     expect(nothing.compareDocumentPosition(tracking()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Requests' })).not.toBeInTheDocument();
@@ -619,10 +702,12 @@ describe('a host without the request actions', () => {
   it('shows the requests read-only: their threads, no form, no reply box, no Done', () => {
     show(requestsOf([PENDING, ANSWERED]), [], fakeDecisionsHost());
     expect(screen.queryByRole('textbox', { name: FORM_NAME })).not.toBeInTheDocument();
-    expect(within(group()).queryAllByRole('textbox')).toHaveLength(0);
-    expect(within(group()).queryAllByRole('button')).toHaveLength(0);
+    for (const of of [group(), responding()]) {
+      expect(within(of).queryAllByRole('textbox')).toHaveLength(0);
+      expect(within(of).queryAllByRole('button')).toHaveLength(0);
+    }
     expect(within(card(ANSWERED_TITLE)).getAllByRole('listitem')).toHaveLength(2);
-    expect(screen.getByText('1 waiting')).toBeInTheDocument();
+    expect(topLine()).toHaveTextContent(/^Attention1 waiting · 1 responding$/);
   });
 
   it('takes a member named request, a host\'s own helper, for nothing (the VS Code webview\'s host has one)', () => {

@@ -1578,7 +1578,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
 
   attentionCmd
     .command('requests')
-    .description("List the owner's requests to main, open and tracked: whom each waits on, when it started, and the owner's latest words")
+    .description("List the owner's requests to main, open and tracked: whether main is responding or it waits on the owner, when it started, and the owner's latest words")
     .action(async () => {
       const { attentionRequests } = await import('./commands/attention.js');
       try {

@@ -25,7 +25,7 @@ export const DEFAULT_FILE = 'codev/state/pending-decisions.md';
 /** Tower leaves a temp directory's workspace off its page, so one the page must list goes here. */
 const LISTED_WORKSPACES = join(homedir(), '.agent-farm', 'test-workspaces');
 
-const PHONE = { width: 390, height: 844 };
+export const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1440, height: 900 };
 export const WIDTHS = [['a phone', PHONE], ['a desktop', DESKTOP]] as const;
 
@@ -246,8 +246,8 @@ export async function reply(card: Locator, text: string): Promise<void> {
   await expect(box).toHaveValue('');
 }
 
-/** A question the stand-in got and has not answered shows the pending word, read as waiting for main. */
+/** A question the stand-in got and has not answered shows the pending word, and that main is responding (Issue #2295). */
 export async function expectDelivered(entry: Locator): Promise<void> {
-  await expect(entry).toContainText("Waiting for main's answer", { timeout: 30_000 });
+  await expect(entry).toContainText('main is responding', { timeout: 30_000 });
   await expect(entry.locator('.decisions-pending')).toBeVisible();
 }

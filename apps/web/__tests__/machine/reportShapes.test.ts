@@ -181,6 +181,9 @@ describe('the machine reading (GET /api/machine), as the page hands it to the vi
     // Spec 2093: a harness's plan; a Tower from before it answers without one.
     expect(isMachineStatus(withValue(fullMachine(), ['harnesses', 0, 'plan'], null))).toBe(true);
     expect(isMachineStatus(withValue(fullMachine(), ['harnesses', 0, 'plan'], undefined))).toBe(true);
+    // Issue #2295: the requests' counts, or none where they could not be read; an older Tower sends neither.
+    expect(isMachineStatus(withValue(fullMachine(), ['workspaces', 0, 'openRequests'], { waiting: 1, responding: 2 }))).toBe(true);
+    expect(isMachineStatus(withValue(fullMachine(), ['workspaces', 0, 'openRequests'], null))).toBe(true);
   });
 
   it('reads nothing of the load and memory, which the Machine charts take from the usage read (Spec 2093)', () => {
@@ -199,6 +202,7 @@ describe('the machine reading (GET /api/machine), as the page hands it to the vi
     ['a workspace list that is not a list', ['workspaces'], 'none'],
     ['a workspace whose open decisions are text', ['workspaces', 1, 'openDecisions'], '2'],
     ['a workspace with no open-decisions count', ['workspaces', 0, 'openDecisions'], undefined],
+    ['a workspace whose requests have no responding count', ['workspaces', 0, 'openRequests'], { waiting: 1 }],
   ])('refuses %s', (_name, path, value) => {
     const body = path === null ? value : withValue(fullMachine(), path, value);
     expect(isMachineStatus(body)).toBe(false);

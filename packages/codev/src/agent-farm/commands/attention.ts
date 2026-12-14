@@ -214,11 +214,22 @@ function ownersWords(request: DecisionRequest): { first: Asked; latest: Asked } 
 const trackedTime = (trackedAt: string): string => `${trackedAt.slice(0, 16).replace('T', ' ')} UTC`;
 
 /**
+ * Where a request stands while its latest question has no answer (Issue #2295): who is responding to
+ * it, never that it waits; or that its message has not reached them, or never will.
+ */
+function unansweredState(latest: Asked): string {
+  const to = latest.to ?? 'main';
+  if (latest.delivery === 'dismissed') return `${to} did not get question ${latest.number}`;
+  if (latest.delivery === 'held') return `question ${latest.number} is not yet with ${to}${latest.deliveryReason ? `: ${latest.deliveryReason}` : ''}`;
+  return `${to} is responding to question ${latest.number}`;
+}
+
+/**
  * The workspace's requests (Spec 2269), as `afx attention requests` prints them: the open ones, then
  * under "Tracking" those the owner set aside (Spec 2299), which an architect may still owe an answer.
- * In each part those waiting on `main` come first, then those waiting on the owner, each oldest first.
- * For each, its id, whom it waits on (with the question owed), when it started and was tracked, and
- * the first line of the owner's latest words.
+ * In each part those `main` is responding to come first, then those waiting on the owner (answered, or
+ * never received), each oldest first. For each, its id, where it stands (with the question owed), when
+ * it started and was tracked, and the first line of the owner's latest words.
  */
 export function renderRequests(requests: DecisionRequests): string[] {
   const tracked = requests.tracked ?? [];
@@ -237,9 +248,7 @@ function requestLines(requests: readonly DecisionRequest[]): string[] {
   ];
   return ordered.flatMap((request) => {
     const { first, latest } = ownersWords(request);
-    const state = request.waitingOn === 'architect'
-      ? `waiting${latest.to === undefined ? '' : ` on ${latest.to}`} for an answer to question ${latest.number}`
-      : 'answered, waiting on the owner';
+    const state = latest.answered ? 'answered, waiting on the owner' : unansweredState(latest);
     const tracked = request.trackedAt === undefined ? '' : ` · tracked ${trackedTime(request.trackedAt)}`;
     return [`${request.id} · ${state} · started ${first.time}${tracked}`, `  > ${latest.markdown.split('\n')[0]}`.trimEnd(), ''];
   });

@@ -163,7 +163,12 @@ const isMachineReading = shape({
   harnesses: arrayOf(shape({
     name: isString, installed: nullOr(isBoolean), signedIn: nullOr(isBoolean), plan: optional(nullOr(isString)), reason: nullOr(isString),
   })),
-  workspaces: arrayOf(shape({ path: isString, openDecisions: nullOr(isNumber) })),
+  workspaces: arrayOf(shape({
+    path: isString,
+    openDecisions: nullOr(isNumber),
+    // Issue #2295: absent from an older Tower's answer.
+    openRequests: optional(nullOr(shape({ waiting: isNumber, responding: isNumber }))),
+  })),
 });
 
 const isQuotaAccount = shape({

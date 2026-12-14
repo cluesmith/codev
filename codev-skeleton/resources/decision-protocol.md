@@ -565,7 +565,8 @@ Answer it in plain words: afx attention answer request.3f9a2c1b 1 --file <file>
 - **The owner's reply** is the next number, and arrives headed
   `REQUEST request.3f9a2c1b #2, the owner's reply (afx attention show request.3f9a2c1b prints the thread)`,
   ending with the command that answers it. The owner may reply before an answer arrives: the
-  request waits on `main` until its latest question is answered.
+  request waits on `main` until its latest question is answered. If that question's message is
+  dismissed from the inbox before `main` gets it, the request waits on the owner, to ask again or end it.
 - **Done.** The owner ends a request with Done, and it leaves the page. If it was still waiting
   for an answer, `main` is sent one line,
   `DONE request.3f9a2c1b: the owner ended this request; no answer is needed.` An answer or a reply
@@ -581,10 +582,10 @@ Answer it in plain words: afx attention answer request.3f9a2c1b 1 --file <file>
   request. It may also ask for word when the work reaches a gate, merges or is finished, since
   nothing else tells it. When the owner ends a request they had tracked, the Machine Manager is told
   to stop.
-- **`afx attention requests`** lists the workspace's open requests: whom each waits on (with the
-  number of the question owed), when it started, and the first line of the owner's latest words. Those
-  the owner has set aside follow under "Tracking". `afx attention track <request-id>` is the owner's
-  Track from a terminal, for when they ask for it in words.
+- **`afx attention requests`** lists the workspace's open requests: whether `main` is responding (with
+  the number of the question owed) or it waits on the owner, when it started, and the first line of the
+  owner's latest words. Those the owner has set aside follow under "Tracking". `afx attention track
+  <request-id>` is the owner's Track from a terminal, for when they ask for it in words.
   `afx attention show <request-id>` prints a request's thread, `(open)` or `(done)`.
 
 ## 4. The file

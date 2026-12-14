@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useRef } from 'react';
-import type { DecisionRequests, DecisionsDocument } from '@cluesmith/codev-types';
+import type { DecisionRequest, DecisionsDocument } from '@cluesmith/codev-types';
 import { useDecisions } from '../hooks/useDecisions.js';
 import type { DecisionsViewHost } from '../host.js';
 import { DecisionCard, decisionCardDomId, decisionCardKeys } from './decisions/DecisionCard.js';
 import { DecisionsMarkdown } from './decisions/DecisionsMarkdown.js';
 import { DECISIONS_FILE_PROBLEM_TEXT } from './decisions/fileProblems.js';
 import { HeldDrafts } from './decisions/HeldDrafts.js';
-import { groupByKind, isWaiting, waitingCount } from './decisions/kinds.js';
+import { attentionCounts } from './decisions/counts.js';
+import { groupByKind, isWaiting, respondingCount, waitingCount } from './decisions/kinds.js';
 import { DecisionsHostProvider } from './decisions/HostContext.js';
 import { RequestCard } from './decisions/RequestCard.js';
 import { RequestForm } from './decisions/RequestForm.js';
 import { useRequestForm } from './decisions/useRequestForm.js';
 import type { RequestFormState, SendRequest } from './decisions/useRequestForm.js';
-import { waitsOnOwner } from './decisions/requests.js';
+import { isResponding, waitsOnOwner } from './decisions/requests.js';
 import { useRulingState } from './decisions/rulingState.js';
 import type { RulingHandlers, RulingState } from './decisions/rulingState.js';
 
@@ -32,37 +33,29 @@ interface DecisionsViewProps {
   onFocusItemConsumed?: () => void;
 }
 
-interface RequestsProps {
-  requests: DecisionRequests;
-  /** The request form's draft; null where the host sends no requests, and there is then no form. */
-  form: RequestFormState | null;
+interface RequestGroupProps {
+  kind: 'requests' | 'responding';
+  heading: string;
+  open: readonly DecisionRequest[];
+  /** Whom a reply goes to (`DecisionRequests.to`). */
+  to: string | null;
   ruling: RulingState;
   handlers: RulingHandlers;
 }
 
-/**
- * Spec 2269: the form that sends the workspace's `main` a request, and the open requests as a group of
- * their own, oldest first, its count the requests waiting on the owner.
- */
-function Requests({ requests, form, ruling, handlers }: RequestsProps) {
-  const waiting = requests.open.filter(waitsOnOwner).length;
+/** Spec 2269: some of the open requests as a group of their own, oldest first, with how many; nothing for none. */
+function RequestGroup({ kind, heading, open, to, ruling, handlers }: RequestGroupProps) {
+  if (open.length === 0) return null;
   return (
-    <>
-      {form && <RequestForm workspaceName={requests.workspaceName} to={requests.to} target={requests.workspaceName} form={form} />}
-      {requests.open.length > 0 && (
-        <div className="decisions-group" data-kind="requests" role="group" aria-label="Requests">
-          <h3 className="decisions-group-heading">
-            Requests
-            {waiting > 0 && <span className="decisions-group-count">{waiting}</span>}
-          </h3>
-          <div className="decisions-cards">
-            {requests.open.map(request => (
-              <RequestCard key={request.id} request={request} to={requests.to} ruling={ruling} handlers={handlers} />
-            ))}
-          </div>
-        </div>
-      )}
-    </>
+    <div className="decisions-group" data-kind={kind} role="group" aria-label={heading}>
+      <h3 className="decisions-group-heading">
+        {heading}
+        <span className="decisions-group-count">{open.length}</span>
+      </h3>
+      <div className="decisions-cards">
+        {open.map(request => <RequestCard key={request.id} request={request} to={to} ruling={ruling} handlers={handlers} />)}
+      </div>
+    </div>
   );
 }
 
@@ -70,15 +63,14 @@ function Requests({ requests, form, ruling, handlers }: RequestsProps) {
  * Spec 2299: the requests the owner tracks and has put out of the open list, oldest first, collapsed
  * until opened. Counted in its own heading and nowhere else.
  */
-function Tracking({ requests, ruling, handlers }: Omit<RequestsProps, 'form'>) {
-  const { tracked = [] } = requests;
+function Tracking({ tracked, to, ruling, handlers }: Omit<RequestGroupProps, 'kind' | 'heading' | 'open'> & { tracked: readonly DecisionRequest[] }) {
   if (tracked.length === 0) return null;
   return (
     <details className="decisions-tracking">
       <summary>Tracking <span className="decisions-group-count">{tracked.length}</span></summary>
       <div className="decisions-cards">
         {tracked.map(request => (
-          <RequestCard key={request.id} request={request} to={requests.to} ruling={ruling} handlers={handlers} aside />
+          <RequestCard key={request.id} request={request} to={to} ruling={ruling} handlers={handlers} aside />
         ))}
       </div>
     </details>
@@ -89,6 +81,7 @@ interface DecisionsBodyProps {
   doc: DecisionsDocument;
   ruling: RulingState;
   handlers: RulingHandlers;
+  /** The request form's draft; null where the host sends no requests, and there is then no form. */
   form: RequestFormState | null;
 }
 
@@ -97,10 +90,14 @@ function DecisionsBody({ doc, ruling, handlers, form }: DecisionsBodyProps) {
   const keys = decisionCardKeys(doc.items);
   const groups = groupByKind(doc.items.map((item, index) => ({ item, ...keys[index] })), (entry) => entry.item);
   // Spec 2269: from a Tower that sends requests; an older one's document carries none, and shows neither form nor group.
-  const openRequests = doc.requests?.open.length ?? 0;
+  const { requests } = doc;
+  const open = requests?.open ?? [];
+  const requestGroup = { to: requests?.to ?? null, ruling, handlers };
   return (
     <>
-      {doc.requests && <Requests requests={doc.requests} form={form} ruling={ruling} handlers={handlers} />}
+      {requests && form && <RequestForm workspaceName={requests.workspaceName} to={requests.to} target={requests.workspaceName} form={form} />}
+      {/* Issue #2295: what needs the owner comes first; the requests being answered come after all of it. */}
+      <RequestGroup kind="requests" heading="Requests" open={open.filter(waitsOnOwner)} {...requestGroup} />
       {doc.problems.map(problem => (
         <div key={problem} className="decisions-notice" role="status">{DECISIONS_FILE_PROBLEM_TEXT[problem]}</div>
       ))}
@@ -130,10 +127,11 @@ function DecisionsBody({ doc, ruling, handlers, form }: DecisionsBodyProps) {
         })
       ) : (
         // #2244: not while something the owner wrote is held at the top; Spec 2269: nor while a request is open.
-        !doc.problems.includes('open-missing') && ruling.held.length === 0 && openRequests === 0
+        !doc.problems.includes('open-missing') && ruling.held.length === 0 && open.length === 0
           && <div className="decisions-empty">Nothing needs your attention.</div>
       )}
-      {doc.requests && <Tracking requests={doc.requests} ruling={ruling} handlers={handlers} />}
+      <RequestGroup kind="responding" heading="Responding" open={open.filter(isResponding)} {...requestGroup} />
+      <Tracking tracked={requests?.tracked ?? []} {...requestGroup} />
       <details className="decisions-ruled">
         <summary>Closed</summary>
         {doc.ruledMarkdown
@@ -195,13 +193,15 @@ export function DecisionsView({ host, isActive, focusItem, onFocusItemConsumed }
     onFocusItemConsumed?.();
   }, [focusItem, doc, isActive, onFocusItemConsumed]);
 
+  const counts = doc && attentionCounts({ waiting: waitingCount(doc), responding: respondingCount(doc) });
+
   return (
     <DecisionsHostProvider host={host}>
       <div className="decisions-view">
         <div className="decisions-content">
           <div className="decisions-header">
             <h2 className="decisions-title">Attention</h2>
-            {doc && <span className="decisions-count">{waitingCount(doc)} waiting</span>}
+            {counts && <span className="decisions-count">{counts}</span>}
           </div>
           {doc && <div className="decisions-path"><code>{doc.path}</code></div>}
           {state.status === 'loading' && <div className="decisions-loading">Loading…</div>}

@@ -45,8 +45,15 @@ export function attentionCount(attention: OverviewData['attention']): { descript
   if (attention === undefined) { return {}; }
   if (attention === null) { return { description: 'not read', about: 'Its decisions file could not be read.' }; }
   if (!attention.hasFile) { return { description: 'no file', about: 'It has no decisions file.' }; }
-  if (attention.waiting === 0) { return { about: 'Nothing is waiting on you.' }; }
-  return { description: String(attention.waiting), about: `${attention.waiting} waiting on you.` };
+  // Issue #2295: the requests being answered, beside the count and never in it; absent from an older Tower.
+  const responding = attention.responding ? `${attention.responding} responding` : undefined;
+  if (attention.waiting === 0) {
+    return { ...(responding && { description: responding }), about: `Nothing is waiting on you.${responding ? ` ${responding}.` : ''}` };
+  }
+  return {
+    description: [String(attention.waiting), responding].filter(Boolean).join(' · '),
+    about: `${attention.waiting} waiting on you${responding ? `, ${responding}` : ''}.`,
+  };
 }
 
 /** The id prefix of every architect and builder row under one workspace. */

@@ -1545,7 +1545,7 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     // The decisions read (every 2 s on the Overview): none open, no number.
     fixture.decisions = { ...decisionsFixture(), workspaces: decisionsFixture().workspaces.map((ws) => ({ ...ws, open: { ...ws.open!, items: [] } })) };
     await expect(machineViewTab(page, 'Attention')).toHaveText('Attention', { timeout: 10_000 });
-    await expect(overviewBlock(page, 'Attention')).toHaveAccessibleName('Attention · 0 waiting');
+    await expect(overviewBlock(page, 'Attention')).toHaveAccessibleName('Attention');
     await expect(overviewBlock(page, 'Attention')).toContainText('Nothing needs your attention.');
   });
 
@@ -1695,7 +1695,7 @@ test.describe('Spec 2209 — groups and one count, on a real Tower', () => {
     await expect(workspaceRow(page, 'view-beta')).not.toContainText('waiting on you');
 
     // The overview the Cockpit and the dashboard read.
-    for (const [workspace, attention] of [[ALPHA, { hasFile: true, waiting: 3 }], [BETA, { hasFile: true, waiting: 0 }]] as const) {
+    for (const [workspace, attention] of [[ALPHA, { hasFile: true, waiting: 3, responding: 0 }], [BETA, { hasFile: true, waiting: 0, responding: 0 }]] as const) {
       const overview = await keyedJson<{ attention?: unknown }>(page, `./workspace/${b64url(workspace)}/api/overview`);
       expect(overview.json.attention).toEqual(attention);
     }

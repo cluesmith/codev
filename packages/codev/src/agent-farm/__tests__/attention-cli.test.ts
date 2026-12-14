@@ -285,13 +285,23 @@ describe('a request (Spec 2269)', () => {
       expect(renderRequests({ to: 'main', workspaceName: 'one', open: [] })).toEqual(['No open requests.']);
     });
 
-    it("lists those waiting on main first, then those waiting on the owner, each oldest first, with the owner's latest words", () => {
+    it("lists those main is responding to first (Issue #2295: never as waiting), then those waiting on the owner, each oldest first, with the owner's latest words", () => {
       expect(renderRequests({ to: 'main', workspaceName: 'one', open: [answered, owed, fresh] })).toEqual([
-        'request.00000002 · waiting on main for an answer to question 2 · started 2026-12-11 01:00 UTC', '  > Yes, retry it.', '',
-        'request.00000003 · waiting on main for an answer to question 1 · started 2026-12-12 08:00 UTC', '  > Look at the slow page.', '',
+        'request.00000002 · main is responding to question 2 · started 2026-12-11 01:00 UTC', '  > Yes, retry it.', '',
+        'request.00000003 · main is responding to question 1 · started 2026-12-12 08:00 UTC', '  > Look at the slow page.', '',
         'request.00000001 · answered, waiting on the owner · started 2026-12-10 09:00 UTC', '  > Run the e2e suite on main.', '',
         FOOTER,
       ]);
+    });
+
+    it('says a request whose message has not reached main is not with it yet, and one nobody got, so', () => {
+      const undelivered = (over: Partial<Extract<DecisionQaEntry, { kind: 'asked' }>>) => {
+        const entry = asked(1, 'Look.', false, '2026-12-12 08:00 UTC');
+        return renderRequests({ to: 'main', workspaceName: 'one', open: [request('request.00000005', over.delivery === 'dismissed' ? 'owner' : 'architect', [{ ...entry, ...over } as DecisionQaEntry])] })[0];
+      };
+      expect(undelivered({ delivery: 'held', deliveryReason: 'main is not running' })).toBe('request.00000005 · question 1 is not yet with main: main is not running · started 2026-12-12 08:00 UTC');
+      expect(undelivered({ delivery: 'held' })).toBe('request.00000005 · question 1 is not yet with main · started 2026-12-12 08:00 UTC');
+      expect(undelivered({ delivery: 'dismissed' })).toBe('request.00000005 · main did not get question 1 · started 2026-12-12 08:00 UTC');
     });
 
     it("names a request Tower sent without the owner's words as a fault, not an empty request", () => {
@@ -304,13 +314,13 @@ describe('a request (Spec 2269)', () => {
       client.getDecisionRequests.mockResolvedValue({ kind: 'verdict', status: 200, verdict: { ok: true, requests: { to: 'main', workspaceName: 'one', open: [fresh] } } });
       await attentionRequests();
       expect(client.getDecisionRequests.mock.calls).toEqual([['/w/one']]);
-      expect(printed).toEqual(['request.00000003 · waiting on main for an answer to question 1 · started 2026-12-12 08:00 UTC', '  > Look at the slow page.', '', FOOTER]);
+      expect(printed).toEqual(['request.00000003 · main is responding to question 1 · started 2026-12-12 08:00 UTC', '  > Look at the slow page.', '', FOOTER]);
     });
 
     it('lists those the owner tracked under "Tracking", in the same form, with when; an answer main owes is still shown (Spec 2299)', () => {
       const aside = { ...owed, trackedAt: '2026-12-14T14:02:31.000Z' };
       const back = { ...answered, trackedAt: '2026-12-13T08:00:00.000Z' };
-      const asideLines = ['request.00000002 · waiting on main for an answer to question 2 · started 2026-12-11 01:00 UTC · tracked 2026-12-14 14:02 UTC', '  > Yes, retry it.', ''];
+      const asideLines = ['request.00000002 · main is responding to question 2 · started 2026-12-11 01:00 UTC · tracked 2026-12-14 14:02 UTC', '  > Yes, retry it.', ''];
       expect(renderRequests({ to: 'main', workspaceName: 'one', open: [back], tracked: [aside] })).toEqual([
         'request.00000001 · answered, waiting on the owner · started 2026-12-10 09:00 UTC · tracked 2026-12-13 08:00 UTC', '  > Run the e2e suite on main.', '',
         'Tracking', '', ...asideLines, FOOTER,

@@ -18,7 +18,8 @@
  * - **Requests** (Spec 2269): each workspace's open requests to its `main`, in a list of their own
  *   beside the items, oldest first. They need no Decisions file, so a workspace with none, or with one
  *   that cannot be read, lists its requests too. One counts as waiting on the owner while its last word
- *   is the architect's; one still with the architect is listed and not counted.
+ *   is the architect's, or the architect never got it; one the architect is still answering is listed,
+ *   and counted apart as responding (Issue #2295), never as waiting.
  * - **Tracked requests** (Spec 2299): those the owner set aside, in a list of their own and not among
  *   `requests`, in the same order. They count nowhere and open no row of their own accord.
  */
@@ -43,10 +44,12 @@ import {
   groupDecisionsByKind,
   isDecisionWaiting,
   isPendingQuestion,
+  isResponding,
   requestTitle,
+  respondingLabel,
   waitsOnOwner,
 } from '@cluesmith/codev-workspace-views';
-import type { DecisionKindGroup, DocumentGone } from '@cluesmith/codev-workspace-views';
+import type { AttentionCounts, DecisionKindGroup, DocumentGone } from '@cluesmith/codev-workspace-views';
 import { compareText, compareWorkspaces } from './machineOrder.js';
 
 export interface MachineDecisionRow {
@@ -80,9 +83,9 @@ export interface MachineRequestRow {
   request: DecisionRequest;
   /** The first line of the owner's first words. */
   title: string;
-  /** `owner` when its last word is the architect's: it then counts as waiting on the owner. */
+  /** Whose turn it is, from Tower's own rule; `owner` counts as waiting on the owner. */
   waitingOn: DecisionRequest['waitingOn'];
-  /** Where it stands: "waiting for main", "main did not get it", or "answered". */
+  /** Where it stands: "main is responding", "not yet with main", "main did not get it", or "answered". */
   state: string;
   /** Issue #2268: the number of its latest question while that is with the architect: the row shows it pending. */
   pending: number | null;
@@ -114,9 +117,19 @@ export function waitingRequestCount(list: Pick<MachineDecisionsList, 'requests'>
   return list.requests.filter((row) => waitsOnOwner(row)).length;
 }
 
+/** Issue #2295: how many of the list's requests an architect is still answering: none of them waits on the owner. */
+export function respondingRequestCount(list: Pick<MachineDecisionsList, 'requests'>): number {
+  return list.requests.filter((row) => isResponding(row)).length;
+}
+
 /** Spec 2269: everything in the list waiting on the owner: its items, and its requests whose last word is the architect's. */
 export function decisionsWaiting(list: Pick<MachineDecisionsList, 'rows' | 'requests'>): number {
   return list.rows.length + waitingRequestCount(list);
+}
+
+/** Issue #2295: what the list counts, for the words its headings say it in (`attentionCounts`). */
+export function listCounts(list: Pick<MachineDecisionsList, 'rows' | 'requests'>): AttentionCounts {
+  return { waiting: decisionsWaiting(list), responding: respondingRequestCount(list) };
 }
 
 /** "alpha › main-14": a row's workspace and item id, as the list and the Overview name it. */
@@ -215,16 +228,17 @@ function workspaceRows(ws: MachineDecisionsWorkspace, now: number): MachineDecis
 }
 
 /**
- * Spec 2269: where a request stands, from Tower's own rule (`waitingOn`): answered once its latest
- * question has an answer; otherwise with whom that question waits, and its number while it is with
- * them, for the pending word.
+ * Spec 2269: where a request stands, whoever's turn it is: answered once its latest
+ * question has an answer; otherwise who is responding to it (Issue #2295: never that it waits), or
+ * that its message has not reached them, and its number while it is with them, for the pending word.
  */
-export function requestState(request: Pick<DecisionRequest, 'qa' | 'waitingOn'>): { state: string; pending: number | null } {
+export function requestState(request: Pick<DecisionRequest, 'qa'>): { state: string; pending: number | null } {
   const latest = request.qa.filter((entry): entry is Extract<DecisionQaEntry, { kind: 'asked' }> => entry.kind === 'asked').at(-1);
-  if (waitsOnOwner(request) || latest === undefined) return { state: 'answered', pending: null };
+  if (latest === undefined || latest.answered) return { state: 'answered', pending: null };
   const to = latest.to ?? 'main';
   if (latest.delivery === 'dismissed') return { state: `${to} did not get it`, pending: null };
-  return { state: `waiting for ${to}`, pending: isPendingQuestion(latest) ? latest.number : null };
+  if (latest.delivery === 'held') return { state: `not yet with ${to}`, pending: null };
+  return { state: respondingLabel(to), pending: isPendingQuestion(latest) ? latest.number : null };
 }
 
 function requestInstant(request: DecisionRequest): number | null {
@@ -234,15 +248,17 @@ function requestInstant(request: DecisionRequest): number | null {
   return Number.isNaN(at) ? null : at;
 }
 
-/**
- * One of a workspace's lists of requests, each with its place in it (Tower's order, oldest first), for
- * ties. The two lists' keys differ, so a request that moves between them is another row.
- */
+/** A request's row in one of the two lists (Spec 2299). The keys differ, so a request that moves between them is another row. */
+export function requestRowKey(which: 'open' | 'tracked', workspacePath: string, requestId: string): string {
+  return `${which === 'open' ? 'request' : 'tracked'}:${JSON.stringify([workspacePath, requestId])}`;
+}
+
+/** One of a workspace's lists of requests, each with its place in it (Tower's order, oldest first), for ties. */
 function workspaceRequests(ws: MachineDecisionsWorkspace, which: 'open' | 'tracked', now: number): Array<MachineRequestRow & { position: number }> {
   return (ws.requests?.[which] ?? []).map((request, position) => {
     const instant = requestInstant(request);
     return {
-      key: `${which === 'open' ? 'request' : 'tracked'}:${JSON.stringify([ws.path, request.id])}`,
+      key: requestRowKey(which, ws.path, request.id),
       workspacePath: ws.path,
       workspaceName: ws.name,
       request,
@@ -291,28 +307,33 @@ export function buildDecisionsList(report: MachineDecisionsReport, now: number):
   };
 }
 
-/** One workspace in the list's menu (Spec 2209): its name, and how many of its items and requests wait on the owner. */
+/**
+ * One workspace in the list's menu (Spec 2209): its name, how many of its items and requests wait on
+ * the owner, and how many of its requests are being answered (Issue #2295).
+ */
 export interface DecisionsMenuWorkspace {
   path: string;
   name: string;
   waiting: number;
+  responding: number;
 }
 
 /**
  * The workspaces the list's menu offers, by name: those with something listed, an item or a request
- * (Spec 2269), a tracked one included (Spec 2299), each counting what of it waits on the owner. Empty when fewer than two have, since a
+ * (Spec 2269), a tracked one included (Spec 2299), each counting what of it waits on the owner, and what is
+ * being answered; a tracked request is neither. Empty when fewer than two have, since a
  * menu of one would hide nothing.
  */
 export function decisionsMenu(list: Pick<MachineDecisionsList, 'rows' | 'requests' | 'tracked'>): DecisionsMenuWorkspace[] {
   const byPath = new Map<string, DecisionsMenuWorkspace>();
-  const add = (row: { workspacePath: string; workspaceName: string }, waits: boolean) => {
-    const entry = byPath.get(row.workspacePath) ?? { path: row.workspacePath, name: row.workspaceName, waiting: 0 };
-    if (waits) entry.waiting += 1;
+  const add = (row: { workspacePath: string; workspaceName: string }, counted: 'waiting' | 'responding' | null) => {
+    const entry = byPath.get(row.workspacePath) ?? { path: row.workspacePath, name: row.workspaceName, waiting: 0, responding: 0 };
+    if (counted !== null) entry[counted] += 1;
     byPath.set(row.workspacePath, entry);
   };
-  for (const row of list.rows) add(row, true);
-  for (const row of list.requests) add(row, waitsOnOwner(row));
-  for (const row of list.tracked) add(row, false);
+  for (const row of list.rows) add(row, 'waiting');
+  for (const row of list.requests) add(row, waitsOnOwner(row) ? 'waiting' : 'responding');
+  for (const row of list.tracked) add(row, null);
   if (byPath.size < 2) return [];
   return [...byPath.values()].sort((a, b) => compareText(a.name, b.name) || compareText(a.path, b.path));
 }
@@ -349,13 +370,17 @@ export function initialDecisionExpansion(list: Pick<MachineDecisionsList, 'rows'
  * Each running workspace's open decisions, for the tree's chips. One the decisions read answered for
  * counts its unruled items there, and its requests waiting on the owner (Spec 2269), as the list does;
  * before the first decisions read, it counts what `/api/machine` reported for it (R12), which Tower
- * takes from the same parse cache and the same records. A workspace with no count in either has none,
- * and a stopped one never has one: neither read reads it (Issue #2156).
+ * takes from the same parse cache and the same records: its open decisions, or, where there is no count
+ * of those (no file, or one that cannot be read), its requests waiting on the owner (Issue #2295), which
+ * is what the decisions read counts for it too, so a count holds when the page changes read. A
+ * workspace with no count in either has none, and a stopped one never has one: neither read reads it
+ * (Issue #2156).
  */
 export function openDecisionCounts(decisions: MachineDecisionsReport | null, machine: MachineStatus | null): Map<string, number> {
   const counts = new Map<string, number>();
   for (const ws of machine?.workspaces ?? []) {
-    if (ws.openDecisions !== null) counts.set(ws.path, ws.openDecisions);
+    const waiting = ws.openDecisions ?? ws.openRequests?.waiting;
+    if (waiting !== undefined) counts.set(ws.path, waiting);
   }
   for (const ws of decisions?.workspaces ?? []) {
     const items = ws.open === null ? 0 : ws.open.items.filter(isUnruled).length;
@@ -364,7 +389,20 @@ export function openDecisionCounts(decisions: MachineDecisionsReport | null, mac
   return counts;
 }
 
-/** Whether two `openDecisionCounts` results hold the same counts. */
+/**
+ * Issue #2295: each running workspace's requests an architect is still answering, for the tree's chips,
+ * from the same two reads in the same order as {@link openDecisionCounts}. None from a Tower that sends none.
+ */
+export function respondingCounts(decisions: MachineDecisionsReport | null, machine: MachineStatus | null): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const ws of machine?.workspaces ?? []) {
+    if (ws.openRequests) counts.set(ws.path, ws.openRequests.responding);
+  }
+  for (const ws of decisions?.workspaces ?? []) counts.set(ws.path, ws.requests?.open.filter(isResponding).length ?? 0);
+  return counts;
+}
+
+/** Whether two `openDecisionCounts` or `respondingCounts` results hold the same counts. */
 export function sameDecisionCounts(a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): boolean {
   if (a.size !== b.size) return false;
   for (const [path, count] of a) {

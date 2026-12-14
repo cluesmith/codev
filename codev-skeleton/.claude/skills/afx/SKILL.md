@@ -612,7 +612,8 @@ free and total for each volume that holds a running workspace or the agent-farm 
 volume once); each workspace with its live agents (a builder's spawning architect in JSON,
 `spawnedByArchitect`), its repository (`origin`, never with a credential) and how many Attention
 items wait on the owner (`attention: N waiting`, from its decisions file; JSON `decisionsFile`,
-`openDecisions`, `decisionsReason`); the installed Codev version; each harness, installed and signed in, from `codev doctor`'s checks
+`openDecisions`, `decisionsReason`), with `, M responding` for the owner's requests `main` is still
+answering (JSON `openRequests`); the installed Codev version; each harness, installed and signed in, from `codev doctor`'s checks
 (Tower re-runs them at most every 10 minutes); and the Machine Manager's state. It reports numbers,
 not verdicts. A figure that cannot be read says why. A stopped workspace is listed so it can be
 started, and nothing of it is read (#2156): its repository and decisions are null in JSON, with no
@@ -887,7 +888,7 @@ afx attention answer <id> <n> --file <path>   # Answer the owner's question <n> 
 afx attention answer <id> <n> '<answer>'      # The same, with the answer in quotes
 afx attention show <id>         # An item's questions and answers, open or closed; a request's, open or done
 afx attention show <id> --workspace <name>    # The same, from outside its workspace (a name or a full path)
-afx attention requests          # The owner's requests to main, open and tracked: whom each waits on, and the latest words
+afx attention requests          # The owner's requests to main: those main is responding to, those waiting on the owner, then those tracked
 afx attention track <id>        # Track a request for the owner, when they ask: set aside until it is answered again
 afx attention tracked           # Every request the owner tracks, in every running workspace, with its thread
 ```

@@ -19,7 +19,17 @@ export function answersHeld(request: Pick<DecisionRequest, 'qa'>): number {
   return request.qa.filter(entry => entry.kind === 'answer').length;
 }
 
-/** Spec 2269: whether a request waits on the owner: its latest question has an answer, so the last word is the architect's. */
+/** Spec 2269: whether a request waits on the owner, as Tower says: its latest question has an answer, or its architect never got it. */
 export function waitsOnOwner(request: Pick<DecisionRequest, 'waitingOn'>): boolean {
   return request.waitingOn === 'owner';
+}
+
+/** Issue #2295: whether an architect is still answering a request, so that nothing of it waits on the owner. */
+export function isResponding(request: Pick<DecisionRequest, 'waitingOn'>): boolean {
+  return !waitsOnOwner(request);
+}
+
+/** Issue #2295: what a request says while its architect has it: "main is responding". */
+export function respondingLabel(architect: string): string {
+  return `${architect} is responding`;
 }

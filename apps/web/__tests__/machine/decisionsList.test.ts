@@ -12,12 +12,15 @@ import {
   decisionsMenu,
   decisionsWaiting,
   initialDecisionExpansion,
+  listCounts,
   narrowDecisionsList,
   openDecisionCounts,
   requestState,
   requestTargets,
   sameDecisionCounts,
   rulingInputs,
+  respondingCounts,
+  respondingRequestCount,
   waitingRequestCount,
 } from '../../src/machine/decisionsList.js';
 import type { MachineStatus, MachineWorkspace } from '@cluesmith/codev-types';
@@ -135,8 +138,8 @@ describe('the workspace menu (Spec 2209, D5)', () => {
 
   it('offers each workspace with something waiting, by name, with its count', () => {
     expect(decisionsMenu(buildDecisionsList(report(), NOW))).toEqual([
-      { path: '/Users/dev/codev', name: 'codev', waiting: 1 },
-      { path: '/Users/dev/shop-api', name: 'shop-api', waiting: 2 },
+      { path: '/Users/dev/codev', name: 'codev', waiting: 1, responding: 0 },
+      { path: '/Users/dev/shop-api', name: 'shop-api', waiting: 2, responding: 0 },
     ]);
   });
 
@@ -318,27 +321,29 @@ describe('tracked requests (Spec 2299)', () => {
   const C = 'request.0000000c';
   const report = () => decisionsReport([
     decisionsWorkspace('codev', [item('main-1')], { requests: trackedOf('codev', [request(A, 'Open.', HOUR, true)], [request(B, 'Newer.', 2 * HOUR, true)]) }),
-    decisionsWorkspace('docs', [], { hasFile: false, open: null, requests: trackedOf('docs', [], [request(C, 'Older.', 3 * HOUR, true)]) }),
+    decisionsWorkspace('docs', [], { hasFile: false, open: null, requests: trackedOf('docs', [], [request(C, 'Older.', 3 * HOUR)]) }),
   ]);
   const list = () => buildDecisionsList(report(), NOW);
 
   it('are a list of their own, oldest first across workspaces, keyed apart from the open ones', () => {
     expect(list().requests.map((r) => r.request.id)).toEqual([A]);
     expect(list().tracked.map((r) => [r.workspaceName, r.request.id, r.title, r.age, r.state])).toEqual([
-      ['docs', C, 'Older.', '3 h', 'answered'],
+      ['docs', C, 'Older.', '3 h', 'main is responding'],
       ['codev', B, 'Newer.', '2 h', 'answered'],
     ]);
     expect(list().tracked[1].key).toBe(`tracked:${JSON.stringify(['/Users/dev/codev', B])}`);
   });
 
-  it('count nowhere: the list, its requests, the menu and the workspace chips', () => {
+  it('count nowhere, waiting or responding: the list, its requests, the menu and the workspace chips', () => {
     expect(waitingRequestCount(list())).toBe(1);
     expect(decisionsWaiting(list())).toBe(2);
+    expect(listCounts(list())).toEqual({ waiting: 2, responding: 0 });
+    expect(respondingCounts(report(), null)).toEqual(new Map([['/Users/dev/codev', 0], ['/Users/dev/docs', 0]]));
     expect(openDecisionCounts(report(), null)).toEqual(new Map([['/Users/dev/codev', 2], ['/Users/dev/docs', 0]]));
   });
 
   it('keep their workspace in the menu, counted 0, and are narrowed with the rest', () => {
-    expect(decisionsMenu(list()).map((ws) => [ws.name, ws.waiting])).toEqual([['codev', 2], ['docs', 0]]);
+    expect(decisionsMenu(list()).map((ws) => [ws.name, ws.waiting, ws.responding])).toEqual([['codev', 2, 0], ['docs', 0, 0]]);
     expect(narrowDecisionsList(list(), '/Users/dev/docs')).toMatchObject({ rows: [], requests: [], tracked: [{ request: { id: C } }] });
   });
 
@@ -402,31 +407,44 @@ describe('requests (Spec 2269)', () => {
     ]), NOW);
     expect(waitingRequestCount(list)).toBe(1);
     expect(decisionsWaiting(list)).toBe(2);
+    // Issue #2295: the one main is answering is counted apart, never as waiting.
+    expect(respondingRequestCount(list)).toBe(1);
   });
 
   describe('where a request stands', () => {
     it.each([
-      ['its one question with main', request(A, 'Go.', HOUR), { state: 'waiting for main', pending: 1 }],
+      ['its one question with main', request(A, 'Go.', HOUR), { state: 'main is responding', pending: 1 }],
       ['answered', request(A, 'Go.', HOUR, true), { state: 'answered', pending: null }],
       ['a reply with main after an answer',
         { id: A, qa: [askedEntry(1, 'Go.', HOUR, { answered: true }), answerEntry(1, 'Which?', 50 * MIN), askedEntry(2, 'That one.', 40 * MIN)], waitingOn: 'architect' as const },
-        { state: 'waiting for main', pending: 2 }],
+        { state: 'main is responding', pending: 2 }],
       ['its latest question answered, an earlier one not (the owner replied before the answer)',
         { id: A, qa: [askedEntry(1, 'Go.', HOUR), askedEntry(2, 'Also this.', 50 * MIN, { answered: true }), answerEntry(2, 'Both done.', 40 * MIN)], waitingOn: 'owner' as const },
         { state: 'answered', pending: null }],
       ['held at the inbox: with main but not yet given', { id: A, qa: [askedEntry(1, 'Go.', HOUR, { delivery: 'held', deliveryReason: 'main is not running' })], waitingOn: 'architect' as const },
-        { state: 'waiting for main', pending: null }],
-      ['a message someone dismissed', { id: A, qa: [askedEntry(1, 'Go.', HOUR, { delivery: 'dismissed' })], waitingOn: 'architect' as const },
+        { state: 'not yet with main', pending: null }],
+      ['a message someone dismissed', { id: A, qa: [askedEntry(1, 'Go.', HOUR, { delivery: 'dismissed' })], waitingOn: 'owner' as const },
         { state: 'main did not get it', pending: null }],
     ])('%s', (_what, req, expected) => {
       expect(requestState(req)).toEqual(expected);
+    });
+
+    it('one whose message was dismissed counts as waiting on the owner, never as responding; one held stays responding (Issue #2295)', () => {
+      const undelivered = (id: string, delivery: 'held' | 'dismissed', waitingOn: 'owner' | 'architect') => ({ id, qa: [askedEntry(1, `${delivery}.`, HOUR, { delivery })], waitingOn });
+      const report = decisionsReport([
+        decisionsWorkspace('codev', [], { requests: requestsOf('codev', [undelivered(A, 'dismissed', 'owner'), undelivered(B, 'held', 'architect')]) }),
+      ]);
+      const list = buildDecisionsList(report, NOW);
+      expect(list.requests.map((row) => [row.state, row.waitingOn])).toEqual([['main did not get it', 'owner'], ['not yet with main', 'architect']]);
+      expect([decisionsWaiting(list), respondingRequestCount(list)]).toEqual([1, 1]);
+      expect([...openDecisionCounts(report, null).values(), ...respondingCounts(report, null).values()]).toEqual([1, 1]);
     });
 
     it('is on the row, with its title from the first line of the first words', () => {
       const [row] = buildDecisionsList(decisionsReport([
         decisionsWorkspace('codev', [], { requests: requestsOf('codev', [request(A, '\n  Rebuild the docs index  \nthen tell me.', HOUR)]) }),
       ]), NOW).requests;
-      expect(row).toMatchObject({ title: 'Rebuild the docs index', state: 'waiting for main', pending: 1, waitingOn: 'architect' });
+      expect(row).toMatchObject({ title: 'Rebuild the docs index', state: 'main is responding', pending: 1, waitingOn: 'architect' });
       // The row's pending word is the card's, keyed by the request.
       expect(pendingWord(row.request.id, 1)).toBe(pendingWord(A, 1));
     });
@@ -439,11 +457,11 @@ describe('requests (Spec 2269)', () => {
       decisionsWorkspace('docs', [], { requests: requestsOf('docs', [request(B, 'Answered.', HOUR, true), request(C, 'Waits.', HOUR)]) }),
     ]);
 
-    it('offers a workspace with only a request, counting what waits on the owner', () => {
+    it('offers a workspace with only a request, counting what waits on the owner and, apart, what is being answered', () => {
       expect(decisionsMenu(buildDecisionsList(report(), NOW))).toEqual([
-        { path: '/Users/dev/codev', name: 'codev', waiting: 0 },
-        { path: '/Users/dev/docs', name: 'docs', waiting: 1 },
-        { path: '/Users/dev/shop-api', name: 'shop-api', waiting: 1 },
+        { path: '/Users/dev/codev', name: 'codev', waiting: 0, responding: 1 },
+        { path: '/Users/dev/docs', name: 'docs', waiting: 1, responding: 1 },
+        { path: '/Users/dev/shop-api', name: 'shop-api', waiting: 1, responding: 0 },
       ]);
     });
 
@@ -478,6 +496,41 @@ describe('requests (Spec 2269)', () => {
       decisionsWorkspace('nofile', [], { hasFile: false, open: null, requests: requestsOf('nofile', [request(C, 'Answered.', HOUR, true)]) }),
     ]), null);
     expect(Object.fromEntries(counts)).toEqual({ '/Users/dev/codev': 2, '/Users/dev/nofile': 1 });
+  });
+
+  describe("Issue #2295: each workspace's requests being answered", () => {
+    const answering = (name: string, over = {}) => decisionsWorkspace(name, [item('main-1')], { requests: requestsOf(name, [request(A, 'Answered.', HOUR, true), request(B, 'Asked.', HOUR)]), ...over });
+    const machineRow = (name: string, over: Partial<MachineWorkspace>) => ({ path: `/Users/dev/${name}`, name, running: true, openDecisions: null, ...over }) as MachineWorkspace;
+    const machine = (...workspaces: MachineWorkspace[]) => ({ workspaces }) as unknown as MachineStatus;
+
+    it('come from the decisions read, a workspace with no file included, and never join the open decisions', () => {
+      const report = decisionsReport([answering('codev'), answering('nofile', { hasFile: false, open: null }), decisionsWorkspace('old-tower', [])]);
+      expect(Object.fromEntries(respondingCounts(report, null))).toEqual({ '/Users/dev/codev': 1, '/Users/dev/nofile': 1, '/Users/dev/old-tower': 0 });
+      expect(Object.fromEntries(openDecisionCounts(report, null))).toEqual({ '/Users/dev/codev': 2, '/Users/dev/nofile': 1, '/Users/dev/old-tower': 0 });
+    });
+
+    it('come from /api/machine for a workspace the decisions read has not answered for; none where it sends none', () => {
+      const reading = machine(
+        machineRow('codev', { openDecisions: 4, openRequests: { waiting: 1, responding: 3 } }),
+        machineRow('nofile', { openRequests: { waiting: 2, responding: 1 } }),
+        machineRow('old-tower', { openDecisions: 1 }),
+        machineRow('unreadable', { openRequests: null }),
+      );
+      expect(Object.fromEntries(respondingCounts(null, reading))).toEqual({ '/Users/dev/codev': 3, '/Users/dev/nofile': 1 });
+      expect(respondingCounts(decisionsReport([answering('codev')]), reading).get('/Users/dev/codev')).toBe(1);
+      // A workspace with no file has no count of open decisions: its answered requests are counted, as the list counts them.
+      expect(Object.fromEntries(openDecisionCounts(null, reading))).toEqual({ '/Users/dev/codev': 4, '/Users/dev/nofile': 2, '/Users/dev/old-tower': 1 });
+    });
+
+    it('a workspace whose file cannot be read has the same counts from either read: its requests', () => {
+      const unreadable = { decisionsFile: true, decisionsReason: 'x.md could not be read: EACCES', openRequests: { waiting: 1, responding: 1 } };
+      const fromMachine = machine(machineRow('codev', unreadable));
+      const fromDecisions = decisionsReport([answering('codev', { hasFile: true, open: null, reason: unreadable.decisionsReason })]);
+      for (const [decisions, reading] of [[null, fromMachine], [fromDecisions, null]] as const) {
+        expect(openDecisionCounts(decisions, reading).get('/Users/dev/codev')).toBe(1);
+        expect(respondingCounts(decisions, reading).get('/Users/dev/codev')).toBe(1);
+      }
+    });
   });
 
   describe("the form's workspaces", () => {

@@ -7,7 +7,8 @@
  * Each scenario runs on a phone first, then on a desktop: from the Tower page, and from the workspace's
  * own Attention tab. An answered request is tracked: the count drops, it is under Tracking, and the
  * Machine Manager is owed one `TRACK` line. A reply from there leaves it there; a new answer brings it
- * back, marked; it is tracked again, and ended from the group, which owes the Machine Manager one `DONE`.
+ * back, marked. Tracked again, it comes back while the owner is typing on it, and the cursor goes with it.
+ * Then it is ended from the group, which owes the Machine Manager one `DONE`.
  *
  * This config's Tower has its Machine Manager off, so the lines are read from the inbox, held. Their
  * delivery is `spec-2299-manager-line.test.ts`.
@@ -106,7 +107,7 @@ const PLACES: Place[] = [
       return this.card(page, ws, title);
     },
     async card(page, _ws, title) {
-      const card = page.getByRole('group', { name: 'Requests' }).getByRole('article', { name: title, exact: true });
+      const card = page.getByRole('group', { name: /^(Requests|Responding)$/ }).getByRole('article', { name: title, exact: true });
       await expect(card).toBeVisible({ timeout: 15_000 });
       return card;
     },
@@ -196,16 +197,31 @@ test.describe('Spec 2299: the owner tracks a request', () => {
           await back.scrollIntoViewIfNeeded();
           await shot('returned');
 
-          // Tracked again, then ended from the group: one more line for each.
+          // Tracked again, one more line. An answer comes while the owner types a reply in the group, on a page
+          // just loaded: the card comes back open, with the words and the cursor.
           await track(back).click();
           await expect(place.group(page).locator('summary')).toHaveText(/^Tracking\s*1$/, { timeout: 15_000 });
           expect((await managerLines(request, id)).map((line) => line.split(' ')[0])).toEqual(['TRACK', 'TRACK']);
+          await place.open(page, ws);
+          await place.group(page).locator('summary').click();
+          await aside.getByRole('textbox', { name: 'Ask main', exact: true }).pressSequentially('And the ');
+          await answerAsMain(request, ws, id, 2, 'The install step. The fix is merged, and tonight was quick.');
+          await expect(place.group(page)).toHaveCount(0, { timeout: 15_000 });
+          const box = page.getByRole('article', { name: title, exact: true }).getByRole('textbox', { name: 'Ask main', exact: true });
+          await expect(box).toBeFocused();
+          await page.keyboard.type('weekend?');
+          await expect(box).toHaveValue('And the weekend?');
+          await box.fill('');
+
+          // Tracked once more, then ended from the group.
+          await track(page.getByRole('article', { name: title, exact: true })).click();
+          await expect(place.group(page).locator('summary')).toHaveText(/^Tracking\s*1$/, { timeout: 15_000 });
           await place.group(page).locator('summary').click();
           await done(place.group(page).getByRole('article', { name: title, exact: true })).click();
           await expect(place.group(page)).toHaveCount(0, { timeout: 15_000 });
           await expectCount(place.count(page, ws), 1);
           expect(await threadOpen(request, ws, id)).toBe(false);
-          expect((await managerLines(request, id)).map((line) => line.split(' ')[0])).toEqual(['TRACK', 'TRACK', 'DONE']);
+          expect((await managerLines(request, id)).map((line) => line.split(' ')[0])).toEqual(['TRACK', 'TRACK', 'TRACK', 'DONE']);
           // main's answer was the last word, so main is told nothing.
           expect(receivedByMain().some((line) => line.includes(`DONE ${id}`))).toBe(false);
         }));

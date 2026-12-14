@@ -1,5 +1,5 @@
-import { useId } from 'react';
-import type { FormEvent } from 'react';
+import { useId, useLayoutEffect } from 'react';
+import type { FormEvent, RefObject } from 'react';
 import type { DecisionRequest } from '@cluesmith/codev-types';
 import { NO_MAIN_TEXT, NoSecrets, useFitHeight } from './AskForm.js';
 import { requestTitle } from './requests.js';
@@ -15,6 +15,37 @@ export interface RequestCardProps {
   handlers: RulingHandlers;
   /** Spec 2299: the card is in the Tracking group: it offers no Track, and says nothing of being tracked, which the group does. */
   aside?: boolean;
+}
+
+/** The reply box the owner is typing in, and its request; null once they leave it. */
+let typing: { requestId: string; box: HTMLTextAreaElement } | null = null;
+
+/**
+ * Issue #2295: an answer moves its request to another group, where its card is drawn anew. A reply being
+ * typed then keeps its words (the draft store has them); this gives the new box the focus and the cursor
+ * the old one had, so the next key lands where the owner was typing.
+ */
+function useKeptTyping(requestId: string, boxRef: RefObject<HTMLTextAreaElement | null>) {
+  // A box that left the page with no card drawn in its place is forgotten, so the request's card takes no
+  // focus if it comes back. After the commit: a new card reads the old box in the same commit, after this.
+  useLayoutEffect(() => () => queueMicrotask(() => {
+    if (typing !== null && !typing.box.isConnected) typing = null;
+  }), []);
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    // Still on the page: the owner is typing there, in another view of the same request.
+    if (box === null || typing?.requestId !== requestId || typing.box.isConnected) return;
+    const { selectionStart, selectionEnd } = typing.box;
+    typing = null;
+    // Focus went nowhere when the old box left the page; anywhere else, the owner has moved on.
+    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    box.focus();
+    box.setSelectionRange(selectionStart, selectionEnd);
+  }, [requestId, boxRef]);
+  return {
+    onFocus: (event: { currentTarget: HTMLTextAreaElement }) => { typing = { requestId, box: event.currentTarget }; },
+    onBlur: () => { typing = null; },
+  };
 }
 
 /**
@@ -38,6 +69,7 @@ export function RequestCard({ request, to, ruling, handlers, aside = false }: Re
   const busy = replying || ending || tracking;
   const endRefusal = ruling.endRefusals.get(request.id);
   const boxRef = useFitHeight(text, reply !== undefined && to !== null);
+  const kept = useKeptTyping(request.id, boxRef);
 
   const canReply = !busy && text.trim() !== '';
   const handleSubmit = (event: FormEvent) => {
@@ -65,6 +97,7 @@ export function RequestCard({ request, to, ruling, handlers, aside = false }: Re
             readOnly={replying}
             placeholder="Your reply"
             onChange={event => reply.onEdit(request, event.target.value)}
+            {...kept}
           />
           <NoSecrets />
           {draft?.refusal && <div className="decisions-error" role="alert">{draft.refusal}</div>}

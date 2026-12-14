@@ -162,7 +162,7 @@ describe('Issue #2060: the Overview, Attention block', () => {
   });
 
   it('is empty with none open, and reading before the first answer', () => {
-    expect(overviewDecisions(decisions(0), null, time)).toMatchObject({ heading: 'Attention · 0 waiting', lines: [], more: null, empty: true, note: null });
+    expect(overviewDecisions(decisions(0), null, time)).toMatchObject({ heading: 'Attention', lines: [], more: null, empty: true, note: null });
     expect(overviewDecisions(null, null, time)).toMatchObject({
       heading: 'Attention',
       empty: false,
@@ -178,7 +178,8 @@ describe('Issue #2060: the Overview, Attention block', () => {
       decisionsWorkspace('beta', [], { hasFile: false, open: null, requests: requestsOf('beta', [request('request.0000000c', 'Start it?\nNow.', 5 * HOUR, true)]) }),
     ]), NOW);
     const block = overviewDecisions(list, null, time);
-    expect(block.heading).toBe('Attention · 3 waiting');
+    // Issue #2295: the one main is answering is counted beside what waits, and not listed.
+    expect(block.heading).toBe('Attention · 3 waiting · 1 responding');
     expect(block.lines.map((line) => [line.ref, line.title, line.kind, line.age])).toEqual([
       ['alpha › main-1', 'Question main-1?', 'decision', '1 h'],
       ['beta', 'Start it?', 'request', '5 h'],
@@ -198,12 +199,12 @@ describe('Issue #2060: the Overview, Attention block', () => {
     expect(block.lines.map((line) => line.kind)).toEqual(['decision', 'decision', 'decision', 'decision', 'request']);
     expect(block.more).toBe('and 2 more');
     const withMain = buildDecisionsList(decisionsReport([decisionsWorkspace('alpha', [], { requests: requestsOf('alpha', [request('request.0000000a', 'Go.', HOUR)]) })]), NOW);
-    expect(overviewDecisions(withMain, null, time)).toMatchObject({ heading: 'Attention · 0 waiting', lines: [], empty: true });
+    expect(overviewDecisions(withMain, null, time)).toMatchObject({ heading: 'Attention · 1 responding', lines: [], empty: true });
   });
 
   it('lists and counts no request the owner tracks (Spec 2299)', () => {
-    const list = buildDecisionsList(decisionsReport([decisionsWorkspace('alpha', [], { requests: trackedOf('alpha', [], [request('request.0000000a', 'Which port?', HOUR, true)]) })]), NOW);
-    expect(overviewDecisions(list, null, time)).toMatchObject({ heading: 'Attention · 0 waiting', lines: [], empty: true });
+    const list = buildDecisionsList(decisionsReport([decisionsWorkspace('alpha', [], { requests: trackedOf('alpha', [], [request('request.0000000a', 'Which port?', HOUR, true), request('request.0000000b', 'Go.', HOUR)]) })]), NOW);
+    expect(overviewDecisions(list, null, time)).toMatchObject({ heading: 'Attention', lines: [], empty: true });
   });
 
   it('a read that failed says so: never as an empty list', () => {
@@ -250,6 +251,7 @@ describe('Spec 2093 R3: the Overview, Workspaces block', () => {
         key: machineRowKey.workspace('/Users/dev/codev'),
         name: 'codev',
         decisionsChip: '2 waiting on you',
+        respondingChip: null,
         askingChip: '1 asking',
         // main and review; air-2044, aspir-2045 and bugfix-1 (spir-9 finished, bugfix-2 exited).
         counts: { architects: 2, builders: 3, working: 2 },
@@ -257,8 +259,8 @@ describe('Spec 2093 R3: the Overview, Workspaces block', () => {
         tokens: reading,
         time: reading,
       },
-      { kind: 'running', path: '/Users/dev/docs-site', key: machineRowKey.workspace('/Users/dev/docs-site'), name: 'docs-site', decisionsChip: null, askingChip: '1 asking', counts: { architects: 1, builders: 0, working: 0 }, agents: '1 architect', tokens: reading, time: reading },
-      { kind: 'running', path: '/Users/dev/quiet', key: machineRowKey.workspace('/Users/dev/quiet'), name: 'quiet', decisionsChip: null, askingChip: null, counts: { architects: 0, builders: 0, working: 0 }, agents: 'no agents', tokens: reading, time: reading },
+      { kind: 'running', path: '/Users/dev/docs-site', key: machineRowKey.workspace('/Users/dev/docs-site'), name: 'docs-site', decisionsChip: null, respondingChip: null, askingChip: '1 asking', counts: { architects: 1, builders: 0, working: 0 }, agents: '1 architect', tokens: reading, time: reading },
+      { kind: 'running', path: '/Users/dev/quiet', key: machineRowKey.workspace('/Users/dev/quiet'), name: 'quiet', decisionsChip: null, respondingChip: null, askingChip: null, counts: { architects: 0, builders: 0, working: 0 }, agents: 'no agents', tokens: reading, time: reading },
     ]);
     expect(overviewWorkspaces(t, null, time, NO_USAGE).rows).toEqual(rows);
   });
@@ -580,17 +582,19 @@ describe('Spec 2093 R3, R5: the table\'s Tokens column', () => {
 });
 
 describe('Issue #2060: what the tab labels carry', () => {
-  it('the open decisions, and the machine-wide asking chip; nothing at zero or before a read', () => {
-    expect(machineTabCounts(3, tree())).toEqual({ decisions: '3', workspaces: '2 asking' });
-    expect(machineTabCounts(0, buildMachineTree({ agents: agentsReport([workspace('alpha')]), openDecisions: new Map(), now: NOW })))
-      .toEqual({ decisions: null, workspaces: null });
-    expect(machineTabCounts(0, null)).toEqual({ decisions: null, workspaces: null });
+  it('the open decisions, the requests being answered (Issue #2295), and the machine-wide asking chip; nothing at zero or before a read', () => {
+    expect(machineTabCounts(3, 0, tree())).toEqual({ decisions: '3', responding: null, workspaces: '2 asking' });
+    expect(machineTabCounts(3, 2, tree())).toEqual({ decisions: '3', responding: '2 responding', workspaces: '2 asking' });
+    expect(machineTabCounts(0, 1, null)).toEqual({ decisions: null, responding: '1 responding', workspaces: null });
+    expect(machineTabCounts(0, 0, buildMachineTree({ agents: agentsReport([workspace('alpha')]), openDecisions: new Map(), now: NOW })))
+      .toEqual({ decisions: null, responding: null, workspaces: null });
+    expect(machineTabCounts(0, 0, null)).toEqual({ decisions: null, responding: null, workspaces: null });
   });
 
   it('the asking count is the sum of the workspaces\' "N asking" chips', () => {
     const t = tree();
     const chips = t.running.reduce((sum, ws) => sum + ws.asking, 0);
-    expect(machineTabCounts(0, t).workspaces).toBe(`${chips} asking`);
+    expect(machineTabCounts(0, 0, t).workspaces).toBe(`${chips} asking`);
     expect(overviewWorkspaces(t, null, time, NO_USAGE).asking).toHaveLength(chips);
   });
 });

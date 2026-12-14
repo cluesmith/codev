@@ -15,6 +15,7 @@ import {
   askedBefore,
   isRequestDone,
   newRequestId,
+  openRequestCounts,
   readRequests,
   readThreads,
   recordAnswer,
@@ -23,7 +24,6 @@ import {
   recordRequestDone,
   recordRequestReply,
   recordRequestTracked,
-  waitingRequestCount,
   waitsOnOwner,
   type NewQuestion,
   type NewRequest,
@@ -31,7 +31,7 @@ import {
 import { dismiss, enqueue, getById, markDelivered, setHeldVerdict } from '../db/mailbox.js';
 import { messageLimitError } from '../utils/message-format.js';
 import { parseDecisions, toDecisionsDocument } from '../servers/decisions/parse.js';
-import { isEmptyText, MAX_THREAD_TEXT_LENGTH, nobodyToAsk, questionMessage, questionRecipient, recordedEntries, trackedDoneNotice, trackNotice, withThreads, type ThreadReader } from '../servers/decisions/thread.js';
+import { isEmptyText, MAX_THREAD_TEXT_LENGTH, nobodyToAsk, questionMessage, questionRecipient, recordedEntries, recordedRequests, trackedDoneNotice, trackNotice, withThreads, type ThreadReader } from '../servers/decisions/thread.js';
 
 const WS = '/w/one';
 const AT = Date.UTC(2026, 11, 11, 2, 5, 30);
@@ -705,7 +705,7 @@ describe("reading a workspace's requests (Spec 2269)", () => {
     expect(all.map((r) => [r.id, r.done])).toEqual([[first, false], [later, false], [ended, true]]);
   });
 
-  it("counts the open requests that wait on the owner: those whose latest question has an answer", () => {
+  it("counts the open requests by whose turn it is: waiting on the owner once the latest question has an answer, else responding", () => {
     const answered = sent();
     recordAnswer(db, { workspacePath: WS, itemId: answered, number: 1, from: 'main', text: 'Done.' }, AT);
     const replied = sent();
@@ -716,9 +716,32 @@ describe("reading a workspace's requests (Spec 2269)", () => {
     recordAnswer(db, { workspacePath: WS, itemId: ended, number: 1, from: 'main', text: 'Done.' }, AT);
     recordRequestDone(db, WS, ended, AT);
 
-    expect(readRequests(db, WS).map(waitsOnOwner)).toEqual([true, false, false]);
-    expect(waitingRequestCount(db, WS)).toBe(1);
-    expect(waitingRequestCount(db, '/w/two')).toBe(0);
+    expect(readRequests(db, WS).map((request) => waitsOnOwner(db, request))).toEqual([true, false, false]);
+    expect(openRequestCounts(db, WS)).toEqual({ waiting: 1, responding: 2 });
+    expect(openRequestCounts(db, '/w/two')).toEqual({ waiting: 0, responding: 0 });
+  });
+
+  it('a request whose latest message was dismissed waits on the owner, to ask again or end it; one held or delivered does not (Issue #2295)', () => {
+    const id = sent();
+    const messageOf = (number: number) => readThreads(db, WS, [id]).get(id)!.find((row) => row.kind === 'question' && row.number === number)!.message_id!;
+    const reader: ThreadReader = { db, workspacePath: WS, architects: () => ['main'], workspaceName: () => 'one' };
+    const turn = () => ({ counts: openRequestCounts(db, WS), waitingOn: recordedRequests(reader).open[0].waitingOn });
+    const responding = { counts: { waiting: 0, responding: 1 }, waitingOn: 'architect' };
+    const waiting = { counts: { waiting: 1, responding: 0 }, waitingOn: 'owner' };
+
+    // Held at the inbox: on its way.
+    expect(getById(db, messageOf(1))!.status).toBe('held');
+    expect(turn()).toEqual(responding);
+    dismiss(db, messageOf(1), AT);
+    expect(turn()).toEqual(waiting);
+    // The owner asks again: the architect's turn, until this one is dismissed too.
+    reply(id, 'Once more.');
+    expect(turn()).toEqual(responding);
+    markDelivered(db, messageOf(2), AT);
+    expect(turn()).toEqual(responding);
+    reply(id, 'And this.');
+    dismiss(db, messageOf(3), AT);
+    expect(turn()).toEqual(waiting);
   });
 });
 
@@ -969,14 +992,34 @@ describe("reading a workspace's tracked requests (Spec 2299)", () => {
     expect(standing('/w/two')).toEqual([[third, false, null]]);
   });
 
-  it('counts none set aside as waiting on the owner, and one that came back as it was before', () => {
+  it('counts one set aside neither as waiting nor as responding, and one that came back as it was before (Issue #2295)', () => {
     const open = sent();
     const aside = sent();
+    const unanswered = sent();
     for (const id of [open, aside]) answerIt(id, 'Started.');
-    expect(waitingRequestCount(db, WS)).toBe(2);
+    expect(openRequestCounts(db, WS)).toEqual({ waiting: 2, responding: 1 });
     track(aside, 1);
-    expect(waitingRequestCount(db, WS)).toBe(1);
-    answerIt(aside, 'Finished.');
-    expect(waitingRequestCount(db, WS)).toBe(2);
+    track(unanswered, 0);
+    expect(openRequestCounts(db, WS)).toEqual({ waiting: 1, responding: 0 });
+    // The owner's reply makes it main's turn, and it stays out of both counts.
+    reply(aside, 'And then?');
+    expect(openRequestCounts(db, WS)).toEqual({ waiting: 1, responding: 0 });
+    answerIt(aside, 'Finished.', 2);
+    expect(openRequestCounts(db, WS)).toEqual({ waiting: 2, responding: 0 });
+    // Back with an answer to an earlier question: still main's turn, and counted so.
+    reply(aside, 'Anything else?');
+    answerIt(aside, 'Finished, and merged.', 2);
+    expect(openRequestCounts(db, WS)).toEqual({ waiting: 1, responding: 1 });
+  });
+
+  it('leaves one set aside where it is when the message of its reply is dismissed: only an answer brings it back', () => {
+    const id = sent();
+    answerIt(id, 'Started.');
+    track(id, 1);
+    reply(id, 'And then?');
+    const reader: ThreadReader = { db, workspacePath: WS, architects: () => ['main'], workspaceName: () => 'one' };
+    dismiss(db, readThreads(db, WS, [id]).get(id)!.find((row) => row.number === 2)!.message_id!, AT);
+    expect(openRequestCounts(db, WS)).toEqual({ waiting: 0, responding: 0 });
+    expect(recordedRequests(reader)).toMatchObject({ open: [], tracked: [{ id, qa: [{}, {}, { kind: 'asked', number: 2, delivery: 'dismissed' }] }] });
   });
 });
