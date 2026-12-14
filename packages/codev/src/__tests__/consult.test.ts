@@ -25,7 +25,7 @@ function makeFakeAgyProc(opts: { stdout?: string; stderr?: string; code?: number
 
 // Mock forge module (imported by consult/index.ts)
 vi.mock('../lib/forge.js', () => ({
-  executeForgeCommandSync: vi.fn(() => null),
+  executeForgeCommandDetailed: vi.fn(async () => ({ data: null, error: null })),
 }));
 
 // Mock child_process
