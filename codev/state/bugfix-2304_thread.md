@@ -20,3 +20,25 @@ What fixing cause 1 exposes, all in the same read:
   files" would be every line of the diff, in the prompt.
 - `--type integration --base` takes its diff from git, because the host's diff may be too large to read (#1113), but still
   asks the host for the file names and throws them away. Once failures are loud, that unused read would stop the review.
+
+## Fix
+
+- Every forge read of a review goes through `executeForgeCommandDetailed` with the workspace root, as porch's and `codev check`'s
+  do. It keeps the reason of a failure; the sync variant drops it. The query builders became async for that.
+- **An empty diff** is accepted only when `pr-view` reports `changedFiles: 0` (new optional field, GitHub and Gitea).
+  Additions and deletions do not answer it: a rename or a binary change has zero of both.
+- **The file list is read from the diff**, not asked for in a second call. Checked against `git diff --name-only` in a test and
+  against `gh pr diff --name-only` on 13 real merged PRs: the same list each time.
+- Comments that cannot be read do not stop a review, but the prompt says so instead of "(No comments)".
+- **What the real PRs showed, and stand-ins did not.** `gh` refuses the diff of 4 of this repo's last 60 merged PRs, so their reviews
+  ran on an empty diff and nobody was told: two contain terminal escape sequences, two are over GitHub's 20,000 lines. A loud stop
+  alone would have left such PRs with no way through porch's PR review. So the GitHub script asks for the diff verbatim, and
+  `--type pr` takes `--base`, as `--type integration` does; the error names it, with the PR's own base branch. (Agreed with the
+  architect.)
+- Two faults next to it, fixed here: a re-run that stops before a reviewer starts left the earlier verdict at its `--output` path,
+  where porch reads it; and codex's role file was named by the millisecond in the shared temp folder, so two reviews started
+  together could read or delete each other's. A test run hit the second one.
+
+Left as they are: GitLab's and Gitea's `pr-view` give no comments, so a review there shows the PR's JSON under "Comments". And
+in a builder worktree the PR is searched with `head:<branch>`, GitHub's search syntax, so on GitLab the review stops with "No PR
+found". Both are loud or harmless, and neither can be checked here without `glab` and `tea`.
