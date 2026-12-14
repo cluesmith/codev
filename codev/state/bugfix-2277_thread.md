@@ -121,3 +121,6 @@ checked: export-selection (seen on Windows only) and spec-823 (a closed page, no
 - **Nothing goes to GitHub for now** (architect, 14 December 14:44 UTC): no push, PR edit, comment or
   workflow dispatch until the architect names a new remote. `porch done` and `porch approve` push by
   themselves, so neither is run before then. Local commits go on as before.
+- **Dashboard run** 49303580598, dispatched before the pause: every step passed, with no retries. It ran
+  with both product fixes in; only tests and this thread changed afterwards. The PR text does not say so
+  yet, as it cannot be edited for now.
