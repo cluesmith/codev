@@ -5,10 +5,10 @@ phase: implement
 plan_phases:
   - id: request_storage
     title: 'Request storage: the Done table and request records'
-    status: in_progress
+    status: complete
   - id: tower_routes
     title: 'Tower: request routes and messages'
-    status: pending
+    status: in_progress
   - id: tower_overlay_counts
     title: 'Tower: requests on every read, and the waiting counts'
     status: pending
@@ -24,15 +24,18 @@ plan_phases:
   - id: browser_acceptance
     title: Browser acceptance on a scratch Tower
     status: pending
-current_plan_phase: request_storage
+current_plan_phase: tower_routes
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T02:57:41.582Z'
-updated_at: '2026-12-14T04:23:59.125Z'
+updated_at: '2026-12-14T04:24:09.111Z'
+context_refreshes:
+  - boundary: plan-phase:tower_routes
+    at: '2026-12-14T04:24:09.005Z'
