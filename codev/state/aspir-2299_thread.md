@@ -118,3 +118,14 @@
   #2305. All six plan phases have now passed porch's build and unit tests.
 - **#2306 (#2295, the Responding count) merged first.** It changes the same read, the same view and the same docs, so main is merged by hand next, before
   the PR is opened: a tracked request has to be left out of both of its counts.
+
+## Review (2026-12-14)
+
+- **Main merged by hand** (#2306 and #2312). The expected trap was real: Tower's two new counts took every open request, so a tracked one would have
+  been counted in one of them. It is now in neither, with tests for a tracked request that is answered, unanswered, replied to and dismissed.
+- **One fault had no conflict to show it.** The Tower page's menu added tracked rows with `false` for "not waiting"; #2306 had made `false` mean
+  "responding". It takes `waiting`, `responding` or neither by name now.
+- Two more things the merge asked for on the Tower page: the menu says 0 for a workspace with only tracked requests (it would have shown empty brackets),
+  and a card the owner is typing a reply in comes back open, with the words and the cursor, when an answer brings its request back.
+- **A tracked request whose reply `main` never got stays in Tracking.** #2306 made a dismissed request wait on the owner; a tracked one comes back only with an
+  answer, as the spec has it, and its thread says `main` did not get the reply.
