@@ -64,6 +64,16 @@ start `node`, over and over (what other builders' suites do to a machine).
    **Not reproduced, and I have no cause for that sighting.** (An earlier try with Playwright's trace
    on is no evidence: the trace itself took each run from 2 s to 25 s.)
 
+### Not the full temp folder (#2293)
+
+The architect asked whether the very large temp folder on this machine is what slows these tests. It is
+not. A trap loaded into every Node process logged each listing of that folder: none, in ten listed unit
+files, the machine-shells e2e and the two browser suites with their Tower. The unit and e2e files were
+also timed in turn with the real folder and an empty one: unit 56 and 55 s against 49 and 55 s, e2e 8.1 s
+against 6.5 s, no difference beyond noise. Listing the folder takes 0.4 s; making, writing and removing a
+folder in it takes under 1 ms. The trap sees Node only, not `git` or `sh`; the timings cover those. Not
+checked: export-selection (seen on Windows only) and spec-823 (a closed page, not time).
+
 ## Fix
 
 - **Exit (product).** `ShellperClient` remembers the EXIT of a program that has ended, until a SPAWN
