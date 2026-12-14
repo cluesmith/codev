@@ -33,6 +33,9 @@ vi.mock('../agent-farm/lib/tower-client.js', async (importOriginal) => ({
     return { getPeerStatus: async () => towerPeerStatus.outcome };
   },
 }));
+// Loaded here first, outside every test's time: the tests load it afresh, and the first load of all its
+// modules takes seconds on a busy machine (#2277).
+import '../commands/doctor.js';
 import { CLAUDE_INSTALL_HINT, CLAUDE_MIN_VERSION } from '../lib/claude-cli.js';
 import {
   createStubClaude,

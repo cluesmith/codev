@@ -17,6 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createStubClaude, STUB_LOGGED_IN_STATUS, STUB_LOGGED_OUT_STATUS, type StubClaude, type StubClaudeOptions } from './helpers/stub-claude.js';
 import { SPAWNING_TEST_TIMEOUT_MS } from './helpers/spawning-test-timeout.js';
+import { writeShScript } from './helpers/warm-executables.js';
 
 // Every test here runs doctor or a harness check over stub CLIs: up to 1.4 s alone, 9 processes
 // for a doctor run (two of them the Node stub claude), past 5 s on a loaded machine (#2076). The
@@ -56,8 +57,8 @@ const SAVED_ENV = [
 interface StubCli {
   /** stdout and exit code for `--version`. */
   version?: { stdout: string; exitCode?: number };
-  /** stdout, stderr and exit code for `login status` (codex). */
-  login?: { stdout?: string; stderr?: string; exitCode: number };
+  /** stdout, stderr and exit code for `login status` (codex), given after `sleep` seconds. */
+  login?: { stdout?: string; stderr?: string; exitCode: number; sleep?: number };
 }
 
 let tmpDir: string;
@@ -81,12 +82,12 @@ function writeStubCli(name: string, cli: StubCli): void {
     '#!/bin/sh',
     'case "$1" in',
     `  --version) printf '%s\\n' ${quote(version.stdout)}; exit ${version.exitCode ?? 0} ;;`,
-    `  login) printf '%s' ${quote(login.stdout ?? '')}; printf '%s' ${quote(login.stderr ?? '')} >&2; exit ${login.exitCode} ;;`,
+    `  login) ${login.sleep ? `sleep ${login.sleep}; ` : ''}printf '%s' ${quote(login.stdout ?? '')}; printf '%s' ${quote(login.stderr ?? '')} >&2; exit ${login.exitCode} ;;`,
     'esac',
     'exit 0',
     '',
   ].join('\n');
-  fs.writeFileSync(path.join(binDir, name), script, { mode: 0o755 });
+  writeShScript(path.join(binDir, name), script);
 }
 
 function pinClaude(options?: StubClaudeOptions): StubClaude {
@@ -323,10 +324,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — Tower reads the sam
   });
 
   it('a slow CLI never blocks the event loop', async () => {
-    writeStubCli('codex', { login: { stdout: 'Logged in', exitCode: 0 } });
-    // `login status` answers after a second.
-    const script = fs.readFileSync(path.join(binDir, 'codex'), 'utf8').replace('  login) ', '  login) sleep 1; ');
-    fs.writeFileSync(path.join(binDir, 'codex'), script, { mode: 0o755 });
+    writeStubCli('codex', { login: { stdout: 'Logged in', exitCode: 0, sleep: 1 } });
     fs.symlinkSync(['/bin/sleep', '/usr/bin/sleep'].find((p) => fs.existsSync(p))!, path.join(binDir, 'sleep'));
 
     let ticks = 0;

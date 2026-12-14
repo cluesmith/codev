@@ -19,6 +19,7 @@ import type { ProjectState } from '../types.js';
 import { REAL_GIT } from '../../check/__tests__/helpers/git-fixture.js';
 import { useRealRepo, type RealRepo } from './helpers/real-repo.js';
 import { runPrintedLine } from './helpers/printed-line.js';
+import { writeShScript } from '../../../__tests__/helpers/warm-executables.js';
 
 const ID = '77';
 const TITLE = 'merge-task';
@@ -141,7 +142,7 @@ function stubGit(repo: RealRepo, answers: { head?: string; lsRemote?: string }):
     `exec "${REAL_GIT}" "$@"`,
     '',
   ].join('\n');
-  fs.writeFileSync(path.join(bin, 'git'), script, { mode: 0o755 });
+  writeShScript(path.join(bin, 'git'), script);
   vi.stubEnv('PATH', `${bin}${path.delimiter}${process.env.PATH ?? ''}`);
   if (answers.head !== undefined) vi.stubEnv('STUB_GIT_HEAD', answers.head);
   if (answers.lsRemote !== undefined) vi.stubEnv('STUB_GIT_LS_REMOTE', answers.lsRemote);
@@ -282,7 +283,7 @@ describe('Spec 1229 S7: the merge task names the PR and the head, and only when 
       `printf '%s\\n' "$CODEV_API_TOKEN" "$CODEV_REPO" "$CODEV_PR_NUMBER" "$CODEV_PR_HEAD_SHA" > '${received}'`,
       'echo "merged #$CODEV_PR_NUMBER"',
       '',
-    ].join('\n'), { mode: 0o755 });
+    ].join('\n'));
     writeForgeConfig(repo, { 'pr-merge': `sh ${script}`, repo: 'acme/widgets', 'api-token': SECRET });
     forgeAnswers({ state: 'open', headSha: head });
 
@@ -312,7 +313,7 @@ describe('Spec 1229 S7: the merge task names the PR and the head, and only when 
     const head = seedProject(repo);
     const SECRET = 'tok-SECRET-1229-failing';
     const script = path.join(repo.root, 'merge.sh');
-    fs.writeFileSync(script, '#!/bin/sh\necho "checked #$CODEV_PR_NUMBER"\necho "refused: the head moved" >&2\nexit 3\n', { mode: 0o755 });
+    fs.writeFileSync(script, '#!/bin/sh\necho "checked #$CODEV_PR_NUMBER"\necho "refused: the head moved" >&2\nexit 3\n');
     writeForgeConfig(repo, { 'pr-merge': `sh ${script}`, 'api-token': SECRET });
     forgeAnswers({ state: 'open', headSha: head });
 

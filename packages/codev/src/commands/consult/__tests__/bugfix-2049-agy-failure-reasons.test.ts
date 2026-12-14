@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { _runAgyConsultation } from '../index.js';
 import { parseVerdict, parseLaneSkip } from '../../porch/verdict.js';
 import { removeFakeCliTempDir } from './fake-cli-temp-dir.js';
+import { writeNodeScript } from '../../../__tests__/helpers/warm-executables.js';
 
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 
@@ -44,8 +45,7 @@ const ENV_KEYS = [
  *   slow-exit    — sleep FAKE_AGY_SLEEP_MS, then exit 3 with text that names no timeout at all
  *   partial      — a partial review carrying its own VERDICT line, then exit 3 at once
  */
-const FAKE_AGY_SOURCE = `#!/usr/bin/env node
-const fs = require('node:fs');
+const FAKE_AGY_SOURCE = `const fs = require('node:fs');
 const path = require('node:path');
 const dir = process.env.FAKE_AGY_DIR;
 if (process.argv[2] === '--version') { console.log('1.5.22-fake'); process.exit(0); }
@@ -90,7 +90,7 @@ function installFakeAgy(installDir: string): string {
     return shim;
   }
   const bin = path.join(installDir, 'agy');
-  fs.writeFileSync(bin, FAKE_AGY_SOURCE, { mode: 0o755 });
+  writeNodeScript(bin, FAKE_AGY_SOURCE); // not a new executable: its first run is slow on macOS (#2277)
   return bin;
 }
 
