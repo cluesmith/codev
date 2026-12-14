@@ -1,7 +1,7 @@
 id: bugfix-2304
 title: consult-type-pr-ignores-the-wo
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-14T15:08:53.543Z'
-updated_at: '2026-12-14T17:56:57.982Z'
+updated_at: '2026-12-14T17:57:04.014Z'
 pr_history:
   - phase: pr
     pr_number: 2308
