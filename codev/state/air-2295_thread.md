@@ -52,3 +52,16 @@ Its worktree has no spec or code yet. Both touch `machine-decisions.ts`, `machin
 `overview.ts` and the tab labels. The count words live in one file, `workspace-views/.../counts.ts`, and
 each chip is a field of its own (`respondingChip`), so dropping the per-workspace count is dropping a chip. #2299's Tracking list goes
 at the bottom, after the Responding group.
+
+## Checks
+
+- The first dashboard suite on GitHub failed on two browser tests of the machine view that I had not run
+  here: they expected "Attention · 0 waiting" and an overview with no `responding`. Both now expect the
+  new behaviour. A change to words on the Tower page needs the Machine Manager config's suite, not only
+  the suite of the feature.
+- Porch's test check was cut off once at its 30 minutes with the machine under heavy load; every
+  failure in it stopped at its own time limit, and the tests that had failed in the same way just
+  before all passed when run alone.
+- On Node 26 the dashboard's unit tests failed in bulk here on an undefined `localStorage` (243 of
+  them). With `NODE_OPTIONS=--no-experimental-webstorage`, which turns off Node's own global, only one
+  test of this change was left failing. I did not run them on unchanged code.
