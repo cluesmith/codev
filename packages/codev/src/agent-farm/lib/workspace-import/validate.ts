@@ -33,8 +33,10 @@ import {
 } from '../workspace-export/rows.js';
 import { isLaunchRecord, isProfileName, storedLaunchOf } from '../../utils/launch-profiles.js';
 import { isPlainPosixPath, worktreeInsideWorkspace } from './containment.js';
+import { checkAttention } from './validate-attention.js';
 
-type RowsPart = keyof WorkspaceRows;
+/** The parts that are tables of columns; the Attention history is checked on its own (Spec 2303). */
+type RowsPart = Exclude<keyof WorkspaceRows, 'attention'>;
 
 /** No TEXT value may exceed this many bytes (UTF-8)... */
 export const MAX_TEXT_BYTES = 64 * 1024;
@@ -326,7 +328,8 @@ function addressNameRefusal(name: string, workspacePath: string): string | null 
 /**
  * Validate `rows` (the parsed `rows.json`) for the workspace at `workspacePath` (the manifest's).
  *
- * Refuses, naming the table, row and rule: a shape other than the four parts; an unknown or
+ * Refuses, naming the table, row and rule: a shape other than the four parts, and the Attention
+ * history where there is one (validate-attention.ts); an unknown or
  * missing column; a value of the wrong type or over its size; a `workspace_path` other than the
  * manifest's; a status or type the schema does not allow; an agent name the address grammar does
  * not read; an address name the naming rules refuse; a session id that is not a UUID; a worktree
@@ -354,14 +357,14 @@ export function validateRows(
     return { ok: false, refusals: refusals.list };
   }
   const keys = Object.keys(rows);
-  const unknownKeys = keys.filter((k) => !(ROWS_KEYS as readonly string[]).includes(k));
+  const unknownKeys = keys.filter((k) => !(ROWS_KEYS as readonly string[]).includes(k) && k !== 'attention');
   const missingKeys = ROWS_KEYS.filter((k) => !keys.includes(k));
   if (unknownKeys.length > 0 || missingKeys.length > 0) {
     const parts = [
       ...unknownKeys.map((k) => `an unknown part "${shown(k, 64)}"`),
       ...missingKeys.map((k) => `no "${k}" part`),
     ];
-    refusals.add('rows.json', null, 'shape', `must hold exactly known_workspaces, architect, builders and cron_tasks; it has ${parts.join(', ')}`);
+    refusals.add('rows.json', null, 'shape', `must hold known_workspaces, architect, builders and cron_tasks, and may hold attention; it has ${parts.join(', ')}`);
     return { ok: false, refusals: refusals.list };
   }
   for (const part of ['architect', 'builders', 'cron_tasks'] as const) {
@@ -447,6 +450,11 @@ export function validateRows(
     if (taskNames.has(name)) refusals.add('cron_tasks', label, 'duplicate', `another cron task row has the name ${shown(name, 64)}`);
     taskNames.add(name);
   });
+
+  // attention (Spec 2303): present only when the source had something logged.
+  if (rows.attention !== undefined) {
+    checkAttention(rows.attention, (row, rule, sentence) => refusals.add('attention', row, rule, sentence), (text) => shown(text, 64));
+  }
 
   if (refusals.list.length > 0) return { ok: false, refusals: refusals.list };
   return applyCarried(rows as unknown as WorkspaceRows, carried, opts.harnessOf ?? harnessFromCommand);
