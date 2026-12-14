@@ -51,6 +51,9 @@ function cursorAt(row: number, col: number): string {
   return `\x1b[${row};${col}H`;
 }
 
+/** The app hides the cursor (DECTCEM): while it draws a frame, under most panels, and over its own drawn one. */
+const HIDE_CURSOR = '\x1b[?25l';
+
 /** Production data path: raw PTY bytes → RingBuffer.pushData → getAll().join('\n'). */
 function snapshotFromRaw(raw: string, cols = COLS, rows = ROWS): RingSnapshot {
   const ring = new RingBuffer(1000);
@@ -282,11 +285,18 @@ describe('render-gate — synthetic branch coverage (Spec 1313)', () => {
   });
 
   it('marker + normal-intensity user text → busy (user-text)', async () => {
-    const snap = snapshotFromRaw(screen(`❯ ${RESET}deploy the hotfix to prod`, '──────'));
+    const snap = snapshotFromRaw(screen(`❯ ${RESET}deploy the hotfix to prod`, '──────') + cursorAt(1, 28));
     const v = await classifyScreen(snap, CLAUDE_PROFILE);
     expect(v.clean).toBe(false);
     expect(v.reason).toBe('busy');
     expect(v.detail).toBe('user-text');
+  });
+
+  it('an echoed command above a panel is no typed text, on the one app measured to draw one (Issue #2310)', async () => {
+    const echoed = (marker: string): RingSnapshot =>
+      snapshotFromRaw(screen(`${marker} /config`, '──────', '  Theme', '  esc to close') + cursorAt(3, 3));
+    expect(await classifyScreen(echoed('❯'), CLAUDE_PROFILE)).toEqual({ clean: false, reason: 'busy', detail: 'no-composer-marker' });
+    expect(await classifyScreen(echoed('›'), CODEX_PROFILE)).toEqual({ clean: false, reason: 'busy', detail: 'user-text' });
   });
 
   it('a single normal char among dim placeholder flips clean → busy', async () => {
@@ -897,8 +907,8 @@ describe('render-gate — the ghost cursor under Windows ConPTY (Spec 1658, M15)
   // input cell (after the marker and its one space). The narrowness is unchanged: inverse at
   // normal intensity and a positive dim tail, so every case below with real text still holds.
   const loadGz = (name: string) => gunzipSync(readFileSync(`${FIXTURE_DIR}/${name}`)).toString('utf8');
-  // Cursor parked far from the composer, where ConPTY leaves it (row 3 is the last row here).
-  const parked = (...lines: string[]) => snapshotFromRaw(screen(...lines) + '\x1b[3;40H');
+  // Cursor hidden and parked far from the composer, where ConPTY leaves it (row 3 is the last row here).
+  const parked = (...lines: string[]) => snapshotFromRaw(screen(...lines) + HIDE_CURSOR + cursorAt(3, 40));
 
   it('the real ConPTY capture (claude 2.1.326, 120×40, owner machine) → clean', async () => {
     // `❯ ␛[7mT␛[2m␛[27mry "how does <filepath> work?"␛[22m`, hardware cursor at (39, 119).
@@ -941,7 +951,7 @@ describe("render-gate — claude's ASCII-fallback composer marker (Issue #1920)"
   const NBSP = '\u00a0';
   const OLD_CLAUDE_MARKER = /^[❯›]/;
   const loadGz = (name: string) => gunzipSync(readFileSync(`${FIXTURE_DIR}/${name}`)).toString('utf8');
-  const parked = (...lines: string[]) => snapshotFromRaw(screen(...lines) + '\x1b[3;40H');
+  const parked = (...lines: string[]) => snapshotFromRaw(screen(...lines) + HIDE_CURSOR + cursorAt(3, 40));
 
   it('the M15 ghost screen with ASCII markers (real ConPTY bytes, marker glyph swapped) → clean; the old pattern held it', async () => {
     // Derived from claude-conpty-ghost-idle.replay.bin.gz by replacing each `❯` with `>` and
@@ -970,7 +980,7 @@ describe("render-gate — claude's ASCII-fallback composer marker (Issue #1920)"
   });
 
   it('typed text in an ASCII composer → busy (user-text)', async () => {
-    const snap = snapshotFromRaw(screen('──────────', `>${NBSP}review the mailbox change`, '──────────'));
+    const snap = snapshotFromRaw(screen('──────────', `>${NBSP}review the mailbox change`, '──────────') + cursorAt(2, 28));
     expect(await classifyScreen(snap, CLAUDE_PROFILE)).toMatchObject({ clean: false, detail: 'user-text' });
   });
 
@@ -982,7 +992,7 @@ describe("render-gate — claude's ASCII-fallback composer marker (Issue #1920)"
   });
 
   it('an ASCII picker (`> 1. Yes` cursor over normal-intensity items) → busy, never a false clean', async () => {
-    const snap = snapshotFromRaw(screen(`>${NBSP}1. Yes`, '  2. No', '──────────'));
+    const snap = snapshotFromRaw(screen(`>${NBSP}1. Yes`, '  2. No', '──────────') + HIDE_CURSOR);
     expect(await classifyScreen(snap, CLAUDE_PROFILE)).toMatchObject({ clean: false, detail: 'user-text' });
   });
 

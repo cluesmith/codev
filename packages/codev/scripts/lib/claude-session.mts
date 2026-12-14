@@ -316,6 +316,12 @@ export function composerHoldsText(session: ClaudeSession): boolean {
   return classifyBuffer(term, cols, rows, CLAUDE_PROFILE).detail === 'user-text' && !DIALOG_FOOTER.test(joined(session.screen.view()));
 }
 
+/** The delivery gate's word for the screen as it is now (`GateVerdict.detail`). */
+export function gateDetail(session: ClaudeSession): string {
+  const { term, cols, rows } = session.screen;
+  return classifyBuffer(term, cols, rows, CLAUDE_PROFILE).detail;
+}
+
 export function working(rows: string[]): boolean {
   return /esc to interrupt/i.test(joined(rows.slice(-12)));
 }

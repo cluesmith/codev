@@ -254,10 +254,11 @@ describe('the live path: a stand-in agent whose input box goes, then comes back'
   }
 
   /** A stand-in session Tower reads as `command`'s app, showing `screen`, with its drainer running. */
-  async function standIn(command: string, screen: string): Promise<void> {
+  async function standIn(command: string, screen: string, rows = ROWS): Promise<void> {
     const info = manager.createSessionRaw({ label: AGENT, cwd: WS, command, args: [] });
     session = manager.getSession(info.id)!;
     shellper = new FakeShellper();
+    shellper.welcomeRows = rows;
     session.attachShellper(shellper as unknown as IShellperClient, Buffer.from(screen), 4242);
     await session.gateScreen!.read();
     getWorkspaceTerminals().set(WS, {
@@ -374,6 +375,21 @@ describe('the live path: a stand-in agent whose input box goes, then comes back'
     // Tower sent the app no key.
     expect(shellper.writes).toEqual([]);
   }, 30_000);
+
+  // Issue #2310: Claude Code echoes the command above the panel it opens, drawn like a box holding it. Read
+  // as typed text, it gave none of these words, and the notice said a person was working on that line.
+  it.each(['claude-2.1.346-config-open-110x40.txt', 'claude-2.1.346-config-after-one-esc-110x40.txt', 'claude-2.1.346-rewind-110x40.txt'])(
+    "Claude Code's own panel, its command echoed above it or not (%s): the same words on every surface, and no key", async (file) => {
+      await standIn('claude', fs.readFileSync(fileURLToPath(new URL(`./fixtures/panels/${file}`, import.meta.url)), 'utf8'), 40);
+      const held = enqueue('second');
+      for (let i = 0; i < 9; i++) await pass();
+      expect(mailbox.getById(getGlobalDb(), held)).toMatchObject({ status: 'held', reason: 'busy', detail: 'no-composer-marker' });
+      expectNoWords();
+      await pass();
+      expectWordsEverywhere(held);
+      expect(notice(held)).not.toContain('OCCUPIED');
+      expect(shellper.writes).toEqual([]);
+    }, 30_000);
 
   it.each([
     ["agy's task list", 'agy', panelFrame(COLS, ROWS), composerFrame(COLS, ROWS)],
