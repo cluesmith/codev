@@ -1068,15 +1068,16 @@ describe('Issue #2275: a restart follows the conversation to where it went on', 
   const mockRows = vi.mocked(getArchitects);
   let rowSessionId: string | null;
 
-  /** A record of `sessionId` in the workspace's project folder, derived from `from`, last written at `minute`. */
+  /** A record of `sessionId` in the workspace's project folder, derived from `from`, last spoken in at `minute`. */
   function record(sessionId: string, minute: number, from?: string): void {
     const dir = path.join(fakeHome, '.claude', 'projects', encodeClaudeProjectDir(workspace));
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, `${sessionId}.jsonl`);
     const lines: unknown[] = [{ type: 'mode', sessionId }];
     if (from !== undefined) lines.push({ type: 'derived-from', v: 1, sessionId, sessions: [{ type: 'claude_code_session', id: from, via: 'fork' }] });
-    fs.writeFileSync(file, lines.map(line => `${JSON.stringify(line)}\n`).join(''));
     const at = new Date(Date.UTC(2026, 11, 13, 5, minute));
+    lines.push({ type: 'user', sessionId, timestamp: at.toISOString(), message: { role: 'user', content: 'x' } });
+    fs.writeFileSync(file, lines.map(line => `${JSON.stringify(line)}\n`).join(''));
     fs.utimesSync(file, at, at);
   }
 
@@ -1343,6 +1344,22 @@ describe('Issue #2275: a restart follows the conversation to where it went on', 
       expect(mockSet).toHaveBeenCalledWith(workspace, 'main', id);
       expect(next).toEqual({ args: ['--model', 'm', '--resume', B, '--fork-session', '--session-id', id, ...reporterArgs(workspace, 'main')], env: { BASE: '1' } });
       expect(log).toHaveBeenCalledWith('INFO', expect.stringContaining('That process stays alive on session bbbbbbbb…, idle; Codev does not stop it or touch it.'));
+    });
+
+    it('Issue #2314: warns when it resumes the row\'s session although a derived record was spoken in later', () => {
+      record(A, 1);
+      record(B, 2, A);
+      record(C, 3, A);
+      const log = vi.fn();
+      crashRelaunch('free', log).next();
+      expect(mockSet).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledWith('WARN', expect.stringMatching(/WARNING: architect 'main' resumes an older record.*after a failing exit/));
+      log.mockClear();
+      // A conversation followed to its latest record warns of nothing.
+      fs.rmSync(path.join(fakeHome, '.claude', 'projects', encodeClaudeProjectDir(workspace), `${C}.jsonl`));
+      crashRelaunch('free', log).next();
+      expect(rowSessionId).toBe(B);
+      expect(log).not.toHaveBeenCalledWith('WARN', expect.anything());
     });
 
     it('resumes where the conversation went on when no process holds it, and records that session', () => {
