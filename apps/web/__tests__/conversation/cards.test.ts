@@ -8,7 +8,7 @@ import type { ConversationLiveEvent } from '@cluesmith/codev-types';
 import { placeLiveCards } from '../../src/conversation/model/cards.js';
 import { buildConversation, layoutConversation, TIME_LINE_GAP_MS } from '../../src/conversation/model/items.js';
 import type { LiveCardState } from '../../src/conversation/streams.js';
-import { advance, prompt, resetFixtures } from './fixtures.js';
+import { SHOW_ALL, advance, prompt, resetFixtures } from './fixtures.js';
 
 function cardOf(id: string, frozen = false, after: string | null = null): LiveCardState {
   const event: ConversationLiveEvent = { type: 'live', id, mode: 'text', activity: 'writing', elapsedMs: 0, text: id };
@@ -16,7 +16,7 @@ function cardOf(id: string, frozen = false, after: string | null = null): LiveCa
 }
 
 function placed(entries: ReturnType<typeof prompt>[], cards: LiveCardState[]): string[] {
-  const { rows } = layoutConversation(buildConversation(entries).items, { hideMessages: false, newSession: null });
+  const { rows } = layoutConversation(buildConversation(entries).items, { alsoShow: SHOW_ALL, opened: new Set(), newSession: null });
   return placeLiveCards(rows, entries, cards).map(item => (item.type === 'live' ? `card:${item.card.id}` : item.row.kind === 'time' ? 'time' : item.row.id));
 }
 

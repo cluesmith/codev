@@ -27,16 +27,19 @@ import {
   user,
 } from '../../__tests__/conversation/fixtures.js';
 import {
+  alsoShowBox,
   contrastRatio,
   control,
   expectNoSidewaysScroll,
   expectOneLine,
+  hiddenRuns,
   parseColor,
   rows,
   rowsOf,
   textColours,
   toggleOf,
 } from './checks.js';
+import { alsoShowScenarios } from './alsoShow.scenarios.js';
 import { DESKTOP, PHONE, type Scenario } from './driver.js';
 
 // --- SC1.6: messages, present and closed by default ---
@@ -66,7 +69,7 @@ const MESSAGES: Array<{ kind: 'message' | 'sent-message'; line: RegExp; whole: s
 ];
 
 const messages: Scenario = {
-  name: 'SC1.6 messages are present, closed, one line each, and Hide messages removes them',
+  name: 'SC1.6 messages are present, closed, one line each, and Messages between agents unticked removes them',
   viewports: [DESKTOP, PHONE],
   async run(driver) {
     const { page } = driver;
@@ -90,26 +93,24 @@ const messages: Scenario = {
       await expect(row).not.toContainText(expected.whole);
     }
 
-    // Hide messages: off by default; on, every message goes with its space, counted where it was.
-    const hide = await control(page, 'Hide messages');
-    await expect(hide).toHaveAttribute('aria-pressed', 'false');
+    // Unticked, every message goes with its space, each run one line where it was (Issue #2258).
+    const box = await alsoShowBox(page, 'Messages between agents');
+    await expect(box).toBeChecked();
     const before = await rows(page).count();
-    await hide.click();
-    await expect(hide).toHaveAttribute('aria-pressed', 'true');
+    await box.uncheck();
     await expect(drawn).toHaveCount(0);
-    const hidden = rowsOf(page, 'hidden-messages');
-    await expect(hidden).toHaveText(['Messages hidden (1)', 'Messages hidden (3)', 'Messages hidden (1)']);
+    await expect(hiddenRuns(page)).toHaveText(['1 step hidden', '3 steps hidden', '1 step hidden']);
     expect(await rows(page).count()).toBe(before - MESSAGES.length + 3);
     await expect(rowsOf(page, 'text')).toHaveCount(3);
     await expect(rowsOf(page, 'prompt')).toHaveCount(1);
 
     // Remembered on this device across a reload, both ways.
     await driver.reload();
-    await expect(await control(page, 'Hide messages')).toHaveAttribute('aria-pressed', 'true');
+    await expect(await alsoShowBox(page, 'Messages between agents')).not.toBeChecked();
     await expect(drawn).toHaveCount(0);
-    await (await control(page, 'Hide messages')).click();
+    await (await alsoShowBox(page, 'Messages between agents')).check();
     await driver.reload();
-    await expect(await control(page, 'Hide messages')).toHaveAttribute('aria-pressed', 'false');
+    await expect(await alsoShowBox(page, 'Messages between agents')).toBeChecked();
     await expect(drawn).toHaveCount(MESSAGES.length);
   },
 };
@@ -495,4 +496,4 @@ const oneColumn: Scenario = {
   },
 };
 
-export const itemsScenarios: readonly Scenario[] = [messages, renderers, defaults, oneColumn];
+export const itemsScenarios: readonly Scenario[] = [messages, renderers, defaults, oneColumn, ...alsoShowScenarios];

@@ -1,7 +1,8 @@
 /**
- * The conversation in one column (Spec 2136, R5.12, R5.13, R5.3, R14.1): every item left-aligned in
- * a `log` region, and the two controls the view's menu holds: the fold control (Default / Expand all /
- * Collapse all) and Hide messages.
+ * The conversation in one column (Spec 2136, R5.12, R5.13, R14.1): every item left-aligned in a `log`
+ * region, and the controls the view's menu holds: the fold control (Default / Expand all / Collapse
+ * all) and "Also show" (Issue #2258), a checkbox for each kind drawn only when the person chooses. A run
+ * of items not shown is one "N steps hidden" line where it was, which shows the run in place.
  *
  * The cards are rows of the same column (R6, R9.9, R10.3): the live cards (open ones at the end, a
  * frozen one where it froze, `model/cards.ts`), then the start-up card while there is no record, then
@@ -11,11 +12,12 @@
  * prompt; a queued item of the record that is one of them is drawn as that line, not twice.
  */
 
-import { useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { ConversationEntry } from '@cluesmith/codev-types';
 import { StartupCard } from './cards/StartupCard.js';
 import { WaitingCard, type NeedsInput } from './cards/WaitingCard.js';
 import { LiveCardView } from './LiveCard.js';
+import { SHOW_GROUPS, type ShowGroup } from './model/alsoShow.js';
 import { placeLiveCards } from './model/cards.js';
 import { FOLD_POSITIONS, type FoldPosition } from './model/fold.js';
 import { layoutConversation, type ConversationModel } from './model/items.js';
@@ -23,7 +25,7 @@ import type { LiveCardState } from './streams.js';
 import { FoldContext } from './Foldable.js';
 import { OpenTerminalContext } from './OpenTerminal.js';
 import { ConversationRowView } from './items/Row.js';
-import { ReturnedView } from './items/Other.js';
+import { OpenRunContext, ReturnedView } from './items/Other.js';
 import { SentLineView, type DrawnLine } from './input/SentLine.js';
 import type { ConversationPrefs } from './usePrefs.js';
 import './conversation.css';
@@ -34,7 +36,14 @@ const POSITION_LABEL: Record<FoldPosition, string> = {
   collapsed: 'Collapse all',
 };
 
-/** The fold control's three positions and Hide messages. */
+const SHOW_LABEL: Record<ShowGroup, string> = {
+  tools: 'Tool calls',
+  thinking: 'Thinking',
+  messages: 'Messages between agents',
+  compaction: 'Compaction notes',
+};
+
+/** The fold control's three positions, and "Also show". */
 export function ConversationControls({ prefs }: { prefs: ConversationPrefs }) {
   return (
     <div className="cv-controls">
@@ -51,14 +60,15 @@ export function ConversationControls({ prefs }: { prefs: ConversationPrefs }) {
           </button>
         ))}
       </div>
-      <button
-        type="button"
-        className="cv-control"
-        aria-pressed={prefs.hideMessages}
-        onClick={() => prefs.setHideMessages(!prefs.hideMessages)}
-      >
-        Hide messages
-      </button>
+      <fieldset className="cv-also-show">
+        <legend>Also show</legend>
+        {SHOW_GROUPS.map(group => (
+          <label key={group} className="cv-also-show-choice">
+            <input type="checkbox" checked={prefs.alsoShow[group]} onChange={event => prefs.setAlsoShow(group, event.target.checked)} />
+            {SHOW_LABEL[group]}
+          </label>
+        ))}
+      </fieldset>
     </div>
   );
 }
@@ -109,25 +119,51 @@ export function ConversationList({
   const { rows } = useMemo(
     () => layoutConversation(
       hiddenQueued.size === 0 ? model.items : model.items.filter(item => !(item.kind === 'queued' && hiddenQueued.has(item.id))),
-      { hideMessages: prefs.hideMessages, newSession },
+      { alsoShow: prefs.alsoShow, opened: prefs.opened, newSession },
     ),
-    [model.items, hiddenQueued, prefs.hideMessages, newSession],
+    [model.items, hiddenQueued, prefs.alsoShow, prefs.opened, newSession],
   );
   const placed = useMemo(() => placeLiveCards(rows, entries, live), [rows, entries, live]);
   const fold = useMemo(() => ({ fold: prefs.fold, toggleItem: prefs.toggleItem }), [prefs.fold, prefs.toggleItem]);
+  const openRun = useOpenRun(prefs.openRun);
   return (
     <OpenTerminalContext.Provider value={openTerminal}>
-      <FoldContext.Provider value={fold}>
-        <div className="cv-list" role="log" aria-live="polite" aria-label="Conversation">
-          {placed.map(item => item.type === 'row'
-            ? <ConversationRowView key={item.row.id} row={item.row} />
-            : <LiveCardView key={`live:${item.card.id}`} card={item.card} />)}
-          {sent.map(line => <SentLineView key={`sent:${line.key}`} line={line} pressEnter={pressEnter} />)}
-          {model.returnedToTerminal !== null && <ReturnedView returned={model.returnedToTerminal} />}
-          {startup && <StartupCard notFound={sessionNotFound} />}
-          {waiting !== null && <WaitingCard needs={waiting} />}
-        </div>
-      </FoldContext.Provider>
+      <OpenRunContext.Provider value={openRun.open}>
+        <FoldContext.Provider value={fold}>
+          <div ref={openRun.list} className="cv-list" role="log" aria-live="polite" aria-label="Conversation">
+            {placed.map(item => item.type === 'row'
+              ? <ConversationRowView key={item.row.id} row={item.row} />
+              : <LiveCardView key={`live:${item.card.id}`} card={item.card} />)}
+            {sent.map(line => <SentLineView key={`sent:${line.key}`} line={line} pressEnter={pressEnter} />)}
+            {model.returnedToTerminal !== null && <ReturnedView returned={model.returnedToTerminal} />}
+            {startup && <StartupCard notFound={sessionNotFound} />}
+            {waiting !== null && <WaitingCard needs={waiting} />}
+          </div>
+        </FoldContext.Provider>
+      </OpenRunContext.Provider>
     </OpenTerminalContext.Provider>
   );
+}
+
+/**
+ * A hidden run opened in place: once it is drawn, its first item is brought into view and the focus,
+ * which was on the line that went, moves to the first control of the items shown. Run after the
+ * scroller has placed the reader, so a reader kept at the bottom still sees where the run starts.
+ */
+function useOpenRun(openRun: ConversationPrefs['openRun']) {
+  const list = useRef<HTMLDivElement>(null);
+  const opened = useRef<readonly string[] | null>(null);
+  const open = useCallback((itemIds: readonly string[]) => {
+    opened.current = itemIds;
+    openRun(itemIds);
+  }, [openRun]);
+  useEffect(() => {
+    const ids = opened.current;
+    if (ids === null || list.current === null) return;
+    opened.current = null;
+    const articles = ids.flatMap(id => list.current?.querySelector<HTMLElement>(`:scope > article[data-item-id="${CSS.escape(id)}"]`) ?? []);
+    articles[0]?.scrollIntoView({ block: 'nearest' });
+    articles.flatMap(article => article.querySelector<HTMLElement>('button') ?? [])[0]?.focus({ preventScroll: true });
+  });
+  return { list, open };
 }

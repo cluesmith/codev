@@ -17,12 +17,43 @@ export function toggleOf(row: Locator): Locator {
   return row.locator(':scope > .cv-foldable > .cv-toggle');
 }
 
-/** The view's controls, by their names. */
-export async function control(page: Page, name: 'Default' | 'Expand all' | 'Collapse all' | 'Hide messages'): Promise<Locator> {
-  // The controls are in the view's options (plan phase 7): opened first when closed.
+/** The view's options, opened when closed: the controls are in them (plan phase 7). */
+async function openOptions(page: Page): Promise<void> {
   const options = page.getByRole('button', { name: 'View options', exact: true });
   if ((await options.getAttribute('aria-expanded')) !== 'true') await options.click();
+}
+
+/** The view's fold controls, by their names. */
+export async function control(page: Page, name: 'Default' | 'Expand all' | 'Collapse all'): Promise<Locator> {
+  await openOptions(page);
   return page.locator('.cv-controls').getByRole('button', { name, exact: true });
+}
+
+/** View options' "Also show" boxes, in the menu's order (Issue #2258). */
+export const ALSO_SHOW = ['Tool calls', 'Thinking', 'Messages between agents', 'Compaction notes'] as const;
+
+/** One of the "Also show" boxes. */
+export async function alsoShowBox(page: Page, name: (typeof ALSO_SHOW)[number]): Promise<Locator> {
+  await openOptions(page);
+  return page.getByRole('group', { name: 'Also show' }).getByRole('checkbox', { name, exact: true });
+}
+
+/**
+ * The device forgets its "Also show" choices, which the drivers' devices start with (all ticked), and
+ * the page loads again: what a first visit shows. `reload` is the driver's.
+ */
+export async function firstVisit(page: Page, reload: () => Promise<void>): Promise<void> {
+  await page.evaluate(() => {
+    for (const key of Object.keys(window.localStorage)) {
+      if (/^codev\.conversationView\.v1\.(show\.|hideMessages$)/.test(key)) window.localStorage.removeItem(key);
+    }
+  });
+  await reload();
+}
+
+/** The "N steps hidden" lines, in order. */
+export function hiddenRuns(page: Page): Locator {
+  return rowsOf(page, 'hidden');
 }
 
 /** A row's closed line is drawn on one line. */

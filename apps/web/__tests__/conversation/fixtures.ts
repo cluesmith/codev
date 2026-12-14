@@ -13,6 +13,20 @@ import type {
   ConversationSystemEntry,
   ConversationUserEntry,
 } from '@cluesmith/codev-types';
+import { SHOW_GROUPS, type AlsoShow } from '../../src/conversation/model/alsoShow.js';
+import { STORAGE_PREFIX } from '../../src/conversation/storage.js';
+
+/** View options' "Also show" with every box ticked (Issue #2258): every kind drawn. */
+export const SHOW_ALL: AlsoShow = { tools: true, thinking: true, messages: true, compaction: true };
+
+/**
+ * The view's storage on a device that ticked every "Also show" box (Issue #2258), as key and value: the
+ * browser scenarios written before those boxes existed draw every kind, so their devices start from it.
+ */
+export const SHOW_ALL_STORAGE: ReadonlyArray<{ name: string; value: string }> = SHOW_GROUPS.map(group => ({
+  name: `${STORAGE_PREFIX}show.${group}`,
+  value: 'true',
+}));
 
 let sequence = 0;
 let clock = Date.parse('2026-12-09T10:00:00.000Z');

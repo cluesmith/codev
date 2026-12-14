@@ -1,13 +1,15 @@
 /**
  * The conversation's other items and rows (Spec 2136, R5.1, R5.3, R5.9, R8.10, R11.2): a slash
  * command with its output, "Compacted", "Interrupted", "Shown only in the terminal", a queued line,
- * and the quiet rows: a time line, the session divider, "Messages hidden (N)".
+ * and the quiet rows: a time line, the session divider, "N steps hidden" (Issue #2258).
  */
 
+import { createContext, useContext } from 'react';
 import { closedLine } from '../model/defaults.js';
+import { hiddenRunText } from '../model/items.js';
 import type {
   CompactedItem,
-  HiddenMessagesRow,
+  HiddenRunRow,
   InterruptedItem,
   QueuedItem,
   ReturnedToTerminal,
@@ -119,11 +121,19 @@ export function SessionDividerView({ row }: { row: SessionDividerRow }) {
   );
 }
 
-export function HiddenMessagesView({ row }: { row: HiddenMessagesRow }) {
-  const text = `Messages hidden (${row.count})`;
+/** Shows a hidden run in place, by its items' ids: the list's, for its "N steps hidden" lines. */
+export const OpenRunContext = createContext<((itemIds: readonly string[]) => void) | null>(null);
+
+/** A run of items the person has not chosen to show: one quiet line, which shows the run in place. */
+export function HiddenRunView({ row }: { row: HiddenRunRow }) {
+  const openRun = useContext(OpenRunContext);
+  if (openRun === null) throw new Error('HiddenRunView used outside an OpenRunContext');
+  const text = hiddenRunText(row.itemIds.length);
   return (
     <Frame id={row.id} kind={row.kind} timestamp={null} look="quiet" label={text}>
-      <p className="cv-quiet-line">{text}</p>
+      <button type="button" className="cv-hidden-run" title="Show them here" onClick={() => openRun(row.itemIds)}>
+        {text}
+      </button>
     </Frame>
   );
 }

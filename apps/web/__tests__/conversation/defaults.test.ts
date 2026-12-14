@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { KIND_DEFAULTS, closedLine, closedLineText, thoughtLabel, type FoldKind } from '../../src/conversation/model/defaults';
 import { buildConversation, layoutConversation, type ConversationItem } from '../../src/conversation/model/items';
 import {
+  SHOW_ALL,
   advance,
   assistant,
   builderFrame,
@@ -48,8 +49,8 @@ const R5_14: Array<[FoldKind, boolean, boolean]> = [
   ['time', true, false],
   ['startup', true, false],
   ['terminal-only', true, false],
-  // Not a row of R5.14: R5.3's "Messages hidden (N)" marker, a one-line row like a time line.
-  ['hidden-messages', true, false],
+  // Not a row of R5.14: Issue #2258's "N steps hidden" marker, a one-line row like a time line.
+  ['hidden', true, false],
 ];
 
 describe('the defaults table (R5.14)', () => {
@@ -65,7 +66,7 @@ describe('the defaults table (R5.14)', () => {
     const first = prompt('one');
     advance(11 * 60 * 1000);
     const items = buildConversation([first, ...everyKindSession()]).items;
-    const { rows } = layoutConversation(items, { hideMessages: false, newSession: 's2' });
+    const { rows } = layoutConversation(items, { alsoShow: SHOW_ALL, opened: new Set(), newSession: 's2' });
     for (const row of rows) expect(KIND_DEFAULTS[row.kind], row.kind).toBeDefined();
     expect(new Set(rows.map(row => row.kind))).toEqual(new Set([...items.map(item => item.kind), 'session', 'time']));
   });
