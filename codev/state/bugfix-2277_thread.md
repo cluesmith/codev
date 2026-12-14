@@ -130,3 +130,6 @@ checked: export-selection (seen on Windows only) and spec-823 (a closed page, no
 - **Dashboard run** 49303580598, dispatched before the pause: every step passed, with no retries. It ran
   with both product fixes in; only tests and this thread changed afterwards. The PR text does not say so
   yet, as it cannot be edited for now.
+- **Another sighting** (14 December): record reader, 'reads the same entries both ways…', timed out once in
+  a full run on another builder's tree. Already fixed here: it is the case that read 41 chunk sizes inside
+  one 5 s limit, and that tree does not have the change.
