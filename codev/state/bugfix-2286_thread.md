@@ -46,3 +46,10 @@ architects at the plain dialog as well; a person has to choose there, and nothin
 Browser: the dialog-state suite passes on a throwaway Tower at desktop width; screenshots at 390 and
 1280 in `codev/reviews/bugfix-2286/`. At 390 the held-messages badge is not in the header, so that
 suite's popover case cannot run there; this PR does not touch it.
+
+Second pass on the head with the architect change: codex APPROVE, claude APPROVE. Taken: the six-line
+limit is now pinned from both sides, and the "no Esc" check also catches "Escape". Left as it is, by
+choice: the sign-in screen with a line under it still reads as an unread screen (its footer is not a
+choice dialog's, and naming it lets Tower restart the agent). Its words are safe now either way.
+
+Dashboard browser suite: green on 7af14dd27; only tests and this log changed after it.

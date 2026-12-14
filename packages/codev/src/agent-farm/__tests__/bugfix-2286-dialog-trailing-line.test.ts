@@ -99,6 +99,8 @@ describe('Issue #2286 — the account dialog with a line under it', () => {
     expect(
       recognise('  project | builder/bugfix-42 | ctx 178k', '  ⏵⏵ bypass permissions on · 1 monitor', '✻ Baked for 19s · 1 monitor still running', '', `  ${TRAILING}`),
     ).toBe('account');
+    // The most there may be; one more is not a dialog (below).
+    expect(recognise(...Array.from({ length: 6 }, (_, i) => `  line ${i + 1}`))).toBe('account');
   });
 
   it('a dialog quoted in a reply is still not one: the composer, a panel or more transcript is below it', () => {
@@ -142,7 +144,7 @@ describe('Issue #2286 — a screen Tower has not recognised: look first, and no 
   ];
 
   it.each(surfaces)('%s', (_name, text) => {
-    expect(text).not.toMatch(/\besc\b/i);
+    expect(text).not.toMatch(/\besc(?:ape)?\b/i);
     expect(text).toContain(OPEN_PANEL_REMEDY);
     expect(text).toMatch(/[Ll]ook at (?:that|its) terminal before (?:pressing any key there|any key or interrupt): /);
   });
