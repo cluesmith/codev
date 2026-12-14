@@ -67,3 +67,6 @@ a letter into a panel on a real Claude Code.
   Its small points are done: the check refuses to start if it would open a name that is not on the list.
 - Codex reviewed the fix again: approve. **Contract check on the real Claude Code 2.1.346 with the reviewed code:
   PASS to its end**, first try: 47 items, 11 panels opened and closed, `/config` by the second Esc.
+- Before the gate: `main` merged in and the skill hashes regenerated (no further change). On the reviewed head the
+  Dashboard browser suite passed, and Windows failed only the 8 tests that fail on `main`. Every check of the
+  pull request is green on the merged head. Gate `pr` requested.
