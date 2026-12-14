@@ -4,6 +4,10 @@
  * Provides retry logic for SQLITE_BUSY errors and clear error messages
  */
 
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+
 /**
  * SQLite error with code property
  */

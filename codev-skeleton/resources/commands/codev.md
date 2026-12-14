@@ -234,6 +234,39 @@ codev update
 codev update --force
 ```
 
+### codev sync
+
+Fetches the shared framework a project names and caches it under `~/.codev/cache/framework/`.
+
+```bash
+codev sync [options]
+```
+
+**Options:**
+- `-f, --force` - Delete the cache and fetch again
+- `-s, --status` - Show the source, the ref and whether it is cached
+
+**Description:**
+
+A team can keep its own protocols, roles, templates and base config in one repository, laid out as
+Codev's package lays them out, and name it in `.codev/config.json`:
+
+```json
+{ "framework": { "source": "myorg/our-framework", "ref": "v1.2.0" } }
+```
+
+With `"type": "command"`, `source` is a shell command that puts the files in `$CODEV_OUTPUT_DIR`.
+Leave `ref` out for the default branch.
+A `framework` in `~/.codev/config.json` applies to all your projects; one that should not use it sets
+`"framework": { "source": "local" }` in its own config.
+
+Once synced, a project that names the source uses its files in place of the package's; the
+project's own files in `.codev/` and `codev/` still win. A `config.json` at the framework's root is
+the project's base config, below `~/.codev/config.json`, the project's and the engineer's own
+files. It applies only to projects that name the source, never to another project, and never to the
+machine's own settings: Tower's, the Machine Manager's, the mailbox's and remote messaging's come
+from `~/.codev/config.json` alone.
+
 ### codev check
 
 Read-only checks an architect runs at the moments that need them: `codev check pr` before
