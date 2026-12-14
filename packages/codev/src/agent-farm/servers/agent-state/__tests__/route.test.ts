@@ -303,14 +303,17 @@ describe('handleAgentLifecycle: validation', () => {
       store.on(AGENT_LIFECYCLE_EVENT, applied);
       const foreign = vi.fn(() => true);
       const res = makeRes();
-      await handleAgentLifecycle(makeReq(JSON.stringify(report({ sessionId: 'session-2', event: 'turn-ended', record: RECORD }))), res, { store, resolve, machine, log, terminalOf: () => 't-1', now: () => clock, foreign });
+      const moved = 'bbbbbbbb-0000-4000-8000-000000000002';
+      await handleAgentLifecycle(makeReq(JSON.stringify(report({ sessionId: moved, event: 'turn-ended', record: RECORD }))), res, { store, resolve, machine, log, terminalOf: () => 't-1', now: () => clock, foreign });
       expect(res.status).toBe(409);
       expect(JSON.parse(res.body)).toEqual({ error: 'FOREIGN_SESSION' });
-      expect(foreign).toHaveBeenCalledWith({ kind: 'builder', worktreePath: WORKTREE }, expect.objectContaining({ sessionId: 'session-2', record: RECORD }));
+      expect(foreign).toHaveBeenCalledWith({ kind: 'builder', worktreePath: WORKTREE }, expect.objectContaining({ sessionId: moved, record: RECORD }));
       expect(store.get(WS, 'builder-spir-1595')).toEqual(before);
       expect(applied).not.toHaveBeenCalled();
-      expect(log).toHaveBeenCalledWith('WARN', `Lifecycle report not applied (FOREIGN_SESSION) for builder at ${WORKTREE} (terminal t-1)`);
-      expect(JSON.stringify(log.mock.calls)).not.toContain('session-2');
+      // The session's prefix tells the conversation apart; never the whole id, never the record.
+      expect(log).toHaveBeenCalledWith('WARN', `Lifecycle report not applied (FOREIGN_SESSION) for builder at ${WORKTREE} (terminal t-1), session bbbbbbbb…`);
+      expect(JSON.stringify(log.mock.calls)).not.toContain(moved);
+      expect(JSON.stringify(log.mock.calls)).not.toContain(RECORD);
       store.off(AGENT_LIFECYCLE_EVENT, applied);
     });
 
@@ -326,7 +329,7 @@ describe('handleAgentLifecycle: validation', () => {
       expect(await logged(report({ at: NOW - 20, event: 'tool-activity' }))).toBe(204);
       expect(log).not.toHaveBeenCalled();
       expect(await logged(report({ at: NOW - 30, sessionId: 'session-0' }))).toBe(204);
-      expect(log).toHaveBeenCalledWith('WARN', `Lifecycle report not applied (STALE_SESSION) for builder at ${WORKTREE} (terminal t-1)`);
+      expect(log).toHaveBeenCalledWith('WARN', `Lifecycle report not applied (STALE_SESSION) for builder at ${WORKTREE} (terminal t-1), session session-…`);
       expect(store.get(WS, 'builder-spir-1595')?.sessionId).toBe('session-1');
     });
   });

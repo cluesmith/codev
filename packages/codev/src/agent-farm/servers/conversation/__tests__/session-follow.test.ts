@@ -143,6 +143,7 @@ describe('SessionFollow (Issue #2274)', () => {
     const store = new AgentStateStore(() => at);
     const follow = follower(store);
     report(store, 'main', 'not an id');
+    report(store, 'main', '--help');
     report(store, 'spir-1', FORKED);
     expect(rows.get('main')).toBe(LAUNCHED);
     follow.stop();

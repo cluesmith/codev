@@ -4,14 +4,14 @@
  * `findSessionFile`) and a stubbed table of architect rows.
  */
 
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkspaceLaunchIdentity } from '@cluesmith/codev-types';
 import { acceptReportedRecord } from '../../conversation/record-location.js';
-import { claudeProjectDirNames, encodeClaudeProjectDir, findSessionFile } from '../../../utils/claude-session-discovery.js';
-import { DERIVED_FROM_HEAD_BYTES, ForeignSessions, derivedFromIds, derivedFromRecord } from '../foreign-session.js';
+import { claudeProjectDirNames, encodeClaudeProjectDir } from '../../../utils/claude-session-discovery.js';
+import { DERIVED_FROM_HEAD_BYTES, ForeignSessions, derivedFromIds, derivedFromRecord, lookupSessionInDirs, type FolderLookup } from '../foreign-session.js';
 
 const A = 'aaaaaaaa-0000-0000-0000-000000000001';
 const B = 'bbbbbbbb-0000-0000-0000-000000000002';
@@ -23,7 +23,7 @@ let here: string;
 let elsewhere: string;
 let rows: Array<{ name: string; sessionId: string | null }>;
 let judge: ForeignSessions;
-let findFromFolder: (folder: string, sessionId: string, claudeHome: string) => string | null;
+let lookupSession: (folder: string, sessionId: string, claudeHome: string) => FolderLookup;
 
 function architect(workspacePath: string, name = 'main'): WorkspaceLaunchIdentity {
   return { kind: 'architect', workspacePath, name };
@@ -49,12 +49,13 @@ beforeEach(() => {
   elsewhere = path.join(root, 'ws-elsewhere');
   for (const dir of [path.join(home, 'projects'), here, elsewhere]) mkdirSync(dir, { recursive: true });
   rows = [{ name: 'main', sessionId: A }, { name: 'second', sessionId: C }];
-  findFromFolder = (folder, sessionId, claudeHome) => findSessionFile(folder, sessionId, { claudeDir: claudeHome });
+  // The production lookup, which a test may replace.
+  lookupSession = (folder, sessionId, claudeHome) => lookupSessionInDirs(claudeHome, claudeProjectDirNames(folder), sessionId);
   judge = new ForeignSessions({
     claudeHome: () => home,
     acceptRecord: acceptReportedRecord,
-    findFromFolder: (folder, sessionId, claudeHome) => findFromFolder(folder, sessionId, claudeHome),
     projectDirNames: claudeProjectDirNames,
+    lookupSession: (folder, sessionId, claudeHome) => lookupSession(folder, sessionId, claudeHome),
     derivedFrom: derivedFromRecord,
     architectRows: vi.fn(() => rows),
   });
@@ -76,11 +77,13 @@ describe('ForeignSessions (Issue #2274)', () => {
     expect(judge.judge({ kind: 'builder', worktreePath: elsewhere }, B, record(elsewhere, B))).toBe('own');
   });
 
-  it('a resume lookup that fails never makes a report foreign: the record in the agent\'s own project folder is its own', () => {
-    const file = record(here, B);
-    // As when the agent's folder cannot be read: the lookup finds nothing.
-    findFromFolder = () => null;
-    expect(judge.judge(architect(here), B, file)).toBe('own');
+  it('a lookup that fails never makes a report foreign: the record in another folder, the agent\'s own unreadable', () => {
+    const file = record(elsewhere, B);
+    lookupSession = () => 'unreadable';
+    expect(judge.judge(architect(here), B, file)).toBe('unknown');
+    // A record in the agent's own folder is its own without a lookup.
+    lookupSession = () => { throw new Error('not looked up'); };
+    expect(judge.judge(architect(here), C, record(here, C))).toBe('own');
   });
 
   it('a session\'s first report, before Claude Code writes its record: not judged, applied as today', () => {
@@ -98,12 +101,42 @@ describe('ForeignSessions (Issue #2274)', () => {
     expect(judge.judge(architect(here), B, undefined)).toBe('unknown');
   });
 
-  it('a verdict reached is kept: a later report of the same session with no record is judged the same', () => {
+  it('a foreign verdict is kept: a later report of the same session with no record is refused too', () => {
     const file = record(elsewhere, B);
     expect(judge.judge(architect(here), B, file)).toBe('foreign');
     expect(judge.judge(architect(here), B, undefined)).toBe('foreign');
     // Per agent: another agent's verdict on the same session is its own.
     expect(judge.judge({ kind: 'builder', worktreePath: elsewhere }, B, undefined)).toBe('unknown');
+  });
+
+  it('a report carrying its record is judged afresh: a foreign verdict whose fact has passed is lifted', () => {
+    const file = record(elsewhere, B);
+    expect(judge.judge(architect(here), B, file)).toBe('foreign');
+    // The agent's own folder now holds the session too.
+    record(here, B);
+    expect(judge.judge(architect(here), B, file)).toBe('own');
+    expect(judge.judge(architect(here), B, undefined)).toBe('unknown');
+  });
+
+  it('a check that throws (the rows cannot be read) judges nothing', () => {
+    const file = record(here, B, [derivedFrom(C), { type: 'user', sessionId: B }]);
+    const throwing = new ForeignSessions({
+      claudeHome: () => home,
+      acceptRecord: acceptReportedRecord,
+      projectDirNames: claudeProjectDirNames,
+      lookupSession: (folder, sessionId, claudeHome) => lookupSessionInDirs(claudeHome, claudeProjectDirNames(folder), sessionId),
+      derivedFrom: derivedFromRecord,
+      architectRows: () => { throw new Error('database is locked'); },
+    });
+    expect(throwing.judge(architect(here, 'main'), B, file)).toBe('unknown');
+  });
+
+  it('a verdict of the agent\'s own is not kept: a sibling\'s lineage written after the first report makes it foreign', () => {
+    const file = record(here, B);
+    expect(judge.judge(architect(here, 'main'), B, file)).toBe('own');
+    expect(judge.judge(architect(here, 'main'), B, undefined)).toBe('unknown');
+    appendFileSync(file, `${JSON.stringify(derivedFrom(C))}\n`);
+    expect(judge.judge(architect(here, 'main'), B, file)).toBe('foreign');
   });
 
   it('a sibling architect of the same workspace: a record derived from a session the sibling\'s row names is foreign', () => {
@@ -120,6 +153,27 @@ describe('ForeignSessions (Issue #2274)', () => {
   it('a builder\'s record is never judged by architect rows', () => {
     const file = record(elsewhere, B, [derivedFrom(C)]);
     expect(judge.judge({ kind: 'builder', worktreePath: elsewhere }, B, file)).toBe('own');
+  });
+});
+
+describe('lookupSessionInDirs', () => {
+  it('found, or positively absent when the folder or the file does not exist', () => {
+    record(here, B);
+    expect(lookupSessionInDirs(home, claudeProjectDirNames(here), B)).toBe('found');
+    expect(lookupSessionInDirs(home, claudeProjectDirNames(here), C)).toBe('absent');
+    expect(lookupSessionInDirs(home, claudeProjectDirNames(elsewhere), B)).toBe('absent');
+  });
+
+  // POSIX-only: a folder made unreadable by its mode (NTFS carries none, and root reads anything).
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('unreadable when the folder cannot be read, never absent', () => {
+    record(here, B);
+    const dir = path.join(home, 'projects', encodeClaudeProjectDir(here));
+    chmodSync(dir, 0o000);
+    try {
+      expect(lookupSessionInDirs(home, claudeProjectDirNames(here), C)).toBe('unreadable');
+    } finally {
+      chmodSync(dir, 0o700);
+    }
   });
 });
 

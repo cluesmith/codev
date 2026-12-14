@@ -147,6 +147,16 @@ describe('PIR #1233 — crash restarts resume the conversation', () => {
     expect(argvOf(invocations[1])).toEqual(['--resume', SPAWN_ID, CRASH_RESUME_NUDGE]);
   });
 
+  it('Issue #2274: an id starting with "-" is ignored, so it never reaches the harness as an option', () => {
+    const agent = writeFakeAgent([137, 0]);
+    writeFileSync(agent, readFileSync(agent, 'utf-8').replace(
+      `n=$(cat '${dir}/count')`,
+      `n=$(cat '${dir}/count')\n[ "$n" = 0 ] && printf '%s\\n' '--help' > .builder-session-id`,
+    ));
+    const invocations = runLoop(buildLoop(agent), 0);
+    expect(argvOf(invocations[1])).toEqual(['--resume', SPAWN_ID, CRASH_RESUME_NUDGE]);
+  });
+
   it('persists the current session id to .builder-session-id', () => {
     const agent = writeFakeAgent([0]);
     runLoop(buildLoop(agent), 0);

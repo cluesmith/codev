@@ -135,3 +135,18 @@ Consequences, and what the architect decided:
   5 s on a dynamic import, a different case in each of two full runs; it passes alone. apps/web is
   green on Node 26 only with `--no-experimental-webstorage`: Node 26's own localStorage global
   shadows jsdom's (CI's unit job pins Node 22). Neither is this change.
+
+## CMAP on the PR, round 1
+
+- codex REQUEST_CHANGES: (1) an "own" verdict was kept, so a sibling's lineage written after the
+  first report was never seen; (2) the resume lookup could not tell absent from unreadable, so an
+  unreadable agent folder with the record elsewhere counted as foreign; (3) the PR body lacked a
+  Fix heading. All three fixed. The lookup is three-way now (found, absent, unreadable).
+- claude APPROVE, with notes. Fixed: a throwing check (locked rows) now judges nothing instead of
+  failing the POST; the refused and stale log lines carry the session's first eight characters; a
+  foreign verdict is no longer kept for good, because every report carrying its record is judged
+  afresh; an id starting with "-" is refused by both writer and launch loop; the atomic write
+  removes its temp file when it fails. Not changed: the temp file name already starts with
+  `.builder-`, which cleanup counts as spawn's own file. Recorded in the PR: the real run covered
+  architect identities only. A builder-started daemon hosting an architect also needs Claude Code
+  to apply the file's empty worktree variable; if it does not, the guard refuses that report.
