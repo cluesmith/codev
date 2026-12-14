@@ -77,3 +77,9 @@
   Tower said "delivered" after 373 ms, the declined command never ran, and nothing was left running. The recording is
   the `interrupt-permission` fixture. A question (rather than a permission) was not tried on the real one.
 - Full suite and build on the merged code: pass.
+- **Merged main with #2297**: its guard (no unit test writes a new executable) passes here; this branch adds none.
+  `bugfix-1871-cloud-identity.test.ts` is unchanged on main, so the commit taken from #2294's branch stays.
+- **Third round of reviews, on the merged code: Codex approve, Claude approve.** Taken from Claude's comments: one
+  stale comment in `session-submit.ts`, and three costs now named in the PR (the lock held for the looks, a
+  dropped write sent again, two development scripts that may now be refused).
+- Windows and the dashboard browser suite passed before the last merge of main, and run again on the final head.

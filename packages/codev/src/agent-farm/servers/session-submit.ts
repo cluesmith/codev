@@ -252,7 +252,7 @@ const CEILING_EXPIRED = Symbol('ceiling-expired');
  * It applies ONLY against a delivery write; behind another operator the wait stays unbounded
  * (see {@link SubmitOptions.waitCeilingMs}). And when it does expire, the caller must SAY so —
  * `/api/send` reports `degraded: true` — because a degraded operator write may interleave with
- * the write it skipped, and the interrupt path has already claimed its row `delivered`.
+ * the write it skipped, and the interrupt path marks its row `delivered` once its write is done.
  */
 export const OPERATOR_SUBMIT_WAIT_CEILING_MS = 2000;
 
