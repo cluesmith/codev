@@ -32,7 +32,7 @@ build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T14:37:09.577Z'
-updated_at: '2026-12-14T20:03:04.776Z'
+updated_at: '2026-12-14T20:05:03.630Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-14T15:12:02.273Z'
@@ -48,3 +48,4 @@ context_refreshes:
     acknowledged_at: '2026-12-14T19:39:23.230Z'
   - boundary: plan-phase:move_carries
     offered_at: '2026-12-14T20:03:04.579Z'
+    acknowledged_at: '2026-12-14T20:05:03.392Z'
