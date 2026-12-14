@@ -101,3 +101,23 @@
   the spec.
 - The send-limit check on a request's message cannot be reached by any text the 10 000-character
   limit allows (at most 30 KB against 48 KB). It is kept, as `ask` keeps its own, and is untested.
+
+## Implement: Phase 3, requests on every read and in the counts
+- `GET api/decisions` and each workspace of `GET /api/machine/decisions` carry `requests`, a
+  workspace with no Decisions file included. The document's `version` covers them, so the view's
+  poll (which keeps its last document while the version is unchanged) sees a new request, an
+  answer, a reply and a Done. The machine read keeps its requests beside `open`, whose version
+  stays the file's and its items' threads.
+- The overlay is split: `withItemThreads` (items, any document shape, used by the machine read)
+  and `withThreads` (the workspace document: items plus requests). A file item whose id begins
+  `request.` gets no recipient and no recorded thread. An item with a duplicate id keeps its
+  recorded thread, as before.
+- Counts: `attention.waiting` and `openDecisions` add the requests waiting on the owner only where
+  they already hold a number. The waiting count is passed as a function, read only then. Requests
+  that cannot be read make the count unknown (null, and a reason on `/api/machine`), never a count
+  without them.
+- Deviation: Tower's thread reader moved from tower-routes to machine-decisions
+  (`towerThreadReader`), with `towerWaitingRequests` beside it. The overview, `/api/machine` and the
+  routes now key a workspace in one place. `towerWorkspaceAttention` reads the count itself rather
+  than taking it as a parameter.
+- `MachineStatusSources` gains a required `waitingRequests`. Every test stand-in gives it.
