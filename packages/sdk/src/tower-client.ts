@@ -1730,7 +1730,7 @@ export class TowerClient {
      */
     enterSent?: boolean;
     /**
-     * Issue #2300: on a held `interrupt`, whether its Ctrl+C went and why its message did not: in
+     * Issue #2300: on a held `interrupt`, which key went (or that none did) and why its message did not: in
      * words for a person, saying that the message waits. Absent otherwise.
      */
     interruptNote?: string;

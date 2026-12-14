@@ -819,7 +819,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .description('Send instructions to a running builder')
     .option('--all', 'Send to all builders')
     .option('--file <path>', 'Include file content in message')
-    .option('--interrupt', 'Send Ctrl+C first; refused when no input box is on the target\'s screen')
+    .option('--interrupt', 'Send Ctrl+C first (Esc at a permission prompt or a question); refused when the target shows a panel or dialog instead of its input box')
     .option('--force', 'With --interrupt, to an app whose screen Tower cannot read: write without looking')
     .option('--raw', 'Skip structured message formatting')
     .option('--no-enter', 'Do not send Enter after message')

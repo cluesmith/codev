@@ -1,6 +1,6 @@
 /**
  * What an interrupt writes besides its key, and where: the Enter after `afx interrupt`'s Esc (Issue
- * #2290), and the Ctrl+C, the message and its Enter of `afx send --interrupt` (Issue #2300).
+ * #2290), and the key, the message and its Enter of `afx send --interrupt` (Issue #2300).
  *
  * `afx interrupt` writes Esc, then Enter: once the Esc has ended the turn, the Enter lets through what
  * was queued in the input box (Spec 1273). The Enter used to follow 50 ms later whatever was on screen.
@@ -20,12 +20,19 @@
  * them (a mail delivery, which declines a lock that is taken, stays out), and what a writer already queued
  * behind the Esc puts in is seen in the count.
  *
- * A Ctrl+C that stops the app's work and then leaves the message unwritten is worse than no interrupt. So
- * `afx send --interrupt` looks BEFORE its Ctrl+C too, and sends nothing unless it sees the box it will
- * write on, or an ask's dialog, which the Ctrl+C declines. An app with no profile cannot be looked at:
- * it is written to only when the sender chose to write without looking. Both looks, the Ctrl+C and the
- * message are ONE hold of the lock: a second interrupt's Ctrl+C straight after the first one's would make
- * an idle Claude Code exit.
+ * An interrupt that stops the app's work and then leaves the message unwritten is worse than none. So
+ * `afx send --interrupt` looks BEFORE its key too, and the look chooses it: Ctrl+C on an input box; Esc on
+ * an ask's dialog, which the Esc declines. One Ctrl+C does not (recorded on Claude Code 2.1.347: it shows
+ * "ctrl+c again to cancel" for 800 ms and the dialog stays), and a second could end an idle Claude Code.
+ * The screen alone does not say it is an ask: some panels draw a question's very footer ("enter to select ·
+ * esc to cancel"). So the Esc also needs Claude Code's own report that it waits on one (`askReported`);
+ * without it such a screen counts as a panel.
+ * On any other screen nothing is sent. An app with no profile cannot be looked at: it is written to only
+ * when the sender chose to write without looking. Both looks, the key and the message are ONE hold of the
+ * lock: a second interrupt's Ctrl+C straight after the first one's would make an idle Claude Code exit.
+ *
+ * Ctrl+C clears the box; Esc does not. So after an Esc the message goes only onto an EMPTY box: on a draft
+ * left there from before the ask, its Enter would send both.
  */
 
 import { isRecognisedScreen, recognisedScreenWords, type RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
@@ -42,9 +49,10 @@ export type EnterSession = Pick<PtySession, 'gateScreen' | 'lastInputAt' | 'inpu
 /**
  * What was there instead of an input box: a screen only a person answers (its gate detail), an ask's
  * dialog (`ask`), any other screen with no box (`no-box`: a panel, a menu), one that could not be read in
- * time (`unread`), an app with no profile (`no-profile`), or input put in since the first key (`input`).
+ * time (`unread`), an app with no profile (`no-profile`), input put in since the first key (`input`), or,
+ * where only an empty box will do, a box holding text (`draft`).
  */
-export type NoInputBox = RecognisedScreenDetail | 'ask' | 'no-box' | 'unread' | 'no-profile' | 'input';
+export type NoInputBox = RecognisedScreenDetail | 'ask' | 'no-box' | 'unread' | 'no-profile' | 'input' | 'draft';
 
 /** What is on screen instead of the app's input box, or null when it is there: every byte parsed and the last input settled. */
 function insteadOfInputBox(session: EnterSession, profile: GateProfile, now: number): NoInputBox | null {
@@ -109,58 +117,83 @@ export async function enterAfterEscape(
   return held.status === 'held' && held.value;
 }
 
+/** The first key of `afx send --interrupt`: which one is decided by what is on the screen. */
+export type InterruptKey = 'ctrl-c' | 'esc';
+
+/** The bytes of each {@link InterruptKey}. */
+export const INTERRUPT_KEY_BYTES: Record<InterruptKey, string> = { 'ctrl-c': '\x03', esc: '\x1b' };
+
+/** Whether the app has itself reported that it waits on a permission or a question, and nothing since. */
+export type AskReported = () => boolean;
+
 /**
- * What stops an interrupt's Ctrl+C on the screen as it is, or null: an input box is there, or an ask's
- * dialog, which the Ctrl+C declines. A key pressed a moment ago does not: only the Ctrl+C goes on this look.
+ * The key an interrupt writes on the screen as it is: Esc on an ask's dialog the app has reported, Ctrl+C
+ * on an input box; else what is there instead. A key pressed a moment ago stops neither: only the one key
+ * goes on this look.
  */
-function ctrlCStopper(session: EnterSession, profile: GateProfile): NoInputBox | null {
+function interruptKeyNow(session: EnterSession, profile: GateProfile, askReported: AskReported): { key: InterruptKey } | { saw: NoInputBox } {
   const saw = insteadOfInputBox(session, profile, Infinity);
-  return saw === 'ask' ? null : saw;
+  if (saw === 'ask') return askReported() ? { key: 'esc' } : { saw: 'no-box' };
+  return saw === null ? { key: 'ctrl-c' } : { saw };
 }
 
 /**
- * Whether a Ctrl+C whose message waits in the inbox (`afx send --interrupt --delay`) would leave that
- * message unwritten for sure: Tower has no profile for the app, or sees a screen with no input box. A
- * screen only a person answers is the caller's check (`lockedScreen`), which it makes first.
+ * The key of an interrupt whose message waits in the inbox (`afx send --interrupt --delay`), or why there is
+ * none: it would leave that message unwritten for sure, Tower having no profile for the app or seeing a
+ * screen with no input box. Write it in the same synchronous step. A screen only a person answers is the
+ * caller's check (`lockedScreen`), which it makes first.
  */
-export function ctrlCWouldStrandMail(session: EnterSession, profile: GateProfile | null): 'no-profile' | 'no-box' | null {
-  if (profile === null) return 'no-profile';
-  return ctrlCStopper(session, profile) === 'no-box' ? 'no-box' : null;
+export function delayedInterruptKey(
+  session: EnterSession,
+  profile: GateProfile | null,
+  askReported: AskReported,
+): { key: InterruptKey } | { saw: 'no-profile' | 'no-box' } {
+  if (profile === null) return { saw: 'no-profile' };
+  const now = interruptKeyNow(session, profile, askReported);
+  if ('key' in now) return now;
+  return now.saw === 'no-box' ? { saw: now.saw } : { key: 'ctrl-c' };
 }
 
 /**
- * Why an interrupt's message was not written: no input box to write it on after the Ctrl+C, or the
- * terminal stopped taking bytes: at the Ctrl+C, so nothing went (`no-ctrl-c`), or at the message, part of
- * which may have gone in (`dropped`).
+ * Why an interrupt's message was not written: no input box to write it on after the first key, or the
+ * terminal stopped taking bytes: at that key, so nothing went (`no-key`), or at the message, part of which
+ * may have gone in (`dropped`).
  */
-export type NotWritten = NoInputBox | 'no-ctrl-c' | 'dropped';
+export type NotWritten = NoInputBox | 'no-key' | 'dropped';
 
 /** What an interrupt came to. `refused`: Tower wrote nothing, by its look. `held`: the message waits in the inbox. */
 export type InterruptOutcome =
   | { status: 'written' }
   | { status: 'refused'; saw: NoInputBox }
-  | { status: 'held'; saw: NotWritten };
+  | { status: 'held'; key: InterruptKey; saw: NotWritten };
 
 export interface InterruptWrite {
-  /** Writes the Ctrl+C: false when the terminal did not take it. */
-  ctrlC: () => boolean;
+  /** Writes the first key: false when the terminal did not take it. */
+  firstKey: (key: InterruptKey) => boolean;
+  askReported: AskReported;
   message: string;
   noEnter: boolean;
   /** The sender's choice, for an app with no profile only: write without looking. */
   withoutLooking: boolean;
 }
 
-/** From the Ctrl+C to the message when nothing is looked at between them. */
+/** Whether Claude Code's input box, read to be there, holds text. Only Claude Code's asks are read, so only its box follows an Esc. */
+function claudeBoxHoldsText(session: EnterSession, now: number): boolean {
+  const reading = readBox(session, now);
+  return reading.settled && reading.box === 'text';
+}
+
+/** From the first key to the message when nothing is looked at between them. */
 const UNSEEN_MESSAGE_DELAY_MS = 100;
 
 /**
- * Write an interrupt: its Ctrl+C, then its message and Enter, each only on a screen that has been looked
+ * Write an interrupt: its first key, then its message and Enter, each only on a screen that has been looked
  * at (see the header). Run it inside one hold of the terminal's submit lock, held until it settles.
  */
 export async function writeInterrupt(
   session: EnterSession,
   profile: GateProfile | null,
-  { ctrlC, message, noEnter, withoutLooking }: InterruptWrite,
+  { firstKey, askReported, message, noEnter, withoutLooking }: InterruptWrite,
   clock: BoxClock = realBoxClock,
 ): Promise<InterruptOutcome> {
   let dropped = false;
@@ -174,21 +207,30 @@ export async function writeInterrupt(
   // Issue #1567: the write strategy of the recipient's app, as the gated path uses.
   const writeMessage = (delay: number): number => writeMessageToSession(tracked, message, noEnter, delay, writeStrategyForApp(profile?.app));
 
+  let key: InterruptKey = 'ctrl-c';
   let doneIn: number;
   if (profile === null) {
     if (!withoutLooking) return { status: 'refused', saw: 'no-profile' };
-    if (!ctrlC()) return { status: 'held', saw: 'no-ctrl-c' };
+    if (!firstKey(key)) return { status: 'held', key, saw: 'no-key' };
     doneIn = writeMessage(UNSEEN_MESSAGE_DELAY_MS);
   } else {
-    const before = await onceClear(() => ctrlCStopper(session, profile), () => ({ took: ctrlC(), inputSince: session.inputSeq }), clock);
+    const chosen = (): NoInputBox | null => {
+      const now = interruptKeyNow(session, profile, askReported);
+      if ('saw' in now) return now.saw;
+      key = now.key;
+      return null;
+    };
+    const before = await onceClear(chosen, () => ({ took: firstKey(key), inputSince: session.inputSeq }), clock);
     if (!before.clear) return { status: 'refused', saw: before.saw };
-    if (!before.value.took) return { status: 'held', saw: 'no-ctrl-c' };
-    const after = await onceClear(stopperAfterKey(session, profile, before.value.inputSince, clock), () => writeMessage(0), clock);
-    if (!after.clear) return { status: 'held', saw: after.saw };
+    if (!before.value.took) return { status: 'held', key, saw: 'no-key' };
+    const noBox = stopperAfterKey(session, profile, before.value.inputSince, clock);
+    const inTheWay = (): NoInputBox | null => noBox() ?? (key === 'esc' && claudeBoxHoldsText(session, clock.now()) ? 'draft' : null);
+    const after = await onceClear(inTheWay, () => writeMessage(0), clock);
+    if (!after.clear) return { status: 'held', key, saw: after.saw };
     doneIn = after.value;
   }
   await clock.sleep(doneIn); // the last of it, scheduled before this sleep, goes out first
-  return dropped ? { status: 'held', saw: 'dropped' } : { status: 'written' };
+  return dropped ? { status: 'held', key, saw: 'dropped' } : { status: 'written' };
 }
 
 /** Why Tower sent nothing at all of an interrupt to `agent`, and what the sender can do instead. */
@@ -210,19 +252,24 @@ export function interruptRefusedNote(agent: string, saw: 'no-box' | 'no-profile'
 
 /** What was there instead of an input box, for {@link notWrittenNote}; a recognised screen has its own words. */
 const INSTEAD: Record<Exclude<NoInputBox, RecognisedScreenDetail>, string> = {
-  ask: 'it is still at a permission prompt or a question',
+  ask: 'a permission prompt or a question is on its screen',
   'no-box': 'its screen then showed no input box, so a panel or menu is probably open there',
   unread: 'Tower could not read its screen after that',
   'no-profile': 'Tower cannot read the screen of the app running there',
   input: 'something else was typed there after it',
+  draft: 'its input box holds text from before, which the message\'s Enter would send with it',
 };
 
-/** Tells the sender of an interrupt to `agent` why its message was not written after the Ctrl+C, and that it waits. */
-export function notWrittenNote(agent: string, saw: NotWritten): string {
-  if (saw === 'no-ctrl-c') return `'${agent}''s terminal did not take the Ctrl+C, so nothing was sent. The message waits in the inbox.`;
+/** What each first key is called to the sender. An Esc goes only to an ask, and the note says so. */
+const KEY_WORDS: Record<InterruptKey, string> = { 'ctrl-c': 'The Ctrl+C', esc: 'Esc' };
+
+/** Tells the sender of an interrupt to `agent` why its message was not written after `key`, and that it waits. */
+export function notWrittenNote(agent: string, key: InterruptKey, saw: NotWritten): string {
+  if (saw === 'no-key') return `'${agent}''s terminal did not take the ${key === 'esc' ? 'Esc' : 'Ctrl+C'}, so nothing was sent. The message waits in the inbox.`;
   if (saw === 'dropped') {
     return `'${agent}''s terminal stopped taking input during the interrupt, so the message may not have arrived whole. It waits in the inbox.`;
   }
   const why = isRecognisedScreen(saw) ? `it is now ${recognisedScreenWords(saw)}` : INSTEAD[saw];
-  return `The Ctrl+C was sent to '${agent}', but not the message: ${why}. The message waits in the inbox.`;
+  const to = key === 'esc' ? `'${agent}', which was at a permission prompt or a question` : `'${agent}'`;
+  return `${KEY_WORDS[key]} was sent to ${to}, but not the message: ${why}. The message waits in the inbox.`;
 }

@@ -839,7 +839,7 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
               ? `It is kept ${NO_LIVE_PTY_WAIT}.`
               : `It delivers automatically when the prompt is clear.`),
         );
-        // Issue #2300: an interrupt whose Ctrl+C went and whose message could not follow.
+        // Issue #2300: an interrupt whose key went and whose message could not follow.
         if (result.interruptNote) logger.warn(result.interruptNote);
         // Spec 2041: why the Machine Manager cannot take it now (not ready, stopped, …), as Tower
         // says it. It names the cause and the remedy, so it stands in for the warning below.

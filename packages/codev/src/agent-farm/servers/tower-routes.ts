@@ -157,11 +157,13 @@ import type { PtySession } from '../../terminal/pty-session.js';
 import { writeEscapeToSession } from './message-write.js';
 import { makeDeliveryPorts, getMailboxDrainer, resolveProfileForSession, agentKindOf, noInputBoxFor, predatesOutputFixFor, withHeldFacts } from './mailbox-wiring.js';
 import {
-  ctrlCWouldStrandMail,
+  INTERRUPT_KEY_BYTES,
+  delayedInterruptKey,
   enterAfterEscape,
   interruptRefusedNote,
   notWrittenNote,
   writeInterrupt,
+  type InterruptKey,
   type InterruptOutcome,
 } from './interrupt-enter.js';
 import { keysRefusedMessage, lockedScreen, submitUnlessRecognisedScreen } from './recognised-screen.js';
@@ -220,6 +222,7 @@ import {
   handleMachineConversationPage,
   handleMachineConversationStream,
   harnessOfTerminal,
+  askReported,
   interruptWritten,
 } from './conversation/tower.js';
 import { agentStateStore } from './agent-state/store.js';
@@ -3145,7 +3148,7 @@ function handleDelayedSend(
     scheduleDelayedSend(deliverAfter, terminalId ?? toAgent, (isStillLive) => {
       if (!isStillLive()) return; // shutdown before/at due → drop the ^C nudge (body survives)
       if (terminalId) {
-        let fired = false;
+        let fired: InterruptKey | null = null;
         let atScreen: string | null = null;
         // Issue #2146: the screen is flushed first, so the locked read below sees a whole frame
         // when the lock is free; output that arrives while it waits leaves it unread, and an
@@ -3164,11 +3167,19 @@ function handleDelayedSend(
             // would answer it for them, nor into one it cannot read; the body still waits for the gate.
             const liveAgent = { kind: agentKindOf(workspacePath, toAgent), scope: workspacePath, name: toAgent };
             const screen = lockedScreen(live, liveAgent);
-            // Issue #2300: nor where the body could not follow it: a ^C alone only stops the work.
-            atScreen = screen === 'clear' ? ctrlCWouldStrandMail(live, resolveProfileForSession(live, liveAgent)) : screen;
-            if (atScreen !== null) return 0;
-            live.write('\x03'); // Ctrl+C only — end the turn; body follows via the gate
-            fired = true;
+            if (screen !== 'clear') {
+              atScreen = screen;
+              return 0;
+            }
+            // Issue #2300: nor where the body could not follow it: a ^C alone only stops the work. At a
+            // permission prompt or a question, which a ^C does not decline, the key is Esc.
+            const first = delayedInterruptKey(live, resolveProfileForSession(live, liveAgent), () => askReported(terminalId));
+            if ('saw' in first) {
+              atScreen = first.saw;
+              return 0;
+            }
+            live.write(INTERRUPT_KEY_BYTES[first.key]); // that key only — end the turn; body follows via the gate
+            fired = first.key;
             // Spec 2141 R7.5 (#2128): Claude Code reports no hook for the turn this ends.
             interruptWritten(terminalId);
             return 0; // no body, no Enter on this path
@@ -3183,12 +3194,12 @@ function handleDelayedSend(
             // This is the one operator path whose write can be a NO-OP (the liveness re-check
             // above). A degraded no-op raced nobody, so it must not bump the bypass counter —
             // that would make a concurrent delivery hold and re-deliver for nothing.
-            wroteBytes: () => fired,
+            wroteBytes: () => fired !== null,
           },
         ))
           .then(() =>
-            ctx.log('INFO', fired
-              ? `Delayed interrupt ^C fired → ${toAgent} (terminal ${terminalId.slice(0, 8)}...); body delivers via the gate`
+            ctx.log('INFO', fired !== null
+              ? `Delayed interrupt ${fired === 'esc' ? 'ESC' : '^C'} fired → ${toAgent} (terminal ${terminalId.slice(0, 8)}...); body delivers via the gate`
               : atScreen !== null
                 ? atScreen === 'unread'
                   ? `Delayed interrupt for ${toAgent}: no ^C, its screen was still changing when the lock came free — body delivers via the gate`
@@ -3630,30 +3641,31 @@ async function handleSend(
     });
 
   // Spec 1313: `interrupt` is the explicit human bypass: it waits for no idle prompt. It does look
-  // where it writes (Issue #2300): the Ctrl+C goes only where Tower sees an input box, or an ask's
-  // dialog, which the Ctrl+C declines; the message only onto an input box seen after it. With neither
-  // in sight beforehand nothing is sent, and the sender is told why. When only the message could not
+  // where it writes (Issue #2300): Ctrl+C goes only where Tower sees an input box, Esc only where it
+  // sees an ask's dialog the agent has reported, which the Esc declines; the message only onto an input box seen after it. With
+  // neither in sight beforehand nothing is sent, and the sender is told why. When only the message could not
   // follow, it goes on below as an ordinary one. `force` is for an app Tower has no profile to read,
   // and there alone: write without looking.
-  let interruptedRow = null as DbMailbox | null; // set in the step that writes the Ctrl+C
+  let interruptedRow = null as DbMailbox | null; // set in the step that writes the first key
   let interruptNote: string | null = null;
   if (interrupt) {
     // ONE critical section under the Spec 1273 per-terminal submission lock: no other submission's
-    // keys land between the Ctrl+C and the message's Enter. The gated delivery takes the same lock
-    // (Issue #1365), so the row can be `held` from the Ctrl+C on: no delivery writes it while this
+    // keys land between the first key and the message's Enter. The gated delivery takes the same lock
+    // (Issue #1365), so the row can be `held` from that key on: no delivery writes it while this
     // holds the lock, and it is marked `delivered` there once all of it has been written, as the
     // gated path marks its own.
     let outcome = null as InterruptOutcome | null;
     const interruptWrite = await submitKeys(async (bytesGo) => {
       outcome = await writeInterrupt(session, resolveProfileForSession(session, screenAgent), {
-        ctrlC: () => {
+        firstKey: (key) => {
           interruptedRow = enqueueRow();
-          if (!session.write('\x03')) return false;
+          if (!session.write(INTERRUPT_KEY_BYTES[key])) return false;
           bytesGo();
-          // Spec 2141 R7.5 (#2128): Claude Code reports no hook for the turn the Ctrl+C ends.
+          // Spec 2141 R7.5 (#2128): Claude Code reports no hook for the turn the key ends.
           interruptWritten(result.terminalId);
           return true;
         },
+        askReported: () => askReported(result.terminalId),
         message: formattedMessage,
         noEnter,
         withoutLooking: force,
@@ -3676,7 +3688,7 @@ async function handleSend(
       sendJson(res, 409, { error: NO_INPUT_BOX_ERROR, message: interruptRefusedNote(toAgent, saw) });
       return;
     }
-    if (interruptedRow === null) throw new Error(`interrupt to ${toAgent}: its Ctrl+C was written without its row`);
+    if (interruptedRow === null) throw new Error(`interrupt to ${toAgent}: its first key was written without its row`);
     if (outcome.status === 'written') {
       broadcastMessage({
         type: 'message',
@@ -3707,8 +3719,8 @@ async function handleSend(
       });
       return;
     }
-    ctx.log('INFO', `Interrupt → ${toAgent}: the message was not written after the ^C (${outcome.saw}); it goes on as an ordinary one`);
-    interruptNote = notWrittenNote(toAgent, outcome.saw);
+    ctx.log('INFO', `Interrupt → ${toAgent}: the message was not written after the ${outcome.key === 'esc' ? 'ESC' : '^C'} (${outcome.saw}); it goes on as an ordinary one`);
+    interruptNote = notWrittenNote(toAgent, outcome.key, outcome.saw);
   }
 
   // Spec 1313 normal path: PERSIST first (survives a crash), then attempt gated

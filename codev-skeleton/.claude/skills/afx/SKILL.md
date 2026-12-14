@@ -169,7 +169,7 @@ afx send [builder] [message]
 | `--all` | Send to all builders |
 | `--file <path>` | Append a file's content to the message |
 | `--message-file <path>` | Read the message body from a file — no shell quoting. Combines with `--file`; 48 KB limit on the result. |
-| `--interrupt` | Send Ctrl+C first. Nothing is sent, and the command fails, when the target shows a panel or dialog instead of its input box |
+| `--interrupt` | Send Ctrl+C first, or Esc at a permission prompt or a question, which it declines. Nothing is sent, and the command fails, when the target shows a panel or dialog instead of its input box |
 | `--force` | With `--interrupt`, for an app Tower cannot read (not Claude Code, codex or agy): write without looking. Overrides nothing on those three |
 | `--raw` | Skip structured formatting |
 | `--no-enter` | Don't press Enter after message |
@@ -279,7 +279,7 @@ afx interrupt <builder>
 | `--force` | Send even when the builder shows a dialog only a person answers |
 
 A builder chaining foreground waits inside one turn queues every `afx send` unread — including your order
-to stop. ESC ends the turn so the queue processes. Distinct from `afx send --interrupt` (Ctrl+C). The Enter
+to stop. ESC ends the turn so the queue processes. Distinct from `afx send --interrupt` (Ctrl+C, then your message). The Enter
 goes only onto an input box Tower sees after the ESC; with a panel open none is sent, and the command says so.
 
 At a Claude Code dialog that waits for a person's choice (e.g. "This session belongs to another account",

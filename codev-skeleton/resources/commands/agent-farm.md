@@ -1296,7 +1296,7 @@ afx send [builder] [message] [options]
 **Options:**
 - `--all` - Send to all builders
 - `--file <path>` - Include file content in message
-- `--interrupt` - Send Ctrl+C first. Refused, with nothing sent, when Tower sees no input box on the recipient's screen (see **Interrupting with a message** below)
+- `--interrupt` - Send Ctrl+C first (Esc at a permission prompt or a question). Refused, with nothing sent, when Tower sees no input box on the recipient's screen (see **Interrupting with a message** below)
 - `--force` - With `--interrupt`, for an app whose screen Tower cannot read: write without looking. It overrides nothing on Claude Code, codex or agy
 - `--raw` - Skip structured message formatting
 - `--no-enter` - Do not send Enter after message
@@ -1332,7 +1332,7 @@ free to exit in the meantime. That is the point: a session can schedule a messag
   `--delay` means.
 - **Reporting:** the CLI says "scheduled", not "sent", and returns the message id of the
   persisted row.
-- `--interrupt` is combinable (the Ctrl+C defers *with* the message); the API's `escape`
+- `--interrupt` is combinable (its key defers *with* the message); the API's `escape`
   option is not (an ESC bypasses buffering precisely so it interrupts the *current* turn).
 
 ```bash
@@ -1385,21 +1385,23 @@ peaking at 561 s.
 
 A held message is **never force-injected** onto a busy line: a message body is only ever written to a verified-empty prompt, so it cannot fuse with a draft the gate can see, and held rows survive Tower restart/shutdown (no shutdown force-flush). Two signals make a draft visible (Issue #1473) — the composer classifier reads it off the rendered screen, and every write that reaches the PTY **through Tower** (browser and VS Code keystrokes, the terminal input API, an ungated `--interrupt`/`--escape`) is observed there — whatever survives the terminal-reply filter bumps an input counter the gate folds into its change token, so even a keystroke the app has not echoed yet holds the message, while a chunk that is nothing but a DA/DSR/CPR answer moves nothing. **`afx attach` is the one exception:** it pipes your keystrokes straight to the shellper socket, never through Tower's `PtySession.write()`, so they move no counter — a draft typed under `afx attach` is seen only once the app has echoed it and the classifier can read it off the screen. See held messages with `afx inbox`, read one (including its body) with `afx inbox show <id>`, and clear one with `afx inbox dismiss <id>`. `--interrupt` is the explicit, deliberate bypass: it interrupts the agent and writes without waiting for an empty prompt, but only onto an input box (**Interrupting with a message**, below).
 
-**Interrupting with a message (`--interrupt`, Issue #2300):** the Ctrl+C, the message and its Enter do not
-wait for an idle prompt, but Tower looks at the recipient's screen before the Ctrl+C and again before the
-message, so neither goes into an open panel or dialog.
+**Interrupting with a message (`--interrupt`, Issue #2300):** a key that stops the agent, then the message and
+its Enter. They do not wait for an idle prompt, but Tower looks at the recipient's screen before the key and
+again before the message, so neither goes into an open panel or dialog.
 
 | What Tower sees | What is sent |
 |---|---|
-| An input box, idle, holding a draft or in the middle of a turn | All of it |
-| A permission prompt or a question of Claude Code's | The Ctrl+C, which declines it, then the message once the input box is back |
+| An input box, idle, holding a draft or in the middle of a turn | Ctrl+C, then the message |
+| A permission prompt or a question that Claude Code has reported to Tower | Esc, which declines it (one Ctrl+C does not), then the message once the input box is back and empty |
 | An open panel or menu, or another screen with no input box | Nothing. The command fails (`NO_INPUT_BOX`) and says so |
 | A dialog or first-run screen only a person answers | Nothing. The command fails (`DIALOG_SHOWING`) and says what the screen is |
-| An app Tower has no render-gate profile for (not Claude Code, codex or agy) | Nothing, unless you add `--force`: then all of it, to whatever is on that screen, a dialog included |
+| An app Tower has no render-gate profile for (not Claude Code, codex or agy) | Nothing, unless you add `--force`: then Ctrl+C and the message, to whatever is on that screen, a dialog included |
 
-When the Ctrl+C has gone and no input box shows within a second (a dialog appeared, or someone typed), the
-message is **held** in the inbox like any other, goes by the ordinary gate once the box is back, and the command
-says that the Ctrl+C went and why the message did not (with `--json`, on stderr). With `--delay`, the Ctrl+C is left out where Tower sees no input box, and the message waits.
+When the key has gone and no input box shows within a second (a dialog appeared, or someone typed), or after an
+Esc the box holds a draft, the message is **held** in the inbox like any other, goes by the ordinary gate once the
+box is back and empty, and the command says which key went and why the message did not (with `--json`, on stderr).
+With `--delay` the same key is sent when the message is due, or none where the table says nothing is sent, and the
+message waits for the gate.
 
 **How a body is typed (Issue #1567):** a frame under 4 lines and at most 256 bytes is one write plus
 Enter, as always. Anything longer is written as **one explicit bracketed paste** (`ESC[200~ … ESC[201~`,

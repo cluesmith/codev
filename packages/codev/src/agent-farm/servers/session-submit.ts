@@ -91,7 +91,7 @@
  * human's escape hatch for a wedged agent; making it queue behind a screen classification
  * would be a real regression for the one action that must always get through. Two exceptions,
  * both bounded: the line holder below, and an interrupt's own looks (`interrupt-enter.ts`, Issues
- * #2290 and #2300), at most 1 s before its `^C` and 1 s after its `^C` or Esc.
+ * #2290 and #2300), at most 1 s before its key and 1 s after it.
  *
  * ### Asymmetric acquisition: deliveries decline, operators wait
  *
