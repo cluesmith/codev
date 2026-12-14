@@ -70,3 +70,9 @@
   files that touch this pass (901 tests).
 - `record-reader.test.ts` ("reads the same entries both ways, wherever lines and chunks end") timed out once
   in a full run on a busy machine and passed alone. Not touched here; to be named in the PR as flaky.
+- **Command line, role, docs.** `afx attention track`, `tracked`, and `show --workspace`; the role's section
+  ends with how to tell the owner, so another paragraph can follow it. The plan had `tracked` say when one
+  workspace's requests could not be read; that read answers for all workspaces or fails as a whole, so a
+  workspace without them can only mean an older Tower, and that is what it says. A `TRACK` line's command is
+  tested as a shell reads it, from a directory in no workspace. By hand: types clean, the SDK's client tests
+  (190) and the 21 files that touch commands, roles, docs and skills (476) pass.

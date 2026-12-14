@@ -13,7 +13,7 @@
  * the read-only reader for standalone Node controllers).
  */
 
-import type { ArchitectNotStarted, DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, DecisionsAskRequest, DecisionsAskResponse, DecisionsAnswerRequest, DecisionsAnswerResponse, DecisionsThreadResponse, DecisionsRequestsResponse, DecisionRequests, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerReadName, PeerReadResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, DIALOG_SHOWING_ERROR, MAX_REQUEST_BODY_BYTES, PASTE_IMAGE_MAX_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting, WorkspaceCopyOf, HeldStart, SignInNotChecked, SessionProcessNotEnded, PeerCoordinatorResponse, PeerCoordinatorRequest, PeerCoordinatorAnswerResponse, LaunchChoiceRequest, AgentLaunchFields } from '@cluesmith/codev-types';
+import type { ArchitectNotStarted, DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, DecisionsAskRequest, DecisionsAskResponse, DecisionsAnswerRequest, DecisionsAnswerResponse, DecisionsThreadResponse, DecisionsRequestsResponse, DecisionsRequestTrackBody, DecisionRequests, MachineDecisionsReport, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerReadName, PeerReadResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, DIALOG_SHOWING_ERROR, MAX_REQUEST_BODY_BYTES, PASTE_IMAGE_MAX_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting, WorkspaceCopyOf, HeldStart, SignInNotChecked, SessionProcessNotEnded, PeerCoordinatorResponse, PeerCoordinatorRequest, PeerCoordinatorAnswerResponse, LaunchChoiceRequest, AgentLaunchFields } from '@cluesmith/codev-types';
 import { DEFAULT_TOWER_PORT } from './constants.js';
 import { isRemoteAddress, parseAddress } from './address.js';
 import { parseSseText, type SseEnvelope } from './sse.js';
@@ -1185,6 +1185,17 @@ export class TowerClient {
     return { ok: true, machine: result.data };
   }
 
+  /**
+   * Every running workspace's Attention (`GET /api/machine/decisions`): its open items and the owner's
+   * requests. `unknownRoute` is set when the Tower is older than the read; `unanswered` when nothing
+   * answered at all.
+   */
+  async getMachineDecisions(): Promise<{ ok: true; report: MachineDecisionsReport } | MachineManagerFailure> {
+    const result = await this.request<MachineDecisionsReport>('/api/machine/decisions');
+    if (!result.ok || result.data === undefined) return machineManagerFailure(result);
+    return { ok: true, report: result.data };
+  }
+
   // ── Peers: the remote-messaging switch and grants (Spec 1967) ──
 
   /**
@@ -2080,6 +2091,18 @@ export class TowerClient {
    */
   async getDecisionRequests(workspacePath: string): Promise<DecisionsRouteResult<DecisionsRequestsResponse>> {
     return this.requestDecisionsAs(asRequestsVerdict, `/workspace/${encodeWorkspacePath(workspacePath)}/api/decisions/requests`);
+  }
+
+  /**
+   * POST /workspace/<enc>/api/decisions/requests/track (Spec 2299): the owner tracks a request, which
+   * sets it aside until an architect answers it again. Answered with the workspace's requests. A Tower
+   * older than Track answers `unreadable`, with status 404.
+   */
+  async trackDecisionRequest(workspacePath: string, request: DecisionsRequestTrackBody): Promise<DecisionsRouteResult<DecisionsRequestsResponse>> {
+    return this.requestDecisionsAs(asRequestsVerdict, `/workspace/${encodeWorkspacePath(workspacePath)}/api/decisions/requests/track`, {
+      method: 'POST',
+      body: JSON.stringify(request),
+    });
   }
 
   /** GET /workspace/<enc>/api/decisions/thread?id= (Spec 2209): one item's questions and answers, open or closed. */

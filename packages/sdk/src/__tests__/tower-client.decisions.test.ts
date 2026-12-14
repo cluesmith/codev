@@ -4,7 +4,7 @@
  * dashboard shows is lost on the way: a refusal keeps its `code` and `message` whatever its HTTP
  * status, an image keeps its bytes and type, and "Tower answered with something else" stays
  * distinct from "Tower was not reached". None of them ever rejects. The last three carry the
- * questions on an item and their answers (Spec 2209), and the owner's requests (Spec 2269).
+ * questions on an item and their answers (Spec 2209), and the owner's requests (Specs 2269, 2299).
  */
 
 import { describe, it, expect, vi } from 'vitest';
@@ -208,6 +208,35 @@ describe("answerDecision on a request, and getDecisionRequests (Spec 2269)", () 
     expect(await clientWith({ status: 409, body: refusal }).client.getDecisionRequests(WS)).toEqual({ kind: 'verdict', status: 409, verdict: refusal });
     expect(await clientWith({ status: 404, body: { error: 'Not found' } }).client.getDecisionRequests(WS)).toEqual({ kind: 'unreadable', status: 404 });
     expect(await clientWith(refusedConnection()).client.getDecisionRequests(WS)).toEqual({ kind: 'unreachable', error: 'Tower not running' });
+  });
+});
+
+describe('trackDecisionRequest and getMachineDecisions (Spec 2299)', () => {
+  const BODY = { id: 'request.3f9a2c1b', answers: 1 };
+  const REQUESTS = { to: 'main', workspaceName: 'project', open: [], tracked: [{ id: BODY.id, qa: [], waitingOn: 'owner', trackedAt: '2026-12-14T14:02:31.000Z' }] };
+
+  it("posts the press with the key, and reads the workspace's requests back", async () => {
+    const { client, calls } = clientWith({ status: 200, body: { ok: true, id: BODY.id, requests: REQUESTS } });
+    expect(await client.trackDecisionRequest(WS, BODY)).toEqual({ kind: 'verdict', status: 200, verdict: { ok: true, id: BODY.id, requests: REQUESTS } });
+    expect(calls[0].url).toBe(`${BASE}/requests/track`);
+    expect(calls[0].init.method).toBe('POST');
+    expect(JSON.parse(String(calls[0].init.body))).toEqual(BODY);
+    expect(headersOf(calls[0].init)['codev-tower-key']).toBe('secret-key');
+  });
+
+  it('keeps a refusal, is unreadable from a Tower without the route, and unreachable when it is down', async () => {
+    const refusal = { ok: false, code: 'request-done', message: 'You ended request request.3f9a2c1b, so nothing was tracked.' };
+    expect(await clientWith({ status: 409, body: refusal }).client.trackDecisionRequest(WS, BODY)).toEqual({ kind: 'verdict', status: 409, verdict: refusal });
+    expect(await clientWith({ status: 404, body: { error: 'Not found' } }).client.trackDecisionRequest(WS, BODY)).toEqual({ kind: 'unreadable', status: 404 });
+    expect(await clientWith(refusedConnection()).client.trackDecisionRequest(WS, BODY)).toEqual({ kind: 'unreachable', error: 'Tower not running' });
+  });
+
+  it("reads every running workspace's Attention in one answer, and tells a Tower that is down from one that answers", async () => {
+    const report = { generatedAt: '2026-12-14T14:02:31.000Z', workspaces: [{ path: WS, name: 'project', requests: REQUESTS }] };
+    const { client, calls } = clientWith({ status: 200, body: report });
+    expect(await client.getMachineDecisions()).toEqual({ ok: true, report });
+    expect(calls[0].url).toBe('http://localhost:4100/api/machine/decisions');
+    expect(await clientWith(refusedConnection()).client.getMachineDecisions()).toMatchObject({ ok: false, unanswered: true, notRunning: true });
   });
 });
 
