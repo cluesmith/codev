@@ -53,6 +53,17 @@ start `node`, over and over (what other builders' suites do to a machine).
    others after it. No other listed test ran out of time in this run, but each was near it: a run of one
    stub `claude` test took 1 to 3 s, a `codev check pr` test 5 to 7 s, and the stub-bin tests 2 to 4 s.
 
+3. The two browser suites on a throwaway Tower (its own port, state and socket directories), three runs
+   of each case, 8 busy loops and 3 script loops: all passed.
+4. The same, five runs of each case, 18 busy loops and 5 script loops: "Refresh makes the program
+   redraw…" failed in two of five, at a 10 s poll as in the sighting. Not at the redraw: at the click
+   before it. The second window is clicked to take the terminal's size, and the click came before that
+   window's connection was up. The page drops such a click without a word, so nothing after it happens.
+   A fault in the page: a person who clicks a terminal that is still opening has to click again.
+5. The paste case alone, 80 times, the same load: all passed, half of them within 2.5 s of a 15 s limit.
+   **Not reproduced, and I have no cause for that sighting.** (An earlier try with Playwright's trace
+   on is no evidence: the trace itself took each run from 2 s to 25 s.)
+
 ## Fix
 
 - **Exit (product).** `ShellperClient` remembers the EXIT of a program that has ended, until a SPAWN
@@ -60,6 +71,8 @@ start `node`, over and over (what other builders' suites do to a machine).
   session manager subscribes first, and the terminal, several awaits later, missed it just the same.
 - Found beside it: on a Tower start, a workspace terminal with a large replay waited for that replay to
   be drawn before its own exit handler was added. The wait is now the last step for that terminal.
+- **Click while connecting (page).** The page remembers a click made while a terminal's connection is
+  opening and takes the size once the replay is in. Only for that connection.
 - **Record reader.** One case per chunk size (41), each with a time of its own.
 - **Stubs.** `writeShScript`: each stub is a symlink to one committed script that runs the stub's text
   from beside it, so no test makes a new executable file. Used by the stub `claude`, the stub `git` and
