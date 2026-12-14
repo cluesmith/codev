@@ -25,6 +25,10 @@
       "reason": "opaque",
       "note": "/tmp/wt is a worktreePath field in fake builder rows; only group and architect headers render, so no builder row probes the disk"
     },
+    "packages/codev/src/__tests__/bugfix-2293-run-temp.test.ts": {
+      "reason": "opaque",
+      "note": "the longest socket path a run folder can hold on macOS, measured and never created"
+    },
     "packages/codev/src/__tests__/github.test.ts": {
       "reason": "opaque",
       "note": "the /tmp cwd is handed to a mocked executeForgeCommand and asserted on; nothing touches the disk"

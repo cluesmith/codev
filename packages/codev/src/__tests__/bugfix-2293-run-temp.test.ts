@@ -7,8 +7,9 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
@@ -18,6 +19,12 @@ const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const REPO_ROOT = resolve(PACKAGE_ROOT, '../..');
 const VITEST = join(dirname(createRequire(import.meta.url).resolve('vitest/package.json')), 'vitest.mjs');
 const PROBE_CONFIG = join(PACKAGE_ROOT, 'src/__tests__/fixtures/run-temp/vitest.probe.config.ts');
+
+/** The repository's own files under these folders: no dependencies, no build output. */
+function tracked(...folders: string[]): string[] {
+  return execFileSync('git', ['ls-files', '-z', '--', ...folders], { cwd: REPO_ROOT, encoding: 'utf-8', maxBuffer: 64 * 1024 * 1024 })
+    .split('\0').filter((file) => file !== '').map((file) => join(REPO_ROOT, file));
+}
 
 interface Probe { runTemp: string; left: string; sandbox: string }
 
@@ -101,11 +108,7 @@ describe('every suite runs inside a run folder', () => {
   });
 
   it('every vitest and Playwright config starts by loading it', () => {
-    const configs = ['apps', 'packages'].flatMap((top) => readdirSync(join(REPO_ROOT, top)).flatMap((pkg) => {
-      const dir = join(REPO_ROOT, top, pkg);
-      if (!existsSync(join(dir, 'package.json'))) return [];
-      return readdirSync(dir).filter((name) => /^(vitest|playwright)(\..+)?\.config\.[cm]?[jt]s$/.test(name)).map((name) => join(dir, name));
-    }));
+    const configs = tracked('apps', 'packages').filter((file) => /^(vitest|playwright)(\..+)?\.config\.[cm]?[jt]s$/.test(basename(file)));
     expect(configs.length).toBeGreaterThan(10);
 
     const imports = (file: string): string[] => [...readFileSync(file, 'utf-8').matchAll(/^import [^;]*?'([^']+)'/gm)].map((m) => m[1]);
@@ -117,5 +120,15 @@ describe('every suite runs inside a run folder', () => {
       return own === './playwright.config.js' && loads(join(dirname(file), 'playwright.config.ts'));
     };
     expect(configs.filter((file) => !loads(file)).map((file) => relative(REPO_ROOT, file))).toEqual([]);
+  });
+
+  it('every socket directory made in it leaves room for the socket', () => {
+    const prefixes = tracked('packages/codev/src').filter((file) => file.endsWith('.ts'))
+      .flatMap((file) => [...readFileSync(file, 'utf-8').matchAll(/socketTempRoot\(\),\s*['"`]([^'"`]+)/g)].map((m) => m[1]));
+    expect(prefixes.length).toBeGreaterThan(10);
+
+    // macOS: 104 bytes with the closing NUL, and a pid of up to five digits.
+    const socket = (prefix: string): string => `/tmp/codev-run-99999-XXXXXX/${prefix}XXXXXX/shellper-${randomUUID()}.sock`;
+    expect(prefixes.filter((prefix) => socket(prefix).length > 103)).toEqual([]);
   });
 });

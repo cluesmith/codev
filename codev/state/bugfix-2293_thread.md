@@ -42,3 +42,17 @@ fails 7 of 9 with the removal switched off.
 
 **Seen, not fixed here.** `consult --type pr` fetches the PR's description and diff without passing the
 workspace to the forge layer, so a workspace on another forge gets the GitHub scripts. Told the architect.
+
+## PR #2305 and its review
+
+Claude: approve. Codex: request changes, for the Windows and dashboard runs that had not finished; nothing
+in the code. Taken from Claude's notes, all in tests:
+
+- The stand-in agy in `consult.test.ts` never closed when it was stopped, as a real one does, so that test
+  left signal handlers behind. It closes now, and the test checks that none are left.
+- A socket directory inside a run folder leaves macOS no bytes to spare at the longest prefix allowed, so a
+  test now measures every prefix instead of the testing guide only asking for it.
+- The check that every config loads the run folder covers the fixture configs too.
+
+Claude asked whether a SIGHUP handler could end a `nohup consult` that survived before. Tested: a Node
+process started with SIGHUP ignored still exits on one, so there was nothing to lose.

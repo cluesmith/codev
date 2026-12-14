@@ -26,7 +26,8 @@ run's `TMPDIR`: CI's unit, Tower and CLI jobs fail when a run leaves an entry in
 
 - Don't remove temp folders in a `process.on('exit')` hook in a worker: vitest ends every worker with
   SIGTERM, so the hook never runs.
-- A Unix socket's directory goes under `socketTempRoot()`, with a prefix of at most 18 characters.
+- A Unix socket's directory goes under `socketTempRoot()`, with a prefix of at most 18 characters
+  (`bugfix-2293-run-temp.test.ts` checks it).
 - A `codev-run-<pid>-*` folder is in use while process `<pid>` runs. Once it does not, the folder was left
   by a run killed outright, and the next run removes it.
 
