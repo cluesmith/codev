@@ -138,6 +138,11 @@ describe('when it goes', () => {
     expect(writes).toEqual([]);
   });
 
+  it('a terminal that takes no bytes: said, not assumed written', async () => {
+    const { session, clock } = await showing(recorded('gate/claude-idle.clean.txt'), 110, 32);
+    expect(await enterAfterEscape('t', { ...session, write: () => false }, CLAUDE_PROFILE, clock)).toBe(false);
+  });
+
   it('the terminal\'s lock not free in time: none', async () => {
     const { session, writes, clock } = await showing(recorded('gate/claude-idle.clean.txt'), 110, 32);
     let free!: () => void;
