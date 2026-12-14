@@ -75,12 +75,12 @@ Set a concept to `null` to disable it. The feature that uses it will gracefully 
 | `pr-create` | `CODEV_PR_TITLE`, `CODEV_PR_BODY`, `CODEV_PR_BASE`, `CODEV_PR_HEAD`, `CODEV_PR_REPO`, `CODEV_PR_DRAFT` | JSON `{number, url}` | Open a PR (title + body required — set the body to `""` for none; rest optional. Gitea also reads `CODEV_PR_LOGIN`) |
 | `pr-merge` | `CODEV_PR_NUMBER` | — | Merge a PR |
 | `pr-search` | `CODEV_SEARCH_QUERY` | JSON array | Search PRs |
-| `pr-view` | `CODEV_PR_NUMBER`, `CODEV_INCLUDE_COMMENTS` | JSON or text | View PR details |
-| `pr-diff` | `CODEV_PR_NUMBER`, `CODEV_DIFF_NAME_ONLY` | text | Get PR diff |
+| `pr-view` | `CODEV_PR_NUMBER`, `CODEV_INCLUDE_COMMENTS` | JSON; text with `CODEV_INCLUDE_COMMENTS=1` | View PR details |
+| `pr-diff` | `CODEV_PR_NUMBER`, `CODEV_DIFF_NAME_ONLY` (optional; nothing in Codev sets it) | text | Get PR diff |
 
 `consult --type pr` reads the pull request with `pr-search`, `pr-view` and `pr-diff`, as this
-workspace's settings name them. If one of them fails, times out or is disabled, the review stops
-and names it; only the comments may be missing, and the prompt then says why. A `pr-diff` that
+workspace's settings name them. If one of them fails, times out or is disabled, or `pr-view` prints
+no JSON, the review stops and names it; only the comments may be missing, and the prompt then says why. A `pr-diff` that
 prints nothing also stops the review, unless `pr-view` reports `changedFiles: 0`. For a diff the
 forge cannot give, `--base <branch>` takes it from git and `pr-diff` is not run. The list of
 changed files is read from the diff's file headers, so a `pr-diff` command needs no names-only form.

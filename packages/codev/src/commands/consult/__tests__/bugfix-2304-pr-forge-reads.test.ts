@@ -30,7 +30,7 @@ vi.mock('../../../lib/forge.js', async (importOriginal) => {
   };
 });
 
-const { consult, _filesInDiff: filesInDiff } = await import('../index.js');
+const { consult, _filesInDiff: filesInDiff, _composePRQueryText: composePRQueryText } = await import('../index.js');
 
 const OWN_DIFF = [
   'diff --git a/src/own.ts b/src/own.ts',
@@ -366,11 +366,17 @@ describe('#2304 the changed files are read from the diff', () => {
     expect(filesInDiff(git('diff', '--cached', '-M'))).toEqual(names);
   });
 
-  it('reads a diff with no `diff --git` lines, as glab prints it', () => {
-    expect(filesInDiff([
+  it('reads a diff with no `diff --git` lines, as glab prints it, with either line ending', () => {
+    const lines = [
       'src/a.ts', '--- a/src/a.ts', '+++ b/src/a.ts', '@@ -1,2 +1,2 @@', '--- a/no', '+++ b/no', ' kept',
       '+LICENSE', '--- /dev/null', '+++ b/LICENSE', '@@ -0,0 +1 @@', '+text',
       'old.ts', '--- a/old.ts', '+++ /dev/null', '@@ -1 +0,0 @@', '-text',
-    ].join('\n'))).toEqual(['src/a.ts', 'LICENSE', 'old.ts']);
+    ];
+    for (const end of ['\n', '\r\n']) expect(filesInDiff(lines.join(end))).toEqual(['src/a.ts', 'LICENSE', 'old.ts']);
+  });
+
+  it('does not tell the reviewer that no file changed when the diff names none it can read', () => {
+    const prompt = composePRQueryText({ prId: '7', info: '{}', changedFiles: filesInDiff('a/x differs from b/x'), comments: '', diffPath: '/d', diffBytes: 20, diffLines: 1 });
+    expect(prompt).toContain('(No file header was recognized in the diff; see the diff file for the files it changes.)');
   });
 });

@@ -2444,7 +2444,7 @@ function filesInDiff(diff: string): string[] {
   let newLeft = 0;
   let oldPath = '';
   let fromGitLine = false;
-  for (const line of diff.split('\n')) {
+  for (const line of diff.split(/\r?\n/)) {
     if (oldLeft > 0 || newLeft > 0) {
       if (line.startsWith('\\')) continue;
       if (!line.startsWith('+')) oldLeft--;
