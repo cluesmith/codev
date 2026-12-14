@@ -72,3 +72,13 @@
   shows the other `tower` settings' loader does inherit the block from that cache.
 - On a scratch Tower (9 tests): every code, the file changed while Tower runs, both 30-second time limits,
   and the key found in no response, output or state file after all of it.
+
+## Porch's checks, in order after the work (14 Dec)
+
+- Phase 1's checks passed on the third run. The second ran out its 30 minutes on a busy machine: every
+  failure listed was a test over its own 5 s limit, but one, which passes alone and in the third run
+  (`packages/codev/src/commands/porch/__tests__/bugfix-1853-check-output.test.ts`, "prints the end of the
+  output, where the failure is, and the path to the full log"; it failed in 115 ms, so not on a limit).
+- Full-suite runs now take turns across builders (the architect's rule).
+- Phase 4 (the page, its tests and scenarios) and phase 5 (the real-Tower suites, the documentation) are
+  drafted, not yet in the tree and never run.
