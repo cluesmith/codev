@@ -27,6 +27,11 @@
  * compare with the last line this connection wrote. A Stop that was written also arms Tower's interrupt
  * watch (`interrupted`), which ends the served turn when the screen shows it ended (R7.5).
  *
+ * A Stop from the connection whose own line with images has not had its Enter written cancels that line
+ * instead (Spec 2337 R4.8): it waits for no lock, presses nothing, and is answered `written` with
+ * `cancelled: true` right after the line's own `line-result`, whatever that came to. No Esc was written, so
+ * neither watch follows it. Once the Enter is written, and from any other connection, a Stop is as above.
+ *
  * A `draft` (Issue #2260: `take` on entering the view, `put` on flipping to the terminal) is answered by
  * one `draft-result` when it is done: `takeDraft` or `putDraft` decides and writes it, under the lock
  * like a line. A take that empties the box is kept by its `token`, in memory, for a `claim` from a page
@@ -63,7 +68,7 @@ import {
 } from '@cluesmith/codev-types';
 import { ownPasteImage } from '../../paste-images.js';
 import type { BoxClock } from './composer.js';
-import { deliverLine, type DeliverLineOptions, type DeliveredStatus, type LineSession } from './deliver-line.js';
+import { deliverLine, type DeliverLineOptions, type DeliveredStatus, type LineProgress, type LineSession } from './deliver-line.js';
 import { putDraft, takeDraft, type DraftOptions, type DraftOutcome, type TakeRequest } from './draft.js';
 import { pressKey, watchHandBack, type HandBack, type KeyOutcome, type LastLine, type PressedKey, type PressKeyOptions, type WatchHandBackOptions } from './keys.js';
 
@@ -213,6 +218,8 @@ export class LineChannel {
   private readonly keys = new Set<Promise<void>>();
   /** The last line this connection wrote: what Press Enter and a Stop's hand-back compare with. */
   private lastLine: LastLine | null = null;
+  /** This connection's line with images, while it is delivered: what its Stop cancels until its Enter (Spec 2337 R4.8). */
+  private attaching: { id: number; progress: LineProgress; cancelled: boolean } | null = null;
   private closed = false;
   /** A draft from this connection awaits its result. */
   private draftPending = false;
@@ -319,8 +326,10 @@ export class LineChannel {
 
   /** The delivery, answered whatever happens: a throw is `rejected` before the first byte, `dropped` after. */
   private async deliver(id: number, line: Accepted): Promise<LineStatus> {
-    const progress = { wrote: false };
-    const images = line.images.length > 0 ? { images: line.images } : {};
+    const progress: LineProgress = { wrote: false, entered: false };
+    const attaching = line.images.length > 0 ? { id, progress, cancelled: false } : null;
+    const images = attaching !== null ? { images: line.images, cancelled: () => attaching.cancelled } : {};
+    this.attaching = attaching;
     takeBoxTurn(this.deps.session);
     try {
       const status = await (this.deps.deliver ?? deliverLine)(this.deps.session, line.text, { progress, clock: this.deps.clock, ...images });
@@ -332,6 +341,8 @@ export class LineChannel {
       const status: LineStatus = progress.wrote ? 'dropped' : 'rejected';
       this.deps.log('ERROR', `line ${id} on ${this.deps.session.id} failed ${progress.wrote ? 'after' : 'before'} its first byte, answered ${status}: ${describe(err)}`);
       return status;
+    } finally {
+      this.attaching = null;
     }
   }
 
@@ -350,7 +361,21 @@ export class LineChannel {
       this.answerKey({ id: id ?? 0, status: 'rejected' });
       return;
     }
+    const { attaching } = this;
+    if (key === 'escape' && attaching !== null && !attaching.progress.entered) {
+      attaching.cancelled = true;
+      this.track(this.cancelled(id as number, attaching.id));
+      return;
+    }
     this.track(this.pressed(id as number, key as PressedKey));
+  }
+
+  /** A Stop that cancelled line `line`: answered once that line is (Spec 2337 R4.8). */
+  private async cancelled(id: number, line: number): Promise<void> {
+    const started = this.now();
+    await this.answered;
+    this.deps.log('INFO', `key ${id} (escape) on ${this.deps.session.id}: cancelled line ${line} rather than pressed (${this.now() - started} ms)`);
+    this.answerKey({ id, status: 'written', cancelled: true });
   }
 
   /** Press the key, answer it, and after a Stop that was written watch for the hand-back. */

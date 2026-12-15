@@ -10,13 +10,18 @@
  *   image, stays (the measurement);
  * - any other paste, and typed text: into the box after what it holds, a paste longer than 800
  *   characters as Claude Code's `[Pasted text #N +M lines]`;
- * - Enter: the box's text is taken, and the box emptied.
+ * - Enter: the box's text is taken, and the box emptied; with `turns`, Claude Code then shows itself
+ *   working until an Esc;
+ * - Ctrl+U: the last row the box draws is taken back; Backspace: its last character (the spec's
+ *   measurement: Clear it's keys). A path taken back before it was attached is gone, unless `lateImages`:
+ *   its placeholder is then put into the box when Claude Code has read the file (not measured: the worst
+ *   case a cancelled line can leave).
  *
  * Every change is drawn on the next timer tick, as Claude Code echoes once it has read its input.
  */
 
 import { SessionScreen } from '../../../../../terminal/session-screen.js';
-import { ClaudeScreen } from '../../../../__tests__/e2e/conversation-screen.js';
+import { ClaudeScreen, boxRows } from '../../../../__tests__/e2e/conversation-screen.js';
 import { PASTE_BEGIN, PASTE_END } from '../../../message-write.js';
 
 /** A paste longer than this shows as Claude Code's placeholder (the stand-in's figure). */
@@ -41,6 +46,12 @@ export interface ImageBoxOptions {
   attachMs(index: number): number | null;
   /** The number of the first image's placeholder: a session's numbering goes on. 1 by default. */
   firstImage?: number;
+  /** Enter begins a turn: Claude Code draws itself working until an Esc. */
+  turns?: boolean;
+  /** An image whose path was taken back while it was read is attached all the same. */
+  lateImages?: boolean;
+  /** Ctrl+U and Backspace change nothing. */
+  ignoresClear?: boolean;
 }
 
 export class ImageBox {
@@ -51,6 +62,7 @@ export class ImageBox {
   readonly attachedAt: number[] = [];
   private readonly drawer: ClaudeScreen;
   private segments: Array<{ text: string }> = [];
+  private working = false;
   private pastes = 0;
   private texts = 0;
   private nextImage: number;
@@ -89,10 +101,30 @@ export class ImageBox {
     } else if (data === '\r') {
       this.taken.push(this.text().trim());
       this.segments = [];
+      this.working = this.options.turns === true;
+    } else if (data === '\x1b') {
+      this.working = false;
+    } else if (data.includes('\x15')) {
+      if (this.options.ignoresClear !== true) for (const key of data) this.takeBack(key === '\x15' ? this.lastRowLength() : 1);
     } else if (!data.startsWith('\x1b')) {
       this.segments.push({ text: data });
     }
     this.redraw();
+  }
+
+  /** The length of the last row the box draws, its marker or indent off. */
+  private lastRowLength(): number {
+    return (boxRows(this.text(), this.options.cols).at(-1) ?? '').slice(2).length;
+  }
+
+  /** Take back the box's last `count` characters; a segment touched is no longer the one pasted. */
+  private takeBack(count: number): void {
+    let left = count;
+    while (left > 0 && this.segments.length > 0) {
+      const last = this.segments.pop()!;
+      if (last.text.length > left) this.segments.push({ text: last.text.slice(0, -left) });
+      left -= last.text.length;
+    }
   }
 
   private pasteImage(path: string): void {
@@ -102,6 +134,10 @@ export class ImageBox {
     this.pastes += 1;
     if (after === null) return;
     setTimeout(() => {
+      if (!this.segments.includes(segment)) {
+        if (this.options.lateImages !== true) return;
+        this.segments.push(segment);
+      }
       segment.text = `[Image #${this.nextImage++}] `;
       this.attachedAt.push(Date.now());
       this.redraw();
@@ -113,7 +149,7 @@ export class ImageBox {
     setTimeout(() => {
       this.drawing = this.drawing.then(async () => {
         this.drawer.box = this.text();
-        await this.drawer.status(null);
+        await this.drawer.status(this.working ? { thinking: true } : null);
       });
     }, 0);
   }

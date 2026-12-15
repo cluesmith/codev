@@ -408,6 +408,19 @@ describe('waitForPlaceholders (Spec 2337 R4.1, R4.2)', () => {
     expect(clock.at()).toBe(START + 400);
   });
 
+  it('a placeholder that is not the line\'s stands for none of its paths: not-shown, whether its own path is still text or attached (R4.8)', async () => {
+    // An image Claude Code finished reading after its cancelled line was emptied out of the box.
+    const stillText = await pasted(`[Image #1] ${PATH}`, null);
+    expect(await waitForPlaceholders(stillText.session, 1, START + 1_000, stillText.clock)).toBe('not-shown');
+    const attached = await pasted(`[Image #1] ${PATH}`, { at: START + 400, box: '[Image #1] [Image #2] ' });
+    expect(await waitForPlaceholders(attached.session, 1, START + 1_000, attached.clock)).toBe('not-shown');
+  });
+
+  it('text typed at the terminal beside the placeholder: not-shown, so the line is never joined to it', async () => {
+    const { session, clock } = await pasted('[Image #1] typed there', null);
+    expect(await waitForPlaceholders(session, 1, START + 1_000, clock)).toBe('not-shown');
+  });
+
   it('not-shown at exactly its deadline, never earlier, while the path stays drawn as text', async () => {
     const { session, clock } = await pasted(PATH, null);
     expect(await waitForPlaceholders(session, 1, START + IMAGE_ATTACH_WAIT_MS, clock)).toBe('not-shown');

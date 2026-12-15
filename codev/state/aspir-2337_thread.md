@@ -133,3 +133,23 @@
   after a reload, and the reader still at the bottom each time. It showed a 20 px image blown up to fill its
   square; now drawn at its own size. The existing box and items browser suites pass with the attach button
   in the row (62). The image scenarios themselves are phase 6.
+
+- Phase 5 (Stop cancels the page's own line while it attaches): a Stop from the page whose line with images
+  has not had its Enter written marks that line cancelled at once, waiting for no lock. The line writes
+  nothing more, takes what it wrote out of Claude Code's box with Clear it's keys, and is `cancelled` only
+  once a settled reading shows the box empty (`dropped` otherwise, with Clear it offered). The line is
+  answered first, then the key, `written` with `cancelled: true`; no Esc is written and neither of the
+  after-Stop watches runs. From Enter's write on, and from any other page, a Stop is what it was. On the
+  page, Stop (and Esc in an empty box) takes a press while such a line is Sending, whatever the agent's state.
+- An operator that passes the lock outranks the cancel: the box may then hold the operator's text, so
+  nothing is taken out of it and the line answers `interrupted`.
+- Changed beside it, in phase 2's wait: the box must hold exactly the line's placeholders so far and nothing
+  else, where it was "at least as many". The case that asked for it: a Stop while Claude Code is still
+  reading a large image. If Claude Code attaches that image after the box was emptied, its placeholder would
+  have stood in for the next line's path, and Enter would have sent the path as words. Now that line is
+  refused (`image-not-attached`). Whether Claude Code does attach it late is not measured: to be looked at in
+  the real-session run (SC12), which waits for the architect's word.
+- `clearKeys` and its two bounds moved from `keys.ts` to a new `clear-box.ts`, with the "seen empty" wait that
+  a draft's take had of its own: `deliver-line.ts` needs both, and `keys.ts` already imports from it.
+- Tests: `stop-cancels.test.ts` (the channel, the real delivery and the real keys over a drawn box), and cases
+  in the delivery's, the channel's and the box's own files. Eighteen mutations, each caught by a named test.

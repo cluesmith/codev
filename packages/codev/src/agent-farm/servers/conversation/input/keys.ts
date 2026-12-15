@@ -25,12 +25,16 @@
  * After a Stop that was written, {@link watchHandBack} reads the box for {@link STOP_WATCH_MS}, outside
  * the hold, until it holds text: Claude Code hands a prompt stopped before any output back to its box
  * (R7.3). Tower never clears that box by itself.
+ *
+ * A Stop pressed while this connection's own line is attaching its images never comes here: it cancels
+ * that line instead, with no Esc (Spec 2337 R4.8; `line-channel.ts`, `deliver-line.ts`).
  */
 
 import { STOP_WATCH_MS, type InputKey, type KeyRefusal, type KeyStatus } from '@cluesmith/codev-types';
 import { LINE_LOCK_WAIT_MS, holdSessionToRead } from '../../session-submit.js';
+import { CLEAR_KEY_GAP_MS, clearKeys } from './clear-box.js';
 import { BOX_LOOK_INTERVAL_MS, BOX_LOOK_MS, holdsLine, lookForSettledBox, readBox, realBoxClock, type BoxClock, type LastLine, type SettledBox } from './composer.js';
-import { LINE_PIECE_GAP_MS, type LineSession } from './deliver-line.js';
+import type { LineSession } from './deliver-line.js';
 
 export { holdsLine, type LastLine };
 
@@ -39,27 +43,9 @@ export type PressedKey = Exclude<InputKey, 'shift-tab'>;
 
 const ESC = '\x1b';
 const ENTER = '\r';
-const CTRL_U = '\x15';
-const BACKSPACE = '\x7f';
-
-/** The gap between the keys of one Clear it. */
-export const CLEAR_KEY_GAP_MS = LINE_PIECE_GAP_MS;
-
-/**
- * The most rows one Clear it takes back: its keys stay within a line's writing budget (detail 7), so the
- * hold stays under 2 s. A box drawn taller is left holding text, and the person presses Clear it again.
- */
-export const CLEAR_MAX_ROWS = 50;
 
 /** What a reading decides for a key: the keys to write, in order, or why nothing is written. */
 export type KeyDecision = { keys: string[] } | { refusal: KeyRefusal };
-
-/** Clear it's keys for a box drawing `rows` rows: Ctrl+U, then Backspace and Ctrl+U for each further row. */
-export function clearKeys(rows: number): string[] {
-  const keys = [CTRL_U];
-  for (let row = 1; row < Math.min(rows, CLEAR_MAX_ROWS); row += 1) keys.push(`${BACKSPACE}${CTRL_U}`);
-  return keys;
-}
 
 /** What a settled reading decides for `key` (C2–C4), pure. */
 export function decideKey(key: PressedKey, reading: SettledBox, last: LastLine | null): KeyDecision {

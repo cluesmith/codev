@@ -737,6 +737,26 @@ describe('lines with images (Spec 2337 R2, R3.8, R5, R7)', () => {
     expect(onHandBack).toHaveBeenCalledWith({ line: { key, text: 'stop me', images: [image(1)] } });
   });
 
+  it('a Stop that cancelled the sending line: the line settles first, the key says cancelled, and no hand-back is listened for (R4.8)', async () => {
+    answered({ images: true });
+    channel.send('not that one', [image(1)]);
+    const onHandBack = vi.fn();
+    const stop = channel.press('escape', onHandBack);
+    connection.answer('line-result', { id: 1, status: 'cancelled' });
+    expect(progresses()).toEqual(['cancelled']);
+    connection.answer('key-result', { id: 1, status: 'written', cancelled: true });
+    await expect(stop).resolves.toEqual({ status: 'written', cancelled: true });
+    connection.answer('key-result', { id: 1, status: 'written', composerBusy: true, handedBack: false });
+    expect(onHandBack).not.toHaveBeenCalled();
+  });
+
+  it('a key answer whose cancelled is not true is an ordinary one', async () => {
+    answered({ images: true });
+    const stop = channel.press('escape');
+    connection.answer('key-result', { id: 1, status: 'written', cancelled: 'yes' });
+    await expect(stop).resolves.toEqual({ status: 'written' });
+  });
+
   describe('whether images may go (R3.8, R7)', () => {
     it('before any answer, none known; then each connection\'s input-ready decides', () => {
       expect(channel.snapshot().images).toBeNull();

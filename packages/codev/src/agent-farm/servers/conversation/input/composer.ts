@@ -226,6 +226,16 @@ export function countImagePlaceholders(boxText: string): number {
 }
 
 /**
+ * Whether the box's text is exactly `count` image placeholders and nothing else, white space aside (Spec
+ * 2337 R4.1). Not "at least": a placeholder that is not the line's (an image Claude Code finished reading
+ * after its cancelled line was emptied out of the box, R4.8) would stand for a path still drawn as text,
+ * which Enter would send as words.
+ */
+export function holdsOnlyImages(boxText: string, count: number): boolean {
+  return countImagePlaceholders(boxText) === count && bare(boxText).replace(IMAGE_PLACEHOLDER, '') === '';
+}
+
+/**
  * Whether the box's text, as read, is exactly `text` (Issue #2260): what a draft is moved, emptied or
  * sent on. Exact but for white space the screen does not show: at a row break (Claude Code's word wrap
  * drops the space it breaks at, keeps trailing spaces it does not draw, and a typed new line looks the
@@ -366,13 +376,14 @@ export type PlaceholdersOutcome = 'shown' | 'not-shown' | 'stopped';
 
 /**
  * After a line's image path was pasted (Spec 2337 R4.1, R4.2): read the box every
- * {@link BOX_LOOK_INTERVAL_MS} until a settled reading shows at least `count` image placeholders
- * (`shown`), `until` passes on `clock` (`not-shown`), or `stop()` says to stop (`stopped`: the line
- * was cancelled, or an operator passed the lock). It reads, never writes.
+ * {@link BOX_LOOK_INTERVAL_MS} until a settled reading shows exactly `count` image placeholders and
+ * nothing else ({@link holdsOnlyImages}: `shown`), `until` passes on `clock` (`not-shown`), or `stop()`
+ * says to stop (`stopped`: the line was cancelled, or an operator passed the lock). It reads, never writes.
  *
  * There is no early end on the path drawn in the box as text: a good image shows that way too until
  * Claude Code has read it (2.2 s for one near the size limit, measured). The box held nothing before the
- * line's first paste, so every placeholder in it is the line's.
+ * line's first paste, so it holds the line's placeholders alone; with anything more in it, the line is
+ * refused rather than sent.
  */
 export async function waitForPlaceholders(
   session: BoxSession,
@@ -384,7 +395,7 @@ export async function waitForPlaceholders(
   for (;;) {
     if (stop()) return 'stopped';
     const reading = readBox(session, clock.now());
-    if (reading.settled && reading.box === 'text' && countImagePlaceholders(reading.text) >= count) return 'shown';
+    if (reading.settled && reading.box === 'text' && holdsOnlyImages(reading.text, count)) return 'shown';
     const left = until - clock.now();
     if (left <= 0) return 'not-shown';
     await clock.sleep(Math.min(BOX_LOOK_INTERVAL_MS, left));

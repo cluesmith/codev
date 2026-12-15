@@ -12,12 +12,10 @@ import { STOP_WATCH_MS } from '@cluesmith/codev-types';
 import { SessionScreen } from '../../../../../terminal/session-screen.js';
 import { LINE_LOCK_WAIT_MS, OPERATOR_SUBMIT_WAIT_CEILING_MS, resetSubmissionChains, submitToSession } from '../../../session-submit.js';
 import { loadCapture, type Capture } from '../../live/__tests__/harness.js';
+import { CLEAR_KEY_GAP_MS, CLEAR_MAX_ROWS, clearKeys } from '../clear-box.js';
 import { BOX_LOOK_MS, readBox, type BoxClock, type SettledBox } from '../composer.js';
 import { deliverLine, type LineSession } from '../deliver-line.js';
 import {
-  CLEAR_KEY_GAP_MS,
-  CLEAR_MAX_ROWS,
-  clearKeys,
   decideKey,
   holdsLine,
   pressKey,

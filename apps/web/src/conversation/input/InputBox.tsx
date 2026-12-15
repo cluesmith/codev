@@ -3,15 +3,19 @@
  * phase 5): type a line and press Send or Enter, whether or not the agent is working.
  *
  * - **One row that never changes with the agent's state** (D1): the box, growing to six rows and then
- *   scrolling; **Send** (C5); and **Stop**, always drawn, enabled only while the agent works. Both are
- *   compact icon buttons (`StopButton.tsx`), so on a phone the box takes the rest of the row. Notices
- *   and the paste note sit above the row, so the row keeps its place.
+ *   scrolling; **Send** (C5); and **Stop**, always drawn, enabled only while the agent works, or while
+ *   this page's own line with images is sending. Both are compact icon buttons (`StopButton.tsx`), so on
+ *   a phone the box takes the rest of the row. Notices and the paste note sit above the row, so the row
+ *   keeps its place.
  * - **Stop** (R7.2, C3; plan phase 6), and Esc in an empty box: a `key` frame, `escape`. Stop is then
  *   stopping, taking no press, until the agent's state changes or `STOP_WATCH_MS` passes; a refusal
  *   ends that at once and says why (detail 5). If Claude Code then hands a prompt back to its own box
  *   (R7.3), the page's line comes back to this box (or the history), and the notice says Claude Code's
  *   input box holds it, with **Clear it** (`clear-composer`, the person's own action) and **Open
  *   terminal**. Until that box is empty, lines are refused (`composer-busy`), with Clear it too.
+ *   While this page's own line with images is sending, whatever the agent's state, Stop cancels that line
+ *   instead (Spec 2337 R4.8): it comes back with its images, the notice saying so, and stopping ends with
+ *   the key's answer.
  * - **Press Enter in the terminal** (R8.11, C4), offered on a line Claude Code has not taken: the list
  *   calls `pressEnter` on this box's handle, and the notice says what became of it.
  * - **Keys** as `keys.ts` decides them: Enter sends, Shift+Enter is a new line, Enter on an empty box
@@ -392,18 +396,23 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
     show(handBackNotice(handBack, to));
   }, [channel, remember, setValue, show, bringBack]);
 
+  // Spec 2337 R5.1: this page's line with images, until Tower has answered it, can be stopped too.
+  const canStop = (working || lines.lines.some(line => line.progress === 'sending' && line.images !== undefined)) && !stopping;
+
   const stop = useCallback(() => {
-    if (!working || stopping) return;
+    if (!canStop) return;
     setStopping(true);
     stoppingTimer.current = setTimeout(endStopping, STOP_WATCH_MS);
     void channel.press('escape', handedBack).then(answer => {
       if (!live.current) return;
       const said = keyNotice('escape', answer);
       if (said !== null) show(said);
-      // Nothing was written: Stop takes a press again at once. Written, or not known: it waits (C3).
-      if (answer.status !== 'written' && answer.status !== 'unknown') endStopping();
+      // Nothing was written, or this page's line was cancelled (R4.8) and has come back: Stop takes a press
+      // again at once. Written, or not known: it waits (C3).
+      const waits = answer.status === 'unknown' || (answer.status === 'written' && answer.cancelled !== true);
+      if (!waits) endStopping();
     });
-  }, [working, stopping, channel, handedBack, endStopping, show]);
+  }, [canStop, channel, handedBack, endStopping, show]);
 
   /** Clear it and Press Enter: one key, its answer said in the notice. */
   const pressFromNotice = useCallback((key: 'clear-composer' | 'enter') => {
@@ -755,7 +764,7 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
         caretOnFirstLine: caret.first,
         caretOnLastLine: caret.last,
         walkingHistory: walk.current !== null,
-        agentWorking: working && !stopping,
+        canStop,
       },
     );
     switch (action) {
@@ -866,7 +875,7 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
           onFocus={enter}
         />
         <SendButton disabled={empty || block !== null} why={block === null ? null : IMAGES_BLOCK_TEXT[block]} onSend={send} />
-        <StopButton enabled={working} stopping={stopping} onStop={stop} />
+        <StopButton enabled={canStop} stopping={stopping} onStop={stop} />
       </div>
       <span className="cv-sr-only" role="status">{stopping ? 'Stopping…' : ''}</span>
     </div>

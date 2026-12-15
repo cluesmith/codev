@@ -3,10 +3,11 @@
  * up-arrow for **Send** and a square for **Stop**, each about 44 px on a phone, so the box takes the
  * rest of the row. Their accessible names and titles stay "Send" and "Stop".
  *
- * Stop is always drawn in its place, enabled while the agent works (D1). After a press it is
- * **stopping** (C3): busy, and taking no press, until the agent's state changes or `STOP_WATCH_MS`
- * passes. Stopping is a state of the button itself (`aria-busy`, a hollow pulsing square), never words
- * needing width, so nothing in the row moves or resizes.
+ * Stop is always drawn in its place, enabled while the agent works (D1), and while this page's own line
+ * with images is sending, which it then cancels (Spec 2337 R5.1, R4.8). After a press it is **stopping**
+ * (C3): busy, and taking no press, until the agent's state changes, the line is cancelled, or
+ * `STOP_WATCH_MS` passes. Stopping is a state of the button itself (`aria-busy`, a hollow pulsing
+ * square), never words needing width, so nothing in the row moves or resizes.
  */
 
 import { useId } from 'react';

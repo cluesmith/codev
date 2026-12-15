@@ -30,7 +30,9 @@
  * answered by one `key-result` ({@link LineChannel.press}). Tower compares Press Enter and a Stop's
  * hand-back with the last line this connection wrote, so the channel keeps that line: a Stop's second
  * `key-result` (Claude Code's box came to hold text, R7.3) names it when it was handed back. A key whose
- * answer does not come, or whose connection is lost, is `unknown`: it may have been pressed.
+ * answer does not come, or whose connection is lost, is `unknown`: it may have been pressed. A Stop while
+ * this connection's line with images is sending cancels that line (Spec 2337 R4.8): Tower answers the line
+ * first, then the key `cancelled`, and nothing follows it.
  *
  * **Images** (Spec 2337): a line may carry images, each uploaded by the box first; the `line` frame names
  * their Tower paths in `attachments`, only to a Tower whose `input-ready` said `images: true` on this
@@ -163,12 +165,13 @@ export type SendResult = { sent: true; key: number } | { sent: false; reason: Se
 export type PageKey = 'escape' | 'enter' | 'clear-composer';
 
 /**
- * What became of a key: Tower's answer (with what refused it, for `not-ready`); `unknown`, when the
+ * What became of a key: Tower's answer (with what refused it, for `not-ready`; with `cancelled`, for a Stop
+ * that cancelled this page's line instead of stopping the agent, Spec 2337 R4.8); `unknown`, when the
  * connection was lost or stayed silent first (it may have been pressed); or `not-sent`, with why the
  * page could not send it.
  */
 export type KeyAnswer =
-  | { status: KeyStatus; refusal?: KeyRefusal }
+  | { status: KeyStatus; refusal?: KeyRefusal; cancelled?: true }
   | { status: 'unknown' }
   | { status: 'not-sent'; reason: Exclude<Readiness, 'ready'> };
 
@@ -526,17 +529,17 @@ export class LineChannel {
 
   /** A key's answer; or, for a Stop already answered `written`, Claude Code's box holding text after it. */
   private keyResult(payload: Record<string, unknown>): void {
-    const { id, status, refusal, composerBusy, handedBack } = payload;
+    const { id, status, refusal, composerBusy, handedBack, cancelled } = payload;
     if (typeof id !== 'number' || typeof status !== 'string' || !KEY_STATUSES.has(status)) return;
     const pending = this.keys.get(id);
     if (pending === undefined) return;
     clearTimeout(pending.timer);
     if (pending.resolve !== undefined) {
       const resolve = pending.resolve;
-      const answer: KeyAnswer = typeof refusal === 'string' && KEY_REFUSALS.has(refusal)
-        ? { status: status as KeyStatus, refusal: refusal as KeyRefusal }
-        : { status: status as KeyStatus };
-      if (status === 'written' && pending.onHandBack !== undefined) {
+      const answer: Extract<KeyAnswer, { status: KeyStatus }> = { status: status as KeyStatus };
+      if (typeof refusal === 'string' && KEY_REFUSALS.has(refusal)) answer.refusal = refusal as KeyRefusal;
+      if (cancelled === true) answer.cancelled = true;
+      if (status === 'written' && answer.cancelled !== true && pending.onHandBack !== undefined) {
         // Listen on for the hand-back; nothing more is awaited after it.
         pending.resolve = undefined;
         pending.timer = setTimeout(() => this.keys.delete(id), HAND_BACK_WAIT_MS);

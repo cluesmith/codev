@@ -469,6 +469,107 @@ describe('coming back with its images (R5.3–R5.6)', () => {
   });
 });
 
+describe('Stop cancels this page\'s line while it attaches its images (R4.8, R5.1; SC14)', () => {
+  const stopButton = () => screen.getByRole('button', { name: 'Stop' });
+  const keys = () => connection.sent.filter(frame => frame.type === 'key').map(frame => [frame.payload.id, frame.payload.key]);
+
+  function pressStop(): void {
+    act(() => {
+      fireEvent.click(stopButton());
+    });
+  }
+
+  /** Tower answers the line, then the key, each settled before the next. */
+  async function answered(lineStatus: string, keyPayload: Record<string, unknown>): Promise<void> {
+    connection.answer('line-result', { id: 1, status: lineStatus });
+    await act(async () => connection.link.receive({ type: 'key-result', payload: { id: 1, ...keyPayload } }));
+  }
+
+  async function sendImage(text: string): Promise<void> {
+    pick(png('a.png'), png('b.png'));
+    await uploaded(0, '/p/a.png');
+    await uploaded(1, '/p/b.png');
+    if (text !== '') type(text);
+    send();
+  }
+
+  for (const working of [false, true]) {
+    it(`with the agent ${working ? 'working' : 'idle'}: pressed once, Stopping until the answer, and the line back with both images, said`, async () => {
+      mount({ working });
+      connection.ready({ images: true });
+      expect(stopButton().hasAttribute('disabled')).toBe(!working);
+      await sendImage('not that one');
+      expect(stopButton()).toBeEnabled();
+      pressStop();
+      pressStop();
+      expect(keys()).toEqual([[1, 'escape']]);
+      expect(stopButton()).toHaveAttribute('aria-busy', 'true');
+      connection.answer('line-result', { id: 1, status: 'cancelled' });
+      // The line is back; Stop is stopping until the key itself is answered.
+      expect(stopButton()).toHaveAttribute('aria-busy', 'true');
+      await act(async () => connection.link.receive({ type: 'key-result', payload: { id: 1, status: 'written', cancelled: true } }));
+      expect(stopButton()).toHaveAttribute('aria-busy', 'false');
+      expect(stopButton().hasAttribute('disabled')).toBe(!working);
+      expect(box().value).toBe('not that one');
+      expect(thumbnails().map(([, name]) => name)).toEqual(['a.png', 'b.png']);
+      expect(notice()).toBe('Not sent: you stopped it. Your line and its images are back in the box.');
+      // Nothing is sent again by itself; the person's Send sends it, from the paths already uploaded.
+      expect(connection.lines()).toHaveLength(1);
+      send();
+      expect(connection.lines().at(-1)).toEqual({ id: 2, text: 'not that one', attachments: ['/p/a.png', '/p/b.png'] });
+    });
+  }
+
+  it('Esc in the empty box is that Stop, the agent idle', async () => {
+    mount();
+    connection.ready({ images: true });
+    act(() => void fireEvent.keyDown(box(), { key: 'Escape' }));
+    expect(keys()).toEqual([]);
+    await sendImage('');
+    act(() => void fireEvent.keyDown(box(), { key: 'Escape' }));
+    expect(keys()).toEqual([[1, 'escape']]);
+  });
+
+  it('a line without images, and one only waiting behind it, do not enable Stop; nor does the line once written', async () => {
+    mount();
+    connection.ready({ images: true });
+    type('plain');
+    send();
+    expect(stopButton()).toBeDisabled();
+    await sendImage('behind it');
+    expect(stopButton()).toBeDisabled();
+    connection.answer('line-result', { id: 1, status: 'written' });
+    expect(stopButton()).toBeEnabled();
+    connection.answer('line-result', { id: 2, status: 'written' });
+    expect(stopButton()).toBeDisabled();
+  });
+
+  it('Claude Code\'s box not seen empty: the line is back, and Clear it offered', async () => {
+    mount();
+    connection.ready({ images: true });
+    await sendImage('look');
+    pressStop();
+    await answered('dropped', { status: 'written', cancelled: true });
+    expect(stopButton()).toHaveAttribute('aria-busy', 'false');
+    expect(notice()).toBe("Not sent whole: part of it may be in Claude Code's input box. Your line and its images are back in the box.");
+    expect(screen.getByRole('button', { name: 'Clear it' })).toBeEnabled();
+  });
+
+  it('too late, the line written: an ordinary Stop, stopping until the agent\'s state changes', async () => {
+    const view = mount();
+    connection.ready({ images: true });
+    await sendImage('sent');
+    pressStop();
+    view.rerender(<Harness channel={channel} history={history} working />);
+    await answered('written', { status: 'written' });
+    expect(stopButton()).toHaveAttribute('aria-busy', 'true');
+    view.rerender(<Harness channel={channel} history={history} working={false} />);
+    expect(stopButton()).toHaveAttribute('aria-busy', 'false');
+    expect(box().value).toBe('');
+    expect(notice()).toBeNull();
+  });
+});
+
 describe('never kept on the device (R3.10), and drafts (R5.8)', () => {
   it('after a line with images, the history and the saved draft hold its text alone', async () => {
     mount();

@@ -75,6 +75,19 @@ describe('lines with images (Spec 2337 R5.3–R5.5)', () => {
     expect(returnedNotice('cancelled', 'box', 0, 'text-and-images').text).toBe('Not sent: you stopped it. Your line and its images are back in the box.');
   });
 
+  it('dropped: part of it may be in Claude Code\'s box, with Clear it; a line without images reads as before (R4.8)', () => {
+    expect(returnedNotice('dropped', 'box', 0, 'text-and-images')).toEqual({
+      text: "Not sent whole: part of it may be in Claude Code's input box. Your line and its images are back in the box.",
+      openTerminal: true,
+      clearIt: true,
+    });
+    expect(returnedNotice('dropped', 'box', 0)).toEqual({
+      text: "Not sent whole: the terminal stopped taking input partway, so part of it may be in Claude Code's input box. Your text is back in the box.",
+      openTerminal: true,
+      clearIt: undefined,
+    });
+  });
+
   it('the text to the history (the box held text), the images to the box: both said', () => {
     expect(returnedNotice('busy', 'history', 0, 'text-and-images').text).toBe(
       'Not sent: the terminal was busy (a message being delivered, or its screen still changing). Its images are back in the box: press ↑ to get its text back.',

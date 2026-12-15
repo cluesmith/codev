@@ -48,6 +48,12 @@ const CAUSE: Partial<Record<LineProgress, { text: string; openTerminal: boolean;
   cancelled: { text: 'Not sent: you stopped it.', openTerminal: false },
 };
 
+/**
+ * A line with images `dropped`: a write failed partway, or the page's Stop cancelled it and Claude Code's
+ * box could not be seen empty (Spec 2337 R4.8). Either way that box may hold part of it.
+ */
+const DROPPED_WITH_IMAGES = { text: "Not sent whole: part of it may be in Claude Code's input box.", openTerminal: true, clearIt: true };
+
 /** Whether a line's progress means it came back to the person (everything but in flight and written). */
 export function cameBack(progress: LineProgress): boolean {
   return progress !== 'waiting' && progress !== 'sending' && progress !== 'written';
@@ -65,7 +71,7 @@ function returnedWhere(to: ReturnedTo, what: ReturnedWhat): string {
  * came back behind it.
  */
 export function returnedNotice(progress: LineProgress, to: ReturnedTo, more: number, what: ReturnedWhat = 'text'): BoxNotice {
-  const cause = CAUSE[progress] ?? { text: 'Not sent.', openTerminal: false };
+  const cause = progress === 'dropped' && what !== 'text' ? DROPPED_WITH_IMAGES : CAUSE[progress] ?? { text: 'Not sent.', openTerminal: false };
   const where = returnedWhere(to, what);
   const behind = more === 0 ? '' : ` ${more === 1 ? 'The line' : `${more} lines`} waiting behind it ${more === 1 ? 'was' : 'were'} not sent either: press ↑ to get ${more === 1 ? 'it' : 'them'} back.`;
   return { text: `${cause.text} ${where}${behind}`, openTerminal: cause.openTerminal, clearIt: cause.clearIt };
