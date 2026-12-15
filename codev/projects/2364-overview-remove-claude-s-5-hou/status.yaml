@@ -1,7 +1,7 @@
 id: '2364'
 title: overview-remove-claude-s-5-hou
 protocol: air
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-15T16:26:17.159Z'
-updated_at: '2026-12-15T19:01:24.490Z'
+updated_at: '2026-12-15T19:01:35.687Z'
 pr_history:
   - phase: pr
     pr_number: 2366
