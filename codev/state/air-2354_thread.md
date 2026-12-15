@@ -57,3 +57,16 @@ Next step: read CMAP verdicts, fix real issues and push; commit this thread; `po
 the pr gate, adds the gate-requested commit = gate head); then `gh workflow run dashboard-e2e.yml
 --ref builder/air-2354` on that head, wait for it green; then `afx send architect` with Problem / Root
 cause / Fix / Testing, pictures, CMAP verdicts and the run. Stop at the gate.
+
+## 2026-12-15 — CMAP done; requesting the pr gate
+
+- claude APPROVE (HIGH): non-blocking notes. Took the doc one (`opensOn` read at mount); named the
+  later-tab one in the PR body; misfit hand-back left as is (same as a remembered tab).
+- codex REQUEST_CHANGES: only "remove the PNGs under codev/reviews/air-2354/" (AIR no-artifacts). Kept:
+  the architect's brief asks for pictures in the review folder; air-2322/air-2335 precedent; no review
+  .md written. Rebuttal in the PR body.
+- Both consult runs flagged "repository moved": that was my own thread commit during the review
+  (thread file only).
+
+Next step: `porch done 2354` (gate-requested commit = gate head) → `gh workflow run dashboard-e2e.yml
+--ref builder/air-2354` → wait green → `afx send architect` gate message. Then stop.
