@@ -18,7 +18,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
-import { homedir, networkInterfaces, tmpdir } from 'node:os';
+import { homedir, networkInterfaces } from 'node:os';
 import { decodeWorkspacePath } from '../lib/tower-client.js';
 import { readCloudConfig } from '../lib/cloud-config.js';
 import { fileURLToPath } from 'node:url';
@@ -182,6 +182,7 @@ import { formatVerdict, isUnverifiedScreen, type RecognisedScreenDetail } from '
 // delivery path takes it too, so it now serializes the whole write edge of a terminal.
 // The operator paths pass a wait ceiling — see OPERATOR_SUBMIT_WAIT_CEILING_MS.
 import { submitToSession, OPERATOR_SUBMIT_WAIT_CEILING_MS } from './session-submit.js';
+import { writePasteImage } from './paste-images.js';
 // Spec 1307 `--delay` — Tower-side deferred delivery, re-homed onto the Spec 1313
 // mailbox (the merge that carried this feature was flattened by a later rebase, so it
 // is grafted here explicitly): the due-time callback enqueues to the mailbox and
@@ -4687,7 +4688,8 @@ async function handleWorkspaceRoutes(
       return handleWorkspaceAnnotate(req, res, ctx, url, workspacePath, annotateMatch);
     }
 
-    // POST /api/paste-image - Upload pasted image to temp file (Issue #252)
+    // POST /api/paste-image - Upload a pasted or attached image (Issue #252; Spec 2337 R1: only PNG, JPEG,
+    // GIF and WebP, kept owner-only in Tower's own state folder, a day).
     if (req.method === 'POST' && apiPath === 'paste-image') {
       // One limit for Tower, the SDK and the page, which refuse an over-limit image before sending (#2161).
       const MAX_IMAGE_SIZE = PASTE_IMAGE_MAX_BYTES;
@@ -4708,24 +4710,18 @@ async function handleWorkspaceRoutes(
       req.on('end', () => {
         if (aborted) return;
         try {
-          const buffer = Buffer.concat(chunks);
-          const contentType = req.headers['content-type'] || 'image/png';
-          const ext = contentType.includes('jpeg') || contentType.includes('jpg') ? '.jpg'
-            : contentType.includes('gif') ? '.gif'
-            : contentType.includes('webp') ? '.webp'
-            : '.png';
-          const filename = `paste-${crypto.randomUUID()}${ext}`;
-          const pasteDir = path.join(tmpdir(), 'codev-paste');
-          fs.mkdirSync(pasteDir, { recursive: true });
-          const filePath = path.join(pasteDir, filename);
-          fs.writeFileSync(filePath, buffer);
-
+          const written = writePasteImage(Buffer.concat(chunks));
+          if (!written.ok) {
+            if (written.status === 500) ctx.log('ERROR', `paste-image: ${written.error}`);
+            res.writeHead(written.status, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: written.error }));
+            return;
+          }
           res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ path: filePath }));
+          res.end(JSON.stringify({ path: written.path }));
         } catch (err) {
           if (!res.headersSent) {
-            const status = (err as Error).message.includes('too large') ? 413 : 500;
-            res.writeHead(status, { 'Content-Type': 'application/json' });
+            res.writeHead(500, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ error: (err as Error).message }));
           }
         }
