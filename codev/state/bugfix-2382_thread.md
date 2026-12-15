@@ -30,5 +30,15 @@
   accounts, a mark not on "Go Back". Up; reads "Continue" back in the same step as the Enter; stops at the
   hold's end or on a changed screen. A stop is `something-else` (the first Enter was taken), so the halt holds.
 - `check.ts`: a terminal found at the confirming screen outside an attempt is logged once as left to a person.
-- Regression: 31 unit cases in `bugfix-2382-account-confirm.test.ts`; against the pre-fix answer/check all 15
+- Regression: 38 unit cases in `bugfix-2382-account-confirm.test.ts`; against the pre-fix answer/check all 15
   answer/check cases fail. Plus one trial-Tower e2e case at 61 columns.
+
+## PR (2026-12-15)
+
+- PR #2384. Trial-Tower e2e: 6 of 6 (the new 61-column case included); porch build and full unit suite passed.
+- CMAP: codex APPROVE, claude APPROVE (both HIGH). Claude's nits fixed (this count, the type imported). Its
+  comments kept as designed, answered on the PR: the halt after someone's input at the confirming screen (the
+  first choice was already taken; the issue keeps the halt), the watch window restarting at the second Enter
+  (the box gets a full window after the key that should bring it; a realistic worst case is ~31 s), and a
+  confirming screen with its rule scrolled off (read as unknown, so left with the halt: the safe direction,
+  and the first screen needs its rule too).
