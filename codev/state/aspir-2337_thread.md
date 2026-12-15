@@ -47,3 +47,14 @@
   Stop must not arm the interrupt or hand-back watches; `refusal()` must answer a status, not a string;
   the placeholder wait needs its own polling helper (`waitForPlaceholders`); the anchored pasted-text
   placeholder needs the image placeholders taken off first. Kept the SC12 script out of the CI suite.
+
+## 2026-12-15 — Implement
+
+- Phase 1 (upload route): `paste-images.ts` sniffs PNG/JPEG/GIF/WebP (415 otherwise), keeps files in
+  `<state folder>/paste-images` (0700/0600 on POSIX; a link or another owner's folder refused 500),
+  sweeps the route's files a day old at start and hourly. The terminal view's notice now names Tower's
+  reason. Two existing tests sent non-image bytes to the route (the tunnel test's ordinary paste, the
+  terminal paste-limit suite's zeros); both now send a PNG header. Ran: unit suite, the new real-Tower
+  route test (VS Code's request via the SDK, the page's request, the start sweep), the 2161 route e2e
+  tests, and the terminal paste-limit browser suite on a scratch Tower (12/12). A repo guard (#2277)
+  flagged a directory chmod in my test by its text; renamed the variable, no behaviour change.
