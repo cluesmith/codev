@@ -5,10 +5,12 @@
  * writers.
  */
 
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { STOP_WATCH_MS } from '@cluesmith/codev-types';
+import { loadMachineConfig } from '../../../../../lib/config.js';
 import { SessionScreen } from '../../../../../terminal/session-screen.js';
 import { LINE_LOCK_WAIT_MS, OPERATOR_SUBMIT_WAIT_CEILING_MS, resetSubmissionChains, submitToSession } from '../../../session-submit.js';
 import { loadCapture, type Capture } from '../../live/__tests__/harness.js';
@@ -243,6 +245,32 @@ describe("C2's screens: Stop, Press Enter and Clear it write nothing on a screen
       expect(session.writes).toEqual([]);
     }
     screen.dispose();
+  });
+});
+
+describe('the account dialog, with tower.claudeAccountDialog set (Spec 2320, R12)', () => {
+  it('the view still writes neither a key nor a line into it: only Tower answers it', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'spec-2320-keys-'));
+    mkdirSync(join(home, '.codev'));
+    writeFileSync(join(home, '.codev', 'config.json'), JSON.stringify({
+      tower: { claudeAccountDialog: { choose: "Continue, and don't ask again", accounts: ['robin@example.com'] } },
+    }));
+    vi.stubEnv('HOME', home);
+    vi.stubEnv('USERPROFILE', home);
+    const screen = await fixtureScreen('dialogs', 'claude-account-dialog-98x46.txt', 98, 46);
+    try {
+      expect(loadMachineConfig().tower?.claudeAccountDialog).toBeDefined();
+      const session = fakeSession(screen);
+      for (const key of ['escape', 'enter', 'clear-composer'] as const) {
+        expect(await pressKey(session, key, LINE)).toEqual({ status: 'not-ready', refusal: 'no-box' });
+      }
+      expect(await deliverLine(session, 'hello')).toBe('not-ready');
+      expect(session.writes).toEqual([]);
+    } finally {
+      screen.dispose();
+      vi.unstubAllEnvs();
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });
 
