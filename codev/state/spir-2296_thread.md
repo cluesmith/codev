@@ -244,3 +244,19 @@
   fix what fails. Then the trial-Tower check that a Stuck item reaches the Machine Manager's inbox within 40 s, the cost
   measured again with Stuck reads, renumber the migration to v35 at the next take of main (the kept log takes v34), ask
   main for a whole-suite slot, and `porch done 2296`.
+
+## Phase 8: main taken again, migration v35 (15 Dec, after the restart)
+
+- **The kept log (#2303) merged first and took v34**, so this project's tables are now added by migration v35. Main's
+  v34 test says v35 follows it; this project's test walks a v34 database, with the log's tables and a row, to v35.
+- **Conflicts**: nineteen files: the migration runner and schema (both steps kept, the log's first); the respelling
+  and removal of a workspace's rows (both kinds); the parse cache, where the kept log is told of every cached answer:
+  a comparison's reuse of a file with a time-only stamp tells it too, with the same version and text it was told when
+  that text was parsed; the SDK's type import; the browser suites' ignore list; and the migration tests, each now
+  naming v34 and v35. Four tests that git merged silently still said the current version was 34; fixed.
+- **The comparison now feeds the kept log**: it reads through the same cache every 5 s, and the log's recorder writes
+  only when a file's version changes, so a comparison with nothing changed still writes nothing.
+- **Not yet verified**: the machine is over main's load line, so no build, typecheck or test has run on this merge.
+  Next, once the 5-minute load is under 30: rebuild types and SDK, typecheck both packages, run the migration tests
+  and the touched files one at a time, regenerate the skill hashes (after this commit) and commit them; then the
+  notifications browser suite, as the entry above says.
