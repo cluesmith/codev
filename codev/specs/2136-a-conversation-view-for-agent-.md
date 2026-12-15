@@ -457,6 +457,8 @@ record has it. The card shows either the reply's text **from its first word**, o
    does not, and one button, "Open terminal". The fallback is the floor a Claude Code update can reduce
    the view to, so it must be acceptable alone: it updates at least every second, and it is tested with
    extraction turned off (SC1.12). A word count is shown only for text the card holds.
+   *Amended 2026-12-14 on the owner's word (issue #2345): the live card carries no button, as the
+   fallback, with its closing line, or frozen (R6.9). The other places that offer "Open terminal" keep it, and SC1.12 no longer asks for it here.*
 7. **Privacy** (point e). The screen mirror is not covered by the record's allowlist, so the card is
    bounded separately: what may leave Tower through it is the text of reply rows found by R6.3 and kept
    by R6.4, and the fallback's three facts (thinking or writing, elapsed time, token count). Never the

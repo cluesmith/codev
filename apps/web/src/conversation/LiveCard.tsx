@@ -8,8 +8,9 @@
  *   the reply draws with box characters (a table, a boxed code block) keep their columns: monospace,
  *   scrolling sideways in their own box. `more`: the closing line, and the fallback's facts with it (R6.4).
  * - **Fallback** (`mode: 'fallback'`): "Claude Code is writing" (or "Thinking"), the time since the turn
- *   began ticking every second from the last event's `elapsedMs`, the token count when Tower sent one,
- *   and Open terminal (R6.6). It must stand alone: it is what a Claude Code update can reduce the view to.
+ *   began ticking every second from the last event's `elapsedMs`, and the token count when Tower sent
+ *   one (R6.6). It must stand alone: it is what a Claude Code update can reduce the view to. No card
+ *   carries Open terminal (issue #2345): the state line and the view's own switch are enough.
  * - **Frozen** (`live-end not-recorded`): kept as it stands, marked "From the terminal: Claude Code did
  *   not record this reply" (R6.9). Only a card holding text freezes: one showing only the fallback held
  *   no reply, and the feed drops it (`streams.ts`).
@@ -18,7 +19,6 @@
  */
 
 import type { ConversationLiveEvent } from '@cluesmith/codev-types';
-import { OpenTerminalButton } from './OpenTerminal.js';
 import type { LiveCardState } from './streams.js';
 import { elapsedShort } from './time.js';
 import { useNow } from './useNow.js';
@@ -82,7 +82,6 @@ function Facts({ card }: { card: LiveCardState }) {
   return (
     <div className="cv-live-facts">
       <span className="cv-live-status">{words.join(' · ')}</span>
-      <OpenTerminalButton />
     </div>
   );
 }
@@ -105,12 +104,11 @@ function LiveText({ text }: { text: string }) {
 }
 
 /**
- * `newest`: the newest card still open. Only it shows the facts (issue #2340): an older card's reply is
- * no longer being written, and the page shows one clock for one turn. An older card keeps Open terminal.
+ * `newest`: the newest card still open. Only it shows the facts and the closing line (issue #2340): an
+ * older card's reply is no longer being written, and the page shows one clock for one turn.
  */
 export function LiveCardView({ card, newest = true }: { card: LiveCardState; newest?: boolean }) {
   const { event, frozen } = card;
-  const facts = newest ? <Facts card={card} /> : <div className="cv-live-facts"><OpenTerminalButton /></div>;
   const text = event.mode === 'text' ? event.text ?? '' : '';
   const label = frozen ? 'Claude, from the terminal, not recorded' : 'Claude, writing, live from the terminal';
   return (
@@ -126,16 +124,15 @@ export function LiveCardView({ card, newest = true }: { card: LiveCardState; new
         <>
           <p className="cv-live-mark">{frozen ? NOT_RECORDED : `${LIVE_MARK} · ${wordCount(text)} words`}</p>
           <LiveText text={text} />
-          {event.more === true && !frozen && (
+          {event.more === true && !frozen && newest && (
             <>
               <p className="cv-note cv-live-more">{MORE_LINE}</p>
-              {facts}
+              <Facts card={card} />
             </>
           )}
         </>
       )}
-      {text === '' && !frozen && facts}
-      {frozen && <div className="cv-live-facts"><OpenTerminalButton /></div>}
+      {text === '' && !frozen && newest && <Facts card={card} />}
     </article>
   );
 }
