@@ -83,5 +83,10 @@ because the machine may restart at any time.
 - Mutations, each failing tests, then restored: zone dropped (1), parameters after the file (8), History
   telling the log (1), the route kind removed (3), the dispatch removed (1).
 
-Next step: commit and push Phase 2, then `porch done 2338` (check the load first). Then Phase 3
-(`history_group`).
+- Committed 007d69335 and pushed. `porch done 2338` passed its checks: build (63 s) and the full unit suite
+  (748 s), started at a load under 30. Porch advanced to Phase 3 (`history_group`) and asked for a context
+  refresh at that boundary.
+
+Next step: after the refresh, `porch next 2338`, then Phase 3 (`history_group`): the History group on the
+Attention page (`packages/workspace-views`), the host's two optional members, and the dashboard's host
+(`apps/web/src/lib/decisionsHost.ts`), per the plan's Phase 3.
