@@ -88,3 +88,6 @@ The error text in `notLive` carries no path: `GET /api/version` answers without 
   was a third version with no hash. On the architect's word, main (d6836b86f) merged once, the merge committed first,
   then the skill-hash generator run: the merged afx skill's hash, in its .claude and .codex lists. skill-refresh and
   the executable-write guard pass. Windows and dashboard dispatched on the new head.
+- On ededd869f the macOS CLI job died building on the heap limit (#2332); not re-run. Its fix (PR #2333) merged;
+  on the architect's word main (f3e30264e) merged once more. It merged without conflicts and touches no skill:
+  skill-refresh passes without new hashes.
