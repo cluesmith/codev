@@ -76,6 +76,14 @@ export interface StoredAgentActivity {
    */
   turnStartedAt: number | null;
   /**
+   * Issue #2340: hook time (epoch ms) at which the turn under way began, what the conversation view's
+   * state line counts from. As `turnStartedAt`, except that a `turn-started` reported while the turn is
+   * still under way (a line typed while Claude Code works, or a notification taken into the turn: Claude
+   * Code reports a prompt's submission for each) leaves it, as the live card's tracker keeps its turn.
+   * `turnStartedAt` follows that report: the interrupt watch reads it to tell a prompt sent after Esc.
+   */
+  turnBeganAt: number | null;
+  /**
    * Spec 2141 (R7.5): the interrupt's time (epoch ms) when Tower ended this session's turn on an
    * interrupt (`interrupted`). Until a `turn-started` with a later hook time, the same session's
    * `tool-activity`, `needs-input` and `turn-ended` reports change nothing: they are the interrupted
@@ -177,6 +185,21 @@ function turnStartFor(event: AgentLifecycleEvent, activity: AgentActivity, previ
 }
 
 /**
+ * When the turn a report leaves open began (issue #2340): as {@link turnStartFor}, except that a
+ * `turn-started` while the same session's reported turn is still under way (working, or asking, with no
+ * background-work hold: that turn has ended) is a line or a notification taken into it, not a new turn.
+ */
+function turnBeganFor(event: AgentLifecycleEvent, activity: AgentActivity, previous: StoredAgentActivity | undefined): number | null {
+  const start = turnStartFor(event, activity, previous);
+  if (start === null || previous === undefined || previous.sessionId !== event.sessionId) return start;
+  if (event.event !== 'turn-started') return previous.turnBeganAt;
+  const underWay = (previous.activity === 'working' || previous.activity === 'needs-input')
+    && !previous.backgroundWork
+    && previous.turnBeganAt !== null;
+  return underWay ? previous.turnBeganAt : start;
+}
+
+/**
  * True when `event` belongs to a turn Tower closed on an interrupt (`interrupted`): the same session's
  * `tool-activity`, `needs-input` or `turn-ended`, or a `turn-started` no later than the interrupt.
  * A later `turn-started` (a new prompt) and any `session-started` open it again.
@@ -254,6 +277,7 @@ export class AgentStateStore extends EventEmitter {
       backgroundWork: event.event === 'turn-ended' && event.backgroundWork === true,
       record: recordFor(event, previous),
       turnStartedAt: turnStartFor(event, activity, previous),
+      turnBeganAt: turnBeganFor(event, activity, previous),
       closedTurnAt: null,
     };
     if (activity === 'needs-input') {
@@ -302,6 +326,7 @@ export class AgentStateStore extends EventEmitter {
       backgroundWork: false,
       record: previous.record,
       turnStartedAt: null,
+      turnBeganAt: null,
       closedTurnAt: at,
     });
     const change: AgentStateChange = { workspacePath, agentId, timestampOnly: false };

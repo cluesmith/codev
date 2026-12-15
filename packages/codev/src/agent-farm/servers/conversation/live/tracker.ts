@@ -192,6 +192,12 @@ interface Turn {
   swappedEntryAt: number | null;
   /** Normalised texts of this turn's recorded replies that no text card took. */
   recorded: string[];
+  /**
+   * The keys of this turn's text cards a recorded reply replaced (issue #2340). Their bullets are kept
+   * (`done`), but a frame can draw the reply again on another row (a line queued while a tool runs), where
+   * no bullet marks it: rows holding all of a key are that reply, never a new card.
+   */
+  taken: string[];
 }
 
 const NO_STATUS: StatusFacts = { thinking: false };
@@ -404,7 +410,7 @@ class AgentTracker {
     if (this.turn !== null && this.turn.reported && !this.turn.ended) return;
     const reportedAt = this.deps.store.get(this.workspacePath, this.agentId)?.reportedAt ?? this.now();
     this.closeTurn(reportedAt);
-    this.turn = { startedAt: this.now(), reportedAt, ended: false, reported: true, swappedAt: null, swappedEntryAt: null, recorded: [] };
+    this.turn = { startedAt: this.now(), reportedAt, ended: false, reported: true, swappedAt: null, swappedEntryAt: null, recorded: [], taken: [] };
     this.pruneSeen(reportedAt);
     this.markTries = this.extracting() ? MARK_TRIES : 0;
     this.schedule();
@@ -450,19 +456,38 @@ class AgentTracker {
     if (this.disposed) return;
     const changed = this.sessionId !== null && sessionId !== this.sessionId;
     this.sessionId = sessionId;
-    if (changed) this.sessionStarted();
+    if (changed) this.newSession();
   }
 
-  /** A new session: nothing of the old one's cards carries over (the page resets on `session`). */
-  sessionStarted(): void {
+  /**
+   * Another session: nothing of the old one's cards carries over. Each still open is ended on every
+   * stream, and each end still owed is sent now (that stream will not send the old session's entry it
+   * waits for): the page drops the old session's cards once its stream says the session changed, but
+   * Tower never leaves a card it forgets to the page alone (issue #2340).
+   */
+  private newSession(): void {
     this.closeTurn(Number.POSITIVE_INFINITY);
-    for (const card of this.cards) if (card.giveUp !== null) clearTimeout(card.giveUp);
-    this.cards = [];
+    for (const [sink, pending] of this.pendingEnds) for (const item of pending) this.deliver(sink, item.event);
+    this.pendingEnds.clear();
+    for (const card of [...this.cards]) this.endCard(card, 'not-recorded', null);
     this.frozen = [];
     this.newest = null;
-    this.pendingEnds.clear();
     this.seen = new Map();
     this.lastReplyAt = null;
+    this.forgetIfIdle();
+  }
+
+  /**
+   * Claude Code started the cards' session again: after a compaction (`/compact`, or its own when the
+   * context fills), or on a resume. Its turn is over, as at a turn's end: each card waits for its
+   * recorded reply and then ends, on every stream that shows it, and the session's frozen cards stay. If
+   * the turn goes on after a compaction, it goes on as a turn whose start Tower did not see, with a card
+   * of its own (issue #2340: the cards were dropped here with nothing sent, and a page kept them,
+   * counting, beside the next one). A new session's start has already ended them (`reported`).
+   */
+  sessionStarted(): void {
+    if (this.disposed) return;
+    this.closeTurn(this.deps.store.get(this.workspacePath, this.agentId)?.reportedAt ?? this.now());
     this.forgetIfIdle();
   }
 
@@ -492,6 +517,7 @@ class AgentTracker {
       swappedAt: replied === null ? null : this.now(),
       swappedEntryAt: replied,
       recorded: [],
+      taken: [],
     };
     this.markTries = 0;
   }
@@ -597,6 +623,7 @@ class AgentTracker {
     if (card === undefined) return;
     this.endCard(card, 'recorded', uuid);
     if (turn !== null) {
+      if (card.held !== null) turn.taken.push(card.key);
       turn.swappedAt = this.now();
       turn.swappedEntryAt = at;
     }
@@ -826,8 +853,8 @@ class AgentTracker {
     }
     const held = new HeldReply(replyAt(rows, newest).rows, view.cols - REPLY_INDENT);
     const key = swapKey(held.value);
-    if (this.turn !== null && key !== '' && this.turn.recorded.some(text => text.startsWith(key))) {
-      // Recorded before any reading found it: never a card.
+    if (this.turn !== null && key !== '' && (this.turn.recorded.some(text => text.startsWith(key)) || this.turn.taken.some(taken => key.startsWith(taken)))) {
+      // Recorded before any reading found it, or drawn again where no bullet marks it: never a card.
       this.done.push(bullet);
       return;
     }
@@ -847,7 +874,7 @@ class AgentTracker {
       bullet.dispose();
       return;
     }
-    this.cards.push(this.newCard(turnNow, held, bullet, key, turnNow.reportedAt));
+    this.addCard(this.newCard(turnNow, held, bullet, key, turnNow.reportedAt));
   }
 
   /** The newest card, while it still changes. */
@@ -862,7 +889,17 @@ class AgentTracker {
     if (turn === null || turn.ended || this.current() !== undefined) return;
     if (turn.swappedAt !== null && this.now() - turn.swappedAt < (this.deps.fallbackGraceMs ?? FALLBACK_GRACE_MS)) return;
     // After a swap, only a reply recorded after the one that took the last card's place stands for it.
-    this.cards.push(this.newCard(turn, null, null, '', turn.swappedEntryAt ?? turn.reportedAt));
+    this.addCard(this.newCard(turn, null, null, '', turn.swappedEntryAt ?? turn.reportedAt));
+  }
+
+  /**
+   * Open `card`. A card an earlier turn left showing only the fallback ends now rather than when its 5 s
+   * run out: it holds no reply to lose, and a page shows one card being written at a time (issue #2340).
+   * One holding text still waits for its recorded reply.
+   */
+  private addCard(card: Card): void {
+    for (const old of this.cards.filter(open => open.held === null && open.endedAt !== null)) this.endCard(old, 'not-recorded', null);
+    this.cards.push(card);
   }
 
   private newCard(turn: Turn, held: HeldReply | null, bullet: IMarker | null, key: string, since: number): Card {
