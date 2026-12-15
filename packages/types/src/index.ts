@@ -35,6 +35,8 @@ export {
   menuCommand,
   LINE_IMAGES_MAX,
   IMAGE_ATTACH_WAIT_MS,
+  LINE_ANSWER_WAIT_MS,
+  lineAnswerWaitMs,
   IMAGE_PLACEHOLDER,
   leadingImagePlaceholders,
   lineIsCommand,

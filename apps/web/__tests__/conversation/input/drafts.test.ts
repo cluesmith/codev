@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  IMAGES_STAY,
   PUT_TEXT,
   STILL_THERE_TEXT,
   UNREADABLE_TEXT,
@@ -97,5 +98,11 @@ describe('putEffect: flipping to the terminal', () => {
 
   it('an older Tower moves no drafts: nothing said, the draft stays as before', () => {
     expect(putEffect({ status: 'not-sent', reason: 'unsupported' }, 'mine')).toEqual({ moved: false, notice: null });
+  });
+});
+
+describe('a draft with images attached (Spec 2337 R5.8)', () => {
+  it('stays in the view, and the notice says so; it is a notice about the draft\'s place', () => {
+    expect(IMAGES_STAY).toEqual({ text: 'Your draft and its images stay in the conversation view.', openTerminal: false, draft: true });
   });
 });

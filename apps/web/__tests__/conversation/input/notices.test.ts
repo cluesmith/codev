@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { handBackNotice, keyNotice, returnedNotice } from '../../../src/conversation/input/notices.js';
+import { handBackNotice, keyNotice, refusedNotice, returnedNotice } from '../../../src/conversation/input/notices.js';
 
 describe('keyNotice (detail 5)', () => {
   it('Stop: the three refusals detail 5 names, and the box holding text', () => {
@@ -51,5 +51,40 @@ describe('the hand-back (R7.3) and a line refused on a box holding text (R8.8)',
   it('composer-busy offers Clear it as well as Open terminal; other refusals do not', () => {
     expect(returnedNotice('composer-busy', 'box', 0)).toMatchObject({ openTerminal: true, clearIt: true });
     expect(returnedNotice('not-ready', 'box', 0).clearIt).toBeUndefined();
+  });
+});
+
+describe('lines with images (Spec 2337 R5.3–R5.5)', () => {
+  it('image-missing: as the spec words it, then where the line went', () => {
+    expect(returnedNotice('image-missing', 'box', 0, 'text-and-images')).toEqual({
+      text: 'Not sent: an image was no longer on Tower. Try again on it, then Send. Your line and its images are back in the box.',
+      openTerminal: false,
+      clearIt: undefined,
+    });
+  });
+
+  it('image-not-attached: Claude Code\'s box holds what was written, with Clear it and Open terminal', () => {
+    expect(returnedNotice('image-not-attached', 'box', 0, 'images')).toEqual({
+      text: 'Not sent: Claude Code did not take an image. Its input box holds what was written. Its images are back in the box.',
+      openTerminal: true,
+      clearIt: true,
+    });
+  });
+
+  it('cancelled: as the spec words it', () => {
+    expect(returnedNotice('cancelled', 'box', 0, 'text-and-images').text).toBe('Not sent: you stopped it. Your line and its images are back in the box.');
+  });
+
+  it('the text to the history (the box held text), the images to the box: both said', () => {
+    expect(returnedNotice('busy', 'history', 0, 'text-and-images').text).toBe(
+      'Not sent: the terminal was busy (a message being delivered, or its screen still changing). Its images are back in the box: press ↑ to get its text back.',
+    );
+    // A line without images reads as before.
+    expect(returnedNotice('busy', 'history', 0).text).toMatch(/ Press ↑ to get it back\.$/u);
+  });
+
+  it('Send refused for images: said, and nothing sent', () => {
+    expect(refusedNotice('no-images')?.text).toBe('Images cannot be sent on this connection: nothing was sent. Your line and its images are still here.');
+    expect(refusedNotice('too-many-images')?.text).toBe('At most 4 images go in one line: nothing was sent.');
   });
 });

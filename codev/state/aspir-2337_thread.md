@@ -77,3 +77,30 @@
   names it as a literal. Move it into `codev-types` when the page adds 5 s per image, and point that test at it.
 - Seen, not mine: `draft.test.ts` has a type error (`FakeSession` lacks `inputSeq` for
   `PacedWriteSession`); vitest does not type-check tests, so nothing runs it. Left alone.
+
+- Phase 3 (the box attaches, uploads and sends images): `attachments.ts` (the pure model: device-side
+  checks, the 4-image limit naming what was left out, upload states, Send's block and its words, images
+  coming back), `AttachmentStrip.tsx` (thumbnails with Remove / Try again; the attach button, always
+  drawn, enabled only on `images: true`), the box (paste with its text at the caret, drop, the picker;
+  each image uploaded at once with an `AbortController`; Send sends `{ text, attachments }`; a command with
+  images refused in place; a draft with images is not put into the terminal), and the line channel
+  (`send(text, images)`, the answer wait `lineAnswerWaitMs(n)` = 10 s + 5 s per image, the three new
+  statuses, `images` per connection with the last answer standing until a new one comes).
+- Changed beside it: Tower's `image-missing` answer now names which attachments are gone (`missing`,
+  positions), so the box marks exactly those "Not uploaded"; a page that gets none marks every one.
+  `LINE_ANSWER_WAIT_MS` moved into codev-types, and Tower's bound test reads `lineAnswerWaitMs` from there.
+- One refinement of R3.8, named here: a Tower new enough to move drafts that does not say `images: true`
+  is an agent that cannot take images, so the button says "This agent cannot take images" instead of
+  telling the person to update Tower. Desired State 8 asks for both cases.
+- Object URLs: the box makes one per image it holds; a sent line keeps its images' URLs (phase 4 draws
+  them); a line that comes back gets fresh URLs in the box and its own are revoked, unless its fate is not
+  known (the record may still show it). Every URL the box made is revoked when it unmounts.
+- The component file is `AttachmentStrip.tsx`, not the plan's `Attachments.tsx`: on macOS's
+  case-insensitive disk it clashed with `attachments.ts` as a module name.
+- Tests: the model, the channel, notices, drafts, and the box itself (`InputBox.images.test.tsx`, a real
+  channel on a fake connection, the upload mocked). Mutation checks: no abort on remove, no revoke on
+  come-back, no R5.8 guard each fail a named test.
+- Found, not mine: under Node 26 the web unit suite fails wherever a test reads `localStorage` (21 files,
+  243 tests), because Node's own Web Storage global stands in front of jsdom's and is undefined without a
+  storage file. With `NODE_OPTIONS=--no-experimental-webstorage` the whole web suite passes (115 files,
+  2185 tests). No file of this branch is involved; left as it is.

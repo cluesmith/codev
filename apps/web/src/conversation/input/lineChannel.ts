@@ -32,6 +32,11 @@
  * `key-result` (Claude Code's box came to hold text, R7.3) names it when it was handed back. A key whose
  * answer does not come, or whose connection is lost, is `unknown`: it may have been pressed.
  *
+ * **Images** (Spec 2337): a line may carry images, each uploaded by the box first; the `line` frame names
+ * their Tower paths in `attachments`, only to a Tower whose `input-ready` said `images: true` on this
+ * connection ({@link LineChannelSnapshot.images}). Its answer may take {@link IMAGE_ATTACH_WAIT_MS} longer
+ * per image. A line that comes back, or is handed back after a Stop, brings the page's copies of its images.
+ *
  * **Drafts** (Issue #2260: take on entering the view, put on flipping to the terminal) go as `draft`
  * frames on the same connection, each answered by one `draft-result` ({@link LineChannel.draft}), only to
  * a Tower whose `input-ready` said `drafts: true` ({@link LineChannel.movesDrafts}). One at a time; an
@@ -41,9 +46,12 @@
  */
 
 import {
+  LINE_ANSWER_WAIT_MS,
+  LINE_IMAGES_MAX,
   LINE_MAX_BYTES,
   STOP_WATCH_MS,
   cleanLine,
+  lineAnswerWaitMs,
   type DraftPayload,
   type DraftStatus,
   type KeyRefusal,
@@ -55,8 +63,12 @@ import type { LinkEvent, LinkFrame, TerminalLink } from '../../components/termin
 /** How long the hello may go unanswered on an open connection before the page calls it not connected. */
 export const HELLO_WAIT_MS = 5_000;
 
-/** How long a line may await its result before the page takes the connection as stale (detail 7: ~4 s). */
-export const LINE_ANSWER_WAIT_MS = 10_000;
+/**
+ * How long a line, a key or a draft may await its answer before the page takes the connection as stale
+ * (detail 7: ~4 s); a line with images, {@link lineAnswerWaitMs}. Kept in codev-types, beside Tower's bound
+ * on a line with images.
+ */
+export { LINE_ANSWER_WAIT_MS };
 
 /**
  * Whether the page may send a line now:
@@ -66,6 +78,32 @@ export const LINE_ANSWER_WAIT_MS = 10_000;
  * - `unsupported`: this connection's Tower is too old for lines (R8.9).
  */
 export type Readiness = 'checking' | 'ready' | 'not-connected' | 'unsupported';
+
+/**
+ * Whether images may go with a line, as the latest `input-ready` said (Spec 2337 R3.8):
+ * - `taken`: it said `images: true`;
+ * - `old-tower`: it said nothing of images or drafts, or the connection's Tower answered no `input-ready`
+ *   at all: a Tower too old for them;
+ * - `not-this-agent`: a Tower new enough (it moves drafts) that takes no images on this terminal: its
+ *   agent is not Claude Code.
+ *
+ * Null before any connection answered. A new connection that has not answered yet leaves the last answer
+ * standing, so the attach button does not flicker on a reconnect.
+ */
+export type ImagesTaken = 'taken' | 'old-tower' | 'not-this-agent';
+
+/**
+ * An image a line carries (Spec 2337): Tower's path for its upload, and the page's own copy, to draw it
+ * (R6.1: nothing is fetched) and to bring it back with the line.
+ */
+export interface LineImage {
+  /** What Tower's upload route answered, named in the `line` frame's `attachments`. */
+  path: string;
+  file: Blob;
+  name: string;
+  /** An object URL of `file`, made and revoked by the box. */
+  preview: string;
+}
 
 /**
  * Where a line is:
@@ -90,6 +128,13 @@ export interface PageLine {
   progress: LineProgress;
   /** When Tower answered `written` (epoch ms), for "has not taken this line yet" (R8.11). */
   writtenAt: number | null;
+  /** The line's images, in the order attached (Spec 2337); absent on a line without. */
+  images?: readonly LineImage[];
+  /**
+   * With `image-missing` (R5.4): the positions in `images` of those no longer on Tower; all of them when
+   * Tower did not say which.
+   */
+  missing?: readonly number[];
   /**
    * Issue #2274: Press Enter was refused `not-the-line` while this was the connection's last line:
    * Claude Code's input box does not hold it, so the page cannot say Claude Code has not taken it.
@@ -99,12 +144,18 @@ export interface PageLine {
 
 export interface LineChannelSnapshot {
   readiness: Readiness;
+  /** Whether images may go with a line (Spec 2337 R3.8); null before any answer. */
+  images: ImagesTaken | null;
   /** The lines sent, oldest first, until dismissed. */
   lines: readonly PageLine[];
 }
 
-/** Why `send` sent nothing: nothing left to send, too long (R8.6), or the page may not send now. */
-export type SendRefusal = 'empty' | 'too-long' | Exclude<Readiness, 'ready'>;
+/**
+ * Why `send` sent nothing: nothing left to send, too long (R8.6), the page may not send now, or images
+ * this connection's Tower does not take (`no-images`, R7) or more of them than one line carries
+ * (`too-many-images`, R3.5).
+ */
+export type SendRefusal = 'empty' | 'too-long' | 'no-images' | 'too-many-images' | Exclude<Readiness, 'ready'>;
 
 export type SendResult = { sent: true; key: number } | { sent: false; reason: SendRefusal };
 
@@ -126,7 +177,15 @@ export type KeyAnswer =
  * Tower found it was this connection's last line (handed back), else null.
  */
 export interface HandBack {
-  line: { key: number; text: string } | null;
+  line: WrittenLine | null;
+}
+
+/** A line this connection wrote, as Tower keeps it for Press Enter and a Stop's hand-back. */
+export interface WrittenLine {
+  key: number;
+  text: string;
+  /** Its images, which come back with it when it is handed back (Spec 2337 R5.6). */
+  images?: readonly LineImage[];
 }
 
 /** A draft to move: take the terminal's into the view, or put the view's into the terminal (Issue #2260). */
@@ -158,12 +217,13 @@ interface PendingKey {
   resolve?: (answer: KeyAnswer) => void;
   onHandBack?: (handBack: HandBack) => void;
   /** The connection's last line when the key went: what Tower compares with. */
-  last: { key: number; text: string } | null;
+  last: WrittenLine | null;
   timer: ReturnType<typeof setTimeout>;
 }
 
 const LINE_STATUSES: ReadonlySet<string> = new Set<LineStatus>([
   'written', 'busy', 'composer-busy', 'not-ready', 'not-writable', 'dropped', 'interrupted', 'rejected',
+  'image-missing', 'image-not-attached', 'cancelled',
 ]);
 
 /** The progresses a line no longer leaves. */
@@ -181,8 +241,10 @@ let nextKey = 1;
 
 export class LineChannel {
   private readiness: Readiness = 'checking';
+  /** What the latest answer said of images: kept across a reconnect until the new connection answers. */
+  private images: ImagesTaken | null = null;
   private lines: PageLine[] = [];
-  private current: LineChannelSnapshot = { readiness: 'checking', lines: [] };
+  private current: LineChannelSnapshot = { readiness: 'checking', images: null, lines: [] };
   private readonly listeners = new Set<() => void>();
   private readonly unlisten: () => void;
   /** The next `line` id on this connection: ids count from 1 on each (R13.7). */
@@ -199,7 +261,7 @@ export class LineChannel {
   private nextKeyId = 1;
   private readonly keys = new Map<number, PendingKey>();
   /** The last line this connection wrote (Tower's `lastLine`): Press Enter and a hand-back are about it. */
-  private lastWritten: { key: number; text: string } | null = null;
+  private lastWritten: WrittenLine | null = null;
   /** This connection's Tower takes drafts (its `input-ready` said so). */
   private drafts = false;
   /** The next `draft` id on this connection: ids count from 1 on each. */
@@ -223,21 +285,26 @@ export class LineChannel {
   readonly snapshot = (): LineChannelSnapshot => this.current;
 
   /**
-   * Send a line the person entered. It goes now, or waits behind the line in flight; or nothing is
-   * sent and the reason says why. On no connection, or a stale one, it asks for a fresh one (detail 2)
-   * and still sends nothing: the person presses again once connected.
+   * Send a line the person entered, with the images the box uploaded for it (Spec 2337: a line may be
+   * images alone). It goes now, or waits behind the line in flight; or nothing is sent and the reason
+   * says why. On no connection, or a stale one, it asks for a fresh one (detail 2) and still sends
+   * nothing: the person presses again once connected.
    */
-  send(text: string): SendResult {
-    const cleaned = cleanLine(text);
+  send(text: string, images: readonly LineImage[] = []): SendResult {
+    const cleaned = cleanLine(text) ?? (images.length > 0 ? { text: '', removed: 0 } : null);
     if (cleaned === null) return { sent: false, reason: 'empty' };
     if (encoder.encode(cleaned.text).length > LINE_MAX_BYTES) return { sent: false, reason: 'too-long' };
+    if (images.length > LINE_IMAGES_MAX) return { sent: false, reason: 'too-many-images' };
     if (this.readiness !== 'ready') {
       // The reason is the state at the press: the wake below moves it on to `checking` at once.
       const reason = this.readiness;
       if (reason === 'not-connected') this.wake();
       return { sent: false, reason };
     }
+    // Ready: `images` is this connection's own answer (R7).
+    if (images.length > 0 && this.images !== 'taken') return { sent: false, reason: 'no-images' };
     const line: PageLine = { key: nextKey++, text: cleaned.text, removed: cleaned.removed, progress: 'waiting', writtenAt: null };
+    if (images.length > 0) line.images = [...images];
     this.lines.push(line);
     if (this.inFlight === null) this.transmit(line);
     this.publish();
@@ -412,6 +479,7 @@ export class LineChannel {
         this.stale = false;
         this.readiness = 'ready';
         this.drafts = frame.payload.drafts === true;
+        this.images = frame.payload.images === true ? 'taken' : this.drafts ? 'not-this-agent' : 'old-tower';
         return;
       case 'pong':
         // A pong with no `input-ready` before it: this Tower does not take lines (R8.9).
@@ -420,6 +488,7 @@ export class LineChannel {
         this.clearHelloTimer();
         this.stale = false;
         this.readiness = 'unsupported';
+        this.images = 'old-tower';
         return;
       case 'line-result':
         this.lineResult(frame.payload);
@@ -436,13 +505,16 @@ export class LineChannel {
   }
 
   private lineResult(payload: Record<string, unknown>): void {
-    const { id, status } = payload;
+    const { id, status, missing } = payload;
     if (this.inFlight === null || id !== this.inFlight.id || typeof status !== 'string' || !LINE_STATUSES.has(status)) return;
     const { line } = this.inFlight;
     this.inFlight = null;
     this.clearAnswerTimer();
     line.progress = status as LineStatus;
-    if (status === 'written' || status === 'interrupted') this.lastWritten = { key: line.key, text: line.text };
+    if (status === 'image-missing') line.missing = missingImages(line, missing);
+    if (status === 'written' || status === 'interrupted') {
+      this.lastWritten = { key: line.key, text: line.text, ...(line.images === undefined ? {} : { images: line.images }) };
+    }
     if (status === 'written') line.writtenAt = Date.now();
     else {
       this.returnWaiting();
@@ -501,7 +573,9 @@ export class LineChannel {
   /** Send a line on the open connection; it is in flight until its result. */
   private transmit(line: PageLine): void {
     const id = this.nextId++;
-    if (!this.link.send({ type: 'line', payload: { id, text: line.text } })) {
+    // A line without images is as it was before them, byte for byte.
+    const attachments = line.images === undefined ? {} : { attachments: line.images.map(image => image.path) };
+    if (!this.link.send({ type: 'line', payload: { id, text: line.text, ...attachments } })) {
       // Not open after all: nothing was sent, this one included.
       line.progress = 'not-sent';
       this.returnWaiting();
@@ -517,7 +591,7 @@ export class LineChannel {
       this.stale = true;
       this.readiness = 'not-connected';
       this.publish();
-    }, LINE_ANSWER_WAIT_MS);
+    }, lineAnswerWaitMs(line.images?.length ?? 0));
   }
 
   /** The lines still waiting are not sent. */
@@ -539,14 +613,27 @@ export class LineChannel {
   private publish(): void {
     const lines = this.lines.map(line => ({ ...line }));
     const same = this.current.readiness === this.readiness
+      && this.current.images === this.images
       && this.current.lines.length === lines.length
       && this.current.lines.every((line, index) => sameLine(line, lines[index]!));
     if (same) return;
-    this.current = { readiness: this.readiness, lines };
+    this.current = { readiness: this.readiness, images: this.images, lines };
     for (const listener of [...this.listeners]) listener();
   }
 }
 
 function sameLine(a: PageLine, b: PageLine): boolean {
-  return a.key === b.key && a.progress === b.progress && a.writtenAt === b.writtenAt && a.notInBox === b.notInBox;
+  return a.key === b.key && a.progress === b.progress && a.writtenAt === b.writtenAt && a.notInBox === b.notInBox && a.missing === b.missing;
+}
+
+/**
+ * The images of a line answered `image-missing` that are gone (R5.4): the positions Tower named, those
+ * that are the line's; every image when it named none that are (an answer without `missing`).
+ */
+function missingImages(line: PageLine, missing: unknown): number[] {
+  const count = line.images?.length ?? 0;
+  const named = Array.isArray(missing)
+    ? [...new Set(missing.filter((index): index is number => Number.isInteger(index) && index >= 0 && index < count))].sort((a, b) => a - b)
+    : [];
+  return named.length > 0 ? named : Array.from({ length: count }, (_, index) => index);
 }

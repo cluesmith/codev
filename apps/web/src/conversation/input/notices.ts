@@ -4,9 +4,11 @@
  * R7.3; plan phase 6). Pure.
  *
  * A line Tower did not write comes back to the person: into the box when it is empty, else as the newest
- * history entry. It is never sent again by itself.
+ * history entry. Its images come back into the box either way (Spec 2337 R5.3). It is never sent again by
+ * itself.
  */
 
+import { LINE_IMAGES_MAX } from '@cluesmith/codev-types';
 import type { HandBack, KeyAnswer, LineProgress, PageKey, SendRefusal } from './lineChannel.js';
 
 export interface BoxNotice {
@@ -27,6 +29,9 @@ export interface BoxNotice {
 /** Where a line that came back was put. */
 export type ReturnedTo = 'box' | 'history';
 
+/** What came back with a line (Spec 2337 R5.3): its text alone, its text and images, or images alone. */
+export type ReturnedWhat = 'text' | 'text-and-images' | 'images';
+
 const CAUSE: Partial<Record<LineProgress, { text: string; openTerminal: boolean; clearIt?: boolean }>> = {
   busy: { text: 'Not sent: the terminal was busy (a message being delivered, or its screen still changing).', openTerminal: false },
   'composer-busy': { text: "Not sent: Claude Code's input box holds text.", openTerminal: true, clearIt: true },
@@ -37,6 +42,10 @@ const CAUSE: Partial<Record<LineProgress, { text: string; openTerminal: boolean;
   rejected: { text: 'Not sent: Tower did not take this line.', openTerminal: false },
   unknown: { text: 'The connection dropped: this may not have been sent.', openTerminal: false },
   'not-sent': { text: 'Not sent: the connection dropped, or the line before it was not sent.', openTerminal: false },
+  // Spec 2337 R5.4, R5.5.
+  'image-missing': { text: 'Not sent: an image was no longer on Tower. Try again on it, then Send.', openTerminal: false },
+  'image-not-attached': { text: 'Not sent: Claude Code did not take an image. Its input box holds what was written.', openTerminal: true, clearIt: true },
+  cancelled: { text: 'Not sent: you stopped it.', openTerminal: false },
 };
 
 /** Whether a line's progress means it came back to the person (everything but in flight and written). */
@@ -44,13 +53,20 @@ export function cameBack(progress: LineProgress): boolean {
   return progress !== 'waiting' && progress !== 'sending' && progress !== 'written';
 }
 
+/** Where what came back with a line went: its text into the box or the history, its images into the box. */
+function returnedWhere(to: ReturnedTo, what: ReturnedWhat): string {
+  if (what === 'text') return to === 'box' ? 'Your text is back in the box.' : 'Press ↑ to get it back.';
+  if (what === 'images') return 'Its images are back in the box.';
+  return to === 'box' ? 'Your line and its images are back in the box.' : 'Its images are back in the box: press ↑ to get its text back.';
+}
+
 /**
- * The notice for lines that came back together: the first one's cause, where its text went, and how
- * many more came back behind it.
+ * The notice for lines that came back together: the first one's cause, where it went, and how many more
+ * came back behind it.
  */
-export function returnedNotice(progress: LineProgress, to: ReturnedTo, more: number): BoxNotice {
+export function returnedNotice(progress: LineProgress, to: ReturnedTo, more: number, what: ReturnedWhat = 'text'): BoxNotice {
   const cause = CAUSE[progress] ?? { text: 'Not sent.', openTerminal: false };
-  const where = to === 'box' ? 'Your text is back in the box.' : 'Press ↑ to get it back.';
+  const where = returnedWhere(to, what);
   const behind = more === 0 ? '' : ` ${more === 1 ? 'The line' : `${more} lines`} waiting behind it ${more === 1 ? 'was' : 'were'} not sent either: press ↑ to get ${more === 1 ? 'it' : 'them'} back.`;
   return { text: `${cause.text} ${where}${behind}`, openTerminal: cause.openTerminal, clearIt: cause.clearIt };
 }
@@ -62,6 +78,10 @@ export function refusedNotice(reason: SendRefusal): BoxNotice | null {
       return null;
     case 'too-long':
       return { text: 'Too long to send from here (over 64 KiB). Nothing was sent.', openTerminal: false };
+    case 'no-images':
+      return { text: 'Images cannot be sent on this connection: nothing was sent. Your line and its images are still here.', openTerminal: false };
+    case 'too-many-images':
+      return { text: `At most ${LINE_IMAGES_MAX} images go in one line: nothing was sent.`, openTerminal: false };
     case 'not-connected':
       return { text: 'Not connected, so nothing was sent. Your text is still here: press Enter again once reconnected.', openTerminal: false };
     case 'checking':

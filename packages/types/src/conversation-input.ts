@@ -74,6 +74,18 @@ export const LINE_IMAGES_MAX = 4;
 export const IMAGE_ATTACH_WAIT_MS = 5_000;
 
 /**
+ * How long the page lets a line await its `line-result` before it takes the connection as stale (Spec
+ * 2141 detail 7: Tower answers a line within about 4 s). A line with images may be held longer by
+ * {@link IMAGE_ATTACH_WAIT_MS} per image (Spec 2337 R4.4): {@link lineAnswerWaitMs}.
+ */
+export const LINE_ANSWER_WAIT_MS = 10_000;
+
+/** The page's wait for the answer to a line carrying `images` images (Spec 2337 R4.4). */
+export function lineAnswerWaitMs(images: number): number {
+  return LINE_ANSWER_WAIT_MS + IMAGE_ATTACH_WAIT_MS * images;
+}
+
+/**
  * Claude Code's placeholder for an attached image (`[Image #3]`), in its box, its queue and its record.
  * Global, for counting with `match`; white space may stand inside it, as where Claude Code's box wraps
  * it onto two rows (`[Image` over `#3]`), or none, in a text with its white space taken out.
@@ -162,6 +174,11 @@ export type LineStatus =
 export interface LineResultPayload {
   id: number;
   status: LineStatus;
+  /**
+   * With `image-missing` (Spec 2337 R5.4): the positions in the line's `attachments`, from 0, of the
+   * images no longer on Tower. A page that finds none marks every image of the line.
+   */
+  missing?: number[];
 }
 
 /** The keys a page may press: Stop, Press Enter, the mode key (step 3) and Clear it. */

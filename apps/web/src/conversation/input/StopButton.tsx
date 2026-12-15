@@ -9,13 +9,32 @@
  * needing width, so nothing in the row moves or resizes.
  */
 
-export function SendButton({ disabled, onSend }: { disabled: boolean; onSend(): void }) {
+import { useId } from 'react';
+
+/**
+ * Send. `why`: what keeps it from going while it is disabled (Spec 2337 R3.6: an image uploading or not
+ * uploaded, too many images), as its accessible description.
+ */
+export function SendButton({ disabled, why = null, onSend }: { disabled: boolean; why?: string | null; onSend(): void }) {
+  const describedBy = useId();
+  const said = disabled && why !== null;
   return (
-    <button type="button" className="cv-control cv-input-send" aria-label="Send" title="Send" disabled={disabled} onClick={onSend}>
-      <svg className="cv-input-icon" viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" focusable="false">
-        <path d="M8 13.5V2.5M3 7.5 8 2.5l5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    </button>
+    <>
+      <button
+        type="button"
+        className="cv-control cv-input-send"
+        aria-label="Send"
+        title={said ? why : 'Send'}
+        aria-describedby={said ? describedBy : undefined}
+        disabled={disabled}
+        onClick={onSend}
+      >
+        <svg className="cv-input-icon" viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" focusable="false">
+          <path d="M8 13.5V2.5M3 7.5 8 2.5l5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {said && <span id={describedBy} className="cv-sr-only">{why}</span>}
+    </>
   );
 }
 

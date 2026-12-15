@@ -14,7 +14,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { IMAGE_ATTACH_WAIT_MS, LINE_IMAGES_MAX, LINE_MAX_BYTES, LINE_TYPED_MAX_BYTES, cleanLine } from '@cluesmith/codev-types';
+import { IMAGE_ATTACH_WAIT_MS, LINE_IMAGES_MAX, LINE_MAX_BYTES, LINE_TYPED_MAX_BYTES, cleanLine, lineAnswerWaitMs } from '@cluesmith/codev-types';
 import { SessionScreen } from '../../../../../terminal/session-screen.js';
 import { PASTE_BEGIN, PASTE_CHUNK_BYTES, PASTE_END, submitMessagePaced } from '../../../message-write.js';
 import {
@@ -503,9 +503,6 @@ describe('deliverLine against the lock\'s other writers (SC2.3, SC2.26)', () => 
 /** An upload's path as Tower's route names it (the channel has checked it is Tower's own before this). */
 const IMAGE = (n: number): string => `/state/paste-images/paste-${String(n).padStart(8, '0')}-0000-4000-8000-000000000000.png`;
 
-/** The page's wait for a line's answer before it counts the connection stale (`LINE_ANSWER_WAIT_MS` in the page's line channel). */
-const PAGE_LINE_ANSWER_WAIT_MS = 10_000;
-
 describe('deliverLine with images (Spec 2337 R4; SC6)', () => {
   const boxes: ImageBox[] = [];
   afterEach(() => {
@@ -724,7 +721,8 @@ describe('deliverLine with images (Spec 2337 R4; SC6)', () => {
     const held = BOX_LOOK_MS + LINE_IMAGES_MAX * IMAGE_ATTACH_WAIT_MS + LINE_WRITE_MS_MAX;
     expect(answeredAt - start).toBeLessThan(LINE_LOCK_WAIT_MS + held);
     expect(answeredAt - (start + 1_990)).toBeLessThan(held);
-    expect(LINE_LOCK_WAIT_MS + held).toBeLessThan(PAGE_LINE_ANSWER_WAIT_MS + LINE_IMAGES_MAX * IMAGE_ATTACH_WAIT_MS);
+    // The page's wait for this line's answer before it counts the connection stale.
+    expect(LINE_LOCK_WAIT_MS + held).toBeLessThan(lineAnswerWaitMs(LINE_IMAGES_MAX));
   });
 });
 

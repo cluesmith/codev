@@ -9,7 +9,8 @@
  *   read whole is said, never guessed: the box stays as it is.
  * - **Put**, on flipping to this agent's terminal: the box's draft is typed into Claude Code's empty box,
  *   and this box shows it gone there. Anything else leaves the draft here and says why; so does a draft
- *   that would go as a paste (`lineIsPasted`), which Claude Code shows only as a placeholder.
+ *   that would go as a paste (`lineIsPasted`), which Claude Code shows only as a placeholder, and a draft
+ *   with images attached (Spec 2337 R5.8), which stays here whole.
  *
  * A take that finds nothing to do says nothing: it runs at every entry.
  */
@@ -47,6 +48,13 @@ export function differsNotice(theirs: string): BoxNotice {
 /** A draft that would go as a paste stays here: Claude Code would show only its placeholder. */
 export const PASTED_STAYS: BoxNotice = {
   text: "Your draft stayed here: Claude Code's input box would show it only as a placeholder.",
+  openTerminal: false,
+  draft: true,
+};
+
+/** Spec 2337 R5.8: with images attached, the draft is not put into Claude Code's box. */
+export const IMAGES_STAY: BoxNotice = {
+  text: 'Your draft and its images stay in the conversation view.',
   openTerminal: false,
   draft: true,
 };

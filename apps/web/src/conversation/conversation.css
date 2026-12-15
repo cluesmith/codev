@@ -499,6 +499,7 @@
  * so the box takes the rest of the row on a phone. Stopping is Stop's busy state, a hollow pulsing
  * square, never words needing width (C3).
  */
+.cv-input-attach,
 .cv-input-send,
 .cv-input-stop {
   flex: none;
@@ -548,6 +549,74 @@
   .cv-input-stop[data-stopping='true'] .cv-input-icon rect {
     animation: none;
   }
+}
+
+/*
+ * The box's images (Spec 2337 R3.6, R6.2): above the text, in the order attached, each at most 64 px on
+ * its long side, with Remove beside it and its state under it. They wrap onto a second row on a phone.
+ */
+.cv-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cv-attachment {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 100%;
+}
+
+.cv-attachment-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.cv-attachment-thumb {
+  display: block;
+  max-width: 64px;
+  max-height: 64px;
+  border: 1px solid var(--border-color);
+  background: var(--conversation-agent-bg);
+  object-fit: contain;
+}
+
+.cv-attachment[data-state='uploading'] .cv-attachment-thumb {
+  opacity: 0.6;
+}
+
+.cv-attachment[data-state='failed'] .cv-attachment-thumb {
+  border-color: var(--status-error);
+}
+
+.cv-attachment-remove {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+
+.cv-attachment-state {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.cv-attachment-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  max-width: 16em;
+  color: var(--text-primary);
 }
 
 /* R8.11: under a line Claude Code has not taken. */
@@ -932,8 +1001,10 @@
     min-height: 44px;
   }
 
+  .cv-input-attach,
   .cv-input-send,
-  .cv-input-stop {
+  .cv-input-stop,
+  .cv-attachment-remove {
     width: 44px;
     height: 44px;
   }

@@ -391,9 +391,10 @@ describe("LineChannel: a line's images (Spec 2337 R2; SC5)", () => {
     fs.rmSync(dir, { recursive: true });
     channel.take(line({ id: 2, text: 'x', attachments: [kept] }));
     await channel.settled();
+    // Each answer names which of its images are gone, by position (R5.4).
     expect(results()).toEqual([
-      { id: 1, status: 'image-missing' },
-      { id: 2, status: 'image-missing' },
+      { id: 1, status: 'image-missing', missing: [1] },
+      { id: 2, status: 'image-missing', missing: [0] },
     ]);
     expect(deliver).not.toHaveBeenCalled();
     expect(logs.map(l => l.message)).toContain('line 1 on term-1 image-missing (1 bytes images=2): an image is no longer on Tower');

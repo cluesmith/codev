@@ -13,9 +13,9 @@
  * not identify as Claude Code (detail 6), or a second line while one is pending on this connection
  * (R8.7). Its attachments (Spec 2337 R2.2) must be a list of at most `LINE_IMAGES_MAX` strings, each
  * one of Tower's own uploads (`ownPasteImage`), and not on a command (`lineIsCommand`): else
- * `rejected`; an upload of Tower's that is gone is `image-missing`; nothing is written for either. A
- * line of images alone is taken with the text `''`. Otherwise `deliverLine` writes it and its status is
- * the answer. A delivery that throws is answered too: `rejected` before its first byte, `dropped` after.
+ * `rejected`; an upload of Tower's that is gone is `image-missing`, naming which (`missing`, R5.4);
+ * nothing is written for either. A line of images alone is taken with the text `''`. Otherwise
+ * `deliverLine` writes it and its status is the answer. A delivery that throws is answered too: `rejected` before its first byte, `dropped` after.
  *
  * A `key` (Stop, Press Enter, Clear it: plan phase 6) is answered by one `key-result` when it is done,
  * whatever lines are pending: `pressKey` decides and writes it, under the lock behind any line. It is
@@ -58,6 +58,7 @@ import {
   type InputKey,
   type InputReadyPayload,
   type KeyResultPayload,
+  type LineResultPayload,
   type LineStatus,
 } from '@cluesmith/codev-types';
 import { ownPasteImage } from '../../paste-images.js';
@@ -195,7 +196,12 @@ interface Refusal {
   status: 'rejected' | 'image-missing';
   /** For the log: never the line's text or a path. */
   reason: string;
+  /** With `image-missing`: the positions in the line's attachments of the images that are gone (R5.4). */
+  missing?: number[];
 }
+
+/** A line's answer: its status, and for `image-missing` which images are gone. */
+type LineAnswer = Pick<LineResultPayload, 'status' | 'missing'>;
 
 const rejected = (reason: string): Refusal => ({ status: 'rejected', reason });
 
@@ -252,9 +258,11 @@ export class LineChannel {
     const bytes = textBytes(payload);
     const images = imagesNote(payload);
     let outcome: Promise<LineStatus>;
+    let answer: LineAnswer | null = null;
     const refusal = id === null ? rejected('its id is not a whole number of at least 1') : this.refusal(payload);
     if (refusal !== null) {
       this.deps.log('WARN', `line ${id ?? '?'} on ${this.deps.session.id} ${refusal.status} (${bytes ?? '?'} bytes${images}): ${refusal.reason}`);
+      answer = refusal.missing === undefined ? { status: refusal.status } : { status: refusal.status, missing: refusal.missing };
       outcome = Promise.resolve(refusal.status);
     } else {
       const { text, attachments } = payload as { text: string; attachments?: string[] };
@@ -271,7 +279,7 @@ export class LineChannel {
     }
     const answerId = id ?? 0;
     this.answered = this.answered.then(() => outcome).then(
-      status => this.send({ type: 'line-result', payload: { id: answerId, status } }),
+      status => this.send({ type: 'line-result', payload: { id: answerId, ...(answer ?? { status }) } }),
       // `outcome` never rejects; kept so the queue can never stop answering.
       () => this.send({ type: 'line-result', payload: { id: answerId, status: 'rejected' } }),
     );
@@ -302,7 +310,10 @@ export class LineChannel {
       return rejected(`its attachments could not be checked (${(err as NodeJS.ErrnoException).code ?? 'a fault'})`);
     }
     if (owned.includes('not-own')) return rejected("an attachment is not one of Tower's own uploads");
-    if (owned.includes('missing')) return { status: 'image-missing', reason: 'an image is no longer on Tower' };
+    if (owned.includes('missing')) {
+      const missing = owned.flatMap((state, index) => (state === 'missing' ? [index] : []));
+      return { status: 'image-missing', reason: 'an image is no longer on Tower', missing };
+    }
     return null;
   }
 
