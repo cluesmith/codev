@@ -64,3 +64,19 @@ to the PR phase.
 Next step: push, open the PR (body in my scratchpad draft), run CMAP (codex, claude) in the
 background, then notify the architect with both verdicts, dispatch the Windows workflow on the
 gate head, and `porch done bugfix-2313` for the `pr` gate. Stop there.
+
+PR #2363 opened. CMAP (first attempts of both lanes failed on a TLS handshake timeout to GitHub
+before reviewing; re-run):
+- claude: APPROVE. Nits: the `!` on `tunnelClient` after `keepsClientFor`, the keep line has no
+  masked key, and the between-attempts test rests on the first retry outlasting the 500 ms
+  debounce. Took the third (the test now asserts that precondition); left the first two (the `!`
+  follows a synchronous check; the key on that line is the one logged when the client was made).
+- codex: REQUEST_CHANGES: replace an `auth_failed` client on unchanged credentials, as the issue's
+  fourth comment suggested. Rebutted: the brief says do nothing when the same; `auth_failed` still
+  half-opens every 15 min (not terminal); Try now / `afx tower connect --retry` reset the breaker
+  on the same client and `--reauth` writes a new key, and no doc offers rewriting the file as a
+  retry; replacing would cost a refused sign-in and a repeated ERROR per late report and leave
+  try-now-route's breaker test exposed to the same flake. Written in the PR body for the gate.
+
+Next step: push, update the PR body (CMAP section), dispatch the Windows workflow on the gate
+head, notify the architect with verdicts and the gate summary, `porch done bugfix-2313`, stop.

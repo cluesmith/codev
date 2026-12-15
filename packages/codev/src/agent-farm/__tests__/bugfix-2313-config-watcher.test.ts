@@ -36,7 +36,7 @@ afterAll(() => {
 
 import { initTunnel, shutdownTunnel, handleTunnelEndpoint, type TunnelDeps } from '../servers/tower-tunnel.js';
 import { readCloudConfig, writeCloudConfig, deleteCloudConfig, type CloudConfig } from '../lib/cloud-config.js';
-import { DISPLACED_CLOSE_CODE, DISPLACED_CLOSE_REASON } from '../lib/tunnel-client.js';
+import { DISPLACED_CLOSE_CODE, DISPLACED_CLOSE_REASON, calculateBackoff } from '../lib/tunnel-client.js';
 import { MockTunnelServer } from './helpers/mock-tunnel-server.js';
 import { NO_READS } from './helpers/peer-read-fixtures.js';
 import { closeGlobalDb } from '../db/index.js';
@@ -151,12 +151,14 @@ describe('issue #2313: a report of the cloud config replaces the tunnel client o
     });
 
     it('between attempts: the client that connected is the one the refused key reaches, so the Tower is deregistered', async () => {
+      // What the order below rests on: the first retry waits longer than the watcher's 500 ms debounce.
+      expect(calculateBackoff(1, () => 0)).toBeGreaterThan(500);
       await start();
       await connected();
 
       // Deleted in the cloud: the session drops and the key is refused from now on. The report of
       // the config's first write comes just after the drop, as in the issue's trace; its debounce
-      // ends before the client's own retry, which waits at least a second.
+      // ends before the client's own retry.
       onLog = (message) => { if (message.startsWith('Tunnel: connected → disconnected')) configChanged(); };
       cloud.configure({ acceptKey: 'ctk_none' });
       cloud.disconnectAll();
