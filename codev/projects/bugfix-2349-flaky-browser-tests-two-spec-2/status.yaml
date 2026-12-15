@@ -1,7 +1,7 @@
 id: bugfix-2349
 title: flaky-browser-tests-two-spec-2
 protocol: bugfix
-phase: fix
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-15T07:14:51.936Z'
-updated_at: '2026-12-15T07:21:07.368Z'
+updated_at: '2026-12-15T07:44:25.213Z'
