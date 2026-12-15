@@ -41,3 +41,36 @@ it and the card never comes back. Reproduced on a scratch Tower on every try, by
   the other suites run beside them. A unit test fails if a suite that lists one is left out.
 
 Local: the requests file alone, three runs, retries off: 13 of 13 each time.
+
+## PR #2352 and review
+
+- Opened PR #2352. CMAP round 1: claude APPROVE (findings: a config guard tied to the config's spelling,
+  a guard that could miss a helper's listed workspace, a stale comment in `useTabs.architects.test.ts`,
+  one unguarded `contentTab.id`); codex REQUEST_CHANGES, its one issue the dashboard-e2e runs still
+  pending. All of claude's fixed in `[Bugfix #2349] CMAP: …`; the guard was checked to fail on the track
+  suite moved out, on a second worker and on the old config, and to pass with the project written across
+  lines.
+- dashboard-e2e on the fix (a6ddcaff1), four runs (49489192676, 49489201534, 49489210385, 49489220021):
+  every test of every step passed on its first try, none flaky. The step holding both tests: 77 of 77
+  each time. It is about 1.5 min longer (6.5 to 6.7 min against 5.0 to 5.2).
+- Main merged in (59fb6938e): Spec 2294's Open on a stuck terminal changed the same lines of `App.tsx`;
+  both kept. The web unit suite passes on the merge (2165), run with `NODE_OPTIONS=--no-experimental-webstorage`:
+  this machine's Node 26 otherwise leaves jsdom's localStorage undefined (CI runs Node 22). The requests
+  file alone passed 13 of 13 on the merge. That run was started with the 1-minute load at 50, over the
+  architect's limit of 30: my slip; nothing heavy has run locally since.
+- `repro/` beside the screenshots holds the two probes: `main-started-on-attention.mjs <worktree> <label>`
+  (a scratch Tower on 14191, main closed and started again with the dashboard on Attention, screenshots
+  after) and `another-listed-workspace.mjs <port> <agent-farm-dir>` (opens one more listed workspace while
+  the count test runs; with it the test fails at the Overview line, alone it passes).
+
+## State at the restart notice (2026-12-15, 08:35 UTC)
+
+- Running, on GitHub only: dashboard-e2e on the merge (59fb6938e), runs 49498272664 and 49498285546.
+  A second codex review of the PR was started locally; if no verdict file
+  `codev/projects/bugfix-2349-*/bugfix-2349-pr-iter2-codex.txt` exists after the restart, run it again:
+  `consult -m codex --protocol bugfix --type pr`.
+- Nothing runs from this worktree or a scratch folder; no scratch Tower is up.
+- Next step: read both runs' logs for first-try failures and flaky tests per step (the "Decisions tab…"
+  step must be 77 passed, 1 skipped, nothing flaky), add them to the PR body's Test Plan and this thread,
+  then `afx send architect` the gate report (Problem / Root cause / Fix / Testing, with CMAP verdicts and
+  first-try passes in a row) and `porch done bugfix-2349`, which requests the `pr` gate. Then stop.
