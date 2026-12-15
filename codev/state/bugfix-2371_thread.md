@@ -36,3 +36,14 @@ conversation view's setting is off stays on the terminal when the setting is tur
   phone and desktop. With main's `AgentPane.tsx` built in its place, the #2371 case fails on both
   (`.cv-view` never appears after the setting is turned on): the reported bug, seen in a real browser.
   Fix restored byte-identical and rebuilt.
+
+## PR (2026-12-15)
+
+- Whole package suite on the architect's go: porch checks green (build, tests). PR #2377 opened.
+- CMAP: codex APPROVE (HIGH, no issues); claude APPROVE (HIGH), two minors:
+  1. `mode` now stays `conversation` while the setting is off on such a page, so the control's
+     problem mark can show without the person asking, if the setting is unreadable or a write
+     failed. Kept: the control's contract is to mark what keeps a tab from the conversation it was
+     asked for, and the address asked. Said in the PR body; no code change.
+  2. "off at load, on, off, on" without a flip was unpinned: added that case to
+     `App.fullscreen.test.tsx` (19/19 pass).
