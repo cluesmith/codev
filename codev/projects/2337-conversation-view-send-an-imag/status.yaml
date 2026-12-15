@@ -20,22 +20,22 @@ plan_phases:
     status: complete
   - id: browser_suites
     title: 'Browser suites: stand-in, drivers and scenarios, phone width first'
-    status: in_progress
+    status: complete
   - id: contract_and_session
     title: Contract-check image item and the real-session harness
-    status: pending
-current_plan_phase: browser_suites
+    status: in_progress
+current_plan_phase: contract_and_session
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-15T01:41:33.324Z'
-updated_at: '2026-12-15T06:32:28.479Z'
+updated_at: '2026-12-15T06:32:36.574Z'
 context_refreshes:
   - boundary: plan-phase:tower_line_images
     offered_at: '2026-12-15T02:47:26.499Z'
@@ -52,3 +52,5 @@ context_refreshes:
   - boundary: plan-phase:browser_suites
     offered_at: '2026-12-15T05:35:15.832Z'
     acknowledged_at: '2026-12-15T05:36:21.377Z'
+  - boundary: plan-phase:contract_and_session
+    offered_at: '2026-12-15T06:32:36.473Z'
