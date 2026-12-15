@@ -1,7 +1,7 @@
 id: bugfix-2371
 title: fullscreen-conversation-page-o
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-15T19:25:20.451Z'
-updated_at: '2026-12-15T21:29:47.662Z'
+updated_at: '2026-12-15T21:29:58.303Z'
 pr_ready_for_human: false
 pr_history:
   - phase: pr
