@@ -19,6 +19,7 @@ import type { DecisionsFileRead } from '../servers/decisions/parse-cache.js';
 import { parseDecisions, toDecisionsDocument } from '../servers/decisions/parse.js';
 import { NOTIFICATION_OFFER_AGAIN_MS, NOTIFICATION_PRUNE_MS, NOTIFY_WAIT_MS, NotificationService, type NotificationServiceDeps, type NotifyInput } from '../servers/notifications.js';
 import { attentionItemCode } from '../utils/attention-item-code.js';
+import { normalizeWorkspacePath } from '../utils/workspace-path.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -252,11 +253,13 @@ describe('Spec 2296 — what is sent', () => {
   });
 
   it('a code that two open items have is refused, naming both', async () => {
+    // Searched over the path as Tower spells it, which is not `/w/shop` on Windows.
+    const canonical = normalizeWorkspacePath(SHOP);
     const byCode = new Map<string, string>();
     let pair: [string, string] | null = null;
     for (let n = 1; pair === null; n++) {
       const id = `main-${n}`;
-      const code = attentionItemCode(SHOP, id, (workspacePath) => workspacePath);
+      const code = attentionItemCode(SHOP, id, () => canonical);
       const before = byCode.get(code);
       if (before !== undefined) pair = [before, id];
       byCode.set(code, id);

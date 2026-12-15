@@ -8,7 +8,7 @@
  * - What is printed, and the exit code, for each answer and refusal.
  */
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -70,12 +70,23 @@ const fileWith = (id: string): DecisionsFileRead => {
   return { hasFile: true, filePath: 'decisions.md', open, reason: null };
 };
 
-beforeAll(async () => {
-  resetExpectedKeyCache();
+beforeAll(() => resetExpectedKeyCache());
+
+/**
+ * A Tower of its own for each test, reached at 127.0.0.1 and not `localhost`, as `machine-commands.test.ts`
+ * does. With one Tower for the file and `localhost`, a loaded Windows runner reset (ECONNRESET) the first request
+ * of six tests, each one that needed a new connection. A connection to `localhost` tries `::1` and then
+ * `127.0.0.1`, each with a quarter of a second, on the one event loop that must also accept it. With a Tower per
+ * test, a connection kept from an earlier test is never offered to this one either.
+ */
+beforeEach(async () => {
   server = http.createServer((req, res) => answer(req, res));
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 });
-afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+afterEach(async () => {
+  server.closeAllConnections();
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -85,6 +96,7 @@ beforeEach(() => {
   db.exec(GLOBAL_SCHEMA);
   for (const name of IDENTITY_ENV) delete process.env[name];
   process.env.CODEV_TOWER_PORT = String((server.address() as AddressInfo).port);
+  process.env.BRIDGE_TOWER_HOST = '127.0.0.1';
   process.chdir(tmpDir);
 
   answer = (req, res) => void handleRequest(req, res, ctx);

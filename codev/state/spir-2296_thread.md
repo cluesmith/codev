@@ -179,3 +179,12 @@
   with `attentionChanges` on and off. Tower takes ten activations a minute from one address, so it waits out the minute.
 - **Cost measured**: with nothing changing and no page open, the comparison costs 0.36% of one core (Tower at 1.09% with
   `attentionChanges` on, 0.73% off, over ten minutes each), under the 1% target, and the time-only stamps found no change.
+- **Windows found two faults in my tests (CI on the Phase 7 head).** The Dashboard E2E run passed; the Windows unit suite failed
+  7 tests, all in two of my files, none in the product code.
+  - *A code that two open items share*: the test searched for two ids with one code over the path as written, `/w/shop`, while
+    Tower hashes the path as the platform spells it. On Windows the two are not the same, so the pair did not collide for Tower.
+    The search now uses the same canonical path.
+  - *`afx notify` against a test Tower*: six tests' first request was reset (ECONNRESET), each one that needed a new connection.
+    The file kept one Tower for all its tests and reached it at `localhost`, from the process that also serves it; on Windows that
+    tries `::1` and then `127.0.0.1`, each with a quarter of a second, on the event loop that must accept it. Now each test has a
+    Tower of its own at `127.0.0.1`, as `machine-commands.test.ts` does, which passes on Windows. Re-run on Windows to show it.
