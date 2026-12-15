@@ -6,9 +6,11 @@
  * (`cleanup.keepIgnored` in `.codev/config.json`). Never kept: dependency and build output,
  * whatever the list says (both defined in `keep-list.ts`, which `codev check worktree` shares),
  * and symlinks (a worktree's links point back into the workspace, and
- * following one could copy a secret such as `.env`). Every copy is checked by SHA-256; any
- * failure removes the partial kept folder (or, copying into this worktree's own earlier copy,
- * only its temporary files) and throws, so the caller stops before removing anything.
+ * following one could copy a secret such as `.env`). `afx cleanup` does not copy a nested
+ * repository either: the shared check lists it apart, and the verdict keeps the worktree for it
+ * (#2347). Every copy is checked by SHA-256; any failure removes the partial kept folder (or,
+ * copying into this worktree's own earlier copy, only its temporary files) and throws, so the
+ * caller stops before removing anything.
  */
 
 import { execFileSync } from 'node:child_process';

@@ -747,7 +747,7 @@ Builders can run in two modes:
 `afx cleanup` removes a builder's worktree and local branch when its lane is finished, for every builder type, and keeps it otherwise. The decision is `lib/cleanup-verdict.ts` (`evaluateCleanup`): read-only, four parts, every failing part named.
 
 1. **The PR is merged.** `--force` waives this part and nothing else.
-2. **Nothing would be lost.** `codev check worktree`'s data checks, through the same code (`assessWorktree`, with no `check.skip`), plus initialized submodules. Spawn's own files (`builder-scaffold.ts`) do not count.
+2. **Nothing would be lost.** `codev check worktree`'s data checks, through the same code (`assessWorktree`, with no `check.skip`), plus initialized submodules. Spawn's own files (`builder-scaffold.ts`) do not count. What the copy below cannot or does not take (a symlink, a nested repository, an unreadable file or folder) is a reason here, so nothing first fails at the copy, after the session is stopped (#2347).
 3. **Nothing uses the worktree.** A process whose working directory or command line is in it (`worktree-users.ts`), or a `cleanup.integrationPaths` entry resolving into it. Cleanup stops the builder's own shellper and orphan shellpers itself; any other terminal blocks. A process table that cannot be read fails closed.
 4. **No hold.** A `git worktree lock`: Codev's hold (`afx hold`, a one-line JSON record naming the setter, `lib/worktree-hold.ts`) or a foreign lock.
 

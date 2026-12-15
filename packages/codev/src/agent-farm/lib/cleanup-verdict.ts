@@ -24,7 +24,7 @@ import { withTimeLimit } from '../../lib/platform/time-limit.js';
 import { fitList, CheckCommandError, type Check, type CommandOptions } from '../../commands/check/report.js';
 import { NoOriginError } from '../../commands/check/roots.js';
 import { parseKeepIgnored } from '../../commands/check/settings.js';
-import { assessWorktree, type PrLookup, type WorktreeAssessment } from '../../commands/check/worktree.js';
+import { assessWorktree, nestedRepositoryCount, type PrLookup, type WorktreeAssessment } from '../../commands/check/worktree.js';
 import { getGlobalDb } from '../db/index.js';
 import { comparablePath } from './builder-scaffold.js';
 import { targetLabel, type WorktreeTarget } from './cleanup-target.js';
@@ -177,11 +177,21 @@ export function checkErrorText(err: CheckCommandError): string {
   return err.causeText ? `${err.message}: ${err.causeText}` : err.message;
 }
 
-/** The `ignored` check's reasons (keep-list files cleanup cannot copy): the evaluation's, and the re-check's. */
+/** The `ignored` check's reasons (what cleanup does not copy out of the keep list): the evaluation's, and the re-check's. */
 export function ignoredReasons(ignored: Check | undefined): string[] {
   if (ignored?.status === 'not-run') return [`keep-list files could not be read: ${ignored.reason ?? ignored.summary}`];
   const links = Array.isArray(ignored?.details.links) ? (ignored.details.links as Array<{ path: string; target: string; missing: boolean }>) : [];
-  return links.map((l) => `keep-list symlink would be lost: ${l.path} -> ${l.target}${l.missing ? ' (target missing)' : ''}`);
+  const nested = Array.isArray(ignored?.details.nestedRepositories) ? (ignored.details.nestedRepositories as string[]) : [];
+  return [
+    // #2347: named in full, never cut: each can hold work of its own.
+    ...(nested.length > 0
+      ? [
+          `${nestedRepositoryCount(nested.length)} would be lost: ${nested.join(', ')} ` +
+            '(cleanup does not copy one: push any work in it, move it out of the worktree or delete it, then run afx cleanup again)',
+        ]
+      : []),
+    ...links.map((l) => `keep-list symlink would be lost: ${l.path} -> ${l.target}${l.missing ? ' (target missing)' : ''}`),
+  ];
 }
 
 /** Part 2, from the shared data checks and the submodule read. */
