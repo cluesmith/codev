@@ -3,10 +3,12 @@
  * at the end, to .codev-notify and .codev-waited), so the page that hosts it keeps its own styles. The custom
  * properties the shared Terminal's styles read (terminal.css) are set here, on the pane, with the dashboard's values, so the pane looks
  * the same whatever its host defines. So are the conversation view's (conversation.css; Spec 2245),
- * which the dashboard sets in its index.css, a stylesheet this bundle does not load.
+ * which the dashboard sets in its index.css, a stylesheet this bundle does not load. A session opened on
+ * the Attention tab (Spec 2294; its layout is machine.css's) holds the same terminal and view, and the same values.
  */
 
-.codev-mm-pane {
+.codev-mm-pane,
+.codev-machine .codev-machine-session {
   --bg-primary: #1a1a1a;
   --bg-secondary: #252525;
   --bg-tertiary: #2a2a2a;
@@ -35,7 +37,9 @@
   --conversation-ask-bg: #2e2714;
   --conversation-ask-edge: #f59e0b;
   --conversation-ask-text: #fbbf24;
+}
 
+.codev-mm-pane {
   display: flex;
   flex-direction: column;
   width: 100%;

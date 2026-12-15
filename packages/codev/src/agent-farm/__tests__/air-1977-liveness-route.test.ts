@@ -84,6 +84,9 @@ const ctx: RouteContext = {
   removeSseClient: vi.fn(),
 };
 
+/** #2322: held since the process started (from source here: no stamp); `notLive`, a disk read, is left to /api/version. */
+const BUILD = { version: expect.any(String), commit: null, uncommitted: null, builtAt: null, unreadable: null };
+
 describe('GET /health/live (#1977)', () => {
   let server: http.Server;
   let port: number;
@@ -115,6 +118,7 @@ describe('GET /health/live (#1977)', () => {
       status: 'healthy',
       version: '9.8.7',
       startedAt: '2026-11-26T00:00:00.000Z',
+      build: BUILD,
       schemaVersion: GLOBAL_CURRENT_VERSION,
     });
   });
@@ -143,7 +147,7 @@ describe('GET /health/live (#1977)', () => {
   it("gives the probe the Tower's version", async () => {
     expect(await client().probeHealth()).toEqual({
       state: 'running',
-      liveness: { status: 'healthy', version: '9.8.7', startedAt: '2026-11-26T00:00:00.000Z', schemaVersion: GLOBAL_CURRENT_VERSION },
+      liveness: { status: 'healthy', version: '9.8.7', startedAt: '2026-11-26T00:00:00.000Z', build: BUILD, schemaVersion: GLOBAL_CURRENT_VERSION },
     });
   });
 });

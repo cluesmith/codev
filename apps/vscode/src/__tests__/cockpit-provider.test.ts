@@ -746,6 +746,21 @@ describe('the Attention entry', () => {
   });
 
   it.each([
+    ['between the two', { hasFile: true, waiting: 3, responding: 1 }, 2, '3 · 2 stuck · 1 responding', '3 waiting on you, 2 stuck, 1 responding.'],
+    ['alone, with nothing waiting', { hasFile: true, waiting: 0 }, 2, '2 stuck', 'Nothing is waiting on you. 2 stuck.'],
+    ['not at all, with none', { hasFile: true, waiting: 3 }, 0, '3', '3 waiting on you.'],
+    ['not at all from an older Tower', { hasFile: true, waiting: 3 }, undefined, '3', '3 waiting on you.'],
+    ['not at all with no file, as the panel then lists none', { hasFile: false, waiting: 0 }, 2, 'no file', 'It has no decisions file.'],
+    ['not at all with a file that cannot be read', null, 2, 'not read', 'Its decisions file could not be read.'],
+  ] as const)('says the stuck terminals %s (Spec 2294)', async (_case, attention, stuck, description, about) => {
+    const data = overview([], [architect('main')], { attention, ...(stuck !== undefined && { stuck }) });
+    const w = world({ fleet: [entry(wsRow(HERE, 'codev', true), data)], here: data });
+    const row = (await decisionsOf(w.provider, 'codev')).row;
+    expect(row.description).toBe(description);
+    expect(String(row.tooltip)).toContain(about);
+  });
+
+  it.each([
     ['no file', { hasFile: false, waiting: 0 }, 'no file', 'It has no decisions file.'],
     ['a file that cannot be read', null, 'not read', 'Its decisions file could not be read.'],
     ['nothing waiting', { hasFile: true, waiting: 0 }, undefined, 'Nothing is waiting on you.'],

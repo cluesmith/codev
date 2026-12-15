@@ -29,7 +29,12 @@ import {
   isUnverifiableVerdict,
   isRecognisedScreen,
   isUnverifiedScreen,
+  NO_INPUT_BOX,
+  NO_INPUT_BOX_WORDS,
   noSessionHold,
+  OLD_SESSION_PROCESS,
+  OLD_SESSION_PROCESS_WORDS,
+  recognisedScreenChoices,
   recognisedScreenKeys,
   recognisedScreenWords,
   REDRAW_REMEDY,
@@ -260,5 +265,64 @@ describe('noSessionHold (Issue #2189): one wording for a no-live-pty hold, for t
 
   it('refuses a builder with no resume command rather than word it without one', () => {
     expect(() => noSessionHold({ kind: 'builder', listed: false, resume: null })).toThrow(/carry no resume command/);
+  });
+});
+
+// The Stuck item (Spec 2294) shows what Tower found and what to do as two fields; every other surface
+// prints the one text. These are those texts as they were before they were split.
+describe('texts in two parts', () => {
+  const PANEL =
+    'if a panel or dialog is open in the app, read what it asks and answer or close it as it says (on some, one key ends the ' +
+    'session, so Tower sends none), and delivery resumes by itself';
+
+  it('no input box: what Tower found, then what to do', () => {
+    expect(NO_INPUT_BOX_WORDS).toBe(
+      'Tower has found no input box in its terminal for a while. Look at that terminal before pressing any key there: ' +
+        `${PANEL}; if the app shows its normal input box, Tower is not reading it, most likely because its look has changed: ` +
+        "open the agent's terminal once (in the Tower dashboard or VS Code) so it redraws its screen; in the dashboard, Refresh " +
+        "in the terminal's toolbar asks it to redraw again",
+    );
+    expect(NO_INPUT_BOX_WORDS).toBe(`${NO_INPUT_BOX.found}. ${NO_INPUT_BOX.action}`);
+    expect(NO_INPUT_BOX.action).toMatch(/^Look at that terminal before pressing any key there: /);
+  });
+
+  it('an old session process: the same', () => {
+    expect(OLD_SESSION_PROCESS_WORDS).toBe(
+      "Tower has found no input box in its terminal for a while. Its session process started before Tower's fix for lost output " +
+        '(Issue #2234) and can cut a large draw short on its way to Tower, so Tower rebuilds its copy of the screen from that ' +
+        "process's own record of the output whenever the app has drawn, instead of asking for a redraw. Look at that terminal " +
+        `before pressing any key there: ${PANEL}; if the app shows its normal input box, restart that agent on a new session ` +
+        'process: stop its terminal and start the agent again (relaunching the app inside the same terminal keeps the old process)',
+    );
+    expect(OLD_SESSION_PROCESS_WORDS).toBe(`${OLD_SESSION_PROCESS.found}. ${OLD_SESSION_PROCESS.action}`);
+    expect(OLD_SESSION_PROCESS.action).toMatch(/^Look at that terminal before pressing any key there: /);
+  });
+
+  it.each([
+    [
+      dialogGateDetail('account'),
+      "Its choices: Exit Claude Code (preselected) ends the session; Change login signs this machine in again; Copy to the new " +
+        "account and continue, and Continue and don't ask again, keep the session going under the account now logged in. Enter " +
+        '(which takes the preselected Exit) or Esc ends the session',
+      ", so no key may be sent to it: which account the session runs under is the person's choice.",
+    ],
+    [
+      dialogGateDetail('choice'),
+      'Enter takes whichever choice is selected and Esc exits or cancels the dialog',
+      ", so no key may be sent to it: the choice is the person's.",
+    ],
+    ...FIRST_RUN_SCREENS.map((screen) => [
+      firstRunGateDetail(screen),
+      'Enter would answer it with whatever is selected and Esc would cancel or exit it',
+      ', so no key may be sent to it: only a person answers it.',
+    ]),
+  ])('a recognised screen (%s): what its choices do, then why no agent may answer', (detail, choices, rest) => {
+    expect(recognisedScreenChoices(detail)).toBe(choices);
+    expect(recognisedScreenKeys(detail)).toBe(`${choices}${rest}`);
+  });
+
+  it.each(['user-text', 'no-region-end', null, undefined])('no choices for a detail that names no such screen (%s)', (detail) => {
+    expect(recognisedScreenChoices(detail)).toBeNull();
+    expect(recognisedScreenKeys(detail)).toBeNull();
   });
 });

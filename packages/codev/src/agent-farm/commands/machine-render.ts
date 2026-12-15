@@ -34,6 +34,7 @@ import { describeMachineManagerState } from './manager.js';
  */
 export interface MachineStatusView {
   codevVersion: string;
+  codevCommit?: string;
   load: MachineLoad | null;
   loadReason?: string | null;
   cpus: number;
@@ -128,7 +129,7 @@ function decisionsLine(w: MachineStatusView['workspaces'][number]): string | nul
 /** The machine report, or a `machine` read of it, as lines for a person. Pure. */
 export function renderMachineStatus(machine: MachineStatusView): string[] {
   const lines: string[] = [];
-  lines.push(`Machine (Codev ${machine.codevVersion})`);
+  lines.push(`Machine (Codev ${machine.codevVersion}${machine.codevCommit === undefined ? '' : `, ${machine.codevCommit}`})`);
 
   const load = machine.load ? `${machine.load.one.toFixed(2)} ${machine.load.five.toFixed(2)} ${machine.load.fifteen.toFixed(2)} (1, 5, 15 min)` : null;
   lines.push(`  Load:        ${orReason(load, machine.loadReason)}; ${machine.cpus} CPUs`);

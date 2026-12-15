@@ -40,11 +40,13 @@ export interface MachineViewHost {
    */
   selectTab(id: string): void;
   /**
-   * What the Decisions and Workspaces tabs' labels carry (Issue #2060): the open decisions' count ("3")
-   * with the responding chip beside it ("1 responding", Issue #2295), and the asking chip ("2 asking");
-   * null for nothing. Called whenever one changes.
+   * What the Attention tab's label carries (Issue #2060): the open decisions' count ("3"), with the stuck
+   * chip ("2 stuck", Spec 2294) and the responding chip ("1 responding", Issue #2295) beside it; null for
+   * nothing. Called whenever one changes.
    */
-  showTabCounts(counts: { decisions: string | null; responding: string | null; workspaces: string | null }): void;
+  showTabCounts(counts: { decisions: string | null; stuck: string | null; responding: string | null }): void;
+  /** Spec 2294: show the Machine Manager's pane, with its terminal: a stuck Machine Manager's Open. */
+  showMachineManager(): void;
   /**
    * The view could not be drawn and is gone (R19b): the page shows its own fallback, the escape
    * hatch, with `reason`. Called at most once, after `mount` has returned (React reports such a
@@ -65,8 +67,8 @@ export interface MachineViewInput {
   /** Whether one of the view's tabs (Overview, Decisions, Workspaces) is selected and can be seen. */
   shown: boolean;
   /**
-   * The page's selected tab: `overview`, `decisions`, `workspaces` or `machine`. The decisions read
-   * runs only while Overview or Decisions is shown (R4), and a visit from the Overview ends when
+   * The page's selected tab: `overview`, `decisions`, `workspaces` or `machine`. The decisions are read
+   * more often while Overview or Decisions is shown (R4), and a visit from the Overview ends when
    * another tab is selected.
    */
   tab: string | null;

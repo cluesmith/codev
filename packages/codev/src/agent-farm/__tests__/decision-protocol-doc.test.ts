@@ -521,6 +521,8 @@ describe("decision-protocol.md — the owner's requests to main (Spec 2269)", ()
     const findings = lintDecisions(`### ${ID} · 2026-10-18 01:40 UTC · A question?\n`, { target: 'items', words: null, linkTarget: () => 'exists' });
     expect(findings.map(f => f.message)).toContainEqual(expect.stringMatching(/^the id begins request\., which Tower keeps for requests/));
     expect(sectionProse).toContain('No item\'s id begins `request.`, and `afx attention lint` reports one that does.');
+    // Spec 2294: nor `stuck.`, the prefix of the entries Tower makes itself.
+    expect(sectionProse).toContain('Their ids begin `stuck.`, which no item\'s does either: the lint reports one.');
     expect(sectionProse).toContain('**`afx attention requests`** lists the workspace\'s open requests');
     expect(sectionProse).toContain('`afx attention show <request-id>` prints a request\'s thread, `(open)` or `(done)`.');
   });

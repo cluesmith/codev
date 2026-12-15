@@ -77,7 +77,7 @@ afterEach(() => {
 describe('useFitHeight', () => {
   it('fits a box drawn while hidden once it is shown, a frame after its width changes', () => {
     render(<Box text="" />);
-    expect(box().style.height).toBe('0px');
+    expect(box().style.height).toBe('');
 
     layout.width = 320;
     layout.content = 38;
@@ -85,9 +85,54 @@ describe('useFitHeight', () => {
     expect(observer.observed).toEqual([box()]);
     observer.notify();
     // Not inside the observer's callback: the next frame.
-    expect(box().style.height).toBe('0px');
+    expect(box().style.height).toBe('');
     runFrames();
     expect(box().style.height).toBe('38px');
+  });
+
+  it('hidden after it was fitted, it keeps its height, and is not measured when shown again as wide', () => {
+    layout.width = 320;
+    layout.content = 38;
+    render(<Box text="" />);
+    const [observer] = StubResizeObserver.made;
+
+    // Hidden, the browser measures nothing, whether it is the box or the window that says so.
+    layout.width = 0;
+    layout.content = 0;
+    observer.notify();
+    expect(frames.size).toBe(0);
+    window.dispatchEvent(new Event('resize'));
+    expect(box().style.height).toBe('38px');
+
+    layout.width = 320;
+    layout.content = 38;
+    observer.notify();
+    expect(frames.size).toBe(0);
+    expect(box().style.height).toBe('38px');
+  });
+
+  it('shown again at another width, or with other text, it is measured again', () => {
+    layout.width = 320;
+    layout.content = 38;
+    const { rerender } = render(<Box text="" />);
+    layout.width = 0;
+    layout.content = 0;
+    StubResizeObserver.made[0].notify();
+    layout.width = 200;
+    layout.content = 60;
+    StubResizeObserver.made[0].notify();
+    runFrames();
+    expect(box().style.height).toBe('60px');
+
+    layout.width = 0;
+    layout.content = 0;
+    rerender(<Box text="two lines" />);
+    expect(box().style.height).toBe('60px');
+    layout.width = 200;
+    layout.content = 82;
+    StubResizeObserver.made.at(-1)!.notify();
+    runFrames();
+    expect(box().style.height).toBe('82px');
   });
 
   it('does not measure again when only its height changed, as its own fit changes it', () => {
@@ -117,7 +162,7 @@ describe('useFitHeight', () => {
   it('where the browser has no ResizeObserver, it still fits when the window is resized', () => {
     vi.stubGlobal('ResizeObserver', undefined);
     render(<Box text="" />);
-    expect(box().style.height).toBe('0px');
+    expect(box().style.height).toBe('');
 
     layout.width = 320;
     layout.content = 38;

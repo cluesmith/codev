@@ -1,7 +1,8 @@
 /**
  * Spec 2136, plan phase 9: the conversation view end to end on real Towers, through the Codev Cloud
- * prefix stand-in (`spec-2136-conversation.test.ts`); and, on the main one, Spec 2141's typing and Stop
- * (`spec-2141-input.test.ts`) and Spec 2289's Explain, its model a stub (`spec-2289-explain.test.ts`).
+ * prefix stand-in (`spec-2136-conversation.test.ts`); and Spec 2141's typing and Stop, on the main one
+ * (`spec-2141-input.test.ts`). And Spec 2294's Stuck items, on the main one's landing page and a
+ * workspace's own (`spec-2294-stuck.test.ts`), whose agents are the same stand-in at its dialogs.
  *
  * Run with: TOWER_TEST_PORT=<free port, not 4100> npx playwright test --config playwright.conversation.config.ts
  *
@@ -9,7 +10,7 @@
  * (`peers-isolation.ts`): the main one on `TOWER_TEST_PORT`, and one on the next port with live
  * extraction off, for the fallback card. Neither runs a Machine Manager; every agent is an echo stub
  * the suite names `claude` or `codex`, named in each workspace's config (`conversation-tower-driver.ts`),
- * or, for Spec 2141's suite, the stand-in `claude` that takes keys (`claude-stand-in.ts`). One worker:
+ * or, for Spec 2141's and 2294's suites, the stand-in `claude` that takes keys (`claude-stand-in.ts`). One worker:
  * the setting is Tower-wide, and the scenarios turn it.
  */
 

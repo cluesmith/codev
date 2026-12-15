@@ -32,7 +32,7 @@ import { GLOBAL_SCHEMA } from '../../../db/schema.js';
 import { encodeClaudeProjectDir } from '../../../utils/claude-session-discovery.js';
 import { SessionLineage } from '../../../utils/session-lineage.js';
 import { MACHINE_SCOPE_KEY, MachineManagerAgentState } from '../../agent-state/machine-scope.js';
-import { AGENT_LIFECYCLE_EVENT, AGENT_STATE_CHANGED, AgentStateStore } from '../../agent-state/store.js';
+import { AGENT_LIFECYCLE_EVENT, AGENT_STATE_CHANGED, ASK_DRAWN_MS, AgentStateStore } from '../../agent-state/store.js';
 import type { WorkspaceTerminals } from '../../tower-types.js';
 import { ConversationAgentDirectory, AGENT_MEMO_MS } from '../agents.js';
 import { LiveCards } from '../live/tracker.js';
@@ -425,17 +425,6 @@ describe('hello', () => {
     const verified = await openStream(streamPath('t-main'));
     expect(await verified.next()).toMatchObject({ type: 'hello', supported: true, verified: true, version: VERSION });
   });
-
-  it('says commands can be explained only when they can, as it is at each hello (Spec 2289, R2.3)', async () => {
-    writeRecord(SESSION, lines(prompt(1)));
-    report('main', SESSION, 'session-started', recordPath(SESSION));
-    let offered = false;
-    serve(buildDeps({ explainOffered: () => offered }));
-    expect(await (await openStream(streamPath('t-main'))).next()).not.toHaveProperty('explainCommands');
-    offered = true;
-    expect(await (await openStream(streamPath('t-main'))).next()).toMatchObject({ type: 'hello', supported: true, explainCommands: true });
-    expect(await (await openStream(streamPath('t-shell'))).next()).not.toHaveProperty('explainCommands');
-  });
 });
 
 describe('the first events, and the tail', () => {
@@ -499,6 +488,29 @@ describe('the first events, and the tail', () => {
     // idle at connect, working, needs-input, working again; the tool call added none.
     expect(stream.events.filter(event => event.type === 'state').map(event => (event as { activity: string }).activity))
       .toEqual(['idle', 'working', 'needs-input', 'working']);
+  });
+
+  it('sends an ask its screen shows to be past as working, then idle, and the ask again when its prompt is seen (Spec 2294)', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    report('main', SESSION, 'turn-started');
+    const turn = clock;
+    clock += 1;
+    const asked = clock;
+    const needsInput = { kind: 'permission', tool: 'Bash', summary: 'ls' } as const;
+    store.apply(WS, 'main', { agent: { kind: 'architect', workspacePath: WS, name: 'main' }, sessionId: SESSION, event: 'needs-input', at: asked, needsInput });
+    const ask = { type: 'state', activity: 'needs-input', since: asked, turnStart: turn, needsInput };
+    expect(await stream.until(event => event.type === 'state' && event.activity === 'needs-input')).toEqual(ask);
+
+    const drawn = asked + ASK_DRAWN_MS;
+    for (const at of [drawn, drawn + 1_000]) store.inputBoxRead(WS, 'main', { back: true, idle: false }, at);
+    expect(await stream.until(event => event.type === 'state')).toEqual({ type: 'state', activity: 'working', since: drawn, turnStart: turn, needsInput: null });
+    for (const at of [drawn + 2_000, drawn + 3_000]) store.inputBoxRead(WS, 'main', { back: true, idle: true }, at);
+    expect(await stream.until(event => event.type === 'state')).toEqual({ type: 'state', activity: 'idle', since: drawn + 2_000, turnStart: null, needsInput: null });
+    store.inputBoxRead(WS, 'main', { back: false }, drawn + 4_000);
+    expect(await stream.until(event => event.type === 'state')).toEqual(ask);
   });
 
   it('carries the turn\'s start through a needs-input episode, and drops it when the turn ends (R7.1)', async () => {

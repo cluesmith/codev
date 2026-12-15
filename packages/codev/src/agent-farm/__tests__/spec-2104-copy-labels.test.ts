@@ -48,6 +48,7 @@ vi.mock('../lib/tower-client.js', () => ({
     towerPort: { port: 4100, source: 'default' },
     probeHealth: async () => ({ state: 'running' }),
     getHealth: async () => ({ status: 'healthy', uptime: 1, activeWorkspaces: 1, memoryUsage: 0 }),
+    getVersion: async () => ({ ok: false, status: 404, error: 'Not found' }),
     getWorkspaceStatus: (...a: unknown[]) => m.getWorkspaceStatus(...a),
     getOverview: async () => null,
     getMachineManager: async () => ({ ok: false, error: 'Tower answered 404', unknownRoute: true }),

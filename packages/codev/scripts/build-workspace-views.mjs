@@ -19,15 +19,22 @@
 
 import { readdirSync, readFileSync, statSync, writeFileSync, copyFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { GCProfiler, getHeapStatistics } from 'node:v8';
 import { build } from 'tsdown';
 import {
+  BUILD_HEAP_BUDGET_MB,
   REACT_IMPORT,
   WORKSPACE_VIEWS_DIR,
+  assertHeapWithinBudget,
   composedStylesCss,
   defaultThemeCss,
   importSpecifiers,
   isAllowedImport,
+  peakHeapMb,
 } from './workspace-views-folder.mjs';
+
+const gcProfiler = new GCProfiler();
+gcProfiler.start();
 
 const packageRoot = resolve(import.meta.dirname, '..');
 const repoRoot = resolve(packageRoot, '..', '..');
@@ -49,10 +56,15 @@ await build({
   hash: false,
   outExtensions: () => ({ js: '.js', dts: '.d.ts' }),
   outputOptions: { chunkFileNames: 'chunks/[name].js' },
-  // The views import codev-types as types only, all of them declared in api.ts. The declaration
-  // bundler reads that file itself: it cannot follow the package index's `export { type X } from`
-  // lists, and a type named elsewhere fails this build as a missing export.
-  dts: { compilerOptions: { paths: { '@cluesmith/codev-types': [join(repoRoot, 'packages', 'types', 'src', 'api.ts')] } } },
+  // codev-types is read from its source index through `paths`. Without it TypeScript takes the package
+  // for an external library and emits no declarations for it, so every type it names is a missing
+  // export. The `tsc` resolver makes the declaration bundler resolve the package through the same
+  // `paths` as the program. The default resolver ignores `paths`, so each types module it reached
+  // got a TypeScript program of its own, all kept to the end: the build ran out of heap (#2332).
+  dts: {
+    resolver: 'tsc',
+    compilerOptions: { paths: { '@cluesmith/codev-types': [join(repoRoot, 'packages', 'types', 'src', 'index.ts')] } },
+  },
   deps: {
     neverBundle: [REACT_IMPORT],
     alwaysBundle: bundled,
@@ -80,5 +92,9 @@ if (strays.length > 0) {
   throw new Error(`build-workspace-views: the folder does not stand alone:\n  ${strays.join('\n  ')}`);
 }
 
+const peakMb = peakHeapMb(gcProfiler.stop(), getHeapStatistics().used_heap_size);
+assertHeapWithinBudget(peakMb);
+
 const sizeKb = Math.round(files.reduce((sum, file) => sum + statSync(join(outDir, file)).size, 0) / 1024);
-console.log(`build-workspace-views: ${files.length} files (${sizeKb} KB) in ${WORKSPACE_VIEWS_DIR}/`);
+console.log(`build-workspace-views: ${files.length} files (${sizeKb} KB) in ${WORKSPACE_VIEWS_DIR}/, `
+  + `peak heap ${Math.round(peakMb)} MB of a ${BUILD_HEAP_BUDGET_MB} MB budget`);

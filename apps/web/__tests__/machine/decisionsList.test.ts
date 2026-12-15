@@ -1,6 +1,6 @@
 /**
  * Spec 2045 Phase 5 (R2): the Decisions list's membership, identity, order, recommendation, notes
- * and empty state, and the counts the tree's chips use.
+ * and empty state, and the counts the tree's chips use. Spec 2294: the stuck terminals.
  */
 import { describe, it, expect } from 'vitest';
 import {
@@ -25,7 +25,7 @@ import {
 } from '../../src/machine/decisionsList.js';
 import type { MachineStatus, MachineWorkspace } from '@cluesmith/codev-types';
 import { pendingWord } from '@cluesmith/codev-workspace-views';
-import { HOUR, MIN, NOW, ago, answerEntry, askedEntry, decisionsReport, decisionsWorkspace, item, option, request, requestsOf, trackedOf } from './fixtures.js';
+import { HOUR, MIN, NOW, ago, answerEntry, askedEntry, decisionsReport, decisionsWorkspace, item, option, request, requestsOf, stuckManager, stuckTerminal, trackedOf } from './fixtures.js';
 
 const stamped = (id: string, msAgo: number, extra = {}) => item(id, { stamp: { raw: 'r', instant: ago(msAgo) }, ...extra });
 const unstamped = (id: string) => item(id, { stamp: null });
@@ -51,7 +51,7 @@ describe('membership', () => {
       decisionsWorkspace('codev', []),
       decisionsWorkspace('bare', [], { hasFile: false, open: null }),
     ]), NOW);
-    expect(list).toEqual({ rows: [], groups: [], notes: [], requests: [], tracked: [] });
+    expect(list).toEqual({ rows: [], groups: [], notes: [], requests: [], tracked: [], stuck: [] });
   });
 });
 
@@ -138,8 +138,8 @@ describe('the workspace menu (Spec 2209, D5)', () => {
 
   it('offers each workspace with something waiting, by name, with its count', () => {
     expect(decisionsMenu(buildDecisionsList(report(), NOW))).toEqual([
-      { path: '/Users/dev/codev', name: 'codev', waiting: 1, responding: 0 },
-      { path: '/Users/dev/shop-api', name: 'shop-api', waiting: 2, responding: 0 },
+      { path: '/Users/dev/codev', name: 'codev', waiting: 1, stuck: 0, responding: 0 },
+      { path: '/Users/dev/shop-api', name: 'shop-api', waiting: 2, stuck: 0, responding: 0 },
     ]);
   });
 
@@ -315,6 +315,53 @@ describe('ruling inputs', () => {
   });
 });
 
+describe('stuck terminals (Spec 2294)', () => {
+  const report = () => decisionsReport([
+    decisionsWorkspace('alpha', [item('main-1')], { stuck: [stuckTerminal('main', 4 * MIN), stuckTerminal('review', 9 * MIN)] }),
+    // With no Decisions file, and with one that cannot be read.
+    decisionsWorkspace('beta', [], { hasFile: false, open: null, stuck: [stuckTerminal('main', 2 * HOUR)] }),
+    decisionsWorkspace('gamma', [], { hasFile: null, open: null, reason: 'invalid path', stuck: [stuckTerminal('main', 4 * MIN)] }),
+  ], { machineManagerStuck: stuckManager(20 * MIN) });
+
+  it("lists every workspace's and the Machine Manager's, oldest first, then by name", () => {
+    const list = buildDecisionsList(report(), NOW);
+    expect(list.stuck.map((row) => [row.name, row.age, row.workspacePath])).toEqual([
+      ['beta › main', '2 h', '/Users/dev/beta'],
+      ['Machine Manager', '20 min', null],
+      ['alpha › review', '9 min', '/Users/dev/alpha'],
+      ['alpha › main', '4 min', '/Users/dev/alpha'],
+      ['gamma › main', '4 min', '/Users/dev/gamma'],
+    ]);
+    expect(new Set(list.stuck.map((row) => row.key)).size).toBe(5);
+  });
+
+  it('counts them apart from what waits and what is being answered', () => {
+    expect(listCounts(buildDecisionsList(report(), NOW))).toEqual({ waiting: 1, stuck: 5, responding: 0 });
+    expect(decisionsWaiting(buildDecisionsList(report(), NOW))).toBe(1);
+  });
+
+  it("gives a workspace with only a stuck terminal its place in the menu; the Machine Manager's is in no workspace's", () => {
+    expect(decisionsMenu(buildDecisionsList(report(), NOW))).toEqual([
+      { path: '/Users/dev/alpha', name: 'alpha', waiting: 1, stuck: 2, responding: 0 },
+      { path: '/Users/dev/beta', name: 'beta', waiting: 0, stuck: 1, responding: 0 },
+      { path: '/Users/dev/gamma', name: 'gamma', waiting: 0, stuck: 1, responding: 0 },
+    ]);
+    const list = buildDecisionsList(report(), NOW);
+    expect(narrowDecisionsList(list, '/Users/dev/alpha').stuck.map((row) => row.name)).toEqual(['alpha › review', 'alpha › main']);
+    expect(narrowDecisionsList(list, null).stuck).toHaveLength(5);
+  });
+
+  it('are none from a Tower that sends none', () => {
+    expect(buildDecisionsList(decisionsReport([decisionsWorkspace('alpha', [])]), NOW).stuck).toEqual([]);
+    expect(buildDecisionsList(decisionsReport([], { machineManagerStuck: null }), NOW).stuck).toEqual([]);
+  });
+
+  it('do not open a row beside them, nor keep a lone one closed', () => {
+    const list = buildDecisionsList(report(), NOW);
+    expect(initialDecisionExpansion(list)).toEqual(new Set([list.rows[0].key]));
+  });
+});
+
 describe('tracked requests (Spec 2299)', () => {
   const A = 'request.0000000a';
   const B = 'request.0000000b';
@@ -337,7 +384,7 @@ describe('tracked requests (Spec 2299)', () => {
   it('count nowhere, waiting or responding: the list, its requests, the menu and the workspace chips', () => {
     expect(waitingRequestCount(list())).toBe(1);
     expect(decisionsWaiting(list())).toBe(2);
-    expect(listCounts(list())).toEqual({ waiting: 2, responding: 0 });
+    expect(listCounts(list())).toEqual({ waiting: 2, stuck: 0, responding: 0 });
     expect(respondingCounts(report(), null)).toEqual(new Map([['/Users/dev/codev', 0], ['/Users/dev/docs', 0]]));
     expect(openDecisionCounts(report(), null)).toEqual(new Map([['/Users/dev/codev', 2], ['/Users/dev/docs', 0]]));
   });
@@ -459,9 +506,9 @@ describe('requests (Spec 2269)', () => {
 
     it('offers a workspace with only a request, counting what waits on the owner and, apart, what is being answered', () => {
       expect(decisionsMenu(buildDecisionsList(report(), NOW))).toEqual([
-        { path: '/Users/dev/codev', name: 'codev', waiting: 0, responding: 1 },
-        { path: '/Users/dev/docs', name: 'docs', waiting: 1, responding: 1 },
-        { path: '/Users/dev/shop-api', name: 'shop-api', waiting: 1, responding: 0 },
+        { path: '/Users/dev/codev', name: 'codev', waiting: 0, stuck: 0, responding: 1 },
+        { path: '/Users/dev/docs', name: 'docs', waiting: 1, stuck: 0, responding: 1 },
+        { path: '/Users/dev/shop-api', name: 'shop-api', waiting: 1, stuck: 0, responding: 0 },
       ]);
     });
 

@@ -3,7 +3,8 @@
  * before plus + Shell in its line. The strip with the first shell, gone with the last; its order, its
  * marks and its keys; opening, closing and their refusals; a shell that ends while chosen, here or
  * elsewhere; an unreachable shell; the Machine Manager off or failed; the read's failures; the
- * remembered entry; relative URLs under a prefix; what `mount`'s callback is told.
+ * remembered entry; relative URLs under a prefix; what `mount`'s callback is told. Spec 2294: the page
+ * asking for the Machine Manager.
  *
  * The shared Terminal is stubbed to record its props: its own behaviour has its own tests. The shells'
  * store is a stand-in the test drives, except where the pane is mounted through its `window` API, which
@@ -20,13 +21,15 @@ const terminalProps = vi.hoisted(() => [] as Array<Record<string, unknown>>);
 vi.mock('../src/components/Terminal.js', () => ({
   Terminal: (props: Record<string, unknown>) => {
     terminalProps.push(props);
-    return <div data-testid="terminal" data-ws-path={String(props.wsPath)} />;
+    // Its input, as xterm draws it: what takes the cursor.
+    return <div data-testid="terminal" data-ws-path={String(props.wsPath)}><textarea className="xterm-helper-textarea" /></div>;
   },
 }));
 
 import { MachinePane, NEW_SHELL_TITLE, type ChoiceStorage } from '../src/pane/MachinePane.js';
 import { createMachineManagerStore, type MachineManagerStore } from '../src/pane/machineManagerStore.js';
 import type { MachineShellsSnapshot, MachineShellsStore, ShellActionResult } from '../src/pane/machineShellsStore.js';
+import { createManagerRequests } from '../src/pane/managerRequests.js';
 import { createMachineManagerPaneApi } from '../src/pane/paneApi.js';
 import { PANE_CHOICE_KEY } from '../src/pane/paneChoice.js';
 import { ConversationSettingStore } from '../src/conversation/useConversationSetting.js';
@@ -119,7 +122,7 @@ function renderPane(options: {
   const shells = fakeShellsStore(options.shells);
   const storage = memoryStorage(options.remembered === undefined ? {} : { [PANE_CHOICE_KEY]: options.remembered });
   const onShellsPresent = vi.fn();
-  render(<MachinePane managerStore={manager} settingStore={unreadSetting()} shellsStore={shells} storage={storage} onShellsPresent={onShellsPresent} />);
+  render(<MachinePane managerStore={manager} settingStore={unreadSetting()} shellsStore={shells} storage={storage} onShellsPresent={onShellsPresent} managerRequests={createManagerRequests()} />);
   return { manager, shells, storage, onShellsPresent };
 }
 
@@ -138,6 +141,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   delete (window as unknown as { __CODEV_TOWER_KEY__?: string }).__CODEV_TOWER_KEY__;
 });
 
@@ -610,7 +614,7 @@ describe('Spec 2225 — the remembered entry', () => {
       getItem: () => { throw new Error('SecurityError'); },
       setItem: () => { throw new Error('SecurityError'); },
     };
-    render(<MachinePane managerStore={manager} settingStore={unreadSetting()} shellsStore={shells} storage={refusing} />);
+    render(<MachinePane managerStore={manager} settingStore={unreadSetting()} shellsStore={shells} storage={refusing} managerRequests={createManagerRequests()} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Shell 1' }));
     expect(selectedTab()).toBe('Shell 1');
   });
@@ -668,6 +672,55 @@ describe("Spec 2225 — window.codevMachineManagerPane, with the real shells' st
     act(() => { (host.querySelectorAll('[role="tab"]')[1] as HTMLElement).click(); });
     expect(host.querySelector('[data-testid="terminal"]')?.getAttribute('data-ws-path')).toBe(`${pagePath}ws/terminal/id-1`);
     host.remove();
+  });
+
+  describe('showMachineManager (Spec 2294)', () => {
+    const pointer = (fine: boolean) => vi.stubGlobal('matchMedia', (query: string) => ({ matches: fine && query === '(pointer: fine)', addEventListener: () => {}, removeEventListener: () => {} }));
+
+    async function mounted() {
+      // jsdom lays nothing out, so it gives no element an offset parent: each is shown here.
+      vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockImplementation(function (this: HTMLElement) { return this.parentElement; });
+      vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => jsonResponse(200, { shells: [shell(1)] })));
+      const api = createMachineManagerPaneApi();
+      api.update(machineManager('running'));
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const onShellsPresent = vi.fn();
+      act(() => { api.mount(host, onShellsPresent); });
+      await waitFor(() => expect(onShellsPresent).toHaveBeenLastCalledWith(true));
+      return { api, host };
+    }
+
+    it('chooses the Machine Manager where a shell was chosen, and puts the cursor in its terminal', async () => {
+      pointer(true);
+      const { api, host } = await mounted();
+      const tab = (index: number) => host.querySelectorAll<HTMLElement>('[role="tab"]')[index];
+      act(() => { tab(1).click(); });
+      expect(host.querySelector('[data-testid="terminal"]')?.getAttribute('data-ws-path')).toContain('id-1');
+      act(() => { api.showMachineManager(); });
+      expect(tab(0)).toHaveAttribute('aria-selected', 'true');
+      const terminal = host.querySelector('[data-testid="terminal"]')!;
+      expect(terminal.getAttribute('data-ws-path')).toContain('mm-term');
+      expect(document.activeElement).toBe(terminal.querySelector('textarea'));
+      // Once: a shell chosen later stays chosen.
+      act(() => { tab(1).click(); });
+      expect(tab(1)).toHaveAttribute('aria-selected', 'true');
+      // And again when asked again, the Machine Manager chosen already or not.
+      act(() => { api.showMachineManager(); });
+      expect(tab(0)).toHaveAttribute('aria-selected', 'true');
+      (document.activeElement as HTMLElement).blur();
+      act(() => { api.showMachineManager(); });
+      expect(document.activeElement).toBe(host.querySelector('textarea'));
+      host.remove();
+    });
+
+    it('on a touch screen the terminal does not take the cursor, which would raise the keyboard over it', async () => {
+      pointer(false);
+      const { api, host } = await mounted();
+      act(() => { api.showMachineManager(); });
+      expect(host.querySelector('textarea')).not.toBe(document.activeElement);
+      host.remove();
+    });
   });
 
   it('mount refuses a callback that is not a function', () => {

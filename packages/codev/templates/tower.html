@@ -611,8 +611,8 @@
       outline-offset: -2px;
     }
 
-    /* What a tab's label carries (Issue #2060): the open decisions' count (and Issue #2295's "N responding"),
-       the workspaces' "N asking" chip. */
+    /* What the Attention label carries (Issue #2060): the open decisions' count, and the "N stuck" (Spec
+       2294) and "N responding" (Issue #2295) chips beside it. */
     .machine-tab-count {
       display: inline-block;
       margin-left: 2px;
@@ -625,7 +625,7 @@
       white-space: nowrap;
     }
 
-    .machine-tab-count--asking {
+    .machine-tab-count--stuck {
       background: #3a2c12;
       color: #f2b04a;
     }
@@ -643,6 +643,11 @@
 
     .machine-tab-panel[hidden] {
       display: none;
+    }
+
+    /* Spec 2294: a stuck agent's session, opened on this tab, fills the panel. */
+    #machine-tab-panel-decisions {
+      position: relative;
     }
 
     .pane-switch {
@@ -708,9 +713,8 @@
       }
     }
 
-    /* Four tabs fit at 360px without scrolling sideways (Issue #2060), on one line with both counts
-       showing ("Attention 3", "Workspaces 2 asking"); longer labels ("Attention 3 1 responding" beside
-       them, Issue #2295) take a second line. */
+    /* Four tabs fit at 360px without scrolling sideways (Issue #2060), on one line with a count showing
+       ("Attention 3"); longer labels ("Attention 3 2 stuck 1 responding") take a second line. */
     @media (max-width: 480px) {
       .machine-tabs {
         flex-wrap: wrap;
@@ -2000,11 +2004,13 @@
     }
 
     // Spec 2245: an event from this page's stream that is the pane's (the conversation view's setting,
-    // or the stream's return), with whether the stream came back after being down. Nothing when the
-    // pane is not mounted or is an older script with no towerEvent; a throw is logged, and the page's
-    // stream goes on.
+    // or the stream's return), with whether the stream came back after being down. Nothing when neither
+    // the pane nor the Machine view is mounted, or the script is an older one with no towerEvent; a
+    // throw is logged, and the page's stream goes on.
     function handToPane(data, afterGap) {
-      if (!machineManagerPaneMounted) return;
+      // The Machine view alone, on a page showing the tabs only, takes them too (Spec 2294): a session
+      // opened on its Attention tab has the conversation view.
+      if (!machineManagerPaneMounted && !machineViewMounted) return;
       const pane = window.codevMachineManagerPane;
       if (!pane || typeof pane.towerEvent !== 'function') return;
       try {
@@ -2164,6 +2170,7 @@
           stopWorkspace,
           selectTab: showMachineTabFocused,
           showTabCounts: showMachineTabCounts,
+          showMachineManager,
           // A failure React reports after mounting (a render no section's boundary caught).
           showFallback: showMachineHatch,
         });
@@ -2238,7 +2245,7 @@
       document.getElementById('machine-hatch').hidden = false;
       for (const elsewhere of document.querySelectorAll('.machine-hatch-elsewhere')) elsewhere.hidden = false;
       // The labels' counts were the view's: with it gone, they are not known.
-      showMachineTabCounts({ decisions: null, responding: null, workspaces: null });
+      showMachineTabCounts({ decisions: null, stuck: null, responding: null });
       renderMachineHatch();
     }
 
@@ -2347,6 +2354,19 @@
       onTabsVisibilityChange();
     }
 
+    // Spec 2294: a stuck Machine Manager's Open: its pane, with the Machine Manager chosen in it. A page
+    // showing the tabs alone (?pane=tabs) has no such pane, so the pane's own page opens beside it.
+    function showMachineManager() {
+      if (paneMode() === 'tabs') {
+        const url = new URL(window.location.href);
+        url.searchParams.set('pane', 'manager');
+        window.open(url.toString(), '_blank', 'noopener');
+        return;
+      }
+      showNarrowPane('manager');
+      window.codevMachineManagerPane.showMachineManager();
+    }
+
     // Whether the tabs can be seen: the browser tab is visible and the tabs column is laid out
     // (not hidden by ?pane=manager or behind the narrow-screen switch).
     function tabsShown() {
@@ -2379,16 +2399,16 @@
 
     // --- The tabs ---------------------------------------------------------------
 
-    // The machine-level tabs, in order: { id, label, count, countKind, render(panel), onShow(panel),
+    // The machine-level tabs, in order: { id, label, count, stuck, responding, render(panel), onShow(panel),
     // onHide(panel) }, each but id and label optional. A later tab is one more entry. The panels of
     // the view's three tabs and Machine's are in the page; any other tab's panel is made when it is
-    // registered, and filled by its render when first shown. `count` is what the label carries
-    // (showMachineTabCounts), drawn as a number or, with countKind 'asking', as the asking chip;
-    // `responding` is the "1 responding" beside the Attention tab's number (Issue #2295).
+    // registered, and filled by its render when first shown. `count` is the number the label
+    // carries (showMachineTabCounts), with `stuck`, "2 stuck" (Spec 2294), and `responding`,
+    // "1 responding" (Issue #2295), beside it.
     const MACHINE_TABS = [
       { id: 'overview', label: 'Overview', onShow: showMachineViewTab, onHide: hideMachineViewTab },
-      { id: 'decisions', label: 'Attention', count: null, responding: null, onShow: showMachineViewTab, onHide: hideMachineViewTab },
-      { id: 'workspaces', label: capitalized(MACHINE_NOUN.many), count: null, countKind: 'asking', onShow: showMachineViewTab, onHide: hideMachineViewTab },
+      { id: 'decisions', label: 'Attention', count: null, stuck: null, responding: null, onShow: showMachineViewTab, onHide: hideMachineViewTab },
+      { id: 'workspaces', label: capitalized(MACHINE_NOUN.many), onShow: showMachineViewTab, onHide: hideMachineViewTab },
       { id: 'machine', label: 'Machine', render: renderMachineTab, onShow: showMachineTab, onHide: hideMachineTab },
     ];
 
@@ -2446,28 +2466,24 @@
       }).join('');
     }
 
-    // A tab's label, with what it carries: "Attention 3", "Attention 3 1 responding" (Issue #2295),
-    // "Workspaces" and the "2 asking" chip.
+    // A tab's label, with what it carries: "Attention 3", "Attention 3 2 stuck 1 responding".
     function machineTabLabelHtml(tab) {
       const chip = (text, kind) => (text ? ` <span class="machine-tab-count${kind}">${escapeHtml(text)}</span>` : '');
       return escapeHtml(tab.label)
-        + chip(tab.count, tab.countKind === 'asking' ? ' machine-tab-count--asking' : '')
+        + chip(tab.count, '')
+        + chip(tab.stuck, ' machine-tab-count--stuck')
         + chip(tab.responding, ' machine-tab-count--responding');
     }
 
-    // What the Attention and Workspaces labels carry, from the Machine view (Issue #2060): null for nothing.
-    // Only a label that changes is redrawn, so a focused tab keeps its focus.
+    // What the Attention label carries, from the Machine view (Issue #2060): null for nothing. Redrawn
+    // only when it changes, so a focused tab keeps its focus.
     function showMachineTabCounts(counts) {
       const carried = (text) => (typeof text === 'string' && text !== '' ? text : null);
-      for (const id of ['decisions', 'workspaces']) {
-        const tab = machineTabs.find((t) => t.id === id);
-        const count = carried(counts[id]);
-        const responding = id === 'decisions' ? carried(counts.responding) : null;
-        if (!tab || (tab.count === count && (tab.responding ?? null) === responding)) continue;
-        tab.count = count;
-        tab.responding = responding;
-        document.getElementById(`machine-tab-${id}`).innerHTML = machineTabLabelHtml(tab);
-      }
+      const tab = machineTabs.find((t) => t.id === 'decisions');
+      const next = { count: carried(counts.decisions), stuck: carried(counts.stuck), responding: carried(counts.responding) };
+      if (!tab || Object.keys(next).every((name) => tab[name] === next[name])) return;
+      Object.assign(tab, next);
+      document.getElementById('machine-tab-decisions').innerHTML = machineTabLabelHtml(tab);
     }
 
     function selectMachineTab(id) {
@@ -2709,7 +2725,7 @@
         <section aria-labelledby="machine-codev-heading">
           <h2 class="section-header" id="machine-codev-heading">Codev and harnesses</h2>
           <dl class="machine-facts">
-            <dt>Codev</dt><dd>${escapeHtml(machine.codevVersion)}</dd>
+            <dt>Codev</dt><dd>${escapeHtml(machine.codevVersion)}${machine.codevCommit ? ` (${escapeHtml(machine.codevCommit)})` : ''}</dd>
           </dl>
           <table class="machine-table">
             <thead><tr><th>Harness</th><th>Installed</th><th>Signed in</th><th>Checked</th></tr></thead>

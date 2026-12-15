@@ -10,7 +10,7 @@
  * The page hands it the machine reading, the cloud status, the peer warnings, which tab is selected,
  * whether the tabs are shown and whether its event stream is up (`MachineInputStore`); the view owns its
  * machine reads (`MachineReads`) and the clock its ages are worded against (`AgeClock`), and tells the
- * page what the Decisions and Workspaces tabs' labels carry (`host.showTabCounts`).
+ * page what the Attention tab's label carries (`host.showTabCounts`).
  *
  * Spec 2296: an item a notification led to (`openItem`) opens as a row the Overview sends the person to does,
  * once a decisions read that began after the press has answered; one with no row is said in a line.
@@ -22,6 +22,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { MachineDecisionsReport } from '@cluesmith/codev-types';
+import type { ConversationSettingStore } from '../conversation/useConversationSetting.js';
 import { buildDecisionsList, decisionsWaiting, openDecisionCounts, respondingCounts, respondingRequestCount, sameDecisionCounts } from './decisionsList.js';
 import type { MachineDecisionsList } from './decisionsList.js';
 import { DecisionsPanel } from './DecisionsPanel.js';
@@ -61,7 +62,7 @@ export interface MachineViewPanels {
   workspaces: HTMLElement;
 }
 
-/** The tabs whose content shows the open decisions: the decisions read runs only while one is shown (R4). */
+/** The tabs whose content shows the open decisions: they are read every 2 s while one is shown (R4). */
 const DECISIONS_TABS: ReadonlySet<string | null> = new Set(['overview', 'decisions']);
 
 /** Spec 2296: a press on a notification, until its item is landed on or the person leaves the tab. */
@@ -88,17 +89,16 @@ export interface MachineViewProps {
   clock: AgeClock;
   expansion: ExpansionMemory;
   panels: MachineViewPanels;
+  /** Spec 2294: the conversation view's setting, the page's one store, for a session opened on the Attention tab. */
+  conversationSetting: ConversationSettingStore;
 }
 
-export function MachineView({ host, input, reads, clock, expansion, panels }: MachineViewProps) {
+export function MachineView({ host, input, reads, clock, expansion, panels, conversationSetting }: MachineViewProps) {
   const page = useSyncExternalStore(input.subscribe, input.get);
   const state = useSyncExternalStore(reads.subscribe, reads.getState);
   const tick = useSyncExternalStore(clock.subscribe, clock.now);
 
-  useEffect(() => {
-    reads.start();
-    return () => reads.stop();
-  }, [reads]);
+  // What is shown is said before the reads start, so that the first decisions read is made once.
   const decisionsShown = page.shown && DECISIONS_TABS.has(page.tab);
   useEffect(() => {
     reads.setMachineShown(decisionsShown);
@@ -108,17 +108,21 @@ export function MachineView({ host, input, reads, clock, expansion, panels }: Ma
   useEffect(() => {
     reads.setOverviewShown(overviewShown);
   }, [reads, overviewShown]);
+  useEffect(() => {
+    reads.start();
+    return () => reads.stop();
+  }, [reads]);
 
   // Ages and stale states are judged at the latest of the clock's tick and the read's own time, so a
   // fresh answer is never aged against a tick up to half a minute old.
   const agentsNow = Math.max(tick, state.agents.readAt ?? 0);
   const decisionsNow = Math.max(tick, state.decisions.readAt ?? 0);
 
-  // #2250: the decisions read runs only while Overview or Attention is shown (R4), so elsewhere its last
-  // answer holds the counts as they were when the person left. `/api/machine`, which the page reads on
-  // every tab, carries each running workspace's count too. While the decisions read runs and has
-  // answered since it started, and its latest read did not fail, it gives the counts (it is the 2 s
-  // read, and the one a ruling re-reads); otherwise whichever of the two answered last does.
+  // #2250: the decisions read is the 2 s one only while Overview or Attention is shown (R4); elsewhere
+  // its last answer can be up to 15 s old (Spec 2294). `/api/machine`, which the page reads on every tab,
+  // carries each running workspace's count too. While one of those two tabs is shown and the decisions
+  // read has answered since, and its latest read did not fail, it gives the counts (it is the one a
+  // ruling re-reads); otherwise whichever of the two answered last does.
   const [whenShown, setWhenShown] = useState({ shown: decisionsShown, readAt: state.decisions.readAt });
   if (whenShown.shown !== decisionsShown) setWhenShown({ shown: decisionsShown, readAt: state.decisions.readAt });
   const answeredWhileShown = decisionsShown && state.decisions.failure === null && state.decisions.readAt !== whenShown.readAt;
@@ -152,14 +156,19 @@ export function MachineView({ host, input, reads, clock, expansion, panels }: Ma
     [state.decisions.data, decisionsNow],
   );
 
-  // The Decisions and Workspaces tabs' labels carry what is waiting there: the list's number while the
-  // decisions read gives the counts, else the sum of the workspaces' counts from `/api/machine` (#2250).
+  // The Attention tab's label carries what is waiting there: the list's number while the decisions read
+  // gives the counts, else the sum of the workspaces' counts from `/api/machine` (#2250). Only the
+  // decisions read tells what is stuck (Spec 2294), so that number is always its last answer's.
   const labelCount = (inList: (list: MachineDecisionsList) => number, byPath: ReadonlyMap<string, number>) =>
     countsFromDecisions ? (decisionsList === null ? 0 : inList(decisionsList)) : [...byPath.values()].reduce((sum, n) => sum + n, 0);
-  const tabCounts = machineTabCounts(labelCount(decisionsWaiting, counts), labelCount(respondingRequestCount, respondingByPath), tree);
+  const tabCounts = machineTabCounts(
+    labelCount(decisionsWaiting, counts),
+    decisionsList?.stuck.length ?? 0,
+    labelCount(respondingRequestCount, respondingByPath),
+  );
   useEffect(() => {
-    host.showTabCounts({ decisions: tabCounts.decisions, responding: tabCounts.responding, workspaces: tabCounts.workspaces });
-  }, [host, tabCounts.decisions, tabCounts.responding, tabCounts.workspaces]);
+    host.showTabCounts({ decisions: tabCounts.decisions, stuck: tabCounts.stuck, responding: tabCounts.responding });
+  }, [host, tabCounts.decisions, tabCounts.stuck, tabCounts.responding]);
 
   // A row the Overview sent the person to, for the visit to its tab: it ends when another tab is selected.
   const seq = useRef(0);
@@ -293,6 +302,9 @@ export function MachineView({ host, input, reads, clock, expansion, panels }: Ma
                 ide={ide}
                 onOpenIde={(folder) => host.openIde(folder)}
                 onRuled={() => reads.decisionsChanged()}
+                onShowMachineManager={() => host.showMachineManager()}
+                conversationSetting={conversationSetting}
+                active={page.shown && page.tab === 'decisions'}
                 showReadProblem={unreachable === null}
                 reveal={landing?.tab === 'decisions' ? landing : null}
                 notFound={found !== null && found.kind !== 'row' ? found.text : null}

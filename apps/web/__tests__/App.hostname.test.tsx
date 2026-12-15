@@ -186,3 +186,21 @@ describe('App - Hostname Display (Spec 443)', () => {
     expect(document.title).toBe('overview');
   });
 });
+
+// --- #2322: the commit beside the version, where the version already stood ---
+
+describe('App - the version in the header', () => {
+  const header = (extra: Record<string, unknown>) => {
+    mockState = { architect: null, builders: [], utils: [], annotations: [], workspaceName: 'myproject', ...extra };
+    const { container } = render(<App />);
+    return container.querySelector('.header-version')?.textContent ?? null;
+  };
+
+  it('carries the commit the running Tower was built from', () => {
+    expect(header({ version: '4.0.0', commit: '0123abcde + uncommitted changes' })).toBe('v4.0.0 (0123abcde + uncommitted changes)');
+  });
+
+  it('stands alone for a Tower from before the commit was reported', () => {
+    expect(header({ version: '4.0.0' })).toBe('v4.0.0');
+  });
+});

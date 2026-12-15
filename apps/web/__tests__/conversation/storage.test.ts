@@ -13,6 +13,7 @@ import {
   tabKey,
   writeAlsoShow,
   writeFoldPosition,
+  workspacePlace,
   writeTabMode,
   type ViewStorage,
 } from '../../src/conversation/storage';
@@ -160,6 +161,20 @@ describe('the page\'s place, the per-tab key\'s first parts (R2.5)', () => {
     const one = pagePlace('/t/one/workspace/w/');
     const two = pagePlace('/t/two/workspace/w/');
     expect(tabKey(one.towerPath, one.workspace, 'architect')).not.toBe(tabKey(two.towerPath, two.workspace, 'architect'));
+  });
+
+  it("a workspace's place is the same from its own page and from Tower's landing page (Spec 2294)", () => {
+    const at = (page: string, base?: string) => {
+      window.history.replaceState(null, '', page);
+      return workspacePlace(base);
+    };
+    for (const tower of ['', '/t/mbp']) {
+      const own = at(`${tower}/workspace/L1VzZXJz/`);
+      expect(own).toEqual({ towerPath: tower, workspace: 'L1VzZXJz' });
+      expect(at(`${tower}/`, './workspace/L1VzZXJz/')).toEqual(own);
+      expect(at(`${tower}/index.html`, './workspace/L1VzZXJz/')).toEqual(own);
+    }
+    window.history.replaceState(null, '', '/');
   });
 
   it('a page with no workspace segment is all Tower path', () => {

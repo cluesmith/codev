@@ -96,8 +96,8 @@ export async function openTower(page: Page, url = '/'): Promise<void> {
 export type MachineTabName = 'Overview' | 'Attention' | 'Workspaces' | 'Machine';
 
 /**
- * A tab of the Tower page, by its label (which may carry a count after it: `Attention 3`,
- * `Workspaces 1 asking`).
+ * A tab of the Tower page, by its label (the Attention one may carry counts after it: `Attention 3`,
+ * `Attention 3 1 stuck`).
  */
 export function machineViewTab(page: Page, name: MachineTabName): Locator {
   return page.getByRole('tab', { name: new RegExp(`^${name}\\b`) });

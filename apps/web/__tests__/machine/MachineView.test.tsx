@@ -3,8 +3,8 @@
  * methods.
  *
  * - Overview in the view's own element; Decisions, and Workspaces with the footer (R17), in the page's
- *   panels; the decisions read on Overview and Decisions only, the usage read on Overview only; the
- *   tab labels' counts.
+ *   panels; the decisions read's 2 s cadence on Overview and Decisions only, the usage read on Overview
+ *   only; the Attention label's counts, the stuck terminals' on every tab (Spec 2294).
  * - Spec 2093: the Machine block's two charts from the usage read, and what it says when that read
  *   fails or Tower has none.
  * - Each Overview row lands on its row in its tab; headings and "Machine details" select tabs (R1);
@@ -27,8 +27,9 @@ import { createMachineReads } from '../../src/machine/machineReads.js';
 import type { ReadSnapshot, MachineReads, MachineReadsState } from '../../src/machine/machineReads.js';
 import type { AgeClock } from '../../src/machine/ageClock.js';
 import { createExpansionMemory } from '../../src/machine/machineExpansion.js';
+import { ConversationSettingStore } from '../../src/conversation/useConversationSetting.js';
 import { createMachineManagerPaneApi } from '../../src/pane/paneApi.js';
-import { agentsReport, ago, architect, builder, DAY, decisionsReport, decisionsWorkspace, HOUR, item, NOW, request, requestsOf, served, workspace } from './fixtures.js';
+import { agentsReport, ago, architect, builder, DAY, decisionsReport, decisionsWorkspace, HOUR, item, MIN, NOW, request, requestsOf, served, stuckManager, stuckTerminal, workspace } from './fixtures.js';
 
 /** A `MachineReads` whose state the test sets. */
 function fakeReads(initial: Partial<MachineReadsState> = {}) {
@@ -68,6 +69,8 @@ function fakeReads(initial: Partial<MachineReadsState> = {}) {
   return reads satisfies MachineReads & { set: unknown };
 }
 
+const unreadSetting = () => new ConversationSettingStore({ read: () => new Promise(() => {}), write: async (value) => value });
+
 const fixedClock: AgeClock = { now: () => NOW, subscribe: () => () => {} };
 
 function hostDouble() {
@@ -77,6 +80,7 @@ function hostDouble() {
     stopWorkspace: vi.fn<(path: string) => Promise<void>>(async () => {}),
     selectTab: vi.fn<(id: string) => void>(),
     showTabCounts: vi.fn<MachineViewHost['showTabCounts']>(),
+    showMachineManager: vi.fn<() => void>(),
     showFallback: vi.fn<(reason: string) => void>(),
   } satisfies MachineViewHost;
 }
@@ -134,7 +138,7 @@ function renderView(reads = fakeReads(), input: MachineInputStore = createMachin
   const host = hostDouble();
   const panels = pagePanels();
   const view = render(
-    <MachineView host={host} input={input} reads={reads} clock={fixedClock} expansion={createExpansionMemory(null)} panels={panels} />,
+    <MachineView host={host} input={input} reads={reads} clock={fixedClock} expansion={createExpansionMemory(null)} panels={panels} conversationSetting={unreadSetting()} />,
   );
   return { ...view, host, reads, input, panels, overview: view.container };
 }
@@ -188,9 +192,11 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
     expect(within(panels.workspaces).getByText('To restart or remove a workspace, ask the Machine Manager on the left.')).toBeInTheDocument();
   });
 
-  it('starts its reads on mounting, runs the decisions read on Overview and Decisions only, the usage read on Overview only, and stops on unmounting', () => {
+  it('starts its reads on mounting, tells them when Overview or Decisions is shown, and when Overview is, and stops on unmounting', () => {
     const { reads, input, unmount } = renderView();
     expect(reads.start).toHaveBeenCalledTimes(1);
+    // Told what is shown first, so the first decisions read is made once (Spec 2294).
+    expect(reads.setMachineShown.mock.invocationCallOrder[0]).toBeLessThan(reads.start.mock.invocationCallOrder[0]);
     const shown = () => [reads.setMachineShown.mock.lastCall?.[0], reads.setOverviewShown.mock.lastCall?.[0]];
     expect(shown()).toEqual([false, false]);
     act(() => { input.update({ shown: true, tab: 'overview' }); });
@@ -219,17 +225,17 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
     expect(host.selectTab.mock.calls).toEqual([['machine'], ['machine']]);
   });
 
-  it('tells the page what the Decisions and Workspaces labels carry, and drops each on a live update', () => {
+  it('tells the page what the Attention label carries, and drops it on a live update; an agent asking puts nothing on a label (Spec 2294)', () => {
     const reads = machineReads();
     const { host } = renderView(reads);
-    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '1', responding: null, workspaces: '1 asking' });
+    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '1', stuck: null, responding: null });
     act(() => {
       reads.set({
         agents: { data: agentsReport([workspace('alpha'), workspace('beta')]), readAt: NOW, failure: null },
         decisions: { data: decisionsReport([decisionsWorkspace('alpha', [])]), readAt: NOW, failure: null },
       });
     });
-    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: null, responding: null, workspaces: null });
+    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: null, stuck: null, responding: null });
     const calls = host.showTabCounts.mock.calls.length;
     // A read that changes neither count tells the page nothing.
     act(() => { reads.set({ agents: { data: agentsReport([workspace('alpha'), workspace('beta')]), readAt: NOW, failure: null } }); });
@@ -249,7 +255,7 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
       },
     });
     const { host, overview, panels } = renderView(reads);
-    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '2', responding: '1 responding', workspaces: null });
+    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '2', stuck: null, responding: '1 responding' });
     expect(within(overview).getByRole('link', { name: 'Attention · 2 waiting · 1 responding' })).toBeInTheDocument();
     // The tree's chips, as the Overview's table shows them beside each workspace's name.
     const table = within(overview).getByRole('table', { name: 'Workspaces' });
@@ -265,14 +271,60 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
     });
     const reads = fakeReads({ agents: { data: agentsReport([workspace('alpha')]), readAt: NOW, failure: null }, decisions: withRequest(false) });
     const { host, overview, panels } = renderView(reads);
-    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '1', responding: '1 responding', workspaces: null });
+    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '1', stuck: null, responding: '1 responding' });
     expect(within(overview).getByRole('link', { name: 'Attention · 1 waiting · 1 responding' })).toBeInTheDocument();
     expect(panels.workspaces).toHaveTextContent(/1 waiting on you1 responding/);
     act(() => { reads.set({ decisions: withRequest(true) }); });
-    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '2', responding: null, workspaces: null });
+    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '2', stuck: null, responding: null });
     expect(within(overview).getByRole('link', { name: 'Attention · 2 waiting' })).toBeInTheDocument();
     expect(panels.workspaces).toHaveTextContent(/2 waiting on you/);
     expect(panels.workspaces).not.toHaveTextContent('responding');
+  });
+
+  describe('stuck terminals (Spec 2294)', () => {
+    const agents = { data: agentsReport([workspace('alpha'), workspace('beta')]), readAt: NOW, failure: null };
+    const withStuck = () => decisionsReport([
+      decisionsWorkspace('alpha', [item('main-1')], { stuck: [stuckTerminal('main', 4 * MIN)] }),
+      // With no Decisions file.
+      decisionsWorkspace('beta', [], { hasFile: false, open: null, stuck: [stuckTerminal('main', 12 * MIN)] }),
+    ], { machineManagerStuck: stuckManager(MIN) });
+
+    it('are counted in the Attention label and the Overview heading, the Machine Manager\'s with them, and leave both when they clear', () => {
+      const reads = fakeReads({ agents, decisions: { data: withStuck(), readAt: NOW, failure: null } });
+      const { host, overview } = renderView(reads);
+      expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '1', stuck: '3 stuck', responding: null });
+      expect(within(overview).getByRole('link', { name: 'Attention · 1 waiting · 3 stuck' })).toBeInTheDocument();
+      act(() => { reads.set({ decisions: { data: decisionsReport([decisionsWorkspace('alpha', [item('main-1')]), decisionsWorkspace('beta', [])], { machineManagerStuck: null }), readAt: NOW, failure: null } }); });
+      expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '1', stuck: null, responding: null });
+      expect(within(overview).getByRole('link', { name: 'Attention · 1 waiting' })).toBeInTheDocument();
+    });
+
+    it.each(['workspaces', 'machine'])('their number follows the decisions read on the %s tab too', (tab) => {
+      const reads = fakeReads({ agents, decisions: { data: decisionsReport([decisionsWorkspace('alpha', [])]), readAt: NOW, failure: null } });
+      const { host, input } = renderView(reads);
+      act(() => { input.update({ shown: tab === 'workspaces', tab }); });
+      act(() => { reads.set({ decisions: { data: withStuck(), readAt: NOW + 5_000, failure: null } }); });
+      expect(host.showTabCounts.mock.lastCall?.[0].stuck).toBe('3 stuck');
+    });
+
+    it('a line on the Overview switches to Attention with that card in view, ringed and focused', () => {
+      const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+      const { host, overview, panels } = renderView(fakeReads({ agents, decisions: { data: withStuck(), readAt: NOW, failure: null } }));
+      act(() => { fireEvent.click(within(overview).getByRole('link', { name: /^beta › main/ })); });
+      expect(host.selectTab).toHaveBeenLastCalledWith('decisions');
+      const card = within(panels.decisions).getByRole('article', { name: 'beta › main' });
+      expect(document.activeElement).toBe(card);
+      expect(card).toHaveAttribute('data-linked');
+      expect(scroll.mock.contexts).toContain(card.closest('li'));
+      act(() => { card.blur(); });
+      expect(card).not.toHaveAttribute('data-linked');
+    });
+
+    it('the Machine Manager\'s Open asks the page for its pane', () => {
+      const { host, panels } = renderView(fakeReads({ agents, decisions: { data: withStuck(), readAt: NOW, failure: null } }));
+      act(() => { fireEvent.click(within(panels.decisions).getByRole('button', { name: 'Open Machine Manager' })); });
+      expect(host.showMachineManager).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('a heading switches to its tab; nothing on Overview rules, starts, expands or filters', () => {
@@ -297,8 +349,7 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
       ['alpha › main-1Question main-1?Decision1 h', '#machine-tab-panel-decisions'],
       ['Harnesses', '#machine-tab-panel-machine'],
       ['Workspaces · 2 running', '#machine-tab-panel-workspaces'],
-      ['alpha › mainat a permission prompt: Bash npm test · 2 min', '#machine-tab-panel-workspaces'],
-      ['alpha1 waiting on you1 asking', '#machine-tab-panel-workspaces'],
+      ['alpha1 waiting on you', '#machine-tab-panel-workspaces'],
       ['beta', '#machine-tab-panel-workspaces'],
     ]);
     for (const link of links) expect(link.tabIndex).toBe(0);
@@ -315,20 +366,16 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
     expect(scroll.mock.contexts).toContain(chevron.closest('li'));
   });
 
-  it('an asking line switches to Workspaces with that agent\'s row in view and focused; a table row opens its workspace', async () => {
+  it('a table row switches to Workspaces with its workspace open, its row in view and focused', async () => {
     const { host, overview, panels, input } = renderView(machineReads());
     const focusedRowText = () => (document.activeElement?.getAttribute('role') === 'row' ? document.activeElement.textContent ?? '' : null);
 
-    act(() => { fireEvent.click(within(overview).getByRole('link', { name: /^Asking alpha › main/ })); });
-    expect(host.selectTab).toHaveBeenLastCalledWith('workspaces');
-    await waitFor(() => expect(focusedRowText()).toMatch(/^main/));
-
-    act(() => { input.update({ tab: 'overview' }); });
     act(() => { input.update({ tab: 'workspaces' }); });
     const betaRow = () => within(panels.workspaces).getAllByRole('row').find((row) => row.textContent?.startsWith('beta'))!;
     expect(betaRow()).toHaveAttribute('aria-expanded', 'false');
     act(() => { input.update({ tab: 'overview' }); });
     act(() => { fireEvent.click(within(overview).getByRole('link', { name: /^beta/ })); });
+    expect(host.selectTab).toHaveBeenLastCalledWith('workspaces');
     act(() => { input.update({ tab: 'workspaces' }); });
     expect(betaRow()).toHaveAttribute('aria-expanded', 'true');
     await waitFor(() => expect(focusedRowText()).toMatch(/^beta/));
@@ -346,7 +393,7 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
     const rows = within(table).getAllByRole('row').slice(1).map((row) => [...row.querySelectorAll('th, td')].map((cell) => cell.textContent));
     // No usage read has answered: the tokens and the time say so, "All" included.
     expect(rows).toEqual([
-      ['alpha1 waiting on you1 asking', '1 architect', 'reading…', 'reading…'],
+      ['alpha1 waiting on you', '1 architect', 'reading…', 'reading…'],
       ['beta', '1 architect', 'reading…', 'reading…'],
       ['All', '', 'reading…', 'reading…'],
     ]);
@@ -383,7 +430,7 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
     const table = within(overview).getByRole('table', { name: 'Workspaces' });
     const rows = within(table).getAllByRole('row').slice(1).map((row) => [...row.querySelectorAll('th, td')].map((cell) => cell.textContent));
     expect(rows).toEqual([
-      ['alpha1 waiting on you1 asking', '1 architect', '18.4M', '1 h 48 min'],
+      ['alpha1 waiting on you', '1 architect', '18.4M', '1 h 48 min'],
       ['beta', '1 architect', '0', '0 min'],
       ['gamma', 'stopped', '0', '12 min'],
       ['Not in a workspace', '', '400K', '6 min'],
@@ -719,7 +766,7 @@ describe('#2250: off Overview and Attention, the Attention label and the chips f
     return view;
   }
 
-  // The decisions read does not run on these tabs (R4); the page reads /api/machine on all four.
+  // The decisions are read more rarely on these tabs (R4, Spec 2294) than the page reads /api/machine.
   for (const [what, left, back] of [
     ['Workspaces selected (case 3)', { tab: 'workspaces' }, {}],
     ['Machine selected (case 3)', { tab: 'machine', shown: false }, {}],
@@ -735,6 +782,15 @@ describe('#2250: off Overview and Attention, the Attention label and the chips f
     });
   }
 
+  it('whichever read answered last gives the label, the decisions read too (Spec 2294)', () => {
+    const { host, input, panels, reads } = leaveOverview({ tab: 'workspaces' });
+    act(() => { input.update({ reading: reading({ alpha: 3 }, NOW) }); });
+    expect(label(host)).toBe('3');
+    act(() => { reads.set({ decisions: { data: decisionsReport([decisionsWorkspace('alpha', [item('main-1'), item('main-2')])]), readAt: NOW + 5_000, failure: null } }); });
+    expect(label(host)).toBe('2');
+    expect(chip(panels)).toBe('2 waiting on you');
+  });
+
   it('the requests being answered follow /api/machine too, for a workspace with no decisions file included (Issue #2295)', () => {
     const { host, input, panels } = leaveOverview({ tab: 'workspaces' });
     const withRequests = (waiting: number, responding: number, at: number): MachineViewInput['reading'] => {
@@ -743,11 +799,11 @@ describe('#2250: off Overview and Attention, the Attention label and the chips f
       return read;
     };
     act(() => { input.update({ reading: withRequests(0, 1, NOW) }); });
-    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: null, responding: '1 responding', workspaces: null });
+    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: null, stuck: null, responding: '1 responding' });
     expect(within(panels.workspaces).getByText('1 responding')).toBeInTheDocument();
     expect(chip(panels)).toBeNull();
     act(() => { input.update({ reading: withRequests(1, 0, NOW + 1000) }); });
-    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '1', responding: null, workspaces: null });
+    expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '1', stuck: null, responding: null });
     expect(chip(panels)).toBe('1 waiting on you');
   });
 
@@ -1070,9 +1126,9 @@ describe('Spec 2045 Phase 6: codevMachineManagerPane.machine', () => {
     vi.stubGlobal('fetch', fetchMock);
   });
 
-  it('is part of the one global the bundle adds, beside the Machine Manager pane\'s mount, update and towerEvent (Spec 2245) and the notifications (Spec 2296)', () => {
+  it('is part of the one global the bundle adds, beside the Machine Manager pane\'s mount, update, towerEvent (Spec 2245), showMachineManager (Spec 2294) and the notifications (Spec 2296)', () => {
     const api = createMachineManagerPaneApi();
-    expect(Object.keys(api).sort()).toEqual(['machine', 'mount', 'notifications', 'towerEvent', 'update']);
+    expect(Object.keys(api).sort()).toEqual(['machine', 'mount', 'notifications', 'showMachineManager', 'towerEvent', 'update']);
     expect(Object.keys(api.notifications).sort()).toEqual(['managerChanged', 'mount', 'towerEvent']);
     expect(Object.keys(api.machine).sort()).toEqual(['mount', 'nudge', 'unmount', 'update']);
   });
@@ -1081,7 +1137,7 @@ describe('Spec 2045 Phase 6: codevMachineManagerPane.machine', () => {
     const api = createMachineManagerPaneApi();
     const panels = { overview: document.createElement('div'), ...pagePanels() };
     document.body.append(panels.overview);
-    expect(() => api.machine.mount(panels, { openIde: () => {} } as unknown as MachineViewHost)).toThrow(/lacks startWorkspace, stopWorkspace, selectTab, showTabCounts, showFallback/);
+    expect(() => api.machine.mount(panels, { openIde: () => {} } as unknown as MachineViewHost)).toThrow(/lacks startWorkspace, stopWorkspace, selectTab, showTabCounts, showMachineManager, showFallback/);
     expect(() => api.machine.mount({ overview: panels.overview } as never, hostDouble())).toThrow(/panels lack decisions, workspaces/);
     expect(() => api.machine.mount(panels.overview as never, hostDouble())).toThrow(/panels lack overview, decisions, workspaces/);
     api.machine.update({ shown: true });

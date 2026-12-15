@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import type { DecisionRequest, DecisionsDocument } from '@cluesmith/codev-types';
+import type { DecisionRequest, DecisionsDocument, StuckTerminal } from '@cluesmith/codev-types';
 import { useDecisions } from '../hooks/useDecisions.js';
 import type { DecisionsViewHost } from '../host.js';
 import { DecisionCard, decisionCardDomId, decisionCardKeys } from './decisions/DecisionCard.js';
@@ -14,6 +14,7 @@ import { RequestForm } from './decisions/RequestForm.js';
 import { useRequestForm } from './decisions/useRequestForm.js';
 import type { RequestFormState, SendRequest } from './decisions/useRequestForm.js';
 import { isResponding, waitsOnOwner } from './decisions/requests.js';
+import { oldestStuckFirst, StuckCard } from './decisions/StuckCard.js';
 import { useRulingState } from './decisions/rulingState.js';
 import type { RulingHandlers, RulingState } from './decisions/rulingState.js';
 
@@ -31,6 +32,22 @@ interface DecisionsViewProps {
    */
   focusItem?: string | null;
   onFocusItemConsumed?: () => void;
+}
+
+/** Spec 2294: the workspace's stuck terminals as a group of their own, oldest first, with how many; nothing for none. */
+function StuckGroup({ stuck, onOpen }: { stuck: readonly StuckTerminal[]; onOpen?: (terminal: StuckTerminal) => void }) {
+  if (stuck.length === 0) return null;
+  return (
+    <div className="decisions-group" data-kind="stuck" role="group" aria-label="Stuck">
+      <h3 className="decisions-group-heading">
+        Stuck
+        <span className="decisions-group-count">{stuck.length}</span>
+      </h3>
+      <div className="decisions-cards">
+        {oldestStuckFirst(stuck).map(terminal => <StuckCard key={terminal.id} terminal={terminal} onOpen={onOpen} />)}
+      </div>
+    </div>
+  );
 }
 
 interface RequestGroupProps {
@@ -83,19 +100,25 @@ interface DecisionsBodyProps {
   handlers: RulingHandlers;
   /** The request form's draft; null where the host sends no requests, and there is then no form. */
   form: RequestFormState | null;
+  /** Shows a stuck terminal's session; absent where the host opens none. */
+  onOpenSession?: (terminal: StuckTerminal) => void;
 }
 
-function DecisionsBody({ doc, ruling, handlers, form }: DecisionsBodyProps) {
+function DecisionsBody({ doc, ruling, handlers, form, onOpenSession }: DecisionsBodyProps) {
   // Keyed over the whole file, in its order, before grouping: a card's key and anchor do not depend on its group.
   const keys = decisionCardKeys(doc.items);
   const groups = groupByKind(doc.items.map((item, index) => ({ item, ...keys[index] })), (entry) => entry.item);
   // Spec 2269: from a Tower that sends requests; an older one's document carries none, and shows neither form nor group.
   const { requests } = doc;
   const open = requests?.open ?? [];
+  // Spec 2294: absent with nothing stuck, and from an older Tower.
+  const stuck = doc.stuck ?? [];
   const requestGroup = { to: requests?.to ?? null, ruling, handlers };
   return (
     <>
       {requests && form && <RequestForm workspaceName={requests.workspaceName} to={requests.to} target={requests.workspaceName} form={form} />}
+      {/* Spec 2294: above everything that waits: an agent is stopped until someone acts. */}
+      <StuckGroup stuck={stuck} onOpen={onOpenSession} />
       {/* Issue #2295: what needs the owner comes first; the requests being answered come after all of it. */}
       <RequestGroup kind="requests" heading="Requests" open={open.filter(waitsOnOwner)} {...requestGroup} />
       {doc.problems.map(problem => (
@@ -126,8 +149,8 @@ function DecisionsBody({ doc, ruling, handlers, form }: DecisionsBodyProps) {
           );
         })
       ) : (
-        // #2244: not while something the owner wrote is held at the top; Spec 2269: nor while a request is open.
-        !doc.problems.includes('open-missing') && ruling.held.length === 0 && open.length === 0
+        // #2244: not while something the owner wrote is held at the top; Spec 2269: nor while a request is open; Spec 2294: nor while a terminal is stuck.
+        !doc.problems.includes('open-missing') && ruling.held.length === 0 && open.length === 0 && stuck.length === 0
           && <div className="decisions-empty">Nothing needs your attention.</div>
       )}
       <RequestGroup kind="responding" heading="Responding" open={open.filter(isResponding)} {...requestGroup} />
@@ -193,7 +216,10 @@ export function DecisionsView({ host, isActive, focusItem, onFocusItemConsumed }
     onFocusItemConsumed?.();
   }, [focusItem, doc, isActive, onFocusItemConsumed]);
 
-  const counts = doc && attentionCounts({ waiting: waitingCount(doc), responding: respondingCount(doc) });
+  // Through the host, as every member is called, so a class instance keeps its `this`.
+  const openSession = useCallback((terminal: StuckTerminal) => host.openSession?.(terminal), [host]);
+
+  const counts = doc && attentionCounts({ waiting: waitingCount(doc), stuck: doc.stuck?.length, responding: respondingCount(doc) });
 
   return (
     <DecisionsHostProvider host={host}>
@@ -215,7 +241,15 @@ export function DecisionsView({ host, isActive, focusItem, onFocusItemConsumed }
           {(ruling.held.length > 0 || ruling.sentWithRuling.length > 0) && (
             <HeldDrafts held={ruling.held} domId={heldDomId} onDiscard={onDiscard} send={heldSend} sent={ruling.sentWithRuling} />
           )}
-          {doc && <DecisionsBody doc={doc} ruling={ruling} handlers={handlers} form={host.sendRequest ? requestForm : null} />}
+          {doc && (
+            <DecisionsBody
+              doc={doc}
+              ruling={ruling}
+              handlers={handlers}
+              form={host.sendRequest ? requestForm : null}
+              onOpenSession={host.openSession ? openSession : undefined}
+            />
+          )}
         </div>
       </div>
     </DecisionsHostProvider>
