@@ -99,3 +99,12 @@
 - **Then main merged #2316 (Spec 2289)**, which conflicted in `conversation/tower.ts`: both add a new function in
   the same place (`askReported` here, its explain handlers there). Both kept; no other line touched. After each of
   the two merges: type check clean, and the 876 tests of the ten files the changes share pass.
+- **On the next head every check passed at its first attempt too**, and the full suite and build passed here
+  (17,760 tests). **Then main merged #2324 (Spec 2299, tracking a request)**, which conflicted in the SDK's
+  `tower-client.ts`: one import line, where both add names. Both kept. It also overlaps this branch in twelve files
+  that merged on their own (the afx skills and docs, `cli.ts`, `tower-routes.ts` and its test); there it adds
+  Attention tracking and touches nothing of `send`. After the merge: build and type check clean; 755 tests in the
+  overlapping files (this fix's, `tower-routes`, Attention's, Spec 2299's) and 87 in the SDK's pass.
+- **A trap with the skill hashes on a merge**: the generator reads the git history from `HEAD`, so run before the
+  merge is committed it leaves out main's new versions of a skill and drops their hashes. Run it again after the
+  merge commit; then it only adds the merged skill's own hash.
