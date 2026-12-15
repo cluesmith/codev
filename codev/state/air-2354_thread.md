@@ -39,3 +39,21 @@ Next step: run it locally
 `(cd packages/codev && TOWER_TEST_PORT=14354 FULLSCREEN_2354_SCREENSHOTS=<scratch> pnpm exec playwright test --config playwright.conversation.config.ts issue-2354)`,
 fix, copy pictures to codev/reviews/air-2354/, run porch checks, `porch done 2354`, open PR, dispatch
 dashboard-e2e on the branch.
+
+## 2026-12-15 — PR #2355 open; CMAP running
+
+- Browser suite 6/6 locally (phone 390, desktop 1280). One fix on the way: the setting-off case first
+  used `page.reload()`, which showed an empty page — `useTabs` takes `tab=` out of the address once
+  handled (asserted in fullscreen too by `useTabs.decisions-item.test.ts` "keeps other params"), so a
+  reloaded fullscreen page has no tab and waits forever. Pre-existing; NOT changed here (looks deliberate
+  for the ordinary layout); named in the PR body under "Noticed, not changed". The test now opens the
+  full address again.
+- Pictures: the shell's own prompt named the machine; the picture step sets `PS1/PROMPT='$ '` first.
+  Committed in `codev/reviews/air-2354/` (phone first, then desktop).
+- porch done (implement): build ✓, tests ✓ (packages/codev, 538 s). PR #2355 created.
+- CMAP (codex, claude) running in background.
+
+Next step: read CMAP verdicts, fix real issues and push; commit this thread; `porch done 2354` (fires
+the pr gate, adds the gate-requested commit = gate head); then `gh workflow run dashboard-e2e.yml
+--ref builder/air-2354` on that head, wait for it green; then `afx send architect` with Problem / Root
+cause / Fix / Testing, pictures, CMAP verdicts and the run. Stop at the gate.
