@@ -130,3 +130,35 @@ export function composedStylesCss(canvasCss, viewsCss) {
     '',
   ].join('\n');
 }
+
+/**
+ * The most heap the folder's build may use, in MB (#2332). Node's default heap limit on the smallest
+ * machine CI builds on, the arm64 macOS runner, is about 2 GB. The build peaked near it when it made a
+ * TypeScript program for each declaration file it bundled, and peaks under 200 MB with one. Past the
+ * budget the build fails on every runner, long before one of them runs out of heap.
+ */
+export const BUILD_HEAP_BUDGET_MB = 512;
+
+const MB = 1024 * 1024;
+
+/**
+ * The most heap a build used, in MB, from a `v8.GCProfiler` profile of it and the heap in use at its
+ * end. Used heap only grows between collections, so its peaks are what each collection found.
+ */
+export function peakHeapMb(profile, usedNowBytes) {
+  if (!Array.isArray(profile?.statistics)) throw new Error('workspace-views: the GC profile has no statistics');
+  const used = profile.statistics.map((gc) => gc.beforeGC?.heapStatistics?.usedHeapSize);
+  if (!Number.isFinite(usedNowBytes) || !used.every(Number.isFinite)) {
+    throw new Error('workspace-views: the GC profile does not give the heap used before each collection');
+  }
+  return Math.max(usedNowBytes, ...used) / MB;
+}
+
+/** Fails a build whose peak heap passed its budget, naming both and where to look. */
+export function assertHeapWithinBudget(peakMb, budgetMb = BUILD_HEAP_BUDGET_MB) {
+  if (peakMb > budgetMb) {
+    throw new Error(`build-workspace-views: the build's peak heap, ${Math.round(peakMb)} MB, is over its `
+      + `${budgetMb} MB budget; Node's default limit on the macOS runner is about 2 GB. `
+      + 'DEBUG=rolldown-plugin-dts:* lists each TypeScript program the declarations build makes (#2332).');
+  }
+}
