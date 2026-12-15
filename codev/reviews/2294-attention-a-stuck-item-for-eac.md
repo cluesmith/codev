@@ -68,12 +68,18 @@ answered, which Claude Code never reports (#1851). Seven phases, one pull reques
 - **The order of causes**: an agent's own ask now names it before "no input box found". The spec first had them the
   other way round; it was amended in this branch on the architect's decision, so the spec as it merges already says the
   new order. A prompt is what hides the box, so once a message was held the item changed from the agent's words to
-  vaguer ones. At a porch gate, and for an ask of kind `other`, the missing box still names it. #2310's fix (PR #2317,
+  vaguer ones. At a porch gate, and for an ask of kind `other` or with no detail, the missing box still names it. #2310's fix (PR #2317,
   merged into this branch) makes the overlap more common, and the architect left the choice here. If an ask was answered and Tower has not yet seen it, and the
   agent then sits in a panel, the item still names the old ask.
 - **The document's `version` moves with the number of held messages.** The plan said `why` and `action` carry no age and
   no count, so the version is steady, and they do. But the version hashes the whole record, and `heldMessages` is in it,
   so a page that polls sees the count change. That is wanted; the plan line did not name it.
+- **One rule for an ask over a missing box, after the merge.** #2310's fix and this branch each decided when an agent's
+  own ask names it before "no input box found". This branch also counted an ask with no detail (Claude Code's
+  permission notification), which says only "needs input"; #2310 did not. Every served state goes through
+  `judgeState`, so after the merge #2310's rule was lost for that case, and its test was red in CI on e15a2fc4e. Both
+  now use one predicate, `saysWhatItAsks` in `recognised-screen.ts`: the missing box names an ask with no detail, as it
+  does one of kind `other`. With nothing else wrong, an ask with no detail is still an item of its own.
 - **A third limit, found by the browser tests, and gone before the merge**: a command echoed above its panel (`/config`)
   was read by the delivery gate as typed text, so a builder there had a late item in the wrong words and an architect
   none. The architect's decision was to state it in the spec and the documents and correct the gate in #2310. PR #2317
@@ -208,7 +214,11 @@ Both approved.
   - Applies when: a view replaces a list in place inside a scrolling panel; does not apply when: the list scrolls in a box
     of its own that stays shown.
   - Came from: something found while building it (Phase 6), and checked in the browser suite (Phase 7).
-- Hot: nothing. Neither lesson is cross-cutting enough to displace one of `lessons-critical.md`'s ten.
+- Routed: cold — Architecture — [From 2294] When a merge brings in a rule your branch also implements, find your copy
+  and make the two one; after taking main, run the whole unit suite, not the suites near the conflicts.
+  - Applies when: two branches each decide the same precedence or predicate; does not apply when: only one side has it.
+  - Came from: something that went wrong (the merge of main with #2310's fix; its own test was red in CI on e15a2fc4e).
+- Hot: nothing. No lesson is cross-cutting enough to displace one of `lessons-critical.md`'s ten.
 
 ## Flaky Tests
 

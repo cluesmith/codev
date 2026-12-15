@@ -94,8 +94,9 @@ does not merge before that fix. It changes neither the delivery gate nor the del
 **An agent that finished its turn and sits at an empty input box is never stuck.**
 
 One terminal gives at most one item. When several causes hold, the first in the table's order names it.
-An ask comes before "no input box": a prompt is what hides the box, and the agent's own words for it say
-more.
+An ask that says what it asks (a permission or a question) comes before "no input box": a prompt is what
+hides the box, and the agent's own words for it say more. An ask of kind `other`, or one with no detail, says
+only "needs input", so there the missing box names it (#2310's rule for the served state, which this shares).
 The number of held messages is said whichever names it.
 
 **Changing cause.** The item's `id` stays the same for as long as any cause holds. `why`, `action` and
