@@ -15,7 +15,8 @@ their text, so it cannot drift from it. Where this spec changes approved text, t
 | **E2** | R8.12: "While disconnected the image is not uploaded and the box says so" | An image is uploaded when it is attached, whatever the state of the terminal's connection; only sending needs that connection | The upload is an HTTP request of its own (the terminal view's route), not a frame on the terminal's connection: refusing an upload that would succeed helps nobody, and the line itself is still refused while not connected (R8.9) |
 | **E3** | R8.12: Tower pastes each path "then the text, then Enter" | The same order, and Tower also **waits, after each path, until Claude Code shows the image attached** before writing on, and refuses rather than presses Enter when it does not (R4) | Measured, not assumed (Measurements) |
 | **E4** | Spec 2141 detail 7: the line's hold of the lock is under 2 s, and the page waits 10 s for its answer | A line with images holds it under 2 s plus up to 5 s per image (R4.4), and the page waits 10 s plus 5 s per image | Measured: Claude Code takes 0.1 s to attach a small image and 2.2 s for one near the size limit, inside the same hold |
-| **E5** | The paste route today accepts any body and keeps the file indefinitely, readable by other local accounts where the temporary folder is shared | It takes only PNG, JPEG, GIF and WebP, keeps files owner-only, and removes them after a day (R1) | The issue's "a file that is not an image" refusal, and its "how long an uploaded file is kept, and that nothing of it is served to anyone but the owner's own page" |
+| **E5** | The paste route today accepts any body, writes to a shared temporary folder readable by other local accounts where it is shared, and keeps files indefinitely | It takes only PNG, JPEG, GIF and WebP, writes owner-only files in Tower's own state folder, and removes them after a day (R1) | The issue's "a file that is not an image" refusal, and its "how long an uploaded file is kept, and that nothing of it is served to anyone but the owner's own page" |
+| **E6** | Spec 2141 C3 and D1: Stop is enabled only while the agent works, and always sends Esc (when the screen shows it working) | Stop is also enabled while this page's own line with images is still being written, and then **cancels that line** instead (R4.8) | The architect (2026-12-15): a person who presses Stop while their line is still attaching images most likely wants that line not sent. Without it, Stop would answer "try again" for up to about 10 s, and then, if the agent was working, stop the agent's turn rather than the line |
 
 ## Problem Statement
 
@@ -126,14 +127,21 @@ At the bottom of the conversation, on a phone and on a desktop:
    body included, is refused with `415 { "error": "Not an image: PNG, JPEG, GIF or WebP only" }` and
    nothing is written. The file's extension comes from what the bytes are, not from `Content-Type`.
    These are the four types the Claude API takes; the terminal view and VS Code get the same check
-   (today a non-image body is stored as `.png` and pasted into Claude Code).
-3. **Owner-only, one folder per account.** Uploads go to `<os temp folder>/codev-paste-<uid>`, Tower's own
-   account's (on Windows, whose temporary folder is already the account's own and has no uid,
-   `codev-paste`). It is created with mode 0700 and each file with 0600. An existing folder is used only if
-   it is a real folder (not a link) owned by Tower's account; Tower sets its mode to 0700. Otherwise the
-   upload fails with 500 and an error naming the folder, and nothing is written (no fallback folder). Two
-   accounts sharing a temporary folder (`/tmp` on Linux) so never share, or block, each other's folder.
-   Files the route wrote before this change, in `codev-paste`, are left as they are.
+   (today a non-image body is stored as `.png` and pasted into Claude Code). What they show for it: VS
+   Code already shows the route's reason (`Image upload failed: <reason>`); the terminal view's notice
+   gains it too (`[Image upload failed: Not an image: PNG, JPEG, GIF or WebP only]`) where today it says
+   only "Image upload failed". VS Code always sends PNG, and the terminal view sends what the clipboard
+   holds, so both keep working for every image they send today.
+3. **Owner-only, in Tower's own state folder.** Uploads go to `<Tower's state folder>/paste-images`
+   (`AGENT_FARM_DIR`: `~/.agent-farm` unless `CODEV_AGENT_FARM_DIR` names another), not the shared
+   temporary folder: a folder inside the account's own, which no other account can create first or read.
+   On macOS and Linux it is created with mode 0700 and each file with 0600; an existing one is used only if
+   it is a real folder (not a link) owned by Tower's account, and Tower sets its mode to 0700; otherwise
+   the upload fails with 500 and an error naming the folder, and nothing is written (no fallback folder).
+   On Windows the folder takes the private access of the account's profile it lies in; no mode or owner is
+   checked there. Files the route wrote before this change, in `<temporary folder>/codev-paste`, are left
+   as they are. Claude Code attaches an image from any path a paste names (the real session, SC12, runs
+   with this folder).
 4. **Never served.** No Tower route reads that folder; the route's answer is the path alone. The page
    draws thumbnails from its own copy of the image (R6), never by fetching it back.
 5. **Kept one day.** Tower removes files in that folder whose names are the route's own
@@ -143,7 +151,10 @@ At the bottom of the conversation, on a phone and on a desktop:
    Nothing else in the folder, or in the temporary folder, is touched. Claude Code reads an image when
    its path is pasted (Measurements), so a file removed after that changes nothing for a prompt already
    sent, queued or handed back. Uploads from the terminal view and VS Code are the same route's files and
-   get the same bound.
+   get the same bound. **A fresh upload is never swept:** the age is the file's own, from its upload, so an
+   image pasted into a terminal a moment before a sweep is a moment old and stays, under any prompt still
+   being written (and a harness other than Claude Code, which might read the file only when its prompt is
+   sent, has a day).
 
 ### R2. The line carries its images
 
@@ -154,13 +165,16 @@ At the bottom of the conversation, on a phone and on a desktop:
    Tower's paste folder (compared after resolving links: the folder may be reached through a link, as
    macOS's `/var` is), named as the route names files, a regular file and not a link, at most
    `PASTE_IMAGE_MAX_BYTES`, whose first bytes still read as one of R1.2's types. An entry that is not a
-   string, or names any other file, or more entries than the limit, or attachments on a line starting
-   with `/` (R3.7): `rejected`, nothing written. A file of Tower's own that is gone (swept, removed): the
+   string, or names any other file, or more entries than the limit, or attachments on a line whose text,
+   as `cleanLine` leaves it and trimmed, starts with `/` (the page's test, R3.7): `rejected`, nothing
+   written. A file of Tower's own that is gone (swept, removed): the
    new status `image-missing`, nothing written.
 3. `input-ready` (Spec 2141's answer to `line-hello`) gains `images: true` when Tower takes attachments on
    that terminal: its agent is Claude Code (Spec 2141 detail 6). An older Tower says nothing of images;
    the page then offers no working attach control (R3.8).
 4. **Logged:** each line's id, length, number of images, status and time. Never its text, never a path.
+5. **New statuses** (`LineStatus`): `image-missing` (R2.2), `image-not-attached` (R4.2) and `cancelled`
+   (R4.8), each with nothing of the line sent. A page that never sends attachments never receives one.
 
 ### R3. Attaching, in the box
 
@@ -175,8 +189,9 @@ At the bottom of the conversation, on a phone and on a desktop:
    ("photo.heic: not an image Claude Code takes (PNG, JPEG, GIF or WebP)"); larger than the limit (the
    existing `pasteImageTooLargeMessage`, with the file's name). Such a file is not attached, and the box's
    notice says why, in place. Other files of the same paste or pick are attached.
-5. **At most 4 images on one line** (`LINE_IMAGES_MAX`, R4.4). Attaching more attaches up to the limit and
-   says "At most 4 images in one line".
+5. **At most 4 images on one line** (`LINE_IMAGES_MAX`, R4.4; accepted by the architect). Attaching more
+   attaches up to the limit and says so in place, naming what was left out: "photo-5.jpg not attached:
+   at most 4 images in one line". Never dropped silently.
 6. **Uploaded at once.** Each attached image is uploaded as it is attached. Its thumbnail shows
    "Uploading" until the request ends, then is ready. A failed upload (a network error, or a refusal by
    Tower: its error is the reason shown) leaves the thumbnail in place marked "Not uploaded", with the
@@ -184,14 +199,17 @@ At the bottom of the conversation, on a phone and on a desktop:
    its request. Send is not enabled while an image is uploading or not uploaded; the button's accessible
    description says why. No timer of the page's own ends an upload: a slow phone link may need minutes
    for 10 MiB, and the person can remove it.
-7. **A line whose text, trimmed, starts with `/`** (a command) carries no images: Claude Code reads a command only at the
+7. **A line whose text, as `cleanLine` leaves it and trimmed, starts with `/`** (a command) carries no
+   images: Claude Code reads a command only at the
    start of its box, where the images would be. Send then says "A command cannot carry images" and sends
    nothing. A bare menu command is refused first, as today (R10.2).
-8. **Where images cannot go:** until the connection's `input-ready` has said `images: true`, the button is
-   drawn in its place but disabled, its description "This Tower cannot take images yet: update Tower"
-   (or, before any answer, "Connecting"), and a pasted or dropped image is not attached and the notice says
-   the same. Once said, it stays so while the page reconnects. (Spec 2141 D1: nothing in the row appears,
-   disappears or moves with the agent's state.)
+8. **Where images cannot go:** the button is always drawn in its place (Spec 2141 D1), enabled only while
+   the latest `input-ready` said `images: true`. Each connection's `input-ready` decides afresh: while a
+   new connection has not answered yet, the last answer stands (so the button does not flicker on a
+   reconnect); a new answer without `images: true` (an older Tower, after a downgrade or a replaced
+   Tower) disables it at once. Before any answer it is disabled, described "Connecting"; disabled by an
+   answer, described "This Tower cannot take images yet: update Tower". A pasted or dropped image is then
+   not attached, and the notice says the same.
 9. **Removing** an image takes it off the line. Its uploaded file stays on Tower until R1.5 removes it.
 10. **Never kept on the device.** Images live in the page's memory only: never in the typing history,
     never in the saved draft (R8.3, R8.4). A reload keeps the draft's text and drops its images. Walking
@@ -203,42 +221,67 @@ At the bottom of the conversation, on a phone and on a desktop:
    an **empty** box (as today), Tower writes each path as one bracketed paste of the path alone, then
    waits for a settled reading that shows Claude Code's placeholder for that image (`[Image #N]`, one more
    than before), then the next; then the text, typed as detail 11 types it; then Enter. Images first, as
-   the terminal view's paste puts them (Measurements).
+   the terminal view's paste puts them (Measurements). **Placeholders are counted with all white space
+   taken out** of the box's text (as `holdsLine` compares text): Claude Code word-wraps its box, and on a
+   narrow terminal `[Image` and `#3]` fall on two rows. The box held nothing before the first paste, so
+   every placeholder in it is this line's.
 2. **An image not shown attached** within `IMAGE_ATTACH_WAIT_MS` (R4.4) of its paste: Tower writes nothing
    more (no text, no Enter) and answers the new status `image-not-attached`. What it wrote stays in Claude
    Code's box: the page says so and offers **Clear it** and **Open terminal** (Spec 2141 C4: Tower empties
-   that box only on the person's own press).
+   that box only on the person's own press). **The path drawn as text is no reason to stop early:** a good
+   image shows that way too until Claude Code has read it (2.2 s for the large one, measured). Tower waits
+   the whole `IMAGE_ATTACH_WAIT_MS`; only a cancel (R4.8), an operator passing (R4.5) or a failed write
+   ends the wait sooner.
 3. **Every other outcome is a line's**: `busy`, `composer-busy`, `not-ready`, `not-writable` before the
    first byte; `dropped` when a write fails partway; `interrupted` when an operator passed the lock.
 4. **Bounds, from the measurement.** `IMAGE_ATTACH_WAIT_MS` is **5 s** (Claude Code took 2.2 s for an
-   image near the size limit on a busy machine; about twice that). `LINE_IMAGES_MAX` is **4**. A line's
-   hold is then at most the look (1 s) + the time each image takes to show, each at most 5 s + the text's
-   0.8 s: under 2 s for a few screenshot-sized images (about 0.1 s each, measured), about 10 s for four
-   images near the limit, 21.8 s at the very worst. Tower answers within 2 s more (the lock's wait). The
+   image near the size limit on a busy machine; about twice that), measured from the paste, Tower's own
+   settle included. `LINE_IMAGES_MAX` is **4**. Each image costs its paste, then Tower's input settle
+   (300 ms with no write before a reading counts, Spec 2141 detail 8), then the readings until the
+   placeholder shows: about 0.4 s for a screenshot-sized image, about 2.5 s for one near the limit. A
+   line's hold is then at most the look (1 s) + each image's time, each at most 5 s + the text's 0.8 s:
+   about 3.5 s for four small images, about 12 s for four near the limit, 21.8 s at the very worst (the
+   architect accepted this, 2026-12-15). Tower answers within 2 s more (the lock's wait). The
    page waits `LINE_ANSWER_WAIT_MS` (10 s) plus `IMAGE_ATTACH_WAIT_MS` for each image (so 30 s with four)
    before it counts the connection stale (Spec 2141 detail 1); the plan's test holds Tower's worst answer
    below that.
 5. **While a line with images holds the lock** (the person's own act, as long as Claude Code takes):
    a mailbox delivery declines and is retried by the mailbox, as behind any line; another page's line, and
-   a key from any page (Stop included), waits its 2 s and answers `busy` ("Not stopped: try again"); an
-   operator action (`afx interrupt`) waits its 2 s ceiling and then passes the lock, as it passes a line
-   today. Tower checks after each image whether an operator passed it: if one did, it writes nothing more
-   and answers `interrupted`.
+   a key from another page (its Stop included), waits its 2 s and answers `busy` ("Not stopped: try
+   again"); the sending page's own Stop cancels the line (R4.8); an operator action (`afx interrupt`)
+   waits its 2 s ceiling and then passes the lock, as it passes a line today. Tower checks after each
+   image, and before the text and before Enter, whether an operator passed it: if one did, it writes
+   nothing more and answers `interrupted`.
 6. **Counted as typing,** as a line is: the input signal advances with each write, and `lineTyped()` runs
    once the hold ends with a written line.
 7. **The release contract check** (Spec 2136's, run per Claude Code release) gains one input item: a line
    with one image, sent through Tower, taken as one prompt holding that image. A release that stops
    attaching a pasted path fails it there, and meanwhile R4.2 refuses such a line rather than sends it.
+8. **Stop cancels the page's own line while it is still attaching** (E6; the architect's ask, decided
+   here because it costs little: the hold already checks between images for R4.5, and emptying uses
+   Tower's existing Clear it keys). A `key` `escape` from the connection whose line with images has not
+   yet had its Enter written does not wait for the lock: it marks that line cancelled at once. The line
+   then, at its next check (each reading while it waits for a placeholder, before the text, before
+   Enter): writes nothing more; if it wrote anything, empties Claude Code's box with the Clear it keys
+   (Spec 2141 C4: the person's own press; the box held nothing before the line's first byte) and looks
+   for a settled reading of an empty box within 1 s; and answers the new status `cancelled`, or
+   `dropped` when the box could not be seen empty (the page then offers Clear it). The key is answered
+   `written` with `cancelled: true` (a new field of `key-result`) once the line is answered; no Esc is
+   written. A Stop that arrives after the line's Enter was written is an ordinary Stop (Spec 2141 C3). A
+   Stop from another page never cancels this page's line. A line without images is unchanged: it is
+   written within about 2 s, and Stop is not enabled by sending one.
 
 ### R5. A line with images, from sent to taken
 
 1. **Sent:** the box empties (text and images). The sent line (Spec 2141 D3) draws its thumbnails above
-   its text, with its small word: Waiting to send, Sending…, Sent, Queued.
-2. **Taken** (Spec 2141 detail 4) when the record shows a prompt or an enqueued line whose text, with
-   Claude Code's image placeholders and white space aside, is the line's text, and which holds as many
-   images as the line: a prompt counts its `image` blocks; an `enqueue`, which holds no image, counts the
-   placeholders in its text (Measurements). A line of images alone matches one with no other text and
-   that many images.
+   its text, with its small word: Waiting to send, Sending…, Sent, Queued. While it is Sending…, Stop is
+   enabled whatever the agent's state, and cancels it (R4.8).
+2. **Taken** (Spec 2141 detail 4) when the record shows a prompt or an enqueued line whose text begins
+   with exactly as many image placeholders as the line has images, and whose text after them is the
+   line's text (white space aside, as detail 4 compares); a prompt must also hold that many `image`
+   blocks (an `enqueue` holds none, Measurements). Only those leading placeholders are taken off: a
+   person's own text that reads `[Image #1]` stays text and must match. A line of images alone matches
+   one with nothing after its placeholders.
 3. **Refused, or of unknown fate** (R8.8, detail 1): its images come back into the box with it, in order,
    after any the box holds; its text follows today's rule (into the box if it is empty, else the history).
    If the box then holds more than the limit, it says so and Send waits until some are removed. Nothing is
@@ -247,13 +290,16 @@ At the bottom of the conversation, on a phone and on a desktop:
    which uploads them again from the page's copy; the notice says "Not sent: an image was no longer on
    Tower. Try again on it, then Send."
 5. `image-not-attached`: the line comes back; the notice says "Not sent: Claude Code did not take an
-   image. Its input box holds what was written.", with Clear it and Open terminal.
+   image. Its input box holds what was written.", with Clear it and Open terminal. `cancelled` (R4.8): the
+   line comes back; the notice says "Not sent: you stopped it. Your line and its images are back in the
+   box." Stop's "Stopping…" ends with the key's answer.
 6. **Stop's hand-back** (R7.3): when Claude Code hands back a prompt that was this connection's last line,
    that line comes back to the box with its images, from the page's copy. Claude Code's own box then holds
    its placeholders and the text; **Clear it** empties that box, its images with it (Measurements). Clear
    it never touches the view's box: the images there are the page's own copy and stay.
 7. **Press Enter in the terminal** (R8.11, C4): Enter is written only when Claude Code's box holds that
-   line: its text, with its image placeholders aside, and as many image placeholders as the line has.
+   line: exactly as many leading image placeholders as the line has images, then its text, compared with
+   white space aside (R4.1).
 8. **Drafts** (issue #2260): with images attached, the view's draft is not put into the terminal on
    flipping to it; the notice says "Your draft and its images stay in the conversation view". Taking the
    terminal's draft into the view is unchanged (a terminal draft holding an image placeholder is
@@ -266,10 +312,10 @@ At the bottom of the conversation, on a phone and on a desktop:
 2. A thumbnail is at most 64 px on its long side in the box and 96 px in a sent prompt, keeping its
    proportions, with its position as its accessible name ("Image 1 of 2").
 3. A recorded prompt that is a line this page sent draws that line's thumbnails in place of the record's
-   image notes, and its text without Claude Code's image placeholders.
+   image notes, and its text without its leading image placeholders (as many as it has images; R5.2).
 4. Any other recorded prompt with images, and a page's own after a reload, draws one note per image,
-   numbered: "Image 1: shown only in the terminal" (today's wording, numbered), and its text without the
-   placeholders.
+   numbered: "Image 1: shown only in the terminal" (today's wording, numbered), and its text without as
+   many leading placeholders as it has images; a placeholder anywhere else stays text.
 
 ### R7. Mixed versions
 
@@ -283,8 +329,8 @@ At the bottom of the conversation, on a phone and on a desktop:
 - [ ] SC1 (auto, browser, 390×844 with touch first, then desktop) Paste an image into the box: its
       thumbnail shows, "Uploading", then ready; text pasted with it is in the box.
 - [ ] SC2 (auto, browser) The attach button opens the file chooser; choosing two images attaches both, in
-      order; each can be removed; the row's controls keep their places (D1) and every control is at least
-      44 px high (SC2.18).
+      order; dropping two image files on the box attaches both; each can be removed; the row's controls
+      keep their places (D1) and every control is at least 44 px high (SC2.18).
 - [ ] SC3 (auto, browser) Send with text and two images: Tower receives one `line` with both paths in
       order; Claude Code's stand-in shows both placeholders then the text, then takes one prompt; the sent
       item shows both thumbnails from "Sending…" to "Sent" and keeps them when the record's prompt
@@ -296,13 +342,18 @@ At the bottom of the conversation, on a phone and on a desktop:
       of these.
 - [ ] SC6 (auto) Tower, on a controlled clock: paste, placeholder, paste, placeholder, text, Enter, in one
       hold; an image whose placeholder never shows is `image-not-attached` with no text and no Enter
-      written; an operator passing the lock between two images stops the line (`interrupted`, nothing
-      more written); the hold and the answer stay within R4.4's bound, below the page's wait for four
-      images.
-- [ ] SC7 (auto) The route: PNG, JPEG, GIF and WebP stored with their own extension; anything else 415 and
-      nothing stored; the account's own folder, 0700, and files 0600; a folder that is a link or another
-      account's refused; the sweep, at start and hourly, removes the route's files older than 24 h and
-      nothing else.
+      written, and no earlier than `IMAGE_ATTACH_WAIT_MS` though the path shows as text; an operator
+      passing the lock between two images stops the line (`interrupted`, nothing more written); four
+      placeholders wrapped across rows of a 40-column box count as four; the hold and the answer stay
+      within R4.4's bound, below the page's wait for four images.
+- [ ] SC7 (auto) The route: PNG, JPEG, GIF and WebP stored with their own extension in
+      `<state folder>/paste-images`; anything else 415 and nothing stored; on macOS and Linux the folder
+      0700 and files 0600, and a folder that is a link or another account's refused (these mode and owner
+      cases are skipped on Windows); the sweep, at start and hourly, removes the route's files older than
+      24 h and nothing else, and a file uploaded a moment before a sweep stays.
+- [ ] SC7a (auto) The route's other callers keep working: the terminal view's image paste (as the page
+      sends it) and the VS Code extension's upload (as it sends it, PNG) each get a path in the new folder
+      and paste it; a non-image is refused with the route's reason shown in each.
 - [ ] SC8 (auto, browser) Queued: a line with an image sent while the agent works shows "Queued" with its
       thumbnail, then its prompt. Refused while Claude Code's box holds text: the line and its image come
       back to the box. Stop's hand-back: the line and its image come back, and Clear it empties Claude
@@ -320,6 +371,10 @@ At the bottom of the conversation, on a phone and on a desktop:
       before it runs (commands, model, folders).
 - [ ] SC13 (contract check, evidence) R4.7's item passes on the Claude Code version the plan is built
       against.
+- [ ] SC14 (auto, Tower and browser) Stop while the page's own line is attaching its second image: nothing
+      more is written, Claude Code's box is emptied and seen empty, the line is `cancelled` and comes back
+      to the box with both images, and no Esc was written; a Stop after its Enter is an ordinary Stop; a
+      Stop from another page answers `busy` and leaves the line alone.
 
 ## Constraints
 
@@ -391,10 +446,10 @@ prompt) is measured below.
    `LINE_IMAGES_MAX` and R1.5's safety.
 2. What a queued line with an image is in the record, and what Clear it does to an image in Claude Code's
    box: measured (Measurements, item 4).
-3. **For the architect:** 4 images on one line, and holds of up to about 10 s for four large images
-   (R4.4, R4.5). Fewer images would shorten the worst hold; shrinking images on the device before upload
-   would shorten it more, but changes the image the agent sees and the issue's "over the size limit"
-   refusal, so this spec does not do it.
+3. 4 images on one line, and holds of about 12 s for four large images (R4.4, R4.5): **accepted by the
+   architect** (2026-12-15), with the limit said in place (R3.5) and Stop looked at again (R4.8).
+   Shrinking images on the device before upload would shorten the hold, but changes the image the agent
+   sees and the issue's "over the size limit" refusal, so this spec does not do it.
 
 **Nice to know:** how Claude Code shrinks a large image; whether a phone's picker can hand over a HEIC
 despite the request.
@@ -408,8 +463,10 @@ despite the request.
 - **Lines that come back:** `composer-busy`, `not-ready`, `busy`, `image-missing`, `image-not-attached`,
   a dropped connection, Stop's hand-back: text and images back, notices as R5 says.
 - **Tower:** attachments that are not its own (another folder, a link, a name not its own, too many); a
-  file removed between upload and send; the order of writes and the waits on a controlled clock; the
-  route's sniffing, modes and sweep.
+  file removed between upload and send; the order of writes and the waits on a controlled clock; a path
+  drawn as text for 2.5 s then attached; placeholders wrapped at 40 columns; Stop cancelling between
+  images and during the wait; the route's sniffing, folder, modes and sweep; the terminal view's and VS
+  Code's uploads.
 - **Drawing:** thumbnails in the box and in the sent prompt; the record's prompt replacing the sent item;
   a reload (numbered notes); a prompt with images typed at the terminal (numbered notes).
 - **Through the prefix stand-in:** all of the browser scenarios.
@@ -422,7 +479,9 @@ despite the request.
 | The text lands before Claude Code has attached the image, and the path is sent as text | Medium | High | R4.1 waits for the placeholder after each paste; R4.2 refuses rather than presses Enter |
 | A non-image or broken image reaches Claude Code and every later turn fails on it | Low | High | R1.2 and R2.2 check the bytes, at upload and before writing |
 | A line with several large images holds the lock for seconds: a Stop pressed then answers busy | Medium | Low | R4.4's measured bound and the limit of 4; the operator's existing ceiling; the Stop's refusal says "try again" |
-| Uploaded images readable by other accounts, or kept forever | Low | Medium | R1.3, R1.5 |
+| Uploaded images readable by other accounts, or kept forever | Low | Medium | R1.3 (Tower's own state folder, owner-only), R1.5 |
+| A sweep removes an image under a prompt still being written | Low | Medium | R1.5: only files a day old; Claude Code reads at the paste (measured) |
+| A placeholder wrapped across rows is miscounted, and a good line refused | Medium | Medium | R4.1 counts with white space taken out; SC6's 40-column case |
 | A phone's picker hands over HEIC | Low | Low | Asked for the four types; refused in place otherwise |
 | A Claude Code update changes how a pasted path is attached | Medium | Medium | Refuses (`image-not-attached`) rather than sends; the contract check's input items |
 

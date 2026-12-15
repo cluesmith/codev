@@ -28,3 +28,10 @@
   one hold; at most 4 images per line; new statuses `image-missing` and `image-not-attached`; images never
   kept on the device. Flagged for the architect: the 4-image limit and holds of up to ~10 s for four
   near-limit images.
+- Spec review (codex, claude): both REQUEST_CHANGES, every point taken. Biggest change: uploads move from
+  the shared temporary folder to `<Tower's state folder>/paste-images` (no squatting, owner-only); the
+  placeholder count ignores white space (a narrow box wraps `[Image` / `#3]`); no early exit while a path
+  shows as text; matching takes off only the leading placeholders. The architect's answers folded in:
+  limit said in place; Stop on the page's own line while it attaches images cancels it (decided: cheap,
+  the hold already checks between images); terminal view and VS Code uploads tested against the route;
+  a fresh paste is never swept.
