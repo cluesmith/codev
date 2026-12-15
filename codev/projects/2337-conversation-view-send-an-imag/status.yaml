@@ -1,17 +1,38 @@
 id: '2337'
 title: conversation-view-send-an-imag
 protocol: aspir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: upload_route
+    title: 'The upload route: image types, Tower''s own folder, the daily sweep'
+    status: in_progress
+  - id: tower_line_images
+    title: Tower writes a line with images as one prompt
+    status: pending
+  - id: page_attach
+    title: The box attaches, uploads and sends images
+    status: pending
+  - id: page_draw
+    title: Images drawn in the conversation, and lines with images matched
+    status: pending
+  - id: stop_cancels
+    title: Stop cancels the page's own line while it attaches
+    status: pending
+  - id: browser_suites
+    title: 'Browser suites: stand-in, drivers and scenarios, phone width first'
+    status: pending
+  - id: contract_and_session
+    title: Contract-check image item and the real-session harness
+    status: pending
+current_plan_phase: upload_route
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-15T01:41:33.324Z'
-updated_at: '2026-12-15T02:09:14.782Z'
+updated_at: '2026-12-15T02:15:02.339Z'
