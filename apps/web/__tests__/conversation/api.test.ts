@@ -84,4 +84,9 @@ describe('the stream URL', () => {
     expect(conversationStreamUrl('t 1', null)).toBe('./api/conversation/t%201/stream');
     expect(conversationStreamUrl('t 1', 'c/9')).toBe('./api/conversation/t%201/stream?after=c%2F9');
   });
+
+  it("is under the workspace's base, on a page that is not its own (Spec 2294)", () => {
+    expect(conversationStreamUrl('t 1', null, './workspace/L1dz/')).toBe('./workspace/L1dz/api/conversation/t%201/stream');
+    expect(conversationStreamUrl('t 1', 'c/9', './workspace/L1dz/')).toBe('./workspace/L1dz/api/conversation/t%201/stream?after=c%2F9');
+  });
 });

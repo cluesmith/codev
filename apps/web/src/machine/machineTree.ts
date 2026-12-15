@@ -185,10 +185,8 @@ export interface MachineWorkspaceNode {
   decisionsChip: string | null;
   /** Issue #2295: "1 responding", its requests an architect is still answering; null with none. */
   respondingChip: string | null;
-  /** Its agents asking. */
+  /** Its agents asking: what opens its row by default. */
   asking: number;
-  /** "1 asking"; null when none is. */
-  askingChip: string | null;
   /** Whether any of its agents is working. */
   working: boolean;
   /** Its agents on show (live architects, builders not folded away) in each state: what `asking` and `working` count. */
@@ -254,11 +252,6 @@ function plural(n: number, one: string, many: string): string {
 
 function countOrNone(n: number, one: string, many: string): string {
   return n === 0 ? `no ${many}` : plural(n, one, many);
-}
-
-/** "2 asking": the chip on a workspace's row, and on the Workspaces tab's label (Issue #2060); null for none. */
-export function askingChip(asking: number): string | null {
-  return asking > 0 ? `${asking} asking` : null;
 }
 
 /** "implement 2 of 3": the protocol phase, with the active plan phase's place among those not skipped. */
@@ -387,7 +380,7 @@ function runningWorkspaceNode(ws: MachineAgentsWorkspace, decisions: number, res
   const builderReadings = ws.builders.map((b) => machineActivityState(b.agentState, b.lastDataAt, now));
   const builders = ws.builders.map((b, i) => builderNode(ws.path, b, builderReadings[i], now));
   // The workspace's own figures (asking, working, activity) are its rows on show: a finished builder
-  // is folded away, so it neither puts "1 asking" on the row nor opens it with nothing to see.
+  // is folded away, so it does not open the row with nothing to see.
   const readings = [
     ...[...live.values()].map((a) => a.reading),
     ...builderReadings.filter((_, i) => !builders[i].finished),
@@ -415,7 +408,6 @@ function runningWorkspaceNode(ws: MachineAgentsWorkspace, decisions: number, res
     decisionsChip: decisions > 0 ? `${decisions} waiting on you` : null,
     respondingChip: respondingText(responding),
     asking,
-    askingChip: askingChip(asking),
     working,
     activity,
     idle: idleAge === null ? null : `idle ${idleAge}`,

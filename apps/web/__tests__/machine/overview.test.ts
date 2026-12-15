@@ -1,7 +1,7 @@
 /**
  * Issue #2060, Spec 2093: the Overview's model (`overview.ts`), from the same reads the Decisions
- * and Workspaces tabs draw: the five-item cap and "and N more", the asking lines in the tree's
- * words, the Workspaces block's heading (never a stopped count) and its table's rows with their
+ * and Workspaces tabs draw: the five-item cap and "and N more", the stuck terminals before the items
+ * (Spec 2294), the Workspaces block's heading (never a stopped count) and its table's rows with their
  * Agents cells, each read's failed state, and what the tab labels carry.
  */
 import { describe, it, expect } from 'vitest';
@@ -40,6 +40,8 @@ import {
   requestsOf,
   trackedOf,
   served,
+  stuckManager,
+  stuckTerminal,
   workspace,
 } from './fixtures.js';
 
@@ -131,6 +133,28 @@ describe('Issue #2060: the Overview, Attention block', () => {
     expect(block.more).toBe('and 3 more');
     expect(block.empty).toBe(false);
     expect(block.note).toBeNull();
+  });
+
+  it('puts the stuck terminals first, oldest first, each with why it is stuck and for how long, and counts them apart (Spec 2294)', () => {
+    const list = buildDecisionsList(decisionsReport([
+      decisionsWorkspace('alpha', [item('main-1')], { stuck: [stuckTerminal('main', 4 * MIN)] }),
+      decisionsWorkspace('beta', [], { hasFile: false, open: null, stuck: [stuckTerminal('review', 12 * MIN, { why: 'review asks permission to run npm test.' })] }),
+    ], { machineManagerStuck: stuckManager(MIN) }), NOW);
+    const block = overviewDecisions(list, null, time);
+    expect(block.heading).toBe('Attention · 1 waiting · 3 stuck');
+    expect(block.lines.map(({ ref, title, age, kind }) => [ref, title, age, kind])).toEqual([
+      ['beta › review', 'review asks permission to run npm test.', '12 min', 'stuck'],
+      ['alpha › main', 'main is at a sign-in screen.', '4 min', 'stuck'],
+      ['Machine Manager', 'manager is at a sign-in screen.', '1 min', 'stuck'],
+      ['alpha › main-1', 'Question main-1?', '1 h', 'decision'],
+    ]);
+    expect(block.lines.slice(0, 3).map((line) => line.key)).toEqual(list.stuck.map((row) => row.key));
+    expect(block.empty).toBe(false);
+  });
+
+  it('a stuck terminal alone is not "nothing"', () => {
+    const list = buildDecisionsList(decisionsReport([decisionsWorkspace('alpha', [], { stuck: [stuckTerminal('main', MIN)] })]), NOW);
+    expect(overviewDecisions(list, null, time)).toMatchObject({ heading: 'Attention · 1 stuck', empty: false, more: null });
   });
 
   it("lists the list's first five in its order, by kind and then oldest first, each with its kind (Spec 2209)", () => {
@@ -230,13 +254,8 @@ describe('Spec 2093 R3: the Overview, Workspaces block', () => {
     expect(JSON.stringify(block)).not.toMatch(/stopped|old-api|blog/i);
   });
 
-  it('lists every agent that is asking, in the tree\'s words and order, landing on its row', () => {
-    const block = overviewWorkspaces(tree(), null, time, NO_USAGE);
-    // codev first: the tree orders its workspaces by name (R8a, Issue #2138).
-    expect(block.asking).toEqual([
-      { key: machineRowKey.builder('/Users/dev/codev', 'air-2044'), who: 'codev › air-2044', detail: 'asking a question · 2 min' },
-      { key: machineRowKey.architect('/Users/dev/docs-site', 'main'), who: 'docs-site › main', detail: 'at a permission prompt: Bash npm run deploy · 4 min' },
-    ]);
+  it('says nothing of the agents that ask: what is stuck is in the Attention block (Spec 2294)', () => {
+    expect(JSON.stringify(overviewWorkspaces(tree(), null, time, NO_USAGE))).not.toMatch(/asking/i);
   });
 
   it('the table: one row per running workspace, in the tree\'s order, with its chips and its Agents cell', () => {
@@ -252,15 +271,14 @@ describe('Spec 2093 R3: the Overview, Workspaces block', () => {
         name: 'codev',
         decisionsChip: '2 waiting on you',
         respondingChip: null,
-        askingChip: '1 asking',
         // main and review; air-2044, aspir-2045 and bugfix-1 (spir-9 finished, bugfix-2 exited).
         counts: { architects: 2, builders: 3, working: 2 },
         agents: '2 architects · 3 builders · 2 working',
         tokens: reading,
         time: reading,
       },
-      { kind: 'running', path: '/Users/dev/docs-site', key: machineRowKey.workspace('/Users/dev/docs-site'), name: 'docs-site', decisionsChip: null, respondingChip: null, askingChip: '1 asking', counts: { architects: 1, builders: 0, working: 0 }, agents: '1 architect', tokens: reading, time: reading },
-      { kind: 'running', path: '/Users/dev/quiet', key: machineRowKey.workspace('/Users/dev/quiet'), name: 'quiet', decisionsChip: null, respondingChip: null, askingChip: null, counts: { architects: 0, builders: 0, working: 0 }, agents: 'no agents', tokens: reading, time: reading },
+      { kind: 'running', path: '/Users/dev/docs-site', key: machineRowKey.workspace('/Users/dev/docs-site'), name: 'docs-site', decisionsChip: null, respondingChip: null, counts: { architects: 1, builders: 0, working: 0 }, agents: '1 architect', tokens: reading, time: reading },
+      { kind: 'running', path: '/Users/dev/quiet', key: machineRowKey.workspace('/Users/dev/quiet'), name: 'quiet', decisionsChip: null, respondingChip: null, counts: { architects: 0, builders: 0, working: 0 }, agents: 'no agents', tokens: reading, time: reading },
     ]);
     expect(overviewWorkspaces(t, null, time, NO_USAGE).rows).toEqual(rows);
   });
@@ -312,7 +330,7 @@ describe('Spec 2093 R3: the Overview, Workspaces block', () => {
 
   it('says when nothing is running, with no rows', () => {
     const stoppedOnly = buildMachineTree({ agents: agentsReport([workspace('alpha', { running: false })]), openDecisions: new Map(), now: NOW });
-    expect(overviewWorkspaces(stoppedOnly, null, time, NO_USAGE)).toMatchObject({ heading: 'Workspaces · 0 running', noneRunning: true, rows: [], asking: [], total: null, timeNote: null });
+    expect(overviewWorkspaces(stoppedOnly, null, time, NO_USAGE)).toMatchObject({ heading: 'Workspaces · 0 running', noneRunning: true, rows: [], total: null, timeNote: null });
     expect(overviewWorkspaces(tree(), null, time, NO_USAGE).noneRunning).toBe(false);
   });
 
@@ -595,19 +613,10 @@ describe('Spec 2093 R3, R5: the table\'s Tokens column', () => {
 });
 
 describe('Issue #2060: what the tab labels carry', () => {
-  it('the open decisions, the requests being answered (Issue #2295), and the machine-wide asking chip; nothing at zero or before a read', () => {
-    expect(machineTabCounts(3, 0, tree())).toEqual({ decisions: '3', responding: null, workspaces: '2 asking' });
-    expect(machineTabCounts(3, 2, tree())).toEqual({ decisions: '3', responding: '2 responding', workspaces: '2 asking' });
-    expect(machineTabCounts(0, 1, null)).toEqual({ decisions: null, responding: '1 responding', workspaces: null });
-    expect(machineTabCounts(0, 0, buildMachineTree({ agents: agentsReport([workspace('alpha')]), openDecisions: new Map(), now: NOW })))
-      .toEqual({ decisions: null, responding: null, workspaces: null });
-    expect(machineTabCounts(0, 0, null)).toEqual({ decisions: null, responding: null, workspaces: null });
-  });
-
-  it('the asking count is the sum of the workspaces\' "N asking" chips', () => {
-    const t = tree();
-    const chips = t.running.reduce((sum, ws) => sum + ws.asking, 0);
-    expect(machineTabCounts(0, 0, t).workspaces).toBe(`${chips} asking`);
-    expect(overviewWorkspaces(t, null, time, NO_USAGE).asking).toHaveLength(chips);
+  it('the open decisions, the stuck terminals (Spec 2294) and the requests being answered (Issue #2295), each by itself; nothing at zero', () => {
+    expect(machineTabCounts(3, 0, 0)).toEqual({ decisions: '3', stuck: null, responding: null });
+    expect(machineTabCounts(3, 2, 1)).toEqual({ decisions: '3', stuck: '2 stuck', responding: '1 responding' });
+    expect(machineTabCounts(0, 1, 0)).toEqual({ decisions: null, stuck: '1 stuck', responding: null });
+    expect(machineTabCounts(0, 0, 0)).toEqual({ decisions: null, stuck: null, responding: null });
   });
 });

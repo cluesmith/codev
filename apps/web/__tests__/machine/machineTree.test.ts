@@ -5,7 +5,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   agentStatus,
-  askingChip,
   buildMachineTree,
   builderPhaseText,
   machineRowKey,
@@ -275,14 +274,15 @@ describe('workspace rows (R5)', () => {
     expect(byName).toEqual({ a: '3 architects · 4 builders', b: '1 architect · no builders' });
   });
 
-  it('carries the decisions and asking chips', () => {
+  it('carries the decisions chip, and how many of its agents ask with no chip for them (Spec 2294)', () => {
     const ws = only(tree([workspace('codev', {
       architects: [architect('main', { agentState: served('needs-input') })],
       builders: [builder('a-1', { agentState: served('needs-input') })],
     })], { codev: 3 }));
-    expect(ws).toMatchObject({ decisions: 3, decisionsChip: '3 waiting on you', asking: 2, askingChip: '2 asking' });
+    expect(ws).toMatchObject({ decisions: 3, decisionsChip: '3 waiting on you', asking: 2 });
+    expect(JSON.stringify(ws)).not.toContain('2 asking');
     const quiet = only(tree([workspace('codev')], { codev: 1 }));
-    expect(quiet).toMatchObject({ decisionsChip: '1 waiting on you', askingChip: null });
+    expect(quiet).toMatchObject({ decisionsChip: '1 waiting on you', asking: 0 });
   });
 
   it('carries the requests being answered as a chip of their own, never in what waits (Issue #2295)', () => {
@@ -307,7 +307,7 @@ describe('workspace rows (R5)', () => {
         builder('done-work', { phase: 'complete', protocolPhase: 'complete' }),
       ],
     })]));
-    expect(ws).toMatchObject({ asking: 0, askingChip: null, working: false, idle: 'idle 3 d' });
+    expect(ws).toMatchObject({ asking: 0, working: false, idle: 'idle 3 d' });
   });
 
   it('says "idle 2 d" when none of its agents works and its activity is a day old', () => {
@@ -345,7 +345,7 @@ describe('workspace rows (R5)', () => {
     // The rows still say what used to move them.
     const row = (name: string) => t.running.find((w) => w.name === name)!;
     expect(row('ruling').decisionsChip).toBe('1 waiting on you');
-    expect(row('Kiosk').askingChip).toBe('1 asking');
+    expect(row('Kiosk').asking).toBe(1);
     expect(row('busy').working).toBe(true);
   });
 
@@ -447,12 +447,6 @@ describe('Issue #2060: what the Overview reads from the tree', () => {
     expect(ws.activity).toEqual({ working: 1, asking: 1, idle: 2 });
     expect(ws.asking).toBe(ws.activity.asking);
     expect(ws.working).toBe(true);
-  });
-
-  it('words the asking chip once, for the row and the tab label', () => {
-    expect(askingChip(0)).toBeNull();
-    expect(askingChip(2)).toBe('2 asking');
-    expect(codev().running[0].askingChip).toBe('1 asking');
   });
 
   it("finds a row's place: its ancestors, outermost first, and whether rows sit under it", () => {

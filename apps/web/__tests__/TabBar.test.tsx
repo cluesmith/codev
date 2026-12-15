@@ -71,6 +71,7 @@ describe('TabBar counts (Spec 2209)', () => {
   it.each([
     ['beside the count', { count: 5, responding: 1 }, 'Attention51 responding', 'Attention: 5 waiting on you, 1 responding'],
     ['alone', { responding: 2 }, 'Attention2 responding', 'Attention: 2 responding'],
+    ['after the stuck terminals (Spec 2294)', { count: 3, stuck: 2, responding: 1 }, 'Attention32 stuck1 responding', 'Attention: 3 waiting on you, 2 stuck, 1 responding'],
   ])('shows the requests being answered %s, in words (Issue #2295)', (_where, counts, text, title) => {
     render(
       <TabBar
@@ -83,6 +84,21 @@ describe('TabBar counts (Spec 2209)', () => {
     const tab = screen.getByRole('tab', { name: /Attention/ });
     expect(tab.textContent).toContain(text);
     expect(tab.getAttribute('title')).toBe(title);
+  });
+
+  it('shows the stuck terminals alone, in their own word (Spec 2294)', () => {
+    render(
+      <TabBar
+        tabs={[{ id: 'decisions', type: 'decisions', label: 'Attention', closable: false, stuck: 2 }]}
+        activeTabId="decisions"
+        onSelectTab={() => {}}
+        onRefresh={() => {}}
+      />,
+    );
+    const tab = screen.getByRole('tab', { name: /Attention/ });
+    expect(tab.querySelector('.tab-stuck')?.textContent).toBe('2 stuck');
+    expect(tab.querySelector('.tab-count')).toBeNull();
+    expect(tab.getAttribute('title')).toBe('Attention: 2 stuck');
   });
 
   it('shows no number on a tab without a count', () => {

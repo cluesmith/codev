@@ -10,7 +10,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import type http from 'node:http';
 import Database from 'better-sqlite3';
-import type { DecisionsDocument } from '@cluesmith/codev-types';
+import type { DecisionsDocument, StuckTerminal } from '@cluesmith/codev-types';
 import {
   handleDecisionsGet,
   handleDecisionsImage,
@@ -21,7 +21,7 @@ import {
 import { CONFIGURED_PATH_MEMO_MS, decisionsFilePresent, DEFAULT_DECISIONS_FILE } from '../servers/decisions/file.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { parseDecisions, toDecisionsDocument } from '../servers/decisions/parse.js';
-import { withThreads, type ThreadReader } from '../servers/decisions/thread.js';
+import { withStuck, withThreads, type ThreadReader } from '../servers/decisions/thread.js';
 import { WORKSPACE_FILE_CSP } from '../servers/tower-utils.js';
 
 // The fixture is LF; a CRLF checkout (core.autocrlf on Windows) is normalized back, and
@@ -83,19 +83,22 @@ function makeReq(body: unknown): http.IncomingMessage {
 /** The questions and answers Tower keeps for a workspace (Spec 2209): none here. Theirs are decisions-ask's. */
 const threads = (ws: string): ThreadReader => ({ db, workspacePath: ws, architects: () => ['main'], workspaceName: () => 'one' });
 
+/** The workspace's stuck terminals (Spec 2294): none here, unless a test says so. Theirs are stuck-reads'. */
+let stuck: StuckTerminal[] = [];
+
 /** The version a page is given for a file's text. */
 const versionOf = (text: string): string =>
-  withThreads(toDecisionsDocument(parseDecisions(text), DEFAULT_DECISIONS_FILE), threads(workspace)).version;
+  withStuck(withThreads(toDecisionsDocument(parseDecisions(text), DEFAULT_DECISIONS_FILE), threads(workspace)), stuck).version;
 
 async function get(ws = workspace) {
   const r = makeRes();
-  await handleDecisionsGet(r.res, ws, threads(ws));
+  await handleDecisionsGet(r.res, ws, threads(ws), async () => stuck);
   return { status: r.status(), body: r.json() };
 }
 
 async function rule(body: unknown, ws = workspace) {
   const r = makeRes();
-  await handleDecisionsRule(makeReq(body), r.res, ws, log, notify, threads(ws));
+  await handleDecisionsRule(makeReq(body), r.res, ws, log, notify, threads(ws), async () => stuck);
   return { status: r.status(), body: r.json() };
 }
 

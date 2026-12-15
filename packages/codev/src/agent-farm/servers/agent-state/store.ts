@@ -29,6 +29,12 @@
  * interrupted, so the interrupt watch (`interrupt-watch.ts`) ends the turn here,
  * from what Claude Code's screen shows (`interrupted`). That closes the turn: the
  * same session's later reports of it change nothing until a new turn starts.
+ *
+ * Answered asks (Spec 2294, #1851): Claude Code reports nothing either when a person answers its prompt,
+ * so a reported ask would outlive it until the next report. The judgment of stuck terminals tells the
+ * store what it reads of the agent's input box (`inputBoxRead`), and once that proves the ask past, the
+ * agent is served working or idle in its place ({@link servedActivity}). The report itself stays as it
+ * is, so a prompt seen again is served again.
  */
 
 import { EventEmitter } from 'node:events';
@@ -46,6 +52,28 @@ export const AGENT_STATE_CHANGED = 'agent-state-changed';
  * and marks a turn's start by it, whether or not a served field moved.
  */
 export const AGENT_LIFECYCLE_EVENT = 'agent-lifecycle-event';
+
+/** Readings of the input box in this time after an ask's report do not count: the report comes before its prompt is drawn. */
+export const ASK_DRAWN_MS = 5_000;
+
+/** How far apart two readings that find the input box back must be, with none against it between them. */
+export const BOX_BACK_READINGS_APART_MS = 1_000;
+
+/**
+ * What one settled reading of an agent's screen says of an ask it reported (Spec 2294): its input box is
+ * not back, or it is, and whether the agent is idle at it (null when the screen does not say).
+ */
+export type InputBoxSeen = { back: true; idle: boolean | null } | { back: false };
+
+/** The readings in a row that found the input box back while an ask is reported (Spec 2294). */
+export interface PastAsk {
+  /** When the first of them was (epoch ms). */
+  backSince: number;
+  /** When the first was that also found the agent idle, with none since that did not; null for none. */
+  idleSince: number | null;
+  /** What is served in place of the ask; null until the readings prove it past. */
+  served: { activity: 'working' | 'idle'; since: number } | null;
+}
 
 /** One agent's reported activity, as held in memory. */
 export interface StoredAgentActivity {
@@ -85,6 +113,24 @@ export interface StoredAgentActivity {
    * turn's, however late they arrive. Null otherwise; any report the store takes clears it. Not served.
    */
   closedTurnAt: number | null;
+  /**
+   * Spec 2294: what its screen has shown of the reported ask being over. Only while `activity` is
+   * `needs-input`, and only for this report: the next one starts without it.
+   */
+  pastAsk?: PastAsk;
+}
+
+/**
+ * The activity to serve of what is stored: the report's own, or, for an ask its screen shows to be past,
+ * working or idle, without the ask's detail.
+ */
+export function servedActivity(
+  stored: StoredAgentActivity,
+): Pick<StoredAgentActivity, 'activity' | 'activitySince' | 'turnStartedAt' | 'needsInput'> {
+  const past = stored.pastAsk?.served;
+  if (!past) return stored;
+  // As for a reported one: no turn is under way once the agent is idle.
+  return { activity: past.activity, activitySince: past.since, turnStartedAt: past.activity === 'idle' ? null : stored.turnStartedAt };
 }
 
 /** The payload of `AGENT_STATE_CHANGED`. */
@@ -232,6 +278,21 @@ function recordFor(event: AgentLifecycleEvent, previous: StoredAgentActivity | u
   return null;
 }
 
+/** The readings with one more that finds the box back, at `now`. */
+function withBoxBack(before: PastAsk | undefined, idle: boolean | null, now: number): PastAsk {
+  const backSince = before?.backSince ?? now;
+  const idleSince = idle === false ? null : (before?.idleSince ?? (idle ? now : null));
+  if (now - backSince < BOX_BACK_READINGS_APART_MS) return { backSince, idleSince, served: null };
+  const was = before?.served ?? null;
+  // Idle takes the same proof as the box: one frame between two steps of a turn can look idle. A reading
+  // that does not say leaves what was served, and is no proof of idle.
+  const provenIdle = idle === true && now - idleSince! >= BOX_BACK_READINGS_APART_MS;
+  const activity = idle === null ? (was?.activity ?? 'working') : provenIdle ? 'idle' : 'working';
+  if (was?.activity === activity) return { backSince, idleSince, served: was };
+  const since = activity === 'idle' ? idleSince! : was === null ? backSince : now;
+  return { backSince, idleSince, served: { activity, since } };
+}
+
 export class AgentStateStore extends EventEmitter {
   private readonly entries = new Map<string, StoredAgentActivity>();
 
@@ -331,6 +392,25 @@ export class AgentStateStore extends EventEmitter {
     this.emit(AGENT_STATE_CHANGED, change);
     const notice: AgentLifecycleNotice = { workspacePath, agentId, event: 'turn-ended', sessionId, outcome: 'changed' };
     this.emit(AGENT_LIFECYCLE_EVENT, notice);
+    return 'changed';
+  }
+
+  /**
+   * Spec 2294 (#1851): what a settled reading of the agent's screen at `now` says of its input box while
+   * an ask is the latest report. The ask is past once two readings at least
+   * {@link BOX_BACK_READINGS_APART_MS} apart find the box back, with none against it between them and
+   * none from the first {@link ASK_DRAWN_MS} after the report. One reading without the box brings the ask
+   * back. Nothing else is changed: not the report, nor the order of reports.
+   */
+  inputBoxRead(workspacePath: string, agentId: string, box: InputBoxSeen, now: number): 'changed' | 'unchanged' {
+    const key = storeKey(workspacePath, agentId);
+    const stored = this.entries.get(key);
+    if (stored?.activity !== 'needs-input' || now - stored.latestHookAt < ASK_DRAWN_MS) return 'unchanged';
+    const pastAsk = box.back ? withBoxBack(stored.pastAsk, box.idle, now) : undefined;
+    this.entries.set(key, { ...stored, pastAsk });
+    if (pastAsk?.served?.activity === stored.pastAsk?.served?.activity) return 'unchanged';
+    const change: AgentStateChange = { workspacePath, agentId, timestampOnly: false };
+    this.emit(AGENT_STATE_CHANGED, change);
     return 'changed';
   }
 

@@ -17,6 +17,8 @@ import {
   trackedOf,
   served,
   workspace,
+  stuckManager,
+  stuckTerminal,
 } from './fixtures.js';
 
 const fullAgents = () => agentsReport([
@@ -64,8 +66,8 @@ const fullDecisions = () => decisionsReport([
   decisionsWorkspace('bare', [], { hasFile: false, open: null, requests: requestsOf('bare', [request('request.0000000a', 'Go.', HOUR), request('request.0000000b', 'Which?', HOUR, true)]) }),
   // Spec 2299: and those the owner tracks.
   decisionsWorkspace('tracks', [], { hasFile: false, open: null, requests: trackedOf('tracks', [], [request('request.0000000c', 'Follow it.', HOUR, true)]) }),
-  decisionsWorkspace('bad', [], { hasFile: null, filePath: null, open: null, reason: 'invalid path', requests: requestsOf('bad', [], null) }),
-]);
+  decisionsWorkspace('bad', [], { hasFile: null, filePath: null, open: null, reason: 'invalid path', requests: requestsOf('bad', [], null), stuck: [stuckTerminal('main', HOUR), stuckTerminal('gone', HOUR, { tabId: null, terminalId: null, harness: null })] }),
+], { machineManagerStuck: stuckManager(HOUR) });
 
 /** `report` with one nested value replaced, by a path of keys and indexes. */
 function withValue<T>(report: T, path: Array<string | number>, value: unknown): unknown {
@@ -118,8 +120,24 @@ describe('the decisions read', () => {
     expect(isMachineDecisionsReport(report)).toBe(true);
   });
 
+  it('accepts a read with nothing stuck, one from a Tower that sends no stuck terminals, and a cause and kind not known here (Spec 2294)', () => {
+    expect(isMachineDecisionsReport({ ...fullDecisions(), machineManagerStuck: null })).toBe(true);
+    const older = fullDecisions();
+    delete older.machineManagerStuck;
+    for (const ws of older.workspaces) delete ws.stuck;
+    expect(isMachineDecisionsReport(older)).toBe(true);
+    expect(isMachineDecisionsReport(withValue(fullDecisions(), ['workspaces', 3, 'stuck', 0, 'cause'], 'out-of-paper'))).toBe(true);
+    expect(isMachineDecisionsReport(withValue(fullDecisions(), ['workspaces', 3, 'stuck', 0, 'kind'], 'printer'))).toBe(true);
+  });
+
   it.each([
     ['no answer', null, null],
+    ['stuck terminals that are no list', ['workspaces', 3, 'stuck'], null],
+    ['a stuck terminal with no id', ['workspaces', 3, 'stuck', 0, 'id'], undefined],
+    ['a stuck terminal with no reason', ['workspaces', 3, 'stuck', 0, 'why'], null],
+    ['a stuck terminal whose start is no time', ['workspaces', 3, 'stuck', 0, 'since'], 'a while ago'],
+    ['a stuck terminal whose held messages are no number', ['workspaces', 3, 'stuck', 0, 'heldMessages'], '3'],
+    ['a stuck Machine Manager with no action', ['machineManagerStuck', 'action'], undefined],
     ['a workspace that is null', ['workspaces', 0], null],
     ['an open section with no items list', ['workspaces', 0, 'open', 'items'], 'none'],
     ['an item that is null', ['workspaces', 0, 'open', 'items', 0], null],

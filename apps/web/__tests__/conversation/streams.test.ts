@@ -460,6 +460,48 @@ describe('handed back to the terminal (R11.2, R13.1)', () => {
   });
 });
 
+describe("a conversation of another workspace than the page's (Spec 2294)", () => {
+  it('its stream, its reconnect and its earlier entries are all under that workspace\'s base', async () => {
+    const base = './workspace/L1dz/';
+    const feed = streams.acquire('t-1', base);
+    streams.show('right', feed);
+    await settle();
+    expect(requests[0].url).toBe(`${base}api/conversation/t-1/stream`);
+    expect(requests[0].headers['codev-tower-key']).toBe('key-1');
+    requests[0].push(hello(), session(), windowOf([prompt('5')], 'c5', 'p4', true));
+    await settle();
+
+    earlier.mockResolvedValueOnce({ kind: 'page', page: { entries: [prompt('4')], cursor: 'p3', hasEarlier: false } });
+    await feed.loadEarlier();
+    expect(earlier).toHaveBeenLastCalledWith('t-1', 'p4', expect.any(AbortSignal), base);
+
+    requests[0].end();
+    await settle();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(requests[1].url).toBe(`${base}api/conversation/t-1/stream?after=c5`);
+  });
+
+  it('one terminal asked for from a second address while held: refused, never handed the first address', () => {
+    const held = streams.acquire('t-1', './workspace/L1dz/');
+    expect(() => streams.acquire('t-1')).toThrow(/held from \.\/workspace\/L1dz\/, asked for from the page's own address/);
+    expect(() => streams.acquire('t-1', './workspace/Other/')).toThrow(/asked for from \.\/workspace\/Other\//);
+    expect(streams.acquire('t-1', './workspace/L1dz/')).toBe(held);
+    streams.release(held);
+    streams.release(held);
+    expect(streams.acquire('t-1').base).toBeUndefined();
+  });
+
+  it("beside one of the page's own: each reads its own address, and both stay open", async () => {
+    const manager = streams.acquire('mm-1');
+    streams.show('left', manager);
+    const agent = streams.acquire('t-1', './workspace/L1dz/');
+    streams.show('right', agent);
+    await settle();
+    expect(requests.map((request) => request.url)).toEqual(['./api/conversation/mm-1/stream', './workspace/L1dz/api/conversation/t-1/stream']);
+    expect(requests.map((request) => request.aborted)).toEqual([false, false]);
+  });
+});
+
 describe('"Show earlier" (R5.11, R3.6)', () => {
   it('pages back from the window\'s first position, then from each page\'s, until there is nothing earlier', async () => {
     const latest = [prompt('5'), prompt('6')];

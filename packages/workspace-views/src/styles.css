@@ -852,6 +852,50 @@ a.attention-row {
   color: var(--codev-wv-accent, #3b82f6);
 }
 
+/* Spec 2294: a stuck terminal, marked as what waits is, with its age across from its name. */
+.decisions-stuck-card {
+  border-left: 3px solid var(--codev-wv-status-waiting, #eab308);
+}
+
+.decisions-stuck-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.decisions-stuck-head .decisions-card-question {
+  margin: 0 0 4px;
+  min-width: 0;
+}
+
+.decisions-stuck-age {
+  flex-shrink: 0;
+  font-size: var(--codev-wv-font-size-sm, 12px);
+  font-variant-numeric: tabular-nums;
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+}
+
+/* Tower's words, which can hold a command an agent asks permission for: kept as written, inside the card. */
+.decisions-stuck-why,
+.decisions-stuck-action,
+.decisions-stuck-held {
+  margin: 0 0 6px;
+  font-size: var(--codev-wv-font-size-md, 13px);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.decisions-stuck-why {
+  color: var(--codev-wv-fg, #e0e0e0);
+}
+
+.decisions-stuck-action,
+.decisions-stuck-held {
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+}
+
 /* Spec 2045: the workspace a held draft comes from, on a page listing several. */
 .decisions-scope {
   color: var(--codev-wv-fg-secondary, #a0a0a0);

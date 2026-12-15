@@ -10,7 +10,7 @@
  * The strip is a tab list, used as the page's right-hand tabs are: the arrow keys move between its
  * entries, Home and End to the first and last, and Enter or Space chooses. The chosen entry is
  * remembered per browser (`paneChoice.ts`), and what becomes of it as the list changes is decided
- * there too. The page is told whether there is a machine shell (`onShellsPresent`), to name its
+ * there too. The page can ask for the Machine Manager to be chosen (`managerRequests`, Spec 2294). The page is told whether there is a machine shell (`onShellsPresent`), to name its
  * phone switch's button.
  */
 
@@ -18,10 +18,12 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react';
 import type { MachineShell } from '@cluesmith/codev-types';
 import type { ConversationSettingStore } from '../conversation/useConversationSetting.js';
+import { focusShownTerminal } from '../lib/focusTerminal.js';
 import { MachineManagerPane, machineManagerStateWord } from './MachineManagerPane.js';
 import type { MachineManagerStore } from './machineManagerStore.js';
 import { MachineShellView } from './MachineShellView.js';
 import type { MachineShellsStore } from './machineShellsStore.js';
+import type { ManagerRequests } from './managerRequests.js';
 import {
   afterList,
   choose,
@@ -45,6 +47,8 @@ export interface MachinePaneProps {
   storage: ChoiceStorage | null;
   /** Told whether there is a machine shell, at first and whenever that changes. */
   onShellsPresent?: (present: boolean) => void;
+  /** Spec 2294: the page's requests to show the Machine Manager. */
+  managerRequests: ManagerRequests;
 }
 
 /** The title of **+ Shell**. It has no `aria-label`: its accessible name is what is seen. */
@@ -58,7 +62,7 @@ function readRemembered(storage: ChoiceStorage | null): string | null {
   }
 }
 
-export function MachinePane({ managerStore, settingStore, shellsStore, storage, onShellsPresent }: MachinePaneProps) {
+export function MachinePane({ managerStore, settingStore, shellsStore, storage, onShellsPresent, managerRequests }: MachinePaneProps) {
   const { shells, error: readError } = useSyncExternalStore(shellsStore.subscribe, shellsStore.get);
   const managerState = useSyncExternalStore(managerStore.subscribe, managerStore.get);
   const [choice, setChoice] = useState<PaneChoice>(() => initialChoice(readRemembered(storage)));
@@ -124,6 +128,21 @@ export function MachinePane({ managerStore, settingStore, shellsStore, storage, 
     setFocusShellId(null);
     setOpenError(null);
   };
+
+  // Spec 2294: asked for the Machine Manager, it is chosen, and its terminal then takes the cursor. An
+  // effect runs after its children's, so a terminal drawn for this is open by then.
+  const paneRef = useRef<HTMLElement>(null);
+  const managerAsked = useSyncExternalStore(managerRequests.subscribe, managerRequests.get);
+  const managerShown = useRef(0);
+  useEffect(() => {
+    if (managerAsked === managerShown.current) return;
+    if (current.kind !== 'manager') {
+      chooseEntry(null);
+      return;
+    }
+    managerShown.current = managerAsked;
+    focusShownTerminal(paneRef.current);
+  }, [managerAsked, current.kind]);
 
   const openShell = async () => {
     setOpening(true);
@@ -234,6 +253,7 @@ export function MachinePane({ managerStore, settingStore, shellsStore, storage, 
 
   return (
     <section
+      ref={paneRef}
       className="codev-mm-pane"
       aria-label={hasShells ? 'Machine Manager and shells' : 'Machine Manager'}
       onPointerDownCapture={() => setChoice(dismissEnded)}
