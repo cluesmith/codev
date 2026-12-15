@@ -119,3 +119,15 @@ to my porch/npm/vitest tree, nothing left, no failure logged before the stop. Re
 5-minute readings under 30: `porch done` build ✓ (50s), tests ✓ (12 min), first complete run.
 
 Next: push, open the PR, CMAP (codex, claude), dashboard-e2e on the gate head.
+
+## 2026-12-15 — PR and CMAP
+
+PR #2368 open (recorded with porch). CMAP, first pass: codex APPROVE (high, no issues), claude
+APPROVE (high, no issues; two minor notes).
+- A builder with neither an issue nor a recorded PR number can get its gate row beside its own
+  PR's row (nothing ties the two). Narrow; before, it had no row. Not changed; named at the gate.
+- A builder not yet `prReady` whose `prGatePr` names a listed PR that links no issue: that PR's
+  row now waits for the gate, as a linked one always did (#927). Added to the PR body; no change.
+
+Next: `porch done` (requests the `pr` gate, pushes this), dashboard-e2e on the gate head, then
+the gate report to the architect with the checks on that head.
