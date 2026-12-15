@@ -61,3 +61,15 @@ Seen, not changed (before this fix too): at 390 the Builders table's title colum
 
 Next step: ask the architect for a "go" on the whole `npm test` (porch's tests check), then
 `porch done` fix, dispatch dashboard-e2e on the branch, open the PR, CMAP.
+
+## 2026-12-15 — waiting for the suite slot
+
+Architect: whole suite not yet (5-minute load 31, limit under 30); the slot is mine next, on their
+"go". Nothing heavy meanwhile.
+
+apps/web `WorkView.dashboard-host.test.tsx` fails 3/3 here, on the pre-fix components too:
+`localStorage` is undefined under this Mac's Node 26, so the overview read fails before render.
+Already tracked as #2006 (open); CI runs Node 22. Not touched here. `App.workview-scroll` 1/1.
+
+Next step: on the architect's "go", `porch done bugfix-2315` (build + whole `npm test` in
+packages/codev), then `porch next` for the PR phase.
