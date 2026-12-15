@@ -96,3 +96,30 @@ thread commit (one file), checked in the reflog. Lesson: no commits while a revi
 
 Next step: `porch done` (gate-requested commit = the gate head), dispatch dashboard-e2e on it,
 wait for it and the PR checks (first run), then send the architect PRFT + pictures + checks; stop.
+
+## 2026-12-15 — at the gate, waiting on CI
+
+Gate `pr` requested; gate head 55038642d. dashboard-e2e run 49543959233 dispatched on it (in
+progress); PR checks: CLI Tests ×2 and push-kind ×2 pass, seven pending (runners backed up).
+Architect (to all builders): push only when a step is complete; never re-run or re-dispatch.
+This entry stays uncommitted until the next complete step, so the head does not move under CI.
+
+Next step: when the watcher reports, send the architect the gate report (PRFT, pictures, not
+checked, checks on 55038642d, first run). Then stop; no `porch approve` without the human's word.
+
+Gate with the owner (architect: 11 checks + dashboard-e2e green on 55038642d, first run). The
+#927 read-list gap from CMAP: the architect filed it as its own issue; not in this PR.
+
+Next step: on the architect's relay of the owner's approval, `porch approve bugfix-2315 pr
+--a-human-explicitly-approved-this`, commit this thread entry, push, `porch next` for the merge task.
+
+## 2026-12-15 — restart notice
+
+Saved for the Mac's restart. State: PR #2356, gate `pr` requested and with the owner; nothing
+approved yet. Nothing running from this folder.
+
+EXACT NEXT STEP after resume: read this file; wait. Do nothing until the architect relays the
+owner's word on the `pr` gate (and one line from the architect before any whole suite). On that
+word: `porch approve bugfix-2315 pr --a-human-explicitly-approved-this`, then `porch next` and
+follow its merge task (`codev check pr 2356` CLEAR on the head it names; merge commit, never
+squash, never --delete-branch).
