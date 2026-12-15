@@ -155,12 +155,12 @@ afterEach(() => {
 
 describe('Issue #2343: adding a workspace refuses the places removal refuses', () => {
   it('the home directory', async () => {
-    await expectRefused(launch(home), `Refusing to add ${home} as a workspace: ${home} is the home directory.`);
+    await expectRefused(launch(home), `Refusing to add a workspace: ${home} is the home directory.`);
   });
 
   it('a directory holding the home directory', async () => {
     const users = path.dirname(home);
-    await expectRefused(launch(users), `Refusing to add ${users} as a workspace: ${users} holds the home directory.`);
+    await expectRefused(launch(users), `Refusing to add a workspace: ${users} holds the home directory.`);
   });
 
   it('a filesystem root', async () => {
@@ -168,7 +168,7 @@ describe('Issue #2343: adding a workspace refuses the places removal refuses', (
     const { status, json } = await launch(root);
     expect(status).toBe(400);
     expect(json.success).toBe(false);
-    expect(json.error).toMatch(new RegExp(`^Refusing to add ${root.replace(/\\/g, '\\\\')} as a workspace: `));
+    expect(json.error).toMatch(/^Refusing to add a workspace: /);
     expect(json.error).toContain(`${root} is a filesystem root`);
     expect(adoptedIn).toEqual([]);
     expect(registered()).toEqual([]);
@@ -179,13 +179,13 @@ describe('Issue #2343: adding a workspace refuses the places removal refuses', (
     // It holds the Machine Manager's home too, and removal names both.
     await expectRefused(
       launch(agentFarmDir),
-      `Refusing to add ${agentFarmDir} as a workspace: ${agentFarmDir} holds the Machine Manager's home (${machineManagerHome}); `
+      `Refusing to add a workspace: ${agentFarmDir} holds the Machine Manager's home (${machineManagerHome}); `
         + `${agentFarmDir} is the agent-farm directory.`,
     );
     const inside = dir('agent-farm', 'logs');
     await expectRefused(
       launch(inside),
-      `Refusing to add ${inside} as a workspace: ${inside} lies inside the agent-farm directory (${agentFarmDir}).`,
+      `Refusing to add a workspace: ${inside} lies inside the agent-farm directory (${agentFarmDir}).`,
     );
   });
 
@@ -193,7 +193,7 @@ describe('Issue #2343: adding a workspace refuses the places removal refuses', (
     // It lies inside the agent-farm directory too, and removal names both.
     await expectRefused(
       launch(machineManagerHome),
-      `Refusing to add ${machineManagerHome} as a workspace: ${machineManagerHome} is the Machine Manager's home; `
+      `Refusing to add a workspace: ${machineManagerHome} is the Machine Manager's home; `
         + `${machineManagerHome} lies inside the agent-farm directory (${agentFarmDir}).`,
     );
   });
@@ -205,13 +205,13 @@ describe('Issue #2343: adding a workspace refuses the places removal refuses', (
     adoptedIn.length = 0;
 
     const inside = dir('work', 'ws', 'sub');
-    await expectRefused(launch(inside), `Refusing to add ${inside} as a workspace: ${inside} lies inside another workspace, ${ws}.`, [ws]);
+    await expectRefused(launch(inside), `Refusing to add a workspace: ${inside} lies inside another workspace, ${ws}.`, [ws]);
     const holder = path.dirname(ws);
-    await expectRefused(launch(holder), `Refusing to add ${holder} as a workspace: ${holder} holds another workspace, ${ws}.`, [ws]);
+    await expectRefused(launch(holder), `Refusing to add a workspace: ${holder} holds another workspace, ${ws}.`, [ws]);
   });
 
   it('`afx workspace start` (the activate route) is refused the same way', async () => {
-    await expectRefused(activate(home), `Refusing to add ${home} as a workspace: ${home} is the home directory.`);
+    await expectRefused(activate(home), `Refusing to add a workspace: ${home} is the home directory.`);
   });
 
   it('an ordinary directory is still adopted, registered and started', async () => {
