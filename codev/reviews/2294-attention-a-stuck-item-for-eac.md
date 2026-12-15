@@ -68,15 +68,17 @@ answered, which Claude Code never reports (#1851). Seven phases, one pull reques
 - **The order of causes**: an agent's own ask now names it before "no input box found". The spec first had them the
   other way round; it was amended in this branch on the architect's decision, so the spec as it merges already says the
   new order. A prompt is what hides the box, so once a message was held the item changed from the agent's words to
-  vaguer ones. At a porch gate, and for an ask of kind `other`, the missing box still names it. #2310 makes the overlap
-  more common, and the architect left the choice here. If an ask was answered and Tower has not yet seen it, and the
+  vaguer ones. At a porch gate, and for an ask of kind `other`, the missing box still names it. #2310's fix (PR #2317,
+  merged into this branch) makes the overlap more common, and the architect left the choice here. If an ask was answered and Tower has not yet seen it, and the
   agent then sits in a panel, the item still names the old ask.
 - **The document's `version` moves with the number of held messages.** The plan said `why` and `action` carry no age and
   no count, so the version is steady, and they do. But the version hashes the whole record, and `heldMessages` is in it,
   so a page that polls sees the count change. That is wanted; the plan line did not name it.
-- **A third limit, found by the browser tests**: a command echoed above its panel (`/config`) is read by the
-  delivery gate as typed text, so a builder there has a late item in the wrong words and an architect has none.
-  The architect's decision was to state it in the spec and the documents and correct the gate in #2310.
+- **A third limit, found by the browser tests, and gone before the merge**: a command echoed above its panel (`/config`)
+  was read by the delivery gate as typed text, so a builder there had a late item in the wrong words and an architect
+  none. The architect's decision was to state it in the spec and the documents and correct the gate in #2310. PR #2317
+  did, and is merged into this branch: the spec, `arch.md` and both `agent-farm.md` now name two limits, and the browser
+  test's phone run opens the echoed `/config` panel while its desktop run keeps `/rewind`'s, so both are shown caught.
 
 ## Consultation Feedback
 
@@ -217,8 +219,8 @@ corrected in test files only:
   change in Tower's config folder; it now fires Tower's config watcher itself (#2313). That change is **main's now**: PR
   #2318 carried it, so it is not in this diff.
 - `packages/codev/src/agent-farm/__tests__/bugfix-2193-clean-stop.test.ts` started its clock too late. The correction is
-  #2299's, and the file is byte for byte the one in its open PR #2324, so whichever merges first, the other carries
-  nothing for it. It is not on main yet.
+  #2299's, and was byte for byte the one in its PR #2324, which has merged: it is **main's now** too, and not in this
+  diff.
 
 **Coverage lost with the first:** it was the only test that checked what Tower does after the system's real file watcher
 reports a config change. Until #2313 brings one back, nothing would notice if Tower stopped watching that folder.
@@ -226,7 +228,5 @@ reports a config change. Until #2313 brings one back, nothing would notice if To
 ## Follow-up Items
 
 - #2296 (a notice on the phone) can read the same records; nothing here sends one.
-- #2310: the delivery gate reads a command echoed above its panel (`/config`) as typed text, so a builder there
-  has a late item in the wrong words and an architect has none. Found by this work's browser tests.
 - A terminal at an open panel with no message waiting makes no item, and neither does a permission prompt
   across a Tower restart. Both are limits the spec keeps on purpose.

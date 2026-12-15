@@ -136,11 +136,11 @@ in the pull request:
 - **A permission prompt across a Tower restart.** Tower remembers reported asks in memory only. After a
   restart, an agent still at a permission prompt has no item until it reports again or a message for it
   is held. Recognised dialogs are not affected: they are read off the screen.
-- **A panel under its own echoed command**, with a message waiting (found in the browser tests; the
-  architect's decision of 2026-12-14). The delivery gate reads the echo of `/config` as text typed in the
-  input box. A builder there has an item once its message is held too long, worded as an occupied line; an
-  architect has none. #2310 corrects the gate's reading, and with it the item, the notice and the state
-  word. A panel with no echo (`/rewind`) is caught as `no-input-box`.
+
+A panel under its own echoed command (`/config`), with a message waiting, was a third limit when the
+browser tests found it: the delivery gate read the echo as text typed in the input box. #2310 corrected the
+gate's reading before this merged, so it is caught as `no-input-box`, as a panel with no echo (`/rewind`)
+always was.
 
 ### 2. One judgment, three readers
 
