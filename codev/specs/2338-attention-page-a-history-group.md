@@ -88,6 +88,10 @@ the file still has it; one whose line has grown (`→ DONE …` added) takes the
 with none takes the newest line left. History applies that rule, in memory, to the file as it reads it, and
 writes nothing. So History and the log never disagree about which item a line belongs to.
 
+**A History read writes nothing**: no row and no file. It reads the decisions file as `GET …/api/decisions`
+locates and contains it, but, unlike that read, does not tell the log what it read (Spec 2303's recorder). The
+log keeps being fed by the page's own reads, every 2 seconds while the page is shown.
+
 **A line** is each top-level line of `## Ruled` that is not blank, with the indented lines that continue it, as
 today's Closed list shows them. One that begins `- **<id>**` has that id; any other has none and is never held.
 Nothing in `## Ruled` that Closed shows today goes missing from History.
@@ -101,7 +105,11 @@ an empty history, as Spec 2303 promises.
 - **Kept topics first, newest first**, in the order `afx attention history` lists them (by their time; equal
   times, items before requests, then the later row first).
 - **Then the lines, in the file's order**, which is newest first by the decision protocol.
-- **At most fifty**, with no paging and no count of the rest.
+- **At most fifty**, with no paging and no count of the rest. The answer says whether there were more. With the
+  box empty, nothing more is said: its placeholder, "Search all history", already says the box reaches the rest.
+  With text in the box and more than fifty matches, one line under the list says *"More match than these fifty:
+  add a word to narrow them."* Without it, a search matching fifty kept topics would hide every older line that
+  also matches, with nothing on screen to say so.
 
 Lines go after kept topics because a line has no time Tower can trust: the protocol's lines carry a time of day
 that may have no date, and some carry none. Every line the log does not hold closed before the log existed,
@@ -113,9 +121,11 @@ shown, but lower than its time would put it.
 - **A kept topic's row**: a chevron, the title, how it ended (a word in code type, or "closed", or "done") and
   when, as a short date and time in the viewer's own zone. The title and the chevron both open it. A title that
   is empty (a heading that is an id alone) is the id.
-- **A line's row**: the line as written, rendered as today's Closed list renders it, with no chevron. Above the
-  first line row, one note: *"Kept only as their line in the decisions file: nothing more to open."* That note is
-  what says plainly that there is nothing more, once for all of them.
+- **A line's row**: the line as written, its continuation lines with it, rendered as markdown by the views' own
+  renderer as today's Closed list renders the section, with no chevron. Each line is its own row, so where Closed
+  drew one list, History draws one row a line, ruled off as the other rows are. Above the first line row, one
+  note: *"Kept only as their line in the decisions file: nothing more to open."* That note is what says plainly
+  that there is nothing more, once for all of them.
 - **At phone width (390 px)** a row wraps its title; how it ended and when sit on a line under it. Nothing
   scrolls sideways.
 
@@ -134,7 +144,10 @@ as it was then until the row is closed.
 - **Pictures** load through the workspace's image route, as an open card's do. The log keeps an image's name and
   path, not the image (Spec 2303); one deleted since shows the card's existing "not loaded" note.
 - **Read-only.** A History card has no ruling form, no question box, no reply box, no Track and no Done; the only
-  control in it is the fold of its questions and answers. Tower enforces the same on its side: ruling and asking
+  control in it is the fold of its questions and answers. What makes it so is that History draws its cards
+  without any of the page's actions: it never hands them the ruling handlers or the draft store. `writable: false`
+  on the item is true but is not the mechanism: an open card shows its question box on an item it cannot rule
+  on, until a ruling stands, and a "closed" item has none. Tower enforces the same on its side: ruling and asking
   act only on an item that is open in the file, and a reply on an ended request is refused (`request-done`).
   Nothing in History can be ruled, answered or reopened.
 
@@ -144,8 +157,10 @@ as it was then until the row is closed.
   no date pickers, no kind switches, no counts.
 - **It searches every topic, not only the fifty shown.** The search runs on Tower: the page sends the box's text
   and gets back at most fifty matches. The page never loads the whole log.
-- **What matches.** The box's text is split at spaces; a topic matches when every word appears in it, in any
-  order, with case ignored (as JavaScript's `toLowerCase` folds it, so for every script that has case). Searched:
+- **What matches.** The box's text is split at spaces; a topic matches when every word appears in it, anywhere
+  (a word may be part of a longer one), in any order, with case ignored (as JavaScript's `toLowerCase` folds it,
+  so for every script that has case). That rules out SQLite's `LIKE` and `lower`, which fold A to Z alone: the
+  matching is done in Tower's JavaScript, over every topic of the workspace. Searched:
   - a kept item: its id, its title, how it ended, the text it had when it left, every ruling that stood under its
     word line, its line in `## Ruled`, and its questions and answers;
   - a done request: its id, its title, and every message of its thread;
@@ -154,11 +169,19 @@ as it was then until the row is closed.
   after a pause of a quarter of a second, and shows only the answer to what the box holds now.
 - **Suggestions are the matching titles.** While the box has focus and text, up to eight titles drop under it:
   those of the matches whose title or id holds every word, in the list's order, each with its date when it has
-  one. Arrow keys move through them, Enter or a tap chooses, Escape closes them.
-- **Choosing one shows that topic**: the box takes its title, and the list shows that one topic, open. Typing in
-  the box again goes back to the narrowing list.
+  one (a line has none). Lines are suggested like any topic: a line's title is its first line. Arrow keys move
+  through them, Enter or a tap chooses, Escape or a tap elsewhere closes them.
+- **Choosing one shows that topic**: the box takes its title, and the list shows that one topic alone: a kept
+  topic open, a line as its row, since it has nothing to open. Typing in the box again goes back to the
+  narrowing list.
+- **The box never sends more than 200 characters.** A chosen title longer than that is cut to its first 200 in the
+  box; a cut word still matches, since a word may be part of a longer one.
 - **No match** says *"Nothing matches “<text>”."*
 - **Cleared** (emptied, by the box's clear button or by deleting), the list is the last fifty again.
+- **Closed and opened again**, the group keeps what it held: the box's text, a chosen topic, the rows that were
+  open. It is read again on opening, as on the first. A reload starts afresh: closed, the box empty.
+- **While a chosen topic is shown**, a change to the page's document does not replace it: it has ended, and is
+  shown by its key. The list read again is the one the box's text gives, once the owner types or clears.
 
 ### 7. What the group says otherwise
 
@@ -168,6 +191,7 @@ as it was then until the row is closed.
 | Nothing has ended in this workspace, and `## Ruled` is empty | "Nothing has ended here yet." |
 | A read refused or failed | Its message, as the page shows a refusal; the list last shown stays under it |
 | A row's card refused or failed | Its message, in place of the card |
+| A search with more than fifty matches | "More match than these fifty: add a word to narrow them." under the list |
 
 ### 8. Where the page reads from
 
@@ -186,12 +210,14 @@ tunnel.
 
 1. **One workspace, the page's own.** It answers only the workspace named in its URL, by its exact key. It never
    answers another workspace, a removed one, or the export. The machine read answers all of them.
-2. **Nothing the page did not already show.** An item's text and ruling were on the page while it was open; its
-   questions and answers can be read through the tunnel today, closed or not (`GET …/decisions/thread?id=`); its
-   line is in today's Closed list; a request's thread was on the page while it was open.
-3. **Read-only, and no path from the request.** It writes nothing. The only file it reads is the configured
-   decisions file, located and contained exactly as `GET …/api/decisions` does. A `topic` key names a row of the
-   log, and is answered only when that row is of this workspace and has ended.
+2. **Nothing the page did not already show.** An item's text and ruling were on the page while it was open, and
+   the questions and answers written in the item are in that text. The questions and answers Tower recorded on an
+   item, and an ended request's whole thread, can be read through the tunnel today, closed or not
+   (`GET …/decisions/thread?id=`). An item's line is in today's Closed list.
+3. **Read-only, and no path from the request.** It writes nothing, and does not even tell the log what it read.
+   The only file it reads is the configured decisions file, located and contained exactly as
+   `GET …/api/decisions` does. A `topic` key names a row of the log, and is answered only when that row is of
+   this workspace and has ended.
 4. **A stopped workspace is refused before anything is read** (#2156), as by every decisions route.
 
 The PR says this, in these words.
@@ -215,6 +241,10 @@ The PR says this, in these words.
 | A row opened, then its topic changes (a line grown) | The card stays as fetched until the row is closed and opened again |
 | Two tabs open | Each reads for itself |
 | Typing fast | One read after each quarter-second pause; an answer to older text is dropped |
+| A search matching fifty kept topics and some older lines | The fifty kept topics, and the line saying more match |
+| A line chosen from the suggestions | That line alone, as its row, with nothing to open |
+| A title of more than 200 characters chosen | The box holds its first 200; the topic is shown by its key |
+| The page's own read records a version while History is open | History is not affected: it reads the log and the file afresh at its next read |
 | A host that does not provide History (VS Code, an older embedding page) | The view shows today's Closed list, unchanged |
 | A host that provides it, against a Tower without the route | The read fails; History shows Tower's message |
 
@@ -244,9 +274,9 @@ nothing ended here). No new refusal code, and `DECISIONS_API` stays 1 (a new rou
 Answers (types in `packages/types/src/api.ts`, beside the decisions types):
 
 ```ts
-// ?q= or nothing
+// ?q= or nothing. `more`: there were more topics, or more matches, than the fifty answered.
 type DecisionsHistoryResponse =
-  | { ok: true; topics: DecisionHistoryTopic[] }
+  | { ok: true; topics: DecisionHistoryTopic[]; more: boolean }
   | { ok: false; code: DecisionsRefusalCode; message: string };
 
 // ?topic=
@@ -262,10 +292,11 @@ type DecisionsHistoryTopicResponse =
 | `key` | `item:<n>` (the log's entry), `request:<id>`, or `line:<n>` (its place in `## Ruled`, 1 the first). Unique in an answer; only `item:` and `request:` keys can be opened |
 | `type` | `item`, `request` or `line` |
 | `id` | The item's or request's id; a line's bold id, or `''` |
-| `title` | An item's question (its id when it has none); a request's first line, as the page names it; a line's text as written, its list marker removed |
-| `ended` | `ruled`, `closed`, `done`; null for a line |
+| `title` | An item's question (its id when it has none); a request's first line, as the page names it; a line's first line, its list marker removed |
+| `outcome` | `ruled`, `closed` or `ended`, the words `AttentionHistoryOutcome` uses for the same things; null for a line. The page says "done" for `ended`, as the owner pressed Done |
 | `word` | For `ruled`: the word, or the first line of the comment with none. Otherwise null |
 | `at` | ISO 8601 UTC: the ruling, the leaving, or Done. Null for a line |
+| `line` | For a line: the block as written in `## Ruled`, its list marker and continuation lines included, which the row renders as markdown. Null otherwise |
 | `inTitle` | Only in an answer to `q`: whether the title or the id holds every word. The page's suggestions are these |
 
 **`DecisionHistoryCard`**, one row opened:
@@ -274,13 +305,17 @@ type DecisionsHistoryTopicResponse =
 type DecisionHistoryCard =
   | {
       type: 'item'; key: string;
-      /** The text it had when it left, parsed as an open item is, with its questions and answers; writable false. */
+      /**
+       * The text it had when it left, parsed as an open item is (with the file's zone line as it is now), with its
+       * questions and answers. `writable` is false, which is true, but the card is read-only because History
+       * draws it without actions (section 5).
+       */
       item: DecisionItem;
-      ended: 'ruled' | 'closed';
+      outcome: 'ruled' | 'closed';
       /** What stood under the word line when it left, or null. */
       ruling: { word: string | null; text: string; at: string; route: 'tab' | 'file' } | null;
       closingLine: string | null;
-      firstSeenAt: string; leftAt: string;
+      leftAt: string;
     }
   | { type: 'request'; key: string; request: DecisionRequest; doneAt: string };
 ```
@@ -289,16 +324,30 @@ type DecisionHistoryCard =
 optional member is: a control renders only when its host provides it.
 
 ```ts
-history?(q: string): Promise<DecisionHistoryResult>;          // { kind: 'topics', topics } | refused | error
-historyTopic?(key: string): Promise<DecisionHistoryTopicResult>; // { kind: 'topic', topic } | refused | error
+history?(q: string): Promise<DecisionHistoryResult>;
+historyTopic?(key: string): Promise<DecisionHistoryTopicResult>;
+
+// In host.ts, beside the other results; a refusal's code is open (#2155), as theirs are.
+type DecisionHistoryResult =
+  | { kind: 'topics'; topics: DecisionHistoryTopic[]; more: boolean }
+  | { kind: 'refused'; code: OpenRefusalCode; message: string }
+  | { kind: 'error'; message: string };
+type DecisionHistoryTopicResult =
+  | { kind: 'topic'; topic: DecisionHistoryCard }
+  | { kind: 'refused'; code: OpenRefusalCode; message: string }
+  | { kind: 'error'; message: string };
 ```
 
-Never thrown, as the other members. The view shows History when the host gives both, and today's Closed list
-otherwise. The dashboard's host (`apps/web/src/lib/decisionsHost.ts`) gives both. The VS Code host does not, in
-this work (Open Questions, 1). The PR lists both members as additions an embedding host may provide.
+Never thrown, as the other members. **Which group a host gets follows from what it offers, never both**: a host
+that gives both members shows History and no Closed list; one that gives neither shows today's Closed list and no
+History (the architect's word, 2026-12-15). The dashboard's host (`apps/web/src/lib/decisionsHost.ts`) gives both.
+The VS Code host does not, in this work (Open Questions, 1). The PR says this, and lists both members as additions
+an embedding host may provide.
 
-**Docs, in both trees**: the decision protocol's "What the tab reads" (`## Ruled` is now shown in History, with the
-items the log holds), and its test that names the label "Closed".
+**Docs**: in both trees, the decision protocol's "What the tab reads" (`## Ruled` is now shown in History, with the
+items the log holds) and its test that names the label "Closed"; and `docs/workspace-views.md`, which documents
+the host's members and the decisions routes, and must name any new `--codev-wv-*` style token (its test fails the
+build otherwise).
 
 ## Success Criteria
 
@@ -313,15 +362,23 @@ items the log holds), and its test that names the label "Closed".
       or a request's card with its thread and Done; it has no button, box or form but the thread's fold.
 - [ ] The filter finds a topic older than the fifty shown, by a word only in its thread; a suggestion chosen
       shows that topic alone, open; a text nothing holds says "Nothing matches"; cleared, the last fifty return.
+      A search with more than fifty matches says so, in its one line.
 - [ ] Each of these holds at 390 px wide, with nothing scrolling sideways, and at desktop width.
+- [ ] Looked at by the builder at 390 px: the suggestion list does not read as a second copy of the narrowing
+      rows, nor cover the rows it suggests. If it does, the architect has a picture and a proposal before the gate,
+      and decides (the architect's word, 2026-12-15).
 - [ ] The route answers through the tunnel for the page's own workspace; the machine route is still refused there.
 - [ ] The route never answers another workspace's topics, a removed workspace's at the same path, or a `topic`
       key that is not this workspace's and ended. It refuses a stopped workspace before reading anything.
-- [ ] Nothing is written by a History read: no table, no file. No migration is added.
+- [ ] Nothing is written by a History read: no table, no file, and the log is not told of it. No migration is
+      added.
 - [ ] With the log empty and `## Ruled` holding lines, the group is not empty.
-- [ ] In VS Code, the Attention panel is unchanged, Closed list included.
+- [ ] A host with both History members shows History and no Closed list; one with neither shows Closed and no
+      History. In VS Code, the Attention panel is unchanged, Closed list included.
 - [ ] With 5,000 kept topics and 1,000 lines in one workspace, Tower answers a History read, with and without a
-      search, in under half a second; measured, and written in the review.
+      search, in under half a second; measured, and written in the review. (The search is a scan in Tower's
+      JavaScript, section 6. If it misses, the plan's remedy is a per-workspace store of the searched text in
+      memory, rebuilt when the log or the file changes; the measurement says which was needed.)
 - [ ] The dashboard's browser suite (`dashboard-e2e.yml`) passes on the gate's head, first run.
 
 ## Constraints
@@ -397,14 +454,14 @@ filters by the box's words, and answers at most fifty rows. Opening a row asks f
 
 **Critical**: none.
 
-**Important** (each has a default, taken here):
+**Important** (each had a default; the architect accepted both in words on 2026-12-15, after reading the draft):
 
 1. **VS Code.** The VS Code panel draws the same view, but its host relays every read through the extension, and
-   the issue names the workspace's page. **Default: VS Code keeps its Closed list**, unchanged, until its host
-   relays History. Adding it is the two host members and their relay in the extension; a follow-up issue if
-   wanted.
-2. **Lines after kept topics.** **Default: yes**, as above. The alternative, reading a date out of each line, would
-   place undated lines by guesswork.
+   the issue names the workspace's page. **VS Code keeps its Closed list**, unchanged, until its host relays
+   History: which group shows follows from what the host offers, never both. Adding it is the two host members
+   and their relay in the extension; a follow-up issue if wanted.
+2. **Lines after kept topics**, in the file's order. The alternative, reading a date out of each line, would place
+   undated lines by guesswork; the architect adds that some of today's lines carry a wrong date.
 
 **Nice to know**:
 
@@ -417,7 +474,8 @@ filters by the box's words, and answers at most fifty rows. Opening a row asks f
 
 1. Order: ruled, closed and done topics of one workspace by time, equal times as `afx attention history` orders
    them; then lines in the file's order.
-2. The limit: 49, 50 and 51 topics; fifty kept topics and twenty lines; ten kept topics and a hundred lines.
+2. The limit and `more`: 49, 50 and 51 topics; fifty kept topics and twenty lines; ten kept topics and a hundred
+   lines; a search matching fifty-one.
 3. A ruled item and a done request side by side; a comment with no word; "closed".
 4. An empty log with lines; an empty log and no `## Ruled`; an open item, ruled or not, is not a topic.
 5. Lines held: an exact line, a grown line, a line taken by an entry with none, an id with an old line and a kept
@@ -432,17 +490,20 @@ filters by the box's words, and answers at most fifty rows. Opening a row asks f
 10. The card: an item's last text parsed as an open item, writable false, with its questions and answers, the
     standing ruling and the closing line; a request's thread and Done.
 11. The machine route through the tunnel: still refused. The new route through the tunnel: answered.
-12. No write: the database's row counts and the file's bytes are the same after every read.
+12. No write: the database's rows and the file's bytes are the same after every read, also two reads a second
+    apart of a file the log has not recorded (the recorder is not told).
 
 **Unit, the view** (the views package's test host):
 
 13. Closed by default; no count; the page's count unchanged; opening reads once; a document change while open
     reads again; nothing read while closed.
 14. Rows, the line note, the chevron opening a card, the card read-only (no textarea, no radio, no button but the
-    fold), a refused card.
+    fold), including a "closed" item with no ruling and a host that gives `ask`; a refused card.
 15. The box: a quarter-second pause before a read; an old answer dropped; suggestions of title matches only, at
-    most eight; arrow keys, Enter, Escape, a click; choosing shows one topic, open; no match; cleared.
-16. A host without the members: the Closed list, as today.
+    most eight; arrow keys, Enter, Escape, a click; choosing shows one topic, open; a line chosen; a title over
+    200 characters chosen; no match; more than fifty; cleared; closed and opened again.
+16. A host with both members: History and no Closed. A host with neither: the Closed list, as today, and no
+    History.
 
 **Browser, the dashboard's suite** (a trial Tower; phone width, 390 × 844, first; then 1280 wide):
 
@@ -461,7 +522,7 @@ filters by the box's words, and answers at most fifty rows. Opening a row asks f
 | A topic of another workspace or a removed one leaks through the tunnel | Low | High | Read by the exact key; `topic` keys checked against the workspace; tests for both, and for a removed workspace at the same path |
 | History and the log disagree about whose line a line is, and show it twice or not at all | Medium | Medium | One rule, the log's own, applied in memory; tests of every case in Spec 2303's table |
 | A search on a large workspace is slow over the tunnel | Low | Medium | Tower answers rows only, at most fifty; measured with 5,000 topics; the page asks after a pause and drops stale answers |
-| Suggestions cover the list on a phone | Medium | Low | At most eight, closed by Escape, a tap outside, or a choice; checked at 390 px |
+| Suggestions cover the list on a phone, or read as a second copy of the narrowing rows | Medium | Medium | At most eight, closed by Escape, a tap outside, or a choice. Looked at by the builder at 390 px; if it reads badly, a picture and a proposal go to the architect before the gate, who decides (not built differently in the meantime) |
 | The VS Code panel and the dashboard differ | Certain | Low | Said here and in the PR; Open Question 1 |
 | #2296 or another page change merges first and conflicts in `DecisionsView.tsx` | Medium | Low | Merge `main` before the PR; the dashboard suite on the merged head |
 
