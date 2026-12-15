@@ -73,3 +73,13 @@ Already tracked as #2006 (open); CI runs Node 22. Not touched here. `App.workvie
 
 Next step: on the architect's "go", `porch done bugfix-2315` (build + whole `npm test` in
 packages/codev), then `porch next` for the PR phase.
+
+## 2026-12-15 — PR
+
+Whole suite on the architect's "go": `porch done` build ✓ (57s), tests ✓ (npm test in
+packages/codev, 14 min), first run. Slot freed (told the architect).
+
+PR #2356 opened, recorded with `porch done --pr`. CMAP (codex, claude) running.
+
+Next step: read both verdicts, address any REQUEST_CHANGES, push; then dispatch dashboard-e2e on
+the gate head, send the architect PRFT + pictures + checks, `porch done` (fires the `pr` gate), stop.
