@@ -359,9 +359,9 @@ test.describe('Spec 2269: requests to a workspace\'s main', () => {
           await page.setViewportSize({ width: 360, height: 740 });
           await page.evaluate(() => {
             (window as unknown as { showMachineTabCounts: (counts: Record<string, string>) => void })
-              .showMachineTabCounts({ decisions: '12', responding: '3 responding', workspaces: '2 asking' });
+              .showMachineTabCounts({ decisions: '12', stuck: '2 stuck', responding: '3 responding' });
           });
-          await expect(label).toHaveText('Attention 12 3 responding');
+          await expect(label).toHaveText('Attention 12 2 stuck 3 responding');
           for (const tab of await page.locator('#machine-tabs [role="tab"]').all()) await expect(tab).toBeInViewport({ ratio: 1 });
           expect(await scrollsSideways(page)).toBe(false);
           await screenshot(page, 'longest-labels-360');

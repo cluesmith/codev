@@ -116,22 +116,26 @@ const DIALOG_WORDS: Record<Dialog, string> = {
   choice: 'waiting at a Claude Code dialog that asks for a choice; a person must choose in its terminal',
 };
 
-/** What each choice does, and what a key sent to the dialog would do. */
-const DIALOG_KEYS: Record<Dialog, string> = {
-  account:
-    'Its choices: Exit Claude Code (preselected) ends the session; Change login signs this machine in again; ' +
-    "Copy to the new account and continue, and Continue and don't ask again, keep the session going under the " +
-    'account now logged in. Enter (which takes the preselected Exit) or Esc ends the session, so no key may be ' +
-    "sent to it: which account the session runs under is the person's choice.",
-  choice:
-    'Enter takes whichever choice is selected and Esc exits or cancels the dialog, so no key may be sent to it: ' +
-    "the choice is the person's.",
+/** What each choice does and what Enter or Esc would do (`choices`), and why no agent may send one (`whose`). */
+const DIALOG_KEYS: Record<Dialog, { choices: string; whose: string }> = {
+  account: {
+    choices:
+      'Its choices: Exit Claude Code (preselected) ends the session; Change login signs this machine in again; ' +
+      "Copy to the new account and continue, and Continue and don't ask again, keep the session going under the " +
+      'account now logged in. Enter (which takes the preselected Exit) or Esc ends the session',
+    whose: "which account the session runs under is the person's choice.",
+  },
+  choice: {
+    choices: 'Enter takes whichever choice is selected and Esc exits or cancels the dialog',
+    whose: "the choice is the person's.",
+  },
 };
 
-/** What a key sent to a first-run screen would do. */
-const FIRST_RUN_KEYS =
-  'Enter would answer it with whatever is selected and Esc would cancel or exit it, so no key may be sent to it: ' +
-  'only a person answers it.';
+/** The same for a first-run screen. */
+const FIRST_RUN_KEYS = {
+  choices: 'Enter would answer it with whatever is selected and Esc would cancel or exit it',
+  whose: 'only a person answers it.',
+};
 
 /** The gate detail a hold at `dialog` records. */
 export function dialogGateDetail(dialog: Dialog): DialogGateDetail {
@@ -168,6 +172,20 @@ export function recognisedScreenWords(detail: string | null | undefined): string
  * choice means, and that Enter or Esc ends the session.
  */
 export function recognisedScreenKeys(detail: string | null | undefined): string | null {
+  const keys = screenKeys(detail);
+  return keys === null ? null : `${keys.choices}, so no key may be sent to it: ${keys.whose}`;
+}
+
+/**
+ * The first part of {@link recognisedScreenKeys}, for the person who answers the screen (Spec 2294):
+ * what its choices do and what Enter or Esc would do there, with no word about sending keys. Null for
+ * a detail that names no such screen.
+ */
+export function recognisedScreenChoices(detail: string | null | undefined): string | null {
+  return screenKeys(detail)?.choices ?? null;
+}
+
+function screenKeys(detail: string | null | undefined): { choices: string; whose: string } | null {
   const dialog = dialogOfDetail(detail);
   if (dialog !== null) return DIALOG_KEYS[dialog];
   return firstRunScreenOfDetail(detail) === null ? null : FIRST_RUN_KEYS;
@@ -293,12 +311,20 @@ export const NEW_SESSION_PROCESS_REMEDY =
  * the no-input-box words say, except that the remedy for a normal-looking input box is a new
  * session process, since asking for a redraw only cuts the copy again.
  */
-export const OLD_SESSION_PROCESS_WORDS =
-  "Tower has found no input box in its terminal for a while. Its session process started before Tower's fix for " +
-  'lost output (Issue #2234) and can cut a large draw short on its way to Tower, so Tower rebuilds its copy of the ' +
-  "screen from that process's own record of the output whenever the app has drawn, instead of asking for a redraw. " +
-  `Look at that terminal before pressing any key there: ${OPEN_PANEL_REMEDY}; if the app shows its normal input box, ` +
-  NEW_SESSION_PROCESS_REMEDY;
+export const OLD_SESSION_PROCESS = {
+  /** What Tower found. */
+  found:
+    "Tower has found no input box in its terminal for a while. Its session process started before Tower's fix for " +
+    'lost output (Issue #2234) and can cut a large draw short on its way to Tower, so Tower rebuilds its copy of the ' +
+    "screen from that process's own record of the output whenever the app has drawn, instead of asking for a redraw",
+  /** What a person does. */
+  action:
+    `Look at that terminal before pressing any key there: ${OPEN_PANEL_REMEDY}; if the app shows its normal input box, ` +
+    NEW_SESSION_PROCESS_REMEDY,
+} as const;
+
+/** {@link OLD_SESSION_PROCESS} in one text. */
+export const OLD_SESSION_PROCESS_WORDS = `${OLD_SESSION_PROCESS.found}. ${OLD_SESSION_PROCESS.action}`;
 
 /**
  * Issue #2214: a hold on a screen the gate could not verify ({@link isUnverifiedScreen}) that has
@@ -308,10 +334,17 @@ export const OLD_SESSION_PROCESS_WORDS =
  * panel or picker (which has none) from an app whose look has changed, or one that exited to a
  * shell, so the words claim only that, and send a person to look. Tower sends the app no key.
  */
-export const NO_INPUT_BOX_WORDS =
-  'Tower has found no input box in its terminal for a while. Look at that terminal before pressing any key there: ' +
-  `${OPEN_PANEL_REMEDY}; if the app shows its normal input box, Tower is not reading it, most likely because its look ` +
-  `has changed: ${REDRAW_REMEDY}`;
+export const NO_INPUT_BOX = {
+  /** What Tower found. */
+  found: 'Tower has found no input box in its terminal for a while',
+  /** What a person does. */
+  action:
+    `Look at that terminal before pressing any key there: ${OPEN_PANEL_REMEDY}; if the app shows its normal input ` +
+    `box, Tower is not reading it, most likely because its look has changed: ${REDRAW_REMEDY}`,
+} as const;
+
+/** {@link NO_INPUT_BOX} in one text. */
+export const NO_INPUT_BOX_WORDS = `${NO_INPUT_BOX.found}. ${NO_INPUT_BOX.action}`;
 
 /**
  * Issue #2214: the screen id a served `needs-input` carries for an agent held this way, as a
