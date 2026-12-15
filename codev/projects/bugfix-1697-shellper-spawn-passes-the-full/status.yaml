@@ -1,7 +1,7 @@
 id: bugfix-1697
 title: shellper-spawn-passes-the-full
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-15T20:16:00.903Z'
-updated_at: '2026-12-15T23:42:22.814Z'
+updated_at: '2026-12-15T23:42:26.539Z'
 pr_history:
   - phase: pr
     pr_number: 2380
