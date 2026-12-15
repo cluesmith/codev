@@ -219,7 +219,25 @@ PR's head, and the gate message.
 - 15:33 UTC: the architect announced a restart of the machine for a system update. This entry written, committed
   and pushed; nothing else started.
 
-Next step: after the restart and resume, wait for one line from the architect before any whole suite. The project
-waits at the `pr` gate on the human's decision. When the architect relays it: `porch approve 2338 pr
---a-human-explicitly-approved-this`, `porch next 2338`, then the verify phase (show the PR's head running, a thread
-entry committed on the branch, `porch done 2338`), then porch's merge task.
+
+## Verify (2026-12-15)
+
+- 16:39 UTC, the architect relayed the owner's approval of the `pr` gate (on the Attention page), for PR #2360 on
+  head 6cb3effb3; for that gate only. `porch approve 2338 pr --a-human-explicitly-approved-this` recorded it, and
+  `porch next 2338` handed the verify phase (not asked, so no `verify-approval`).
+- Ran the head: `npm run build` in `packages/codev` on the porch record commit after the approved head (it differs
+  from 6cb3effb3 by `status.yaml` alone), then the History browser suite on a trial Tower serving that build (its
+  own port, its own agent-farm and socket folders in a scratch folder, no IDE; never the live Tower or the real
+  decisions file), started under the load limit: `npx playwright test --config playwright.decisions.config.ts
+  spec-2338`. 2 passed, at 390 px with touch and at 1280 px, 35.6 s.
+- What I saw, in its pictures at 390 px: History closed at the bottom of the page with no count; opened, the newest
+  topics with their word and time; a row opened in place to its card, with its picture, the question asked and its
+  answer, the options as plain text with no radio, "Ruled `accept` · when · on the Attention page", the ruling
+  verbatim and its line in `## Ruled`, and nothing to press; "periwinkle", a word only in the oldest topic's
+  thread, typed in the box, narrowing the list to that topic, older than the fifty, which opened in place.
+- Nothing left running: the suite stops its trial Tower.
+
+Next step: commit and push this entry, `porch done 2338` (verify recorded as not requested), `porch next 2338` for
+the merge task; `codev check pr 2360` CLEAR on the head it names (first run green, nothing pending); then `gh pr
+merge 2360 --merge --admin --match-head-commit <that head's full sha>`, and one line to the architect with the
+merge commit.
