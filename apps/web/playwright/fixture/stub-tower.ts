@@ -9,8 +9,7 @@
  * - `GET api/conversation/<id>/stream[?after=<cursor>]`: the conversation stream (R13.1): `hello`,
  *   `session`, the initial window (or the entries after the cursor), then whatever is pushed, and a
  *   `ping` every 15 s; with the setting off, `hello { supported: false, reason: 'setting-off' }`;
- * - `GET api/conversation/<id>/entries?before=<cursor>[&limit=<n>]`: a page back (R13.2);
- * - `POST api/conversation-view/explain` (Spec 2289): the next scripted answer, or 500 when none is left.
+ * - `GET api/conversation/<id>/entries?before=<cursor>[&limit=<n>]`: a page back (R13.2).
  *
  * Each browser context is its own Tower: the setting, the event streams and the counts belong to the
  * `codev-stub-tower` cookie the fixture driver sets (two contexts given one cookie are two devices on
@@ -30,10 +29,7 @@
  *   window;
  * - `POST __stub/conversation/<id>/drop` `{ ms }`: end every open stream, and refuse new ones for `ms`;
  * - `GET __stub/streams`: `{ open, opened }`, the conversation streams this context holds open now, and
- *   the requests for one it has made;
- * - `PUT __stub/explain` `{ answers }`: Explain is offered (`hello` says so from now on), and its next answers
- *   are these, each `{ status, body, held? }`, after any left; `POST __stub/explain/release` gives those
- *   held; `GET __stub/explain`: `{ asked }`, the commands sent, in order.
+ *   the requests for one it has made.
  *
  * A cursor is the count of entries before its position.
  */
@@ -47,7 +43,6 @@ import {
   ConversationItemCounter,
   type ConversationEntriesPage,
   type ConversationEntry,
-  type ConversationExplainRequest,
   type ConversationLiveEvent,
   type ConversationStateEvent,
   type ConversationStreamEvent,
@@ -79,14 +74,6 @@ interface StubTower {
   events: Set<ServerResponse>;
   open: number;
   opened: number;
-  explain: StubExplain | null;
-}
-
-/** Spec 2289: what this Tower answers a command with, and what it was asked. Null: no model to ask. */
-interface StubExplain {
-  answers: Array<{ status: number; body: unknown; held?: boolean }>;
-  held: Array<() => void>;
-  asked: string[];
 }
 
 const towers = new Map<string, StubTower>();
@@ -99,7 +86,7 @@ function towerOf(req: IncomingMessage): StubTower {
   const key = match === null ? '' : decodeURIComponent(match[1]);
   let tower = towers.get(key);
   if (tower === undefined) {
-    tower = { setting: 'off', events: new Set(), open: 0, opened: 0, explain: null };
+    tower = { setting: 'off', events: new Set(), open: 0, opened: 0 };
     towers.set(key, tower);
   }
   return tower;
@@ -182,10 +169,7 @@ function openStream(tower: StubTower, conversation: StubConversation, id: string
     tower.open -= 1;
     clearInterval(ping);
   });
-  send(res, {
-    type: 'hello', protocol: CONVERSATION_PROTOCOL, supported: true, agent: { kind: 'builder', id }, verified: true, version: '2.1.340',
-    ...(tower.explain === null ? {} : { explainCommands: true as const }),
-  });
+  send(res, { type: 'hello', protocol: CONVERSATION_PROTOCOL, supported: true, agent: { kind: 'builder', id }, verified: true, version: '2.1.340' });
   send(res, {
     type: 'session', sessionId: conversation.sessionId, recordFound: conversation.recordFound,
     ...(conversation.undetermined && !conversation.recordFound ? { undetermined: true as const } : {}),
@@ -290,36 +274,6 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
       }
     }
     json(res, 200, { conversationView: tower.setting });
-    return true;
-  }
-
-  if (path === 'api/conversation-view/explain' && method === 'POST') {
-    const { command } = await readJson(req) as ConversationExplainRequest;
-    tower.explain?.asked.push(command);
-    const answer = tower.explain?.answers.shift();
-    if (tower.explain === null || answer === undefined) {
-      json(res, 500, { error: 'no answer scripted' });
-      return true;
-    }
-    const give = () => json(res, answer.status, answer.body);
-    if (answer.held === true) tower.explain.held.push(give);
-    else give();
-    return true;
-  }
-
-  if (path === '__stub/explain') {
-    if (method === 'PUT') {
-      const { answers } = await readJson(req) as Pick<StubExplain, 'answers'>;
-      tower.explain ??= { answers: [], held: [], asked: [] };
-      tower.explain.answers.push(...answers);
-    }
-    json(res, 200, { asked: tower.explain?.asked ?? [] });
-    return true;
-  }
-
-  if (path === '__stub/explain/release' && method === 'POST') {
-    for (const give of tower.explain?.held.splice(0) ?? []) give();
-    json(res, 200, { ok: true });
     return true;
   }
 

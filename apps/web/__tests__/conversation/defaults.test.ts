@@ -3,7 +3,7 @@
  */
 
 import { beforeEach, describe, expect, it } from 'vitest';
-import { KIND_DEFAULTS, closedLine, closedLineText, thoughtLabel, type FoldKind } from '../../src/conversation/model/defaults';
+import { KIND_DEFAULTS, bashDescription, closedLine, closedLineText, thoughtLabel, type FoldKind } from '../../src/conversation/model/defaults';
 import { buildConversation, layoutConversation, type ConversationItem } from '../../src/conversation/model/items';
 import {
   SHOW_ALL,
@@ -83,9 +83,46 @@ describe('closed lines', () => {
   it('shows a tool with its primary argument, and marks an error so a failure is never hidden', () => {
     const list = items();
     expect(lineOf(list, 'tool', 0)).toBe('Read: /repo/build.sh');
-    expect(lineOf(list, 'tool', 2)).toBe('Bash: npm test');
+    // The session's Bash call has a description: it heads the line (Issue #2335).
+    expect(lineOf(list, 'tool', 2)).toBe('Bash: Run the tests');
     expect(closedLine(list.filter(item => item.kind === 'tool')[2])?.error).toBe(true);
     expect(closedLine(list.filter(item => item.kind === 'tool')[0])?.error).toBe(false);
+  });
+
+  describe('a Bash call is headed by its description, else by its command (Issue #2335)', () => {
+    const bash = (input: Record<string, unknown>, cuts: { path: string[]; cut: number }[] = []): ConversationItem =>
+      buildConversation([assistant('m1', [{ type: 'tool_use', id: 'b1', name: 'Bash', input, cuts }])]).items[0];
+
+    it('with a description: "Bash: <description>", in plain words', () => {
+      const item = bash({ command: 'npm test -- --watch', description: 'Run the tests' });
+      expect(closedLine(item)).toEqual({ label: 'Bash', detail: 'Run the tests', words: true, error: false });
+      expect(closedLineText(closedLine(item)!)).toBe('Bash: Run the tests');
+    });
+
+    it('a long description stays one line closed: its first', () => {
+      expect(closedLine(bash({ command: 'ls', description: '\nList the files\nin the build folder' }))?.detail).toBe('List the files');
+    });
+
+    it.each([
+      ['no description', { command: 'npm test\n--watch' }],
+      ['an empty description', { command: 'npm test\n--watch', description: '' }],
+      ['a blank description', { command: 'npm test\n--watch', description: ' \n ' }],
+      ['a description that is not text', { command: 'npm test\n--watch', description: 7 }],
+    ])('with %s: today\'s heading, "Bash" and the command\'s first line', (_name, input) => {
+      const item = bash(input);
+      expect(bashDescription(item)).toBeNull();
+      expect(closedLine(item)).toEqual({ label: 'Bash', detail: 'npm test', error: false });
+    });
+
+    it('a description Tower cut still heads the line, as far as it was sent', () => {
+      const item = bash({ command: 'make', description: 'Build the site and …' }, [{ path: ['description'], cut: 900 }]);
+      expect(closedLineText(closedLine(item)!)).toBe('Bash: Build the site and …');
+    });
+
+    it('only a Bash call: another tool\'s description is not its heading', () => {
+      const item = buildConversation([assistant('m1', [toolUse('w1', 'Monitor', { command: 'tail -f app.log', description: 'the log' })])]).items[0];
+      expect(closedLineText(closedLine(item)!)).toBe('Monitor: tail -f app.log');
+    });
   });
 
   it('shows messages by sender, recipient and verdict, and a notification by its summary', () => {

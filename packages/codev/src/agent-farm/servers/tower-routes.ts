@@ -210,7 +210,6 @@ import {
   conversationAgents,
   handleConversationPage,
   handleConversationStream,
-  handleExplainCommand,
   handleMachineConversationPage,
   handleMachineConversationStream,
   harnessOfTerminal,
@@ -470,13 +469,6 @@ const ROUTES: Record<string, RouteEntry> = {
   'POST /api/conversation-view/setting': (req, res, _url, ctx) => handleConversationViewSetting(req, res, ctx),
   'PATCH /api/conversation-view/setting': (req, res, _url, ctx) => handleConversationViewSetting(req, res, ctx),
   'DELETE /api/conversation-view/setting': (req, res, _url, ctx) => handleConversationViewSetting(req, res, ctx),
-  // Spec 2289: a shell command explained by the model the owner configured; also served under every
-  // workspace's base. Other methods answer 405 in both places, as for the setting.
-  'POST /api/conversation-view/explain': (req, res, _url, ctx) => handleExplainCommand(req, res, ctx.log),
-  'GET /api/conversation-view/explain': (req, res, _url, ctx) => handleExplainCommand(req, res, ctx.log),
-  'PUT /api/conversation-view/explain': (req, res, _url, ctx) => handleExplainCommand(req, res, ctx.log),
-  'PATCH /api/conversation-view/explain': (req, res, _url, ctx) => handleExplainCommand(req, res, ctx.log),
-  'DELETE /api/conversation-view/explain': (req, res, _url, ctx) => handleExplainCommand(req, res, ctx.log),
   'GET /api/browse':      (_req, res, url) => handleBrowse(res, url),
   'POST /api/create':     (req, res, _url, ctx) => handleCreateWorkspace(req, res, ctx),
   'POST /api/launch':     (req, res) => handleLaunchInstance(req, res),
@@ -4517,11 +4509,6 @@ async function handleWorkspaceRoutes(
     // Spec 2136: the conversation view setting, Tower-wide (the same value as at the root).
     if (apiPath === 'conversation-view/setting') {
       return handleConversationViewSetting(req, res, ctx);
-    }
-
-    // Spec 2289: a shell command explained; nothing of the workspace goes with it.
-    if (apiPath === 'conversation-view/explain') {
-      return handleExplainCommand(req, res, ctx.log);
     }
 
     // Spec 2136 (R13.1, R13.2): an agent's conversation, by its terminal id under this workspace.
