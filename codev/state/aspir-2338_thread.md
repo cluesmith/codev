@@ -166,3 +166,25 @@ documents in both trees, and the pictures for the gate.
 
 Next step: the whole decisions config on a trial Tower, then `porch done 2338` (build and the unit suite),
 then the review phase. The suggestion list waits on the architect's word.
+
+- 13:36 UTC, the architect, in words: (A). The drop-down repeats the four titles and sits on the first
+  rows, so it adds a second thing to read and nothing to find; the rows narrowing as the owner types are
+  the filter the owner asked for, and it still searches past the fifty. Plain search box with its clear
+  button; a tap on a title opens it in place; the overlay, the combobox roles, arrow-key choosing and
+  Tower's `inTitle` go. A line renders as text wherever it shows; no match is one plain line. Pictures
+  retaken at phone width with a query typed; the PR says it was built, judged at 390 px and removed, with
+  the one picture that shows why (`removed-drop-down-390.png`).
+- Built so: `History.tsx` (a plain `type="search"` box), `useHistory.ts` (no chosen topic, no `boxText`),
+  the drop-down's styles, `inTitle` out of the type and Tower's read. Tests changed to match: the view
+  (a plain box, no listbox or option, keys that chose do nothing, a line among the narrowed rows as text,
+  a row opened by its title with the list kept narrowed and read again on a document change), the hook,
+  Tower's read and route, the web host, and the browser suite. Spec section 6 and what follows from it
+  amended in place, saying so; the plan's D10 marked superseded.
+- Before the change, the whole decisions config passed on a trial Tower: 79 passed, 1 skipped (the #2055
+  screenshot test, which runs only when a folder for its pictures is named). After rebuilding, the
+  History suite passed at 390 px and 1280 px (26.4 s), and the pictures were retaken.
+
+Next step: `porch done 2338` (build and the unit suite, under the load limit), then the review phase:
+the review document, the PR (the route's four reasons in the spec's words; History or Closed by the
+host's members; the drop-down built, judged and removed, with its picture), the dashboard-e2e run on the
+PR's head, and the gate message.
