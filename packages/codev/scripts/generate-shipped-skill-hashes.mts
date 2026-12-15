@@ -6,6 +6,7 @@
  *
  * Run from anywhere in the repository after changing a shipped skill or root-doc template:
  *   pnpm --filter @cluesmith/codev generate-skill-hashes
+ * It refuses while a merge, rebase or cherry-pick is in progress (issue #2339).
  */
 
 import { execFileSync } from 'node:child_process';
@@ -21,6 +22,22 @@ const rootDocOutFile = path.join(repoRoot, 'packages/codev/src/lib/shipped-root-
 
 function git(args: string[]): string {
   return execFileSync('git', args, { cwd: repoRoot, encoding: 'utf-8', maxBuffer: 256 * 1024 * 1024 });
+}
+
+// History is read from HEAD, which a merge, rebase or cherry-pick in progress leaves short of
+// what it will commit: a run now would silently drop the other side's versions (#2339). Git
+// names where each marker lives; in a linked worktree that is outside the worktree.
+const IN_PROGRESS: [marker: string, refusal: string][] = [
+  ['MERGE_HEAD', 'A merge is in progress: commit the merge'],
+  ['CHERRY_PICK_HEAD', 'A cherry-pick is in progress: commit it'],
+  ['rebase-merge', 'A rebase is in progress: finish it'],
+  ['rebase-apply', 'A rebase or git am is in progress: finish it'],
+];
+for (const [marker, refusal] of IN_PROGRESS) {
+  if (fs.existsSync(path.resolve(repoRoot, git(['rev-parse', '--git-path', marker]).trim()))) {
+    console.error(`${refusal}, then run generate-skill-hashes again.`);
+    process.exit(1);
+  }
 }
 
 function record(into: Map<string, Set<string>>, key: string, hash: string): void {
