@@ -1,7 +1,7 @@
 id: '2299'
 title: attention-track-a-request-besi
 protocol: aspir
-phase: verify
+phase: verified
 plan_phases:
   - id: track_storage
     title: 'Storage: the tracked table and what is set aside'
@@ -36,7 +36,7 @@ build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T14:02:22.421Z'
-updated_at: '2026-12-15T00:51:25.789Z'
+updated_at: '2026-12-15T01:19:48.177Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-14T14:24:49.086Z'
@@ -65,3 +65,5 @@ pr_history:
     branch: builder/aspir-2299
     created_at: '2026-12-14T21:37:25.244Z'
 pr_ready_for_human: false
+context:
+  verify_skip_reason: not requested
