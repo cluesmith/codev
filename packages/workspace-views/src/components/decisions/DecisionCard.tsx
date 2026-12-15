@@ -146,9 +146,9 @@ function RulingForm({ item, draft, submitting, onEdit, onSubmit }: RulingFormPro
   };
 
   return (
-    // `data-unsent`: a word the person chose and has not submitted, kept nowhere but the page, which a
+    // `data-codev-unsent`: a word the person chose and has not submitted, kept nowhere but the page, which a
     // reload for a new build waits on (Issue #2375). The comment is its box's own.
-    <form className="decisions-form" onSubmit={handleSubmit} data-unsent={draft?.word !== undefined ? '' : undefined}>
+    <form className="decisions-form" onSubmit={handleSubmit} data-codev-unsent={draft?.word !== undefined ? '' : undefined}>
       {item.options.length > 0 && (
         <fieldset className="decisions-options" disabled={submitting}>
           <legend className="decisions-section-label">{wordLabel(kind)}</legend>

@@ -44,3 +44,14 @@ Three pages: Tower's page (Workspaces tab), the dashboard, a fullscreen shell. 2
 Surprises: Tower does not reconnect a temp-directory workspace's sessions after a restart, so the trial
 workspace must live outside /tmp; headless Chromium draws the terminals blank in screenshots (canvas),
 so the terminal is proven by its effect.
+
+## 2026-12-15, PR #2379 and CMAP
+
+- Whole suites on the architect's go: codev (via porch done), apps/web, workspace-views, all passed.
+- CMAP: codex APPROVE, claude APPROVE (both HIGH). Taken from claude's notes: `scroll` is no longer
+  activity (a terminal scrolls itself as output arrives, so a visible dashboard with a working agent
+  would never have been quiet; a person's scroll comes as wheel, touch, key or pointer), the marker is
+  now `data-codev-unsent`, and a wiring test (stream frame → page watch → Tower asked → reload on the
+  tab shown). Left: counting a return to the page as activity (it would only move the reload 30 s
+  later, into the reading), and hoisting `buildId(runningBuild)` (one hash per connection).
+- Browser check re-run on the final code: 21/21 again. Its leftovers ended, scratch removed.

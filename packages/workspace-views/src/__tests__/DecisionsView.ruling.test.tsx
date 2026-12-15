@@ -203,18 +203,18 @@ describe('writable cards', () => {
   it('Issue #2375: mark a word chosen and not yet submitted as unsent, and not before or once cleared', () => {
     show(makeDocument('v1', MERGE));
     const form = () => card(MERGE.question).querySelector('form')!;
-    expect(form()).not.toHaveAttribute('data-unsent');
+    expect(form()).not.toHaveAttribute('data-codev-unsent');
     choose(MERGE.question, 'rework');
-    expect(form()).toHaveAttribute('data-unsent');
+    expect(form()).toHaveAttribute('data-codev-unsent');
     fireEvent.click(within(card(MERGE.question)).getByRole('button', { name: 'Clear choice' }));
-    expect(form()).not.toHaveAttribute('data-unsent');
+    expect(form()).not.toHaveAttribute('data-codev-unsent');
   });
 
   it('Issue #2375: an only word, shown chosen before any edit, is not marked unsent', () => {
     const only = makeItem('only-1', 'Go ahead?', { options: [OPTIONS[0]], kind: 'task' });
     show(makeDocument('v1', only));
     expect(radio(only.question, 'accept')).toBeChecked();
-    expect(card(only.question).querySelector('form')).not.toHaveAttribute('data-unsent');
+    expect(card(only.question).querySelector('form')).not.toHaveAttribute('data-codev-unsent');
   });
 
   it('let the owner clear a chosen word', () => {

@@ -254,7 +254,7 @@ describe('what the page holds', () => {
     ['an editable element', '<div contenteditable="true">a note</div>'],
     ['whitespace alone', '<textarea> </textarea>'],
     ['a box hidden in a tab not shown', '<div style="display:none"><textarea>draft</textarea></div>'],
-    ['pictures attached', '<ul data-unsent=""><li>Image 1 of 1</li></ul>'],
+    ['pictures attached', '<ul data-codev-unsent=""><li>Image 1 of 1</li></ul>'],
     ['a read-only box (made so while its text is sent)', '<textarea readonly>sending this</textarea>'],
     ["a terminal's composition not yet committed", '<div class="xterm"><textarea class="xterm-helper-textarea"></textarea><div class="composition-view active">にほ</div></div>'],
   ])('%s holds text not yet sent', (_what, html) => {
@@ -344,12 +344,21 @@ describe('countRequests', () => {
 });
 
 describe('trackActivity', () => {
-  it.each(['keydown', 'pointerdown', 'touchstart', 'wheel', 'scroll', 'input'])('a %s anywhere on the page is activity', type => {
+  it.each(['keydown', 'pointerdown', 'touchstart', 'touchmove', 'wheel', 'input'])('a %s anywhere on the page is activity', type => {
     let now = 1_000;
     const last = trackActivity(window, () => now);
     now = 5_000;
     document.body.innerHTML = '<div><textarea></textarea></div>';
     document.querySelector('textarea')!.dispatchEvent(new Event(type, { bubbles: false }));
     expect(last()).toBe(5_000);
+  });
+
+  it("the page's own scrolling is not (a terminal following its output)", () => {
+    let now = 1_000;
+    const last = trackActivity(window, () => now);
+    now = 5_000;
+    document.body.innerHTML = '<div class="xterm-viewport"></div>';
+    document.querySelector('.xterm-viewport')!.dispatchEvent(new Event('scroll'));
+    expect(last()).toBe(1_000);
   });
 });

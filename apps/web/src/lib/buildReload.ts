@@ -12,7 +12,7 @@
  *   counts, filters and read-only ones included, except: one inside a dialog that is not shown (a closed
  *   dialog fills its boxes again as it opens, and an open one holds the reload anyway); and xterm's own
  *   textarea, whose text is already the terminal's, where the reloaded page finds it, while a composition
- *   not yet committed to it does count. What is kept outside a box's value is marked with `data-unsent`:
+ *   not yet committed to it does count. What is kept outside a box's value is marked `data-codev-unsent`:
  *   the conversation view's attached pictures, an Attention card's chosen word.
  * - **Once per build value**, remembered in `sessionStorage`: a page that still differs after reloading
  *   for that value stays as it is. Storage that cannot be read or written means no reload.
@@ -30,14 +30,19 @@ export const RETRY_MS = 5_000;
 /** The build value a page last reloaded for, in `sessionStorage`. */
 export const RELOADED_FOR_KEY = 'codev-reloaded-for-build';
 /** Marks an element holding something not yet sent that is no box's value. */
-export const UNSENT_ATTRIBUTE = 'data-unsent';
+export const UNSENT_ATTRIBUTE = 'data-codev-unsent';
 
 const BOX_SELECTOR = 'textarea, input, [contenteditable]:not([contenteditable="false"])';
 const DIALOG_SELECTOR = 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]';
 const UNSENT_SELECTOR = `[${UNSENT_ATTRIBUTE}], .xterm .composition-view.active`;
 /** Inputs that hold no typed text. */
 const NOT_TEXT = new Set(['button', 'checkbox', 'color', 'hidden', 'image', 'radio', 'range', 'reset', 'submit']);
-const ACTIVITY_EVENTS = ['keydown', 'input', 'pointerdown', 'touchstart', 'wheel', 'scroll'];
+/**
+ * A person's keys, taps and scrolls. Their scrolling arrives as a wheel, a touch, a key or a pointer on a
+ * scrollbar; `scroll` itself is left out, as the page scrolls on its own too (a terminal following its
+ * output), and a page busy that way would never be quiet.
+ */
+const ACTIVITY_EVENTS = ['keydown', 'input', 'pointerdown', 'touchstart', 'touchmove', 'wheel'];
 
 /** What the rule reads of the page. */
 export interface PageState {
