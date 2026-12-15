@@ -104,3 +104,9 @@
   243 tests), because Node's own Web Storage global stands in front of jsdom's and is undefined without a
   storage file. With `NODE_OPTIONS=--no-experimental-webstorage` the whole web suite passes (115 files,
   2185 tests). No file of this branch is involved; left as it is.
+- Flaky, not mine (seen once each, in porch's full test run for phase 3; both files pass alone, 17/17; left
+  running, to be named in the review and the PR):
+  - `packages/codev/src/agent-farm/__tests__/bugfix-2193-try-now-route.test.ts`, "keeps a displaced Tower's
+    place on the slow curve…": timed out in 5000 ms.
+  - `packages/codev/src/agent-farm/__tests__/spec-2093-usage-route.test.ts`, "readers first made without a
+    log…": `ENOTEMPTY` from its `afterEach` removing its temporary folder.
