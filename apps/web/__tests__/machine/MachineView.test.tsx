@@ -630,7 +630,7 @@ describe('Spec 2296: a press on a notification', () => {
     const input = createMachineInputStore();
     input.update({ shown: true, tab: 'decisions' });
     const panels = pagePanels();
-    render(<MachineView host={hostDouble()} input={input} reads={reads} clock={fixedClock} expansion={createExpansionMemory(null)} panels={panels} />);
+    render(<MachineView host={hostDouble()} input={input} reads={reads} clock={fixedClock} expansion={createExpansionMemory(null)} panels={panels} conversationSetting={unreadSetting()} />);
     await waitFor(() => expect(asked).toHaveLength(1));
     act(() => input.update({ openItem: { workspace: SHOP, item: 'main-2', seq: 1 } }));
     await waitFor(() => expect(asked).toHaveLength(2));
