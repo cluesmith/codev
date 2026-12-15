@@ -90,3 +90,17 @@ examples config):
 | web global setup called directly against a cold web server, 500ms | done in 8s, no reload; afterwards each fixture page loads in ~120ms. Without it, the first `goto` of each page took 2.7-4.9s, inside the first test. |
 
 Not run locally: the web browser suite (the brief: ask first). Its CI job runs on the PR.
+
+## PR (2026-12-15)
+
+PR #2383. Fix-phase checks (`porch done`, after the architect's go): `packages/codev` build passed,
+unit suite passed in 875s.
+
+CMAP: codex APPROVE (high, no issues); claude APPROVE (high), non-blocking notes. Taken: the regression
+spec's wait for the first pre-bundle now has its own bound and names what never came, and the web global
+setup checks each fixture page's status, so a broken page fails by name instead of warming nothing. Left:
+the canvas global setup repeats `openFixture`'s heading selector (the reviewer judged it fine as is); the
+`react/jsx-runtime` note is informational (the examples page is never built).
+After those edits: both type checks pass, artifact-canvas browser suite 59 passed, web global setup
+passes against a cold web dev server. No page code changed, so the dashboard browser suite was not
+dispatched; no platform code, so no Windows run.
