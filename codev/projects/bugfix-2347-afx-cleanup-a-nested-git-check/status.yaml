@@ -1,7 +1,7 @@
 id: bugfix-2347
 title: afx-cleanup-a-nested-git-check
 protocol: bugfix
-phase: fix
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-15T05:47:50.646Z'
-updated_at: '2026-12-15T05:51:03.617Z'
+updated_at: '2026-12-15T06:23:06.385Z'
