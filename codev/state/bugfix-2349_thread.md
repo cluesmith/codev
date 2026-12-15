@@ -27,3 +27,17 @@ desktop the architects are in the left pane, and the right pane, which had nothi
 architect, went blank with no tab selected, until a tab was clicked. The test clicks Attention as soon as
 main has its message; when the page's 1 s poll sees main only after that click, the pane blanks behind
 it and the card never comes back. Reproduced on a scratch Tower on every try, by not clicking.
+
+## Fix
+
+- `App.tsx`: on a desktop the right pane stays on the tab it had when an architect becomes the active tab,
+  or on Work once that tab is gone. The same blank pane followed a second architect being added, closing
+  the shell or file tab being looked at, and a link to an architect; one cause, one fix. The phone is as
+  it was: it shows the architect's terminal.
+- The offline browser test waits for main's terminal to appear in the page before it looks at Attention.
+  On a desktop it no longer clicks back to Attention, since the owner no longer has to. Against the old
+  page that now fails every time.
+- `playwright.decisions.config.ts`: the suites that list a workspace on the Tower page share one worker;
+  the other suites run beside them. A unit test fails if a suite that lists one is left out.
+
+Local: the requests file alone, three runs, retries off: 13 of 13 each time.
