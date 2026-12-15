@@ -71,7 +71,7 @@ import xtermHeadless from '@xterm/headless';
 import type { Terminal as HeadlessTerminal } from '@xterm/headless';
 import { dialogGateDetail, firstRunGateDetail, type RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
 import { isCursorHidden } from '../../terminal/session-screen.js';
-import { panelOn, recognizeDialog, recognizeFirstRunScreen } from './first-run-screens.js';
+import { panelOn, readAccountDialog, recognizeDialog, recognizeFirstRunScreen, type AccountDialogReading } from './first-run-screens.js';
 
 const { Terminal } = xtermHeadless;
 
@@ -219,7 +219,7 @@ const IGNORE_CHARS = new Set(['❯', '›', '│', '▌', '─', '━', '╌', '
 const WHITESPACE = /^\s+$/u;
 
 /** Rendered viewport lines, right-trimmed — the same extraction the spike asserts on. */
-function screenLines(term: HeadlessTerminal, rows: number): string[] {
+export function screenLines(term: HeadlessTerminal, rows: number): string[] {
   const buf = term.buffer.active;
   const top = buf.viewportY;
   const lines: string[] = [];
@@ -660,6 +660,11 @@ export function recognisedScreenDetail(term: HeadlessTerminal, rows: number, app
   if (screen !== null) return firstRunGateDetail(screen);
   const dialog = recognizeDialog(app, text);
   return dialog === null ? null : dialogGateDetail(dialog);
+}
+
+/** The account dialog on the viewport (Spec 2320), read from the same lines as {@link recognisedScreenDetail}; null when none. */
+export function readAccountDialogOn(term: HeadlessTerminal, rows: number, app: string): AccountDialogReading | null {
+  return readAccountDialog(app, screenLines(term, rows).join('\n'));
 }
 
 /** How many rows, up from the bottom of the viewport, {@link describeScreenShape} describes. */

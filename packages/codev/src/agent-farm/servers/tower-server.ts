@@ -74,6 +74,7 @@ import { initMachineShells, shutdownMachineShells, adoptMachineShells } from './
 import { harnessSnapshot, refreshTowerHarness, startHarnessRefresher, stopHarnessRefresher } from './machine-status.js';
 import { setAttentionLogWarning } from './machine-decisions.js';
 import { initSignInGate, restartSignInScreens, shutdownSignInGate } from './sign-in-gate.js';
+import { startAccountDialogCheck, stopAccountDialogCheck } from './account-dialog/wiring.js';
 import { signInScreenCandidates, towerBuilderHarnesses } from './sign-in-screens.js';
 import { startLoadHistory, stopLoadHistory } from './load-history.js';
 import { startOwnerInputRecorder, stopOwnerInputRecorder } from './owner-time.js';
@@ -248,6 +249,9 @@ async function gracefulShutdown(signal: string): Promise<void> {
   stopHarnessRefresher();
   // Spec 2104 S2: the sign-in gate's re-check timer; held starts are not kept across a restart.
   shutdownSignInGate();
+  // Spec 2320: an answer to an account dialog under way ends before the terminals go: no further key, and
+  // a terminal made wide for it gets its width back. Within about 2 seconds, normally at once.
+  await stopAccountDialogCheck();
   // Spec 2093: the load sampler's timer, and the session-token reader's.
   stopLoadHistory();
   stopSessionTokens();
@@ -1028,6 +1032,10 @@ async function bootSequence(): Promise<void> {
       restartSignInScreens(harness, signInScreenCandidates(getTerminalManager(), signInShellperManager, towerBuilderHarnesses(() => getWorkspaceTerminals().values())), log),
     log,
   });
+
+  // Spec 2320: answers Claude Code's account dialog where the machine's config says so; without that
+  // setting it only reads the config. After the reconcile, so it sees every terminal that came back.
+  startAccountDialogCheck({ log, notify: broadcastNotification, logDir: path.join(AGENT_FARM_DIR, 'logs') });
 
   // Spec 399: Initialize cron scheduler after instances are ready.
   // Spec 1313 (Phase 6): cron delivers through the mailbox + gate via `deliverCronMessage`

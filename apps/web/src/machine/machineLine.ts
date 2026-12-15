@@ -165,7 +165,7 @@ export function buildMachineLine(input: MachineLineInput): MachineLine {
   const { machine, readAt } = reading;
   const figures = [
     diskFigure(machine),
-    figure('codev', `Codev ${machine.codevVersion}`),
+    figure('codev', `Codev ${machine.codevVersion}${machine.codevCommit === undefined ? '' : ` (${machine.codevCommit})`}`),
     ...cloudFigures(input.cloud),
     ...peerFigures(input.peers),
   ];

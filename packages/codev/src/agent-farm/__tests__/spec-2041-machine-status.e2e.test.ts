@@ -21,7 +21,7 @@ import { TestTower } from './helpers/machine-manager-test-tower.js';
 import { createStubClaude, type StubClaude } from '../../__tests__/helpers/stub-claude.js';
 import { version } from '../../version.js';
 
-const STATUS_FIELDS = ['codevVersion', 'cpus', 'harnesses', 'load', 'loadReason', 'machineManager', 'memory', 'volumes', 'workspaces'];
+const STATUS_FIELDS = ['codevCommit', 'codevVersion', 'cpus', 'harnesses', 'load', 'loadReason', 'machineManager', 'memory', 'volumes', 'workspaces'];
 
 let tower: TestTower;
 let stubs: string;
@@ -132,7 +132,9 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — GET /api/machine on
     } finally {
       spy.mockRestore();
     }
-    expect(printed[0]).toBe(`Machine (Codev ${version})`);
+    // #2322: this Tower runs the package's build, whose stamp says what it was made from.
+    expect(printed[0]).toMatch(/^Machine \(Codev \S+, (?:[0-9a-f]{9}|commit not recorded)/);
+    expect(printed[0]).toContain(`Codev ${version}, `);
     expect(printed).toContain('Volumes');
     expect(printed.at(-1)).toMatch(/^Machine Manager: off/);
   });

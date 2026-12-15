@@ -23,6 +23,7 @@ import { decodeWorkspacePath } from '../lib/tower-client.js';
 import { readCloudConfig } from '../lib/cloud-config.js';
 import { fileURLToPath } from 'node:url';
 import { version } from '../../version.js';
+import { describeCommit, notLiveNotice, runningBuild } from '../../lib/build-info.js';
 import { sanitizeAgentEnv, withTowerPort } from '../../lib/agent-env.js';
 
 const execAsync = promisify(exec);
@@ -210,7 +211,6 @@ import {
   conversationAgents,
   handleConversationPage,
   handleConversationStream,
-  handleExplainCommand,
   handleMachineConversationPage,
   handleMachineConversationStream,
   harnessOfTerminal,
@@ -474,13 +474,6 @@ const ROUTES: Record<string, RouteEntry> = {
   'POST /api/conversation-view/setting': (req, res, _url, ctx) => handleConversationViewSetting(req, res, ctx),
   'PATCH /api/conversation-view/setting': (req, res, _url, ctx) => handleConversationViewSetting(req, res, ctx),
   'DELETE /api/conversation-view/setting': (req, res, _url, ctx) => handleConversationViewSetting(req, res, ctx),
-  // Spec 2289: a shell command explained by the model the owner configured; also served under every
-  // workspace's base. Other methods answer 405 in both places, as for the setting.
-  'POST /api/conversation-view/explain': (req, res, _url, ctx) => handleExplainCommand(req, res, ctx.log),
-  'GET /api/conversation-view/explain': (req, res, _url, ctx) => handleExplainCommand(req, res, ctx.log),
-  'PUT /api/conversation-view/explain': (req, res, _url, ctx) => handleExplainCommand(req, res, ctx.log),
-  'PATCH /api/conversation-view/explain': (req, res, _url, ctx) => handleExplainCommand(req, res, ctx.log),
-  'DELETE /api/conversation-view/explain': (req, res, _url, ctx) => handleExplainCommand(req, res, ctx.log),
   'GET /api/browse':      (_req, res, url) => handleBrowse(res, url),
   'POST /api/create':     (req, res, _url, ctx) => handleCreateWorkspace(req, res, ctx),
   'POST /api/launch':     (req, res) => handleLaunchInstance(req, res),
@@ -1183,10 +1176,16 @@ function handleShutdown(req: http.IncomingMessage, res: http.ServerResponse, ctx
  * so it reflects the code Tower is actually executing — not the on-disk binary
  * `codev --version` inspects. After an `npm install -g` upgrade without a Tower
  * restart, the two diverge; the VS Code preflight probes this to detect that.
+ * `build` and `notLive` (#2322) tell builds of one version apart, by their stamps.
  * Read-only, no auth beyond the existing Host/Origin gate (same as /health).
  */
 function handleVersion(res: http.ServerResponse, ctx: RouteContext): void {
-  const body: TowerVersionInfo = { version: ctx.version, startedAt: ctx.startedAt };
+  const body: TowerVersionInfo = {
+    version: ctx.version,
+    startedAt: ctx.startedAt,
+    build: runningBuild,
+    notLive: notLiveNotice(),
+  };
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(body));
 }
@@ -1204,6 +1203,7 @@ function handleLiveness(res: http.ServerResponse, ctx: RouteContext): void {
     status: 'healthy',
     version: ctx.version,
     startedAt: ctx.startedAt,
+    build: runningBuild,
     schemaVersion: GLOBAL_CURRENT_VERSION,
   };
   res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -4523,11 +4523,6 @@ async function handleWorkspaceRoutes(
       return handleConversationViewSetting(req, res, ctx);
     }
 
-    // Spec 2289: a shell command explained; nothing of the workspace goes with it.
-    if (apiPath === 'conversation-view/explain') {
-      return handleExplainCommand(req, res, ctx.log);
-    }
-
     // Spec 2136 (R13.1, R13.2): an agent's conversation, by its terminal id under this workspace.
     const conversationMatch = apiPath.match(/^conversation\/([^/]+)\/(stream|entries)$/);
     if (conversationMatch) {
@@ -4842,6 +4837,7 @@ async function handleWorkspaceState(
     annotations: [],
     workspaceName: path.basename(workspacePath),
     version,
+    commit: describeCommit(runningBuild),
     // A human-facing title (Spec 443): the display name the owner chose, not the
     // cloud's routing slug, which tower_name holds since #1871.
     hostname: (() => { try { const c = readCloudConfig(); return c ? (c.display_name ?? c.tower_name) : undefined; } catch { return undefined; } })(),
