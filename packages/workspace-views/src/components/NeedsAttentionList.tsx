@@ -59,13 +59,14 @@ function timeAgo(dateStr: string): string {
 }
 
 /**
- * Whether the builder's `pr` gate decides this PR (Spec 1229, contract 11): its `prGatePr` (the
- * gate's recorded PR, else the last `pr_history` entry) names it, or is unknown — `null`, or
- * absent from an older Tower — in which case the builder's PR is taken to be the linked one, as it
- * was before PRs were tied to gates.
+ * Whether this PR is the builder's, the one its `pr` gate decides (Spec 1229, contract 11): the PR
+ * its `prGatePr` (the gate's recorded PR, else the last `pr_history` entry) names, by number,
+ * whatever issue the PR links. When that is unknown — `null`, or absent from an older Tower — the
+ * builder's PR is taken to be one linked to its issue, as it was before PRs were tied to gates.
  */
 function gateDecides(builder: OverviewBuilder, pr: OverviewPR): boolean {
-  return builder.prGatePr == null || String(builder.prGatePr) === pr.id;
+  if (builder.prGatePr != null) return String(builder.prGatePr) === pr.id;
+  return !!builder.issueId && builder.issueId === pr.linkedIssue;
 }
 
 /**
@@ -74,16 +75,16 @@ function gateDecides(builder: OverviewBuilder, pr: OverviewPR): boolean {
  * - **Its builder's gate (#927).** A builder whose `pr` gate decides this PR is `prReady` exactly
  *   when porch has asked a human about it: the row is aged from the gate request (`blockedSince`).
  *   Until then (the PR still in CMAP review) it gets no row.
- * - **No gate of its own.** A PR with no linked builder, or whose linked builders' `pr` gates all
- *   decide other PRs (a follow-on PR, Spec 1229 contract 11 / S20), has no porch signal: it is
- *   listed when GitHub says a review is outstanding, aged from the PR's own `createdAt`, never
- *   from an earlier gate.
+ * - **No gate of its own.** A PR no builder's `pr` gate decides (no linked builder, or a follow-on
+ *   PR whose linked builders' gates all decide other PRs, Spec 1229 contract 11 / S20) has no
+ *   porch signal: it is listed when GitHub says a review is outstanding, aged from the PR's own
+ *   `createdAt`, never from an earlier gate.
  *
  * The `?? pr.createdAt` on the gate branch is an unreachable type guard — a `prReady` builder
  * always carries `blockedSince` (#927) — not the old gateless BUGFIX fallback.
  */
-function prRowSince(pr: OverviewPR, linked: OverviewBuilder[]): string | null {
-  const deciding = linked.filter(b => gateDecides(b, pr));
+function prRowSince(pr: OverviewPR, builders: OverviewBuilder[]): string | null {
+  const deciding = builders.filter(b => gateDecides(b, pr));
   if (deciding.length > 0) {
     const ready = deciding.find(b => b.prReady);
     return ready ? (ready.blockedSince ?? pr.createdAt) : null;
@@ -102,25 +103,22 @@ export function buildItems(
   // A PR is waiting on a human exactly when its builder's `pr` gate is pending
   // (#927) — surfaced as the gate-authoritative `prReady` flag from the
   // overview server, aged from the `pr` gate's `requested_at` (carried on
-  // `blockedSince`). Group the builders by issue so the PR loop can match each
-  // open PR to the builders linked to it.
-  const buildersByIssue = new Map<string, OverviewBuilder[]>();
-  for (const b of builders) {
-    if (!b.issueId) continue;
-    const linked = buildersByIssue.get(b.issueId);
-    if (linked) linked.push(b);
-    else buildersByIssue.set(b.issueId, [b]);
-  }
-
-  // (A) PR rows: open PRs whose linked builder has a pending `pr` gate, plus
-  // PRs with no porch gate of their own that have an outstanding GitHub review.
-  // A PR is surfaced ONLY as a PR row — never as a builder standing in for it.
-  // If a pr-ready builder's PR is absent from `prs` (cache miss / pagination /
-  // merged), nothing is emitted here; the next refresh surfaces it once
-  // `pendingPRs` includes the open PR.
+  // `blockedSince`).
+  //
+  // (A) PR rows: open PRs whose builder has a pending `pr` gate, plus PRs with
+  // no porch gate of their own that have an outstanding GitHub review. A PR
+  // is surfaced ONLY as a PR row — never as a builder standing in for it.
+  // A pr-ready builder whose PR `prs` does not hold (unread, cache miss,
+  // pagination, not listed yet) gets its own gate row in (B) instead.
+  //
+  // A merged or closed PR is not in `prs` (open PRs only), and Tower keeps its
+  // builder off the list as well: its gate overlay (Spec 1229) clears
+  // `prReady`, and `blocked` for the `pr` gate, once the forge says the gate's
+  // PR merged or closed, so neither (A) nor (B) lists it unless another gate
+  // waits. Only when the forge's word on that PR could not be read does the
+  // gate still count as waiting, and (B) lists the builder.
   for (const pr of prs ?? []) {
-    const linked = pr.linkedIssue === null ? [] : (buildersByIssue.get(pr.linkedIssue) ?? []);
-    const waitingSince = prRowSince(pr, linked);
+    const waitingSince = prRowSince(pr, builders);
     if (waitingSince === null) continue;
     items.push({
       key: `pr-${pr.id}`,
@@ -133,17 +131,15 @@ export function buildItems(
     });
   }
 
-  // (B) Gate rows: builders blocked on a genuine human-approval gate
-  // (spec/plan/dev/verify-approval). PR-ready builders are excluded — they
-  // surface ONLY as PR rows above (the dashboard-local "no builder stand-in"
-  // rule, #927). Skipping them here also keeps the `pr` gate out of the
-  // gate-row path: `pr` remains in the shared GATE_LABELS (VSCode depends on
-  // it), but a pr-gate-pending builder is `prReady`, so it never reaches the
-  // gate-row emission below. #2315: while the PR list could not be read there
-  // is no PR row, so a PR-ready builder gets its own gate row here: it is still
-  // waiting on a person.
+  // (B) Gate rows: builders blocked on a human-approval gate. A PR-ready
+  // builder whose PR the list holds is shown ONLY as that PR's row above (the
+  // dashboard-local "no builder stand-in" rule, #927): never both. When the
+  // list does not hold its PR — it could not be read (#2315), or was read
+  // without it (#2361) — there is no PR row, so the builder gets its own gate
+  // row here: it is still waiting on a person. Its PR's row replaces it on the
+  // next read that holds the PR.
   for (const b of builders) {
-    if (b.prReady && prs !== null) continue;
+    if (b.prReady && prs?.some(pr => gateDecides(b, pr))) continue;
     if (!b.blocked || !b.blockedSince) continue;
     const label = b.issueId ? issueRef(b.issueId) : b.id;
     items.push({

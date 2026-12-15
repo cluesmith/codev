@@ -475,11 +475,11 @@ export function detectBlockedSince(parsed: ParsedStatus): string | null {
  * The `!parsed.merged` conjunct (#966) handles the case where porch left the
  * `pr` gate `pending` after the PR already merged (an out-of-band GitHub merge
  * plus a resume can scramble the ordering). A merged PR lives in
- * `recentlyClosed`, never `pendingPRs`, so a stale `prReady: true` would
- * suppress the builder's row in NeedsAttentionList without ever emitting a PR
- * row — making the builder vanish. Once merged, it is no longer "a PR awaiting
- * human review": derivePrReady returns false, and the still-pending `pr` gate
- * surfaces the builder via the gate-row path instead.
+ * `recentlyClosed`, never `pendingPRs`. Once merged, it is no longer "a PR
+ * awaiting human review": derivePrReady returns false, and the still-pending
+ * `pr` gate surfaces the builder via the gate-row path. (A stale `prReady: true`
+ * once made NeedsAttentionList drop the builder outright; since #2361 it lists
+ * a PR-ready builder whose PR the list does not hold by its own gate row.)
  *
  * Spec 1229: this is the file-only first pass. Where the forge's word on the
  * gate's PR is known, `applyGatePrOverlay` re-derives `prReady` (with

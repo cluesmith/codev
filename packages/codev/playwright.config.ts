@@ -83,7 +83,8 @@ export const HISTORY_SUITE = '**/spec-2338-history.test.ts';
 /**
  * The Peers panel suite and the held-count suite (Spec 1967), the dialog-state suite (Issue
  * #2146), the merged-gate suite (Spec 1229), the Try now suite (Issue #2193), the profile-labels
- * suite (Spec 2178) and the forge-error suite (Issue #2315) run only through
+ * suite (Spec 2178), the forge-error suite (Issue #2315) and the PR-not-listed suite (Issue #2361)
+ * run only through
  * `playwright.peers.config.ts`, which starts a fresh Tower on a throwaway port with directories of
  * its own. Each route-mocks what it asserts, but the page comes from whatever Tower serves it, and
  * this config may reuse the live one on port 4100. The nightly `dashboard-e2e.yml` runs them in a
@@ -97,6 +98,7 @@ export const PEERS_SUITE = [
   '**/bugfix-2193-try-now.test.ts',
   '**/spec-2178-profile-labels.test.ts',
   '**/bugfix-2315-forge-error.test.ts',
+  '**/bugfix-2361-pr-not-listed.test.ts',
 ];
 
 /**
