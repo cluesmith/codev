@@ -188,3 +188,7 @@
     The file kept one Tower for all its tests and reached it at `localhost`, from the process that also serves it; on Windows that
     tries `::1` and then `127.0.0.1`, each with a quarter of a second, on the event loop that must accept it. Now each test has a
     Tower of its own at `127.0.0.1`, as `machine-commands.test.ts` does, which passes on Windows. Re-run on Windows to show it.
+- **The Windows re-run showed the two fixes hold** (the colliding code, and no reset in any test), and found one more fault of
+  the same kind: `afx notify --item` in two tests was given a code worked out when the file was loaded, from `/w/shop`. On Windows
+  a path with no drive takes the drive of the folder it is read in, and the test then moves to its own folder on another drive,
+  so Tower's code for the item was another. The code is now worked out in the test. Tower itself reads only full paths.

@@ -40,7 +40,11 @@ const { notificationService, startNotifications, stopNotifications } = await imp
 const SHOP = '/w/shop';
 /** An id is a heading's first word, and nothing limits what that holds. */
 const ODD_ID = `main:1'"$(id)`;
-const CODE = attentionItemCode(SHOP, ODD_ID);
+/**
+ * The item's code, worked out in the test, after it has moved to its own folder, as Tower works it out. On
+ * Windows a path with no drive, as `SHOP` is, takes the drive of the folder it is read in.
+ */
+const itemCode = (): string => attentionItemCode(SHOP, ODD_ID);
 const NOT_YOURS = "Notifications are the Machine Manager's. Put what the person must see on the Attention page; the Machine Manager is told of it.";
 const IDENTITY_ENV = ['CODEV_ARCHITECT_NAME', 'CODEV_MACHINE_MANAGER', 'CODEV_SITE_MANAGER', 'CODEV_BUILDER_WORKTREE'];
 
@@ -221,13 +225,13 @@ describe('Spec 2296 — what afx notify sends', () => {
     noPage();
     const file = path.join(tmpDir, 'words.txt');
     fs.writeFileSync(file, `${WORDS}\n`);
-    expect((await afx('--file', file, '--item', CODE)).code).toBe(0);
+    expect((await afx('--file', file, '--item', itemCode())).code).toBe(0);
     expect(rows()[0]).toMatchObject({ text: WORDS, workspace_path: SHOP, item_id: ODD_ID });
   });
 
   it("an item by its code, whatever its id holds; with no text, the item's own title", async () => {
     noPage();
-    expect((await afx('--item', CODE)).code).toBe(0);
+    expect((await afx('--item', itemCode())).code).toBe(0);
     expect(rows()[0]).toMatchObject({ item_id: ODD_ID, title: `shop · ${ODD_ID}`, text: 'Ship the cover?' });
   });
 
