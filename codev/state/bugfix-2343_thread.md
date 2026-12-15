@@ -65,9 +65,21 @@ a known workspace. `afx workspace remove` refuses exactly these for deletion.
 - Screenshots retaken from the rebuilt dist with the scratch root under /tmp, committed in
   `codev/reviews/bugfix-2343/`. PR #2359 opened. CMAP (codex, claude) running.
 
+## CMAP round 1
+
+- codex: REQUEST_CHANGES, only that the Windows workflow (path comparisons) was not yet dispatched
+  and linked. No code issues. Dispatched below.
+- claude: REQUEST_CHANGES, one real bug. The known-workspace exemption did not cover the nesting
+  list: a home recorded through #2343 stayed in it, so every add under home was refused as lying
+  inside another workspace, and removal refuses the home, so nothing could clear it. Fixed: protected
+  places are left out of the nesting list. New test case; it fails without the filter. 10/10, and the
+  neighbouring files 206/206. Claude's non-blocking notes: stale rows (a recorded workspace whose
+  directory is gone still counts, as for removal) and `/api/create` leaving its init'd directory go
+  in the PR body; `_deps?.` kept, since the helper stands alone.
+
 ## Next step
 
-Read both CMAP verdicts; address or rebut each REQUEST_CHANGES; commit. Then dispatch
+Re-run CMAP on the new head. Then dispatch
 dashboard-e2e.yml and windows.yml on the final head, wait for them and the PR's own checks, record
 the PR with porch, send the gate message (Problem / Root cause / Fix / Testing, not checked, checks
 on the gate head), `porch done bugfix-2343`, and stop at the `pr` gate.
