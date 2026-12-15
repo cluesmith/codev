@@ -1568,10 +1568,11 @@ export async function runAgentFarm(args: string[]): Promise<void> {
   attentionCmd
     .command('show <id>')
     .description("Print an item's or a request's questions and answers, whether it is open, closed or done")
-    .action(async (id: string) => {
+    .option('--workspace <workspace>', "The workspace it is in, by its name in afx workspace list or its full path (default: this directory's)")
+    .action(async (id: string, options: { workspace?: string }) => {
       const { attentionShow } = await import('./commands/attention.js');
       try {
-        await attentionShow({ id });
+        await attentionShow({ id, workspace: options.workspace });
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));
         process.exit(1);
@@ -1580,11 +1581,37 @@ export async function runAgentFarm(args: string[]): Promise<void> {
 
   attentionCmd
     .command('requests')
-    .description("List the owner's open requests to main: whom each waits on, when it started, and the owner's latest words")
+    .description("List the owner's requests to main, open and tracked: whether main is responding or it waits on the owner, when it started, and the owner's latest words")
     .action(async () => {
       const { attentionRequests } = await import('./commands/attention.js');
       try {
         await attentionRequests();
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  attentionCmd
+    .command('track <id>')
+    .description('Track a request for the owner: it leaves their open list until it is answered again, and the Machine Manager follows it')
+    .action(async (id: string) => {
+      const { attentionTrack } = await import('./commands/attention.js');
+      try {
+        await attentionTrack({ id });
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  attentionCmd
+    .command('tracked')
+    .description('List every request the owner tracks, in every running workspace, with its thread')
+    .action(async () => {
+      const { attentionTracked } = await import('./commands/attention.js');
+      try {
+        await attentionTracked();
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));
         process.exit(1);

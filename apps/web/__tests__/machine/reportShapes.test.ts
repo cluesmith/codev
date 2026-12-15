@@ -14,6 +14,7 @@ import {
   item,
   request,
   requestsOf,
+  trackedOf,
   served,
   workspace,
 } from './fixtures.js';
@@ -61,6 +62,8 @@ const fullDecisions = () => decisionsReport([
   ]),
   // Spec 2269: a workspace's open requests, with no Decisions file too.
   decisionsWorkspace('bare', [], { hasFile: false, open: null, requests: requestsOf('bare', [request('request.0000000a', 'Go.', HOUR), request('request.0000000b', 'Which?', HOUR, true)]) }),
+  // Spec 2299: and those the owner tracks.
+  decisionsWorkspace('tracks', [], { hasFile: false, open: null, requests: trackedOf('tracks', [], [request('request.0000000c', 'Follow it.', HOUR, true)]) }),
   decisionsWorkspace('bad', [], { hasFile: null, filePath: null, open: null, reason: 'invalid path', requests: requestsOf('bad', [], null) }),
 ]);
 
@@ -142,6 +145,9 @@ describe('the decisions read', () => {
     ['a file problem of no known kind', ['workspaces', 0, 'open', 'problems'], ['on-fire']],
     ['a workspace with no file flag', ['workspaces', 1, 'hasFile'], 'no'],
     ['requests that are null', ['workspaces', 1, 'requests'], null],
+    ['tracked requests that are not a list', ['workspaces', 2, 'requests', 'tracked'], {}],
+    ['a tracked request that is null', ['workspaces', 2, 'requests', 'tracked', 0], null],
+    ['a tracked time that is not text', ['workspaces', 2, 'requests', 'tracked', 0, 'trackedAt'], 5],
     ['requests with no open list', ['workspaces', 1, 'requests', 'open'], undefined],
     ['requests to no name', ['workspaces', 1, 'requests', 'to'], 5],
     ['requests with no workspace name', ['workspaces', 1, 'requests', 'workspaceName'], undefined],

@@ -7,11 +7,15 @@
  * What it protects: the stream's events are one union told apart by `type`, so a page that
  * switches on `type` gets each event's own fields, and a new event type breaks the exhaustive map
  * below until it is handled. A lifecycle report without `record` (an older reporter) still compiles.
+ * The same holds for the codes a request to explain a command is refused with (Spec 2289, R2.2).
  */
 
 import type {
   AgentLifecycleEvent,
   ConversationEntry,
+  ConversationExplainError,
+  ConversationExplainErrorCode,
+  ConversationHelloEvent,
   ConversationStreamEvent,
   ConversationViewSettingPayload,
   SSEEventType,
@@ -74,4 +78,50 @@ const recordedWithPlace: ConversationStreamEvent = { type: 'live-end', id: 'c', 
 const settingEvent: SSEEventType = 'conversation-view-setting';
 const settingPayload: ConversationViewSettingPayload = { conversationView: 'off' };
 
-export { describeEvent, entryKind, frozenWithoutPlace, newerReport, recordedWithPlace, settingEvent, settingPayload };
+// R2.3: an older Tower's `hello` has no flag; a newer one sends it only as true.
+const helloWithout: ConversationHelloEvent = { type: 'hello', protocol: 1, supported: true, verified: true };
+const helloWith: ConversationHelloEvent = { ...helloWithout, explainCommands: true };
+// @ts-expect-error Not offered is the flag's absence, never false.
+const helloFalse: ConversationHelloEvent = { ...helloWithout, explainCommands: false };
+
+// R2.2: every code, each with its status. A new code breaks this map until it is handled.
+const explainStatuses: Record<ConversationExplainErrorCode, number> = {
+  METHOD_NOT_ALLOWED: 405,
+  SETTING_OFF: 403,
+  NOT_CONFIGURED: 403,
+  CONFIG_INVALID: 500,
+  INVALID_BODY: 400,
+  COMMAND_TOO_LONG: 413,
+  LOOKS_SECRET: 422,
+  BUSY: 503,
+  PROVIDER_REFUSED: 502,
+  PROVIDER_UNREACHABLE: 502,
+  PROVIDER_TIMEOUT: 504,
+  ANSWER_UNUSABLE: 502,
+};
+
+function explainDetail(refusal: ConversationExplainError): string {
+  if (refusal.error === 'CONFIG_INVALID') return refusal.setting;
+  if (refusal.error === 'PROVIDER_REFUSED') return String(refusal.providerStatus);
+  return refusal.error;
+}
+// @ts-expect-error A configuration that is not usable always says which setting.
+const invalidWithoutSetting: ConversationExplainError = { error: 'CONFIG_INVALID' };
+// @ts-expect-error A provider's refusal always says its status.
+const refusedWithoutStatus: ConversationExplainError = { error: 'PROVIDER_REFUSED' };
+
+export {
+  describeEvent,
+  entryKind,
+  explainDetail,
+  explainStatuses,
+  frozenWithoutPlace,
+  helloFalse,
+  helloWith,
+  invalidWithoutSetting,
+  newerReport,
+  recordedWithPlace,
+  refusedWithoutStatus,
+  settingEvent,
+  settingPayload,
+};

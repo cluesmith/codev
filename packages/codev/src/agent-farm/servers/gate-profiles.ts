@@ -89,12 +89,16 @@ const CLAUDE_COMPOSER_MARKER = /^(?:[❯›]|>(?=[ \u00a0]|$))/;
  * a turn was streaming landed intact and was submitted as one message at the turn's end in 100 of
  * 100 trials (0 head-loss), and the TUI shows it as `Press up to edit queued messages` in the
  * meantime. Evidence: `codev/evidence/1664-streaming-delivery/`.
+ *
+ * `echoesAbovePanels` measured for Issues #2290 and #2310 against claude 2.1.346's panels and every
+ * recorded claude screen.
  */
 export const CLAUDE_PROFILE: GateProfile = {
   app: 'claude',
   markerPattern: CLAUDE_COMPOSER_MARKER,
   regionEndPatterns: REGION_END_PATTERNS,
   queuesInputMidTurn: true,
+  echoesAbovePanels: true,
 };
 
 /**

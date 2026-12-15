@@ -288,13 +288,25 @@ describe('Spec 1967 phase 11: the inbox, status and record surfaces on two Tower
   }, 90_000);
 
   it('afx inbox dismiss stops a message waiting for a peer: it never reaches the peer once it is back, and the queue moves on', async () => {
-    const callsBefore = relayCallsFor(ids.forPeer);
-    const dismissed = await onA('inbox', 'dismiss', ids.forPeer);
-    expect(dismissed.exitCode, JSON.stringify(dismissed)).toBeNull();
-    expect(dismissed.stdout.join('\n')).toContain(`Dismissed message ${ids.forPeer} waiting for devvm: it will not be sent.`);
-    expect(outboxState(ids.forPeer)).toBe('dismissed');
+    let callsBefore = 0;
+    try {
+      // a tries the message again every few seconds. A dismissal that meets such an attempt is answered
+      // IN_FLIGHT, "look again": the attempt's answer decides it. So ask until no attempt is under way.
+      let dismissed = await onA('inbox', 'dismiss', ids.forPeer);
+      await waitFor(async () => {
+        if (!dismissed.stderr.join('\n').includes('(IN_FLIGHT)')) return true;
+        dismissed = await onA('inbox', 'dismiss', ids.forPeer);
+        return false;
+      }, 30_000, 50);
+      expect(dismissed.exitCode, JSON.stringify(dismissed)).toBeNull();
+      expect(dismissed.stdout.join('\n')).toContain(`Dismissed message ${ids.forPeer} waiting for devvm: it will not be sent.`);
+      expect(outboxState(ids.forPeer)).toBe('dismissed');
+      callsBefore = relayCallsFor(ids.forPeer);
+    } finally {
+      // Whatever happened here, the tests after this one need b back.
+      towers.relay.setOffline(b.towerId, false);
+    }
 
-    towers.relay.setOffline(b.towerId, false);
     const after = await sendAccepted('afx://devvm/codev:architect:main', 'surfaces: sent after the dismissal');
     expect(mailOnB(after)).toBeDefined();
     expect(mailOnB(ids.forPeer)).toBeUndefined();

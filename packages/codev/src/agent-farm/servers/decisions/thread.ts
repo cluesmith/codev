@@ -12,12 +12,15 @@
 // Spec 2269: the owner's requests to a workspace's `main` architect are threads of the same table under
 // a Tower-made id beginning `request.`. The owner's words are their questions, sent the same way, and
 // the architect answers them with the same command. They need no decisions file.
+//
+// Spec 2299: the owner can track a request, which sets it aside until an architect answers it again
+// (`db/attention-thread.ts`) and tells the Machine Manager, in one line through its inbox, to follow it.
 
 import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { heldForAgentWords } from '@cluesmith/codev-sdk/hold-verdict';
-import { isRequestId, type DecisionItem, type DecisionQaEntry, type DecisionRequests, type DecisionsDocument, type DecisionThread } from '@cluesmith/codev-types';
-import { isRequestDone, readRequests, readThreads, waitsOnOwner, wasDismissed } from '../../db/attention-thread.js';
+import { isRequestId, requestTitleLine, type DecisionItem, type DecisionQaEntry, type DecisionRequest, type DecisionRequests, type DecisionsDocument, type DecisionThread } from '@cluesmith/codev-types';
+import { isRequestDone, readRequests, readThreads, waitsOnOwner, wasDismissed, type StoredRequest } from '../../db/attention-thread.js';
 import { getById as getMessage, reportedDetail, reportedReason } from '../../db/mailbox.js';
 import type { DbAttentionThread } from '../../db/types.js';
 import { shellWord } from '../../../lib/shell-quote.js';
@@ -44,6 +47,15 @@ export interface ThreadPorts extends ThreadReader {
   saveMessage(to: string, message: string, messageId: string): void;
   /** Offer a saved message to its recipient. */
   deliverMessage(to: string, messageId: string): Promise<void>;
+  /** Spec 2299: the Machine Manager's inbox, which takes a line whether or not one is running. */
+  manager: {
+    /** The name this workspace is addressed by, as `afx workspace list` prints it, or null when it has none. */
+    addressName(): string | null;
+    /** Save the owner's line under this id; called inside the transaction that records what it tells of. */
+    save(message: string, messageId: string): void;
+    /** Offer a saved line. */
+    deliver(messageId: string): Promise<void>;
+  };
 }
 
 /** The architect a question on the item `id` goes to: the one it names, else the hub, else null. */
@@ -107,19 +119,62 @@ export function requestDoneNotice(id: string): string {
   return `DONE ${id}: the owner ended this request; no answer is needed.`;
 }
 
+/** The workspace a line to the Machine Manager is about. */
+type LineWorkspace = Pick<ThreadPorts, 'workspacePath' | 'workspaceName' | 'manager'>;
+
+/** Longest title a line to the Machine Manager carries, in characters (code points). */
+const MAX_LINE_TITLE_LENGTH = 120;
+
 /**
- * Spec 2269: the workspace's open requests as a page reads them, oldest first, and whom a new one
- * goes to: `main`, or nobody when no architect of that name is registered.
+ * Which request a line to the Machine Manager is about: its id, its workspace by the name it is
+ * addressed by (its directory's where it has none), and its title from the owner's first words, with
+ * control characters removed and cut when long.
+ */
+function requestInWorkspace(workspace: LineWorkspace, id: string, firstWords: string): string {
+  const title = [...(requestTitleLine(normalizeRemoteBody(firstWords)) ?? id)];
+  const shown = title.length > MAX_LINE_TITLE_LENGTH ? `${title.slice(0, MAX_LINE_TITLE_LENGTH).join('')}…` : title.join('');
+  return `${id} in ${workspace.manager.addressName() ?? workspace.workspaceName()}, "${shown}"`;
+}
+
+/** One line, whatever a path or name in it holds. */
+const oneLine = (text: string): string => normalizeRemoteBody(text).replace(/\n/g, ' ');
+
+/**
+ * Spec 2299: the line the Machine Manager is sent when the owner tracks a request. It ends with the
+ * command that prints the thread, which runs as printed from any directory: the workspace by its
+ * address name, or its full path where it has none, each a shell word.
+ */
+export function trackNotice(workspace: LineWorkspace, id: string, firstWords: string): string {
+  const named = shellWord(workspace.manager.addressName() ?? workspace.workspacePath);
+  return oneLine(
+    `TRACK ${requestInWorkspace(workspace, id, firstWords)}: the owner wants to keep an eye on what happens next, so follow it and tell them. `
+    + `Its thread: afx attention show ${shellWord(id)} --workspace ${named}`,
+  );
+}
+
+/** Spec 2299: the line the Machine Manager is sent when the owner ends a request they had tracked. */
+export function trackedDoneNotice(workspace: LineWorkspace, id: string, firstWords: string): string {
+  return oneLine(`DONE ${requestInWorkspace(workspace, id, firstWords)}: the owner ended this request, so stop following it.`);
+}
+
+/**
+ * Spec 2269: the workspace's requests as a page reads them, oldest first, and whom a new one goes to:
+ * `main`, or nobody when no architect of that name is registered. Those the owner set aside are
+ * `tracked`, the rest `open` (Spec 2299).
  */
 export function recordedRequests(reader: ThreadReader): DecisionRequests {
+  const requests = readRequests(reader.db, reader.workspacePath);
+  const onPage = (request: StoredRequest): DecisionRequest => ({
+    id: request.id,
+    qa: recordedEntries(reader.db, request.rows),
+    waitingOn: waitsOnOwner(reader.db, request) ? 'owner' : 'architect',
+    ...(request.trackedAt === null ? {} : { trackedAt: new Date(request.trackedAt).toISOString() }),
+  });
   return {
     to: reader.architects().includes(DEFAULT_ARCHITECT_NAME) ? DEFAULT_ARCHITECT_NAME : null,
     workspaceName: reader.workspaceName(),
-    open: readRequests(reader.db, reader.workspacePath).map((request) => ({
-      id: request.id,
-      qa: recordedEntries(reader.db, request.rows),
-      waitingOn: waitsOnOwner(reader.db, request) ? 'owner' : 'architect',
-    })),
+    open: requests.filter((request) => !request.setAside).map(onPage),
+    tracked: requests.filter((request) => request.setAside).map(onPage),
   };
 }
 

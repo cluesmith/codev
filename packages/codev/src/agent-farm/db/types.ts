@@ -134,7 +134,8 @@ export type MailboxReportedReason = MailboxReason | 'held-for-release';
  *   - `no-region-end`       — a composer marker with no rule/status line beneath it to bound
  *                             the region (a partial/mid-repaint frame, or a mirror rendered at
  *                             dims the real TUI never adopted).
- *   - `no-composer-marker`  — no recognized marker at all (a wrapper/boot screen, a drifted
+ *   - `no-composer-marker`  — no input box: an open panel, also one under the echo of its
+ *                             command (Issue #2310), or no marker (a wrapper/boot screen, a drifted
  *                             profile, or an unrenderable frame).
  *   - `recent-input`        — the terminal saw INPUT too recently to write onto (Issue #1473):
  *                             either it landed while the gate was classifying, or the
@@ -215,6 +216,20 @@ export interface DbAttentionRequestDone {
   workspace_path: string;
   /** The request's id, beginning `request.`. */
   item_id: string;
+  /** Epoch ms. */
+  at: number;
+}
+
+/**
+ * Database row type for the attention_request_tracked table (Spec 2299): one press of Track on a
+ * request. See ATTENTION_REQUEST_TRACKED_SCHEMA.
+ */
+export interface DbAttentionRequestTracked {
+  workspace_path: string;
+  /** The request's id, beginning `request.`. */
+  item_id: string;
+  /** How many of the request's recorded answers the press covers, superseded ones included. */
+  answers: number;
   /** Epoch ms. */
   at: number;
 }

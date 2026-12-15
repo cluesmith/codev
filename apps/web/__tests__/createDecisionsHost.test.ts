@@ -81,7 +81,7 @@ describe('createDecisionsHost with a base', () => {
     expect(JSON.parse(String(call().init.body))).toEqual(request);
   });
 
-  it('posts a request, a reply and a Done to the workspace\'s requests routes, with the given headers (Spec 2269)', async () => {
+  it('posts a request, a reply, a Done and a Track to the workspace\'s requests routes, with the given headers (Specs 2269, 2299)', async () => {
     const requests = { to: 'main', workspaceName: 'shop', open: [] };
     fetchMock.mockImplementation(async () => json(200, { ok: true, id: 'request.0a1b2c3d', requests }));
     const host = createDecisionsHost(BASE, () => ({ [TOWER_KEY_HEADER]: 'pane-key' }));
@@ -90,13 +90,15 @@ describe('createDecisionsHost with a base', () => {
     expect(await host.sendRequest!(fresh)).toEqual({ kind: 'requests', id: 'request.0a1b2c3d', requests });
     expect(await host.sendRequest!(reply)).toEqual({ kind: 'requests', id: 'request.0a1b2c3d', requests });
     expect(await host.endRequest!('request.0a1b2c3d')).toEqual({ kind: 'requests', id: 'request.0a1b2c3d', requests });
-    expect([0, 1, 2].map(index => call(index).url)).toEqual([
+    expect(await host.trackRequest!({ id: 'request.0a1b2c3d', answers: 2 })).toEqual({ kind: 'requests', id: 'request.0a1b2c3d', requests });
+    expect([0, 1, 2, 3].map(index => call(index).url)).toEqual([
       `${BASE}api/decisions/requests`,
       `${BASE}api/decisions/requests`,
       `${BASE}api/decisions/requests/done`,
+      `${BASE}api/decisions/requests/track`,
     ]);
-    expect([0, 1, 2].map(index => JSON.parse(String(call(index).init.body)))).toEqual([fresh, reply, { id: 'request.0a1b2c3d' }]);
-    for (const index of [0, 1, 2]) {
+    expect([0, 1, 2, 3].map(index => JSON.parse(String(call(index).init.body)))).toEqual([fresh, reply, { id: 'request.0a1b2c3d' }, { id: 'request.0a1b2c3d', answers: 2 }]);
+    for (const index of [0, 1, 2, 3]) {
       expect(call(index).init.method).toBe('POST');
       expect(call(index).init.headers).toEqual({ 'Content-Type': 'application/json', [TOWER_KEY_HEADER]: 'pane-key' });
     }

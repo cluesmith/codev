@@ -616,6 +616,12 @@
   color: var(--machine-attention);
 }
 
+/* Spec 2299: the Tracking group's heading opens it, and keeps the browser's own marker that says so. */
+.codev-machine .codev-machine-decisions__tracking > summary {
+  display: list-item;
+  cursor: pointer;
+}
+
 .codev-machine .codev-machine-decisions__group-count {
   font-variant-numeric: tabular-nums;
   font-weight: 400;

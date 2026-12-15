@@ -57,7 +57,8 @@
  *   the ones of `CLAUDE_MENU_COMMANDS` that are safe to open (`MENUS_OPENED`; never `/model`, `/login`
  *   or `/logout`) open a menu, typed at the terminal as a person would, and Esc closes it: one Esc, or
  *   for `/config` a second where the first only left a field and the footer then says the next one
- *   closes (`lib/panel-close.mts`).
+ *   closes (`lib/panel-close.mts`). With each one open, the delivery gate reads no input box: not typed
+ *   text, though the command is echoed above the panel, and not an empty box (Issue #2310).
  *
  * It prints pass or fail per item with Claude Code's version, writes `contract-report.md` and
  * `contract-report.json` to the run folder (counts, kinds and timings only: never a record's text, a
@@ -137,6 +138,7 @@ const {
   composerEmpty,
   composerHolds,
   composerHoldsText,
+  gateDetail,
   idle,
   joined,
   permissionDialog,
@@ -1061,6 +1063,9 @@ const NOT_OURS = /limit reached|reached (?:your|the) (?:usage )?limit|rate limit
  */
 type MenuOutcome = 'no menu' | 'closed' | 'closed by a second Esc' | 'open';
 
+/** What the delivery gate called each menu while it was open (Issue #2310). */
+const gateOnMenus = new Map<string, string>();
+
 /** Type one menu command, enter it, and close what it opened with Esc alone. `open`: left as it is, no further key sent. */
 async function openAndClose(session: ClaudeSession, command: string): Promise<MenuOutcome> {
   await idleScreen(session, command);
@@ -1086,6 +1091,7 @@ async function openAndClose(session: ClaudeSession, command: string): Promise<Me
     return 'no menu';
   }
   if (NOT_OURS.test(joined(menu))) throw new Stopped(`${command}: the screen after it is not a menu this check may close (it names a limit, credits, the sign-in, the account or an update); no key sent`);
+  gateOnMenus.set(command, gateDetail(session));
   const closed = () => session.quietFor(1000) && idle(session, session.screen.view());
   log(`${command}: a menu; Esc`);
   session.send('\x1b');
@@ -1116,6 +1122,9 @@ async function menuCommands(session: ClaudeSession): Promise<void> {
   const opened = those('closed', 'closed by a second Esc');
   item('input-menu-commands', 'The menu commands safe to open (of `CLAUDE_MENU_COMMANDS`) open a menu, and Esc closes it', opened !== 'none',
     `opened and closed: ${opened}; of them, closed by a second Esc, as the footer said after the first: ${those('closed by a second Esc')}; on the list, not opened by the check: ${CLAUDE_MENU_COMMANDS.filter(name => !MENUS_OPENED.includes(name)).join(', ')}`);
+  item('gate-menu-no-input-box', 'With a menu open the delivery gate reads no input box: neither typed text nor an empty box',
+    gateOnMenus.size > 0 && [...gateOnMenus.values()].every(detail => detail !== 'user-text' && detail !== 'empty'),
+    [...gateOnMenus].map(([command, detail]) => `${command} ${detail}`).join(', ') || 'no menu opened');
   const notMenus = those('no menu');
   if (notMenus !== 'none') info('input-menu-not-a-menu', 'Commands on `CLAUDE_MENU_COMMANDS` that opened no menu here (the box still refuses to send them)', notMenus);
 }

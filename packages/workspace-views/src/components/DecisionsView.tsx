@@ -59,6 +59,24 @@ function RequestGroup({ kind, heading, open, to, ruling, handlers }: RequestGrou
   );
 }
 
+/**
+ * Spec 2299: the requests the owner tracks and has put out of the open list, oldest first, collapsed
+ * until opened. Counted in its own heading and nowhere else.
+ */
+function Tracking({ tracked, to, ruling, handlers }: Omit<RequestGroupProps, 'kind' | 'heading' | 'open'> & { tracked: readonly DecisionRequest[] }) {
+  if (tracked.length === 0) return null;
+  return (
+    <details className="decisions-tracking">
+      <summary>Tracking <span className="decisions-group-count">{tracked.length}</span></summary>
+      <div className="decisions-cards">
+        {tracked.map(request => (
+          <RequestCard key={request.id} request={request} to={to} ruling={ruling} handlers={handlers} aside />
+        ))}
+      </div>
+    </details>
+  );
+}
+
 interface DecisionsBodyProps {
   doc: DecisionsDocument;
   ruling: RulingState;
@@ -113,6 +131,7 @@ function DecisionsBody({ doc, ruling, handlers, form }: DecisionsBodyProps) {
           && <div className="decisions-empty">Nothing needs your attention.</div>
       )}
       <RequestGroup kind="responding" heading="Responding" open={open.filter(isResponding)} {...requestGroup} />
+      <Tracking tracked={requests?.tracked ?? []} {...requestGroup} />
       <details className="decisions-ruled">
         <summary>Closed</summary>
         {doc.ruledMarkdown
