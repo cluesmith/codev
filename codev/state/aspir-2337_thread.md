@@ -251,3 +251,20 @@
   Focused unit tests on the merged head: apps/web conversation, the terminal clipboard and the upload
   client (32 files, 707 tests) and Tower's input, the paste-image route and the scripts' lib (17 files,
   482 tests), all passed.
+
+## 2026-12-15 08:35 UTC — Where this stands (before the Mac's restart)
+
+- PR #2353 is open on f053eac02 (the review, the answers to the PR reviews, and main merged in). Porch:
+  review phase, iteration 1. The PR consultation ran: claude APPROVE, codex REQUEST_CHANGES. The answers
+  are in `codev/projects/2337-*/2337-review-iter1-rebuttals.md`; the consult outputs are git-ignored, local.
+- CI on f053eac02, all running on GitHub: Tests 49498135240, CLI Integration Tests 49498135248,
+  dashboard-e2e 49498153681, Windows (on demand, suites) 49498158256. Earlier dispatches on older heads
+  were cancelled.
+- The real run's local evidence (it holds account facts, so it is never committed) is copied to the
+  worktree's git-ignored `tmp/2337-real-run/`, so a wipe of the temporary folder loses nothing.
+- Next step, exactly: when the four runs end, put their results (Firefox and WebKit counts from
+  dashboard-e2e, the Windows run's link) in the PR body's Testing section and in this thread. Commit and
+  push the thread, then `porch done 2337`, then `porch next 2337`. If porch asks for a second review
+  round, run exactly the consults it names. At the `pr` gate, stop and tell the architect: the gate, the
+  PR, SC13 left to the release's contract check (to be accepted in words), the real runs' result, and
+  the CI results.
