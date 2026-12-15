@@ -146,12 +146,12 @@ const MB = 1024 * 1024;
  * end. Used heap only grows between collections, so its peaks are what each collection found.
  */
 export function peakHeapMb(profile, usedNowBytes) {
-  if (!Array.isArray(profile?.statistics)) throw new Error('workspace-views: the GC profile has no statistics');
+  if (!Array.isArray(profile?.statistics)) throw new Error('build-workspace-views: the GC profile has no statistics');
   const used = profile.statistics.map((gc) => gc.beforeGC?.heapStatistics?.usedHeapSize);
   if (!Number.isFinite(usedNowBytes) || !used.every(Number.isFinite)) {
-    throw new Error('workspace-views: the GC profile does not give the heap used before each collection');
+    throw new Error('build-workspace-views: the GC profile does not give the heap used before each collection');
   }
-  return Math.max(usedNowBytes, ...used) / MB;
+  return used.reduce((peak, bytes) => Math.max(peak, bytes), usedNowBytes) / MB;
 }
 
 /** Fails a build whose peak heap passed its budget, naming both and where to look. */
