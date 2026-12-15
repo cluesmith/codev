@@ -1,0 +1,14 @@
+id: bugfix-2332
+title: ci-the-macos-cli-tests-job-som
+protocol: bugfix
+phase: investigate
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-15T01:06:47.107Z'
+updated_at: '2026-12-15T01:06:47.385Z'
