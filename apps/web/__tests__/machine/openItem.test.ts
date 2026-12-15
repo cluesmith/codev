@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildDecisionsList } from '../../src/machine/decisionsList.js';
 import { findOpenItem } from '../../src/machine/openItem.js';
-import { agentsReport, decisionsReport, decisionsWorkspace, HOUR, item, NOW, request, requestsOf, trackedOf, workspace } from './fixtures.js';
+import { agentsReport, decisionsReport, decisionsWorkspace, HOUR, item, NOW, request, requestsOf, stuckTerminal, trackedOf, workspace } from './fixtures.js';
 
 const REQUEST = 'request.1a2b3c4d';
 const SHOP = '/Users/dev/shop';
@@ -30,6 +30,19 @@ describe('Spec 2296: findOpenItem', () => {
       decisionsWorkspace('shop', [item('main-1')], { requests: trackedOf('shop', [], [request(REQUEST, 'Print the cover', HOUR, true)]) }),
     ]);
     expect(find({ item: REQUEST }, report)).toEqual({ kind: 'row', key: `tracked:${JSON.stringify([SHOP, REQUEST])}` });
+  });
+
+  it('a stuck terminal by its card in the Stuck group; one that cleared says so, by its name (Spec 2294)', () => {
+    const stuck = stuckTerminal('spir-44', HOUR, { id: 'stuck.builder.spir-44', kind: 'builder' });
+    const report = decisionsReport([decisionsWorkspace('shop', [item('main-1')], { stuck: [stuck] })]);
+    expect(find({ item: 'stuck.builder.spir-44' }, report)).toEqual({ kind: 'row', key: `stuck:${JSON.stringify([SHOP, 'stuck.builder.spir-44'])}` });
+    const cleared = decisionsReport([decisionsWorkspace('shop', [item('main-1')], { stuck: [] })]);
+    expect(find({ item: 'stuck.builder.spir-44' }, cleared)).toEqual({ kind: 'gone', text: 'builder spir-44 in shop is no longer stuck.' });
+    // Its file is not what says it is stuck.
+    const unreadable = decisionsReport([decisionsWorkspace('shop', [], { open: null, reason: 'EACCES', stuck: [] })]);
+    expect(find({ item: 'stuck.builder.spir-44' }, unreadable)).toEqual({ kind: 'gone', text: 'builder spir-44 in shop is no longer stuck.' });
+    const unasked = decisionsReport([decisionsWorkspace('shop', [item('main-1')])]);
+    expect(find({ item: 'stuck.builder.spir-44' }, unasked)).toEqual({ kind: 'unreadable', text: 'Whether builder spir-44 in shop is still stuck cannot be read now.' });
   });
 
   it('an id written twice: the first that is still listed, whatever the list\'s order', () => {

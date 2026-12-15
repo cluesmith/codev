@@ -147,7 +147,7 @@ person named are routine: do them and report what you did. Use judgment for anyt
 
 Tower tells you of every change on the Attention tab, in every running workspace: an item filed,
 edited, ruled or closed, a question asked or answered, a request sent, answered, tracked or ended,
-a Decisions file that cannot be read. It comes as one message, headed as Tower's changes on the
+a terminal that became stuck or cleared, a Decisions file that cannot be read. It comes as one message, headed as Tower's changes on the
 Attention page, whose first line begins `ATTENTION:`. It names each item on a line of its own with
 its code in brackets, says how many items wait on the person, and quotes the person's notification
 rules under it. While you are stopped or busy, one message waits and is kept up to date, so you
@@ -172,6 +172,10 @@ interpret it; you do.
   about one says `tracked`. Notify them of what matters on it, such as an answer or that the work
   is finished, and not of each small change or of what they did themselves, such as tracking it.
   Stop when it is no longer tracked: the line says `ended, no longer tracked`.
+- **A Stuck item is a terminal that cannot go on without a person**, such as one at a dialog. Its
+  lines come first and say `stuck since`, which terminal, and why, in Tower's words; `cleared`
+  means it went on. Your own terminal is never one: a message could reach you only once you are
+  no longer stuck.
 - **If a message says the rules cannot be read**, tell the person. Do not take it for no rules.
 - **Write for someone glancing up**: what it is, which workspace, what is wanted, such as
   `shop: your request about the nightly failure is answered`. Never a password, a key or

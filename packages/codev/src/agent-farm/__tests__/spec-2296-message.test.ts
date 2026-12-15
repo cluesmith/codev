@@ -32,6 +32,13 @@ function change(over: Partial<UntoldChange> = {}): UntoldChange {
   };
 }
 const request = (over: Partial<UntoldChange> = {}): UntoldChange => change({ kind: 'request', item_id: 'req-1', item_kind: null, what: 'sent', title: 'Look into it', ...over });
+/** A Stuck item's change (Spec 2294), as the comparison records it; `since` in epoch ms. */
+function stuck({ agent = 'spir-44', what = 'appeared', since = 1000, why = 'At a dialog that needs a person\'s choice', ...over }: Partial<UntoldChange> & { agent?: string; since?: number; why?: string } = {}): UntoldChange {
+  const detail = JSON.stringify(what === 'cleared' ? { since } : { since, why });
+  return change({ kind: 'stuck', item_id: `stuck.builder.${agent}`, item_kind: null, what, detail, title: `builder ${agent}`, ...over });
+}
+/** A time as a Stuck line writes it: in this computer's time. */
+const hhmm = (ms: number): string => `${String(new Date(ms).getHours()).padStart(2, '0')}:${String(new Date(ms).getMinutes()).padStart(2, '0')}`;
 
 function message(changes: UntoldChange[], over: Partial<AttentionMessageInput> = {}) {
   return attentionMessage({ changes, waiting: { count: 4, unreadable: [] }, rules: RULES, nameOf: (p) => path.posix.basename(p), ...over });
@@ -75,12 +82,41 @@ describe('Spec 2296 — the message of changes', () => {
       change({ item_id: 'waits-early', waits: true }),
       change({ item_id: 'waits-late', what: 'edited', waits: true }),
       change({ item_id: 'rest-late', what: 'closed' }),
-      change({ kind: 'stuck', item_id: 'stuck-1', item_kind: null, what: 'filed' }),
+      stuck({ agent: 'spir-1' }),
       change({ workspace_path: '/w/new', kind: 'workspace', item_id: '', item_kind: null, what: 'first', detail: JSON.stringify({ open: 12, waiting: 3 }), title: '' }),
       change({ workspace_path: '/w/calm', kind: 'workspace', item_id: '', item_kind: null, what: 'first', detail: JSON.stringify({ open: 1, waiting: 0 }), title: '' }),
     ]);
     const named = itemLines(body).map((line) => /(stuck|waits-\w+|rest-\w+|new|calm)/.exec(line.replace(/waits on the person/g, ''))?.[0]);
     expect(named).toEqual(['stuck', 'waits-early', 'waits-late', 'new', 'rest-early', 'rest-late', 'calm']);
+  });
+
+  it('a Stuck item (Spec 2294) reads as the spec shows it: its start, its terminal, and why', () => {
+    const since = new Date(2026, 11, 14, 14, 2).getTime();
+    const { body } = message([stuck({ since, at: since + 20_000 })]);
+    expect(itemLines(body)).toEqual([
+      `1. [${code('/w/shop', 'stuck.builder.spir-44')}] shop · stuck since 14:02 · builder spir-44 · appeared: At a dialog that needs a person's choice`,
+    ]);
+  });
+
+  it('a Stuck item: another cause, cleared, and back; a start on another day says its day', () => {
+    nextId = 1;
+    const since = new Date(2026, 11, 14, 14, 2).getTime();
+    const later = since + 7 * 60_000;
+    const { body } = message([
+      stuck({ since, at: since + 20_000 }),
+      stuck({ what: 'cause', since, why: 'Its messages have waited a while', at: since + 40_000 }),
+      stuck({ what: 'cleared', since, at: later - 60_000 }),
+      stuck({ since: later, at: later + 20_000 }),
+    ]);
+    expect(itemLines(body)).toEqual([
+      `1. [${code('/w/shop', 'stuck.builder.spir-44')}] shop · stuck since ${hhmm(later)} · builder spir-44 · `
+        + "appeared: At a dialog that needs a person's choice, then stuck now for another reason: Its messages have waited a while, "
+        + "then cleared, then appeared: At a dialog that needs a person's choice",
+    ]);
+    nextId = 1;
+    const dayBefore = new Date(2026, 11, 13, 23, 50).getTime();
+    expect(itemLines(message([stuck({ since: dayBefore, at: new Date(2026, 11, 14, 0, 5).getTime() })]).body)[0])
+      .toContain(' · stuck since 13 Dec 23:50 · ');
   });
 
   it('each kind of change in words, and the latest five of many with how many came before', () => {

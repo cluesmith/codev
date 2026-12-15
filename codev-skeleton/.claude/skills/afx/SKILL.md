@@ -632,9 +632,9 @@ afx machine attention [--tower <tower>]   # What waits on the owner in each work
 
 Each takes `--workspace <name>` and `--json`. A read carries a fixed set of fields: names, states,
 phases, gates, numbers and times, and for Attention items the title and the word. On this Tower
-`afx machine attention` also prints the owner's requests, tracked ones marked so, and each item's and
-request's code in brackets, the code `afx notify --item` takes (JSON: `code` on each, and `requests`,
-with `setAside` on one in the Tracking list). Never terminal contents, transcripts, message bodies or
+`afx machine attention` also prints the owner's requests, tracked ones marked so, the stuck terminals
+with why, and the code of each in brackets, the code `afx notify --item` takes (JSON: `code` on each,
+`requests`, with `setAside` on one in the Tracking list, and `stuck`). Never terminal contents, transcripts, message bodies or
 other file contents. With `--tower`, `--json` adds `remote: { tower, readAt, pages, complete }`; a
 long read arrives in pages, joined. Without
 `--tower`, `afx machine --json` is unchanged, and `afx machine --workspace <name>` gives the read's

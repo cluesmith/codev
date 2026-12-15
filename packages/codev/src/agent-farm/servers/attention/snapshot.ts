@@ -1,14 +1,14 @@
 /**
  * One workspace's Attention list as Tower compares it (Spec 2296): each open item and request, a tracked one
  * included, with its title and a state of short digests and counts, from the same objects the page is
- * served. Pure.
+ * served; and its Stuck items (Spec 2294) by their cause and start. Pure.
  *
  * Nothing here uses an instant of the Decisions file: the comparison is given parses that may have been
  * made on another day (`DecisionsReadOptions.anyDay`).
  */
 
 import { createHash } from 'node:crypto';
-import type { DecisionItem, DecisionQaEntry, DecisionRequest, DecisionRequests } from '@cluesmith/codev-types';
+import type { DecisionItem, DecisionQaEntry, DecisionRequest, DecisionRequests, StuckTerminal } from '@cluesmith/codev-types';
 import { oneLine } from '../../utils/one-line.js';
 import type { DecisionsFileRead } from '../decisions/parse-cache.js';
 
@@ -37,6 +37,38 @@ export interface AttentionState {
     /** A digest of what is under its `**Your word:**` line; null with nothing there. */
     word: string | null;
   };
+}
+
+/** What is compared of a Stuck item (Spec 2294). Stored as JSON in `attention_seen.state`. */
+export interface StuckState {
+  /** The cause that names it. */
+  cause: string;
+  /** When that cause began, in epoch ms. */
+  since: number;
+}
+
+/** What a Stuck item's change carries in `detail`, as JSON: since when, and why when it appeared or its cause changed. */
+export interface StuckDetail {
+  since: number;
+  why?: string;
+}
+
+/** A stuck terminal as a person names it: its kind and its agent, as `builder spir-44`. */
+export function stuckLabel(terminal: Pick<StuckTerminal, 'kind' | 'agent'>): string {
+  return oneLine(`${terminal.kind} ${terminal.agent}`, MAX_ATTENTION_TITLE);
+}
+
+/** A Stuck item's state, from #2294's record. Its start is Tower's own ISO time; one that is not is a fault. */
+export function stuckState(terminal: Pick<StuckTerminal, 'id' | 'cause' | 'since'>): StuckState {
+  const since = Date.parse(terminal.since);
+  if (!Number.isFinite(since)) throw new Error(`the Stuck item ${terminal.id} has a start that is not a time: ${terminal.since}`);
+  return { cause: terminal.cause, since };
+}
+
+/** A Stuck item's change's `detail`, read back. */
+export function stuckDetail(detail: string | null): StuckDetail {
+  if (detail === null) throw new Error('a Stuck item\'s change has no detail');
+  return JSON.parse(detail) as StuckDetail;
 }
 
 /** One open item or request. */

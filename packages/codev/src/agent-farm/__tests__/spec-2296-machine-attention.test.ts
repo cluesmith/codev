@@ -97,6 +97,25 @@ describe('Spec 2296 — afx machine attention on this Tower', () => {
     ]);
   });
 
+  it('a stuck terminal (Spec 2294) with its code, how long, and why; --json has `stuck` with codes', async () => {
+    const since = new Date(Date.now() - 12 * 60_000).toISOString();
+    const stuck = {
+      id: 'stuck.builder.spir-44', kind: 'builder' as const, agent: 'spir-44', cause: 'screen', since,
+      why: "At a dialog that needs a person's choice.", action: 'Open it and choose.', heldMessages: 0, tabId: 'spir-44', terminalId: 't-1', harness: 'claude',
+    };
+    report.workspaces[0].stuck = [stuck];
+    await machineDecisions({ workspace: 'b' });
+    expect(printed[1]).toBe('  b: /w/b (2 waiting)');
+    expect(printed.slice(-2)).toEqual([
+      expect.stringMatching(new RegExp(`^    \\[${code('stuck.builder.spir-44')}\\] builder spir-44 became stuck 12m ago$`)),
+      "      At a dialog that needs a person's choice.",
+    ]);
+    printed = [];
+    await machineDecisions({ json: true, workspace: 'b' });
+    const { workspaces } = JSON.parse(printed.join('\n')) as { workspaces: Array<Record<string, any>> };
+    expect(workspaces[0].stuck).toEqual([{ ...stuck, code: code('stuck.builder.spir-44') }]);
+  });
+
   it('a workspace with requests and no Decisions file shows them, and counts what waits', async () => {
     report.workspaces[1].requests!.open = [REQUESTS[0]];
     await machineDecisions({ workspace: 'a' });

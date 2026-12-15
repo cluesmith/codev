@@ -214,3 +214,33 @@
   row, also when the person had shut the group and folded the row.
 - **After an upgrade**, a request tracked before this code ran is told once as tracked: its kept state has no `tracked`.
   That is true, and the role tells the Machine Manager not to notify the person of what they did themselves.
+
+## Phase 8: Stuck items, after #2294 merged (15 Dec)
+
+- **Merging main brought Stuck (#2294)**: seven files conflicted, as main expected (the Attention panel, the Machine view, its
+  test, the pane's API, both command references and `arch.md`). One fix came with it: a press for an item with no row now
+  also closes an open Stuck session, so the line that says why is seen.
+- **Built**: every third tick (15 s) the comparison reads each running workspace's Stuck items through #2294's one judgment,
+  over the terminals Tower holds in memory (`stuckHeldInMemory` in `tower-routes.ts`; never the rehydrating read, which can
+  reconnect a session). Each is kept by its cause and start and told by itself, also in a workspace not yet compared:
+  `appeared` with #2294's `why`, `cause` for another cause at the same start or an earlier one, `cleared`. A newer start is
+  told as appeared again, as the plan says. The Machine Manager's own is never one. A Stuck read that fails is logged and the
+  tick goes on telling. The message line is `[code] shop · stuck since 14:02 · builder spir-44 · appeared: <why>`, in this
+  computer's time, with the day when it is another day. `afx notify --item` finds a Stuck item by its code (title
+  `shop · builder spir-44 is stuck`, text its `why`), and its notification stops waiting once it has cleared, judged only
+  while its workspace runs. `afx machine attention` prints Stuck items with codes. On the page, a press rings the Stuck
+  card; one cleared meanwhile says "builder spir-44 in shop is no longer stuck." Role, both command references, the
+  skill and `arch.md` say so.
+- **A cost to know of**: #2294 reads a workspace's builder files from disk only while one of its builders already has a
+  cause, as the page's read does. So with nothing stuck a comparison reads no file; while a builder stays stuck, each 15 s
+  read lists that workspace's builders. That is #2294's one judgment; the plan says to add no second detector.
+- **Checked so far**: every touched unit test file passes (codev: the 2296 files, the Stuck files, machine reads and
+  routes, 578 tests after two notification tests were given the new Stuck source; web: openItem). Typecheck clean in both.
+- **Not yet run**: the new browser test in `spec-2296-notifications.test.ts` (a stuck terminal drawn by #2294's stand-in at
+  the account dialog, its notification pressed, then cleared before a second press). Written, not run: the Mac restarts
+  tonight and a scratch Tower must not be left up.
+- **Next step, cold**: `npm run build` in `packages/codev`, then in the background through the slot wrapper:
+  `TOWER_TEST_PORT=<free port> npx playwright test --config playwright.notifications.config.ts` (the whole file, 26 tests);
+  fix what fails. Then the trial-Tower check that a Stuck item reaches the Machine Manager's inbox within 40 s, the cost
+  measured again with Stuck reads, renumber the migration to v35 at the next take of main (the kept log takes v34), ask
+  main for a whole-suite slot, and `porch done 2296`.

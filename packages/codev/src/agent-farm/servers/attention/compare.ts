@@ -6,8 +6,20 @@
  * closed since is not seen.
  */
 
+import type { StuckTerminal } from '@cluesmith/codev-types';
 import type { AttentionKind, AttentionWhat, DbAttentionSeen } from '../../db/types.js';
-import type { AttentionEntries, AttentionEntry, AttentionSnapshot, AttentionState } from './snapshot.js';
+import { oneLine } from '../../utils/one-line.js';
+import {
+  MAX_ATTENTION_REASON,
+  stuckLabel,
+  stuckState,
+  type AttentionEntries,
+  type AttentionEntry,
+  type AttentionSnapshot,
+  type AttentionState,
+  type StuckDetail,
+  type StuckState,
+} from './snapshot.js';
 
 /** A row of `attention_seen`, without its workspace. */
 export type SeenEntry = Omit<DbAttentionSeen, 'workspace_path'>;
@@ -27,7 +39,7 @@ export interface Comparison {
   changes: AttentionChange[];
   /** Rows to add or replace: only those that differ from what is kept. */
   put: SeenEntry[];
-  /** Rows of items and requests that are no longer open. */
+  /** Rows of items, requests and Stuck items that are no longer open. */
   remove: SeenEntry[];
 }
 
@@ -181,4 +193,36 @@ export function compareAttention(seen: readonly SeenEntry[], now: AttentionSnaps
     ofRequests,
     listRow({ file: 'read', items: true }),
   );
+}
+
+/**
+ * Compare a workspace's Stuck items (Spec 2294) with the rows kept of them. Each is told by itself, the first
+ * time too: they are few, and each wants a person. One with a newer start cleared and came back, and is told
+ * as appeared; one with another cause and the same start, or an earlier one, is told once with that cause.
+ * The Machine Manager's own is never one: a message about it could arrive only once it is no longer stuck.
+ */
+export function compareStuck(seen: readonly SeenEntry[], stuck: readonly StuckTerminal[]): Comparison {
+  const found: Comparison = { changes: [], put: [], remove: [] };
+  const before = new Map(seen.filter((row) => row.kind === 'stuck').map((row) => [row.item_id, row]));
+  const change = (itemId: string, title: string, what: AttentionWhat, detail: StuckDetail): AttentionChange =>
+    ({ kind: 'stuck', itemId, itemKind: null, what, detail: JSON.stringify(detail), title });
+  for (const terminal of stuck) {
+    if (terminal.kind === 'machine-manager') continue;
+    const row = before.get(terminal.id);
+    before.delete(terminal.id);
+    const state = stuckState(terminal);
+    const title = stuckLabel(terminal);
+    const was = row === undefined ? null : (JSON.parse(row.state) as StuckState);
+    const told = { since: state.since, why: oneLine(terminal.why, MAX_ATTENTION_REASON) };
+    if (was === null || state.since > was.since) found.changes.push(change(terminal.id, title, 'appeared', told));
+    else if (state.cause !== was.cause) found.changes.push(change(terminal.id, title, 'cause', told));
+    const next: SeenEntry = { kind: 'stuck', item_id: terminal.id, title, state: JSON.stringify(state) };
+    if (row === undefined || row.title !== next.title || row.state !== next.state) found.put.push(next);
+  }
+  for (const row of before.values()) {
+    const { since } = JSON.parse(row.state) as StuckState;
+    found.changes.push(change(row.item_id, row.title, 'cleared', { since }));
+    found.remove.push(row);
+  }
+  return found;
 }

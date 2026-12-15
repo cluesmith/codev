@@ -1,7 +1,7 @@
 /**
  * The one message that tells the Machine Manager what changed on the Attention page (Spec 2296): a line
  * for each item with what happened to it, how many items wait on the person now, and the person's
- * notification rules, quoted. Pure.
+ * notification rules, quoted. Pure, but for a Stuck item's start, which is written in this computer's time.
  *
  * Items' titles, agents' names and the rules are other people's words. Each is on its line here, behind a
  * number or a `> `, without control characters, so none can end the message or pass for part of it.
@@ -12,6 +12,7 @@ import { attentionItemCode } from '../../utils/attention-item-code.js';
 import { oneLine } from '../../utils/one-line.js';
 import type { FirstCounts } from './compare.js';
 import { NOTIFICATION_RULES_FILE, type NotificationRules } from './rules.js';
+import { stuckDetail } from './snapshot.js';
 
 /** The most items one message names. */
 export const MAX_MESSAGE_ITEMS = 50;
@@ -85,6 +86,17 @@ function firstCounts(change: DbAttentionChange): FirstCounts {
   return JSON.parse(change.detail ?? '') as FirstCounts;
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** A Stuck item's start in this computer's time, `14:02`, with its day when that is not the day `at` is on. */
+function sinceTime(since: number, at: number): string {
+  const start = new Date(since);
+  const found = new Date(at);
+  const time = `${String(start.getHours()).padStart(2, '0')}:${String(start.getMinutes()).padStart(2, '0')}`;
+  const sameDay = start.getFullYear() === found.getFullYear() && start.getMonth() === found.getMonth() && start.getDate() === found.getDate();
+  return sameDay ? time : `${start.getDate()} ${MONTHS[start.getMonth()]} ${time}`;
+}
+
 /** What one change was, in a few words. */
 function happened(change: UntoldChange): string {
   const { what, detail } = change;
@@ -101,6 +113,12 @@ function happened(change: UntoldChange): string {
       return 'the person tracked it';
     case 'ended':
       return detail === 'tracked' ? 'ended, no longer tracked' : 'ended';
+    case 'appeared':
+      return `appeared: ${stuckDetail(detail).why ?? 'no reason given'}`;
+    case 'cause':
+      return `stuck now for another reason: ${stuckDetail(detail).why ?? 'no reason given'}`;
+    case 'cleared':
+      return 'cleared';
     case 'unreadable':
       return `its Decisions file cannot be read: ${detail ?? 'no reason given'}`;
     case 'readable':
@@ -157,6 +175,11 @@ function itemLine(n: number, { latest, changes }: ChangedItem, workspace: string
     return head + cutToBytes(` · ${history}`, MAX_LINE_BYTES - bytes(head));
   }
   const head = `${n}. [${attentionItemCode(latest.workspace_path, latest.item_id)}] ${workspace}`;
+  // A Stuck item (Spec 2294) is named by its terminal, and what happened says why.
+  if (latest.kind === 'stuck') {
+    const since = sinceTime(stuckDetail(latest.detail).since, latest.at);
+    return head + cutToBytes(` · stuck since ${since} · ${latest.title} · ${history}`, MAX_LINE_BYTES - bytes(head));
+  }
   const rest = ` · ${described(latest)} · ${history}${latest.waits ? ', waits on the person' : ''}: "${latest.title}"`;
   return head + cutToBytes(rest, MAX_LINE_BYTES - bytes(head));
 }

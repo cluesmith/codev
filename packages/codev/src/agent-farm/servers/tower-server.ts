@@ -65,7 +65,7 @@ import {
 import {
   setupUpgradeHandler,
 } from './tower-websocket.js';
-import { handleRequest, deliverCronMessage, dropSharedBuilds, towerPeerReadSources } from './tower-routes.js';
+import { handleRequest, deliverCronMessage, dropSharedBuilds, stuckHeldInMemory, towerPeerReadSources } from './tower-routes.js';
 import { startAttentionComparer, stopAttentionComparer } from './attention/comparer.js';
 import { startNotifications, stopNotifications, towerNotificationDeps } from './notifications.js';
 import { startMailboxDrainer, stopMailboxDrainer, setMailboxBroadcaster } from './mailbox-wiring.js';
@@ -1053,7 +1053,7 @@ async function bootSequence(): Promise<void> {
   });
 
   // Spec 2296: notifications to the person, before the gate opens, so that their routes always have it.
-  startNotifications(towerNotificationDeps({ announce: broadcastNotification, log }));
+  startNotifications(towerNotificationDeps({ announce: broadcastNotification, log, stuck: stuckHeldInMemory }));
 
   // Issue #1261: dependency wiring is complete — open the gate. Everything
   // below is maintenance or background service startup: it must not gate the
@@ -1094,7 +1094,7 @@ async function bootSequence(): Promise<void> {
 
   // Spec 2296: notice what changes on the Attention page, for the Machine Manager to be told. After the
   // startup reconcile, which has found the running workspaces again: before it, none would be compared.
-  startAttentionComparer(log);
+  startAttentionComparer(log, stuckHeldInMemory);
 
   // Issue #1668: reconcile the IDE server across a Tower restart — adopt a live
   // one (no orphan) or respawn a recorded-but-dead one. Post-readiness and

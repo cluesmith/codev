@@ -46,7 +46,7 @@ import { isSameWorkspace, printableAddressName, validateProposedName, workspaceA
 import { DEFAULT_ARCHITECT_NAME } from '../utils/architect-name.js';
 import { chosenLaunchOf, type ChosenLaunch } from '../utils/launch-profiles.js';
 import { DEFAULT_COLS, defaultSessionOptions } from '../../terminal/index.js';
-import type { SSEClient } from './tower-types.js';
+import type { SSEClient, WorkspaceTerminals } from './tower-types.js';
 import { isMachineShellSession, isWorkspaceSession } from './tower-types.js';
 import { parseJsonBody, BodyTooLargeError, refuseOversizedBody, isRequestAllowed, isAllowedOrigin, isAllowedHost, getExpectedKey, escapeHtml, decideForwardAuthorization, ideForwardSetCookie, PANE_ROUTE_PREFIX, PANE_FILES } from '../utils/server-utils.js';
 import {
@@ -63,7 +63,7 @@ import {
   PASTE_IMAGE_MAX_BYTES,
   PASTE_IMAGE_MAX_MB,
 } from '@cluesmith/codev-types';
-import type { RemoteSendAnswer, RemoteSendRefusal, SessionProcessNotEnded } from '@cluesmith/codev-types';
+import type { RemoteSendAnswer, RemoteSendRefusal, SessionProcessNotEnded, StuckTerminal } from '@cluesmith/codev-types';
 import type { MachineShellRefusal, MachineShellRefusalCode, MachineShellResponse, MachineShellsResponse } from '@cluesmith/codev-types';
 import { isWindows } from '../../lib/platform.js';
 import { workspaceKey } from '../utils/workspace-path.js';
@@ -305,6 +305,17 @@ const machineAgentsRead = new SharedMachineAgentsRead(towerMachineAgentsSources(
 
 /** What the Stuck items are judged from (Spec 2294). */
 const stuckSources = towerStuckSources(overviewCache);
+
+/**
+ * Spec 2296: the Stuck items of these workspaces, one list each, for a reader with no page (the Attention
+ * comparison and the notifications). The page's judgment, over the terminals Tower holds in memory: never a
+ * read that could reconnect a session. The Machine Manager's own record is not among them.
+ */
+export async function stuckHeldInMemory(workspacePaths: readonly string[]): Promise<StuckTerminal[][]> {
+  const held = async (workspaceRoot: string): Promise<WorkspaceTerminals> =>
+    getWorkspaceTerminals().get(workspaceRoot) ?? { architects: new Map(), builders: new Map(), shells: new Map(), fileTabs: new Map() };
+  return (await stuckInWorkspaces({ ...stuckSources, terminals: held }, workspacePaths)).stuck;
+}
 
 /** Issue #2274: which lifecycle reports name a session that is not the named agent's. */
 const foreignSessions = new ForeignSessions({

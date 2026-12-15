@@ -5,9 +5,9 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import type { DecisionItem, DecisionQaEntry, DecisionRequest } from '@cluesmith/codev-types';
+import type { DecisionItem, DecisionQaEntry, DecisionRequest, StuckTerminal } from '@cluesmith/codev-types';
 import { parseDecisions, toDecisionsDocument } from '../servers/decisions/parse.js';
-import { compareAttention, entryTracked, entryWaits, type AttentionChange, type SeenEntry } from '../servers/attention/compare.js';
+import { compareAttention, compareStuck, entryTracked, entryWaits, type AttentionChange, type SeenEntry } from '../servers/attention/compare.js';
 import { fileReadDigest, itemEntries, requestEntries, type AttentionFile, type AttentionSnapshot } from '../servers/attention/snapshot.js';
 
 const NONE: AttentionFile = { state: 'read', items: { entries: [], open: 0, waiting: 0 } };
@@ -315,5 +315,96 @@ describe('Spec 2296 — the first comparison of a workspace', () => {
     expect(brief(one.compare({ file: { state: 'unreadable', reason: 'why' }, requests }))).toEqual([['', 'unreadable', 'why'], first(1, 0)]);
     expect(brief(one.compare({ file: file(block('main-1'), block('main-2')), requests }))).toEqual([['', 'readable'], first(2, 2)]);
     expect(brief(one.compare({ file: file(block('main-1')), requests }))).toEqual([['main-2', 'closed']]);
+  });
+});
+
+/** Spec 2294's record of a stuck terminal, `since` in epoch ms. */
+const stuckOne = (agent: string, since: number, over: Partial<StuckTerminal> = {}): StuckTerminal => ({
+  id: `stuck.builder.${agent}`,
+  kind: 'builder',
+  agent,
+  cause: 'screen',
+  since: new Date(since).toISOString(),
+  why: 'At a dialog that needs a person\'s choice.',
+  action: 'Open it and choose.',
+  heldMessages: 0,
+  tabId: agent,
+  terminalId: `t-${agent}`,
+  harness: 'claude',
+  ...over,
+});
+const MINUTE = 60_000;
+const T0 = Date.parse('2026-12-14T14:02:00Z');
+
+/** One workspace's Stuck items, compared again and again; each call gives the changes of that comparison. */
+function stuckList(seen: SeenEntry[] = []) {
+  let rows = seen;
+  return (...now: StuckTerminal[]): AttentionChange[] => {
+    const found = compareStuck(rows, now);
+    const key = (row: SeenEntry) => `${row.kind}\0${row.item_id}`;
+    const gone = new Set([...found.remove, ...found.put].map(key));
+    rows = [...rows.filter((row) => !gone.has(key(row))), ...found.put];
+    return found.changes;
+  };
+}
+
+describe('Spec 2296 — a Stuck item (Spec 2294)', () => {
+  it('appeared, with its cause in #2294\'s words, and its start; then nothing while it stays; then cleared', () => {
+    const compare = stuckList();
+    expect(compare(stuckOne('spir-44', T0))).toEqual([{
+      kind: 'stuck', itemId: 'stuck.builder.spir-44', itemKind: null, what: 'appeared',
+      detail: JSON.stringify({ since: T0, why: 'At a dialog that needs a person\'s choice.' }), title: 'builder spir-44',
+    }]);
+    expect(compare(stuckOne('spir-44', T0))).toEqual([]);
+    expect(brief(compare())).toEqual([['stuck.builder.spir-44', 'cleared', JSON.stringify({ since: T0 })]]);
+    expect(compare()).toEqual([]);
+  });
+
+  it('cleared and back between two reads: told by its newer start, as appeared', () => {
+    const compare = stuckList();
+    compare(stuckOne('spir-44', T0));
+    expect(brief(compare(stuckOne('spir-44', T0 + 5 * MINUTE)))).toEqual([
+      ['stuck.builder.spir-44', 'appeared', JSON.stringify({ since: T0 + 5 * MINUTE, why: 'At a dialog that needs a person\'s choice.' })],
+    ]);
+  });
+
+  it('another cause with a later start: told as appeared, the plan\'s reading of a newer start', () => {
+    const compare = stuckList();
+    compare(stuckOne('spir-44', T0, { cause: 'asks', why: 'It asks to run a command.' }));
+    expect(brief(compare(stuckOne('spir-44', T0 + MINUTE)))).toEqual([
+      ['stuck.builder.spir-44', 'appeared', JSON.stringify({ since: T0 + MINUTE, why: 'At a dialog that needs a person\'s choice.' })],
+    ]);
+  });
+
+  it.each([
+    ['the same start', 0],
+    ['an earlier start', -10 * MINUTE],
+  ])('another cause with %s: told once, with the new cause', (_what, moved) => {
+    const compare = stuckList();
+    compare(stuckOne('spir-44', T0, { cause: 'messages-held', why: 'Its messages have waited a while.' }));
+    expect(brief(compare(stuckOne('spir-44', T0 + moved)))).toEqual([
+      ['stuck.builder.spir-44', 'cause', JSON.stringify({ since: T0 + moved, why: 'At a dialog that needs a person\'s choice.' })],
+    ]);
+    expect(compare(stuckOne('spir-44', T0 + moved))).toEqual([]);
+  });
+
+  it('first compared in a workspace already known: each told by itself, never counted in a first line', () => {
+    const items = listWith({ file: file(block('main-1')) });
+    expect(items.rows().some((row) => row.kind === 'workspace')).toBe(true);
+    const compare = stuckList(items.rows());
+    expect(brief(compare(stuckOne('spir-44', T0), stuckOne('spir-45', T0)))).toEqual([
+      ['stuck.builder.spir-44', 'appeared', expect.any(String)],
+      ['stuck.builder.spir-45', 'appeared', expect.any(String)],
+    ]);
+  });
+
+  it('leaves the rows of items and requests alone, and the Machine Manager\'s own is never one', () => {
+    const items = listWith({ file: file(block('main-1')) });
+    const found = compareStuck(items.rows(), [{ ...stuckOne('manager', T0), id: 'stuck.manager', kind: 'machine-manager' }]);
+    expect(found).toEqual({ changes: [], put: [], remove: [] });
+  });
+
+  it('a start that is not a time is a fault, not an item', () => {
+    expect(() => compareStuck([], [stuckOne('spir-44', T0, { since: 'soon' })])).toThrow(/start that is not a time/);
   });
 });

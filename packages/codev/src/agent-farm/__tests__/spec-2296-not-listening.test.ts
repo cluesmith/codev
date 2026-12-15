@@ -71,6 +71,7 @@ function tower(rules: NotificationRules = RULE, over: Partial<NotListeningDeps> 
   const service = new NotificationService({
     db: () => db, now: () => now, running: () => [], decisions: async () => [],
     threads: () => { throw new Error('no workspace is read'); },
+    stuck: async () => { throw new Error('no workspace is read'); },
     names: () => (workspacePath) => workspacePath, managerState: () => 'stopped', setting: () => ({ on: true }), announce: () => {}, log: () => {},
   });
   const notListening = new NotListening({

@@ -14,8 +14,8 @@
  * - `afx machine agents [--tower <tower>] [--workspace <name>]`: each workspace's agents, and the
  *   builders waiting at a human gate first.
  * - `afx machine attention [--tower <tower>] [--workspace <name>]`: what waits on the owner. On this Tower
- *   it adds the owner's requests, and the code that names each item in a message to the Machine Manager
- *   (Spec 2296), from `GET /api/machine/decisions`.
+ *   it adds the owner's requests and the stuck terminals (Spec 2294), and the code that names each in a
+ *   message to the Machine Manager (Spec 2296), from `GET /api/machine/decisions`.
  *
  * Another Tower answers a read in pages, which its Tower follows and joins: printed, it is one read.
  * `--json` prints the read's object; a read of another Tower adds `remote` (`tower`, `readAt`,
@@ -61,8 +61,9 @@ export async function machineStatus(options: MachineReadOptions = {}): Promise<n
 }
 
 /**
- * This Tower's `decisions` read with the owner's requests and each item's code (Spec 2296). The requests are
- * read after it, so a workspace that stopped between the two has none to show, and says so.
+ * This Tower's `decisions` read with the owner's requests, the stuck terminals and each one's code (Spec
+ * 2296). The requests are read after it, so a workspace that stopped between the two has none to show, and
+ * says so.
  */
 async function withRequestsAndCodes(read: PeerDecisionsRead, port: number | undefined): Promise<AttentionRead> {
   const result = await getTowerClient(port).getMachineDecisions();
@@ -81,6 +82,7 @@ async function withRequestsAndCodes(read: PeerDecisionsRead, port: number | unde
           ...running.requests.open.map((request) => ({ code: attentionItemCode(w.path, request.id), setAside: false, ...request })),
           ...(running.requests.tracked ?? []).map((request) => ({ code: attentionItemCode(w.path, request.id), setAside: true, ...request })),
         ],
+        ...(running?.stuck === undefined ? {} : { stuck: running.stuck.map((terminal) => ({ code: attentionItemCode(w.path, terminal.id), ...terminal })) }),
       };
     }),
   };

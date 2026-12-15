@@ -9,7 +9,7 @@ import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { MachineManagerStateName, NotificationTakeRequest, NotificationTakeResponse } from '@cluesmith/codev-types';
+import type { MachineManagerStateName, NotificationTakeRequest, NotificationTakeResponse, StuckTerminal } from '@cluesmith/codev-types';
 import { recordAnswer, recordRequest, recordRequestDone, recordRequestTracked } from '../db/attention-thread.js';
 import { NOTIFICATION_RETENTION_MS, NOTIFICATION_TAKE_MS, NOTIFICATION_WAIT_MS, recordNotification } from '../db/notifications.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
@@ -69,6 +69,8 @@ function tower(files: Record<string, DecisionsFileRead> = {}, over: Partial<Noti
     events: [] as Array<{ type: string; title: string; body: string }>,
     logs: [] as string[],
     read: [] as string[][],
+    /** Each workspace's stuck terminals, as #2294 judges them. */
+    stuck: {} as Record<string, StuckTerminal[]>,
   };
   const service = new NotificationService({
     db: () => db,
@@ -80,6 +82,7 @@ function tower(files: Record<string, DecisionsFileRead> = {}, over: Partial<Noti
     },
     threads: (workspacePath) => ({ db, workspacePath, architects: () => ['main'], workspaceName: () => path.posix.basename(workspacePath) }),
     names: () => (workspacePath) => path.posix.basename(workspacePath),
+    stuck: async (paths) => paths.map((workspacePath) => state.stuck[workspacePath] ?? []),
     managerState: () => state.manager,
     setting: () => state.setting,
     announce: (event) => void state.events.push(event),
@@ -102,6 +105,13 @@ function tower(files: Record<string, DecisionsFileRead> = {}, over: Partial<Noti
   const report = (id: string, what: 'shown' | 'failed' | 'pressed' | 'closed', browser = LAPTOP, reason?: string): boolean => service.report(id, { browser, state: what, reason });
   return { service, state, record, sent, take, given, on, report };
 }
+
+/** Spec 2294's record of a stuck builder. */
+const stuckBuilder = (agent: string): StuckTerminal => ({
+  id: `stuck.builder.${agent}`, kind: 'builder', agent, cause: 'screen', since: new Date().toISOString(),
+  why: "At a dialog that needs a person's choice.", action: 'Open it and choose.', heldMessages: 0, tabId: agent,
+  terminalId: `t-${agent}`, harness: 'claude',
+});
 
 const texts = (taken: NotificationTakeResponse | null): string[] => {
   if (taken === null) throw new Error('refused: this browser is not on');
@@ -236,6 +246,23 @@ describe('Spec 2296 — what is sent', () => {
     expect(recordedRequests(reader).tracked?.map((each) => each.id)).toEqual([request]);
     await t.sent({ item: attentionItemCode(SHOP, request), text: 'main answered' });
     expect(rows().map((row) => [row.item_id, row.title, row.text])).toEqual([[request, 'shop · request: Look into the nightly failure', 'main answered']]);
+  });
+
+  it('a Stuck item (Spec 2294) by its code: its title names its terminal, and with no text why it is stuck is the text', async () => {
+    const t = tower({ [SHOP]: fileWith() });
+    t.state.stuck[SHOP] = [stuckBuilder('spir-44')];
+    await t.sent({ item: attentionItemCode(SHOP, 'stuck.builder.spir-44') });
+    await t.sent({ item: attentionItemCode(SHOP, 'stuck.builder.spir-44'), text: 'spir-44 needs you' });
+    expect(rows().map((row) => [row.workspace_path, row.item_id, row.title, row.text])).toEqual([
+      [SHOP, 'stuck.builder.spir-44', 'shop · builder spir-44 is stuck', "At a dialog that needs a person's choice."],
+      [SHOP, 'stuck.builder.spir-44', 'shop · builder spir-44 is stuck', 'spir-44 needs you'],
+    ]);
+  });
+
+  it("the Machine Manager's own Stuck item has no code a notification can name", async () => {
+    const t = tower({ [SHOP]: fileWith() });
+    t.state.stuck[SHOP] = [{ ...stuckBuilder('manager'), id: 'stuck.manager', kind: 'machine-manager' }];
+    expect(await t.record({ item: attentionItemCode(SHOP, 'stuck.manager') })).toMatchObject({ ok: false, code: 'item-not-open' });
   });
 
   it('an id that holds a colon, a space, a quote or `$( )` is named by its code like any other', async () => {
@@ -453,6 +480,23 @@ describe('Spec 2296 — what still waits', () => {
     t.state.files[BOOKS] = NO_FILE;
     recordRequestDone(db, SHOP, request);
     expect(await t.given()).toEqual(['shop main-2']);
+  });
+
+  it('about a Stuck item, until it has cleared; while its workspace is stopped, still (Spec 2294)', async () => {
+    const t = tower({ [SHOP]: fileWith(), [BOOKS]: fileWith() });
+    t.on(LAPTOP, DESKTOP);
+    t.state.stuck[SHOP] = [stuckBuilder('spir-44')];
+    t.state.stuck[BOOKS] = [stuckBuilder('spir-45')];
+    await t.sent({ item: attentionItemCode(SHOP, 'stuck.builder.spir-44'), text: 'shop' });
+    await t.sent({ item: attentionItemCode(BOOKS, 'stuck.builder.spir-45'), text: 'books' });
+    t.state.stopped.add(BOOKS);
+    t.state.stuck[BOOKS] = [];
+    t.state.read = [];
+    expect(await t.given()).toEqual(['shop', 'books']);
+    // Neither file is read for a Stuck item.
+    expect(t.state.read).toEqual([]);
+    t.state.stuck[SHOP] = [];
+    expect(await t.given(DESKTOP)).toEqual(['books']);
   });
 
   it('while its workspace is stopped or its file cannot be read, which close nothing', async () => {

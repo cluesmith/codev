@@ -15,13 +15,13 @@ import Database from 'better-sqlite3';
 import fs, { promises as fsp } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { MachineManagerStateName } from '@cluesmith/codev-types';
+import type { MachineManagerStateName, StuckTerminal } from '@cluesmith/codev-types';
 import { recordAnswer, recordQuestion, recordRequest, recordRequestDone, recordRequestReply, recordRequestTracked } from '../db/attention-thread.js';
 import { TOLD_CHANGE_RETENTION_MS } from '../db/attention-changes.js';
 import { dismiss, enqueue } from '../db/mailbox.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import type { DbAttentionChange } from '../db/types.js';
-import { ATTENTION_PRUNE_MS, ATTENTION_TICK_MS, AttentionComparer, type AttentionComparerDeps } from '../servers/attention/comparer.js';
+import { ATTENTION_PRUNE_MS, ATTENTION_TICK_MS, AttentionComparer, STUCK_EVERY_TICKS, type AttentionComparerDeps } from '../servers/attention/comparer.js';
 import type { WaitingNow } from '../servers/attention/message.js';
 import type { UntoldTimes } from '../servers/attention/not-listening.js';
 import { AttentionChangesSettingReader, type AttentionChangesSetting } from '../servers/attention/settings.js';
@@ -80,6 +80,8 @@ function tower(...running: string[]) {
     manager: 'running' as MachineManagerStateName | null,
     setting: { on: true } as AttentionChangesSetting,
     logs: [] as string[],
+    /** Each workspace's stuck terminals, as #2294 judges them. */
+    stuck: {} as Record<string, StuckTerminal[]>,
   };
   const teller = {
     tell: vi.fn(async (_waitingNow: () => WaitingNow) => {}),
@@ -95,6 +97,7 @@ function tower(...running: string[]) {
     running: () => state.running,
     decisions: (paths) => cache.readMany(paths, paths, { anyDay: true }),
     threads: (workspacePath) => ({ db, workspacePath, architects: () => ['main'], workspaceName: () => path.basename(workspacePath) }),
+    stuck: vi.fn(async (paths: readonly string[]) => paths.map((workspacePath) => state.stuck[workspacePath] ?? [])),
     managerState: () => state.manager,
     setting: () => state.setting,
     teller,
@@ -283,6 +286,64 @@ describe('Spec 2296 — what a comparison records', () => {
   });
 });
 
+/** Spec 2294's record of a stuck builder, stuck since `since` (epoch ms). */
+const stuckBuilder = (agent: string, since: number, over: Partial<StuckTerminal> = {}): StuckTerminal => ({
+  id: `stuck.builder.${agent}`, kind: 'builder', agent, cause: 'screen', since: new Date(since).toISOString(),
+  why: "At a dialog that needs a person's choice.", action: 'Open it and choose.', heldMessages: 0, tabId: agent,
+  terminalId: `t-${agent}`, harness: 'claude', ...over,
+});
+
+describe('Spec 2296 — Stuck items (Spec 2294)', () => {
+  it('read at the first tick and every third after it, for the workspaces compared: appeared, then cleared', async () => {
+    const shop = workspace('shop', block('main-1'));
+    const told = teller();
+    const t = tower(shop);
+    const since = Date.now();
+    t.state.stuck[shop] = [stuckBuilder('spir-44', since)];
+    await t.tick();
+    expect(t.deps.stuck).toHaveBeenCalledWith([shop]);
+    expect(told()).toEqual([['shop', 'stuck.builder.spir-44', 'appeared', JSON.stringify({ since, why: "At a dialog that needs a person's choice." })]]);
+    expect(changes().at(-1)).toMatchObject({ kind: 'stuck', title: 'builder spir-44' });
+    t.state.stuck[shop] = [];
+    await t.tick(STUCK_EVERY_TICKS - 1);
+    expect(t.deps.stuck).toHaveBeenCalledTimes(1);
+    expect(told()).toEqual([['shop', ...first(1, 1)]]);
+    await t.tick();
+    expect(t.deps.stuck).toHaveBeenCalledTimes(2);
+    expect(told()).toEqual([['shop', 'stuck.builder.spir-44', 'cleared', JSON.stringify({ since })]]);
+  });
+
+  it('in a workspace already compared, each told by itself; a stopped workspace is not read, and its Stuck rows wait for it', async () => {
+    const shop = workspace('shop', block('main-1'));
+    const books = workspace('books');
+    const told = teller();
+    const t = tower(shop, books);
+    await t.tick(STUCK_EVERY_TICKS);
+    told();
+    const since = Date.now();
+    t.state.stuck[shop] = [stuckBuilder('spir-44', since), stuckBuilder('spir-45', since)];
+    t.state.stuck[books] = [stuckBuilder('spir-46', since)];
+    t.state.running = [shop];
+    await t.tick();
+    expect(t.deps.stuck).toHaveBeenLastCalledWith([shop]);
+    expect(told().map((row) => row.slice(0, 3))).toEqual([['shop', 'stuck.builder.spir-44', 'appeared'], ['shop', 'stuck.builder.spir-45', 'appeared']]);
+    t.state.running = [shop, books];
+    await t.tick(STUCK_EVERY_TICKS);
+    expect(told().map((row) => row.slice(0, 3))).toEqual([['books', 'stuck.builder.spir-46', 'appeared']]);
+  });
+
+  it('a read that fails is logged once, and the lists are still compared and told', async () => {
+    const shop = workspace('shop', block('main-1'));
+    const told = teller();
+    const t = tower(shop);
+    vi.mocked(t.deps.stuck).mockRejectedValue(new Error('no terminals'));
+    await t.tick(STUCK_EVERY_TICKS + 1);
+    expect(told()).toEqual([['shop', ...first(1, 1)]]);
+    expect(t.teller.tell).toHaveBeenCalledTimes(STUCK_EVERY_TICKS + 1);
+    expect(t.state.logs).toEqual(['ERROR [attention] the Stuck items could not be read: no terminals']);
+  });
+});
+
 describe('Spec 2296 — when it compares', () => {
   it.each([
     ['attentionChanges is false', (t: ReturnType<typeof tower>) => { t.state.setting = { on: false }; }, (t: ReturnType<typeof tower>) => { t.state.setting = { on: true }; }],
@@ -347,9 +408,12 @@ describe('Spec 2296 — when it compares', () => {
     expect(told()).toEqual([['good', ...first(1, 1)]]);
     reason = 'another reason';
     await t.tick(2);
+    // Its Stuck items, read on the first tick and the fourth, fail with it.
     expect(t.state.logs).toEqual([
       `ERROR [attention] the Attention list of ${bad} could not be compared: the records are locked`,
+      `ERROR [attention] the Stuck items of ${bad} could not be compared: the records are locked`,
       `ERROR [attention] the Attention list of ${bad} could not be compared: another reason`,
+      `ERROR [attention] the Stuck items of ${bad} could not be compared: another reason`,
     ]);
     t.deps.threads = threads;
     await t.tick();

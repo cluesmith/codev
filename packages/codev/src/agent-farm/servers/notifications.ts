@@ -4,8 +4,9 @@
  * in `notification-routes.ts`; what is kept is in `db/notifications.ts`.
  *
  * - The event that says one waits carries none of its words, and neither does Tower's log.
- * - One about an Attention item stops waiting once that item has closed. A Decisions file that cannot be
- *   read, or whose workspace is stopped, says nothing about its items, so theirs still wait.
+ * - One about an Attention item stops waiting once that item has closed, or a Stuck item (Spec 2294) once it
+ *   has cleared. A Decisions file that cannot be read, or whose workspace is stopped, says nothing about its
+ *   items, so theirs still wait.
  * - Only running workspaces are read, through the parse cache the page's reads use.
  */
 
@@ -15,6 +16,7 @@ import {
   MAX_NOTIFICATION_TEXT,
   NOTIFICATION_LIMITS,
   NOTIFICATION_WAITING_EVENT,
+  isStuckId,
   type MachineManagerStateName,
   type NotificationChannel,
   type NotificationReportRequest,
@@ -25,6 +27,7 @@ import {
   type NotificationTakeRequest,
   type NotificationTakeResponse,
   type NotifyResponse,
+  type StuckTerminal,
 } from '@cluesmith/codev-types';
 import { requestStatus } from '../db/attention-thread.js';
 import { getGlobalDb } from '../db/index.js';
@@ -50,7 +53,7 @@ import { attentionItemCode } from '../utils/attention-item-code.js';
 import { oneLine } from '../utils/one-line.js';
 import { printableAddressName } from '../utils/workspace-address.js';
 import { AttentionChangesSettingReader, type AttentionChangesSetting } from './attention/settings.js';
-import { itemEntries, requestEntries, type AttentionEntry } from './attention/snapshot.js';
+import { MAX_ATTENTION_REASON, itemEntries, requestEntries, stuckLabel, type AttentionEntry } from './attention/snapshot.js';
 import type { DecisionsFileRead } from './decisions/parse-cache.js';
 import { recordedRequests, type ThreadReader } from './decisions/thread.js';
 import { assertOneReadEach, towerDecisionsToCompare, towerThreadReader } from './machine-decisions.js';
@@ -86,6 +89,8 @@ export interface NotificationServiceDeps {
   decisions(workspacePaths: readonly string[]): Promise<DecisionsFileRead[]>;
   /** Their requests; its `workspacePath` is the key the rows are kept under. */
   threads(workspacePath: string): ThreadReader;
+  /** Their Stuck items (Spec 2294), one list each, in order, judged from what Tower holds in memory. */
+  stuck(workspacePaths: readonly string[]): Promise<StuckTerminal[][]>;
   /** A lookup of workspaces' names as they are now: a workspace's path where it has none. */
   names(): (workspacePath: string) => string;
   /** The Machine Manager's state; null when this Tower has none. */
@@ -109,11 +114,21 @@ export interface NotifyInput {
   from: NotificationSender;
 }
 
-/** An open item or request, with the workspace it is in. */
+/** A Stuck item (Spec 2294) as a notification names it: its terminal, and why as its own text. */
+interface StuckEntry {
+  kind: 'stuck';
+  id: string;
+  /** Why it is stuck. */
+  title: string;
+  /** Its terminal, as `builder spir-44`. */
+  label: string;
+}
+
+/** An open item, request or Stuck item, with the workspace it is in. */
 interface OpenItem {
   /** The key its rows are kept under. */
   workspacePath: string;
-  entry: AttentionEntry;
+  entry: Pick<AttentionEntry, 'kind' | 'id' | 'title'> | StuckEntry;
 }
 
 const LIMIT_WORDS: Record<NotificationLimitWindow, string> = {
@@ -303,8 +318,14 @@ export class NotificationService {
     const nameOf = this.deps.names();
     const found: OpenItem[] = [];
     const unreadable: string[] = [];
-    for (const [reader, read] of await this.readWorkspaces(this.deps.running())) {
-      const entries = [...itemEntries(read.open?.items ?? []), ...requestEntries(recordedRequests(reader))];
+    const running = this.deps.running();
+    const [reads, stuck] = await Promise.all([this.readWorkspaces(running), this.readStuck(running)]);
+    for (const [i, [reader, read]] of reads.entries()) {
+      const entries: Array<OpenItem['entry']> = [
+        ...itemEntries(read.open?.items ?? []),
+        ...requestEntries(recordedRequests(reader)),
+        ...stuck[i].map((terminal): StuckEntry => ({ kind: 'stuck', id: terminal.id, title: oneLine(terminal.why, MAX_ATTENTION_REASON), label: stuckLabel(terminal) })),
+      ];
       for (const entry of entries) {
         if (attentionItemCode(reader.workspacePath, entry.id) === code) found.push({ workspacePath: reader.workspacePath, entry });
       }
@@ -325,24 +346,50 @@ export class NotificationService {
   private async closedOf(notifications: readonly DbNotification[]): Promise<Set<string>> {
     const closed = new Set<string>();
     const inFile = new Map<string, DbNotification[]>();
+    const stuck = new Map<string, DbNotification[]>();
+    const add = (to: Map<string, DbNotification[]>, workspacePath: string, notification: DbNotification) =>
+      to.set(workspacePath, [...(to.get(workspacePath) ?? []), notification]);
     for (const notification of notifications) {
       const { workspace_path: workspacePath, item_id: itemId } = notification;
       if (workspacePath === null || itemId === null) continue;
+      // A Stuck item is judged from what Tower holds while its workspace runs.
+      if (isStuckId(itemId)) {
+        add(stuck, workspacePath, notification);
+        continue;
+      }
       // Requests are in Tower's own records, whether or not the workspace runs.
       const request = requestStatus(this.deps.db(), workspacePath, itemId);
       if (request === 'request-done') closed.add(notification.id);
-      if (request === 'request-unknown') inFile.set(workspacePath, [...(inFile.get(workspacePath) ?? []), notification]);
+      if (request === 'request-unknown') add(inFile, workspacePath, notification);
     }
-    if (inFile.size === 0) return closed;
-    const running = this.deps.running().filter((path) => inFile.has(this.deps.threads(path).workspacePath));
-    for (const [reader, read] of await this.readWorkspaces(running)) {
-      if (read.open === null && read.hasFile !== false) continue;
-      const open = new Set(read.open?.items.map((item) => item.id));
-      for (const notification of inFile.get(reader.workspacePath)!) {
-        if (!open.has(notification.item_id!)) closed.add(notification.id);
+    const runningOf = (named: Map<string, DbNotification[]>) => this.deps.running().filter((path) => named.has(this.deps.threads(path).workspacePath));
+    if (inFile.size > 0) {
+      for (const [reader, read] of await this.readWorkspaces(runningOf(inFile))) {
+        if (read.open === null && read.hasFile !== false) continue;
+        const open = new Set(read.open?.items.map((item) => item.id));
+        for (const notification of inFile.get(reader.workspacePath)!) {
+          if (!open.has(notification.item_id!)) closed.add(notification.id);
+        }
       }
     }
+    if (stuck.size > 0) {
+      const running = runningOf(stuck);
+      const lists = await this.readStuck(running);
+      running.forEach((path, i) => {
+        const now = new Set(lists[i].map((terminal) => terminal.id));
+        for (const notification of stuck.get(this.deps.threads(path).workspacePath)!) {
+          if (!now.has(notification.item_id!)) closed.add(notification.id);
+        }
+      });
+    }
     return closed;
+  }
+
+  /** The Stuck items of `paths`, one list each; never the Machine Manager's own. */
+  private async readStuck(paths: readonly string[]): Promise<StuckTerminal[][]> {
+    const stuck = await this.deps.stuck(paths);
+    if (stuck.length !== paths.length) throw new Error(`the Stuck items were read for ${stuck.length} workspaces, not the ${paths.length} asked for`);
+    return stuck.map((list) => list.filter((terminal) => terminal.kind !== 'machine-manager'));
   }
 
   private async readWorkspaces(paths: readonly string[]): Promise<Array<[ThreadReader, DecisionsFileRead]>> {
@@ -356,7 +403,7 @@ export class NotificationService {
     if (about === null) return from === 'manager' ? 'Machine Manager' : 'Codev';
     const { workspacePath, entry } = about;
     const request = hasText ? `request: ${entry.title}` : 'request';
-    const item = entry.kind === 'request' ? request : oneLine(entry.id, MAX_SHOWN_ID);
+    const item = entry.kind === 'stuck' ? `${entry.label} is stuck` : entry.kind === 'request' ? request : oneLine(entry.id, MAX_SHOWN_ID);
     return oneLine(`${shownWorkspace(this.deps.names()(workspacePath))} · ${item}`, MAX_TITLE);
   }
 
@@ -411,7 +458,7 @@ function shownWorkspace(name: string): string {
 }
 
 /** Tower's own: its database, its memory of the running workspaces, and the machine config. */
-export function towerNotificationDeps(ports: Pick<NotificationServiceDeps, 'announce' | 'log'>): NotificationServiceDeps {
+export function towerNotificationDeps(ports: Pick<NotificationServiceDeps, 'announce' | 'log' | 'stuck'>): NotificationServiceDeps {
   const setting = new AttentionChangesSettingReader();
   return {
     db: getGlobalDb,

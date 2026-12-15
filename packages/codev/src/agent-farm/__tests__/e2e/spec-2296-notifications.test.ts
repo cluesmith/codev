@@ -12,8 +12,11 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import type { DecisionsRequestsResponse, NotificationsResponse, NotifyResponse } from '@cluesmith/codev-types';
+import type { DecisionsRequestsResponse, MachineDecisionsReport, NotificationsResponse, NotifyResponse } from '@cluesmith/codev-types';
 import { attentionItemCode } from '../../utils/attention-item-code.js';
+import { standInFiles, type StandInCommand, type StandInState } from './claude-stand-in.js';
+import { standInCommand } from './conversation-input-driver.js';
+import type { ConversationSite } from './conversation-tower-driver.js';
 import {
   keyedJson, launchWorkspaces, machineManagerAction, machineViewTab, makeWorkspaces, openTower, recordRequests, removeWorkspaces, screenshot,
   setDocumentHidden, showMachineViewTab, stopWorkspaces, type Workspaces,
@@ -541,6 +544,58 @@ test.describe('Spec 2296: pressing one', () => {
       await expect(chevron('Hide')).toBeFocused();
     } finally {
       await keyedJson(sender, `./workspace/${enc}/api/decisions/requests/done`, { id });
+    }
+  });
+
+  test("a stuck terminal, drawn by #2294's stand-in at the account dialog: the press rings its card; cleared before the press, the tab says so (Spec 2294)", async ({ browser }) => {
+    test.setTimeout(120_000);
+    // A workspace of its own, so the other presses' lists have no Stuck group above them.
+    const own = makeWorkspaces('notifications-stuck', ['desk']);
+    const [desk] = own.paths;
+    const standIn = standInCommand({ root: own.root } as ConversationSite);
+    fs.mkdirSync(path.join(desk, '.codev'), { recursive: true });
+    fs.writeFileSync(path.join(desk, '.codev', 'config.json'), JSON.stringify({
+      shell: { architect: standIn, architectHarness: 'claude', builder: standIn, builderHarness: 'claude', shell: 'bash' },
+    }));
+    const files = standInFiles(desk, 'main');
+    const command = async (one: StandInCommand): Promise<void> => {
+      fs.appendFileSync(files.commands, `${JSON.stringify(one)}\n`);
+      const wanted = fs.readFileSync(files.commands, 'utf8').split('\n').filter((line) => line !== '').length;
+      await expect.poll(() => (JSON.parse(fs.readFileSync(files.state, 'utf8')) as StandInState).done, { message: `the stand-in carries out ${one.op}` }).toBeGreaterThanOrEqual(wanted);
+    };
+    const stuckIds = async (): Promise<string[]> => {
+      const read = await keyedJson<MachineDecisionsReport>(sender, './api/machine/decisions');
+      return read.json.workspaces.find((ws) => ws.path === desk)?.stuck?.map((terminal) => terminal.id) ?? [];
+    };
+    const ID = 'stuck.architect.main';
+    try {
+      await launchWorkspaces(sender, [desk]);
+      await expect.poll(() => fs.existsSync(files.state), { message: 'the stand-in starts', timeout: 30_000 }).toBe(true);
+      await command({ op: 'dialog', kind: 'account' });
+      await expect.poll(stuckIds, { message: 'Tower finds it stuck', timeout: 20_000 }).toEqual([ID]);
+
+      const { page } = await turnedOn(browser);
+      await showMachineViewTab(page, 'Overview');
+      await about(ID, 'main is at a dialog only you can answer', desk);
+      expect((await made(page)).at(-1)!.title).toBe('desk · architect main is stuck');
+      await press(page);
+      const card = panel(page).locator(`[data-row-key='stuck:${JSON.stringify([desk, ID])}'] .decisions-card`);
+      await expect(machineViewTab(page, 'Attention')).toHaveAttribute('aria-selected', 'true');
+      await expect(card).toBeFocused();
+      await expect(card).toBeInViewport();
+      await expect(card).toHaveAttribute('data-linked', '');
+      await screenshot(page, 'pressed-stuck');
+
+      // The person answers the dialog between the showing and the press.
+      await showMachineViewTab(page, 'Overview');
+      await about(ID, 'main is still at the dialog', desk);
+      await command({ op: 'close-dialog' });
+      await expect.poll(stuckIds, { message: 'Tower finds it no longer stuck', timeout: 20_000 }).toEqual([]);
+      await press(page);
+      await expect(panel(page).getByText('architect main in desk is no longer stuck.')).toBeInViewport();
+    } finally {
+      await stopWorkspaces(sender, [desk]);
+      removeWorkspaces(own);
     }
   });
 

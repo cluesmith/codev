@@ -125,6 +125,15 @@ describe("Spec 2296: the Machine Manager's role says what to do with changes and
     expect(text()).toMatch(/a request sent, answered, tracked or ended/);
   });
 
+  it('a Stuck item: its lines first, in the words the message uses; its own terminal never one (Spec 2294)', () => {
+    expect(text()).toMatch(/a terminal that became stuck or cleared/);
+    expect(text()).toMatch(/its lines come first and say `stuck since`, which terminal, and why, in tower's words; `cleared` means it went on/i);
+    expect(text()).toMatch(/your own terminal is never one/i);
+    const line = messageOf({ kind: 'stuck', item_id: 'stuck.builder.spir-44', what: 'cleared', detail: JSON.stringify({ since: 1 }), title: 'builder spir-44', waits: false });
+    expect(line).toContain(' · stuck since ');
+    expect(line).toContain(' · builder spir-44 · cleared');
+  });
+
   it("says what Tower does when the Machine Manager is not listening", () => {
     expect(text()).toMatch(/while you are stopped, or at a dialog, no rule is applied/i);
     expect(text()).toMatch(/one notification of its own, saying that you are not listening/);
@@ -170,7 +179,7 @@ describe('Spec 2296: the documents name afx notify', () => {
     expect(skill).toContain('## afx notify');
     expect(skill).toContain('afx notify --item <code> "<text>"');
     expect(skill).toContain('afx notify --status');
-    expect(skill).toMatch(/`afx machine attention` also prints the owner's requests, tracked ones marked so, and each item's and request's code/);
+    expect(skill).toMatch(/`afx machine attention` also prints the owner's requests, tracked ones marked so, the stuck terminals with why, and the code of each/);
     expect(skill).toContain('machineManager.attentionChanges: false');
     expect(skill).toContain(`"${TURN_ON_LABEL}"`);
   });

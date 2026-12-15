@@ -105,6 +105,7 @@ beforeEach(() => {
     running: () => [SHOP],
     decisions: async (paths) => paths.map(() => open),
     threads: (workspacePath) => ({ db, workspacePath, architects: () => ['main'], workspaceName: () => 'shop' }),
+    stuck: async (paths) => paths.map(() => []),
     names: () => () => 'shop',
     managerState: () => 'running',
     setting: () => ({ on: true }),

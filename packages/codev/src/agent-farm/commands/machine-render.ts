@@ -21,6 +21,7 @@ import type {
   PeerDecisionsRead,
   PeerDecisionsWorkspace,
   PeerReadRemote,
+  StuckTerminal,
 } from '@cluesmith/codev-types';
 import { describePeerNeedsInput, formatAge } from '@cluesmith/codev-sdk/builder-helpers';
 import { formatBytes } from '../../lib/migration-backup-audit.js';
@@ -301,6 +302,8 @@ export interface AttentionWorkspace extends Omit<PeerDecisionsWorkspace, 'items'
    * (Spec 2299), which waits on nobody until it is answered again.
    */
   requests?: Array<DecisionRequest & { code: string; setAside: boolean }> | null;
+  /** Its Stuck items (Spec 2294), with their codes; absent where Tower does not read them. Never the Machine Manager's own. */
+  stuck?: Array<StuckTerminal & { code: string }>;
 }
 
 const coded = (code: string | undefined, text: string): string => (code === undefined ? text : `[${code}] ${text}`);
@@ -343,6 +346,9 @@ export function renderMachineDecisions(read: AttentionRead): string[] {
     for (const request of requests) {
       const tracked = request.trackedAt === undefined ? '' : ' (tracked)';
       lines.push(`    ${coded(request.code, `your request${tracked}: ${requestTitle(request)}`)}`, `      ${requestState(request)}`);
+    }
+    for (const terminal of w.stuck ?? []) {
+      lines.push(`    ${coded(terminal.code, `${terminal.kind} ${terminal.agent} became stuck ${ago(terminal.since)}`)}`, `      ${terminal.why}`);
     }
     if (w.requests === null) lines.push('    its requests could not be read: it stopped meanwhile');
   }
