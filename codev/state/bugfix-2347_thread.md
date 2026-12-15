@@ -51,3 +51,11 @@ The architect agreed: keep and name it, and the reason must say what the person 
   Flaky Tests in the PR.
 - Windows, first dispatch: the targeted job failed because its filter takes one string and I gave
   it two names, so it matched no file. A clean run follows on the final code.
+- Second whole-suite run passed; porch moved to the PR phase.
+
+## Review (PR #2348)
+
+- Codex: REQUEST_CHANGES. It said a FIFO, socket or device could pass the readable check and hang
+  the copy. Checked: git lists neither FIFOs nor sockets, ignored or not, so they never reach the
+  copy. No code change; a test now runs the real cleanup with a FIFO under `tmp/` and one named
+  `.builder-pipe`. It also asked for the completed Windows run, which follows on the final code.

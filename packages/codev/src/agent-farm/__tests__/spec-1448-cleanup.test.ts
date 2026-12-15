@@ -13,6 +13,7 @@
  * long-lived process is started.
  */
 
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -637,6 +638,17 @@ describe('Spec 1448 — afx cleanup', { timeout: 120_000 }, () => {
       expect(output()).toContain('The re-check before removal kept it: its session was stopped; nothing else was changed.');
       expect(output()).toContain('  - 1 nested repository would be lost: tmp/late/ ');
       expectUntouched(b, row);
+    });
+
+    // Copying a FIFO would wait for a writer for ever. Git lists neither a FIFO nor a socket, so
+    // neither reaches the copy.
+    it.skipIf(isWindows)('a FIFO under the keep list, or named like one of spawn\'s files, is never copied: the worktree is removed', async () => {
+      const { b, row } = running('air-64');
+      execFileSync('mkfifo', [path.join(b.dir, 'tmp/pipe'), path.join(b.dir, '.builder-pipe')]);
+      expect((await checked('air-64')).ignored.details).toMatchObject({ keep: ['tmp/notes.md'], nestedRepositories: [] });
+      expect(await run({ project: row.id })).toBe(0);
+      expect(fs.existsSync(b.dir)).toBe(false);
+      expect(filesUnder(keptDir('air-64'))).toEqual(['tmp/notes.md', ...SCAFFOLD_FILES].sort());
     });
 
     // Root reads a file whatever its mode, and Windows has no such mode.
