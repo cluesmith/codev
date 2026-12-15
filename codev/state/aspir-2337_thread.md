@@ -228,3 +228,6 @@
     usage notice with its first reply stopped both scripts at their next read, with no further key or line.
   - No further real run in this project, by the architect's decision. Both scratch Towers were stopped and
     their folders removed; nothing of the runs was left running.
+- CI `dashboard-e2e` on the phase 6 fix (0f78e82da): green. Browser step: 441 tests, 435 passed, 6
+  skipped, none failed or retried; 147 in Firefox and 147 in WebKit, the image scenarios among them. The
+  run on the gate head is still to come.
