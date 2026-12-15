@@ -7,10 +7,10 @@
  * counts as using the terminal, so none takes or changes its size (Spec 2202).
  *
  * - `line-hello` (page → Tower, `{}`) on every (re)connect; a Tower that takes lines answers
- *   `input-ready` (`{ drafts: true }`; an older Tower's is `{}`) before the `pong` of the page's next
- *   `ping`.
+ *   `input-ready` ({@link InputReadyPayload}) before the `pong` of the page's next `ping`.
  * - `line` ({@link LinePayload}, page → Tower); exactly one `line-result` ({@link LineResultPayload})
- *   answers each, in order.
+ *   answers each, in order. A line may carry images (Spec 2337), offered when `input-ready` says
+ *   `images: true`.
  * - `key` ({@link KeyPayload}, page → Tower); `key-result` ({@link KeyResultPayload}) answers it. For a
  *   Stop a second `key-result` with the same id may follow within 4 s (R7.3).
  * - `draft` ({@link DraftPayload}, page → Tower; Issue #2260), offered when `input-ready` says
@@ -52,7 +52,71 @@ export const PASTE_PLACEHOLDER = /^\[Pasted text #\d+[^\]]*\]$/u;
  */
 export const BOX_PLACEHOLDER = /\[(?:Pasted text|Image) #\d+[^\]]*\]/u;
 
-/** `line` (page → Tower): one line from the box. `id` counts from 1 on each connection. */
+/**
+ * `input-ready` (Tower → page), the answer to `line-hello`. An older Tower's is `{}`, or says less: what
+ * it does not say, it does not take.
+ */
+export interface InputReadyPayload {
+  /** Tower moves drafts between the view's box and Claude Code's (Issue #2260). */
+  drafts?: true;
+  /** Tower takes a line's `attachments` on this terminal: its agent is Claude Code (Spec 2337 R2.3). */
+  images?: true;
+}
+
+/** The most images one line carries (Spec 2337 R3.5, R4.4). */
+export const LINE_IMAGES_MAX = 4;
+
+/**
+ * How long Tower waits, from pasting an image's path, for Claude Code to show the image attached (Spec
+ * 2337 R4.2, R4.4): about twice the 2.2 s it took for an image near the size limit on a busy machine. The
+ * page adds this, per image, to its wait for a line's answer.
+ */
+export const IMAGE_ATTACH_WAIT_MS = 5_000;
+
+/**
+ * Claude Code's placeholder for an attached image (`[Image #3]`), in its box, its queue and its record.
+ * Global, for counting with `match`; white space may stand inside it, as where Claude Code's box wraps
+ * it onto two rows (`[Image` over `#3]`), or none, in a text with its white space taken out.
+ */
+export const IMAGE_PLACEHOLDER = /\[Image[\s ]*#\d+\]/gu;
+
+/** One image placeholder at the start of a text, white space before it aside. */
+const LEADING_IMAGE_PLACEHOLDER = /^[\s ]*\[Image[\s ]*#\d+\]/u;
+
+/**
+ * `text` with exactly `count` image placeholders taken off its start, and the white space around them
+ * (Spec 2337 R5.2, R5.7, R6.3): what a prompt or Claude Code's box holds after the images a line put
+ * there. Null when the text starts with fewer. Only those leading placeholders are taken: a person's
+ * own text that reads `[Image #1]`, after them or past `count`, stays text. With `count` 0, `text` as it is.
+ */
+export function leadingImagePlaceholders(text: string, count: number): string | null {
+  if (count <= 0) return text;
+  let rest = text;
+  for (let taken = 0; taken < count; taken += 1) {
+    const placeholder = LEADING_IMAGE_PLACEHOLDER.exec(rest);
+    if (placeholder === null) return null;
+    rest = rest.slice(placeholder[0].length);
+  }
+  return rest.replace(/^[\s ]+/u, '');
+}
+
+/**
+ * Whether a line is a command (Spec 2337 R2.2, R3.7): its text, as {@link cleanLine} leaves it and
+ * trimmed, starts with `/`. Claude Code reads a command only at the start of its box, where a line's
+ * images would be, so a command carries none. The page and Tower both use it.
+ */
+export function lineIsCommand(text: string): boolean {
+  return cleanLine(text)?.text.trim().startsWith('/') ?? false;
+}
+
+/**
+ * `line` (page → Tower): one line from the box. `id` counts from 1 on each connection.
+ *
+ * `attachments` (Spec 2337 R2): the paths Tower's `paste-image` route answered for the line's images,
+ * in the order attached, at most {@link LINE_IMAGES_MAX}. Tower takes only its own uploads, and none on
+ * a command ({@link lineIsCommand}). With attachments `text` may be empty: a line of images alone.
+ * Sent only to a Tower whose `input-ready` said `images: true`.
+ */
 export interface LinePayload {
   id: number;
   text: string;
@@ -68,9 +132,18 @@ export interface LinePayload {
  * - `not-ready`: nothing written: no input box on screen (a dialog, a start-up screen);
  * - `not-writable`: nothing written: the terminal cannot be written to;
  * - `dropped`: the terminal stopped taking bytes partway through: part of the line may be in the box;
- * - `interrupted`: written, but another writer wrote over it (a Stop that gave up waiting for it);
- * - `rejected`: nothing written: not a line Tower takes (malformed, too long, nothing but white space,
- *   not a Claude Code terminal, or one already pending on this connection).
+ * - `interrupted`: written, but another writer wrote over it (a Stop that gave up waiting for it); for a
+ *   line with images, an operator passed the lock between its writes, and Tower wrote no further: part
+ *   of the line may be in the box, without its Enter (Spec 2337 R4.5);
+ * - `rejected`: nothing written: not a line Tower takes (malformed, too long, nothing but white space
+ *   and no images, attachments that are not Tower's own uploads or on a command, not a Claude Code
+ *   terminal, or one already pending on this connection);
+ * - `image-missing`: nothing written: an image the line names was one of Tower's uploads and is no
+ *   longer there (removed after a day; Spec 2337 R2.2);
+ * - `image-not-attached`: Claude Code did not show an image attached within {@link IMAGE_ATTACH_WAIT_MS}
+ *   of its path's paste: no text and no Enter written, and what was written stays in its box (R4.2);
+ * - `cancelled`: the sending page's Stop cancelled the line while it attached its images: nothing of it
+ *   sent, and Claude Code's box emptied and seen empty (R4.8).
  */
 export type LineStatus =
   | 'written'
@@ -80,7 +153,10 @@ export type LineStatus =
   | 'not-writable'
   | 'dropped'
   | 'interrupted'
-  | 'rejected';
+  | 'rejected'
+  | 'image-missing'
+  | 'image-not-attached'
+  | 'cancelled';
 
 /** `line-result` (Tower → page): the answer to the `line` with the same id. */
 export interface LineResultPayload {
@@ -126,6 +202,11 @@ export interface KeyResultPayload {
   composerBusy?: boolean;
   /** After a Stop: that text is this connection's last line, handed back (R7.3). */
   handedBack?: boolean;
+  /**
+   * A Stop that cancelled this connection's own line while it attached its images, rather than writing
+   * Esc (Spec 2337 R4.8): answered `written` once the line is answered.
+   */
+  cancelled?: true;
 }
 
 /**

@@ -28,10 +28,13 @@ import {
   readAboveBox,
   readBox,
   readableDraft,
+  waitForPlaceholders,
   type BoxClock,
   type BoxReading,
   type SettledBox,
 } from '../composer.js';
+import { IMAGE_ATTACH_WAIT_MS } from '@cluesmith/codev-types';
+import { ClaudeScreen } from '../../../../__tests__/e2e/conversation-screen.js';
 import { ALL_CAPTURES, STEP2_CAPTURES, TIMELINE_SKEW_MS, knownUntil, replayReadings, type Reading } from './replay.js';
 
 /** How long before the Stop hook's `idle` Claude Code may already have taken its working signs down. */
@@ -348,6 +351,81 @@ describe('lookForSettledBox (C1)', () => {
     expect(outcome).toEqual({ settled: true, value: 'empty' });
     expect(again).toMatchObject({ settled: true, box: 'empty' });
     expect(readBox(session, Date.now())).toEqual({ settled: false, why: 'unparsed' });
+  });
+});
+
+describe('waitForPlaceholders (Spec 2337 R4.1, R4.2)', () => {
+  const PATH = '/state/paste-images/paste-00000001-0000-4000-8000-000000000000.png';
+  const START = 10_000;
+  const screens: SessionScreen[] = [];
+  afterEach(() => {
+    for (const screen of screens.splice(0)) screen.dispose();
+  });
+
+  /**
+   * Claude Code's box holding `box`, drawn by the stand-in's drawer, its path pasted at {@link START};
+   * and a clock that moves only when slept on, drawing `change.box` once it reaches `change.at`.
+   */
+  async function pasted(box: string, change: { at: number; box: string } | null) {
+    const screen = new SessionScreen(110, 30);
+    screens.push(screen);
+    const drawer = new ClaudeScreen(async data => screen.feed(data), async () => ({ cols: 110, rows: 30 }));
+    drawer.box = box;
+    await drawer.status(null);
+    await screen.read();
+    const readings = vi.spyOn(screen, 'peek');
+    let now = START;
+    let sleeps = 0;
+    const clock: BoxClock & { at(): number; sleeps(): number } = {
+      now: () => now,
+      at: () => now,
+      sleeps: () => sleeps,
+      sleep: async ms => {
+        sleeps += 1;
+        now += ms;
+        if (change !== null && now >= change.at && drawer.box !== change.box) {
+          drawer.box = change.box;
+          await drawer.status(null);
+        }
+        await screen.read();
+      },
+    };
+    return { session: { gateScreen: screen, lastInputAt: START }, clock, readings };
+  }
+
+  it('shown at the first settled reading that holds the placeholder, after settled readings that did not', async () => {
+    const { session, clock, readings } = await pasted(PATH, { at: START + 700, box: '[Image #1] ' });
+    expect(await waitForPlaceholders(session, 1, START + IMAGE_ATTACH_WAIT_MS, clock)).toBe('shown');
+    expect(clock.at()).toBe(START + 700);
+    // Read every 50 ms from the paste: unsettled for the input settle, then the path as text, then the placeholder.
+    expect(readings).toHaveBeenCalledTimes(700 / BOX_LOOK_INTERVAL_MS + 1);
+  });
+
+  it('counts the line\'s placeholders: two wanted, one shown, then two', async () => {
+    const box = `[Image #1] ${PATH}`;
+    const { session, clock } = await pasted(box, { at: START + 400, box: '[Image #1] [Image #2] ' });
+    expect(await waitForPlaceholders(session, 2, START + IMAGE_ATTACH_WAIT_MS, clock)).toBe('shown');
+    expect(clock.at()).toBe(START + 400);
+  });
+
+  it('not-shown at exactly its deadline, never earlier, while the path stays drawn as text', async () => {
+    const { session, clock } = await pasted(PATH, null);
+    expect(await waitForPlaceholders(session, 1, START + IMAGE_ATTACH_WAIT_MS, clock)).toBe('not-shown');
+    expect(clock.at()).toBe(START + IMAGE_ATTACH_WAIT_MS);
+  });
+
+  it('stopped when told, before its next reading, writing nothing', async () => {
+    const { session, clock, readings } = await pasted(PATH, null);
+    expect(await waitForPlaceholders(session, 1, START + IMAGE_ATTACH_WAIT_MS, clock, () => clock.sleeps() === 3)).toBe('stopped');
+    expect(clock.at()).toBe(START + 3 * BOX_LOOK_INTERVAL_MS);
+    expect(readings).toHaveBeenCalledTimes(3);
+  });
+
+  it('a screen that never settles: not-shown at the deadline', async () => {
+    let now = START;
+    const clock: BoxClock = { now: () => now, sleep: async ms => void (now += ms) };
+    expect(await waitForPlaceholders({ gateScreen: null, lastInputAt: 0 }, 1, START + 500, clock)).toBe('not-shown');
+    expect(now).toBe(START + 500);
   });
 });
 

@@ -15,7 +15,8 @@
  *   never while its box holds text: Claude Code then draws no sign of working (measured), so the screen
  *   cannot say whether Esc would stop a turn or act on that text.
  * - `enter`: Enter, only when the box holds this connection's last line: its text, white space aside,
- *   or Claude Code's placeholder for a paste when the line was written as one (C4). A box whose text
+ *   or Claude Code's placeholder for a paste when the line was written as one (C4), after exactly as
+ *   many image placeholders as the line had images (Spec 2337 R5.7; `holdsLine`). A box whose text
  *   cannot be matched to the line (scrolled out of the box) is not that line.
  * - `clear-composer`: only when the box holds text: Ctrl+U, then Backspace and Ctrl+U for each further
  *   row the box draws (Ctrl+U takes back one row of the box; measured on the handed-back prompt). An

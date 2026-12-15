@@ -58,3 +58,22 @@
   route test (VS Code's request via the SDK, the page's request, the start sweep), the 2161 route e2e
   tests, and the terminal paste-limit browser suite on a scratch Tower (12/12). A repo guard (#2277)
   flagged a directory chmod in my test by its text; renamed the variable, no behaviour change.
+
+- Phase 2 (Tower writes a line with images): a `line` now carries `attachments`, Tower's own uploads
+  only (checked by `ownPasteImage`; a gone one is `image-missing`; anything else, more than 4, or on a
+  command is `rejected`; nothing written for either). Inside the line's one hold, on a settled empty box:
+  each path as one bracketed paste, then `waitForPlaceholders` until a settled reading shows its
+  `[Image #N]` (counted with white space removed, since the box wraps one over two rows), then the text,
+  then Enter. No placeholder within 5 s of the paste: `image-not-attached`, no text, no Enter. An
+  operator passing the lock stops it between writes (`interrupted`). `input-ready` says `images: true`
+  on a Claude Code terminal. Press Enter and the hand-back take off exactly the line's leading
+  placeholders before comparing. A line without images is byte-for-byte as before.
+- Names: the plan's `lineCommandText` is `lineIsCommand` (beside `lineIsPasted`). `KeyResultPayload.cancelled`
+  is typed now and answered from phase 5.
+- Tests drive a Claude Code box drawn by the stand-in's own drawer (`ClaudeScreen`), which turns a pasted
+  path into a placeholder after a set time. Mutation check: counting placeholders without removing white
+  space fails both 40-column split-placeholder tests.
+- Carried to phase 3: the page's `LINE_ANSWER_WAIT_MS` (10 s) lives in `apps/web`; the Tower bound test
+  names it as a literal. Move it into `codev-types` when the page adds 5 s per image, and point that test at it.
+- Seen, not mine: `draft.test.ts` has a type error (`FakeSession` lacks `inputSeq` for
+  `PacedWriteSession`); vitest does not type-check tests, so nothing runs it. Left alone.
