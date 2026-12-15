@@ -1,7 +1,7 @@
 id: bugfix-2357
 title: dashboard-reloading-a-fullscre
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-15T12:56:56.966Z'
-updated_at: '2026-12-15T19:01:56.184Z'
+updated_at: '2026-12-15T19:02:02.217Z'
 pr_ready_for_human: false
 pr_history:
   - phase: pr
