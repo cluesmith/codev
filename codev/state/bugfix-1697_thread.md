@@ -139,3 +139,27 @@ derived session" and tower-routes Spec 2338 "History, through the tunnel". Both 
 passed in another branch's Windows suites run an hour earlier, neither reaches the shellper launch
 (a mocked createSession's args; the Decisions files and log). Filtered reruns of each file dispatched
 on the same head (49655581939, 49655587336).
+
+## 2026-12-15 — gate head be656f81e
+
+- Windows suites, 49655945128 on be656f81e: install and CLI passed; unit 17,525 passed, 1 failed.
+  The failure is the Spec 2338 tower-routes test. It fails every time on Windows with main's code;
+  a filtered rerun failed too (49655587336). The architect agreed it is fixed in PR 2372 and not
+  to fix it twice. My files all passed (real spawn 4, launch 20, spawn-config 9, job 6).
+- tower-instances #2275 "derived session": failed once on c58782c02, then passed alone
+  (49655581939) and in the gate-head suites run. The architect asked for the cause, not
+  "flaky". The process table could not be read in time: two census reads before the launch
+  (reconcile, then resolveArchitectChain fresh), each the Windows CIM census with its 10 s
+  limit. A rejected read gives holder 'unknown', so a copy launch and the "cannot tell" notice.
+  It took 20.3 s there and 328 ms alone. 'unknown' has two other sources:
+  - readAgentRoots throwing, which is mocked here;
+  - an unplaceable holder of an id only that test names, which no process holds.
+  My change cannot reach either. It is in the PR body in those words. The architect: stub the
+  process table in that test only if I push again for another reason.
+- PR CI on be656f81e: all green.
+- spec-2296-role-size: still not on main (PR 2372 open), so nothing to remove here.
+- codex re-run on the final head after its only issue (the Windows suites run) was met.
+- CMAP on the final code: codex APPROVE (no issues; the Windows run was its only point), claude
+  APPROVE (iter 1; its two robustness items were fixed in c58782c02). Codex's working-tree warning
+  named this file only: my own append during its run, 20 lines added, none removed.
+- Gate: `pr`, requested with porch done. Waiting for the human's word through the architect.
