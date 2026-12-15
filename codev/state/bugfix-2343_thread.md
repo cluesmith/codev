@@ -130,11 +130,11 @@ a known workspace. `afx workspace remove` refuses exactly these for deletion.
 - The architect read the head, said it is what they asked, and put it to the owner (main-315).
 - `pr` gate requested, not approved. This thread commit is the only change after 11c218ee4.
 
-## Next step
+## Approved and merging (2026-12-15)
 
-Stopped at the `pr` gate. Start nothing: no test run, no dispatch, no build. After the restart, read
-this file and wait. Before any whole suite, wait for one line from the architect. When the
-architect relays the owner's approval: `porch approve bugfix-2343 pr
---a-human-explicitly-approved-this`, then `porch next` for the merge task; `codev check pr 2359`
-CLEAR on the head it names; merge exactly as that task says (`--merge`, no branch delete); then
-`afx send architect "Project bugfix-2343 complete. PR merged. Ready for cleanup."`
+- The owner approved PR #2359 on head ce06e2a22 (relayed by the architect, main-315). The builder ran
+  `porch approve bugfix-2343 pr --a-human-explicitly-approved-this`. No code changed after that head:
+  only porch's records and this entry.
+- Next: porch's final record, pushed once; `codev check pr 2359` CLEAR on the new head (first runs,
+  nothing pending); `gh pr merge 2359 --merge --admin --match-head-commit <that head>` (no branch
+  delete, main not merged in); one line to the architect with the merge commit.
