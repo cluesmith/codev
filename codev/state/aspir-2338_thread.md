@@ -56,6 +56,9 @@ because the machine may restart at any time.
 - A slip of mine: the first full build was started at a one-minute load of 40, above the standing limit of 30.
   Every run since was started under 30.
 
-Next step: commit Phase 1 and run `porch done 2338` (its build and unit-test checks), then Phase 2
-(`history_route`): `readFileText` and `handleDecisionsHistory` in `routes.ts`, the dispatch in
-`tower-routes.ts`, `spec-2338-history-route.test.ts`, and the stopped and tunnel cases in `tower-routes.test.ts`.
+- `porch done 2338` passed its checks: build (96 s) and the full unit suite (897 s). Porch advanced to Phase 2
+  (`history_route`) and asked for a context refresh at that boundary.
+
+Next step: after the refresh, `porch next 2338`, then Phase 2 (`history_route`): `readFileText` and
+`handleDecisionsHistory` in `routes.ts`, the dispatch in `tower-routes.ts`, `spec-2338-history-route.test.ts`,
+and the stopped and tunnel cases in `tower-routes.test.ts`. Commit, push, `porch done 2338`.
