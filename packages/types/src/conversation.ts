@@ -413,7 +413,9 @@ export interface ConversationAgent {
 /**
  * The stream's first event. `supported: false` ends the stream. `verified` is whether the release
  * contract check has passed for the session's Claude Code version (R11.5), and `version` is that
- * version, when the record has one.
+ * version, when the record has one. `explainCommands` is sent, as true, when the owner has set up
+ * explaining shell commands (Spec 2289, `conversation-explain.ts`): the page offers the control on it
+ * alone, so an older Tower, which never sends it, has none.
  */
 export interface ConversationHelloEvent {
   type: 'hello';
@@ -423,6 +425,7 @@ export interface ConversationHelloEvent {
   agent?: ConversationAgent;
   verified: boolean;
   version?: string;
+  explainCommands?: true;
 }
 
 /**

@@ -107,7 +107,7 @@ export const MACHINE_MANAGER_SUITE = ['**/spec-2041-*.test.ts', '**/spec-2045-*.
  * records into their Towers' HOME and draw into their terminals, so they run only through
  * `playwright.conversation.config.ts`, which starts two fresh Towers with directories of their own.
  */
-export const CONVERSATION_SUITE = ['**/spec-2136-conversation.test.ts', '**/spec-2141-input.test.ts'];
+export const CONVERSATION_SUITE = ['**/spec-2136-conversation.test.ts', '**/spec-2141-input.test.ts', '**/spec-2289-explain.test.ts'];
 
 /**
  * The Machine Manager's conversation view (Spec 2245) starts and stops a Machine Manager that is Claude

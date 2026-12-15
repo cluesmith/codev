@@ -1357,7 +1357,7 @@ Sends text to a builder's terminal. Useful for:
 - **delivered** — the message was written to the recipient's prompt after a clean render-gate pass (an empty, render-verified prompt).
 - **held** — the prompt was not clear, so the message is persisted in Tower's durable inbox and **delivers automatically** the moment the recipient's prompt is clean (after a submit, on output quiescence, or a poll backstop). The response carries a **why-held reason** and a message id:
   - `busy` — the prompt is occupied. `afx inbox` qualifies it with the gate's own detail:
-    `busy:user-text` (a draft, menu, dialog, or wrapper screen), `busy:recent-input` (the
+    `busy:user-text` (a draft, or a menu open on the prompt), `busy:recent-input` (the
     terminal received input within the last fraction of a second — a keystroke, a click, or an
     ungated `--interrupt`/`--escape` write — so the composer may be changing under the gate; it
     clears by itself a moment after the input stops), `busy:composer-redraw` (the composer is
@@ -2521,6 +2521,70 @@ The file is `codev/state/pending-decisions.md` unless `dashboard.decisionsFile` 
 The tab appears once the file exists (within about 5 seconds of a change to the setting), and then stays for the page session: if the file is deleted while the tab is open, the tab says so and keeps any unsent draft. A reload of a workspace without the file shows no tab. A submit is refused, with a message on the card and the draft kept, when the item has changed or been ruled since the tab showed it. Tower applies one write to a file at a time and replaces the file atomically (a temporary file renamed over it).
 
 After each ruling is written, Tower tells the workspace's hub architect, the one named `main`, in one message delivered like an `afx send architect`: `RULED <id>: <word>`, or `QUESTION <id>:` for a comment-only submit, with the comment on the lines after it, under a `[USER via Attention tab]` header. Like any message it waits for a clear prompt, and it waits for `main` to come back if `main` is not running. A workspace with no architect named `main` gets no notice: Tower logs a warning naming the workspace and does not pick another architect. A failed send is logged and leaves the ruling as written: the file is still the source of truth for every word, and a ruling typed into the file by hand reaches the hub only when it scans the file.
+
+### Explaining a shell command
+
+The conversation view can explain a shell command in plain words: what it does, and what is risky about it. An **Explain** button stands under the command in an opened `Bash`, `PowerShell` or `Monitor` call. Pressing it makes Tower ask a small model you choose, and the answer appears under the command. Nothing is asked without a press. It is off, with no button drawn, until you set it up.
+
+The conversation view is the other way to see an agent's tab: the **Conversation view** icon at the tab's top right corner switches between it and the terminal. The first click also turns the view on for this Tower.
+
+1. Put the model provider's API key, alone on one line, in a file outside every repository that only you can read:
+
+   ```bash
+   mkdir -p ~/.codev/keys
+   ${EDITOR:-nano} ~/.codev/keys/explain-commands
+   chmod 600 ~/.codev/keys/explain-commands
+   ```
+
+2. Add one block to `~/.codev/config.json` on the machine Tower runs on, beside whatever the file already holds:
+
+   ```json
+   {
+     "tower": {
+       "explainCommands": {
+         "endpoint": "https://serving.thinkingmachines.dev/prod/oai/api/v1/chat/completions",
+         "model": "thinkingmachines/Inkling-2-Mini:peft:262144:serving",
+         "apiKeyFile": "~/.codev/keys/explain-commands",
+         "reasoningEffort": "none"
+       }
+     }
+   }
+   ```
+
+3. Reload the page, show an agent's conversation and open a command in it. Commands are behind the "N steps hidden" lines: click one, or tick **Tool calls** under **View options** to always see them. Tower needs no restart.
+
+| Key | Rule |
+|---|---|
+| `endpoint` | The full URL of an OpenAI-compatible chat-completions API, used as written. `https:`, or `http:` to this machine only (`localhost`, `127.0.0.1`, `[::1]`), so a model on your own machine works too. No user name or password in it. |
+| `model` | The model's id, as that provider writes it. |
+| `apiKeyFile` | The key file's path: absolute, or starting with `~/`. It is read at each call, so a new key needs no restart. An endpoint that needs no key still needs the file, with any one word in it. The key goes in this file and nowhere else: never in `config.json`. |
+| `apiKeyName` | Optional, for a key that already stands in a file of `NAME=value` lines, such as a `.env` file: the name of its line, for example `"MY_PROVIDER_API_KEY"`. Only that line's value is used. `export`, quotes and a comment after the value are fine; nothing in the value is expanded. Leave it out when the file is the key alone. |
+| `reasoningEffort` | Optional. Sent as `reasoning_effort`; leave it out for an endpoint that refuses the field. |
+
+Any model behind an OpenAI-compatible chat-completions API can be asked: to change it, change `endpoint`, `model` and the key in the file, and leave `reasoningEffort` out unless that model takes it. The example is Inkling 2 Mini, a small model that suits this, from either of two providers. For it, set `reasoningEffort` to `"none"`: it thinks at `"high"` otherwise, which is slower and can use up the room its answer has.
+
+| Provider | `endpoint` | `model` |
+|---|---|---|
+| Thinking Machines (Tinker) | `https://serving.thinkingmachines.dev/prod/oai/api/v1/chat/completions` | `thinkingmachines/Inkling-2-Mini:peft:262144:serving` |
+| OpenRouter | `https://openrouter.ai/api/v1/chat/completions` | `thinkingmachines/inkling-2-mini` |
+
+Thinking Machines refuses every call with HTTP 403 until its Serving Addendum is accepted in the Tinker console; its quickstart also asks for billing to be set up there.
+
+**Only your own file is read.** A project's `.codev/config.json` cannot turn this on or change it, because a repository you clone could otherwise name its own endpoint and any private file on your machine as the key.
+
+**What leaves the machine.** The command's text, whole, with a fixed instruction, to the endpoint you named, under your key. Not the command's output, its description, the agent, the workspace or anything else of the conversation; but a path, a host name or a person's name written in the command goes with it. What the provider keeps is the provider's policy: read it first. Tower keeps an answer in memory only, so the same command is asked once until Tower restarts, and writes neither commands nor explanations to its log or disk.
+
+**What is never sent.** A command over 16 KB, and a command that looks like it holds a password or key. Tower then says so and sends nothing; there is no "send anyway". It looks for these shapes:
+
+- OpenAI, Anthropic, GitHub, GitLab, AWS, Google and Slack keys and tokens, private keys, JSON Web Tokens and `Bearer` headers;
+- a name ending in `password`, `passwd`, `pwd`, `passphrase`, `secret`, `token`, `api key`, `access key` or `private key` that is given a value of 8 characters or more: `OPENAI_API_KEY=…`, `"api_key": "…"`, `--token …`, and, when the value has a digit in it, a header such as `X-Api-Key: …`;
+- a password in a URL: `https://me:…@host`.
+
+A value that is a reference or a path is not a secret (`$API_KEY`, `--token "$T"`, `--password-file /x`), and such a command is sent. This is a guard against common shapes, not a guarantee: a password with no such name beside it (`mysql -phunter2`) is sent.
+
+**An explanation can be wrong.** It is a model's reading of the command, drawn as plain text. A command can hold text written to mislead the model.
+
+**When it does not work.** No button in an opened `Bash` call of the conversation: check that the block is in `~/.codev/config.json` on Tower's machine, that the file is valid JSON, and that the name is spelled `explainCommands`; then reload the page. A button that answers "Explanations are not set up correctly" names the setting to check. Removing the block turns it off.
 
 ### Porch check overrides
 
