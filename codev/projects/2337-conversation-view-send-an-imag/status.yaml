@@ -1,7 +1,7 @@
 id: '2337'
 title: conversation-view-send-an-imag
 protocol: aspir
-phase: implement
+phase: review
 plan_phases:
   - id: upload_route
     title: 'The upload route: image types, Tower''s own folder, the daily sweep'
@@ -23,19 +23,19 @@ plan_phases:
     status: complete
   - id: contract_and_session
     title: Contract-check image item and the real-session harness
-    status: in_progress
-current_plan_phase: contract_and_session
+    status: complete
+current_plan_phase: null
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-15T01:41:33.324Z'
-updated_at: '2026-12-15T08:15:07.981Z'
+updated_at: '2026-12-15T08:15:20.289Z'
 context_refreshes:
   - boundary: plan-phase:tower_line_images
     offered_at: '2026-12-15T02:47:26.499Z'
@@ -55,3 +55,5 @@ context_refreshes:
   - boundary: plan-phase:contract_and_session
     offered_at: '2026-12-15T06:32:36.473Z'
     acknowledged_at: '2026-12-15T07:15:41.347Z'
+  - boundary: enter:review
+    offered_at: '2026-12-15T08:15:20.016Z'
