@@ -411,8 +411,9 @@ async function connectTunnel(config: CloudConfig): Promise<TunnelClient> {
 
   // Disconnect existing client if any. Issue #2193: its close frame is written now, before the new
   // client is built; the close's answer is not awaited here. Awaiting it (up to CLOSE_WAIT_MS) would
-  // let the config watcher, which fires 500 ms after a registration's own connect and skips only a
-  // client already connected, start a second connectTunnel meanwhile, and leave two live clients.
+  // let the config watcher, which fires 500 ms after a registration's own connect and keeps only a
+  // client already made from that registration, start a second connectTunnel meanwhile, and leave
+  // two live clients.
   if (tunnelClient) {
     retireClient(tunnelClient);
   }
@@ -526,6 +527,25 @@ function sameCredentials(a: CloudConfig, b: CloudConfig): boolean {
 }
 
 /**
+ * Issue #2313: whether a report of `config` leaves the tunnel's client as it is. A client is made
+ * from the key, the Tower id and the server URL (`sameCredentials`); the names are only logged and
+ * written back. The system reports a write when it likes, seconds late on a busy machine, so a
+ * report of a config with those credentials may come after the connection dropped. A new client
+ * would forget what this one knows: that its key once worked (issue #1871), a displaced Tower's
+ * place on the slow curve (issue #2180), the back-off. Kept in every state it still tries from,
+ * `auth_failed` included (a person makes it try at once with Try now, issue #2193); a client that
+ * will never sign in again (`deregistered`) is not.
+ */
+function keepsClientFor(config: CloudConfig): boolean {
+  return (
+    tunnelClient !== null &&
+    tunnelClient.getState() !== 'deregistered' &&
+    tunnelRegistration !== null &&
+    sameCredentials(tunnelRegistration, config)
+  );
+}
+
+/**
  * Start watching cloud-config.json for changes.
  * On change: reconnect with new credentials.
  * On delete: disconnect tunnel.
@@ -555,19 +575,12 @@ function startConfigWatcher(): void {
               tunnelClient = null;
             }
           } else if (config) {
-            // Skip if already connected with this registration (avoids redundant
-            // reconnect when the OAuth callback writes config and connects directly —
-            // the file watcher fires 500ms later and would kill the working
-            // connection). An identity-only change (#1871) is skipped too, but new
-            // credentials must replace the client, or it keeps the old key until the
-            // cloud rejects it.
-            if (
-              tunnelClient &&
-              tunnelClient.getState() === 'connected' &&
-              tunnelRegistration !== null &&
-              sameCredentials(tunnelRegistration, config)
-            ) {
-              _deps?.log('INFO', 'Cloud config changed but tunnel already connected, skipping reconnect');
+            // The client made from these credentials stays, connected or not (issue #2313): the
+            // report may be of the write it was made from (the OAuth callback writes the config and
+            // connects at once), or of an identity-only change (#1871). New credentials must
+            // replace the client, or it keeps the old key until the cloud rejects it.
+            if (keepsClientFor(config)) {
+              _deps?.log('INFO', `Cloud config changed, but not the key, Tower id or server URL the tunnel's client was made from; keeping it (${tunnelClient!.getState()})`);
               return;
             }
             _deps?.log('INFO', `Cloud config changed, reconnecting tunnel (key: ${maskApiKey(config.api_key)})`);
