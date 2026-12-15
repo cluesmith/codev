@@ -42,3 +42,12 @@ The architect agreed: keep and name it, and the reason must say what the person 
 - A clone whose own name is a build-output name (`tmp/build/`) is named; one inside dependency
   output (`node_modules/x/`) stays regenerable.
 - Seen before the fix: the check said `removable-after-keeping`, and cleanup exited 2 at the copy.
+
+## Suite run
+
+- First whole-suite run through porch: 17789 passed, 1 failed. `packages/codev/src/__tests__/team-cli.test.ts`,
+  "auto-detects author when not provided", timed out at 5 s. It asks the forge who the user is over
+  the network, and this change does not touch it. It passes alone. Left running; it goes under
+  Flaky Tests in the PR.
+- Windows, first dispatch: the targeted job failed because its filter takes one string and I gave
+  it two names, so it matched no file. A clean run follows on the final code.
