@@ -166,3 +166,28 @@ unaffected. CI builds fresh: its Tower Integration job ran this e2e on 2f1289b40
 - the build holds the review fixes;
 - the e2e passes 5 of 5 against it;
 - the unit batch passes too: 21 files, 1127 tests.
+
+## Verify: the PR's head running
+
+**What I ran.** The merged head (c50634dbd's tree), built fresh with `pnpm build`. A throwaway Tower started from
+that build, with its own port, its own agent-farm folder and its own home, never the machine's Tower. Its Machine
+Manager was the stand-in program named `claude`, drawing the recorded dialog. Tower's page was open at phone width
+(390x844) in a headless browser, so the terminal was 53 columns. Once the dialog was up, the setting went into
+that Tower's own home config with the made-up account `robin@example.com`; the machine's real config was not
+touched. The driver was `tmp/2320-drafts/verify.mts`.
+
+**What I saw.**
+- Within about a second of the setting going in, the terminal went to 168 columns. The phone window drew the wide
+  dialog wrapped, with the mark moving down to "Continue, and don't ask again".
+- The terminal came back to 53 columns as soon as the dialog had gone.
+- The stand-in program received exactly Down, Down, Down, Enter, and nothing else.
+- Tower's page showed the notice "Claude Code's account dialog: the Machine Manager: answered, and the dialog
+  closed." and the input box.
+- The record file, mode 600, held:
+  - the narrow screen, then the 168-column screen before the first key;
+  - each key with the mark's place;
+  - the width coming back;
+  - the outcome "closed" 0.3 s after the Enter, with that screen;
+  - where the terminal's own log stood, by its file name.
+- Tower's log said the same in one line that names no account.
+- Nothing was left running and no scratch folder was left over.
