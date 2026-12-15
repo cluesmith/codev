@@ -1,7 +1,7 @@
 id: '2296'
 title: machine-manager-told-of-every-
 protocol: spir
-phase: verify
+phase: verified
 plan_phases:
   - id: changes_noticed
     title: Tower notices every change on the Attention page
@@ -52,7 +52,7 @@ build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T13:58:49.739Z'
-updated_at: '2026-12-15T23:42:58.872Z'
+updated_at: '2026-12-15T23:52:34.761Z'
 context_refreshes:
   - boundary: enter:plan
     offered_at: '2026-12-14T14:27:39.850Z'
@@ -90,3 +90,5 @@ pr_history:
     branch: builder/spir-2296
     created_at: '2026-12-15T19:32:54.580Z'
 pr_ready_for_human: false
+context:
+  verify_skip_reason: not requested
