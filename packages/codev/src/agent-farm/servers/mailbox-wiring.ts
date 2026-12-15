@@ -646,9 +646,10 @@ function noSessionFacts(workspacePath: string, toAgent: string): NoSessionFacts 
 
 /**
  * The live terminals of this machine, each with the workspace and agent it belongs to when it is a
- * workspace's builder or architect (in the registry's key spelling), for {@link othersAtScreen}.
+ * workspace's builder or architect (in the registry's key spelling), for {@link othersAtScreen} and for
+ * the account dialog's check (Spec 2320).
  */
-function screenPeers(): ScreenPeer[] {
+export function screenPeers(): ScreenPeer[] {
   const owners = new Map<string, { workspacePath: string; agent: string }>();
   for (const [workspacePath, entry] of getWorkspaceTerminals()) {
     for (const [agent, terminalId] of [...entry.builders, ...entry.architects]) owners.set(terminalId, { workspacePath, agent });

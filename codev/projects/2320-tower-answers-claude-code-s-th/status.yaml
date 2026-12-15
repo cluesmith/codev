@@ -1,0 +1,59 @@
+id: '2320'
+title: tower-answers-claude-code-s-th
+protocol: aspir
+phase: verified
+plan_phases:
+  - id: setting_and_reading
+    title: The setting and a strict reading of the dialog
+    status: complete
+  - id: temporary_width
+    title: A terminal made wide for a moment and put back
+    status: complete
+  - id: answer_and_record
+    title: 'One answer: checks, keys, outcome, record'
+    status: complete
+  - id: check_and_say
+    title: The 10-second check, its rules, and what is said
+    status: complete
+  - id: trial_and_docs
+    title: The whole path on a trial Tower, and the documentation
+    status: complete
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-14T23:26:07.470Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-15T03:16:21.729Z'
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+opt_in_reviews: true
+started_at: '2026-12-14T20:21:15.677Z'
+updated_at: '2026-12-15T03:52:57.661Z'
+context_refreshes:
+  - boundary: plan-phase:temporary_width
+    offered_at: '2026-12-14T21:49:27.097Z'
+    acknowledged_at: '2026-12-14T22:10:45.374Z'
+  - boundary: plan-phase:answer_and_record
+    offered_at: '2026-12-14T22:10:47.824Z'
+    acknowledged_at: '2026-12-14T22:11:40.316Z'
+  - boundary: plan-phase:check_and_say
+    offered_at: '2026-12-14T22:29:06.893Z'
+    acknowledged_at: '2026-12-14T22:29:58.571Z'
+  - boundary: plan-phase:trial_and_docs
+    offered_at: '2026-12-14T22:42:28.668Z'
+    acknowledged_at: '2026-12-14T22:43:29.576Z'
+  - boundary: enter:review
+    offered_at: '2026-12-14T23:07:35.753Z'
+    acknowledged_at: '2026-12-14T23:09:18.533Z'
+pr_ready_for_human: false
+pr_history:
+  - phase: review
+    pr_number: 2329
+    branch: builder/aspir-2320
+    created_at: '2026-12-14T23:26:14.671Z'
+context:
+  verify_skip_reason: not requested
