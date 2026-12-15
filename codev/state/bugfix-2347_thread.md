@@ -63,3 +63,9 @@ The architect agreed: keep and name it, and the reason must say what the person 
   could not be read" (an unreadable folder need not be under the keep list), and a stale comment in
   `keep-files.ts` no longer gives a nested repository as something cleanup expands. Left as is: only
   the first unreadable folder is named per run, as every other failed read in this check.
+
+## At the gate
+
+Windows full suites, the dashboard browser suite and the PR's own checks passed. What a person will
+notice: a worktree with a clone under `tmp/` is now kept, with the folder named and what to do about
+it, until someone moves or deletes that clone. `--force` does not override it.
