@@ -6,7 +6,7 @@ Tower now keeps every Attention item it reads, for good: each text the item had,
 route, when it left the open list and the line it was closed with. `afx attention history` lists what is over in
 every workspace, `afx attention show` prints a closed item as the owner saw it, and `history --json` writes the
 whole log out. `afx workspace remove` keeps a workspace's log, and `afx workspace export` and `import` carry it.
-Six plan phases, one migration (v33), no change to any page.
+Six plan phases, one migration (v34, after Track's v33), no change to any page.
 
 The History group the issue designed was dropped on the owner's word ("It does not have to be visible in the
 ui."), with every other page change.
@@ -111,16 +111,32 @@ needed none: a request being answered is an open entry. One thing does follow fr
 workspace's copy, a request whose message never arrived, or was dismissed, now reads "main is responding", since
 messages do not travel. The spec accepts that such a question is asked again; the command reference now says so.
 
-Three commits on this branch belong to others. All were cherry-picked on the architect's word and change tests or test
-settings alone. The first two have left this diff, since `main` now carries the same change; the third leaves it when
-#2294's work merges:
+#2299 (Track, PR #2324) merged first, and took migration v33 for its table; the log's became v34, after it. The spec
+had them meeting at the migration number and at `workspace remove`'s report; they also met at `afx attention show
+--workspace`, which both added. Both sides are kept everywhere:
 
-- `8b01874f6`, from PR #2297 (bugfix 2277), now on `main`: `CODEV_TEST_LOADED_MACHINE=1` gives one run on a busy
-  machine the longer limits Windows has.
-- `35725d267`, from the work on #2294, now on `main`: the cloud identity tests no longer wait for the file watcher
-  (#2313).
+| File | Track had | This had | Kept |
+|---|---|---|---|
+| `migrations.ts`, `schema.ts` | v33, `attention_request_tracked` | v33, the log's four tables | Track's v33, then the log's v34; the version is 34 |
+| `canonicalize-workspace-paths.ts` | its table in the list | `attention_item` in the list | Both |
+| `workspace-removal.ts` | deletes thread, Done and Track rows | keeps thread and Done rows under `removed:<uuid>` | The log's keeping; Track's rows deleted (`trackRecords`), as its spec says |
+| `cli.ts` | `track`, `tracked`; `show --workspace <workspace>` | `history`; `show --workspace <name>` | All three commands; one `--workspace` option |
+| `commands/attention.ts` | `runningTower`, `thisWorkspace`, `entryLines`; `--workspace` finds a running workspace, refuses a stopped one | `requireTower`, `answered`, `accepted`, `renderQa`; `--workspace` reads the log | One set of helpers, `renderQa` the one renderer. `--workspace`: a running workspace takes Track's path (its live thread, and the log for a closed item, as without the option); one stopped, removed or unlisted, the log |
+| sdk `tower-client.ts` | its types | the history types | Both |
+
+On the architect's word: the log does not record a Track press, as the spec says, and an export does not carry Track
+marks, so on a copy a tracked request is back in the open list, never hidden (#2334). The command reference says so.
+Track's test that `show --workspace` refuses a stopped workspace became the test that it reads the log; one test each
+covers the three cases, and Track's own test still runs the command a `TRACK` line ends with, as printed.
+
+Three commits on this branch belong to others. All were cherry-picked on the architect's word and change tests or test
+settings alone, and all three have left this diff, since `main` now carries the same change:
+
+- `8b01874f6`, from PR #2297 (bugfix 2277): `CODEV_TEST_LOADED_MACHINE=1` gives one run on a busy machine the longer
+  limits Windows has.
+- `35725d267`, from the work on #2294: the cloud identity tests no longer wait for the file watcher (#2313).
 - `05abc1c0b`, also from the work on #2294 (`e74a06f90` there): the clean stop test of the tunnel times the old
-  connection's wait from when it was let go. No limit is longer.
+  connection's wait from when it was let go. No limit is longer. Track's PR brought the same correction.
 
 ## Consultation Feedback
 

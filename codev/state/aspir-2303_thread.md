@@ -149,3 +149,20 @@ they change is a fixture in `attention.e2e.test.ts`, a typed draft now ending wi
 Main also now carries the cloud identity test change, so `35725d267` has left this diff; `05abc1c0b` is the one
 commit here that is not this feature's. On the merged tree the type check, the #2297 guard and this feature's unit
 files pass; the whole suite runs again on the new head.
+
+## Track merged (15 December)
+
+Track (#2299, PR #2324) merged first and took migration v33; the log's is now v34. 28 files conflicted, all
+resolved keeping both sides; the review has a table of what each code file had on each side and what was kept.
+The one real meeting point was `afx attention show --workspace`, which both added: a running workspace takes
+Track's path (live thread, plus the log for a closed item), a stopped or removed one the log. The architect
+answered the two questions this raised: the log does not record a Track press, and export does not carry Track
+marks (follow-up #2334; the command reference says so). Two migration tests had counts the merge did not show
+(33 markers, the last 7 log lines); fixed. The skill hashes were regenerated after the merge commit, since the
+generator reads `git log` from HEAD and before it missed main's skill versions. `05abc1c0b` has left the diff,
+since Track brought the same clean stop correction: no commit here is another's now.
+
+The owner now wants a History group on the Attention page after all (issue 2338, after this merges). It was never
+built here: it was dropped before the first spec draft, so no commit holds it. That issue can start from
+`GET /api/machine/attention-history`, which the tunnel refuses today: a page opened through Codev Cloud cannot read it.
+
