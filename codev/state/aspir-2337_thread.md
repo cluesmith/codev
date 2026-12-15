@@ -326,3 +326,18 @@
      contract check (needs the architect's and the human's acceptance in words), the real runs (SC12
      passed; the Stop during the large attach not exercised, "Pasting…"; the two script faults fixed, no
      account address), the phone pictures in the PR, and the CI results including Firefox and WebKit.
+
+## 2026-12-15 ~17:35 UTC — after the restart: CI on the head is green; results in the PR
+
+- Machine overloaded (architect, 17:29): no suite, browser run or build here. Only GitHub, reading and
+  writing since the restart.
+- On the code head 4bd653b84, all green:
+  - dashboard-e2e 49511069427: the all-browser step ran 420 tests, 413 passed, 6 skipped, 1 flaky.
+    Firefox 140 (137 passed, 3 skipped), WebKit 140 (137 passed, 3 skipped), nothing failed in either.
+    The skips are the IME and device-clipboard cases that declare Chromium only. Flaky, passed on retry:
+    Chromium's Issue #2226 icon test (`conversation-view.spec.ts`, not this branch's) and again the two
+    `spec-2269-requests` tests.
+  - Windows 49511075169: green; `doctor-drift.e2e.test.ts` passed this time (4 tests, 18 s).
+  - Tests 49511262381 and CLI Integration 49511262421 (994d24ff8), and the PR's checks on ab4fd6a38: green.
+- PR #2353's body now carries these results and the flaky tests; the review's Flaky Tests section too.
+- Next: `porch done 2337` (review iteration 1's rebuttal), `porch next 2337`, then the `pr` gate.

@@ -278,11 +278,15 @@ running, not skipped, and the architect was told of each.
   alone.
 - `packages/codev/src/__tests__/cli/doctor-drift.e2e.test.ts`, "flags a differing local shadow for
   adjudication, naming the skeleton version": timed out at 30 s on the Windows run 49498158256's CLI
-  tests. This branch does not touch `codev doctor`; see the PR for the rerun.
+  tests. This branch does not touch `codev doctor`. It passed on the next Windows run, 49511075169.
 - `packages/codev/src/agent-farm/__tests__/e2e/spec-2269-requests.test.ts`, "on a desktop: with main
   offline the request is held and says so…" ("main is responding" not shown within 30 s) and "on a
   phone: a sent request counts as responding…" (the Attention link's count not shown within 5 s). Both
-  failed once on CI dashboard-e2e run 49477944075 and passed on retry.
+  failed once on CI dashboard-e2e run 49477944075 and passed on retry, and both again on run 49511069427.
+- `apps/web/playwright/conversation-view.spec.ts`, "Issue #2226: one icon at one place over both views…"
+  (Chromium, desktop 1280×800): `.conversation-control-mark` not found once on dashboard-e2e run
+  49511069427, at `view.scenarios.ts:416`; passed on retry, and in Firefox and WebKit. This branch does
+  not change that test or its scenarios.
 
 ## Follow-up Items
 
