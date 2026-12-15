@@ -68,9 +68,9 @@ Screenshots of each state of the page's line, at phone width first, are in
 - [x] Under Codev Cloud's `/t/<tower>/` address the press and every request stay under it (Phase 6).
 - [x] With a change untold for 15 minutes and a rule present, one notification says the Machine Manager is not
   listening, and none follows until a message is delivered (`spec-2296-not-listening.test.ts`, Phase 4).
-- [ ] **The dashboard browser suite has passed on the branch, with the run named in the PR**: the whole
-  notifications suite passed locally (26 of 26), and the dashboard E2E run on the gate head is named in the PR
-  when it has finished.
+- [x] **The dashboard browser suite has passed on the branch, with the run named in the PR**: Dashboard E2E
+  run 49642793613 on the gate head, every step green, the notifications suite 26 of 26 in full Chromium; the
+  Windows run with the full suites, 49642788707, passed on the same head (Review).
 
 **Not shown on a real Claude Code.** Every agent in these tests is a stand-in: the Machine Manager is a stub
 script, the stuck terminal is #2294's stand-in drawing an account dialog, and the trial Tower's architects are
@@ -279,6 +279,9 @@ No per-phase consultation: SPIR's default since this project started (`opt_in_re
 - Dispatch the Windows run at the first phase that adds tests over paths, not at Phase 7.
 - Keep CI's extra system-library installs in their own step from the start, so an outside package source can
   stop only the suite that needs it.
+- After merging main, run each touched package's type check and the e2e files beside what changed, not only the
+  unit suite: vitest does not check types, and the first PR checks on the gate head found a prop main had made
+  required (a web test) and two peer-read comparisons that predate this work's own-Tower fields.
 
 ### Methodology Improvements
 
