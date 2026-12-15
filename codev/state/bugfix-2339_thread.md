@@ -39,7 +39,18 @@ then committed (lists the other side), and a clean tree. Without the fix 6/7 fai
 is expected); with it 7/7 pass. Running the generator on this repo leaves both generated files
 byte-identical.
 
-Whole suite: architect gave the go; run once through `porch done bugfix-2339`.
+Whole suite: architect gave the go; run once through `porch done bugfix-2339`: build and tests
+passed on the first run.
 
-Next step: if `porch done` passes, take the PR task (`porch next`); if a test fails, read it and
-tell the architect before any second whole-suite run.
+## PR (2026-12-15)
+
+PR #2358 opened and recorded with porch. CMAP: codex APPROVE, claude APPROVE (both HIGH, no key
+issues). Claude's non-blocking notes: `git revert` (REVERT_HEAD), `git bisect` and
+`git merge --squash` are not guarded, by choice: a conflicted revert leaves HEAD at the branch
+tip, a squash never puts the other side's commits in history, and bisect is not an operation in
+progress in the issue's sense, so none of them makes the output short. Also a style nit (wrap
+the guard in a function), left as is. Dashboard e2e dispatched on the branch.
+
+Next step: wait at the `pr` gate. On the architect's relay of the human's approval, run
+`porch approve bugfix-2339 pr --a-human-explicitly-approved-this`, then `porch next` for the
+merge task.
