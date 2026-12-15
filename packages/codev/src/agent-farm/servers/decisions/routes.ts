@@ -15,6 +15,8 @@
 // configured one, resolved and contained by file.ts at every call. A write takes its turn
 // on the file, re-reads it, splices, and replaces it atomically; success returns the
 // document re-parsed from the bytes just written, then tells the hub architect (#1828).
+// What a route reads of the file, and the ruling it writes, also goes to the Attention log (Spec
+// 2303, recorder.ts), which never fails a route.
 // Asking and answering only read the file: what they record is in Tower's database (thread.ts),
 // and every document answered carries it, and the workspace's stuck terminals as they are then (Spec
 // 2294). Requests (Spec 2269) never read the file at all: answering
@@ -60,6 +62,7 @@ import { workspaceFileHeaders } from '../tower-utils.js';
 import { configuredDecisionsPath, decisionsWriteQueue, isInside, resolveDecisionsPath, writeFileAtomic, type DecisionsLog } from './file.js';
 import { rulingNotice, type RulingNotifier } from './notice.js';
 import { parseDecisions, toDecisionsDocument } from './parse.js';
+import { NO_FILE_VERSION } from './recorder.js';
 import { spliceRuling, type RulingRequest } from './splice.js';
 import {
   documentForPage,
@@ -206,13 +209,26 @@ async function readBytes(canonicalPath: string, displayPath: string): Promise<Bu
   }
 }
 
-/** The configured file, read and parsed as it is, with no questions or answers laid over it. */
-async function readDocument(workspacePath: string): Promise<{ ok: true; document: DecisionsDocument } | Refusal> {
+/**
+ * The configured file, read and parsed as it is, with no questions or answers laid over it. What was
+ * read, a missing file included, is told to the Attention log (Spec 2303).
+ */
+async function readDocument(
+  workspacePath: string,
+  { log }: Pick<ThreadReader, 'log'>,
+): Promise<{ ok: true; document: DecisionsDocument } | Refusal> {
+  const noFile = (refused: Refusal): Refusal => {
+    if (refused.code === 'not-found') log?.seen(NO_FILE_VERSION, null);
+    return refused;
+  };
   const located = await locate(workspacePath);
-  if (!located.ok) return located;
+  if (!located.ok) return noFile(located);
   const bytes = await readBytes(located.canonicalPath, located.displayPath);
-  if (!Buffer.isBuffer(bytes)) return bytes;
-  return { ok: true, document: toDecisionsDocument(parseDecisions(bytes.toString('utf8')), located.displayPath) };
+  if (!Buffer.isBuffer(bytes)) return noFile(bytes);
+  const text = bytes.toString('utf8');
+  const parsed = parseDecisions(text);
+  log?.seen(parsed.version, text);
+  return { ok: true, document: toDecisionsDocument(parsed, located.displayPath) };
 }
 
 /**
@@ -262,7 +278,7 @@ export async function handleDecisionsGet(
   threads: ThreadReader,
   stuck: StuckReader,
 ): Promise<void> {
-  const read = await readDocument(workspacePath);
+  const read = await readDocument(workspacePath, threads);
   if (!read.ok) return sendRefusal(res, read);
   send(res, 200, { ok: true, document: await documentForPage(read.document, threads, stuck) });
 }
@@ -390,7 +406,9 @@ export async function handleDecisionsRule(
   if (!outcome.ok) return refuse(outcome, ruling.id);
 
   log('INFO', `Attention ruling written for ${ruling.id} into ${displayPath}`);
-  send(res, 200, { ok: true, document: await documentForPage(toDecisionsDocument(parseDecisions(outcome.text), displayPath), threads, stuck) });
+  const written = parseDecisions(outcome.text);
+  threads.log?.ruled(written.version, outcome.text, ruling.id);
+  send(res, 200, { ok: true, document: await documentForPage(toDecisionsDocument(written, displayPath), threads, stuck) });
 
   try {
     await notify(rulingNotice(ruling));
@@ -476,7 +494,7 @@ export async function handleDecisionsAsk(
   if (isRequestId(id)) {
     return refuse(refusal('invalid-request', `${id} is a request, not an item: a reply on it is sent from its own card, so ${lost}.`), id);
   }
-  const read = await readDocument(workspacePath);
+  const read = await readDocument(workspacePath, threads);
   if (!read.ok) return refuse(read, id);
 
   const press = { workspacePath: threads.workspacePath, itemId: id, text, requestId };
@@ -531,7 +549,7 @@ export async function handleDecisionsAnswer(
     return refuse(refusal('not-an-architect', `No architect named '${from}' is registered in this workspace, so ${lost}.`), id);
   }
   if (isRequestId(id)) return answerRequest(res, log, threads, parsed.answered);
-  const read = await readDocument(workspacePath);
+  const read = await readDocument(workspacePath, threads);
   if (!read.ok) return refuse(read, id);
   const found = openItem(read.document, id, lost);
   if (!found.ok) return refuse(found, id);
@@ -581,7 +599,7 @@ export async function handleDecisionsThread(
     if (thread === null) return sendRefusal(res, refusal('request-unknown', `There is no request ${id} in this workspace.`));
     return send(res, 200, { ok: true, thread });
   }
-  const read = await readDocument(workspacePath);
+  const read = await readDocument(workspacePath, threads);
   // With no file, no item is open; what was recorded is still there to show.
   if (!read.ok && read.code !== 'not-found') return sendRefusal(res, read);
   const item = read.ok ? read.document.items.find((candidate) => candidate.id === id) : undefined;

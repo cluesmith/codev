@@ -457,6 +457,20 @@ export {
 } from './workspace-copy.js';
 
 export {
+  ATTENTION_HISTORY_ROUTE,
+  ATTENTION_HISTORY_MAX_LIMIT,
+  type AttentionHistoryQuery,
+  type AttentionHistoryOutcome,
+  type AttentionHistoryWorkspace,
+  type AttentionHistoryText,
+  type AttentionHistoryRuling,
+  type AttentionHistoryEntry,
+  type AttentionHistoryRefusalCode,
+  type AttentionHistoryResponse,
+  type AttentionHistoryExport,
+} from './attention-history.js';
+
+export {
   IMPORT_RECORDS_ROUTE,
   CUTOVER_ROUTE,
   IMPORT_RECORDS_MAX_BODY_BYTES,
@@ -465,6 +479,12 @@ export {
   type WorkspaceRowLaunch,
   type WorkspaceRowBuilder,
   type WorkspaceRowCronTask,
+  type WorkspaceRowAttentionText,
+  type WorkspaceRowAttentionRuling,
+  type WorkspaceRowAttentionItem,
+  type WorkspaceRowAttentionThread,
+  type WorkspaceRowAttentionRequestDone,
+  type WorkspaceRowsAttention,
   type WorkspaceRows,
   type WorkspaceRowsTable,
   type RowRule,

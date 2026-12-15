@@ -518,6 +518,55 @@ CREATE TABLE IF NOT EXISTS attention_request_tracked (
 `;
 
 /**
+ * Spec 2303: the kept log of Attention items. One `attention_item` row for each stay of an item on a
+ * workspace's open list; each different text Tower saw of it (`attention_item_text`), and each ruling
+ * found under its word line (`attention_item_ruling`), as rows that are only added. Three columns
+ * change: `left_at` when the item leaves the list (cleared, with `closing_line`, if it comes back with
+ * the same text), `closing_line` as the hub's line in `## Ruled` changes, and a ruling's `lifted_at`,
+ * set once when it is taken out from under the word line. `attention_removed_workspace` names a
+ * removed workspace whose rows were kept under the key `removed:<id>`, which no path can be. Times
+ * are epoch ms. Nothing here is ever deleted. Created by GLOBAL_SCHEMA and migration v34.
+ */
+export const ATTENTION_LOG_SCHEMA = `
+CREATE TABLE IF NOT EXISTS attention_item (
+  id INTEGER PRIMARY KEY,
+  workspace_path TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  first_seen_at INTEGER NOT NULL,
+  left_at INTEGER,
+  closing_line TEXT,
+  CHECK (closing_line IS NULL OR left_at IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS idx_attention_item_workspace ON attention_item(workspace_path, item_id);
+CREATE TABLE IF NOT EXISTS attention_item_text (
+  id INTEGER PRIMARY KEY,
+  item INTEGER NOT NULL REFERENCES attention_item(id),
+  at INTEGER NOT NULL,
+  digest TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('decision', 'task', 'information', 'operational', 'unknown')),
+  title TEXT NOT NULL,
+  text TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_attention_item_text_item ON attention_item_text(item);
+CREATE TABLE IF NOT EXISTS attention_item_ruling (
+  id INTEGER PRIMARY KEY,
+  item INTEGER NOT NULL REFERENCES attention_item(id),
+  at INTEGER NOT NULL,
+  route TEXT NOT NULL CHECK(route IN ('tab', 'file')),
+  word TEXT,
+  text TEXT NOT NULL,
+  lifted_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_attention_item_ruling_item ON attention_item_ruling(item);
+CREATE TABLE IF NOT EXISTS attention_removed_workspace (
+  id TEXT PRIMARY KEY,
+  workspace_path TEXT NOT NULL,
+  name TEXT NOT NULL,
+  removed_at INTEGER NOT NULL
+);
+`;
+
+/**
  * Global registry schema (global.db)
  * Stores terminal sessions and migrations across all workspaces
  */
@@ -683,4 +732,5 @@ ${WORKSPACE_IMPORTS_SCHEMA}
 ${OWNER_SETTINGS_SCHEMA}
 ${ATTENTION_THREAD_SCHEMA}
 ${ATTENTION_REQUEST_DONE_SCHEMA}
-${ATTENTION_REQUEST_TRACKED_SCHEMA}`;
+${ATTENTION_REQUEST_TRACKED_SCHEMA}
+${ATTENTION_LOG_SCHEMA}`;

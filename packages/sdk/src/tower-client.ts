@@ -13,7 +13,7 @@
  * the read-only reader for standalone Node controllers).
  */
 
-import type { ArchitectNotStarted, DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, DecisionsAskRequest, DecisionsAskResponse, DecisionsAnswerRequest, DecisionsAnswerResponse, DecisionsThreadResponse, DecisionsRequestsResponse, DecisionsRequestTrackBody, DecisionRequests, MachineDecisionsReport, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerReadName, PeerReadResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, DIALOG_SHOWING_ERROR, NO_INPUT_BOX_ERROR, MAX_REQUEST_BODY_BYTES, PASTE_IMAGE_MAX_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting, WorkspaceCopyOf, HeldStart, SignInNotChecked, SessionProcessNotEnded, PeerCoordinatorResponse, PeerCoordinatorRequest, PeerCoordinatorAnswerResponse, LaunchChoiceRequest, AgentLaunchFields } from '@cluesmith/codev-types';
+import type { ArchitectNotStarted, AttentionHistoryQuery, AttentionHistoryResponse, DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, DecisionsAskRequest, DecisionsAskResponse, DecisionsAnswerRequest, DecisionsAnswerResponse, DecisionsThreadResponse, DecisionsRequestsResponse, DecisionsRequestTrackBody, DecisionRequests, MachineDecisionsReport, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerReadName, PeerReadResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, DIALOG_SHOWING_ERROR, NO_INPUT_BOX_ERROR, MAX_REQUEST_BODY_BYTES, PASTE_IMAGE_MAX_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting, WorkspaceCopyOf, HeldStart, SignInNotChecked, SessionProcessNotEnded, PeerCoordinatorResponse, PeerCoordinatorRequest, PeerCoordinatorAnswerResponse, LaunchChoiceRequest, AgentLaunchFields } from '@cluesmith/codev-types';
 import { DEFAULT_TOWER_PORT } from './constants.js';
 import { isRemoteAddress, parseAddress } from './address.js';
 import { parseSseText, type SseEnvelope } from './sse.js';
@@ -46,6 +46,9 @@ const REMOTE_SEND_TIMEOUT_MS = 65_000;
  * 20-second timeout; the margin covers the rest. A query never waits behind messages.
  */
 const PEER_SHOW_TIMEOUT_MS = 45_000;
+
+/** How long the Attention history may take to answer (Spec 2303): the whole log is one answer, every text in it. */
+const ATTENTION_HISTORY_TIMEOUT_MS = 120_000;
 
 /**
  * How long a read of another Tower may take to answer (Spec 2125 section 7): the asking Tower may
@@ -532,6 +535,14 @@ function asThreadVerdict(body: unknown): DecisionsThreadResponse | null {
  */
 function asAnswerVerdict(body: unknown): DecisionsAnswerResponse | null {
   return asDecisionsVerdict(body) ?? asThreadVerdict(body);
+}
+
+/** The Attention history or a refusal body (Spec 2303), checked as far as its readers rely on it, or null. */
+function asHistoryVerdict(body: unknown): AttentionHistoryResponse | null {
+  if (!isRecord(body)) return null;
+  if (body.ok === true && Array.isArray(body.entries) && typeof body.more === 'boolean') return body as unknown as AttentionHistoryResponse;
+  if (body.ok === false && typeof body.code === 'string' && typeof body.message === 'string') return body as unknown as AttentionHistoryResponse;
+  return null;
 }
 
 /** A workspace's open requests or a refusal body (Spec 2269), checked as far as its readers rely on it, or null. */
@@ -1974,6 +1985,7 @@ export class TowerClient {
   private async requestPreservingBody(
     path: string,
     options: RequestInit = {},
+    timeoutMs: number = this.requestTimeoutMs,
   ): Promise<{ status: number; body: unknown; error?: string }> {
     try {
       const authKey = this.getAuthKey();
@@ -1987,7 +1999,7 @@ export class TowerClient {
       const response = await this.fetchFn(`${this.baseUrl}${path}`, {
         ...options,
         headers,
-        signal: AbortSignal.timeout(this.requestTimeoutMs),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       const text = await response.text();
       let body: unknown = null;
@@ -2050,8 +2062,9 @@ export class TowerClient {
     read: (body: unknown) => T | null,
     path: string,
     options: RequestInit = {},
+    timeoutMs: number = this.requestTimeoutMs,
   ): Promise<DecisionsRouteResult<T>> {
-    const outcome = await this.requestPreservingBody(path, options);
+    const outcome = await this.requestPreservingBody(path, options, timeoutMs);
     if (outcome.status === 0) return { kind: 'unreachable', error: outcome.error ?? 'Tower unreachable' };
     const verdict = read(outcome.body);
     if (!verdict) return { kind: 'unreadable', status: outcome.status };
@@ -2132,6 +2145,27 @@ export class TowerClient {
     return this.requestDecisionsAs(
       asThreadVerdict,
       `/workspace/${encodeWorkspacePath(workspacePath)}/api/decisions/thread?id=${encodeURIComponent(id)}`,
+    );
+  }
+
+  /**
+   * GET /api/machine/attention-history (Spec 2303): the kept log of Attention items and requests, of
+   * every workspace Tower has a record of, newest first. A Tower older than the log answers
+   * `unreadable`, with status 404.
+   */
+  async getAttentionHistory(query: AttentionHistoryQuery = {}): Promise<DecisionsRouteResult<AttentionHistoryResponse>> {
+    const params = new URLSearchParams();
+    if (query.workspace !== undefined) params.set('workspace', query.workspace);
+    if (query.id !== undefined) params.set('id', query.id);
+    if (query.since !== undefined) params.set('since', query.since);
+    if (query.limit !== undefined) params.set('limit', String(query.limit));
+    if (query.open) params.set('open', '1');
+    const search = params.toString();
+    return this.requestDecisionsAs(
+      asHistoryVerdict,
+      `/api/machine/attention-history${search === '' ? '' : `?${search}`}`,
+      {},
+      Math.max(ATTENTION_HISTORY_TIMEOUT_MS, this.requestTimeoutMs),
     );
   }
 

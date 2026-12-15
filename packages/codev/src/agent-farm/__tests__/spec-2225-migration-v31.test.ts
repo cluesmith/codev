@@ -15,9 +15,9 @@ import { GLOBAL_CURRENT_VERSION, runGlobalMigrations } from '../db/migrations.js
 
 const STEP = 31;
 const STEP_LOG = '[info] terminal_sessions may hold a shell on the machine (Spec 2225)';
-/** v32 (Spec 2269) and v33 (Spec 2299) run after it, each adding one table of its own. */
-const NEXT_LOGS = ['[info] Added the attention_request_done table (Spec 2269)', '[info] Added the attention_request_tracked table (Spec 2299)'];
-const NEXT_TABLES = ['attention_request_done', 'attention_request_tracked'];
+/** v32 (Spec 2269), v33 (Spec 2299) and v34 (Spec 2303) run after it, adding tables of their own. */
+const NEXT_LOGS = ['[info] Added the attention_request_done table (Spec 2269)', '[info] Added the attention_request_tracked table (Spec 2299)', '[info] Added the Attention log tables (Spec 2303)'];
+const NEXT_TABLES = ['attention_request_done', 'attention_request_tracked', 'attention_item', 'attention_item_ruling', 'attention_item_text', 'attention_removed_workspace'];
 
 /** `terminal_sessions` and its indexes as v30 has them (and v29 before it). */
 const V30_TERMINAL_SESSIONS = `
@@ -111,7 +111,7 @@ afterEach(() => {
 });
 
 describe('Spec 2225 — migration v31 (a shell on the machine)', () => {
-  it('is not the newest step: v32 (Spec 2269) and v33 (Spec 2299) follow it', () => {
+  it('is not the newest step: v32 (Spec 2269), v33 (Spec 2299) and v34 (Spec 2303) follow it', () => {
     expect(GLOBAL_CURRENT_VERSION).toBe(STEP + NEXT_LOGS.length);
   });
 

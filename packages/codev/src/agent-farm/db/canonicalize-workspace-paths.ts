@@ -32,8 +32,11 @@
  *   row's id is recomputed, because cron ids hash the workspace path.
  * - `attention_thread` (Spec 2209): an item's questions from the moving spelling are numbered after
  *   those already under the canonical one, so neither's answers land under the other's question.
- * - `mailbox`, `file_tabs`: no workspace-scoped key, so every row moves (the
- *   mailbox's `from_workspace` too, including spellings that appear only there).
+ * - `mailbox`, `file_tabs`, `attention_item` (Spec 2303): no workspace-scoped key, so every row moves
+ *   (the mailbox's `from_workspace` too, including spellings that appear only there).
+ *
+ * A removed workspace's kept Attention rows are under a key that is no path (`removed:<id>`, Spec
+ * 2303), which is left as it is.
  *
  * Paths that no longer exist canonicalize through the same fallback chain as
  * live ones (see workspace-path.ts), so they move only if that chain changes
@@ -41,6 +44,7 @@
  */
 
 import type Database from 'better-sqlite3';
+import { isRemovedWorkspaceKey } from './attention-log.js';
 
 export interface CanonicalizeOptions {
   /** The canonical form of a stored path (production: `normalizeWorkspacePath`). */
@@ -82,6 +86,7 @@ const WORKSPACE_TABLES = [
   'attention_thread',
   'attention_request_done',
   'attention_request_tracked',
+  'attention_item',
 ] as const;
 
 function tableExists(db: Database.Database, name: string): boolean {
@@ -94,7 +99,7 @@ function distinctStoredPaths(db: Database.Database, tables: readonly string[]): 
     // Spec 2041: a NULL workspace_path is machine scope, not a path to canonicalize.
     const rows = db.prepare(`SELECT DISTINCT workspace_path AS p FROM ${table} WHERE workspace_path IS NOT NULL`).all() as Array<{ p: string }>;
     for (const row of rows) {
-      paths.add(row.p);
+      if (!isRemovedWorkspaceKey(row.p)) paths.add(row.p);
     }
   }
   if (tables.includes('mailbox')) {
