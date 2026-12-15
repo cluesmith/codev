@@ -105,11 +105,12 @@ function LiveText({ text }: { text: string }) {
 }
 
 /**
- * `newest`: the newest card still open. Only it closes with the facts (issue #2340): an older card's
- * reply is no longer being written, and the page shows one clock for one turn.
+ * `newest`: the newest card still open. Only it shows the facts (issue #2340): an older card's reply is
+ * no longer being written, and the page shows one clock for one turn. An older card keeps Open terminal.
  */
 export function LiveCardView({ card, newest = true }: { card: LiveCardState; newest?: boolean }) {
   const { event, frozen } = card;
+  const facts = newest ? <Facts card={card} /> : <div className="cv-live-facts"><OpenTerminalButton /></div>;
   const text = event.mode === 'text' ? event.text ?? '' : '';
   const label = frozen ? 'Claude, from the terminal, not recorded' : 'Claude, writing, live from the terminal';
   return (
@@ -128,12 +129,12 @@ export function LiveCardView({ card, newest = true }: { card: LiveCardState; new
           {event.more === true && !frozen && (
             <>
               <p className="cv-note cv-live-more">{MORE_LINE}</p>
-              {newest && <Facts card={card} />}
+              {facts}
             </>
           )}
         </>
       )}
-      {text === '' && !frozen && <Facts card={card} />}
+      {text === '' && !frozen && facts}
       {frozen && <div className="cv-live-facts"><OpenTerminalButton /></div>}
     </article>
   );

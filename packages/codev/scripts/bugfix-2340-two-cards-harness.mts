@@ -35,7 +35,7 @@
  * Tower never ended).
  *
  * Usage (from packages/codev, after `pnpm build`):
- *   pnpm exec tsx scripts/bugfix-2340-two-cards-harness.mts [--port 14340] [--only bg,queued] [--keep] [--shots <dir>]
+ *   pnpm exec tsx scripts/bugfix-2340-two-cards-harness.mts [--port 14340] [--only bg,queued] [--shots <dir>]
  */
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
@@ -52,7 +52,6 @@ const arg = (name: string): string | undefined => {
 };
 const PORT = Number(arg('--port') ?? 14340);
 const ONLY = arg('--only')?.split(',') ?? ['bg', 'bg-prompt', 'queued', 'quick'];
-const KEEP = args.includes('--keep');
 const SHOTS = arg('--shots');
 /** `--env KEY=VALUE` (repeatable): more environment for Tower, which its agents inherit (Claude Code's switches). */
 const ENV: Record<string, string> = Object.fromEntries(args.flatMap((value, i) => (args[i - 1] === '--env' ? [value.split(/=(.*)/s).slice(0, 2)] : [])));
@@ -463,7 +462,7 @@ async function main(): Promise<void> {
     session?.close();
     await tower.stop({ clean: false });
     checkModelKeyUnchanged(modelKey);
-    if (!KEEP) log(`run folder kept for reading: ${tower.runDir}`);
+    log(`run folder kept for reading: ${tower.runDir}`);
   }
   if (failure !== null) process.exitCode = 1;
 }

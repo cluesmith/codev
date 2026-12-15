@@ -737,7 +737,7 @@ describe('the live cards (plan phase 8, R6)', () => {
       await settle();
       expect(ids(feed)).toEqual(['newer']);
       expect(warn).toHaveBeenCalledTimes(1);
-      expect(String(warn.mock.calls[0][0])).toContain('live card older dropped: Tower never ended it');
+      expect(String(warn.mock.calls[0][0])).toContain('live card older dropped: Tower had not ended it on this page');
     });
 
     it('a card with text before a newer card stays: Tower ends it when its reply is recorded', async () => {
@@ -777,7 +777,17 @@ describe('the live cards (plan phase 8, R6)', () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(ids(feed)).toEqual([]);
       expect(warn).toHaveBeenCalledTimes(1);
-      expect(String(warn.mock.calls[0][0])).toContain('live card a dropped: Tower never ended it');
+      expect(String(warn.mock.calls[0][0])).toContain('live card a dropped: Tower had not ended it on this page');
+    });
+
+    it('the page going away takes the pending check with it: nothing is dropped or said later', async () => {
+      const { feed, request } = await opened('t1', 'right', [prompt('one')]);
+      request.push(state(), fallback('a', 3_000), idle());
+      await settle();
+      streams.dispose();
+      await vi.advanceTimersByTimeAsync(STALE_CARD_MS);
+      expect(ids(feed)).toEqual(['a']);
+      expect(warn).not.toHaveBeenCalled();
     });
 
     it('a card Tower ends after the turn, or one whose agent works again, is never dropped', async () => {

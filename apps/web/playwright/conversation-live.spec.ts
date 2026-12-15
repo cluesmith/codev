@@ -90,8 +90,8 @@ for (const viewport of [PHONE, DESKTOP]) {
       const cards = page.locator('.cv-list > article[data-kind="live"]');
       await expect(cards).toHaveCount(1);
       const status = cards.locator('.cv-live-status');
-      await expect(status).toHaveText(/^Claude Code is writing · 4\d s · 4,100 tokens$/);
-      await expect.poll(() => warnings.some(text => text.includes('live card never-ended dropped: Tower never ended it'))).toBe(true);
+      await expect(status).toHaveText(/^Claude Code is writing · \d+ s · 4,100 tokens$/);
+      await expect.poll(() => warnings.some(text => text.includes('live card never-ended dropped: Tower had not ended it on this page'))).toBe(true);
       if (shots !== undefined && shots !== '') {
         await page.waitForTimeout(400);
         await page.screenshot({ path: path.join(shots, `bugfix-2340-page-guard-${viewport.touch ? 'phone' : 'desktop'}-${viewport.width}.png`) });

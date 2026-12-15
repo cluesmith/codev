@@ -110,6 +110,7 @@ describe('the fallback (R6.6, SC1.12)', () => {
     );
     expect(screen.getByText(MORE_LINE)).toBeInTheDocument();
     expect(screen.queryByText(/Claude Code is writing/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open terminal' })).toBeInTheDocument();
   });
 
   it('counts from the event\'s arrival, never backwards', () => {

@@ -209,6 +209,8 @@ export class ConversationFeed {
   private unconfirmed: Set<string> | null = null;
   /** Whether the (re)connect has brought an entry the page did not hold, before its first `state`. */
   private arrived = false;
+  /** The check for cards still open `STALE_CARD_MS` after the agent went idle; a newer `state` replaces it. */
+  private staleCheck: ReturnType<typeof setTimeout> | null = null;
   /** Set by the manager: read the window again (a page back found the cursor stale, R3.6). */
   onStale: (() => void) | null = null;
 
@@ -278,7 +280,8 @@ export class ConversationFeed {
         return 'continue';
       case 'state':
         this.update({ agentState: event, ...this.confirmCards() });
-        if (event.activity === 'idle') this.turnOver(event);
+        this.stopStaleCheck();
+        if (event.activity === 'idle') this.turnOver();
         return 'continue';
       case 'live':
         this.liveCard(event);
@@ -387,7 +390,7 @@ export class ConversationFeed {
       return;
     }
     const stale = this.state.live.filter(held => !held.frozen && held.event.mode === 'fallback' && this.unconfirmed?.has(held.id) !== true);
-    for (const held of stale) warnDropped(held.id, `card ${event.id} began while it was open`);
+    for (const held of stale) warnDropped(held.id, `card ${event.id} began beside it`);
     this.update({ live: [...this.state.live.filter(held => !stale.includes(held)), card] });
   }
 
@@ -396,17 +399,27 @@ export class ConversationFeed {
    * clocks stop now. One Tower has not ended `STALE_CARD_MS` later, with the agent still idle, it never
    * will: it goes.
    */
-  private turnOver(idle: ConversationStateEvent): void {
+  private turnOver(): void {
     if (!this.state.live.some(card => !card.frozen)) return;
     const now = this.deps.now();
     this.update({ live: this.state.live.map(card => (card.frozen || card.stoppedAt !== null ? card : { ...card, stoppedAt: now })) });
-    setTimeout(() => {
-      if (this.state.agentState !== idle) return;
+    this.staleCheck = setTimeout(() => {
+      this.staleCheck = null;
       const stale = this.state.live.filter(card => !card.frozen);
       if (stale.length === 0) return;
       for (const card of stale) warnDropped(card.id, `still open ${STALE_CARD_MS / 1000} s after the agent went idle`);
       this.update({ live: this.state.live.filter(card => card.frozen) });
     }, STALE_CARD_MS);
+  }
+
+  private stopStaleCheck(): void {
+    if (this.staleCheck !== null) clearTimeout(this.staleCheck);
+    this.staleCheck = null;
+  }
+
+  /** The feed is forgotten (no view holds it), or the page goes away: its timer goes with it. */
+  dispose(): void {
+    this.stopStaleCheck();
   }
 
   /**
@@ -579,7 +592,7 @@ class StreamConnection {
  * fault in Tower.
  */
 function warnDropped(id: string, why: string): void {
-  console.warn(`[conversation] live card ${id} dropped: Tower never ended it (${why})`);
+  console.warn(`[conversation] live card ${id} dropped: Tower had not ended it on this page (${why})`);
 }
 
 /** One SSE frame's event, or null when it holds no JSON `data`. */
@@ -700,6 +713,7 @@ export class ConversationStreams {
   dispose(): void {
     this.stopVisibility();
     for (const feed of [...this.links.keys()]) this.close(feed);
+    for (const feed of this.feeds.values()) feed.dispose();
   }
 
   private isShown(feed: ConversationFeed): boolean {
@@ -823,6 +837,7 @@ export class ConversationStreams {
 
   private forgetIfUnused(feed: ConversationFeed): void {
     if (this.holders.has(feed) || this.links.has(feed) || this.isShown(feed)) return;
+    feed.dispose();
     if (this.feeds.get(feed.terminalId) === feed) this.feeds.delete(feed.terminalId);
     this.shown.delete(feed);
   }
