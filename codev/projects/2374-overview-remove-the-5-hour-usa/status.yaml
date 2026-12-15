@@ -1,0 +1,14 @@
+id: '2374'
+title: overview-remove-the-5-hour-usa
+protocol: air
+phase: implement
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-15T19:41:11.253Z'
+updated_at: '2026-12-15T19:41:11.444Z'
