@@ -100,3 +100,9 @@ CI and in my other runs: named as flaky in the PR, left as it is.
 dashboard-e2e on 737b3e6e6 (run 49624775915): passed; the Decisions step 83 passed, 1 skipped, no
 retries, so the four new tests ran to the end on Linux for the first time. All 11 PR checks pass on that
 head. The owner's HOLD stands until the architect brings it back to them.
+
+## Approved (2026-12-15)
+
+The owner approved PR #2369 on 737b3e6e6 at 20:13 UTC, relayed by the architect; `porch approve` run on
+that word. Merged with a merge commit from porch's merge task, on the head that carries porch's final
+record and this entry, once `codev check pr` reported CLEAR. Not checked: a real phone.
