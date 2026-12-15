@@ -110,9 +110,10 @@ account or permission dialog judged stuck and told; and a notification seen by a
   characters; this work had grown the role from 12.5 KB to 17.5 KB. On the architect's word the role now holds
   only judgment, and how a message reads and how `afx notify` behaves moved into the `afx` skill, which Tower
   writes into the Machine Manager's directory at every launch (15.4 KB). On the runner the command line then
-  leaves about 2,000 characters (main: about 5,000); from an installed package, whose role has LF where a Windows
-  checkout reads CRLF, about 2,500 (main: about 5,450). A Windows machine whose environment is larger than the
-  runner's by more than that is refused. `spec-2296-role-size.test.ts` guards the size until the shellper's config
+  left about 2,000 characters (main: about 5,000); from an installed package, whose role has LF where a Windows
+  checkout reads CRLF, about 2,500 (main: about 5,450). Main's next change to the role (#2370, 380 bytes, in both)
+  brings these to about 1,600 and 2,100 (main: about 4,650 and 5,050). A Windows machine whose environment is
+  larger than the runner's by more than that is refused. `spec-2296-role-size.test.ts` guards the size until the shellper's config
   leaves its command line (#1697, started beside this work; the architect is to say at release time that it must
   be merged first).
 - **Review, a test of Spec 2338**: the same Windows run failed the History route test in `tower-routes.test.ts`.
