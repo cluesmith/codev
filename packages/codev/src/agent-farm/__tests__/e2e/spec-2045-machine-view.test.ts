@@ -1698,6 +1698,27 @@ test.describe('Spec 2209 — asking from the Tower page, on a real Tower', () =>
   }
 });
 
+/**
+ * Spec 2294: the stuck terminals as Tower judges them now, on the whole machine and in one workspace. This
+ * suite's architects are stubs that never draw an input box, so a ruling's notice to one is held and, about
+ * 15 s later, it is stuck by the rule: which of them is depends on what the tests before this one sent.
+ */
+async function towerStuck(page: Page): Promise<{ machine: number; in: (workspace: string) => number }> {
+  const { json } = await keyedJson<MachineDecisionsReport>(page, './api/machine/decisions');
+  const each = new Map(json.workspaces.map((ws) => [ws.path, ws.stuck?.length ?? 0]));
+  return {
+    machine: [...each.values()].reduce((sum, n) => sum + n, 0) + (json.machineManagerStuck ? 1 : 0),
+    in: (workspace) => each.get(workspace) ?? 0,
+  };
+}
+
+/** Until a place says what Tower's stuck terminals make of it: each try reads Tower again. */
+async function agreesWithTower(page: Page, check: (stuck: Awaited<ReturnType<typeof towerStuck>>) => Promise<void>): Promise<void> {
+  await expect(async () => check(await towerStuck(page))).toPass({ timeout: 30_000 });
+}
+
+const stuckAfter = (stuck: number, join: string): string => (stuck === 0 ? '' : `${join}${stuck} stuck`);
+
 test.describe('Spec 2209 — groups and one count, on a real Tower', () => {
   /** `afx machine decisions` against this run's Tower, with the page's key: what a person at the machine reads. */
   async function afxMachineDecisions(page: Page): Promise<string> {
@@ -1707,27 +1728,6 @@ test.describe('Spec 2209 — groups and one count, on a real Tower', () => {
       env: { ...process.env, CODEV_TOWER_PORT: process.env.TOWER_TEST_PORT, CODEV_TOWER_KEY: key },
     });
   }
-
-  /**
-   * Spec 2294: the stuck terminals as Tower judges them now, on the whole machine and in one workspace. This
-   * suite's architects are stubs that never draw an input box, so a ruling's notice to one is held and, about
-   * 15 s later, it is stuck by the rule: which of them is depends on what the tests before this one sent.
-   */
-  async function towerStuck(page: Page): Promise<{ machine: number; in: (workspace: string) => number }> {
-    const { json } = await keyedJson<MachineDecisionsReport>(page, './api/machine/decisions');
-    const each = new Map(json.workspaces.map((ws) => [ws.path, ws.stuck?.length ?? 0]));
-    return {
-      machine: [...each.values()].reduce((sum, n) => sum + n, 0) + (json.machineManagerStuck ? 1 : 0),
-      in: (workspace) => each.get(workspace) ?? 0,
-    };
-  }
-
-  /** Until a place says what Tower's stuck terminals make of it: each try reads Tower again. */
-  async function agreesWithTower(page: Page, check: (stuck: Awaited<ReturnType<typeof towerStuck>>) => Promise<void>): Promise<void> {
-    await expect(async () => check(await towerStuck(page))).toPass({ timeout: 30_000 });
-  }
-
-  const stuckAfter = (stuck: number, join: string): string => (stuck === 0 ? '' : `${join}${stuck} stuck`);
 
   test('every place gives the same number: both tabs, the Overview, the workspace row, the overview the Cockpit reads, and afx machine decisions (S9)', async ({ page, context }) => {
     writeDecisions(ALPHA, decisionsFile([
@@ -2172,7 +2172,12 @@ test.describe("Spec 2045 — under Codev Cloud's content policy", () => {
     const before = readDecisions(ALPHA);
     await itemCard.getByRole('radio', { name: /^approve/ }).check();
     await itemCard.getByRole('button', { name: 'Submit' }).click();
-    await expect(decisionsSection(page).getByText('Nothing needs your attention.')).toBeVisible({ timeout: 15_000 });
+    await expect(row).toHaveCount(0, { timeout: 15_000 });
+    // Spec 2294: with nothing else open, the list is empty, or holds only the stuck terminals Tower has.
+    await agreesWithTower(page, async (s) => {
+      if (s.machine === 0) await expect(decisionsSection(page).getByText('Nothing needs your attention.')).toBeVisible({ timeout: 2_000 });
+      else await expect(decisionsSection(page).locator('.codev-machine-decisions__group-heading')).toHaveText([`Stuck${s.machine}`], { timeout: 2_000 });
+    });
     expect(readDecisions(ALPHA)).toBe(withRuling(before, '### main-6 · ', 'approve\n'));
   });
 
