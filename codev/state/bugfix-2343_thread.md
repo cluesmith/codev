@@ -33,6 +33,26 @@ a known workspace. `afx workspace remove` refuses exactly these for deletion.
 - `/api/create` (no client in the repo) runs `codev init` before its launch; its launch step is
   refused by the same check, but the init runs first. Left as is; named in the PR.
 
+## Fix (2026-12-15)
+
+- `lib/workspace-places.ts`: `protectedRefusals` and `nestingRefusals`, moved verbatim from
+  `commands/workspace-remove.ts` (which now calls them; its refusal tests pass unchanged), plus
+  `defaultProtectedPlaces()` (os.homedir, AGENT_FARM_DIR, machineManagerHome).
+- `launchInstance`: `addWorkspaceRefusal` after the existence/directory/worktree checks, before the
+  main-launch check, adopt, registration and the architect. Skipped for a path Tower already knows.
+  `InstanceDeps` gains optional `protectedPlaces` and `adopt` so a test hands Tower a home and never
+  runs `npx`.
+- Test `bugfix-2343-launch-refused-places.test.ts`: through the real `handleRequest` and real
+  `launchInstance` over an in-memory global.db, no Tower, no port. 9 cases. With the refusal
+  disabled: the 7 refusal cases fail, the 2 guards (ordinary dir adopts; known nested workspace
+  starts) pass. With it: 9/9. Neighbouring files (removal, purge route, tower-instances, #1809,
+  2178 relaunch): 205/205. `tsc --noEmit` clean.
+- Real path: `tsc` into dist, scratch Tower (own port/HOME/agent-farm/socket dir, MM off, architect
+  stub, every dir pre-seeded with `codev/`): home, holder of home, agent-farm dir, inside it, MM home,
+  activate of home, inside a workspace, holder of it → all 400 with the sentence; two ordinary
+  workspaces → 200; restart of a known one → 200. Registered: only the two. Nothing left running.
+
 ## Next step
 
-Offline `pnpm install` in the worktree, then the fix.
+Browser check of the Workspaces tab's Add at 390 then 1280 (screenshots in
+`codev/reviews/bugfix-2343/`), then the architect's go for the whole suite, then `porch done`.
