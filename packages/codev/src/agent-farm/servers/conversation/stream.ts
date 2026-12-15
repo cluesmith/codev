@@ -579,6 +579,7 @@ class ConversationStream {
       activity: stored?.activity ?? null,
       since: stored?.activitySince ?? null,
       turnStart: stored?.turnStartedAt ?? null,
+      turnBegan: stored?.turnBeganAt ?? null,
       needsInput: stored?.needsInput ?? null,
       ...(stored !== undefined && served?.backgroundWork ? { backgroundWork: true } : {}),
     };

@@ -479,6 +479,13 @@ export interface ConversationStateEvent {
    */
   turnStart?: number | null;
   /**
+   * Issue #2340: epoch ms the turn under way began, kept when a line typed while the agent works, or a
+   * notification taken into the turn, is reported as a prompt (`turnStart` moves then: the page reads
+   * that move as the line going in). The state line counts from it, and chooses its word from it, so
+   * they agree with the live card. Null when `turnStart` is; absent from an older Tower.
+   */
+  turnBegan?: number | null;
+  /**
    * Present when the turn ended with the agent's own background work still running (Issue #2336): a
    * detail beside `idle`, or `needs-input` when that work asks something; never `working`. Absent when none is, and from an older Tower.
    */

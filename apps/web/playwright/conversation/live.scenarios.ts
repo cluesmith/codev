@@ -104,7 +104,7 @@ async function recordTheReply(driver: ConversationDriver): Promise<void> {
 // --- SC1.12: the fallback stands alone ---
 
 const fallbackAlone: Scenario = {
-  name: 'SC1.12 the fallback alone: writing, the time ticking every second, tokens when sent, Open terminal',
+  name: 'SC1.12 the fallback alone: writing, the time ticking every second, tokens when sent; no Open terminal (issue #2345)',
   viewports: [DESKTOP, PHONE],
   async run(driver) {
     const { page } = driver;
@@ -127,10 +127,8 @@ const fallbackAlone: Scenario = {
     await driver.startLive(fallbackCard('f1', { activity: 'thinking' }));
     await expect(status).toHaveText(/^Thinking · \d+ s$/);
 
-    // Open terminal switches the tab to its terminal.
-    const before = await driver.openTerminalCount();
-    await card.getByRole('button', { name: 'Open terminal' }).click();
-    await expect.poll(() => driver.openTerminalCount()).toBe(before + 1);
+    // The live card carries no button (issue #2345): the state line and the view's switch are enough.
+    await expect(card.getByRole('button')).toHaveCount(0);
   },
 };
 

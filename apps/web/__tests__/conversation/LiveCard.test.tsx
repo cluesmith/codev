@@ -14,7 +14,7 @@ const NOW = Date.parse('2026-12-09T12:00:00Z');
 
 function cardOf(event: Partial<ConversationLiveEvent>, extra: Partial<LiveCardState> = {}): LiveCardState {
   const whole: ConversationLiveEvent = { type: 'live', id: 'c1', mode: 'fallback', activity: 'writing', elapsedMs: 3_000, ...event };
-  return { id: whole.id, event: whole, receivedAt: NOW, frozen: false, after: null, ...extra };
+  return { id: whole.id, event: whole, receivedAt: NOW, frozen: false, after: null, stoppedAt: null, ...extra };
 }
 
 const openTerminal = vi.fn();
@@ -69,7 +69,7 @@ describe('the card\'s text', () => {
 });
 
 describe('the fallback (R6.6, SC1.12)', () => {
-  it('ticks every second from the last event\'s elapsed time, with tokens only when sent, and Open terminal', () => {
+  it('ticks every second from the last event\'s elapsed time, with tokens only when sent; no Open terminal (issue #2345)', () => {
     draw(cardOf({ tokens: 2410 }));
     expect(screen.getByText('Claude Code is writing · 3 s · 2,410 tokens')).toBeInTheDocument();
     act(() => {
@@ -80,16 +80,35 @@ describe('the fallback (R6.6, SC1.12)', () => {
       vi.advanceTimersByTime(60_000);
     });
     expect(screen.getByText('Claude Code is writing · 1 min 4 s · 2,410 tokens')).toBeInTheDocument();
-    act(() => {
-      screen.getByRole('button', { name: 'Open terminal' }).click();
-    });
-    expect(openTerminal).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('says Thinking when Claude Code\'s status line does, and no tokens when none were sent', () => {
     draw(cardOf({ activity: 'thinking' }));
     expect(screen.getByText('Thinking · 3 s')).toBeInTheDocument();
     expect(screen.queryByText(/tokens/)).toBeNull();
+  });
+
+  it('stops counting once its turn is over (issue #2340: the state wins)', () => {
+    vi.setSystemTime(NOW + 5_000);
+    draw(cardOf({}, { stoppedAt: NOW + 2_000 }));
+    expect(screen.getByText('Claude Code is writing · 5 s')).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(screen.getByText('Claude Code is writing · 5 s')).toBeInTheDocument();
+  });
+
+  it('an older card closes with no facts and no closing line: only the newest card counts (issue #2340)', () => {
+    render(
+      <OpenTerminalContext.Provider value={openTerminal}>
+        <LiveCardView card={cardOf({ mode: 'text', text: 'An earlier reply.', more: true })} newest={false} />
+      </OpenTerminalContext.Provider>,
+    );
+    expect(screen.getByText('An earlier reply.')).toBeInTheDocument();
+    expect(screen.queryByText(MORE_LINE)).toBeNull();
+    expect(screen.queryByText(/Claude Code is writing/)).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('counts from the event\'s arrival, never backwards', () => {
@@ -101,12 +120,12 @@ describe('the fallback (R6.6, SC1.12)', () => {
 });
 
 describe('a reply never recorded (R6.9)', () => {
-  it('keeps its text, marked, frozen: no clock, no closing line, Open terminal', () => {
+  it('keeps its text, marked, frozen: no clock, no closing line, no Open terminal (issue #2345)', () => {
     draw(cardOf({ mode: 'text', text: 'What the terminal showed.', more: true }, { frozen: true }));
     expect(screen.getByText(NOT_RECORDED)).toBeInTheDocument();
     expect(screen.getByText('What the terminal showed.')).toBeInTheDocument();
     expect(screen.queryByText(MORE_LINE)).toBeNull();
     expect(screen.queryByText(/Claude Code is writing/)).toBeNull();
-    expect(screen.getByRole('button', { name: 'Open terminal' })).toBeInTheDocument();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 });

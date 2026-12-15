@@ -8,8 +8,9 @@
  *   the reply draws with box characters (a table, a boxed code block) keep their columns: monospace,
  *   scrolling sideways in their own box. `more`: the closing line, and the fallback's facts with it (R6.4).
  * - **Fallback** (`mode: 'fallback'`): "Claude Code is writing" (or "Thinking"), the time since the turn
- *   began ticking every second from the last event's `elapsedMs`, the token count when Tower sent one,
- *   and Open terminal (R6.6). It must stand alone: it is what a Claude Code update can reduce the view to.
+ *   began ticking every second from the last event's `elapsedMs`, and the token count when Tower sent
+ *   one (R6.6). It must stand alone: it is what a Claude Code update can reduce the view to. No card
+ *   carries Open terminal (issue #2345): the state line and the view's own switch are enough.
  * - **Frozen** (`live-end not-recorded`): kept as it stands, marked "From the terminal: Claude Code did
  *   not record this reply" (R6.9). Only a card holding text freezes: one showing only the fallback held
  *   no reply, and the feed drops it (`streams.ts`).
@@ -18,7 +19,6 @@
  */
 
 import type { ConversationLiveEvent } from '@cluesmith/codev-types';
-import { OpenTerminalButton } from './OpenTerminal.js';
 import type { LiveCardState } from './streams.js';
 import { elapsedShort } from './time.js';
 import { useNow } from './useNow.js';
@@ -57,9 +57,12 @@ export function wordCount(text: string): number {
   return text.split(/\s+/u).filter(word => /[\p{L}\p{N}]/u.test(word)).length;
 }
 
-/** The fallback's elapsed time now: Tower's at its last event, plus the page's time since. */
-export function liveElapsedMs(card: Pick<LiveCardState, 'event' | 'receivedAt'>, now: number): number {
-  return card.event.elapsedMs + Math.max(0, now - card.receivedAt);
+/**
+ * The fallback's elapsed time now: Tower's at its last event, plus the page's time since, up to the
+ * moment its turn was over (issue #2340).
+ */
+export function liveElapsedMs(card: Pick<LiveCardState, 'event' | 'receivedAt' | 'stoppedAt'>, now: number): number {
+  return card.event.elapsedMs + Math.max(0, Math.min(now, card.stoppedAt ?? now) - card.receivedAt);
 }
 
 /** "2,410 tokens": the count Claude Code's status line showed. */
@@ -71,15 +74,14 @@ function activityWords(event: ConversationLiveEvent): string {
   return event.activity === 'thinking' ? 'Thinking' : 'Claude Code is writing';
 }
 
-/** The fallback's facts: what Claude Code is doing, for how long, and its tokens, ticking every second. */
+/** The fallback's facts: what Claude Code is doing, for how long, and its tokens, ticking every second while its turn goes on. */
 function Facts({ card }: { card: LiveCardState }) {
-  const now = useNow(true);
+  const now = useNow(card.stoppedAt === null);
   const tokens = card.event.tokens;
   const words = [activityWords(card.event), elapsedShort(liveElapsedMs(card, now)), ...(tokens === undefined ? [] : [tokensText(tokens)])];
   return (
     <div className="cv-live-facts">
       <span className="cv-live-status">{words.join(' · ')}</span>
-      <OpenTerminalButton />
     </div>
   );
 }
@@ -101,7 +103,11 @@ function LiveText({ text }: { text: string }) {
   );
 }
 
-export function LiveCardView({ card }: { card: LiveCardState }) {
+/**
+ * `newest`: the newest card still open. Only it shows the facts and the closing line (issue #2340): an
+ * older card's reply is no longer being written, and the page shows one clock for one turn.
+ */
+export function LiveCardView({ card, newest = true }: { card: LiveCardState; newest?: boolean }) {
   const { event, frozen } = card;
   const text = event.mode === 'text' ? event.text ?? '' : '';
   const label = frozen ? 'Claude, from the terminal, not recorded' : 'Claude, writing, live from the terminal';
@@ -118,7 +124,7 @@ export function LiveCardView({ card }: { card: LiveCardState }) {
         <>
           <p className="cv-live-mark">{frozen ? NOT_RECORDED : `${LIVE_MARK} · ${wordCount(text)} words`}</p>
           <LiveText text={text} />
-          {event.more === true && !frozen && (
+          {event.more === true && !frozen && newest && (
             <>
               <p className="cv-note cv-live-more">{MORE_LINE}</p>
               <Facts card={card} />
@@ -126,8 +132,7 @@ export function LiveCardView({ card }: { card: LiveCardState }) {
           )}
         </>
       )}
-      {text === '' && !frozen && <Facts card={card} />}
-      {frozen && <div className="cv-live-facts"><OpenTerminalButton /></div>}
+      {text === '' && !frozen && newest && <Facts card={card} />}
     </article>
   );
 }

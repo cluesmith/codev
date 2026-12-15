@@ -21,8 +21,9 @@
 import type { IMarker, Terminal as HeadlessTerminal } from '@xterm/headless';
 import { CLAUDE_PROFILE } from '../../gate-profiles.js';
 import { bufferLines, isLocated, locateComposerRegion } from '../../render-gate.js';
+import type { BoldAt } from './extract.js';
 import type { ScreenView, SessionScreen } from '../../../../terminal/session-screen.js';
-import { COMPOSER_MARKER, COMPOSER_RULE, STATUS_LINE, isWholeFrame } from './contract.js';
+import { COMPOSER_MARKER, COMPOSER_RULE, REPLY_INDENT, STATUS_LINE, isWholeFrame } from './contract.js';
 
 /** A turn's mark: the marker, and the mirror generation it was set in. */
 export interface TurnMark {
@@ -105,4 +106,19 @@ export function turnRows(mark: TurnMark | null, screen: SessionScreen, view: Scr
 /** The mirror's rows for extraction: the whole normal buffer, right-trimmed. */
 export function mirrorRows(view: ScreenView): string[] {
   return bufferLines(view.term);
+}
+
+/** What each of the mirror's rows draws bold from column 2, where a block's text starts (`extract.ts`). */
+export function mirrorBold(view: ScreenView): BoldAt {
+  const buffer = view.term.buffer.active;
+  return at => {
+    const line = buffer.getLine(at);
+    let bold = '';
+    for (let x = REPLY_INDENT; line !== undefined && x < line.length; x += 1) {
+      const cell = line.getCell(x);
+      if (cell === undefined || cell.isBold() === 0) break;
+      if (cell.getWidth() > 0) bold += cell.getChars() || ' ';
+    }
+    return bold.trimEnd();
+  };
 }

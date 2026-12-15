@@ -83,7 +83,7 @@ describe('the build a script needs', () => {
     expect(run.stderr).not.toContain('ERR_MODULE_NOT_FOUND');
     // The Tower's entry first (named by the helper that starts it, with the Machine Manager off).
     expect(run.stderr.trim()).toBe(
-      `claude-contract-check: Codev is not built here (no dist/${TOWER_ENTRY} and 6 more): run \`pnpm build\` in packages/codev, then run this again.`,
+      `claude-contract-check: Codev is not built here (no dist/${TOWER_ENTRY} and 7 more): run \`pnpm build\` in packages/codev, then run this again.`,
     );
     expect(run.stdout).toBe('');
     expect(run.status).toBe(1);

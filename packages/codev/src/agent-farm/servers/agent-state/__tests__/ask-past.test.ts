@@ -188,7 +188,7 @@ describe('an ask from background work (Issue #2336)', () => {
     expect(served()).toMatchObject({ since: new Date(drawn).toISOString(), backgroundWork: true });
     look(drawn + 2 * APART, IDLE);
     expect(look(drawn + 3 * APART, IDLE)).toBe('idle');
-    expect(servedActivity(store.get(WS, ID)!)).toEqual({ activity: 'idle', activitySince: drawn, turnStartedAt: null });
+    expect(servedActivity(store.get(WS, ID)!)).toEqual({ activity: 'idle', activitySince: drawn, turnStartedAt: null, turnBeganAt: null });
     expect(look(drawn + 4 * APART, PROMPT)).toBe('needs-input');
   });
 });
@@ -230,8 +230,10 @@ describe('what else it touches', () => {
     look(DRAWN, WORKING);
     look(DRAWN + APART, WORKING);
     expect(servedActivity(store.get(WS, ID)!).turnStartedAt).toBe(ASKED - 60_000);
+    // The state line's start goes with it (issue #2340).
+    expect(servedActivity(store.get(WS, ID)!).turnBeganAt).toBe(ASKED - 60_000);
     look(DRAWN + 2 * APART, IDLE);
     look(DRAWN + 3 * APART, IDLE);
-    expect(servedActivity(store.get(WS, ID)!)).toEqual({ activity: 'idle', activitySince: DRAWN + 2 * APART, turnStartedAt: null });
+    expect(servedActivity(store.get(WS, ID)!)).toEqual({ activity: 'idle', activitySince: DRAWN + 2 * APART, turnStartedAt: null, turnBeganAt: null });
   });
 });

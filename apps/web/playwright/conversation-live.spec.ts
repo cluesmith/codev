@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { cardPaneScenarios, cardScenarios } from './conversation/cards.scenarios.js';
 import { DESKTOP, PHONE } from './conversation/driver.js';
@@ -58,6 +59,50 @@ for (const viewport of [DESKTOP, PHONE]) {
 
       await driver.recordStarts([prompt('Found again')]);
       await expect(card).toHaveCount(0);
+    } finally {
+      await driver.close();
+    }
+  });
+}
+
+/**
+ * Issue #2340, against the stub Tower only: it sends what a Tower before the fix sent (a card it never
+ * ended, beside the next one), which the fixed Tower never does. The page draws the one card being
+ * written, says on the console that Tower never ended the other, and once the agent is idle the card it
+ * still holds stops counting. With `CONVERSATION_SCREENSHOTS=<dir>`, the drawn page is saved there.
+ */
+const shots = process.env.CONVERSATION_SCREENSHOTS;
+
+for (const viewport of [PHONE, DESKTOP]) {
+  test(`Issue #2340 two open cards sent: one drawn, the other said on the console; idle stops the clock (${viewport.name})`, async ({ browser }) => {
+    const driver = await FixtureDriver.create(browser, viewport);
+    const warnings: string[] = [];
+    driver.page.on('console', message => {
+      if (message.type() === 'warning') warnings.push(message.text());
+    });
+    try {
+      const { page } = driver;
+      resetFixtures();
+      await driver.open([prompt('Run the slow script, then reply with one short sentence.')]);
+      await driver.setState({ activity: 'working', since: Date.now() - 43_000, turnStart: Date.now() - 43_000, needsInput: null });
+      await driver.startLive({ name: 'never-ended', events: [{ id: 'never-ended', mode: 'fallback', activity: 'writing', elapsedMs: 108_000, tokens: 4500 }] });
+      await driver.startLive({ name: 'this-turn', events: [{ id: 'this-turn', mode: 'fallback', activity: 'writing', elapsedMs: 43_000, tokens: 4100 }] });
+      const cards = page.locator('.cv-list > article[data-kind="live"]');
+      await expect(cards).toHaveCount(1);
+      const status = cards.locator('.cv-live-status');
+      await expect(status).toHaveText(/^Claude Code is writing · \d+ s · 4,100 tokens$/);
+      await expect.poll(() => warnings.some(text => text.includes('live card never-ended dropped: Tower had not ended it when card this-turn began'))).toBe(true);
+      if (shots !== undefined && shots !== '') {
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: path.join(shots, `bugfix-2340-page-guard-${viewport.touch ? 'phone' : 'desktop'}-${viewport.width}.png`) });
+      }
+
+      await driver.setState({ activity: 'idle', since: Date.now(), turnStart: null, needsInput: null });
+      // The page has the idle state once its state line says so: the card's clock stopped then.
+      await expect(page.locator('.cv-state-line')).toHaveAttribute('data-state', 'idle');
+      const stopped = await status.textContent();
+      await page.waitForTimeout(2_100);
+      await expect(status).toHaveText(stopped ?? '');
     } finally {
       await driver.close();
     }

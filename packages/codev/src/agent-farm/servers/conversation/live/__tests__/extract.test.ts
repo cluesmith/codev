@@ -46,6 +46,24 @@ describe('the reply\'s bullet', () => {
     expect(isReplyBullet('⏺ (An aside.) The reply.')).toBe(true);
   });
 
+  it('a bold name running into `(` is a label, spaces in the name or not (issue #2340); bold words of a reply are not', () => {
+    for (const [name, input] of [['Web Search', '("how deep is the sea")'], ['Bash', '(ls)'], ['A Tool Nobody Has Seen', '(x)']]) {
+      expect(isReplyBullet(`⏺ ${name}${input}`, name)).toBe(false);
+      expect(isLabel(`  ${name}${input}`, name)).toBe(true);
+    }
+    expect(isReplyBullet('⏺ Note (a short one): the sea is calm.', 'Note')).toBe(true);
+    expect(isReplyBullet('⏺ Web search (the plain words) is slow.')).toBe(true);
+  });
+
+  it('a bold row standing alone is held back until more is drawn under it: a tool with no input shown, or a heading', () => {
+    const bold = (names: Record<number, string>) => (line: number) => names[line] ?? '';
+    expect(replyBullets(['⏺ Stop Task', '  ⎿  sh slow.sh'], 0, bold({ 0: 'Stop Task' }))).toEqual([]);
+    expect(replyBullets(['⏺ Summary', '', '  The lamp is lit.'], 0, bold({ 0: 'Summary' }))).toEqual([0]);
+    const rows = ['⏺ The first part.', '', '  Next'];
+    expect(replyAt(rows, 0, bold({ 2: 'Next' })).rows).toEqual(['The first part.']);
+    expect(replyAt([...rows, '  and its text.'], 0, bold({ 2: 'Next' })).rows).toEqual(['The first part.', '', 'Next', 'and its text.']);
+  });
+
   it('the reply bullets of the turn\'s rows, from the mark down', () => {
     const rows = ['⏺ An earlier reply.', '❯ the prompt', '', ...REPLY, '', '⏺ Bash(ls)', '', '⏺ A later reply.'];
     expect(replyBullets(rows, 1)).toEqual([3, 10]);

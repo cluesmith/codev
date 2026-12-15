@@ -52,8 +52,8 @@ export const CONTINUATION = /^(?: {2}|$)/;
  * Any name: a first word running straight into `(`, whatever its letters (a tool Tower has never seen,
  * `my_tool(`, is a label too), or an MCP tool's `server - tool (MCP)(`. It fails closed: a reply whose
  * first word runs into `(` (`⏺ f(x) is…`) is taken for a label and shown as the fallback, never a
- * label's input shown as a reply. One shape is not matched: a non-MCP tool name with a space in it
- * (`⏺ Some Tool(x)`); no capture draws one, and the release contract check asserts the label form.
+ * label's input shown as a reply. A name with a space in it (`⏺ Web Search("…")`) is not told by its
+ * letters but by how it is drawn: see {@link isLabel}.
  */
 export const TOOL_LABEL = /^(?:[⏺●]| ) (?:[^\s(]+|[^()]+ \(MCP\))\(/;
 
@@ -103,9 +103,25 @@ export const COMPOSER_RULE: RegExp = COMPOSER_RULE_PATTERN;
 /** The composer marker at column 0: the composer, the turn's prompt echo, and a queued line alike. */
 export const COMPOSER_MARKER: RegExp = CLAUDE_PROFILE.markerPattern;
 
-/** Whether a row is a tool call's label or one of Claude Code's own labels. */
-export function isLabel(row: string): boolean {
-  return TOOL_LABEL.test(row) || OWN_LABELS.some(label => label.test(row));
+/**
+ * Whether a row is a tool call's label or one of Claude Code's own labels. `bold` is the text the row
+ * draws bold from column 2, where a block's text starts ('' when that text is not bold).
+ *
+ * Claude Code draws every tool's name bold, whatever the name, and nothing else of its own so: a bold
+ * name running straight into `(` is a label (issue #2340; 2.1.347 draws `Web Search("…")`, 2.1.340's
+ * captures draw `Bash(…)` so too). Read as a reply, such a row started a card no recorded reply ever
+ * replaced: one per search, all open to the turn's end.
+ */
+export function isLabel(row: string, bold = ''): boolean {
+  return TOOL_LABEL.test(row) || OWN_LABELS.some(label => label.test(row)) || (bold !== '' && row.startsWith(`${bold}(`, REPLY_INDENT));
+}
+
+/**
+ * Whether all of the row's text is bold: a tool's label with no input shown (`⏺ Stop Task`, 2.1.347), or
+ * a reply's heading on a row of its own. The row alone does not say which; what is drawn under it does.
+ */
+export function isBoldRow(row: string, bold: string): boolean {
+  return bold !== '' && row.slice(REPLY_INDENT) === bold;
 }
 
 /**
@@ -119,9 +135,9 @@ export function isWholeFrame(cursorHidden: boolean | undefined): boolean {
   return cursorHidden === false;
 }
 
-/** Whether a row is a reply's bullet row: the bullet, and not a label. */
-export function isReplyBullet(row: string): boolean {
-  return REPLY_BULLET.test(row) && !isLabel(row);
+/** Whether a row is a reply's bullet row: the bullet, and not a label. `bold`: as for {@link isLabel}. */
+export function isReplyBullet(row: string, bold = ''): boolean {
+  return REPLY_BULLET.test(row) && !isLabel(row, bold);
 }
 
 /** The status line's facts: whether Claude Code is thinking, and its token count when shown. */
