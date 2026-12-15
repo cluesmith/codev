@@ -773,25 +773,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Spec 2289: under a shell command, the button, then what it brought. */
-.cv-explain {
-  margin: 6px 0;
-}
-
-.cv-explain-button[aria-disabled='true'] {
-  color: var(--text-secondary);
-  cursor: progress;
-}
-
-.cv-explanation {
-  margin-top: 6px;
-}
-
-.cv-explain-failure {
-  margin-top: 4px;
-  color: var(--conversation-error-text);
-}
-
 .cv-show-all {
   margin: 4px 0;
   padding: 2px 0;
