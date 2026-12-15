@@ -87,3 +87,14 @@ owner's word on the pr gate, relayed by main. On approval: `porch approve 2354 p
 and follow its merge task (merge exactly the head it names, `gh pr merge 2355 --merge`, only after
 `codev check pr 2355` reports CLEAR on that head); then `afx send architect "Project 2354 complete. PR
 merged. Ready for cleanup."`
+
+## 2026-12-15 — approved; merging
+
+- The owner approved the pr gate at 16:30 UTC (Attention page, main-312: approve), for PR #2355 on head
+  a1ea6f3, relayed by main. Recorded with `porch approve 2354 pr --a-human-explicitly-approved-this`.
+- No code changed after the gate: the only commits on top of the tested head 7e3c395 are this thread and
+  porch's own records.
+- Merge: once `codev check pr 2355` reports CLEAR on porch's final head (checks first-run green, nothing
+  pending), `gh pr merge 2355 --merge --admin --match-head-commit <that sha>` (--admin only for the review
+  rule, per main); then tell main the merge commit.
+- Left for main: the fullscreen-reload fault (`useTabs` strips `tab=` in fullscreen too) gets its own issue.
