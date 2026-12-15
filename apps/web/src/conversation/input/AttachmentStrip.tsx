@@ -23,7 +23,8 @@ export function Attachments({ attachments, remove, retry }: AttachmentsProps) {
   if (attachments.length === 0) return null;
   const count = attachments.length;
   return (
-    <ul className="cv-attachments" aria-label="Attached images">
+    // `data-unsent`: pictures not yet sent, which a reload for a new build waits on (Issue #2375).
+    <ul className="cv-attachments" aria-label="Attached images" data-unsent="">
       {attachments.map((item, index) => {
         const position = imagePosition(index, count);
         return (

@@ -4,6 +4,7 @@
  * so what the stamp does not say is "not recorded".
  */
 
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,6 +66,17 @@ export function readInstalledBuild(dir: string = BUILD_DIR): CodevBuild {
 
 /** This process's build, read as it started: later installs do not change it. */
 export const runningBuild: Readonly<CodevBuild> = { version, ...readStamp(BUILD_DIR) };
+
+/**
+ * Issue #2375: one opaque value that differs between any two builds (a version alone does not), for an
+ * open page to tell whether the Tower it reached runs the build it was loaded from. Null for a build
+ * whose stamp records no time, as one run from source, which has none: its pages are then never reloaded.
+ */
+export function buildId(build: CodevBuild): string | null {
+  if (build.builtAt === null) return null;
+  const recorded = JSON.stringify([build.version, build.commit, build.uncommitted, build.builtAt]);
+  return createHash('sha256').update(recorded).digest('hex').slice(0, 16);
+}
 
 /** The commit in words: `565495393`, `565495393 + uncommitted changes`, or `commit not recorded`. */
 export function describeCommit(build: CodevBuild): string {

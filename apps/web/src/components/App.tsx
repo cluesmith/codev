@@ -6,6 +6,7 @@ import { useBuilderStatus } from '../hooks/useBuilderStatus.js';
 import { useTabs, type Tab } from '../hooks/useTabs.js';
 import { useMediaQuery } from '../hooks/useMediaQuery.js';
 import { useOverview } from '../hooks/useOverview.js';
+import { useBuildReload } from '../hooks/useBuildReload.js';
 import { MOBILE_BREAKPOINT } from '../lib/constants.js';
 import { getTerminalWsPath, createFileTab, fetchInbox, fetchWaitingForPeer, removeArchitect as removeArchitectApi } from '../lib/api.js';
 import { readActiveArchitect, writeActiveArchitect } from '../lib/architectPersistence.js';
@@ -168,6 +169,8 @@ export function App() {
     const urlParams = new URLSearchParams(window.location.search);
     return isFullscreen && urlParams.get('view') === 'conversation' ? 'conversation' : undefined;
   });
+  // Issue #2375: a reload for a new build comes back to the tab shown; a fullscreen page's address names it.
+  useBuildReload(isFullscreen ? null : contentTab?.id ?? null);
 
   // Bugfix #205: Mark terminal tabs as activated when first selected
   useEffect(() => {

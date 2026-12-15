@@ -23,7 +23,7 @@ import { decodeWorkspacePath } from '../lib/tower-client.js';
 import { readCloudConfig } from '../lib/cloud-config.js';
 import { fileURLToPath } from 'node:url';
 import { version } from '../../version.js';
-import { describeCommit, notLiveNotice, runningBuild } from '../../lib/build-info.js';
+import { buildId, describeCommit, notLiveNotice, runningBuild } from '../../lib/build-info.js';
 import { sanitizeAgentEnv, withTowerPort } from '../../lib/agent-env.js';
 
 const execAsync = promisify(exec);
@@ -2591,8 +2591,9 @@ function handleSSEEvents(
   // Without this, browsers default to ~3s which amplifies churn.
   res.write('retry: 5000\n\n');
 
-  // Send initial connection event
-  res.write(`data: ${JSON.stringify({ type: 'connected', id: clientId })}\n\n`);
+  // Send initial connection event, naming the build an open page compares its own with (Issue #2375)
+  const build = buildId(runningBuild) ?? undefined;
+  res.write(`data: ${JSON.stringify({ type: 'connected', id: clientId, build })}\n\n`);
 
   // Clean up on disconnect — guard against duplicate cleanup (Bugfix #580)
   let cleaned = false;
@@ -4367,16 +4368,23 @@ function handleDashboard(res: http.ServerResponse, ctx: RouteContext): void {
  * tower.html carries an explicit placeholder; the built SPA index.html does not,
  * so the script is inserted before `</head>` there — ahead of the deferred SPA
  * module, so `window.__CODEV_TOWER_KEY__` is set before the app's first request.
+ *
+ * Issue #2375: the build the shell is served from goes in the same way
+ * (`window.__CODEV_BUILD__`), for the page to compare with the build each
+ * `connected` frame names. Hex as well; absent for a build with no stamp.
  */
 function injectWebKey(html: string): string {
   const key = getExpectedKey();
   // Only embed a well-formed hex key. `ensureLocalKey` always produces 64 hex
   // chars; validating before embedding means a hand-edited or third-party-written
   // key file containing e.g. `</script>` can never become stored XSS in a shell.
-  // A malformed key yields no injection (clients then fail closed with 401).
-  const injection = key && /^[0-9a-f]{64}$/.test(key)
+  // A malformed key yields no key script (clients then fail closed with 401).
+  const keyScript = key && /^[0-9a-f]{64}$/.test(key)
     ? `<script>window.__CODEV_TOWER_KEY__ = ${JSON.stringify(key)};</script>`
     : '';
+  const build = buildId(runningBuild);
+  const buildScript = build !== null ? `<script>window.__CODEV_BUILD__ = ${JSON.stringify(build)};</script>` : '';
+  const injection = keyScript + buildScript;
   if (html.includes('<!-- CODEV_TOWER_KEY_INJECTION -->')) {
     return html.replace('<!-- CODEV_TOWER_KEY_INJECTION -->', injection);
   }

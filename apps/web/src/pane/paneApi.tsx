@@ -2,6 +2,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import type { MachineManagerState } from '@cluesmith/codev-types';
 import { ConversationSettingStore } from '../conversation/useConversationSetting.js';
 import { getAuthHeaders } from '../lib/api.js';
+import type { BuildWatch } from '../lib/buildReload.js';
 import { getApiBase } from '../lib/constants.js';
 import { createAgeClock } from '../machine/ageClock.js';
 import { createExpansionMemory } from '../machine/machineExpansion.js';
@@ -42,8 +43,8 @@ export interface CodevMachinePaneApi {
  *
  * Spec 2245: `towerEvent` hands the pane an event from the page's own stream, with whether that stream
  * came back after being down (`afterGap`): the conversation view's setting broadcast, or the stream's
- * `connected` frame, after which the pane reads the setting again. Any other payload is ignored; it
- * answers nothing.
+ * `connected` frame, after which the pane reads the setting again, and whose build the page's build
+ * watch compares with its own (Issue #2375). Any other payload is ignored; it answers nothing.
  *
  * Spec 2294: `showMachineManager` chooses the Machine Manager in the pane, where a machine shell may be
  * chosen, and puts the cursor in its terminal.
@@ -142,7 +143,8 @@ function createMachinePaneApi(settingStore: ConversationSettingStore): CodevMach
   };
 }
 
-export function createMachineManagerPaneApi(): CodevMachineManagerPaneApi {
+/** `buildWatch` (Issue #2375) is the page's: the pane's entry makes it, and hands it the stream's frames. */
+export function createMachineManagerPaneApi(buildWatch?: BuildWatch): CodevMachineManagerPaneApi {
   const store = createMachineManagerStore();
   // The conversation view's setting on this page: the bundle's own store, read when the pane mounts, or
   // when a session is opened on the Attention tab of a page that shows no pane (Spec 2294).
@@ -182,6 +184,7 @@ export function createMachineManagerPaneApi(): CodevMachineManagerPaneApi {
     },
     towerEvent(payload, afterGap) {
       settingStore.onEvent(payload, { afterGap: afterGap === true });
+      buildWatch?.onEvent(payload);
     },
     showMachineManager() {
       managerRequests.ask();

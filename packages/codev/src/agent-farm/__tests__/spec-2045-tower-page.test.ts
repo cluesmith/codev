@@ -364,6 +364,11 @@ describe('Spec 2045 R15: the event stream', () => {
     expect(runEvent({ type: 'connected', id: 'c3' }, true).handed).toEqual([[{ type: 'connected' }, false]]);
   });
 
+  it("Issue #2375: the hello's build is handed to the pane, which compares it with the page's own", () => {
+    expect(runEvent({ type: 'connected', id: 'c1', build: '0123456789abcdef' }, null).handed)
+      .toEqual([[{ type: 'connected', build: '0123456789abcdef' }, false]]);
+  });
+
   it('Spec 2245: no other event is handed to the pane', () => {
     expect(runEvent({ type: 'overview-changed', title: 'Agent state', body: 'main is idle', id: 1 }).handed).toEqual([]);
     expect(runEvent({ type: 'info', title: 'Builder spawned', body: 'aspir-2045', id: 2 }).handed).toEqual([]);

@@ -11,6 +11,7 @@
  * checks the built stylesheet against the page).
  */
 
+import { pageBuildWatch } from '../lib/buildReload.js';
 import { followVisibleArea } from '../lib/visibleArea.js';
 import { createMachineManagerPaneApi, type CodevMachineManagerPaneApi } from './paneApi.js';
 import '../components/terminal.css';
@@ -25,7 +26,9 @@ declare global {
   }
 }
 
-window.codevMachineManagerPane = createMachineManagerPaneApi();
+// Issue #2375: Tower's page loads itself again when the Tower it reconnected to runs another build. Its
+// tab is remembered by the page, so a plain reload comes back to it.
+window.codevMachineManagerPane = createMachineManagerPaneApi(pageBuildWatch(() => window.location.reload()));
 
 // Issue #2253: Tower's landing page ends above the on-screen keyboard (its body's height reads the inset).
 followVisibleArea();
