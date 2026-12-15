@@ -66,3 +66,13 @@ Took main once at 4172bb52a, no conflicts; nothing new in it reads the working s
 the words moved to where an asking builder's words are, so a builder's phase keeps its right-hand place.
 Whoever merges second between this and PR #2330 or PR #2342 takes main then; the overlaps are
 `conversation/__tests__/stream.test.ts`, `StateLine.test.tsx` and `types/src/conversation.ts`.
+
+## Approved; main taken with Stuck in it
+
+The owner approved the pr gate (main-307). Took main once more at 7e686613f, with Stuck (#2330) in it. Git's one
+conflict was `conversation/__tests__/stream.test.ts`: two new tests at the same place, both kept. Stuck adds a rule
+in the store that serves an ask the screen shows to be past as working or idle. An ask raised by background work
+comes after the turn ended, so that one is now served as idle, beside the work; without it the conversation view
+alone would have said Working while every other surface said Idle. One store test proves it, and fails without
+the fix. Locally only the touched test files and Stuck's store tests ran. Next: porch's final record, then the
+merge when the architect confirms the head.
