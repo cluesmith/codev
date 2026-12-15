@@ -97,3 +97,13 @@ marker, no large value. Stopped the trial Tower: the shellper survived. Restarte
 sweep found the shellper by its new-shape line and read its socket ("has responsive socket —
 skipping kill"). Then stopped the trial Tower and the shellper; nothing left running from my folder
 or scratch dirs, port free.
+
+Windows, filtered run of `bugfix-1697-real-spawn.windows.test.ts` (run 49641047194): 4 of 4 ran and
+passed (report checked, none skipped); the shellper's command line there is 625 characters with
+the agent given 24 KB of arguments and 40 KB of environment.
+
+Full suite, first run (architect's go): 6 failures, all in `session-manager-job.test.ts`. Its mocked
+`spawn` returned a child with no stdin, so `writeShellperLaunch` threw. My sweep for tests that
+start a shellper looked for `shellper-main` and missed spawn mocks that never name it; the other
+spawn-mocking files that use SessionManager are the spawn-config test (already updated) and the
+#2201 identity test (no createSession). Mock given a stdin; the file passes. Rerun needs the slot.

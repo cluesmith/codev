@@ -28,7 +28,9 @@ vi.mock('node:child_process', async (importOriginal) => {
     ...actual,
     spawn: vi.fn((_cmd: string, args: string[]) => {
       launches.push(JSON.parse(args[1]) as Record<string, unknown>);
-      const child = new EventEmitter() as EventEmitter & { stdout: PassThrough; kill: () => void; unref: () => void };
+      const child = new EventEmitter() as EventEmitter & { stdin: PassThrough; stdout: PassThrough; kill: () => void; unref: () => void };
+      // #1697: Tower writes the launch here.
+      child.stdin = new PassThrough();
       child.stdout = new PassThrough();
       child.kill = () => {};
       child.unref = () => {};
