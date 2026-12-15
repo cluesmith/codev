@@ -28,3 +28,12 @@ when not provided` fails as the issue says: "Test timed out in 5000ms", after 10
   the gate.
 - `team-github.test.ts`, "returns gracefully when gh CLI succeeds or fails", makes a live `team-activity` call. Another file,
   and its 45 s limit is above the forge's 30 s, so a slow network does not fail it.
+
+## PR
+
+PR #2351. Build and one whole-suite run passed through porch, and the PR checks were green on their first run. No browser suite:
+one unit-test file changed and no page (the architect's word).
+
+Reviews: codex APPROVE, claude APPROVE, nothing blocking, so no changes. Claude doubted the margin of the `team-github.test.ts`
+test left alone above. Checked: it makes one forge call (the repository comes from the local git remote), and against the 10 s
+`gh` it took 10 s and passed, so the note stands.
