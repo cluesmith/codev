@@ -19,7 +19,7 @@
  * The module reads the file system and never writes to it or spawns anything.
  */
 
-import { lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from 'node:fs';
+import { accessSync, constants, lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { GUARD_SCRIPT_RELPATH, GUARD_SETTINGS_RELPATH } from '../utils/worktree-write-guard.js';
 
@@ -81,6 +81,20 @@ export function linkAt(worktree: string, rel: string): ScaffoldLookup<WorktreeLi
     const target = readlinkSync(abs);
     const resolved = resolve(dirname(abs), target);
     return { ok: true, value: { target, resolved, missing: realPath(resolved) === null } };
+  } catch (err) {
+    return { ok: false, reason: `could not read ${rel}: ${err instanceof Error ? err.message : String(err)}` };
+  }
+}
+
+/**
+ * Whether the file at a worktree-relative, `/`-separated path can be read, and so copied out
+ * (#2347). A link is never copied, so there is nothing to read.
+ */
+export function readableAt(worktree: string, rel: string): ScaffoldLookup<true> {
+  const abs = join(worktree, ...rel.split('/'));
+  try {
+    if (!lstatSync(abs).isSymbolicLink()) accessSync(abs, constants.R_OK);
+    return { ok: true, value: true };
   } catch (err) {
     return { ok: false, reason: `could not read ${rel}: ${err instanceof Error ? err.message : String(err)}` };
   }
