@@ -29,12 +29,19 @@
  * Writes `<run folder>/bugfix-2340-trace.json` (stream events, card text cut to 60 characters, and the
  * hook log) and prints the overlaps. The run folder is kept for reading; remove it afterwards.
  *
+ * `--shots <dir>` also opens the view in a browser at phone width (390×844) and saves screenshots there
+ * at the scenario's moments (`compact-queued`: the next prompt's card open, and the turn over), with how
+ * many live cards the page draws and every console warning it gave (the page says when it drops a card
+ * Tower never ended).
+ *
  * Usage (from packages/codev, after `pnpm build`):
- *   pnpm exec tsx scripts/bugfix-2340-two-cards-harness.mts [--port 14340] [--only bg,queued] [--keep]
+ *   pnpm exec tsx scripts/bugfix-2340-two-cards-harness.mts [--port 14340] [--only bg,queued] [--keep] [--shots <dir>]
  */
 
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { chromium, type Browser, type Page } from '@playwright/test';
+import { PHONE, rememberFlipped } from '../../../apps/web/playwright/conversation/driver.js';
 import { readModelKey, checkModelKeyUnchanged, startScratchClaudeTower, type ScratchClaudeTower } from './lib/scratch-claude-tower.mts';
 import { ClaudeSession, composerHolds, idle, sleep, startUp, waitForArchitect } from './lib/claude-session.mts';
 
@@ -46,6 +53,7 @@ const arg = (name: string): string | undefined => {
 const PORT = Number(arg('--port') ?? 14340);
 const ONLY = arg('--only')?.split(',') ?? ['bg', 'bg-prompt', 'queued', 'quick'];
 const KEEP = args.includes('--keep');
+const SHOTS = arg('--shots');
 /** `--env KEY=VALUE` (repeatable): more environment for Tower, which its agents inherit (Claude Code's switches). */
 const ENV: Record<string, string> = Object.fromEntries(args.flatMap((value, i) => (args[i - 1] === '--env' ? [value.split(/=(.*)/s).slice(0, 2)] : [])));
 const T0 = Date.now();
@@ -158,6 +166,35 @@ class PageStream {
 
 let TOWER: ScratchClaudeTower | null = null;
 const PAGES: PageStream[] = [];
+
+/** The browser's view at phone width (`--shots`), the screenshots taken, and its console warnings. */
+let VIEW: Page | null = null;
+const SHOT_LOG: Array<{ name: string; t: number; liveCards: number; statuses: string[] }> = [];
+const WARNINGS: string[] = [];
+
+async function shot(name: string): Promise<void> {
+  if (VIEW === null || SHOTS === undefined) return;
+  const cards = VIEW.locator('.cv-list > article[data-kind="live"]');
+  const statuses = await cards.locator('.cv-live-status').allTextContents();
+  const liveCards = await cards.count();
+  await VIEW.screenshot({ path: join(SHOTS, `bugfix-2340-${name}-phone-390.png`) });
+  SHOT_LOG.push({ name, t: Date.now(), liveCards, statuses });
+  log(`screenshot ${name}: ${liveCards} live card(s) drawn${statuses.length > 0 ? ` (${statuses.join(' | ')})` : ''}`);
+}
+
+async function openView(browser: Browser, tower: ScratchClaudeTower): Promise<Page> {
+  const context = await browser.newContext({ viewport: { width: PHONE.width, height: PHONE.height }, isMobile: true, hasTouch: true });
+  const pageUrl = `${tower.base}/workspace/${tower.encodedWorkspace}/`;
+  await rememberFlipped(context, pageUrl, ['architect']);
+  const page = await context.newPage();
+  page.on('console', message => {
+    if (message.type() === 'warning') WARNINGS.push(message.text());
+  });
+  await page.goto(pageUrl);
+  await page.getByRole('tab').filter({ has: page.locator('.tab-label').getByText('Architect', { exact: true }) }).click();
+  await page.locator('.cv-view').first().waitFor({ state: 'visible' });
+  return page;
+}
 
 // ---------------------------------------------------------------- driving
 
@@ -275,10 +312,14 @@ const SCENARIOS: Record<string, (session: ClaudeSession) => Promise<void>> = {
     session.send('\r');
     await sleep(45_000);
     await waitIdle(session, 'compact-queued: idle after compacting', 120_000);
+    await shot('compact-queued-compacted');
     await type(session, 'compact-queued (next)', 'Use the Bash tool to run the command `sh slow15.sh` (not in the background), then reply with one short sentence.');
-    await sleep(25_000);
+    await sleep(8_000);
+    await shot('compact-queued-next-turn');
+    await sleep(17_000);
     await waitIdle(session, 'compact-queued: idle at the end', 120_000);
     await sleep(3_000);
+    await shot('compact-queued-turn-over');
   },
   /** A background command that finishes while the next turn runs a foreground one. */
   async 'bg-mid'(session) {
@@ -368,6 +409,7 @@ async function main(): Promise<void> {
   TOWER = tower;
   const page = new PageModel();
   let session: ClaudeSession | null = null;
+  let browser: Browser | null = null;
   let failure: unknown = null;
   try {
     await setViewOn(tower);
@@ -380,6 +422,12 @@ async function main(): Promise<void> {
     };
     await session.connect();
     await startUp(session, tower, { log, mask: () => '[screen hidden]' });
+    if (SHOTS !== undefined) {
+      mkdirSync(SHOTS, { recursive: true });
+      browser = await chromium.launch();
+      VIEW = await openView(browser, tower);
+      log(`the view is open at phone width; screenshots to ${SHOTS}`);
+    }
     for (const name of ONLY) {
       const scenario = SCENARIOS[name];
       if (scenario === undefined) throw new Error(`no scenario ${name}`);
@@ -401,6 +449,8 @@ async function main(): Promise<void> {
           : { t, ...event, ...(typeof event.text === 'string' ? { text: String(event.text).slice(0, 60) } : {}) }),
       hooks: hookLog(tower.runDir),
       overlaps: [...page.overlaps, ...PAGES.flatMap(p => p.model.overlaps)],
+      shots: SHOT_LOG,
+      warnings: WARNINGS,
     };
     for (const p of PAGES) p.close();
     writeFileSync(join(tower.runDir, 'bugfix-2340-trace.json'), `${JSON.stringify(trace, null, 2)}\n`);
@@ -408,6 +458,8 @@ async function main(): Promise<void> {
     for (const overlap of trace.overlaps) {
       log(`OVERLAP at ${((overlap.t - T0) / 1000).toFixed(1)}s after ${overlap.after}: ${overlap.cards.map(card => `${card.id.slice(0, 8)} ${card.mode} ${Math.round(card.elapsedMs / 1000)}s ${card.tokens ?? '-'}tok`).join(' | ')}; state ${String(overlap.state?.activity)} turnStart ${overlap.state?.turnStart === null || overlap.state?.turnStart === undefined ? '-' : `${((overlap.t - Number(overlap.state.turnStart)) / 1000).toFixed(0)}s ago`}`);
     }
+    if (SHOTS !== undefined) log(`the page's console warnings: ${WARNINGS.length === 0 ? 'none' : WARNINGS.join(' / ')}`);
+    await browser?.close();
     session?.close();
     await tower.stop({ clean: false });
     checkModelKeyUnchanged(modelKey);
