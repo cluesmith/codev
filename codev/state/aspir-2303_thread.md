@@ -170,3 +170,8 @@ On the merged head the whole unit suite passed (17,976 tests); the end-to-end lo
 steps: it undid migration 33 to stand for an upgrade, which is now Track's, so the log's tables were never made.
 Its step is 34 now, and the six end-to-end files pass (28 tests).
 
+
+`main` merged once more (PR #2333, the build's memory; PR #2328, commit display; with them Explain's removal and
+the account dialog). One conflict, the skill hash file: main's taken in the merge commit, then regenerated in its own
+commit. The machine is loaded, so on the architect's word no whole suite ran here: the type check and the test files
+this merge touches (15, 730 tests) pass; GitHub runs the suites, Windows and the dashboard on this head.
