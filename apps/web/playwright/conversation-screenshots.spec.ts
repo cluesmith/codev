@@ -2,15 +2,17 @@ import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { assistant, image, prompt, resetFixtures, text, user } from '../__tests__/conversation/fixtures.js';
 import { busySession } from './conversation/alsoShow.scenarios.js';
-import { firstVisit, hiddenRuns } from './conversation/checks.js';
+import { firstVisit, hiddenRuns, rowsOf, toggleOf } from './conversation/checks.js';
 import { DESKTOP, PHONE, type Viewport } from './conversation/driver.js';
 import { FixtureDriver, FixtureInputDriver } from './conversation/fixture-driver.js';
 import { HEIC, SQUARE, TRIANGLE } from './conversation/imageFiles.js';
+import { bashSession } from './conversation/items.scenarios.js';
 
 /**
  * Issue #2258: a busy agent's conversation at phone and desktop width, against the stub Tower: with every
  * "Also show" box ticked, with the defaults (a first visit), with View options open, and with a hidden run
- * opened in place. Written only with `CONVERSATION_SCREENSHOTS=<dir>`; skipped otherwise. Invented text.
+ * opened in place; and Issue #2335's Bash calls, with and without a description, closed and then opened.
+ * Written only with `CONVERSATION_SCREENSHOTS=<dir>`; skipped otherwise. Invented text.
  */
 const dir = process.env.CONVERSATION_SCREENSHOTS;
 
@@ -35,6 +37,21 @@ for (const viewport of [PHONE, DESKTOP]) {
       await driver.page.getByRole('button', { name: 'View options', exact: true }).click();
       await hiddenRuns(driver.page).filter({ hasText: '7 steps hidden' }).locator('button').click();
       await shot(driver, viewport, 'run-opened');
+    } finally {
+      await driver.close();
+    }
+  });
+}
+
+for (const viewport of [PHONE, DESKTOP]) {
+  test(`Issue #2335: screenshots of Bash calls, closed and opened (${viewport.name})`, async ({ browser }) => {
+    test.skip(dir === undefined || dir === '', 'CONVERSATION_SCREENSHOTS=<dir> writes them');
+    const driver = await FixtureDriver.create(browser, viewport);
+    try {
+      await driver.open(bashSession());
+      await shot(driver, viewport, 'bash-closed');
+      for (const row of await rowsOf(driver.page, 'tool').all()) await toggleOf(row).click();
+      await shot(driver, viewport, 'bash-opened');
     } finally {
       await driver.close();
     }

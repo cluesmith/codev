@@ -55,9 +55,10 @@ export type StandInCommand =
   | { op: 'end' }
   /**
    * A dialog in place of the box: an ask's (`permission`), the account dialog only a person answers (C2),
-   * or a panel a command opened, the command echoed above it (`panel`, Issue #2290).
+   * or a panel a command opened, the command echoed above it (`panel`, Issue #2290) unless `echo` is false,
+   * as Claude Code's `/rewind` echoes none.
    */
-  | { op: 'dialog'; kind: 'permission' | 'account' | 'panel' }
+  | { op: 'dialog'; kind: 'permission' | 'account' | 'panel'; echo?: false }
   | { op: 'close-dialog' }
   /** Every frame left unfinished (the cursor hidden) for `ms`, then a whole one (detail 8). */
   | { op: 'unsettled'; ms: number }
@@ -156,6 +157,8 @@ class StandIn {
   /** The command file's lines already read. */
   private read = 0;
   private status: StatusFacts | null = null;
+  /** Whether the open panel has its command echoed above it. */
+  private echo = true;
   private loseEnter = false;
   private pasteCount = 0;
   /** Each placeholder in the box, and the paste it stands for. */
@@ -183,10 +186,24 @@ class StandIn {
     process.stdin.setEncoding('utf8');
     process.stdin.on('data', (chunk: string) => this.input(chunk));
     process.stdin.on('end', () => process.exit(0));
-    process.stdout.on('resize', () => this.draw(() => this.screen.redrawLosingReply(this.status)));
+    process.stdout.on('resize', () => this.draw(() => this.resized()));
     this.draw(() => this.screen.rows([], null));
     this.save();
     setInterval(() => this.poll(), COMMAND_POLL_MS);
+  }
+
+  /** The whole screen again at the new size: the dialog where one is open, else the box. */
+  private async resized(): Promise<void> {
+    const open = this.state.dialog;
+    if (open === null) await this.screen.redrawLosingReply(this.status);
+    else await this.screen.redrawDialog(...this.dialogScreen(open));
+  }
+
+  private dialogScreen(kind: NonNullable<StandInState['dialog']>): Parameters<ClaudeScreen['dialog']> {
+    const make = { account: ACCOUNT_DIALOG, permission: PERMISSION_DIALOG, panel: PANEL }[kind];
+    const rows = make(process.stdout.columns || 80);
+    if (kind !== 'panel') return [rows];
+    return [this.echo ? rows : rows.slice(2), PANEL_CURSOR];
   }
 
   // --- what it is sent ---
@@ -377,12 +394,11 @@ class StandIn {
         this.status = null;
         this.redraw();
         break;
-      case 'dialog': {
+      case 'dialog':
         this.state.dialog = command.kind;
-        const make = { account: ACCOUNT_DIALOG, permission: PERMISSION_DIALOG, panel: PANEL }[command.kind];
-        this.draw(() => this.screen.dialog(make(process.stdout.columns || 80), command.kind === 'panel' ? PANEL_CURSOR : undefined));
+        this.echo = command.echo !== false;
+        this.draw(() => this.screen.dialog(...this.dialogScreen(command.kind)));
         break;
-      }
       case 'close-dialog':
         this.state.dialog = null;
         this.redraw();

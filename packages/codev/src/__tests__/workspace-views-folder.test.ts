@@ -12,11 +12,14 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { DECISIONS_API } from '@cluesmith/codev-types';
 import {
+  assertHeapWithinBudget,
+  BUILD_HEAP_BUDGET_MB,
   composedStylesCss,
   cssVariables,
   defaultThemeCss,
   importSpecifiers,
   isAllowedImport,
+  peakHeapMb,
   VIEW_ROOTS,
   viewTokenDefaults,
 } from '../../scripts/workspace-views-folder.mjs';
@@ -135,5 +138,30 @@ describe('@cluesmith/codev\'s manifest', () => {
     expect(manifest.exports).toBeUndefined();
     expect(manifest.peerDependenciesMeta).toEqual({ react: { optional: true }, 'react-dom': { optional: true } });
     expect(Object.keys(manifest.peerDependencies).sort()).toEqual(['react', 'react-dom']);
+  });
+});
+
+describe('the build\'s heap budget (#2332)', () => {
+  const MB = 1024 * 1024;
+  const gc = (usedMb: number) => ({ gcType: 'Scavenge', beforeGC: { heapStatistics: { usedHeapSize: usedMb * MB } } });
+
+  it('takes the peak from the heap each collection found, or the heap in use at the end if larger', () => {
+    expect(peakHeapMb({ statistics: [gc(90), gc(188), gc(120)] }, 60 * MB)).toBe(188);
+    expect(peakHeapMb({ statistics: [gc(90)] }, 150 * MB)).toBe(150);
+    expect(peakHeapMb({ statistics: [] }, 40 * MB)).toBe(40);
+  });
+
+  it('refuses a profile that does not give the heap used before each collection', () => {
+    expect(() => peakHeapMb(undefined, 40 * MB)).toThrow(/no statistics/);
+    expect(() => peakHeapMb({ statistics: [gc(90), { gcType: 'MarkSweepCompact', beforeGC: {} }] }, 40 * MB))
+      .toThrow(/heap used before each collection/);
+    expect(() => peakHeapMb({ statistics: [gc(90)] }, Number.NaN)).toThrow(/heap used before each collection/);
+  });
+
+  it('passes the build it fits and fails the one that made a program per types module', () => {
+    expect(() => assertHeapWithinBudget(188)).not.toThrow();
+    expect(() => assertHeapWithinBudget(BUILD_HEAP_BUDGET_MB)).not.toThrow();
+    expect(() => assertHeapWithinBudget(1962)).toThrow(/peak heap, 1962 MB, is over its 512 MB budget/);
+    expect(() => assertHeapWithinBudget(300, 256)).toThrow(/300 MB, is over its 256 MB budget/);
   });
 });

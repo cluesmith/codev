@@ -94,9 +94,78 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
+describe('a Bash call is headed "Bash: <description>", the command second (Issue #2335)', () => {
+  const heading = (row: HTMLElement) => ({
+    label: row.querySelector('.cv-toggle .cv-line-label')?.textContent ?? null,
+    detail: row.querySelector('.cv-toggle .cv-line-detail')?.textContent ?? null,
+  });
+
+  it('closed: the description, and nothing of the command', () => {
+    const row = drawCall(call('t1', 'Bash', { command: 'npm test -- --watch', description: 'Run the tests' }, 'ok'), 'default');
+    expect(heading(row)).toEqual({ label: 'Bash', detail: 'Run the tests' });
+    expect(row.querySelector('.cv-toggle .cv-line-detail')?.classList.contains('cv-line-words')).toBe(true);
+    expect(row.textContent).not.toContain('npm test');
+    expect(row.getAttribute('aria-label')).toMatch(/^Bash: Run the tests, /);
+  });
+
+  it('opened: the same heading, then the command; no Description field', () => {
+    const row = drawCall(call('t1', 'Bash', { command: 'npm test -- --watch', description: 'Run the tests' }, 'PASS'));
+    expect(within(row).getByRole('button', { expanded: true })).toBeTruthy();
+    expect(heading(row)).toEqual({ label: 'Bash', detail: 'Run the tests' });
+    expect([...row.querySelectorAll('.cv-body .cv-field-label')].map(label => label.textContent)).toEqual(['Command', 'Output']);
+    expect(row.querySelector('.cv-body')?.textContent).not.toContain('Run the tests');
+    expect(row.querySelector('.cv-body .cv-pre')?.textContent).toBe('npm test -- --watch');
+    expect(row.getAttribute('aria-label')).toMatch(/^Bash: Run the tests, /);
+  });
+
+  it('a long description: one line closed, whole opened', () => {
+    const description = 'Build the site\nand copy it to the staging server';
+    const closed = drawCall(call('t1', 'Bash', { command: 'make deploy', description }, 'ok'), 'default');
+    expect(heading(closed).detail).toBe('Build the site');
+    const toggle = within(closed).getByRole('button');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(heading(closed).detail).toBe(description);
+    expect(closed.querySelector('.cv-toggle .cv-line-detail')?.classList.contains('cv-line-whole')).toBe(true);
+    fireEvent.click(toggle);
+    expect(heading(closed).detail).toBe('Build the site');
+    expect(closed.getAttribute('aria-label')).toMatch(/^Bash: Build the site, /);
+  });
+
+  it('a description of many lines is shown whole in the opened heading, not under the size rule', () => {
+    const row = drawCall(call('t1', 'Bash', { command: 'true', description: lines(21) }, 'ok'));
+    expect(heading(row).detail).toBe(lines(21));
+    expect(within(row).queryByRole('button', { name: /^Show all/ })).toBeNull();
+  });
+
+  it.each([
+    ['no description', { command: 'npm test\n--watch' }],
+    ['an empty description', { command: 'npm test\n--watch', description: '' }],
+    ['a blank description', { command: 'npm test\n--watch', description: '  ' }],
+  ])('with %s: today\'s heading, "Bash" and the command\'s first line, closed and opened', (_name, input) => {
+    const row = drawCall(call('t1', 'Bash', input, 'ok'), 'default');
+    expect(heading(row)).toEqual({ label: 'Bash', detail: 'npm test' });
+    expect(row.querySelector('.cv-toggle .cv-line-detail')?.classList.contains('cv-line-words')).toBe(false);
+    expect(row.getAttribute('aria-label')).toMatch(/^Tool call: Bash, /);
+    fireEvent.click(within(row).getByRole('button'));
+    expect(heading(row)).toEqual({ label: 'Bash', detail: 'npm test' });
+    expect([...row.querySelectorAll('.cv-body .cv-field-label')].map(label => label.textContent)).toEqual(['Command', 'Output']);
+  });
+
+  it('a description Tower cut heads the call as sent, and its mark comes first in the opened body', () => {
+    const row = drawCall([
+      assistant('m1', [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'make', description: 'Build the site and …' }, cuts: [{ path: ['description'], cut: 900 }] }]),
+      user([toolResult('t1', 'ok')]),
+    ]);
+    expect(heading(row)).toEqual({ label: 'Bash', detail: 'Build the site and …' });
+    expect(cutMarks(row)).toEqual(['Cut here: 900 bytes more in the terminal.']);
+    expect(row.querySelector('.cv-body')?.firstElementChild?.classList.contains('cv-cut')).toBe(true);
+  });
+});
+
 describe('a tool call closed (R5.5)', () => {
   it.each([
-    ['Bash', { command: 'npm test\n--watch', description: 'Run' }, 'npm test'],
+    ['Bash', { command: 'npm test\n--watch' }, 'npm test'],
     ['Edit', { file_path: '/a.ts', old_string: 'x', new_string: 'y' }, '/a.ts'],
     ['Read', { file_path: '/b.ts' }, '/b.ts'],
     ['Grep', { pattern: 'TODO' }, 'TODO'],
@@ -152,10 +221,9 @@ describe('each renderer opened (R5.5)', () => {
     expect(row.querySelector('.cv-pre')?.textContent).toBe('one\ntwo');
   });
 
-  it('Bash: the description, the command and the output; an error result labelled', () => {
+  it('Bash: the command and the output; an error result labelled', () => {
     const row = drawCall(call('t1', 'Bash', { command: 'npm test', description: 'Run the tests' }, 'FAIL', true));
-    expect(row.textContent).toContain('Run the tests');
-    expect(row.textContent).toContain('npm test');
+    expect(row.querySelector('.cv-body .cv-pre')?.textContent).toBe('npm test');
     expect(row.textContent).toContain('Output: error');
     expect(row.querySelector('.cv-result-error')?.textContent).toContain('FAIL');
   });
@@ -330,7 +398,6 @@ describe('the size rule (R5.5)', () => {
     ['an answer', call('t1', 'AskUserQuestion', { questions: [{ question: 'Which?', options: [] }] }, lines(21))],
     ['a plan', call('t1', 'ExitPlanMode', { plan: lines(21) }, 'Approved')],
     ['what WebFetch asked of the page', call('t1', 'WebFetch', { url: 'https://x.test', prompt: lines(21) }, 'ok')],
-    ['a command\'s description', call('t1', 'Bash', { command: 'true', description: lines(21) }, 'ok')],
     ['a sub-agent\'s result', call('t1', 'Task', { description: 'Look', prompt: 'p' }, lines(21))],
     ['a WebSearch query', call('t1', 'WebSearch', { query: lines(21) }, 'ok')],
     ['a search pattern', call('t1', 'Grep', { pattern: lines(21) }, 'ok')],
@@ -430,8 +497,10 @@ describe('every cut in a call\'s input is marked, exactly once (R4.3)', () => {
 describe('the size rule holds for every field a tool draws (R5.5)', () => {
   // The generic tool draws its input as JSON, where a string's line breaks are written `\n`: a
   // 21-line string is one line of the JSON, which keeps the size rule as a whole.
+  // A Bash call's description is its opened heading, shown whole (Issue #2335), not a field under the rule.
   const cases = FULL_INPUTS.filter(([name]) => !name.startsWith('mcp__'))
-    .flatMap(([name, input]) => stringPaths(input).map(path => [name, path.join('.'), input, path] as const));
+    .flatMap(([name, input]) => stringPaths(input).map(path => [name, path.join('.'), input, path] as const))
+    .filter(([name, label]) => !(name === 'Bash' && label === 'description'));
 
   it.each(cases)('%s, %s of 21 lines', (name, _label, input, path) => {
     const row = drawCall(call('t1', name, withValue(input, path, lines(21)), 'ok'));

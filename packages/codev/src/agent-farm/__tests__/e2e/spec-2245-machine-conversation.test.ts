@@ -13,22 +13,15 @@
  * strip names both, the Machine Manager's tab keeps its control and conversation, and the shell's has
  * none; screenshotted at both widths too.
  *
- * Spec 2289's SC5: a command it ran is explained on its pane, by a stub model, through the root route.
- *
  * SC5 (the Machine Manager on another harness) and SC9 (one started before this version) are shown at unit
  * level: another harness would need its own sign-in check on the scratch Tower, and an older Machine
  * Manager an older Tower.
  */
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { STOP_WATCH_MS } from '@cluesmith/codev-types';
-import { assistant, toolResult, toolUse, user } from '../../../../../../apps/web/__tests__/conversation/fixtures.js';
-import { alsoShowBox } from '../../../../../../apps/web/playwright/conversation/checks.js';
-import { answers, startExplainProviderStub } from '../helpers/explain-provider-stub.js';
-import { machineManagerHome } from '../../utils/machine-manager-home.js';
-import { RecordFile } from './conversation-record.js';
 import { peersDirs } from './peers-isolation.js';
 import { MACHINE_CONVERSATION_RUN_ROOT } from './machine-conversation-teardown.js';
 import { machineConversationTower, machineManagerRecord, recordedPrompts, type MachineConversationTower } from './machine-conversation-tower.js';
@@ -254,56 +247,6 @@ for (const width of [DESKTOP, PHONE]) {
       await expect.poll(async () => (await CALLS.json<{ conversationView: string }>('GET', '/api/conversation-view/setting')).conversationView).toBe('on');
       await expect(parts.agentPane).toHaveAttribute('data-mode', 'conversation');
       await expect(parts.pane.locator('.cv-view[data-lines="ready"]')).toBeVisible();
-    });
-
-    test('Spec 2289: a command it ran is explained on its pane, Tower asking the model named in the owner\'s file', async ({ page }) => {
-      const explained = 'It prints how much disk space the logs folder takes. It changes nothing.';
-      const model = await startExplainProviderStub();
-      model.reply = answers(explained);
-      const codev = path.join(TOWER.dirs.home, '.codev');
-      mkdirSync(codev, { recursive: true });
-      writeFileSync(path.join(codev, 'explain-key'), 'stub-key\n', { mode: 0o600 });
-      writeFileSync(path.join(codev, 'config.json'), JSON.stringify({
-        tower: { explainCommands: { endpoint: model.endpoint, model: 'stub/small', apiKeyFile: '~/.codev/explain-key' } },
-      }));
-      const asked: string[] = [];
-      page.on('request', request => {
-        if (request.url().includes('conversation-view/explain')) asked.push(`${request.method()} ${new URL(request.url()).pathname}`);
-      });
-      try {
-        const parts = await openPane(page, width);
-        await showConversation(parts);
-        // An exchange first, so its session has a record; then a command in it, as Claude Code records one.
-        const word = width.phone ? 'willow' : 'cedar';
-        await parts.box.fill(`Reply with only the word ${word}.`);
-        await parts.send.click();
-        await expect(exactly(parts.view, word)).toBeVisible();
-        const [record] = readdirSync(TOWER.recordDir).filter(name => name.endsWith('.jsonl')).sort().slice(-1);
-        // A command of this run's own: the widths and a retry share one conversation, so an earlier run's call
-        // may be in the list before this one is read, and must not be taken for it.
-        const id = `explain-${width.width}-${Date.now()}`;
-        const command = `du -sh ./logs # ${id}`;
-        new RecordFile(path.join(TOWER.recordDir, record), path.basename(record, '.jsonl'), machineManagerHome(TOWER.dirs.agentFarm)).write([
-          { ...assistant(`m-${id}`, [toolUse(id, 'Bash', { command, description: 'Measure the logs' })]), uuid: `call-${id}` },
-          { ...user([toolResult(id, '12M ./logs')]), uuid: `result-${id}` },
-        ]);
-
-        // Tool calls are behind "steps hidden" lines until asked for. Not by a click on the last such line:
-        // the reply's thinking is one too, and it may be the last until the command is read.
-        await (await alsoShowBox(page, 'Tool calls')).check();
-        const row = parts.view.locator('.cv-list > article', { hasText: command });
-        await row.locator('.cv-toggle').click();
-        const explain = row.getByRole('button', { name: 'Explain', exact: true });
-        await explain.click();
-        await expect(row.locator('.cv-explanation')).toHaveText(explained);
-        await expect(row.getByRole('button', { name: 'Hide explanation' })).toBeVisible();
-        expect(asked).toEqual(['POST /api/conversation-view/explain']);
-        expect(model.requests).toHaveLength(1);
-        expect(model.requests[0].text).toContain(command);
-      } finally {
-        rmSync(path.join(codev, 'config.json'), { force: true });
-        await model.close();
-      }
     });
   });
 }

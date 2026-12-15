@@ -237,8 +237,22 @@
   white-space: nowrap;
 }
 
-.cv-look-message .cv-line-detail {
+.cv-look-message .cv-line-detail,
+.cv-line-detail.cv-line-words {
   font-family: inherit;
+}
+
+/*
+ * An opened Bash call's heading (Issue #2335): its description whole, not cut to one line. Wrapped, the
+ * line has no baseline to share (its box hides overflow), so the chevron keeps to the first line.
+ */
+.cv-line-detail.cv-line-whole {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.cv-toggle:has(.cv-line-whole) {
+  align-items: flex-start;
 }
 
 .cv-toggle.cv-error .cv-line-label,
@@ -866,25 +880,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Spec 2289: under a shell command, the button, then what it brought. */
-.cv-explain {
-  margin: 6px 0;
-}
-
-.cv-explain-button[aria-disabled='true'] {
-  color: var(--text-secondary);
-  cursor: progress;
-}
-
-.cv-explanation {
-  margin-top: 6px;
-}
-
-.cv-explain-failure {
-  margin-top: 4px;
-  color: var(--conversation-error-text);
-}
-
 .cv-show-all {
   margin: 4px 0;
   padding: 2px 0;
@@ -1039,6 +1034,11 @@
 
   .cv-toggle {
     align-items: center;
+  }
+
+  /* An opened Bash heading's first line sits where a one-line line does, centred in the 44 px target. */
+  .cv-toggle:has(.cv-line-whole) {
+    padding-block: calc((44px - 1lh) / 2);
   }
 
   .cv-toggle-icon {

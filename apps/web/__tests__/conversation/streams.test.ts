@@ -70,7 +70,7 @@ async function settle(): Promise<void> {
   await vi.advanceTimersByTimeAsync(0);
 }
 
-const hello = (extra: { explainCommands?: true } = {}): ConversationStreamEvent => ({ type: 'hello', protocol: 1, supported: true, agent: { kind: 'builder', id: 'b1' }, verified: true, version: '2.1.340', ...extra });
+const hello = (): ConversationStreamEvent => ({ type: 'hello', protocol: 1, supported: true, agent: { kind: 'builder', id: 'b1' }, verified: true, version: '2.1.340' });
 const session = (sessionId = 's1', recordFound = true): ConversationStreamEvent => ({ type: 'session', sessionId, recordFound });
 const windowOf = (entries: ConversationEntry[], cursor: string, earliest = '0', hasEarlier = false, sessionId = 's1'): ConversationStreamEvent => ({
   type: 'entries', sessionId, entries, initial: true, cursor, earliest, hasEarlier,
@@ -185,28 +185,6 @@ describe('reconnecting (R3.7, SC1.22)', () => {
     resumed.end();
     await settle();
     expect(feed.snapshot().retryAt! - Date.now()).toBe(1000);
-  });
-
-  it('Explain is offered as the latest hello says (Spec 2289)', async () => {
-    const feed = streams.acquire('t1');
-    streams.show('right', feed);
-    await settle();
-    expect(feed.snapshot().explainCommands).toBe(false);
-    requests[0].push(hello({ explainCommands: true }), session(), windowOf([prompt('a')], 'c1'));
-    await settle();
-    expect(feed.snapshot().explainCommands).toBe(true);
-    // Another session on the same stream (`/clear`) brings no `hello`: Tower still offers it.
-    requests[0].push(session('s2'), windowOf([prompt('b')], 'd1', '0', false, 's2'));
-    await settle();
-    expect(feed.snapshot()).toMatchObject({ sessionId: 's2', explainCommands: true });
-    // Through the drop it stays: nothing has said otherwise.
-    requests[0].end();
-    await settle();
-    expect(feed.snapshot().explainCommands).toBe(true);
-    await vi.advanceTimersByTimeAsync(1_000);
-    requests[1].push(hello(), session('s2'), more([], 'd1', 's2'));
-    await settle();
-    expect(feed.snapshot().explainCommands).toBe(false);
   });
 
   it('a stream that drops soon after its hello keeps doubling the delay', async () => {
@@ -479,6 +457,48 @@ describe('handed back to the terminal (R11.2, R13.1)', () => {
     streams.show('right', feed);
     await settle();
     expect(requests[1].url).toBe('./api/conversation/t-1/stream');
+  });
+});
+
+describe("a conversation of another workspace than the page's (Spec 2294)", () => {
+  it('its stream, its reconnect and its earlier entries are all under that workspace\'s base', async () => {
+    const base = './workspace/L1dz/';
+    const feed = streams.acquire('t-1', base);
+    streams.show('right', feed);
+    await settle();
+    expect(requests[0].url).toBe(`${base}api/conversation/t-1/stream`);
+    expect(requests[0].headers['codev-tower-key']).toBe('key-1');
+    requests[0].push(hello(), session(), windowOf([prompt('5')], 'c5', 'p4', true));
+    await settle();
+
+    earlier.mockResolvedValueOnce({ kind: 'page', page: { entries: [prompt('4')], cursor: 'p3', hasEarlier: false } });
+    await feed.loadEarlier();
+    expect(earlier).toHaveBeenLastCalledWith('t-1', 'p4', expect.any(AbortSignal), base);
+
+    requests[0].end();
+    await settle();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(requests[1].url).toBe(`${base}api/conversation/t-1/stream?after=c5`);
+  });
+
+  it('one terminal asked for from a second address while held: refused, never handed the first address', () => {
+    const held = streams.acquire('t-1', './workspace/L1dz/');
+    expect(() => streams.acquire('t-1')).toThrow(/held from \.\/workspace\/L1dz\/, asked for from the page's own address/);
+    expect(() => streams.acquire('t-1', './workspace/Other/')).toThrow(/asked for from \.\/workspace\/Other\//);
+    expect(streams.acquire('t-1', './workspace/L1dz/')).toBe(held);
+    streams.release(held);
+    streams.release(held);
+    expect(streams.acquire('t-1').base).toBeUndefined();
+  });
+
+  it("beside one of the page's own: each reads its own address, and both stay open", async () => {
+    const manager = streams.acquire('mm-1');
+    streams.show('left', manager);
+    const agent = streams.acquire('t-1', './workspace/L1dz/');
+    streams.show('right', agent);
+    await settle();
+    expect(requests.map((request) => request.url)).toEqual(['./api/conversation/mm-1/stream', './workspace/L1dz/api/conversation/t-1/stream']);
+    expect(requests.map((request) => request.aborted)).toEqual([false, false]);
   });
 });
 

@@ -264,7 +264,6 @@ function WorkspaceItem({ ws, ctx }: { ws: MachineWorkspaceNode; ctx: RowContext 
               </span>
               {ws.decisionsChip && <span className="codev-machine-chip" data-tone="attention">{ws.decisionsChip}</span>}
               {ws.respondingChip && <span className="codev-machine-chip">{ws.respondingChip}</span>}
-              {ws.askingChip && <span className="codev-machine-chip" data-tone="attention">{ws.askingChip}</span>}
               {ws.error && <span className="codev-machine-row__error">Its agents could not all be read: {ws.error}</span>}
               {ctx.adoptedKey === ws.key && <span className="codev-machine-row__note">{ADOPTED_TEXT}</span>}
               {stop?.phase === 'asking' && <StopConfirm ws={ws} ctx={ctx} />}

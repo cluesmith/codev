@@ -23,9 +23,11 @@ export interface FileEntry {
   children?: FileEntry[];
 }
 
-/** An API URL relative to the page's base (`./`), so it works under any path prefix (Codev Cloud's `/t/<name>/`). */
-export function apiUrl(endpoint: string): string {
-  const base = getApiBase();
+/**
+ * An API URL relative to the page's base (`./`), so it works under any path prefix (Codev Cloud's
+ * `/t/<name>/`). `base`: another base relative to the page, a workspace's on Tower's landing page (Spec 2294).
+ */
+export function apiUrl(endpoint: string, base: string = getApiBase()): string {
   const clean = endpoint.startsWith('/') ? endpoint.slice(1) : endpoint;
   return base + clean;
 }

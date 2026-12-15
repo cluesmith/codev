@@ -45,6 +45,7 @@ import {
 import {
   AGENT_LIFECYCLE_EVENT,
   AGENT_STATE_CHANGED,
+  servedActivity,
   type AgentLifecycleNotice,
   type AgentStateChange,
   type AgentStateStore,
@@ -128,8 +129,6 @@ export interface ConversationDeps {
   live?: Pick<LiveCards, 'attach'>;
   /** Issue #2275: follows a session's chain of derived records; without it the session is shown as served. */
   follow?: FollowSession;
-  /** Spec 2289: whether the page may ask for a command's explanation, asked at each supported `hello`. */
-  explainOffered?: () => boolean;
 }
 
 function answerJson(res: http.ServerResponse, status: number, body: object, headers: Record<string, string> = {}): void {
@@ -345,7 +344,6 @@ class ConversationStream {
       agent: { kind: this.agent.kind, id: this.agent.id },
       verified: this.verified(version),
       ...(version === undefined ? {} : { version }),
-      ...(this.deps.explainOffered?.() === true ? { explainCommands: true } : {}),
     });
   }
 
@@ -570,11 +568,12 @@ class ConversationStream {
   /**
    * The agent's stored activity, sent at connect and whenever it or the session shown changes. Issue
    * #2275: activity stored for another session than the one shown (the view followed a moved
-   * conversation that sends no reports) is not this conversation's: not known.
+   * conversation that sends no reports) is not this conversation's: not known. Spec 2294: an ask its
+   * screen shows to be past is not sent, as in every list of agents.
    */
   private sendState(): void {
     const served = this.deps.store.get(this.agent.stateKey.workspacePath, this.agent.stateKey.agentId);
-    const stored = served !== undefined && this.sessionId !== null && served.sessionId !== this.sessionId ? undefined : served;
+    const stored = served === undefined || (this.sessionId !== null && served.sessionId !== this.sessionId) ? undefined : servedActivity(served);
     const event: ConversationStreamEvent = {
       type: 'state',
       activity: stored?.activity ?? null,

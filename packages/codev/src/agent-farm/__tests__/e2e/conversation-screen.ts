@@ -272,6 +272,13 @@ export class ClaudeScreen {
     this.caretUp = cursor?.up ?? 0;
   }
 
+  /** The dialog on a screen cleared first, as Claude Code draws it again after a resize. */
+  async redrawDialog(rows: string[], cursor?: { up: number; col: number }): Promise<void> {
+    await this.write('\x1b[?25l\x1b[H\x1b[2J\x1b[3J');
+    this.regionRows = 0;
+    await this.dialog(rows, cursor);
+  }
+
   /** The bottom region redrawn and the frame never finished: the cursor stays hidden (detail 8). */
   async unfinished(status: StatusFacts | null): Promise<void> {
     const rows = region(status, await this.cols(), this.box, this.queued);

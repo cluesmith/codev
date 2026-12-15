@@ -78,6 +78,13 @@ describe('all well', () => {
   });
 });
 
+describe('the commit the Tower was built from (#2322)', () => {
+  it('stands beside the version, in the same figure', () => {
+    expect(texts(line({}, { codevCommit: '0123abcde' }))).toEqual(['Disk 148 GB free', 'Codev 3.3.8 (0123abcde)']);
+    expect(texts(line({}, { codevCommit: 'commit not recorded' }))).toContain('Codev 3.3.8 (commit not recorded)');
+  });
+});
+
 describe('thresholds', () => {
   it('names a volume under 10 GB free, with its path', () => {
     const l = line({}, { volumes: [volume('/Users/dev', 148), volume('/Volumes/x', 4)] });

@@ -29,6 +29,7 @@ vi.mock('../lib/tower-client.js', () => ({
   getTowerClient: () => ({
     probeHealth: async () => ({ state: 'running' }),
     getHealth: async () => ({ status: 'healthy', uptime: 1, activeWorkspaces: 1, memoryUsage: 0 }),
+    getVersion: async () => ({ ok: false, status: 404, error: 'Not found' }),
     getWorkspaceStatus: async () => ({
       path: '/fake/workspace',
       name: 'project',

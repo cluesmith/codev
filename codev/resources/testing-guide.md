@@ -66,7 +66,7 @@ const { chromium } = require('playwright');
 
   // A throwaway Tower, as above.
   await page.goto(`http://localhost:${process.env.TOWER_TEST_PORT}/`);
-  // The tree is on the Workspaces tab; its label may carry a count ("Workspaces 1 asking").
+  // The tree is on the Workspaces tab.
   await page.getByRole('tab', { name: /^Workspaces\b/ }).click();
   const tree = page.getByRole('treegrid', { name: 'Workspaces' });
   const row = tree.getByRole('row', { name: 'my-project', exact: true });

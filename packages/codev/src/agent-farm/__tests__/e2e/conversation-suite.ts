@@ -1,9 +1,8 @@
 /**
  * What the conversation view's real-Tower suites share (Spec 2136's `spec-2136-conversation.test.ts`,
- * Spec 2141's `spec-2141-input.test.ts`, Spec 2289's `spec-2289-explain.test.ts`): the site a scratch
- * Tower is served from through the prefix stand-in, and the checks every test ends with. And a line and a
- * key sent on a socket of the test's own, which Spec 2245's `spec-2245-machine-conversation.test.ts` uses
- * too, for the line channel's scope.
+ * Spec 2141's `spec-2141-input.test.ts`): the site a scratch Tower is served from through the prefix
+ * stand-in, and the checks every test ends with. And a line and a key sent on a socket of the test's own,
+ * which Spec 2245's `spec-2245-machine-conversation.test.ts` uses too, for the line channel's scope.
  */
 
 import { expect, type BrowserContext } from '@playwright/test';
@@ -31,17 +30,11 @@ export function mark(site: ConversationSite): Mark {
 /**
  * The checks on what a test did through the stand-in, and in its pages (Spec 2136's SC1.16, Spec 2141's
  * SC2.15): nothing refused by the stand-in, no request outside the prefix, no answer of 400 or more
- * other than a request the browser abandoned (499), and no content-policy violation. `expected` names the
- * requests a test means Tower to refuse.
+ * other than a request the browser abandoned (499), and no content-policy violation.
  */
-export async function expectClean(
-  site: ConversationSite,
-  from: Mark,
-  contexts: readonly BrowserContext[],
-  expected: (request: { path: string }) => boolean = () => false,
-): Promise<void> {
+export async function expectClean(site: ConversationSite, from: Mark, contexts: readonly BrowserContext[]): Promise<void> {
   expect(site.standIn.refused.slice(from.refused), 'paths the stand-in refused').toEqual([]);
-  const failed = site.standIn.requests.slice(from.requests).filter(request => request.status >= 400 && request.status !== CLIENT_CLOSED_REQUEST && !expected(request));
+  const failed = site.standIn.requests.slice(from.requests).filter(request => request.status >= 400 && request.status !== CLIENT_CLOSED_REQUEST);
   expect(failed, 'answers of 400 or more').toEqual([]);
   for (const context of contexts) {
     expect(outsideIn(context), 'requests outside the prefix').toEqual([]);

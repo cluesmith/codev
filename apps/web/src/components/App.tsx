@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, type ReactNode } from 'react';
-import { formatCopyNotice, type WorkspaceCopyOf } from '@cluesmith/codev-types';
+import { formatCopyNotice, type StuckTerminal, type WorkspaceCopyOf } from '@cluesmith/codev-types';
 import { launchTag } from '@cluesmith/codev-sdk/builder-helpers';
 import { LaunchIcon } from '@cluesmith/codev-workspace-views';
 import { useBuilderStatus } from '../hooks/useBuilderStatus.js';
@@ -9,6 +9,7 @@ import { useOverview } from '../hooks/useOverview.js';
 import { MOBILE_BREAKPOINT } from '../lib/constants.js';
 import { getTerminalWsPath, createFileTab, fetchInbox, fetchWaitingForPeer, removeArchitect as removeArchitectApi } from '../lib/api.js';
 import { readActiveArchitect, writeActiveArchitect } from '../lib/architectPersistence.js';
+import { focusShownTerminal } from '../lib/focusTerminal.js';
 import { SplitPane } from './SplitPane.js';
 import { TabBar } from './TabBar.js';
 import { ArchitectTabStrip } from './ArchitectTabStrip.js';
@@ -60,7 +61,7 @@ export function App() {
   // counts of mail from and for other Towers, from the same overview, and Spec 2209 the Decisions
   // tab's number.
   const { data: overview } = useOverview();
-  const { tabs, activeTab, activeTabId, selectTab, decisionsFocusItem, consumeDecisionsFocusItem } = useTabs(state, overview?.attention);
+  const { tabs, activeTab, activeTabId, selectTab, decisionsFocusItem, consumeDecisionsFocusItem } = useTabs(state, overview?.attention, overview?.stuck);
   // Spec 2136 (R2.3, R2.7): the conversation view's setting, read once per page load and kept current.
   const conversationSetting = useConversationSetting();
   const isMobile = useMediaQuery(`(max-width: ${MOBILE_BREAKPOINT}px)`);
@@ -91,6 +92,27 @@ export function App() {
       setActiveArchitectName(activeTab.architectName);
     }
   }, [activeTab?.id, activeTab?.type, activeTab?.architectName]);
+
+  // Spec 2294: a stuck terminal's Open on the Attention tab shows that agent's tab. On a wide screen an
+  // architect's tab is its own pane, beside this one, which keeps showing Attention: the cursor goes to its
+  // terminal, as it may have been on screen all along. A tab this page has
+  // not heard of yet is read for, and a new tab is selected as it arrives (useTabs).
+  // The handler is one function for the life of the page, as the Decisions view needs of its host.
+  const openSessionRef = useRef<(terminal: StuckTerminal) => void>(() => {});
+  openSessionRef.current = ({ tabId }) => {
+    const tab = tabs.find(t => t.id === tabId);
+    if (!tab) {
+      void refresh();
+    } else if (tab.type === 'architect' && tab.architectName && !isMobile) {
+      setActiveArchitectName(tab.architectName);
+      writeActiveArchitect(tab.architectName);
+      setCollapsedPane(pane => (pane === 'left' ? null : pane));
+      requestAnimationFrame(() => focusShownTerminal(document.querySelector('.split-left')));
+    } else {
+      selectTab(tab.id);
+    }
+  };
+  const openSession = useCallback((terminal: StuckTerminal) => openSessionRef.current(terminal), []);
 
   // Bugfix #205: Track which terminal tabs have been visited at least once.
   // Terminals are only mounted on first visit, then kept alive (hidden via CSS)
@@ -267,6 +289,7 @@ export function App() {
               isActive={activeTab?.type === 'decisions'}
               focusItem={decisionsFocusItem}
               onFocusItemConsumed={consumeDecisionsFocusItem}
+              onOpenSession={openSession}
             />
           </div>
         )}
@@ -440,7 +463,7 @@ export function App() {
             loadMessages={fetchInbox}
             loadWaitingForPeer={fetchWaitingForPeer}
           />
-          {state?.version && <span className="header-version">v{state.version}</span>}
+          {state?.version && <span className="header-version">v{state.version}{state.commit && ` (${state.commit})`}</span>}
         </div>
       </header>
       <div className="app-body">

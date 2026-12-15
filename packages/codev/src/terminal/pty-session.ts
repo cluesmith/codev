@@ -315,6 +315,29 @@ export const REPAINT_NUDGE_TIMING: RepaintNudgeTiming = {
 };
 
 /**
+ * How long {@link PtySession.widen} waits for the app's redraw (Spec 2320). It runs under the terminal's
+ * submit lock, so it is bounded on its own and not by the nudge's timing.
+ */
+export const WIDEN_TIMING: Pick<RepaintNudgeTiming, 'firstOutputMs' | 'quietMs' | 'maxMs'> = {
+  firstOutputMs: 1_500,
+  quietMs: 150,
+  maxMs: 2_000,
+};
+
+/** A terminal at a temporary width (Spec 2320, {@link PtySession.widen}). */
+export interface Widened {
+  /** Whether the app drew anything after the change: without it, the screen is the old picture re-wrapped. */
+  readonly drew: boolean;
+  /** Whether the terminal still has the temporary size: no resize has reached it since. */
+  stands(): boolean;
+  /**
+   * Back to the size last asked for; a size asked for meanwhile is already applied and stays. One that
+   * cannot be sent is retried as a nudge's is. Does nothing the second time.
+   */
+  restore(): void;
+}
+
+/**
  * A window's request for a redraw (Issue #2210) waits until nobody has typed for this long, and
  * until this long after the last such redraw began, which is more than one can take
  * ({@link REPAINT_NUDGE_TIMING}).
@@ -449,7 +472,8 @@ export class PtySession extends EventEmitter {
   // Issue #2234: nudges run since the session was last armed, and when the last one ended.
   private _repaintNudgesRun = 0;
   private _repaintNudgeEndedAt = Number.NEGATIVE_INFINITY;
-  // Issue #2164: a nudge is between its two resizes; a second concurrent call does nothing.
+  // Issue #2164: a nudge is between its two resizes; a second concurrent call does nothing. A viewer's
+  // redraw (Issue #2210) and {@link widen} (Spec 2320) set it too: whichever set it is the one to clear it.
   private _repaintNudgeInFlight = false;
   // Issue #2210: the screen mirror was rebuilt from a replay and the app has not been asked to draw
   // since, so what a window is sent may be a mix of old frames. See {@link screenRebuilt}.
@@ -1292,8 +1316,8 @@ export class PtySession extends EventEmitter {
   }
 
   /**
-   * The size windows are told (Spec 2202): the applied size, except while a repaint nudge or a
-   * viewer redraw has changed it for a moment, when it is the size about to be restored. The
+   * The size windows are told (Spec 2202): the applied size, except while a repaint nudge, a viewer
+   * redraw or {@link widen} has changed it for a moment, when it is the size about to be restored. The
    * wiggle is not a change of size anyone should draw at.
    */
   get settledSize(): { cols: number; rows: number } {
@@ -1542,6 +1566,43 @@ export class PtySession extends EventEmitter {
     }
   }
 
+  /**
+   * Give the terminal `cols` columns for a moment and wait for the app to draw at them (Spec 2320), so a
+   * line too long for the window's own width can be read whole. The caller puts the size back with
+   * {@link Widened.restore}, whatever happens. Windows are told nothing ({@link settledSize}); a size one
+   * of them asks for meanwhile is applied at once and ends the temporary one ({@link Widened.stands}).
+   * Null, with nothing changed, when the terminal is that wide already, another temporary size is in
+   * place, its process is not running, or the resize could not be sent.
+   */
+  async widen(cols: number, timing: typeof WIDEN_TIMING = WIDEN_TIMING): Promise<Widened | null> {
+    if (this._repaintNudgeInFlight || cols <= this.cols) return null;
+    if (this.status !== 'running' || this._relaunchHeld || this._restartCancelFn !== null) return null;
+    const deadline = Date.now() + timing.maxMs;
+    const left = (): number => Math.max(0, deadline - Date.now());
+    const bytesBefore = this.bytesWritten;
+    if (!this.applyGeometry(cols, this.rows)) return null;
+    // As for a nudge: until it is put back, the requested size is outstanding (#1482).
+    this.resizePending = true;
+    this._repaintNudgeInFlight = true;
+    const resizes = this.committedResizes;
+    let restored = false;
+    const drew = await this.waitForOutputAfter(bytesBefore, Math.min(timing.firstOutputMs, left()));
+    if (drew) await this.waitForQuiet(timing.quietMs, left());
+    return {
+      drew,
+      stands: () => !restored && this.status === 'running' && this.committedResizes === resizes,
+      restore: () => {
+        if (restored) return;
+        restored = true;
+        const landed = this.restoreRequestedGeometry();
+        this._repaintNudgeInFlight = false;
+        if (landed) return;
+        this.sizes.noteGeometry('restore-failed');
+        this.retryRestore(0, REPAINT_RESTORE_RETRY_MS);
+      },
+    };
+  }
+
   /** A {@link nudgeRepaint} that changed nothing, recording why (Issue #2199). */
   private skipNudge(outcome: 'not-armed' | 'unavailable', reason: string): RepaintNudgeOutcome {
     this._repaintNudgeSkip = reason;
@@ -1562,7 +1623,7 @@ export class PtySession extends EventEmitter {
     return restored;
   }
 
-  /** Retry a failed post-nudge restore on the given delays, logging each attempt (Issue #2164). */
+  /** Retry a failed restore of a temporary size on the given delays, logging each attempt (Issue #2164). */
   private retryRestore(attempt: number, delaysMs: readonly number[]): void {
     const wanted = `${this.requestedCols}x${this.requestedRows}`;
     if (attempt >= delaysMs.length) {

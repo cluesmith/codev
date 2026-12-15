@@ -1632,6 +1632,14 @@ export class MailboxDrainer {
     return (this.unverifiedRuns.get(agentKey(scope, toAgent))?.noInputBox ?? 0) >= LIVENESS_STREAK_THRESHOLD;
   }
 
+  /**
+   * Whether mail stuck since `stuckSince` has waited past the time Tower reports it: when the owner
+   * notice is due, and when the Stuck item (Spec 2294) counts it.
+   */
+  isPastReporting(stuckSince: number, now: number): boolean {
+    return stuckSince <= now - this.ownerNoticeMs;
+  }
+
   /** Agents with a pending input re-drain timer (Issue #1473; test/observability). */
   get pendingInputRetries(): ReadonlyArray<string> {
     return [...this.inputRetryTimers.keys()];
@@ -1879,14 +1887,13 @@ export class MailboxDrainer {
     // No notice wiring (a unit fake without these ports) → nothing to do.
     if (!ports.escalateHeldToOwner && !ports.clearHeldOwnerNotice) return;
     const now = ports.now();
-    const cutoff = now - this.ownerNoticeMs;
     const withEligibleHeld = new Set<string>();
     for (const agent of findStarvingAgents(db, now)) {
       // Machine-scope mail (the Machine Manager's, Spec 2041) is noticed as any other; the
       // binding tells its senders, since it has no owner.
       const key = agentKey(agent.workspacePath, agent.toAgent);
       withEligibleHeld.add(key);
-      if (agent.stuckSince <= cutoff && !this.notifiedAgents.has(key)) {
+      if (this.isPastReporting(agent.stuckSince, now) && !this.notifiedAgents.has(key)) {
         // Arm the once-per-episode guard ONLY when a notice was actually enqueued. The binding
         // no-ops (returns false) when the held agent is an architect whose hold is not noticed, or no architect is
         // registered yet; marking the agent notified on that no-op would suppress the alarm for
