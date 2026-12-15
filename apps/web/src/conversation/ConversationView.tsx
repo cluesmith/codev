@@ -41,7 +41,6 @@ import {
   type TurnSeen,
 } from './input/pending.js';
 import type { DrawnLine } from './input/SentLine.js';
-import { explainCommand } from './api.js';
 import { ConversationControls, ConversationList } from './ConversationList.js';
 import { buildConversation } from './model/items.js';
 import { ScrollKeeper } from './ScrollKeeper.js';
@@ -363,7 +362,6 @@ function FeedView({ feed, snapshot, shown, terminalShown, onSwitch, channel, lin
               newSession={snapshot.newSession}
               prefs={prefs}
               openTerminal={openTerminal}
-              explain={snapshot.explainCommands ? explainCommand : null}
               sent={own.drawn}
               pressEnter={pressEnter}
               hiddenQueued={own.hiddenQueued}

@@ -1,5 +1,7 @@
 # Review: Explain a shell command in the conversation view
 
+> **Removed** on the owner's word (issue #2335, PR to follow): "Drop the Inkling 2 mini code and instead just show the description first." The feature was taken out by a revert of PR #2316; this review, the spec, the plan and the thread stay as the record of what was built.
+
 ## Summary
 
 In the conversation view, an opened `Bash`, `PowerShell` or `Monitor` call has an Explain button. A press sends the command's text to Tower, which asks the model the owner configured and shows a few plain sentences under the command. Without that configuration nothing is drawn. Five phases, one PR.

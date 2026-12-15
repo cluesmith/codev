@@ -3,7 +3,7 @@
  * replies as markdown, an API error, "Thought for N s", and its tool calls, each with the agent look.
  */
 
-import { closedLine, thoughtLabel } from '../model/defaults.js';
+import { bashDescription, closedLine, closedLineText, thoughtLabel } from '../model/defaults.js';
 import type { TextItem, ThoughtItem, ToolItem } from '../model/items.js';
 import { primaryArgument } from '../model/items.js';
 import { Foldable } from '../Foldable.js';
@@ -58,8 +58,11 @@ function toolName(item: ToolItem): string {
       return `Question: ${primaryArgument(item.name, item.input) || item.name}`;
     case 'plan':
       return 'Plan';
-    default:
-      return `Tool call: ${item.name}`;
+    default: {
+      // A Bash call with a description is named as its heading reads: "Bash: <description>" (Issue #2335).
+      const line = bashDescription(item) === null ? null : closedLine(item);
+      return line === null ? `Tool call: ${item.name}` : closedLineText(line);
+    }
   }
 }
 
@@ -67,9 +70,16 @@ export function ToolView({ item }: { item: ToolItem }) {
   if (item.kind === 'sent-message') return <SentMessageView item={item} />;
   const line = closedLine(item);
   if (line === null) return null;
+  // Opened, a Bash call's heading carries its description whole; its body starts with the command.
+  const description = bashDescription(item);
   return (
     <Frame id={item.id} kind={item.kind} timestamp={item.timestamp} look="agent" label={toolName(item)}>
-      <Foldable item={item} summary={<ClosedLineView line={line} />} error={line.error}>
+      <Foldable
+        item={item}
+        summary={<ClosedLineView line={line} />}
+        openSummary={description === null ? undefined : <ClosedLineView line={{ ...line, detail: description.trim() }} whole />}
+        error={line.error}
+      >
         {() => <ToolBody item={item} />}
       </Foldable>
     </Frame>

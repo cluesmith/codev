@@ -1,9 +1,8 @@
 /**
  * Spec 2136, plan phase 9: the conversation view end to end on real Towers, through the Codev Cloud
- * prefix stand-in (`spec-2136-conversation.test.ts`); and, on the main one, Spec 2141's typing and Stop
- * (`spec-2141-input.test.ts`) and Spec 2289's Explain, its model a stub (`spec-2289-explain.test.ts`).
- * And Spec 2294's Stuck items, on the main one's landing page and a workspace's own
- * (`spec-2294-stuck.test.ts`), whose agents are the same stand-in at its dialogs.
+ * prefix stand-in (`spec-2136-conversation.test.ts`); and Spec 2141's typing and Stop, on the main one
+ * (`spec-2141-input.test.ts`). And Spec 2294's Stuck items, on the main one's landing page and a
+ * workspace's own (`spec-2294-stuck.test.ts`), whose agents are the same stand-in at its dialogs.
  *
  * Run with: TOWER_TEST_PORT=<free port, not 4100> npx playwright test --config playwright.conversation.config.ts
  *
