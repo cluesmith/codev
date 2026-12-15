@@ -21,8 +21,9 @@ suggestion drop-down under the box, was built, judged at phone width and removed
       which line is whose is the log's own (`assignClosingLines`, taken out of `takeClosingLines`), so History and
       the log cannot disagree (Phase 1; Spec 2303's tests unchanged and green).
 - [x] A row opened shows the card as it stood, with its picture, its questions and answers and its ruling, or a
-      request's thread and Done; nothing to press but the thread's fold (Phase 3; the browser suite loads the
-      picture and counts the card's controls).
+      request's thread and Done; nothing to press but the thread's fold, while a link or a picture in its text does
+      what it does on an open card and writes nothing (Phase 3, and a test added at the PR's review; the browser
+      suite loads the picture and counts the card's controls).
 - [x] The filter finds a topic older than the fifty by a word found only in its thread; a narrowed row opens in place
       on a tap on its title; "Nothing matches “…”." for no match; cleared, the last fifty return; more than fifty
       matches says so in its one line (Phases 1, 3 and 4).
@@ -131,9 +132,34 @@ Answers in full are in `codev/projects/2338-attention-page-a-history-group/`.
 
 No review per plan phase: ASPIR's per-phase review is off by default and this project did not turn it on.
 
-### Review Phase
+### Review Phase (Round 1)
 
-The PR's consultation runs after this file is written; its answers are recorded with the PR.
+#### Codex (REQUEST_CHANGES)
+- **Concern**: History cards are not inert: a link in a card goes to the host's `openExternal`, a picture to its
+  `showImage`, and markdown `<details>` still fold; the read-only test checks forms, radios and buttons only. →
+  **Rebutted**, with a test and a spec line added. Read-only in the issue and the spec is "nothing in History can
+  be ruled, answered or reopened". Opening a link outside the page or a picture full size reads and writes
+  nothing, as on the open card, and the issue asks for the card "with its pictures": on a phone, tapping a picture
+  to see it whole is part of reading it. A new test opens a card on a host that has every acting member, clicks a
+  link and a picture, sees `openExternal` and `showImage` called once each, and sees `rule`, `ask`,
+  `sendRequest`, `endRequest` and `trackRequest` never called. Spec section 5 now says so in one line.
+- **Concern**: The dashboard browser suite on the gate's head is not yet run. → **N/A** at this round: by the plan it
+  is dispatched once, on the gate's head, after this consultation settles; its result and its retries go in the PR
+  and the gate message.
+
+#### Claude (APPROVE)
+- **Note**: A fence, table or multi-paragraph note inside `## Ruled` would be split across rows. → **N/A**: within
+  the spec ("one row a line"); the protocol writes each entry as one line. Recorded here as an accepted limitation.
+- **Note**: A read with no search still selects each entry's text and every thread row. → **N/A**: the thread rows
+  are needed for a request's title, and the measured medians are 106 to 149 ms against 500. Passing "searching"
+  down to the text query is a possible later saving, not needed now.
+- **Note**: An unreachable state (a kept text that parses as other than one item, an entry with no text) throws and
+  empties the group rather than one row. → **Rebutted**: fail fast is this project's rule; each state is
+  unreachable by how the log writes, and the route's error shows as History's message, not a crash.
+- **Nit**: an empty word (a ruling with no word whose comment begins with a blank line) drew an empty code pill. →
+  **Addressed**: the row says "ruled"; tested, and the test fails without the fix.
+- **Nit**: the title is a `<span onClick>`. → **N/A**: the labelled chevron button beside it is the control for
+  the keyboard and screen readers; the title is a larger target for a finger.
 
 ## Lessons Learned
 
@@ -202,7 +228,12 @@ The PR's consultation runs after this file is written; its answers are recorded 
 
 ## Flaky Tests
 
-No flaky tests encountered.
+No pre-existing test was flaky. One test this PR added failed once in a whole run of the views suite, after
+passing alone and in an earlier whole run: `DecisionsView.history.test.tsx`, "reads a quarter second after the last
+keystroke", asserted a boundary one millisecond wide while its fake clock also follows real time
+(`shouldAdvanceTime`), so a loaded run ticked past it. It now checks that the read is not made at the keystroke and
+is made after the pause; the exact quarter second stays pinned in `useHistory.test.ts`, whose fake clock does not
+follow real time. Three whole runs after the change: 563 passed each.
 
 ## Follow-up Items
 

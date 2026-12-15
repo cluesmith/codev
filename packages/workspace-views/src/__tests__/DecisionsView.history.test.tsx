@@ -245,6 +245,42 @@ describe('History, its rows (scenario 14)', () => {
     expect(screen.getAllByRole('button', { name: /^Show / })).toHaveLength(3);
   });
 
+  it('says "ruled", with no empty word, for a ruling with no word whose comment begins with a blank line', async () => {
+    host.history.mockImplementation(async () => topics(topic(3, { title: 'A comment alone', word: '' })));
+    show();
+    await openGroup();
+    expect(within(row('A comment alone')).getByText('ruled')).toBeInTheDocument();
+    expect(row('A comment alone').querySelector('code')).toBeNull();
+  });
+
+  it('lets a link and a picture in a card do what they do on an open card, and nothing else', async () => {
+    const acting = {
+      ...fakeHistoryHost(),
+      ask: vi.fn<NonNullable<DecisionsViewHost['ask']>>(),
+      sendRequest: vi.fn<NonNullable<DecisionsViewHost['sendRequest']>>(),
+      endRequest: vi.fn<NonNullable<DecisionsViewHost['endRequest']>>(),
+      trackRequest: vi.fn<NonNullable<DecisionsViewHost['trackRequest']>>(),
+    };
+    acting.history.mockImplementation(host.history);
+    const linked: DecisionHistoryCard = {
+      ...ITEM_CARD,
+      item: { ...ITEM, bodyMarkdown: 'See [the run](https://example.com/run/7).\n\n![remote](https://example.com/shot.png)' },
+    };
+    acting.historyTopic.mockResolvedValue({ kind: 'topic', topic: linked });
+    show(acting);
+    await openGroup();
+    await openRow('Ship the backup job?');
+    const card = within(row('Ship the backup job?').querySelector<HTMLElement>('.decisions-history-body')!).getByRole('article');
+    fireEvent.click(within(card).getByRole('link', { name: 'the run' }));
+    expect(acting.openExternal).toHaveBeenCalledExactlyOnceWith('https://example.com/run/7');
+    fireEvent.click(within(card).getByRole('img', { name: 'remote' }));
+    expect(acting.showImage).toHaveBeenCalledExactlyOnceWith({ src: 'https://example.com/shot.png', alt: 'remote' });
+    // Reading, never writing: no member that acts on a topic was called.
+    for (const member of [acting.rule, acting.ask, acting.sendRequest, acting.endRequest, acting.trackRequest]) {
+      expect(member).not.toHaveBeenCalled();
+    }
+  });
+
   it('says so when nothing has ended, and shows the line rows alone when the log is empty', async () => {
     host.history.mockResolvedValueOnce(topics());
     show();
@@ -394,14 +430,16 @@ describe('History, the box (scenario 15)', () => {
     expect(box()).not.toHaveAttribute('aria-controls');
   });
 
-  it('reads a quarter second after the last keystroke, and narrows the list to the answer', async () => {
+  it('reads after the pause, not at the keystroke, and narrows the list to the answer', async () => {
     show();
     await openGroup();
     host.history.mockImplementation(async q => (q === '' ? topics(RULED) : searched()));
     fireEvent.change(box(), { target: { value: 'back' } });
-    await act(async () => { await vi.advanceTimersByTimeAsync(HISTORY_PAUSE_MS - 1); });
+    // Not at once. The exact quarter second is useHistory.test.ts's to pin: here the fake clock also
+    // follows real time (shouldAdvanceTime), so a boundary a millisecond wide would race a loaded run.
+    await settle();
     expect(host.history).toHaveBeenCalledTimes(1);
-    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(HISTORY_PAUSE_MS); });
     expect(host.history).toHaveBeenLastCalledWith('back');
     expect(row('Backup the old disk')).toBeInTheDocument();
     expect(screen.queryByText('Ship the backup job?')).not.toBeInTheDocument();

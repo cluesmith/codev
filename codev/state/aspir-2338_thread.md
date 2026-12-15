@@ -203,4 +203,14 @@ PR's head, and the gate message.
   No hot-tier change; `arch.md` was updated in Phase 4.
 - An earlier entry of this thread named a load figure; reworded, since public text carries none.
 
-Next step: commit and push the review, open the PR, `porch done 2338`, run the consultations porch hands.
+- PR #2360 opened; porch's review checks passed. The PR's consultation, round 1: Codex REQUEST_CHANGES, Claude
+  APPROVE. Taken: a ruling with no word whose comment begins with a blank line drew an empty code pill, now
+  "ruled" (tested; the test fails without the fix). Answered with a test and one spec line, not a change: links
+  and pictures in a History card do what they do on an open card and write nothing (Codex asked for them inert;
+  the issue asks for the card with its pictures). The rest recorded in the review.
+- A view test of mine raced once in a whole run of the views suite (a one-millisecond boundary on a fake clock that
+  follows real time). Made robust; the exact quarter second stays pinned in the hook's test. Views 563 passed,
+  three whole runs.
+
+Next step: commit and push, `porch next 2338`; then dispatch dashboard-e2e once on the gate head, read its report,
+and send the gate message.

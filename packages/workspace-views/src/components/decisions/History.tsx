@@ -29,9 +29,12 @@ function Chevron() {
   );
 }
 
-/** How a kept topic ended: the owner's word in code type, "closed", or "done" for a request the owner ended. */
+/**
+ * How a kept topic ended: the owner's word in code type, "closed", or "done" for a request the owner ended.
+ * A ruling with no word whose comment begins with a blank line has an empty word: it says "ruled".
+ */
 function HowEnded({ topic }: { topic: DecisionHistoryTopic }) {
-  if (topic.outcome === 'ruled' && topic.word !== null) {
+  if (topic.outcome === 'ruled' && topic.word) {
     return <code className="decisions-history-word" title={topic.word}>{topic.word}</code>;
   }
   return <span>{topic.outcome === 'ended' ? 'done' : topic.outcome ?? ''}</span>;

@@ -144,7 +144,10 @@ as it was then until the row is closed.
 - **Pictures** load through the workspace's image route, as an open card's do. The log keeps an image's name and
   path, not the image (Spec 2303); one deleted since shows the card's existing "not loaded" note.
 - **Read-only.** A History card has no ruling form, no question box, no reply box, no Track and no Done; the only
-  control in it is the fold of its questions and answers. What makes it so is that History draws its cards
+  control in it is the fold of its questions and answers. A link or a picture in its text does what it does on an
+  open card (the host opens the link outside the page, or shows the picture full size), which reads and writes
+  nothing. *(Said in the PR's review, 2026-12-15: the card was built so, and this line was added to say it.)* What
+  makes it so is that History draws its cards
   without any of the page's actions: it never hands them the ruling handlers or the draft store. `writable: false`
   on the item is true but is not the mechanism: an open card shows its question box on an item it cannot rule
   on, until a ruling stands, and a "closed" item has none. Tower enforces the same on its side: ruling and asking

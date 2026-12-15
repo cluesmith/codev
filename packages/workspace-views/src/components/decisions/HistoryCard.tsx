@@ -44,7 +44,8 @@ function Ending({ card }: { card: ItemCard }) {
 /**
  * Spec 2338 (D8): one History topic opened: the card it had when it was open, drawn with no action at
  * all, so nothing in it can be ruled, asked, answered, tracked or ended; the only control left is its
- * thread's fold. An item's card ends with how it ended and its line in `## Ruled`; a request's with
+ * thread's fold. A link or a picture in its text does what it does on the open card (the host opens the
+ * link, or shows the picture full size), which reads and writes nothing. An item's card ends with how it ended and its line in `## Ruled`; a request's with
  * when it was done. Never anchored: an open item may have the same id. Rendered inside a
  * `DecisionsHostProvider`, for the pictures.
  */
