@@ -121,6 +121,17 @@ export async function submitUnlessRecognisedScreen(
 export type ServedScreen = RecognisedScreenDetail | typeof NO_INPUT_BOX_SCREEN;
 
 /**
+ * Issue #2310: whether an agent's report says what it asks (a permission or a question), so that its own words
+ * stand over "no input box found": a prompt is what hides the box. An ask of kind `other`, or one with no detail
+ * (Claude Code's permission notification carries none), says only "needs input", and the missing box says more.
+ * The one rule for the served state here and the stuck judgment's order of causes (`stuck.ts`, Spec 2294).
+ */
+export function saysWhatItAsks(served: ServedAgentState | null | undefined): boolean {
+  const ask = served?.state === 'needs-input' ? served.needsInput : undefined;
+  return ask !== undefined && ask.kind !== 'other';
+}
+
+/**
  * The served state of an agent whose screen shows `detail`: `needs-input`, with the screen's words
  * as a `dialog` detail, since `drawnAt`: when the screen was drawn, as the judgment remembers it
  * (Spec 2294, `stuck.ts`), or now when unknown. Unchanged when it shows none, and for a dead agent,
@@ -133,8 +144,7 @@ export function withRecognisedScreen(
 ): ServedAgentState | null {
   if (detail === null || served?.state === 'dead') return served;
   // Issue #2310: an agent that says what it asks keeps its own words. A prompt is what hides the input box.
-  const ask = served?.state === 'needs-input' ? served.needsInput : undefined;
-  if (detail === NO_INPUT_BOX_SCREEN && ask !== undefined && ask.kind !== 'other') return served;
+  if (detail === NO_INPUT_BOX_SCREEN && saysWhatItAsks(served)) return served;
   const summary = detail === NO_INPUT_BOX_SCREEN ? NO_INPUT_BOX_SUMMARY : recognisedScreenWords(detail);
   return {
     state: 'needs-input',

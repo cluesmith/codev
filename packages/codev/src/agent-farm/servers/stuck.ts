@@ -43,7 +43,7 @@ import {
   predatesOutputFixFor,
   resolveProfileForSession,
 } from './mailbox-wiring.js';
-import { peekRecognisedScreen, withRecognisedScreen, type ServedScreen } from './recognised-screen.js';
+import { peekRecognisedScreen, saysWhatItAsks, withRecognisedScreen, type ServedScreen } from './recognised-screen.js';
 
 /** An agent as the judgment names it: `name` is its name in `scope`, as messages address it. */
 export interface JudgedAgent {
@@ -156,8 +156,9 @@ const NO_GATE: AgentPorchFacts = { blocked: false, blockedSince: null, phase: ''
  * no cause, because it does not say that a person is needed.
  *
  * An ask that Claude Code's screen shows to be past is served as working or idle, and is no cause. One
- * that stands names the agent before "no input box found" does: a prompt is what hides the box, and the
- * agent's own words for it say more.
+ * that stands and says what it asks names the agent before "no input box found" does: a prompt is what
+ * hides the box, and the agent's own words for it say more. One with no detail says only "needs input",
+ * so there the missing box names it, by the served state's own rule ({@link saysWhatItAsks}).
  *
  * Judging records a reading of the box (`store.inputBoxRead`), and two readings a second apart end an ask.
  * So one read takes one `now` and passes it to every call: an agent judged twice in one read must not
@@ -186,7 +187,7 @@ export function judgeState(
     seenScreens.delete(session);
   } else if (session) {
     const stopped = screenStoppedAt(session, agent, now);
-    if (stopped !== null && !(stopped.screen === NO_INPUT_BOX_SCREEN && isAsk(served))) {
+    if (stopped !== null && !(stopped.screen === NO_INPUT_BOX_SCREEN && saysWhatItAsks(served))) {
       return {
         served: withRecognisedScreen(served, stopped.screen, stopped.since),
         cause: { cause: stopped.screen === NO_INPUT_BOX_SCREEN ? 'no-input-box' : 'screen', since: stopped.since, screen: stopped.screen },
