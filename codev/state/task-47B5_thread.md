@@ -46,7 +46,7 @@ that fails when the fix is reverted (checked by mutation, not by assertion).
 Accepted:
 
 - **codex: the status allowlist was guessed.** It was. I fetched
-  https://www.atlascloud.ai/docs/en/predictions, which documents exactly
+  https://www.atlascloud.ai/docs/en/predictions?utm_source=github&utm_medium=link&utm_campaign=codev, which documents exactly
   `processing`, `completed`, `failed`. Narrowed the set to `processing` and
   cited the URL in the comment — the repo's "never guess field names" rule cuts
   against my six invented in-progress words.

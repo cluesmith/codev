@@ -36,7 +36,7 @@ const ATLAS_TIMEOUT_MS = 300_000;
 const ATLAS_REQUEST_TIMEOUT_MS = 30_000;
 const ATLAS_DOWNLOAD_TIMEOUT_MS = 120_000;
 // The only status Atlas documents for a prediction that is still running
-// (https://www.atlascloud.ai/docs/en/predictions lists exactly processing,
+// (https://www.atlascloud.ai/docs/en/predictions?utm_source=github&utm_medium=link&utm_campaign=codev lists exactly processing,
 // completed and failed). Anything else is unrecognized and fails, named.
 const ATLAS_IN_PROGRESS_STATUSES = new Set(['processing']);
 // api.atlascloud.ai rejects some clients' default User-Agent with 403 (error
@@ -458,7 +458,7 @@ export async function generateViaAtlas(
     console.error(
       chalk.red('Error:') +
         ' ATLASCLOUD_API_KEY environment variable not set.\n' +
-        'Get an API key at https://www.atlascloud.ai/console'
+        'Get an API key at https://www.atlascloud.ai/console?utm_source=github&utm_medium=link&utm_campaign=codev'
     );
     process.exit(1);
   }
