@@ -204,3 +204,38 @@ Where this stands, to pick up cold:
   end-to-end log test and the counts in the two migration tests.
 
 The PR body lives on GitHub (`gh pr view 2327`); nothing this work needs is held only on the machine.
+
+## Last merge of main, and verify (15 December)
+
+The architect's word: Stuck (PR 2330), the cleanup fix (PR 2348), background tasks and the interrupt fix (PR 2319)
+are on `main`. Merged at `6da5db73b`, and the merge committed first. Four files conflicted, each kept both sides:
+
+- `decisions/routes.ts`: Stuck's stuck reader on the GET handler and its `documentForPage` in the rule handler's
+  reply, with the log's threads passed to `readDocument` and the ruling recorded before the reply.
+- `tower-routes.ts`: the history route's import beside Stuck's two.
+- the SDK's `tower-client.ts`: the union of the type imports (the history types, and `NO_INPUT_BOX_ERROR`).
+- `shipped-skill-hashes.ts`: main's taken in the merge, then the generator in its own commit (12 lines added, none
+  removed).
+
+One change git did not ask for: `spec-2303-capture.test.ts` called the GET, rule and answer handlers without Stuck's
+new reader, and 8 of its tests failed on it; they pass an empty reader now. No new migration on `main`, so v34
+stands. The type check passes, and so do the #2297 guard and the 27 test files this merge touches (1,242 tests).
+
+**Verify, on the merged head.** Built the head (`pnpm build`, which finished cleanly), then ran its end-to-end log
+test: `vitest run --config vitest.e2e.config.ts --reporter=verbose src/agent-farm/__tests__/spec-2303-log.e2e.test.ts`.
+It starts the head's own Tower on a scratch port, agent-farm folder, socket folder and HOME, never the live one, and
+drives the built `afx`. What it showed, 9 of 9 steps passing in 23 seconds:
+
+- the upgrade to v34 adds the four tables and changes no other, and a request ended before it is listed;
+- an item filed, read by the page, ruled through the Attention tab's route and reduced to one line is in
+  `afx attention history` with its word, and `afx attention show` prints its text whole;
+- the same for an item ruled before anything read it, and for a request the owner ended;
+- `--json` equals the database, row by row;
+- the log is the same after a Tower restart with the workspace stopped, and entry for entry on a second Tower the
+  workspace was exported to and imported on;
+- removing the workspace keeps its log and says so, and a new workspace at the same path has none of it;
+- no word of an item, a ruling, a question or a request is in Tower's own log.
+
+The built `afx attention history --help` and `afx attention show --help` print the two commands as the command
+reference has them. No scratch Tower or other process of this run was left running. Verify is not asked for, so
+porch records it as not requested.

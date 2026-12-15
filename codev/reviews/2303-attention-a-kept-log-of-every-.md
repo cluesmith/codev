@@ -133,6 +133,12 @@ last 7 log lines, and the end-to-end test that undoes the step to stand for an u
 its Tower never made the log's tables. The unit suite found the first two; only the end-to-end run, which the unit
 suite does not include, found the third. All fixed.
 
+#2294 (Stuck, PR #2330) merged next. It and the log met in `decisions/routes.ts`, where both changed how the page's
+document is read and sent: Stuck added a reader of the stuck terminals to the GET, rule, ask and answer handlers; the
+log passes the threads to the file's reader and records a ruling before the reply. Both are kept: the reply is
+Stuck's `documentForPage`, of the document the log has recorded. The log's capture test called those handlers without
+the new reader, which the conflicts did not show; it passes an empty one now.
+
 Three commits on this branch belong to others. All were cherry-picked on the architect's word and change tests or test
 settings alone, and all three have left this diff, since `main` now carries the same change:
 
