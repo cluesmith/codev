@@ -74,7 +74,7 @@ describe('Spec 2136 — migration v28 (owner_settings)', () => {
     migrate();
 
     expect(logs).toEqual([V28_LOG, V29_LOG, V30_LOG, V31_LOG, V32_LOG, V33_LOG, V34_LOG, V35_LOG]);
-    expect(markers()).toEqual(Array.from({ length: 34 }, (_, i) => i + 1));
+    expect(markers()).toEqual(Array.from({ length: 35 }, (_, i) => i + 1));
     expect(tableNames()).toEqual([...before, 'owner_settings', 'attention_thread', 'attention_request_done', 'attention_request_tracked', ...V34_TABLES, ...V35_TABLES].sort());
     expect(db.prepare('SELECT workspace_path, name FROM known_workspaces').all()).toEqual([{ workspace_path: '/w/one', name: 'one' }]);
     expect(db.prepare('SELECT * FROM owner_settings').all()).toEqual([]);
@@ -90,7 +90,7 @@ describe('Spec 2136 — migration v28 (owner_settings)', () => {
     migrate();
 
     expect(logs).toEqual([V27_LOG, V28_LOG, V29_LOG, V30_LOG, V31_LOG, V32_LOG, V33_LOG, V34_LOG, V35_LOG]);
-    expect(markers()).toEqual(Array.from({ length: 34 }, (_, i) => i + 1));
+    expect(markers()).toEqual(Array.from({ length: 35 }, (_, i) => i + 1));
     expect(tableNames()).toContain('peer_coordinator_changes');
     expect(tableNames()).toContain('owner_settings');
     expect(db.prepare('SELECT * FROM owner_settings').all()).toEqual([]);
