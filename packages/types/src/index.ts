@@ -423,6 +423,7 @@ export {
   type TunnelStatus,
   RATE_LIMITED_FAILURE,
   type TowerVersionInfo,
+  type CodevBuild,
   type LaunchProfileListing,
   type LaunchChoiceRequest,
   type SessionProcessNotEnded,

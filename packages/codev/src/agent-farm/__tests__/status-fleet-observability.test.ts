@@ -27,6 +27,7 @@ vi.mock('../lib/tower-client.js', () => ({
     isRunning: (...a: any[]) => mockIsRunning(...a),
     probeHealth: async () => ((await mockIsRunning()) ? { state: 'running' } : { state: 'not-running' }),
     getHealth: (...a: any[]) => mockGetHealth(...a),
+    getVersion: async () => ({ ok: false, status: 404, error: 'Not found' }),
     getWorkspaceStatus: (...a: any[]) => mockGetWorkspaceStatus(...a),
     // Spec 1313 round 3: status reads the overview for held-mail awareness; null → "no held info".
     getOverview: async () => null,

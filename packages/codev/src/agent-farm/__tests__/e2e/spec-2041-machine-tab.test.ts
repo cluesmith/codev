@@ -105,7 +105,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
     await expect(page.locator('body')).not.toContainText('s3cret-token');
 
     // The Codev version and a line per harness, Gemini's among them (Spec 2093).
-    await expect(panel.locator('.machine-facts').last()).toContainText(`Codev${machine.codevVersion}`);
+    await expect(panel.locator('.machine-facts').last()).toContainText(`Codev${machine.codevVersion} (${machine.codevCommit})`);
     for (const harness of ['claude', 'codex', 'opencode', 'gemini']) {
       await expect(panel.locator(`tr[data-harness="${harness}"]`)).toBeVisible();
     }
@@ -185,10 +185,12 @@ test.describe('Spec 2041 — the machine tabs', () => {
 
   test("the Overview's one line about the machine — the lowest free disk, Codev — links to Machine", async ({ page }) => {
     await openTower(page);
+    const machine = (await keyedJson<MachineStatus>(page, './api/machine')).json;
     const figures = machineLine(page).getByRole('listitem');
     // Spec 2093: load and memory are the Machine block's charts, above the line.
     await expect(figures.nth(0)).toHaveText(/^(Disk \S+ \S+ free( on .+)?|Disk not known)$/);
-    await expect(figures.nth(1)).toHaveText(/^Codev \S+$/);
+    // #2322: the commit the running build was made from, beside its version.
+    await expect(figures.nth(1)).toHaveText(`Codev ${machine.codevVersion} (${machine.codevCommit})`);
     await machineViewPanel(page).getByRole('link', { name: 'Machine details' }).click();
     await expect(tab(page, 'Machine')).toHaveAttribute('aria-selected', 'true');
     await expect(tab(page, 'Machine')).toBeFocused();

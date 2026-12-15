@@ -196,6 +196,7 @@ describe('the machine reading (GET /api/machine), as the page hands it to the vi
     ['a volume with no path', ['volumes', 0, 'path'], undefined],
     ['a volume whose free space is text', ['volumes', 0, 'free'], '148'],
     ['no Codev version', ['codevVersion'], undefined],
+    ['a Codev commit that is null', ['codevCommit'], null],
     ['a harness that is null', ['harnesses', 0], null],
     ['a harness whose sign-in is text', ['harnesses', 0, 'signedIn'], 'yes'],
     ['a harness whose plan is a number', ['harnesses', 0, 'plan'], 5],

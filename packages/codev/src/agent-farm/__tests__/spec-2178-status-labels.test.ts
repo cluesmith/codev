@@ -39,6 +39,7 @@ vi.mock('../lib/tower-client.js', () => ({
     isRunning: (...a: any[]) => mockIsRunning(...a),
     probeHealth: async () => ((await mockIsRunning()) ? { state: 'running' } : { state: 'not-running' }),
     getHealth: async () => ({ uptime: 1, activeWorkspaces: 1, memoryUsage: 0 }),
+    getVersion: async () => ({ ok: false, status: 404, error: 'Not found' }),
     getWorkspaceStatus: (...a: any[]) => mockGetWorkspaceStatus(...a),
     getOverview: async () => ({ builders: [], heldCount: 0, mailboxEscalated: false }),
     getMachineManager: async () => ({ ok: false, error: 'Tower answered 404', unknownRoute: true }),

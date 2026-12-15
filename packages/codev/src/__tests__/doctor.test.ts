@@ -278,6 +278,18 @@ describe('doctor command', () => {
       }
     });
 
+    it('says what the installed build was made from (#2322)', async () => {
+      vi.mocked(execSync).mockImplementation(() => Buffer.from('/usr/bin/command'));
+      vi.mocked(spawnSync).mockImplementation(() => ({
+        status: 0, stdout: 'git version 2.40.0', stderr: '', signal: null, output: [null, 'git version 2.40.0', ''], pid: 0,
+      }));
+      const { doctor } = await import('../commands/doctor.js');
+      await doctor();
+      const printed = vi.mocked(console.log).mock.calls.map((call) => String(call[0])).join('\n');
+      // Run from source here, which carries no stamp.
+      expect(printed).toMatch(/@cluesmith\/codev \d+\.\d+\.\d+\S* · commit not recorded/);
+    });
+
     it('prints no Windows prerequisites section on POSIX (Spec 1658: POSIX output unchanged)', async () => {
       vi.mocked(execSync).mockImplementation(() => Buffer.from('/usr/bin/command'));
       vi.mocked(spawnSync).mockImplementation(() => ({

@@ -213,7 +213,9 @@ export function keysMatch(presented: string, expected: string): boolean {
  *   CLI clients ask to learn whether a Tower is up and which version it runs,
  *   including clients that hold no key (VS Code before a local key exists, the
  *   startup ownership guard, `codev doctor`). They report liveness, version and
- *   counts, never a secret.
+ *   counts, never a secret. `/api/version` also names the commit the running
+ *   build was made from and whether the installed one is live (#2322): what a
+ *   published package says anyway, and its error words carry no path.
  *
  * The privileged workspace `file` reader and every `api/` or `ws/` subpath are
  * explicitly excluded so a static-asset carve-out never exposes a data route.

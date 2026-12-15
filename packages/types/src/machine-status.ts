@@ -25,8 +25,14 @@ export interface MachineStatus {
   volumes: MachineVolume[];
   /** The workspaces Tower knows, as its landing page lists them. */
   workspaces: MachineWorkspace[];
-  /** The installed Codev version (Tower's own). */
+  /** The running Tower's Codev version. */
   codevVersion: string;
+  /**
+   * #2322: the commit the running Tower was built from, as every page shows it beside the version:
+   * the short commit, with `+ uncommitted changes` when it had some, or `commit not recorded`.
+   * Absent from an older Tower.
+   */
+  codevCommit?: string;
   /** Each harness the Machine Manager may run, from `codev doctor`'s checks, refreshed in the background. */
   harnesses: MachineHarness[];
   /** The Machine Manager's state, as `GET /api/machine-manager` gives it. */

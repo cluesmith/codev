@@ -2651,7 +2651,7 @@
         <section aria-labelledby="machine-codev-heading">
           <h2 class="section-header" id="machine-codev-heading">Codev and harnesses</h2>
           <dl class="machine-facts">
-            <dt>Codev</dt><dd>${escapeHtml(machine.codevVersion)}</dd>
+            <dt>Codev</dt><dd>${escapeHtml(machine.codevVersion)}${machine.codevCommit ? ` (${escapeHtml(machine.codevCommit)})` : ''}</dd>
           </dl>
           <table class="machine-table">
             <thead><tr><th>Harness</th><th>Installed</th><th>Signed in</th><th>Checked</th></tr></thead>

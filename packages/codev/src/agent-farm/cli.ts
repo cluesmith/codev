@@ -16,6 +16,7 @@ import { setCliOverrides } from './utils/config.js';
 import { architectLaunchRequest } from './utils/architect-launch-flags.js';
 import { getTowerClient } from './lib/tower-client.js';
 import { towerPort } from './lib/tower-port.js';
+import { readTowerBuild, renderInstalledBuild, renderTowerBuild } from './lib/tower-build.js';
 import { version } from '../version.js';
 import { parseIssueArg } from '../lib/issue-id.js';
 
@@ -42,6 +43,7 @@ async function towerStatus(port?: number): Promise<void> {
   const status = await client.getStatus();
   if (status) {
     logger.kv('Daemon', `running on port ${towerPort}`);
+    renderTowerBuild(await readTowerBuild(client), 'Build');
     if (status.instances) {
       const running = status.instances.filter((i) => i.running);
       const totalTerminals = status.instances.reduce((sum, i) => sum + (i.terminals?.length || 0), 0);
@@ -50,6 +52,7 @@ async function towerStatus(port?: number): Promise<void> {
     }
   } else {
     logger.kv('Daemon', 'not running');
+    renderInstalledBuild();
   }
 
   // Show cloud connection status
