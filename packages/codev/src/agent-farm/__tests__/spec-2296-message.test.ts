@@ -272,9 +272,12 @@ describe('Spec 2296 — how much one message holds', () => {
     expect(busy.body.split('\n')[0]).toBe('ATTENTION: 100 changes on the Attention page');
   });
 
-  it('one line always fits, whatever is around it', () => {
+  it('one line always fits, whatever is around it, and the message still goes into the inbox', () => {
+    // A workspace path is never this long; it is as long as the room for every line, with 4 KB of rules.
     const deep = `/w/${'x'.repeat(MAX_MESSAGE_BYTES)}`;
-    expect(message([change({ workspace_path: deep }), change({ item_id: 'main-2' })], { nameOf: (p) => p })).toMatchObject({ items: 1, left: 1 });
+    const one = message([change({ workspace_path: deep }), change({ item_id: 'main-2' })], { nameOf: (p) => p, rules: fourKb });
+    expect(one).toMatchObject({ items: 1, left: 1 });
+    expect(bytes(formatAttentionChangesMessage('manager', one.body))).toBeLessThanOrEqual(INBOX_LIMIT);
   });
 });
 

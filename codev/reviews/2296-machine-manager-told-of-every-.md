@@ -230,6 +230,19 @@ No per-phase consultation: SPIR's default since this project started (`opt_in_re
 - **The skill describes dated rules that nothing asks for** → **Addressed**: the instruction to date each rule
   was lost in the move to the skill; the skill now tells the Machine Manager to write it, with an example.
 
+### PR (Round 3, the last)
+
+#### Codex (REQUEST_CHANGES)
+- **The gate-head Dashboard E2E and Windows runs are not named** → **Addressed** at the gate: one of each on
+  the head after this round, named in the PR.
+
+#### Claude (COMMENT)
+- **The gate-head run is not named** → **Addressed** at the gate, as above.
+- **"One line always fits" does not check that the message still goes into the inbox** → **Addressed**: it now
+  checks the framed message, with a path as long as the room for every line and 4 KB of rules, against the
+  inbox's 48 KB.
+- **The Flaky Tests path for `record-reader.test.ts` is wrong** → **Addressed**.
+
 ## Lessons Learned
 
 ### What Went Well
@@ -344,7 +357,7 @@ No per-phase consultation: SPIR's default since this project started (`opt_in_re
 - `packages/codev/src/agent-farm/__tests__/bugfix-2193-clean-stop.test.ts`, "waits, when it stops, for the close
   of a connection a reconnect let go a moment before": failed one run in three, alone too; its clock was
   wrong. #2299's builder found and fixed it; the same lines were taken here so the branches agree.
-- `packages/codev/src/agent-farm/__tests__/record-reader.test.ts`, "reads the same entries both ways, wherever
+- `packages/codev/src/agent-farm/servers/conversation/__tests__/record-reader.test.ts`, "reads the same entries both ways, wherever
   lines and chunks end": ran out of its 5 s limit on a loaded machine, under 2 s alone. Took the architect's
   `CODEV_TEST_LOADED_MACHINE=1` from PR #2297 for local runs; the default and CI are unchanged.
 - `packages/codev/src/agent-farm/__tests__/e2e/spec-2296-notifications.test.ts`, the Stuck test (this work's own):
