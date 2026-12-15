@@ -105,10 +105,25 @@ a known workspace. `afx workspace remove` refuses exactly these for deletion.
   nested pair is not harm in itself. A one-line change (drop the `isKnown` branch) if the owner
   wants it, best after a forget path exists. Put to the architect at the gate.
 
+## Gate requested, then the architect's decision (2026-12-15)
+
+- PR recorded with porch, `pr` gate requested (head 6114ef74d), both workflows dispatched there.
+- Architect's decision before the gate: (1) codex's request (refuse a start for a pair recorded
+  nested) is declined: it would strand them. (2) Nesting comes out of launch altogether: the issue's
+  "same places removal refuses" should not have included nesting; a parent workspace with workspaces
+  under it is an established, real pattern. The architect is correcting the issue text. (3) Removal
+  keeps its nesting refusals unchanged, from the same file. (4) The "forget" follow-up for a recorded
+  protected place: the architect files it; not in this PR. (5) One push.
+- Done: `workspacePlaceRefusal` is the protected places only (still refused for a recorded one,
+  "Refusing to start a workspace"); the nesting check and the recorded-place filter are gone from
+  launch. Tests: the nesting refusals became the guard (inside and holding a known workspace each add
+  and adopt). 10/10. With nesting refused again, that guard fails; with the refusal disabled, the 7
+  refusal cases fail. Neighbours 206/206, tsc clean. Scratch Tower: protected places refused; a
+  directory inside a workspace and one holding it both add and register. The 1280 px picture now
+  shows a refusal that remains (a directory inside the agent-farm directory).
+
 ## Next step
 
-Record PR #2359 with porch, request the gate (`porch done`), dispatch dashboard-e2e.yml and
-windows.yml on that gate head, wait for them and CI, then send the gate report. Old runs on
-f22909678 cancelled. The gate report: Problem / Root cause / Fix / Testing, what was not checked,
-the checks on the gate head, the codex nesting question, and whether to file the forget follow-up.
-Then stop at the `pr` gate.
+One push, then cancel the superseded runs on 6114ef74d, dispatch dashboard-e2e.yml and windows.yml
+on the new head (first runs), update the PR title/body (nesting left out by the architect's
+decision, in general words), wait for CI and both runs, send the gate report, stop at `pr`.
