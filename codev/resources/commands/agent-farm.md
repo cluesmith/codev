@@ -505,7 +505,8 @@ holding the current directory. The archive is one `.tar.gz` file, mode `0600`, h
   Nothing else in `global.db` travels: not terminal sessions, peer grants, held messages, the Machine
   Manager, Codev Cloud settings, the local key or the machine id. Since no message travels, a
   question or request that had not reached its architect, or was dismissed, reads on the copy as sent
-  and being answered: ask it again there.
+  and being answered: ask it again there. The owner's Track marks (Spec 2299) do not travel either, so a
+  request tracked here is back in the open list on the copy, never hidden (#2334).
 - **The agents' Claude Code conversations**, chosen per session: a transcript under
   `~/.claude/projects/` travels when every `cwd` it records is the workspace, one of its worktrees
   or a folder inside the workspace. The output says, for each agent, `carried (N sessions, size)` or
@@ -1964,27 +1965,52 @@ A request's id, such as `request.3f9a2c1b`, is answered the same way. The owner'
 Print an item's questions and answers (Spec 2209), or a request's (Spec 2269). Of an item that has closed, print all that Tower kept of it (Spec 2303).
 
 ```bash
-afx attention show <id>
-afx attention show web-2 --workspace shop   # from the kept history; also of a stopped or a removed workspace
+afx attention show <id> [--workspace <workspace>]
+afx attention show request.3f9a2c1b --workspace codev
+afx attention show web-2 --workspace shop   # a stopped or removed workspace: from the kept history
 ```
 
-Prints the item's id and whether it is open, then each question in order, with who it went to, when, and whether it has no answer yet, is not yet delivered (with the inbox's reason) or was dismissed, and each answer under its question, `(superseded)` after the time of one a later answer replaces. Questions the hub pasted into the item's text come first. A request's id prints the request's thread, with `(open)` or, once the owner has ended it, `(done)` after the id. Run it from the workspace, which must be running.
+Prints the item's id and whether it is open, then each question in order, with who it went to, when, and whether it has no answer yet, is not yet delivered (with the inbox's reason) or was dismissed, and each answer under its question, `(superseded)` after the time of one a later answer replaces. Questions the hub pasted into the item's text come first. A request's id prints the request's thread, with `(open)` or, once the owner has ended it, `(done)` after the id. Run it from the workspace, or from anywhere with `--workspace` (Spec 2299): the workspace's name as `afx workspace list` prints it, or its full path.
 
 A **closed item** is printed as the owner saw it: its title and kind, when it was first seen and when it left `## Open`, each ruling with its time and whether it was made on the Attention page or in the file, its full text, its line in `## Ruled`, then its questions and answers. Text under the word line that has none of the item's words in it is headed Comment. If the id was used more than once, each closed item is printed, newest first. An item that closed before Tower kept a history has only its questions and answers.
 
-`--workspace <name>` reads the history alone, from any terminal: each item of that id, an open one too, or the request's thread. It takes the name or path that [`afx attention history`](#afx-attention-history) takes.
+`--workspace` naming a workspace that is not running, or one that was removed, reads the history alone (Spec 2303): each item of that id, an open one too, or the request's thread. It takes the name or path that [`afx attention history`](#afx-attention-history) takes; one Tower knows neither running nor in its history is refused in Tower's words.
 
 ---
 
 ### afx attention requests
 
-List the owner's open requests to the workspace's `main` architect (Spec 2269).
+List the owner's requests to the workspace's `main` architect (Spec 2269), open and tracked.
 
 ```bash
 afx attention requests
 ```
 
-Prints each open request: its id, whether `main` is responding (with the number of the question owed; or that the question has not reached `main`, and why) or it is answered and waits on the owner, or `main` did not get it (its message was dismissed), when it started, and the first line of the owner's latest words. Those `main` is responding to come first, then those waiting on the owner, the ones `main` did not get among them, each oldest first. With none, it prints `No open requests.` Read-only, from any terminal in the workspace. [`afx attention answer`](#afx-attention-answer) answers one, and [`afx attention show`](#afx-attention-show) prints its thread. A request the owner ended is not listed.
+Prints each open request: its id, whether `main` is responding (with the number of the question owed; or that the question has not reached `main`, and why) or it is answered and waits on the owner, or `main` did not get it (its message was dismissed), when it started, and the first line of the owner's latest words. Those `main` is responding to come first, then those waiting on the owner, the ones `main` did not get among them, each oldest first. With none, it prints `No open requests.` Those the owner has tracked and set aside follow under `Tracking`, in the same form, with when they were tracked (Spec 2299). Read-only, from any terminal in the workspace. [`afx attention answer`](#afx-attention-answer) answers one, and [`afx attention show`](#afx-attention-show) prints its thread. A request the owner ended is not listed.
+
+---
+
+### afx attention track
+
+Track a request for the owner, as the Track button on the Attention page does (Spec 2299).
+
+```bash
+afx attention track <request-id>
+```
+
+Sets the request aside: it leaves the owner's open list, and every count of what waits on them or is being answered, for the Tracking list, until an architect answers it again. The press covers every answer recorded so far. The Machine Manager is sent one line, `TRACK <request-id> in <workspace>, "<title>": …`, through its inbox, and it is held there when the Machine Manager is off or busy. Run it from any terminal in the request's workspace, when the owner asks for it. On a request already set aside it changes and sends nothing. Refused, saying why: an id that is not a request's, a request there is no record of, one the owner has ended, and a workspace that is not running. Tracking ends with Done and in no other way. A Tower older than tracking says so.
+
+---
+
+### afx attention tracked
+
+List every request the owner tracks, in every running workspace, with its thread (Spec 2299).
+
+```bash
+afx attention tracked
+```
+
+Prints, under each workspace's address name (its path when it has none), each tracked request the owner has not ended, oldest first by when it was started: its id, its title, when it was last tracked, whether it is set aside or was answered since and is back on the owner's open list, and its questions and answers as [`afx attention show`](#afx-attention-show) prints them. With none, it prints `No tracked requests.` Read-only, from any terminal and any directory, the Machine Manager's included: it reads Tower each time, so it is the list to trust over any copy. Stopped workspaces are not read, and its last line says so. It covers this Tower only.
 
 ---
 
@@ -2702,6 +2728,8 @@ When a workspace has a pending-decisions file, the dashboard shows an **Attentio
 
 **Requests.** At the top of the view, the owner can send the workspace's `main` architect a request ("Ask <workspace>'s main architect"); on the machine's landing page, for a running workspace they choose. A request is not an item and never enters the file: Tower keeps it as a thread of its own under an id it makes, `request.` and eight hex characters (`afx attention lint` reports an item whose id takes that prefix). It reaches `main` through the inbox and its gate as `REQUEST <request-id> #1 from the owner`, with the owner's words quoted after `> ` and the command that answers it. `main` answers with [`afx attention answer`](#afx-attention-answer), and asks the owner anything back inside its answer; the owner replies in the request's card, and each reply is the next number. One whose last entry is an answer counts as waiting on the owner, and shows in a Requests group above the items; so does one whose message was dismissed from the inbox, which says "main did not get it" until the owner asks again or ends it. One `main` is still answering, or whose message is still on its way, does not: it counts as responding, shown beside the waiting count wherever that count is ("2 waiting · 1 responding", each only when it is not zero), and it shows in a Responding group below the items, saying "main is responding" (#2295). When an answer arrives, any answer, it moves from responding to waiting by itself. The owner ends a request with Done; if `main` still owed an answer, it is sent `DONE <request-id>: the owner ended this request; no answer is needed.` [`afx attention requests`](#afx-attention-requests) lists the open ones.
 
+**Tracking.** Beside Done, the owner can press Track (Spec 2299): the request leaves the open list, and every count of what waits on them, for a collapsed Tracking group under it, and the machine's Machine Manager is sent one line through its inbox to follow what comes of it. The request stays open: its card in the group keeps its thread, the reply box and Done, and `main` answers it as before. An answer brings it back to the open list, marked Tracked. Done on a request that was ever tracked sends the Machine Manager a line to stop. [`afx attention tracked`](#afx-attention-tracked) prints every tracked request on the machine with its thread, and [`afx attention track`](#afx-attention-track) tracks one from a terminal.
+
 The file's format and the process around it are in [`decision-protocol.md`](../decision-protocol.md): one hub architect, `main`, is the only agent that edits the file, other architects send it their items, and the hub relays each word. The tab reads exactly the item format that document describes.
 
 The file is `codev/state/pending-decisions.md` unless `dashboard.decisionsFile` names another:
@@ -2721,6 +2749,70 @@ The file is `codev/state/pending-decisions.md` unless `dashboard.decisionsFile` 
 The tab appears once the file exists (within about 5 seconds of a change to the setting), and then stays for the page session: if the file is deleted while the tab is open, the tab says so and keeps any unsent draft. A reload of a workspace without the file shows no tab. A submit is refused, with a message on the card and the draft kept, when the item has changed or been ruled since the tab showed it. Tower applies one write to a file at a time and replaces the file atomically (a temporary file renamed over it).
 
 After each ruling is written, Tower tells the workspace's hub architect, the one named `main`, in one message delivered like an `afx send architect`: `RULED <id>: <word>`, or `QUESTION <id>:` for a comment-only submit, with the comment on the lines after it, under a `[USER via Attention tab]` header. Like any message it waits for a clear prompt, and it waits for `main` to come back if `main` is not running. A workspace with no architect named `main` gets no notice: Tower logs a warning naming the workspace and does not pick another architect. A failed send is logged and leaves the ruling as written: the file is still the source of truth for every word, and a ruling typed into the file by hand reaches the hub only when it scans the file.
+
+### Explaining a shell command
+
+The conversation view can explain a shell command in plain words: what it does, and what is risky about it. An **Explain** button stands under the command in an opened `Bash`, `PowerShell` or `Monitor` call. Pressing it makes Tower ask a small model you choose, and the answer appears under the command. Nothing is asked without a press. It is off, with no button drawn, until you set it up.
+
+The conversation view is the other way to see an agent's tab: the **Conversation view** icon at the tab's top right corner switches between it and the terminal. The first click also turns the view on for this Tower.
+
+1. Put the model provider's API key, alone on one line, in a file outside every repository that only you can read:
+
+   ```bash
+   mkdir -p ~/.codev/keys
+   ${EDITOR:-nano} ~/.codev/keys/explain-commands
+   chmod 600 ~/.codev/keys/explain-commands
+   ```
+
+2. Add one block to `~/.codev/config.json` on the machine Tower runs on, beside whatever the file already holds:
+
+   ```json
+   {
+     "tower": {
+       "explainCommands": {
+         "endpoint": "https://serving.thinkingmachines.dev/prod/oai/api/v1/chat/completions",
+         "model": "thinkingmachines/Inkling-2-Mini:peft:262144:serving",
+         "apiKeyFile": "~/.codev/keys/explain-commands",
+         "reasoningEffort": "none"
+       }
+     }
+   }
+   ```
+
+3. Reload the page, show an agent's conversation and open a command in it. Commands are behind the "N steps hidden" lines: click one, or tick **Tool calls** under **View options** to always see them. Tower needs no restart.
+
+| Key | Rule |
+|---|---|
+| `endpoint` | The full URL of an OpenAI-compatible chat-completions API, used as written. `https:`, or `http:` to this machine only (`localhost`, `127.0.0.1`, `[::1]`), so a model on your own machine works too. No user name or password in it. |
+| `model` | The model's id, as that provider writes it. |
+| `apiKeyFile` | The key file's path: absolute, or starting with `~/`. It is read at each call, so a new key needs no restart. An endpoint that needs no key still needs the file, with any one word in it. The key goes in this file and nowhere else: never in `config.json`. |
+| `apiKeyName` | Optional, for a key that already stands in a file of `NAME=value` lines, such as a `.env` file: the name of its line, for example `"MY_PROVIDER_API_KEY"`. Only that line's value is used. `export`, quotes and a comment after the value are fine; nothing in the value is expanded. Leave it out when the file is the key alone. |
+| `reasoningEffort` | Optional. Sent as `reasoning_effort`; leave it out for an endpoint that refuses the field. |
+
+Any model behind an OpenAI-compatible chat-completions API can be asked: to change it, change `endpoint`, `model` and the key in the file, and leave `reasoningEffort` out unless that model takes it. The example is Inkling 2 Mini, a small model that suits this, from either of two providers. For it, set `reasoningEffort` to `"none"`: it thinks at `"high"` otherwise, which is slower and can use up the room its answer has.
+
+| Provider | `endpoint` | `model` |
+|---|---|---|
+| Thinking Machines (Tinker) | `https://serving.thinkingmachines.dev/prod/oai/api/v1/chat/completions` | `thinkingmachines/Inkling-2-Mini:peft:262144:serving` |
+| OpenRouter | `https://openrouter.ai/api/v1/chat/completions` | `thinkingmachines/inkling-2-mini` |
+
+Thinking Machines refuses every call with HTTP 403 until its Serving Addendum is accepted in the Tinker console; its quickstart also asks for billing to be set up there.
+
+**Only your own file is read.** A project's `.codev/config.json` cannot turn this on or change it, because a repository you clone could otherwise name its own endpoint and any private file on your machine as the key.
+
+**What leaves the machine.** The command's text, whole, with a fixed instruction, to the endpoint you named, under your key. Not the command's output, its description, the agent, the workspace or anything else of the conversation; but a path, a host name or a person's name written in the command goes with it. What the provider keeps is the provider's policy: read it first. Tower keeps an answer in memory only, so the same command is asked once until Tower restarts, and writes neither commands nor explanations to its log or disk.
+
+**What is never sent.** A command over 16 KB, and a command that looks like it holds a password or key. Tower then says so and sends nothing; there is no "send anyway". It looks for these shapes:
+
+- OpenAI, Anthropic, GitHub, GitLab, AWS, Google and Slack keys and tokens, private keys, JSON Web Tokens and `Bearer` headers;
+- a name ending in `password`, `passwd`, `pwd`, `passphrase`, `secret`, `token`, `api key`, `access key` or `private key` that is given a value of 8 characters or more: `OPENAI_API_KEY=…`, `"api_key": "…"`, `--token …`, and, when the value has a digit in it, a header such as `X-Api-Key: …`;
+- a password in a URL: `https://me:…@host`.
+
+A value that is a reference or a path is not a secret (`$API_KEY`, `--token "$T"`, `--password-file /x`), and such a command is sent. This is a guard against common shapes, not a guarantee: a password with no such name beside it (`mysql -phunter2`) is sent.
+
+**An explanation can be wrong.** It is a model's reading of the command, drawn as plain text. A command can hold text written to mislead the model.
+
+**When it does not work.** No button in an opened `Bash` call of the conversation: check that the block is in `~/.codev/config.json` on Tower's machine, that the file is valid JSON, and that the name is spelled `explainCommands`; then reload the page. A button that answers "Explanations are not set up correctly" names the setting to check. Removing the block turns it off.
 
 ### Language-Agnostic Porch Checks
 

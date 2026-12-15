@@ -125,6 +125,7 @@ import type {
   DecisionsDocument,
   DecisionsRefusalCode,
   DecisionsRequestBody,
+  DecisionsRequestTrackBody,
   DecisionsRuleRequest,
 } from '@cluesmith/codev-types';
 
@@ -214,15 +215,16 @@ async function requestDecisions(endpoint: DecisionsEndpoint, path: string, init:
   return refusalOrError(reply);
 }
 
-/** Spec 2269: whether a value has the shape of the workspace's open requests. */
+/** Spec 2269: whether a value has the shape of the workspace's requests; a Tower older than Track sends no `tracked`. */
 function isDecisionRequests(value: unknown): value is DecisionRequests {
   return isRecord(value) && Array.isArray(value.open) && typeof value.workspaceName === 'string'
+    && (value.tracked === undefined || Array.isArray(value.tracked))
     && (value.to === null || typeof value.to === 'string');
 }
 
 /**
- * Spec 2269: one POST to a requests route, whose success carries the id of the request recorded or
- * ended and the workspace's open requests.
+ * Spec 2269: one POST to a requests route, whose success carries the id of the request recorded, ended
+ * or (Spec 2299) tracked and the workspace's requests.
  */
 async function requestRequests(endpoint: DecisionsEndpoint, path: string, request: object): Promise<DecisionRequestResult> {
   const reply = await callDecisions(endpoint, path, postInit(endpoint, request));
@@ -312,6 +314,14 @@ export async function postDecisionRequestDone(
   endpoint: DecisionsEndpoint = DASHBOARD_DECISIONS,
 ): Promise<DecisionRequestResult> {
   return requestRequests(endpoint, 'api/decisions/requests/done', { id });
+}
+
+/** Spec 2299: track a request (the owner's Track); success carries the workspace's requests, open and tracked. */
+export async function postDecisionRequestTrack(
+  request: DecisionsRequestTrackBody,
+  endpoint: DecisionsEndpoint = DASHBOARD_DECISIONS,
+): Promise<DecisionRequestResult> {
+  return requestRequests(endpoint, 'api/decisions/requests/track', request);
 }
 
 export async function fetchOverview(): Promise<OverviewData> {

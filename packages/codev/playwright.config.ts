@@ -71,6 +71,9 @@ export const KEYBOARD_SUITE = '**/bugfix-2253-keyboard.test.ts';
  */
 export const REQUESTS_SUITE = '**/spec-2269-requests.test.ts';
 
+/** The suite of the owner tracking a request (Spec 2299), beside the requests suite, whose helpers it uses. */
+export const TRACK_SUITE = '**/spec-2299-track.test.ts';
+
 /**
  * The Peers panel suite and the held-count suite (Spec 1967), the dialog-state suite (Issue
  * #2146), the merged-gate suite (Spec 1229), the Try now suite (Issue #2193) and the profile-labels
@@ -94,16 +97,17 @@ export const PEERS_SUITE = [
  * so they run only through `playwright.machine-manager.config.ts`, which starts a fresh Tower with a
  * stub Machine Manager and directories of its own. This config may reuse the live Tower, whose Machine
  * Manager is real. The machine shells suite (Spec 2225) opens shells on the machine and restarts a
- * Tower of its own, so it runs there too.
+ * Tower of its own, so it runs there too. So does the suite of the line to the Machine Manager about a
+ * request the owner tracks (Spec 2299), which starts and stops the second Tower's.
  */
-export const MACHINE_MANAGER_SUITE = ['**/spec-2041-*.test.ts', '**/spec-2045-*.test.ts', '**/spec-2093-*.test.ts', '**/spec-2104-*.test.ts', '**/spec-2225-machine-shells.test.ts'];
+export const MACHINE_MANAGER_SUITE = ['**/spec-2041-*.test.ts', '**/spec-2045-*.test.ts', '**/spec-2093-*.test.ts', '**/spec-2104-*.test.ts', '**/spec-2225-machine-shells.test.ts', '**/spec-2299-manager-line.test.ts'];
 
 /**
  * The conversation view's real-Tower suites (Spec 2136's reading, Spec 2141's typing and Stop) write
  * records into their Towers' HOME and draw into their terminals, so they run only through
  * `playwright.conversation.config.ts`, which starts two fresh Towers with directories of their own.
  */
-export const CONVERSATION_SUITE = ['**/spec-2136-conversation.test.ts', '**/spec-2141-input.test.ts'];
+export const CONVERSATION_SUITE = ['**/spec-2136-conversation.test.ts', '**/spec-2141-input.test.ts', '**/spec-2289-explain.test.ts'];
 
 /**
  * The Machine Manager's conversation view (Spec 2245) starts and stops a Machine Manager that is Claude
@@ -114,7 +118,7 @@ export const MACHINE_CONVERSATION_SUITE = ['**/spec-2245-*.test.ts'];
 
 export default defineConfig({
   testDir: './src/agent-farm/__tests__/e2e',
-  testIgnore: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, FILE_VIEWER_SUITE, PASTE_LIMIT_SUITE, SIZE_HOLDER_SUITE, REFRESH_SUITE, KEYBOARD_SUITE, REQUESTS_SUITE, ...PEERS_SUITE, ...MACHINE_MANAGER_SUITE, ...CONVERSATION_SUITE, ...MACHINE_CONVERSATION_SUITE],
+  testIgnore: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, FILE_VIEWER_SUITE, PASTE_LIMIT_SUITE, SIZE_HOLDER_SUITE, REFRESH_SUITE, KEYBOARD_SUITE, REQUESTS_SUITE, TRACK_SUITE, ...PEERS_SUITE, ...MACHINE_MANAGER_SUITE, ...CONVERSATION_SUITE, ...MACHINE_CONVERSATION_SUITE],
   timeout: 60_000,
   retries: 0,
   globalSetup: './src/agent-farm/__tests__/e2e/global-setup.ts',

@@ -888,10 +888,12 @@ afx attention init              # Create the decisions file; turns on the Attent
 afx attention lint [file]       # Check items before posting: exit 0 clean, 1 findings, 2 unreadable
 afx attention answer <id> <n> --file <path>   # Answer the owner's question <n> on item <id>, from an architect's terminal
 afx attention answer <id> <n> '<answer>'      # The same, with the answer in quotes
-afx attention show <id>         # An item's questions and answers, a closed item's full text and rulings too; a request's thread
-afx attention show <id> --workspace <name>    # The same from the kept history: also of a stopped or removed workspace
+afx attention show <id>         # An item's questions and answers, open or closed, a closed item's full text and rulings too; a request's, open or done
+afx attention show <id> --workspace <name>    # The same, from outside its workspace (a name or a full path); a stopped or removed one's from the kept history
 afx attention history [--workspace <name>] [--since <date>] [--json]   # What was decided, closed and ended, in every workspace
-afx attention requests          # The owner's open requests to main: those main is responding to, then those waiting on the owner
+afx attention requests          # The owner's requests to main: those main is responding to, those waiting on the owner, then those tracked
+afx attention track <id>        # Track a request for the owner, when they ask: set aside until it is answered again
+afx attention tracked           # Every request the owner tracks, in every running workspace, with its thread
 ```
 
 The owner's question arrives as a message, `QUESTION <id> #<n>: <title>`, with their words quoted
@@ -907,6 +909,9 @@ Tower keeps each item's full text, rulings and closing line, and every request, 
 `history` lists what is over, newest first (the latest 50; `--since 2026-12-01` for all since then), and
 `--json` writes the whole record, open items too. To cite an earlier ruling, print it with `show`. A word
 given in chat is kept only by the item's line in `## Ruled`, so such an item is listed as `closed`.
+The owner can track a request (Track, beside Done): it leaves their open list until an architect
+answers it again, and the Machine Manager gets one `TRACK <request-id>` line, and a `DONE` line when
+the owner ends it. A tracked request takes answers as before; each new one brings it back.
 `afx decisions init` and `afx decisions lint` are the same commands, under their old name.
 
 ## Other commands

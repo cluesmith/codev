@@ -573,8 +573,21 @@ Answer it in plain words: afx attention answer request.3f9a2c1b 1 --file <file>
   for an answer, `main` is sent one line,
   `DONE request.3f9a2c1b: the owner ended this request; no answer is needed.` An answer or a reply
   on an ended request is refused, and says that the owner ended it.
+- **Track.** The owner can also track a request, beside Done: it leaves their open list for a
+  collapsed Tracking list, where it stays until an architect answers it again, and the machine's
+  Machine Manager is told to follow it. `main` is not told, and nothing changes for it: an answer it
+  owes is still owed, and is given with the same command. Each new answer brings the request back to
+  the owner's open list, so answer again when there is news the owner would want. A later answer to
+  a question replaces the earlier one, so write the whole answer, not an addition.
+- **The Machine Manager may ask how a tracked request stands**, or ask for the news to be put in its
+  thread. It cannot answer there itself. Asked how it stands, tell it; asked for the news, answer the
+  request. It may also ask for word when the work reaches a gate, merges or is finished, since
+  nothing else tells it. When the owner ends a request they had tracked, the Machine Manager is told
+  to stop.
 - **`afx attention requests`** lists the workspace's open requests: whether `main` is responding (with
-  the number of the question owed) or it waits on the owner, when it started, and the first line of the owner's latest words.
+  the number of the question owed) or it waits on the owner, when it started, and the first line of the
+  owner's latest words. Those the owner has set aside follow under "Tracking". `afx attention track
+  <request-id>` is the owner's Track from a terminal, for when they ask for it in words.
   `afx attention show <request-id>` prints a request's thread, `(open)` or `(done)`.
 
 ### 3g. What is kept

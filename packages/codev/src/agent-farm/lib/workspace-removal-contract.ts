@@ -106,6 +106,11 @@ export interface PurgeCounts {
    * the requests' own entries are counted in `threadEntries`. Only from a Tower of before Spec 2303, too.
    */
   requestsEnded?: number;
+  /**
+   * The owner's presses of Track on the workspace's requests (Spec 2299 `attention_request_tracked`):
+   * one request may have several. Absent from a Tower older than Track.
+   */
+  trackRecords?: number;
 }
 
 /** The unsent mail the purge cancelled. */

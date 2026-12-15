@@ -3,11 +3,23 @@
  * Attention item. An architect answers one, which puts the answer under the question on the item;
  * `show` prints an item's questions and answers, and for a closed one all that Tower kept of it (Spec
  * 2303, `attention-history.ts`). Both take a request's id too (Spec 2269): the owner's request to
- * `main`, whose thread is all in Tower. `afx attention requests` lists the workspace's open ones.
+ * `main`, whose thread is all in Tower. `afx attention requests` lists the workspace's. `afx attention
+ * track` sets one aside and has the Machine Manager follow it; `afx attention tracked` prints every
+ * workspace's tracked ones (Spec 2299).
  */
 
 import { readFileSync } from 'node:fs';
-import { isRequestId, type DecisionQaEntry, type DecisionRequests, type DecisionThread } from '@cluesmith/codev-types';
+import path from 'node:path';
+import {
+  isRequestId,
+  requestTitleLine,
+  type AddressBookWorkspace,
+  type DecisionQaEntry,
+  type DecisionRequest,
+  type DecisionRequests,
+  type DecisionThread,
+  type MachineDecisionsReport,
+} from '@cluesmith/codev-types';
 import type { DecisionsRefusal, DecisionsRouteResult } from '@cluesmith/codev-sdk/tower-client';
 import { MACHINE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
 import { shellWord } from '../../lib/shell-quote.js';
@@ -15,6 +27,7 @@ import { getTowerClient } from '../lib/tower-client.js';
 import { checkTower } from '../lib/tower-check.js';
 import { logger } from '../utils/logger.js';
 import { olderTowerError } from '../utils/older-tower.js';
+import { isSameWorkspace } from '../utils/workspace-address.js';
 import { closedEntries, loggedItem, renderEntries } from './attention-history.js';
 import { detectSender, detectWorkspaceRoot } from './send.js';
 
@@ -54,23 +67,37 @@ function answerText({ answer, file }: AttentionAnswerOptions): string {
   }
 }
 
+type TowerClient = ReturnType<typeof getTowerClient>;
+
+/** A client of the running Tower, or an error that says it is not running. */
+async function runningTower(): Promise<TowerClient> {
+  const client = getTowerClient();
+  await requireTower(client);
+  return client;
+}
+
+/** Throws, saying what to do, unless Tower is running. */
+export async function requireTower(client: TowerClient): Promise<void> {
+  const tower = await checkTower(client);
+  if (tower.state !== 'running') throw new Error(tower.message);
+}
+
+/** The workspace this directory is in. `orElse` ends the error's advice when it is in none. */
+function thisWorkspace(orElse = ''): string {
+  const workspace = detectWorkspaceRoot();
+  if (workspace === null) throw new Error(`This directory is in no workspace. Run it from the workspace root${orElse}.`);
+  return workspace;
+}
+
 /**
  * Tower's answer to one of these commands, or an error that says what to do. `lacks` says what a
  * Tower older than the route does not do, finishing "it …".
  */
 async function fromTower<V extends { ok: true } | DecisionsRefusal>(
-  request: (client: ReturnType<typeof getTowerClient>) => Promise<DecisionsRouteResult<V>>,
+  request: (client: TowerClient) => Promise<DecisionsRouteResult<V>>,
   lacks = 'takes no questions on Attention items',
 ): Promise<Extract<V, { ok: true }>> {
-  const client = getTowerClient();
-  await requireTower(client);
-  return accepted(answered(await request(client), lacks));
-}
-
-/** Throws, saying what to do, unless Tower is running. */
-export async function requireTower(client: ReturnType<typeof getTowerClient>): Promise<void> {
-  const tower = await checkTower(client);
-  if (tower.state !== 'running') throw new Error(tower.message);
+  return accepted(answered(await request(await runningTower()), lacks));
 }
 
 /** The body Tower answered with, a refusal included, or an error that says what to do ({@link fromTower}). */
@@ -151,8 +178,8 @@ export function renderThread(thread: DecisionThread): string[] {
 
 /** A thread's questions and answers, each after a blank line. */
 export function renderQa(qa: readonly DecisionQaEntry[]): string[] {
-  if (qa.length === 0) return ['', 'No questions.'];
   const lines: string[] = [];
+  if (qa.length === 0) lines.push('', 'No questions.');
   for (const entry of qa) {
     const which = entry.number === undefined ? '' : ` ${entry.number}`;
     lines.push('', entry.kind === 'asked'
@@ -163,11 +190,30 @@ export function renderQa(qa: readonly DecisionQaEntry[]): string[] {
   return lines;
 }
 
+/** Tower's workspaces and their address names. */
+async function addressBook(client: TowerClient): Promise<AddressBookWorkspace[]> {
+  const book = await client.getAddressBook();
+  if (!book.ok) throw new Error(book.unknownRoute ? olderTowerError('has no address book') : book.error);
+  return book.result.workspaces;
+}
+
+/**
+ * The workspace `--workspace` names, by its name as `afx workspace list` prints it or by its full path,
+ * when it is running (Spec 2299); null when it is not, or Tower lists none by that name: then what Tower
+ * kept of it is read instead (Spec 2303), which knows a stopped workspace and a removed one too.
+ */
+async function runningNamedWorkspace(client: TowerClient, named: string): Promise<string | null> {
+  const workspaces = await addressBook(client);
+  const found = path.isAbsolute(named)
+    ? workspaces.find((workspace) => isSameWorkspace(workspace.path, path.resolve(named)))
+    : workspaces.find((workspace) => workspace.addressName === named.toLowerCase());
+  return found !== undefined && found.running ? found.path : null;
+}
+
 export async function attentionShow({ id, workspace: named }: { id: string; workspace?: string }): Promise<void> {
-  const workspace = named === undefined ? detectWorkspaceRoot() : null;
-  if (named === undefined && workspace === null) throw new Error('This directory is in no workspace. Run it from the workspace root, or name one with --workspace.');
-  const client = getTowerClient();
-  await requireTower(client);
+  const here = named === undefined ? thisWorkspace(', or name one with --workspace') : null;
+  const client = await runningTower();
+  const workspace = here ?? await runningNamedWorkspace(client, named!);
   if (workspace === null) {
     for (const line of await loggedItem(client, named!, id)) console.log(line);
     return;
@@ -183,6 +229,19 @@ export async function attentionShow({ id, workspace: named }: { id: string; work
 
 type Asked = Extract<DecisionQaEntry, { kind: 'asked' }>;
 
+/** The owner's first and latest words on a request. */
+function ownersWords(request: DecisionRequest): { first: Asked; latest: Asked } {
+  const asked = request.qa.filter((entry): entry is Asked => entry.kind === 'asked');
+  const first = asked[0];
+  const latest = asked.at(-1);
+  // Tower records a request with the owner's first words, so this is a fault, not an empty request.
+  if (first === undefined || latest === undefined) throw new Error(`Tower sent request ${request.id} without the owner's words.`);
+  return { first, latest };
+}
+
+/** When a request was tracked, as a thread's own times are written: `2026-12-14 14:02 UTC`. */
+const trackedTime = (trackedAt: string): string => `${trackedAt.slice(0, 16).replace('T', ' ')} UTC`;
+
 /**
  * Where a request stands while its latest question has no answer (Issue #2295): who is responding to
  * it, never that it waits; or that its message has not reached them, or never will.
@@ -195,33 +254,81 @@ function unansweredState(latest: Asked): string {
 }
 
 /**
- * The workspace's open requests (Spec 2269), as `afx attention requests` prints them: those `main` is
- * responding to first, then those waiting on the owner (answered, or never received), each oldest first. For each, its id, where it
- * stands (with the question owed), when it started and the first line of the owner's latest words.
+ * The workspace's requests (Spec 2269), as `afx attention requests` prints them: the open ones, then
+ * under "Tracking" those the owner set aside (Spec 2299), which an architect may still owe an answer.
+ * In each part those `main` is responding to come first, then those waiting on the owner (answered, or
+ * never received), each oldest first. For each, its id, where it stands (with the question owed), when
+ * it started and was tracked, and the first line of the owner's latest words.
  */
 export function renderRequests(requests: DecisionRequests): string[] {
-  if (requests.open.length === 0) return ['No open requests.'];
-  const ordered = [
-    ...requests.open.filter((request) => request.waitingOn === 'architect'),
-    ...requests.open.filter((request) => request.waitingOn === 'owner'),
-  ];
-  const lines: string[] = [];
-  for (const request of ordered) {
-    const asked = request.qa.filter((entry): entry is Asked => entry.kind === 'asked');
-    const first = asked[0];
-    const latest = asked.at(-1);
-    // Tower records a request with the owner's first words, so this is a fault, not an empty request.
-    if (first === undefined || latest === undefined) throw new Error(`Tower sent request ${request.id} without the owner's words.`);
-    const state = latest.answered ? 'answered, waiting on the owner' : unansweredState(latest);
-    lines.push(`${request.id} · ${state} · started ${first.time}`, `  > ${latest.markdown.split('\n')[0]}`.trimEnd(), '');
+  const tracked = requests.tracked ?? [];
+  const lines = requests.open.length === 0 ? ['No open requests.'] : requestLines(requests.open);
+  if (tracked.length > 0) lines.push(...(requests.open.length === 0 ? [''] : []), 'Tracking', '', ...requestLines(tracked));
+  if (requests.open.length + tracked.length > 0) {
+    lines.push('Answer one: afx attention answer <id> <n> --file <file>. Print its thread: afx attention show <id>.');
   }
-  lines.push('Answer one: afx attention answer <id> <n> --file <file>. Print its thread: afx attention show <id>.');
   return lines;
 }
 
+function requestLines(requests: readonly DecisionRequest[]): string[] {
+  const ordered = [
+    ...requests.filter((request) => request.waitingOn === 'architect'),
+    ...requests.filter((request) => request.waitingOn === 'owner'),
+  ];
+  return ordered.flatMap((request) => {
+    const { first, latest } = ownersWords(request);
+    const state = latest.answered ? 'answered, waiting on the owner' : unansweredState(latest);
+    const tracked = request.trackedAt === undefined ? '' : ` · tracked ${trackedTime(request.trackedAt)}`;
+    return [`${request.id} · ${state} · started ${first.time}${tracked}`, `  > ${latest.markdown.split('\n')[0]}`.trimEnd(), ''];
+  });
+}
+
 export async function attentionRequests(): Promise<void> {
-  const workspace = detectWorkspaceRoot();
-  if (workspace === null) throw new Error('This directory is in no workspace. Run it from the workspace root.');
+  const workspace = thisWorkspace();
   const { requests } = await fromTower((client) => client.getDecisionRequests(workspace), 'keeps no requests from the Attention page');
   for (const line of renderRequests(requests)) console.log(line);
+}
+
+/** `afx attention track` (Spec 2299): the owner's Track, covering every answer recorded so far. */
+export async function attentionTrack({ id }: { id: string }): Promise<void> {
+  const workspace = thisWorkspace();
+  await fromTower((client) => client.trackDecisionRequest(workspace, { id }), 'tracks no requests');
+  logger.success(`Tracked ${id}: it is in the owner's Tracking list until an architect answers it again, and the Machine Manager follows it.`);
+}
+
+/** When a request's first words were recorded, to sort by: the exact instant Tower sends, since `time` is only to the minute. */
+const startedAt = (first: Asked): string => first.instant ?? first.time;
+
+/**
+ * Every tracked request not yet ended, as `afx attention tracked` prints them (Spec 2299): under each
+ * running workspace's address name (its path where it has none), oldest first by when it was started,
+ * its id, title, when it was tracked, whether it is set aside or back on the owner's list, and its
+ * thread. Throws when the Tower is older than tracking.
+ */
+export function renderTracked(report: MachineDecisionsReport, workspaces: readonly AddressBookWorkspace[]): string[] {
+  const lines: string[] = [];
+  for (const { path: workspacePath, requests } of report.workspaces) {
+    if (requests?.tracked === undefined) throw new Error(olderTowerError('tracks no requests'));
+    const aside = new Set(requests.tracked);
+    const tracked = [...requests.open, ...requests.tracked]
+      .flatMap((request) => (request.trackedAt === undefined ? [] : [{ request, trackedAt: request.trackedAt, started: ownersWords(request).first }]))
+      .sort((a, b) => (startedAt(a.started) < startedAt(b.started) ? -1 : startedAt(a.started) > startedAt(b.started) ? 1 : 0));
+    if (tracked.length === 0) continue;
+    lines.push(workspaces.find((workspace) => isSameWorkspace(workspace.path, workspacePath))?.addressName ?? workspacePath, '');
+    for (const { request, trackedAt, started } of tracked) {
+      const where = aside.has(request) ? 'set aside' : "answered since, back on the owner's open list";
+      lines.push(`${request.id} · ${requestTitleLine(started.markdown) ?? request.id} · tracked ${trackedTime(trackedAt)} · ${where}`);
+      lines.push(...renderQa(request.qa).map((line) => (line === '' ? '' : `  ${line}`)), '');
+    }
+  }
+  if (lines.length === 0) lines.push('No tracked requests.');
+  lines.push('Only running workspaces are read: a request tracked in a stopped one is listed again once it runs.');
+  return lines;
+}
+
+export async function attentionTracked(): Promise<void> {
+  const client = await runningTower();
+  const [read, workspaces] = await Promise.all([client.getMachineDecisions(), addressBook(client)]);
+  if (!read.ok) throw new Error(read.unknownRoute ? olderTowerError('tracks no requests') : read.error);
+  for (const line of renderTracked(read.report, workspaces)) console.log(line);
 }

@@ -501,6 +501,23 @@ CREATE TABLE IF NOT EXISTS attention_request_done (
 `;
 
 /**
+ * Spec 2299: the owner's presses of Track on requests, one row each, only ever added. `answers` is how
+ * many of the request's recorded answers (superseded ones included) the press covers: those the owner
+ * had been shown. A request is set aside while it is not ended and has no more answers than the most
+ * any of its rows covers. `at` is epoch ms. Removing a workspace removes its own. Created by
+ * GLOBAL_SCHEMA and migration v33.
+ */
+export const ATTENTION_REQUEST_TRACKED_SCHEMA = `
+CREATE TABLE IF NOT EXISTS attention_request_tracked (
+  workspace_path TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  answers INTEGER NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (workspace_path, item_id, answers)
+);
+`;
+
+/**
  * Spec 2303: the kept log of Attention items. One `attention_item` row for each stay of an item on a
  * workspace's open list; each different text Tower saw of it (`attention_item_text`), and each ruling
  * found under its word line (`attention_item_ruling`), as rows that are only added. Three columns
@@ -508,7 +525,7 @@ CREATE TABLE IF NOT EXISTS attention_request_done (
  * the same text), `closing_line` as the hub's line in `## Ruled` changes, and a ruling's `lifted_at`,
  * set once when it is taken out from under the word line. `attention_removed_workspace` names a
  * removed workspace whose rows were kept under the key `removed:<id>`, which no path can be. Times
- * are epoch ms. Nothing here is ever deleted. Created by GLOBAL_SCHEMA and migration v33.
+ * are epoch ms. Nothing here is ever deleted. Created by GLOBAL_SCHEMA and migration v34.
  */
 export const ATTENTION_LOG_SCHEMA = `
 CREATE TABLE IF NOT EXISTS attention_item (
@@ -715,4 +732,5 @@ ${WORKSPACE_IMPORTS_SCHEMA}
 ${OWNER_SETTINGS_SCHEMA}
 ${ATTENTION_THREAD_SCHEMA}
 ${ATTENTION_REQUEST_DONE_SCHEMA}
+${ATTENTION_REQUEST_TRACKED_SCHEMA}
 ${ATTENTION_LOG_SCHEMA}`;

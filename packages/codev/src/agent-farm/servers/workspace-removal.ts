@@ -231,6 +231,8 @@ export function purgeWorkspaceRecords(
       fileTabs: remove('file_tabs'),
       cronTasks: remove('cron_tasks'),
       importRecords: remove('workspace_imports'),
+      // Spec 2299's Track marks go with the workspace; they are not the log (Spec 2303).
+      trackRecords: remove('attention_request_tracked'),
       ...(kept !== null && { attentionKept: { name, ...kept } }),
       peerGrants: removeGrantsForWorkspace(db, workspacePath),
       heldMailDismissed: dismissHeldForWorkspace(db, workspacePath, now),

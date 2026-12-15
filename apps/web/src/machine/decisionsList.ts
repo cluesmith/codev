@@ -20,6 +20,8 @@
  *   that cannot be read, lists its requests too. One counts as waiting on the owner while its last word
  *   is the architect's, or the architect never got it; one the architect is still answering is listed,
  *   and counted apart as responding (Issue #2295), never as waiting.
+ * - **Tracked requests** (Spec 2299): those the owner set aside, in a list of their own and not among
+ *   `requests`, in the same order. They count nowhere and open no row of their own accord.
  */
 
 import type {
@@ -72,7 +74,7 @@ export interface MachineDecisionRow {
   kind: DecisionKind | 'unknown';
 }
 
-/** Spec 2269: one of a workspace's open requests to its `main`, as the list's Requests group shows it. */
+/** Spec 2269: one of a workspace's requests to its `main`, as the list's Requests group shows it, or (Spec 2299) its Tracking group. */
 export interface MachineRequestRow {
   /** Unique in the list, stable across reads: the workspace and the request's id. */
   key: string;
@@ -106,6 +108,8 @@ export interface MachineDecisionsList {
   notes: MachineDecisionsNote[];
   /** Spec 2269: every running workspace's open requests, oldest first, waiting on the owner or not. */
   requests: MachineRequestRow[];
+  /** Spec 2299: every running workspace's tracked requests, oldest first. */
+  tracked: MachineRequestRow[];
 }
 
 /** Spec 2269: how many of the list's requests wait on the owner. */
@@ -244,12 +248,17 @@ function requestInstant(request: DecisionRequest): number | null {
   return Number.isNaN(at) ? null : at;
 }
 
-/** Each request with its place in its workspace's list (Tower's, oldest first), for ties. */
-function workspaceRequests(ws: MachineDecisionsWorkspace, now: number): Array<MachineRequestRow & { position: number }> {
-  return (ws.requests?.open ?? []).map((request, position) => {
+/** A request's row in one of the two lists (Spec 2299). The keys differ, so a request that moves between them is another row. */
+export function requestRowKey(which: 'open' | 'tracked', workspacePath: string, requestId: string): string {
+  return `${which === 'open' ? 'request' : 'tracked'}:${JSON.stringify([workspacePath, requestId])}`;
+}
+
+/** One of a workspace's lists of requests, each with its place in it (Tower's order, oldest first), for ties. */
+function workspaceRequests(ws: MachineDecisionsWorkspace, which: 'open' | 'tracked', now: number): Array<MachineRequestRow & { position: number }> {
+  return (ws.requests?.[which] ?? []).map((request, position) => {
     const instant = requestInstant(request);
     return {
-      key: `request:${JSON.stringify([ws.path, request.id])}`,
+      key: requestRowKey(which, ws.path, request.id),
       workspacePath: ws.path,
       workspaceName: ws.name,
       request,
@@ -287,11 +296,14 @@ function workspaceNotes(ws: MachineDecisionsWorkspace): MachineDecisionsNote[] {
 export function buildDecisionsList(report: MachineDecisionsReport, now: number): MachineDecisionsList {
   const byName = [...report.workspaces].sort(compareWorkspaces);
   const groups = groupDecisionsByKind(byName.flatMap((ws) => workspaceRows(ws, now)).sort(compareRows), (row) => row.item);
+  const requestRows = (which: 'open' | 'tracked'): MachineRequestRow[] =>
+    byName.flatMap((ws) => workspaceRequests(ws, which, now)).sort(compareRequests).map(({ position: _position, ...row }) => row);
   return {
     rows: groups.flatMap((group) => group.items),
     groups,
     notes: byName.flatMap(workspaceNotes),
-    requests: byName.flatMap((ws) => workspaceRequests(ws, now)).sort(compareRequests).map(({ position: _position, ...row }) => row),
+    requests: requestRows('open'),
+    tracked: requestRows('tracked'),
   };
 }
 
@@ -308,25 +320,26 @@ export interface DecisionsMenuWorkspace {
 
 /**
  * The workspaces the list's menu offers, by name: those with something listed, an item or a request
- * (Spec 2269), each counting what of it waits on the owner, and what is being answered. Empty when fewer than two have, since a
+ * (Spec 2269), a tracked one included (Spec 2299), each counting what of it waits on the owner, and what is
+ * being answered; a tracked request is neither. Empty when fewer than two have, since a
  * menu of one would hide nothing.
  */
-export function decisionsMenu(list: Pick<MachineDecisionsList, 'rows' | 'requests'>): DecisionsMenuWorkspace[] {
+export function decisionsMenu(list: Pick<MachineDecisionsList, 'rows' | 'requests' | 'tracked'>): DecisionsMenuWorkspace[] {
   const byPath = new Map<string, DecisionsMenuWorkspace>();
-  const add = (row: { workspacePath: string; workspaceName: string }, waits: boolean) => {
+  const add = (row: { workspacePath: string; workspaceName: string }, counted: 'waiting' | 'responding' | null) => {
     const entry = byPath.get(row.workspacePath) ?? { path: row.workspacePath, name: row.workspaceName, waiting: 0, responding: 0 };
-    if (waits) entry.waiting += 1;
-    else entry.responding += 1;
+    if (counted !== null) entry[counted] += 1;
     byPath.set(row.workspacePath, entry);
   };
-  for (const row of list.rows) add(row, true);
-  for (const row of list.requests) add(row, waitsOnOwner(row));
+  for (const row of list.rows) add(row, 'waiting');
+  for (const row of list.requests) add(row, waitsOnOwner(row) ? 'waiting' : 'responding');
+  for (const row of list.tracked) add(row, null);
   if (byPath.size < 2) return [];
   return [...byPath.values()].sort((a, b) => compareText(a.name, b.name) || compareText(a.path, b.path));
 }
 
 /**
- * The list as the menu narrows it: the chosen workspace's rows and requests alone, each group with
+ * The list as the menu narrows it: the chosen workspace's rows and requests, tracked ones too, alone, each group with
  * what is left in it, an emptied group left out. `null` chooses every workspace. The notes are not
  * narrowed: each says a file could not be read, which a menu must not hide.
  */
@@ -340,6 +353,7 @@ export function narrowDecisionsList(list: MachineDecisionsList, workspacePath: s
     groups,
     notes: list.notes,
     requests: list.requests.filter((row) => row.workspacePath === workspacePath),
+    tracked: list.tracked.filter((row) => row.workspacePath === workspacePath),
   };
 }
 
@@ -403,7 +417,7 @@ export function sameDecisionCounts(a: ReadonlyMap<string, number>, b: ReadonlyMa
  * the tab words it. `ws` is the workspace's entry in the latest read, or null when the read no
  * longer lists it (it stopped): its items left the list, so its drafts are held (R3), as they are
  * when the read found no file. An unreadable file is neither, so its drafts wait for the next good
- * read. Spec 2269: and its open requests, read apart from the file, which a reply is reconciled
+ * read. Spec 2269: and its requests, open and tracked, read apart from the file, which a reply is reconciled
  * against; null from a Tower that sends none, which keeps every reply.
  */
 export function rulingInputs(ws: MachineDecisionsWorkspace | null): {

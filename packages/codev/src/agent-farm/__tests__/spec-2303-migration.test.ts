@@ -1,6 +1,6 @@
 /**
- * Spec 2303, migration v33: the kept log of Attention items. Driven through the real production runner
- * against a database at v32 (Spec 2269's step), and compared with a fresh install's tables. The full
+ * Spec 2303, migration v34: the kept log of Attention items. Driven through the real production runner
+ * against a database at v33 (Spec 2299's step), and compared with a fresh install's tables. The full
  * chain from v20 on real tables is `peer-storage-migration.test.ts`'s.
  */
 
@@ -9,10 +9,10 @@ import Database from 'better-sqlite3';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ATTENTION_REQUEST_DONE_SCHEMA, ATTENTION_THREAD_SCHEMA, GLOBAL_SCHEMA } from '../db/schema.js';
+import { ATTENTION_REQUEST_DONE_SCHEMA, ATTENTION_REQUEST_TRACKED_SCHEMA, ATTENTION_THREAD_SCHEMA, GLOBAL_SCHEMA } from '../db/schema.js';
 import { GLOBAL_CURRENT_VERSION, runGlobalMigrations } from '../db/migrations.js';
 
-const STEP = 33;
+const STEP = 34;
 const STEP_LOG = '[info] Added the Attention log tables (Spec 2303)';
 const TABLES = ['attention_item', 'attention_item_ruling', 'attention_item_text', 'attention_removed_workspace'];
 
@@ -24,17 +24,19 @@ function migrate(): void {
   runGlobalMigrations(db, { log: (m) => logs.push(m), runDir: join(dir, 'run') });
 }
 
-/** A database one step before this one, with a request the step must leave alone. */
-function buildV32(): void {
+/** A database one step before this one, with a request, ended and tracked, the step must leave alone. */
+function buildV33(): void {
   db.exec(`CREATE TABLE _migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (datetime('now')))`);
   for (let v = 1; v < STEP; v++) db.prepare('INSERT INTO _migrations (version) VALUES (?)').run(v);
   db.exec(`CREATE TABLE known_workspaces (workspace_path TEXT PRIMARY KEY, name TEXT NOT NULL)`);
   db.prepare(`INSERT INTO known_workspaces (workspace_path, name) VALUES ('/w/one', 'one')`).run();
   db.exec(ATTENTION_THREAD_SCHEMA);
   db.exec(ATTENTION_REQUEST_DONE_SCHEMA);
+  db.exec(ATTENTION_REQUEST_TRACKED_SCHEMA);
   db.prepare(`INSERT INTO attention_thread (workspace_path, item_id, number, kind, agent, text, at, request_id, message_id)
     VALUES ('/w/one', 'request.0a1b2c3d', 1, 'question', 'main', 'Is a log kept?', 5, 'press', 'message')`).run();
   db.prepare(`INSERT INTO attention_request_done (workspace_path, item_id, at) VALUES ('/w/one', 'request.0a1b2c3d', 6)`).run();
+  db.prepare(`INSERT INTO attention_request_tracked (workspace_path, item_id, answers, at) VALUES ('/w/one', 'request.0a1b2c3d', 0, 5)`).run();
 }
 
 const tableNames = (): string[] =>
@@ -47,7 +49,7 @@ const definition = (target: Database.Database) =>
     .map((row) => ({ ...row, sql: row.sql?.replace(/\s+/g, ' ') ?? null }));
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'spec-2303-v33-'));
+  dir = mkdtempSync(join(tmpdir(), 'spec-2303-v34-'));
   db = new Database(join(dir, 'global.db'));
   logs = [];
 });
@@ -57,27 +59,27 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe('Spec 2303 — migration v33 (the kept log of Attention items)', () => {
+describe('Spec 2303 — migration v34 (the kept log of Attention items)', () => {
   it('is the newest step', () => {
     expect(GLOBAL_CURRENT_VERSION).toBe(STEP);
   });
 
-  it('walks a v32 database to v33: it adds the tables empty and changes no row', () => {
-    buildV32();
+  it('walks a v33 database to v34: it adds the tables empty and changes no row', () => {
+    buildV33();
     const before = tableNames();
-    const rows = () => ['known_workspaces', 'attention_thread', 'attention_request_done'].map((t) => db.prepare(`SELECT * FROM ${t}`).all());
+    const rows = () => ['known_workspaces', 'attention_thread', 'attention_request_done', 'attention_request_tracked'].map((t) => db.prepare(`SELECT * FROM ${t}`).all());
     const held = rows();
     migrate();
 
     expect(logs).toEqual([STEP_LOG]);
-    expect(db.prepare('SELECT COUNT(*) AS n FROM _migrations WHERE version = 33').get()).toEqual({ n: 1 });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM _migrations WHERE version = 34').get()).toEqual({ n: 1 });
     expect(tableNames()).toEqual([...before, ...TABLES].sort());
     for (const table of TABLES) expect(db.prepare(`SELECT * FROM ${table}`).all()).toEqual([]);
     expect(rows()).toEqual(held);
   });
 
   it('leaves the tables and their indexes exactly as a fresh install has them', () => {
-    buildV32();
+    buildV33();
     migrate();
 
     const fresh = new Database(':memory:');
@@ -91,7 +93,7 @@ describe('Spec 2303 — migration v33 (the kept log of Attention items)', () => 
   });
 
   it('running it twice changes nothing: no second log, the rows kept', () => {
-    buildV32();
+    buildV33();
     migrate();
     db.prepare(`INSERT INTO attention_item (workspace_path, item_id, first_seen_at) VALUES ('/w/one', 'main-1', 5)`).run();
     logs = [];
@@ -104,7 +106,7 @@ describe('Spec 2303 — migration v33 (the kept log of Attention items)', () => 
   });
 
   it('takes only the kinds and routes the log has, and no closing line on an open entry', () => {
-    buildV32();
+    buildV33();
     migrate();
     db.prepare(`INSERT INTO attention_item (id, workspace_path, item_id, first_seen_at) VALUES (1, '/w/one', 'main-1', 5)`).run();
     expect(() => db.prepare(`INSERT INTO attention_item_text (item, at, digest, kind, title, text) VALUES (1, 5, 'd', 'stuck', 't', 'x')`).run()).toThrow(/CHECK/);

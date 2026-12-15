@@ -18,9 +18,11 @@ const V30_LOG = '[info] Added the attention_thread table (Spec 2209)';
 const V31_LOG = '[info] terminal_sessions may hold a shell on the machine (Spec 2225)';
 /** v32 (Spec 2269) runs after that, adding the table of ended requests. */
 const V32_LOG = '[info] Added the attention_request_done table (Spec 2269)';
-/** v33 (Spec 2303) runs last, adding the kept log's tables. */
-const V33_LOG = '[info] Added the Attention log tables (Spec 2303)';
-const V33_TABLES = ['attention_item', 'attention_item_ruling', 'attention_item_text', 'attention_removed_workspace'];
+/** And v33 (Spec 2299), adding the table of tracked requests. */
+const V33_LOG = '[info] Added the attention_request_tracked table (Spec 2299)';
+/** v34 (Spec 2303) runs last, adding the kept log's tables. */
+const V34_LOG = '[info] Added the Attention log tables (Spec 2303)';
+const V34_TABLES = ['attention_item', 'attention_item_ruling', 'attention_item_text', 'attention_removed_workspace'];
 
 let dir: string;
 let db: Database.Database;
@@ -58,8 +60,8 @@ afterEach(() => {
 });
 
 describe('Spec 2209 — migration v30 (attention_thread)', () => {
-  it('is not the newest step: v31 (Spec 2225), v32 (Spec 2269) and v33 (Spec 2303) follow it', () => {
-    expect(GLOBAL_CURRENT_VERSION).toBe(33);
+  it('is not the newest step: v31 (Spec 2225), v32 (Spec 2269), v33 (Spec 2299) and v34 (Spec 2303) follow it', () => {
+    expect(GLOBAL_CURRENT_VERSION).toBe(34);
   });
 
   it('walks a v29 database to v30: it adds the table empty and touches no other', () => {
@@ -67,9 +69,9 @@ describe('Spec 2209 — migration v30 (attention_thread)', () => {
     const before = tableNames();
     migrate();
 
-    expect(logs).toEqual([V30_LOG, V31_LOG, V32_LOG, V33_LOG]);
+    expect(logs).toEqual([V30_LOG, V31_LOG, V32_LOG, V33_LOG, V34_LOG]);
     expect(db.prepare('SELECT COUNT(*) AS n FROM _migrations WHERE version = 30').get()).toEqual({ n: 1 });
-    expect(tableNames()).toEqual([...before, 'attention_request_done', 'attention_thread', ...V33_TABLES].sort());
+    expect(tableNames()).toEqual([...before, 'attention_request_done', 'attention_request_tracked', 'attention_thread', ...V34_TABLES].sort());
     expect(db.prepare('SELECT * FROM attention_thread').all()).toEqual([]);
     expect(db.prepare('SELECT workspace_path, name FROM known_workspaces').all()).toEqual([{ workspace_path: '/w/one', name: 'one' }]);
   });

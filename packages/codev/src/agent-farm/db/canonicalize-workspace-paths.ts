@@ -85,6 +85,7 @@ const WORKSPACE_TABLES = [
   'file_tabs',
   'attention_thread',
   'attention_request_done',
+  'attention_request_tracked',
   'attention_item',
 ] as const;
 
@@ -255,15 +256,21 @@ function moveAttentionThread(db: Database.Database, from: string, to: string, re
 }
 
 /**
- * `attention_request_done` (Spec 2269): a request ended under both spellings is ended once, so the
- * canonical row is kept and the moving one dropped and reported. Request ids are random, so two
- * spellings share one only by chance.
+ * The marks on requests: a request ended (Spec 2269) or tracked over the same answers (Spec 2299)
+ * under both spellings is so once, so the canonical row is kept and the moving one dropped and
+ * reported. Request ids are random, so two spellings share one only by chance.
  */
-function moveRequestsDone(db: Database.Database, from: string, to: string, report: CanonicalizeReport): void {
-  db.prepare('UPDATE OR IGNORE attention_request_done SET workspace_path = ? WHERE workspace_path = ?').run(to, from);
-  const left = db.prepare('DELETE FROM attention_request_done WHERE workspace_path = ? RETURNING item_id').all(from) as Array<{ item_id: string }>;
+function moveRequestMarks(
+  db: Database.Database,
+  table: 'attention_request_done' | 'attention_request_tracked',
+  from: string,
+  to: string,
+  report: CanonicalizeReport,
+): void {
+  db.prepare(`UPDATE OR IGNORE ${table} SET workspace_path = ? WHERE workspace_path = ?`).run(to, from);
+  const left = db.prepare(`DELETE FROM ${table} WHERE workspace_path = ? RETURNING item_id`).all(from) as Array<{ item_id: string }>;
   for (const row of left) {
-    report.dropped.push({ table: 'attention_request_done', key: `${from} ${row.item_id}` });
+    report.dropped.push({ table, key: `${from} ${row.item_id}` });
   }
 }
 
@@ -357,8 +364,8 @@ export function canonicalizeWorkspacePathRows(db: Database.Database, opts: Canon
           moveTerminalSessions(db, from, to, opts, report);
         } else if (table === 'attention_thread') {
           moveAttentionThread(db, from, to, report);
-        } else if (table === 'attention_request_done') {
-          moveRequestsDone(db, from, to, report);
+        } else if (table === 'attention_request_done' || table === 'attention_request_tracked') {
+          moveRequestMarks(db, table, from, to, report);
         } else {
           db.prepare(`UPDATE ${table} SET workspace_path = ? WHERE workspace_path = ?`).run(to, from);
         }

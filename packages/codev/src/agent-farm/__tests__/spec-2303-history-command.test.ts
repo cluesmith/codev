@@ -4,12 +4,12 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import type { AttentionHistoryEntry, DecisionThread } from '@cluesmith/codev-types';
+import type { AddressBookWorkspace, AttentionHistoryEntry, DecisionThread } from '@cluesmith/codev-types';
 
 const sender = vi.hoisted(() => ({ root: '/w/shop' as string | null }));
 vi.mock('../commands/send.js', () => ({ detectSender: () => ({ from: 'architect:main' }), detectWorkspaceRoot: () => sender.root }));
 
-const client = vi.hoisted(() => ({ probeHealth: vi.fn(), getDecisionThread: vi.fn(), getAttentionHistory: vi.fn() }));
+const client = vi.hoisted(() => ({ probeHealth: vi.fn(), getDecisionThread: vi.fn(), getAttentionHistory: vi.fn(), getAddressBook: vi.fn() }));
 vi.mock('../lib/tower-client.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/tower-client.js')>()),
   getTowerClient: () => client,
@@ -29,6 +29,8 @@ beforeEach(() => {
   client.getDecisionThread.mockReset();
   client.getAttentionHistory.mockReset();
   answer([]);
+  // `shop` is stopped and `app` removed, so `show --workspace` reads their log; a test that wants one running says so.
+  book(inBook('/w/shop', 'shop', false));
   printed = [];
   written = '';
   vi.spyOn(console, 'log').mockImplementation((...args) => { printed.push(args.join(' ')); });
@@ -40,6 +42,12 @@ afterEach(() => {
   if (zone === undefined) delete process.env.TZ;
   else process.env.TZ = zone;
 });
+
+function inBook(workspacePath: string, addressName: string | null, running = true): AddressBookWorkspace {
+  return { path: workspacePath, running, addressName, agents: [] };
+}
+
+const book = (...workspaces: AddressBookWorkspace[]) => client.getAddressBook.mockReset().mockResolvedValue({ ok: true, result: { workspaces } });
 
 const answer = (entries: AttentionHistoryEntry[], more = false) =>
   client.getAttentionHistory.mockResolvedValue({ kind: 'verdict', status: 200, verdict: { ok: true, entries, more } });
@@ -216,7 +224,7 @@ describe('afx attention show, for a closed item', () => {
     await expect(attentionShow({ id: 'web-2' })).rejects.toThrow('There is no open item web-2.');
   });
 
-  it('with --workspace reads the log alone, from any terminal: open, removed and a request too', async () => {
+  it('with --workspace, one stopped or removed, reads the log alone, from any terminal: open, removed and a request too', async () => {
     sender.root = null;
     const removedAt = '2026-12-14T15:00:00.000Z';
     answer([
@@ -240,6 +248,48 @@ describe('afx attention show, for a closed item', () => {
     await expect(attentionShow({ id: 'web-9', workspace: 'shop' })).rejects.toThrow('Nothing is logged of web-9 in shop.');
     client.getAttentionHistory.mockResolvedValue({ kind: 'unreadable', status: 404 });
     await expect(attentionShow({ id: 'web-9', workspace: 'shop' })).rejects.toThrow('it keeps no Attention history');
+  });
+
+  describe('with --workspace, the three cases (Specs 2299 and 2303)', () => {
+    beforeEach(() => {
+      sender.root = null;
+      answer([ITEM]);
+    });
+
+    it('a running workspace and an item that is open: its live thread, and the log is not asked', async () => {
+      book(inBook('/w/shop', 'shop'));
+      thread({ open: true });
+      await attentionShow({ id: 'web-2', workspace: 'shop' });
+      expect(client.getDecisionThread.mock.calls).toEqual([['/w/shop', 'web-2']]);
+      expect(client.getAttentionHistory).not.toHaveBeenCalled();
+      expect(printed).toEqual(['web-2 (open)', '', 'No questions.']);
+    });
+
+    it('a running workspace and a closed item: all the log kept of it in that workspace, as without --workspace', async () => {
+      book(inBook('/w/shop', 'shop'));
+      thread();
+      await attentionShow({ id: 'web-2', workspace: 'shop' });
+      expect(client.getDecisionThread.mock.calls).toEqual([['/w/shop', 'web-2']]);
+      expect(client.getAttentionHistory.mock.calls).toEqual([[{ workspace: '/w/shop', id: 'web-2' }]]);
+      expect(printed[0]).toBe('web-2 (closed)');
+      expect(printed).toContain('Ruling on the Attention page, 2026-12-14 14:08 UTC:');
+    });
+
+    it.each([['stopped', inBook('/w/shop', 'shop', false)], ['removed, so Tower lists it no more', inBook('/w/other', 'other')]])(
+      'a workspace %s: the log alone, asked by the name as written', async (_what, listed) => {
+        book(listed);
+        await attentionShow({ id: 'web-2', workspace: 'shop' });
+        expect(client.getDecisionThread).not.toHaveBeenCalled();
+        expect(client.getAttentionHistory.mock.calls).toEqual([[{ workspace: 'shop', id: 'web-2', open: true }]]);
+        expect(printed[0]).toBe('web-2 (closed)');
+      },
+    );
+
+    it("a name Tower knows neither running nor in its log: Tower's own words", async () => {
+      client.getAttentionHistory.mockResolvedValue({ kind: 'verdict', status: 404, verdict: { ok: false, code: 'workspace-unknown', message: 'Tower has no workspace named nowhere.' } });
+      await expect(attentionShow({ id: 'web-2', workspace: 'nowhere' })).rejects.toThrow('Tower has no workspace named nowhere.');
+      expect(client.getDecisionThread).not.toHaveBeenCalled();
+    });
   });
 
   it('another refusal of the thread route stands', async () => {
