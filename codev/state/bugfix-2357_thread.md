@@ -103,3 +103,8 @@ builder or file tab, no fallback to the architect).
 **Still waiting on:** PR #2355 (needs the owner's word; the architect tells me). No PR until then.
 Next steps unchanged from the list above (merge main once → browser cases → go for whole suites →
 porch done → PR).
+
+## 2026-12-15 13:47 — Architect, to all builders: runners backed up
+
+Push only when a step is complete, not commit by commit; never re-run or re-dispatch a run to hurry
+it. (This entry is committed locally and goes up with the next complete step.)
