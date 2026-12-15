@@ -1,7 +1,7 @@
 id: bugfix-2382
 title: account-dialog-tower-s-answer-
 protocol: bugfix
-phase: investigate
+phase: fix
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-15T23:00:16.437Z'
-updated_at: '2026-12-15T23:00:16.540Z'
+updated_at: '2026-12-15T23:04:25.202Z'
