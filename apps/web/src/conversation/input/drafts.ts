@@ -45,18 +45,19 @@ export function differsNotice(theirs: string): BoxNotice {
   return { text: `Claude Code's input box holds other text: “${theirs}”.`, openTerminal: false, draft: true, differs: { theirs } };
 }
 
-/** A draft that would go as a paste stays here: Claude Code would show only its placeholder. */
+/**
+ * A draft that would go as a paste stays here: Claude Code would show only its placeholder. Said as the view
+ * is left, so it is read on coming back: not a `draft` notice, which that entering's take would clear.
+ */
 export const PASTED_STAYS: BoxNotice = {
   text: "Your draft stayed here: Claude Code's input box would show it only as a placeholder.",
   openTerminal: false,
-  draft: true,
 };
 
-/** Spec 2337 R5.8: with images attached, the draft is not put into Claude Code's box. */
+/** Spec 2337 R5.8: with images attached, the draft is not put into Claude Code's box. Read on coming back, as above. */
 export const IMAGES_STAY: BoxNotice = {
   text: 'Your draft and its images stay in the conversation view.',
   openTerminal: false,
-  draft: true,
 };
 
 const UNREADABLE: BoxNotice = { text: UNREADABLE_TEXT, openTerminal: true, draft: true };

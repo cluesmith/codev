@@ -48,6 +48,8 @@ export interface ConversationSite {
   key: string;
   /** Tower's HOME: Claude Code's records are under `<home>/.claude/projects`. */
   home: string;
+  /** Tower's own state directory (`CODEV_AGENT_FARM_DIR`): the images it keeps are in its `paste-images`. */
+  agentFarm: string;
   /** Where this run's workspaces and stubs are made. */
   root: string;
   /** Serves the page under `/t/one/` and `/t/two/`. */
@@ -688,8 +690,9 @@ interface SocketRecord {
   received: number;
   /** Every control frame's type, in order. */
   controls: string[];
-  /** The text of every `line`, and every `key`'s key, in order. */
+  /** The text of every `line`, the paths of the images each carried (Spec 2337), and every `key`'s key, in order. */
   lines: string[];
+  attachments: string[][];
   keys: string[];
   /** When each `line-result` arrived (`Date.now()`), by its line's id. */
   answeredAt: Map<number, number>;
@@ -861,10 +864,11 @@ export class TowerPaneDriver implements PaneDriver {
   }
 
   /** What this page load's sockets to a tab's terminal carried: its lines, keys, when each line's result came, and Tower's key answers (Spec 2141). */
-  socketRecord(id: string): Pick<SocketRecord, 'lines' | 'keys' | 'answeredAt' | 'keyResults'> {
+  socketRecord(id: string): Pick<SocketRecord, 'lines' | 'attachments' | 'keys' | 'answeredAt' | 'keyResults'> {
     const socket = this.sockets.get(this.tabOf(id).terminalId);
     return {
       lines: [...(socket?.lines ?? [])],
+      attachments: [...(socket?.attachments ?? [])],
       keys: [...(socket?.keys ?? [])],
       answeredAt: new Map(socket?.answeredAt ?? []),
       keyResults: [...(socket?.keyResults ?? [])],
@@ -1012,7 +1016,7 @@ export class TowerPaneDriver implements PaneDriver {
     const match = /\/ws\/terminal\/([^/?]+)/.exec(new URL(socket.url()).pathname);
     if (match === null) return;
     const terminalId = decodeURIComponent(match[1]);
-    const record: SocketRecord = this.sockets.get(terminalId) ?? { connections: 0, frames: [], received: 0, controls: [], lines: [], keys: [], answeredAt: new Map(), keyResults: [] };
+    const record: SocketRecord = this.sockets.get(terminalId) ?? { connections: 0, frames: [], received: 0, controls: [], lines: [], attachments: [], keys: [], answeredAt: new Map(), keyResults: [] };
     record.connections += 1;
     this.sockets.set(terminalId, record);
     socket.on('framereceived', ({ payload }) => {
@@ -1028,7 +1032,10 @@ export class TowerPaneDriver implements PaneDriver {
       const control = controlOf(bytes);
       if (control === null || typeof control.type !== 'string') return;
       record.controls.push(control.type);
-      if (control.type === 'line' && typeof control.payload?.text === 'string') record.lines.push(control.payload.text);
+      if (control.type === 'line' && typeof control.payload?.text === 'string') {
+        record.lines.push(control.payload.text);
+        record.attachments.push((control.payload.attachments ?? []) as string[]);
+      }
       if (control.type === 'key' && typeof control.payload?.key === 'string') record.keys.push(control.payload.key);
     });
   }

@@ -102,7 +102,7 @@ describe('putEffect: flipping to the terminal', () => {
 });
 
 describe('a draft with images attached (Spec 2337 R5.8)', () => {
-  it('stays in the view, and the notice says so; it is a notice about the draft\'s place', () => {
-    expect(IMAGES_STAY).toEqual({ text: 'Your draft and its images stay in the conversation view.', openTerminal: false, draft: true });
+  it('stays in the view, and the notice says so; an empty terminal box does not clear it', () => {
+    expect(IMAGES_STAY).toEqual({ text: 'Your draft and its images stay in the conversation view.', openTerminal: false });
   });
 });

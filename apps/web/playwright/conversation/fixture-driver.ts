@@ -11,6 +11,7 @@ import {
   type AgentState,
   type ConversationDriver,
   type InputDriver,
+  type InputFile,
   type LineScript,
   type LiveCapture,
   type PaneDriver,
@@ -18,10 +19,12 @@ import {
   type Place,
   type StreamCounts,
   type TerminalTraffic,
+  type UploadFailure,
+  type UploadSeen,
   type Viewport,
 } from './driver.js';
 import type { ExplainAnswer, ExplainScript } from './explain.scenarios.js';
-import { breakStorage, coverBottom, deviceStorage, hideAndShow, putDeviceStorage } from './device.js';
+import { breakStorage, chooseFiles, coverBottom, deviceStorage, dropFiles, hideAndShow, pasteFiles, putDeviceStorage } from './device.js';
 import { SHOW_ALL_STORAGE } from '../../__tests__/conversation/fixtures.js';
 
 const ORIGIN = 'http://localhost:5197';
@@ -434,6 +437,10 @@ export class FixtureInputDriver implements InputDriver {
     return this.view.getByRole('button', { name: /^Stop/ });
   }
 
+  get attachButton(): Locator {
+    return this.view.getByRole('button', { name: 'Attach an image', exact: true });
+  }
+
   async open(entries: readonly ConversationEntry[], script?: LineScript): Promise<void> {
     await this.pane.setSetting('on');
     if (script !== undefined) {
@@ -500,6 +507,38 @@ export class FixtureInputDriver implements InputDriver {
       const record = (window as unknown as { __ptys: Record<string, { lines: Array<{ text: string }> } | undefined> }).__ptys[where];
       return (record?.lines ?? []).map(line => line.text);
     }, this.socketPath());
+  }
+
+  async sentAttachments(): Promise<string[][]> {
+    return await this.page.evaluate(where => {
+      const record = (window as unknown as { __ptys: Record<string, { lines: Array<{ attachments: string[] }> } | undefined> }).__ptys[where];
+      return (record?.lines ?? []).map(line => line.attachments);
+    }, this.socketPath());
+  }
+
+  async attach(files: readonly InputFile[]): Promise<void> {
+    await chooseFiles(this.page, this.attachButton, files, this.viewport.touch);
+  }
+
+  async pasteImages(files: readonly InputFile[], text?: string): Promise<void> {
+    await pasteFiles(this.box, files, text);
+  }
+
+  async dropImages(files: readonly InputFile[]): Promise<void> {
+    await dropFiles(this.box, files);
+  }
+
+  async uploads(): Promise<UploadSeen[]> {
+    return (await stub(this.page, 'GET', '__stub/paste-image') as { uploads: UploadSeen[] }).uploads;
+  }
+
+  async failUploads(...failures: UploadFailure[]): Promise<void> {
+    await stub(this.page, 'PUT', '__stub/paste-image', { failures });
+  }
+
+  async holdUploads(): Promise<() => Promise<void>> {
+    await stub(this.page, 'PUT', '__stub/paste-image', { hold: true });
+    return async () => { await stub(this.page, 'PUT', '__stub/paste-image', { hold: false }); };
   }
 
   async sentKeys(): Promise<string[]> {

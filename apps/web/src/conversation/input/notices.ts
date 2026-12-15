@@ -17,7 +17,10 @@ export interface BoxNotice {
   openTerminal: boolean;
   /** Offer Clear it: Claude Code's input box holds text (R7.3, R8.8). */
   clearIt?: boolean;
-  /** About where the draft is (Issue #2260): the next take that finds the terminal's box empty clears it. */
+  /**
+   * About what the terminal's box holds of the draft (Issue #2260): the next take that finds that box empty
+   * clears it. Not for a draft that stayed here by rule: that is still so, and is read only on coming back.
+   */
   draft?: true;
   /**
    * Both boxes hold text, and they differ (Issue #2260): offer Use the terminal's (`theirs` into this box)

@@ -591,7 +591,7 @@ describe('never kept on the device (R3.10), and drafts (R5.8)', () => {
     expect(history.entries()).toEqual(['describe this']);
   });
 
-  it('with images attached, flipping to the terminal does not put the draft there, and says so', async () => {
+  it('with images attached, flipping to the terminal does not put the draft there, and says so, still on coming back', async () => {
     const view = mount();
     connection.ready({ drafts: true, images: true });
     expect(channel.movesDrafts).toBe(true);
@@ -602,5 +602,31 @@ describe('never kept on the device (R3.10), and drafts (R5.8)', () => {
     expect(connection.drafts().filter(draft => draft.op === 'put')).toEqual([]);
     expect(notice()).toBe('Your draft and its images stay in the conversation view.');
     expect(box().value).toBe('my draft');
+
+    // The view is hidden while that is said. Back in it, the terminal's box is read, and found empty.
+    view.rerender(<Harness channel={channel} history={history} shown terminalShown={false} />);
+    await emptyTerminal();
+    expect(notice()).toBe('Your draft and its images stay in the conversation view.');
+    expect(box().value).toBe('my draft');
+  });
+
+  it('a draft that would go as a paste stays too, and says so, still on coming back', async () => {
+    const view = mount();
+    connection.ready({ drafts: true, images: true });
+    type('x'.repeat(5_000));
+    view.rerender(<Harness channel={channel} history={history} shown={false} terminalShown />);
+    expect(connection.drafts().filter(draft => draft.op === 'put')).toEqual([]);
+    view.rerender(<Harness channel={channel} history={history} shown terminalShown={false} />);
+    await emptyTerminal();
+    expect(notice()).toContain("Your draft stayed here: Claude Code's input box would show it only as a placeholder.");
   });
 });
+
+/** Tower answers every take so far: Claude Code's box is empty. */
+async function emptyTerminal(): Promise<void> {
+  const takes = connection.drafts().filter(draft => draft.op === 'take');
+  expect(takes.length).toBeGreaterThan(0);
+  await act(async () => {
+    for (const take of takes) connection.answer('draft-result', { id: take.id, status: 'empty' });
+  });
+}

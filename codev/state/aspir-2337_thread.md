@@ -153,3 +153,25 @@
   a draft's take had of its own: `deliver-line.ts` needs both, and `keys.ts` already imports from it.
 - Tests: `stop-cancels.test.ts` (the channel, the real delivery and the real keys over a drawn box), and cases
   in the delivery's, the channel's and the box's own files. Eighteen mutations, each caught by a named test.
+
+- Phase 6 (the browser suites): sixteen scenarios in `images.scenarios.ts`, phone first, written once and run
+  on the stub Tower and on a real one through the prefix stand-in, with nine tests more that only a real
+  Tower can give (the one prompt Claude Code takes, each refusal from its own cause, Press Enter, the
+  hand-back, Stop while attaching, another page's Stop, the flip to the terminal). Three scenarios stay on
+  the stub: they script refusals or an older Tower. Claude Code's stand-in now attaches images as the real
+  one was measured to: a path pasted alone is shown as a path, then as `[Image #N]`.
+- Found by the real-Tower run, and fixed: "Your draft and its images stay in the conversation view" could
+  never be read. It is raised as the view is left, and coming back reads Claude Code's box, whose being empty
+  cleared every notice about the draft. The unit test looked only while the view was hidden. The notice for
+  a draft that would go as a paste (issue #2260) had the same fault and is fixed with it. The other "Your
+  draft stayed here" notices keep the old rule: an empty box can make the reason they give untrue.
+- Deviations from the plan, all in the tests' own interface: `attachMs` sets how long Claude Code takes to
+  attach an image on both Towers, apart from `resultDelayMs`, which is the network's; `failUploads` takes a
+  status and a reason, or `dropped`; `holdUploads` is added, so that "Uploading" can be looked at.
+- A real clipboard (a picture and text, pasted with the keyboard) and a drag of files from outside the page
+  are covered in Chromium only, through its own test protocol. In the other browsers paste and drop are
+  events made by the test.
+- Not run here: Firefox and WebKit, whose builds for this Playwright are not on this machine. CI runs the
+  scenarios in all three.
+- Screenshots, phone and desktop, in `codev/reviews/2337-conversation-view-send-an-imag/`: one attached, two
+  attached, refused and not uploaded, sent, recorded.

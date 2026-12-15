@@ -15,7 +15,7 @@ import { STAND_IN_TOWERS, outsideIn, violationsIn, type ConversationSite } from 
 /** A scratch Tower, served under `/t/<tower>/` by a stand-in of its own. */
 export async function siteFor(tower: ConversationTower): Promise<ConversationSite> {
   const standIn = await startPrefixStandIn({ towerPort: tower.port, tower: STAND_IN_TOWERS.main, towers: [...STAND_IN_TOWERS.other] });
-  return { url: tower.url, key: towerKey(tower), home: tower.dirs.home, root: tower.workspaces, standIn };
+  return { url: tower.url, key: towerKey(tower), home: tower.dirs.home, agentFarm: tower.dirs.agentFarm, root: tower.workspaces, standIn };
 }
 
 /** Where the stand-in's records stood when a test began. */
