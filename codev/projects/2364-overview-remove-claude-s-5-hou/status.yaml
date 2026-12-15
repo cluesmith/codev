@@ -1,0 +1,14 @@
+id: '2364'
+title: overview-remove-claude-s-5-hou
+protocol: air
+phase: implement
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-15T16:26:17.159Z'
+updated_at: '2026-12-15T16:26:17.256Z'
