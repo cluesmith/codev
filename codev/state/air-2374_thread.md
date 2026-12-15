@@ -40,3 +40,11 @@
 
 - PR opened with the review in its body. CMAP skipped: a small, page-only change that widens an
   existing filter; the issue settles every question.
+
+## 2026-12-15 — gate and merge
+
+- PR #2378 on gate head `beb6f97`: all 11 CI checks passed on their first attempt (two waited about
+  an hour for a free runner); `dashboard-e2e`, dispatched once on that head, passed.
+- The owner approved the `pr` gate through the Attention page; the architect relayed it, and the
+  approval is recorded with `porch approve`. Next: porch's final record, then the merge of exactly
+  the head porch names once `codev check pr` is CLEAR on it.
