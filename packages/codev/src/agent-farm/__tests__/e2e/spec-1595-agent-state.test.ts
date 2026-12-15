@@ -83,6 +83,8 @@ const BUILDERS = [
     blockedSince: SINCE,
     agentState: servedState('blocked'),
   }),
+  // Issue #2336: its turn ended and only its background task runs.
+  makeBuilder('16', { agentState: { ...servedState('idle'), backgroundWork: true } }),
 ];
 
 const ARCHITECTS = [
@@ -124,10 +126,28 @@ test.describe('Spec 1595: dashboard agent states', () => {
     // Dead has its own treatment, distinct from the waits (SC7).
     await expect(stateOf('13')).toHaveClass('builder-state-dead');
     await expect(page.locator('.builder-row--dead')).toHaveCount(1);
-    await expect(page.locator('.builder-row--waiting')).toHaveCount(2);
+    await expect(page.locator('.builder-row--waiting')).toHaveCount(3);
     const deadColor = await stateOf('13').evaluate((el) => getComputedStyle(el).color);
     const idleColor = await stateOf('12').evaluate((el) => getComputedStyle(el).color);
     expect(deadColor).not.toBe(idleColor);
+  });
+
+  test('a builder with only a background task running is Idle, the task in quiet words, on a phone too (Issue #2336)', async ({ page }) => {
+    const cell = (issue: string) => page.locator('.builder-row', { hasText: `#${issue}` }).locator('.builder-col-state');
+    for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+      await page.setViewportSize(size);
+      await expect(cell('16').locator('span').first()).toHaveText('Idle');
+      const detail = cell('16').locator('.builder-state-detail');
+      await expect(detail).toBeVisible();
+      await expect(detail).toHaveText('background task running');
+      await expect(cell('12').locator('.builder-state-detail')).toHaveCount(0);
+      // The idle state's own treatment, and nothing pushed off the screen.
+      const look = (issue: string) => cell(issue).locator('span').first().evaluate((el) => [el.className, getComputedStyle(el).color]);
+      expect(await look('16')).toEqual(await look('12'));
+      const box = (await detail.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(size.width);
+    }
   });
 
   test('a needs-input summary renders literally, never as markup (SC19)', async ({ page }) => {
@@ -147,6 +167,7 @@ test.describe('Spec 1595: dashboard agent states', () => {
     await expect(rows.filter({ hasText: '#15' })).toContainText('plan review');
     await expect(rows.filter({ hasText: '#12' })).toHaveCount(0);
     await expect(rows.filter({ hasText: '#14' })).toHaveCount(0);
+    await expect(rows.filter({ hasText: '#16' })).toHaveCount(0);
     await page.screenshot({ path: process.env.SPEC_1595_SCREENSHOT || join(tmpdir(), 'spec-1595-dashboard.png'), fullPage: true });
   });
 });

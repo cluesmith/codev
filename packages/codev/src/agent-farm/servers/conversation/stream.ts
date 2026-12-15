@@ -580,6 +580,7 @@ class ConversationStream {
       since: stored?.activitySince ?? null,
       turnStart: stored?.turnStartedAt ?? null,
       needsInput: stored?.needsInput ?? null,
+      ...(stored !== undefined && served?.backgroundWork ? { backgroundWork: true } : {}),
     };
     const text = JSON.stringify(event);
     if (text === this.lastState) return;

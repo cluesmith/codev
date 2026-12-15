@@ -377,6 +377,9 @@ describe('NeedsAttentionList buildItems — agent rows (Spec 1595)', () => {
       makeBuilder({ id: 'b-4', issueId: '4', issueTitle: 'four', lastDataAt: fresh, agentState: served('working') }),
     ];
     const items = buildItems([], builders, [], NOW);
+    // Issue #2336: nor one that only has a background task running.
+    const background = makeBuilder({ id: 'b-5', lastDataAt: fresh, agentState: { ...served('idle'), backgroundWork: true } });
+    expect(buildItems([], [background], [], NOW)).toEqual([]);
     expect(items.map(i => [i.key, i.kind, i.kindClass, i.waitingSince])).toEqual([
       ['agent-b-1', 'Needs input', 'attention-kind--needs-input', since],
       ['agent-b-2', 'Agent exited', 'attention-kind--dead', since],

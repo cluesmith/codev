@@ -295,6 +295,21 @@
   vertical-align: bottom;
 }
 
+/* Issue #2336: what an idle agent left running, in the muted text colour under its state. */
+.builder-state-detail {
+  display: block;
+  font-size: var(--codev-wv-font-size-md, 13px);
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+}
+
+/* On a phone, or in a narrow editor panel, it wraps rather than take width from the title. */
+@media (max-width: 768px) {
+  .builder-state-detail {
+    min-width: 8em;
+    white-space: normal;
+  }
+}
+
 /* Spec 1595: an exited agent reads distinctly from the waits (SC7). */
 .builder-state-dead {
   font-size: var(--codev-wv-font-size-lg, 14px);

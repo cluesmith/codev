@@ -20,7 +20,7 @@ import * as React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import './styles.css';
 import type { ModeDescriptor, ModeKind } from '../types.js';
-import { formatAge } from '@cluesmith/codev-sdk/builder-helpers';
+import { BACKGROUND_WORK_WORDS, formatAge } from '@cluesmith/codev-sdk/builder-helpers';
 import type { ArchitectAttentionItem, AttentionBuilderRef, AttentionSummary, GateItem, WaitingItem, CountItem } from '@cluesmith/codev-sdk/builder-helpers';
 import { waitWord } from '../../views/attention-format.js';
 import type { HostToWebviewMessage, OpenLocationMessage, ReviewAction, WebviewToHostMessage } from '../messages.js';
@@ -111,14 +111,19 @@ function gateRow(item: GateItem, index: number): React.ReactElement {
   );
 }
 
-/** The wait badge, `<word> · <age>`; a distinct modifier class per state. */
-function waitBadge(state: WaitingItem['state'] | ArchitectAttentionItem['state'], since: string | null): React.ReactElement {
+/** The wait badge, `<word> · <age>`, with the work an idle builder left running muted after it; a distinct modifier class per state. */
+function waitBadge(state: WaitingItem['state'] | ArchitectAttentionItem['state'], since: string | null, backgroundWork?: boolean): React.ReactElement {
   const age = formatAge(since);
   const word = waitWord(state);
   let modifier = '';
   if (state === 'needs-input') { modifier = ' cp-badge-needs-input'; }
   if (state === 'dead') { modifier = ' cp-badge-dead'; }
-  return h('span', { className: `cp-badge cp-badge-waiting${modifier}` }, age !== null ? `${word} · ${age}` : word);
+  return h(
+    'span',
+    { className: `cp-badge cp-badge-waiting${modifier}` },
+    age !== null ? `${word} · ${age}` : word,
+    backgroundWork ? h('span', { className: 'cp-badge-since' }, ` · ${BACKGROUND_WORK_WORDS}`) : null,
+  );
 }
 
 function waitingRow(item: WaitingItem, index: number): React.ReactElement {
@@ -127,7 +132,7 @@ function waitingRow(item: WaitingItem, index: number): React.ReactElement {
     { className: 'cp-row cp-row-waiting', key: `${item.builderId}:${index}` },
     h('span', { className: 'cp-stripe' }),
     rowMain(item),
-    waitBadge(item.state, item.since),
+    waitBadge(item.state, item.since, item.backgroundWork),
   );
 }
 

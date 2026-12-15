@@ -1,4 +1,4 @@
-import { agentAttentionState, describeNeedsInput, isAtDialog, isIdleWaiting, launchLabel, launchTag } from '@cluesmith/codev-sdk/builder-helpers';
+import { agentAttentionState, describeBackgroundWork, describeNeedsInput, isAtDialog, isIdleWaiting, launchLabel, launchTag } from '@cluesmith/codev-sdk/builder-helpers';
 import type { OverviewBuilder } from '@cluesmith/codev-types';
 import { issueRef } from '../lib/issueIds.js';
 import { LaunchIcon } from './LaunchIcon.js';
@@ -135,6 +135,8 @@ export function BuilderCard({ builder, onOpen, architectCount = 0 }: BuilderCard
   const displayTitle = builder.issueTitle || builder.id;
   const state = cardState(builder);
   const label = stateLabel(builder, state);
+  // Issue #2336: a quiet detail under "Idle", never a state of its own.
+  const background = state === 'idle' ? describeBackgroundWork(builder.agentState) : null;
   const pct = Math.min(100, Math.max(0, Math.round(builder.progress ?? 0)));
   // Spec 823: render attribution only when the workspace has >1 architect AND
   // the builder carries a spawning-architect name. N=1 renders identically to
@@ -173,6 +175,7 @@ export function BuilderCard({ builder, onOpen, architectCount = 0 }: BuilderCard
         <span className={stateClass(builder, state)} title={label}>
           {label}
         </span>
+        {background && <span className="builder-state-detail">{background}</span>}
       </td>
       <td className="builder-col-progress">
         <div className="progress-bar">

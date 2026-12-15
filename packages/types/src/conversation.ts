@@ -478,6 +478,11 @@ export interface ConversationStateEvent {
    * its word across a permission prompt on every page. Additive to R13.1; absent from an older Tower.
    */
   turnStart?: number | null;
+  /**
+   * Present when the turn ended with the agent's own background work still running (Issue #2336): a
+   * detail beside `idle`, or `needs-input` when that work asks something; never `working`. Absent when none is, and from an older Tower.
+   */
+  backgroundWork?: true;
   needsInput: { kind?: string; tool?: string; summary?: string } | null;
 }
 
