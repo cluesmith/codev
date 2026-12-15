@@ -1,0 +1,14 @@
+id: '2354'
+title: dashboard-a-fullscreen-agent-t
+protocol: air
+phase: implement
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-15T11:32:12.933Z'
+updated_at: '2026-12-15T11:32:13.047Z'
