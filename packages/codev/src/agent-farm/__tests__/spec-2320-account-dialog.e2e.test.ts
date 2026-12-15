@@ -211,7 +211,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2320 — Tower answers the a
     set([LISTED]);
     const one = await terminal('confirming', { cols: 61, env: { STAND_IN_AFTER: 'confirm' } });
     await tower.waitUntil(() => one.sent().length >= 6, 20_000, 'both screens to be answered');
-    await tower.waitUntil(() => notices.some((text) => text.includes('confirming: answered, and the dialog closed')), 10_000, 'the notice');
+    await tower.waitUntil(() => notices.some((text) => text.includes(`terminal ${one.id}: answered, and the dialog closed`)), 10_000, 'the notice');
     // What the program itself had on its screen, and marked, when each key arrived.
     expect(one.keys().map((key) => [key.data, key.shown, key.mark, key.cols])).toEqual([
       [DOWN, 'dialog', 0, 168], [DOWN, 'dialog', 1, 168], [DOWN, 'dialog', 2, 168], ['\r', 'dialog', 3, 168],
