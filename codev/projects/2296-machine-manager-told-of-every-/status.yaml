@@ -1,7 +1,7 @@
 id: '2296'
 title: machine-manager-told-of-every-
 protocol: spir
-phase: review
+phase: verify
 plan_phases:
   - id: changes_noticed
     title: Tower notices every change on the Attention page
@@ -47,34 +47,12 @@ gates:
     approved_at: '2026-12-15T23:42:51.366Z'
   verify-approval:
     status: pending
-iteration: 3
-build_complete: true
-history:
-  - iteration: 1
-    build_output: ''
-    reviews:
-      - model: codex
-        verdict: REQUEST_CHANGES
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/spir-2296/codev/projects/2296-machine-manager-told-of-every-/2296-review-iter1-codex.txt
-      - model: claude
-        verdict: COMMENT
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/spir-2296/codev/projects/2296-machine-manager-told-of-every-/2296-review-iter1-claude.txt
-  - iteration: 2
-    build_output: ''
-    reviews:
-      - model: codex
-        verdict: REQUEST_CHANGES
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/spir-2296/codev/projects/2296-machine-manager-told-of-every-/2296-review-iter2-codex.txt
-      - model: claude
-        verdict: COMMENT
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/spir-2296/codev/projects/2296-machine-manager-told-of-every-/2296-review-iter2-claude.txt
+iteration: 1
+build_complete: false
+history: []
 opt_in_reviews: true
 started_at: '2026-12-14T13:58:49.739Z'
-updated_at: '2026-12-15T23:42:51.622Z'
+updated_at: '2026-12-15T23:42:58.872Z'
 context_refreshes:
   - boundary: enter:plan
     offered_at: '2026-12-14T14:27:39.850Z'
