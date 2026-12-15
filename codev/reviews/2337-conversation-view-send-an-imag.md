@@ -211,6 +211,11 @@ codex and claude), so no Gemini review was run at any phase. ASPIR runs no revie
   - On Windows, "an upload named by a relative path" took its path relative to the working directory.
     On another drive `path.relative` answers an absolute path, so the line was taken and the test timed
     out. The path is now relative to the test's own folder.
+  Main then moved again (196 commits, seven PRs) and the PR conflicted. The second merge had two
+  conflicts. In `tower-routes.ts`, both sides added imports. In `claude-contract-check.mts`, Bugfix #2340
+  made `noteScreen` take the session, while this branch had moved `turnOver` into the session library
+  with `noteScreen` passed as a callback; the callback now passes the session. This time every file both
+  sides changed was read, and the scripts and e2e files were type-checked as well as built.
 
 ### What Would Be Done Differently
 

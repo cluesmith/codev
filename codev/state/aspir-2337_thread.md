@@ -285,3 +285,18 @@
   passes locally (79 tests). Also on that run, `doctor-drift.e2e.test.ts` timed out at 30 s in the CLI
   tests: a file this branch does not touch, so it is named as a flaky suspect and settled by the rerun.
 - CLI Integration Tests 49498135248 passed.
+
+## 2026-12-15 ~10:00 UTC — main merged again; CI on 4bd653b84
+
+- PR #2353 conflicted after main took seven more PRs (196 commits). Merged main again (4bd653b84). Two
+  conflicts: `tower-routes.ts` (both sides added imports) and `claude-contract-check.mts` (Bugfix #2340's
+  `noteScreen(rows, session)` against this branch's `turnOver` moved into `lib/claude-session.mts`; the
+  wrapper now passes `rows => noteScreen(rows, session)`; the required build list matches main's, the
+  entry and 7 files). Read main's side of every file both sides changed (also `tower-server.ts`,
+  `claude-stand-in-scripted.ts`, `packages/types/src/index.ts`, arch.md and lessons-learned.md: additive).
+- On 4bd653b84: `pnpm build` passed. `tsc` passed over apps/web and over a throwaway config covering the
+  scripts and e2e files the build skips (nothing but `draft.test.ts`'s known error). The `/tmp` guard
+  passed. Focused tests passed: Tower 17 files / 482 tests, web 32 files / 719 tests.
+- CI dispatched on the code head: dashboard-e2e 49511069427, Windows 49511075169. Tests and CLI come from
+  the PR on its newest head (this thread commit's).
+- Next step: unchanged from 08:35's entry.
