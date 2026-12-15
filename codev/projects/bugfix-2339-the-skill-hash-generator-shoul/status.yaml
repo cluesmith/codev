@@ -1,7 +1,7 @@
 id: bugfix-2339
 title: the-skill-hash-generator-shoul
 protocol: bugfix
-phase: investigate
+phase: fix
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-15T12:49:17.833Z'
-updated_at: '2026-12-15T12:49:18.099Z'
+updated_at: '2026-12-15T12:50:51.382Z'
