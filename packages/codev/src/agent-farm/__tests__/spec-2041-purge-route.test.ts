@@ -45,9 +45,9 @@ function seedWorkspace(db: Database.Database, workspacePath: string): void {
     `tab-${workspacePath}`, workspacePath, `${workspacePath}/README.md`, T0,
   );
   db.prepare("INSERT INTO cron_tasks (id, workspace_path, task_name) VALUES (?, ?, 'nightly')").run(`cron-${workspacePath}`, workspacePath);
-  // Spec 2209: the questions on its Attention items, and their answers, go with the others.
   // A request the owner sent, tracked (Spec 2299) and ended (Spec 2269): one thread entry, one press
-  // of Track and one ended request.
+  // of Track and one ended request. The entry and the ended request are kept under another key (Spec
+  // 2303), so none is left under this one; the press goes with the workspace.
   const request = recordRequest(db, { workspacePath, to: 'main', text: 'Why?', requestId: 'press-1' }, () => {}, { now: T0 });
   if (!request.recorded) throw new Error('unreachable');
   recordRequestTracked(db, { workspacePath, id: request.id }, () => {}, T0);
@@ -108,6 +108,9 @@ function setup(overrides: Partial<WorkspaceRemovalDeps> = {}) {
   };
   return { db, deps };
 }
+
+/** The fixture's one request, kept as Attention history (Spec 2303). */
+const KEPT = { name: 'alpha', items: 0, requests: 1 };
 
 const NO_UNSENT = { peerMessages: 0, delayedSends: 0 };
 
@@ -224,7 +227,7 @@ describe('Spec 2041 — the purge route, once the directory is gone and nothing 
       body: {
         ok: true,
         dryRun: true,
-        check: { workspacePath: WS, remains: [], otherWorkspaces: [OTHER], unsent: NO_UNSENT, importRecord: { copy: true, conversationFolders: [] } },
+        check: { workspacePath: WS, remains: [], otherWorkspaces: [OTHER], unsent: NO_UNSENT, importRecord: { copy: true, conversationFolders: [] }, attentionKept: KEPT },
       },
     });
     expectUntouched(db, WS);
@@ -244,7 +247,7 @@ describe('Spec 2041 — the purge route, once the directory is gone and nothing 
     expectUntouched(db, WS);
   });
 
-  it('removes every record kind, dismisses held mail, and leaves every other workspace alone', async () => {
+  it('removes every record kind but the Attention history, dismisses held mail, and leaves every other workspace alone', async () => {
     const { db, deps } = setup();
     const answer = await answerRemoveRecords({ workspacePath: WS }, deps);
     expect(answer).toEqual({
@@ -261,9 +264,8 @@ describe('Spec 2041 — the purge route, once the directory is gone and nothing 
           fileTabs: 1,
           cronTasks: 1,
           importRecords: 1,
-          threadEntries: 1,
-          requestsEnded: 1,
           trackRecords: 1,
+          attentionKept: KEPT,
           peerGrants: 1,
           heldMailDismissed: 2,
           cancelled: { peerMessages: 0, delayedSends: 0, peerMessagesInFlight: [] },

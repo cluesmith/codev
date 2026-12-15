@@ -13,11 +13,12 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn, ChildProcess } from 'node:child_process';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import net from 'node:net';
 import WebSocket from 'ws';
+import { socketTempRoot } from './helpers/socket-temp-root.js';
 import {
   towerWsProtocols,
   createIsolatedAgentFarmDir,
@@ -25,6 +26,7 @@ import {
 } from './helpers/tower-test-utils.js';
 
 const isolatedAgentFarmDirs: string[] = [];
+const socketDirs: string[] = [];
 
 // Use a unique port to avoid conflicts with other e2e test suites
 // Port 14500 is used by cli-tower-mode.e2e.test.ts — use 14600 here
@@ -68,6 +70,12 @@ function newIsolatedAgentFarmDir(): string {
   return dir;
 }
 
+function newSocketDir(): string {
+  const dir = mkdtempSync(join(socketTempRoot(), 'codev-sock-'));
+  socketDirs.push(dir);
+  return dir;
+}
+
 async function startTower(port: number): Promise<ChildProcess> {
   const proc = spawn('node', [TOWER_SERVER_PATH, String(port)], {
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -79,6 +87,8 @@ async function startTower(port: number): Promise<ChildProcess> {
       CODEV_TOWER_MACHINE_MANAGER: 'off',
       AF_TEST_DB: `test-${port}.db`,
       CODEV_AGENT_FARM_DIR: newIsolatedAgentFarmDir(),
+      // Its own socket folder too, so it never looks at the live Tower's sessions.
+      SHELLPER_SOCKET_DIR: newSocketDir(),
     },
   });
 
@@ -349,6 +359,7 @@ describe('send integration (POST /api/send → /ws/messages)', () => {
     // removing the dir removes it. These dirs also hold a copy of the shared
     // local key, so they must not be left behind.
     for (const dir of isolatedAgentFarmDirs.splice(0)) removeIsolatedAgentFarmDir(dir);
+    for (const dir of socketDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
     // 120s to match beforeAll — the old explicit 10s override was tighter than
     // the two deactivate calls + stopServer's SIGTERM wait can guarantee on a
     // loaded CI runner, and a slow teardown failed the whole green suite.
@@ -369,7 +380,7 @@ describe('send integration (POST /api/send → /ws/messages)', () => {
         from: 'architect',
         workspace: workspaceA,
         fromWorkspace: workspaceA,
-        options: { interrupt: true }, // Spec 1313: explicit-delivery path (see registerTerminal)
+        options: { interrupt: true, force: true }, // explicit-delivery path to an app with no profile (see registerTerminal)
       }),
     });
     expect(sendRes.ok).toBe(true);
@@ -401,7 +412,7 @@ describe('send integration (POST /api/send → /ws/messages)', () => {
         from: 'architect',
         workspace: workspaceA,
         fromWorkspace: workspaceA,
-        options: { interrupt: true }, // Spec 1313: explicit-delivery path (see registerTerminal)
+        options: { interrupt: true, force: true }, // explicit-delivery path to an app with no profile (see registerTerminal)
       }),
     });
     expect(sendRes.ok).toBe(true);
@@ -430,7 +441,7 @@ describe('send integration (POST /api/send → /ws/messages)', () => {
         from: 'architect',
         workspace: workspaceA,
         fromWorkspace: workspaceA,
-        options: { interrupt: true }, // Spec 1313: explicit-delivery path (see registerTerminal)
+        options: { interrupt: true, force: true }, // explicit-delivery path to an app with no profile (see registerTerminal)
       }),
     });
 
@@ -469,7 +480,7 @@ describe('send integration (POST /api/send → /ws/messages)', () => {
         from: 'architect',
         workspace: workspaceA,
         fromWorkspace: workspaceA,
-        options: { interrupt: true }, // Spec 1313: explicit-delivery path (see registerTerminal)
+        options: { interrupt: true, force: true }, // explicit-delivery path to an app with no profile (see registerTerminal)
       }),
     });
     expect(sendRes.ok).toBe(true);
@@ -511,7 +522,7 @@ describe('send integration (POST /api/send → /ws/messages)', () => {
         from: 'builder-spir-42',
         workspace: workspaceA,
         fromWorkspace: workspaceA,
-        options: { interrupt: true }, // Spec 1313: explicit-delivery path (see registerTerminal)
+        options: { interrupt: true, force: true }, // explicit-delivery path to an app with no profile (see registerTerminal)
       }),
     });
 

@@ -119,6 +119,7 @@ requireBuild('claude-contract-check', resolve(HERE, '../dist'), [
   TOWER_ENTRY,
   'agent-farm/utils/claude-session-discovery.js',
   'agent-farm/servers/conversation/live/contract.js',
+  'agent-farm/servers/conversation/live/mark.js',
   'agent-farm/servers/conversation/live/normalize.js',
   'agent-farm/servers/conversation/allowlist.js',
   'agent-farm/servers/render-gate.js',
@@ -127,12 +128,14 @@ requireBuild('claude-contract-check', resolve(HERE, '../dist'), [
 const { encodeClaudeProjectDir } = await import('../dist/agent-farm/utils/claude-session-discovery.js');
 const {
   COMPOSER_RULE,
+  REPLY_INDENT,
   STATUS_LINE,
   STATUS_THINKING,
   STATUS_TOKENS,
   TOOL_LABEL,
   isReplyBullet,
 } = await import('../dist/agent-farm/servers/conversation/live/contract.js');
+const { mirrorBold } = await import('../dist/agent-farm/servers/conversation/live/mark.js');
 const { normalizeForSwap } = await import('../dist/agent-farm/servers/conversation/live/normalize.js');
 const { stripReminders } = await import('../dist/agent-farm/servers/conversation/allowlist.js');
 const { INTERRUPTED_ROW } = await import('../dist/agent-farm/servers/conversation/live/contract.js');
@@ -280,16 +283,23 @@ interface TurnOptions {
   maxMs?: number;
 }
 
-interface ScreenFacts { bullet: number; indent: number; toolLabel: number; status: number; thinking: number; tokens: number; rules: number }
-const facts: ScreenFacts = { bullet: 0, indent: 0, toolLabel: 0, status: 0, thinking: 0, tokens: 0, rules: 0 };
+interface ScreenFacts { bullet: number; indent: number; toolLabel: number; toolBold: number; status: number; thinking: number; tokens: number; rules: number }
+const facts: ScreenFacts = { bullet: 0, indent: 0, toolLabel: 0, toolBold: 0, status: 0, thinking: 0, tokens: 0, rules: 0 };
 
-function noteScreen(rows: string[]): void {
+function noteScreen(rows: string[], session: ClaudeSession): void {
+  const { term, cols, rows: height } = session.screen;
+  const top = term.buffer.active.viewportY;
+  const boldAt = mirrorBold({ term, cols, rows: height });
   rows.forEach((row, i) => {
     if (isReplyBullet(row)) {
       facts.bullet += 1;
       if (/^ {2}\S/.test(rows[i + 1] ?? '')) facts.indent += 1;
     }
-    if (TOOL_LABEL.test(row)) facts.toolLabel += 1;
+    if (TOOL_LABEL.test(row)) {
+      facts.toolLabel += 1;
+      // An MCP tool's label is told by its `(MCP)(`; how much of it is bold has not been seen.
+      if (row.includes(' (MCP)(') || row.startsWith(`${boldAt(top + i) || '\0'}(`, REPLY_INDENT)) facts.toolBold += 1;
+    }
     if (COMPOSER_RULE.test(row)) facts.rules += 1;
     const status = STATUS_LINE.exec(row);
     if (status !== null) {
@@ -328,7 +338,7 @@ async function afterEnter(session: ClaudeSession, name: string, statesFrom: numb
     session.checkStream();
     if (Date.now() > deadline) throw new Stopped(`${name}: the turn did not end in time`);
     const rows = await session.settled();
-    noteScreen(rows);
+    noteScreen(rows, session);
     if (options.command !== undefined && permissionDialog(rows) && joined(rows).includes(options.command)) {
       log(`${name}: a permission dialog for its own command, Yes selected: Enter`);
       session.send('\r');
@@ -745,6 +755,7 @@ function checkRecord(session: ClaudeSession, marks: Marks, cleared: Cleared): vo
   // The screen.
   item('screen-bullet', 'A reply is drawn from a bullet (`⏺`/`●`), its rows indented two spaces', facts.bullet > 0 && facts.indent > 0, `${facts.bullet} bullet readings, ${facts.indent} with an indented row under`);
   item('screen-tool-label', 'A tool call is labelled with the bullet, its name and `(`', facts.toolLabel > 0, `${facts.toolLabel} readings`);
+  item('screen-tool-bold', 'The tool\'s name is bold, up to its `(`: how a name with a space in it is told from a reply (issue #2340)', facts.toolLabel > 0 && facts.toolBold === facts.toolLabel, `${facts.toolBold} of ${facts.toolLabel} readings`);
   item('screen-status', 'The status line shows `thinking` while Claude Code thinks, and `↓ N tokens`', facts.thinking > 0 && facts.tokens > 0, `${facts.status} status readings: ${facts.thinking} with thinking, ${facts.tokens} with tokens`);
   item('screen-composer', 'The composer sits between two rules', facts.rules >= 2, `${facts.rules} rule readings`);
 
@@ -778,7 +789,7 @@ function idleAfter(session: ClaudeSession, from: number): number | null {
 
 /** A turn the input items started is over; its screens are read for the screen's facts meanwhile. */
 async function turnOver(session: ClaudeSession, what: string, from: number): Promise<void> {
-  await sessionTurnOver(session, what, from, undefined, noteScreen);
+  await sessionTurnOver(session, what, from, undefined, rows => noteScreen(rows, session));
 }
 
 /** A line from the page's frames at the idle screen, with its uploaded images; its answer, once the turn it started is over. */
@@ -862,7 +873,7 @@ async function inputTurns(session: ClaudeSession): Promise<void> {
   let workingSeen = 0;
   const midTurn = await session.waitFor('line mid-turn: four reply rows', 120_000, () => {
     const rows = session.screen.view();
-    noteScreen(rows);
+    noteScreen(rows, session);
     if (working(rows)) workingSeen += 1;
     return replyRowsOnScreen(rows, tides) >= 4;
   }).then(() => session.line(queuedLine));

@@ -55,6 +55,16 @@ describe('stateLabel', () => {
   });
 });
 
+describe('a builder with only a background task running (Issue #2336)', () => {
+  it('has the key of an idle builder: the task adds nothing to it', () => {
+    const at = '2026-12-14T10:00:00.000Z';
+    const idle = { state: 'idle', since: at, source: 'harness', alive: true, activity: 'idle', activityAt: at, backgroundWork: false } as const;
+    const row = builder({ issueId: '7', protocolPhase: 'implement' });
+    const withTask = { ...row, agentState: { ...idle, backgroundWork: true } };
+    expect(faceForBuilder(withTask)).toEqual(faceForBuilder({ ...row, agentState: idle }));
+  });
+});
+
 describe('faceForBuilder', () => {
   it('picks the gate-specific glyph when blocked', () => {
     expect(faceForBuilder(builder({ blockedGate: 'plan-approval' })).icon).toBe('checklist');

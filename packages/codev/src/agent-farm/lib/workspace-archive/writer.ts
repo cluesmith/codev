@@ -23,6 +23,11 @@ import {
   type ManifestFields,
 } from './manifest.js';
 
+/** A value's bytes as an archive holds them: what {@link ArchiveWriter.addJson} writes, and the reader limits. */
+export function archivedJson(value: unknown): Buffer {
+  return Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
+}
+
 /** Files up to this size are read whole before their entry is written. */
 const DEFAULT_WHOLE_READ_LIMIT = 8 * 1024 * 1024;
 const STREAM_CHUNK = 1024 * 1024;
@@ -319,7 +324,7 @@ class Writer implements ArchiveWriter {
   addJson(name: typeof ROWS_NAME, value: unknown): Promise<WrittenEntry> {
     return this.run(async () => {
       if (name !== ROWS_NAME) throw new Error(`archive writer: addJson writes only ${ROWS_NAME}`);
-      const bytes = Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
+      const bytes = archivedJson(value);
       this.rules.check({ name, type: 'file', size: bytes.length });
       await this.emit({ name, type: 'file', size: bytes.length, mode: 0o600, mtime: new Date() }, bytes);
       this.rowsSha256 = sha256Hex(bytes);

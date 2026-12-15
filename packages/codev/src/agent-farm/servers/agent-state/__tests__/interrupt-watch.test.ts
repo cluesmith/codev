@@ -260,7 +260,7 @@ describe('what arms the watch, and what ends it', () => {
     expect(run.logs).toEqual([`interrupt watch on ${TERMINAL}: no sign the turn ended in ${4_000 + INTERRUPT_WATCH_MS} ms; the state is left as reported`]);
   });
 
-  it('is not armed for a terminal that is not Claude Code\'s, an agent not working, or a background-work hold', () => {
+  it('is not armed for a terminal that is not Claude Code\'s, an agent not working, or one whose turn ended with background work running', () => {
     const store = new AgentStateStore(() => 10_000);
     const target: InterruptTarget = { workspacePath: WS, agentId: ID, session: { gateScreen: null, lastInputAt: 0 } };
     const logs: string[] = [];

@@ -130,7 +130,13 @@ export function expectWorktreeReportShape(report: WorktreeReport): void {
     }
     if (c.id === 'pr' && 'mergedHead' in c.details) expect(c.details.mergedHead).toMatch(SHA);
     if (c.id === 'ignored') {
-      expect(c.details).toEqual({ keep: expect.any(Array), regenerable: expect.any(Number), links: expect.any(Array), scaffold: expect.any(Array) });
+      expect(c.details).toEqual({
+        keep: expect.any(Array),
+        regenerable: expect.any(Number),
+        links: expect.any(Array),
+        nestedRepositories: expect.any(Array),
+        scaffold: expect.any(Array),
+      });
       for (const link of c.details.links as unknown[]) expect(link).toEqual({ path: expect.any(String), target: expect.any(String), missing: expect.any(Boolean) });
     }
   }

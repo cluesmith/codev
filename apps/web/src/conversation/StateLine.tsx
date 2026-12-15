@@ -6,12 +6,14 @@
  *   sign the agent is on it. The word is chosen from the agent's id and the turn's start, so it is the
  *   same on every page and for the whole turn; the accessible name stays plain, "Working, 12 seconds".
  * - Needs input: "Needs you: permission for Bash", "Needs you: a question", or "Needs you".
- * - Idle: "Idle". Before the agent has reported (after a Tower restart): "State not known yet".
+ * - Idle: "Idle", with "background task running" beside it when the agent left one running at its turn's
+ *   end (Issue #2336). Before the agent has reported (after a Tower restart): "State not known yet".
  *
  * Its clock ticks every second without being announced: the line is not a live region.
  */
 
 import type { ConversationStateEvent } from '@cluesmith/codev-types';
+import { BACKGROUND_WORK_WORDS } from '@cluesmith/codev-sdk/builder-helpers';
 import { teamworkWord } from './model/teamwork.js';
 import { elapsedShort, elapsedSpoken } from './time.js';
 import { useNow } from './useNow.js';
@@ -34,8 +36,10 @@ function needsWhat(needs: ConversationStateEvent['needsInput']): string {
 export function stateLineText(state: ConversationStateEvent | null, agentId: string | null, now: number): StateLineText {
   switch (state?.activity ?? null) {
     case 'working': {
-      // The turn's start chooses the word; an older Tower sends only when working began.
-      const start = state?.turnStart ?? state?.since ?? null;
+      // When the turn began chooses the word and starts the clock (issue #2340: kept when a typed line
+      // goes in, as the live card keeps it); an older Tower sends the turn's latest start, or only when
+      // working began.
+      const start = state?.turnBegan ?? state?.turnStart ?? state?.since ?? null;
       if (start === null) return { kind: 'working', text: 'Working', name: 'Working' };
       const elapsed = now - start;
       return {
@@ -49,8 +53,10 @@ export function stateLineText(state: ConversationStateEvent | null, agentId: str
       const text = what === '' ? 'Needs you' : `Needs you: ${what}`;
       return { kind: 'needs-input', text, name: text };
     }
-    case 'idle':
-      return { kind: 'idle', text: 'Idle', name: 'Idle' };
+    case 'idle': {
+      if (!state?.backgroundWork) return { kind: 'idle', text: 'Idle', name: 'Idle' };
+      return { kind: 'idle', text: `Idle · ${BACKGROUND_WORK_WORDS}`, name: `Idle, ${BACKGROUND_WORK_WORDS}` };
+    }
     default:
       return { kind: 'unknown', text: 'State not known yet', name: 'State not known yet' };
   }

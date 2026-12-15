@@ -51,6 +51,7 @@ import { AGENT_FARM_DIR, TowerClient } from '../lib/tower-client.js';
 import { describeTowerPort, resolveTowerPort } from '../lib/tower-port.js';
 import { ArchiveRefusal } from '../lib/workspace-archive/entries.js';
 import { ArchiveReader, type ValidatedArchive, type ValidatedEntry } from '../lib/workspace-archive/reader.js';
+import { attentionCounts } from '../lib/workspace-export/attention.js';
 import { conversationFolderContentRefusal, conversationsRoot } from '../lib/workspace-export/conversations.js';
 import { architectHarnessOf, carriedLaunchRecord, harnessFromCommand } from '../lib/workspace-export/rows.js';
 import { disownDefaultBuilderRecords } from '../lib/workspace-import/builder-records.js';
@@ -425,7 +426,13 @@ function sessionsIn(entries: readonly ValidatedEntry[], folder: string): number 
 function rowCounts(rows: WorkspaceRows | null): string {
   if (rows === null) return "Tower's records: not counted (the rows failed validation)";
   return `Tower's records: the workspace, ${plural(rows.architect.length, 'architect')}, ${plural(rows.builders.length, 'builder')}, `
-    + `${plural(rows.cron_tasks.length, 'cron task')}, and ${plural(rows.architect.length, 'first message')} to the architects`;
+    + `${plural(rows.cron_tasks.length, 'cron task')}, and ${plural(rows.architect.length, 'first message')} to the architects`
+    + (rows.attention === undefined ? '' : `; ${attentionHistoryText(attentionCounts(rows.attention))}`);
+}
+
+/** Spec 2303: the Attention history an import carries. */
+function attentionHistoryText({ items, requests }: { items: number; requests: number }): string {
+  return `its Attention history, ${plural(items, 'item')} and ${plural(requests, 'request')}`;
 }
 
 function planLines(plan: Plan, verb: string): string[] {
@@ -722,6 +729,7 @@ async function report(
   } else {
     print(`Tower wrote its records: the workspace, ${plural(written.architects, 'architect')}, ${plural(written.builders, 'builder')}, `
       + `${plural(written.cronTasks, 'cron task')}; ${plural(written.firstMessages, 'first message')} queued for the architects.`);
+    if (written.attention !== undefined) print(`Tower also wrote ${attentionHistoryText(written.attention)}.`);
   }
   for (const a of plan.adjustments) print(`  ${a.table === 'architect' ? 'architect' : 'builder'} ${a.row}: ${a.reason}`);
   for (const line of notCarriedLines(plan)) print(line);

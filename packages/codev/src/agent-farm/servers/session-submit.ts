@@ -89,8 +89,9 @@
  *
  * The lock is a leaf around the WRITE only, never the gate classify. `--interrupt` is the
  * human's escape hatch for a wedged agent; making it queue behind a screen classification
- * would be a real regression for the one action that must always get through. The line holder
- * below is the one exception, and bounded.
+ * would be a real regression for the one action that must always get through. Two exceptions,
+ * both bounded: the line holder below, and an interrupt's own looks (`interrupt-enter.ts`, Issues
+ * #2290 and #2300), at most 1 s before its key and 1 s after it.
  *
  * ### Asymmetric acquisition: deliveries decline, operators wait
  *
@@ -164,6 +165,8 @@
  *     counted in {@link pendingOperators}, so the ceiling may pass it as it may a delivery, and
  *     `--interrupt` always gets through. With the hold bounded under the ceiling that happens only
  *     if the bound breaks, and the line's own {@link watchBypasses} then says so;
+ *   - a line or a key behind an `--interrupt` may wait out its `waitMs` and answer `busy`: the
+ *     interrupt's two looks (Issue #2300) can hold the lock for 2 s beside its write;
  *   - the view's keys (Stop among them) hold as `'operator'`: counted, so another operator waits
  *     for them in full. They are holders, not ceiling writers: behind a `'line'` they wait at most
  *     `waitMs`, which the bounded hold fits under, and on expiry answer `busy` without passing it;
@@ -227,10 +230,10 @@ export interface SubmitOptions {
   onCeilingExpired?: (waitedMs: number) => void;
   /**
    * Consulted immediately after the write callback returns, on the DEGRADED path only:
-   * did the write actually put bytes on the terminal? Defaults to yes.
+   * did the write actually put bytes on the terminal? Defaults to yes. Not consulted for a write
+   * that returns a promise, which says so itself (`bytesGo`).
    *
-   * The delayed `^C` re-checks `isStillLive()` and `writable` INSIDE the lock and can
-   * legitimately write nothing. Counting that as a bypass would make a concurrent delivery
+   * A write that looks at the screen INSIDE the lock can legitimately write nothing. Counting that as a bypass would make a concurrent delivery
    * report `preempted` and re-deliver — a duplicate charged for a race that never happened.
    * {@link unserializedWriteCount} answers "did bytes bypass the lock while I held it?", so
    * only bytes may bump it.
@@ -254,7 +257,7 @@ const CEILING_EXPIRED = Symbol('ceiling-expired');
  * It applies ONLY against a delivery write; behind another operator the wait stays unbounded
  * (see {@link SubmitOptions.waitCeilingMs}). And when it does expire, the caller must SAY so —
  * `/api/send` reports `degraded: true` — because a degraded operator write may interleave with
- * the write it skipped, and the interrupt path has already claimed its row `delivered`.
+ * the write it skipped, and the interrupt path marks its row `delivered` once its write is done.
  */
 export const OPERATOR_SUBMIT_WAIT_CEILING_MS = 2000;
 
@@ -370,6 +373,9 @@ export function isSubmissionInFlight(sessionId: string): boolean {
   return chains.has(sessionId);
 }
 
+/** What runs under the lock: see `write` of {@link submitToSession}. `bytesGo` is for one that returns a promise. */
+export type LockedWrite = (bytesGo: () => void) => number | Promise<number>;
+
 /**
  * Run a write against a session so that it completes before any other
  * submission to the same session begins.
@@ -379,13 +385,17 @@ export function isSubmissionInFlight(sessionId: string): boolean {
  *                   keystroke (the Enter) has been written. This is exactly what
  *                   `writeMessageToSession` / `writeEscapeToSession` already
  *                   return, so callers pass them through unchanged.
+ *                   A write that looks at the screen around its keys returns a
+ *                   promise of that instead; the lock is held until it settles
+ *                   (Issue #2300). It may write nothing in the end, so it calls
+ *                   `bytesGo` itself, in the step that writes its first byte.
  * @param clock      injectable sleeper; real timers by default
  * @param options    {@link SubmitOptions} — the operator paths pass a wait ceiling
  * @returns resolves once the submission is complete
  */
 export function submitToSession(
   sessionId: string,
-  write: () => number,
+  write: LockedWrite,
   clock: SubmitClock = realClock,
   options: SubmitOptions = {},
 ): Promise<void> {
@@ -427,14 +437,17 @@ export function submitToSession(
     } else {
       await previousSettled;
     }
-    const completesInMs = write();
+    const countBypass = (): void => {
+      if (!bypassed) return;
+      unserializedWrites.set(sessionId, unserializedWriteCount(sessionId) + 1);
+    };
+    const written = write(countBypass);
     // Count the bypass only once bytes actually went out: a degraded write that declined to
     // write anything raced nobody. Placed straight after `write()` with NO await in between,
     // so a delivery holding the line still cannot observe our bytes without also observing
     // the bump when it re-samples after its own write.
-    if (bypassed && (options.wroteBytes?.() ?? true)) {
-      unserializedWrites.set(sessionId, unserializedWriteCount(sessionId) + 1);
-    }
+    if (typeof written === 'number' && (options.wroteBytes?.() ?? true)) countBypass();
+    const completesInMs = typeof written === 'number' ? written : await written;
     // Wait out the scheduled Enter. Zero means the write was fully synchronous
     // (`noEnter`), so there is nothing pending to wait for.
     if (completesInMs > 0) await clock.sleep(completesInMs);

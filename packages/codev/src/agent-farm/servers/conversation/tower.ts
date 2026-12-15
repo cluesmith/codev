@@ -191,6 +191,21 @@ export function interruptWritten(terminalId: string, at?: number): void {
   (isMachineManagerLive(terminalId) ? machineInterruptWatch() : interruptWatch()).arm(terminalId, at);
 }
 
+/**
+ * Whether the agent of `terminalId` has itself reported, through its harness's hooks, that it waits on a
+ * permission or a question, and nothing since (Issue #2300). A report that does not say on what is one:
+ * Claude Code's own notice of a permission. False for a terminal that is no agent's, and for an agent that
+ * has reported nothing.
+ */
+export function askReported(terminalId: string): boolean {
+  const machine = isMachineManagerLive(terminalId);
+  const agent = (machine ? machineConversationAgent() : conversationAgents()).agentOfTerminal(terminalId);
+  if (agent === null) return false;
+  const store = machine ? machineManagerAgentState().store : agentStateStore;
+  const stored = store.get(agent.stateKey.workspacePath, agent.stateKey.agentId);
+  return stored?.activity === 'needs-input' && ['permission', 'question'].includes(stored.needsInput?.kind ?? 'permission');
+}
+
 function towerDeps(log: ConversationLog): ConversationDeps {
   if (deps === null) {
     const home = claudeHome(process.env);

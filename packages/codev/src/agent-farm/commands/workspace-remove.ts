@@ -52,11 +52,13 @@ import { conversationsRoot } from '../lib/workspace-export/conversations.js';
 import {
   REMOVE_RECORDS_ROUTE,
   isWithin,
+  type AttentionKept,
   type PurgeCounts,
   type RemoveRecordsRequest,
   type RemoveRecordsResponse,
   type UnsentMail,
 } from '../lib/workspace-removal-contract.js';
+import { shellWord } from '../../lib/shell-quote.js';
 import { logger } from '../utils/logger.js';
 import { machineManagerHome } from '../utils/machine-manager-home.js';
 import { workspaceKey } from '../utils/workspace-path.js';
@@ -527,6 +529,8 @@ export interface RemovalReport {
   ignored: IgnoredSummary[];
   /** Mail its agents sent that has not left yet, which the purge cancels; null when Tower does not say. */
   unsent: UnsentMail | null;
+  /** Spec 2303: the Attention history that stays; null when there is none, or Tower does not say. */
+  attentionKept: AttentionKept | null;
   /** Spec 2104 C7: the conversation folders its import created; null when it did not come by import. */
   importedConversations: ImportedConversations | null;
 }
@@ -663,6 +667,7 @@ export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDep
     builderWorktrees: [],
     ignored: [],
     unsent: null,
+    attentionKept: null,
     importedConversations: null,
   };
   if (!resolved.ok) {
@@ -714,6 +719,7 @@ export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDep
   const check = answer.check;
   report.workspacePath = check.workspacePath;
   report.unsent = check.unsent ?? null;
+  report.attentionKept = check.attentionKept ?? null;
 
   if (check.workspacePath === null) {
     report.refusals.push(
@@ -824,6 +830,7 @@ export function formatReport(report: RemovalReport, options: { force?: boolean }
     lines.push("Then Tower's records of it: its registry entry (it is no longer listed), architect and builder records, file tabs, cron state and peer grants; messages still held for its agents are dismissed.");
     const unsent = formatUnsent(report.unsent);
     if (unsent !== null) lines.push(unsent);
+    if (report.attentionKept !== null) lines.push(formatAttentionKept(report.attentionKept));
   }
   if (report.refusals.length > 0) {
     lines.push('Refused (no flag overrides these):');
@@ -850,6 +857,16 @@ function formatImportedConversations(imported: ImportedConversations | null): st
     'Then the conversation folders its import created (it is a copy, not cut over), deleted as the tree is:',
     ...imported.folders.map((folder) => `    ${folder}${imported.gone.includes(folder) ? ' (already gone)' : ''}`),
   ];
+}
+
+/**
+ * Spec 2303: what removal keeps, before it and after it. Only questions asked on items that closed
+ * before the history was kept have neither an item nor a request to count.
+ */
+function formatAttentionKept({ name, items, requests }: AttentionKept): string {
+  if (items === 0 && requests === 0) return 'Kept: the questions and answers on its Attention items. They are not deleted.';
+  return `Kept: its Attention history, ${plural(items, 'item')} and ${plural(requests, 'request')}. It is not deleted. `
+    + `Read it with: afx attention history --workspace ${shellWord(name)}`;
 }
 
 /** The unsent mail the purge would cancel, as a line; null when there is none, or Tower does not say. */
@@ -1007,6 +1024,7 @@ export async function workspaceRemove(options: WorkspaceRemoveOptions, deps: Wor
     + `${p.requestsEnded ? `, ended requests ${p.requestsEnded}` : ''}`
     + `${p.trackRecords ? `, Track records ${p.trackRecords}` : ''}; held messages dismissed ${p.heldMailDismissed}.`,
   );
+  if (p.attentionKept !== undefined) logger.info(formatAttentionKept(p.attentionKept));
   if (p.cancelled !== undefined) {
     const c = p.cancelled;
     if (c.peerMessages > 0 || c.delayedSends > 0) {

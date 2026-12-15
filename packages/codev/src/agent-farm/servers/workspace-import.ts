@@ -12,7 +12,7 @@
  *   each trust-offer path is a known path of the workspace (F2).
  *
  * Then one transaction (I5), which re-checks what another writer could change before it:
- * no row for the path in any of the five tables, and the explicit address name still free.
+ * no row for the path in any table it writes, and the explicit address name still free.
  * It inserts the rows with runtime columns reset and `imported_from` set, the import record,
  * and one held first message per architect (C3). A failure anywhere leaves no row.
  *
@@ -39,6 +39,8 @@ import {
   type WorkspaceRows,
 } from '@cluesmith/codev-types';
 import { getGlobalDb, getGlobalDbPath } from '../db/index.js';
+import { insertImportedItems } from '../db/attention-log.js';
+import { insertImportedThreads } from '../db/attention-thread.js';
 import { enqueue as enqueueMailbox, type EnqueueInput } from '../db/mailbox.js';
 import { importedFromJson, readSourceTower, type DbMailbox } from '../db/types.js';
 import { CUTOVER_SENDER, cutoverMessageText, firstMessageText, IMPORT_SENDER } from '../lib/workspace-import/first-message.js';
@@ -49,6 +51,7 @@ import {
   validateRows,
   workspacePathRefusal,
 } from '../lib/workspace-import/validate.js';
+import { attentionCounts } from '../lib/workspace-export/attention.js';
 import { conversationsRoot, knownConversationPaths } from '../lib/workspace-export/conversations.js';
 import { notSupportedOnWindows } from '../lib/workspace-import/not-on-windows.js';
 import { isOverTunnel, notOverTunnelMessage } from '../lib/tunnel-client.js';
@@ -249,22 +252,25 @@ function trustOfferRefusals(knownPaths: readonly string[], offer: readonly strin
 // Checks against what Tower holds (I4); run again inside the transaction
 // ============================================================================
 
+/** The tables an import writes; `named` is false where a row's name says nothing, or there may be thousands (Spec 2303). */
 const ROW_TABLES = [
-  { table: 'known_workspaces', name: 'workspace_path' },
-  { table: 'workspace_imports', name: 'workspace_path' },
-  { table: 'architect', name: 'id' },
-  { table: 'builders', name: 'id' },
-  { table: 'cron_tasks', name: 'task_name' },
+  { table: 'known_workspaces', name: 'workspace_path', named: false },
+  { table: 'workspace_imports', name: 'workspace_path', named: false },
+  { table: 'architect', name: 'id', named: true },
+  { table: 'builders', name: 'id', named: true },
+  { table: 'cron_tasks', name: 'task_name', named: true },
+  { table: 'attention_item', name: 'item_id', named: false },
+  { table: 'attention_thread', name: 'item_id', named: false },
 ] as const;
 
-/** One refusal per table that already holds a row for the path, naming each row. */
+/** One refusal per table that already holds a row for the path, naming each row that has a name. */
 function existingRowRefusals(db: Database.Database, workspacePath: string): ImportRefusal[] {
   const key = workspaceKey(workspacePath);
   const refusals: ImportRefusal[] = [];
-  for (const { table, name } of ROW_TABLES) {
+  for (const { table, name, named } of ROW_TABLES) {
     const rows = db.prepare(`SELECT ${name} AS name FROM ${table} WHERE workspace_path = ? ORDER BY ${name}`).all(key) as Array<{ name: string }>;
     if (rows.length === 0) continue;
-    const names = table === 'known_workspaces' || table === 'workspace_imports' ? '' : `: ${rows.map((r) => printable(r.name)).join(', ')}`;
+    const names = named ? `: ${rows.map((r) => printable(r.name)).join(', ')}` : '';
     refusals.push({
       code: 'ROW_EXISTS',
       item: table,
@@ -310,7 +316,7 @@ function writeImport(db: Database.Database, input: WriteInput, deps: WorkspaceIm
   const now = deps.now();
   const enqueue = deps.enqueue ?? enqueueMailbox;
   const importedFrom = importedFromJson({ ...input.source, exportedAt: input.exportedAt });
-  const { known_workspaces: known, architect, builders, cron_tasks: cronTasks } = input.rows;
+  const { known_workspaces: known, architect, builders, cron_tasks: cronTasks, attention } = input.rows;
 
   const write = db.transaction((): ImportWritten => {
     const refusals = [
@@ -365,6 +371,11 @@ function writeImport(db: Database.Database, input: WriteInput, deps: WorkspaceIm
     let tasks = 0;
     for (const row of cronTasks) tasks += insertTask.run(getTaskId(ws, row.task_name), ws, row.task_name, row.enabled).changes;
 
+    if (attention !== undefined) {
+      insertImportedItems(db, ws, attention.items);
+      insertImportedThreads(db, ws, attention);
+    }
+
     insertWorkspaceImport(db, {
       workspacePath: ws,
       source: input.source,
@@ -397,7 +408,10 @@ function writeImport(db: Database.Database, input: WriteInput, deps: WorkspaceIm
       firstMessages += 1;
     }
 
-    return { architects, builders: builderCount, cronTasks: tasks, firstMessages };
+    return {
+      architects, builders: builderCount, cronTasks: tasks, firstMessages,
+      ...(attention !== undefined && { attention: attentionCounts(attention) }),
+    };
   });
   return write.immediate();
 }
