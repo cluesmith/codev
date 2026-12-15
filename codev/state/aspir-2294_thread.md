@@ -293,3 +293,15 @@ item on a phone while it shows.
   (`CONVERSATION_SUITE` is 2136, 2141 and 2294; the 2289 suite is gone) and `playwright.conversation.config.ts` (its
   header names the same three). The files git merged by itself (`stream.ts`, `tower-routes.ts`, the types' index) keep
   no Explain code.
+
+## Main again for #2329 (the account dialog)
+
+- **On the architect's word, before the runs on 730b00680 finished:** main d43e90b4a (#2329) conflicted only in
+  `lessons-learned.md`, where both added a lesson at the end of Architecture; both are kept. Git merged
+  `recognised-screen.ts` and `mailbox-wiring.ts` by itself: #2329 adds a strict reading of the account dialog and makes
+  `screenPeers` public, apart from `saysWhatItAsks` and the stuck judgment. Tower answers the dialog only with the
+  machine's own `tower.claudeAccountDialog`, which the scratch Towers of this spec's browser tests do not have.
+- **One Testing lesson added for the architect**, from #2320's work: a trial-Tower e2e test starts its Tower from
+  `packages/codev/dist`, so rebuild before running one locally.
+- **Machine load:** no whole-suite run locally on the architect's word; the stuck judgment, #2317's test and #2320's
+  reading tests (156) and `tsc` pass, and CI runs the whole suites.
