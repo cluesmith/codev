@@ -231,3 +231,23 @@
 - CI `dashboard-e2e` on the phase 6 fix (0f78e82da): green. Browser step: 441 tests, 435 passed, 6
   skipped, none failed or retried; 147 in Firefox and 147 in WebKit, the image scenarios among them. The
   run on the gate head is still to come.
+
+## 2026-12-15 — Review
+
+- Review written (`codev/reviews/2337-conversation-view-send-an-imag.md`): SC1–SC12 and SC14 met; SC13 met
+  on the stand-in only (the real contract run stopped before `input-line-image`). arch.md gained the paste
+  route's row and an "Images in a line (Spec 2337)" block; lessons-learned.md four cold lessons (measure the
+  failure cases; scripts stop on usage/account/sign-in/update notices; test a notice by coming back to the
+  view; Firefox's constructed paste event). No hot-tier change.
+- The real run's three phone screenshots (attached, sent, the large image) are committed beside the review
+  for the PR, after checking that they hold no account address or other account fact. The rest of that
+  run's evidence stays local.
+- Merged main (194 commits). Three conflicts, all in Playwright fixtures (`stub-tower.ts`,
+  `fixture-driver.ts`, `conversation-screenshots.spec.ts`), plus arch.md and lessons-learned.md: main had
+  removed Explain (Spec 2289, reverted by #2335) where this branch had added image upload beside it.
+  Resolved by keeping the image parts and dropping Explain's; main's Bash screenshots test kept beside this
+  one. After the merge: `pnpm build` in packages/codev passed, and `tsc --noEmit` over apps/web (Playwright
+  files included) passed.
+  Focused unit tests on the merged head: apps/web conversation, the terminal clipboard and the upload
+  client (32 files, 707 tests) and Tower's input, the paste-image route and the scripts' lib (17 files,
+  482 tests), all passed.

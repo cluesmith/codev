@@ -174,6 +174,9 @@ To be filled in from the PR consultation.
   Separately, the machine's Claude Code sign-in changed mid-run, not by this work. The architect told the
   owner.
 - **The real Stop was not exercised.** 2.1.347 showed "Pasting…" where the harness waited for the path.
+- **Main moved on.** At review the branch was 194 commits behind main, which had removed Explain (Spec
+  2289) from the same Playwright fixtures this branch extended for uploads. The merge kept the image parts
+  and dropped Explain's; it built and type-checked, and the focused tests were run again on it.
 
 ### What Would Be Done Differently
 
