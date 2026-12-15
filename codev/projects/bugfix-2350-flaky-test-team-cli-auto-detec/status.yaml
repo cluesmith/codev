@@ -1,7 +1,7 @@
 id: bugfix-2350
 title: flaky-test-team-cli-auto-detec
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-15T07:14:58.612Z'
-updated_at: '2026-12-15T07:52:56.540Z'
+updated_at: '2026-12-15T07:53:09.123Z'
 pr_history:
   - phase: pr
     pr_number: 2351
