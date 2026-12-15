@@ -29,7 +29,7 @@
  * conversation lends nothing: its terminal gets what a bare one gets.
  */
 
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { MisfitBanner } from '../conversation/cards/MisfitBanner.js';
 import type { HandedBack, MisfitDetail } from '../conversation/ConversationView.js';
 import { readTabMode, workspacePlace, writeTabMode, type TabMode } from '../conversation/storage.js';
@@ -68,8 +68,10 @@ export interface AgentPaneProps {
   /**
    * Issue #2354: the view this page opens the tab on, in place of the one remembered (a fullscreen
    * page's `view=conversation`). It is never written: what is remembered stays the ordinary layouts'.
-   * Where the conversation view is not offered the tab shows its terminal; the setting turned off drops
-   * it, and the person's own flip replaces it. Read when the pane mounts: a later value is not applied.
+   * Where the conversation view is not offered the tab shows its terminal, and opens on this view once it
+   * is (the setting off when the page loads, then turned on: Issue #2371); the setting turned off while
+   * the pane is open drops it, and the person's own flip replaces it. Read when the pane mounts: a later
+   * value is not applied.
    */
   opensOn?: TabMode;
 }
@@ -96,19 +98,26 @@ export function AgentPane({
   const [chosen, setChosen] = useState<TabMode>(() => (remembered ? readTabMode(place.towerPath, place.workspace, tabId) : 'terminal'));
   const [opening, setOpening] = useState(opensOn);
   const mode = opening ?? chosen;
-  const setMode = useCallback((next: TabMode) => {
-    setOpening(undefined);
+  const choose = useCallback((next: TabMode) => {
     setChosen(next);
     if (remembered) writeTabMode(place.towerPath, place.workspace, tabId, next);
   }, [place, tabId, remembered]);
+  const setMode = useCallback((next: TabMode) => {
+    setOpening(undefined);
+    choose(next);
+  }, [choose]);
 
   // Turned off for every agent, every tab is its terminal again: the flip that turns it back on, on one
-  // tab, then changes no other (Issue #2226). The page's own opening view is dropped, not written.
+  // tab, then changes no other (Issue #2226). The page's own opening view is dropped, not written, when
+  // the setting is turned off while the pane is open; off since the pane opened, it is kept for the
+  // setting turned on (Issue #2371).
+  const seenOn = useRef(false);
   useEffect(() => {
+    if (setting.value === 'on') seenOn.current = true;
     if (setting.value !== 'off') return;
-    setOpening(undefined);
-    if (chosen === 'conversation') setMode('terminal');
-  }, [setting.value, chosen, setMode]);
+    if (seenOn.current) setOpening(undefined);
+    if (chosen === 'conversation') choose('terminal');
+  }, [setting.value, chosen, choose]);
 
   // Handed back to the terminal by the view (not offered, or a record it cannot read); asked again when
   // the setting, the harness or the terminal changes, or the person asks.
