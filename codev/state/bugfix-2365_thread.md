@@ -96,3 +96,7 @@ line, measured on an unseen one-row copy of the box (a first try estimated `line
 32 px), and the whole keyboard suite: all pass. Locally a full run of the config once lost the line typed
 into a new shell in the older #2253 terminal test (it arrived before the shell was ready); it passed in
 CI and in my other runs: named as flaky in the PR, left as it is.
+
+dashboard-e2e on 737b3e6e6 (run 49624775915): passed; the Decisions step 83 passed, 1 skipped, no
+retries, so the four new tests ran to the end on Linux for the first time. All 11 PR checks pass on that
+head. The owner's HOLD stands until the architect brings it back to them.
