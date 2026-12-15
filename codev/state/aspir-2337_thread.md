@@ -351,3 +351,16 @@
   Code. The architect had said yes to both before filing it. Recorded in the review's Spec Compliance.
 - Next: porch's verify phase. The Mac's load is still high (the architect's order: start nothing local),
   so I do what can be verified without starting anything, and say so.
+
+## 2026-12-15 19:05 UTC — verify: what was run, what was seen, what it does not show
+
+- Verify was not asked. The Mac's load was high and the architect's order was to start nothing local,
+  so on the architect's word (19:03 UTC) the showing is the CI run on the gate head, not a local run.
+- What was run: dashboard-e2e run 49603562312 on 6d2ea0ef4. It built that head and ran it on a real
+  Tower, with the image scenarios in Chromium, Firefox and WebKit. The code at this head is the same:
+  every commit since 6d2ea0ef4 changes only the review, this thread and porch's record.
+- What was seen: green. The all-browser step ran 420 tests, 414 passed, 6 skipped (the cases marked
+  Chromium-only), none failed. Firefox 140 (137 passed, 3 skipped), WebKit 140 (137 passed, 3 skipped).
+  The real-Tower steps passed; one `spec-2269-requests` test passed on retry (named in the review).
+- What it does not show: a real Claude Code reading the picture on this version. The one real run
+  (SC12) was on an earlier head of this branch. The architect looks at that after the next install.
