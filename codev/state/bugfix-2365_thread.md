@@ -70,3 +70,12 @@ pass (the run was paused once for the machine's load, then finished with the new
 the Tower page's request box at 2 and 8 sentences, its question and reply boxes at 8, and the workspace
 page's request box at 8. Before, Send is under the keyboard from the first sentence on the Tower page
 and the line being typed is cut; after, both show and the box scrolls inside itself.
+
+## PR (2026-12-15)
+
+Whole suite and build passed in porch's checks (the architect's slot). PR #2369 opened, pictures first.
+CMAP: codex COMMENT (only the dashboard-e2e link still to fill in), claude APPROVE with notes, none
+blocking. Taken: a comment saying why only scroll containers bound the box's room (a clipping box that
+grows with its content would give the room it has now). Not taken, answered on the PR: re-measuring on
+every window resize (a turn whose inset comes out the same is rare and heals on the next focus); a unit
+test of the room arithmetic (the browser tests check it at four screens, failing before the fix).
