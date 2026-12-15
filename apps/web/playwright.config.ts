@@ -21,6 +21,8 @@ const otherBrowsers = process.env.CONVERSATION_ALL_BROWSERS === '1'
 
 export default defineConfig({
   testDir: './playwright',
+  // Loads each fixture page once, so Vite's first compile of it is done before any test starts (#2381).
+  globalSetup: './playwright/global-setup.ts',
   reporter: 'list',
   use: {
     browserName: 'chromium',
