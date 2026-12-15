@@ -1,7 +1,7 @@
 id: '2338'
 title: attention-page-a-history-group
 protocol: aspir
-phase: review
+phase: verify
 plan_phases:
   - id: history_read
     title: 'Tower''s History read: rows, search and card'
@@ -26,11 +26,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-15T11:32:34.841Z'
-updated_at: '2026-12-15T16:39:59.139Z'
+updated_at: '2026-12-15T16:40:07.456Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-15T12:00:34.176Z'
