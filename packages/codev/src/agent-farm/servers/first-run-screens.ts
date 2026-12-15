@@ -139,11 +139,11 @@ const NEVER_BELOW_DIALOG = /^(?:─{10,}|[❯⏺⎿])/u;
 const ACCOUNT_HEADING = [/^This session belongs to another account$/u, /^Started as .+$/u, /^Logged in as .+$/u];
 const ACCOUNT_CHOICES = [option('Exit Claude Code'), option('Change login')];
 
-/** The index of the dialog footer the screen ends in, allowing for the lines drawn under a dialog; -1 when none. */
-function footerAtBottom(lines: readonly string[]): number {
+/** The index of the `footer` the screen ends in, allowing for the lines drawn under a dialog; -1 when none. */
+function footerAtBottom(lines: readonly string[], footer: RegExp): number {
   const last = lines.length - 1;
   for (let i = last; i >= Math.max(0, last - MAX_LINES_BELOW_DIALOG); i--) {
-    if (DIALOG_FOOTER.test(lines[i])) return i;
+    if (footer.test(lines[i])) return i;
     if (NEVER_BELOW_DIALOG.test(lines[i])) return -1;
   }
   return -1;
@@ -161,6 +161,21 @@ interface BottomDialog {
 }
 
 /**
+ * A panel's footer (Issue #2290): the last row of every panel a command opened in the 2.1.346 recording
+ * says what Esc does there. Claude Code's own box never ends in one: its footer says "esc to interrupt".
+ * An ask's dialog ends in one too.
+ */
+const PANEL_FOOTER = /\besc to (?:cancel|close|exit|go back)\b/iu;
+
+/**
+ * Whether the screen ends in a panel's footer, as drawn by Claude Code: the last row, but for the lines it
+ * draws under an open panel ({@link footerAtBottom}). `rows` is the viewport's.
+ */
+export function panelOn(rows: readonly string[]): boolean {
+  return footerAtBottom(rows.map(normalizeLine).filter((line) => line !== ''), PANEL_FOOTER) !== -1;
+}
+
+/**
  * The dialog ending the screen, split into its heading and its choices, or null when the screen
  * does not end in one. Only the live bottom of the screen counts (Issue #2146): the footer is the
  * last line but for what Claude Code draws under a dialog ({@link footerAtBottom}, Issue #2286), the
@@ -170,7 +185,7 @@ interface BottomDialog {
  * rule is outside the heading.
  */
 function dialogAtBottom(lines: readonly string[]): BottomDialog | null {
-  const footer = footerAtBottom(lines);
+  const footer = footerAtBottom(lines, DIALOG_FOOTER);
   if (footer < 1) return null;
   let selected = -1;
   for (let i = footer - 1; i >= Math.max(0, footer - MAX_CHOICE_LINES); i--) {

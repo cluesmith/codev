@@ -101,3 +101,32 @@ gets the plan's missing sentence in "One size, one holder" (the moment of width 
 exceptions to the machine-wide stop. Two lessons to the cold file: bound a lock's hold by bounded waits inside
 it, never a race against a timer; and a script that starts a test Tower outside vitest must point
 `CODEV_AGENT_FARM_DIR` at scratch before codev-core loads. The Stuck item's screenshots wait for #2294.
+
+## Main merged at the gate (d6c09d295: the panel fix #2317, Explain #2316)
+
+Four files conflicted. Main's rules are kept exactly in the two gate files; this branch's additions sit beside them.
+
+- `render-gate.ts`: only the import line. Main imports `isCursorHidden` and `panelOn`; this branch imports
+  `readAccountDialog` and `AccountDialogReading`. All four kept. Against main the file differs only by those
+  imports, `screenLines` exported, and `readAccountDialogOn`. Main's `isTypedText`, `cursorInBox` and
+  `classifyBuffer` are untouched. A recognised dialog's name still overrides `isTypedText`'s answer, so the
+  account dialog stays `dialog:account`.
+- `first-run-screens.ts`: `dialogAtBottom`'s first two lines. Main made `footerAtBottom` take the footer
+  pattern (`DIALOG_FOOTER`, beside the new `PANEL_FOOTER` and `panelOn`); this branch made `dialogAtBottom`
+  return the footer and the lines under it (`BottomDialog`). Kept: main's call,
+  `footerAtBottom(lines, DIALOG_FOOTER)`, with this branch's return type. `PANEL_FOOTER`, `panelOn` and
+  `footerAtBottom` are main's, unchanged.
+- `config.ts`: both `tower` keys kept, main's `explainCommands` and this branch's `claudeAccountDialog`. This
+  branch's change that stops quoting the `tower` section now also keeps Explain's settings out of that error.
+- `lessons-learned.md`: both Testing lessons kept, main's [From 2289] and then this branch's [From 2320].
+
+On the merged tree, all passing:
+- tsc;
+- this branch's test files: the five spec-2320 unit files, the widen and size-holder tests, the routes test and the conversation keys test;
+- the panel fix's tests: render-gate, composer, open-panel, bugfix-2214 and spec-2178's recorded-screens comparison;
+- the #2146 and #2286 dialog tests, and spec-2104's first-run screens;
+- Explain's config and secrets tests, and the #2277 guard (sh-script stubs);
+- the trial-Tower e2e, 5 of 5.
+
+Two files at first failed to load: `CREDENTIAL_SHAPES` was undefined. That was this worktree's old build of
+`codev-types`; main added the export. After rebuilding the types and sdk packages, both pass.

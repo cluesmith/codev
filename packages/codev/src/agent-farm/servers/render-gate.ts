@@ -70,7 +70,8 @@ import xtermHeadless from '@xterm/headless';
 // runtime binding is unavailable — see above); the .d.ts still provides the type.
 import type { Terminal as HeadlessTerminal } from '@xterm/headless';
 import { dialogGateDetail, firstRunGateDetail, type RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
-import { readAccountDialog, recognizeDialog, recognizeFirstRunScreen, type AccountDialogReading } from './first-run-screens.js';
+import { isCursorHidden } from '../../terminal/session-screen.js';
+import { panelOn, readAccountDialog, recognizeDialog, recognizeFirstRunScreen, type AccountDialogReading } from './first-run-screens.js';
 
 const { Terminal } = xtermHeadless;
 
@@ -166,6 +167,13 @@ export interface GateProfile {
    */
   queuesInputMidTurn?: boolean;
   /**
+   * Does this app echo a command above the panel it opens, so that the echo, bounded by the panel's
+   * top rule, is located as a composer holding that command (Issue #2310)? When true, text in a located
+   * composer is `user-text` only where {@link isTypedText} says it was typed there; else there is no
+   * composer on screen. Measured per app: left unset, every such text is `user-text`.
+   */
+  echoesAbovePanels?: boolean;
+  /**
    * Optional per-app placeholder signal: foreground colours whose cells are treated as
    * placeholder/hint chrome (ignored), NOT user text. This is the color-attribute analogue
    * of the universal dim-placeholder skip. claude/codex de-emphasize their placeholder with
@@ -185,7 +193,8 @@ export interface GateVerdict {
   /**
    * Internal classification detail (telemetry/debugging only — NOT a delivery
    * reason). `no-composer-marker` = wrapper/boot/picker/unknown screen (or a torn
-   * replay that dropped the marker); `no-region-end` = a marker with no rule/status
+   * replay that dropped the marker), or an open panel, also one under the echo of the
+   * command that opened it ({@link isTypedText}); `no-region-end` = a marker with no rule/status
    * line beneath it to bound the composer (a partial/mid-repaint frame) — held
    * rather than scanning into status chrome; `user-text` = a draft or menu occupies
    * the composer; `empty` = clean.
@@ -437,6 +446,37 @@ export function locateComposerRegion(term: HeadlessTerminal, rows: number, profi
 }
 
 /**
+ * Whether the cursor is in the located box. Claude Code keeps it there (every recorded box that holds
+ * text has it), and takes it along into a panel it opens. It echoes the command above that panel
+ * (`❯ /config`), and the panel's top rule under the echo is drawn like a box's, so the located "box" is
+ * then the echo, with the cursor below it (Issue #2290). Asked only of a box that holds text: an empty
+ * box may have the cursor elsewhere (two recorded Windows screens that deliver).
+ */
+export function cursorInBox(box: { markerRow: number; endRow: number; cursorRow: number }): boolean {
+  return box.cursorRow >= box.markerRow && box.cursorRow < box.endRow;
+}
+
+/**
+ * Whether the text in a located composer is text typed there, rather than a command or a prompt echoed
+ * above an open panel or dialog (Issue #2310): the screen does not end in a panel's footer, and the
+ * cursor is in the box. The cursor counts only while it is shown: the app hides it while it draws a
+ * frame, and half-drawn frames over a real draft have it elsewhere (measured, `draft-while-working`).
+ *
+ * The one reading the gate, the conversation view's box (`readBox`) and everything that goes by the
+ * gate's detail share. {@link classifyBuffer} asks it only of a screen that is already not clean, so
+ * it names a hold and can never turn a delivery into a hold, or a hold into a delivery.
+ */
+function isTypedText(
+  term: HeadlessTerminal,
+  located: Extract<LocatedRegion, { markerRow: number }>,
+  profile: GateProfile,
+): boolean {
+  if (profile.echoesAbovePanels !== true) return true;
+  if (panelOn(located.lines)) return false;
+  return isCursorHidden(term) !== false || cursorInBox(located);
+}
+
+/**
  * FNV-1a step. A non-cryptographic rolling hash is the right tool here: this digest only ever
  * answers "did these cells change?", it is recomputed from scratch every call, and it is on the
  * in-lock path where a crypto hash's cost would be paid per delivery for no benefit.
@@ -602,9 +642,9 @@ export function classifyBuffer(
     }
   }
 
-  return userCells === 0
-    ? { clean: true, detail: 'empty' }
-    : { clean: false, reason: 'busy', detail: recognisedScreenDetail(term, rows, profile.app) ?? 'user-text' };
+  if (userCells === 0) return { clean: true, detail: 'empty' };
+  const occupied = isTypedText(term, located, profile) ? 'user-text' : 'no-composer-marker';
+  return { clean: false, reason: 'busy', detail: recognisedScreenDetail(term, rows, profile.app) ?? occupied };
 }
 
 /**
