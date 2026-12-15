@@ -23,3 +23,23 @@ that runs the script in a throwaway repo the test makes.
 
 Next step: fix phase. Add the guard, add the test, then run the generator in this worktree to
 confirm the output does not change.
+
+## Fix (2026-12-15)
+
+Guard added at the top of the generator, after `git()` and before any history read: for each of
+`MERGE_HEAD`, `CHERRY_PICK_HEAD`, `rebase-merge`, `rebase-apply` it asks
+`git rev-parse --git-path <marker>` and refuses with one line (`A merge is in progress: commit
+the merge, then run generate-skill-hashes again.`) and exit 1. `rebase-apply` is also `git am`'s,
+so its line says "A rebase or git am".
+
+Test: `packages/codev/src/__tests__/bugfix-2339-skill-hash-merge-guard.test.ts` runs the real
+script (node --import tsx) in throwaway repos the test makes: merge, cherry-pick, rebase,
+rebase --apply, a merge in a linked worktree (git data outside the worktree), the merge refused
+then committed (lists the other side), and a clean tree. Without the fix 6/7 fail (exit 0 where 1
+is expected); with it 7/7 pass. Running the generator on this repo leaves both generated files
+byte-identical.
+
+Whole suite: architect gave the go; run once through `porch done bugfix-2339`.
+
+Next step: if `porch done` passes, take the PR task (`porch next`); if a test fails, read it and
+tell the architect before any second whole-suite run.
