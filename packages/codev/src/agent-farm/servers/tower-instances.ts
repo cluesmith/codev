@@ -69,7 +69,7 @@ import { architectKey, signInGate, workspaceArchitectsKey } from './sign-in-gate
 import { warnIfMailWillBeHeld } from './agent-profile.js';
 import { setArchitect, setArchitectByName, getArchitects, getArchitectByName } from '../state.js';
 import { workspaceKey } from '../utils/workspace-path.js';
-import { defaultProtectedPlaces, nestingRefusals, protectedRefusals, type ProtectedPlaces } from '../lib/workspace-places.js';
+import { defaultProtectedPlaces, protectedRefusals, type ProtectedPlaces } from '../lib/workspace-places.js';
 import type { WorkspaceKeyedMap } from './tower-terminals.js';
 
 // ============================================================================
@@ -537,28 +537,22 @@ function builderWorktreeRefusal(workspacePath: string): string | null {
 
 /**
  * Issue #2343: the refusal for a workspace at `realPath`, one sentence naming it and why, or null.
- * Refused where `afx workspace remove` refuses to delete, by the same functions
+ * Refused at the places `afx workspace remove` refuses to delete, by the same function
  * (`lib/workspace-places.ts`): a filesystem root, the home directory or a directory holding it,
- * the agent-farm directory or the Machine Manager's home or anything inside or holding one, and a
- * directory inside or holding a workspace Tower knows (the list removal checks against).
+ * the agent-farm directory or the Machine Manager's home or anything inside or holding one. A
+ * protected place is refused even when Tower recorded it before this check (a home added by
+ * mistake): no architect starts there.
  *
- * A protected place is refused even when Tower recorded it before this check (a home added by
- * mistake): no architect starts there. The nesting check is for adding only. A workspace Tower
- * already knows starts as before, nested or not, since one recorded inside another is not being
- * added. Nor does a recorded protected place count as a workspace that a directory under it would
- * lie inside: removal refuses it, so it would block every add there for good.
+ * Nesting is not refused here, unlike removal: a directory inside or holding a known workspace
+ * adds as before, since a parent workspace with workspaces under it is an established way of
+ * working (architect's decision on #2343).
  */
 function workspacePlaceRefusal(realPath: string): string | null {
+  const refusals = protectedRefusals(realPath, _deps?.protectedPlaces ?? defaultProtectedPlaces());
+  if (refusals.length === 0) return null;
   const key = workspaceKey(realPath);
-  const known = getRecordedWorkspacePaths();
-  const isKnown = known.some((p) => workspaceKey(p) === key);
-  const places = _deps?.protectedPlaces ?? defaultProtectedPlaces();
-  const refusals = protectedRefusals(realPath, places);
-  if (!isKnown) {
-    const workspaces = known.filter((p) => protectedRefusals(p, places).length === 0);
-    refusals.push(...nestingRefusals(realPath, workspaces));
-  }
-  return refusals.length === 0 ? null : `Refusing to ${isKnown ? 'start' : 'add'} a workspace: ${refusals.join('; ')}.`;
+  const isKnown = getRecordedWorkspacePaths().some((p) => workspaceKey(p) === key);
+  return `Refusing to ${isKnown ? 'start' : 'add'} a workspace: ${refusals.join('; ')}.`;
 }
 
 /** Spec 2104 S1: where a person names the architects' harness, for the not-checked words. */

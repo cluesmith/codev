@@ -63,7 +63,8 @@ export function protectedRefusals(target: string, places: ProtectedPlaces): stri
 
 /**
  * Why `target` nests with another workspace, one line for each it holds or lies inside; empty when
- * none. `otherWorkspaces` must not include `target` itself, which would count as both.
+ * none. `otherWorkspaces` must not include `target` itself, which would count as both. Removal's
+ * only: Tower adds a workspace inside or holding another (Issue #2343, architect's decision).
  */
 export function nestingRefusals(target: string, otherWorkspaces: readonly string[]): string[] {
   const t = workspaceKey(target);

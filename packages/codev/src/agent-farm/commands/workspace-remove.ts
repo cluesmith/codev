@@ -13,7 +13,8 @@
  * - a target that is itself a symbolic link; a filesystem root, the home directory, the Machine
  *   Manager's home or the agent-farm directory, or anything inside or holding one of them;
  * - a target inside another known workspace, or holding one (these places and this nesting are
- *   `lib/workspace-places.ts`, the list Tower also refuses to add a workspace at, Issue #2343);
+ *   `lib/workspace-places.ts`; Tower refuses to add a workspace at the same places, though not
+ *   for nesting, Issue #2343);
  * - a target holding its repository's git data while a worktree of that repository lies outside
  *   it: deleting the target would leave that checkout without its git data (architect's ruling,
  *   2 Dec 2026). Each is named, with how to remove it first;

@@ -1,9 +1,9 @@
 /**
- * Issue #2343: adding a workspace refuses the places `afx workspace remove` refuses to delete: a
- * filesystem root, the home directory or a directory holding it, the agent-farm directory, the
- * Machine Manager's home or anything inside one, and a directory inside or holding a workspace
- * Tower knows. Refused before anything is adopted, registered or started, the same for every
- * caller of the route.
+ * Issue #2343: adding a workspace refuses the protected places `afx workspace remove` refuses to
+ * delete: a filesystem root, the home directory or a directory holding it, the agent-farm
+ * directory, the Machine Manager's home or anything inside one. Refused before anything is
+ * adopted, registered or started, the same for every caller of the route. Unlike removal, nesting
+ * is not refused (architect's decision): a directory inside or holding a known workspace still adds.
  *
  * Through Tower's real route handler and the real `launchInstance`, over an in-memory global.db.
  * No Tower is started and no port opened. Every directory is a throwaway; the home, agent-farm
@@ -153,7 +153,7 @@ afterEach(() => {
   fs.rmSync(tmpRoot, { recursive: true, force: true });
 });
 
-describe('Issue #2343: adding a workspace refuses the places removal refuses', () => {
+describe('Issue #2343: adding a workspace refuses the protected places removal refuses', () => {
   it('the home directory', async () => {
     await expectRefused(launch(home), `Refusing to add a workspace: ${home} is the home directory.`);
   });
@@ -198,16 +198,20 @@ describe('Issue #2343: adding a workspace refuses the places removal refuses', (
     );
   });
 
-  it('a directory inside a workspace Tower knows, and one holding it', async () => {
+  it('a directory inside a workspace Tower knows, and one holding it, each still adds and adopts', async () => {
+    // A parent workspace with workspaces under it is an established way of working: removal refuses
+    // nesting, adding does not.
     const ws = dir('work', 'ws');
-    expect((await launch(ws)).json.success).toBe(true);
-    createSession.mockClear();
-    adoptedIn.length = 0;
-
     const inside = dir('work', 'ws', 'sub');
-    await expectRefused(launch(inside), `Refusing to add a workspace: ${inside} lies inside another workspace, ${ws}.`, [ws]);
     const holder = path.dirname(ws);
-    await expectRefused(launch(holder), `Refusing to add a workspace: ${holder} holds another workspace, ${ws}.`, [ws]);
+    for (const p of [ws, inside, holder]) {
+      const { status, json } = await launch(p);
+      expect(status).toBe(200);
+      expect(json).toMatchObject({ success: true, adopted: true, workspacePath: p });
+    }
+    expect(adoptedIn).toEqual([ws, inside, holder]);
+    expect(registered().sort()).toEqual([ws, inside, holder].sort());
+    expect(createSession).toHaveBeenCalledTimes(3);
   });
 
   it('`afx workspace start` (the activate route) is refused the same way', async () => {
@@ -232,21 +236,7 @@ describe('Issue #2343: adding a workspace refuses the places removal refuses', (
     await expectRefused(activate(home), refusal, [home]);
   });
 
-  it('a home Tower recorded as a workspace before this check does not refuse a directory under it', async () => {
-    // Added through this bug: removal refuses the home, so it can never be taken off the list.
-    dbHolder.db.prepare("INSERT INTO known_workspaces (workspace_path, name, last_launched_at) VALUES (?, ?, datetime('now'))")
-      .run(home, path.basename(home));
-    const project = dir('users', 'me', 'projects', 'thing');
-    const { status, json } = await launch(project);
-    expect(status).toBe(200);
-    expect(json).toMatchObject({ success: true, adopted: true, workspacePath: project });
-    expect(adoptedIn).toEqual([project]);
-    expect(registered().sort()).toEqual([home, project].sort());
-    expect(createSession).toHaveBeenCalledTimes(1);
-  });
-
   it('a workspace Tower already knows starts as before, even one nested in another', async () => {
-    // Recorded before this check existed: starting it adds nothing.
     const outer = dir('old', 'outer');
     const inner = dir('old', 'outer', 'inner');
     for (const p of [outer, inner]) fs.mkdirSync(path.join(p, 'codev'));
