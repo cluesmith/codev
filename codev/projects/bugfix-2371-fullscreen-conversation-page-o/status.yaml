@@ -1,0 +1,14 @@
+id: bugfix-2371
+title: fullscreen-conversation-page-o
+protocol: bugfix
+phase: investigate
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-15T19:25:20.451Z'
+updated_at: '2026-12-15T19:25:20.690Z'
