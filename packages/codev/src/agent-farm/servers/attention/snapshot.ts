@@ -195,6 +195,16 @@ export function requestTitle(request: Pick<DecisionRequest, 'id' | 'qa'>): strin
 }
 
 /**
+ * When a request was last tracked, from #2299's record: Tower's own ISO time. One that is not is a fault, and
+ * fails the workspace's comparison: kept as NaN it would be stored as null and found changed on every tick.
+ */
+function trackedTime(id: string, trackedAt: string): number {
+  const at = Date.parse(trackedAt);
+  if (!Number.isFinite(at)) throw new Error(`request ${id} was tracked at a time that is not one: ${trackedAt}`);
+  return at;
+}
+
+/**
  * The workspace's requests: those in the person's open list, and (Spec 2299) those set aside in Tracking, which
  * are still open. One set aside waits on nobody: the person put it out of their sight until it is answered.
  */
@@ -206,7 +216,7 @@ export function requestEntries(requests: Pick<DecisionRequests, 'open' | 'tracke
     state: {
       ...threadState(request.qa),
       waits: !setAside && request.waitingOn === 'owner',
-      ...(request.trackedAt === undefined ? {} : { tracked: Date.parse(request.trackedAt) }),
+      ...(request.trackedAt === undefined ? {} : { tracked: trackedTime(request.id, request.trackedAt) }),
     },
     now: { word: null, ...threadNow(request.qa), setAside },
   });

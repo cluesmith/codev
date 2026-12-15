@@ -216,6 +216,12 @@ describe('Spec 2296 — a tracked request (Spec 2299)', () => {
     ]);
   });
 
+  it('a tracked time that is not one fails the comparison, rather than read as changed on every tick', () => {
+    const broken = { ...answered, trackedAt: 'not a time' };
+    expect(() => requestEntries({ open: [], tracked: [broken] })).toThrow(`request ${id} was tracked at a time that is not one: not a time`);
+    expect(requestEntries({ open: [], tracked: [trackedAt(answered, T)] })[0].state).toMatchObject({ tracked: T });
+  });
+
   it('tracked and answered between two comparisons: in the order they happened', () => {
     const waiting = request(id, [asked(1)]);
     // Set aside now: Track was pressed after the answer.

@@ -177,7 +177,23 @@ No per-phase consultation: SPIR's default since this project started (`opt_in_re
 
 ### PR (Round 1)
 
-Recorded after the round.
+#### Codex (REQUEST_CHANGES)
+- **The Dashboard E2E and Windows runs are not named as green on the gate head** → **Addressed** at the gate:
+  one of each on the gate head, after main is taken and the whole suite has run, named in the PR.
+- **Not every kind of change was timed on a trial Tower** → **Addressed**: `spec-2296-manager-told.e2e.test.ts`
+  now makes edited, a question asked and answered, a request sent, answered, replied to, tracked and ended, and
+  (on POSIX) a file unreadable and readable again, one at a time, each waited for at most 30 s on its own
+  item's line; the Stuck browser test also waits for "cleared" in the inbox.
+
+#### Claude (COMMENT)
+- **The dashboard run is not named in the PR** → **Addressed**, as Codex's first point.
+- **The heading counts items and calls them changes** → **Addressed**: it counts the changes the message names;
+  the overflow line still counts items. The existing test had three changes under "2 changes".
+- **`Date.parse(request.trackedAt)` is unguarded; a `NaN` would be found changed on every tick** →
+  **Addressed**: a time that is not one fails that workspace's comparison, logged once, as `stuckState` does.
+- **While the Machine Manager is stopped, "named in the next message" waits on its return** → **N/A**, as
+  intended: the held message is replaced, not followed, while nobody reads it. Said under Follow-up Items so
+  it is not read as a bug.
 
 ## Lessons Learned
 
@@ -304,3 +320,6 @@ Recorded after the round.
   #2294's one judgment and the plan forbids a second detector; if it shows up in a profile, the fix belongs
   there.
 - **Per-workspace rules and notifying anyone but the owner**: out of scope, as the issue says.
+- **More than 50 changed items while the Machine Manager is stopped**: the held message ends "named in the next
+  message", and that message comes only once the held one is delivered, since a held message is replaced, not
+  followed. Intended, not a fault.

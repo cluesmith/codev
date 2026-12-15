@@ -519,7 +519,8 @@ test.describe('Spec 2296: pressing one', () => {
       const answered = await keyedJson<{ ok: boolean; message?: string }>(sender, `./workspace/${enc}/api/decisions/answer`, { id, number: 1, answer: 'It weighs 40 g.', from: 'main' });
       expect(answered.json.ok, answered.json.message).toBe(true);
       const tracked = await keyedJson<DecisionsRequestsResponse>(sender, `./workspace/${enc}/api/decisions/requests/track`, { id });
-      expect(tracked.json.requests?.tracked?.map((each) => each.id)).toEqual([id]);
+      if (!tracked.json.ok) throw new Error(tracked.json.message);
+      expect(tracked.json.requests.tracked?.map((each) => each.id)).toEqual([id]);
 
       const { page } = await turnedOn(browser);
       await showMachineViewTab(page, 'Overview');
@@ -622,10 +623,28 @@ test.describe('Spec 2296: pressing one', () => {
       // The person answers the dialog between the showing and the press.
       await showMachineViewTab(page, 'Overview');
       await about(ID, 'clerk is still at the dialog', desk);
+      const beforeClear = changeMessages();
       await command({ op: 'close-dialog' });
+      const clearedAt = Date.now();
       await expect.poll(stuckIds, { message: 'Tower finds it no longer stuck', timeout: 20_000 }).toEqual([]);
       await press(page);
       await expect(panel(page).getByText('architect clerk in desk is no longer stuck.')).toBeInViewport();
+
+      // Its clearing is told too, held or delivered, under the same bound unless the message about it appearing,
+      // delivered within the minute, spaces this one.
+      const clears = (text: string) => text.includes('] desk · stuck since ') && text.includes(' · architect clerk · ') && text.includes('cleared');
+      const clearSpaced = !beforeClear.some((m) => m.status === 'held')
+        && beforeClear.some((m) => m.status === 'delivered' && m.resolvedAt !== null && clearedAt - m.resolvedAt < 60_000);
+      try {
+        await expect.poll(() => changeMessages().some((m) => m.createdAt >= clearedAt && clears(m.text)), { timeout: 100_000, intervals: [1_000] }).toBe(true);
+      } catch (err) {
+        throw new Error(`No message told the Machine Manager that clerk in desk is no longer stuck:\n${managerMailReport()}`, { cause: err });
+      }
+      const clearedInboxAt = Math.min(...changeMessages().filter((m) => m.createdAt >= clearedAt && clears(m.text)).map((m) => m.createdAt));
+      const clearedIn = `in the inbox ${((clearedInboxAt - clearedAt) / 1000).toFixed(1)} s after the dialog closed${clearSpaced ? ', spaced by a message in the minute before' : ''}`;
+      test.info().annotations.push({ type: 'cleared', description: clearedIn });
+      console.log(`clerk's Stuck item cleared: ${clearedIn}`);
+      if (!clearSpaced) expect(clearedInboxAt - clearedAt).toBeLessThanOrEqual(40_000);
     } finally {
       await stopWorkspaces(sender, [desk]);
       removeWorkspaces(own);

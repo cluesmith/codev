@@ -232,7 +232,9 @@ function rulesPart(rules: NotificationRules, withoutCode: boolean, tracked: read
 export function attentionMessage({ changes, waiting, rules, nameOf }: AttentionMessageInput): AttentionMessage {
   const name = (workspacePath: string): string => oneLine(nameOf(workspacePath), Infinity);
   const items = inOrder(changes);
+  // The heading counts changes, not items: one item's line may tell several.
   const heading = (n: number): string => `ATTENTION: ${plural(n, 'change')} on the Attention page`;
+  const changesIn = (named: readonly ChangedItem[]): number => named.reduce((n, item) => n + item.changes.length, 0);
   const leftLine = (n: number): string =>
     `And ${n} more ${n === 1 ? 'item' : 'items'} changed, named in the next message.`;
   const withoutCode = items.some((item) => item.latest.kind === 'workspace');
@@ -243,7 +245,7 @@ export function attentionMessage({ changes, waiting, rules, nameOf }: AttentionM
 
   // Everything but the items' lines, at its longest, so adding a line never pushes it past the limit. The
   // ending names the tracked lines among those that fit, which are among these.
-  const around = bytes([heading(MAX_MESSAGE_ITEMS), '', '', leftLine(items.length), '', ending(items.slice(0, MAX_MESSAGE_ITEMS))].join('\n'));
+  const around = bytes([heading(changes.length), '', '', leftLine(items.length), '', ending(items.slice(0, MAX_MESSAGE_ITEMS))].join('\n'));
   let room = MAX_MESSAGE_BYTES - FRAME_BYTES - around;
   const lines: string[] = [];
   for (const item of items.slice(0, MAX_MESSAGE_ITEMS)) {
@@ -254,7 +256,7 @@ export function attentionMessage({ changes, waiting, rules, nameOf }: AttentionM
   }
   const left = items.length - lines.length;
   return {
-    body: [heading(lines.length), '', ...lines, ...(left === 0 ? [] : [leftLine(left)]), '', ending(items.slice(0, lines.length))].join('\n'),
+    body: [heading(changesIn(items.slice(0, lines.length))), '', ...lines, ...(left === 0 ? [] : [leftLine(left)]), '', ending(items.slice(0, lines.length))].join('\n'),
     changeIds: items.slice(0, lines.length).flatMap((item) => item.changes.map((change) => change.id)),
     items: lines.length,
     left,

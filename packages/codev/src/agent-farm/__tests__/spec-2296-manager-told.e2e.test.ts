@@ -5,6 +5,9 @@
  * - Stopped, changed several times: one held message, which names everything and quotes the person's rule.
  * - Turned off in the machine config with one held, changed, turned on: the old one is withdrawn, and the
  *   next names everything.
+ * - Every other kind of change on an item or a request, made one at a time, is in the held message within 30 s of
+ *   being made: edited, a question asked and answered, a request sent, answered, replied to, tracked and ended. On
+ *   POSIX also a file that cannot be read, and can be read again.
  * - A notification about an item, by the code that message gives it, reaches a page over Tower's event stream.
  * - Started: that one message is delivered onto its prompt, through the render gate. Then an edit by hand,
  *   and a request that was sent and answered, come in the next.
@@ -65,13 +68,22 @@ describe('Spec 2296 — the Machine Manager is told of Attention changes, end to
   const heldNames = (...words: string[]): Promise<void> =>
     tower.waitUntil(() => held().some((row) => words.every((word) => row.formatted_message.includes(word))), TOLD_MS, `a held message with ${words.join(', ')}`);
 
-  async function post(route: string, body: unknown): Promise<void> {
+  /** A held message with a line that names `name` and says `word`: each change is checked on its item's own line. */
+  const heldLine = (name: string, word: string): Promise<void> =>
+    tower.waitUntil(
+      () => held().some((row) => row.formatted_message.split('\n').some((line) => line.includes(name) && line.includes(word))),
+      TOLD_MS,
+      `a held line on ${name} that says ${word}`,
+    );
+
+  async function post<T = unknown>(route: string, body: unknown): Promise<T> {
     const res = await fetch(`${tower.base}/workspace/${encodeWorkspacePath(shop)}/api/decisions/${route}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
     });
     expect(res.ok, `${route}: ${await res.clone().text()}`).toBe(true);
+    return (await res.json()) as T;
   }
 
   beforeAll(async () => {
@@ -131,6 +143,61 @@ describe('Spec 2296 — the Machine Manager is told of Attention changes, end to
     await heldNames('looked at for the first time', 'main-1', 'main-3', 'decision main-4 · filed');
     expect(held()).toHaveLength(1);
     expect(mail().find((row) => row.id === old.id)?.status).toBe('dismissed');
+  }, 120_000);
+
+  // Stopped still, so each change waits in the one held message, and each is timed from the moment it is made.
+  const OPEN = [block('main-2', 'Which cover to print'), block('main-3', 'Rename the shop?'), block('main-4', 'Paint the door?')];
+  const PAPER = block('main-5', 'Order more paper, and ink?');
+
+  it('every other kind of change on an item or a request is in the inbox within 30 s of being made', async () => {
+    write(...OPEN, block('main-5', 'Order more paper?'));
+    await heldLine('decision main-5 ', 'filed');
+    write(...OPEN, PAPER);
+    await heldLine('decision main-5 ', 'edited');
+    await post('ask', { id: 'main-5', question: 'Which paper?', requestId: 'press-ask-1' });
+    await heldLine('decision main-5 ', 'the person asked a question');
+    await post('answer', { id: 'main-5', number: 1, answer: 'The heavy one.', from: 'main' });
+    await heldLine('decision main-5 ', 'answered by main');
+
+    const { id } = await post<{ id: string }>('requests', { text: 'Check the backup', requestId: 'press-backup-1' });
+    const request = `[${attentionItemCode(shop, id)}] shop · request `;
+    await heldLine(request, 'sent');
+    await post('answer', { id, number: 1, answer: 'It ran.', from: 'main' });
+    await heldLine(request, 'answered by main');
+    await post('requests', { id, text: 'Run it again tonight?', requestId: 'press-backup-2' });
+    await heldLine(request, 'the person replied');
+    await post('requests/track', { id });
+    await heldLine(request, 'the person tracked it');
+    await post('requests/done', { id });
+    await heldLine(request, 'ended, no longer tracked');
+
+    expect(held()).toHaveLength(1);
+    expect(delivered()).toEqual([]);
+  }, 300_000);
+
+  // chmod does not stop a read on Windows, nor for root.
+  it.skipIf(WINDOWS || process.getuid?.() === 0)('a file that cannot be read, and can be read again, each within 30 s', async () => {
+    // A new file each time (written aside, then renamed over), so the read is not answered from the parse cache.
+    const replace = (mode: number): void => {
+      const file = path.join(shop, DEFAULT_DECISIONS_FILE);
+      const aside = `${file}.next`;
+      fs.writeFileSync(aside, `# Decisions\n\n_Zone: PT_\n\n## Open\n\n${[...OPEN, PAPER].join('\n')}\n\n## Ruled\n`);
+      fs.chmodSync(aside, mode);
+      fs.renameSync(aside, file);
+    };
+    try {
+      replace(0o000);
+      await heldLine('shop · ', 'its Decisions file cannot be read');
+    } finally {
+      replace(0o644);
+    }
+    await heldLine('shop · ', 'its Decisions file can be read again');
+    // A file that could not be read closed nothing.
+    const lines = held()[0].formatted_message.split('\n');
+    for (const id of ['main-2', 'main-3', 'main-4', 'main-5']) {
+      expect(lines.filter((line) => line.includes(`decision ${id} `) && line.includes('closed'))).toEqual([]);
+    }
+    expect(held()).toHaveLength(1);
   }, 120_000);
 
   it('a notification about an item, by its code in the message: a page hears of it, takes it and reports it', async () => {

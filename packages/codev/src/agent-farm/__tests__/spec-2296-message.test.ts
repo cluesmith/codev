@@ -56,7 +56,7 @@ describe('Spec 2296 — the message of changes', () => {
     ]);
     expect(body).toBe(
       [
-        'ATTENTION: 2 changes on the Attention page',
+        'ATTENTION: 3 changes on the Attention page',
         '',
         `1. [${code('/w/shop', 'req-1')}] shop · request · answered by main, waits on the person: "Look into the nightly failure"`,
         `2. [${code('/w/books', 'main-120')}] books · decision main-120 · filed, then ruled \`approve\`: "Which cover to print"`,
@@ -262,11 +262,14 @@ describe('Spec 2296 — how much one message holds', () => {
     const short = message(Array.from({ length: 51 }, (_, i) => change({ item_id: `main-${i}` })));
     expect(short).toMatchObject({ items: 50, left: 1 });
     expect(short.body).toContain('And 1 more item changed, named in the next message.');
+    // The heading counts the changes the message names, not those left for the next.
+    expect(short.body.split('\n')[0]).toBe('ATTENTION: 50 changes on the Attention page');
 
     nextId = 1;
     const busy = message(Array.from({ length: 100 }, (_, i) => change({ item_id: `main-${i % 40}`, what: i < 40 ? 'filed' : 'edited' })));
     expect(busy).toMatchObject({ items: 40, left: 0 });
     expect(busy.changeIds).toHaveLength(100);
+    expect(busy.body.split('\n')[0]).toBe('ATTENTION: 100 changes on the Attention page');
   });
 
   it('one line always fits, whatever is around it', () => {
