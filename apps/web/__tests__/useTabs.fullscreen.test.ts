@@ -90,6 +90,37 @@ describe('useTabs — a fullscreen page whose tab is not there (Issue #2357)', (
     expect(window.location.search).toBe(search);
   });
 
+  it('is missing for an architect of no such name, rather than showing the first architect', () => {
+    open('?tab=architect:gone&fullscreen=1');
+    const { result } = renderHook(() => useTabs(makeState()));
+    expect(result.current.tabMissing).toBe(true);
+    expect(result.current.activeTab.type).not.toBe('architect');
+    expect(window.location.search).toBe('?tab=architect:gone&fullscreen=1');
+  });
+
+  it('a reload after its named architect closed says so, and shows the architect if it comes back', () => {
+    open('?tab=architect:second&fullscreen=1');
+    const first = renderHook(() => useTabs(makeState()));
+    expect(first.result.current.activeTab.id).toBe('architect:second');
+    first.unmount();
+
+    const alone = makeState(['B1'], { architects: [architect('main')] } as Partial<DashboardState>);
+    const { result, rerender } = renderHook(({ state }) => useTabs(state), { initialProps: { state: alone } });
+    expect(result.current.tabMissing).toBe(true);
+    expect(result.current.activeTab.type).not.toBe('architect');
+
+    rerender({ state: makeState() });
+    expect(result.current.tabMissing).toBe(false);
+    expect(result.current.activeTab.id).toBe('architect:second');
+  });
+
+  it('the ordinary layout still falls back to the first architect for a name it does not have', () => {
+    open('?tab=architect:gone');
+    const { result } = renderHook(() => useTabs(makeState()));
+    expect(result.current.activeTab.id).toBe('architect');
+    expect(result.current.tabMissing).toBe(false);
+  });
+
   it('is never missing in the ordinary layout', () => {
     for (const search of ['?tab=B9', '']) {
       open(search);

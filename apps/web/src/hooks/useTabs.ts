@@ -208,10 +208,11 @@ export function useTabs(state: DashboardState | null, attention?: OverviewAttent
       // Spec 761: handle the architect:<name> deep-link form. If the named
       // architect isn't registered, fall back to the first architect tab
       // (matches the bare ?tab=architect behaviour for graceful degradation).
+      // Issue #2357: not on a fullscreen page, which shows that architect or says it is not open.
       if (tabParam.startsWith('architect:')) {
         const name = tabParam.slice('architect:'.length);
         const archTab = tabs.find(t => t.type === 'architect' && t.architectName === name)
-          ?? tabs.find(t => t.type === 'architect');
+          ?? (fullscreen ? undefined : tabs.find(t => t.type === 'architect'));
         if (archTab) {
           setActiveTabId(archTab.id);
           urlTabHandled.current = true;
