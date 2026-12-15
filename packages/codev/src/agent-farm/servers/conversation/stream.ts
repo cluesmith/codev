@@ -579,7 +579,8 @@ class ConversationStream {
       type: 'state',
       activity: stored?.activity ?? null,
       since: stored?.activitySince ?? null,
-      turnStart: stored?.turnBeganAt ?? null,
+      turnStart: stored?.turnStartedAt ?? null,
+      turnBegan: stored?.turnBeganAt ?? null,
       needsInput: stored?.needsInput ?? null,
     };
     const text = JSON.stringify(event);

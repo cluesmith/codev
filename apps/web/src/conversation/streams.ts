@@ -405,6 +405,8 @@ export class ConversationFeed {
     this.update({ live: this.state.live.map(card => (card.frozen || card.stoppedAt !== null ? card : { ...card, stoppedAt: now })) });
     this.staleCheck = setTimeout(() => {
       this.staleCheck = null;
+      // With no stream open the page cannot know: the next one settles its cards (`confirmCards`).
+      if (this.state.status !== 'live') return;
       const stale = this.state.live.filter(card => !card.frozen);
       if (stale.length === 0) return;
       for (const card of stale) warnDropped(card.id, `still open ${STALE_CARD_MS / 1000} s after the agent went idle`);

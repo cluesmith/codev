@@ -77,10 +77,11 @@ export interface StoredAgentActivity {
   turnStartedAt: number | null;
   /**
    * Issue #2340: hook time (epoch ms) at which the turn under way began, what the conversation view's
-   * state line counts from. As `turnStartedAt`, except that a `turn-started` reported while the turn is
-   * still under way (a line typed while Claude Code works, or a notification taken into the turn: Claude
-   * Code reports a prompt's submission for each) leaves it, as the live card's tracker keeps its turn.
-   * `turnStartedAt` follows that report: the interrupt watch reads it to tell a prompt sent after Esc.
+   * state line counts from (served as `turnBegan`). As `turnStartedAt`, except that a `turn-started`
+   * reported while the turn is still under way (a line typed while Claude Code works, or a notification
+   * taken into the turn: Claude Code reports a prompt's submission for each) leaves it, as the live
+   * card's tracker keeps its turn. `turnStartedAt` follows that report: the interrupt watch reads it to
+   * tell a prompt sent after Esc, and the page (served as `turnStart`) to tell a typed line went in.
    */
   turnBeganAt: number | null;
   /**

@@ -34,8 +34,10 @@ function needsWhat(needs: ConversationStateEvent['needsInput']): string {
 export function stateLineText(state: ConversationStateEvent | null, agentId: string | null, now: number): StateLineText {
   switch (state?.activity ?? null) {
     case 'working': {
-      // The turn's start chooses the word; an older Tower sends only when working began.
-      const start = state?.turnStart ?? state?.since ?? null;
+      // When the turn began chooses the word and starts the clock (issue #2340: kept when a typed line
+      // goes in, as the live card keeps it); an older Tower sends the turn's latest start, or only when
+      // working began.
+      const start = state?.turnBegan ?? state?.turnStart ?? state?.since ?? null;
       if (start === null) return { kind: 'working', text: 'Working', name: 'Working' };
       const elapsed = now - start;
       return {

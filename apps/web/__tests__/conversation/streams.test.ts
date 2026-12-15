@@ -780,6 +780,18 @@ describe('the live cards (plan phase 8, R6)', () => {
       expect(String(warn.mock.calls[0][0])).toContain('live card a dropped: Tower had not ended it on this page');
     });
 
+    it('with its stream dropped, a card is left to the reconnect, unsaid', async () => {
+      const { feed, request } = await opened('t1', 'right', [prompt('one')]);
+      request.push(state(), fallback('a', 3_000), idle());
+      await settle();
+      failNext = ['reject', 'reject', 'reject', 'reject', 'reject', 'reject'];
+      request.end();
+      await vi.advanceTimersByTimeAsync(STALE_CARD_MS);
+      expect(feed.snapshot().status).not.toBe('live');
+      expect(ids(feed)).toEqual(['a']);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
     it('the page going away takes the pending check with it: nothing is dropped or said later', async () => {
       const { feed, request } = await opened('t1', 'right', [prompt('one')]);
       request.push(state(), fallback('a', 3_000), idle());

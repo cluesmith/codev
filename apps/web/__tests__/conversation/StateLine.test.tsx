@@ -36,6 +36,14 @@ describe('stateLineText', () => {
     expect(stateLineText(state({ since: null, turnStart: null }), 'b', NOW)).toEqual({ kind: 'working', text: 'Working', name: 'Working' });
   });
 
+  it('counts from when the turn began, not from a line typed into it (issue #2340)', () => {
+    const began = NOW - 43_000;
+    const typed = NOW - 30_000;
+    const line = stateLineText(state({ since: began, turnStart: typed, turnBegan: began }), 'b', NOW);
+    expect(line.text).toBe(`${teamworkWord('b', began)} · 43 s`);
+    expect(line.name).toBe('Working, 43 seconds');
+  });
+
   it('needs input, idle, and not known yet keep plain words', () => {
     expect(stateLineText(state({ activity: 'needs-input', needsInput: { kind: 'permission', tool: 'Bash' } }), 'b', NOW).text).toBe('Needs you: permission for Bash');
     expect(stateLineText(state({ activity: 'needs-input', needsInput: { kind: 'permission' } }), 'b', NOW).text).toBe('Needs you: a permission');

@@ -477,12 +477,17 @@ export interface ConversationStateEvent {
   since: number | null;
   /**
    * Epoch ms the current turn began (the reporter's turn start; a needs-input episode is part of the
-   * turn; a line typed while the agent works, or a notification taken into the turn, does not start
-   * another: issue #2340), or null when not known. The page's teamwork word is chosen from it (R7.1),
-   * so a turn keeps its word across a permission prompt on every page. Additive to R13.1; absent from
-   * an older Tower.
+   * turn), or null when not known. The page's teamwork word is chosen from it (R7.1), so a turn keeps
+   * its word across a permission prompt on every page. Additive to R13.1; absent from an older Tower.
    */
   turnStart?: number | null;
+  /**
+   * Issue #2340: epoch ms the turn under way began, kept when a line typed while the agent works, or a
+   * notification taken into the turn, is reported as a prompt (`turnStart` moves then: the page reads
+   * that move as the line going in). The state line counts from it, and chooses its word from it, so
+   * they agree with the live card. Null when `turnStart` is; absent from an older Tower.
+   */
+  turnBegan?: number | null;
   needsInput: { kind?: string; tool?: string; summary?: string } | null;
 }
 
