@@ -61,7 +61,7 @@ export function App() {
   // counts of mail from and for other Towers, from the same overview, and Spec 2209 the Decisions
   // tab's number.
   const { data: overview } = useOverview();
-  const { tabs, activeTab, activeTabId, selectTab, decisionsFocusItem, consumeDecisionsFocusItem } = useTabs(state, overview?.attention, overview?.stuck);
+  const { tabs, activeTab, activeTabId, selectTab, decisionsFocusItem, consumeDecisionsFocusItem, tabMissing } = useTabs(state, overview?.attention, overview?.stuck);
   // Spec 2136 (R2.3, R2.7): the conversation view's setting, read once per page load and kept current.
   const conversationSetting = useConversationSetting();
   const isMobile = useMediaQuery(`(max-width: ${MOBILE_BREAKPOINT}px)`);
@@ -319,6 +319,10 @@ export function App() {
           {renderTerminal(activeTab)}
         </div>
       );
+    }
+    // Issue #2357: its tab is not here (none named, none of that name, or gone since): one line.
+    if (tabMissing) {
+      return <div className="fullscreen-terminal"><div className="fullscreen-missing">This tab no longer exists.</div></div>;
     }
     // Waiting for tab selection — render empty container to avoid layout flash
     return <div className="fullscreen-terminal" />;

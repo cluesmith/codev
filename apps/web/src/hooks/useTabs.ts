@@ -171,9 +171,15 @@ function buildTabs(
  * before the overview's first answer and from an older Tower. `stuck` is the overview's too (Spec 2294).
  */
 export function useTabs(state: DashboardState | null, attention?: OverviewAttention | null, stuck?: number) {
-  const [activeTabId, setActiveTabId] = useState<string>('work');
+  // Issue #2357: a fullscreen page (`fullscreen=1`, read once, as App reads it) shows the one tab its
+  // address names and nothing else. Its `tab=` stays in the address, so a reload shows that tab again;
+  // it starts on no tab, is not moved to a new one, and has no other to fall back to when its own goes.
+  const [fullscreen] = useState(() => new URLSearchParams(window.location.search).get('fullscreen') === '1');
+  const [activeTabId, setActiveTabId] = useState<string>(fullscreen ? '' : 'work');
   const knownTabIds = useRef<Set<string> | null>(null);
   const urlTabHandled = useRef(false);
+  // Issue #2357: the address has been read against a real state; until then a fullscreen page waits.
+  const [addressRead, setAddressRead] = useState(false);
   // Spec 1819: the Decisions tab appears once the workspace reports its decisions
   // file, then stays for the page session — so a file that disappears while the tab
   // is open shows a not-found message (and any held drafts) rather than the tab
@@ -209,8 +215,9 @@ export function useTabs(state: DashboardState | null, attention?: OverviewAttent
         if (archTab) {
           setActiveTabId(archTab.id);
           urlTabHandled.current = true;
+          setAddressRead(true);
           const url = new URL(window.location.href);
-          url.searchParams.delete('tab');
+          if (!fullscreen) url.searchParams.delete('tab');
           window.history.replaceState({}, '', url.toString());
           return;
         }
@@ -219,8 +226,9 @@ export function useTabs(state: DashboardState | null, attention?: OverviewAttent
       if (matchingTab) {
         setActiveTabId(matchingTab.id);
         urlTabHandled.current = true;
+        setAddressRead(true);
         const url = new URL(window.location.href);
-        url.searchParams.delete('tab');
+        if (!fullscreen) url.searchParams.delete('tab');
         if (matchingTab.type === 'decisions') {
           const item = url.searchParams.get('item');
           if (item) setDecisionsFocusItem(item);
@@ -230,8 +238,11 @@ export function useTabs(state: DashboardState | null, attention?: OverviewAttent
         return;
       }
     }
+    // Issue #2357: a fullscreen page whose tab is not here keeps its id, and shows it if it comes.
+    if (fullscreen && tabParam) setActiveTabId(tabParam);
     urlTabHandled.current = true;
-  }, [tabs, state]);
+    setAddressRead(true);
+  }, [tabs, state, fullscreen]);
 
   // Auto-switch to genuinely new tabs (created after page load).
   // Wait for real state (non-null) before seeding known tabs — otherwise the
@@ -242,7 +253,10 @@ export function useTabs(state: DashboardState | null, attention?: OverviewAttent
   // removed so newly-added architects (via `afx workspace add-architect`)
   // auto-focus the same way newly-spawned builders do today. The seed-on-
   // non-null-state pattern below still suppresses focus theft on initial load.
+  //
+  // Issue #2357: not on a fullscreen page, which shows its own tab alone.
   useEffect(() => {
+    if (fullscreen) return;
     const currentIds = new Set(tabs.map(t => t.id));
     if (knownTabIds.current === null) {
       if (state !== null) {
@@ -271,7 +285,7 @@ export function useTabs(state: DashboardState | null, attention?: OverviewAttent
       }
     }
     knownTabIds.current = currentIds;
-  }, [tabs.map(t => t.id).join(','), state !== null, activeTabId]);
+  }, [tabs.map(t => t.id).join(','), state !== null, activeTabId, fullscreen]);
 
   const selectTab = useCallback((id: string) => {
     setActiveTabId(id);
@@ -282,6 +296,9 @@ export function useTabs(state: DashboardState | null, attention?: OverviewAttent
   }, []);
 
   const activeTab = tabs.find(t => t.id === activeTabId) ?? tabs[0];
+  // Issue #2357: a fullscreen page whose address has been read and whose tab is not among the tabs
+  // (none named, none of that name, or gone since).
+  const tabMissing = fullscreen && addressRead && activeTab.id !== activeTabId;
 
-  return { tabs, activeTab, activeTabId, selectTab, decisionsFocusItem, consumeDecisionsFocusItem };
+  return { tabs, activeTab, activeTabId, selectTab, decisionsFocusItem, consumeDecisionsFocusItem, tabMissing };
 }
