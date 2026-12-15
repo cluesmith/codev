@@ -108,3 +108,6 @@
 - **A trap with the skill hashes on a merge**: the generator reads the git history from `HEAD`, so run before the
   merge is committed it leaves out main's new versions of a skill and drops their hashes. Run it again after the
   merge commit; then it only adds the merged skill's own hash.
+- That trap was already a lesson: Spec 2269 recorded it in `lessons-learned.md`, and I had not read it before
+  merging. No second copy; the PR's Lessons section says so. The architect filed the fix as #2339 (the generator
+  refuses while a merge is in progress), its own issue, so this head and its runs stand.
