@@ -61,7 +61,11 @@ function keyboardUp(): boolean {
   return keyboardInset(document.documentElement.clientHeight, { offsetTop: 0, height: viewport.height, scale: viewport.scale }) > 0;
 }
 
-/** How tall the part of `element`'s scroll containers is that the person sees: the visual viewport, cut by each. */
+/**
+ * How tall the part of `element`'s scroll containers is that the person sees: the visual viewport, cut by
+ * each. Only scroll containers count: a box that clips (`overflow: hidden`) but grows with what it holds
+ * would give the room the box has now, not the room it may grow into.
+ */
 function seenHeight(element: HTMLElement): number {
   const viewport = window.visualViewport!;
   let top = viewport.offsetTop;
