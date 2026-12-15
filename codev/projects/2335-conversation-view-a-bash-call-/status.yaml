@@ -1,0 +1,14 @@
+id: '2335'
+title: conversation-view-a-bash-call-
+protocol: air
+phase: implement
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-15T01:39:23.918Z'
+updated_at: '2026-12-15T01:39:24.452Z'
