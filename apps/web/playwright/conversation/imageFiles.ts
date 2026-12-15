@@ -62,6 +62,19 @@ export const STRIPES = png('amber-stripes.png', 300, 160, (x, y) => ((x + y) % 6
 /** One too many, after the four above. */
 export const FIFTH = png('fifth.png', 40, 40, () => BLUE);
 
+/**
+ * A picture just under the upload limit, as the measurement's (9.7 MB of noise, which a PNG cannot make
+ * smaller): Claude Code takes seconds to attach it. Drawn when asked for: it takes a moment.
+ */
+export function largePicture(): InputFile {
+  let seed = 1;
+  const next = (): number => {
+    seed = (seed * 48_271) % 2_147_483_647;
+    return (seed >>> 8) & 0xff;
+  };
+  return png('noise.png', 1_800, 1_800, () => [next(), next(), next()]);
+}
+
 /** A picture over the upload limit: refused by the page before any upload. */
 export const TOO_LARGE: InputFile = {
   name: 'huge.png',

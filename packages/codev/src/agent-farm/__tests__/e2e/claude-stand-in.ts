@@ -12,11 +12,9 @@
  *   Ctrl+U empties the box's last line, where its caret is (the box is drawn word-wrapped, the cursor
  *   left at the caret, as Claude Code draws it). A bracketed paste goes in whole; one longer than
  *   {@link PLACEHOLDER_OVER} characters shows as Claude Code's placeholder, `[Pasted text #N +M lines]`.
- * - A bracketed paste of nothing but the path of an image there is (PNG, JPEG, GIF or WebP) is attached, as
- *   Claude Code 2.1.347 attaches one (Spec 2337's measurement): drawn as its path at first, and, once the
- *   file is read ({@link IMAGE_DELAY_MS}, or as the driver says), as `[Image #N]` and a space in the path's
- *   place. Told to refuse images, or for a path to no image, it leaves the path as text. An image taken out
- *   of the box before it was read is not attached.
+ * - A bracketed paste of nothing but an image's path is attached, as Claude Code attaches one
+ *   (`stand-in-images.ts`), {@link IMAGE_DELAY_MS} after it, or as the driver says. Told to refuse images, or
+ *   for a path to no image, it leaves the path as text.
  * - Enter takes the box's text, if it holds any: idle, as a turn's prompt (echoed, the status line and
  *   "esc to interrupt" drawn); during a turn, queued, as Claude Code queues a line.
  * - Esc during a turn stops it: before any output, the turn's prompt comes back to an empty box (R7.3's
@@ -30,9 +28,10 @@
  * line, read in order) and `.claude-stub/<architect>.state.json`, in its working folder.
  */
 
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ClaudeScreen, type StatusFacts } from './conversation-screen.js';
+import { StandInImages, pastedImage, type AttachedImage } from './stand-in-images.js';
 
 /** A paste longer than this shows in the box as Claude Code's placeholder. */
 const PLACEHOLDER_OVER = 800;
@@ -108,25 +107,6 @@ export function standInFiles(cwd: string, name: string): { commands: string; sta
   return { commands: join(dir, `${name}.commands`), state: join(dir, `${name}.state.json`) };
 }
 
-/** A paste that is one path and nothing else, to a file named as an image. */
-const IMAGE_PATH = /^\/\S+\.(?:png|jpe?g|gif|webp)$/iu;
-
-/** The first bytes of each kind of image Claude Code takes. */
-const IMAGE_HEADS: readonly RegExp[] = [/^\x89PNG\r\n\x1a\n/, /^\xff\xd8\xff/, /^GIF8[79]a/, /^RIFF[^]{4}WEBP/];
-
-/** Whether `path` is an image there is, by its name and its first bytes. */
-function isImage(path: string): boolean {
-  if (!IMAGE_PATH.test(path) || !existsSync(path)) return false;
-  const head = Buffer.alloc(12);
-  const file = openSync(path, 'r');
-  try {
-    readSync(file, head, 0, head.length, 0);
-  } finally {
-    closeSync(file);
-  }
-  return IMAGE_HEADS.some(start => start.test(head.toString('latin1')));
-}
-
 const ACCOUNT_DIALOG = (cols: number): string[] => [
   '─'.repeat(cols),
   ' This session belongs to another account',
@@ -180,11 +160,7 @@ class StandIn {
   private pasteCount = 0;
   /** Each placeholder in the box, and the paste it stands for. */
   private readonly placeholders = new Map<string, string>();
-  /**
-   * Each image attached this session, by its placeholder, whose numbers are never used twice: a prompt
-   * handed back to the box still holds its images (Spec 2337's measurement).
-   */
-  private readonly images = new Map<string, string>();
+  private readonly images = new StandInImages();
   private imageDelayMs = IMAGE_DELAY_MS;
   private refusesImages = false;
   /** A bracketed paste still arriving, and input not yet whole (an escape sequence cut by a chunk). */
@@ -288,9 +264,10 @@ class StandIn {
   private pasted(text: string): void {
     this.state.pastes.push(text);
     if (this.state.dialog !== null) return;
-    if (!this.refusesImages && isImage(text)) {
+    const image = this.refusesImages ? null : pastedImage(text);
+    if (image !== null) {
       this.state.box += text;
-      setTimeout(() => this.attached(text), this.imageDelayMs);
+      setTimeout(() => this.attached(image), this.imageDelayMs);
       return;
     }
     if (text.length > PLACEHOLDER_OVER) {
@@ -304,12 +281,11 @@ class StandIn {
     }
   }
 
-  /** The image at `path` is read: its placeholder takes its path's place, if the box still holds it. */
-  private attached(path: string): void {
-    if (!this.state.box.includes(path)) return;
-    const placeholder = `[Image #${this.images.size + 1}]`;
-    this.images.set(placeholder, path);
-    this.state.box = this.state.box.replace(path, `${placeholder} `);
+  /** The image is read: its placeholder takes its path's place, if the box still holds it. */
+  private attached(image: AttachedImage): void {
+    const box = this.images.attach(image, this.state.box);
+    if (box === null) return;
+    this.state.box = box;
     this.redraw();
     this.save();
   }
@@ -334,7 +310,7 @@ class StandIn {
     for (const [placeholder, paste] of this.placeholders) text = text.split(placeholder).join(paste);
     this.placeholders.clear();
     this.state.box = '';
-    const images = [...text.matchAll(/\[Image #\d+\]/gu)].flatMap(([placeholder]) => this.images.get(placeholder) ?? []);
+    const images = this.images.in(text).map(image => image.path);
     if (this.state.turn === null) {
       this.state.taken.push({ text, images, at: Date.now(), as: 'prompt' });
       this.beginTurn(text);

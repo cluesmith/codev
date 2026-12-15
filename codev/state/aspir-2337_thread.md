@@ -184,3 +184,24 @@
   "on a phone: a sent request counts as responding…" (the Attention link's count not shown in 5 s).
 - Screenshots, phone and desktop, in `codev/reviews/2337-conversation-view-send-an-imag/`: one attached, two
   attached, refused and not uploaded, sent, recorded.
+
+- Phase 7 (the contract check's image item, and the real-session harness), both run against the scripted
+  stand-in only; the runs on a real Claude Code wait for the architect's word.
+  - `input-line-image` in `pnpm claude-contract-check`: an image uploaded through the page's route and sent with
+    a line must be one prompt, its text the placeholder and then the line, holding the image, and the image's
+    path must not reach the stream. When Claude Code does not attach it, the box is cleared, so the items after
+    it are still checked. The whole check passes on the stand-in.
+  - `pnpm claude-image-session` (SC12): the real page at phone width, through the prefix stand-in. One image; a
+    Stop while a 9.7 MB one is being read, then Claude Code's box watched for 8 s (the open question of phase
+    5: does it attach an image late?); that line sent again; four images on a terminal 43 columns wide, where
+    one placeholder is cut by a row's end. A check that fails keeps the reply, a screenshot and the screen.
+  - The contract check's stand-in now attaches images; the code is one module with the input suite's stand-in
+    (`stand-in-images.ts`). What a record holds of such a prompt is judged by one tested function for both
+    scripts (`lib/claude-record.mts`).
+  - Seen to fail: both scripts with a stand-in that never attaches an image; the harness also with one that
+    records the prompt without its image, and with one whose note of the file is not `isMeta` (the path then
+    reaches the stream). The contract item was not run against those two; it calls the same two functions.
+- Deviation from the plan: the harness does not use phase 6's driver, which steers the other stand-in through
+  its command file; it uses that suite's parts instead (the device helpers, the pictures, the page checks, the
+  prefix stand-in, the final checks). It also does more than SC12 asks: the Stop and the narrow terminal are the
+  two things the spec assumes of Claude Code that no real run had shown.

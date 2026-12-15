@@ -11,7 +11,8 @@
  *
  * Spec 2141: the session also speaks the conversation view's own frames on the same socket
  * (`line-hello`, `line`, `key`), for the contract check's input and interrupt items. Those are decided by
- * Tower, from its settled reading of the screen, as for the page.
+ * Tower, from its settled reading of the screen, as for the page. Spec 2337: and an image is uploaded
+ * through the page's own route, for a line to carry.
  */
 
 import { StringDecoder } from 'node:string_decoder';
@@ -21,6 +22,7 @@ import xtermSerialize from '@xterm/addon-serialize';
 import type { ITerminalAddon, Terminal as HeadlessTerminal } from '@xterm/headless';
 import { classifyBuffer } from '../../dist/agent-farm/servers/render-gate.js';
 import { CLAUDE_PROFILE } from '../../dist/agent-farm/servers/gate-profiles.js';
+import { lineAnswerWaitMs } from '@cluesmith/codev-types';
 import type { ScratchClaudeTower } from './scratch-claude-tower.mts';
 
 const { Terminal } = xtermHeadless;
@@ -87,6 +89,8 @@ export class ClaudeSession {
   readonly keyAnswers: InputAnswer[] = [];
   /** When Tower answered `line-hello` with `input-ready`. */
   inputReadyAt: number | null = null;
+  /** Whether that answer said Tower takes images on this terminal (Spec 2337 R2.3). */
+  takesImages = false;
   /** Every cursor show (`h`) and hide (`l`) Claude Code sent, in order, with the frame it came in. */
   readonly cursor: Array<{ frame: number; shown: boolean }> = [];
   private nextLineId = 1;
@@ -171,7 +175,10 @@ export class ClaudeSession {
       return;
     }
     const t = Date.now();
-    if (message.type === 'input-ready') this.inputReadyAt ??= t;
+    if (message.type === 'input-ready') {
+      this.inputReadyAt ??= t;
+      this.takesImages = (message.payload as { images?: unknown } | undefined)?.images === true;
+    }
     if ((message.type === 'line-result' || message.type === 'key-result') && typeof message.payload === 'object' && message.payload !== null) {
       (message.type === 'line-result' ? this.lineAnswers : this.keyAnswers).push({ t, ...(message.payload as Omit<InputAnswer, 't'>) });
     }
@@ -184,12 +191,29 @@ export class ClaudeSession {
     return await this.waitFor('input-ready', 5_000, () => (this.inputReadyAt === null ? false : this.inputReadyAt - at + 1)) - 1;
   }
 
-  /** A line, as the page sends it: resolves with Tower's one answer. */
-  async line(text: string, ms = 20_000): Promise<InputAnswer> {
+  /** An image, uploaded as the page uploads it (Spec 2337 R1): resolves with the path Tower kept it at. */
+  async uploadImage(bytes: Buffer, type = 'image/png'): Promise<string> {
+    const res = await fetch(this.url('/api/paste-image'), { method: 'POST', headers: { ...this.tower.headers(), 'content-type': type }, body: new Uint8Array(bytes) });
+    const answer = (await res.json()) as { path?: unknown; error?: unknown };
+    if (res.status !== 200 || typeof answer.path !== 'string') throw new Stopped(`the image upload was answered ${res.status} (${String(answer.error)})`);
+    return answer.path;
+  }
+
+  /** How many events the stream has sent that name the file at `path`: none may name an upload (Spec 2136 R4.1). */
+  eventsNaming(path: string): number {
+    const name = path.slice(path.lastIndexOf('/') + 1);
+    return this.events.filter(({ event }) => JSON.stringify(event).includes(name)).length;
+  }
+
+  /**
+   * A line, as the page sends it, with the uploaded images in `attachments`: resolves with Tower's one
+   * answer, waited for 10 s longer than the page waits.
+   */
+  async line(text: string, attachments: readonly string[] = []): Promise<InputAnswer> {
     const id = this.nextLineId;
     this.nextLineId += 1;
-    this.control({ type: 'line', payload: { id, text } });
-    return await this.waitFor(`line ${id}'s result`, ms, () => this.lineAnswers.find(answer => answer.id === id));
+    this.control({ type: 'line', payload: { id, text, ...(attachments.length === 0 ? {} : { attachments }) } });
+    return await this.waitFor(`line ${id}'s result`, lineAnswerWaitMs(attachments.length) + 10_000, () => this.lineAnswers.find(answer => answer.id === id));
   }
 
   /** A key, as the page sends it (Stop, Press Enter, Clear it): resolves with Tower's first answer. */
@@ -329,6 +353,24 @@ export function working(rows: string[]): boolean {
 /** The idle screen: an empty composer, no spinner, no dialog. */
 export function idle(session: ClaudeSession, rows: string[]): boolean {
   return composerEmpty(session) && !working(rows) && !/Do you want to/.test(joined(rows));
+}
+
+/** The idle screen, quiet: before a line or a key that needs it. */
+export async function idleScreen(session: ClaudeSession, what: string): Promise<void> {
+  await session.waitFor(`${what}: the idle screen`, 120_000, () => session.quietFor(1500) && idle(session, session.screen.view()));
+}
+
+/**
+ * Until the served state has gone back to idle after `from` and the screen is idle: a turn the caller
+ * started is over. `each` is given every screen read meanwhile.
+ */
+export async function turnOver(session: ClaudeSession, what: string, from: number, maxMs = 240_000, each?: (rows: string[]) => void): Promise<void> {
+  await session.waitFor(`${what}: the turn over`, maxMs, () => {
+    const rows = session.screen.view();
+    each?.(rows);
+    const last = session.states.filter(event => event.t >= from).at(-1);
+    return last?.activity === 'idle' && session.quietFor(2000) && idle(session, rows);
+  });
 }
 
 /**

@@ -17,6 +17,9 @@
  * - takes keys as Claude Code does: typed text, LF as a new line, a bracketed paste (a long one shown as
  *   its placeholder, one of several lines recorded inside `<pasted_content>`), Enter, Esc, Up (queued
  *   lines pulled back), Backspace and Ctrl+U;
+ * - attaches an image whose path is pasted alone (`stand-in-images.ts`), after a time that grows with the
+ *   file, and records its prompt as Claude Code does: the text with its placeholders, then the images, then
+ *   the note naming their files that no page may see (Spec 2337);
  * - opens the menu commands the check opens, each a panel with a footer that Esc closes (`/config` on the
  *   second Esc, as 2.1.346's does; `/mcp` prints a line instead, as Claude Code does with no servers), and
  *   a permission dialog for a command the workspace's allow rules do not name.
@@ -36,6 +39,7 @@ import { dirname, join } from 'node:path';
 import { encodeClaudeProjectDir } from '../../utils/claude-session-discovery.js';
 import { ClaudeScreen, replyRows, type StatusFacts } from './conversation-screen.js';
 import { RECORD_VERSION } from './conversation-record.js';
+import { StandInImages, pastedImage, type AttachedImage } from './stand-in-images.js';
 
 /** A paste longer than this shows in the box as its placeholder (as the input suite's stand-in). */
 const PLACEHOLDER_OVER = 800;
@@ -43,6 +47,12 @@ const PLACEHOLDER_OVER = 800;
 /** How long a turn thinks before it writes, and how long when the prompt asks it to think first. */
 const THINK_MS = 900;
 const THINK_FIRST_MS = 6_000;
+
+/** How long an image takes to attach: as measured, some tens of ms for a small one and 2.2 s for 9.7 MB. */
+const imageDelayMs = (bytes: number): number => 30 + Math.round(bytes / 4_500);
+
+/** An image is recorded with no more of its bytes than this: Claude Code makes a large one smaller first. */
+const IMAGE_RECORDED_BYTES = 400_000;
 
 /** A reply is drawn a row at a time, this far apart. */
 const ROW_MS = 350;
@@ -164,6 +174,7 @@ class ScriptedClaude {
   private pasteCount = 0;
   /** Pastes in the box's text, to be recorded inside `<pasted_content>`: the placeholder or text, and the paste. */
   private pastedInBox: string[] = [];
+  private readonly images = new StandInImages();
   private pasting: string | null = null;
   private pending = '';
 
@@ -259,6 +270,20 @@ class ScriptedClaude {
 
   private user(content: unknown, extra: Raw = {}): void {
     this.write({ type: 'user', message: { role: 'user', content }, permissionMode: 'default', ...extra });
+  }
+
+  /** The person's prompt: its text, and the images its placeholders stand for with the note of their files. */
+  private prompt(text: string): void {
+    const images = this.images.in(text);
+    if (images.length === 0) {
+      this.user(text);
+      return;
+    }
+    this.user([
+      { type: 'text', text },
+      ...images.map(({ mediaType, data }) => ({ type: 'image', source: { type: 'base64', media_type: mediaType, data: data.subarray(0, IMAGE_RECORDED_BYTES).toString('base64') } })),
+    ]);
+    this.user(images.map(({ path }) => ({ type: 'text', text: `[Image: source: ${path}]` })), { isMeta: true });
   }
 
   private assistant(id: string, block: Raw, extra: Raw = {}): void {
@@ -387,6 +412,12 @@ class ScriptedClaude {
     const text = received.replace(/\r\n?/g, '\n');
     this.note(`paste: ${text.length} characters, ${text.split('\n').length} lines`);
     if (this.dialog !== null || this.menu !== null) return;
+    const image = pastedImage(text);
+    if (image !== null) {
+      this.box += text;
+      setTimeout(() => this.attached(image), imageDelayMs(image.data.length));
+      return;
+    }
     let shown = text;
     if (text.length > PLACEHOLDER_OVER) {
       this.pasteCount += 1;
@@ -397,7 +428,18 @@ class ScriptedClaude {
     this.box += shown;
   }
 
-  /** The box's text as recorded: placeholders made whole, a paste of several lines inside its tags. */
+  /** The image is read: its placeholder takes its path's place, if the box still holds it. */
+  private attached(image: AttachedImage): void {
+    const box = this.images.attach(image, this.box);
+    if (box === null) return;
+    this.box = box;
+    this.redraw();
+  }
+
+  /**
+   * The box's text as recorded: a long paste's placeholder made whole, a paste of several lines inside its
+   * tags. An image's placeholder is recorded as it is.
+   */
   private boxText(): string {
     let text = this.box;
     for (const [index, shown] of this.pastedInBox.entries()) {
@@ -517,7 +559,7 @@ class ScriptedClaude {
     if (options.notification) {
       this.user(text, { origin: { kind: 'task-notification' } });
     } else {
-      this.user(text);
+      this.prompt(text);
       if (this.messageCount === 0) {
         this.user([{ type: 'text', text: '<system-reminder>\nAs you answer the user\'s questions, you can use the context of the project you are working in.\n</system-reminder>' }], { isMeta: true });
       }
@@ -630,7 +672,10 @@ class ScriptedClaude {
       return;
     }
     const word = /reply with only the word (\w+)/i.exec(prompt);
-    await this.say(turn, word !== null ? word[1] : 'Noted.', message);
+    const images = this.images.in(prompt);
+    // It sees no picture: what it can say of the images is which files came with the prompt, by their sizes.
+    const seen = images.length === 0 ? 'Noted.' : `Images with this prompt, by size: ${images.map(({ data }) => `${data.length} bytes`).join(', ')}.`;
+    await this.say(turn, word !== null ? word[1] : seen, message);
   }
 
   /**

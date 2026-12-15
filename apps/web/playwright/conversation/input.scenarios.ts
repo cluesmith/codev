@@ -48,7 +48,7 @@ export async function sendIt(driver: InputDriver): Promise<void> {
 }
 
 /** The one row of the list drawing this text: the page's sent line, or the recorded prompt after it. */
-export function rowOf(driver: InputDriver, line: string): Locator {
+export function rowOf(driver: Pick<InputDriver, 'view'>, line: string): Locator {
   return driver.view.locator('.cv-list > article', { hasText: line });
 }
 

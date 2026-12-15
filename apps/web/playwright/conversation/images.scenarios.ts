@@ -35,8 +35,11 @@ const BOTH = [PHONE, DESKTOP] as const;
 /** A measured length's rounding, in px: Firefox gives a 64 px side as 64.00001525878906. */
 const ROUNDING = 0.01;
 
+/** A page with the box on it: a scenario's driver, or a real session's (`claude-image-session.mts`). */
+type WithView = Pick<InputDriver, 'view'>;
+
 /** The images in the box, above its text: each in its own list item. */
-function attached(driver: InputDriver): Locator {
+export function attached(driver: WithView): Locator {
   return driver.view.getByRole('list', { name: 'Attached images' }).getByRole('listitem');
 }
 
@@ -45,17 +48,17 @@ function removeButton(driver: InputDriver, place: number, count: number): Locato
   return attached(driver).getByRole('button', { name: `Remove image ${place} of ${count}`, exact: true });
 }
 
-function notice(driver: InputDriver): Locator {
+export function notice(driver: WithView): Locator {
   return driver.view.locator('.cv-input-notice');
 }
 
 /** The thumbnails in a row of the conversation. */
-function sentImages(row: Locator): Locator {
+export function sentImages(row: Locator): Locator {
   return row.getByRole('list', { name: 'Images sent' }).getByRole('img');
 }
 
 /** The thumbnails are these files' pictures, in this order: each named by its place, decoded, within `side` px. */
-async function expectPictures(thumbnails: Locator, files: readonly InputFile[], side: number): Promise<void> {
+export async function expectPictures(thumbnails: Locator, files: readonly InputFile[], side: number): Promise<void> {
   await expect(thumbnails).toHaveCount(files.length);
   for (const [index, file] of files.entries()) {
     const thumbnail = thumbnails.nth(index);
@@ -70,7 +73,7 @@ async function expectPictures(thumbnails: Locator, files: readonly InputFile[], 
 }
 
 /** The box holds these images, in this order, each uploaded. */
-async function expectReady(driver: InputDriver, files: readonly InputFile[]): Promise<void> {
+export async function expectReady(driver: WithView, files: readonly InputFile[]): Promise<void> {
   await expectPictures(attached(driver).getByRole('img'), files, 64);
   await expect(driver.view.locator('.cv-attachment:not([data-state="ready"])')).toHaveCount(0);
 }
