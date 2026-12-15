@@ -20,10 +20,10 @@
  */
 
 import type { PtySession } from '../../terminal/pty-session.js';
-import { BOX_LOOK_INTERVAL_MS, BOX_LOOK_MS, cursorInBox, readBox, realBoxClock, type BoxClock } from './conversation/input/composer.js';
+import { BOX_LOOK_INTERVAL_MS, BOX_LOOK_MS, readBox, realBoxClock, type BoxClock } from './conversation/input/composer.js';
 import { CLAUDE_PROFILE } from './gate-profiles.js';
 import { INPUT_SETTLE_BEFORE_WRITE_MS } from './mailbox-delivery.js';
-import { classifyBuffer, isLocated, locateComposerRegion, type GateProfile } from './render-gate.js';
+import { classifyBuffer, cursorInBox, isLocated, locateComposerRegion, type GateProfile } from './render-gate.js';
 import { LINE_LOCK_WAIT_MS, holdSessionToRead } from './session-submit.js';
 
 export type EnterSession = Pick<PtySession, 'gateScreen' | 'lastInputAt' | 'inputSeq' | 'write'>;

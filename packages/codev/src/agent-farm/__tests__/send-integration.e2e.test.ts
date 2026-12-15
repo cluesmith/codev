@@ -206,8 +206,8 @@ async function registerTerminal(
 const ESC = '\x1b';
 const COMPOSER_RULE = '─'.repeat(22);
 const CLEAR_SCREEN = `${ESC}[2J${ESC}[H`;
-/** An OCCUPIED claude composer: a half-typed draft at normal intensity → gate: busy. */
-const DRAFT_COMPOSER = `${CLEAR_SCREEN}❯ ${ESC}[0mdeploy the hotfix to prod\r\n${COMPOSER_RULE}\r\n`;
+/** An OCCUPIED claude composer: a half-typed draft at normal intensity, the cursor at its end → gate: busy. */
+const DRAFT_COMPOSER = `${CLEAR_SCREEN}❯ ${ESC}[0mdeploy the hotfix to prod\r\n${COMPOSER_RULE}\r\n${ESC}[1;28H`;
 /** A CLEAN claude composer: marker + a dim placeholder only → gate: clean. */
 const CLEAN_COMPOSER = `${CLEAR_SCREEN}❯ ${ESC}[2mTry "fix the flaky test"${ESC}[0m\r\n${COMPOSER_RULE}\r\n`;
 
