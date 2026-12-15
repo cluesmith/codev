@@ -140,11 +140,11 @@ export function WorkView({ host, slots = {}, architectCount }: WorkViewProps) {
         {/* Pull requests and builders waiting at a gate (Spec 2209: no longer "Needs Attention", beside the Attention tab) */}
         <section className="work-section">
           <h3 className="work-section-title">Pull requests and builders</h3>
-          {overview?.errors?.prs ? (
-            <p className="work-unavailable">{overview.errors.prs}</p>
-          ) : loading ? sectionLoading : (
+          {/* #2315: a line above the list, never in its place: the builders and architects waiting on a person do not come from the forge */}
+          {overview?.errors?.prs && <p className="work-unavailable">{overview.errors.prs}</p>}
+          {loading ? sectionLoading : (
             <NeedsAttentionList
-              prs={overview?.pendingPRs ?? []}
+              prs={overview?.errors?.prs ? null : (overview?.pendingPRs ?? [])}
               builders={overview?.builders ?? []}
               architects={overview?.architects ?? []}
               onOpenExternal={openExternal}
