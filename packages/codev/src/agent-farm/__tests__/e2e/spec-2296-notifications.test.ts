@@ -554,10 +554,12 @@ test.describe('Spec 2296: pressing one', () => {
     const [desk] = own.paths;
     const standIn = standInCommand({ root: own.root } as ConversationSite);
     fs.mkdirSync(path.join(desk, '.codev'), { recursive: true });
+    // This suite's Tower runs every architect on the default as its own stub (`TOWER_ARCHITECT_CMD`), main among
+    // them, so the stand-in is a second architect, started on a profile, which the stub never replaces.
     fs.writeFileSync(path.join(desk, '.codev', 'config.json'), JSON.stringify({
-      shell: { architect: standIn, architectHarness: 'claude', builder: standIn, builderHarness: 'claude', shell: 'bash' },
+      profiles: { 'stand-in': { command: [standIn], harness: 'claude', for: ['architect'] } },
     }));
-    const files = standInFiles(desk, 'main');
+    const files = standInFiles(desk, 'clerk');
     const command = async (one: StandInCommand): Promise<void> => {
       fs.appendFileSync(files.commands, `${JSON.stringify(one)}\n`);
       const wanted = fs.readFileSync(files.commands, 'utf8').split('\n').filter((line) => line !== '').length;
@@ -567,17 +569,20 @@ test.describe('Spec 2296: pressing one', () => {
       const read = await keyedJson<MachineDecisionsReport>(sender, './api/machine/decisions');
       return read.json.workspaces.find((ws) => ws.path === desk)?.stuck?.map((terminal) => terminal.id) ?? [];
     };
-    const ID = 'stuck.architect.main';
+    const ID = 'stuck.architect.clerk';
     try {
       await launchWorkspaces(sender, [desk]);
+      const added = await keyedJson<{ success: boolean; error?: string }>(
+        sender, `./api/workspaces/${Buffer.from(desk).toString('base64url')}/architects`, { name: 'clerk', launch: { profile: 'stand-in' } });
+      expect(added.json.success, added.json.error).toBe(true);
       await expect.poll(() => fs.existsSync(files.state), { message: 'the stand-in starts', timeout: 30_000 }).toBe(true);
       await command({ op: 'dialog', kind: 'account' });
       await expect.poll(stuckIds, { message: 'Tower finds it stuck', timeout: 20_000 }).toEqual([ID]);
 
       const { page } = await turnedOn(browser);
       await showMachineViewTab(page, 'Overview');
-      await about(ID, 'main is at a dialog only you can answer', desk);
-      expect((await made(page)).at(-1)!.title).toBe('desk · architect main is stuck');
+      await about(ID, 'clerk is at a dialog only you can answer', desk);
+      expect((await made(page)).at(-1)!.title).toBe('desk · architect clerk is stuck');
       await press(page);
       const card = panel(page).locator(`[data-row-key='stuck:${JSON.stringify([desk, ID])}'] .decisions-card`);
       await expect(machineViewTab(page, 'Attention')).toHaveAttribute('aria-selected', 'true');
@@ -588,11 +593,11 @@ test.describe('Spec 2296: pressing one', () => {
 
       // The person answers the dialog between the showing and the press.
       await showMachineViewTab(page, 'Overview');
-      await about(ID, 'main is still at the dialog', desk);
+      await about(ID, 'clerk is still at the dialog', desk);
       await command({ op: 'close-dialog' });
       await expect.poll(stuckIds, { message: 'Tower finds it no longer stuck', timeout: 20_000 }).toEqual([]);
       await press(page);
-      await expect(panel(page).getByText('architect main in desk is no longer stuck.')).toBeInViewport();
+      await expect(panel(page).getByText('architect clerk in desk is no longer stuck.')).toBeInViewport();
     } finally {
       await stopWorkspaces(sender, [desk]);
       removeWorkspaces(own);
