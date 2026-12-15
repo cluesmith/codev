@@ -82,8 +82,14 @@ interface Outcome {
 
 const piece = Buffer.alloc(64 * 1024, 0x61);
 const bodies = new Map<number, Buffer>();
+/** PNG's signature first: the route keeps only what is an image (Spec 2337 R1.2), so the ordinary paste is one. */
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const bodyOf = (bytes: number): Buffer => {
-  if (!bodies.has(bytes)) bodies.set(bytes, Buffer.alloc(bytes, 0x61));
+  if (!bodies.has(bytes)) {
+    const body = Buffer.alloc(bytes, 0x61);
+    PNG_SIGNATURE.copy(body);
+    bodies.set(bytes, body);
+  }
   return bodies.get(bytes)!;
 };
 

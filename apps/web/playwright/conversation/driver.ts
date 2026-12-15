@@ -183,12 +183,25 @@ export interface PaneDriver {
 export interface LineScript {
   /** Answers `line-hello` with `input-ready`. False: an older Tower. */
   takesLines?: boolean;
-  /** Each `line`'s status, in order; past the end, `written`. Null: never answered. */
-  lineResults?: Array<string | null>;
+  /** Says it takes images (Spec 2337 R2.3). False: a Tower from before them, which says nothing of them. */
+  takesImages?: boolean;
+  /** Each `line`'s answer, in order; past the end, `written`. Null: never answered. */
+  lineResults?: Array<string | LineAnswer | null>;
+  /**
+   * How long Claude Code takes to show each of a line's images attached, in ms (Spec 2337 R4.1): until
+   * the last one, Stop cancels the line (R4.8).
+   */
+  attachMs?: number;
   /** How long each `line-result` takes to arrive, in ms. */
   resultDelayMs?: number;
   /** Each `key`'s answer, in order; past the end, `written`. Null: never answered. */
   keyResults?: Array<string | KeyScript | null>;
+}
+
+/** A line's answer with more than its status: the images no longer on Tower, by position (Spec 2337 R5.4). */
+export interface LineAnswer {
+  status: string;
+  missing?: number[];
 }
 
 /**
@@ -200,6 +213,31 @@ export interface KeyScript {
   refusal?: string;
   handBack?: { handedBack: boolean; afterMs?: number };
 }
+
+/** A file the person picks, pastes or drops (Spec 2337). */
+export interface InputFile {
+  name: string;
+  mimeType: string;
+  buffer: Buffer;
+}
+
+/** An upload the page asked of Tower's image route (Spec 2337 R1). */
+export interface UploadSeen {
+  /** The `Content-Type` it was sent with. */
+  type: string;
+  /** Tower's status; null while unanswered; 0 when no answer reached the page (abandoned, or the network). */
+  status: number | null;
+  /** The path Tower answered, when it kept the image. */
+  path: string | null;
+  /** How many bytes Tower kept, when it kept the image. */
+  bytes: number | null;
+}
+
+/**
+ * An upload that fails: an error status, with Tower's reason when it gives one; or `dropped`, when the
+ * network fails before the answer is whole.
+ */
+export type UploadFailure = { status: number; reason?: string } | 'dropped';
 
 /**
  * The box at the bottom of the conversation view (Spec 2141, plan phase 5): one Claude Code tab turned
@@ -217,6 +255,8 @@ export interface InputDriver {
   readonly box: Locator;
   readonly sendButton: Locator;
   readonly stopButton: Locator;
+  /** The button that attaches an image (Spec 2337). */
+  readonly attachButton: Locator;
   /** The tab left on its terminal (`claude`) and the codex tab. */
   otherTab(which: 'claude' | 'codex'): Locator;
   showTab(which: 'view' | 'claude' | 'codex'): Promise<void>;
@@ -227,8 +267,22 @@ export interface InputDriver {
   append(entries: readonly ConversationEntry[]): Promise<void>;
   /** The lines the view's terminal connection carried, in order. */
   sentLines(): Promise<string[]>;
+  /** The images each of those lines carried, as the paths it named; none for a line without (Spec 2337). */
+  sentAttachments(): Promise<string[][]>;
   /** The keys it carried (Stop, Press Enter, Clear it), in order. */
   sentKeys(): Promise<string[]>;
+  /** Press the attach button, and choose these files in the picker it opens. */
+  attach(files: readonly InputFile[]): Promise<void>;
+  /** Paste these files into the box, with `text` beside them when the clipboard holds some. */
+  pasteImages(files: readonly InputFile[], text?: string): Promise<void>;
+  /** Drop these files on the box. */
+  dropImages(files: readonly InputFile[]): Promise<void>;
+  /** The uploads this page asked for since the driver started, in order. */
+  uploads(): Promise<UploadSeen[]>;
+  /** The next uploads fail, in this order; those after them are kept. */
+  failUploads(...failures: UploadFailure[]): Promise<void>;
+  /** From now on no upload is answered until the function this resolves with is called. */
+  holdUploads(): Promise<() => Promise<void>>;
   /** How long ago (ms) the page received each line's result, by line id. */
   resultAges(): Promise<{ [id: number]: number }>;
   /** What the view's terminal has sent its Tower. */
@@ -264,5 +318,7 @@ export interface InputScenario {
   viewports?: readonly Viewport[];
   /** Only where the browser offers what it drives (Chromium's CDP for an IME). */
   browsers?: readonly string[];
+  /** Tower refuses an upload in it, 415, as the scenario means it to (Spec 2337 R1.2). */
+  uploadRefused?: boolean;
   run(driver: InputDriver): Promise<void>;
 }

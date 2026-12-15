@@ -29,13 +29,39 @@
  * signal as typing does: a mailbox delivery that sampled before it re-holds, and the 300 ms input
  * settle applies. Once the hold has ended, `lineTyped()` counts it as the owner's live input and fires
  * the `submit` trigger.
+ *
+ * A line with images (Spec 2337 R4, measured on Claude Code 2.1.347) is written in the same one hold,
+ * only into an empty box: each image's path as one bracketed paste of the path alone, as the terminal
+ * view pastes one, then a wait until a settled reading shows Claude Code's placeholder for it
+ * (`waitForPlaceholders`), then the next; then the text as above (none for a line of images alone);
+ * then Enter. An image not shown attached within {@link IMAGE_ATTACH_WAIT_MS} of its paste ends the line
+ * there, with no text and no Enter (`image-not-attached`): a path Claude Code did not take stays in its
+ * box as text, which Enter would send as words. An operator that passed the lock (R4.5) stops it at the
+ * next of: each wait, before the text, before Enter (`interrupted`). The hold then lasts the look, each
+ * image's time (at most {@link IMAGE_ATTACH_WAIT_MS}) and the text's.
+ *
+ * The sending page's own Stop cancels such a line until its Enter is written (R4.8, `options.cancelled`),
+ * seen at the same points and before the first byte. Nothing more of the line is written; what was is
+ * taken out of Claude Code's box with Clear it's keys (the person's own press: the box held nothing before
+ * the line), and only a settled reading of an empty box makes it `cancelled`, else it is `dropped`. After
+ * an operator passed the lock nothing is taken out: the box may hold the operator's text.
  */
 
-import { lineIsPasted, type LineStatus } from '@cluesmith/codev-types';
+import { IMAGE_ATTACH_WAIT_MS, lineIsPasted, type LineStatus } from '@cluesmith/codev-types';
 import type { PtySession } from '../../../../terminal/pty-session.js';
 import { BRACKETED_PASTE, PASTE_CHUNK_GAP_MS, PASTE_ENTER_DELAY_MS, chunkForPty, framePieces } from '../../message-write.js';
 import { LINE_LOCK_WAIT_MS, holdSessionToRead, watchBypasses, type BypassWatch } from '../../session-submit.js';
-import { BOX_LOOK_MS, holdsDraft, lookForSettledBox, realBoxClock, type BoxClock, type BoxSession, type SettledBox } from './composer.js';
+import { CLEAR_KEY_GAP_MS, clearKeys, seenEmpty } from './clear-box.js';
+import {
+  BOX_LOOK_MS,
+  holdsDraft,
+  lookForSettledBox,
+  realBoxClock,
+  waitForPlaceholders,
+  type BoxClock,
+  type BoxSession,
+  type SettledBox,
+} from './composer.js';
 
 /** The largest piece of a typed line, in UTF-8 bytes (measured). */
 export const LINE_PIECE_BYTES = 100;
@@ -94,64 +120,119 @@ function frameWritten(written: string, pasted: boolean): FramedLine {
   return { pieces: chunkForPty(written, LINE_PIECE_BYTES), gapMs: LINE_PIECE_GAP_MS, enterDelayMs: LINE_ENTER_DELAY_MS, pasted };
 }
 
-/** Set by {@link deliverLine} once the line's first byte is written: a caller's way to tell `dropped` from `rejected` on a throw. */
+/** How far {@link deliverLine} has come with a line, for its caller. */
 export interface LineProgress {
+  /** Its first byte is written: a caller's way to tell `dropped` from `rejected` on a throw. */
   wrote: boolean;
+  /**
+   * Its Enter is being written: set just before it, in the same synchronous step. From here on the line
+   * can no longer be cancelled, and a Stop is an ordinary Stop (Spec 2337 R4.8).
+   */
+  entered: boolean;
 }
 
 export interface DeliverLineOptions {
   /** Time and sleep for the lock's wait, the look and the pacing; real ones by default. */
   clock?: BoxClock;
   progress?: LineProgress;
+  /**
+   * The line's images (Spec 2337): the paths of Tower's own uploads, checked by the caller, in the order
+   * attached, each pasted before the text. With images `text` may be `''`.
+   */
+  images?: readonly string[];
+  /** Whether the line was cancelled meanwhile (Spec 2337 R4.8), for a line with images; once true, it stays true. */
+  cancelled?: () => boolean;
+}
+
+/** An image's path as the terminal view pastes it: one bracketed paste of the path alone. */
+export function framePath(path: string): string[] {
+  return framePieces(path, BRACKETED_PASTE);
 }
 
 /**
- * What the reading decided: refuse with a status; the first piece is written and the rest follow; or the
- * box held the line already and its Enter is written.
+ * What the reading decided: refuse with a status; the first piece (or the first image's paste) is
+ * written and the rest follow; or the box held the line already and its Enter is written.
  */
 type Decision = Exclude<DeliveredStatus, 'written' | 'dropped' | 'interrupted' | 'busy'> | 'started' | 'entered' | 'spaced';
 
 /**
- * Write `text` (as `cleanLine` leaves it) into Claude Code's input box, then Enter: one `'line'` hold of
- * the session's lock. Answers:
+ * Write `text` (as `cleanLine` leaves it) into Claude Code's input box, after `options.images` if any,
+ * then Enter: one `'line'` hold of the session's lock. Answers:
  *
  * - `busy`: the lock was not free within {@link LINE_LOCK_WAIT_MS}, or no settled reading came within
  *   {@link BOX_LOOK_MS} (nothing written);
  * - `composer-busy` / `not-ready`: the reading showed text in the box / no box (nothing written);
  * - `not-writable`: the terminal takes no bytes (nothing written);
  * - `dropped`: a write after the first failed: part of the line may be in the box;
- * - `interrupted`: written whole, but an operator write passed the lock while it was written;
+ * - `interrupted`: written whole, but an operator write passed the lock while it was written; with
+ *   images, an operator passed it between two writes and nothing more was written;
+ * - `image-not-attached`: an image's placeholder did not show within {@link IMAGE_ATTACH_WAIT_MS} of its
+ *   paste: no text and no Enter written;
+ * - `cancelled`: `options.cancelled` said so before the Enter: no Enter written, and the box, if anything
+ *   was written into it, emptied and seen empty (`dropped` when it could not be);
  * - `written`.
  *
  * Throws only on an unexpected fault; `options.progress` then says whether any byte was written.
  */
 export async function deliverLine(session: LineSession, text: string, options: DeliverLineOptions = {}): Promise<DeliveredStatus> {
   const clock = options.clock ?? realBoxClock;
-  const progress = options.progress ?? { wrote: false };
-  const framed = frameLine(text);
-  const held = await holdSessionToRead(session.id, 'line', () => writeUnderHold(session, text, framed, clock, progress), {
+  const progress = options.progress ?? { wrote: false, entered: false };
+  const images = options.images ?? [];
+  const cancelled = options.cancelled ?? ((): boolean => false);
+  const held = await holdSessionToRead(session.id, 'line', () => writeUnderHold(session, text, images, clock, progress, cancelled), {
     waitMs: LINE_LOCK_WAIT_MS,
     clock,
   });
-  if (held.status === 'busy') return 'busy';
+  if (held.status === 'busy') return cancelled() ? 'cancelled' : 'busy';
   // The lock is released: a line whose Enter went out is the owner's typing, and may have exposed a
-  // clean prompt for held mail.
-  if (held.value === 'written' || held.value === 'interrupted') session.lineTyped();
+  // clean prompt for held mail; so is a cancelled one taken out of the box, as Clear it's keys are.
+  if (held.value === 'written' || held.value === 'interrupted' || (held.value === 'cancelled' && progress.wrote)) session.lineTyped();
   return held.value;
 }
 
+/** Write `pieces` in order, `gapMs` apart, with a gap before the first too when `gapFirst`; false at the first write refused. */
+async function writePaced(session: LineSession, pieces: readonly string[], gapMs: number, clock: BoxClock, gapFirst: boolean): Promise<boolean> {
+  for (const [index, piece] of pieces.entries()) {
+    if (index > 0 || gapFirst) await clock.sleep(gapMs);
+    if (!session.write(piece)) return false;
+  }
+  return true;
+}
+
 /**
- * Inside the hold: look, write the first piece in the same step as the reading, then the rest and Enter;
- * or, when the box holds the line already, its Enter alone.
+ * Inside the hold: look, write the first piece (or the first image's paste) in the same step as the
+ * reading, then the rest and Enter; or, when the box holds the line already, its Enter alone.
  */
-async function writeUnderHold(session: LineSession, text: string, framed: FramedLine, clock: BoxClock, progress: LineProgress): Promise<DeliveredStatus> {
+async function writeUnderHold(
+  session: LineSession,
+  text: string,
+  images: readonly string[],
+  clock: BoxClock,
+  progress: LineProgress,
+  cancelled: () => boolean,
+): Promise<DeliveredStatus> {
+  // Cancelled while it waited for the lock.
+  if (cancelled()) return 'cancelled';
+  const framed = frameLine(text);
+  const pastes = images.map(framePath);
+  const first = pastes.length > 0 ? pastes[0][0] : framed.pieces[0];
+  let firstAt = 0;
   let bypasses: BypassWatch | null = null;
+  // Read through a cast: assigned inside the callback below, which flow analysis does not follow.
+  const raced = (): boolean => (bypasses as BypassWatch | null)?.raced() === true;
+  const enter = (): boolean => {
+    progress.entered = true;
+    return session.write(ENTER);
+  };
   try {
     const look = await lookForSettledBox(
       session,
       clock.now() + BOX_LOOK_MS,
       (reading: SettledBox): Decision => {
-        const holdsIt = reading.box === 'text' && holdsDraft(reading.text, text);
+        if (cancelled()) return 'cancelled';
+        // A line with images goes only into an empty box: its placeholders come first, and are all
+        // the line's (R4.1); a box already holding its text holds none of its images (R5.8).
+        const holdsIt = pastes.length === 0 && reading.box === 'text' && holdsDraft(reading.text, text);
         if (reading.box === 'text' && !holdsIt) return 'composer-busy';
         if (reading.box === 'none') return 'not-ready';
         if (!session.writable) return 'not-writable';
@@ -161,29 +242,78 @@ async function writeUnderHold(session: LineSession, text: string, framed: Framed
         // Held there, a line ending in an `@` word may have Claude Code's file picker open (a draft is
         // put as written): its one space first, as a line typed whole gets, so Enter sends it.
         if (holdsIt && !ENDS_IN_AT_WORD.test(text)) {
-          if (!session.write(ENTER)) return 'not-writable';
+          if (!enter()) return 'not-writable';
           progress.wrote = true;
           return 'entered';
         }
-        if (!session.write(holdsIt ? ' ' : framed.pieces[0])) return 'not-writable';
+        if (!session.write(holdsIt ? ' ' : first)) return 'not-writable';
+        firstAt = clock.now();
         progress.wrote = true;
         return holdsIt ? 'spaced' : 'started';
       },
       clock,
     );
-    if (!look.settled) return 'busy';
-    if (look.value === 'entered') return (bypasses as BypassWatch | null)?.raced() ? 'interrupted' : 'written';
+    if (!look.settled) return cancelled() ? 'cancelled' : 'busy';
+    if (look.value === 'entered') return raced() ? 'interrupted' : 'written';
     if (look.value !== 'started' && look.value !== 'spaced') return look.value;
 
-    for (const piece of look.value === 'started' ? framed.pieces.slice(1) : []) {
-      await clock.sleep(framed.gapMs);
-      if (!session.write(piece)) return 'dropped';
+    if (pastes.length === 0) {
+      if (look.value === 'started' && !(await writePaced(session, framed.pieces.slice(1), framed.gapMs, clock, true))) return 'dropped';
+      await clock.sleep(framed.enterDelayMs);
+      if (!enter()) return 'dropped';
+      return raced() ? 'interrupted' : 'written';
     }
+
+    // Each path, then its placeholder awaited (counted from the paste, the input settle included),
+    // then the next (R4.1, R4.2). The box held nothing before the first: its placeholders are the line's.
+    // Each check and the write after it are one synchronous step.
+    const stopped = (): boolean => raced() || cancelled();
+    for (const [index, pieces] of pastes.entries()) {
+      const pastedAt = index === 0 ? firstAt : clock.now();
+      if (!(await writePaced(session, index === 0 ? pieces.slice(1) : pieces, PASTE_CHUNK_GAP_MS, clock, index === 0))) return 'dropped';
+      const shown = await waitForPlaceholders(session, index + 1, pastedAt + IMAGE_ATTACH_WAIT_MS, clock, stopped);
+      if (stopped()) return await takeBack(session, clock, raced);
+      if (shown === 'not-shown') return 'image-not-attached';
+    }
+    if (!(await writePaced(session, framed.pieces, framed.gapMs, clock, false))) return 'dropped';
     await clock.sleep(framed.enterDelayMs);
-    if (!session.write(ENTER)) return 'dropped';
-    // Read through a cast: assigned inside the callback above, which flow analysis does not follow.
-    return (bypasses as BypassWatch | null)?.raced() ? 'interrupted' : 'written';
+    if (stopped()) return await takeBack(session, clock, raced);
+    if (!enter()) return 'dropped';
+    return 'written';
   } finally {
     (bypasses as BypassWatch | null)?.release();
   }
+}
+
+/**
+ * A line with images stopped before its Enter. Cancelled (R4.8): what it wrote is taken out of Claude
+ * Code's box, on a settled reading, with Clear it's keys for the rows drawn; `cancelled` once another
+ * settled reading shows the box empty, and `dropped` when either reading does not come, no box is on
+ * screen, or it still holds text. An operator that passed the lock, before this or during it: nothing
+ * more is written, and `interrupted`.
+ */
+async function takeBack(session: LineSession, clock: BoxClock, raced: () => boolean): Promise<'cancelled' | 'dropped' | 'interrupted'> {
+  if (raced()) return 'interrupted';
+  const look = await lookForSettledBox(
+    session,
+    clock.now() + BOX_LOOK_MS,
+    (reading): 'cancelled' | 'dropped' | 'interrupted' | string[] => {
+      if (raced()) return 'interrupted';
+      if (reading.box === 'none') return 'dropped';
+      if (reading.box === 'empty') return 'cancelled';
+      const [first, ...rest] = clearKeys(reading.rows);
+      return session.write(first) ? rest : 'dropped';
+    },
+    clock,
+  );
+  if (!look.settled) return raced() ? 'interrupted' : 'dropped';
+  if (typeof look.value === 'string') return look.value;
+  for (const key of look.value) {
+    await clock.sleep(CLEAR_KEY_GAP_MS);
+    if (raced()) return 'interrupted';
+    if (!session.write(key)) return 'dropped';
+  }
+  const empty = await seenEmpty(session, clock.now() + BOX_LOOK_MS, clock);
+  if (raced()) return 'interrupted';
+  return empty ? 'cancelled' : 'dropped';
 }

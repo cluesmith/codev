@@ -6,7 +6,7 @@
  * |---|---|---|
  * | Enter | Send the line | Nothing |
  * | Shift+Enter | New line | New line |
- * | Esc | While walking history: back to the draft. Otherwise nothing | Stop, while the agent works. Otherwise nothing |
+ * | Esc | While walking history: back to the draft. Otherwise nothing | Stop, while its button takes a press. Otherwise nothing |
  * | Up / Down | From the first / last line of the box: previous / next history entry, ending at the draft | Previous / next history entry |
  * | Tab, Shift+Tab | The browser's own focus movement | Same |
  * | Ctrl+C | The browser's copy; never sent | Nothing |
@@ -47,8 +47,8 @@ export interface BoxState {
   caretOnLastLine: boolean;
   /** An entry of the history is in the box, not the draft. */
   walkingHistory: boolean;
-  /** The agent is working: Esc in an empty box stops it. */
-  agentWorking: boolean;
+  /** Stop takes a press (the agent works, or this page's line is attaching its images): Esc in an empty box is it. */
+  canStop: boolean;
 }
 
 /** The IME's keyCode for a key that is part of a composition. */
@@ -64,7 +64,7 @@ export function boxKeyAction(key: BoxKey, box: BoxState): BoxKeyAction {
     case 'Escape':
       if (key.shiftKey || modified) return 'native';
       if (box.walkingHistory) return 'back-to-draft';
-      if (box.empty && box.agentWorking) return 'stop';
+      if (box.empty && box.canStop) return 'stop';
       return 'nothing';
     case 'ArrowUp':
       if (key.shiftKey || modified) return 'native';

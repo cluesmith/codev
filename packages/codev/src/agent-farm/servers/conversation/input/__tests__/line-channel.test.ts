@@ -5,8 +5,13 @@
  * log; each `key` answered once, with the last line written, and a Stop's hand-back as a second answer.
  */
 
-import { describe, expect, it, vi } from 'vitest';
-import { DRAFT_KEPT_MS, LINE_MAX_BYTES, type ControlMessage } from '@cluesmith/codev-types';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DRAFT_KEPT_MS, LINE_IMAGES_MAX, LINE_MAX_BYTES, type ControlMessage } from '@cluesmith/codev-types';
+import { ownPasteImage, pasteImageDir, writePasteImage } from '../../../paste-images.js';
 import type { BoxClock } from '../composer.js';
 import type { DeliverLineOptions, DeliveredStatus, LineSession } from '../deliver-line.js';
 import type { HandBack, KeyOutcome, LastLine, PressedKey, WatchHandBackOptions } from '../keys.js';
@@ -65,10 +70,10 @@ describe('isLineFrame', () => {
 });
 
 describe('LineChannel', () => {
-  it('answers line-hello with input-ready, saying it takes drafts, before take returns (R8.9, Issue #2260)', () => {
+  it('answers line-hello with input-ready, saying it takes drafts and images, before take returns (R8.9, Issue #2260, Spec 2337 R2.3)', () => {
     const { channel, sent } = harness();
     channel.take(frame('line-hello', {}));
-    expect(sent).toEqual([{ type: 'input-ready', payload: { drafts: true } }]);
+    expect(sent).toEqual([{ type: 'input-ready', payload: { drafts: true, images: true } }]);
   });
 
   it('delivers a line with its control characters removed, and answers its status', async () => {
@@ -124,7 +129,8 @@ describe('LineChannel', () => {
     ['text over 64 KiB', { id: 4, text: 'x'.repeat(LINE_MAX_BYTES + 1) }, 4],
     ['control characters alone', { id: 4, text: '\x1b\x03\x7f' }, 4],
     ['white space alone', { id: 4, text: '  \n\t \r\n' }, 4],
-    ['attachments (step 3)', { id: 4, text: WORDS, attachments: ['pasted/a.png'] }, 4],
+    ['attachments that are not Tower\'s uploads', { id: 4, text: WORDS, attachments: ['pasted/a.png'] }, 4],
+    ['attachments that are null', { id: 4, text: WORDS, attachments: null }, 4],
     ['attachments that are not a list', { id: 4, text: WORDS, attachments: 'a.png' }, 4],
   ])('%s: rejected, nothing delivered (detail 3)', async (_why, payload, id) => {
     const { channel, results, deliver, logs } = harness();
@@ -221,6 +227,193 @@ describe('LineChannel', () => {
     await channel.settled();
     expect(logs.length).toBeGreaterThan(2);
     for (const { message } of logs) expect(message).not.toContain('words');
+  });
+});
+
+describe("LineChannel: a line's images (Spec 2337 R2; SC5)", () => {
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 1, 2, 3]);
+  const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1]);
+  /** Tower's state folder for the test, and its image folder: never `~/.agent-farm`. */
+  let state: string;
+  let dir: string;
+  beforeEach(() => {
+    state = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codev-2337-line-')));
+    dir = pasteImageDir(state);
+  });
+  afterEach(() => {
+    fs.rmSync(state, { recursive: true, force: true });
+  });
+
+  /** An upload through the route's own writer, into the test's folder. */
+  function upload(bytes: Buffer = PNG): string {
+    const written = writePasteImage(bytes, dir);
+    if (!written.ok) throw new Error(written.error);
+    return written.path;
+  }
+
+  /** A name as the route gives its files. */
+  const routeName = (ext = 'png'): string => `paste-${randomUUID()}.${ext}`;
+
+  /** The channel, checking attachments against the test's folder; a press records what it compares with. */
+  function images(overrides: Partial<LineChannelDeps> = {}) {
+    const lasts: Array<LastLine | null> = [];
+    const press = vi.fn(async (_session: LineSession, _key: PressedKey, last: LastLine | null): Promise<KeyOutcome> => {
+      lasts.push(last);
+      return { status: 'written' };
+    });
+    return { ...harness({ ownImage: file => ownPasteImage(file, dir), press, ...overrides }), lasts };
+  }
+
+  /** No log names a path: not the folder, not a file in it. */
+  const noPath = (logs: Array<{ message: string }>): boolean => logs.every(l => !l.message.includes(state) && !l.message.includes('paste-'));
+
+  it('input-ready says images: true only on a Claude Code terminal; not on another, nor when its agent cannot be identified (R2.3)', () => {
+    const notClaude = images({ isClaudeCode: () => false });
+    notClaude.channel.take(frame('line-hello', {}));
+    const unknown = images({
+      isClaudeCode: () => {
+        throw new Error('no such terminal');
+      },
+    });
+    unknown.channel.take(frame('line-hello', {}));
+    expect([notClaude.sent, unknown.sent]).toEqual([
+      [{ type: 'input-ready', payload: { drafts: true } }],
+      [{ type: 'input-ready', payload: { drafts: true } }],
+    ]);
+  });
+
+  it('two of Tower\'s uploads: delivered with the line\'s text and the paths in order, logged with their number and no path; Press Enter compares with the line and both', async () => {
+    const [a, b] = [upload(), upload(JPEG)];
+    const { channel, pending, results, logs, lasts } = images();
+    channel.take(line({ id: 1, text: 'what is\x1b in these', attachments: [b, a] }));
+    expect(pending.map(p => [p.text, p.options.images])).toEqual([['what is in these', [b, a]]]);
+    pending[0].resolve('written');
+    await channel.settled();
+    expect(results()).toEqual([{ id: 1, status: 'written' }]);
+    expect(logs).toContainEqual({ level: 'INFO', message: expect.stringMatching(/^line 1 on term-1: written \(17 bytes removed=1 images=2, \d+ ms\)$/u) });
+    expect(noPath(logs)).toBe(true);
+    channel.take(frame('key', { id: 1, key: 'enter' }));
+    await channel.settled();
+    expect(lasts).toEqual([{ text: 'what is in these', pasted: false, images: 2 }]);
+  });
+
+  it('a line of images alone (no text; white space; control characters): taken with the text \'\', its images kept for Press Enter', async () => {
+    for (const text of ['', '  \n\t ', '\x1b\x03']) {
+      const a = upload();
+      const { channel, pending, results, lasts } = images();
+      channel.take(line({ id: 1, text, attachments: [a] }));
+      expect(pending.map(p => [p.text, p.options.images])).toEqual([['', [a]]]);
+      pending[0].resolve('written');
+      await channel.settled();
+      expect(results()).toEqual([{ id: 1, status: 'written' }]);
+      channel.take(frame('key', { id: 1, key: 'enter' }));
+      await channel.settled();
+      expect(lasts).toEqual([{ text: '', pasted: false, images: 1 }]);
+    }
+  });
+
+  it('a line without images is delivered as before: no images passed, and Press Enter compares with its text alone', async () => {
+    const { channel, pending, lasts } = images();
+    channel.take(line({ id: 1, text: 'plain', attachments: [] }));
+    expect(pending[0].options).not.toHaveProperty('images');
+    pending[0].resolve('written');
+    await channel.settled();
+    channel.take(frame('key', { id: 1, key: 'enter' }));
+    await channel.settled();
+    expect(lasts).toEqual([{ text: 'plain', pasted: false }]);
+  });
+
+  const REJECTED: Array<[string, () => { text?: string; attachments: unknown[] }]> = [
+    ['a file of the route\'s name in another folder', () => {
+      const other = fs.mkdtempSync(path.join(state, 'other-'));
+      const file = path.join(other, routeName());
+      fs.writeFileSync(file, PNG);
+      return { attachments: [file] };
+    }],
+    ['a link in the folder, named as the route names its files, to an upload', () => {
+      const link = path.join(dir, routeName());
+      fs.symlinkSync(upload(), link);
+      return { attachments: [link] };
+    }],
+    ['an image in the folder not named as the route names its files', () => {
+      upload();
+      fs.writeFileSync(path.join(dir, 'photo.png'), PNG);
+      return { attachments: [path.join(dir, 'photo.png')] };
+    }],
+    ['an empty file named as the route\'s', () => {
+      upload();
+      const file = path.join(dir, routeName());
+      fs.writeFileSync(file, '');
+      return { attachments: [file] };
+    }],
+    ['a file named .png whose bytes are a JPEG', () => {
+      const file = path.join(dir, routeName('png'));
+      fs.renameSync(upload(JPEG), file);
+      return { attachments: [file] };
+    }],
+    // From its state folder, not the working directory: on Windows the two may be on different drives,
+    // where `path.relative` answers the absolute path.
+    ['an upload named by a relative path', () => ({ attachments: [path.relative(state, upload())] })],
+    [`${LINE_IMAGES_MAX + 1} uploads`, () => ({ attachments: Array.from({ length: LINE_IMAGES_MAX + 1 }, () => upload()) })],
+    ['an entry that is not a string', () => ({ attachments: [upload(), 42] })],
+    ['an upload on a command line', () => ({ text: ' /model foo', attachments: [upload()] })],
+    ['an upload not Tower\'s with one that is gone', () => {
+      const gone = upload();
+      fs.unlinkSync(gone);
+      return { attachments: [gone, '/etc/hosts'] };
+    }],
+  ];
+
+  it.each(REJECTED)('%s: rejected, nothing delivered, no path logged (R2.2)', async (_why, make) => {
+    const { text = 'what is in this', attachments } = make();
+    const { channel, results, deliver, logs } = images();
+    channel.take(line({ id: 3, text, attachments }));
+    await channel.settled();
+    expect(results()).toEqual([{ id: 3, status: 'rejected' }]);
+    expect(deliver).not.toHaveBeenCalled();
+    expect(logs.map(l => l.level)).toEqual(['WARN']);
+    expect(noPath(logs)).toBe(true);
+  });
+
+  it('a terminal that is not Claude Code\'s: a line with Tower\'s own upload is rejected', async () => {
+    const { channel, results, deliver } = images({ isClaudeCode: () => false });
+    channel.take(line({ id: 1, text: 'x', attachments: [upload()] }));
+    await channel.settled();
+    expect(results()).toEqual([{ id: 1, status: 'rejected' }]);
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it('an upload of Tower\'s that is gone (removed; its folder gone): image-missing, nothing delivered, said without a path', async () => {
+    const kept = upload();
+    const gone = upload();
+    fs.unlinkSync(gone);
+    const { channel, results, deliver, logs } = images();
+    channel.take(line({ id: 1, text: 'x', attachments: [kept, gone] }));
+    await channel.settled();
+    fs.rmSync(dir, { recursive: true });
+    channel.take(line({ id: 2, text: 'x', attachments: [kept] }));
+    await channel.settled();
+    // Each answer names which of its images are gone, by position (R5.4).
+    expect(results()).toEqual([
+      { id: 1, status: 'image-missing', missing: [1] },
+      { id: 2, status: 'image-missing', missing: [0] },
+    ]);
+    expect(deliver).not.toHaveBeenCalled();
+    expect(logs.map(l => l.message)).toContain('line 1 on term-1 image-missing (1 bytes images=2): an image is no longer on Tower');
+    expect(noPath(logs)).toBe(true);
+  });
+
+  it('a check of the attachments that throws: rejected, answered once, logged by its code alone', async () => {
+    const { channel, results, deliver, logs } = images({
+      ownImage: () => {
+        throw Object.assign(new Error(`EACCES: permission denied, open '${state}/paste-images'`), { code: 'EACCES' });
+      },
+    });
+    channel.take(line({ id: 1, text: 'x', attachments: [upload()] }));
+    await channel.settled();
+    expect(results()).toEqual([{ id: 1, status: 'rejected' }]);
+    expect(deliver).not.toHaveBeenCalled();
+    expect(logs.map(l => l.message)).toEqual(['line 1 on term-1 rejected (1 bytes images=1): its attachments could not be checked (EACCES)']);
   });
 });
 

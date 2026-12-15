@@ -233,6 +233,10 @@
       "reason": "opaque",
       "note": "the only /tmp is reactDashboardPath in a RouteContext with hasReactDashboard false; never read"
     },
+    "packages/codev/src/agent-farm/servers/conversation/input/__tests__/image-placeholders.test.ts": {
+      "reason": "opaque",
+      "note": "'look at /tmp/a.png' is line text given to lineIsCommand, a pure string test"
+    },
     "packages/codev/src/commands/consult/__tests__/claude-cli-lane.test.ts": {
       "reason": "opaque",
       "note": "from main (#1912): /tmp paths appear only inside fake permission-denial records and the expected warning text; nothing touches the disk"

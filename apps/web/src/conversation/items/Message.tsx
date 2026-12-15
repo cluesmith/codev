@@ -10,7 +10,7 @@ import type { ReceivedMessage } from '../model/messages.js';
 import { verdictText } from '../model/messages.js';
 import { Foldable, Pre } from '../Foldable.js';
 import { Markdown } from '../MarkdownText.js';
-import { IMAGE_TEXT, TERMINAL_ONLY_TEXT, TerminalNote, WITHHELD_TEXT } from '../OpenTerminal.js';
+import { TERMINAL_ONLY_TEXT, TerminalNote, WITHHELD_TEXT, imageText } from '../OpenTerminal.js';
 import { fullTime } from '../time.js';
 import { ToolResultView } from '../tools/shared.js';
 import { ClosedLineView, Frame } from './Frame.js';
@@ -97,7 +97,7 @@ export function ReceivedMessageBody({ message, heading = true }: { message: Rece
 export function PartNote({ part }: { part: Extract<PromptPart, { type: 'image' | 'withheld' | 'unknown' }> }) {
   switch (part.type) {
     case 'image':
-      return <TerminalNote text={IMAGE_TEXT} />;
+      return <TerminalNote text={imageText(part.number)} />;
     case 'withheld':
       return <TerminalNote text={WITHHELD_TEXT} />;
     case 'unknown':

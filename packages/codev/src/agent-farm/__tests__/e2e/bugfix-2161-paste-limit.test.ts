@@ -45,8 +45,10 @@ if (!TOWER_PORT || TOWER_PORT === '4100') {
 const TOWER_URL = `http://localhost:${TOWER_PORT}`;
 const REPO_ROOT = resolve(import.meta.dirname, '../../../../../../');
 
-/** Where Tower stores a pasted image: its temp directory, which is this process's. */
-const PASTE_DIR = join(realpathSync(tmpdir()), 'codev-paste');
+/** Where Tower stores a pasted image: `paste-images` in its own state folder (Spec 2337 R1.3). */
+const STATE_DIR = process.env.CODEV_AGENT_FARM_DIR;
+if (!STATE_DIR) throw new Error('CODEV_AGENT_FARM_DIR must name the throwaway Tower\'s state folder for the paste-limit suite.');
+const PASTE_DIR = join(realpathSync(STATE_DIR), 'paste-images');
 
 let workspace: { root: string; url: string } | null = null;
 const stored: string[] = [];
@@ -127,18 +129,28 @@ async function openShell(page: Page): Promise<Shell> {
 
 type Via = 'the paste shortcut' | 'a paste event';
 
-/** What the clipboard holds: an image of `imageBytes` bytes, text, or both. */
+/**
+ * What the clipboard holds: an image of `imageBytes` bytes, text, or both. The image's bytes begin as a
+ * PNG, as the route keeps only images (Spec 2337 R1.2); `notAnImage` makes them anything else, typed
+ * `image/png` all the same.
+ */
 interface Clip {
   imageBytes?: number;
   text?: string;
+  notAnImage?: boolean;
 }
 
 /** Paste `clip` into the focused terminal. */
 async function paste(page: Page, via: Via, clip: Clip): Promise<void> {
   if (via === 'the paste shortcut') {
-    await page.evaluate(({ imageBytes, text }) => {
+    await page.evaluate(({ imageBytes, text, notAnImage }) => {
+      const pngOf = (bytes: number): Uint8Array => {
+        const image = new Uint8Array(bytes);
+        if (!notAnImage) image.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+        return image;
+      };
       const parts: Record<string, Blob> = {};
-      if (imageBytes !== undefined) parts['image/png'] = new Blob([new Uint8Array(imageBytes)], { type: 'image/png' });
+      if (imageBytes !== undefined) parts['image/png'] = new Blob([pngOf(imageBytes)], { type: 'image/png' });
       if (text !== undefined) parts['text/plain'] = new Blob([text], { type: 'text/plain' });
       Object.defineProperty(navigator.clipboard, 'read', { configurable: true, value: async () => [new ClipboardItem(parts)] });
       Object.defineProperty(navigator.clipboard, 'readText', { configurable: true, value: async () => text ?? '' });
@@ -147,11 +159,16 @@ async function paste(page: Page, via: Via, clip: Clip): Promise<void> {
     await page.keyboard.press(isMac ? 'Meta+v' : 'Control+Shift+v');
     return;
   }
-  await page.evaluate(({ imageBytes, text }) => {
+  await page.evaluate(({ imageBytes, text, notAnImage }) => {
+    const pngOf = (bytes: number): Uint8Array => {
+      const image = new Uint8Array(bytes);
+      if (!notAnImage) image.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      return image;
+    };
     const data = new DataTransfer();
     // The text first: the image is found past it.
     if (text !== undefined) data.setData('text/plain', text);
-    if (imageBytes !== undefined) data.items.add(new File([new Uint8Array(imageBytes)], 'pasted.png', { type: 'image/png' }));
+    if (imageBytes !== undefined) data.items.add(new File([pngOf(imageBytes)], 'pasted.png', { type: 'image/png' }));
     const target = document.activeElement ?? document.body;
     target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
   }, clip);
@@ -224,6 +241,17 @@ for (const via of ['the paste shortcut', 'a paste event'] as const) {
     await page.waitForTimeout(1_000);
     expect(shell.sentCount(text)).toBe(0);
     expect(await shell.screen()).not.toContain(text);
+  });
+
+  test(`a file that is not an image, by ${via}: Tower refuses it, the terminal says why, and no path is pasted (Spec 2337 R1.2)`, async ({ page }) => {
+    const shell = await openShell(page);
+    const answered = page.waitForResponse((response) => isPasteImage(response.url()), { timeout: 15_000 });
+
+    await paste(page, via, { imageBytes: 4096, notAnImage: true });
+
+    expect((await answered).status()).toBe(415);
+    await expect.poll(shell.screen, { timeout: 10_000 }).toContain('[Image upload failed: Not an image: PNG, JPEG, GIF or WebP only]');
+    expect(shell.sentCount(PASTE_DIR)).toBe(0);
   });
 
   test(`an image over the limit with text, by ${via}: the message, and neither is sent`, async ({ page }) => {

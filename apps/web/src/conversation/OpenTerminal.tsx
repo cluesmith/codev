@@ -34,6 +34,11 @@ export const TERMINAL_ONLY_TEXT = 'Shown only in the terminal.';
 /** An image: Tower passes only its place (R4.3). */
 export const IMAGE_TEXT = 'An image: shown only in the terminal.';
 
+/** The same, of a prompt's image `number` (Spec 2337 R6.4): a prompt may hold several. */
+export function imageText(number: number): string {
+  return `Image ${number}: shown only in the terminal.`;
+}
+
 /** R4.3's mark where Tower cut a value: the bytes it did not send. */
 export function CutMark({ bytes }: { bytes: number }) {
   return <TerminalNote className="cv-cut" text={`Cut here: ${formatBytes(bytes)} more in the terminal.`} />;

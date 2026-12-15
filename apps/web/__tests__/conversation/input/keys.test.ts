@@ -6,14 +6,14 @@ import { boxKeyAction, caretLines, type BoxKey, type BoxState } from '../../../s
 const key = (name: string, extra: Partial<BoxKey> = {}): BoxKey => ({
   key: name, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, isComposing: false, keyCode: 0, ...extra,
 });
-const withText: BoxState = { empty: false, caretOnFirstLine: true, caretOnLastLine: true, walkingHistory: false, agentWorking: false };
+const withText: BoxState = { empty: false, caretOnFirstLine: true, caretOnLastLine: true, walkingHistory: false, canStop: false };
 const empty: BoxState = { ...withText, empty: true };
 
 describe('boxKeyAction (R8.2)', () => {
   it('Enter sends a box with text and does nothing on an empty box', () => {
     expect(boxKeyAction(key('Enter'), withText)).toBe('send');
     expect(boxKeyAction(key('Enter'), empty)).toBe('nothing');
-    expect(boxKeyAction(key('Enter'), { ...empty, agentWorking: true })).toBe('nothing');
+    expect(boxKeyAction(key('Enter'), { ...empty, canStop: true })).toBe('nothing');
   });
 
   it('Shift+Enter is the browser\'s new line, with text or without', () => {
@@ -24,18 +24,18 @@ describe('boxKeyAction (R8.2)', () => {
   it('a key that is part of an IME composition is never sent: isComposing, or keyCode 229', () => {
     expect(boxKeyAction(key('Enter', { isComposing: true }), withText)).toBe('native');
     expect(boxKeyAction(key('Enter', { keyCode: 229 }), withText)).toBe('native');
-    expect(boxKeyAction(key('Escape', { isComposing: true }), { ...empty, agentWorking: true })).toBe('native');
+    expect(boxKeyAction(key('Escape', { isComposing: true }), { ...empty, canStop: true })).toBe('native');
     expect(boxKeyAction(key('ArrowUp', { keyCode: 229 }), empty)).toBe('native');
   });
 
-  it('Esc stops only from an empty box while the agent works; it never clears text', () => {
-    expect(boxKeyAction(key('Escape'), { ...empty, agentWorking: true })).toBe('stop');
+  it('Esc stops only from an empty box while Stop takes a press; it never clears text', () => {
+    expect(boxKeyAction(key('Escape'), { ...empty, canStop: true })).toBe('stop');
     expect(boxKeyAction(key('Escape'), empty)).toBe('nothing');
-    expect(boxKeyAction(key('Escape'), { ...withText, agentWorking: true })).toBe('nothing');
+    expect(boxKeyAction(key('Escape'), { ...withText, canStop: true })).toBe('nothing');
   });
 
   it('Esc while walking the history goes back to the draft, whatever the agent does', () => {
-    expect(boxKeyAction(key('Escape'), { ...withText, walkingHistory: true, agentWorking: true })).toBe('back-to-draft');
+    expect(boxKeyAction(key('Escape'), { ...withText, walkingHistory: true, canStop: true })).toBe('back-to-draft');
   });
 
   it('Up and Down walk the history from an empty box, or from the box\'s first and last line', () => {
@@ -55,7 +55,7 @@ describe('boxKeyAction (R8.2)', () => {
     expect(boxKeyAction(key('Enter', { metaKey: true }), withText)).toBe('native');
     expect(boxKeyAction(key('Enter', { ctrlKey: true }), withText)).toBe('native');
     expect(boxKeyAction(key('ArrowUp', { altKey: true }), empty)).toBe('native');
-    expect(boxKeyAction(key('Escape', { shiftKey: true }), { ...empty, agentWorking: true })).toBe('native');
+    expect(boxKeyAction(key('Escape', { shiftKey: true }), { ...empty, canStop: true })).toBe('native');
   });
 });
 

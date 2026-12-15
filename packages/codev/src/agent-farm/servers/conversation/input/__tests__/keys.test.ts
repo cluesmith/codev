@@ -14,12 +14,10 @@ import { loadMachineConfig } from '../../../../../lib/config.js';
 import { SessionScreen } from '../../../../../terminal/session-screen.js';
 import { LINE_LOCK_WAIT_MS, OPERATOR_SUBMIT_WAIT_CEILING_MS, resetSubmissionChains, submitToSession } from '../../../session-submit.js';
 import { loadCapture, type Capture } from '../../live/__tests__/harness.js';
+import { CLEAR_KEY_GAP_MS, CLEAR_MAX_ROWS, clearKeys } from '../clear-box.js';
 import { BOX_LOOK_MS, readBox, type BoxClock, type SettledBox } from '../composer.js';
 import { deliverLine, type LineSession } from '../deliver-line.js';
 import {
-  CLEAR_KEY_GAP_MS,
-  CLEAR_MAX_ROWS,
-  clearKeys,
   decideKey,
   holdsLine,
   pressKey,
@@ -28,6 +26,7 @@ import {
   type LastLine,
   type PressedKey,
 } from '../keys.js';
+import { drawnBox } from './image-box.js';
 import { ALL_CAPTURES } from './replay.js';
 
 const ESC = '\x1b';
@@ -225,6 +224,73 @@ describe('holdsLine (C4, R7.3)', () => {
     expect(holdsLine('   ', LINE)).toBe(false);
     expect(holdsLine('[Pasted text #2 +1 lines]', LINE)).toBe(false);
     expect(holdsLine('[Pasted text #2 +1 lines] and more', PASTED)).toBe(false);
+  });
+});
+
+describe('Press Enter and the hand-back, a line with images (Spec 2337 R5.7; SC8\'s Tower half)', () => {
+  const TWO: LastLine = { text: 'what is in these', pasted: false, images: 2 };
+  const ALONE: LastLine = { text: '', pasted: false, images: 2 };
+
+  it('holdsLine: exactly as many leading placeholders as the line had images, then its text, white space aside', () => {
+    expect(holdsLine('[Image #3] [Image #4] what is in these', TWO)).toBe(true);
+    expect(holdsLine('[Image #3] [Image\n#4] what is in\nthese', TWO)).toBe(true);
+    expect(holdsLine('[Image #3] what is in these', TWO)).toBe(false);
+    expect(holdsLine('[Image #3] [Image #4] [Image #5] what is in these', TWO)).toBe(false);
+    expect(holdsLine('what is in these', TWO)).toBe(false);
+    expect(holdsLine('[Image #3] [Image #4] what is in these', { ...TWO, images: 1 })).toBe(false);
+    expect(holdsLine('[Image #3] [Image #4] what is in these', { text: TWO.text, pasted: false })).toBe(false);
+  });
+
+  it('holdsLine: a line of images alone is its placeholders and nothing after them', () => {
+    expect(holdsLine('[Image #3] [Image #4]', ALONE)).toBe(true);
+    expect(holdsLine('[Image #3] [Image #4] more', ALONE)).toBe(false);
+    expect(holdsLine('[Image #3]', ALONE)).toBe(false);
+    expect(holdsLine('', ALONE)).toBe(false);
+  });
+
+  it('holdsLine: a line pasted after its images reads as its paste placeholder after theirs', () => {
+    const pasted: LastLine = { text: 'a\tpasted line', pasted: true, images: 2 };
+    expect(holdsLine('[Image #1] [Image #2] [Pasted text #1 +3 lines]', pasted)).toBe(true);
+    expect(holdsLine('[Image #1] [Pasted text #1 +3 lines]', pasted)).toBe(false);
+    expect(holdsLine('[Image #1] [Image #2] [Pasted text #1 +3 lines]', { ...pasted, images: 0 })).toBe(false);
+  });
+
+  it("holdsLine: a person's own [Image #1] after the line's placeholders stays text, and must match", () => {
+    const own: LastLine = { text: '[Image #1] is what I typed', pasted: false, images: 1 };
+    expect(holdsLine('[Image #3] [Image #1] is what I typed', own)).toBe(true);
+    expect(holdsLine('[Image #3] is what I typed', own)).toBe(false);
+  });
+
+  it('decideKey: Enter for the line with its images; refused for one image fewer, or for its text alone', () => {
+    expect(decideKey('enter', text('[Image #3] [Image #4] what is in these'), TWO)).toEqual({ keys: ['\r'] });
+    expect(decideKey('enter', text('[Image #3] [Image #4]'), ALONE)).toEqual({ keys: ['\r'] });
+    expect(decideKey('enter', text('[Image #3] what is in these'), TWO)).toEqual({ refusal: 'not-the-line' });
+    expect(decideKey('enter', text('[Image #3] [Image #4] what is in these'), { text: TWO.text, pasted: false })).toEqual({ refusal: 'not-the-line' });
+  });
+
+  it('Press Enter on the screen: written once, for the line with its placeholders drawn word-wrapped at 40 columns', async () => {
+    const screen = await drawnBox('[Image #100] [Image #101] what is in these', 40);
+    try {
+      const session = fakeSession(screen);
+      expect(await pressKey(session, 'enter', TWO)).toEqual({ status: 'written' });
+      expect(session.writes.map(w => w.data)).toEqual(['\r']);
+      expect(session.typed).toBe(1);
+      const other = fakeSession(screen);
+      expect(await pressKey(other, 'enter', { ...TWO, images: 1 })).toEqual({ status: 'not-ready', refusal: 'not-the-line' });
+      expect(other.writes).toEqual([]);
+    } finally {
+      screen.dispose();
+    }
+  });
+
+  it('the hand-back watch: handedBack when the box comes to hold the line with its images; not for its text alone', async () => {
+    const screen = await drawnBox('[Image #10] [Image #11] what is in these', 110);
+    try {
+      expect(await watchHandBack(fakeSession(screen), TWO)).toEqual({ composerBusy: true, handedBack: true });
+      expect(await watchHandBack(fakeSession(screen), { text: TWO.text, pasted: false })).toEqual({ composerBusy: true, handedBack: false });
+    } finally {
+      screen.dispose();
+    }
   });
 });
 

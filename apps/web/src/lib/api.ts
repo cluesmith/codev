@@ -1,6 +1,6 @@
 import { TOWER_KEY_HEADER, PASTE_IMAGE_MAX_BYTES, DECISIONS_HISTORY_ROUTE } from '@cluesmith/codev-types';
 import { getApiBase } from './constants.js';
-import { PasteImageTooLargeError } from './paste-image.js';
+import { PasteImageTooLargeError, PasteImageUploadError } from './paste-image.js';
 
 // Shared types from @cluesmith/codev-types
 export type {
@@ -492,12 +492,13 @@ export async function stopAll(): Promise<void> {
 }
 
 /**
- * Upload a pasted image to the server and return the temp file path (Issue #252). An image over
- * the limit is refused here, with no request (PasteImageTooLargeError): Tower would refuse it with
- * 413 anyway, and an over-limit upload through the cloud tunnel is what can cost the tunnel
- * session on older Node lines (#2161).
+ * Upload a pasted or attached image to the server and return the path Tower kept it at (Issue #252,
+ * Spec 2337). An image over the limit is refused here, with no request (PasteImageTooLargeError): Tower
+ * would refuse it with 413 anyway, and an over-limit upload through the cloud tunnel is what can cost the
+ * tunnel session on older Node lines (#2161). Tower's refusal comes back as a PasteImageUploadError with
+ * Tower's reason when it gave one. `signal` aborts the upload (an image removed while it uploads).
  */
-export async function uploadPasteImage(blob: Blob): Promise<{ path: string }> {
+export async function uploadPasteImage(blob: Blob, signal?: AbortSignal): Promise<{ path: string }> {
   if (blob.size > PASTE_IMAGE_MAX_BYTES) throw new PasteImageTooLargeError(blob.size);
   const res = await fetch(apiUrl('api/paste-image'), {
     method: 'POST',
@@ -506,9 +507,21 @@ export async function uploadPasteImage(blob: Blob): Promise<{ path: string }> {
       ...getAuthHeaders(),
     },
     body: blob,
+    signal,
   });
-  if (!res.ok) throw new Error(`Image upload failed: ${res.status}`);
+  if (!res.ok) throw new PasteImageUploadError(res.status, await refusalReason(res));
   return res.json();
+}
+
+/** The `error` of a JSON refusal, or null when the answer carries none. */
+async function refusalReason(res: Response): Promise<string | null> {
+  try {
+    const body: unknown = JSON.parse(await res.text());
+    const error = (body as { error?: unknown } | null)?.error;
+    return typeof error === 'string' && error !== '' ? error : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Get WebSocket path for a terminal tab's node-pty session. */

@@ -19,15 +19,21 @@
  * terminal, it is in the view's box when the view is shown; typed in the view, it is in Claude Code's
  * box when the terminal is; sent from either, once; both holding text that differs, one notice with two
  * actions; a paste placeholder said, never guessed. Their screenshots go to `CONVERSATION_EVIDENCE` too.
+ *
+ * Spec 2337, images: its scenarios (`images.scenarios.ts`) run here too (SC10), and, on the stand-in's
+ * screen, what only a real Tower shows of them: the one prompt Claude Code takes, each refusal from its own
+ * cause, Press Enter, the hand-back, and Stop cancelling a line while its images are attached (SC14).
  */
 
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Browser, type Locator } from '@playwright/test';
-import { STOP_WATCH_MS, type OverviewData } from '@cluesmith/codev-types';
+import { IMAGE_ATTACH_WAIT_MS, STOP_WATCH_MS, type OverviewData } from '@cluesmith/codev-types';
 import { prompt, resetFixtures, assistant, text } from '../../../../../../apps/web/__tests__/conversation/fixtures.js';
-import { DESKTOP, PHONE, type InputScenario, type Place, type Viewport } from '../../../../../../apps/web/playwright/conversation/driver.js';
+import { DESKTOP, PHONE, type InputFile, type InputScenario, type Place, type Viewport } from '../../../../../../apps/web/playwright/conversation/driver.js';
 import { inputScenarios } from '../../../../../../apps/web/playwright/conversation/input.scenarios.js';
+import { imageScenarios } from '../../../../../../apps/web/playwright/conversation/images.scenarios.js';
+import { SQUARE, TRIANGLE } from '../../../../../../apps/web/playwright/conversation/imageFiles.js';
 import { channelScenarios } from '../../../../../../apps/web/playwright/conversation/channel.scenarios.js';
 import type { PaneScenario } from '../../../../../../apps/web/playwright/conversation/view.scenarios.js';
 import { peersDirs } from './peers-isolation.js';
@@ -67,13 +73,21 @@ test.afterEach(async ({}, testInfo) => {
   await testInfo.attach('tower log', { path: log, contentType: 'text/plain' });
 });
 
-/** One test on the box over a real Tower: the driver closed, and the checks of SC2.15 passed. */
-async function runInput(browser: Browser, viewport: Viewport, run: (driver: TowerInputDriver) => Promise<void>): Promise<void> {
+/**
+ * One test on the box over a real Tower: the driver closed, and the checks of SC2.15 passed. `expected`
+ * names the requests it means Tower to refuse.
+ */
+async function runInput(
+  browser: Browser,
+  viewport: Viewport,
+  run: (driver: TowerInputDriver) => Promise<void>,
+  expected?: (request: { path: string }) => boolean,
+): Promise<void> {
   const before = mark(MAIN);
   const driver = await TowerInputDriver.create(browser, viewport, MAIN);
   try {
     await run(driver);
-    await expectClean(MAIN, before, driver.contexts);
+    await expectClean(MAIN, before, driver.contexts, expected);
   } catch (err) {
     writeFileSync(test.info().outputPath('agent.txt'), await driver.diagnostics());
     throw err;
@@ -119,24 +133,32 @@ const FIXTURE_ONLY: ReadonlyArray<[string, string]> = [
   ['Issue #2274: an agent that reports no state',
     'This driver reports the agent\'s session when it opens the view, so its state is always known. A session reporting nothing '
     + 'after a Tower restart was run on a scratch Tower for #2274 (its review folder).'],
+  ['SC8, R5.3 to R5.5: a line Tower did not write',
+    'It scripts five refusals of one line on one screen. On a real Tower each comes from its own cause (below: "Spec 2337…").'],
+  ['SC8, R5.7: a line with an image Claude Code has not taken',
+    'It scripts a line written and not taken on a screen that takes it. The lost Enter is the stand-in\'s below ("Spec 2337, R5.7…").'],
+  ['SC9: a Tower that does not say it takes images', 'An older Tower: this one takes images.'],
 ];
+
+/** Every scenario of the box: typing and Stop (Spec 2141), and images (Spec 2337). */
+const boxScenarios: readonly InputScenario[] = [...inputScenarios, ...imageScenarios];
 
 function fixtureOnly(name: string): string | undefined {
   return FIXTURE_ONLY.find(([start]) => name.startsWith(start))?.[1];
 }
 
 test('the stub-only list names scenarios that exist, one each', () => {
-  for (const [start] of FIXTURE_ONLY) expect(inputScenarios.filter(scenario => scenario.name.startsWith(start)).map(scenario => scenario.name), start).toHaveLength(1);
+  for (const [start] of FIXTURE_ONLY) expect(boxScenarios.filter(scenario => scenario.name.startsWith(start)).map(scenario => scenario.name), start).toHaveLength(1);
 });
 
 test.describe('SC2.15: every scenario of the box through the prefix, on a real Tower', () => {
-  for (const scenario of inputScenarios) {
+  for (const scenario of boxScenarios) {
     for (const viewport of scenario.viewports ?? [DESKTOP]) {
       test(`${scenario.name} (${viewport.name})`, async ({ browser, browserName }) => {
         const only = fixtureOnly(scenario.name);
         test.skip(only !== undefined, `Run on the stub Tower only: ${only}`);
         test.skip(scenario.browsers !== undefined && !scenario.browsers.includes(browserName), `Only in ${scenario.browsers?.join(', ')}`);
-        await runInput(browser, viewport, driver => (scenario as InputScenario).run(driver));
+        await runInput(browser, viewport, driver => scenario.run(driver), scenario.uploadRefused === true ? ({ path: asked }) => asked.endsWith('/api/paste-image') : undefined);
       });
     }
   }
@@ -625,6 +647,207 @@ test.describe('the real-Tower criteria', () => {
   });
 });
 
+test.describe('Spec 2337: a line with images, on the stand-in', () => {
+  const notice = (driver: TowerInputDriver) => driver.view.locator('.cv-input-notice');
+  const attached = (driver: TowerInputDriver) => driver.view.locator('.cv-attachment');
+
+  /** The view opened, the agent idle, these images in its box and uploaded: where Tower kept each. */
+  async function withImages(driver: TowerInputDriver, files: readonly InputFile[]): Promise<string[]> {
+    await driver.open(session());
+    await driver.setState(idle());
+    return await attachAll(driver, files);
+  }
+
+  async function attachAll(driver: TowerInputDriver, files: readonly InputFile[]): Promise<string[]> {
+    await driver.attach(files);
+    await expect(driver.view.locator('.cv-attachment[data-state="ready"]')).toHaveCount(files.length);
+    const uploads = await driver.uploads();
+    return files.map(file => uploads.findLast(upload => upload.bytes === file.buffer.length)!.path!);
+  }
+
+  async function expectBack(driver: TowerInputDriver, line: string, images: number): Promise<void> {
+    await expect(driver.box).toHaveValue(line);
+    await expect(attached(driver)).toHaveCount(images);
+  }
+
+  const keysOf = (driver: TowerInputDriver) => driver.standInState().keys.map(key => key.key);
+
+  for (const viewport of [PHONE, DESKTOP]) {
+    test(`SC3, R4.1: each image's path is pasted alone, in order, then the text typed: Claude Code takes one prompt holding both images, Tower's copies byte for byte, named in no log (${viewport.name})`, async ({ browser }) => {
+      await runInput(browser, viewport, async driver => {
+        const paths = await withImages(driver, [SQUARE, TRIANGLE]);
+        await driver.box.fill('which of these is red?');
+        await sendIt(driver);
+        await standInSays(driver, state => state.taken.map(({ text: taken, images, as }) => ({ taken, images, as })), [
+          { taken: '[Image #1] [Image #2] which of these is red?', images: paths, as: 'prompt' },
+        ]);
+        expect(driver.standInState().pastes).toEqual(paths);
+        expect(keysOf(driver)).toEqual(['enter']);
+        expect(paths.map(kept => path.dirname(kept))).toEqual(Array(2).fill(path.join(TOWER.dirs.agentFarm, 'paste-images')));
+        expect(readFileSync(paths[0]).equals(SQUARE.buffer)).toBe(true);
+        expect(readFileSync(paths[1]).equals(TRIANGLE.buffer)).toBe(true);
+        const log = readFileSync(TOWER.logFile, 'utf-8');
+        for (const kept of paths) expect(log.includes(path.basename(kept)), 'an image\'s path in Tower\'s log').toBe(false);
+      });
+    });
+
+    test(`SC14, R4.8: Stop while the second image is attached: Claude Code's box is emptied, no Esc and no Enter reach it, and the line and both images are back (${viewport.name})`, async ({ browser }) => {
+      await runInput(browser, viewport, async driver => {
+        await withImages(driver, [SQUARE, TRIANGLE]);
+        await driver.command({ op: 'image-delay', ms: 1_500 });
+        await driver.box.fill('wait, not yet');
+        await sendIt(driver);
+        // The first image shown, the second's path pasted and still being read.
+        await standInSays(driver, state => [state.pastes.length, state.box.startsWith('[Image #1] /')], [2, true]);
+        await press(driver, driver.stopButton);
+        await expect(notice(driver)).toContainText('Not sent: you stopped it. Your line and its images are back in the box.');
+        await expectBack(driver, 'wait, not yet', 2);
+        expect(driver.keyResults().map(result => result.payload)).toEqual([{ id: 1, status: 'written', cancelled: true }]);
+        expect(driver.standInState().box).toBe('');
+        // Past when the second image would have been shown: the box stays empty.
+        await driver.page.waitForTimeout(2_000);
+        expect(driver.standInState().box).toBe('');
+        expect(driver.standInState().taken).toEqual([]);
+        expect(new Set(keysOf(driver)).has('escape')).toBe(false);
+        expect(new Set(keysOf(driver)).has('enter')).toBe(false);
+      });
+    });
+  }
+
+  test('SC14: a Stop from another page, while this page\'s line attaches its image, is refused busy and leaves the line alone', async ({ browser }) => {
+    await runInput(browser, DESKTOP, async driver => {
+      await driver.open(session());
+      await driver.setState(working());
+      const other = await driver.anotherWindow() as TowerInputDriver;
+      await expect(other.stopButton).toBeEnabled();
+      const paths = await attachAll(driver, [SQUARE]);
+      await driver.command({ op: 'image-delay', ms: 3_500 });
+      await driver.box.fill('for the queue');
+      await sendIt(driver);
+      await standInSays(driver, state => state.pastes, paths);
+      await press(other, other.stopButton);
+      await expect(notice(other)).toContainText('Not stopped: try again.');
+      expect(driver.standInState().taken, 'the line was still being attached').toEqual([]);
+      await standInSays(driver, state => state.taken.map(({ text: taken, images, as }) => ({ taken, images, as })), [
+        { taken: '[Image #1] for the queue', images: paths, as: 'queued' },
+      ]);
+      expect(keysOf(driver)).toEqual(['enter']);
+      await expect(notice(driver)).toHaveCount(0);
+    });
+  });
+
+  test('R4.2, R5.5: an image Claude Code does not attach: after the whole wait nothing more is written, the line and its images are back, what was written stays in Claude Code\'s box until Clear it', async ({ browser }) => {
+    await runInput(browser, DESKTOP, async driver => {
+      const paths = await withImages(driver, [SQUARE, TRIANGLE]);
+      await driver.command({ op: 'refuse-images' });
+      await driver.box.fill('never as a path');
+      const sentAt = Date.now();
+      await sendIt(driver);
+      await expect(notice(driver)).toContainText('Not sent: Claude Code did not take an image. Its input box holds what was written.', { timeout: 10_000 });
+      expect(Date.now() - sentAt).toBeGreaterThanOrEqual(IMAGE_ATTACH_WAIT_MS);
+      await expectBack(driver, 'never as a path', 2);
+      // The first path alone: no second image, no text, no Enter.
+      expect(driver.standInState().box).toBe(paths[0]);
+      expect(driver.standInState().taken).toEqual([]);
+      expect(keysOf(driver)).toEqual([]);
+      await press(driver, notice(driver).getByRole('button', { name: 'Clear it' }));
+      await standInSays(driver, state => state.box, '');
+      await expectBack(driver, 'never as a path', 2);
+    });
+  });
+
+  test('R5.4: an image gone from Tower: nothing is written, that image alone is marked, and once uploaded again the line goes', async ({ browser }) => {
+    await runInput(browser, DESKTOP, async driver => {
+      const paths = await withImages(driver, [SQUARE, TRIANGLE]);
+      unlinkSync(paths[1]);
+      await driver.box.fill('both of these');
+      await sendIt(driver);
+      await expect(notice(driver)).toContainText('Not sent: an image was no longer on Tower. Try again on it, then Send.');
+      await expectBack(driver, 'both of these', 2);
+      await expect(attached(driver).nth(0)).toHaveAttribute('data-state', 'ready');
+      await expect(attached(driver).nth(1)).toContainText('Not uploaded: it was no longer on Tower');
+      expect(driver.standInState().pastes).toEqual([]);
+      await press(driver, attached(driver).nth(1).getByRole('button', { name: /^Try again/ }));
+      await expect(driver.view.locator('.cv-attachment[data-state="ready"]')).toHaveCount(2);
+      const again = (await driver.uploads()).at(-1)!.path!;
+      expect(again).not.toBe(paths[1]);
+      await sendIt(driver);
+      await standInSays(driver, state => state.taken.map(taken => taken.images), [[paths[0], again]]);
+    });
+  });
+
+  test('SC8, R5.3: over text typed at the terminal, a line with an image is refused and comes back whole, and that text is not touched', async ({ browser }) => {
+    await runInput(browser, DESKTOP, async driver => {
+      await withImages(driver, [SQUARE]);
+      await driver.box.fill('onto their text');
+      // Two rows, which the view cannot read whole (Issue #2260): the refusal's own notice stays.
+      await driver.typeAtTerminal('someone else\ntyping');
+      await standInSays(driver, state => state.box, 'someone else\ntyping');
+      await sendIt(driver);
+      await expect(notice(driver)).toContainText(/input box holds text/);
+      await expectBack(driver, 'onto their text', 1);
+      expect(driver.standInState().box).toBe('someone else\ntyping');
+      expect(driver.standInState().pastes).toEqual([]);
+    });
+  });
+
+  test('SC8, R5.6: stopped before any output, the line and its image are back in the view and Claude Code\'s box holds them too; Clear it empties that one alone, and the line sent again is one prompt with its image', async ({ browser }) => {
+    await runInput(browser, PHONE, async driver => {
+      const paths = await withImages(driver, [SQUARE]);
+      await driver.box.fill('a line to stop');
+      await sendIt(driver);
+      await standInSays(driver, state => state.turn?.prompt, '[Image #1] a line to stop');
+      await driver.setState(working());
+      await press(driver, driver.stopButton);
+      await expect(notice(driver)).toContainText("Claude Code's input box holds your stopped line.");
+      await expectBack(driver, 'a line to stop', 1);
+      expect(driver.standInState().box).toBe('[Image #1] a line to stop');
+      await press(driver, notice(driver).getByRole('button', { name: 'Clear it' }));
+      await standInSays(driver, state => state.box, '');
+      await expectBack(driver, 'a line to stop', 1);
+      await driver.setState(idle());
+      await sendIt(driver);
+      await standInSays(driver, state => state.taken.map(({ text: taken, images }) => ({ taken, images })), [
+        { taken: '[Image #1] a line to stop', images: paths },
+        { taken: '[Image #2] a line to stop', images: paths },
+      ]);
+    });
+  });
+
+  test('R5.7, C4: Press Enter is written only while Claude Code\'s box holds the line\'s text and as many images as it has', async ({ browser }) => {
+    await runInput(browser, DESKTOP, async driver => {
+      await withImages(driver, [SQUARE]);
+      const lost = async (line: string) => {
+        await driver.command({ op: 'lose-enter' });
+        await driver.box.fill(line);
+        await sendIt(driver);
+        const row = driver.view.locator('.cv-list > article', { hasText: line });
+        await expect(row.locator('.cv-sent-word')).toHaveText('Claude Code has not taken this line yet', { timeout: 10_000 });
+        return row.getByRole('button', { name: 'Press Enter in the terminal' });
+      };
+
+      // The same words without the image: not that line.
+      const first = await lost('press the first');
+      await standInSays(driver, state => state.box, '[Image #1] press the first');
+      await driver.typeAtTerminal('\x15press the first');
+      await standInSays(driver, state => state.box, 'press the first');
+      await press(driver, first);
+      await expect(notice(driver)).toContainText("Not pressed: Claude Code's input box does not hold this line.");
+      expect(driver.standInState().taken).toEqual([]);
+      await driver.typeAtTerminal('\x15');
+      await standInSays(driver, state => state.box, '');
+
+      const paths = await attachAll(driver, [TRIANGLE]);
+      const second = await lost('press the second');
+      await standInSays(driver, state => state.box, '[Image #2] press the second');
+      await press(driver, second);
+      await standInSays(driver, state => state.taken.map(({ text: taken, images }) => ({ taken, images })), [
+        { taken: '[Image #2] press the second', images: paths },
+      ]);
+    });
+  });
+});
+
 test.describe('Issue #2260: one draft with Claude Code\'s input box, on the stand-in', () => {
   const notice = (driver: TowerInputDriver) => driver.view.locator('.cv-input-notice');
   const control = (driver: TowerInputDriver) => driver.pane.tab(INPUT_TABS.view).getByRole('button', { name: 'Conversation view', exact: true });
@@ -677,6 +900,25 @@ test.describe('Issue #2260: one draft with Claude Code\'s input box, on the stan
         await shot(driver, 'terminal-to-view');
         await sendIt(driver);
         await standInSays(driver, state => state.taken.map(taken => taken.text), ['half a thought from the terminal']);
+      });
+    });
+
+    test(`Spec 2337, SC11, R5.8: with an image attached, flipping to the terminal puts no draft there and says why; the draft and its image are in the view as they were (${viewport.name})`, async ({ browser }) => {
+      await runInput(browser, viewport, async driver => {
+        await driver.open(session());
+        await driver.setState(idle());
+        await driver.attach([SQUARE]);
+        await expect(driver.view.locator('.cv-attachment[data-state="ready"]')).toHaveCount(1);
+        await driver.box.fill('words about a picture');
+        await toTerminal(driver);
+        // A put is written within about a second: wait past it.
+        await driver.page.waitForTimeout(1_500);
+        expect(driver.standInState().box).toBe('');
+        expect(driver.standInState().pastes).toEqual([]);
+        await toView(driver);
+        await expect(notice(driver)).toContainText('Your draft and its images stay in the conversation view');
+        await expect(driver.box).toHaveValue('words about a picture');
+        await expect(driver.view.locator('.cv-attachment[data-state="ready"]')).toHaveCount(1);
       });
     });
 
