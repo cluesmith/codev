@@ -178,10 +178,7 @@ export function useTabs(state: DashboardState | null, attention?: OverviewAttent
   // Handle URL ?tab= parameter on initial load (for deep linking from tower).
   //
   // Spec 761: this hook deliberately does NOT restore the persisted active
-  // architect into `activeTabId`. Restoring it would cause the desktop right
-  // pane to blank on reload (every right-pane content section checks
-  // `activeTab?.type === 'work'`/etc., all of which are false when an
-  // architect tab is active). The desktop left-pane architect selection
+  // architect into `activeTabId`. The desktop left-pane architect selection
   // lives in App.tsx, which reads localStorage independently. The mobile
   // tradeoff is small: on reload, the active tab defaults to `'work'`
   // rather than restoring the previously-viewed architect.
