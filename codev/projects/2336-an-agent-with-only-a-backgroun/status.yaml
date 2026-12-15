@@ -1,0 +1,14 @@
+id: '2336'
+title: an-agent-with-only-a-backgroun
+protocol: air
+phase: implement
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-15T04:05:01.834Z'
+updated_at: '2026-12-15T04:05:02.069Z'
