@@ -221,6 +221,20 @@ export interface DbAttentionRequestDone {
 }
 
 /**
+ * Database row type for the attention_request_tracked table (Spec 2299): one press of Track on a
+ * request. See ATTENTION_REQUEST_TRACKED_SCHEMA.
+ */
+export interface DbAttentionRequestTracked {
+  workspace_path: string;
+  /** The request's id, beginning `request.`. */
+  item_id: string;
+  /** How many of the request's recorded answers the press covers, superseded ones included. */
+  answers: number;
+  /** Epoch ms. */
+  at: number;
+}
+
+/**
  * Database row type for the mailbox table (Spec 1313).
  *
  * Rows address AGENTS (`to_agent` within `workspace_path`), not PTYs, so a

@@ -888,7 +888,10 @@ afx attention lint [file]       # Check items before posting: exit 0 clean, 1 fi
 afx attention answer <id> <n> --file <path>   # Answer the owner's question <n> on item <id>, from an architect's terminal
 afx attention answer <id> <n> '<answer>'      # The same, with the answer in quotes
 afx attention show <id>         # An item's questions and answers, open or closed; a request's, open or done
-afx attention requests          # The owner's open requests to main: those main is responding to, then those waiting on the owner
+afx attention show <id> --workspace <name>    # The same, from outside its workspace (a name or a full path)
+afx attention requests          # The owner's requests to main: those main is responding to, those waiting on the owner, then those tracked
+afx attention track <id>        # Track a request for the owner, when they ask: set aside until it is answered again
+afx attention tracked           # Every request the owner tracks, in every running workspace, with its thread
 ```
 
 The owner's question arrives as a message, `QUESTION <id> #<n>: <title>`, with their words quoted
@@ -900,6 +903,9 @@ The owner can also send `main` a request from the Attention page, outside the fi
 `REQUEST <request-id> #<n>` (ids begin `request.`, which no item's id may) and is answered with
 the same `afx attention answer`; ask the owner anything back inside the answer. The owner ends it
 with Done, and `main`, if it still owed an answer, gets one `DONE <request-id>` line.
+The owner can track a request (Track, beside Done): it leaves their open list until an architect
+answers it again, and the Machine Manager gets one `TRACK <request-id>` line, and a `DONE` line when
+the owner ends it. A tracked request takes answers as before; each new one brings it back.
 `afx decisions init` and `afx decisions lint` are the same commands, under their old name.
 
 ## Other commands

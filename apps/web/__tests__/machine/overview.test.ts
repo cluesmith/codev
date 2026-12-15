@@ -38,6 +38,7 @@ import {
   NOW,
   request,
   requestsOf,
+  trackedOf,
   served,
   workspace,
 } from './fixtures.js';
@@ -199,6 +200,11 @@ describe('Issue #2060: the Overview, Attention block', () => {
     expect(block.more).toBe('and 2 more');
     const withMain = buildDecisionsList(decisionsReport([decisionsWorkspace('alpha', [], { requests: requestsOf('alpha', [request('request.0000000a', 'Go.', HOUR)]) })]), NOW);
     expect(overviewDecisions(withMain, null, time)).toMatchObject({ heading: 'Attention · 1 responding', lines: [], empty: true });
+  });
+
+  it('lists and counts no request the owner tracks (Spec 2299)', () => {
+    const list = buildDecisionsList(decisionsReport([decisionsWorkspace('alpha', [], { requests: trackedOf('alpha', [], [request('request.0000000a', 'Which port?', HOUR, true), request('request.0000000b', 'Go.', HOUR)]) })]), NOW);
+    expect(overviewDecisions(list, null, time)).toMatchObject({ heading: 'Attention', lines: [], empty: true });
   });
 
   it('a read that failed says so: never as an empty list', () => {
