@@ -1,7 +1,9 @@
 /**
  * The places that are never a workspace (Spec 2041; Issue #2343): `afx workspace remove` refuses to
  * delete one, and Tower refuses to add one as a workspace. One list for both, so they cannot drift.
- * Kept apart from Tower's server modules so the command can use it without loading them.
+ * (`afx workspace export` and `import` keep their own list, for another question: whether an archive
+ * would carry a home or state directory.) Kept apart from Tower's server modules so the command can
+ * use it without loading them.
  */
 
 import fs from 'node:fs';

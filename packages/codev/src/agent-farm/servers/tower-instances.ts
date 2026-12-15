@@ -536,28 +536,29 @@ function builderWorktreeRefusal(workspacePath: string): string | null {
 }
 
 /**
- * Issue #2343: the refusal for adding the directory at `realPath` as a workspace, one sentence
- * naming it and why, or null. Refused where `afx workspace remove` refuses to delete, by the same functions
+ * Issue #2343: the refusal for a workspace at `realPath`, one sentence naming it and why, or null.
+ * Refused where `afx workspace remove` refuses to delete, by the same functions
  * (`lib/workspace-places.ts`): a filesystem root, the home directory or a directory holding it,
  * the agent-farm directory or the Machine Manager's home or anything inside or holding one, and a
  * directory inside or holding a workspace Tower knows (the list removal checks against).
  *
- * A workspace Tower already knows is not being added, and starts as before: refused, it would
- * stay listed with no way to start it, and removal refuses the same places. Nor does a protected
- * place Tower recorded before this check (a home added by mistake) count as a workspace that a
- * directory under it would lie inside: removal refuses it too, so it would block every add there.
+ * A protected place is refused even when Tower recorded it before this check (a home added by
+ * mistake): no architect starts there. The nesting check is for adding only. A workspace Tower
+ * already knows starts as before, nested or not, since one recorded inside another is not being
+ * added. Nor does a recorded protected place count as a workspace that a directory under it would
+ * lie inside: removal refuses it, so it would block every add there for good.
  */
-function addWorkspaceRefusal(realPath: string): string | null {
+function workspacePlaceRefusal(realPath: string): string | null {
   const key = workspaceKey(realPath);
   const known = getRecordedWorkspacePaths();
-  if (known.some((p) => workspaceKey(p) === key)) return null;
+  const isKnown = known.some((p) => workspaceKey(p) === key);
   const places = _deps?.protectedPlaces ?? defaultProtectedPlaces();
-  const workspaces = known.filter((p) => protectedRefusals(p, places).length === 0);
-  const refusals = [
-    ...protectedRefusals(realPath, places),
-    ...nestingRefusals(realPath, workspaces),
-  ];
-  return refusals.length === 0 ? null : `Refusing to add a workspace: ${refusals.join('; ')}.`;
+  const refusals = protectedRefusals(realPath, places);
+  if (!isKnown) {
+    const workspaces = known.filter((p) => protectedRefusals(p, places).length === 0);
+    refusals.push(...nestingRefusals(realPath, workspaces));
+  }
+  return refusals.length === 0 ? null : `Refusing to ${isKnown ? 'start' : 'add'} a workspace: ${refusals.join('; ')}.`;
 }
 
 /** Spec 2104 S1: where a person names the architects' harness, for the not-checked words. */
@@ -739,7 +740,7 @@ export async function launchInstance(workspacePath: string, opts: { mainLaunch?:
   }
 
   // Issue #2343: nor is a place `afx workspace remove` refuses, before anything is adopted, registered or started.
-  const placeRefusal = addWorkspaceRefusal(realPath);
+  const placeRefusal = workspacePlaceRefusal(realPath);
   if (placeRefusal) {
     return { success: false, error: placeRefusal };
   }
