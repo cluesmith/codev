@@ -54,3 +54,14 @@ the guard in a function), left as is. Dashboard e2e dispatched on the branch.
 Next step: wait at the `pr` gate. On the architect's relay of the human's approval, run
 `porch approve bugfix-2339 pr --a-human-explicitly-approved-this`, then `porch next` for the
 merge task.
+
+## Restart checkpoint (2026-12-15)
+
+State: `pr` gate requested; PR #2358; checks were 11/11 green on baf226540 (first run). The gate
+is with the owner on the Attention page; the architect relays the word. This thread commit moves
+the head past baf226540 (pushed on the architect's restart instruction).
+
+Exact next step after resume: start nothing. Wait for the architect. On the relayed human
+approval: `porch approve bugfix-2339 pr --a-human-explicitly-approved-this`, then `porch next`
+for the merge task, `codev check pr 2358` CLEAR on the head it names, merge with its command.
+Before any whole-suite run, wait for one line from the architect.
