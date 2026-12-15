@@ -125,3 +125,17 @@ claude: APPROVE, with minor items:
 4. The Windows suites run: as codex.
 Residual named by claude, not changed: the shellper process still inherits Tower's environment (the
 #1219/#1626/#1627 family), visible to the same user through `ps eww`; this issue is the command line.
+
+PR CI, first run on c58782c02: Tower Integration Tests failed on my own e2e file. On Linux the
+real-spawn scenario's socket path was 109 characters (`<run tmp>/codev-1697-XXXXXX/run/shellper-
+test-1697-<uuid>.sock`), past sun_path's limit: "Socket … not created within 5000ms". It passed
+on macOS, so my local run could not catch it. Now under `socketTempRoot()` with a short prefix, a
+one-letter socket dir and an 8-hex session id (about 70 characters). The gate head moves, so the
+Windows suites run is redone on it.
+
+Windows suites run on c58782c02 (49647842841): my files all passed there (real spawn 4, launch 20,
+job 6, spawn-config 9); 2 failures elsewhere: tower-instances #2275 "conversation went on in a
+derived session" and tower-routes Spec 2338 "History, through the tunnel". Both pass locally, both
+passed in another branch's Windows suites run an hour earlier, neither reaches the shellper launch
+(a mocked createSession's args; the Decisions files and log). Filtered reruns of each file dispatched
+on the same head (49655581939, 49655587336).

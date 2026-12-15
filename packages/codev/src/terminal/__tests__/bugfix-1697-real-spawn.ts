@@ -1,8 +1,8 @@
 /**
  * #1697 on a real spawn, shared by the POSIX e2e file and the native Windows file: a real
  * shellper, started by `SessionManager.createSession` as Tower starts one (the built
- * `shellper-main.js`, scratch socket directory and cwd, invented names, never the live Tower's),
- * read by the real process census.
+ * `shellper-main.js`, scratch socket directory and cwd under `socketTempRoot()`, short enough for
+ * a Unix socket path, invented names, never the live Tower's), read by the real process census.
  *
  * - A large argument list and environment start, the agent sees both intact, and neither a
  *   marker variable nor a marker argument reaches the shellper's command line. Without the fix the
@@ -19,10 +19,10 @@ import { afterEach, expect, it } from 'vitest';
 import { spawn as cpSpawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SessionManager } from '../session-manager.js';
+import { socketTempRoot } from '../../agent-farm/__tests__/helpers/socket-temp-root.js';
 import { shellperCommandLineConfig, SHELLPER_LAUNCH_DEADLINE_MS } from '../shellper-launch.js';
 import { isShellperInScope, shellperConfigOf } from '../shellper-cmdline.js';
 import { readJsonStringField } from '../shellper-config-field.js';
@@ -47,6 +47,8 @@ const ARG_CHUNK = windows ? 12_000 : 20_000;
 const ENV_CHUNK = 20_000;
 
 const sha = (text: string) => crypto.createHash('sha256').update(text).digest('hex');
+/** A session id short enough for a Unix socket path in `socketTempRoot()` (sun_path, about 104 bytes). */
+const sessionId = () => `t1697-${crypto.randomUUID().slice(0, 8)}`;
 
 /** The agent: reports what it was given, then idles. */
 const AGENT = `
@@ -127,12 +129,12 @@ export function defineRealSpawnSuite(): void {
       helpers.push(jobHelper);
       expect(await jobHelper.start()).toBeNull();
     }
-    return new SessionManager({ socketDir: path.join(dir, 'run'), shellperScript, nodeExecutable: process.execPath, jobHelper: () => jobHelper });
+    return new SessionManager({ socketDir: path.join(dir, 'r'), shellperScript, nodeExecutable: process.execPath, jobHelper: () => jobHelper });
   }
 
   it('a large argument list and environment start, the agent sees both intact, and no marker reaches the command line', async () => {
     expect(fs.existsSync(SHELLPER_SCRIPT), `build first: ${SHELLPER_SCRIPT} is missing`).toBe(true);
-    scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'codev-1697-'));
+    scratch = fs.mkdtempSync(path.join(socketTempRoot(), 'c1697-'));
     const agentScript = path.join(scratch, 'agent.cjs');
     fs.writeFileSync(agentScript, AGENT);
     const report = path.join(scratch, 'report.json');
@@ -149,7 +151,7 @@ export function defineRealSpawnSuite(): void {
     };
 
     const manager = await startManager(scratch);
-    const id = `test-1697-${crypto.randomUUID()}`;
+    const id = sessionId();
     await manager.createSession({ sessionId: id, command: process.execPath, args, cwd: scratch, env, cols: 80, rows: 24 });
     sessions.push({ manager, id });
     const pid = manager.getSessionInfo(id)!.pid;
@@ -170,14 +172,14 @@ export function defineRealSpawnSuite(): void {
 
   it('every reader finds the new-shape shellper: own-shellper reclaim, holder placement, the census search, cleanup by folder', async () => {
     expect(fs.existsSync(SHELLPER_SCRIPT), `build first: ${SHELLPER_SCRIPT} is missing`).toBe(true);
-    scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'codev-1697-'));
+    scratch = fs.mkdtempSync(path.join(socketTempRoot(), 'c1697-'));
     const agentScript = path.join(scratch, 'agent.cjs');
     fs.writeFileSync(agentScript, AGENT);
     const report = path.join(scratch, 'report.json');
     const agentSession = crypto.randomUUID();
 
     const manager = await startManager(scratch);
-    const id = `test-1697-${crypto.randomUUID()}`;
+    const id = sessionId();
     const env = { ...baseEnv(), CODEV_ARCHITECT_NAME: ARCHITECT };
     await manager.createSession({ sessionId: id, command: process.execPath, args: [agentScript, report, '--resume', agentSession], cwd: scratch, env, cols: 80, rows: 24 });
     sessions.push({ manager, id });
@@ -188,7 +190,7 @@ export function defineRealSpawnSuite(): void {
     const entry = census.find((e) => e.pid === pid)!;
     expect(entry, 'the shellper is in the census').toBeDefined();
     expect(readJsonStringField(shellperConfigOf(entry)!, 'cwd')).toBe(scratch);
-    expect(isShellperInScope(entry, path.join(scratch, 'run'))).toBe(true);
+    expect(isShellperInScope(entry, path.join(scratch, 'r'))).toBe(true);
 
     // The shellper alone holds the session, as when its agent child is dead (#1224): ours, reclaimed.
     const identity = { workspacePath: scratch, architectName: ARCHITECT };
@@ -205,7 +207,7 @@ export function defineRealSpawnSuite(): void {
 
   it('a shellper with no valid launch document refuses to start, saying why', async () => {
     expect(fs.existsSync(SHELLPER_SCRIPT), `build first: ${SHELLPER_SCRIPT} is missing`).toBe(true);
-    scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'codev-1697-'));
+    scratch = fs.mkdtempSync(path.join(socketTempRoot(), 'c1697-'));
 
     const none = await runShellper(scratch, 'ignore');
     expect(none.code).toBe(1);
@@ -229,7 +231,7 @@ export function defineRealSpawnSuite(): void {
 
   it('Tower reports a session whose shellper got no launch document as failed, with the reason', async () => {
     expect(fs.existsSync(SHELLPER_SCRIPT), `build first: ${SHELLPER_SCRIPT} is missing`).toBe(true);
-    scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'codev-1697-'));
+    scratch = fs.mkdtempSync(path.join(socketTempRoot(), 'c1697-'));
     // Starts the real shellper with Tower's command line but no standard input.
     const wrapper = path.join(scratch, 'no-launch.cjs');
     fs.writeFileSync(wrapper, `
@@ -238,7 +240,7 @@ const result = spawnSync(process.execPath, [${JSON.stringify(SHELLPER_SCRIPT)}, 
 process.exit(result.status === null ? 1 : result.status);
 `);
     const manager = await startManager(scratch, wrapper);
-    const id = `test-1697-${crypto.randomUUID()}`;
+    const id = sessionId();
     const created = manager.createSession({ sessionId: id, command: process.execPath, args: ['-e', ''], cwd: scratch, env: baseEnv(), cols: 80, rows: 24 });
     await expect(created).rejects.toThrow(/Shellper refusing to start: no launch document on standard input/);
   }, 60_000);
