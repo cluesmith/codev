@@ -39,16 +39,16 @@ Each settles something the spec leaves to the plan. Reviewers should look at the
 
 | # | Decision | Why |
 |---|---|---|
-| D1 | The rule for which line is whose is taken out of `takeClosingLines` into a pure `assignClosingLines(entries, linesById)`, which the log's write and History's read both call | One rule in one place (the spec's promise that History and the log never disagree). `takeClosingLines` keeps its behavior: it is the same function plus its UPDATEs, and 2303's tests stay as they are |
+| D1 | The rule for which line is whose is taken out of `takeClosingLines` into a pure `assignClosingLines(entries, linesById)`, which the log's write and History's read both call. It returns, for each entry that takes a line, the line's **place** in its id's list, not its text; `takeClosingLines` maps the place to the text for its UPDATE, and History maps it to the block's place in the section | One rule in one place (the spec's promise that History and the log never disagree). Places, not texts, so two byte-identical blocks (one id written twice) stay apart and `line:<n>` is never ambiguous. `takeClosingLines` keeps its behavior, and 2303's tests stay as they are |
 | D2 | `## Ruled` is read as blocks by a new `ruledBlocks(ruledMarkdown)` in `logged-list.ts`; `closingLines` becomes the blocks that begin with an id, grouped by id | One reading of the section. A block is a non-blank line that does not continue the one before it, with the lines that do (`CONTINUATION_INDENT_RE`, not a new id line), which is the rule `closingLines` already applies to id lines |
 | D3 | History orders and names topics with 2303's own functions: `chosenItem`, `chosenRequest`, `newestFirst` and `requestTitle` are exported from `servers/attention-history.ts`, not copied | "In the order `afx attention history` lists them" is then true by construction |
 | D4 | History reads the log by the workspace's exact key, `ThreadReader.workspacePath` (`normalizeWorkspacePath`), the key the recorder writes under (`machine-decisions.ts`, `towerThreadReader`) | Never `keysOf`, which adds every removed workspace that had the path |
 | D5 | The route reads the file with a new `readFileText` (locate, contain, read bytes) that `readDocument` also uses; History never calls `log.seen` | The spec's "does not tell the log". `readDocument` keeps its behavior: it is `readFileText`, then parse, then `seen` |
-| D6 | A card's item is its stored text parsed as an open item: `_Zone: <the file's zone now>_`, `## Open`, then the text, through `parseDecisions` and `toDecisionsDocument`; then `writable: false`, `questionTo: null`, and its recorded questions and answers appended as `handleDecisionsThread` does | The same parser draws the same card. The file's zone line is exported from `parse.ts` as `fileZoneOf(text)`, since a stored heading's bare time needs it |
+| D6 | A card's item is its stored text parsed as an open item: `_Zone: <the file's zone now>_`, `## Open`, then the text, through `parseDecisions` and `toDecisionsDocument`; then `writable: false`, `questionTo: null`, and its recorded questions and answers appended as `handleDecisionsThread` does. A request's card is built by `recordedRequests`' own mapper, exported from `thread.ts` as `requestOnPage` | The same parser and the same mapper draw the same card. The file's zone line is exported from `parse.ts` as `fileZoneOf(text)`, since a stored heading's bare time needs it. `writable: false` matters: the stored text ends at the word line, so parsed alone it would read as writable. Recorded questions belong to the id (Spec 2303), so an id used for two closed entries shows the same recorded questions on both cards, as `afx attention show` does |
 | D7 | The search runs in JavaScript over strings read in three queries for the whole workspace (each closed entry's last text, every ruling of those entries, every thread row), not one query per topic | The spec's Unicode case rule rules out SQLite's `lower`/`LIKE`. Three queries keep 5,000 topics inside the budget; the timing test says whether the spec's remedy (a cache) is needed |
-| D8 | The view's History cards are new components that compose the open card's pieces (`Stamp`, `OptionList`, `Thread`, `DecisionsMarkdown`, the same CSS classes) and take no ruling handlers or draft store | What makes them read-only is that they cannot reach an action, not `writable` (spec, section 5). `Stamp` and `OptionList` are exported from `DecisionCard.tsx` for this |
-| D9 | `Thread` gains `ended`: on an ended topic an unanswered question says "No answer to this one · asked …", the text a passed-over question already has, never that someone is answering | A closed item's question with no answer would otherwise show the moving "waiting for main" word, which is false once the topic has ended |
-| D10 | Suggestions follow the ARIA combobox pattern: the box is `role="combobox"` with `aria-expanded`, `aria-controls` and `aria-activedescendant`; the list is `role="listbox"` of `role="option"`; a pointer press on an option is taken on `mousedown`, so the box keeps focus | Keyboard and screen-reader use for free, and the browser suite can find options by role |
+| D8 | History draws the open card itself: `DecisionCard` and `RequestCard`, given the empty draft store (`NO_RULINGS`, exported from `rulingState.ts`) and `NO_ACTIONS` handlers (no `question`, no `request`; the two required callbacks do nothing and are never reached, since the item is not writable and nothing is held), `anchored={false}`. Each card gains two optional props: `ended`, and `children`, drawn last inside the card, where History puts the ruling, the closing line or "Done · <when>" | The card is then the card the open item had, problem notices, kind notice and question heading included, and cannot drift from it. It is read-only because it is handed no action (spec, section 5). `anchored={false}` keeps a History card from taking the `decisions-item:<id>` DOM id of an open item that reuses the id |
+| D9 | `ended` on a card hides what belongs to an open topic: on `Thread`, an unanswered question says "No answer to this one · asked …", the text a passed-over question already has, never that someone is answering; on `RequestCard`, no "Tracked" mark. Without `ended` both are as today | A closed item's question with no answer would otherwise show the moving "waiting for main" word, which is false once the topic has ended |
+| D10 | Suggestions follow the ARIA combobox pattern: the box is `role="combobox"` with `aria-expanded`, `aria-controls` and `aria-activedescendant`; the list is `role="listbox"` of `role="option"`. An option's `mousedown` is prevented, so the box keeps focus, and the choice is taken on `click`, which a tap fires too | Keyboard and screen-reader use for free, and the browser suite can find options by role. Choosing on `click` and not on `pointerdown`, so a finger that starts a scroll on the list does not choose |
 | D11 | Which group shows is decided once, in `DecisionsView`: `host.history && host.historyTopic` → History, else Closed | The architect's rule (never both in one host) lives in one line |
 | D12 | The rows' time is `Intl.DateTimeFormat` with month, day, hour and minute, and the year when it is not this year, in the viewer's zone | A phone row has room for "Dec 14, 10:32 PM" and not much more |
 | D13 | Tower's limits are constants in `@cluesmith/codev-types`: `DECISIONS_HISTORY_LIMIT = 50`, `DECISIONS_HISTORY_QUERY_MAX = 200`; the views keep copies held to them by `decisions-api.test.ts`, as they do `REQUEST_ID_PREFIX` and `DECISIONS_API` | The views import codev-types as types only |
@@ -86,12 +86,14 @@ Modify:
 - `AF/servers/decisions/logged-list.ts`: `ruledBlocks` (D2); `closingLines` built from it.
 - `AF/servers/decisions/parse.ts`: `fileZoneOf(text)`, the existing `fileZone` over a text.
 - `AF/servers/attention-history.ts`: export `chosenItem`, `chosenRequest`, `newestFirst`, `requestTitle` (D3).
+- `AF/servers/decisions/thread.ts`: `recordedRequests`' mapper exported as `requestOnPage` (D6).
 
 #### Deliverables
 
 - [ ] **Topics**: this key's items that left (`ruled`, `closed`) and requests ended (`ended`), never `open` or
-      `workspace-removed`, with `title`, `word` and `at` exactly as `readAttentionHistory` gives them for the
-      same rows; newest first by `newestFirst`.
+      `workspace-removed`, with `word` and `at` exactly as `readAttentionHistory` gives them for the same rows,
+      and `title` as it gives it except that an empty one (a heading that is an id alone) is the id, here on
+      Tower, so the row, `inTitle` and the suggestion agree; newest first by `newestFirst`.
 - [ ] **Lines**: every block of `## Ruled` that `assignClosingLines`, run over this key's closed entries and the
       file's id blocks, does not give to an entry; in the file's order, after the topics; `key` `line:<n>`
       (1-based place among the section's blocks), `title` the first line without its list marker, `line` the
@@ -102,12 +104,13 @@ Modify:
       request's id, title and every thread row's text; a line's block. `inTitle` is the same test over title and
       id. Over 200 characters is the route's to refuse (Phase 2); `readHistory` throws on it, since no caller may
       pass one.
-- [ ] **Fifty**: the first fifty of the ordered matches; `more` when there were more.
+- [ ] **Fifty**: the first fifty of the ordered matches; `more` when there were more. A `q` of spaces alone has no
+      words, and is the latest fifty, as no `q` is.
 - [ ] **Card**: `item:<n>` answered only when row `n` is under this key and has left; `request:<id>` only when it
       is this key's request and ended; anything else, malformed included, null. An item's card per D6, with the
       standing ruling (the last not lifted, as `readItemTimes` picks it), `closingLine` the file's block that
       `assignClosingLines` gives it, else the stored line, and `leftAt`. A request's card has `request` as
-      `readRequests(db, key, { includeDone: true })` gives it, with `waitingOn` from `waitsOnOwner`, and `doneAt`.
+      `requestOnPage` makes it from `readRequests(db, key, { includeDone: true })`, and `doneAt`.
 - [ ] Nothing is written: both functions run in one read transaction and call no write.
 - [ ] Tests for this phase.
 
@@ -125,6 +128,8 @@ make one), entries written through `recordList` and requests through `recordRequ
 rows are the ones Tower writes:
 
 - order over ruled, closed and ended with equal times; lines after them in file order;
+- an id-only heading: its title is the id, and `inTitle` matches on it;
+- two byte-identical blocks of one id, one held and one not: one row, the right `line:<n>`;
 - 49, 50 and 51 topics; fifty topics and twenty lines; ten and a hundred; `more` each time;
 - a ruled item and an ended request side by side; a comment with no word; "closed";
 - an empty log with lines; an empty log and no `## Ruled`; an open item, ruled or not, absent;
@@ -133,7 +138,7 @@ rows are the ones Tower writes:
 - another key's topics, and a removed workspace's rows moved by `keepForRemovedWorkspace` from this very path,
   never answered; their cards, an open item's, an unknown and a malformed key: null;
 - search: each haystack field alone finds its topic; every word must match; "ΣΟΦΙΑ" finds "σοφία" and "QUOKKA"
-  finds "quokka"; a match older than the fifty; `inTitle`; at most fifty;
+  finds "quokka"; a match older than the fifty; `inTitle`; at most fifty; spaces alone are no search;
 - the card: stamp converted through the file's zone; recorded questions after the text's own; the standing
   ruling; the grown line; a request's thread and Done;
 - no write: `SELECT COUNT(*)` of every attention table, and `total_changes()`, the same after each call.
@@ -206,7 +211,9 @@ Create:
 
 - `WV/components/decisions/History.tsx`: the group (`<details>`, summary "History"), the box and its suggestions
   (D10), the rows, the line note, the "more" line and the states of section 7.
-- `WV/components/decisions/HistoryCard.tsx`: the read-only item and request cards (D8), fetched on opening.
+- `WV/components/decisions/HistoryCard.tsx`: a topic's card, fetched on opening: `DecisionCard` or `RequestCard`
+  with `NO_RULINGS`, `NO_ACTIONS`, `anchored={false}` and `ended` (D8), and as `children` the ruling block, the
+  closing line, or "Done · <when>".
 - `WV/hooks/useHistory.ts`: when to read (on opening, a quarter second after the box changes, and when the page's
   document version changes while open, but not while a chosen topic is shown), dropping any answer but the
   latest; the chosen topic; the open rows.
@@ -218,8 +225,9 @@ Modify:
 - `WV/host.ts`: `history?` and `historyTopic?`, `DecisionHistoryResult`, `DecisionHistoryTopicResult`, the
   re-exported types, and the two limits' copies (D13).
 - `WV/components/DecisionsView.tsx`: History or Closed (D11), at the bottom, below Tracking.
-- `WV/components/decisions/DecisionCard.tsx`: export `Stamp` and `OptionList`.
+- `WV/components/decisions/DecisionCard.tsx` and `RequestCard.tsx`: the optional `ended` and `children` (D8, D9).
 - `WV/components/decisions/Thread.tsx`: `ended` (D9).
+- `WV/components/decisions/rulingState.ts`: export `NO_RULINGS`; `NO_ACTIONS` beside it.
 - `WV/styles.css`: the group's rows, chevron, suggestions and notes, with existing `--codev-wv-*` tokens only,
   and the phone rules under the existing `max-width: 768px` block.
 - `WV/index.ts`: the two result types beside the other host results it exports.
@@ -233,7 +241,8 @@ Modify:
 - [ ] Closed by default on every mount; no count; the page's count unchanged; nothing read while closed.
 - [ ] Rows: chevron and title open a kept topic; a line row has none; one note above the first line row; at 390 px
       the title wraps and how it ended and when sit under it.
-- [ ] Cards: an item's as section 5 has it, a request's with its thread and "Done · <when>"; no textarea, radio,
+- [ ] Cards: an item's as section 5 has it, a request's with its thread and "Done · <when>"; a card is drawn as
+      fetched until its row is closed, and opening it again fetches it again; no textarea, radio,
       submit, Track or Done; the only button the thread's fold; a refused card shows its message.
 - [ ] The box: placeholder "Search all history", `maxLength` 200; suggestions of `inTitle` topics, at most eight,
       with dates; arrows, Enter, Escape, a press; choosing shows that topic alone (a kept one open, a line as its
@@ -254,9 +263,13 @@ Modify:
 - `DecisionsView.history.test.tsx` (testing-library, fake timers, `fakeHistoryHost`): scenarios 13 to 16 one by
   one, including a "closed" item with no ruling on a host that gives `ask` (no question box), and a request card
   on a host that gives `sendRequest`, `endRequest` and `trackRequest` (no box or button).
+- `DecisionCard` and `RequestCard` without `ended` and `children`: the existing card tests pass unchanged, so the
+  open cards are as they were.
 - `useHistory.test.ts`: the quarter second, a late answer dropped, a version change while open and while closed,
   while a topic is chosen.
 - `fetchDecisionsHistory.test.ts`: the URL and its encoding, the key header, each answer's shape, a refusal, a
+  Tower without the route (a dispatcher 404 `{ error }` body comes back as `error`, `refusalOrError`'s return type
+  widened to cover the History results), a
   non-JSON reply, an unreachable Tower.
 
 ### Phase 4: The browser suite, the documents and the pictures
@@ -271,12 +284,12 @@ and the pictures for the gate exist.
 #### Files to Create / Modify
 
 - Create `AF/__tests__/e2e/spec-2338-history.test.ts`, on `requests-suite.ts`'s harness (`withMain` with the
-  stand-in `main`, `answerAsMain`, `PHONE`, `scrollsSideways`, `screenshot`).
+  stand-in `main` and `{ listed: false }`, `answerAsMain`, `PHONE`, `scrollsSideways`, `screenshot`). Its
+  workspaces are in the temp folder, which the Tower page leaves out, so it never meets another suite's count
+  (#2349); no History scenario needs the Tower page, only the workspace's own page and its own count.
 - `packages/codev/playwright.config.ts`: `HISTORY_SUITE`, in `testIgnore`.
 - `packages/codev/playwright.decisions.config.ts`: `HISTORY_SUITE` in `UNLISTED_SUITES` (its workspaces are in
   the temp folder); the header's list of suites.
-- `.github/workflows/dashboard-e2e.yml`: the step's name and comment name the History suite (it already runs
-  this config).
 - `codev/resources/decision-protocol.md` and `codev-skeleton/resources/decision-protocol.md`: "What the tab reads":
   `## Ruled` and the kept log are shown in History; that a host without History still shows Closed.
 - `T/decision-protocol-doc.test.ts`: the label it expects.
@@ -286,14 +299,16 @@ and the pictures for the gate exist.
 
 #### Deliverables
 
-- [ ] **Seeding, through Tower's own routes only**: a workspace whose file has sixty items and a `## Ruled` of
-      old lines; the page's read twice, a second apart, so the log records them; some ruled through the rule route,
-      one asked about and answered (`ask`, `answerAsMain`) with a word found nowhere else, one with a picture in
-      the workspace; the file rewritten as `main` would close them, and read twice again; requests sent, answered
-      and ended through the requests routes.
+- [ ] **Seeding**: everything Tower does goes through Tower's own routes; the file is written by the test, as
+      `main` writes it (the stand-in `main` writes no file). A workspace whose file has sixty items and a
+      `## Ruled` of old lines; the page's read twice, a second apart, so the log records them; some ruled through
+      the rule route, one asked about and answered (`ask`, `answerAsMain`) with a word found nowhere else, one
+      with a picture in the workspace; the file rewritten by the test as `main` would close them, and read twice
+      again; requests sent, answered and ended through the requests routes.
 - [ ] **At 390 × 844, then 1280 × 900**: closed by default; opened, fifty rows; a row opened, its picture loaded,
       nothing to press in it; the filter finding the oldest topic by its word; a suggestion chosen; no match;
-      cleared; nothing scrolls sideways.
+      cleared; nothing scrolls sideways. At phone width the context has touch (`hasTouch`, `isMobile`) and the
+      suggestion is chosen with `tap()`.
 - [ ] **The pictures**: closed, opened with fifty, a row open, the filter with a match older than the fifty, no
       match, at phone width; then one wide. Saved by the run (`screenshot`), and copied into
       `codev/reviews/2338-attention-page-a-history-group/` for the review.
@@ -334,7 +349,7 @@ dispatched on the branch before the gate (`gh workflow run dashboard-e2e.yml --r
 | An empty log with lines is not an empty group | `spec-2338-history-read`; e2e (its old lines come before the log has anything) |
 | History or Closed by what the host offers; VS Code unchanged | `DecisionsView.history`; the diff touches no `apps/vscode` file |
 | 5,000 topics and 1,000 lines under half a second | `spec-2338-history-timing.e2e`; figures in the review |
-| The dashboard browser suite passes on the gate's head, first run | The dispatched run, named in the PR |
+| The dashboard browser suite passes on the gate's head, first run | The dispatched run, named in the PR; its report read for retries, since the workflow allows three: no test flaky, none retried |
 
 ## Risks and Mitigation
 

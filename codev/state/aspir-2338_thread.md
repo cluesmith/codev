@@ -26,5 +26,16 @@ because the machine may restart at any time.
   - VS Code keeps Closed: it follows from what the host offers (History members present → History;
     absent → Closed), never both in one host. Say so in the PR.
 
-Next step: when both reviews finish, `porch next 2338`; answer every point in the rebuttal file porch
-names, revise the spec where agreed, commit "[Spec 2338] Specification with multi-agent review".
+- Spec review: both REQUEST_CHANGES; every point taken (answers in
+  `codev/projects/2338-…/2338-specify-iter1-rebuttals.md`). Spec revised, 877b77a5c.
+
+## 2026-12-15 — Plan
+
+- Plan written (8f92340c1): four phases, `history_read`, `history_route`, `history_group`,
+  `history_browser_docs`. Both reviews COMMENT; all points taken (answers in `2338-plan-iter1-rebuttals.md`).
+  The big one: History draws the open `DecisionCard` / `RequestCard` with no actions, not a copy of them.
+- Porch moved to Implement and offered a context refresh at `enter:implement`.
+
+Next step: the context refresh, then Phase 1 (`history_read`): `AF/servers/decisions/history.ts`,
+`assignClosingLines` out of `takeClosingLines` (returning places), `ruledBlocks`, the types in
+`packages/types/src/api.ts`, and `T/spec-2338-history-read.test.ts`. Commit, `porch done 2338`.
