@@ -142,9 +142,33 @@ codex and claude), so no Gemini review was run at any phase. ASPIR runs no revie
 - **Suggested cut**: `claude-image-session.mts` → **Rebutted**: the phase 6 suite runs the stand-in by
   construction and runs in CI, where a real session must never start.
 
-### Review Phase
+### Review Phase (Round 1)
 
-To be filled in from the PR consultation.
+#### Codex (REQUEST_CHANGES)
+- **Concern**: SC13 is unmet; complete the evidence or amend the requirement → **Rebutted**, with the
+  decision left to the architect and the human at the gate. No further real run happens in this project,
+  by the architect's decision after the one real run of each script. R4.2 is the guard meanwhile: a
+  Claude Code that does not attach a pasted path gets `image-not-attached`, never a path sent as words.
+  The release's contract check runs `input-line-image` before a version is marked as checked. SC13 stays
+  unchecked here and is named in the PR and the gate message.
+- **Concern**: no CI run documented on the head after the merge of main → **Addressed**: dashboard-e2e and
+  the Tests and CLI Integration workflows ran on the merged head. Their results are in the PR and the
+  thread.
+- **Concern**: no Windows run for the platform code (folder modes, owner checks, the boot sweep) →
+  **Addressed**: `windows.yml` was dispatched on the head with the suites, and the run is linked in the
+  PR.
+- **Concern**: the review's consultation section for this phase was a placeholder → **Addressed**: this
+  section.
+
+#### Claude (APPROVE)
+- **Note**: `holdsOnlyImages` requires exactly the line's placeholders, so a future Claude Code that drew
+  anything beside them would make good lines `image-not-attached` → **N/A**: deliberate (phase 5's
+  tightening), and in the safe direction. The release's contract check is where such a change would
+  show.
+- **Note**: a sweep resets the folder's mode, which may surprise a reader → **Addressed**: a line on
+  `sweepPasteImages` says so.
+- **Note**: SC13 should be accepted explicitly by the architect → **N/A** here: it is named in the gate
+  message.
 
 ## Lessons Learned
 

@@ -137,6 +137,8 @@ export interface PasteImageSweep {
  * Remove the route's own files (named {@link PASTE_IMAGE_NAME}) last changed more than
  * {@link PASTE_IMAGE_KEEP_MS} before `now`. Nothing else in the folder is touched. A folder not there yet
  * has nothing to sweep; one that is refused (a link, another account's) or cannot be read throws.
+ * Like an upload, a sweep checks the folder first, and so sets its mode back to 0700 on macOS and Linux
+ * if something widened it (R1.3).
  */
 export function sweepPasteImages(now: number, dir: string = pasteImageDir(), checks: FolderChecks = {}): PasteImageSweep {
   if (!fs.existsSync(dir) && !isLink(dir)) return { removed: 0, failed: [] };
