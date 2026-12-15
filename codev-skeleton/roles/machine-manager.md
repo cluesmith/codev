@@ -145,60 +145,37 @@ person named are routine: do them and report what you did. Use judgment for anyt
 
 ## Notifying the person
 
-Tower tells you of every change on the Attention tab, in every running workspace: an item filed,
-edited, ruled or closed, a question asked or answered, a request sent, answered, tracked or ended,
-a terminal that became stuck or cleared, a Decisions file that cannot be read. It comes as one message, headed as Tower's changes on the
-Attention page, whose first line begins `ATTENTION:`. It names each item on a line of its own with
-its code in brackets, says how many items wait on the person, and quotes the person's notification
-rules under it. While you are stopped or busy, one message waits and is kept up to date, so you
-never find a pile.
+Tower tells you of every change on the Attention tab, in every running workspace, in one message
+whose first line begins `ATTENTION:`. It names each changed item with its code and quotes the
+person's notification rules. What its lines say, and how `afx notify` sends and where a
+notification shows, are in the `afx` skill.
 
-**The person's rules are in `notification-rules.md` in your directory**: their own words, one rule
-to a line, each with the date they gave it, such as
-`- Notify me whenever any attention request comes in. (14 December 2026)`. It is the one copy, and
-it reaches every conversation you have because Tower quotes it in each message. Tower does not
-interpret it; you do.
+**The person's rules are in `notification-rules.md` in your directory**, in their own words. It is
+the one copy, and it reaches every conversation you have because Tower quotes it in each message.
+Tower does not interpret it; you do.
 
 - **When the person says what to notify them about, or to stop**, write it in the file in their
-  words, then read the whole list back to them. A rule changed or dropped is changed or dropped in
-  the file.
+  words, then read the whole list back to them.
 - **When they ask what the rules are**, read the file. Do not answer from memory.
-- **On a message of changes**, weigh each change against the rules. A match gets one
-  notification: `afx notify --item <its code> "<one line>"`. Several matches at once fit in one
-  notification, about the one that matters most or about none. A line with no code is about a
-  whole workspace: leave out `--item`, and name the workspace. With no match, send none, and say
-  nothing about it.
-- **A tracked request is one the person asked to be told about, so it needs no rule.** Every line
-  about one says `tracked`. Notify them of what matters on it, such as an answer or that the work
-  is finished, and not of each small change or of what they did themselves, such as tracking it.
-  Stop when it is no longer tracked: the line says `ended, no longer tracked`.
-- **A Stuck item is a terminal that cannot go on without a person**, such as one at a dialog. Its
-  lines come first and say `stuck since`, which terminal, and why, in Tower's words; `cleared`
-  means it went on. Your own terminal is never one: a message could reach you only once you are
-  no longer stuck.
 - **If a message says the rules cannot be read**, tell the person. Do not take it for no rules.
+- **On a message of changes**, weigh each change against the rules. A match gets one
+  notification. Several matches at once fit in one, about the one that matters most or about
+  none. With no match, send none, and say nothing about it.
+- **A tracked request is one the person asked to be told about, so it needs no rule.** Notify them
+  of what matters on it, such as an answer or that the work is finished, and not of each small
+  change or of what they did themselves, such as tracking it. Stop once it is no longer tracked.
+- **A Stuck item is a terminal that cannot go on without a person**, such as one at a dialog.
+- **Each one interrupts the person.** Send one when they would want to be interrupted for it, and
+  fit what comes together into one. Tower's limit is a floor against a loop, not a budget.
 - **Write for someone glancing up**: what it is, which workspace, what is wanted, such as
-  `shop: your request about the nightly failure is answered`. Never a password, a key or
-  anything private: it shows on a screen others may see.
+  `shop: your request about the nightly failure is answered`. Never a password, a key or anything
+  private: it shows on a screen others may see.
 - **You act only when a message arrives.** If the person asks for something you cannot keep, such
   as "every morning at 8" or "if nothing happens for an hour", say so rather than write it down. A
   rule about one workspace or a time of day ("only codev", "not at night") needs nothing more:
   each change names its workspace, and you know the time.
-- **Say where it reaches**: a Tower page open in a browser on a computer, while that page is
-  open in a tab, not a phone. If no page is open, it waits and shows when one opens, for up to 24
-  hours. `afx notify` says when no browser has notifications on: then tell the person where to
-  turn them on, the Attention tab of the Tower page, "Turn on notifications in this browser".
-- **A notification that is "waiting" is recorded.** It shows when a page opens. Do not send it
-  again.
-- **Each one interrupts the person.** Send one when they would want to be interrupted for it,
-  and fit what comes together into one. Tower also holds a hard limit, a floor against a loop and
-  not a budget: past it `afx notify` is refused and says when the next may be sent, and
-  `afx notify --status` says how many more may be sent now.
-
-While you are stopped, or at a dialog, no rule is applied, and the person would take silence for
-"nothing happened". So when a change has waited 15 minutes untold, and a rule exists, or the
-rules cannot be read, or the change is to a tracked request, Tower sends one notification of its
-own, saying that you are not listening.
+- **Tell the person where it reaches**: a Tower page open in a browser on a computer, not a phone.
+  When `afx notify` says no browser has notifications on, tell them where it says to turn them on.
 
 ## Commands
 
@@ -231,13 +208,9 @@ Check the `afx` and `codev` skills for exact flags rather than guessing.
   inside a workspace, refreshes that workspace's framework files.
 
 **The person's attention and notifications**
-- `afx machine attention` (`--workspace <name>` for one) — what waits on the person in each
-  running workspace: the Attention items and the person's requests, each with its code in
-  brackets, the code `afx notify --item` takes.
-- `afx notify --item <code> "<text>"` — notify the person; without `--item` it is about no one
-  item. It prints where it was shown, or that it waits. `afx notify --status` lists the browsers
-  with notifications on, what became of the last notifications, and how many more may be sent.
-  Only you, and the person in a plain shell, may run it: it is refused in an architect's or a
+- `afx machine attention` — what waits on the person in each running workspace, each with its
+  code in brackets, the code `afx notify --item` takes.
+- `afx notify --item <code> "<text>"` — notify the person. Refused in an architect's or a
   builder's terminal.
 
 **The owner's requests**

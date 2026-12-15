@@ -16,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { NOTIFICATION_LIMITS } from '@cluesmith/codev-types';
 import { NOTIFICATION_RULES_FILE } from '../servers/attention/rules.js';
 import { attentionMessage, type UntoldChange } from '../servers/attention/message.js';
-import { writeMachineManagerRole } from '../servers/machine-manager.js';
+import { writeMachineManagerRole, writeMachineManagerSkills } from '../servers/machine-manager.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../..');
 const SKELETON = path.join(REPO_ROOT, 'codev-skeleton');
@@ -57,12 +57,15 @@ function messageOf(over: Partial<UntoldChange>): string {
 }
 
 describe("Spec 2296: the Machine Manager's role says what to do with changes and with the person's rules", () => {
+  // Judgment only: how a message reads and how `afx notify` behaves are in the afx skill, which Tower also writes
+  // into the Machine Manager's directory at every launch. The role is passed on the command line, which on Windows
+  // carries it inside the shellper's own (see the guard below), so it holds what only judgment needs.
   const text = () => section(role(), HEADING);
 
-  it('names the file the rules live in, the same one Tower quotes', () => {
-    expect(text()).toContain(`\`${NOTIFICATION_RULES_FILE}\` in your directory`);
-    expect(text()).toMatch(/their own words, one rule to a line, each with the date/);
+  it('names the file the rules live in, the same one Tower quotes, and sends the how to the afx skill', () => {
+    expect(text()).toContain(`\`${NOTIFICATION_RULES_FILE}\` in your directory**, in their own words`);
     expect(text()).toMatch(/the one copy/);
+    expect(text()).toMatch(/are in the `afx` skill/);
   });
 
   it('writes what the person says in their words and reads the list back; asked, it reads the file', () => {
@@ -72,14 +75,13 @@ describe("Spec 2296: the Machine Manager's role says what to do with changes and
 
   it('weighs each change against the rules: one notification for a match, several in one, none and nothing said otherwise', () => {
     expect(text()).toMatch(/weigh each change against the rules/);
-    expect(text()).toMatch(/several matches at once fit in one notification/i);
+    expect(text()).toMatch(/several matches at once fit in one/i);
     expect(text()).toMatch(/with no match, send none, and say nothing/i);
-    expect(text()).toMatch(/a line with no code is about a whole workspace: leave out `--item`/i);
   });
 
-  it('gives the command as the message gives it: afx notify --item with the code', () => {
+  it('the command comes with every message, as the skill gives it', () => {
     expect(commandInMessage()).toContain('afx notify --item <its code in brackets>');
-    expect(text()).toContain('`afx notify --item <its code> "<one line>"`');
+    expect(flat(read('codev-skeleton/.claude/skills/afx/SKILL.md'))).toContain('afx notify --item <code> "<text>"');
   });
 
   it('writes for someone glancing up, and never anything private', () => {
@@ -93,51 +95,33 @@ describe("Spec 2296: the Machine Manager's role says what to do with changes and
     expect(text()).toMatch(/say so rather than write it down/);
   });
 
-  it('says where a notification reaches, not a phone, and where to turn them on, in the button\'s own words', () => {
-    expect(text()).toMatch(/a tower page open in a browser on a computer/i);
-    expect(text()).toMatch(/not a phone/);
-    expect(text()).toContain(`the Attention tab of the Tower page, "${TURN_ON_LABEL}"`);
+  it('tells the person where a notification reaches, not a phone, and where to turn them on in the button\'s own words', () => {
+    expect(text()).toMatch(/a tower page open in a browser on a computer, not a phone/i);
+    expect(text()).toMatch(/when `afx notify` says no browser has notifications on, tell them where it says to turn them on/i);
     const page = read('apps/web/src/pane/notifications/NotifyLine.tsx');
     expect(page).toContain(`export const TURN_ON_LABEL = '${TURN_ON_LABEL}';`);
     expect(read('packages/codev/src/agent-farm/commands/notify.ts')).toContain(`the Attention tab of the Tower page, "${TURN_ON_LABEL}"`);
   });
 
-  it('does not send again one that waits, and tells the person when the rules cannot be read', () => {
-    expect(text()).toMatch(/a notification that is "waiting" is recorded\.\*\* it shows when a page opens\. do not send it again/i);
+  it('tells the person when the rules cannot be read', () => {
     expect(text()).toMatch(/if a message says the rules cannot be read\*\*, tell the person\. do not take it for no rules/i);
   });
 
   it('keeps the rate to judgment, and names the hard limit as a floor without a number of its own', () => {
     expect(text()).toMatch(/each one interrupts the person/i);
-    expect(text()).toMatch(/a floor against a loop and not a budget/);
-    expect(text()).toContain('`afx notify --status`');
+    expect(text()).toMatch(/a floor against a loop, not a budget/);
     // The numbers are Tower's, and `afx notify` gives them; a role that carried them could drift from them.
     for (const n of Object.values(NOTIFICATION_LIMITS)) expect(text()).not.toMatch(new RegExp(`\\b${n} notifications\\b`));
   });
 
   it('a tracked request needs no rule: what matters on it, not each small change nor what they did, until it ends (Spec 2299)', () => {
-    expect(text()).toMatch(/a tracked request is one the person asked to be told about, so it needs no rule\.\*\* every line about one says `tracked`/i);
+    expect(text()).toMatch(/a tracked request is one the person asked to be told about, so it needs no rule\.\*\*/i);
     expect(text()).toMatch(/not of each small change or of what they did themselves, such as tracking it/);
-    // In the words the message uses.
-    expect(messageOf({ tracked: true })).toContain(' · request · tracked · ');
-    expect(text()).toContain('`ended, no longer tracked`');
-    expect(messageOf({ what: 'ended', detail: 'tracked', waits: false })).toContain(' · request · ended, no longer tracked: ');
-    expect(text()).toMatch(/a request sent, answered, tracked or ended/);
+    expect(text()).toMatch(/stop once it is no longer tracked/i);
   });
 
-  it('a Stuck item: its lines first, in the words the message uses; its own terminal never one (Spec 2294)', () => {
-    expect(text()).toMatch(/a terminal that became stuck or cleared/);
-    expect(text()).toMatch(/its lines come first and say `stuck since`, which terminal, and why, in tower's words; `cleared` means it went on/i);
-    expect(text()).toMatch(/your own terminal is never one/i);
-    const line = messageOf({ kind: 'stuck', item_id: 'stuck.builder.spir-44', what: 'cleared', detail: JSON.stringify({ since: 1 }), title: 'builder spir-44', waits: false });
-    expect(line).toContain(' · stuck since ');
-    expect(line).toContain(' · builder spir-44 · cleared');
-  });
-
-  it("says what Tower does when the Machine Manager is not listening", () => {
-    expect(text()).toMatch(/while you are stopped, or at a dialog, no rule is applied/i);
-    expect(text()).toMatch(/one notification of its own, saying that you are not listening/);
-    expect(text()).toMatch(/and a rule exists, or the rules cannot be read, or the change is to a tracked request, Tower sends/);
+  it('a Stuck item is a terminal that cannot go on without a person (Spec 2294)', () => {
+    expect(text()).toMatch(/a stuck item is a terminal that cannot go on without a person/i);
   });
 
   it('lists the commands, and the landing page by its tabs as they are', () => {
@@ -145,7 +129,7 @@ describe("Spec 2296: the Machine Manager's role says what to do with changes and
     expect(commands).toContain('`afx machine attention`');
     expect(commands).toMatch(/each with its code in brackets, the code `afx notify --item` takes/);
     expect(commands).toContain('`afx notify --item <code> "<text>"`');
-    expect(commands).toMatch(/refused in an architect's or a builder's terminal/);
+    expect(commands).toMatch(/refused in an architect's or a builder's terminal/i);
     expect(flat(role())).toMatch(/tabs: Overview \(what needs the person, at a glance\), Attention \(/);
     expect(role()).not.toMatch(/Decisions \(the open decisions/);
   });
@@ -160,6 +144,18 @@ describe("Spec 2296: the Machine Manager's role says what to do with changes and
       fs.mkdirSync(home);
       const written = writeMachineManagerRole(home, { homeDir: path.join(root, 'home'), skeletonDir: SKELETON });
       expect(flat(fs.readFileSync(written.file, 'utf-8'))).toContain(text());
+    });
+
+    it('the afx skill Tower writes beside it carries the how: the message, the command, Tower\'s own notification', () => {
+      const home = path.join(root, 'skills-home');
+      fs.mkdirSync(home);
+      writeMachineManagerSkills(home, { skeletonDir: SKELETON });
+      for (const provider of ['.claude', '.codex']) {
+        const skill = flat(fs.readFileSync(path.join(home, provider, 'skills', 'afx', 'SKILL.md'), 'utf-8'));
+        expect(skill).toContain('## afx notify');
+        expect(skill).toMatch(/A line with no code is about a whole workspace, such as a Decisions file that cannot be read: notify about it without `--item`/);
+        expect(skill).toMatch(/Tower sends one notification of its own, saying that the Machine Manager is not listening/);
+      }
     });
   });
 });
@@ -181,7 +177,24 @@ describe('Spec 2296: the documents name afx notify', () => {
     expect(skill).toContain('afx notify --status');
     expect(skill).toMatch(/`afx machine attention` also prints the owner's requests, tracked ones marked so, the stuck terminals with why, and the code of each/);
     expect(skill).toContain('machineManager.attentionChanges: false');
-    expect(skill).toContain(`"${TURN_ON_LABEL}"`);
+    expect(skill).toContain(`the Attention tab of the Tower page, "${TURN_ON_LABEL}"`);
+    // What the Machine Manager's role leaves to the skill: how a message reads, in the words message.ts writes.
+    expect(skill).toMatch(/whose first line begins `ATTENTION:`/);
+    expect(skill).toMatch(/one rule to a line, each with the date they gave it/);
+    expect(skill).toMatch(/Stuck items come first, each as `stuck since <time>`, the terminal and why; `cleared` means it went on/);
+    expect(skill).toMatch(/The Machine Manager's own terminal is never one/);
+    expect(skill).toMatch(/Every line about a request the owner tracks says `tracked`, and `ended, no longer tracked` once they press Done/);
+    expect(skill).toMatch(/a waiting one is recorded, so do not send it again/);
+    expect(skill).toMatch(/when a change has waited 15 minutes untold, and a rule exists, or the rules cannot be read, or the change is to a tracked request, Tower sends one notification of its own/);
+  });
+
+  it('the words the skill quotes are the ones a message of changes uses', () => {
+    expect(messageOf({ tracked: true })).toContain(' · request · tracked · ');
+    expect(messageOf({ what: 'ended', detail: 'tracked', waits: false })).toContain(' · request · ended, no longer tracked: ');
+    const stuck = messageOf({ kind: 'stuck', item_id: 'stuck.builder.spir-44', what: 'cleared', detail: JSON.stringify({ since: 1 }), title: 'builder spir-44', waits: false });
+    expect(stuck).toContain(' · stuck since ');
+    expect(stuck).toContain(' · builder spir-44 · cleared');
+    expect(messageOf({}).split('\n')[0]).toMatch(/^ATTENTION: /);
   });
 
   it('the four copies of the skill are one text', () => {

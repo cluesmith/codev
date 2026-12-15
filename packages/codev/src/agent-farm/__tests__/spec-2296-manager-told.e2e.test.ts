@@ -2,6 +2,8 @@
  * Spec 2296: the Machine Manager is told what changed on the Attention page, on a trial Tower with the stand-in
  * Machine Manager, a real workspace and its Decisions file edited by hand, with no page open.
  *
+ * - What Tower wrote for its launch still leads it to notify: its role weighs each change against the rules, and
+ *   the afx skill beside it has the command.
  * - Stopped, changed several times: one held message, which names everything and quotes the person's rule.
  * - Turned off in the machine config with one held, changed, turned on: the old one is withdrawn, and the
  *   next names everything.
@@ -115,6 +117,18 @@ describe('Spec 2296 — the Machine Manager is told of Attention changes, end to
     await tower?.destroy();
     if (root) fs.rmSync(root, { recursive: true, force: true });
   }, 120_000);
+
+  it("what it was given at its launch still leads it to notify: judgment in its role, the how in the afx skill beside it", () => {
+    const home = tower.machineManagerHome;
+    const role = fs.readFileSync(path.join(home, '.machine-manager-role.md'), 'utf8').replace(/\s+/g, ' ');
+    expect(role).toMatch(/weigh each change against the rules\. A match gets one notification/);
+    expect(role).toMatch(/are in the `afx` skill/);
+    for (const provider of ['.claude', '.codex']) {
+      const skill = fs.readFileSync(path.join(home, provider, 'skills', 'afx', 'SKILL.md'), 'utf8');
+      expect(skill).toContain('## afx notify');
+      expect(skill).toContain('afx notify --item <code> "<text>"');
+    }
+  });
 
   it('stopped: what changes over time waits in one message, with the rule quoted', async () => {
     await heldNames('shop · looked at for the first time: 2 open, 2 wait on the person');
@@ -235,6 +249,8 @@ describe('Spec 2296 — the Machine Manager is told of Attention changes, end to
     await tower.post('/api/machine-manager/start');
     await tower.waitUntil(() => delivered().length > 0, 60_000, 'the held message to be delivered');
     expect(delivered().map((row) => row.id)).toEqual([waiting.id]);
+    // And the message itself gives the line to run, with the code of each item.
+    expect(delivered()[0].formatted_message).toContain('If a change above matches a rule, run: afx notify --item <its code in brackets>');
     await tower.waitUntil(
       () => tower.query<{ n: number }>('SELECT COUNT(*) AS n FROM attention_changes WHERE told_at IS NULL')[0].n === 0,
       TOLD_MS,

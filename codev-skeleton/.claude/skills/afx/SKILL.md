@@ -671,10 +671,23 @@ waits up to 10 s and then fails, naming the process: end it, or start with `--ne
 (the conversation before stays on disk and is not resumed).
 
 Tower tells the Machine Manager of every change on the Attention tab of every running workspace:
-one message, headed as Tower's changes on the Attention page, which names each changed item with its
-code and quotes the owner's notification rules (`notification-rules.md` in its directory). While it is busy or stopped, that one
-message waits and is kept up to date. `machineManager.attentionChanges: false` in
-`~/.codev/config.json` turns these messages off.
+one message, headed as Tower's changes on the Attention page, whose first line begins `ATTENTION:`.
+Each changed item has a line: its code in brackets, its workspace, and what happened in a few words
+(filed, edited, ruled, closed, a question asked or answered, a request sent, answered, replied to,
+tracked or ended). Stuck items come first, each as `stuck since <time>`, the terminal and why;
+`cleared` means it went on. The Machine Manager's own terminal is never one. Every line about a
+request the owner tracks says `tracked`, and `ended, no longer tracked` once they press Done. A line
+with no code is about a whole workspace, such as a Decisions file that cannot be read: notify about
+it without `--item`, naming the workspace. Under the lines come how many items wait on the owner and
+the owner's notification rules, quoted from `notification-rules.md` in its directory (their own
+words, one rule to a line, each with the date they gave it), or that there are none, or that they
+cannot be read. While it is busy or stopped, that one message waits and is kept up to date.
+`machineManager.attentionChanges: false` in `~/.codev/config.json` turns these messages off.
+
+While the Machine Manager is stopped or at a dialog, no rule is applied. So when a change has waited
+15 minutes untold, and a rule exists, or the rules cannot be read, or the change is to a tracked
+request, Tower sends one notification of its own, saying that the Machine Manager is not listening.
+No second follows until a message has been delivered to it.
 
 ## afx notify
 
@@ -698,7 +711,8 @@ recorded, so do not send it again. It is refused, exit 1 with the reason, for a 
 characters once put on one line, an item no longer open, a code two open items share, and past the
 limit of 10 in any 10 minutes and 100 in any 24 hours (it says when the next may be sent). `--json`
 prints Tower's answer, or `{ "error", "code", "retryAt" }`. A code is the same in every message,
-after a rename and after a restart.
+after a rename and after a restart. When no browser has notifications on, it says so and where to
+turn them on: the Attention tab of the Tower page, "Turn on notifications in this browser".
 
 ## afx tower
 
