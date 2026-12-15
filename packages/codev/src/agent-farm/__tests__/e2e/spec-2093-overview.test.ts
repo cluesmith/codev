@@ -140,7 +140,8 @@ test('the Harnesses block shows each harness\'s sign-in, plan, account and quota
   const windows = (name: string) => block.getByRole('list', { name }).locator('.codev-machine-quota__used');
   // Past Tower's 20 s bound on a reader's first attempt, and well inside the minute the page
   // waited before #2098.
-  await expect(windows('Claude quota')).toHaveText(['31%', '58%', '17%'], { timeout: 25_000 });
+  // #2364: Claude's 5-hour window (31% at the stub) is not shown; its weekly ones are.
+  await expect(windows('Claude quota')).toHaveText(['58%', '17%'], { timeout: 25_000 });
   // The usage Tower is shared by the suite: on a retry its readers are already warm, and the
   // first read finds nothing reading. Said in the report, not failed on (CMAP review).
   if (!quotaStates[0]?.includes('reading')) {
@@ -151,7 +152,7 @@ test('the Harnesses block shows each harness\'s sign-in, plan, account and quota
   // #2270: an Ultra login (planTier max_20x) is named Ultra, not max.
   await expect(claude.locator('.codev-machine-harness__head')).toContainText('Ultra');
   await expect(claude.locator('.codev-machine-harness__head')).toContainText('owner@example.com');
-  await expect(windows('Claude quota')).toHaveText(['31%', '58%', '17%']);
+  await expect(windows('Claude quota')).toHaveText(['58%', '17%']);
 
   await expect(rows.nth(1).locator('.codev-machine-harness__head')).toContainText('Pro');
   await expect(windows('Codex quota')).toHaveText(['42%', '12%']);
@@ -167,7 +168,7 @@ test('the Harnesses block shows each harness\'s sign-in, plan, account and quota
 
   await expect(block).toContainText('Claude and Gemini quota come from endpoints their makers do not document.');
   // Every bar is drawn, filled to its share.
-  await expect(block.locator('.codev-machine-quota__fill')).toHaveCount(9);
+  await expect(block.locator('.codev-machine-quota__fill')).toHaveCount(8);
 });
 
 /** A screenshot of one element, into the test's output folder, attached to its report. */
@@ -232,7 +233,7 @@ test("the table's Tokens and Your time columns: each workspace's figures, one no
 
     // The PR's screenshots: the whole Overview, then each block, once every block has drawn.
     await expect(overview(page).getByRole('region', { name: 'Machine', exact: true }).getByRole('figure')).toHaveCount(2, { timeout: 15_000 });
-    await expect(overview(page).getByRole('region', { name: 'Harnesses' }).locator('.codev-machine-quota__fill')).toHaveCount(9, { timeout: 15_000 });
+    await expect(overview(page).getByRole('region', { name: 'Harnesses' }).locator('.codev-machine-quota__fill')).toHaveCount(8, { timeout: 15_000 });
     await screenshot(page, 'spec-2093-overview');
     const blocks: Array<[string, Locator]> = [
       ['machine', overview(page).getByRole('region', { name: 'Machine', exact: true })],
