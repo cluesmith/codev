@@ -1176,6 +1176,88 @@ export type DecisionsRequestsResponse =
   | { ok: true; id?: string; requests: DecisionRequests }
   | { ok: false; code: DecisionsRefusalCode; message: string };
 
+// --- History (GET …/api/decisions/history, Spec 2338) ---
+
+/** Spec 2338: the History route, under a workspace's base, beside the other decisions routes. */
+export const DECISIONS_HISTORY_ROUTE = 'api/decisions/history';
+
+/**
+ * Spec 2338: the most topics one History answer holds. The views keep a copy of the number, held to
+ * this one by a test, since they import this package as types only.
+ */
+export const DECISIONS_HISTORY_LIMIT = 50;
+
+/** Spec 2338: the longest search History takes, in characters (UTF-16 code units, as a text box counts them). */
+export const DECISIONS_HISTORY_QUERY_MAX = 200;
+
+/**
+ * Spec 2338: one row of a workspace's History: an item that left the open list, a request the owner
+ * ended, or a line of `## Ruled` the kept log does not hold.
+ */
+export interface DecisionHistoryTopic {
+  /**
+   * `item:<n>` (the kept log's entry), `request:<id>`, or `line:<n>` (its place among `## Ruled`'s
+   * blocks, 1 the first). Unique in an answer; only `item:` and `request:` keys can be opened.
+   */
+  key: string;
+  type: 'item' | 'request' | 'line';
+  /** The item's or request's id; a line's bold id, or '' when it has none. */
+  id: string;
+  /** An item's question (its id when it has none); a request's first line; a line's first line, its list marker removed. */
+  title: string;
+  /**
+   * How it ended, in the words of `AttentionHistoryOutcome`: `ruled`, `closed` (it left with no ruling
+   * Tower saw) or `ended` (the owner pressed Done). Null for a line.
+   */
+  outcome: 'ruled' | 'closed' | 'ended' | null;
+  /** For `ruled`: the word, or the first line of the comment when it names none. Otherwise null. */
+  word: string | null;
+  /** ISO-8601 UTC: the ruling, the leaving, or Done. Null for a line. */
+  at: string | null;
+  /** For a line: the block as written in `## Ruled`, list marker and continuation lines included. Null otherwise. */
+  line: string | null;
+}
+
+/** Spec 2338: one History topic opened: the card it had, read-only. */
+export type DecisionHistoryCard =
+  | {
+      type: 'item';
+      key: string;
+      /**
+       * The text it had when it left, parsed as an open item is (with the file's zone line as it is
+       * now), its recorded questions and answers after its own. `writable` is false, which is true, but
+       * the card is read-only because History draws it without actions.
+       */
+      item: DecisionItem;
+      outcome: 'ruled' | 'closed';
+      /** What stood under the word line when it left, or null. */
+      ruling: { word: string | null; text: string; at: string; route: 'tab' | 'file' } | null;
+      /** Its line in `## Ruled`: the file's, else the one the log keeps; null when it has none. */
+      closingLine: string | null;
+      /** ISO-8601 UTC. */
+      leftAt: string;
+    }
+  | {
+      type: 'request';
+      key: string;
+      request: DecisionRequest;
+      /** ISO-8601 UTC. */
+      doneAt: string;
+    };
+
+/**
+ * GET …/api/decisions/history and …/history?q= (Spec 2338): the latest topics, or those matching the
+ * search, at most {@link DECISIONS_HISTORY_LIMIT}. `more`: there were more than these.
+ */
+export type DecisionsHistoryResponse =
+  | { ok: true; topics: DecisionHistoryTopic[]; more: boolean }
+  | { ok: false; code: DecisionsRefusalCode; message: string };
+
+/** GET …/api/decisions/history?topic= (Spec 2338): one topic's card. */
+export type DecisionsHistoryTopicResponse =
+  | { ok: true; topic: DecisionHistoryCard }
+  | { ok: false; code: DecisionsRefusalCode; message: string };
+
 // --- Workspace address name (PUT /api/workspaces/:encodedPath/address-name) ---
 
 /**

@@ -30,6 +30,8 @@ import type { RouteContext } from '../servers/tower-routes.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import * as mailbox from '../db/mailbox.js';
 import { recordAnswer, recordRequest, recordRequestTracked } from '../db/attention-thread.js';
+import { recordList } from '../db/attention-log.js';
+import { loggedList } from '../servers/decisions/logged-list.js';
 import { MAX_MESSAGE_BYTES, MAX_SENDER_ID_LENGTH } from '../utils/message-format.js';
 import { normalizeWorkspacePath, workspaceKey } from '../utils/workspace-path.js';
 import { SessionScreen } from '../../terminal/session-screen.js';
@@ -1648,13 +1650,15 @@ describe('tower-routes', () => {
 
         it.each([
           ['GET', 'api/decisions/thread?id=main-11', 'are not read. Start it to see them.'],
+          ['GET', 'api/decisions/history', 'are not read. Start it to see them.'],
+          ['GET', 'api/decisions/history?topic=item:1', 'are not read. Start it to see them.'],
           ['POST', 'api/decisions/ask', 'are not read and this question was not sent. Start it, then ask again.'],
           ['POST', 'api/decisions/answer', 'are not read and this answer was not recorded. Start it, then answer again.'],
           ['GET', 'api/decisions/requests', 'are not read. Start it to see them.'],
           ['POST', 'api/decisions/requests', 'are not read and this request was not sent. Start it, then send it again.'],
           ['POST', 'api/decisions/requests/done', 'are not read and this request was not ended. Start it, then press Done again.'],
           ['POST', 'api/decisions/requests/track', 'are not read and this request was not tracked. Start it, then press Track again.'],
-        ])('%s %s answers workspace-stopped before the request is read (Specs 2209, 2269, 2299)', async (method, route, said) => {
+        ])('%s %s answers workspace-stopped before the request is read (Specs 2209, 2269, 2299, 2338)', async (method, route, said) => {
           const { status, body } = await request(method, route);
           expect(mockParseJsonBody).not.toHaveBeenCalled();
           expect(status).toBe(409);
@@ -1691,6 +1695,42 @@ describe('tower-routes', () => {
         expect(written.status).toBe(200);
         expect(written.body.document.items.find((i: { id: string }) => i.id === 'main-11').currentRuling).toBe('accept');
         expect(fs.readFileSync(decisionsFile, 'utf8')).not.toBe(FIXTURE);
+      });
+
+      // Spec 2338: the page's History is answered through Codev Cloud's tunnel, as the page's other reads
+      // are; the machine-wide history stays refused there.
+      describe('History, through the tunnel (Spec 2338)', () => {
+        async function overTunnel(url: string) {
+          const { TUNNEL_PROXY_HEADER } = await import('../lib/tunnel-client.js');
+          const { res, statusCode, body } = makeRes();
+          await handleRequest(makeReq('GET', url, { [TUNNEL_PROXY_HEADER]: '1' }), res, makeCtx());
+          return { status: statusCode(), body: JSON.parse(body()) };
+        }
+
+        it('answers a running workspace\'s History, from its file and its log under its exact key, and a topic opened', async () => {
+          const kept = '### web-1 · Ship it?\n\nBody.\n\n**Your word:** `yes` / `no`\n';
+          const key = normalizeWorkspacePath(workspace);
+          recordList(sendDbHolder.db, key, loggedList(`## Open\n\n${kept}`), { now: Date.UTC(2026, 11, 1) });
+          recordList(sendDbHolder.db, key, loggedList('## Open\n\n'), { now: Date.UTC(2026, 11, 1, 0, 1) });
+          fs.writeFileSync(decisionsFile, FIXTURE);
+
+          const { status, body } = await overTunnel(`/workspace/${encoded}/api/decisions/history`);
+          expect(status).toBe(200);
+          expect(body.ok).toBe(true);
+          expect(body.more).toBe(false);
+          expect(body.topics.map((t: { type: string; id: string }) => [t.type, t.id])).toEqual([['item', 'web-1'], ['line', 'main-10']]);
+          expect(mockIsWorkspaceRunning).toHaveBeenCalledWith(workspace);
+
+          const opened = await overTunnel(`/workspace/${encoded}/api/decisions/history?topic=${body.topics[0].key}`);
+          expect(opened.status).toBe(200);
+          expect(opened.body.topic).toMatchObject({ type: 'item', key: body.topics[0].key, item: { id: 'web-1', writable: false } });
+        });
+
+        it('still refuses the machine-wide history, NOT_OVER_TUNNEL', async () => {
+          const { status, body } = await overTunnel('/api/machine/attention-history');
+          expect(status).toBe(403);
+          expect(body.error).toBe('NOT_OVER_TUNNEL');
+        });
       });
 
       // #1828: a submit tells the hub architect through the mailbox — one row, gated.

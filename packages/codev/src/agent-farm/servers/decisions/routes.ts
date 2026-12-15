@@ -5,6 +5,8 @@
 //   POST /workspace/<enc>/api/decisions/ask         → the owner's question on an item, to its architect (Spec 2209)
 //   POST /workspace/<enc>/api/decisions/answer      → an architect's answer to one
 //   GET  /workspace/<enc>/api/decisions/thread?id=  → one item's questions and answers, open or closed
+//   GET  /workspace/<enc>/api/decisions/history?q=  → what ended on the page, at most fifty (Spec 2338)
+//   GET  /workspace/<enc>/api/decisions/history?topic= → one of those, opened
 //   GET  /workspace/<enc>/api/decisions/image?path= → one image an item references (#1938)
 //   GET  /workspace/<enc>/api/decisions/requests    → the owner's requests to `main`, open and tracked (Spec 2269)
 //   POST /workspace/<enc>/api/decisions/requests    → a new request to `main`, or a reply on one
@@ -16,7 +18,8 @@
 // on the file, re-reads it, splices, and replaces it atomically; success returns the
 // document re-parsed from the bytes just written, then tells the hub architect (#1828).
 // What a route reads of the file, and the ruling it writes, also goes to the Attention log (Spec
-// 2303, recorder.ts), which never fails a route.
+// 2303, recorder.ts), which never fails a route. History (Spec 2338) is the exception: it reads the
+// log and the file, writes nothing, and tells the log nothing of what it read.
 // Asking and answering only read the file: what they record is in Tower's database (thread.ts),
 // and every document answered carries it, and the workspace's stuck terminals as they are then (Spec
 // 2294). Requests (Spec 2269) never read the file at all: answering
@@ -30,12 +33,15 @@ import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import {
+  DECISIONS_HISTORY_QUERY_MAX,
   isRequestId,
   REQUEST_ID_PREFIX,
   type DecisionItem,
   type DecisionsAnswerRequest,
   type DecisionsAskRequest,
   type DecisionsDocument,
+  type DecisionsHistoryResponse,
+  type DecisionsHistoryTopicResponse,
   type DecisionsReadResponse,
   type DecisionsRefusalCode,
   type DecisionsRequestBody,
@@ -60,8 +66,9 @@ import { messageLimitError } from '../../utils/message-format.js';
 import { parseJsonBody, BodyTooLargeError, refuseOversizedBody } from '../../utils/server-utils.js';
 import { workspaceFileHeaders } from '../tower-utils.js';
 import { configuredDecisionsPath, decisionsWriteQueue, isInside, resolveDecisionsPath, writeFileAtomic, type DecisionsLog } from './file.js';
+import { readHistory, readHistoryCard, type HistoryFile } from './history.js';
 import { rulingNotice, type RulingNotifier } from './notice.js';
-import { parseDecisions, toDecisionsDocument } from './parse.js';
+import { fileZoneOf, parseDecisions, toDecisionsDocument } from './parse.js';
 import { NO_FILE_VERSION } from './recorder.js';
 import { spliceRuling, type RulingRequest } from './splice.js';
 import {
@@ -144,7 +151,13 @@ function refusal(code: DecisionsRefusalCode, message: string): Refusal {
 function send(
   res: http.ServerResponse,
   status: number,
-  body: DecisionsReadResponse | DecisionsRuleResponse | DecisionsThreadResponse | DecisionsRequestsResponse,
+  body:
+    | DecisionsReadResponse
+    | DecisionsRuleResponse
+    | DecisionsThreadResponse
+    | DecisionsRequestsResponse
+    | DecisionsHistoryResponse
+    | DecisionsHistoryTopicResponse,
 ): void {
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(body));
@@ -209,6 +222,15 @@ async function readBytes(canonicalPath: string, displayPath: string): Promise<Bu
   }
 }
 
+/** The configured file's text, located and contained as every route reads it, or why not. Tells the log nothing. */
+async function readFileText(workspacePath: string): Promise<{ ok: true; text: string; displayPath: string } | Refusal> {
+  const located = await locate(workspacePath);
+  if (!located.ok) return located;
+  const bytes = await readBytes(located.canonicalPath, located.displayPath);
+  if (!Buffer.isBuffer(bytes)) return bytes;
+  return { ok: true, text: bytes.toString('utf8'), displayPath: located.displayPath };
+}
+
 /**
  * The configured file, read and parsed as it is, with no questions or answers laid over it. What was
  * read, a missing file included, is told to the Attention log (Spec 2303).
@@ -217,18 +239,14 @@ async function readDocument(
   workspacePath: string,
   { log }: Pick<ThreadReader, 'log'>,
 ): Promise<{ ok: true; document: DecisionsDocument } | Refusal> {
-  const noFile = (refused: Refusal): Refusal => {
-    if (refused.code === 'not-found') log?.seen(NO_FILE_VERSION, null);
-    return refused;
-  };
-  const located = await locate(workspacePath);
-  if (!located.ok) return noFile(located);
-  const bytes = await readBytes(located.canonicalPath, located.displayPath);
-  if (!Buffer.isBuffer(bytes)) return noFile(bytes);
-  const text = bytes.toString('utf8');
-  const parsed = parseDecisions(text);
-  log?.seen(parsed.version, text);
-  return { ok: true, document: toDecisionsDocument(parsed, located.displayPath) };
+  const read = await readFileText(workspacePath);
+  if (!read.ok) {
+    if (read.code === 'not-found') log?.seen(NO_FILE_VERSION, null);
+    return read;
+  }
+  const parsed = parseDecisions(read.text);
+  log?.seen(parsed.version, read.text);
+  return { ok: true, document: toDecisionsDocument(parsed, read.displayPath) };
 }
 
 /**
@@ -608,6 +626,53 @@ export async function handleDecisionsThread(
     return sendRefusal(res, refusal('heading-missing', `There is no open item ${id}, and no question was ever asked on one of that id.`));
   }
   send(res, 200, { ok: true, thread: { id, open: item !== undefined, qa: [...(item?.qa ?? []), ...recorded] } });
+}
+
+// --- History (Spec 2338) ---
+
+const HISTORY_PARAMETERS: ReadonlySet<string> = new Set(['q', 'topic']);
+
+/** History's parameters: `q` or `topic`, or neither; each at most once; nothing else. */
+function readHistoryParameters(params: URLSearchParams): { ok: true; q: string; topic: string | null } | Refusal {
+  for (const name of new Set(params.keys())) {
+    if (!HISTORY_PARAMETERS.has(name)) return refusal('invalid-request', `"${name}" is not a parameter of History.`);
+    if (params.getAll(name).length > 1) return refusal('invalid-request', `"${name}" must be given at most once.`);
+  }
+  const q = params.get('q');
+  const topic = params.get('topic');
+  if (q !== null && topic !== null) return refusal('invalid-request', 'Give "q" or "topic", not both.');
+  if (topic === '') return refusal('invalid-request', '"topic" must name a topic.');
+  if (q !== null && q.length > DECISIONS_HISTORY_QUERY_MAX) {
+    return refusal('invalid-request', `"q" is at most ${DECISIONS_HISTORY_QUERY_MAX} characters.`);
+  }
+  return { ok: true, q: q ?? '', topic };
+}
+
+/**
+ * GET …/api/decisions/history?q= — what ended on this workspace's page, newest first, at most fifty,
+ * with or without a search; GET …/history?topic= — one of those, opened (Spec 2338). Read-only: the
+ * parameters are checked before the file is read, the file is located and contained as GET
+ * …/api/decisions does, and nothing is written or told to the log. Only the workspace's own topics,
+ * by its exact key, are answered.
+ */
+export async function handleDecisionsHistory(
+  res: http.ServerResponse,
+  workspacePath: string,
+  params: URLSearchParams,
+  threads: Pick<ThreadReader, 'db' | 'workspacePath'>,
+): Promise<void> {
+  const asked = readHistoryParameters(params);
+  if (!asked.ok) return sendRefusal(res, asked);
+  const read = await readFileText(workspacePath);
+  if (!read.ok) return sendRefusal(res, read);
+  const file: HistoryFile = { ruledMarkdown: parseDecisions(read.text).ruledMarkdown, zone: fileZoneOf(read.text) };
+  if (asked.topic === null) {
+    const { topics, more } = readHistory(threads.db, threads.workspacePath, file, asked.q);
+    return send(res, 200, { ok: true, topics, more });
+  }
+  const topic = readHistoryCard(threads.db, threads.workspacePath, file, asked.topic);
+  if (topic === null) return sendRefusal(res, refusal('not-found', "This topic is not in this workspace's history."));
+  send(res, 200, { ok: true, topic });
 }
 
 // --- Requests (Spec 2269) ---

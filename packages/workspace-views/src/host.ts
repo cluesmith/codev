@@ -20,9 +20,13 @@
  */
 
 import type {
+  DecisionHistoryCard,
+  DecisionHistoryTopic,
   DecisionRequests,
   DecisionsAskRequest,
   DecisionsDocument,
+  DecisionsHistoryResponse as TowerHistoryResponse,
+  DecisionsHistoryTopicResponse as TowerHistoryTopicResponse,
   DecisionsReadResponse as TowerReadResponse,
   DecisionsRefusalCode,
   DecisionsRequestBody,
@@ -43,10 +47,20 @@ import type {
 export const DECISIONS_API = 1;
 
 /**
+ * Spec 2338: the most topics one History answer holds, and the longest search it takes (UTF-16 code
+ * units, as a text box counts them). Equal to codev-types' `DECISIONS_HISTORY_LIMIT` and
+ * `DECISIONS_HISTORY_QUERY_MAX` (a test holds them together), as `DECISIONS_API` is.
+ */
+export const DECISIONS_HISTORY_LIMIT = 50;
+export const DECISIONS_HISTORY_QUERY_MAX = 200;
+
+/**
  * #2155: the shapes of the decisions routes a host calls, so a page that implements this host
  * outside this repository types its requests and responses from the views' own declarations.
  */
 export type {
+  DecisionHistoryCard,
+  DecisionHistoryTopic,
   DecisionItem,
   DecisionRequest,
   DecisionRequests,
@@ -89,6 +103,16 @@ export type DecisionsRequestsResponse =
   | Extract<TowerRequestsResponse, { ok: true }>
   | { ok: false; code: OpenRefusalCode; message: string };
 
+/** Spec 2338: `GET …/api/decisions/history` and `…?q=` as a host receives them: Tower's shape, with the refusal's `code` open. */
+export type DecisionsHistoryResponse =
+  | Extract<TowerHistoryResponse, { ok: true }>
+  | { ok: false; code: OpenRefusalCode; message: string };
+
+/** Spec 2338: `GET …/api/decisions/history?topic=` as a host receives it: Tower's shape, with the refusal's `code` open. */
+export type DecisionsHistoryTopicResponse =
+  | Extract<TowerHistoryTopicResponse, { ok: true }>
+  | { ok: false; code: OpenRefusalCode; message: string };
+
 /**
  * Spec 1819: the outcome of reading the workspace's decisions file. Never thrown —
  * a refusal or a transport failure is something the Decisions view shows.
@@ -116,6 +140,22 @@ export type DecisionRulingResult =
  */
 export type DecisionRequestResult =
   | { kind: 'requests'; id: string; requests: DecisionRequests }
+  | { kind: 'refused'; code: OpenRefusalCode; message: string }
+  | { kind: 'error'; message: string };
+
+/**
+ * Spec 2338: the outcome of reading the workspace's History: the latest topics, or those a search
+ * matches, at most {@link DECISIONS_HISTORY_LIMIT}; `more` when there were more. Never thrown: the
+ * History group shows a refusal or a transport failure above the list it last showed.
+ */
+export type DecisionHistoryResult =
+  | { kind: 'topics'; topics: DecisionHistoryTopic[]; more: boolean }
+  | { kind: 'refused'; code: OpenRefusalCode; message: string }
+  | { kind: 'error'; message: string };
+
+/** Spec 2338: the outcome of reading one History topic's card. Never thrown: the row shows the message in place of the card. */
+export type DecisionHistoryTopicResult =
+  | { kind: 'topic'; topic: DecisionHistoryCard }
   | { kind: 'refused'; code: OpenRefusalCode; message: string }
   | { kind: 'error'; message: string };
 
@@ -202,4 +242,12 @@ export interface DecisionsViewHost {
    * `blob:` URL, or for an SVG a `data:` URL (#2084). Without it, clicking an image does nothing.
    */
   showImage?(image: { src: string; alt: string }): void;
+  /**
+   * Spec 2338: read the workspace's History: the latest topics with `q` empty (or only spaces), else
+   * those matching it. With {@link historyTopic}, the view shows a History group in place of the Closed
+   * list; a host that gives neither keeps the Closed list. Never both.
+   */
+  history?(q: string): Promise<DecisionHistoryResult>;
+  /** Spec 2338: read one History topic's card, by the `key` an answer of {@link history} gave it. */
+  historyTopic?(key: string): Promise<DecisionHistoryTopicResult>;
 }

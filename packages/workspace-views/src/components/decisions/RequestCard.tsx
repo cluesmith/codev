@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect } from 'react';
-import type { FormEvent, RefObject } from 'react';
+import type { FormEvent, ReactNode, RefObject } from 'react';
 import type { DecisionRequest } from '@cluesmith/codev-types';
 import { NO_MAIN_TEXT, NoSecrets, useFitHeight } from './AskForm.js';
 import { requestTitle } from './requests.js';
@@ -15,6 +15,13 @@ export interface RequestCardProps {
   handlers: RulingHandlers;
   /** Spec 2299: the card is in the Tracking group: it offers no Track, and says nothing of being tracked, which the group does. */
   aside?: boolean;
+  /**
+   * Spec 2338 (D9): the request has ended (a History card): no "Tracked" mark, and its thread says a
+   * question had no answer, never that someone is answering it.
+   */
+  ended?: boolean;
+  /** Spec 2338 (D8): drawn last inside the card; a History card's "Done". */
+  children?: ReactNode;
 }
 
 /** The reply box the owner is typing in, and its request; null once they leave it. */
@@ -55,7 +62,7 @@ function useKeptTyping(requestId: string, boxRef: RefObject<HTMLTextAreaElement 
  * thread read-only. A request tracked before and answered since says "Tracked" beside its id.
  * Rendered inside a `DecisionsHostProvider`.
  */
-export function RequestCard({ request, to, ruling, handlers, aside = false }: RequestCardProps) {
+export function RequestCard({ request, to, ruling, handlers, aside = false, ended = false, children }: RequestCardProps) {
   const titleId = useId();
   const boxId = useId();
   const reply = handlers.request?.reply;
@@ -80,11 +87,11 @@ export function RequestCard({ request, to, ruling, handlers, aside = false }: Re
     <article className="decisions-card decisions-request-card" aria-labelledby={titleId}>
       <div className="decisions-card-meta">
         <span className="decisions-request-id">{request.id}</span>
-        {!aside && request.trackedAt !== undefined && <span className="decisions-request-tracked">Tracked</span>}
+        {!aside && !ended && request.trackedAt !== undefined && <span className="decisions-request-tracked">Tracked</span>}
       </div>
       <h3 id={titleId} className="decisions-card-question">{requestTitle(request)}</h3>
       {/* Issue #2268: folded, with the pending word, as an item's thread is; keyed by the request's id. */}
-      <Thread itemId={request.id} entries={request.qa} />
+      <Thread itemId={request.id} entries={request.qa} ended={ended} />
       {reply && (to === null ? <p className="decisions-ask-none">{NO_MAIN_TEXT}</p> : (
         <form className="decisions-ask" onSubmit={handleSubmit}>
           <label htmlFor={boxId} className="decisions-section-label decisions-ask-label">Ask <span className="decisions-ask-who">{to}</span></label>
@@ -123,6 +130,7 @@ export function RequestCard({ request, to, ruling, handlers, aside = false }: Re
           </div>
         </div>
       )}
+      {children}
     </article>
   );
 }

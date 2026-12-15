@@ -1,17 +1,27 @@
 import { describe, it, expect } from 'vitest';
 import {
   DECISIONS_API as SERVED,
+  DECISIONS_HISTORY_LIMIT as TOWER_HISTORY_LIMIT,
+  DECISIONS_HISTORY_QUERY_MAX as TOWER_HISTORY_QUERY_MAX,
   REQUEST_ID_PREFIX as TOWER_REQUEST_ID_PREFIX,
   isRequestId as towerIsRequestId,
   requestTitleLine as towerRequestTitleLine,
+  type DecisionsHistoryResponse as TowerHistoryResponse,
+  type DecisionsHistoryTopicResponse as TowerHistoryTopicResponse,
   type DecisionsReadResponse as TowerReadResponse,
   type DecisionsRequestsResponse as TowerRequestsResponse,
   type DecisionsRuleResponse as TowerRuleResponse,
 } from '@cluesmith/codev-types';
 import {
   DECISIONS_API,
+  DECISIONS_HISTORY_LIMIT,
+  DECISIONS_HISTORY_QUERY_MAX,
+  type DecisionHistoryResult,
+  type DecisionHistoryTopicResult,
   type DecisionRequestResult,
   type DecisionRulingResult,
+  type DecisionsHistoryResponse,
+  type DecisionsHistoryTopicResponse,
   type DecisionsReadResponse,
   type DecisionsRequestsResponse,
   type DecisionsRuleResponse,
@@ -93,5 +103,41 @@ describe('the request actions', () => {
     expect(forwarded({ ok: false, code: 'a-code-from-a-newer-tower', message: 'Newer.' }))
       .toEqual({ kind: 'refused', code: 'a-code-from-a-newer-tower', message: 'Newer.' });
     expect(forwarded(tower({ ok: false, code: 'request-done', message: 'Ended.' }))).toMatchObject({ code: 'request-done' });
+  });
+});
+
+/**
+ * Spec 2338 (D13): the views keep copies of Tower's History limits (they import codev-types as types
+ * only), held to Tower's here; History is optional, so a host written before it is still a host; and
+ * everything the History route answers fits what a host gets, a newer Tower's refusal code included.
+ * `pnpm check-types` fails if a shape stops holding.
+ */
+describe('History', () => {
+  it('keeps the limits Tower keeps', () => {
+    expect(DECISIONS_HISTORY_LIMIT).toBe(TOWER_HISTORY_LIMIT);
+    expect(DECISIONS_HISTORY_QUERY_MAX).toBe(TOWER_HISTORY_QUERY_MAX);
+  });
+
+  it('leaves a host written before it a DecisionsViewHost', () => {
+    const before: DecisionsViewHost = {
+      read: async () => ({ kind: 'not-found', message: 'none' }),
+      rule: async () => ({ kind: 'error', message: 'none' }),
+      image: async () => ({ kind: 'not-loaded', message: 'none' }),
+    };
+    expect(before.history).toBeUndefined();
+    expect(before.historyTopic).toBeUndefined();
+  });
+
+  it("takes a newer Tower's refusal code, and everything Tower answers", () => {
+    const topics = (reply: TowerHistoryResponse): DecisionsHistoryResponse => reply;
+    const card = (reply: TowerHistoryTopicResponse): DecisionsHistoryTopicResponse => reply;
+    const forwarded = (reply: DecisionsHistoryResponse): DecisionHistoryResult =>
+      reply.ok ? { kind: 'topics', topics: reply.topics, more: reply.more } : { kind: 'refused', code: reply.code, message: reply.message };
+    const forwardedCard = (reply: DecisionsHistoryTopicResponse): DecisionHistoryTopicResult =>
+      reply.ok ? { kind: 'topic', topic: reply.topic } : { kind: 'refused', code: reply.code, message: reply.message };
+    expect(forwarded({ ok: false, code: 'a-code-from-a-newer-tower', message: 'Newer.' }))
+      .toEqual({ kind: 'refused', code: 'a-code-from-a-newer-tower', message: 'Newer.' });
+    expect(forwarded(topics({ ok: true, topics: [], more: false }))).toEqual({ kind: 'topics', topics: [], more: false });
+    expect(forwardedCard(card({ ok: false, code: 'not-found', message: 'Gone.' }))).toMatchObject({ code: 'not-found' });
   });
 });
