@@ -80,3 +80,23 @@ before reviewing; re-run):
 
 Next step: push, update the PR body (CMAP section), dispatch the Windows workflow on the gate
 head, notify the architect with verdicts and the gate summary, `porch done bugfix-2313`, stop.
+
+Gate requested; gate head 10a280035; Windows run 49572174818 dispatched on it. Architect accepted
+the auth_failed rebuttal as their decision; the owner's word on the gate follows once the checks
+and the Windows run end green, first run.
+
+Next step: on the checks' end, one line to the architect; then wait for the relayed approval,
+`porch approve bugfix-2313 pr --a-human-explicitly-approved-this`, commit this thread, `porch next`
+for the merge task.
+
+RESTART NOTICE (2026-12-15): thread committed and pushed on the architect's order; this commit
+moves the PR head past the gate head 10a280035 (checks and Windows run 49572174818 were started
+on 10a280035). No test, build or dispatch running from this worktree beyond a gh poll of those
+checks, which the restart ends.
+
+EXACT NEXT STEP after resume: read this file; `gh run list --branch builder/bugfix-2313` and
+`gh run view 49572174818` for the results on 10a280035 (first runs, never re-run); send the
+architect ONE line with them; then wait. No whole suite without the architect's line. On the
+relayed human approval: `porch approve bugfix-2313 pr --a-human-explicitly-approved-this`, commit
+the thread's last entry, `porch next` for the merge task, merge only the head it names once
+`codev check pr 2363` is CLEAR, no --delete-branch.
