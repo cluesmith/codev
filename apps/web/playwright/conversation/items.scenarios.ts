@@ -557,6 +557,24 @@ const bashHeading: Scenario = {
     }));
     expect(cut).toBe(false);
     if (driver.viewport.touch) expect(height).toBeGreaterThan(lineHeight * 1.5);
+    // The chevron stays beside the heading's first line, not halfway down the wrapped lines. Measured by
+    // the text drawn, since the label's own box is as tall as the wrapped description beside it.
+    const firstLineMiddle = (selector: string) => toggleOf(long).locator(selector).evaluate(element => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const first = range.getClientRects()[0];
+      return first.top + first.height / 2;
+    });
+    expect(Math.abs((await firstLineMiddle('.cv-chevron')) - (await firstLineMiddle('.cv-line-label')))).toBeLessThanOrEqual(2);
+    // A one-line heading, opened, sits where it did closed: centred in its line, on a phone its 44 px target.
+    const middleOffset = (row: Locator) => toggleOf(row).evaluate(toggle => {
+      const box = toggle.getBoundingClientRect();
+      const text = toggle.querySelector('.cv-line-detail')!.getBoundingClientRect();
+      return { height: box.height, offset: Math.abs((text.top + text.height / 2) - (box.top + box.height / 2)) };
+    });
+    const [openedDescribed, openedBare] = [await middleOffset(described), await middleOffset(bare)];
+    expect(openedDescribed.offset).toBeLessThanOrEqual(2);
+    expect(Math.abs(openedDescribed.height - openedBare.height)).toBeLessThanOrEqual(1);
     await expect(long.locator('.cv-body .cv-pre').first()).toContainText('rsync -az --delete dist/');
     await expectNoSidewaysScroll(page);
   },
