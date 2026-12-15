@@ -1,7 +1,7 @@
 id: bugfix-2340
 title: conversation-view-two-claude-c
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-15T02:06:05.403Z'
-updated_at: '2026-12-15T07:55:07.949Z'
+updated_at: '2026-12-15T08:37:19.966Z'
 pr_history:
   - phase: pr
     pr_number: 2342
