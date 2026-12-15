@@ -1,7 +1,7 @@
 id: '2354'
 title: dashboard-a-fullscreen-agent-t
 protocol: air
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-15T11:32:12.933Z'
-updated_at: '2026-12-15T16:31:07.771Z'
+updated_at: '2026-12-15T16:31:19.279Z'
 pr_ready_for_human: false
 pr_history:
   - phase: pr
