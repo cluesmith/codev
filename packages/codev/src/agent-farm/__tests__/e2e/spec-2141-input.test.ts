@@ -24,7 +24,7 @@
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Browser, type Locator } from '@playwright/test';
-import { STOP_WATCH_MS } from '@cluesmith/codev-types';
+import { STOP_WATCH_MS, type OverviewData } from '@cluesmith/codev-types';
 import { prompt, resetFixtures, assistant, text } from '../../../../../../apps/web/__tests__/conversation/fixtures.js';
 import { DESKTOP, PHONE, type InputScenario, type Place, type Viewport } from '../../../../../../apps/web/playwright/conversation/driver.js';
 import { inputScenarios } from '../../../../../../apps/web/playwright/conversation/input.scenarios.js';
@@ -343,6 +343,41 @@ test.describe('the real-Tower criteria', () => {
       await driver.box.fill('now it goes');
       await sendIt(driver);
       await standInSays(driver, state => state.taken.map(taken => taken.text), ['/invented-panel', 'now it goes']);
+    });
+  });
+
+  test('Issue #2310: mail to an agent at a panel under its echoed command is held as no input box, the agent shows as needing a person, and the mail goes once the panel is closed', async ({ browser }) => {
+    await runInput(browser, PHONE, async driver => {
+      await driver.open(session());
+      await driver.setState(idle());
+      await driver.command({ op: 'dialog', kind: 'panel' });
+      const workspace = driver.pane.workspaceOf(INPUT_TABS.view);
+      const sent = await driver.calls.json('POST', '/api/send', { to: 'architect:main', workspace: workspace.path, message: 'An invented message' });
+      expect(sent).toMatchObject({ held: true, reason: 'busy', detail: 'no-composer-marker' });
+
+      // About 15 s of checks, then every surface says it: the state word here, the panel still untouched.
+      const needsInput = async () => {
+        const { architects } = await driver.calls.json<OverviewData>('GET', `/workspace/${workspace.enc}/api/overview`);
+        return architects?.find(architect => architect.name === 'main')?.agentState?.needsInput?.screen ?? null;
+      };
+      await expect.poll(needsInput, { timeout: 60_000 }).toBe('no-input-box');
+      expect(driver.standInState().keys.filter(key => key.on === 'panel')).toEqual([]);
+      // The scratch HOME has no GitHub sign-in, and the page then draws that error in place of the list:
+      // the overview the page gets is Tower's own, without it.
+      await driver.page.route('**/api/overview', async route => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...await response.json() as OverviewData, errors: undefined } });
+      });
+      await driver.page.getByRole('tab', { name: 'Work' }).click();
+      await expect(driver.page.locator('.attention-row').filter({ hasText: 'No input box found' })).toHaveCount(1);
+      const evidence = process.env.CONVERSATION_EVIDENCE;
+      await driver.page.screenshot({ path: evidence ? path.join(evidence, '2310-panel-390.png') : test.info().outputPath('panel.png') });
+
+      await driver.command({ op: 'close-dialog' });
+      await standInSays(driver, state => state.taken.length, 1);
+      await expect.poll(needsInput).toBeNull();
+      await expect(driver.page.locator('.attention-row')).toHaveCount(0);
+      await driver.page.unrouteAll({ behavior: 'wait' });
     });
   });
 

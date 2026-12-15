@@ -19,12 +19,11 @@
  *     costs one refusal that names the screen.
  *
  * The box is then read with the render gate's own classifier, as it is (`classifyBuffer`): empty,
- * holding text, or not there. One rule is added here: it holds text only with the cursor in it
- * ({@link cursorInBox}), else what looks like a box is a command echoed above an open panel, where no
- * key may go. The render gate, message delivery and the mailbox's own settling are not changed. The
- * mailbox's composer-stability clock (#1664) is not used: it needs the box unchanged across readings
- * for 250 ms, a rule of time, where this decides from one reading, so the tests can cut Claude Code's
- * recorded output at every byte and know the answer.
+ * holding text, or not there. A command echoed above an open panel, where no key may go, is no box: the
+ * gate says so (Issue #2310), and the view has no rule of its own for it. The mailbox's
+ * composer-stability clock (#1664) is not used: it needs the box unchanged across readings for 250 ms,
+ * a rule of time, where this decides from one reading, so the tests can cut Claude Code's recorded
+ * output at every byte and know the answer.
  *
  * Only a terminal whose agent Tower identifies as Claude Code takes lines and keys (detail 6, checked by
  * the caller), so the box is always read with Claude Code's profile.
@@ -40,6 +39,7 @@ import type { PtySession } from '../../../../terminal/pty-session.js';
 import type { ScreenView } from '../../../../terminal/session-screen.js';
 import { CLAUDE_PROFILE } from '../../gate-profiles.js';
 import { INPUT_SETTLE_BEFORE_WRITE_MS } from '../../mailbox-delivery.js';
+import { panelOn } from '../../first-run-screens.js';
 import { classifyBuffer, isLocated, locateComposerRegion } from '../../render-gate.js';
 import { COMPOSER_MARKER, COMPOSER_RULE, INTERRUPTED_ROW, RESULT_ROW, STATUS_LINE, isWholeFrame } from '../live/contract.js';
 
@@ -93,17 +93,6 @@ function askDialogOn(lines: readonly string[]): boolean {
 }
 
 /**
- * A panel's footer (Issue #2290): the last row of every panel a command opened in the 2.1.346 recording
- * says what Esc does there. Claude Code's own box never ends in one: its footer says "esc to interrupt".
- */
-const PANEL_FOOTER = /\besc to (?:cancel|close|exit|go back)\b/iu;
-
-/** Whether the viewport's rows end in a panel's footer. */
-function panelOn(lines: readonly string[]): boolean {
-  return PANEL_FOOTER.test(lines.filter(line => line.trim() !== '').at(-1) ?? '');
-}
-
-/**
  * Whether the rows around a located box show Claude Code working: the spinner's status line directly
  * above the box (skipping its top rule, empty rows and the tip hanging from the status line), or "esc to
  * interrupt" in the footer under it.
@@ -116,17 +105,6 @@ function workingAround(lines: readonly string[], markerRow: number, endRow: numb
     return STATUS_LINE.test(line);
   }
   return false;
-}
-
-/**
- * Whether the cursor is in the located box. Claude Code keeps it there (every recorded box that holds
- * text has it), and takes it along into a panel it opens. It echoes the command above that panel
- * (`❯ /config`), and the panel's top rule under the echo is drawn like a box's, so the located "box" is
- * then the echo, with the cursor below it (Issue #2290). Never asked of the render gate's verdict: an
- * empty box may have the cursor elsewhere (two recorded Windows screens that deliver).
- */
-export function cursorInBox(box: { markerRow: number; endRow: number; cursorRow: number }): boolean {
-  return box.cursorRow >= box.markerRow && box.cursorRow < box.endRow;
 }
 
 /**
@@ -157,20 +135,17 @@ export function readBox(session: BoxSession, now: number): BoxReading {
   const verdict = classifyBuffer(term, cols, rows, CLAUDE_PROFILE);
   const located = locateComposerRegion(term, rows, CLAUDE_PROFILE);
   const lines = isLocated(located) ? located.lines : viewportLines(term, rows);
-  const panel = panelOn(lines);
   let reading: SettledBox;
   if (verdict.clean) {
-    // Not asked of `panel`: an empty box is the render gate's word, the one mail is delivered on, and no
-    // recorded panel gives it.
+    // Whatever footer the screen ends in: an empty box is the render gate's word, the one mail is
+    // delivered on, and no recorded panel gives it.
     const working = isLocated(located) && workingAround(lines, located.markerRow, located.endRow);
     reading = { settled: true, box: 'empty', working };
   } else if (isRecognisedScreen(verdict.detail)) {
     reading = { settled: true, box: 'none', working: false, screen: verdict.detail, ask: false };
   } else if (askDialogOn(lines)) {
-    // Before the box's text: with a dialog up, the classifier may take the turn's prompt echo above it
-    // for a box holding text.
     reading = { settled: true, box: 'none', working: true, screen: null, ask: true };
-  } else if (!panel && isLocated(located) && verdict.detail === 'user-text' && cursorInBox(located)) {
+  } else if (verdict.detail === 'user-text' && isLocated(located)) {
     const text = boxText(lines, located.markerRow, located.endRow);
     const working = workingAround(lines, located.markerRow, located.endRow);
     reading = { settled: true, box: 'text', text, working, ...textFacts(term, cols, located, text) };
@@ -181,7 +156,7 @@ export function readBox(session: BoxSession, now: number): BoxReading {
   if (isWholeFrame(screen.cursorHidden)) return reading;
   // The cursor is hidden: a frame being drawn, or a dialog or panel, which Claude Code leaves it hidden
   // under. Only their reading counts, and it can only refuse.
-  if (reading.box === 'none' && (reading.screen !== null || reading.ask || panel)) return reading;
+  if (reading.box === 'none' && (reading.screen !== null || reading.ask || panelOn(lines))) return reading;
   return { settled: false, why: 'drawing' };
 }
 

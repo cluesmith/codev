@@ -28,8 +28,8 @@ import { DEFAULT_DECISIONS_FILE } from '../servers/decisions/file.js';
 
 const AFX = path.resolve(import.meta.dirname, '../../../bin/afx.js');
 
-/** A claude input box with a half-typed line in it (send-integration.e2e). */
-const CLAUDE_DRAFT = `\x1b[2J\x1b[H❯ \x1b[0mdeploy the hotfix to prod\r\n${'─'.repeat(22)}\r\n`;
+/** A claude input box with a half-typed line in it, the cursor at its end (send-integration.e2e). */
+const CLAUDE_DRAFT = `\x1b[2J\x1b[H❯ \x1b[0mdeploy the hotfix to prod\r\n${'─'.repeat(22)}\r\n\x1b[1;28H`;
 
 const FILE = [
   '# Decisions', '', '## Open', '',

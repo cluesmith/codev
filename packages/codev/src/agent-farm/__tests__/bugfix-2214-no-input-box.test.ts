@@ -69,6 +69,7 @@ import { handleInboxList } from '../servers/tower-routes.js';
 import { projectAgents } from '../peer/reads.js';
 import { renderMachineAgents } from '../commands/machine-render.js';
 import { getWorkspaceTerminals } from '../servers/tower-terminals.js';
+import { agentStateStore } from '../servers/agent-state/store.js';
 import { setArchitectByName, upsertBuilder } from '../state.js';
 import * as mailbox from '../db/mailbox.js';
 import { getGlobalDb } from '../db/index.js';
@@ -254,10 +255,11 @@ describe('the live path: a stand-in agent whose input box goes, then comes back'
   }
 
   /** A stand-in session Tower reads as `command`'s app, showing `screen`, with its drainer running. */
-  async function standIn(command: string, screen: string): Promise<void> {
+  async function standIn(command: string, screen: string, rows = ROWS): Promise<void> {
     const info = manager.createSessionRaw({ label: AGENT, cwd: WS, command, args: [] });
     session = manager.getSession(info.id)!;
     shellper = new FakeShellper();
+    shellper.welcomeRows = rows;
     session.attachShellper(shellper as unknown as IShellperClient, Buffer.from(screen), 4242);
     await session.gateScreen!.read();
     getWorkspaceTerminals().set(WS, {
@@ -337,6 +339,7 @@ describe('the live path: a stand-in agent whose input box goes, then comes back'
 
   afterEach(() => {
     vi.restoreAllMocks();
+    agentStateStore.drop(WS, AGENT);
     stopMailboxDrainer();
     getWorkspaceTerminals().delete(WS);
     manager.shutdown();
@@ -373,6 +376,44 @@ describe('the live path: a stand-in agent whose input box goes, then comes back'
     expect(logs.some((line) => line.includes('drifted'))).toBe(false);
     // Tower sent the app no key.
     expect(shellper.writes).toEqual([]);
+  }, 30_000);
+
+  // Issue #2310: Claude Code echoes the command above the panel it opens, drawn like a box holding it. Read
+  // as typed text, it gave none of these words, and the notice said a person was working on that line.
+  it.each(['claude-2.1.346-config-open-110x40.txt', 'claude-2.1.346-config-after-one-esc-110x40.txt', 'claude-2.1.346-rewind-110x40.txt'])(
+    "Claude Code's own panel, its command echoed above it or not (%s): the same words on every surface, and no key", async (file) => {
+      await standIn('claude', fs.readFileSync(fileURLToPath(new URL(`./fixtures/panels/${file}`, import.meta.url)), 'utf8'), 40);
+      const held = enqueue('second');
+      for (let i = 0; i < 9; i++) await pass();
+      expect(mailbox.getById(getGlobalDb(), held)).toMatchObject({ status: 'held', reason: 'busy', detail: 'no-composer-marker' });
+      expectNoWords();
+      await pass();
+      expectWordsEverywhere(held);
+      expect(notice(held)).not.toContain('OCCUPIED');
+      expect(shellper.writes).toEqual([]);
+    }, 30_000);
+
+  it('an agent that reported what it asks keeps its own words: the prompt is what hides its input box (Issue #2310)', async () => {
+    const rule = '─'.repeat(COLS);
+    const prompt = ['❯ list the folder', '', rule, ' Bash command', '', '   ls', '', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', '', ' Esc to cancel · Tab to amend'];
+    await standIn('claude', `\x1b[H\x1b[2J${prompt.join('\r\n')}\x1b[?25l`);
+    const agent = { kind: 'builder' as const, worktreePath: path.join(WS, '.builders', AGENT) };
+    const needsInput = { kind: 'permission' as const, tool: 'Bash', summary: 'ls' };
+    agentStateStore.apply(WS, AGENT, { agent, sessionId: 'a', event: 'needs-input', at: Date.now(), needsInput });
+    const held = enqueue('second');
+    for (let i = 0; i < 10; i++) await pass();
+    expect(served()).toMatchObject({ state: 'needs-input', needsInput });
+    // The hold itself is worded as every hold without an input box is.
+    expect(inboxFlags()).toEqual([true]);
+    expect(notice(held)).toContain(NO_INPUT_BOX_WORDS);
+
+    // An ask that says nothing of a person, or nothing at all, does not stand in the way.
+    const at = Date.now();
+    for (const [i, says] of [{ needsInput: { kind: 'other' as const } }, {}].entries()) {
+      agentStateStore.apply(WS, AGENT, { agent, sessionId: 'a', event: 'turn-ended', at: at + 2 * i + 1 });
+      agentStateStore.apply(WS, AGENT, { agent, sessionId: 'a', event: 'needs-input', at: at + 2 * i + 2, ...says });
+      expect(served()).toMatchObject({ needsInput: { kind: 'dialog', screen: NO_INPUT_BOX_SCREEN } });
+    }
   }, 30_000);
 
   it.each([
