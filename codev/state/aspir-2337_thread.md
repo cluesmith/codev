@@ -42,3 +42,8 @@
   matched; Stop cancels; browser suites (stand-in, drivers, scenarios, screenshots); contract item and
   the SC12 harness. The real-session runs (SC12, the contract item on real Claude Code) wait for the
   architect's word, proposed first.
+- Plan review (codex, claude): both REQUEST_CHANGES, all verified against the code and taken but one.
+  Notable: a line of images alone would have been `rejected` (cleanLine('') is null); the cancelling
+  Stop must not arm the interrupt or hand-back watches; `refusal()` must answer a status, not a string;
+  the placeholder wait needs its own polling helper (`waitForPlaceholders`); the anchored pasted-text
+  placeholder needs the image placeholders taken off first. Kept the SC12 script out of the CI suite.

@@ -46,8 +46,11 @@ route's reason. The terminal view and VS Code keep working (the architect's ask)
 #### Files to Create / Modify
 
 - **Create** `packages/codev/src/agent-farm/servers/paste-images.ts`: `imageKind(bytes)` (the four
-  signatures of R1.2, else null), `pasteImageDir()` (`join(AGENT_FARM_DIR, 'paste-images')`, read at
-  call time so a test's `CODEV_AGENT_FARM_DIR` applies), `ensurePasteImageDir()` (mkdir 0700; on POSIX
+  signatures of R1.2, else null), `pasteImageDir()` (`join(AGENT_FARM_DIR, 'paste-images')`;
+  `AGENT_FARM_DIR` is fixed when `@cluesmith/codev-core/constants` loads, so every function here also
+  takes the folder as an optional argument, which the unit tests pass; the real-Tower tests set
+  `CODEV_AGENT_FARM_DIR` before Tower starts, as their harness already does; `auth.ts` already creates
+  `AGENT_FARM_DIR` at 0700, the precedent for R1.3), `ensurePasteImageDir()` (mkdir 0700; on POSIX
   `lstat` refuses a link or another owner's folder and `chmod` 0700; on Windows no mode or owner check),
   `writePasteImage(bytes)` (sniff, then `writeFileSync(..., { mode: 0o600, flag: 'wx' })` as
   `paste-<uuid>.<ext>`), `PASTE_IMAGE_NAME` (the name pattern), `sweepPasteImages(now, log)` (removes
@@ -88,6 +91,8 @@ route's reason. The terminal view and VS Code keep working (the architect's ask)
       with 500 and write nothing. These cases are skipped on Windows (`process.platform === 'win32'`).
 - [ ] The sweep removes a route file whose mtime is 25 h old, leaves one uploaded a moment ago and one 23 h
       old, and leaves a file of another name (`notes.txt`, `paste-x.png`) of any age.
+- [ ] The old `<temporary folder>/codev-paste` is never written, read or swept (a test puts a day-old file
+      there, through an injected temporary folder, and finds it after a sweep and an upload).
 - [ ] The terminal view's paste (the page's `uploadPasteImage` with a PNG blob, against a real Tower) gets
       a path in the new folder; a non-image shows `Image upload failed: Not an image: …` in the terminal.
 - [ ] VS Code's upload, as the extension sends it (`TowerClient.pasteImage`, PNG bytes,
@@ -97,7 +102,7 @@ route's reason. The terminal view and VS Code keep working (the architect's ask)
 
 #### Test Plan
 
-Unit tests on a temporary `CODEV_AGENT_FARM_DIR` (never `~/.agent-farm`); the sweep on an injected clock
+Unit tests on a temporary folder passed in (never `~/.agent-farm`); the sweep on an injected clock
 and `utimesSync`. The real-Tower case reuses the bugfix-2161 harness (its own state and socket folders and
 port). No live Tower is touched.
 
@@ -121,20 +126,34 @@ images.
   leading placeholders, white space aside, or null when there are fewer), and `lineCommandText(text)`
   (as `cleanLine` leaves it, trimmed, starts with `/`) shared by page and Tower.
 - **Modify** `packages/codev/src/agent-farm/servers/conversation/input/line-channel.ts`: `input-ready`
-  says `images: true` when `isClaudeCode()`; `refusal()` takes attachments (array of at most
-  `LINE_IMAGES_MAX` strings; not on a command line; each `ownPasteImage` not `'not-own'`), and a line
-  whose text is empty or white space is taken when it has at least one attachment; a `'missing'` entry
-  answers `image-missing` with nothing written; `lastLine` keeps `images`; the log line adds `images=N`,
-  never a path.
+  says `images: true` when `isClaudeCode()`. `refusal()` changes shape: it answers
+  `{ status: 'rejected' | 'image-missing', reason }` or null, and `line()` answers that status and logs
+  the reason (today any refusal is `rejected`). It takes attachments (an array of at most
+  `LINE_IMAGES_MAX` strings; not on a command line; each `ownPasteImage` not `'not-own'`, else
+  `rejected`; any `'missing'`, `image-missing`); `ownPasteImage` is synchronous (`realpathSync`,
+  `lstatSync`, a 12-byte read), so it stays in this synchronous path. **A line of images alone:** a text
+  that `cleanLine` makes null (empty, or white space and control characters) is taken when the line has
+  at least one attachment, carried as `Accepted { text: '', removed: 0, images }`; `deliver()` passes
+  `images`; `lastLine` keeps `images`. The log line adds `images=N`, never a path.
 - **Modify** `.../input/deliver-line.ts`: `deliverLine(session, text, { images })`. Inside the hold, on the
-  settled empty box (as today): each path as `BRACKETED_PASTE` framing of the path alone, then
-  `lookForSettledBox` until the box's text with white space removed holds one more placeholder, up to
-  `IMAGE_ATTACH_WAIT_MS` from the paste (no early exit on a path drawn as text); after each image, before
-  the text and before Enter, `bypasses.raced()` stops the line (`interrupted`); then the text as today
-  (`frameLine`), then Enter. A text of white space alone with images writes no text. Answers
-  `image-not-attached` with nothing more written.
-- **Modify** `.../input/composer.ts`: `countImagePlaceholders(boxText)` (white space removed first),
-  `LastLine.images`, `holdsLine` takes off exactly `images` leading placeholders before comparing.
+  settled empty box (as today; a box holding text is `composer-busy`: with images the held-draft branch
+  does not apply, R5.8): the first path as `BRACKETED_PASTE` framing of the path alone, in the same
+  synchronous step as that reading; then `waitForPlaceholders` (below) for one placeholder; then the next
+  path, and so on; after each image, before the text and before Enter, `bypasses.raced()` stops the line
+  (`interrupted`); then the text as today (`frameLine`; typed or pasted), or nothing for `''`; then
+  Enter. Answers `image-not-attached` with nothing more written. `lineTyped()` runs, as today, only on
+  `written` and `interrupted`: the new statuses write no line and are not typing (R4.6).
+- **Modify** `.../input/composer.ts`: a new `waitForPlaceholders(session, count, until, clock, stop)`:
+  `lookForSettledBox` returns on the first settled reading, so this repeats it, sleeping
+  `BOX_LOOK_INTERVAL_MS` (on the given clock) after each settled reading that holds fewer than `count`
+  placeholders, until one holds `count` (`'shown'`), `until` passes (`'not-shown'`), or `stop()` says to
+  stop (`'stopped'`, for phase 5's cancel and an operator's pass). No early exit on a path drawn as text.
+- **Modify** `.../input/composer.ts` (also): `countImagePlaceholders(boxText)` (white space removed
+  first), `LastLine.images`; `holdsLine` takes off exactly `images` leading placeholders **before** both
+  of its comparisons, the typed text and the anchored `PASTE_PLACEHOLDER` one (a box reading
+  `[Image #1] [Image #2] [Pasted text #1 +3 lines]` holds a two-image pasted line); with text `''`,
+  what is left must be empty. `readableDraft` already calls a box holding `[Image #N]` unreadable
+  (`BOX_PLACEHOLDER`), which R5.8's second half relies on: no change.
 - **Modify** `.../input/keys.ts`: Press Enter and `watchHandBack` use `holdsLine` with images (no other
   change).
 - **Tests** (extended): `.../input/__tests__/deliver-line.test.ts`, `line-channel.test.ts`,
@@ -152,6 +171,13 @@ images.
 - [ ] On a fake session and controlled clock (the existing `deliver-line.test.ts` harness, its screen fed
       from the stand-in drawer): two images then text: writes are paste 1, paste 2, the text pieces,
       Enter, in one hold, each paste after the previous placeholder showed.
+- [ ] A line of images alone (text `''`, and text of white space): taken, not `rejected`; writes paste 1,
+      paste 2, Enter, no text; `lastLine` holds it.
+- [ ] Two images and a text written as a paste (a tab in it, and one over `LINE_TYPED_MAX_BYTES`): paste
+      1, paste 2, the text's paste, Enter.
+- [ ] `waitForPlaceholders` on the controlled clock: returns `shown` when the placeholder is drawn after
+      several settled readings without it (the clock advances; the test cannot hang), `not-shown` at
+      `until`, `stopped` when told.
 - [ ] A path that stays as text: `image-not-attached` at exactly `IMAGE_ATTACH_WAIT_MS`, no text and no
       Enter written; a path drawn as text for 2.5 s then attached: written.
 - [ ] Four placeholders wrapped over two rows of a 40-column box count as four.
@@ -160,8 +186,9 @@ images.
       five entries, a non-string, attachments on ` /model foo`; `image-missing` for a removed upload.
 - [ ] `input-ready` carries `images: true` for a Claude Code terminal and not for a codex one.
 - [ ] Press Enter: written when the box holds `[Image #3] [Image #4] text` for a line of `text` with two
-      images; refused for one image, or for `text` alone; the hand-back watch reports `handedBack` for
-      the first.
+      images; refused for one image, or for `text` alone; written for `[Image #3] [Image #4]` and a line of
+      images alone; written for `[Image #1] [Image #2] [Pasted text #1 +3 lines]` and a pasted two-image
+      line; the hand-back watch reports `handedBack` for the first.
 - [ ] Hold and answer bounds: with four images each taking `IMAGE_ATTACH_WAIT_MS`, Tower answers within
       2 + 1 + 4 × 5 + 0.8 s, below the page's 10 + 4 × 5 s.
 - [ ] Build and the package's tests pass.
@@ -195,10 +222,18 @@ images; the capability per connection.
 - **Modify** `apps/web/src/conversation/input/InputBox.tsx`: the attach button first in the row; `paste`
   and `drop` handlers on the textarea (images attached; a paste's plain text inserted at the caret with
   `setRangeText`, so the textarea's own value and history stay right); upload on attach with an
-  `AbortController` per image (remove aborts); `send()` sends `{ text, attachments }`; Send enabled by text
-  or a ready image, disabled while any is uploading or failed; a command with images refused (R3.7); lines
-  that come back return their attachments (R5.3) to the box from the page's copy; R5.4's `image-missing`
-  marks those images failed; drafts: no `put` while images are attached (R5.8).
+  `AbortController` per image (remove aborts it and revokes the thumbnail's object URL); `send()` sends
+  `{ text, attachments }`; Send enabled by text or a ready image, disabled while any is uploading or
+  failed, or while more than `LINE_IMAGES_MAX` are attached; a command with images refused in place, text
+  and images left as they are (R3.7); drafts: no `put` while images are attached (R5.8).
+- **Coming back** (R5.3, R5.4, R5.6), in `attachments.ts` as `returnLine(box, line)`: the line's images are
+  appended after those the box holds, in the line's order, each as `ready` with its path (or `failed`,
+  "Not uploaded", for `image-missing`'s, so Try again uploads that copy again); nothing is dropped,
+  however many that makes: above the limit the box says so and Send waits until some are removed. The
+  images come back to the box even when the text goes to the history (the box held text); the history
+  keeps text only. Lines that come back keep their own object URLs; a line's object URLs are revoked when
+  its images leave the page (removed from the box, or the sent line drawn by the record has been replaced
+  by a reload), and all of them when the view unmounts.
 - **Modify** `apps/web/src/conversation/input/lineChannel.ts`: `send(text, attachments?)` (a `PageLine`
   carries its attachments: paths for the frame, and the page's copies for drawing and coming back);
   `images` from each `input-ready` (the last answer kept while a new connection has not answered; a new
@@ -207,9 +242,11 @@ images; the capability per connection.
 - **Modify** `apps/web/src/conversation/input/notices.ts` and `drafts.ts`: the notices of R3.4, R3.5,
   R3.7, R3.8, R5.4, R5.5, R5.8.
 - **Modify** `apps/web/src/conversation/conversation.css`: the strip, thumbnails, states; phone first.
-- **Tests**: `apps/web/__tests__/conversation/input/attachments.test.ts` (new),
-  `apps/web/__tests__/conversation/lineChannel.test.ts`, `input/notices.test.ts`,
-  `input/drafts.test.ts` (extended).
+- **Tests**: `apps/web/__tests__/conversation/input/attachments.test.ts` (new, the model),
+  `apps/web/__tests__/conversation/input/InputBox.images.test.tsx` (new, the component with
+  `@testing-library/react`, a fake channel and a mocked `uploadPasteImage`),
+  `apps/web/__tests__/conversation/lineChannel.test.ts`, `input/notices.test.ts`, `input/drafts.test.ts`
+  (extended).
 
 #### Deliverables
 
@@ -227,6 +264,13 @@ images; the capability per connection.
       without it: false at once).
 - [ ] Notices for each new case read as the spec words them.
 - [ ] `history` and the saved draft hold text only after a line with images (the stored keys checked).
+- [ ] `InputBox.images.test.tsx`: removing an image while it uploads aborts the request and revokes its
+      object URL; unmounting revokes all; a command with images is refused with text and images kept;
+      `image-missing` brings the line back with its missing image "Not uploaded", Try again uploads it again
+      and Send then sends both; `image-not-attached` and `composer-busy` bring the line back with its
+      images; a line of two coming back to a box holding three makes five, in order, the limit said and
+      Send disabled until one is removed; with text in the box, the line's text goes to the history and
+      its images to the box.
 - [ ] Build (`apps/web`) and its tests pass.
 
 #### Test Plan
@@ -247,8 +291,8 @@ taken-matching counts images.
 #### Files to Create / Modify
 
 - **Modify** `apps/web/src/conversation/input/pending.ts`: a sent line with `images > 0` matches a prompt
-  or `enqueue` by `leadingImagePlaceholders(text, images)` then `comparable`; a prompt must hold that many
-  `image` parts.
+  or `enqueue` by `leadingImagePlaceholders(text, images)` first, then today's `matches` (its typed and
+  its anchored pasted-text comparisons) on what is left; a prompt must hold that many `image` parts.
 - **Modify** `apps/web/src/conversation/input/SentLine.tsx` and `boxPrompts.tsx`: the context maps a
   recorded prompt's uuid to `{ removed, images }` (the page's copies); thumbnails (at most 96 px) above the
   text.
@@ -264,7 +308,10 @@ taken-matching counts images.
 
 - [ ] `pending`: a line `text` with two images is taken by `[Image #5] [Image #6] text` with two image
       parts, and by its `enqueue` string; not by one placeholder, nor by `text` alone; a person's literal
-      `[Image #1]` after the leading ones stays text and must match.
+      `[Image #1]` after the leading ones stays text and must match; a line of two images alone is taken
+      by `[Image #5] [Image #6]` with two image parts; a pasted two-image line by
+      `[Image #1] [Image #2] [Pasted text #1 +3 lines]` (the leading placeholders taken off before
+      `matches`'s anchored pasted-text test).
 - [ ] A recorded prompt the page sent draws the page's thumbnails and no placeholder text; after a reload
       (no copies) the same prompt draws "Image 1: …", "Image 2: …" and the text.
 - [ ] Build and tests pass.
@@ -284,12 +331,24 @@ Spec R4.8, E6, R5.1's Stop and R5.5's `cancelled`.
 #### Files to Create / Modify
 
 - **Modify** `.../input/line-channel.ts`: a `key` `escape` while this connection's pending line has images
-  and no Enter yet: not queued for the lock; sets the line's cancel signal and answers the key `written`,
-  `cancelled: true`, once the line is answered. Otherwise as today.
-- **Modify** `.../input/deliver-line.ts`: `DeliverLineOptions.cancelled()` checked at each placeholder
-  reading, before the text and before Enter; on cancel: nothing more; if anything was written,
-  `clearKeys(rows)` (from `keys.ts`) and a settled reading of an empty box within `BOX_LOOK_MS`; answers
-  `cancelled`, or `dropped` when not seen empty; before the first byte, `cancelled` with nothing written.
+  and its `progress.entered` is not set: not queued for the lock; sets the line's cancel signal; the
+  `line-result` is sent first, then the key's `key-result` `written`, `cancelled: true`. With `entered`
+  set (Enter written, the line's answer not yet sent), the key is an ordinary Stop, queued behind the
+  line as today. Otherwise as today. A cancelling Stop takes neither of `pressed()`'s after-Stop
+  branches (they key off `escape` answered `written`): no `armInterruptWatch`, no `takeBoxTurn` or
+  `watchHandBack`, since no Esc was written. It is answered within about 1.5 s of the cancel (one
+  reading, Clear it's keys, one look), inside the page's 10 s key wait.
+- **Modify** `.../input/deliver-line.ts`: `DeliverLineOptions.cancelled()` checked at every point where
+  the line could still write: when the hold starts (a cancel during the lock's wait), inside the
+  settled-reading callback immediately before the first paste (the same synchronous step that writes it,
+  so a cancel during an unsettled look writes nothing), at each placeholder reading, before the text and
+  before Enter. On cancel: nothing more; if anything was written, a settled reading within
+  `BOX_LOOK_MS` gives the box's rows, `clearKeys(rows)` (from `keys.ts`) is written when it holds text,
+  and a second settled reading within `BOX_LOOK_MS` must show it empty; answers `cancelled`, or `dropped`
+  when either reading does not come or the box is not seen empty; before the first byte, `cancelled`
+  with nothing written. A lock wait that times out after a
+  cancel answers `cancelled` (nothing was written either way). `LineProgress` gains `entered`, set in
+  the same synchronous step as Enter's write, before it: the race boundary for "after Enter".
 - **Modify** `apps/web/src/conversation/input/InputBox.tsx`, `StopButton.tsx`: Stop enabled while the agent
   works or while this page's line with images is Sending; its answer `cancelled: true` ends Stopping at
   once.
@@ -300,7 +359,13 @@ Spec R4.8, E6, R5.1's Stop and R5.5's `cancelled`.
 
 - [ ] Cancel while waiting for the second placeholder: no text, no Enter, no Esc; Clear it's keys written;
       the box seen empty; the line `cancelled`, the key `written` with `cancelled: true`.
-- [ ] Cancel before the first byte (still waiting for the lock): `cancelled`, nothing written.
+- [ ] Cancel before the first byte: while waiting for the lock (a mailbox write holding it), and while
+      the look has not settled: `cancelled`, nothing written, in both.
+- [ ] Ordering: `line-result` `cancelled` reaches the socket before the key's `key-result`.
+- [ ] After a cancelling Stop, the interrupt watch is not armed (`interrupted()` is never called) and no
+      hand-back watch runs.
+- [ ] A Stop arriving after Enter was written but before the line's answer: an ordinary Stop, queued
+      behind the line; the line answers `written`.
 - [ ] Box not seen empty after the keys: `dropped`.
 - [ ] A Stop after the Enter: an ordinary Stop (C3). A Stop from another connection: `busy` after 2 s, the
       line unaffected. A line without images: Stop is not enabled by sending it.
@@ -325,7 +390,8 @@ screenshots for the gate.
 - **Modify** `packages/codev/src/agent-farm/__tests__/e2e/claude-stand-in.ts`: a bracketed paste holding
   only a path to an existing PNG/JPEG/GIF/WebP shows `[Image #N] ` after a delay (`{ op: 'image-delay', ms }`,
   default 30 ms); `{ op: 'refuse-images' }` leaves such a path as text; Enter records the images it
-  took (`took: { text, images }` in its state file); Ctrl+U clears placeholders as text.
+  took, as `images` on the existing `taken` entries of its state file; Ctrl+U clears placeholders as
+  text.
 - **Modify** `packages/codev/src/agent-farm/__tests__/e2e/conversation-input-driver.ts` and
   `apps/web/playwright/conversation/fixture-driver.ts`, `driver.ts`: `InputDriver` gains `attach(files)`
   (the file chooser), `pasteImages(files, text?)`, `dropImages(files)`, `uploads()` (what the route got),
@@ -349,7 +415,8 @@ screenshots for the gate.
       a fifth image (SC4); queued, `composer-busy` come-back, hand-back and Clear it, Press Enter (SC8);
       an older Tower (SC9); reload and history (SC11); Stop cancels while attaching (SC14).
 - [ ] The real-Tower run passes through the prefix stand-in with zero requests outside the prefix and
-      zero content-policy violations (SC10).
+      zero content-policy violations (SC10). Its `CLOUD_CSP` already allows `img-src 'self' data: blob:`,
+      so the thumbnails' object URLs load there unchanged.
 - [ ] The dashboard browser suite dispatched on the branch (`gh workflow run dashboard-e2e.yml --ref
       builder/aspir-2337`) passes; the run is named in the thread and the PR.
 - [ ] The four screenshots exist, phone width first.
@@ -378,7 +445,9 @@ the page to a real Claude Code and records the reply.
   helper; never 4100; its own state and socket folders), the real dashboard in Playwright at phone width
   through the prefix stand-in, the view turned on, an image attached with the button and sent with a
   question, and the reply read from the record; writes a short report and a screenshot of the sent
-  prompt and the reply.
+  prompt and the reply. Kept as a script beside the contract check rather than a mode of phase 6's
+  suite: that suite's Tower runs the stand-in by construction and runs in CI, where a real session must
+  never start; the script reuses the scratch helper and the phase 6 driver, so it is small.
 
 #### Acceptance Criteria
 
