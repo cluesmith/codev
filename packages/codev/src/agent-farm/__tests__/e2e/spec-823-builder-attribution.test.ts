@@ -25,7 +25,7 @@
  * Run: npx playwright test spec-823-builder-attribution
  */
 
-import { test, expect } from '@playwright/test';
+import { test, expect } from './tower-auth.js';
 import { resolve } from 'node:path';
 
 const TOWER_URL = `http://localhost:${process.env.TOWER_TEST_PORT || '4100'}`;
@@ -37,7 +37,9 @@ const API_URL = `${TOWER_URL}/workspace/${ENCODED_PATH}`;
 /**
  * Builds a minimal architect entry for the mocked `/api/state` response.
  * The `port`, `pid`, and `terminalId` values are not used by the Work-view
- * rendering — they're filler that satisfies the `ArchitectState` shape.
+ * rendering — they're filler that satisfies the `ArchitectState` shape. The
+ * page still opens a terminal for each architect, and Tower closes each of
+ * these made-up ids as an unknown session (see `mockState`).
  */
 function makeArchitect(name: string, idx: number) {
   return {
@@ -87,29 +89,35 @@ function makeBuilder(
  * Installs mocks for `/api/state` and `/api/overview` on the given page so
  * the Work view renders deterministically for the supplied architect/builder
  * cardinalities. Must be called before `page.goto(DASH_URL)`.
+ *
+ * #2321: Tower's real workspace state is read once, here, before the page opens, and every read
+ * the page makes is answered from it. The page reads `/api/state` again for each architect whose
+ * terminal Tower does not have (#991), and these architects' terminals are made up: right after
+ * the first render it makes one read per architect, while the test is ending. Passed on to Tower,
+ * the last of them was often still waiting for its answer when the page closed, which failed the
+ * test (N=3 in 10 of 13 suite runs on main). Answered from memory, no read waits on anything.
  */
 async function mockState(
   page: import('@playwright/test').Page,
+  request: import('@playwright/test').APIRequestContext,
   architects: Array<{ name: string; idx: number }>,
   builders: Array<{ id: string; issueId: string; spawnedByArchitect: string | null }>,
 ): Promise<void> {
-  await page.route('**/api/state', async (route) => {
-    const response = await route.fetch();
-    const base = response.ok() ? await response.json().catch(() => ({})) : {};
-    const architectEntries = architects.map((a) => makeArchitect(a.name, a.idx));
-    return route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        ...base,
-        architect: architectEntries[0] ?? null,
-        architects: architectEntries,
-        builders: [],
-        utils: [],
-        annotations: [],
-      }),
-    });
+  const response = await request.get(`${API_URL}/api/state`);
+  expect(response.ok(), `Tower answers ${API_URL}/api/state`).toBe(true);
+  const base = await response.json();
+  const architectEntries = architects.map((a) => makeArchitect(a.name, a.idx));
+  const state = JSON.stringify({
+    ...base,
+    architect: architectEntries[0] ?? null,
+    architects: architectEntries,
+    builders: [],
+    utils: [],
+    annotations: [],
   });
+  await page.route('**/api/state', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: state }),
+  );
 
   await page.route('**/api/overview', async (route) => {
     return route.fulfill({
@@ -125,16 +133,11 @@ async function mockState(
   });
 }
 
-// #2277: the page polls `/api/state`, so a read can still be on its way to Tower when its test ends; its
-// answer then has no page to go to. Dropped here, so it does not fail the test.
-test.afterEach(async ({ page }) => {
-  await page.unrouteAll({ behavior: 'ignoreErrors' });
-});
-
 test.describe('Spec 823 Phase 1: dashboard builder attribution', () => {
-  test('N=1 — no attribution spans rendered (baseline parity)', async ({ page }) => {
+  test('N=1 — no attribution spans rendered (baseline parity)', async ({ page, request }) => {
     await mockState(
       page,
+      request,
       [{ name: 'main', idx: 0 }],
       [
         { id: '0042', issueId: '42', spawnedByArchitect: 'main' },
@@ -160,9 +163,10 @@ test.describe('Spec 823 Phase 1: dashboard builder attribution', () => {
     await expect(page.getByText('#44', { exact: true })).toBeVisible();
   });
 
-  test('N=2 — attribution renders on non-null rows; legacy null row unchanged', async ({ page }) => {
+  test('N=2 — attribution renders on non-null rows; legacy null row unchanged', async ({ page, request }) => {
     await mockState(
       page,
+      request,
       [
         { name: 'main', idx: 0 },
         { name: 'ob-refine', idx: 1 },
@@ -196,9 +200,10 @@ test.describe('Spec 823 Phase 1: dashboard builder attribution', () => {
     ).toBe('spawned by ob-refine');
   });
 
-  test('N=3 — attribution renders for three sibling architects', async ({ page }) => {
+  test('N=3 — attribution renders for three sibling architects', async ({ page, request }) => {
     await mockState(
       page,
+      request,
       [
         { name: 'main', idx: 0 },
         { name: 'ob-refine', idx: 1 },
@@ -228,13 +233,14 @@ test.describe('Spec 823 Phase 1: dashboard builder attribution', () => {
     expect(allText.some((t) => t.includes('team-a'))).toBe(true);
   });
 
-  test('layout: N=1 → N=2 transition does not collapse or break the builder table', async ({ page }) => {
+  test('layout: N=1 → N=2 transition does not collapse or break the builder table', async ({ page, request }) => {
     // Pin the layout invariant — under N=2, the .builder-col-id cell expands
     // to fit `<id> · <architect-name>` (per Spec 823 column-width caveat: the
     // CSS was changed from `width: 60px` to `min-width: 60px` so the cell
     // grows naturally). The table still renders all rows; no row collapses.
     await mockState(
       page,
+      request,
       [
         { name: 'main', idx: 0 },
         { name: 'ob-refine', idx: 1 },
