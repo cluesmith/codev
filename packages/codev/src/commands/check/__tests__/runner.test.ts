@@ -55,10 +55,10 @@ describe('Spec 1951 — runner: git', () => {
     expect(spawn).not.toHaveBeenCalled();
   });
 
-  it('spawns git from argv, never a shell, with GIT_TERMINAL_PROMPT=0 and windowsHide', async () => {
+  it('spawns git from argv, never a shell, with GIT_TERMINAL_PROMPT=0, LC_ALL=C and windowsHide', async () => {
     const child = hangingChild();
     const spawn = vi.fn<SpawnFn>(() => child);
-    const runner = createRunner({ cwd: workspace, workspaceRoot: workspace, spawn, env: { EXTRA: '1' } });
+    const runner = createRunner({ cwd: workspace, workspaceRoot: workspace, spawn, env: { EXTRA: '1', LC_ALL: 'de_DE.UTF-8' } });
     const pending = runner.git(['version']);
     child.stdout!.emit('data', Buffer.from('git version 2.50.1\n'));
     child.emit('close', 0);
@@ -69,7 +69,7 @@ describe('Spec 1951 — runner: git', () => {
     expect(options.shell).toBeUndefined();
     expect(options.windowsHide).toBe(true);
     expect(options.cwd).toBe(workspace);
-    expect(options.env).toMatchObject({ GIT_TERMINAL_PROMPT: '0', EXTRA: '1' });
+    expect(options.env).toMatchObject({ GIT_TERMINAL_PROMPT: '0', EXTRA: '1', LC_ALL: 'C' });
   });
 
   it('bounds ls-remote by timeoutMs and kills the child', async () => {

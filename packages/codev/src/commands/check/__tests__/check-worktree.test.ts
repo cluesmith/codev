@@ -81,6 +81,10 @@ describe('Spec 1951 — check worktree: parsers and the verdict rule', () => {
     const withLinks = (keep: string[]) => [...all('ok', 'ok', 'attention').slice(0, 4), { ...c('ignored', 'attention'), details: { keep, regenerable: 0, links: [{ path: 'tmp/link', target: '/x', missing: false }], scaffold: [] } }];
     expect(removability(withLinks([]), false)).toBe('not-removable');
     expect(removability(withLinks(['tmp/notes.md']), false)).toBe('not-removable');
+    // So are nested repositories (#2347).
+    const withNested = (nestedRepositories: string[]) => [...all('ok', 'ok', 'attention').slice(0, 4), { ...c('ignored', 'attention'), details: { keep: ['tmp/notes.md'], regenerable: 0, links: [], nestedRepositories, scaffold: [] } }];
+    expect(removability(withNested(['tmp/clone/']), false)).toBe('not-removable');
+    expect(removability(withNested([]), false)).toBe('removable-after-keeping');
   });
 });
 
@@ -397,6 +401,7 @@ describe('Spec 1951 — check worktree on real worktrees', { timeout: 30_000 }, 
         keep: candidates.filter((f) => !isLink(f)),
         regenerable: 3,
         links: [{ path: 'tmp/env', target: path.join(fx.root, 'outside-secret'), missing: true }],
+        nestedRepositories: [],
         scaffold: [],
       });
       expect(exitCode).toBe(1);
@@ -510,6 +515,89 @@ describe('Spec 1951 — check worktree on real worktrees', { timeout: 30_000 }, 
       });
     });
 
+    // #2347: git lists a nested repository as one path ending in `/`, which the check counted as a file.
+    describe('nested repositories in the keep list', () => {
+      /** A repository of its own at `rel`, holding one commit unless `commit` is false. */
+      function nest(b: Builder, rel: string, commit = true): string {
+        const dir = path.join(b.dir, ...rel.split('/'));
+        fs.mkdirSync(dir, { recursive: true });
+        fx.git(dir, 'init', '-q');
+        if (commit) fx.commit(dir, { 'a.md': 'a\n' }, 'a');
+        else fs.writeFileSync(path.join(dir, 'a.md'), 'a\n');
+        return dir;
+      }
+
+      function merged(id: string): Builder {
+        const b = addBuilder(fx, id);
+        mergeBuilder(fx, b);
+        prIs(b, 8, 'MERGED');
+        return b;
+      }
+
+      it('one alone: NOT REMOVABLE, named as its own item and not as a file', async () => {
+        configure();
+        const b = merged('spir-8');
+        nest(b, 'tmp/x/clone');
+
+        const { report, exitCode } = await runReport('spir-8', { inspected: b.dir });
+
+        expect(exitCode).toBe(1);
+        expect(report.removable).toBe('not-removable');
+        expect(byId(report, 'ignored').details).toEqual({ keep: [], regenerable: 0, links: [], nestedRepositories: ['tmp/x/clone/'], scaffold: [] });
+        const human = renderWorktreeHuman(report);
+        expect(human.split('\n')[0]).toBe('NOT REMOVABLE  spir-8 — 1 nested repository');
+        expect(human).toContain(
+          [
+            '  ATTN    ignored       1 nested repository would be lost: tmp/x/clone/',
+            '                        → push any work in it, then move it out of the worktree or delete it (`afx cleanup` does not copy a nested repository)',
+          ].join('\n'),
+        );
+      });
+
+      it('every shape of repository is named beside the keep files; a bare one is plain files, and dependency output stays regenerable', async () => {
+        configure();
+        const b = merged('spir-8');
+        writeFiles(b.dir, { 'tmp/notes.md': 'notes\n' });
+        const clone = nest(b, 'tmp/clone');
+        nest(b, 'tmp/no-commit-yet', false);
+        fx.git(clone, 'worktree', 'add', '-q', '--detach', path.join(b.dir, 'tmp', 'linked'));
+        nest(b, 'tmp/build'); // named like build output, but a repository all the same
+        nest(b, 'tmp/node_modules/dep'); // a dependency's own repository
+        fs.mkdirSync(path.join(b.dir, 'tmp', 'empty'));
+        fx.git(b.dir, 'init', '-q', '--bare', path.join(b.dir, 'tmp', 'bare.git'));
+
+        const { report } = await runReport('spir-8', { inspected: b.dir });
+
+        const { keep, nestedRepositories } = byId(report, 'ignored').details as { keep: string[]; nestedRepositories: string[] };
+        expect(nestedRepositories).toEqual(['tmp/build/', 'tmp/clone/', 'tmp/linked/', 'tmp/no-commit-yet/']);
+        expect(keep.filter((p) => !p.startsWith('tmp/bare.git/'))).toEqual(['tmp/notes.md']);
+        expect(keep).toContain('tmp/bare.git/HEAD');
+        expect(keep.filter((p) => !fs.lstatSync(path.join(b.dir, p)).isFile())).toEqual([]);
+        expect(report.removable).toBe('not-removable');
+        expect(byId(report, 'ignored').summary).toContain(
+          ['4 nested repositories would be lost:', '  tmp/build/', '  tmp/clone/', '  tmp/linked/', '  tmp/no-commit-yet/'].join('\n'),
+        );
+        expect(renderWorktreeHuman(report).split('\n')[0]).toBe('NOT REMOVABLE  spir-8 — 4 nested repositories');
+      });
+
+      it.skipIf(isWindows)('with a keep-list symlink: both are named, each with what to do', async () => {
+        configure();
+        const b = merged('spir-8');
+        nest(b, 'tmp/clone');
+        fs.symlinkSync('clone', path.join(b.dir, 'tmp/link'));
+
+        const { report } = await runReport('spir-8', { inspected: b.dir });
+
+        expect(renderWorktreeHuman(report).split('\n')[0]).toBe('NOT REMOVABLE  spir-8 — 1 nested repository, 1 keep-list symlink');
+        expect(byId(report, 'ignored').summary.split('\n')).toEqual([
+          '1 nested repository would be lost: tmp/clone/',
+          '1 keep-list symlink would be lost: tmp/link -> clone',
+          '→ push any work in it, then move it out of the worktree or delete it (`afx cleanup` does not copy a nested repository)',
+          '→ copy the symlinks out first (`afx cleanup` keeps the files, never a link)',
+        ]);
+      });
+    });
+
     it('cleanup.keepIgnored [] reports no keep files: REMOVABLE', async () => {
       configure({ cleanup: { keepIgnored: [] } });
       const b = withIgnored();
@@ -531,7 +619,7 @@ describe('Spec 1951 — check worktree on real worktrees', { timeout: 30_000 }, 
 
       const { report } = await runReport('spir-8', { inspected: b.dir });
 
-      expect(byId(report, 'ignored').details).toEqual({ keep: ['debug.log'], regenerable: 4, links: [], scaffold: [] });
+      expect(byId(report, 'ignored').details).toEqual({ keep: ['debug.log'], regenerable: 4, links: [], nestedRepositories: [], scaffold: [] });
     });
   });
 

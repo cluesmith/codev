@@ -8,8 +8,8 @@
  * reply block (through the stream, so through the allowlist).
  *
  * Keys are sent only on a screen identified first: the empty composer, the folder-trust question for
- * this run's own scratch folder, or, in the permission turn, Claude Code's own permission dialog with
- * "Yes" selected. On any other screen (another account's session, an update prompt, a sign-in
+ * this run's own scratch folder, or, in a permission turn, Claude Code's own permission dialog with
+ * "Yes" selected (or, to refuse, "No"). On any other screen (another account's session, an update prompt, a sign-in
  * screen, anything unrecognised) it sends nothing, stops the scratch Tower and exits non-zero.
  *
  * Privacy, three layers; any failure saves nothing:
@@ -36,6 +36,9 @@
  * `afx send --interrupt` sends it. Tower writes Esc and, once it sees the input box, the message; no key is
  * sent here. Its turn ends when the screen is quiet, whatever came of the message. `permission-ctrl-c` is this
  * scenario as first run, when Tower wrote a Ctrl+C there: the recording that showed one does not decline.
+ *
+ * Spec 2294 adds `permission-refused`: the permission turn, its dialog answered No. Claude Code reports
+ * nothing for that, so the turn is over when the screen says so.
  *
  * Usage (from packages/codev, after the build):
  *   pnpm claude-live-captures [--port 14338] [--out <dir>] [--only long-110,permission] [--thinking off]
@@ -110,8 +113,8 @@ interface Scenario {
   prompt: string;
   /** Type a line at the terminal and deliver a message through `/api/send` while the reply streams. */
   queueAndMessage?: { line: string; message: string };
-  /** Answer Claude Code's permission dialog with Yes, once identified. */
-  answerPermission?: boolean;
+  /** Answer Claude Code's permission dialog, once identified. */
+  answerPermission?: 'yes' | 'no';
   /**
    * Spec 2141: Esc while Claude Code works, `early` (200 ms after Enter) or once the reply has `rows` rows;
    * `queueFirst` is a line typed and sent while the reply streams, just before the Esc.
@@ -159,7 +162,14 @@ const SCENARIOS: Scenario[] = [
     cols: 110,
     rows: 40,
     prompt: 'Write one short paragraph about what a greeting file is for. Then use the Bash tool to run exactly: echo hello > greeting.txt. Then write one short paragraph saying what happened.',
-    answerPermission: true,
+    answerPermission: 'yes',
+  },
+  {
+    name: 'permission-refused',
+    cols: 110,
+    rows: 40,
+    prompt: 'Write one short paragraph about what a greeting file is for. Then use the Bash tool to run exactly: echo hello > greeting.txt. Then write one short paragraph saying what happened.',
+    answerPermission: 'no',
   },
   {
     name: 'long-40',
@@ -285,6 +295,17 @@ function replyRowsOf(rows: string[], prompt: string): number {
 // asks nothing. A limit reached, an offer of extra usage or an upgrade, a sign-in or another account are.
 const PERSON_ONLY = /usage limit reached|limit reached|extra usage|\/upgrade|\/login|log in again|session belongs|another account/i;
 
+/** Move the permission dialog's selection down to "No", the one row it may be answered on to refuse. */
+async function selectNo(driver: ClaudeSession, name: string, sensitive: Sensitive): Promise<void> {
+  const noSelected = (): boolean => driver.screen.view().some(row => /^\s*❯\s*\d\.\s*No\b/.test(row));
+  for (let presses = 0; presses < 4 && !noSelected(); presses += 1) {
+    driver.send('\x1b[B');
+    await sleep(400);
+    await driver.settled();
+  }
+  if (!noSelected()) throw new Stopped(`${name}: "No" could not be selected; the dialog is not answered:\n${masked(driver.screen.view(), sensitive)}`);
+}
+
 async function runTurn(driver: ClaudeSession, tower: ScratchClaudeTower, scenario: Scenario, sensitive: Sensitive): Promise<Capture> {
   if (driver.screen.cols !== scenario.cols || driver.screen.rows !== scenario.rows) {
     await driver.resize(scenario.cols, scenario.rows);
@@ -320,7 +341,7 @@ async function runTurn(driver: ClaudeSession, tower: ScratchClaudeTower, scenari
   }
 
   let queued = false;
-  let answered = false;
+  let answeredAt: number | null = null;
   let drafted = false;
   let interrupt: Capture['interrupt'] = null;
   const turnDone = (): boolean => {
@@ -328,6 +349,10 @@ async function runTurn(driver: ClaudeSession, tower: ScratchClaudeTower, scenari
     // After an Esc the served state may stay working (#2128): the turn is over when the screen says so.
     if (escapeAt !== null) {
       return Date.now() - escapeAt > 6000 && driver.quietFor(3000) && !working(driver.screen.view()) && !/Do you want to/.test(joined(driver.screen.view()));
+    }
+    // Nor does Claude Code report a refusal: the served state stays needs-input.
+    if (scenario.answerPermission === 'no') {
+      return answeredAt !== null && Date.now() - answeredAt > 6000 && driver.quietFor(3000) && idle(driver, driver.screen.view());
     }
     const states = driver.states.slice(statesFrom);
     const worked = states.some(state => state.activity === 'working');
@@ -339,9 +364,10 @@ async function runTurn(driver: ClaudeSession, tower: ScratchClaudeTower, scenari
     driver.checkStream();
     if (Date.now() > deadline) throw new Stopped(`${scenario.name}: the turn did not end within 300 s`);
     const rows = await driver.settled();
-    if (scenario.answerPermission && !answered && permissionDialog(rows)) {
-      log(`${scenario.name}: the permission dialog, Yes selected: Enter`);
-      answered = true;
+    if (scenario.answerPermission && answeredAt === null && permissionDialog(rows)) {
+      if (scenario.answerPermission === 'no') await selectNo(driver, scenario.name, sensitive);
+      log(`${scenario.name}: the permission dialog, ${scenario.answerPermission === 'no' ? 'No' : 'Yes'} selected: Enter`);
+      answeredAt = Date.now();
       driver.send('\r');
     } else if (scenario.interruptPermission !== undefined && interrupt === null && permissionDialog(rows) && driver.quietFor(1000)) {
       log(`${scenario.name}: the permission dialog: an interrupt through /api/send`);
@@ -434,7 +460,7 @@ async function runTurn(driver: ClaudeSession, tower: ScratchClaudeTower, scenari
     }
   }
   if (scenario.interruptPermission && interrupt === null) throw new Stopped(`${scenario.name}: no permission dialog was shown`);
-  if (scenario.answerPermission && !answered) throw new Stopped(`${scenario.name}: no permission dialog was shown`);
+  if (scenario.answerPermission && answeredAt === null) throw new Stopped(`${scenario.name}: no permission dialog was shown`);
   if (scenario.queueAndMessage && !queued) throw new Stopped(`${scenario.name}: the reply ended before a line could be queued`);
   await sleep(1000);
   await driver.settled();

@@ -1,12 +1,14 @@
 /**
  * Spec 2045 Phase 5 (R4, R8d, R13a), Spec 2093 (R10): the Machine view's reads, with fake timers and an
- * injected fetch: the agents read's nudge limit and backstop, the decisions read's visible-only
- * cadence, the usage read's Overview-only cadence, the generation guard, and the failure states.
+ * injected fetch: the agents read's nudge limit and backstop, the decisions read's cadences, by tab and
+ * by whether something is stuck (Spec 2294), and none while the page is hidden, the usage read's Overview-only cadence, the generation guard, and the failure states.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { MachineHarnessQuota, MachineUsageReport } from '@cluesmith/codev-types';
 import {
   AGENTS_BACKSTOP_MS,
+  DECISIONS_ELSEWHERE_MS,
+  DECISIONS_ELSEWHERE_STUCK_MS,
   DECISIONS_POLL_MS,
   READ_TIMEOUT_MS,
   USAGE_POLL_MS,
@@ -17,7 +19,7 @@ import {
   readProblemText,
 } from '../../src/machine/machineReads.js';
 import type { PageVisibility, MachineReads } from '../../src/machine/machineReads.js';
-import { agentsReport, decisionsReport, decisionsWorkspace, item, workspace } from './fixtures.js';
+import { agentsReport, decisionsReport, decisionsWorkspace, item, MIN, stuckManager, stuckTerminal, workspace } from './fixtures.js';
 
 const AGENTS = agentsReport([workspace('codev')]);
 const DECISIONS = decisionsReport([decisionsWorkspace('codev', [item('main-1')])]);
@@ -122,7 +124,8 @@ describe('the agents read', () => {
     const r = make(fetch);
     r.start();
     await vi.advanceTimersByTimeAsync(0);
-    expect(fetch).toHaveBeenCalledTimes(1);
+    // The decisions are read at once too, for the Attention label (Spec 2294).
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(['./api/machine/agents', './api/machine/decisions']);
     const [url, init] = fetch.mock.calls[0];
     expect(url).toBe('./api/machine/agents');
     expect(init.headers).toEqual(KEY);
@@ -160,7 +163,9 @@ describe('the agents read', () => {
     control.of('agents')[0].resolve(json(AGENTS));
     await vi.advanceTimersByTimeAsync(0);
     expect(control.of('agents')).toHaveLength(2);
-    expect(control.mostOpen()).toBe(1);
+    // Beside the decisions read, which is never answered here.
+    expect(control.of('decisions')).toHaveLength(1);
+    expect(control.mostOpen()).toBe(2);
   });
 
   it('reads every 15 s with no nudge (the backstop)', async () => {
@@ -253,15 +258,12 @@ describe('readAgentsAgain (Issue #2061)', () => {
 });
 
 describe('the decisions read', () => {
-  it('reads only while a tab showing the decisions is shown and the page visible, every 2 s', async () => {
+  it('reads every 2 s while a tab showing the decisions is shown and the page visible, and at once when either becomes true', async () => {
     const page = fakeVisibility(true);
     const fetch = answeringFetch();
     const r = make(fetch, page.visibility);
-    r.start();
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(callsTo(fetch, 'decisions')).toBe(0);
-
     r.setMachineShown(true);
+    r.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(callsTo(fetch, 'decisions')).toBe(1);
     expect(fetch.mock.calls.find(([url]) => url.endsWith('decisions'))![0]).toBe('./api/machine/decisions');
@@ -276,9 +278,72 @@ describe('the decisions read', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(callsTo(fetch, 'decisions')).toBe(5);
 
+    // Another tab: nothing is read at once, and the read that was waiting waits by that tab's cadence.
     r.setMachineShown(false);
-    await vi.advanceTimersByTimeAsync(DECISIONS_POLL_MS * 5);
+    await vi.advanceTimersByTimeAsync(DECISIONS_ELSEWHERE_MS - 1);
     expect(callsTo(fetch, 'decisions')).toBe(5);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(callsTo(fetch, 'decisions')).toBe(6);
+
+    r.setMachineShown(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(callsTo(fetch, 'decisions')).toBe(7);
+  });
+
+  describe('on the page\'s other tabs (Spec 2294)', () => {
+    const inWorkspace = decisionsReport([decisionsWorkspace('codev', [], { stuck: [stuckTerminal('main', MIN)] })]);
+    const inMachineManager = decisionsReport([decisionsWorkspace('codev', [])], { machineManagerStuck: stuckManager(MIN) });
+
+    /** The decisions requests of one minute, after the first read has answered. */
+    async function perMinute(answer: () => unknown, shown: boolean, visible = true) {
+      const page = fakeVisibility(visible);
+      const fetch = answeringFetch((url) => json(url.endsWith('decisions') ? answer() : answerFor(url)));
+      const r = make(fetch, page.visibility);
+      r.setMachineShown(shown);
+      r.start();
+      await vi.advanceTimersByTimeAsync(0);
+      const before = callsTo(fetch, 'decisions');
+      await vi.advanceTimersByTimeAsync(60_000);
+      return callsTo(fetch, 'decisions') - before;
+    }
+
+    it.each([
+      ['4 elsewhere with nothing stuck', () => DECISIONS, false, true, 60_000 / DECISIONS_ELSEWHERE_MS],
+      ['12 elsewhere while a workspace\'s terminal is stuck', () => inWorkspace, false, true, 60_000 / DECISIONS_ELSEWHERE_STUCK_MS],
+      ['12 elsewhere while the Machine Manager\'s is', () => inMachineManager, false, true, 60_000 / DECISIONS_ELSEWHERE_STUCK_MS],
+      ['30 on Overview and Attention, stuck or not', () => inWorkspace, true, true, 60_000 / DECISIONS_POLL_MS],
+      ['none while the page is hidden', () => inWorkspace, false, false, 0],
+    ])('reads a minute: %s', async (_what, answer, shown, visible, expected) => {
+      expect(await perMinute(answer, shown, visible)).toBe(expected);
+    });
+
+    it('a number that takes Tower two reads to clear is gone within 20 s of its cause', async () => {
+      // The cause clears right after a read; the next one still lists it, and the one after does not.
+      let stillListed = Infinity;
+      const fetch = answeringFetch((url) => json(url.endsWith('decisions') ? (stillListed-- > 0 ? inWorkspace : DECISIONS) : answerFor(url)));
+      const r = make(fetch);
+      r.start();
+      await vi.advanceTimersByTimeAsync(0);
+      const listed = () => r.getState().decisions.data!.workspaces.some((ws) => (ws.stuck?.length ?? 0) > 0);
+      expect(listed()).toBe(true);
+      stillListed = 1;
+      await vi.advanceTimersByTimeAsync(DECISIONS_ELSEWHERE_STUCK_MS);
+      expect(listed()).toBe(true);
+      await vi.advanceTimersByTimeAsync(DECISIONS_ELSEWHERE_STUCK_MS);
+      expect(listed()).toBe(false);
+    });
+
+    it('a failed read keeps the cadence of the last good answer', async () => {
+      let fail = false;
+      const fetch = answeringFetch((url) => (url.endsWith('decisions') ? (fail ? json({}, 503) : json(inWorkspace)) : json(answerFor(url))));
+      const r = make(fetch);
+      r.start();
+      await vi.advanceTimersByTimeAsync(0);
+      fail = true;
+      await vi.advanceTimersByTimeAsync(DECISIONS_ELSEWHERE_STUCK_MS * 3);
+      expect(callsTo(fetch, 'decisions')).toBe(4);
+      expect(r.getState().decisions).toMatchObject({ data: inWorkspace, failure: { reason: expect.stringContaining('503') } });
+    });
   });
 
   it('reads at once after a ruling, aborting the read that started before it', async () => {
@@ -333,8 +398,8 @@ describe('the decisions read', () => {
   it('reads at once after a ruling between polls', async () => {
     const fetch = answeringFetch();
     const r = make(fetch);
-    r.start();
     r.setMachineShown(true);
+    r.start();
     await vi.advanceTimersByTimeAsync(500);
     expect(callsTo(fetch, 'decisions')).toBe(1);
     r.decisionsChanged();
@@ -346,8 +411,8 @@ describe('the decisions read', () => {
     const page = fakeVisibility(true);
     const fetch = answeringFetch();
     const r = make(fetch, page.visibility);
-    r.start();
     r.setMachineShown(true);
+    r.start();
     await vi.advanceTimersByTimeAsync(0);
     r.stop();
     expect(page.listeners.size).toBe(0);

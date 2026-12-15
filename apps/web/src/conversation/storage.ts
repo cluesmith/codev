@@ -105,6 +105,15 @@ export function pagePlace(pathname: string): PagePlace {
   return { towerPath: slash <= 0 ? '' : pathname.slice(0, slash), workspace: '' };
 }
 
+/**
+ * The place of the workspace a conversation is in: the page's own, or the one at `base`, relative to the
+ * page, on Tower's landing page (Spec 2294). Both give the same place for the same workspace, so what a
+ * device keeps for an agent's tab is the same from either page.
+ */
+export function workspacePlace(base?: string): PagePlace {
+  return pagePlace(base === undefined ? window.location.pathname : new URL(base, window.location.href).pathname);
+}
+
 /** The per-tab key's part after the prefix (R2.5). */
 export function tabKey(towerPath: string, workspace: string, tabId: string): string {
   return `tab:${towerPath}|${workspace}|${tabId}`;

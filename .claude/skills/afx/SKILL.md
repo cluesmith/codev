@@ -517,8 +517,10 @@ It removes the worktree and local branch only when all four hold:
 1. **The PR is merged.** No PR, an open one, one closed unmerged, or one whose state cannot be
    read all keep the worktree.
 2. **Nothing would be lost:** no uncommitted work beyond spawn's files, every commit on the
-   remote, an `origin` remote to check that against, no initialized submodule. These are
-   `codev check worktree`'s own checks, run with no `check.skip`.
+   remote, an `origin` remote to check that against, no initialized submodule, and no git
+   repository nested under a keep-list path (a clone in `tmp/`): push any work in it, move it out
+   or delete it, then run cleanup again. These are `codev check worktree`'s own checks, run with
+   no `check.skip`.
 3. **Nothing uses it:** no process running from it or naming its path (an `afx dev` server, a
    shell), and no `cleanup.integrationPaths` entry resolving into it.
 4. **No hold is set** (`afx hold`, or any git worktree lock).

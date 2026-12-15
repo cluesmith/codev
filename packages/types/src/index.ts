@@ -492,6 +492,14 @@ export {
 } from './peer-path.js';
 
 export {
+  STUCK_ID_PREFIX,
+  isStuckId,
+  type StuckCause,
+  type StuckTerminal,
+  type StuckTerminalKind,
+} from './stuck.js';
+
+export {
   PASTE_IMAGE_MAX_BYTES,
   PASTE_IMAGE_MAX_MB,
   pasteImageTooLargeMessage,

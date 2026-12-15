@@ -47,7 +47,7 @@ import { ScrollKeeper } from './ScrollKeeper.js';
 import { StateLine } from './StateLine.js';
 import { useNow } from './useNow.js';
 import { conversationStreams, type ConversationFeed, type FeedSnapshot, type PaneId } from './streams.js';
-import { pagePlace, type TabMode } from './storage.js';
+import { workspacePlace, type TabMode } from './storage.js';
 import { useConversationPrefs } from './usePrefs.js';
 import './conversation.css';
 
@@ -77,6 +77,8 @@ export interface ConversationViewProps {
   onHandedBack(reason: HandedBack, misfit: MisfitDetail | null): void;
   /** The terminal's connection, lent for the box's lines (Spec 2141). */
   link?: TerminalLink;
+  /** The agent's workspace, relative to a page that is not its own (Spec 2294): the conversation is read there. */
+  workspaceBase?: string;
 }
 
 const NO_FEED = (): (() => void) => () => {};
@@ -108,20 +110,20 @@ export function versionNote(snapshot: Pick<FeedSnapshot, 'version' | 'verified'>
   return `Not yet checked against Claude Code ${snapshot.version}`;
 }
 
-export default function ConversationView({ terminalId, tabId, pane, shown, terminalShown, onSwitch, onHandedBack, link }: ConversationViewProps) {
+export default function ConversationView({ terminalId, tabId, pane, shown, terminalShown, onSwitch, onHandedBack, link, workspaceBase }: ConversationViewProps) {
   const streams = conversationStreams();
   const [feed, setFeed] = useState<ConversationFeed | null>(null);
   const lines = useLineChannel(link);
   const history = useMemo(() => {
-    const { towerPath, workspace } = pagePlace(window.location.pathname);
+    const { towerPath, workspace } = workspacePlace(workspaceBase);
     return new TypingHistory(inputKey(towerPath, workspace, tabId));
-  }, [tabId]);
+  }, [tabId, workspaceBase]);
 
   useEffect(() => {
-    const held = streams.acquire(terminalId);
+    const held = streams.acquire(terminalId, workspaceBase);
     setFeed(held);
     return () => streams.release(held);
-  }, [streams, terminalId]);
+  }, [streams, terminalId, workspaceBase]);
 
   useEffect(() => {
     if (feed === null || !shown) return;

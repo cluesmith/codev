@@ -14,7 +14,11 @@
  *                What spawn linked in (`isSpawnMade`) is scaffold. A symbolic link among the
  *                rest is listed apart: one to a keep-list file inside the worktree is judged as
  *                that file; any other is data cleanup cannot keep (it never copies a link), so
- *                it blocks removal
+ *                it blocks removal. So does a nested repository (#2347), listed apart too: it can
+ *                hold work of its own, and cleanup never copies one
+ *
+ * An entry cleanup would copy but cannot read makes its check `not-run`, which blocks removal:
+ * cleanup reads the same answer, so nothing first fails at the copy, after the session is stopped.
  *
  * The verdict word describes data only. The exit code also counts the lifecycle and anything
  * that could not run, so "removable" never silently means "finished". The target is
@@ -22,7 +26,7 @@
  */
 
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { comparablePath, isBuilderScaffold, isSpawnMade, linkAt, realPath } from '../../agent-farm/lib/builder-scaffold.js';
+import { comparablePath, isBuilderScaffold, isSpawnMade, linkAt, readableAt, realPath } from '../../agent-farm/lib/builder-scaffold.js';
 import type { WorktreeLink } from '../../agent-farm/lib/builder-scaffold.js';
 import { isNeverKeep } from '../../agent-farm/lib/keep-list.js';
 import {
@@ -64,8 +68,13 @@ import { hasControlChars, InputError, isFullSha, isRefName, validateBuilderId } 
 /** Characters a file list may take on a check's line before it is cut to `… +N`. */
 const LIST_WIDTH = 72;
 
-function plural(n: number, word: string): string {
-  return `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
+function plural(n: number, word: string, many = `${word}s`): string {
+  return `${n.toLocaleString('en-US')} ${n === 1 ? word : many}`;
+}
+
+/** `1 nested repository`, `2 nested repositories`: the check's wording and `afx cleanup`'s reason. */
+export function nestedRepositoryCount(n: number): string {
+  return plural(n, 'nested repository', 'nested repositories');
 }
 
 function splitNul(output: string): string[] {
@@ -281,6 +290,15 @@ function gitIn(facts: Facts, args: string[]): Promise<GitResult> {
   return facts.runner.git(['-C', worktreeOf(facts), ...args]);
 }
 
+/**
+ * A directory git could not open while listing files, or null. Git only warns (exit 0) and lists
+ * nothing under it, so what it holds would go unseen (#2347).
+ */
+function unopenedDirectory(result: GitResult): string | null {
+  const warning = /^warning: could not open directory '(.+)': (.+)$/m.exec(result.stderr);
+  return warning ? `could not read the directory ${warning[1]}: ${warning[2].trim()}` : null;
+}
+
 // =============================================================================
 // The checks
 // =============================================================================
@@ -288,6 +306,8 @@ function gitIn(facts: Facts, args: string[]): Promise<GitResult> {
 async function checkUncommitted(facts: Facts): Promise<Check> {
   const result = await gitIn(facts, ['--no-optional-locks', 'status', '--porcelain=v1', '-z', '--untracked-files=all']);
   if (result.exitCode !== 0) return notRun('uncommitted', failureReason('status', result, facts.runner.timeoutLabel));
+  const unopened = unopenedDirectory(result);
+  if (unopened !== null) return notRun('uncommitted', unopened);
   const entries = parseStatus(result.stdout);
   const scaffold: string[] = [];
   const files: StatusEntry[] = [];
@@ -301,6 +321,10 @@ async function checkUncommitted(facts: Facts): Promise<Check> {
         const made = isSpawnMade(facts.mainRoot, worktreeOf(facts), e.path, link.value);
         if (!made.ok) return notRun('uncommitted', made.reason);
         isScaffold = made.value;
+      } else {
+        // Cleanup copies spawn's own files out with the keep list.
+        const readable = readableAt(worktreeOf(facts), e.path);
+        if (!readable.ok) return notRun('uncommitted', readable.reason);
       }
     }
     if (isScaffold) scaffold.push(e.path);
@@ -397,22 +421,37 @@ function checkPrState(lookup: PrLookup, branch: string): Check {
 async function checkIgnored(facts: Facts, patterns: readonly string[]): Promise<Check> {
   const keep: string[] = [];
   const links: Array<{ path: string; target: string; missing: boolean }> = [];
+  const nestedRepositories: string[] = [];
   const scaffold: string[] = [];
   let matched: string[] = [];
   const pathspecs = pathspecArgs({ include: patterns });
   if (pathspecs !== null) {
     const result = await gitIn(facts, ['ls-files', '--others', '--ignored', '--exclude-standard', '-z', ...pathspecs]);
     if (result.exitCode !== 0) return notRun('ignored', failureReason('ls-files', result, facts.runner.timeoutLabel));
-    matched = splitNul(result.stdout).filter((p) => !isNeverKeep(p));
+    const unopened = unopenedDirectory(result);
+    if (unopened !== null) return notRun('ignored', unopened);
+    // Without `--directory`, the one thing git prints as a directory (a path ending in `/`) is a
+    // nested repository, whose files it does not list (#2347). Its own name does not make it
+    // build output (a clone called `build`); lying inside dependency output does.
+    const isNested = (p: string): boolean => p.endsWith('/');
+    matched = splitNul(result.stdout).filter((p) => !isNeverKeep(isNested(p) ? dirname(p) : p));
     const linked: Array<[string, WorktreeLink]> = [];
     for (const p of matched) {
+      if (isNested(p)) {
+        nestedRepositories.push(p);
+        continue;
+      }
       const link = linkAt(worktreeOf(facts), p);
       if (!link.ok) return notRun('ignored', link.reason);
       const made = isSpawnMade(facts.mainRoot, worktreeOf(facts), p, link.value);
       if (!made.ok) return notRun('ignored', made.reason);
       if (made.value) scaffold.push(p);
-      else if (link.value === null) keep.push(p);
-      else linked.push([p, link.value]);
+      else if (link.value !== null) linked.push([p, link.value]);
+      else {
+        const readable = readableAt(worktreeOf(facts), p);
+        if (!readable.ok) return notRun('ignored', readable.reason);
+        keep.push(p);
+      }
     }
     const key = (p: string): string => (process.platform === 'win32' ? p.toLowerCase() : p);
     const kept = new Set(keep.map(key));
@@ -423,6 +462,7 @@ async function checkIgnored(facts: Facts, patterns: readonly string[]): Promise<
       links.push({ path: p, target: link.target, missing: link.missing });
     }
     keep.sort();
+    nestedRepositories.sort();
     links.sort((x, y) => (x.path < y.path ? -1 : x.path > y.path ? 1 : 0));
     scaffold.sort();
   }
@@ -431,33 +471,38 @@ async function checkIgnored(facts: Facts, patterns: readonly string[]): Promise<
   // Every other ignored path, directories collapsed, is treated as regenerable.
   const holdsMatch = (entry: string): boolean => matched.some((k) => k === entry || (entry.endsWith('/') && k.startsWith(entry)));
   const others = splitNul(all.stdout).filter((entry) => !holdsMatch(entry)).sort();
-  const details = { keep, regenerable: others.length, links, scaffold };
+  const details = { keep, regenerable: others.length, links, nestedRepositories, scaffold };
   const examples = others.length > 0 ? `: ${fitList(others, 40)}` : '';
   const note = scaffold.length > 0 ? `   [${plural(scaffold.length, 'scaffold link')} not counted]` : '';
 
-  if (keep.length === 0 && links.length === 0) {
+  if (keep.length === 0 && links.length === 0 && nestedRepositories.length === 0) {
     const none = patterns.length === 0 ? 'no keep list (cleanup.keepIgnored is empty)' : 'no keep-list files';
     const rest = others.length === 0 ? 'no other ignored files' : `${plural(others.length, 'ignored path')} treated as regenerable${examples}`;
     return check('ignored', 'ok', `${none}; ${rest}${note}`, details);
   }
   const lines: string[] = [];
   if (keep.length > 0) lines.push(`${plural(keep.length, 'keep-list file')} would be lost: ${fitList(keep, LIST_WIDTH)}`);
-  // A link is data too, but `afx cleanup` never copies a link, so only copying it
-  // out by hand keeps it. Each is printed with its target, so the reader can judge what is at stake.
-  if (links.length > 0) {
-    const each = links.map((l) => `${l.path} -> ${l.target}${l.missing ? ' (target missing)' : ''}`);
-    if (each.length === 1) lines.push(`1 keep-list symlink would be lost: ${each[0]}`);
-    else lines.push(`${plural(links.length, 'keep-list symlink')} would be lost:`, ...each.map((e) => `  ${e}`));
-  }
+  // Data `afx cleanup` does not copy: only a person keeps it. Each item is printed in full, so
+  // the reader can judge what is at stake.
+  const lost = (count: string, each: readonly string[]): void => {
+    if (each.length === 1) lines.push(`${count} would be lost: ${each[0]}`);
+    else if (each.length > 1) lines.push(`${count} would be lost:`, ...each.map((e) => `  ${e}`));
+  };
+  lost(nestedRepositoryCount(nestedRepositories.length), nestedRepositories);
+  lost(plural(links.length, 'keep-list symlink'), links.map((l) => `${l.path} -> ${l.target}${l.missing ? ' (target missing)' : ''}`));
   lines[0] += note;
   if (others.length > 0) lines.push(`(${plural(others.length, 'other ignored path')} treated as regenerable${examples})`);
-  lines.push(
-    links.length === 0
-      ? '→ `afx cleanup` copies them out before it removes the worktree'
-      : keep.length === 0
+  if (nestedRepositories.length > 0) {
+    lines.push('→ push any work in it, then move it out of the worktree or delete it (`afx cleanup` does not copy a nested repository)');
+  }
+  if (links.length > 0) {
+    lines.push(
+      keep.length === 0 && nestedRepositories.length === 0
         ? '→ copy them out first (`afx cleanup` never copies a link)'
         : '→ copy the symlinks out first (`afx cleanup` keeps the files, never a link)',
-  );
+    );
+  }
+  if (links.length === 0 && nestedRepositories.length === 0) lines.push('→ `afx cleanup` copies them out before it removes the worktree');
   return check('ignored', 'attention', lines.join('\n'), details);
 }
 
@@ -468,20 +513,22 @@ async function checkIgnored(facts: Facts, patterns: readonly string[]): Promise<
 /**
  * Data only. A data check that could not run makes the verdict conservative: NOT REMOVABLE,
  * except `commits` when the local tip is on the live remote branch, which keeps every commit.
- * Keep-list symlinks are data `afx cleanup` cannot keep, so they block removal.
+ * Keep-list symlinks and nested repositories are data `afx cleanup` does not copy, so they block removal.
  */
 export function removability(checks: readonly Check[], localOnRemote: boolean): Removable {
   const status = (id: string): Check['status'] | undefined => checks.find((c) => c.id === id)?.status;
   const uncommitted = status('uncommitted');
   const commits = status('commits');
-  const links = linkCount(checks.find((c) => c.id === 'ignored'));
-  if (uncommitted === 'attention' || uncommitted === 'not-run' || status('ignored') === 'not-run' || links > 0) return 'not-removable';
+  const ignored = checks.find((c) => c.id === 'ignored');
+  const notCopied = detailCount(ignored, 'links') + detailCount(ignored, 'nestedRepositories');
+  if (uncommitted === 'attention' || uncommitted === 'not-run' || status('ignored') === 'not-run' || notCopied > 0) return 'not-removable';
   if (commits === 'attention' || (commits === 'not-run' && !localOnRemote)) return 'not-removable';
   return status('ignored') === 'attention' ? 'removable-after-keeping' : 'removable';
 }
 
-function linkCount(ignored: Check | undefined): number {
-  return Array.isArray(ignored?.details.links) ? ignored.details.links.length : 0;
+function detailCount(ignored: Check | undefined, key: 'links' | 'nestedRepositories'): number {
+  const value = ignored?.details[key];
+  return Array.isArray(value) ? value.length : 0;
 }
 
 /** Whether the local tip is reachable from the live remote branch tip. */
@@ -731,7 +778,7 @@ const VERDICT_WORDS: Record<Removable, (keep: number) => string> = {
 /**
  * What a check needing attention means, in a few words for the verdict line. Keep-list files
  * are left out: the verdict word, or the data that blocks removal anyway, already says it.
- * Keep-list symlinks are named, as they alone can make the verdict NOT REMOVABLE.
+ * Nested repositories and keep-list symlinks are named, as either alone makes the verdict NOT REMOVABLE.
  */
 function reasonWords(c: Check): string | null {
   if (c.status === 'not-run') return `${defaultLabel(c.id)} not run`;
@@ -742,8 +789,10 @@ function reasonWords(c: Check): string | null {
     case 'commits':
       return `${plural((d.unsafe as unknown[]).length, 'unpushed commit')}`;
     case 'ignored': {
-      const links = linkCount(c);
-      return links > 0 ? plural(links, 'keep-list symlink') : null;
+      const nested = detailCount(c, 'nestedRepositories');
+      const links = detailCount(c, 'links');
+      const words = [...(nested > 0 ? [nestedRepositoryCount(nested)] : []), ...(links > 0 ? [plural(links, 'keep-list symlink')] : [])];
+      return words.length > 0 ? words.join(', ') : null;
     }
     case 'pr':
       if (d.number === undefined) return 'no PR found';
