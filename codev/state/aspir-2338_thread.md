@@ -212,5 +212,14 @@ PR's head, and the gate message.
   follows real time). Made robust; the exact quarter second stays pinned in the hook's test. Views 563 passed,
   three whole runs.
 
-Next step: commit and push, `porch next 2338`; then dispatch dashboard-e2e once on the gate head, read its report,
-and send the gate message.
+- Rebuttal committed; `porch done 2338` requested the `pr` gate (head 194516d43). dashboard-e2e dispatched once on
+  that head: success on its first attempt, every step's report read, no retry and nothing flaky; the decisions
+  config, with the History suite, 79 passed and 1 skipped (the #2055 screenshot test). Result added to the PR body.
+  The gate message sent to the architect. The PR's other CI checks were still queued then.
+- 15:33 UTC: the architect announced a restart of the machine for a system update. This entry written, committed
+  and pushed; nothing else started.
+
+Next step: after the restart and resume, wait for one line from the architect before any whole suite. The project
+waits at the `pr` gate on the human's decision. When the architect relays it: `porch approve 2338 pr
+--a-human-explicitly-approved-this`, `porch next 2338`, then the verify phase (show the PR's head running, a thread
+entry committed on the branch, `porch done 2338`), then porch's merge task.
