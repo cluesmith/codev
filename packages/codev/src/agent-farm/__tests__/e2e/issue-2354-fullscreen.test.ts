@@ -96,6 +96,8 @@ for (const viewport of [PHONE, DESKTOP]) {
         const icon = conversationControl(page);
         await expect(icon).toBeVisible();
         await expectTerminal(page);
+        await driver.writeTerminal('architect', 'The architect at its terminal\r');
+        await expect.poll(() => driver.terminalScreen('architect')).toContain('The architect at its terminal');
         await picture(driver, 'a-architect-terminal');
 
         await press(driver, icon);
@@ -121,14 +123,19 @@ for (const viewport of [PHONE, DESKTOP]) {
         await picture(driver, 'b-view-conversation');
         await expectOnlyConnected(driver, 'architect', ['shell']);
 
+        // The same address opened again (the page took `tab` out of its own once it was handled).
         await driver.setSetting('off');
-        await driver.page.reload();
+        await driver.openFullscreen([ARCHITECT, SHELL], 'architect', '&view=conversation', HERE);
         await expect(page.locator('.agent-pane')).toBeVisible();
         await expectTerminal(page);
         await expect(page.locator('.cv-view, .agent-pane-banner, [role="alert"]')).toHaveCount(0);
         await expect(page.locator('.conversation-control-mark')).toHaveCount(0);
         expect(await remembered(driver)).toEqual([]);
-        await picture(driver, 'b-view-conversation-setting-off');
+        if (process.env.FULLSCREEN_2354_SCREENSHOTS) {
+          await driver.writeTerminal('architect', 'Opened with view=conversation, the setting off\r');
+          await expect.poll(() => driver.terminalScreen('architect')).toContain('the setting off');
+          await picture(driver, 'b-view-conversation-setting-off');
+        }
       });
     });
 
@@ -144,7 +151,13 @@ for (const viewport of [PHONE, DESKTOP]) {
           await expect(conversationControl(page)).toHaveCount(0);
           await expectOnlyConnected(driver, 'shell', ['architect']);
           expect(await remembered(driver)).toEqual([]);
-          if (extra === '') await picture(driver, 'c-shell');
+          if (extra === '' && process.env.FULLSCREEN_2354_SCREENSHOTS) {
+            // A plain prompt for the picture: the shell's own names the machine and the folder.
+            await driver.writeTerminal('shell', "PS1='$ ' PROMPT='$ '; clear\r");
+            await driver.writeTerminal('shell', 'echo A shell at its terminal\r');
+            await expect.poll(() => driver.terminalScreen('shell')).toContain('A shell at its terminal');
+            await picture(driver, 'c-shell');
+          }
         }
       });
     });
