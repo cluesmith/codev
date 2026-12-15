@@ -1,0 +1,30 @@
+# aspir-2337 — Conversation view: send an image by paste or upload
+
+## 2026-12-14 — Specify
+
+- Brief from the architect: measure how an image and a line reach Claude Code as ONE prompt, on a real
+  session of my own (scratch Tower, own port, own state and socket folders, `--model haiku`), never the
+  live Tower. Spec and plan first; heavy runs only under a 1-minute load of 30.
+- Read: Spec 2136 R8.12 (image paste was planned for step 3: paths in `attachments`, each pasted alone,
+  then text, then Enter, in one hold), Spec 2141 (the line writer, details 1–11), the terminal view's
+  paste (`Terminal.tsx`: upload, then `term.paste(path)`), the route (`tower-routes.ts`: any body, kept
+  forever, default modes), the box (`InputBox.tsx`), the page's line channel.
+- Found: `LinePayload.attachments` already exists and Tower rejects any; Codev Cloud's policy now allows
+  `blob:` images (the Attention card relies on it); the route does not check that a body is an image and
+  writes world-readable files where the temporary folder is shared.
+- Measurement script: `codev/experiments/2337-image-measurements/measure.mts` (scratch Tower helper of
+  Spec 2136; uploads through the scratch Tower's own route; nine turns).
+- Measured (Claude Code 2.1.347, haiku, scratch Tower on its own port; two runs, clean): a path pasted
+  alone shows `[Image #N]` in 21–107 ms (2.2 s for a 9.7 MB image, which Claude Code re-encodes as
+  JPEG); paths, then text, then Enter make ONE prompt (text block with the placeholders, then the image
+  blocks in order); the image is read at the paste (deleting the file before Enter changes nothing); a
+  path to no file or a non-image stays as text, so the placeholder is the only proof; a queued line's
+  enqueue holds only its text; Stop hands `[Image #N] text` back and Ctrl+U clears it. Haiku described
+  every image correctly. Results and script in `codev/experiments/2337-image-measurements/`; the run
+  folders and uploads were removed.
+- Decisions in the spec: upload at attach (the terminal view's route, now PNG/JPEG/GIF/WebP only, an
+  owner-only folder per account, swept after 24 h); the `line` frame carries Tower's own upload paths;
+  Tower pastes each, waits up to 5 s for its placeholder, then types the text and Enter, in the line's
+  one hold; at most 4 images per line; new statuses `image-missing` and `image-not-attached`; images never
+  kept on the device. Flagged for the architect: the 4-image limit and holds of up to ~10 s for four
+  near-limit images.
