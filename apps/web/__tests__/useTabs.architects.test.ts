@@ -157,10 +157,9 @@ describe('useTabs — architect tabs (Spec 761)', () => {
 
   it('does NOT restore active architect from localStorage into activeTabId', () => {
     // Spec 761 (post Claude iter-1 review): useTabs deliberately does not
-    // read localStorage. If it did, activeTabId would land on an architect
-    // tab on reload, which blanks the desktop right pane (every section
-    // checks activeTab?.type === 'work'/'analytics'/'team', all false for
-    // an architect tab). Architect restoration is App.tsx's responsibility.
+    // read localStorage. Architect restoration is App.tsx's responsibility,
+    // in the left pane. (The desktop right pane no longer blanks when an
+    // architect is the active tab: Issue #2349.)
     localStorage.setItem(STORAGE_KEY, 'sibling');
 
     const { result } = renderHook(() => useTabs(makeState({

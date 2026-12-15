@@ -459,7 +459,7 @@ export function App() {
             <div className="right-panel">
               <TabBar
                 tabs={tabs.filter(t => t.type !== 'architect')}
-                activeTabId={contentTab.id}
+                activeTabId={contentTab?.id ?? ''}
                 onSelectTab={selectTab}
                 onRefresh={refresh}
               />
