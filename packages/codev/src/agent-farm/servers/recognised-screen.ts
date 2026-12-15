@@ -13,6 +13,7 @@
 
 import type { ServedAgentState } from '@cluesmith/codev-types';
 import {
+  dialogGateDetail,
   isRecognisedScreen,
   NO_INPUT_BOX_SCREEN,
   NO_INPUT_BOX_SUMMARY,
@@ -22,7 +23,8 @@ import {
 } from '@cluesmith/codev-sdk/hold-verdict';
 import type { PtySession } from '../../terminal/pty-session.js';
 import type { ScreenView } from '../../terminal/session-screen.js';
-import { classifyBuffer, recognisedScreenDetail } from './render-gate.js';
+import type { AccountDialogReading } from './first-run-screens.js';
+import { classifyBuffer, readAccountDialogOn, recognisedScreenDetail } from './render-gate.js';
 import { resolveAgentProfile } from './gate-profiles.js';
 import { sessionProfileSources, type SessionAgent } from './agent-profile.js';
 import { submitToSession, type SubmitOptions } from './session-submit.js';
@@ -65,6 +67,20 @@ export function lockedScreen(session: ScreenSession, agent?: SessionAgent): Reco
   const view = screen.peek();
   if (!view) return 'unread';
   return detailOn(view, session, agent) ?? 'clear';
+}
+
+/**
+ * The account dialog `session` shows (Spec 2320), read as {@link lockedScreen} reads and from one look:
+ * the gate must name it on the same frame the strict reading is of. `none` for any other screen, and for
+ * a session with no mirror, where there is no dialog to answer.
+ */
+export function lockedAccountDialog(session: ScreenSession, agent?: SessionAgent): AccountDialogReading | 'none' | 'unread' {
+  const screen = session.gateScreen;
+  if (!screen) return 'none';
+  const view = screen.peek();
+  if (!view) return 'unread';
+  if (detailOn(view, session, agent) !== dialogGateDetail('account')) return 'none';
+  return readAccountDialogOn(view.term, view.rows, CLAUDE_APP) ?? 'none';
 }
 
 /** How many times a key write flushes the screen and takes the lock again while the screen stays unread. */

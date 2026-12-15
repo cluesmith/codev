@@ -31,6 +31,7 @@ vi.mock('../lib/tower-client.js', () => ({
   getTowerClient: () => ({
     probeHealth: async () => (shared.towerUp ? { state: 'running' } : { state: 'not-running' }),
     getHealth: async () => ({ status: 'healthy', uptime: 1, activeWorkspaces: 0, memoryUsage: 0 }),
+    getVersion: async () => ({ ok: false, status: 404, error: 'Not found' }),
     // null: Tower up but this workspace not active in it, the text path that returns early.
     getWorkspaceStatus: async () => (shared.workspaceActive ? { name: 'w', active: true, terminals: [] } : null),
     getOverview: async () => null,

@@ -767,6 +767,12 @@ Displays the current state of Tower, the registered architects, and every
 builder. Each architect's line ends with its profile and harness; each builder
 row shows its own, and what the builder is doing now:
 
+- **Build** - what the running Tower was built from: the version, the commit
+  (`+ uncommitted changes` when the build had some) and the build time, or
+  `commit not recorded`. When the installed build is another one, the line under
+  it says `Installed but not live`: a restart of Tower makes it live. With Tower
+  down, `Installed build` shows this program's own. In `--json`: `tower.build`,
+  `tower.notLive`, and `tower.buildError` when it could not be read
 - **Profile** - the profile and harness it was started on (see
   [afx profiles](#afx-profiles)): `default · claude` for the workspace's own
   command, nothing for an agent started before profiles, `unreadable`
@@ -790,6 +796,7 @@ row shows its own, and what the builder is doing now:
 ```
 Agent Farm Status
   Tower: running
+    Build: 4.0.0 · 0123abcde · built 2026-12-14 20:31Z
     Uptime: 1342s
     Active Workspaces: 1
     Memory: 87MB
@@ -1036,6 +1043,52 @@ in `~/.codev/config.json` (the machine config, never a project's or a synced fra
 From the next read, without a restart, Tower reads no Claude credential, calls no endpoint and runs
 no `agy usage`; those rows keep their sign-in and plan, and Codex's quota still shows. Any value but
 `true` or `false` is an error naming the key.
+
+**Answering Claude Code's account dialog** (Spec 2320). Off unless you turn it on. After the Claude
+login on a machine changes, each running Claude Code may ask "This session belongs to another account"
+and wait, in every terminal, for a person. To have Tower take "Continue, and don't ask again" for you,
+list the accounts it may continue under in `~/.codev/config.json` (the machine config, never a project's
+or a synced framework's):
+
+```json
+{
+  "tower": {
+    "claudeAccountDialog": {
+      "choose": "Continue, and don't ask again",
+      "accounts": ["robin@example.com"]
+    }
+  }
+}
+```
+
+**What that choice does after it is taken has not been observed by Codev**: whether it holds for the
+session or for good, and which account the session then uses. The dialog's line names a pair of
+accounts, which suggests that it is remembered for that pair, but that is only a reading of its words.
+
+- `choose` takes those words and no others. Tower never takes "Exit Claude Code", "Change login" or
+  "Copy to … and continue". `accounts` holds names as the dialog shows them after "Logged in as"; letter
+  case does not matter. Anything else is an error naming the key, and Tower then answers nothing.
+- Tower looks at every terminal every 10 seconds and reads the setting each time, so an edit needs no
+  restart. It answers only when the account now logged in is listed, the dialog is line for line the one
+  Codev knows, its mark is still on "Exit Claude Code", and nobody has used the terminal for 5 seconds. An
+  `afx attach` in use keeps Tower away for up to 10 minutes after its last key. Tower moves the mark one
+  choice at a time, reads the screen after each key, and presses Enter only when it has just read the mark
+  on that choice.
+- The list goes by the name the dialog shows. If one address is used both for a subscription and for a
+  pay-per-use account, Tower cannot tell them apart: do not list it.
+- In a terminal too narrow to show the whole choice on one line (a phone's), Tower makes the terminal
+  168 columns wide for about a second and then gives it its own width back. Someone watching sees the wide
+  drawing wrapped meanwhile. This works from 41 columns; below that the dialog is left to you.
+- Each dialog is answered once. One that comes back within 10 minutes is left to you, and after an answer
+  that did not close the dialog Tower answers no other terminal until you change the setting, or remove it
+  and put it back.
+- A short notice on Tower's page says what came of it, and Tower's log has a line for each answer and for
+  each dialog left, with the reason. The record of each answer, with the accounts, every key and the
+  screens before and after, is `~/.agent-farm/logs/account-dialog-<terminal id>.log`, readable by you only
+  and deleted with the other logs there.
+
+Agents still cannot answer this dialog: `afx interrupt` and `afx send --interrupt` are refused at it as
+before, and messages wait until it is gone.
 
 **Reporting your time to Codev Cloud** (Issue #2113). Off unless you turn it on. Your time on the
 Overview covers this Tower's last 24 hours. To keep one figure per workspace across your Towers and
@@ -1885,6 +1938,8 @@ builder's terminal and let the person choose. `afx send --interrupt` and `afx re
 inside the terminal's write lock, right before the keys, so a dialog drawn while they waited stops
 them too; a screen that keeps changing too fast to read is refused, saying so. A delayed
 `afx send --interrupt` never sends its ^C into such a screen; its message waits for the person's choice.
+The person can make the choice for the account dialog beforehand: see `tower.claudeAccountDialog` under
+"Answering Claude Code's account dialog" above.
 
 **Examples:**
 
@@ -2155,7 +2210,7 @@ afx tower deregister [options]
 
 #### afx tower status
 
-Show tower status including cloud connection info.
+Show tower status: its build (as in [afx status](#afx-status), with the line when the installed build is not live) and its cloud connection.
 
 ```bash
 afx tower status [options]

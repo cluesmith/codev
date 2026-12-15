@@ -217,7 +217,7 @@ beforeEach(() => {
   delete process.env.CODEV_TOWER_MACHINE_MANAGER;
   // An absolute command that exists, so the PATH check passes; nothing is ever run. Claude's harness.
   process.env.CODEV_TOWER_MACHINE_MANAGER_COMMAND = process.execPath;
-  log.mockClear();
+  log.mockReset();
   initMachineManager({ log, shellperManager: shellper as never, agentFarmDir, conversationHolderWait: holderWait });
 });
 
@@ -446,7 +446,11 @@ describe('Issue #2252 — a start never mints over a conversation another proces
     await startMachineManager();
     expect(launchArgs(1).slice(0, 2)).toEqual(['--resume', LIVE]);
 
-    const stopped = startHolder(LIVE, 'setTimeout(() => {}, 1500)');
+    // It lets go once the start has said it is held, however long the process table took to read.
+    const stopped = startHolder(LIVE, 'setInterval(() => {}, 1000)');
+    log.mockImplementation((_level: string, line: string) => {
+      if (line.includes(`is held by pid ${stopped.pid}`)) stopped.kill();
+    });
     const result = await machineManagerAction('restart');
 
     expect(result.machineManager.state).not.toBe('failed');
@@ -456,7 +460,7 @@ describe('Issue #2252 — a start never mints over a conversation another proces
     // Each read of the table is fresh: Windows' census would otherwise serve one from before the stop.
     expect(holder.censusReads.length).toBeGreaterThan(0);
     expect(holder.censusReads.every((read) => (read as { fresh?: boolean } | undefined)?.fresh === true)).toBe(true);
-  });
+  }, 60_000); // three reads of the process table, each up to 10 s on Windows
 
   it('a process table that cannot be read at first: the start tries again within the bound, and resumes once it reads', async () => {
     holder.censusFailures = 2;

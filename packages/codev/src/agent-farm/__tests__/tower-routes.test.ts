@@ -12,6 +12,7 @@ import http from 'node:http';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
+import { loadMachineConfig } from '../../lib/config.js';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import Database from 'better-sqlite3';
@@ -827,7 +828,13 @@ describe('tower-routes', () => {
 
       expect(statusCode()).toBe(200);
       const parsed = JSON.parse(body());
-      expect(parsed).toEqual({ version: '3.2.1', startedAt: '2026-06-06T12:00:00.000Z' });
+      // #2322: run from source, which carries no build stamp; the installed files are the running ones.
+      expect(parsed).toEqual({
+        version: '3.2.1',
+        startedAt: '2026-06-06T12:00:00.000Z',
+        build: { version: expect.any(String), commit: null, uncommitted: null, builtAt: null, unreadable: null },
+        notLive: null,
+      });
     });
   });
 
@@ -3761,6 +3768,33 @@ describe('tower-routes', () => {
         expect(parsed.error).toBe('DIALOG_SHOWING');
         expect(parsed.message).toContain('Sent without --interrupt, the message waits and is delivered once they have.');
         expect(parsed.message.endsWith('To send the interrupt anyway, repeat with --force.')).toBe(true);
+        expect(mockWrite).not.toHaveBeenCalled();
+      });
+
+      // Spec 2320 (R12): the person's setting lets Tower answer this dialog, and nobody else.
+      it.each([{ escape: true }, { interrupt: true }])('refuses %o in the same words with tower.claudeAccountDialog set', async (options) => {
+        const mockWrite = vi.fn();
+        const without = await send(options, mockWrite);
+        const home = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2320-routes-'));
+        fs.mkdirSync(path.join(home, '.codev'));
+        fs.writeFileSync(path.join(home, '.codev', 'config.json'), JSON.stringify({
+          tower: { claudeAccountDialog: { choose: "Continue, and don't ask again", accounts: ['robin@example.com'] } },
+        }));
+        const origHome = process.env.HOME;
+        const origProfile = process.env.USERPROFILE;
+        // `os.homedir()` reads USERPROFILE on Windows, HOME elsewhere.
+        process.env.HOME = home;
+        process.env.USERPROFILE = home;
+        try {
+          expect(loadMachineConfig().tower?.claudeAccountDialog).toBeDefined();
+          expect(await send(options, mockWrite)).toEqual(without);
+        } finally {
+          process.env.HOME = origHome;
+          if (origProfile === undefined) delete process.env.USERPROFILE;
+          else process.env.USERPROFILE = origProfile;
+          fs.rmSync(home, { recursive: true, force: true });
+        }
+        expect(without.status).toBe(409);
         expect(mockWrite).not.toHaveBeenCalled();
       });
 

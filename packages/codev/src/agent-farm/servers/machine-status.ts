@@ -36,6 +36,7 @@ import { isUnderTest } from '../../lib/test-env.js';
 import { isWindows } from '../../lib/platform.js';
 import { isShellperInScope, type ProcessLine } from '../../terminal/shellper-cmdline.js';
 import { version as codevVersion } from '../../version.js';
+import { describeCommit, runningBuild } from '../../lib/build-info.js';
 import { AGENT_FARM_DIR } from '../lib/tower-client.js';
 import { getGlobalDb } from '../db/index.js';
 import { readOriginUrl, type OriginRead } from '../utils/git-origin.js';
@@ -167,6 +168,7 @@ export interface MachineStatusSources {
    */
   predatesOutputFix?(workspacePath: string, terminal: TerminalEntry): boolean;
   codevVersion: string;
+  codevCommit: string;
   harnesses(): MachineHarness[];
   machineManager(): MachineManagerState;
 }
@@ -341,6 +343,7 @@ export async function readMachineStatus(sources: MachineStatusSources): Promise<
     volumes,
     workspaces,
     codevVersion: sources.codevVersion,
+    codevCommit: sources.codevCommit,
     harnesses: sources.harnesses(),
     machineManager: sources.machineManager(),
   };
@@ -405,6 +408,7 @@ export function towerMachineStatusSources(shellperSocketDir: () => string | null
     builderOwners: (workspacePath) => builderOwnersOf(loadStoredBuilderIdentities(workspacePath)),
     predatesOutputFix: towerPredatesOutputFix,
     codevVersion,
+    codevCommit: describeCommit(runningBuild),
     harnesses: () => harnessSnapshot(),
     machineManager: () => getMachineManagerStatus(),
   };
