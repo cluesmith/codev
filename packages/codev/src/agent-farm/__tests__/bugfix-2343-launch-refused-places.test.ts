@@ -224,6 +224,19 @@ describe('Issue #2343: adding a workspace refuses the places removal refuses', (
     expect(createSession).toHaveBeenCalledTimes(1);
   });
 
+  it('a home Tower recorded as a workspace before this check does not refuse a directory under it', async () => {
+    // Added through this bug: removal refuses the home, so it can never be taken off the list.
+    dbHolder.db.prepare("INSERT INTO known_workspaces (workspace_path, name, last_launched_at) VALUES (?, ?, datetime('now'))")
+      .run(home, path.basename(home));
+    const project = dir('users', 'me', 'projects', 'thing');
+    const { status, json } = await launch(project);
+    expect(status).toBe(200);
+    expect(json).toMatchObject({ success: true, adopted: true, workspacePath: project });
+    expect(adoptedIn).toEqual([project]);
+    expect(registered().sort()).toEqual([home, project].sort());
+    expect(createSession).toHaveBeenCalledTimes(1);
+  });
+
   it('a workspace Tower already knows starts as before, even one nested in another', async () => {
     // Recorded before this check existed: starting it adds nothing.
     const outer = dir('old', 'outer');

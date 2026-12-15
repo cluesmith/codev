@@ -543,15 +543,19 @@ function builderWorktreeRefusal(workspacePath: string): string | null {
  * directory inside or holding a workspace Tower knows (the list removal checks against).
  *
  * A workspace Tower already knows is not being added, and starts as before: refused, it would
- * stay listed with no way to start it, and removal refuses the same places.
+ * stay listed with no way to start it, and removal refuses the same places. Nor does a protected
+ * place Tower recorded before this check (a home added by mistake) count as a workspace that a
+ * directory under it would lie inside: removal refuses it too, so it would block every add there.
  */
 function addWorkspaceRefusal(realPath: string): string | null {
   const key = workspaceKey(realPath);
   const known = getRecordedWorkspacePaths();
   if (known.some((p) => workspaceKey(p) === key)) return null;
+  const places = _deps?.protectedPlaces ?? defaultProtectedPlaces();
+  const workspaces = known.filter((p) => protectedRefusals(p, places).length === 0);
   const refusals = [
-    ...protectedRefusals(realPath, _deps?.protectedPlaces ?? defaultProtectedPlaces()),
-    ...nestingRefusals(realPath, known),
+    ...protectedRefusals(realPath, places),
+    ...nestingRefusals(realPath, workspaces),
   ];
   return refusals.length === 0 ? null : `Refusing to add a workspace: ${refusals.join('; ')}.`;
 }
