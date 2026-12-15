@@ -72,9 +72,10 @@ Tower (`live/tracker.ts`):
   on after a compaction goes on as an unseen turn with its own card.
 - A new session (`reported` with another id) ends every open card and sends every end still owed.
 - A new turn's first card ends the last turn's fallback at once (`addCard`); a text card still waits.
-- The redraw re-take: a turn remembers the keys of the cards its replies replaced (`taken`); rows holding
-  all of one are that reply, never a new card. Prefix the other way (`key.startsWith(taken)`), so a new
-  reply that merely begins like an earlier one ("Let me ...") still gets its card.
+- The redraw re-take: a turn remembers each reply that replaced one of its text cards (`taken`: the
+  card's key and the recorded reply's key); rows whose key equals either are that reply drawn again,
+  never a new card. (First written as `key.startsWith(taken)`; review showed that swallowed a later
+  reply first read as "ok, here is ..." after "ok", so it is equality: see PR review below.)
 Store/stream: `turnBeganAt`, served as the state's `turnStart`: a `turn-started` while the same turn is
 under way (working or asking, no background hold) leaves it. `turnStartedAt` unchanged.
 Page (`streams.ts`, `LiveCard.tsx`, `ConversationList.tsx`): a new card drops an older open fallback
@@ -101,3 +102,40 @@ session id; they now report another one.
 - apps/web: the conversation tests pass and `check-types` passes. The whole apps/web unit suite fails
   here in files this change does not touch (`localStorage` undefined, no canvas under this machine's
   Node), so CI's run is the one that counts for it.
+
+## PR review (CMAP)
+
+Round 1 (head 3f51ca83e): codex REQUEST_CHANGES, claude APPROVE.
+- codex: `key.startsWith(taken)` took a later reply first read as "ok, here is ..." for the redrawn
+  "ok". Fixed: a reply drawn again is whole at once, so its key equals the taken card's key or the
+  recorded reply's first 200 normalised characters; anything longer is a new reply. Test added; it
+  failed on the prefix match.
+- claude (minor): the page's 15 s check is now a tracked timer, replaced by each state and cleared when
+  the feed is forgotten or the page goes away; `newest` covers the fallback branch, and an older card
+  keeps Open terminal; the warning says "Tower had not ended it on this page" (also true of an end
+  still pending for a slow stream); the harness's inert `--keep` is gone.
+
+Round 2 (head 29870db0b): codex REQUEST_CHANGES, claude APPROVE.
+- codex: arch.md still listed the state-line restart as a limitation. Fixed; the limitation left is a
+  lost turn end (both clocks keep counting from the old turn, in agreement).
+- codex: "a new turn's card ends whatever was open before it" should cover an earlier text card too.
+  Not done. A text card waiting for its record shows the reply's text, not the writing clock (facts only
+  when truncated, and only on the newest open card). Ending it `not-recorded` freezes it on the page
+  (`liveEnd`), and when the record lands the reply shows twice. It waits at most its 5 s. Spec 2136
+  already shows two text cards within one turn (block 1 waiting, block 2 writing). For the architect to
+  rule on at the gate.
+- claude: the served `turnStart` had changed meaning, and the page's "not taken yet" word
+  (`turnStartedSince`, `pending.ts`) reads it moving as a typed line going in. Fixed: `turnStart` is
+  as before; the state gains `turnBegan` (when the turn under way began), which the state line counts
+  from. Also: the 15 s check does nothing while no stream is open (the reconnect settles those cards),
+  so the warning is never said without a stream.
+
+Round 3 (head 66feaf94d): codex REQUEST_CHANGES.
+- codex: the redraw match compares 200-character keys, so two replies of one turn alike for their first
+  200 characters count as one. Kept: that is the swap's own identity for a reply (`matchesCard` takes a
+  recorded reply sharing a card's 200-character key as that card's reply). A whole-text comparison
+  against the record fails on a long reply whose screen rendering differs from its markdown, which
+  would give it a second card and show it twice; the narrow case as it stands costs one reply's live
+  preview, and its entry still comes. The `taken` comment now says so.
+- codex: the PR body still said `turnBeganAt` was served as `turnStart` (it had read the body before
+  that round's edit). The body is current.
