@@ -24,10 +24,11 @@ plan_phases:
 current_plan_phase: null
 gates:
   pr:
-    status: pending
+    status: approved
     requested_at: '2026-12-15T00:24:47.549Z'
     reviewers: 2 of 2 reviewers ran
     pr: 2324
+    approved_at: '2026-12-15T00:51:22.377Z'
   verify-approval:
     status: pending
 iteration: 1
@@ -35,7 +36,7 @@ build_complete: true
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T14:02:22.421Z'
-updated_at: '2026-12-15T00:24:47.662Z'
+updated_at: '2026-12-15T00:51:22.476Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-14T14:24:49.086Z'
@@ -63,4 +64,4 @@ pr_history:
     pr_number: 2324
     branch: builder/aspir-2299
     created_at: '2026-12-14T21:37:25.244Z'
-pr_ready_for_human: true
+pr_ready_for_human: false
