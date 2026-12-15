@@ -123,7 +123,7 @@ Give `RequestCard` the `aside` prop for a request from `requests.tracked`: it th
 A host with both shows a collapsed History group at the view's very end, where the Closed list was: the
 workspace's last fifty ruled items and ended requests, newest first, then the lines of `## Ruled` Tower's
 record does not hold; each topic opens in place to the card it had, read-only; one box at its top
-searches every topic on Tower, not only the fifty, and suggests the matching titles. The group reads only
+searches every topic on Tower, not only the fifty, and the rows narrow to the matches as the owner types. The group reads only
 while it is open, counts nothing, and is closed on every load. A host with neither, or with one alone,
 shows `## Ruled` as written under Closed, as before, so a host written before them keeps working
 unchanged. A host that reads a Tower passes the two to `GET api/decisions/history` (below).

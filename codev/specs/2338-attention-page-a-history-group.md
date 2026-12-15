@@ -167,21 +167,16 @@ as it was then until the row is closed.
   - a line: the line.
 - **As the owner types**, the list narrows to the matches, in the order of section 3, at most fifty. The page asks
   after a pause of a quarter of a second, and shows only the answer to what the box holds now.
-- **Suggestions are the matching titles.** While the box has focus and text, up to eight titles drop under it:
-  those of the matches whose title or id holds every word, in the list's order, each with its date when it has
-  one (a line has none). Lines are suggested like any topic: a line's title is its first line. Arrow keys move
-  through them, Enter or a tap chooses, Escape or a tap elsewhere closes them.
-- **Choosing one shows that topic**: the box takes its title, and the list shows that one topic alone: a kept
-  topic open, a line as its row, since it has nothing to open. Typing in the box again goes back to the
-  narrowing list.
-- **The box never sends more than 200 characters.** A chosen title longer than that is cut to its first 200 in the
-  box; a cut word still matches, since a word may be part of a longer one.
-- **No match** says *"Nothing matches “<text>”."*
+- **The narrowing rows are the suggestions.** There is no drop-down: a tap on a narrowed row's title opens it in
+  place, as any row's does, and the list stays narrowed. A line among them is its row, rendered as text, with
+  nothing to open. *(Amended in implementation, the architect's decision, 2026-12-15: a drop-down of the matching
+  titles was built as this section first said, judged at 390 px, and removed, since it repeated the narrowed
+  rows on top of them. The issue's "suggestions … choosing one shows that topic" is met by the rows themselves.)*
+- **The box never sends more than 200 characters**: it takes no more.
+- **No match** says *"Nothing matches “<text>”."*, on one plain line.
 - **Cleared** (emptied, by the box's clear button or by deleting), the list is the last fifty again.
-- **Closed and opened again**, the group keeps what it held: the box's text, a chosen topic, the rows that were
-  open. It is read again on opening, as on the first. A reload starts afresh: closed, the box empty.
-- **While a chosen topic is shown**, a change to the page's document does not replace it: it has ended, and is
-  shown by its key. The list read again is the one the box's text gives, once the owner types or clears.
+- **Closed and opened again**, the group keeps what it held: the box's text and the rows that were open. It is
+  read again on opening, as on the first. A reload starts afresh: closed, the box empty.
 
 ### 7. What the group says otherwise
 
@@ -242,8 +237,7 @@ The PR says this, in these words.
 | Two tabs open | Each reads for itself |
 | Typing fast | One read after each quarter-second pause; an answer to older text is dropped |
 | A search matching fifty kept topics and some older lines | The fifty kept topics, and the line saying more match |
-| A line chosen from the suggestions | That line alone, as its row, with nothing to open |
-| A title of more than 200 characters chosen | The box holds its first 200; the topic is shown by its key |
+| The rows narrowed to a word that an old line holds too | The line is among them, under its note, rendered as text, with nothing to open |
 | The page's own read records a version while History is open | History is not affected: it reads the log and the file afresh at its next read |
 | A host that does not provide History (VS Code, an older embedding page) | The view shows today's Closed list, unchanged |
 | A host that provides it, against a Tower without the route | The read fails; History shows Tower's message |
@@ -297,7 +291,6 @@ type DecisionsHistoryTopicResponse =
 | `word` | For `ruled`: the word, or the first line of the comment with none. Otherwise null |
 | `at` | ISO 8601 UTC: the ruling, the leaving, or Done. Null for a line |
 | `line` | For a line: the block as written in `## Ruled`, its list marker and continuation lines included, which the row renders as markdown. Null otherwise |
-| `inTitle` | Only in an answer to `q`: whether the title or the id holds every word. The page's suggestions are these |
 
 **`DecisionHistoryCard`**, one row opened:
 
@@ -360,13 +353,13 @@ build otherwise).
 - [ ] A line the log holds is shown once, as its item; a line it does not hold is its own row, with no chevron.
 - [ ] A row opened shows the item's card as it stood, with its picture, its questions and answers and its ruling,
       or a request's card with its thread and Done; it has no button, box or form but the thread's fold.
-- [ ] The filter finds a topic older than the fifty shown, by a word only in its thread; a suggestion chosen
-      shows that topic alone, open; a text nothing holds says "Nothing matches"; cleared, the last fifty return.
+- [ ] The filter finds a topic older than the fifty shown, by a word only in its thread; a narrowed row opens in
+      place on a tap on its title; a text nothing holds says "Nothing matches"; cleared, the last fifty return.
       A search with more than fifty matches says so, in its one line.
 - [ ] Each of these holds at 390 px wide, with nothing scrolling sideways, and at desktop width.
 - [ ] Looked at by the builder at 390 px: the suggestion list does not read as a second copy of the narrowing
       rows, nor cover the rows it suggests. If it does, the architect has a picture and a proposal before the gate,
-      and decides (the architect's word, 2026-12-15).
+      and decides (the architect's word, 2026-12-15). *(It did; the architect removed it, section 6.)*
 - [ ] The route answers through the tunnel for the page's own workspace; the machine route is still refused there.
 - [ ] The route never answers another workspace's topics, a removed workspace's at the same path, or a `topic`
       key that is not this workspace's and ended. It refuses a stopped workspace before reading anything.
@@ -446,7 +439,7 @@ filters by the box's words, and answers at most fifty rows. Opening a row asks f
 | Choice | Taken | Why |
 |---|---|---|
 | Lines among kept topics | After them, in the file's order | A line's time often has no date; the log's time is exact. Everything the log does not hold is older but for one rare case, said in section 3 |
-| Suggestions | The views' own list under the box, of title matches | A native `<datalist>` draws differently on each phone, cannot be shown in a screenshot or driven in the browser suite, and filters by its own rule. Title matches only, since that is what completing a word means; the list below already narrows by everything |
+| Suggestions | None beyond the narrowing rows (amended, section 6). First built as the views' own list under the box, of title matches | A native `<datalist>` draws differently on each phone, cannot be shown in a screenshot or driven in the browser suite, and filters by its own rule. The views' own list, judged at 390 px, repeated the narrowed rows over them |
 | "Nothing more to open" | One note above the line rows | Said once, plainly; fifty repetitions would be noise |
 | Read again | When the page's document changes while History is open | What left the page appears without a poll of its own |
 
@@ -483,7 +476,7 @@ filters by the box's words, and answers at most fifty rows. Opening a row asks f
 6. Only this workspace: another workspace's topics and a removed workspace's at the same path are not answered;
    their `topic` keys are `not-found`, as are an open item's and an unknown one.
 7. Search: each searched field alone finds its topic; every word must match; case ignored in Latin and Greek;
-   a match older than the fifty; `inTitle`; at most fifty; 200 characters accepted, 201 refused.
+   a match older than the fifty; at most fifty; 200 characters accepted, 201 refused.
 8. Parameters: `q` with `topic`, either twice, an unknown one, an empty `topic`: `invalid-request`.
 9. A stopped workspace refused before the file is read; a config error and a file outside the workspace refused
    with the page's own refusals.
@@ -499,16 +492,17 @@ filters by the box's words, and answers at most fifty rows. Opening a row asks f
     reads again; nothing read while closed.
 14. Rows, the line note, the chevron opening a card, the card read-only (no textarea, no radio, no button but the
     fold), including a "closed" item with no ruling and a host that gives `ask`; a refused card.
-15. The box: a quarter-second pause before a read; an old answer dropped; suggestions of title matches only, at
-    most eight; arrow keys, Enter, Escape, a click; choosing shows one topic, open; a line chosen; a title over
-    200 characters chosen; no match; more than fifty; cleared; closed and opened again.
+15. The box: a plain search box, nothing under it; a quarter-second pause before a read; an old answer dropped;
+    the rows narrowing, a line among them as text; a narrowed row opened by its title; no match; more than
+    fifty; cleared; closed and opened again.
 16. A host with both members: History and no Closed. A host with neither: the Closed list, as today, and no
     History.
 
 **Browser, the dashboard's suite** (a trial Tower; phone width, 390 × 844, first; then 1280 wide):
 
 17. Closed by default; opened, fifty of more than fifty; a row opened, nothing actionable inside.
-18. The filter: a match older than the fifty; a suggestion chosen; no match; cleared returns the last fifty.
+18. The filter: a match older than the fifty; the rows narrowed and one opened by its title; no match; cleared
+    returns the last fifty.
 19. The pictures for the gate, in the review folder: closed; opened with fifty; a row open; the filter with a
     match older than the fifty; no match; then one wide.
 
@@ -522,7 +516,7 @@ filters by the box's words, and answers at most fifty rows. Opening a row asks f
 | A topic of another workspace or a removed one leaks through the tunnel | Low | High | Read by the exact key; `topic` keys checked against the workspace; tests for both, and for a removed workspace at the same path |
 | History and the log disagree about whose line a line is, and show it twice or not at all | Medium | Medium | One rule, the log's own, applied in memory; tests of every case in Spec 2303's table |
 | A search on a large workspace is slow over the tunnel | Low | Medium | Tower answers rows only, at most fifty; measured with 5,000 topics; the page asks after a pause and drops stale answers |
-| Suggestions cover the list on a phone, or read as a second copy of the narrowing rows | Medium | Medium | At most eight, closed by Escape, a tap outside, or a choice. Looked at by the builder at 390 px; if it reads badly, a picture and a proposal go to the architect before the gate, who decides (not built differently in the meantime) |
+| Suggestions cover the list on a phone, or read as a second copy of the narrowing rows | Medium | Medium | Looked at by the builder at 390 px; if it reads badly, a picture and a proposal go to the architect before the gate, who decides (not built differently in the meantime). It did, and the architect removed it (section 6) |
 | The VS Code panel and the dashboard differ | Certain | Low | Said here and in the PR; Open Question 1 |
 | #2296 or another page change merges first and conflicts in `DecisionsView.tsx` | Medium | Low | Merge `main` before the PR; the dashboard suite on the merged head |
 
