@@ -111,3 +111,16 @@
 - That trap was already a lesson: Spec 2269 recorded it in `lessons-learned.md`, and I had not read it before
   merging. No second copy; the PR's Lessons section says so. The architect filed the fix as #2339 (the generator
   refuses while a merge is in progress), its own issue, so this head and its runs stand.
+
+## At the gate, and main once more
+
+- The `pr` gate is requested. The architect holds it until a head is green everywhere on its first run: the last one
+  lost its macOS job to a build that ran out of memory (#2332), not to a test.
+- **Merged main with #2333 (that fix), #2341 (Explain removed), #2329 (Spec 2320) and #2328 (the build shown).** One
+  conflict, in `conversation/tower.ts`: `askReported` kept, the explain handlers gone, as on main. The merge was
+  committed first and the skill hashes regenerated after it, as their own commit: none of main's dropped, one added.
+- **Spec 2320 meets this fix at the terminal's lock.** Tower can now answer Claude Code's account dialog itself,
+  holding the lock for up to 5 s. An interrupt waits for that holder in full and then takes its own look, and at that
+  dialog it is refused as before. Read in the code and its comments; no test runs the two together.
+- Type check clean; 978 tests pass in the 17 files the merge touches (this fix's, `tower-routes`, the lock's, the
+  account dialog's, the conversation's keys and reading). The whole suite is left to CI.
