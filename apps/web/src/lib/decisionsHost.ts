@@ -9,6 +9,8 @@ import type { DecisionsViewHost } from '@cluesmith/codev-workspace-views';
 import {
   fetchDecisionImage,
   fetchDecisions,
+  fetchDecisionsHistory,
+  fetchDecisionsHistoryTopic,
   getAuthHeaders,
   postDecisionQuestion,
   postDecisionRequest,
@@ -67,6 +69,9 @@ export function createDecisionsHost(baseUrl: string, authHeaders: () => Record<s
     sendRequest: body => postDecisionRequest(body, endpoint),
     endRequest: id => postDecisionRequestDone(id, endpoint),
     trackRequest: body => postDecisionRequestTrack(body, endpoint),
+    // Spec 2338: History, in place of the Closed list. The Tower page's Machine list draws no History of its own.
+    history: q => fetchDecisionsHistory(q, endpoint),
+    historyTopic: key => fetchDecisionsHistoryTopic(key, endpoint),
     image: (path, signal) => fetchDecisionImage(path, signal, endpoint),
     openExternal: openInNewTab,
     showImage: openFullSize,
