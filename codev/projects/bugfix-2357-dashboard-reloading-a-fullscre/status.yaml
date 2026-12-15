@@ -1,0 +1,14 @@
+id: bugfix-2357
+title: dashboard-reloading-a-fullscre
+protocol: bugfix
+phase: investigate
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-15T12:56:56.966Z'
+updated_at: '2026-12-15T12:56:57.108Z'
