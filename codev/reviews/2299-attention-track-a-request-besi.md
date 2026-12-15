@@ -52,7 +52,8 @@ docs, the shared view, the Tower page, and browser acceptance.
 - [x] `afx workspace remove` deletes the rows (Phase 1).
 - [x] Unit tests for every layer, and a browser suite at phone width first, on a scratch Tower (Phase 6).
 - [x] 16 screenshots, phone first, in `codev/reviews/2299-attention-track-a-request-besi/`.
-- [ ] `dashboard-e2e.yml` dispatched on the branch before the `pr` gate, and named in the PR.
+- [x] `dashboard-e2e.yml` dispatched on the branch before the `pr` gate, and named in the PR: run 49418634640 on
+      `c729a9db0` passed, as did the Windows run 49418638732.
 
 ## Deviations from Plan
 
@@ -230,6 +231,9 @@ Nothing in the code. Both points are about the workflows run on request.
 ## Flaky Tests
 
 All of these are from before this change, in files it does not touch, and all are left running.
+
+- CI's `CLI Tests (macos-latest)` job, on the merge of main before verify: no test failed. The job's build ran out of memory
+  in `scripts/build-workspace-views.mjs`, before any test, as it had on another branch the day before (#2332).
 
 - `packages/codev/src/agent-farm/servers/conversation/__tests__/record-reader.test.ts`, "reads the same entries
   both ways, wherever lines and chunks end": needs about 5 s of its 5 s limit. Once it times out, it disturbs later

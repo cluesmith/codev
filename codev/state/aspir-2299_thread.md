@@ -141,3 +141,20 @@
   the current drive. Fixed. Main merged again (#2318, and #2294's cloud identity test fix, the same as the cherry-pick, so that file left this diff). On the
   merged tree the guard and the six files around the fix pass (666 tests), and the type check is clean. Everything else on that head was green: the PR's
   checks, the dashboard run, and the Windows probes, CLI tests and install check.
+
+## PR gate and verify (2026-12-15)
+
+- **The owner approved PR #2324** (relayed by the architect). `porch approve` was run on the first relay. Then main was merged once more at the architect's word
+  (#2317 and #2316). Its one conflict was `lessons-learned.md`, with both sides' lessons kept, and every code file merged on its own. On the merged tree
+  (`cd1a9c85d`), the dependency builds pass, the type check is clean in codev, workspace-views, web and sdk, and this branch's unit test files pass with
+  #2297's guard among them: 1,514 tests in 34 files. The architect read the merge.
+- **Verify: the head running.** I built `cd1a9c85d` and ran the Track browser suite (`spec-2299-track`) on a scratch Tower with its own port and folders,
+  at phone and desktop width, from the Tower page and from a workspace's tab. I also ran the Machine Manager line suite (`spec-2299-manager-line`) on a
+  second scratch Tower with a stand-in Machine Manager. All 5 passed, and nothing was left running. What I saw on the phone pictures:
+  - After Track, the request left the list for a collapsed "Tracking 1" group at the bottom, and the Attention count fell from 3 to 2.
+  - The next answer brought it back under Requests, marked "Tracked", with its earlier exchange folded and Track and Done both there.
+  - The line test pressed Track while the Machine Manager was stopped. The line was held, reached the Machine Manager once it ran, and the command the
+    line ends with printed the thread in its terminal.
+- **On `cd1a9c85d` one check was red, and no test failed:** the macOS CLI job's build ran out of memory in `build-workspace-views.mjs` before any test,
+  as it had on another branch the day before. That is now #2332. At the architect's decision this record is the new head, with its own first run of every
+  check, and there was no re-run.
