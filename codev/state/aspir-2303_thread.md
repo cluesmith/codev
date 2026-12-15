@@ -142,3 +142,10 @@ Merged in with no conflict. The guard passes on the merged tree: the one stub th
 test, which the guard leaves out. `8b01874f6`, taken from #2297, is now `main`'s and has left this diff. #2297 touched
 no skill, so the skill hashes stand. The suite run on the previous head was stopped, since the merge changed the code,
 and runs again on the merged head.
+
+`main` moved again while the PR's checks ran (they passed on `c43e90f97`): #2317 (bugfix 2310) and #2318 (bugfix
+2314). Merged in with no conflict. Neither touches a skill, so the skill hashes stand. The one file of this feature's
+they change is a fixture in `attention.e2e.test.ts`, a typed draft now ending with the cursor where its text ends.
+Main also now carries the cloud identity test change, so `35725d267` has left this diff; `05abc1c0b` is the one
+commit here that is not this feature's. On the merged tree the type check, the #2297 guard and this feature's unit
+files pass; the whole suite runs again on the new head.

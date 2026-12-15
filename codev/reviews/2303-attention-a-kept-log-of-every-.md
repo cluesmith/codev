@@ -112,11 +112,13 @@ workspace's copy, a request whose message never arrived, or was dismissed, now r
 messages do not travel. The spec accepts that such a question is asked again; the command reference now says so.
 
 Three commits on this branch belong to others. All were cherry-picked on the architect's word and change tests or test
-settings alone. The first left this diff when its PR merged; the other two leave it when #2294's does:
+settings alone. The first two have left this diff, since `main` now carries the same change; the third leaves it when
+#2294's work merges:
 
 - `8b01874f6`, from PR #2297 (bugfix 2277), now on `main`: `CODEV_TEST_LOADED_MACHINE=1` gives one run on a busy
   machine the longer limits Windows has.
-- `35725d267`, from the work on #2294: the cloud identity tests no longer wait for the file watcher (#2313).
+- `35725d267`, from the work on #2294, now on `main`: the cloud identity tests no longer wait for the file watcher
+  (#2313).
 - `05abc1c0b`, also from the work on #2294 (`e74a06f90` there): the clean stop test of the tunnel times the old
   connection's wait from when it was let go. No limit is longer.
 
