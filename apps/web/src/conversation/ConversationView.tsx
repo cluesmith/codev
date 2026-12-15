@@ -15,8 +15,9 @@
  *
  * Given its terminal's link (Spec 2141), the view keeps a line channel on it, and under the state line
  * the box that sends on it (`input/InputBox.tsx`). Each line sent is drawn as the person's prompt until
- * the record shows it (`input/pending.ts`, D3). `data-lines` on the view says whether its Tower takes
- * lines. The page ends above the on-screen keyboard (`lib/visibleArea.ts`, Issue #2253), so the box does too.
+ * the record shows it (`input/pending.ts`, D3), with the images it carried (Spec 2337 R5, R6).
+ * `data-lines` on the view says whether its Tower takes lines. The page ends above the on-screen
+ * keyboard (`lib/visibleArea.ts`, Issue #2253), so the box does too.
  * The box's history and draft are kept per tab on the device (`input/history.ts`); "View options" holds
  * the two clear actions and says what is never kept (R8.4), so the header gains no control (D2).
  */
@@ -24,10 +25,10 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { lineIsPasted } from '@cluesmith/codev-types';
 import type { TerminalLink } from '../components/terminalLink.js';
-import { BoxPromptsContext } from './input/boxPrompts.js';
+import { BoxPromptsContext, type BoxPrompt } from './input/boxPrompts.js';
 import { TypingHistory, inputKey } from './input/history.js';
 import { InputBox, type ClearScope, type InputBoxHandle } from './input/InputBox.js';
-import { LineChannel, type LineChannelSnapshot, type PageLine } from './input/lineChannel.js';
+import { LineChannel, type LineChannelSnapshot, type LineImage, type PageLine } from './input/lineChannel.js';
 import {
   CANNOT_TELL_WORD,
   NOT_TAKEN_AFTER_MS,
@@ -173,6 +174,8 @@ function useLineChannel(link: TerminalLink | undefined): { channel: LineChannel 
 
 /** A line the page sent, with what it held when it sent it. */
 interface Sent extends SentLine {
+  /** The page's copies of its images, whose object URLs are the view's from the send on. */
+  copies: readonly LineImage[];
   sentAt: number;
   /** The agent's turn when it was sent: a turn started since silences "not taken yet" (R8.11). */
   turn: TurnSeen;
@@ -181,6 +184,13 @@ interface Sent extends SentLine {
 /** The agent's turn as the served state shows it. */
 function turnOf(state: FeedSnapshot['agentState']): TurnSeen {
   return { activity: state?.activity ?? null, turnStart: state?.turnStart ?? null };
+}
+
+const NO_IMAGES: readonly LineImage[] = [];
+
+/** The view draws these images no more: their object URLs go. */
+function release(images: readonly LineImage[]): void {
+  for (const image of images) URL.revokeObjectURL(image.preview);
 }
 
 /** Lines the record may show (detail 4): written, or whose fate is not known (detail 1). */
@@ -192,6 +202,10 @@ function mayBeRecorded(line: PageLine): boolean {
  * The page's own lines against the record (detail 4): which are drawn as sent and with what word, the
  * record's queued items they stand for, and the record's prompts that are lines the box sent. A line
  * the record shows, or that a new session left behind, leaves the channel's list.
+ *
+ * A line's images (Spec 2337) are the view's from the send until it draws them no more: while the line is
+ * in the channel's list, then as long as the record's prompt that is that line is drawn (this session, this
+ * view). A line that comes back leaves the list, and the box has copies of its own (`InputBox.tsx`).
  */
 function useSentLines(channel: LineChannel | null, lines: LineChannelSnapshot | null, snapshot: FeedSnapshot, model: ReturnType<typeof buildConversation>) {
   const sent = useRef(new Map<number, Sent>());
@@ -207,6 +221,8 @@ function useSentLines(channel: LineChannel | null, lines: LineChannelSnapshot | 
       key,
       text: line.text,
       pasted: lineIsPasted(line.text),
+      images: line.images?.length ?? 0,
+      copies: line.images ?? NO_IMAGES,
       after: held.current.newest,
       sessionId: held.current.sessionId,
       sentAt: Date.now(),
@@ -220,24 +236,48 @@ function useSentLines(channel: LineChannel | null, lines: LineChannelSnapshot | 
     return seeLines(matchable, snapshot.entries, model, snapshot.sessionId);
   }, [all, snapshot.entries, model, snapshot.sessionId]);
 
-  const [boxPrompts, setBoxPrompts] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const [boxPrompts, setBoxPrompts] = useState<ReadonlyMap<string, BoxPrompt>>(() => new Map());
+  /** The same map, as last set: read when its images are released. */
+  const keptPrompts = useRef(boxPrompts);
+  const keepPrompts = useCallback((prompts: ReadonlyMap<string, BoxPrompt>) => {
+    keptPrompts.current = prompts;
+    setBoxPrompts(prompts);
+  }, []);
+  // A new session's record holds none of these prompts, and a view that goes draws none.
+  useEffect(() => () => {
+    if (keptPrompts.current.size === 0) return;
+    for (const prompt of keptPrompts.current.values()) release(prompt.images);
+    keepPrompts(new Map());
+  }, [snapshot.sessionId, keepPrompts]);
   useEffect(() => {
-    setBoxPrompts(previous => (previous.size === 0 ? previous : new Map()));
-  }, [snapshot.sessionId]);
+    const lines = sent.current;
+    return () => {
+      for (const line of lines.values()) release(line.copies);
+      lines.clear();
+    };
+  }, []);
   useEffect(() => {
-    if (channel === null) return;
-    const taken: Array<[string, number]> = [];
-    for (const line of all) {
+    const taken: Array<[string, BoxPrompt]> = [];
+    for (const line of channel === null ? [] : all) {
       const what = seen.get(line.key);
       if (what?.seen !== 'taken' && what?.seen !== 'gone') continue;
-      if (what.seen === 'taken' && what.uuid !== null) taken.push([what.uuid, line.removed]);
-      channel.dismiss(line.key);
-      sent.current.delete(line.key);
+      if (what.seen === 'taken' && what.uuid !== null) {
+        taken.push([what.uuid, { removed: line.removed, images: line.images ?? NO_IMAGES }]);
+        // Its images are the recorded prompt's now.
+        sent.current.delete(line.key);
+      }
+      channel?.dismiss(line.key);
     }
-    if (taken.length > 0) {
-      setBoxPrompts(previous => (taken.every(([uuid]) => previous.has(uuid)) ? previous : new Map([...previous, ...taken])));
+    if (taken.length > 0) keepPrompts(new Map([...keptPrompts.current, ...taken]));
+    // Lines that left the list otherwise (came back, or a new session): drawn no more. The list is the
+    // channel's own now, not this render's: a line just sent is in it.
+    const listed = new Set(channel?.snapshot().lines.map(line => line.key));
+    for (const [key, line] of sent.current) {
+      if (listed.has(key)) continue;
+      release(line.copies);
+      sent.current.delete(key);
     }
-  }, [channel, all, seen]);
+  }, [channel, all, seen, keepPrompts]);
 
   // R8.11: a line becomes "not taken yet" 3 s after `written`; look again when the next one is due.
   const [now, setNow] = useState(() => Date.now());
@@ -261,7 +301,7 @@ function useSentLines(channel: LineChannel | null, lines: LineChannelSnapshot | 
       notInBox: line.notInBox === true,
     });
     const said = doubt === 'not-taken' ? NOT_TAKEN_WORD : doubt === 'cannot-tell' ? CANNOT_TELL_WORD : word;
-    return [{ key: line.key, text: line.text, removed: line.removed, sentAt: meta.sentAt, word: said, doubt }];
+    return [{ key: line.key, text: line.text, images: meta.copies, removed: line.removed, sentAt: meta.sentAt, word: said, doubt }];
   }), [all, seen, now, activity, turnStart]);
   const hiddenQueued = useMemo(() => {
     const ids = new Set<string>();

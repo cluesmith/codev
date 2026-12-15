@@ -1,0 +1,23 @@
+id: bugfix-2357
+title: dashboard-reloading-a-fullscre
+protocol: bugfix
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-15T17:19:56.842Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-15T19:01:55.857Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-15T12:56:56.966Z'
+updated_at: '2026-12-15T19:02:02.217Z'
+pr_ready_for_human: false
+pr_history:
+  - phase: pr
+    pr_number: 2367
+    branch: builder/bugfix-2357
+    created_at: '2026-12-15T17:20:03.845Z'

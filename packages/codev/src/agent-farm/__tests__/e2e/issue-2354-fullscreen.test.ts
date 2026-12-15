@@ -9,7 +9,10 @@
  *   - `view=conversation` opens it on its conversation and writes nothing this browser remembers; with
  *     the setting off it opens on its terminal, and says nothing;
  *   - a shell is a bare terminal, with `view=conversation` as without;
- *   - only the tab's own terminal is connected, once: nothing is mounted before the tab is selected.
+ *   - only the tab's own terminal is connected, once: nothing is mounted before the tab is selected;
+ *   - Issue #2357: reloaded, even on a slow first load, it draws the same tab again, its terminal
+ *     connected once, with `tab=` and `view=conversation` still in its address; a page whose address
+ *     names no open tab, or whose tab closes while it is open, says so in one line.
  *
  * `FULLSCREEN_2354_SCREENSHOTS=<dir>` also takes the pictures for the review there.
  *
@@ -76,6 +79,24 @@ async function remembered(driver: TowerPaneDriver): Promise<string[]> {
   return await driver.page.evaluate(prefix => Object.keys(window.localStorage).filter(key => key.startsWith(prefix)).sort(), `${STORAGE_PREFIX}tab:`);
 }
 
+/** Issue #2357: the one line a fullscreen page shows when its address names no open tab. */
+const NO_OPEN_TAB = 'This address names no open tab.';
+
+/**
+ * Issue #2357: whether the page has drawn the line at any moment since this was called, on this load or
+ * any later one, even for a single frame on its way to its tab.
+ */
+async function watchForTheLine(driver: TowerPaneDriver): Promise<() => Promise<boolean>> {
+  await driver.page.addInitScript(line => {
+    const page = window as unknown as { lineDrawn?: boolean };
+    page.lineDrawn = false;
+    new MutationObserver(records => {
+      for (const record of records) for (const node of record.addedNodes) if (node.textContent?.includes(line)) page.lineDrawn = true;
+    }).observe(document, { childList: true, subtree: true });
+  }, NO_OPEN_TAB);
+  return async () => await driver.page.evaluate(() => (window as unknown as { lineDrawn?: boolean }).lineDrawn === true);
+}
+
 async function picture(driver: TowerPaneDriver, name: string): Promise<void> {
   const folder = process.env.FULLSCREEN_2354_SCREENSHOTS;
   if (!folder) return;
@@ -123,7 +144,7 @@ for (const viewport of [PHONE, DESKTOP]) {
         await picture(driver, 'b-view-conversation');
         await expectOnlyConnected(driver, 'architect', ['shell']);
 
-        // The same address opened again (the page took `tab` out of its own once it was handled).
+        // The same address opened again, with the setting off.
         await driver.setSetting('off');
         await driver.openFullscreen([ARCHITECT, SHELL], 'architect', '&view=conversation', HERE);
         await expect(page.locator('.agent-pane')).toBeVisible();
@@ -159,6 +180,76 @@ for (const viewport of [PHONE, DESKTOP]) {
             await picture(driver, 'c-shell');
           }
         }
+      });
+    });
+
+    test('Issue #2357: reloaded on a slow first load, it draws the same tab again, its terminal connected once, with tab= and view=conversation still in its address', async ({ browser }) => {
+      await run(browser, viewport, async driver => {
+        resetFixtures();
+        await driver.setSetting('on');
+        // Watches every load of this page; read after each reload, it speaks for that load.
+        const lineDrawn = await watchForTheLine(driver);
+        for (const extra of ['', '&view=conversation']) {
+          await driver.openFullscreen([ARCHITECT, SHELL], 'architect', extra, HERE);
+          const page = driver.page.locator('.fullscreen-terminal');
+          const address = new URL(driver.page.url()).search;
+          expect(address).toBe(`?tab=architect&fullscreen=1${extra}`);
+          const said = `Before the reload${extra === '' ? '' : ', on its conversation'}`;
+          await driver.writeTerminal('architect', `${said}\r`);
+          await expect.poll(() => driver.terminalScreen('architect')).toContain(said);
+
+          // The dashboard's state comes a second and a half late: the line must not show on the way.
+          await driver.page.route('**/api/state', async route => {
+            await new Promise(resolve => setTimeout(resolve, 1500));
+            await route.continue().catch(() => undefined);
+          });
+          await driver.reloadFullscreen('architect');
+          await driver.page.unroute('**/api/state');
+
+          await expect(page.locator('.agent-pane')).toBeVisible();
+          if (extra === '') {
+            await expectTerminal(page);
+            await expect(page.locator('.xterm-screen')).toBeVisible();
+            await picture(driver, 'd-reloaded');
+          } else {
+            await expectConversation(page);
+            await expect(page.getByText(SAID)).toBeVisible();
+            await expect(conversationControl(page)).toHaveAttribute('aria-pressed', 'true');
+            expect(await remembered(driver)).toEqual([]);
+          }
+          expect(new URL(driver.page.url()).search).toBe(address);
+          expect(await lineDrawn()).toBe(false);
+          await expectOnlyConnected(driver, 'architect', ['shell']);
+        }
+      });
+    });
+
+    test('Issue #2357: a page whose address names no open tab, or whose tab closes while it is open, says so in one line', async ({ browser }) => {
+      await run(browser, viewport, async driver => {
+        resetFixtures();
+        await driver.setSetting('on');
+        await driver.openFullscreen([ARCHITECT, SHELL], 'shell', '', HERE);
+        const page = driver.page.locator('.fullscreen-terminal');
+        await expect(page.locator('.xterm')).toBeVisible();
+
+        // Its tab closed elsewhere (as the dashboard's close button does): the page does not move on.
+        const workspace = driver.workspaceOf('shell');
+        const shell = (await workspace.state()).utils?.find(util => util.terminalId === driver.terminalIdOf('shell'));
+        expect(shell, 'the shell on Tower').toBeDefined();
+        const closed = await driver.calls.fetch('DELETE', `/workspace/${workspace.enc}/api/tabs/${encodeURIComponent(shell!.id)}`);
+        expect(closed.ok, `closing the shell: ${closed.status}`).toBe(true);
+        await expect(page).toHaveText(NO_OPEN_TAB, { timeout: 15_000 });
+        await expect(page.locator('.xterm, .agent-pane')).toHaveCount(0);
+
+        // An address naming no tab Tower has: the line, and no terminal connected.
+        const nowhere = new URL(driver.page.url());
+        nowhere.searchParams.set('tab', 'no-such-tab');
+        await driver.page.goto(nowhere.toString());
+        await expect(page).toHaveText(NO_OPEN_TAB);
+        expect(new URL(driver.page.url()).searchParams.get('tab')).toBe('no-such-tab');
+        await picture(driver, 'e-no-open-tab');
+        await driver.page.waitForTimeout(500);
+        expect((await driver.terminalTraffic('architect')).connections, 'the architect\'s connections').toBe(0);
       });
     });
   });

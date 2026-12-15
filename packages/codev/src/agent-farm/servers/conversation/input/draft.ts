@@ -27,9 +27,9 @@
 
 import type { DraftStatus } from '@cluesmith/codev-types';
 import { LINE_LOCK_WAIT_MS, holdSessionToRead, watchBypasses, type BypassWatch } from '../../session-submit.js';
-import { BOX_LOOK_INTERVAL_MS, BOX_LOOK_MS, holdsDraft, lookForSettledBox, readableDraft, realBoxClock, type BoxClock, type SettledBox } from './composer.js';
+import { CLEAR_KEY_GAP_MS, CLEAR_MAX_ROWS, clearKeys, seenEmpty } from './clear-box.js';
+import { BOX_LOOK_MS, holdsDraft, lookForSettledBox, readableDraft, realBoxClock, type BoxClock, type SettledBox } from './composer.js';
 import { frameDraft, type LineSession } from './deliver-line.js';
-import { CLEAR_KEY_GAP_MS, CLEAR_MAX_ROWS, clearKeys } from './keys.js';
 
 /** How long, after a take's last key, it looks for the reading that shows the box empty (the input settle included). */
 export const DRAFT_CONFIRM_MS = 900;
@@ -134,15 +134,8 @@ export async function takeDraft(session: LineSession, request: TakeRequest, opti
       await clock.sleep(gapMs);
       if (!session.write(key)) return { status: 'not-cleared', text: held };
     }
-    // Moved only once a settled reading shows the box empty: looked for until the deadline, since
-    // Claude Code may redraw the box after the input settle has passed.
-    const until = clock.now() + DRAFT_CONFIRM_MS;
-    for (;;) {
-      const look = await lookForSettledBox(session, until, reading => reading.box === 'empty', clock);
-      if (look.settled && look.value) return { status: 'taken', text };
-      if (clock.now() >= until) return { status: 'not-cleared', text: held };
-      await clock.sleep(BOX_LOOK_INTERVAL_MS);
-    }
+    // Moved only once a settled reading shows the box empty.
+    return (await seenEmpty(session, clock.now() + DRAFT_CONFIRM_MS, clock)) ? { status: 'taken', text } : { status: 'not-cleared', text: held };
   }, { waitMs: LINE_LOCK_WAIT_MS, clock });
   if (held.status === 'busy') return { status: 'busy' };
   // The lock is released. A box emptied is the owner's typing, as Clear it's: held mail may go now.

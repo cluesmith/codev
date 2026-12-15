@@ -1,0 +1,24 @@
+id: bugfix-2361
+title: work-tab-a-builder-at-its-pr-g
+protocol: bugfix
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-15T17:56:23.987Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2368
+    approved_at: '2026-12-15T19:03:16.377Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-15T16:59:17.309Z'
+updated_at: '2026-12-15T19:03:25.811Z'
+pr_history:
+  - phase: pr
+    pr_number: 2368
+    branch: builder/bugfix-2361
+    created_at: '2026-12-15T17:53:14.650Z'
+pr_ready_for_human: false

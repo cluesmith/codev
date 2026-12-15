@@ -107,6 +107,7 @@ import { machineConfigFiles } from '../../lib/config.js';
 import { findRetiredRoleOverride, findRetiredSettings, retiredEnvIn, retiredEnvMessage, retiredRoleMessage, retiredSettingsMessage } from '../../lib/retired-names.js';
 import { WindowsJobHelper, getTowerJobHelper, setTowerJobHelper } from '../../lib/platform/windows/job-objects.js';
 import { sessionJobNamesToCheck, towerBootSessionWarning, towerSessionJobRefusal } from '../commands/windows/tower-lifecycle.js';
+import { PASTE_IMAGE_SWEEP_INTERVAL_MS, sweepPasteImages } from './paste-images.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -120,6 +121,7 @@ let shellperCleanupInterval: NodeJS.Timeout | null = null;
 let shellperHuskSweepInterval: NodeJS.Timeout | null = null;
 let terminalPartialMonitorInterval: NodeJS.Timeout | null = null;
 let sessionLogSweepInterval: NodeJS.Timeout | null = null;
+let pasteImageSweepInterval: NodeJS.Timeout | null = null;
 
 // Observability for Issue #1047: the ring-buffer partial is kept whole (no
 // byte cap) so reconnection replay stays faithful, which means a no-newline
@@ -243,6 +245,7 @@ async function gracefulShutdown(signal: string): Promise<void> {
   if (shellperHuskSweepInterval) clearInterval(shellperHuskSweepInterval);
   if (terminalPartialMonitorInterval) clearInterval(terminalPartialMonitorInterval);
   if (sessionLogSweepInterval) clearInterval(sessionLogSweepInterval);
+  if (pasteImageSweepInterval) clearInterval(pasteImageSweepInterval);
   stopAgentLiveness();
   // Spec 2136: end the conversation streams and stop their record readers.
   stopConversationView();
@@ -1139,6 +1142,21 @@ async function bootSequence(): Promise<void> {
     sessionLogSweepInterval = setInterval(runSessionLogSweep, resolveLogSweepIntervalMs());
     sessionLogSweepInterval.unref();
   }
+
+  // Spec 2337 R1.5: the paste-image route's files are kept a day from their own upload, so a sweep
+  // never removes one just pasted. At start, then hourly.
+  const runPasteImageSweep = (): void => {
+    try {
+      const sweep = sweepPasteImages(Date.now());
+      if (sweep.removed > 0) log('INFO', `Pasted images: removed ${sweep.removed} a day old`);
+      if (sweep.failed.length > 0) log('ERROR', `Pasted images: could not remove ${sweep.failed.length}: ${sweep.failed.join('; ')}`);
+    } catch (err) {
+      log('ERROR', `Pasted image sweep failed: ${(err as Error).message}`);
+    }
+  };
+  runPasteImageSweep();
+  pasteImageSweepInterval = setInterval(runPasteImageSweep, PASTE_IMAGE_SWEEP_INTERVAL_MS);
+  pasteImageSweepInterval.unref();
 
   // Spec 0097 Phase 4 / Spec 0105 Phase 2: Initialize cloud tunnel.
   // Deliberately after markBootComplete(): connectTunnel() talks to a remote

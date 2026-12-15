@@ -4,10 +4,10 @@
  * One row per harness Tower checks (Claude, Codex, Gemini, OpenCode); a harness not installed is
  * left out. Each row: its sign-in and plan (from `GET /api/machine`'s harness checks, shown whatever the
  * quota says), the account its quota belongs to, and its quota windows from the usage read, each a
- * bar with the share used and when it resets, and the reading's time ("as of 14:20"). A window whose
- * reset has passed since the reading says "reset since; no newer reading". Other accounts are muted,
- * each with its age. Under the rows, one note: Claude and Gemini quota come from endpoints their
- * makers do not document.
+ * bar with the share used and when it resets, and the reading's time ("as of 14:20"). Claude's
+ * 5-hour window is not shown (#2364): its weekly ones are. A window whose reset has passed since the
+ * reading says "reset since; no newer reading". Other accounts are muted, each with its age. Under
+ * the rows, one note: Claude and Gemini quota come from endpoints their makers do not document.
  *
  * The reading's "now" is the usage read's own time (Tower's clock), as the Machine charts' axis is.
  */
@@ -150,9 +150,25 @@ function windowView(window: MachineQuotaWindow, index: number, asOf: number, now
   };
 }
 
-function groupViews(account: MachineQuotaAccount, now: number, format: HarnessesFormat): QuotaGroupView[] {
+/** Claude's 5-hour window, as the usage read labels it (from the answer's `five_hour`). */
+const CLAUDE_FIVE_HOUR = '5-hour';
+
+/**
+ * An account's windows as the block shows them, the bars and another account's line alike: Claude's
+ * without its 5-hour window (#2364), and without a group that leaves empty, so a Claude reading of
+ * only that window shows the row's sign-in, plan and time with no bar; the others' as read. The usage
+ * read still reports the window; only the page leaves it out.
+ */
+function shownGroups(harness: MachineHarnessName, account: MachineQuotaAccount): MachineQuotaAccount['groups'] {
+  if (harness !== 'claude') return account.groups;
+  return account.groups
+    .map((group) => ({ ...group, windows: group.windows.filter((w) => w.label !== CLAUDE_FIVE_HOUR) }))
+    .filter((group) => group.windows.length > 0);
+}
+
+function groupViews(harness: MachineHarnessName, account: MachineQuotaAccount, now: number, format: HarnessesFormat): QuotaGroupView[] {
   const asOf = Date.parse(account.asOf);
-  return account.groups.map((group, g) => ({
+  return shownGroups(harness, account).map((group, g) => ({
     key: `${g}-${group.name ?? ''}`,
     name: group.name,
     windows: group.windows.map((w, i) => windowView(w, i, asOf, now, format)),
@@ -168,7 +184,7 @@ function otherAccountText(harness: MachineHarnessName, account: MachineQuotaAcco
   const lead = harness === 'codex'
     ? `another account${account.label === null ? '' : ` · ${account.label}`}`
     : `other account seen today: ${account.label ?? 'another account'}`;
-  const windows = account.groups.flatMap((g) => g.windows)
+  const windows = shownGroups(harness, account).flatMap((g) => g.windows)
     .filter((w) => w.usedPercent !== null)
     .map((w) => `${w.label} ${percentText(w.usedPercent!)}`);
   const plan = account.plan === null ? '' : ` · ${planText(harness, account.plan)}`;
@@ -236,7 +252,7 @@ function quotaView(
     asOf: current === null ? null : `as of ${format.time(Date.parse(current.asOf))}`,
     quotaNote: words.note,
     quotaTone: words.tone,
-    groups: current === null ? [] : groupViews(current, now, format),
+    groups: current === null ? [] : groupViews(harness, current, now, format),
     others,
   };
 }

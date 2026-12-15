@@ -3,15 +3,19 @@
  * phase 5): type a line and press Send or Enter, whether or not the agent is working.
  *
  * - **One row that never changes with the agent's state** (D1): the box, growing to six rows and then
- *   scrolling; **Send** (C5); and **Stop**, always drawn, enabled only while the agent works. Both are
- *   compact icon buttons (`StopButton.tsx`), so on a phone the box takes the rest of the row. Notices
- *   and the paste note sit above the row, so the row keeps its place.
+ *   scrolling; **Send** (C5); and **Stop**, always drawn, enabled only while the agent works, or while
+ *   this page's own line with images is sending. Both are compact icon buttons (`StopButton.tsx`), so on
+ *   a phone the box takes the rest of the row. Notices and the paste note sit above the row, so the row
+ *   keeps its place.
  * - **Stop** (R7.2, C3; plan phase 6), and Esc in an empty box: a `key` frame, `escape`. Stop is then
  *   stopping, taking no press, until the agent's state changes or `STOP_WATCH_MS` passes; a refusal
  *   ends that at once and says why (detail 5). If Claude Code then hands a prompt back to its own box
  *   (R7.3), the page's line comes back to this box (or the history), and the notice says Claude Code's
  *   input box holds it, with **Clear it** (`clear-composer`, the person's own action) and **Open
  *   terminal**. Until that box is empty, lines are refused (`composer-busy`), with Clear it too.
+ *   While this page's own line with images is sending, whatever the agent's state, Stop cancels that line
+ *   instead (Spec 2337 R4.8): it comes back with its images, the notice saying so, and stopping ends with
+ *   the key's answer.
  * - **Press Enter in the terminal** (R8.11, C4), offered on a line Claude Code has not taken: the list
  *   calls `pressEnter` on this box's handle, and the notice says what became of it.
  * - **Keys** as `keys.ts` decides them: Enter sends, Shift+Enter is a new line, Enter on an empty box
@@ -44,18 +48,61 @@
  *   connected is taken once connected, on a page with focus. Two pages on the view: the first to take
  *   holds the draft. Both holding text that differs: one notice, Use the terminal's or Keep this one.
  *
+ * - **Images** (Spec 2337 R3, R5; `attachments.ts`): pasted into the box, dropped on it, or picked with
+ *   the attach button, first in the row. Each is checked on the device and uploaded at once through the
+ *   terminal view's route, drawn above the text with Remove (and Try again when it failed). Send sends the
+ *   text and the uploaded images as one line; a line may be images alone. A line that comes back brings
+ *   its images back into the box, after those it holds. Images live in the page's memory only: never in
+ *   the history or the saved draft, and a draft with images attached stays here (R5.8). The button is
+ *   enabled only while this connection's Tower takes images (R3.8). Each image's object URL is revoked
+ *   when it leaves the box, or the box the page; a sent image's is the view's to revoke (`attachments.ts`).
+ *
  * Text is 16 px: Safari zooms the page into a smaller box. `enterkeyhint="send"` labels the phone's
  * return key.
  */
 
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type Ref } from 'react';
-import { STOP_WATCH_MS, cleanLine, lineIsPasted, menuCommand } from '@cluesmith/codev-types';
-import { PASTED_STAYS, TO_HISTORY_TEXT, putEffect, takeEffect, type TakeEffect, type TakeWhy } from './drafts.js';
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type DragEvent,
+  type KeyboardEvent,
+  type Ref,
+} from 'react';
+import { LINE_IMAGES_MAX, STOP_WATCH_MS, cleanLine, lineIsCommand, lineIsPasted, menuCommand } from '@cluesmith/codev-types';
+import { uploadPasteImage } from '../../lib/api.js';
+import {
+  COMMAND_IMAGES_TEXT,
+  IMAGES_BLOCK_TEXT,
+  NO_PATH_REASON,
+  addFiles,
+  droppedImages,
+  imagesBlock,
+  imagesUnavailable,
+  imagesUnavailableNotice,
+  lineImages,
+  markFailed,
+  markUploaded,
+  markUploading,
+  nameOf,
+  pastedImages,
+  returnImages,
+  tooManyText,
+  uploadFailure,
+  type Attachment,
+} from './attachments.js';
+import { AttachButton, Attachments } from './AttachmentStrip.js';
+import { IMAGES_STAY, PASTED_STAYS, TO_HISTORY_TEXT, putEffect, takeEffect, type TakeEffect, type TakeWhy } from './drafts.js';
 import type { TypingHistory } from './history.js';
 import { InputNotice } from './InputNotice.js';
 import { boxKeyAction, caretLines } from './keys.js';
-import type { DraftRequest, HandBack, LineChannel, LineChannelSnapshot } from './lineChannel.js';
-import { cameBack, handBackNotice, keyNotice, refusedNotice, returnedNotice, type BoxNotice, type ReturnedTo } from './notices.js';
+import type { DraftRequest, HandBack, LineChannel, LineChannelSnapshot, LineImage } from './lineChannel.js';
+import { cameBack, handBackNotice, keyNotice, refusedNotice, returnedNotice, type BoxNotice, type ReturnedTo, type ReturnedWhat } from './notices.js';
 import { SendButton, StopButton } from './StopButton.js';
 
 /** The rows the box grows to before it scrolls (R8.1). */
@@ -94,7 +141,10 @@ export interface InputBoxProps {
   shown: boolean;
   /** The tab is in view, showing this agent's terminal: leaving the view for it puts the draft there. */
   terminalShown: boolean;
-  /** A line was sent, under the channel's key: the view draws it as the person's prompt (D3). */
+  /**
+   * A line was sent, under the channel's key: the view draws it as the person's prompt (D3), and its
+   * images' object URLs are the view's from here.
+   */
   onSent(key: number): void;
   /** The keys of lines the record has shown: a notice about them goes (detail 1). */
   seen: ReadonlySet<number>;
@@ -107,6 +157,15 @@ export interface InputBoxProps {
 interface ShownNotice extends BoxNotice {
   /** The lines it is about whose fate is not known: it goes when the record shows them all. */
   unknownKeys: number[];
+}
+
+/** Attached images are numbered on the page, not per box: a box mounted again tells them apart too. */
+let nextAttachmentId = 1;
+
+/** What came back with a line: its text, its images, or both. */
+function returnedWhat(text: string, images: readonly LineImage[] | undefined): ReturnedWhat {
+  if (images === undefined || images.length === 0) return 'text';
+  return text.trim() === '' ? 'images' : 'text-and-images';
 }
 
 /** An unguessable name for a take: `crypto.getRandomValues` works on a page served over plain HTTP too. */
@@ -158,11 +217,48 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
   /** A take whose answer was lost: claimed back from Tower by its token once connected. */
   const unclaimed = useRef<{ token: string; own: string; why: TakeWhy; discard?: string } | null>(null);
   const claimNow = useRef<() => void>(() => {});
+  /** The images in the box (Spec 2337 R3), in the order attached. */
+  const [attachments, setAttachmentsState] = useState<readonly Attachment[]>([]);
+  const attachmentsNow = useRef<readonly Attachment[]>([]);
+  /** Each image's upload under way, by the image's id: removing the image abandons it. */
+  const uploads = useRef(new Map<number, AbortController>());
+  /** Whether images may be attached now (R3.8), read by the paste and drop handlers. */
+  const unavailable = imagesUnavailable(lines.images);
+  const unavailableNow = useRef(unavailable);
+  unavailableNow.current = unavailable;
 
   const setValue = useCallback((next: string) => {
     valueNow.current = next;
     setValueState(next);
   }, []);
+
+  const changeAttachments = useCallback((change: (current: readonly Attachment[]) => readonly Attachment[]) => {
+    const next = change(attachmentsNow.current);
+    attachmentsNow.current = next;
+    setAttachmentsState(next);
+  }, []);
+
+  /**
+   * Upload image `id` (R3.6): ready with Tower's path, or failed with why. An upload whose image was
+   * removed, or tried again, meanwhile changes nothing. No timer of the page's own ends it.
+   */
+  const upload = useCallback((id: number, file: Blob) => {
+    const controller = new AbortController();
+    uploads.current.get(id)?.abort();
+    uploads.current.set(id, controller);
+    const settle = (change: (current: readonly Attachment[]) => readonly Attachment[]) => {
+      if (uploads.current.get(id) !== controller) return;
+      uploads.current.delete(id);
+      if (live.current) changeAttachments(change);
+    };
+    uploadPasteImage(file, controller.signal).then(
+      (answer: { path?: unknown }) => {
+        const path = answer?.path;
+        settle(current => (typeof path === 'string' && path !== '' ? markUploaded(current, id, path) : markFailed(current, id, NO_PATH_REASON)));
+      },
+      (err: unknown) => settle(current => markFailed(current, id, uploadFailure(err))),
+    );
+  }, [changeAttachments]);
 
   /** A line into the history: kept on the device unless R8.4 forbids it, walked in memory either way. */
   const remember = useCallback((text: string) => {
@@ -208,11 +304,62 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
 
   useEffect(() => {
     live.current = true;
+    const running = uploads.current;
     return () => {
       live.current = false;
       if (stoppingTimer.current !== null) clearTimeout(stoppingTimer.current);
+      // The box's images leave the page with it: their uploads end, and their object URLs go.
+      for (const controller of running.values()) controller.abort();
+      running.clear();
+      for (const item of attachmentsNow.current) URL.revokeObjectURL(item.preview);
+      attachmentsNow.current = [];
     };
   }, []);
+
+  /**
+   * Images attached by a paste, a drop or the picker (R3.1–R3.5, R3.8): checked, attached up to the
+   * limit, and each uploaded at once. The notice says what was not attached, and why.
+   */
+  const attach = useCallback((files: readonly File[]) => {
+    if (files.length === 0) return;
+    if (unavailableNow.current !== null) {
+      setNotice({ text: imagesUnavailableNotice(unavailableNow.current), openTerminal: false, unknownKeys: [] });
+      return;
+    }
+    const plan = addFiles(attachmentsNow.current.length, files);
+    if (plan.notice !== null) setNotice({ text: plan.notice, openTerminal: false, unknownKeys: [] });
+    if (plan.attach.length === 0) return;
+    const added = plan.attach.map((file): Attachment => ({ id: nextAttachmentId++, file, name: nameOf(file), preview: URL.createObjectURL(file), state: 'uploading' }));
+    changeAttachments(current => [...current, ...added]);
+    for (const item of added) upload(item.id, item.file);
+  }, [changeAttachments, upload]);
+
+  /** Remove an image (R3.6, R3.9): in any state; one uploading has its request abandoned. */
+  const removeImage = useCallback((id: number) => {
+    const item = attachmentsNow.current.find(candidate => candidate.id === id);
+    if (item === undefined) return;
+    uploads.current.get(id)?.abort();
+    uploads.current.delete(id);
+    changeAttachments(current => current.filter(candidate => candidate.id !== id));
+    URL.revokeObjectURL(item.preview);
+  }, [changeAttachments]);
+
+  /** Try again on an image not uploaded: the page's copy, uploaded again (R3.6, R5.4). */
+  const retryImage = useCallback((id: number) => {
+    const item = attachmentsNow.current.find(candidate => candidate.id === id);
+    if (item === undefined || item.state !== 'failed') return;
+    changeAttachments(current => markUploading(current, id));
+    upload(id, item.file);
+  }, [changeAttachments, upload]);
+
+  /**
+   * A line's images back into the box (R5.3, R5.4, R5.6), after those it holds, each with an object URL
+   * of its own: the line's are the view's, which may still draw them (`attachments.ts`).
+   */
+  const bringBack = useCallback((images: readonly LineImage[] | undefined, missing: readonly number[]) => {
+    if (images === undefined || images.length === 0) return;
+    changeAttachments(current => returnImages(current, images, missing, image => ({ id: nextAttachmentId++, preview: URL.createObjectURL(image.file) })));
+  }, [changeAttachments]);
 
   const show = useCallback((next: BoxNotice | null) => {
     setNotice(next === null ? null : { ...next, unknownKeys: [] });
@@ -238,27 +385,34 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
         setValue(handBack.line.text);
         to = 'box';
       } else {
-        remember(handBack.line.text);
+        if (handBack.line.text.trim() !== '') remember(handBack.line.text);
         to = 'history';
       }
       // It was stopped before Claude Code recorded it: no longer the view's to draw as sent.
       channel.dismiss(handBack.line.key);
+      // Its images come back from the page's copy (R5.6).
+      bringBack(handBack.line.images, []);
     }
     show(handBackNotice(handBack, to));
-  }, [channel, remember, setValue, show]);
+  }, [channel, remember, setValue, show, bringBack]);
+
+  // Spec 2337 R5.1: this page's line with images, until Tower has answered it, can be stopped too.
+  const canStop = (working || lines.lines.some(line => line.progress === 'sending' && line.images !== undefined)) && !stopping;
 
   const stop = useCallback(() => {
-    if (!working || stopping) return;
+    if (!canStop) return;
     setStopping(true);
     stoppingTimer.current = setTimeout(endStopping, STOP_WATCH_MS);
     void channel.press('escape', handedBack).then(answer => {
       if (!live.current) return;
       const said = keyNotice('escape', answer);
       if (said !== null) show(said);
-      // Nothing was written: Stop takes a press again at once. Written, or not known: it waits (C3).
-      if (answer.status !== 'written' && answer.status !== 'unknown') endStopping();
+      // Nothing was written, or this page's line was cancelled (R4.8) and has come back: Stop takes a press
+      // again at once. Written, or not known: it waits (C3).
+      const waits = answer.status === 'unknown' || (answer.status === 'written' && answer.cancelled !== true);
+      if (!waits) endStopping();
     });
-  }, [working, stopping, channel, handedBack, endStopping, show]);
+  }, [canStop, channel, handedBack, endStopping, show]);
 
   /** Clear it and Press Enter: one key, its answer said in the notice. */
   const pressFromNotice = useCallback((key: 'clear-composer' | 'enter') => {
@@ -369,6 +523,11 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
   /** Put the box's draft into Claude Code's empty box, on flipping to this agent's terminal (Issue #2260). */
   const put = useCallback(() => {
     if (!channel.movesDrafts || walk.current !== null) return;
+    // R5.8: Claude Code's box cannot be given the images; the draft stays here whole.
+    if (attachmentsNow.current.length > 0) {
+      show(IMAGES_STAY);
+      return;
+    }
     const text = valueNow.current;
     const cleaned = cleanLine(text);
     if (cleaned === null) return;
@@ -470,21 +629,23 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
         setValue(line.text);
         where = 'box';
       } else {
-        remember(line.text);
+        if (line.text.trim() !== '') remember(line.text);
         where = 'history';
       }
       to ??= where;
+      // Its images come back into the box whichever way its text went (R5.3).
+      bringBack(line.images, line.progress === 'image-missing' ? line.missing ?? [] : []);
       // A line whose fate is not known stays for the record to show it (detail 1).
       if (line.progress !== 'unknown') channel.dismiss(line.key);
     }
     const first = back[0]!;
     setNotice({
-      ...returnedNotice(first.progress, to ?? 'history', back.length - 1),
+      ...returnedNotice(first.progress, to ?? 'history', back.length - 1, returnedWhat(first.text, first.images)),
       unknownKeys: back.filter(line => line.progress === 'unknown').map(line => line.key),
     });
     // Claude Code's box holds text: what it holds is said, or comes into this box (Issue #2260).
     if (back.some(line => line.progress === 'composer-busy')) take('composer-busy');
-  }, [lines, channel, setValue, remember, take]);
+  }, [lines, channel, setValue, remember, take, bringBack]);
 
   // The record showed every line the notice could not vouch for: it was sent after all.
   useEffect(() => {
@@ -524,13 +685,25 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
 
   const send = useCallback(() => {
     const text = valueNow.current;
-    if (text.trim() === '') return;
+    const held = attachmentsNow.current;
+    if (text.trim() === '' && held.length === 0) return;
     // R10.2: the menu would open in the terminal, where the page cannot see it. The text stays.
     if (menuCommand(text) !== null) {
       show(MENU_NOTICE);
       return;
     }
-    const result = channel.send(text);
+    // R3.7: Claude Code reads a command only at the start of its box, where the images would be.
+    if (held.length > 0 && lineIsCommand(text)) {
+      show({ text: `${COMMAND_IMAGES_TEXT}: nothing was sent.`, openTerminal: false });
+      return;
+    }
+    // R3.6, R3.5: Send waits for the uploads, and for a line within the limit.
+    const block = imagesBlock(held);
+    if (block !== null) {
+      show({ text: `Not sent: ${IMAGES_BLOCK_TEXT[block].charAt(0).toLowerCase()}${IMAGES_BLOCK_TEXT[block].slice(1)}.`, openTerminal: false });
+      return;
+    }
+    const result = channel.send(text, lineImages(held));
     if (!result.sent) {
       show(refusedNotice(result.reason));
       return;
@@ -539,10 +712,12 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
     walk.current = null;
     draft.current = '';
     setValue('');
+    // The images are the sent line's now, and their object URLs the view's (`onSent`).
+    changeAttachments(() => []);
     setNotice(null);
-    remember(text);
+    if (text.trim() !== '') remember(text);
     saveDraft();
-  }, [channel, onSent, remember, saveDraft, setValue, show]);
+  }, [channel, onSent, remember, saveDraft, setValue, show, changeAttachments]);
 
   const walkHistory = useCallback((step: -1 | 1): boolean => {
     if (step === -1) {
@@ -584,11 +759,12 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
         keyCode: event.keyCode,
       },
       {
-        empty: element.value.trim() === '',
+        // A box holding images alone is not empty: Enter sends them.
+        empty: element.value.trim() === '' && attachmentsNow.current.length === 0,
         caretOnFirstLine: caret.first,
         caretOnLastLine: caret.last,
         walkingHistory: walk.current !== null,
-        agentWorking: working && !stopping,
+        canStop,
       },
     );
     switch (action) {
@@ -617,15 +793,44 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
     }
   };
 
+  /**
+   * R3.1: a paste holding an image attaches each, and its plain text goes in at the caret as a text paste
+   * would. A paste holding no image is the browser's own.
+   */
+  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = pastedImages(event.clipboardData.items);
+    if (files.length === 0) return;
+    event.preventDefault();
+    const text = event.clipboardData.getData('text/plain');
+    const element = event.currentTarget;
+    if (text !== '') {
+      element.setRangeText(text, element.selectionStart, element.selectionEnd, 'end');
+      typed(element.value);
+    }
+    attach(files);
+  };
+
+  // R3.3: images dropped on the box are attached as pasted ones are; anything else dropped is the browser's.
+  const onDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (event.dataTransfer.types.includes('Files')) event.preventDefault();
+  };
+  const onDrop = (event: DragEvent<HTMLDivElement>) => {
+    const files = droppedImages(event.dataTransfer.files);
+    if (files.length === 0) return;
+    event.preventDefault();
+    attach(files);
+  };
+
   const pasted = useMemo(() => {
     const cleaned = cleanLine(value);
     return cleaned !== null && lineIsPasted(cleaned.text);
   }, [value]);
-  const empty = value.trim() === '';
+  const empty = value.trim() === '' && attachments.length === 0;
+  const block = imagesBlock(attachments);
   const menuHint = value.startsWith('/') || value.startsWith('@');
 
   return (
-    <div className="cv-input">
+    <div className="cv-input" onDragOver={onDragOver} onDrop={onDrop}>
       {notice !== null && (
         <InputNotice
           notice={notice}
@@ -650,7 +855,10 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
         </p>
       )}
       {pasted && <p className="cv-input-note">Reaches Claude Code as pasted text</p>}
+      {attachments.length > LINE_IMAGES_MAX && <p className="cv-input-note" role="status">{tooManyText(attachments.length)}</p>}
+      <Attachments attachments={attachments} remove={removeImage} retry={retryImage} />
       <div className="cv-input-row">
+        <AttachButton unavailable={unavailable} attach={attach} />
         <textarea
           ref={box}
           className="cv-input-box"
@@ -663,10 +871,11 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
           spellCheck
           onChange={event => typed(event.target.value)}
           onKeyDown={onKeyDown}
+          onPaste={onPaste}
           onFocus={enter}
         />
-        <SendButton disabled={empty} onSend={send} />
-        <StopButton enabled={working} stopping={stopping} onStop={stop} />
+        <SendButton disabled={empty || block !== null} why={block === null ? null : IMAGES_BLOCK_TEXT[block]} onSend={send} />
+        <StopButton enabled={canStop} stopping={stopping} onStop={stop} />
       </div>
       <span className="cv-sr-only" role="status">{stopping ? 'Stopping…' : ''}</span>
     </div>

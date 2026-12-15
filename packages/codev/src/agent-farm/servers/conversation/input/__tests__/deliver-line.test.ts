@@ -14,7 +14,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LINE_MAX_BYTES, LINE_TYPED_MAX_BYTES, cleanLine } from '@cluesmith/codev-types';
+import { IMAGE_ATTACH_WAIT_MS, LINE_IMAGES_MAX, LINE_MAX_BYTES, LINE_TYPED_MAX_BYTES, cleanLine, lineAnswerWaitMs } from '@cluesmith/codev-types';
 import { SessionScreen } from '../../../../../terminal/session-screen.js';
 import { PASTE_BEGIN, PASTE_CHUNK_BYTES, PASTE_END, submitMessagePaced } from '../../../message-write.js';
 import {
@@ -27,7 +27,8 @@ import {
   unserializedWriteCount,
 } from '../../../session-submit.js';
 import { loadCapture, type Capture } from '../../live/__tests__/harness.js';
-import { BOX_LOOK_MS, readBox, type BoxClock } from '../composer.js';
+import { CLEAR_KEY_GAP_MS, clearKeys } from '../clear-box.js';
+import { BOX_LOOK_MS, holdsLine, readBox, type BoxClock, type SettledBox } from '../composer.js';
 import {
   LINE_ENTER_DELAY_MS,
   LINE_PIECE_BYTES,
@@ -35,9 +36,12 @@ import {
   LINE_WRITE_MS_MAX,
   deliverLine,
   frameLine,
+  framePath,
   type DeliveredStatus,
+  type LineProgress,
   type LineSession,
 } from '../deliver-line.js';
+import { ImageBox, type ImageBoxOptions } from './image-box.js';
 import { ALL_CAPTURES, STEP2_CAPTURES, TIMELINE_SKEW_MS, knownUntil } from './replay.js';
 
 const ESC = '\x1b';
@@ -495,6 +499,441 @@ describe('deliverLine against the lock\'s other writers (SC2.3, SC2.26)', () => 
     expect(answeredAt - start).toBeLessThan(LINE_LOCK_WAIT_MS + BOX_LOOK_MS + LINE_WRITE_MS_MAX);
     // Held from the end of the wait to the answer.
     expect(answeredAt - (start + 1_990)).toBeLessThan(2_000);
+  });
+});
+
+/** An upload's path as Tower's route names it (the channel has checked it is Tower's own before this). */
+const IMAGE = (n: number): string => `/state/paste-images/paste-${String(n).padStart(8, '0')}-0000-4000-8000-000000000000.png`;
+
+describe('deliverLine with images (Spec 2337 R4; SC6)', () => {
+  const boxes: ImageBox[] = [];
+  afterEach(() => {
+    for (const box of boxes.splice(0)) box.dispose();
+  });
+
+  /** Claude Code's box at `options`' size, and a session whose writes reach it as a terminal's reach Claude Code. */
+  async function imageBox(options: Partial<ImageBoxOptions> = {}): Promise<{ box: ImageBox; session: FakeSession }> {
+    const box = await ImageBox.open({ cols: 110, rows: 30, attachMs: () => 20, ...options });
+    boxes.push(box);
+    const session = fakeSession(box.screen);
+    session.lastInputAt = -1e12;
+    const write = session.write;
+    session.write = (data, origin) => {
+      const ok = write(data, origin);
+      if (ok) box.take(data);
+      return ok;
+    };
+    return { box, session };
+  }
+
+  const pastes = (...paths: string[]): string[] => paths.flatMap(framePath);
+
+  it('an image\'s path: one bracketed paste of the path alone, as the terminal view pastes it', () => {
+    expect(framePath(IMAGE(1))).toEqual([`${PASTE_BEGIN}${IMAGE(1)}${PASTE_END}`]);
+  });
+
+  it('two images then text: paste, its placeholder, paste, its placeholder, the text, Enter, in one hold, counted once', async () => {
+    const { box, session } = await imageBox();
+    vi.useFakeTimers();
+    const done = deliverLine(session, 'what is in these', { images: [IMAGE(1), IMAGE(2)] });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(session.writes.map(w => w.data)).toEqual(pastes(IMAGE(1)));
+    // The line holds the lock while it waits for a placeholder: a delivery declines, writing nothing.
+    expect(await submitMessagePaced(session, 'mail', false, () => null)).toEqual({ status: 'contended' });
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(await done).toBe('written');
+    expect(session.writes.map(w => w.data)).toEqual([...pastes(IMAGE(1), IMAGE(2)), 'what is in these', '\r']);
+    expect(session.writes.every(w => w.origin === 'external')).toBe(true);
+    // Each write after the placeholder before it was drawn.
+    const [, second, text] = session.writes.map(w => w.at);
+    expect(box.attachedAt).toHaveLength(2);
+    expect(second).toBeGreaterThanOrEqual(box.attachedAt[0]);
+    expect(text).toBeGreaterThanOrEqual(box.attachedAt[1]);
+    expect(box.taken).toEqual(['[Image #1] [Image #2] what is in these']);
+    expect(session.typed).toHaveLength(1);
+    expect(isSubmissionInFlight(session.id)).toBe(false);
+  });
+
+  it('a line of images alone: paste, paste, Enter, no text', async () => {
+    const { box, session } = await imageBox();
+    vi.useFakeTimers();
+    const done = deliverLine(session, '', { images: [IMAGE(1), IMAGE(2)] });
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(await done).toBe('written');
+    expect(session.writes.map(w => w.data)).toEqual([...pastes(IMAGE(1), IMAGE(2)), '\r']);
+    expect(box.taken).toEqual(['[Image #1] [Image #2]']);
+  });
+
+  it('its text written as a paste (a tab in it; longer than LINE_TYPED_MAX_BYTES): paste, paste, the text\'s paste, Enter', async () => {
+    for (const text of ['a\ttab', 'l'.repeat(LINE_TYPED_MAX_BYTES + 1)]) {
+      const { box, session } = await imageBox();
+      vi.useFakeTimers();
+      const done = deliverLine(session, text, { images: [IMAGE(1), IMAGE(2)] });
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(await done).toBe('written');
+      expect(session.writes.map(w => w.data)).toEqual([...pastes(IMAGE(1), IMAGE(2)), ...frameLine(text).pieces, '\r']);
+      // What Press Enter and the hand-back compare: the box held this line.
+      expect(box.taken).toHaveLength(1);
+      expect(holdsLine(box.taken[0], { text, pasted: true, images: 2 })).toBe(true);
+      vi.useRealTimers();
+      resetSubmissionChains();
+    }
+  });
+
+  it('a path that stays text: image-not-attached exactly IMAGE_ATTACH_WAIT_MS after its paste, no text and no Enter, not typing', async () => {
+    const { box, session } = await imageBox({ attachMs: () => null });
+    vi.useFakeTimers();
+    let answeredAt = 0;
+    const done = deliverLine(session, 'never typed', { images: [IMAGE(1), IMAGE(2)] }).then(status => {
+      answeredAt = Date.now();
+      return status;
+    });
+    await vi.advanceTimersByTimeAsync(IMAGE_ATTACH_WAIT_MS + 1_000);
+    expect(await done).toBe('image-not-attached');
+    expect(answeredAt - session.writes[0].at).toBe(IMAGE_ATTACH_WAIT_MS);
+    expect(session.writes.map(w => w.data)).toEqual(pastes(IMAGE(1)));
+    // What was written stays in Claude Code's box: Tower empties it only on the person's press.
+    expect(box.text()).toBe(IMAGE(1));
+    expect(box.taken).toEqual([]);
+    expect(session.typed).toEqual([]);
+    expect(isSubmissionInFlight(session.id)).toBe(false);
+  });
+
+  it('the second image not attached: its paste written after the first\'s placeholder, then image-not-attached', async () => {
+    const { box, session } = await imageBox({ attachMs: index => (index === 0 ? 20 : null) });
+    vi.useFakeTimers();
+    let answeredAt = 0;
+    const done = deliverLine(session, 'never typed', { images: [IMAGE(1), IMAGE(2)] }).then(status => {
+      answeredAt = Date.now();
+      return status;
+    });
+    await vi.advanceTimersByTimeAsync(2 * IMAGE_ATTACH_WAIT_MS);
+    expect(await done).toBe('image-not-attached');
+    expect(session.writes.map(w => w.data)).toEqual(pastes(IMAGE(1), IMAGE(2)));
+    expect(answeredAt - session.writes[1].at).toBe(IMAGE_ATTACH_WAIT_MS);
+    expect(box.text()).toBe(`[Image #1] ${IMAGE(2)}`);
+  });
+
+  it('a path drawn as text for 2.5 s, then attached: written; the path as text is no reason to stop early', async () => {
+    const { session } = await imageBox({ attachMs: () => 2_500 });
+    vi.useFakeTimers();
+    const done = deliverLine(session, 'a large one', { images: [IMAGE(1)] });
+    await vi.advanceTimersByTimeAsync(IMAGE_ATTACH_WAIT_MS);
+    expect(await done).toBe('written');
+    expect(session.writes.map(w => w.data)).toEqual([...pastes(IMAGE(1)), 'a large one', '\r']);
+    expect(session.writes[1].at - session.writes[0].at).toBeGreaterThanOrEqual(2_500);
+  });
+
+  it('four images at 40 columns, their placeholders wrapped over two rows, one split across them: each counted, written', async () => {
+    const { box, session } = await imageBox({ cols: 40, firstImage: 100 });
+    vi.useFakeTimers();
+    const images = [1, 2, 3, 4].map(IMAGE);
+    const done = deliverLine(session, 'look', { images });
+    await vi.advanceTimersByTimeAsync(4 * 1_000);
+    expect(await done).toBe('written');
+    expect(box.taken).toEqual(['[Image #100] [Image #101] [Image #102] [Image #103] look']);
+  });
+
+  it('an operator that passes the lock while the line waits for a placeholder: interrupted, nothing more written', async () => {
+    const { session } = await imageBox({ attachMs: index => (index === 0 ? 20 : null) });
+    vi.useFakeTimers();
+    const done = deliverLine(session, 'never typed', { images: [IMAGE(1), IMAGE(2)] });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(session.writes.map(w => w.data)).toEqual(pastes(IMAGE(1), IMAGE(2)));
+    const stop = submitToSession(session.id, () => {
+      session.write(ESC);
+      return 0;
+    }, undefined, { kind: 'operator', waitCeilingMs: 100 });
+    await vi.advanceTimersByTimeAsync(1_000);
+    await stop;
+    expect(await done).toBe('interrupted');
+    await vi.advanceTimersByTimeAsync(IMAGE_ATTACH_WAIT_MS);
+    expect(session.writes.map(w => w.data)).toEqual([...pastes(IMAGE(1), IMAGE(2)), ESC]);
+  });
+
+  it('an operator that passes the lock while the text is typed: interrupted, and no Enter', async () => {
+    const { box, session } = await imageBox();
+    vi.useFakeTimers();
+    const text = 'z'.repeat(LINE_TYPED_MAX_BYTES); // about 0.7 s of typing
+    const done = deliverLine(session, text, { images: [IMAGE(1)] });
+    // On to the text's first piece, after the image's placeholder.
+    for (let tick = 0; tick < 200 && session.writes.length < 2; tick += 1) await vi.advanceTimersByTimeAsync(10);
+    expect(session.writes.map(w => w.data)).toEqual([...pastes(IMAGE(1)), 'z'.repeat(LINE_PIECE_BYTES)]);
+    const stop = submitToSession(session.id, () => {
+      session.write(ESC);
+      return 0;
+    }, undefined, { kind: 'operator', waitCeilingMs: 100 });
+    await vi.advanceTimersByTimeAsync(2_000);
+    await stop;
+    expect(await done).toBe('interrupted');
+    expect(session.writes.map(w => w.data)).toContain(ESC);
+    expect(session.writes.map(w => w.data)).not.toContain('\r');
+    expect(box.taken).toEqual([]);
+  });
+
+  it('a box holding text, this very line\'s included: composer-busy, nothing written (no Enter alone with images, R5.8)', async () => {
+    for (const held of ['a draft', 'the same line']) {
+      const screen = await idleScreen();
+      screen.feed(held);
+      await screen.read();
+      const session = fakeSession(screen);
+      expect(await deliverLine(session, 'the same line', { images: [IMAGE(1)] })).toBe('composer-busy');
+      expect(session.writes).toEqual([]);
+      expect(session.typed).toEqual([]);
+    }
+  });
+
+  it('its first paste refused: not-writable; a later paste refused: dropped; neither counted as typing', async () => {
+    const first = await imageBox();
+    first.session.refuseFrom = 0;
+    expect(await deliverLine(first.session, 'text', { images: [IMAGE(1), IMAGE(2)] })).toBe('not-writable');
+    expect(first.session.writes).toEqual([]);
+
+    const later = await imageBox();
+    later.session.refuseFrom = 1;
+    vi.useFakeTimers();
+    const done = deliverLine(later.session, 'text', { images: [IMAGE(1), IMAGE(2)] });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(await done).toBe('dropped');
+    expect(later.session.writes.map(w => w.data)).toEqual(pastes(IMAGE(1)));
+    expect([first.session.typed, later.session.typed]).toEqual([[], []]);
+  });
+
+  it(`${LINE_IMAGES_MAX} images, each shown just inside IMAGE_ATTACH_WAIT_MS, behind a 2 s lock and a 1 s look: answered within R4.4's bound, below the page's wait (R4.4)`, async () => {
+    const { box, session } = await imageBox({ attachMs: () => IMAGE_ATTACH_WAIT_MS - 100 });
+    session.gateScreen = null;
+    vi.useFakeTimers();
+    const start = Date.now();
+    // Another write holds the lock for just under the line's wait; then the screen stays unsettled for
+    // just under the line's look; then four slow images and the longest typed text.
+    const ahead = submitToSession(session.id, () => 1_990, undefined, { kind: 'delivery-write' });
+    setTimeout(() => {
+      session.gateScreen = box.screen;
+    }, 1_990 + 990);
+    let answeredAt = 0;
+    const images = Array.from({ length: LINE_IMAGES_MAX }, (_, i) => IMAGE(i + 1));
+    const line = deliverLine(session, 'm'.repeat(LINE_TYPED_MAX_BYTES), { images }).then(status => {
+      answeredAt = Date.now();
+      return status;
+    });
+    await vi.advanceTimersByTimeAsync(30_000);
+    await ahead;
+    expect(await line).toBe('written');
+    expect(box.attachedAt).toHaveLength(LINE_IMAGES_MAX);
+    const held = BOX_LOOK_MS + LINE_IMAGES_MAX * IMAGE_ATTACH_WAIT_MS + LINE_WRITE_MS_MAX;
+    expect(answeredAt - start).toBeLessThan(LINE_LOCK_WAIT_MS + held);
+    expect(answeredAt - (start + 1_990)).toBeLessThan(held);
+    // The page's wait for this line's answer before it counts the connection stale.
+    expect(LINE_LOCK_WAIT_MS + held).toBeLessThan(lineAnswerWaitMs(LINE_IMAGES_MAX));
+  });
+
+  describe('cancelled by the page\'s own Stop (R4.8; SC14)', () => {
+    /** A line's delivery to cancel at a moment, its progress as it goes, and when it was answered. */
+    function cancellable(session: FakeSession, text: string, images: string[]) {
+      const progress: LineProgress = { wrote: false, entered: false };
+      const line = { cancel: () => void (cancelled = true), progress, answeredAt: 0, done: Promise.resolve('' as DeliveredStatus) };
+      let cancelled = false;
+      line.done = deliverLine(session, text, { images, progress, cancelled: () => cancelled }).then(status => {
+        line.answeredAt = Date.now();
+        return status;
+      });
+      return line;
+    }
+
+    /** The keys that empty the box as drawn now. */
+    function keysFor(session: FakeSession): string[] {
+      const reading = readBox({ gateScreen: session.gateScreen, lastInputAt: -1e12 }, Date.now()) as Extract<SettledBox, { box: 'text' }>;
+      expect(reading).toMatchObject({ settled: true, box: 'text' });
+      return clearKeys(reading.rows);
+    }
+
+    it('while waiting for the second placeholder: no text, no Enter, no Esc; the box emptied, row by row, and seen empty; counted as typing once', async () => {
+      const { box, session } = await imageBox({ cols: 40, attachMs: index => (index === 0 ? 20 : null) });
+      vi.useFakeTimers();
+      const line = cancellable(session, 'never typed', [IMAGE(1), IMAGE(2)]);
+      await vi.advanceTimersByTimeAsync(800);
+      expect(session.writes.map(w => w.data)).toEqual(pastes(IMAGE(1), IMAGE(2)));
+      const keys = keysFor(session);
+      expect(keys.length).toBeGreaterThan(1); // the path wraps at 40 columns
+      const at = Date.now();
+      line.cancel();
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(await line.done).toBe('cancelled');
+      expect(session.writes.map(w => w.data)).toEqual([...pastes(IMAGE(1), IMAGE(2)), ...keys]);
+      const gaps = session.writes.slice(3).map((w, i) => w.at - session.writes[i + 2].at);
+      expect(new Set(gaps)).toEqual(new Set([CLEAR_KEY_GAP_MS]));
+      expect(box.text()).toBe('');
+      expect(box.taken).toEqual([]);
+      expect(line.progress).toEqual({ wrote: true, entered: false });
+      expect(line.answeredAt - at).toBeLessThan(1_500);
+      expect(session.typed).toHaveLength(1);
+      expect(isSubmissionInFlight(session.id)).toBe(false);
+    });
+
+    it('while waiting for the lock: cancelled, nothing written, whether the lock frees in time or not', async () => {
+      for (const heldMs of [600, LINE_LOCK_WAIT_MS + 500]) {
+        const { session } = await imageBox();
+        vi.useFakeTimers();
+        const mail = submitToSession(session.id, () => heldMs, undefined, { kind: 'delivery-write' });
+        const line = cancellable(session, 'never typed', [IMAGE(1)]);
+        await vi.advanceTimersByTimeAsync(100);
+        line.cancel();
+        await vi.advanceTimersByTimeAsync(5_000);
+        await mail;
+        expect(await line.done).toBe('cancelled');
+        expect(session.writes).toEqual([]);
+        expect(session.typed).toEqual([]);
+        expect(line.progress).toEqual({ wrote: false, entered: false });
+        vi.useRealTimers();
+        resetSubmissionChains();
+      }
+    });
+
+    it('while the look has not settled: cancelled, nothing written, whether it settles later or never', async () => {
+      for (const settles of [true, false]) {
+        const { box, session } = await imageBox();
+        session.gateScreen = null;
+        vi.useFakeTimers();
+        const line = cancellable(session, 'never typed', [IMAGE(1)]);
+        await vi.advanceTimersByTimeAsync(200);
+        line.cancel();
+        if (settles) session.gateScreen = box.screen;
+        await vi.advanceTimersByTimeAsync(3_000);
+        expect(await line.done).toBe('cancelled');
+        expect(session.writes).toEqual([]);
+        expect(session.typed).toEqual([]);
+        vi.useRealTimers();
+        resetSubmissionChains();
+      }
+    });
+
+    it('while its text is typed, or between the text and Enter: the box emptied, no Enter', async () => {
+      const long = 'words '.repeat(60).trim();
+      for (const when of ['first piece', 'last piece']) {
+        const { box, session } = await imageBox();
+        vi.useFakeTimers();
+        const line = cancellable(session, long, [IMAGE(1)]);
+        const { pieces } = frameLine(long);
+        const upTo = when === 'first piece' ? 2 : 1 + pieces.length;
+        for (let tick = 0; tick < 2_000 && session.writes.length < upTo; tick += 1) await vi.advanceTimersByTimeAsync(1);
+        expect(session.writes).toHaveLength(upTo);
+        line.cancel();
+        await vi.advanceTimersByTimeAsync(3_000);
+        expect(await line.done).toBe('cancelled');
+        expect(session.writes.map(w => w.data)).not.toContain('\r');
+        expect(session.writes.map(w => w.data)).not.toContain(ESC);
+        expect(box.text()).toBe('');
+        expect(box.taken).toEqual([]);
+        vi.useRealTimers();
+        resetSubmissionChains();
+      }
+    });
+
+    it('once Enter is being written it is too late: entered is set before Enter\'s bytes go, and the line is written', async () => {
+      const { box, session } = await imageBox();
+      vi.useFakeTimers();
+      const enteredAt: boolean[] = [];
+      const line = cancellable(session, 'sent', [IMAGE(1)]);
+      const write = session.write;
+      session.write = (data, origin) => {
+        enteredAt.push(line.progress.entered);
+        if (data === '\r') line.cancel();
+        return write(data, origin);
+      };
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(await line.done).toBe('written');
+      expect(enteredAt).toEqual([false, false, true]);
+      expect(session.writes.map(w => w.data)).toEqual([...pastes(IMAGE(1)), 'sent', '\r']);
+      expect(box.taken).toEqual(['[Image #1] sent']);
+    });
+
+    it('a box not seen empty after the keys: dropped, not counted as typing', async () => {
+      const { box, session } = await imageBox({ attachMs: () => null, ignoresClear: true });
+      vi.useFakeTimers();
+      const line = cancellable(session, 'never typed', [IMAGE(1)]);
+      await vi.advanceTimersByTimeAsync(500);
+      line.cancel();
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(await line.done).toBe('dropped');
+      expect(session.writes.map(w => w.data)).toEqual([...pastes(IMAGE(1)), ...clearKeys(1)]);
+      expect(box.text()).toBe(IMAGE(1));
+      expect(session.typed).toEqual([]);
+    });
+
+    it('no settled reading to empty it on, or no box on screen: dropped, no key written', async () => {
+      for (const screen of [null, await folderTrustScreen()]) {
+        const { session } = await imageBox({ attachMs: () => null });
+        vi.useFakeTimers();
+        const line = cancellable(session, 'never typed', [IMAGE(1)]);
+        await vi.advanceTimersByTimeAsync(500);
+        session.gateScreen = screen;
+        line.cancel();
+        await vi.advanceTimersByTimeAsync(3_000);
+        expect(await line.done).toBe('dropped');
+        expect(session.writes.map(w => w.data)).toEqual(pastes(IMAGE(1)));
+        vi.useRealTimers();
+        resetSubmissionChains();
+      }
+    });
+
+    it('a terminal that stops taking bytes at the first key, or at a later one: dropped', async () => {
+      for (const refused of [1, 2]) {
+        const { session } = await imageBox({ cols: 40, attachMs: () => null });
+        vi.useFakeTimers();
+        const line = cancellable(session, 'never typed', [IMAGE(1)]);
+        await vi.advanceTimersByTimeAsync(500);
+        session.refuseFrom = refused;
+        line.cancel();
+        await vi.advanceTimersByTimeAsync(3_000);
+        expect(await line.done).toBe('dropped');
+        expect(session.writes).toHaveLength(refused);
+        vi.useRealTimers();
+        resetSubmissionChains();
+      }
+    });
+
+    it('an operator that passed the lock, before the cancel is seen or while the box is emptied: interrupted, and none of its text taken back', async () => {
+      for (const when of ['before', 'during']) {
+        const { session } = await imageBox({ attachMs: () => null });
+        vi.useFakeTimers();
+        const line = cancellable(session, 'never typed', [IMAGE(1)]);
+        await vi.advanceTimersByTimeAsync(500);
+        const operator = (): Promise<void> => submitToSession(session.id, () => {
+          session.write('the operator\'s');
+          return 0;
+        }, undefined, { kind: 'operator', waitCeilingMs: 10 });
+        if (when === 'during') {
+          line.cancel();
+          for (let tick = 0; tick < 500 && session.writes.length < 2; tick += 1) await vi.advanceTimersByTimeAsync(1);
+          expect(session.writes.map(w => w.data)).toEqual([...pastes(IMAGE(1)), ...clearKeys(1)]);
+        }
+        const passed = operator();
+        await vi.advanceTimersByTimeAsync(11);
+        if (when === 'before') line.cancel();
+        await vi.advanceTimersByTimeAsync(3_000);
+        await passed;
+        expect(await line.done).toBe('interrupted');
+        expect(session.writes.at(-1)!.data).toBe('the operator\'s');
+        expect(session.writes.map(w => w.data)).not.toContain('\r');
+        vi.useRealTimers();
+        resetSubmissionChains();
+      }
+    });
+
+    it('an image Claude Code attaches after its cancelled line was emptied out: the next line is refused, never sent with a path as words', async () => {
+      const { box, session } = await imageBox({ attachMs: index => (index === 0 ? 2_000 : 1_500), lateImages: true });
+      vi.useFakeTimers();
+      const first = cancellable(session, 'stopped', [IMAGE(1)]);
+      await vi.advanceTimersByTimeAsync(400);
+      first.cancel();
+      await vi.advanceTimersByTimeAsync(900);
+      expect(await first.done).toBe('cancelled');
+      const again = deliverLine(session, 'again', { images: [IMAGE(1)] });
+      await vi.advanceTimersByTimeAsync(IMAGE_ATTACH_WAIT_MS + 1_000);
+      expect(box.attachedAt).toHaveLength(2);
+      expect(await again).toBe('image-not-attached');
+      expect(box.taken).toEqual([]);
+    });
   });
 });
 

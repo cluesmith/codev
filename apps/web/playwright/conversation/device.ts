@@ -1,10 +1,12 @@
 /**
  * What an `InputDriver` does to the person's device rather than to the Tower (Spec 2141): its storage,
- * the page hidden and shown, the on-screen keyboard. One copy for the stub Tower's driver
+ * the page hidden and shown, the on-screen keyboard, and the files a person picks, pastes and drops
+ * (Spec 2337). One copy for the stub Tower's driver
  * (`fixture-driver.ts`) and the real Tower's (`packages/codev/…/e2e/conversation-input-driver.ts`).
  */
 
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import type { InputFile } from './driver.js';
 
 /** Every key and value in the page's storage. */
 export async function deviceStorage(page: Page): Promise<{ [key: string]: string }> {
@@ -77,4 +79,59 @@ export async function coverBottom(page: Page, px: number): Promise<void> {
     Object.defineProperty(viewport, 'offsetTop', { configurable: true, get: () => 0 });
     viewport.dispatchEvent(new Event('resize'));
   }, px);
+}
+
+/** Press `button`, which opens the device's file picker, and choose `files` in it (Spec 2337 R3.2). */
+export async function chooseFiles(page: Page, button: Locator, files: readonly InputFile[], touch: boolean): Promise<void> {
+  const opened = page.waitForEvent('filechooser');
+  if (touch) await button.tap();
+  else await button.click();
+  const chooser = await opened;
+  if (!chooser.isMultiple()) throw new Error('the picker takes one file at a time');
+  await chooser.setFiles([...files]);
+}
+
+/** What crosses into the page: a file's bytes as base64. */
+function carried(files: readonly InputFile[]): Array<{ name: string; type: string; base64: string }> {
+  return files.map(file => ({ name: file.name, type: file.mimeType, base64: file.buffer.toString('base64') }));
+}
+
+/**
+ * Paste `files` into the focused `box`, with `text` beside them when given (Spec 2337 R3.1): the `paste`
+ * event a browser raises, since only Chromium lets a test fill the clipboard it pastes from (the scenario
+ * that does is Chromium's alone). Its data is set on the event: Firefox ignores `clipboardData` given to the
+ * constructor and hands the page an empty one (Mozilla bug 2027025).
+ */
+export async function pasteFiles(box: Locator, files: readonly InputFile[], text?: string): Promise<void> {
+  await box.focus();
+  await box.evaluate((element, { items, plain }) => {
+    const data = new DataTransfer();
+    if (plain !== null) data.items.add(plain, 'text/plain');
+    for (const { name, type, base64 } of items) {
+      data.items.add(new File([Uint8Array.from(atob(base64), char => char.charCodeAt(0))], name, { type }));
+    }
+    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: data });
+    if (event.clipboardData?.files.length !== items.length) throw new Error('the paste event does not carry its files');
+    element.dispatchEvent(event);
+  }, { items: carried(files), plain: text ?? null });
+}
+
+/**
+ * Drop `files` on `box` (Spec 2337 R3.3): the `dragover` a browser raises first, which the page must take
+ * for a drop to follow, then the `drop`.
+ */
+export async function dropFiles(box: Locator, files: readonly InputFile[]): Promise<void> {
+  const taken = await box.evaluate((element, items) => {
+    const data = new DataTransfer();
+    for (const { name, type, base64 } of items) {
+      data.items.add(new File([Uint8Array.from(atob(base64), char => char.charCodeAt(0))], name, { type }));
+    }
+    const over = new DragEvent('dragover', { dataTransfer: data, bubbles: true, cancelable: true });
+    element.dispatchEvent(over);
+    if (!over.defaultPrevented) return false;
+    element.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+    return true;
+  }, carried(files));
+  if (!taken) throw new Error('the box does not take a drag of files, so a browser would drop none on it');
 }

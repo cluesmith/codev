@@ -48,6 +48,8 @@ export interface ConversationSite {
   key: string;
   /** Tower's HOME: Claude Code's records are under `<home>/.claude/projects`. */
   home: string;
+  /** Tower's own state directory (`CODEV_AGENT_FARM_DIR`): the images it keeps are in its `paste-images`. */
+  agentFarm: string;
   /** Where this run's workspaces and stubs are made. */
   root: string;
   /** Serves the page under `/t/one/` and `/t/two/`. */
@@ -668,6 +670,11 @@ interface OpenedTab extends PaneTab {
   terminalId: string;
   /** The dashboard's id for the tab, and its label in the tab bar. */
   tabId: string;
+  /**
+   * Issue #2357: the `tab=` that names it on a fullscreen page, where the bare `architect` is main:
+   * another architect is `architect:<name>` even while it is the first and has the id `architect`.
+   */
+  link: string;
   label: string;
   session: Session | null;
 }
@@ -688,8 +695,9 @@ interface SocketRecord {
   received: number;
   /** Every control frame's type, in order. */
   controls: string[];
-  /** The text of every `line`, and every `key`'s key, in order. */
+  /** The text of every `line`, the paths of the images each carried (Spec 2337), and every `key`'s key, in order. */
   lines: string[];
+  attachments: string[][];
   keys: string[];
   /** When each `line-result` arrived (`Date.now()`), by its line's id. */
   answeredAt: Map<number, number>;
@@ -794,7 +802,7 @@ export class TowerPaneDriver implements PaneDriver {
   }
 
   /**
-   * Issue #2354: the dashboard's fullscreen page on one of these tabs (`?tab=<its id>&fullscreen=1`),
+   * Issue #2354: the dashboard's fullscreen page on one of these tabs (`?tab=<its link>&fullscreen=1`),
    * `extra` appended to the address; resolves once that tab's terminal is connected. No other tab is
    * shown, so no other terminal is mounted: `terminalTraffic` says what each one's sockets did.
    */
@@ -805,8 +813,17 @@ export class TowerPaneDriver implements PaneDriver {
     const flipped = this.tabs.filter(opened => tabs.find(tab => tab.id === opened.id)?.flipped === true).map(tab => tab.tabId);
     await rememberFlipped(this.context, url, flipped);
     const tab = this.tabOf(id);
-    await this.page.goto(`${url}?tab=${encodeURIComponent(tab.tabId)}&fullscreen=1${extra}`);
+    await this.page.goto(`${url}?tab=${encodeURIComponent(tab.link)}&fullscreen=1${extra}`);
     await this.waitForSocket(tab.terminalId);
+  }
+
+  /**
+   * Issue #2357: the fullscreen page reloaded, at the address it has now; resolves once that tab's
+   * terminal is connected again. (`reload` walks the ordinary layout's tabs, which this page has not.)
+   */
+  async reloadFullscreen(id: string): Promise<void> {
+    await this.page.reload();
+    await this.waitForSocket(this.tabOf(id).terminalId);
   }
 
   async visit(place: Place): Promise<void> {
@@ -877,10 +894,11 @@ export class TowerPaneDriver implements PaneDriver {
   }
 
   /** What this page load's sockets to a tab's terminal carried: its lines, keys, when each line's result came, and Tower's key answers (Spec 2141). */
-  socketRecord(id: string): Pick<SocketRecord, 'lines' | 'keys' | 'answeredAt' | 'keyResults'> {
+  socketRecord(id: string): Pick<SocketRecord, 'lines' | 'attachments' | 'keys' | 'answeredAt' | 'keyResults'> {
     const socket = this.sockets.get(this.tabOf(id).terminalId);
     return {
       lines: [...(socket?.lines ?? [])],
+      attachments: [...(socket?.attachments ?? [])],
       keys: [...(socket?.keys ?? [])],
       answeredAt: new Map(socket?.answeredAt ?? []),
       keyResults: [...(socket?.keyResults ?? [])],
@@ -963,7 +981,7 @@ export class TowerPaneDriver implements PaneDriver {
         terminalId = created.id;
       }
       if (terminalId === '') throw new Error(`no terminal for tab ${tab.id}`);
-      opened.tabs.push({ ...tab, terminalId, tabId: '', label: '', session });
+      opened.tabs.push({ ...tab, terminalId, tabId: '', link: '', label: '', session });
     }
     // The dashboard's id and label for each, from the workspace's state.
     const state = await workspace.state();
@@ -973,18 +991,21 @@ export class TowerPaneDriver implements PaneDriver {
       if (index !== -1) {
         const name = architects[index].name ?? MAIN_ARCHITECT;
         tab.tabId = index === 0 ? MAIN_ARCHITECT_TAB : `architect:${name}`;
+        tab.link = name === MAIN_ARCHITECT ? MAIN_ARCHITECT_TAB : `architect:${name}`;
         tab.label = architects.length === 1 ? 'Architect' : name;
         continue;
       }
       const builder = state.builders?.find(candidate => candidate.terminalId === tab.terminalId);
       if (builder !== undefined) {
         tab.tabId = builder.id;
+        tab.link = builder.id;
         tab.label = builder.name || builder.id;
         continue;
       }
       const util = state.utils?.find(candidate => candidate.terminalId === tab.terminalId);
       if (util === undefined) throw new Error(`tab ${tab.id} is not in the workspace's state`);
       tab.tabId = util.id;
+      tab.link = util.id;
       tab.label = util.name || `Shell ${util.id}`;
     }
     return tabs.map(tab => opened.tabs.find(existing => existing.id === tab.id)!);
@@ -1028,7 +1049,7 @@ export class TowerPaneDriver implements PaneDriver {
     const match = /\/ws\/terminal\/([^/?]+)/.exec(new URL(socket.url()).pathname);
     if (match === null) return;
     const terminalId = decodeURIComponent(match[1]);
-    const record: SocketRecord = this.sockets.get(terminalId) ?? { connections: 0, frames: [], received: 0, controls: [], lines: [], keys: [], answeredAt: new Map(), keyResults: [] };
+    const record: SocketRecord = this.sockets.get(terminalId) ?? { connections: 0, frames: [], received: 0, controls: [], lines: [], attachments: [], keys: [], answeredAt: new Map(), keyResults: [] };
     record.connections += 1;
     this.sockets.set(terminalId, record);
     socket.on('framereceived', ({ payload }) => {
@@ -1044,7 +1065,10 @@ export class TowerPaneDriver implements PaneDriver {
       const control = controlOf(bytes);
       if (control === null || typeof control.type !== 'string') return;
       record.controls.push(control.type);
-      if (control.type === 'line' && typeof control.payload?.text === 'string') record.lines.push(control.payload.text);
+      if (control.type === 'line' && typeof control.payload?.text === 'string') {
+        record.lines.push(control.payload.text);
+        record.attachments.push((control.payload.attachments ?? []) as string[]);
+      }
       if (control.type === 'key' && typeof control.payload?.key === 'string') record.keys.push(control.payload.key);
     });
   }

@@ -13,11 +13,11 @@ import {
   turnStartedSince,
   type SentLine,
 } from '../../../src/conversation/input/pending.js';
-import { assistant, pasted, prompt, queue, resetFixtures, system, text, user } from '../fixtures.js';
+import { assistant, image, pasted, prompt, queue, resetFixtures, system, text, user } from '../fixtures.js';
 
 let nextKey = 1;
 function line(textValue: string, extra: Partial<SentLine> = {}): SentLine {
-  return { key: nextKey++, text: textValue, pasted: false, after: null, sessionId: 's1', ...extra };
+  return { key: nextKey++, text: textValue, pasted: false, images: 0, after: null, sessionId: 's1', ...extra };
 }
 
 function see(lines: SentLine[], entries: ConversationEntry[], sessionId: string | null = 's1') {
@@ -122,6 +122,69 @@ describe('seeLines (detail 4)', () => {
   it('a turn starting does not take a line', () => {
     const sent = line('fix it');
     expect(see([sent], [assistant('m1', [text('working on something else')])]).get(sent.key)).toEqual({ seen: 'no' });
+  });
+});
+
+describe('a line with images (Spec 2337 R5.2)', () => {
+  /** A prompt as Claude Code records one with images: its text, then the images. */
+  const withImages = (value: string, images: number) =>
+    user([text(value), ...Array.from({ length: images }, () => image)], { origin: { kind: 'human' } });
+
+  const taken = (sent: SentLine, entry: ConversationEntry) => see([sent], [entry]).get(sent.key)!.seen === 'taken';
+
+  it('is taken by the prompt holding its placeholders, its text and its images', () => {
+    const sent = line('marker-c words', { images: 2 });
+    const recorded = withImages('[Image #5] [Image #6] marker-c words', 2);
+    expect(see([sent], [recorded]).get(sent.key)).toEqual({ seen: 'taken', uuid: recorded.uuid });
+  });
+
+  it('is queued by its enqueue, which holds the placeholders and no image, then taken by its prompt', () => {
+    const turn = prompt('go');
+    const sent = line('marker-f words', { images: 2, after: turn.uuid });
+    const entries = [turn, queue('enqueue', '[Image #5] [Image #6] marker-f words')];
+    expect(see([sent], entries).get(sent.key)).toMatchObject({ seen: 'queued' });
+    const recorded = withImages('[Image #5] [Image #6] marker-f words', 2);
+    expect(see([sent], [...entries, queue('dequeue'), recorded]).get(sent.key)).toEqual({ seen: 'taken', uuid: recorded.uuid });
+  });
+
+  it('is not taken by its text alone, by fewer or more placeholders, or by a prompt holding another number of images', () => {
+    const sent = line('words', { images: 2 });
+    expect(taken(sent, prompt('words'))).toBe(false);
+    expect(taken(sent, withImages('words', 2))).toBe(false);
+    expect(taken(sent, withImages('[Image #5] words', 2))).toBe(false);
+    expect(taken(sent, withImages('[Image #5] [Image #6] [Image #7] words', 2))).toBe(false);
+    expect(taken(sent, withImages('[Image #5] [Image #6] words', 0))).toBe(false);
+    expect(taken(sent, withImages('[Image #5] [Image #6] words', 1))).toBe(false);
+    expect(taken(sent, withImages('[Image #5] [Image #6] words', 3))).toBe(false);
+  });
+
+  it('a placeholder the person typed is text: it must match', () => {
+    const sent = line('[Image #1] is the old one', { images: 1 });
+    expect(taken(sent, withImages('[Image #4] [Image #1] is the old one', 1))).toBe(true);
+    expect(taken(sent, withImages('[Image #4] is the old one', 1))).toBe(false);
+  });
+
+  it('of images alone is taken by a prompt of placeholders alone', () => {
+    const sent = line('', { images: 2 });
+    expect(taken(sent, withImages('[Image #5] [Image #6]', 2))).toBe(true);
+    expect(taken(sent, withImages('[Image #5] [Image #6] something else', 2))).toBe(false);
+  });
+
+  it('written as a paste matches Claude Code\'s paste placeholder, or its tags, after its images', () => {
+    const sent = line('one\ttwo', { images: 2, pasted: true });
+    expect(see([sent], [queue('enqueue', '[Image #1] [Image #2] [Pasted text #1 +3 lines]')]).get(sent.key)).toMatchObject({ seen: 'queued' });
+    expect(taken(sent, withImages('[Image #1] [Image #2] [Pasted text #1 +3 lines]', 2))).toBe(true);
+    expect(taken(sent, withImages(`[Image #1] [Image #2] ${pasted('one\ttwo')}`, 2))).toBe(true);
+    expect(taken(line('plain', { images: 2 }), withImages('[Image #1] [Image #2] [Pasted text #1 +3 lines]', 2))).toBe(false);
+  });
+
+  it('two lines with the same text are told apart by their images', () => {
+    const one = line('look', { images: 1 });
+    const two = line('look', { images: 2 });
+    const second = withImages('[Image #1] [Image #2] look', 2);
+    const seen = see([one, two], [second]);
+    expect(seen.get(one.key)).toEqual({ seen: 'no' });
+    expect(seen.get(two.key)).toEqual({ seen: 'taken', uuid: second.uuid });
   });
 });
 

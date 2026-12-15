@@ -135,7 +135,6 @@ describe('the rows', () => {
     expect(claude.groups).toHaveLength(1);
     expect(claude.groups[0].name).toBeNull();
     expect(claude.groups[0].windows.map(({ label, used, fraction, reset, tone }) => ({ label, used, fraction, reset, tone }))).toEqual([
-      { label: '5-hour', used: 'no window open', fraction: null, reset: null, tone: 'normal' },
       { label: 'weekly', used: '58%', fraction: 0.58, reset: 'resets Tue 09:00', tone: 'normal' },
       { label: 'weekly · Opus', used: '17%', fraction: 0.17, reset: 'resets Tue 09:00', tone: 'normal' },
     ]);
@@ -174,8 +173,9 @@ describe('the rows', () => {
   });
 
   it('a window whose reset has passed since the reading says so; one already past at the reading has no reset', () => {
-    const entry = quota('claude', {
+    const entry = quota('codex', {
       accounts: [account({
+        label: null,
         asOf: iso(NOW - 2 * HOUR),
         groups: [{ name: null, windows: [
           { label: '5-hour', usedPercent: 97, resetsAt: iso(NOW - HOUR) },
@@ -183,7 +183,7 @@ describe('the rows', () => {
         ] }],
       })],
     });
-    expect(row(withQuota(entry), 'claude').groups[0].windows.map((w) => w.reset)).toEqual(['reset since; no newer reading', null]);
+    expect(row(withQuota(entry), 'codex').groups[0].windows.map((w) => w.reset)).toEqual(['reset since; no newer reading', null]);
   });
 
   it('other accounts, muted, each with its age: Claude\'s seen today, Codex\'s by the last four of their id', () => {
@@ -205,6 +205,63 @@ describe('the rows', () => {
     expect(row(view(), 'codex').others.map((o) => [o.text, o.asOf])).toEqual([
       ['another account · …2222 · Plus · 5-hour 80%', 'as of 07:00'],
     ]);
+  });
+});
+
+describe('#2364: Claude\'s 5-hour window is not shown; its weekly ones are', () => {
+  const WEEKLY = [
+    { label: 'weekly', usedPercent: 58, resetsAt: iso(NOW + 71 * HOUR) },
+    { label: 'weekly · Opus', usedPercent: 17, resetsAt: iso(NOW + 71 * HOUR) },
+  ];
+  const claudeWith = (fiveHour: { usedPercent: number | null; resetsAt: string | null }, asOf = iso(NOW - 20 * MIN)) =>
+    quota('claude', { accounts: [account({ asOf, groups: [{ name: null, windows: [{ label: '5-hour', ...fiveHour }, ...WEEKLY] }] })] });
+  const shown = (r: HarnessRowView) => r.groups.flatMap((g) => g.windows.map((w) => [w.label, w.used, w.reset]));
+
+  it('the current account\'s bars: open, not open, and past its reset since the reading alike', () => {
+    const weekly = [['weekly', '58%', 'resets Tue 09:00'], ['weekly · Opus', '17%', 'resets Tue 09:00']];
+    expect(shown(row(withQuota(claudeWith({ usedPercent: 31, resetsAt: iso(NOW + 3 * HOUR) })), 'claude'))).toEqual(weekly);
+    expect(shown(row(withQuota(claudeWith({ usedPercent: 97, resetsAt: iso(NOW + 3 * HOUR) })), 'claude'))).toEqual(weekly);
+    expect(shown(row(withQuota(claudeWith({ usedPercent: null, resetsAt: null })), 'claude'))).toEqual(weekly);
+    expect(shown(row(withQuota(claudeWith({ usedPercent: 80, resetsAt: iso(NOW - HOUR) }, iso(NOW - 2 * HOUR))), 'claude'))).toEqual(weekly);
+  });
+
+  it('another Claude account\'s line: its weekly share only, whether its 5-hour window is open or not', () => {
+    const other = (label: string, windows: MachineQuotaAccount['groups'][number]['windows']) =>
+      account({ label, current: false, plan: 'Pro', asOf: iso(NOW - 55 * MIN), groups: [{ name: null, windows }] });
+    const claude = quota('claude', {
+      accounts: [
+        ...CLAUDE.accounts,
+        other('second@example.com', [{ label: '5-hour', usedPercent: 80, resetsAt: iso(NOW + HOUR) }, { label: 'weekly', usedPercent: 74, resetsAt: null }]),
+        other('third@example.com', [{ label: '5-hour', usedPercent: null, resetsAt: null }, { label: 'weekly', usedPercent: 12, resetsAt: null }]),
+        other('fourth@example.com', [{ label: '5-hour', usedPercent: 80, resetsAt: iso(NOW - HOUR) }]),
+      ],
+    });
+    expect(row(withQuota(claude), 'claude').others.map((o) => o.text)).toEqual([
+      'other account seen today: second@example.com · Pro · weekly 74%',
+      'other account seen today: third@example.com · Pro · weekly 12%',
+      'other account seen today: fourth@example.com · Pro',
+    ]);
+  });
+
+  it('Codex and Gemini still show theirs, as bars and in another account\'s line', () => {
+    const v = view();
+    expect(row(v, 'codex').groups[0].windows.map((w) => [w.label, w.used])).toEqual([['5-hour', '42%'], ['weekly', '92%']]);
+    expect(row(v, 'codex').others.map((o) => o.text)).toEqual(['another account · …2222 · Plus · 5-hour 80%']);
+    expect(row(v, 'gemini').groups.map((g) => g.windows.map((w) => w.label))).toEqual([['5-hour', 'weekly'], ['5-hour']]);
+  });
+
+  it('a Claude reading of only a 5-hour window: the sign-in, plan, account and time, no bar, and nothing said as a problem', () => {
+    const only = quota('claude', { accounts: [account({ groups: [{ name: null, windows: [{ label: '5-hour', usedPercent: 31, resetsAt: iso(NOW + 3 * HOUR) }] }] })] });
+    expect(row(withQuota(only), 'claude')).toMatchObject({
+      signIn: 'signed in', signInTone: 'normal', plan: 'Ultra', account: 'owner@example.com', asOf: 'as of 09:40',
+      quotaNote: null, quotaTone: 'normal', groups: [], others: [],
+    });
+  });
+
+  it('the usage read is left as it came: the page filters only what it shows', () => {
+    const entry = claudeWith({ usedPercent: 31, resetsAt: iso(NOW + 3 * HOUR) });
+    withQuota(entry);
+    expect(entry.accounts[0].groups[0].windows.map((w) => w.label)).toEqual(['5-hour', 'weekly', 'weekly · Opus']);
   });
 });
 
@@ -296,7 +353,7 @@ describe('quota states (R7e)', () => {
   it('the last reading stays beside the reason, with its time', () => {
     const claude = row(withQuota(quota('claude', { state: 'unreadable', reason: 'the usage read failed: it timed out', accounts: CLAUDE.accounts })), 'claude');
     expect(claude).toMatchObject({ asOf: 'as of 09:40', quotaNote: 'the usage read failed: it timed out' });
-    expect(claude.groups[0].windows.map((w) => w.used)).toEqual(['no window open', '58%', '17%']);
+    expect(claude.groups[0].windows.map((w) => w.used)).toEqual(['58%', '17%']);
   });
 
   it('off: no windows, the setting named; sign-in and plan still shown; Codex unaffected', () => {
@@ -342,7 +399,7 @@ describe('the reads behind it', () => {
   it('a later read that failed keeps the last reading, and says when it was read', () => {
     const v = view({ usage: snapshot({ readAt: NOW - 3 * MIN, failure: { kind: 'unreachable', reason: 'Tower did not answer', at: NOW } }) });
     expect(v.note).toEqual({ text: 'As read at 09:57; the latest read failed: Tower did not answer', alert: false });
-    expect(row(v, 'claude').groups[0].windows).toHaveLength(3);
+    expect(row(v, 'claude').groups[0].windows).toHaveLength(2);
   });
 
   it('a Tower that read no usage says why, in each row', () => {

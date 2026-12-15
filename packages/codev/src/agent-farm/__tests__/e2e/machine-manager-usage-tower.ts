@@ -12,8 +12,9 @@
  * - `CODEV_TOWER_CLAUDE_USAGE_URL` is the stub usage server (`stub-claude-usage-server.mjs`) on
  *   TOWER_TEST_PORT + 3, which the config starts as a webServer of its own.
  *
- * The figures it shows are made up: Claude 5-hour 31%, weekly 58%, weekly · Opus 17% (the stub
- * server); Codex 5-hour 42%, weekly 12% (the rollout); Gemini's groups as `stub-agy.mjs` answers.
+ * The figures it reads are made up: Claude 5-hour 31% (which the page does not show, #2364), weekly
+ * 58%, weekly · Opus 17% (the stub server); Codex 5-hour 42%, weekly 12% (the rollout); Gemini's
+ * groups as `stub-agy.mjs` answers.
  *
  * Its `global.db` is made before it starts, as a fresh install makes it, holding made-up counts of
  * the owner's input (plan phase 4): 24 min on a workspace it no longer knows (`RETIRED_WORKSPACE`,

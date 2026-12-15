@@ -930,10 +930,13 @@ describe('Spec 2093: the Harnesses block', () => {
             harness: 'claude', state: 'read', reason: null, nextTryAt: null,
             accounts: [
               { label: 'owner@example.com', current: true, plan: 'Ultra', asOf, groups: [{ name: null, windows: [
-                { label: '5-hour', usedPercent: null, resetsAt: null },
+                { label: '5-hour', usedPercent: 31, resetsAt: new Date(NOW + 3 * 60 * 60_000).toISOString() },
                 { label: 'weekly', usedPercent: 93, resetsAt: new Date(NOW + 3 * DAY).toISOString() },
               ] }] },
-              { label: 'second@example.com', current: false, plan: 'Pro', asOf, groups: [{ name: null, windows: [{ label: 'weekly', usedPercent: 74, resetsAt: null }] }] },
+              { label: 'second@example.com', current: false, plan: 'Pro', asOf, groups: [{ name: null, windows: [
+                { label: '5-hour', usedPercent: 80, resetsAt: null },
+                { label: 'weekly', usedPercent: 74, resetsAt: null },
+              ] }] },
             ],
           },
           { harness: 'gemini', state: 'off', reason: OFF, nextTryAt: null, accounts: [] },
@@ -966,8 +969,9 @@ describe('Spec 2093: the Harnesses block', () => {
     expect(claude.querySelector('.codev-machine-harness__head')!.textContent).toMatch(/^Claudesigned in· Ultra· owner@example\.comas of /);
     const windows = within(claude).getByRole('list', { name: 'Claude quota' });
     expect([...windows.querySelectorAll('li')].map((li) => [li.querySelector('.codev-machine-quota__label')!.textContent, li.querySelector('.codev-machine-quota__used')!.textContent, li.getAttribute('data-tone')]))
-      .toEqual([['5-hour', 'no window open', 'normal'], ['weekly', '93%', 'warning']]);
-    // A bar only where a window is open, filled to its share.
+      .toEqual([['weekly', '93%', 'warning']]);
+    // #2364: Claude's 5-hour window is left out, here and in the other account's line; the weekly
+    // one is a bar filled to its share.
     const fills = [...windows.querySelectorAll('.codev-machine-quota__fill')];
     expect(fills.map((f) => [f.getAttribute('width'), f.getAttribute('data-tone')])).toEqual([['93.0', 'warning']]);
     expect(claude.querySelector('.codev-machine-harness__other')!.textContent).toMatch(/^other account seen today: second@example\.com · Pro · weekly 74% · as of /);
@@ -979,6 +983,15 @@ describe('Spec 2093: the Harnesses block', () => {
     expect(gemini.querySelectorAll('.codev-machine-quota')).toHaveLength(0);
 
     expect(within(block).getByText('Claude and Gemini quota come from endpoints their makers do not document.')).toBeInTheDocument();
+  });
+
+  it('#2364: a Claude reading of only a 5-hour window shows the sign-in, plan, account and time, with no bar and no note', () => {
+    const report = withQuota();
+    const claudeQuota = report.usage!.quota[0];
+    claudeQuota.accounts = [{ ...claudeQuota.accounts[0], groups: [{ name: null, windows: [{ label: '5-hour', usedPercent: 31, resetsAt: null }] }] }];
+    const claude = within(rendered(report)).getByRole('list', { name: 'Harnesses' }).querySelector('[data-harness="claude"]') as HTMLElement;
+    expect(claude.querySelector('.codev-machine-harness__head')!.textContent).toMatch(/^Claudesigned in· Ultra· owner@example\.comas of /);
+    expect(claude.querySelectorAll('.codev-machine-quota, .codev-machine-harness__group, .codev-machine-harness__note')).toHaveLength(0);
   });
 
   it('a Tower that read no usage says why in each row, and still shows the sign-ins', () => {

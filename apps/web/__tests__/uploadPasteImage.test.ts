@@ -6,7 +6,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { PASTE_IMAGE_MAX_BYTES } from '@cluesmith/codev-types';
 import { uploadPasteImage } from '../src/lib/api.js';
-import { PasteImageTooLargeError, pasteImageFailureNotice } from '../src/lib/paste-image.js';
+import { PasteImageTooLargeError, PasteImageUploadError, pasteImageFailureNotice } from '../src/lib/paste-image.js';
 
 const MiB = 1024 * 1024;
 
@@ -58,5 +58,43 @@ describe('uploadPasteImage and the paste limit', () => {
   it('the terminal notice names the size and the limit for an over-limit image, and stays generic otherwise', () => {
     expect(pasteImageFailureNotice(new PasteImageTooLargeError(12 * MiB))).toContain('[Image too large: 12.0 MB, and the limit is 10 MB]');
     expect(pasteImageFailureNotice(new Error('Image upload failed: 500'))).toContain('[Image upload failed]');
+  });
+});
+
+describe('uploadPasteImage and Tower\'s refusals (Spec 2337 R1.2)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('throws PasteImageUploadError with Tower\'s reason, and the terminal notice says it', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'Not an image: PNG, JPEG, GIF or WebP only' }), { status: 415 })));
+
+    const upload = uploadPasteImage(new Blob(['plain text'], { type: 'image/png' }));
+
+    await expect(upload).rejects.toBeInstanceOf(PasteImageUploadError);
+    const err = await upload.catch((caught: unknown) => caught) as PasteImageUploadError;
+    expect(err.status).toBe(415);
+    expect(err.reason).toBe('Not an image: PNG, JPEG, GIF or WebP only');
+    expect(pasteImageFailureNotice(err)).toContain('[Image upload failed: Not an image: PNG, JPEG, GIF or WebP only]');
+  });
+
+  it('a refusal with no reason in its answer stays generic in the notice', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('Bad Gateway', { status: 502 })));
+
+    const err = await uploadPasteImage(new Blob([new Uint8Array(8)], { type: 'image/png' })).catch((caught: unknown) => caught) as PasteImageUploadError;
+
+    expect(err).toBeInstanceOf(PasteImageUploadError);
+    expect(err.reason).toBeNull();
+    expect(err.message).toBe('Image upload failed: 502');
+    expect(pasteImageFailureNotice(err)).toContain('[Image upload failed]');
+  });
+
+  it('passes the signal on, so removing an image while it uploads aborts its request', async () => {
+    const fetchMock = towerStoring();
+    const controller = new AbortController();
+
+    await uploadPasteImage(new Blob([new Uint8Array(8)], { type: 'image/png' }), controller.signal);
+
+    expect((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].signal).toBe(controller.signal);
   });
 });
