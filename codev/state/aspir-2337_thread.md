@@ -341,3 +341,13 @@
   - Tests 49511262381 and CLI Integration 49511262421 (994d24ff8), and the PR's checks on ab4fd6a38: green.
 - PR #2353's body now carries these results and the flaky tests; the review's Flaky Tests section too.
 - Next: `porch done 2337` (review iteration 1's rebuttal), `porch next 2337`, then the `pr` gate.
+
+## 2026-12-15 19:05 UTC — the owner approved the pr gate
+
+- The owner approved PR #2353 on head 6d2ea0ef4 at 19:01 UTC, relayed by the architect; I ran
+  `porch approve 2337 pr --a-human-explicitly-approved-this`.
+- The owner's item said approving also accepts SC13 as not met (the `input-line-image` contract item is
+  left to the release's contract check) and that Stop while attaching was not shown on a real Claude
+  Code. The architect had said yes to both before filing it. Recorded in the review's Spec Compliance.
+- Next: porch's verify phase. The Mac's load is still high (the architect's order: start nothing local),
+  so I do what can be verified without starting anything, and say so.

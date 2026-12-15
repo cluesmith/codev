@@ -25,8 +25,8 @@ it passes in Chromium, Firefox and WebKit on CI.
 - [x] SC10: every browser scenario on a real Tower runs through the prefix stand-in with no requests outside the prefix and no content-policy violations (Phase 6)
 - [x] SC11: a reload keeps the text and drops the images; the history keeps text only; numbered notes for a prompt the page holds no copy of; flipping to the terminal with images attached keeps the draft in the view and says why (Phases 3, 4, 6)
 - [x] SC12: one real session, Claude Code 2.1.347 with `haiku` on a scratch Tower, the page at 390×844 with touch. One image chosen with the button and sent with a question: Claude Code took one prompt holding it (617 ms), and the reply named the shape and colour. Run once, on the architect's word (Phase 7). Screenshots: `real-attached-phone-390.png`, `real-sent-phone-390.png`.
-- [ ] SC13: the contract check's `input-line-image` passes on the stand-in, but **not yet on a real Claude Code**. The one real contract run stopped at its fourth prompt, on an account dialog, before this item. The release's contract check runs it (Phase 7).
-- [x] SC14: Stop while the line attaches its second image: nothing more written, Claude Code's box emptied and seen empty, `cancelled`, the line back with both images, no Esc. A Stop after Enter is an ordinary Stop; another page's Stop answers `busy` (Phases 5, 6; the stand-in and a real Tower). **Not shown on a real Claude Code** (below).
+- [ ] SC13: the contract check's `input-line-image` passes on the stand-in, but **not yet on a real Claude Code**. The one real contract run stopped at its fourth prompt, on an account dialog, before this item. The release's contract check runs it (Phase 7). **Accepted as not met at the `pr` gate** (below).
+- [x] SC14: Stop while the line attaches its second image: nothing more written, Claude Code's box emptied and seen empty, `cancelled`, the line back with both images, no Esc. A Stop after Enter is an ordinary Stop; another page's Stop answers `busy` (Phases 5, 6; the stand-in and a real Tower). **Not shown on a real Claude Code**, accepted at the `pr` gate (below).
 
 **What the real runs did not show.** The run's Stop during an attach never happened. The harness was
 waiting for the large image's path to show in Claude Code's box, but 2.1.347 showed "Pasting…" there
@@ -35,6 +35,11 @@ The reply named the image ("grey static", `real-after-stop-phone-390.png`). The 
 on either sign. Whether Claude Code attaches an image late, after a Stop has emptied its box, is still
 not measured. Tower's guard does not depend on it: the box must hold exactly the line's placeholders so
 far, so a late placeholder makes the next line `image-not-attached` rather than sending a path as words.
+
+**Accepted at the `pr` gate (2026-12-15).** The owner approved the PR through an item that said
+approving also accepts SC13 as not met (the `input-line-image` contract item is left to the release's
+contract check) and that Stop while attaching was not shown on a real Claude Code. The architect had
+said yes to both before filing it. Both are accepted.
 
 ## Deviations from Plan
 
@@ -167,8 +172,8 @@ codex and claude), so no Gemini review was run at any phase. ASPIR runs no revie
   show.
 - **Note**: a sweep resets the folder's mode, which may surprise a reader → **Addressed**: a line on
   `sweepPasteImages` says so.
-- **Note**: SC13 should be accepted explicitly by the architect → **N/A** here: it is named in the gate
-  message.
+- **Note**: SC13 should be accepted explicitly by the architect → **Addressed** at the gate: the architect
+  and the owner accepted it as not met (Spec Compliance).
 
 ## Lessons Learned
 
