@@ -524,6 +524,23 @@ describe('the first events, and the tail', () => {
     expect(await stream.until(event => event.type === 'state')).toMatchObject({ activity: 'idle', turnStart: null });
   });
 
+  it('keeps the turn\'s start when a line typed while the agent works is reported as a prompt (issue #2340)', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    expect(await stream.next()).toMatchObject({ type: 'state', activity: 'idle', turnStart: null });
+
+    report('main', SESSION, 'turn-started');
+    const turn = clock;
+    expect(await stream.until(event => event.type === 'state')).toMatchObject({ activity: 'working', since: turn, turnStart: turn });
+    // A line typed while Claude Code works: it reports the line's submission, and the turn goes on. The
+    // state line's clock does not start again (nothing served changed, so no state is sent).
+    report('main', SESSION, 'turn-started');
+    report('main', SESSION, 'turn-ended');
+    expect(await stream.until(event => event.type === 'state')).toMatchObject({ activity: 'idle', turnStart: null });
+  });
+
   it('pings', async () => {
     serve(buildDeps({ pingMs: 40 }));
     writeRecord(SESSION, lines(prompt(1)));

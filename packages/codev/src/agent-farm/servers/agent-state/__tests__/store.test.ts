@@ -153,6 +153,43 @@ describe('AgentStateStore: the turn\'s start (Spec 2136, R7.1)', () => {
   });
 });
 
+describe('AgentStateStore: when the turn under way began (issue #2340)', () => {
+  it('a line typed while the agent works, or one asking, is taken into the turn: its start stays', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ event: 'turn-started', at: NOW - 900 }));
+    store.apply(WS, ID, event({ event: 'tool-activity', at: NOW - 850 }));
+    // Claude Code reports the typed line's submission while the turn runs.
+    store.apply(WS, ID, event({ event: 'turn-started', at: NOW - 800 }));
+    expect(store.get(WS, ID)).toMatchObject({ turnStartedAt: NOW - 800, turnBeganAt: NOW - 900 });
+    store.apply(WS, ID, event({ event: 'needs-input', needsInput: { kind: 'permission', tool: 'Bash' }, at: NOW - 700 }));
+    store.apply(WS, ID, event({ event: 'turn-started', at: NOW - 650 }));
+    expect(store.get(WS, ID)?.turnBeganAt).toBe(NOW - 900);
+    store.apply(WS, ID, event({ event: 'turn-ended', at: NOW - 600 }));
+    expect(store.get(WS, ID)).toMatchObject({ turnStartedAt: null, turnBeganAt: null });
+  });
+
+  it('begins again for a prompt after the turn ended, for the notification after background work, and in another session', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ event: 'turn-started', at: NOW - 900 }));
+    store.apply(WS, ID, event({ event: 'turn-ended', at: NOW - 800 }));
+    store.apply(WS, ID, event({ event: 'turn-started', at: NOW - 700 }));
+    expect(store.get(WS, ID)?.turnBeganAt).toBe(NOW - 700);
+    // The turn ends with its background task running: still working, but the notification's turn is new.
+    store.apply(WS, ID, event({ event: 'turn-ended', backgroundWork: true, at: NOW - 600 }));
+    store.apply(WS, ID, event({ event: 'turn-started', at: NOW - 500 }));
+    expect(store.get(WS, ID)?.turnBeganAt).toBe(NOW - 500);
+    store.apply(WS, ID, event({ event: 'turn-started', sessionId: 's2', at: NOW - 400 }));
+    expect(store.get(WS, ID)?.turnBeganAt).toBe(NOW - 400);
+  });
+
+  it('is cleared by an interrupt, as the turn\'s start is', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ event: 'turn-started', at: NOW - 900 }));
+    store.interrupted(WS, ID, store.get(WS, ID)!.sessionId, NOW - 800);
+    expect(store.get(WS, ID)).toMatchObject({ turnStartedAt: null, turnBeganAt: null });
+  });
+});
+
 describe('AgentStateStore: needs-input detail', () => {
   it('holds the detail only while the agent needs input', () => {
     const store = makeStore();

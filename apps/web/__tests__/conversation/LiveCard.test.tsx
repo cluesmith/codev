@@ -14,7 +14,7 @@ const NOW = Date.parse('2026-12-09T12:00:00Z');
 
 function cardOf(event: Partial<ConversationLiveEvent>, extra: Partial<LiveCardState> = {}): LiveCardState {
   const whole: ConversationLiveEvent = { type: 'live', id: 'c1', mode: 'fallback', activity: 'writing', elapsedMs: 3_000, ...event };
-  return { id: whole.id, event: whole, receivedAt: NOW, frozen: false, after: null, ...extra };
+  return { id: whole.id, event: whole, receivedAt: NOW, frozen: false, after: null, stoppedAt: null, ...extra };
 }
 
 const openTerminal = vi.fn();
@@ -90,6 +90,26 @@ describe('the fallback (R6.6, SC1.12)', () => {
     draw(cardOf({ activity: 'thinking' }));
     expect(screen.getByText('Thinking · 3 s')).toBeInTheDocument();
     expect(screen.queryByText(/tokens/)).toBeNull();
+  });
+
+  it('stops counting once its turn is over (issue #2340: the state wins)', () => {
+    vi.setSystemTime(NOW + 5_000);
+    draw(cardOf({}, { stoppedAt: NOW + 2_000 }));
+    expect(screen.getByText('Claude Code is writing · 5 s')).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(screen.getByText('Claude Code is writing · 5 s')).toBeInTheDocument();
+  });
+
+  it('an older card closes with no facts: only the newest card counts (issue #2340)', () => {
+    render(
+      <OpenTerminalContext.Provider value={openTerminal}>
+        <LiveCardView card={cardOf({ mode: 'text', text: 'An earlier reply.', more: true })} newest={false} />
+      </OpenTerminalContext.Provider>,
+    );
+    expect(screen.getByText(MORE_LINE)).toBeInTheDocument();
+    expect(screen.queryByText(/Claude Code is writing/)).toBeNull();
   });
 
   it('counts from the event\'s arrival, never backwards', () => {

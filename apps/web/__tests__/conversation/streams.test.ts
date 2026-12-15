@@ -12,6 +12,7 @@ import {
   ConversationStreams,
   LINGER_MS,
   SILENCE_MS,
+  STALE_CARD_MS,
   STEADY_MS,
   parseFrame,
   type ConversationFeed,
@@ -620,7 +621,7 @@ describe('the live cards (plan phase 8, R6)', () => {
 
   it('`not-recorded` drops a card that only ever showed the fallback: it held no reply; no swap is counted', async () => {
     const { feed, request } = await opened('t1', 'right', [prompt('one')]);
-    request.push(live('tools-only', { mode: 'fallback', text: undefined }), live('kept'));
+    request.push(live('kept'), live('tools-only', { mode: 'fallback', text: undefined }));
     await settle();
     request.push(
       { type: 'live-end', id: 'tools-only', reason: 'not-recorded', after: null },
@@ -717,6 +718,80 @@ describe('the live cards (plan phase 8, R6)', () => {
     expect(feed.snapshot().live[0]).toBe(heldFrozen);
     expect(feed.snapshot().live[1]).toMatchObject({ frozen: true, after: first, event: { text: 'reply froze-away, as it froze' } });
     expect(feed.snapshot().swapped.revision).toBe(0);
+  });
+
+  describe('one card being written at a time, none past its turn (issue #2340)', () => {
+    const fallback = (id: string, elapsedMs: number): ConversationStreamEvent => live(id, { mode: 'fallback', text: undefined, elapsedMs });
+    const idle = (): ConversationStreamEvent => ({ type: 'state', activity: 'idle', since: Date.now(), turnStart: null, needsInput: null });
+    let warn: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+      warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => {
+      warn.mockRestore();
+    });
+
+    it('two open cards sent: the older fallback goes when the newer begins, and the page says Tower never ended it', async () => {
+      const { feed, request } = await opened('t1', 'right', [prompt('one')]);
+      request.push(fallback('older', 108_000), fallback('newer', 43_000));
+      await settle();
+      expect(ids(feed)).toEqual(['newer']);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0][0])).toContain('live card older dropped: Tower never ended it');
+    });
+
+    it('a card with text before a newer card stays: Tower ends it when its reply is recorded', async () => {
+      const { feed, request } = await opened('t1', 'right', [prompt('one')]);
+      request.push(live('reply'), fallback('next', 2_000));
+      await settle();
+      expect(ids(feed)).toEqual(['reply', 'next']);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('a card new at a reconnect leaves a card the reconnect has yet to confirm to its first state, unsaid', async () => {
+      const { feed, request } = await opened('t1', 'right', [prompt('one')]);
+      request.push(fallback('ended-away', 4_000));
+      await settle();
+      request.end();
+      await settle();
+      await vi.advanceTimersByTimeAsync(1_000);
+      const again = requests[requests.length - 1];
+      again.push(hello(), session(), more([prompt('the next prompt')], 'c2'), fallback('began-away', 1_000));
+      await settle();
+      expect(ids(feed)).toEqual(['ended-away', 'began-away']);
+      again.push(state());
+      await settle();
+      expect(ids(feed)).toEqual(['began-away']);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('the agent idle: open cards stop counting, and one Tower has not ended 15 s later goes, said', async () => {
+      const { feed, request } = await opened('t1', 'right', [prompt('one')]);
+      request.push(state(), fallback('a', 3_000));
+      await settle();
+      request.push(idle());
+      await settle();
+      expect(feed.snapshot().live).toMatchObject([{ id: 'a', stoppedAt: Date.now() }]);
+      await vi.advanceTimersByTimeAsync(STALE_CARD_MS - 1);
+      expect(ids(feed)).toEqual(['a']);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(ids(feed)).toEqual([]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0][0])).toContain('live card a dropped: Tower never ended it');
+    });
+
+    it('a card Tower ends after the turn, or one whose agent works again, is never dropped', async () => {
+      const { feed, request } = await opened('t1', 'right', [prompt('one')]);
+      request.push(state(), live('recorded-later'), fallback('working-again', 3_000));
+      await settle();
+      request.push(idle());
+      await settle();
+      request.push(more([prompt('the reply')], 'c2'), { type: 'live-end', id: 'recorded-later', reason: 'recorded' }, state());
+      await settle();
+      await vi.advanceTimersByTimeAsync(STALE_CARD_MS);
+      expect(ids(feed)).toEqual(['working-again']);
+      expect(warn).not.toHaveBeenCalled();
+    });
   });
 
   it('cards ended before the page draws again are all named in the swap, however many; a new session clears them, not a swap', async () => {

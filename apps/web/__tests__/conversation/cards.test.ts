@@ -13,7 +13,7 @@ import { SHOW_ALL, advance, assistant, prompt, resetFixtures, text, toolResult, 
 
 function cardOf(id: string, frozen = false, after: string | null = null): LiveCardState {
   const event: ConversationLiveEvent = { type: 'live', id, mode: 'text', activity: 'writing', elapsedMs: 0, text: id };
-  return { id, event, receivedAt: 0, frozen, after };
+  return { id, event, receivedAt: 0, frozen, after, stoppedAt: null };
 }
 
 function placed(entries: ConversationEntry[], cards: LiveCardState[], alsoShow: AlsoShow = SHOW_ALL): string[] {
