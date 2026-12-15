@@ -103,3 +103,12 @@ started nor removed. This adds a way to make Tower forget it, touching nothing o
 - PR 2370 checks on 5f0643d84: 11 of 11 green, first run. CMAP: codex APPROVE, claude APPROVE.
 - `porch done 2362 --pr 2370 --branch builder/air-2362` requests the `pr` gate; this entry rides
   with porch's record. Stopped there; waiting for the human's decision, relayed by the architect.
+
+## Approved and merging (2026-12-15)
+
+- The owner approved PR 2370 on head 1bf9d2568 (relayed by the architect, main-331). The builder ran
+  `porch approve 2362 pr --a-human-explicitly-approved-this`. No code changed after that head: only
+  porch's records and this entry.
+- Next: porch's final record, pushed once; `codev check pr 2370` CLEAR on the new head (first run,
+  nothing pending); `gh pr merge 2370 --merge --admin --match-head-commit <that head>` (no branch
+  delete, main not merged in); one line to the architect with the merge commit.
