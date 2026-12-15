@@ -179,7 +179,7 @@ export function checkErrorText(err: CheckCommandError): string {
 
 /** The `ignored` check's reasons (what cleanup does not copy out of the keep list): the evaluation's, and the re-check's. */
 export function ignoredReasons(ignored: Check | undefined): string[] {
-  if (ignored?.status === 'not-run') return [`keep-list files could not be read: ${ignored.reason ?? ignored.summary}`];
+  if (ignored?.status === 'not-run') return [`ignored files could not be read: ${ignored.reason ?? ignored.summary}`];
   const links = Array.isArray(ignored?.details.links) ? (ignored.details.links as Array<{ path: string; target: string; missing: boolean }>) : [];
   const nested = Array.isArray(ignored?.details.nestedRepositories) ? (ignored.details.nestedRepositories as string[]) : [];
   return [

@@ -659,7 +659,7 @@ describe('Spec 1448 — afx cleanup', { timeout: 120_000 }, () => {
           writeFiles(b.dir, { 'tmp/locked.md': 'x\n' });
           return path.join(b.dir, 'tmp/locked.md');
         },
-        'keep-list files could not be read: could not read tmp/locked.md: EACCES',
+        'ignored files could not be read: could not read tmp/locked.md: EACCES',
       ],
       [
         'a keep-list folder that cannot be read',
@@ -667,7 +667,7 @@ describe('Spec 1448 — afx cleanup', { timeout: 120_000 }, () => {
           writeFiles(b.dir, { 'tmp/locked/a.md': 'x\n' });
           return path.join(b.dir, 'tmp/locked');
         },
-        'keep-list files could not be read: could not read the directory tmp/locked/: Permission denied',
+        'ignored files could not be read: could not read the directory tmp/locked/: Permission denied',
       ],
       [
         "one of spawn's files that cannot be read",

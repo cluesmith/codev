@@ -59,3 +59,7 @@ The architect agreed: keep and name it, and the reason must say what the person 
   the copy. Checked: git lists neither FIFOs nor sockets, ignored or not, so they never reach the
   copy. No code change; a test now runs the real cleanup with a FIFO under `tmp/` and one named
   `.builder-pipe`. It also asked for the completed Windows run, which follows on the final code.
+- Claude: APPROVE, nothing blocking. Two small points taken: the reason now says "ignored files
+  could not be read" (an unreadable folder need not be under the keep list), and a stale comment in
+  `keep-files.ts` no longer gives a nested repository as something cleanup expands. Left as is: only
+  the first unreadable folder is named per run, as every other failed read in this check.

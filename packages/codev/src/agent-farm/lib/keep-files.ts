@@ -37,8 +37,9 @@ function gitList(worktree: string, args: string[]): string[] {
 }
 
 /**
- * A directory entry (`dir/`, e.g. a nested repository) expands to the files under it. Walked by
- * hand on purpose: `readdirSync({ recursive: true })` also returns directories and joins names
+ * For `listKeepCandidates` only: a directory entry (`dir/`, a nested repository) expands to the
+ * files under it. `afx cleanup` never expands one; it keeps the worktree (#2347). Walked by hand
+ * on purpose: `readdirSync({ recursive: true })` also returns directories and joins names
  * with `path.sep`, while this keeps regular files only and builds `/`-separated paths.
  */
 function expand(worktree: string, rel: string): string[] {
