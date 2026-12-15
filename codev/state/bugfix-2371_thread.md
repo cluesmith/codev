@@ -47,3 +47,11 @@ conversation view's setting is off stays on the terminal when the setting is tur
      asked for, and the address asked. Said in the PR body; no code change.
   2. "off at load, on, off, on" without a flip was unpinned: added that case to
      `App.fullscreen.test.tsx` (19/19 pass).
+
+## Gate and merge (2026-12-15)
+
+- Gate head 7172404e2: Tests, CLI Integration Tests and Dashboard E2E (dispatched on it) all green on
+  their first run.
+- `pr` approved by the owner (relayed by the architect, 21:29 UTC); `porch approve` run here.
+- Merge follows porch's merge task, on the head carrying porch's final record and this entry, once
+  `codev check pr 2377` reports CLEAR. Nothing in code changed after the gate.
