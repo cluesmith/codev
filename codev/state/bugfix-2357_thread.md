@@ -72,3 +72,34 @@ must survive the reload too. Whole-suite runs need the architect's "go"; single 
 3. Ask the architect's "go" for whole suites (porch's build+tests check, the conversation config run);
    pictures at 390 first, then 1280, into `codev/reviews/bugfix-2357/`.
 4. `porch done bugfix-2357` (fix), then PR, dashboard-e2e dispatch, CMAP, gate.
+
+## 2026-12-15 — Architect's review of the fix (13:07)
+
+**Accepted, as the architect's decision:** a fullscreen page stays on its own tab (no jump to a new
+builder or file tab, no fallback to the architect).
+
+**Asked, and done** (`4f8fd71b6` Fix, `0c2266c2a` Test):
+1. Wording true in all three cases (no tab named, none of that name, gone since):
+   **"This address names no open tab."**
+2. File link in a fullscreen terminal, stated for the PR under *Noticed, not changed*: Tower opens the
+   file tab (POST `api/tabs/file`) and the page stays on its terminal: nothing visible on that page; the
+   file tab is there in the ordinary dashboard. Before this fix the page auto-selected the file tab,
+   went blank and unmounted its terminal (the new App test fails on the old source). Opening it in a new
+   window would happen after an `await`, where popup blockers may refuse it: not a reliable line or two,
+   so not changed.
+3. Checked and pinned in `App.fullscreen-reload.test.tsx`:
+   - slow first load: nothing drawn while there is no state (300 ms held), and a DOM watcher across the
+     whole load never sees the line on the way to the tab. Proven able to fail: with the `addressRead`
+     guard removed the watcher records the line for one commit and the test fails.
+   - a tab listed after the page opened is shown without a reload (the line, then its terminal, mounted
+     once); a builder listed before its terminal started shows "No terminal session", then its terminal
+     when the terminal id arrives, without a reload.
+   Count: against the pre-fix source 21 of 33 fail; with the fix 33/33. (The slow-load and
+   terminal-starts-later cases pass on the old source too: they pin behaviour the fix keeps.)
+
+**Gotcha (zsh):** `git show $BASE:apps/...` — zsh reads `$BASE:a` as the `:a` modifier. Brace it:
+`"${BASE}:apps/..."`. Cost one wasted run, nothing lost (files restored from a scratch copy).
+
+**Still waiting on:** PR #2355 (needs the owner's word; the architect tells me). No PR until then.
+Next steps unchanged from the list above (merge main once → browser cases → go for whole suites →
+porch done → PR).
