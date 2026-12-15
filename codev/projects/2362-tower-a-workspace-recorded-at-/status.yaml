@@ -1,0 +1,24 @@
+id: '2362'
+title: tower-a-workspace-recorded-at-
+protocol: air
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-15T20:50:39.807Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2370
+    approved_at: '2026-12-15T21:29:35.610Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-15T18:37:27.130Z'
+updated_at: '2026-12-15T21:29:44.254Z'
+pr_history:
+  - phase: pr
+    pr_number: 2370
+    branch: builder/air-2362
+    created_at: '2026-12-15T20:50:30.230Z'
+pr_ready_for_human: false

@@ -751,6 +751,7 @@ afx workspace name --clear      # Remove it: addressed by its directory name aga
 afx workspace setup <repo> [<dir>]          # Clone a repository and launch it as a workspace
 afx workspace remove <workspace>            # Dry run: what removal would delete, and what blocks it
 afx workspace remove <workspace> --yes      # Delete the directory, then Tower's records of it
+afx workspace remove <workspace> --records-only   # Dry run: forget an entry at a protected place; nothing on disk
 afx workspace export [<workspace>] [-o <file>]   # One archive: the folder, Tower's rows, the conversations
 afx workspace import <archive> [--dry-run]       # Same absolute path here; a copy until cutover
 afx workspace cutover [<workspace>] [--yes]      # Make the imported copy the live one on this Tower
@@ -777,7 +778,7 @@ for its agents are dismissed, and messages they sent that have not left (for ano
 delayed send not yet due) are cancelled, counted in the dry run. Refused whatever the flags: a workspace Tower does not know (a
 builder worktree never is: use `afx cleanup`), one still running (anything a stop left behind is
 listed), a symbolic link, a filesystem root, the home directory, the Machine Manager's home, the
-agent-farm directory, a directory inside or holding another workspace, a tree holding a mount
+agent-farm directory (an entry Tower recorded at one: `--records-only`, below), a directory inside or holding another workspace, a tree holding a mount
 point, any entry whose kind cannot be determined (on Windows, a reparse point that is not a
 symlink or junction) or whose existence cannot be checked, and a workspace holding its
 repository's git data while a worktree of that repository lies outside it (remove that worktree
@@ -788,6 +789,16 @@ workspace, its worktrees and its submodules, and a directory that is not a git r
 judges from local state only and never fetches. A deletion that fails part-way exits non-zero,
 lists what remains and keeps the records. Takes `-p, --port`. Removing an imported copy also deletes
 the conversation folders its import created.
+
+**`afx workspace remove <workspace> --records-only`** is for an entry Tower recorded at a protected
+place (a filesystem root, the home directory, the agent-farm directory, the Machine Manager's home)
+before it refused those places: Tower can neither start nor delete it. Tower forgets the same records
+a removal clears; nothing on disk is touched, not the directory and not a conversation folder. A
+workspace recorded inside it keeps its own. Refused for any other workspace (use `afx workspace
+remove`), and while anything of the workspace itself runs (what runs of a workspace inside it, of the
+Machine Manager or of a machine shell is theirs). Without `--yes`, a dry run. **A person's act: an
+agent never runs it on its own initiative.** With `--yes` it also needs
+`--a-human-explicitly-approved-this`; without that it refuses.
 
 **Moving a workspace to another machine** (`export`, `import`, `cutover`). On the old machine, while
 the workspace runs (a stop deletes builder rows): `afx workspace export [-o <file>] [--include-env]
