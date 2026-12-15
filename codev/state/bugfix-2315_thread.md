@@ -123,3 +123,11 @@ owner's word on the `pr` gate (and one line from the architect before any whole 
 word: `porch approve bugfix-2315 pr --a-human-explicitly-approved-this`, then `porch next` and
 follow its merge task (`codev check pr 2356` CLEAR on the head it names; merge commit, never
 squash, never --delete-branch).
+
+## 2026-12-15 — approved; merge
+
+The owner approved the `pr` gate (relayed by the architect, for PR #2356 on head 605eaf5c5).
+Recorded with `porch approve bugfix-2315 pr --a-human-explicitly-approved-this`. No code after
+the approval: only porch's record and this entry. Next: porch's final record and merge task;
+merge once `codev check pr 2356` is CLEAR on the head it names (merge commit, never squash, no
+--delete-branch). Last entry: nothing is recorded after the merge.
