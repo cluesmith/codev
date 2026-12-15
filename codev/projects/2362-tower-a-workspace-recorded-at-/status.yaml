@@ -1,7 +1,7 @@
 id: '2362'
 title: tower-a-workspace-recorded-at-
 protocol: air
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-15T18:37:27.130Z'
-updated_at: '2026-12-15T21:29:35.814Z'
+updated_at: '2026-12-15T21:29:44.254Z'
 pr_history:
   - phase: pr
     pr_number: 2370
