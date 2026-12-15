@@ -95,8 +95,6 @@ export interface FeedSnapshot {
   verified: boolean;
   /** Claude Code's version, from the record, when Tower has read one. */
   version: string | null;
-  /** This Tower offers an explanation of a shell command (Spec 2289, R2.3); as its latest `hello` said. */
-  explainCommands: boolean;
   sessionId: string | null;
   /** Whether the session's record has been found (R3.9); null before the first `session` event. */
   recordFound: boolean | null;
@@ -156,7 +154,6 @@ const INITIAL: FeedSnapshot = {
   agent: null,
   verified: false,
   version: null,
-  explainCommands: false,
   sessionId: null,
   recordFound: null,
   sessionUndetermined: false,
@@ -251,7 +248,6 @@ export class ConversationFeed {
           retryAt: null,
           agent: event.agent ?? null,
           verified: event.verified,
-          explainCommands: event.explainCommands === true,
           ...(event.version === undefined ? {} : { version: event.version }),
         });
         return 'continue';

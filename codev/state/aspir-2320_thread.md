@@ -147,3 +147,22 @@ Coming: Explain a command is being removed (issue 2335). That deletes the `expla
 dropping the explain ones.
 On the merged tree: tsc; 21 test files, 1127 tests (this branch's, the panel fix's, the dialog tests, the 2041 mailbox
 scope test, clean-stop, the #2277 guard); trial-Tower e2e 5 of 5. All pass.
+
+## Main merged a third time (9b143e08e: the out-of-memory fix #2333, Explain removed #2341)
+
+The architect relayed the owner's approval of the PR (main-298), and porch recorded it. On the architect's word the
+Explain removal merged first.
+- **`lib/config.ts`, the one conflict:** kept `claudeAccountDialog` and dropped the `explainCommands` lines, as told.
+  Against main the file now differs only by this branch's setting, its check, and the unquoted `tower` error.
+- **Other files:** main touched four other files this branch also changes (`arch.md`, both command references,
+  `lessons-learned.md`). Git merged them without conflict, and each differs from main only by this branch's text.
+  No skill file changed on either side.
+
+**A correction.** The trial-Tower e2e starts its Tower from `packages/codev/dist`, and this worktree's `dist` was last
+built before the PR review fixes. So my local e2e runs after those fixes, including the "5 of 5" reported on the
+first two merges, ran the new test file against an older Tower build. The unit tests read source and were
+unaffected. CI builds fresh: its Tower Integration job ran this e2e on 2f1289b40 and passed 5 of 5. On this merge:
+- I built the package from the merged tree;
+- the build holds the review fixes;
+- the e2e passes 5 of 5 against it;
+- the unit batch passes too: 21 files, 1127 tests.

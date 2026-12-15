@@ -22,7 +22,6 @@ import { placeLiveCards } from './model/cards.js';
 import { FOLD_POSITIONS, type FoldPosition } from './model/fold.js';
 import { layoutConversation, type ConversationModel } from './model/items.js';
 import type { LiveCardState } from './streams.js';
-import { ExplainContext, type ExplainCommand } from './explain/Explain.js';
 import { FoldContext } from './Foldable.js';
 import { OpenTerminalContext } from './OpenTerminal.js';
 import { ConversationRowView } from './items/Row.js';
@@ -90,8 +89,6 @@ export interface ConversationListProps {
   prefs: ConversationPrefs;
   /** Switches this tab to its terminal: Open terminal beside what only the terminal has (R4.3, R4.4). */
   openTerminal: () => void;
-  /** Asks for a shell command's explanation (Spec 2289); null, the default, draws no Explain button. */
-  explain?: ExplainCommand | null;
   /** The lines the page sent that the record does not show yet (Spec 2141 D3). */
   sent?: readonly DrawnLine[];
   /** Press Enter in the terminal, for a sent line Claude Code has not taken (R8.11). */
@@ -115,7 +112,6 @@ export function ConversationList({
   newSession,
   prefs,
   openTerminal,
-  explain = null,
   sent = NO_LINES,
   pressEnter,
   hiddenQueued = NO_IDS,
@@ -132,21 +128,19 @@ export function ConversationList({
   const openRun = useOpenRun(prefs.openRun);
   return (
     <OpenTerminalContext.Provider value={openTerminal}>
-      <ExplainContext.Provider value={explain}>
-        <OpenRunContext.Provider value={openRun.open}>
-          <FoldContext.Provider value={fold}>
-            <div ref={openRun.list} className="cv-list" role="log" aria-live="polite" aria-label="Conversation">
-              {placed.map(item => item.type === 'row'
-                ? <ConversationRowView key={item.row.id} row={item.row} />
-                : <LiveCardView key={`live:${item.card.id}`} card={item.card} />)}
-              {sent.map(line => <SentLineView key={`sent:${line.key}`} line={line} pressEnter={pressEnter} />)}
-              {model.returnedToTerminal !== null && <ReturnedView returned={model.returnedToTerminal} />}
-              {startup && <StartupCard notFound={sessionNotFound} />}
-              {waiting !== null && <WaitingCard needs={waiting} />}
-            </div>
-          </FoldContext.Provider>
-        </OpenRunContext.Provider>
-      </ExplainContext.Provider>
+      <OpenRunContext.Provider value={openRun.open}>
+        <FoldContext.Provider value={fold}>
+          <div ref={openRun.list} className="cv-list" role="log" aria-live="polite" aria-label="Conversation">
+            {placed.map(item => item.type === 'row'
+              ? <ConversationRowView key={item.row.id} row={item.row} />
+              : <LiveCardView key={`live:${item.card.id}`} card={item.card} />)}
+            {sent.map(line => <SentLineView key={`sent:${line.key}`} line={line} pressEnter={pressEnter} />)}
+            {model.returnedToTerminal !== null && <ReturnedView returned={model.returnedToTerminal} />}
+            {startup && <StartupCard notFound={sessionNotFound} />}
+            {waiting !== null && <WaitingCard needs={waiting} />}
+          </div>
+        </FoldContext.Provider>
+      </OpenRunContext.Provider>
     </OpenTerminalContext.Provider>
   );
 }
