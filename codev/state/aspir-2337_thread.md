@@ -268,3 +268,20 @@
   round, run exactly the consults it names. At the `pr` gate, stop and tell the architect: the gate, the
   PR, SC13 left to the release's contract check (to be accepted in words), the real runs' result, and
   the CI results.
+
+## 2026-12-15 ~09:50 UTC — CI on the merged head found three faults; fixed
+
+- Tests 49498135240: the `/tmp` guard (`scripts/tmp-residue-check.mjs`) flagged
+  `image-placeholders.test.ts` (`lineIsCommand('look at /tmp/a.png')`, a string). Added to
+  `scripts/tmp-residue-allowlist.json` as `opaque`. The guard passes locally.
+- dashboard-e2e 49498153681: two real-Tower image scenarios failed "answers of 400 or more" on their
+  deliberate 415. Main's revert of Explain had removed `expectClean`'s `expected` parameter, which
+  `spec-2141-input.test.ts` passes for a refused upload. It merged with no conflict, and the build does not
+  type-check e2e files. Restored, now named as Spec 2337's. A throwaway type-check of the e2e and test files
+  this branch touches shows nothing else from the merge.
+- Windows 49498158256: `line-channel.test.ts` "an upload named by a relative path" timed out. The path was
+  relative to the working directory (drive D: on the runner) from a temp file on C:, and across drives
+  `path.relative` answers an absolute path. It is now relative to the test's own state folder. The file
+  passes locally (79 tests). Also on that run, `doctor-drift.e2e.test.ts` timed out at 30 s in the CLI
+  tests: a file this branch does not touch, so it is named as a flaky suspect and settled by the rerun.
+- CLI Integration Tests 49498135248 passed.

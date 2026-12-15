@@ -201,6 +201,16 @@ codex and claude), so no Gemini review was run at any phase. ASPIR runs no revie
 - **Main moved on.** At review the branch was 194 commits behind main, which had removed Explain (Spec
   2289) from the same Playwright fixtures this branch extended for uploads. The merge kept the image parts
   and dropped Explain's; it built and type-checked, and the focused tests were run again on it.
+  CI on the merged head still found three faults, all fixed:
+  - The revert had also taken out `expectClean`'s `expected` parameter (Explain's), which this branch's
+    real-Tower scenario for a refused upload relies on. That file merged without a conflict, and the
+    build does not type-check e2e files, so only the CI run's 415 showed it. The parameter is back, on
+    Spec 2337's account. This is lesson [From 2299] again: read auto-merged files whole.
+  - The repo's `/tmp` guard flagged a phase 2 test that names `/tmp` in a line's text. It is now on the
+    allowlist as `opaque`.
+  - On Windows, "an upload named by a relative path" took its path relative to the working directory.
+    On another drive `path.relative` answers an absolute path, so the line was taken and the test timed
+    out. The path is now relative to the test's own folder.
 
 ### What Would Be Done Differently
 
@@ -261,6 +271,9 @@ running, not skipped, and the architect was told of each.
 - `packages/codev/src/agent-farm/__tests__/spec-2093-usage-route.test.ts`, "readers first made without a
   log…": `ENOTEMPTY` from its `afterEach` removing its temporary folder, once, in the same run. It passes
   alone.
+- `packages/codev/src/__tests__/cli/doctor-drift.e2e.test.ts`, "flags a differing local shadow for
+  adjudication, naming the skeleton version": timed out at 30 s on the Windows run 49498158256's CLI
+  tests. This branch does not touch `codev doctor`; see the PR for the rerun.
 - `packages/codev/src/agent-farm/__tests__/e2e/spec-2269-requests.test.ts`, "on a desktop: with main
   offline the request is held and says so…" ("main is responding" not shown within 30 s) and "on a
   phone: a sent request counts as responding…" (the Attention link's count not shown within 5 s). Both

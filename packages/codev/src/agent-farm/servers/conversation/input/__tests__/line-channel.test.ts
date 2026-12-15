@@ -351,7 +351,9 @@ describe("LineChannel: a line's images (Spec 2337 R2; SC5)", () => {
       fs.renameSync(upload(JPEG), file);
       return { attachments: [file] };
     }],
-    ['an upload named by a relative path', () => ({ attachments: [path.relative(process.cwd(), upload())] })],
+    // From its state folder, not the working directory: on Windows the two may be on different drives,
+    // where `path.relative` answers the absolute path.
+    ['an upload named by a relative path', () => ({ attachments: [path.relative(state, upload())] })],
     [`${LINE_IMAGES_MAX + 1} uploads`, () => ({ attachments: Array.from({ length: LINE_IMAGES_MAX + 1 }, () => upload()) })],
     ['an entry that is not a string', () => ({ attachments: [upload(), 42] })],
     ['an upload on a command line', () => ({ text: ' /model foo', attachments: [upload()] })],
