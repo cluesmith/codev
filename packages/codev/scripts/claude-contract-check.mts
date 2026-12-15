@@ -147,6 +147,7 @@ const {
   idle,
   idleScreen,
   joined,
+  notOurs,
   permissionDialog,
   sleep,
   startUp,
@@ -1025,14 +1026,6 @@ for (const name of MENUS_OPENED) {
 }
 
 /**
- * Words of a screen this check must never answer, even with Esc: a limit reached, extra usage or credits,
- * the sign-in, the account, an update. Seen after a menu command, the run stops with no key sent. They are
- * a dialog's phrases, not a settings list's rows: 2.1.346's `/config` lists "Continue automatically at
- * usage limit" among its settings.
- */
-const NOT_OURS = /limit reached|reached (?:your|the) (?:usage )?limit|rate limit|extra usage|out of credits|(?:buy|add|using) credits|credit balance|sign in to|signed out|please log ?in|run \/login|log ?in again|login expired|logged in as|another account|update available|update now|upgrade to/i;
-
-/**
  * `CLAUDE_MENU_COMMANDS` (R10.2): each of {@link MENUS_OPENED}, typed at the idle screen as a person would
  * and entered, opens a screen that is not the input box (a menu, a dialog), and Esc brings the box back.
  * The list errs safe: a command on it that opens no menu here (`/agents` since 2.1.198 prints a line)
@@ -1072,7 +1065,7 @@ async function openAndClose(session: ClaudeSession, command: string): Promise<Me
     log(`${command}: no menu`);
     return 'no menu';
   }
-  if (NOT_OURS.test(joined(menu))) throw new Stopped(`${command}: the screen after it is not a menu this check may close (it names a limit, credits, the sign-in, the account or an update); no key sent`);
+  if (notOurs(menu) !== null) throw new Stopped(`${command}: the screen after it is not a menu this check may close (it names a limit, credits, the sign-in, the account or an update); no key sent`);
   gateOnMenus.set(command, gateDetail(session));
   const closed = () => session.quietFor(1000) && idle(session, session.screen.view());
   log(`${command}: a menu; Esc`);
@@ -1085,7 +1078,7 @@ async function openAndClose(session: ClaudeSession, command: string): Promise<Me
     log(`${command}: ${left}`);
     return left === 'closed' ? 'closed' : 'open';
   }
-  if (NOT_OURS.test(joined(session.screen.view()))) throw new Stopped(`${command}: the screen after its first Esc is not a menu this check may close; no further key sent`);
+  if (notOurs(session.screen.view()) !== null) throw new Stopped(`${command}: the screen after its first Esc is not a menu this check may close; no further key sent`);
   log(`${command}: the first Esc left a field; the footer now reads "esc to close"; Esc`);
   session.send('\x1b');
   const back = await session.waitFor(`${command}: closed`, 8_000, closed).catch(() => false);

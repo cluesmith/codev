@@ -205,3 +205,26 @@
   its command file; it uses that suite's parts instead (the device helpers, the pictures, the page checks, the
   prefix stand-in, the final checks). It also does more than SC12 asks: the Stop and the narrow terminal are the
   two things the spec assumes of Claude Code that no real run had shown.
+
+- The real runs, on the architect's word: once each, Claude Code 2.1.347, `haiku`, scratch Towers only.
+  - Image session: `one-image` passed, so SC12 has been shown once on a real Claude Code. One image was
+    chosen with the button on the page at phone width and sent with a question. Claude Code took one prompt
+    holding it, and the script judged that its reply named what was in the image.
+  - The Stop during an attach was not tested on a real Claude Code. The harness pressed Stop only once
+    the image's path showed in Claude Code's box; for the 9.7 MB picture, 2.1.347 showed "Pasting…" there
+    instead, then the placeholder. So Stop was never pressed, and the line went, with its image, in 1,976 ms,
+    inside Tower's wait. The harness now presses Stop on either. The steps after it did not run.
+  - Contract check: it stopped at its fourth prompt, on a screen that was not the script's to answer,
+    before it reached `input-line-image`, which is left to the release's contract check.
+  - Two faults of the run, both in the scripts. (1) After an account notice printed among Claude Code's
+    replies, the contract check typed its next prompt and pressed Enter, and that Enter opened an account
+    dialog. The dialog got no key: the check timed out and its Tower was stopped. (2) A usage notice printed
+    among the replies stopped neither script. Both scripts checked only for dialogs they did not know, and
+    a notice is not one.
+  - The fix: `lib/screen-notices.mts` names a usage or limit, account, sign-in or update notice, and
+    `ClaudeSession` checks the screen for one on every read of every wait and before every key or line it
+    sends. Once a check stops the run, every later call stops too. The menu check now uses the same words.
+    A unit test uses the notices as the real run drew them, with made-up names. A stand-in that prints a
+    usage notice with its first reply stopped both scripts at their next read, with no further key or line.
+  - No further real run in this project, by the architect's decision. Both scratch Towers were stopped and
+    their folders removed; nothing of the runs was left running.

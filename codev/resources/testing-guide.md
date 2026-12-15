@@ -135,7 +135,9 @@ the review's timing measurements.
 width through the prefix stand-in, to a real Claude Code (`haiku`) on a scratch Tower, and checks that its
 replies say what is in them (Spec 2337, SC12). It is run by hand, when the way images reach Claude Code
 changes. Both scripts take `--stand-in`, which runs all of it against a scripted stand-in, with no session
-and no sign-in: run that first, so that a real run never stops on the script itself.
+and no sign-in: run that first, so that a real run never stops on the script itself. Both stop, with no
+further key, at a usage or limit, account, sign-in or update notice anywhere on Claude Code's screen
+(`scripts/lib/screen-notices.mts`): a real run spends the person's own usage, under their own account.
 
 ## Tower/Agent Farm Regression Prevention
 

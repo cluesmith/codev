@@ -24,6 +24,9 @@ import { classifyBuffer } from '../../dist/agent-farm/servers/render-gate.js';
 import { CLAUDE_PROFILE } from '../../dist/agent-farm/servers/gate-profiles.js';
 import { lineAnswerWaitMs } from '@cluesmith/codev-types';
 import type { ScratchClaudeTower } from './scratch-claude-tower.mts';
+import { notOurs } from './screen-notices.mts';
+
+export { notOurs };
 
 const { Terminal } = xtermHeadless;
 const { SerializeAddon } = xtermSerialize;
@@ -120,8 +123,18 @@ export class ClaudeSession {
     return `${this.tower.base}/workspace/${this.tower.encodedWorkspace}${path}`;
   }
 
+  /**
+   * Whether the run may go on: the conversation stream has not failed, and the screen shows no notice a
+   * script may not carry on past ({@link notOurs}). Every wait checks it on each read, and every key and
+   * line this session sends checks it first; once it has stopped the run, it stops every later call too.
+   */
   checkStream(): void {
     if (this.failure !== null) throw this.failure;
+    const notice = notOurs(this.screen.view());
+    if (notice !== null) {
+      this.failure = new Stopped(`the screen shows ${notice}; no key sent`);
+      throw this.failure;
+    }
   }
 
   async waitFor<T>(what: string, ms: number, probe: () => T | false | null | undefined): Promise<T> {
@@ -210,6 +223,7 @@ export class ClaudeSession {
    * answer, waited for 10 s longer than the page waits.
    */
   async line(text: string, attachments: readonly string[] = []): Promise<InputAnswer> {
+    this.checkStream();
     const id = this.nextLineId;
     this.nextLineId += 1;
     this.control({ type: 'line', payload: { id, text, ...(attachments.length === 0 ? {} : { attachments }) } });
@@ -218,6 +232,7 @@ export class ClaudeSession {
 
   /** A key, as the page sends it (Stop, Press Enter, Clear it): resolves with Tower's first answer. */
   async key(key: 'escape' | 'enter' | 'clear-composer', ms = 10_000): Promise<InputAnswer> {
+    this.checkStream();
     const id = this.nextKeyId;
     this.nextKeyId += 1;
     this.control({ type: 'key', payload: { id, key } });
@@ -230,6 +245,7 @@ export class ClaudeSession {
   }
 
   send(data: string): void {
+    this.checkStream();
     this.ws.send(Buffer.concat([Buffer.from([1]), Buffer.from(data, 'utf8')]));
   }
 

@@ -11,15 +11,16 @@
  * folder-trust question, sets the terminal's size and reads its screen.
  *
  * 1. `one-image`: a picture chosen with the attach button and sent with a question (SC12).
- * 2. `stop-while-attaching`: a picture near the size limit, and Stop while Claude Code is still reading it:
- *    the line is cancelled and comes back (R4.8). Claude Code's box is then watched, since nothing else tells
+ * 2. `stop-while-attaching`: a picture near the size limit, and Stop while Claude Code is still reading it
+ *    (its box shows the path, or, as 2.1.347 does, "Pasting…"): the line is cancelled and comes back (R4.8). Claude Code's box is then watched, since nothing else tells
  *    whether it still attaches an image that was taken out of the box before it was read.
  * 3. `sent-after-all`: that line, sent again from the box it came back to.
  * 4. `four-images`: as many as a line carries, on a terminal 43 columns wide, where Claude Code's box wraps
  *    one of their placeholders over two rows (R4.1).
  *
- * Each prompt asks for no tools. A dialog, a limit or a sign-in is not the idle screen: the run stops there,
- * with no key sent. It prints pass or fail per item and writes `image-session.md`, `image-session.json`
+ * Each prompt asks for no tools. A dialog is not the idle screen, and a usage or limit, account, sign-in or
+ * update notice anywhere on the screen stops the run at the next read (`lib/screen-notices.mts`): either way
+ * no further key is sent, from this run's socket or from the page. It prints pass or fail per item and writes `image-session.md`, `image-session.json`
  * and a screenshot per item to the run folder, `/tmp/c2136-<port>`, which is kept: remove it afterwards. The
  * report holds the made-up prompts' replies, counts and times; never a path or an account fact. Claude
  * Code's own record of the session stays under `~/.claude/projects/`, as from any session.
@@ -259,7 +260,7 @@ async function session(tower: ScratchClaudeTower): Promise<void> {
   log('stop-while-attaching: Send');
   const sentAt = Date.now();
   await sendButton.tap();
-  await claude.waitFor('stop-while-attaching: the image\'s path in the box', 10_000, () => bare(joined(claude.screen.view())).includes('paste-images/paste-'));
+  await claude.waitFor('stop-while-attaching: Claude Code reading the image', 10_000, () => reading(claude.screen.view()));
   const stoppedAt = Date.now();
   await stopButton.tap();
   const says = notice({ view });
@@ -279,7 +280,7 @@ async function session(tower: ScratchClaudeTower): Promise<void> {
     id: 'stop-while-attaching',
     what: 'R4.8: Stop while Claude Code is attaching an image cancels the line, which comes back to the box',
     pass: said.startsWith('Not sent: you stopped it.'),
-    detail: `Stop ${stoppedAt - sentAt} ms after Send, its path in Claude Code's box; answered after ${answeredMs} ms: ${JSON.stringify(said)}; in the ${WATCH_MS / 1000} s after it Claude Code ${lateMs === null ? 'attached nothing' : `still attached the image, ${lateMs} ms after the Stop`}; its box empty at the end: ${yes(emptied)}`,
+    detail: `Stop ${stoppedAt - sentAt} ms after Send, Claude Code reading the image; answered after ${answeredMs} ms: ${JSON.stringify(said)}; in the ${WATCH_MS / 1000} s after it Claude Code ${lateMs === null ? 'attached nothing' : `still attached the image, ${lateMs} ms after the Stop`}; its box empty at the end: ${yes(emptied)}`,
   });
   if (!emptied) log(`stop-while-attaching: Clear it: ${(await claude.key('clear-composer')).status}`);
 
@@ -298,6 +299,14 @@ async function session(tower: ScratchClaudeTower): Promise<void> {
   const kept = readdirSync(join(agentFarm, 'paste-images'));
   const named = kept.filter(name => claude.eventsNaming(name) > 0).length;
   item({ id: 'through-the-prefix', what: 'SC10, R1.4: through the Codev Cloud prefix: nothing outside it, no failed request, no content-policy violation; no upload\'s path on the stream', pass: named === 0, detail: `${proxy.requests.length} requests; ${kept.length} uploads kept, ${named} of them named on the stream` });
+}
+
+/**
+ * Claude Code is reading a pasted image: its path drawn in the box (the stand-in, and Claude Code as Spec
+ * 2337 measured it), or "Pasting…" in its place (2.1.347 in the real run, for a 9.7 MB picture).
+ */
+function reading(rows: readonly string[]): boolean {
+  return bare(joined([...rows])).includes('paste-images/paste-') || rows.some(row => row.includes('Pasting…'));
 }
 
 function bare(text: string): string {
