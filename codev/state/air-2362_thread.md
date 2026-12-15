@@ -83,3 +83,13 @@ started nor removed. This adds a way to make Tower forget it, touching nothing o
 - Not taken: a wording change about builder worktrees ("nothing under it" already covers them);
   naming `--records-only` in Tower's start refusal (outside the brief; raised at the gate).
 - 22/22 in the file; removal neighbours 126/126; tsc clean.
+
+## Windows run 49625668581 (on e044a993)
+
+- Three failures. One is not mine: tower-routes.test.ts "History, through the tunnel (Spec 2338)",
+  on main since PR 2360; the architect said name it, do not touch it, do not re-run.
+- Two were mine, a TEST fault, not product: the refusals print the command through `shellWord()`,
+  the repo's convention for a command a person pastes, which on Windows single-quotes a path with
+  backslashes (right for PowerShell and Git Bash). The tests expected the bare path. They now build
+  the expectation with `shellWord()`, as the product does. 22/22 locally. One fresh Windows run on
+  the new head, as the architect asked.

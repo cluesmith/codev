@@ -27,6 +27,7 @@ import { enqueue } from '../db/mailbox.js';
 import { recordRequest } from '../db/attention-thread.js';
 import { putGrant } from '../peer/store.js';
 import { getRegisteredWorkspaces } from '../state.js';
+import { shellWord } from '../../lib/shell-quote.js';
 import { findRegisteredWorkspace } from '../utils/workspace-address.js';
 import type { ProtectedPlaces } from '../lib/workspace-places.js';
 import type { RemoveRecordsRequest, RemoveRecordsResponse } from '../lib/workspace-removal-contract.js';
@@ -372,7 +373,8 @@ describe('Issue #2362 — afx workspace remove --records-only', () => {
       `Path: ${ordinary}`,
       'Refused (no flag overrides these):',
       `  - ${ordinary} is not at a protected place, and --records-only forgets only an entry at one: `
-        + `\`afx workspace remove ${ordinary}\` removes any other workspace, its directory first`,
+        // The command as a person pastes it: on Windows the path is quoted.
+        + `\`afx workspace remove ${shellWord(ordinary)}\` removes any other workspace, its directory first`,
       'Nothing under it was inspected.',
     ]);
     expect(calls).toEqual([]);
@@ -429,7 +431,7 @@ describe('Issue #2362 — afx workspace remove --records-only', () => {
     await expect(workspaceRemove({ workspace: home }, commandDeps())).rejects.toThrow(`Refused: 3 checks block removing ${home}, listed above. Nothing was deleted.`);
     expect(lines).toContain(`  - ${home} is the home directory`);
     expect(lines).toContain(
-      `If Tower lists it as a workspace, recorded before Tower refused these places, \`afx workspace remove ${home} --records-only\` `
+      `If Tower lists it as a workspace, recorded before Tower refused these places, \`afx workspace remove ${shellWord(home)} --records-only\` `
       + 'makes Tower forget it and touches nothing on disk.',
     );
     expect(recordsOf(db, home)).toEqual(ALL_ONE);
