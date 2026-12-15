@@ -46,3 +46,27 @@ started nor removed. This adds a way to make Tower forget it, touching nothing o
 - Docs in both trees: afx skill (4 copies), `resources/commands/agent-farm.md`, `overview.md`; the
   skeleton's Machine Manager role; our `arch.md`. Skill hashes regenerated with
   `pnpm --filter @cluesmith/codev generate-skill-hashes`.
+
+## Trial Tower (2026-12-15)
+
+- dist compiled (`tsc` + skeleton copy). A trial Tower on its own port, with HOME, the agent-farm
+  directory and the shellper socket directory all in a scratch folder, a stub Machine Manager, no
+  IDE, under `env -i` so no session variable leaked. Every CLI call from the scratch folder.
+- A first attempt with the scratch folder inside the worktree failed: any path under `.builders/` is
+  a builder worktree to Tower. Torn down cleanly and redone under the temp scratchpad (there Tower's
+  list hides the workspaces, so records were read from the trial DB instead).
+- Set-up: an ordinary workspace nested in the trial home, started with an inert architect; a
+  machine shell (cwd: the home); the stub Machine Manager (cwd: inside the agent-farm directory).
+  The home and the agent-farm directory recorded as workspaces directly in the trial DB, as a
+  Tower before #2343 would have, with one file tab for the home.
+- Results: the ordinary removal of the home is refused (3 reasons) and names `--records-only`; the
+  dry run passes with nothing running of the home's own; `--yes` without the human flag is refused
+  before Tower is asked; the nested workspace with `--records-only` is refused and pointed at
+  `afx workspace remove`, and sent straight to the route Tower answers 409 NOT_PROTECTED; the
+  ordinary check of the home lists 5 running things (the nested architect's terminal, row and
+  shellper, the Machine Manager's and the machine shell's shellpers), the records-only check 0; a
+  session row under the home itself refuses it; then forgotten (registry 1, file tabs 1). The home
+  on disk was byte-identical before and after; the nested workspace kept its records and its running
+  architect; the machine-scope rows stayed; the agent-farm entry was forgotten while the stub
+  Machine Manager ran inside it, and it kept running. Asked again, the home is "not a workspace
+  Tower knows". Torn down; nothing left running.
