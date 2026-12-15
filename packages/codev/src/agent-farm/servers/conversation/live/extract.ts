@@ -86,6 +86,7 @@ function continuation(rows: readonly string[], from: number, boldAt: BoldAt): st
     return to;
   };
   end = trimmed(end);
+  // `rows[end - 2]` may be the row above `from`, the reply's bullet row: never empty, so it holds nothing back.
   while (end > from && rows[end - 2] === '' && isBoldRow(rows[end - 1], boldAt(end - 1))) end = trimmed(end - 1);
   return rows.slice(from, end).map(row => cleanRow(row.slice(REPLY_INDENT)));
 }

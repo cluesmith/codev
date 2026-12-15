@@ -181,3 +181,15 @@ open cards (31 before); the page's guard dropped nothing. Screenshots `bugfix-23
 The notice in them ("Claude Code's input box holds text this view cannot show") is the harness typing in
 the terminal as the page opened, not this fault. `bugfix-2340-compact-queued-next-turn-phone-390.png` is
 removed: it showed the button.
+
+Round 4 (head 16ff9e209, main merged): codex REQUEST_CHANGES, claude APPROVE.
+- codex: Tower may still hold two open cards when the last turn's text card waits for its record (at most
+  5 s) as the next turn's card begins; it asks for a new "superseded" end on the wire. Not done here, for
+  the architect to rule on: the page already draws one card then, and `not-recorded`, the only early end
+  there is, would freeze a real reply and show it twice.
+- both: the guard's warning blamed Tower when a record was only late. Fixed: a dropped text card says its
+  reply was not recorded when the next card began; a fallback, and a card left 15 s after idle, say Tower
+  had not ended it.
+- claude: the contract item no longer expects an MCP label to be bold (not seen drawn). A text card the
+  guard dropped that Tower then ends `not-recorded` is not shown as "did not record this reply" on that
+  page; named in the PR.

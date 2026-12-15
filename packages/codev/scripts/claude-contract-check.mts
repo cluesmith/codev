@@ -288,7 +288,8 @@ function noteScreen(rows: string[], session: ClaudeSession): void {
     }
     if (TOOL_LABEL.test(row)) {
       facts.toolLabel += 1;
-      if (row.startsWith(`${boldAt(top + i) || '\0'}(`, REPLY_INDENT)) facts.toolBold += 1;
+      // An MCP tool's label is told by its `(MCP)(`; how much of it is bold has not been seen.
+      if (row.includes(' (MCP)(') || row.startsWith(`${boldAt(top + i) || '\0'}(`, REPLY_INDENT)) facts.toolBold += 1;
     }
     if (COMPOSER_RULE.test(row)) facts.rules += 1;
     const status = STATUS_LINE.exec(row);

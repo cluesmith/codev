@@ -712,7 +712,7 @@ describe('the live cards (plan phase 8, R6)', () => {
       await settle();
       expect(ids(feed)).toEqual(['newer']);
       expect(warn).toHaveBeenCalledTimes(1);
-      expect(String(warn.mock.calls[0][0])).toContain('live card older dropped: Tower had not ended it on this page');
+      expect(String(warn.mock.calls[0][0])).toContain('live card older dropped: Tower had not ended it when card newer began');
     });
 
     it('five text cards of one turn sent, each still open (the picture in issue #2340): one drawn, four said', async () => {
@@ -722,7 +722,7 @@ describe('the live cards (plan phase 8, R6)', () => {
       await settle();
       expect(ids(feed)).toEqual(['c5']);
       expect(warn).toHaveBeenCalledTimes(4);
-      for (const id of ['c1', 'c2', 'c3', 'c4']) expect(warn).toHaveBeenCalledWith(expect.stringContaining(`live card ${id} dropped: Tower had not ended it on this page`));
+      for (const id of ['c1', 'c2', 'c3', 'c4']) expect(warn).toHaveBeenCalledWith(expect.stringContaining(`live card ${id} dropped: its reply was not recorded when card `));
     });
 
     it('two reply blocks of one turn, the first not recorded yet when the second\'s card begins: its text goes, and is back as its entry when the record comes', async () => {
@@ -777,7 +777,7 @@ describe('the live cards (plan phase 8, R6)', () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(ids(feed)).toEqual([]);
       expect(warn).toHaveBeenCalledTimes(1);
-      expect(String(warn.mock.calls[0][0])).toContain('live card a dropped: Tower had not ended it on this page');
+      expect(String(warn.mock.calls[0][0])).toContain('live card a dropped: Tower had not ended it 15 s after the agent went idle');
     });
 
     it('with its stream dropped, a card is left to the reconnect, unsaid', async () => {

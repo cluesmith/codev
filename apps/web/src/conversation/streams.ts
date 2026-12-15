@@ -396,7 +396,8 @@ export class ConversationFeed {
     const stale = this.state.live.filter(held => !held.frozen && this.unconfirmed?.has(held.id) !== true);
     for (const held of stale) {
       this.guardDropped.add(held.id);
-      warnDropped(held.id, `card ${event.id} began beside it`);
+      // A card with text may only be waiting for its record: said as that, not as a fault of Tower's.
+      warnDropped(held.id, held.event.mode === 'text' ? `its reply was not recorded when card ${event.id} began` : `Tower had not ended it when card ${event.id} began`);
     }
     this.update({ live: [...this.state.live.filter(held => !stale.includes(held)), card] });
   }
@@ -418,7 +419,7 @@ export class ConversationFeed {
       if (stale.length === 0) return;
       for (const card of stale) {
         this.guardDropped.add(card.id);
-        warnDropped(card.id, `still open ${STALE_CARD_MS / 1000} s after the agent went idle`);
+        warnDropped(card.id, `Tower had not ended it ${STALE_CARD_MS / 1000} s after the agent went idle`);
       }
       this.update({ live: this.state.live.filter(card => card.frozen) });
     }, STALE_CARD_MS);
@@ -603,11 +604,11 @@ class StreamConnection {
 }
 
 /**
- * The page dropped a live card Tower never ended (issue #2340). Said, so the page's guard never hides a
- * fault in Tower.
+ * The page dropped a live card Tower had not ended (issue #2340). Said, with why, so the page's guard
+ * never hides a fault in Tower.
  */
 function warnDropped(id: string, why: string): void {
-  console.warn(`[conversation] live card ${id} dropped: Tower had not ended it on this page (${why})`);
+  console.warn(`[conversation] live card ${id} dropped: ${why}`);
 }
 
 /** One SSE frame's event, or null when it holds no JSON `data`. */
