@@ -142,7 +142,8 @@ notification limit and the browsers in that Tower's database first. The page's `
 wrapped only to record what was made; a press is a `click` event sent to the real one.
 
 ```bash
-# From packages/codev, after a build; not 4100. CI's dashboard-e2e.yml runs it with --with-deps.
+# From packages/codev, after a build; not 4100. CI's dashboard-e2e.yml installs full Chromium's system
+# libraries (playwright install-deps chromium) in a step of their own just before it.
 TOWER_TEST_PORT=14108 npx playwright test --config playwright.notifications.config.ts
 # The whole path alone: a rule, a request answered, the Machine Manager's afx notify, the press
 TOWER_TEST_PORT=14108 npx playwright test --config playwright.notifications.config.ts -g 'the whole path'
