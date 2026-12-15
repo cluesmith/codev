@@ -29,17 +29,23 @@ const SKELETON = path.join(REPO_ROOT, 'codev-skeleton');
 const WINDOWS_COMMAND_LINE_LIMIT = 32_767;
 
 /**
- * An environment as large as the Windows runner's, measured as the shellper's config carries it (JSON). The
- * runner's own took more than 14,800 characters there: a 17.5 KB role left that much room and did not start.
- * A role that leaves less room than this fails here, on any machine, before a Windows run finds it.
+ * An environment a little larger than the Windows runner's, measured as the shellper's config carries it (JSON).
+ * The runner's own took 13,814 characters of the command line there. A role that leaves less room than this fails
+ * here, on any machine, before a Windows run finds it.
  */
 const LARGE_ENVIRONMENT_JSON = 15_000;
 
-/** The shipped role, as Tower writes it for a launch with no override. */
+/**
+ * The shipped role, as Tower writes it for a launch with no override, with the line endings it ships with (LF).
+ * A Windows checkout with `core.autocrlf` reads the role with CRLF: one character more a line, which costs two on
+ * the command line, where JSON writes each CR as `\r`, about 500 for this role. An installed package has LF, so the
+ * room a Windows run prints from a checkout is less than an installed Tower has.
+ */
 function shippedRole(): { content: string; file: string } {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2296-role-size-'));
   try {
-    return writeMachineManagerRole(home, { homeDir: path.join(home, 'no-override'), skeletonDir: SKELETON });
+    const role = writeMachineManagerRole(home, { homeDir: path.join(home, 'no-override'), skeletonDir: SKELETON });
+    return { ...role, content: role.content.replace(/\r\n/g, '\n') };
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
@@ -91,7 +97,7 @@ describe("Spec 2296: the Machine Manager's role fits Windows' command line, with
     const line = shellperCommandLine(role, env);
     const withNone = shellperCommandLine(role, {}).length;
     // On the Windows runner this is the figure that counts; printed so a run says how much room is left.
-    console.log(`[spec-2296 role size] role ${role.content.length} chars; command line ${line.length} of ${WINDOWS_COMMAND_LINE_LIMIT}; `
+    console.log(`[spec-2296 role size] role ${role.content.length} chars as shipped (LF); command line ${line.length} of ${WINDOWS_COMMAND_LINE_LIMIT}; `
       + `environment takes ${line.length - withNone}; room left ${WINDOWS_COMMAND_LINE_LIMIT - line.length}`);
     expect(line.length).toBeLessThanOrEqual(WINDOWS_COMMAND_LINE_LIMIT);
   });
