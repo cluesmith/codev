@@ -545,6 +545,11 @@ an id it makes, `request.` and eight hex characters. No item's id begins `reques
 `afx attention lint` reports one that does. Asking, answering, replying and ending a request never
 read or write the file, and the hub has nothing to relay.
 
+The page also lists each terminal that cannot go on without a person, such as an agent at a
+permission prompt, under **Stuck**. Tower makes those entries itself and removes each when its cause
+ends. Never write one in the file, to report it or to clear it. Their ids begin `stuck.`, which no
+item's does either: the lint reports one.
+
 `main` receives it through the inbox and its gate, as a question:
 
 ```text

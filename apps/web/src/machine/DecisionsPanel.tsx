@@ -5,6 +5,12 @@
  *
  * - **By kind** (Spec 2209, D5): operational, tasks, decisions, information, each under its heading
  *   and count, oldest first within it; an empty group is not shown.
+ * - **Stuck terminals** (Spec 2294) come above every other group, oldest first, each as the workspace
+ *   tab's own card, open as it stands: why, what to do there, and Open. Open shows the agent's session in
+ *   place of the list (`StuckSession`), which stays mounted behind it with its drafts, and is put back
+ *   where it was scrolled to. The Machine Manager's belongs to no workspace, so it shows only with every
+ *   workspace's, and its Open shows its own pane.
+ *
  * - **The workspace menu** (Spec 2209, D5), when more than one workspace has something waiting. It is
  *   not remembered: a reload shows everything. It gives way: a row the Overview sends the person to
  *   is shown whatever the menu hid, and a chosen workspace with nothing left shows everything again.
@@ -42,6 +48,7 @@ import {
   PendingWord,
   RequestCard,
   RequestForm,
+  StuckCard,
   attentionCounts,
   attentionCountsShort,
   isResponding,
@@ -50,6 +57,7 @@ import {
   waitsOnOwner,
 } from '@cluesmith/codev-workspace-views';
 import type { DecisionsViewHost, SendRequest } from '@cluesmith/codev-workspace-views';
+import type { ConversationSettingStore } from '../conversation/useConversationSetting.js';
 import { getAuthHeaders } from '../lib/api.js';
 import { createDecisionsHost } from '../lib/decisionsHost.js';
 import {
@@ -63,10 +71,12 @@ import {
   requestTargets,
   rulingInputs,
 } from './decisionsList.js';
-import type { MachineDecisionRow, MachineDecisionsList, MachineDecisionsNote, MachineRequestRow, RequestTarget } from './decisionsList.js';
+import type { MachineDecisionRow, MachineDecisionsList, MachineDecisionsNote, MachineRequestRow, MachineStuckRow, RequestTarget } from './decisionsList.js';
 import { capitalized, MACHINE_NOUN } from './machineNoun.js';
 import { readProblem, readProblemText } from './machineReads.js';
 import type { ReadSnapshot } from './machineReads.js';
+import { sessionOf, StuckSession } from './StuckSession.js';
+import type { OpenedSession } from './StuckSession.js';
 import { dashboardBase, decisionDashboardTarget, decisionIdeTarget } from './targets.js';
 import { formatReadTime, IDE_NOT_KNOWN_YET, NEW_TAB, OpenIcons } from './MachineParts.js';
 
@@ -79,6 +89,12 @@ export interface DecisionsPanelProps {
   onOpenIde: (folder: string) => void;
   /** A ruling was written: read the decisions again at once. */
   onRuled: () => void;
+  /** Spec 2294: show the Machine Manager's pane: the Open of its stuck terminal. */
+  onShowMachineManager: () => void;
+  /** Spec 2294: the conversation view's setting on this page, for a session opened here. */
+  conversationSetting: ConversationSettingStore;
+  /** Whether the Attention tab is in view: a session opened here streams its conversation only then. */
+  active: boolean;
   /** False while the page says once that Tower cannot be reached: the read's own line is then not repeated. */
   showReadProblem: boolean;
   /** The Tower page's base for workspace routes, ending in `/`; default `./`. */
@@ -119,7 +135,7 @@ function patchedReport(report: MachineDecisionsReport, patch: Omit<ReportPatch, 
       const requests = patch.requests.get(ws.path);
       let next = ws;
       if (doc) {
-        const { ruledMarkdown: _ruled, requests: _requests, ...open } = doc;
+        const { ruledMarkdown: _ruled, requests: _requests, stuck: _stuck, ...open } = doc;
         next = { ...next, hasFile: true, filePath: open.path, open, reason: null };
       }
       if (requests) next = { ...next, requests };
@@ -149,6 +165,7 @@ function panelList(list: MachineDecisionsList): PanelList {
     notes: list.notes,
     requests: list.requests,
     tracked: list.tracked,
+    stuck: list.stuck,
     rows: list.rows.map(panelRow),
     groups: list.groups.map((group) => ({ ...group, items: group.items.map(panelRow) })),
   };
@@ -399,6 +416,43 @@ function LandingRequestForm({ targets, send }: { targets: readonly RequestTarget
   );
 }
 
+/** Spec 2294: the stuck terminals as a group of their own, oldest first, with how many; nothing for none. */
+function StuckGroup({ rows, onShowMachineManager, onOpenSession }: {
+  rows: readonly MachineStuckRow[];
+  onShowMachineManager: () => void;
+  onOpenSession: (row: MachineStuckRow) => void;
+}) {
+  if (rows.length === 0) return null;
+  return (
+    <div className="codev-machine-decisions__group" data-kind="stuck" role="group" aria-label="Stuck">
+      <h3 className="codev-machine-decisions__group-heading">
+        Stuck
+        <span className="codev-machine-decisions__group-count">{rows.length}</span>
+      </h3>
+      <ul className="codev-machine-decisions__stuck">
+        {rows.map((row) => (
+          <li key={row.key} data-row-key={row.key}>
+            <StuckCard
+              terminal={row.terminal}
+              name={row.name}
+              scope={row.workspacePath ?? ''}
+              onOpen={row.workspacePath === null ? onShowMachineManager : () => onOpenSession(row)}
+            />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** What is scrolled around `element`, and how far: the nearest element that is, or null at the top. */
+function scrolledAround(element: HTMLElement | null): { scroller: HTMLElement; top: number } | null {
+  for (let at = element; at !== null; at = at.parentElement) {
+    if (at.scrollTop > 0) return { scroller: at, top: at.scrollTop };
+  }
+  return null;
+}
+
 function NoteLine({ note }: { note: MachineDecisionsNote }) {
   return (
     <p className="codev-machine-note" role="note">
@@ -410,7 +464,7 @@ function NoteLine({ note }: { note: MachineDecisionsNote }) {
   );
 }
 
-export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showReadProblem, baseUrl = './', reveal = null }: DecisionsPanelProps) {
+export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowMachineManager, conversationSetting, active, showReadProblem, baseUrl = './', reveal = null }: DecisionsPanelProps) {
   const headingId = useId();
   const menuId = useId();
   const sectionRef = useRef<HTMLElement>(null);
@@ -459,11 +513,15 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
   if (expanded === null && view !== null && view.rows.length + view.requests.length > 0) setExpanded(initialDecisionExpansion(view));
   // A row the Overview sent the person to opens, beside what is open already.
   const [revealed, setRevealed] = useState<{ key: string; seq: number } | null>(null);
+  // Spec 2294: the session opened from the Stuck group, in place of the list; a reload forgets it.
+  const [session, setSession] = useState<OpenedSession | null>(null);
   if (reveal !== null && reveal.seq !== revealed?.seq) {
     setRevealed(reveal);
+    // The person chose a row of the list: the list is shown.
+    setSession(null);
     setExpanded((prev) => new Set(prev ?? []).add(reveal.key));
     // The menu gives way to a row it hid.
-    const target = view?.rows.find((row) => row.key === reveal.key) ?? view?.requests.find((row) => row.key === reveal.key);
+    const target = [...(view?.rows ?? []), ...(view?.requests ?? []), ...(view?.stuck ?? [])].find((row) => row.key === reveal.key);
     if (target !== undefined && chosen !== null && target.workspacePath !== chosen) setChosen(null);
   }
   useEffect(() => {
@@ -473,8 +531,35 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
     // An item ruled or gone since the Overview listed it: the tab alone is shown.
     if (!row) return;
     row.scrollIntoView({ block: 'start' });
-    row.querySelector<HTMLElement>('.codev-machine-chevron')?.focus({ preventScroll: true });
+    const control = row.querySelector<HTMLElement>('.codev-machine-chevron');
+    if (control !== null) {
+      control.focus({ preventScroll: true });
+      return;
+    }
+    // Spec 2294: a stuck terminal's card opens nothing: it is ringed itself, as the workspace tab rings a linked card.
+    const card = row.querySelector<HTMLElement>('.decisions-card');
+    if (card === null) return;
+    card.setAttribute('data-linked', '');
+    card.addEventListener('blur', () => card.removeAttribute('data-linked'), { once: true });
+    card.focus({ preventScroll: true });
   }, [revealed]);
+  // The list as the person left it for a session: where it was scrolled to, and the row they opened.
+  const left = useRef<{ key: string; scrolled: ReturnType<typeof scrolledAround> } | null>(null);
+  const openSession = (row: MachineStuckRow) => {
+    const opened = sessionOf(row);
+    if (opened === null) return;
+    left.current = { key: row.key, scrolled: scrolledAround(sectionRef.current) };
+    setSession(opened);
+  };
+  useLayoutEffect(() => {
+    const was = left.current;
+    if (session !== null || was === null) return;
+    left.current = null;
+    if (was.scrolled !== null) was.scrolled.scroller.scrollTop = was.scrolled.top;
+    // Back on the Open that was pressed, or on the list when its row has gone.
+    const row = [...sectionRef.current?.querySelectorAll<HTMLElement>('[data-row-key]') ?? []].find((element) => element.dataset.rowKey === was.key);
+    (row?.querySelector<HTMLElement>('button') ?? sectionRef.current)?.focus({ preventScroll: true });
+  }, [session]);
   const open = expanded ?? new Set<string>();
   const toggled = (keys: ReadonlySet<string> | null, key: string) => {
     const next = new Set(keys ?? []);
@@ -491,15 +576,16 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
   }, []);
 
   // One host per workspace, kept: the card keys its effects on its host.
+  const baseFor = useCallback((path: string) => dashboardBase(path).replace(/^\.\//, baseUrl), [baseUrl]);
   const hosts = useRef(new Map<string, DecisionsViewHost>());
   const hostFor = useCallback((path: string) => {
     let host = hosts.current.get(path);
     if (!host) {
-      host = createDecisionsHost(dashboardBase(path).replace(/^\.\//, baseUrl), getAuthHeaders);
+      host = createDecisionsHost(baseFor(path), getAuthHeaders);
       hosts.current.set(path, host);
     }
     return host;
-  }, [baseUrl]);
+  }, [baseFor]);
 
   const reportRef = useRef(report);
   reportRef.current = report;
@@ -584,7 +670,19 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
   );
 
   return (
-    <section className="codev-machine-decisions" aria-labelledby={headingId} ref={sectionRef}>
+    <>
+    {session !== null && (
+      <StuckSession
+        key={`${session.key} ${session.terminalId}`}
+        opened={session}
+        row={view?.stuck.find((row) => row.key === session.key) ?? null}
+        base={baseFor(session.workspacePath)}
+        settingStore={conversationSetting}
+        active={active}
+        onBack={() => setSession(null)}
+      />
+    )}
+    <section className="codev-machine-decisions" aria-labelledby={headingId} ref={sectionRef} tabIndex={-1} hidden={session !== null}>
       <header className="codev-machine-decisions__header">
         <h2 id={headingId} className="codev-machine-heading">Attention</h2>
         {countsText && <span className="codev-machine-decisions__count">· {countsText}</span>}
@@ -616,9 +714,11 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
       {view === null && problem === null && showReadProblem && <p className="codev-machine-note">Reading what waits on you…</p>}
       {byName.map(([path]) => <div key={path} className="codev-machine-decisions__held" ref={refFor(`held:${path}`)} />)}
       {view && view.notes.map((note) => <NoteLine key={note.key} note={note} />)}
-      {view && view.rows.length === 0 && view.requests.length === 0 && holding.size === 0 && (
+      {view && view.rows.length === 0 && view.requests.length === 0 && view.stuck.length === 0 && holding.size === 0 && (
         <p className="codev-machine-empty">Nothing needs your attention.</p>
       )}
+      {/* Spec 2294: above everything that waits: an agent is stopped until someone acts. */}
+      {shown && <StuckGroup rows={shown.stuck} onShowMachineManager={onShowMachineManager} onOpenSession={openSession} />}
       {/* Issue #2295: what needs the owner comes first; the requests being answered come after all of it. */}
       {shown && requestGroup('requests', 'Requests', shown.requests.filter(waitsOnOwner))}
       {shown && shown.groups.map((group) => (
@@ -683,5 +783,6 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
         />
       ))}
     </section>
+    </>
   );
 }

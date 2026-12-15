@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { describeWait, waitWord } from '../views/attention-format.js';
+import { describeAttention, describeWait, waitWord } from '../views/attention-format.js';
 
 describe('waitWord', () => {
   it('names each served wait', () => {
@@ -23,5 +23,12 @@ describe('describeWait', () => {
     expect(describeWait('needs-input', null)).toEqual({ icon: 'question', color: 'list.warningForeground', text: 'needs input' });
     expect(describeWait('dead', null)).toEqual({ icon: 'debug-disconnect', color: 'list.errorForeground', text: 'agent exited' });
     expect(describeWait(undefined, null)).toEqual({ icon: 'clock', text: 'waiting' });
+  });
+
+  it('says an idle builder\'s own background task still runs, with the same icon and no colour (Issue #2336)', () => {
+    expect(describeWait('idle', null, true)).toEqual({ icon: 'clock', text: 'waiting · background task running' });
+    const waiting = [{ builderId: 'air-1', issueId: null, issueTitle: null, state: 'idle' as const, since: null, backgroundWork: true as const }];
+    const summary = { pendingGates: [], waiting, architects: [], heldTotal: 0, heldEscalated: false, heldMail: [], queuedFeedback: [], isEmpty: false };
+    expect(describeAttention(summary)).toEqual({ icon: 'clock', text: 'waiting · background task running' });
   });
 });

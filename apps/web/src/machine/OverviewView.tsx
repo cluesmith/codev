@@ -2,7 +2,7 @@
  * Issue #2060, Spec 2093: the Overview tab, the one shown on load. Blocks, top to bottom, in the
  * owner's order (Spec 2093 R0): the machine (its load and memory charts over 24 h, then the machine
  * line's disk, version and warnings), the open decisions, the harnesses (sign-in, plan, account and
- * quota), and the workspaces (their asking agents, then a table with a row per running workspace, its
+ * quota), and the workspaces (a table with a row per running workspace, its
  * agents, the tokens its agents used and the owner's time on it, and "All"). Each block's heading and each of its rows
  * switches to the tab that holds it, at that row (`OverviewTarget`); nothing here is ruled,
  * started, expanded or filtered. Each is an ordinary link, in tab order (Enter follows it). Each block sits behind its
@@ -21,11 +21,11 @@ import { machineChartsView } from './machineCharts.js';
 import { MachineLine } from './MachineLineView.js';
 import type { MachineLineInput } from './machineLine.js';
 import { overviewDecisions, overviewWorkspaces } from './overview.js';
-import type { OverviewFigure, OverviewNote, OverviewTarget } from './overview.js';
+import type { OverviewDecisionLine, OverviewFigure, OverviewNote, OverviewTarget } from './overview.js';
 import { capitalized, MACHINE_NOUN } from './machineNoun.js';
 import type { ReadProblem, ReadSnapshot } from './machineReads.js';
 import type { MachineTree } from './machineTree.js';
-import { formatReadTime, SectionBoundary, StateGlyph } from './MachineParts.js';
+import { formatReadTime, SectionBoundary } from './MachineParts.js';
 
 /** A tab of the page the Overview switches to. */
 export type OverviewTab = 'decisions' | 'workspaces' | 'machine';
@@ -93,6 +93,13 @@ function Line({ tab, onFollow, children }: { tab: OverviewTab; onFollow: () => v
   );
 }
 
+/** The line's word for what it is. */
+function lineKindName(kind: OverviewDecisionLine['kind']): string {
+  if (kind === 'request') return 'Request';
+  if (kind === 'stuck') return 'Stuck';
+  return decisionKindName(kind);
+}
+
 function DecisionsBlock({ list, problem, showReadProblems, onGo, onTab }: {
   list: MachineDecisionsList | null;
   problem: ReadProblem | null;
@@ -114,7 +121,7 @@ function DecisionsBlock({ list, problem, showReadProblems, onGo, onTab }: {
               {/* The kind and age together, one unit: never split across two lines (architect, 2026-12-11). */}
               <span className="codev-machine-overview__meta">
                 <span className="codev-machine-decision__kind codev-machine-nowrap" data-kind={line.kind}>
-                  {line.kind === 'request' ? 'Request' : decisionKindName(line.kind)}
+                  {lineKindName(line.kind)}
                 </span>
                 {line.age && <span className="codev-machine-muted codev-machine-nowrap">{line.age}</span>}
               </span>
@@ -158,17 +165,6 @@ function WorkspacesBlock({ tree, problem, usage, showReadProblems, onGo, onTab }
       <Note note={model.note} show={showReadProblems} />
       <Note note={model.usageNote} show={showReadProblems} />
       {model.noneRunning && <p className="codev-machine-empty">No {MACHINE_NOUN.one} is running.</p>}
-      {model.asking.length > 0 && (
-        <ul className="codev-machine-overview__lines">
-          {model.asking.map((line) => (
-            <Line key={line.key} tab="workspaces" onFollow={() => go(line.key)}>
-              <StateGlyph glyph="asking" label="Asking" />
-              <span className="codev-machine-overview__ref">{line.who}</span>
-              {line.detail && <span className="codev-machine-asking">{line.detail}</span>}
-            </Line>
-          ))}
-        </ul>
-      )}
       {model.rows.length > 0 && (
         <table className="codev-machine-overview__table" aria-label={capitalized(MACHINE_NOUN.many)}>
           <thead>
@@ -186,7 +182,6 @@ function WorkspacesBlock({ tree, problem, usage, showReadProblems, onGo, onTab }
                   <span className="codev-machine-overview__name">{row.name}</span>
                   {row.decisionsChip && <span className="codev-machine-chip" data-tone="attention">{row.decisionsChip}</span>}
                   {row.respondingChip && <span className="codev-machine-chip">{row.respondingChip}</span>}
-                  {row.askingChip && <span className="codev-machine-chip" data-tone="attention">{row.askingChip}</span>}
                 </>
               );
               const rowKey = row.key;

@@ -27,7 +27,7 @@ import type { AccountDialogReading } from './first-run-screens.js';
 import { classifyBuffer, readAccountDialogOn, recognisedScreenDetail } from './render-gate.js';
 import { resolveAgentProfile } from './gate-profiles.js';
 import { sessionProfileSources, type SessionAgent } from './agent-profile.js';
-import { submitToSession, type SubmitOptions } from './session-submit.js';
+import { submitToSession, type LockedWrite, type SubmitOptions } from './session-submit.js';
 
 /** The only harness whose screens are recognized (`first-run-screens.ts`). */
 const CLAUDE_APP = 'claude';
@@ -99,7 +99,7 @@ export async function submitUnlessRecognisedScreen(
   terminalId: string,
   session: ScreenSession,
   agent: SessionAgent | undefined,
-  write: () => number,
+  write: LockedWrite,
   options: Omit<SubmitOptions, 'wroteBytes'> = {},
 ): Promise<{ refused: RecognisedScreenDetail | 'unread' | null; bypassed: boolean }> {
   for (let attempt = 0; attempt < SCREEN_READ_ATTEMPTS; attempt++) {
@@ -108,9 +108,9 @@ export async function submitUnlessRecognisedScreen(
     let bypassed = false;
     await submitToSession(
       terminalId,
-      () => {
+      (bytesGo) => {
         found = lockedScreen(session, agent);
-        return found === 'clear' ? write() : 0;
+        return found === 'clear' ? write(bytesGo) : 0;
       },
       undefined,
       {
@@ -137,9 +137,20 @@ export async function submitUnlessRecognisedScreen(
 export type ServedScreen = RecognisedScreenDetail | typeof NO_INPUT_BOX_SCREEN;
 
 /**
+ * Issue #2310: whether an agent's report says what it asks (a permission or a question), so that its own words
+ * stand over "no input box found": a prompt is what hides the box. An ask of kind `other`, or one with no detail
+ * (Claude Code's permission notification carries none), says only "needs input", and the missing box says more.
+ * The one rule for the served state here and the stuck judgment's order of causes (`stuck.ts`, Spec 2294).
+ */
+export function saysWhatItAsks(served: ServedAgentState | null | undefined): boolean {
+  const ask = served?.state === 'needs-input' ? served.needsInput : undefined;
+  return ask !== undefined && ask.kind !== 'other';
+}
+
+/**
  * The served state of an agent whose screen shows `detail`: `needs-input`, with the screen's words
- * as a `dialog` detail, since `drawnAt`: the session's last output, which a screen waiting for a
- * person is (its draw), or now when unknown. Unchanged when it shows none, and for a dead agent,
+ * as a `dialog` detail, since `drawnAt`: when the screen was drawn, as the judgment remembers it
+ * (Spec 2294, `stuck.ts`), or now when unknown. Unchanged when it shows none, and for a dead agent,
  * whose last screen outlives it.
  */
 export function withRecognisedScreen(
@@ -149,8 +160,7 @@ export function withRecognisedScreen(
 ): ServedAgentState | null {
   if (detail === null || served?.state === 'dead') return served;
   // Issue #2310: an agent that says what it asks keeps its own words. A prompt is what hides the input box.
-  const ask = served?.state === 'needs-input' ? served.needsInput : undefined;
-  if (detail === NO_INPUT_BOX_SCREEN && ask !== undefined && ask.kind !== 'other') return served;
+  if (detail === NO_INPUT_BOX_SCREEN && saysWhatItAsks(served)) return served;
   const summary = detail === NO_INPUT_BOX_SCREEN ? NO_INPUT_BOX_SUMMARY : recognisedScreenWords(detail);
   return {
     state: 'needs-input',
@@ -168,22 +178,24 @@ export function withRecognisedScreen(
 /**
  * Why Tower did not write `keys` into `agent`'s terminal, which shows `detail` (Issue #2146): what
  * the screen is, what a key would do there, what to do instead, and, last, how to force it. A
- * refused `afx send --interrupt` also says its message can wait instead (`withMessage`). For a
- * screen that never stayed still long enough to read (`unread`), it says so.
+ * refused `afx send --interrupt` says its message can wait instead (`withMessage`), and that
+ * `--force` does not override the refusal (Issue #2300). For a screen that never stayed still long
+ * enough to read (`unread`), it says so.
  */
 export function keysRefusedMessage(agent: string, detail: RecognisedScreenDetail | 'unread', keys: string, withMessage = false): string {
   if (detail === 'unread') {
     return (
       `Not sent: '${agent}''s screen kept changing, so Tower could not read it to check for a dialog only a ` +
       `person answers (where ${keys} would answer it for them). Try again in a moment. ` +
-      `To send ${keys} without that check, repeat with --force.`
+      (withMessage ? '--force does not override this.' : `To send ${keys} without that check, repeat with --force.`)
     );
   }
-  const waits = withMessage ? 'Sent without --interrupt, the message waits and is delivered once they have. ' : '';
+  const last = withMessage
+    ? 'Sent without --interrupt, the message waits and is delivered once they have. --force does not override this.'
+    : `To send ${keys} anyway, repeat with --force.`;
   return (
     `Not sent: '${agent}' is ${recognisedScreenWords(detail)}. ${recognisedScreenKeys(detail)} ` +
-    `Instead, open its terminal (the Tower dashboard, or 'afx attach') and let the person answer it there. ${waits}` +
-    `To send ${keys} anyway, repeat with --force.`
+    `Instead, open its terminal (the Tower dashboard, or 'afx attach') and let the person answer it there. ${last}`
   );
 }
 

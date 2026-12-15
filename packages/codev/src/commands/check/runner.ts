@@ -84,7 +84,8 @@ export function createRunner(options: RunnerOptions): Runner {
     return await new Promise<GitResult>((resolve, reject) => {
       const child = spawnImpl('git', args, {
         cwd: options.cwd,
-        env: { ...process.env, ...options.env, GIT_TERMINAL_PROMPT: '0' },
+        // LC_ALL: the checks read git's own words (a warning, a reason they print), in one language.
+        env: { ...process.env, ...options.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' },
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
       });

@@ -300,6 +300,13 @@ body {
   font-weight: 600;
 }
 
+/* Spec 2294: terminals that cannot go on without a person, beside the count, in the colour of what waits. */
+.tab-stuck {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--status-waiting);
+}
+
 /* Issue #2295: requests being answered, beside the count: quieter, as nothing of them waits on the owner. */
 .tab-responding {
   flex-shrink: 0;

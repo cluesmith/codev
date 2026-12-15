@@ -101,17 +101,25 @@ describe('projectAgentState', () => {
     const result = projectAgentState(facts({
       blocked: true,
       liveness: { alive: true, since: LIVENESS_SINCE },
-      reported: reported('working', { backgroundWork: true }),
+      reported: reported('idle', { backgroundWork: true }),
     }));
     expect(result).toEqual({
       state: 'blocked',
       since: BLOCKED_SINCE,
       source: 'tower',
       alive: true,
-      activity: 'working',
+      activity: 'idle',
       activityAt: REPORT_AT,
       backgroundWork: true,
     });
+  });
+
+  it('serves an ended turn with background work running as idle, with the work as a detail (Issue #2336)', () => {
+    const result = projectAgentState(facts({
+      liveness: { alive: true, since: LIVENESS_SINCE },
+      reported: reported('idle', { backgroundWork: true }),
+    }));
+    expect(result).toMatchObject({ state: 'idle', since: REPORT_SINCE, activity: 'idle', backgroundWork: true });
   });
 
   it('defaults raw inputs when nothing was reported', () => {

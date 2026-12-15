@@ -13,7 +13,7 @@
  * the read-only reader for standalone Node controllers).
  */
 
-import type { ArchitectNotStarted, AttentionHistoryQuery, AttentionHistoryResponse, DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, DecisionsAskRequest, DecisionsAskResponse, DecisionsAnswerRequest, DecisionsAnswerResponse, DecisionsThreadResponse, DecisionsRequestsResponse, DecisionsRequestTrackBody, DecisionRequests, MachineDecisionsReport, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerReadName, PeerReadResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, DIALOG_SHOWING_ERROR, MAX_REQUEST_BODY_BYTES, PASTE_IMAGE_MAX_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting, WorkspaceCopyOf, HeldStart, SignInNotChecked, SessionProcessNotEnded, PeerCoordinatorResponse, PeerCoordinatorRequest, PeerCoordinatorAnswerResponse, LaunchChoiceRequest, AgentLaunchFields } from '@cluesmith/codev-types';
+import type { ArchitectNotStarted, AttentionHistoryQuery, AttentionHistoryResponse, DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, DecisionsAskRequest, DecisionsAskResponse, DecisionsAnswerRequest, DecisionsAnswerResponse, DecisionsThreadResponse, DecisionsRequestsResponse, DecisionsRequestTrackBody, DecisionRequests, MachineDecisionsReport, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerReadName, PeerReadResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, DIALOG_SHOWING_ERROR, NO_INPUT_BOX_ERROR, MAX_REQUEST_BODY_BYTES, PASTE_IMAGE_MAX_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting, WorkspaceCopyOf, HeldStart, SignInNotChecked, SessionProcessNotEnded, PeerCoordinatorResponse, PeerCoordinatorRequest, PeerCoordinatorAnswerResponse, LaunchChoiceRequest, AgentLaunchFields } from '@cluesmith/codev-types';
 import { DEFAULT_TOWER_PORT } from './constants.js';
 import { isRemoteAddress, parseAddress } from './address.js';
 import { parseSseText, type SseEnvelope } from './sse.js';
@@ -86,6 +86,10 @@ const REQUEST_TOO_LARGE = 'REQUEST_TOO_LARGE';
 const REMOTE_HELD_ON_FAULT: typeof REMOTE_HELD_ON_FAULT_ERROR = 'REMOTE_HELD_ON_FAULT';
 /** Issue #2146: an ESC or interrupt Tower refused to write into a dialog only a person answers. */
 const DIALOG_SHOWING: typeof DIALOG_SHOWING_ERROR = 'DIALOG_SHOWING';
+/** Issue #2300: an interrupt Tower refused because it saw no input box to write the message in. */
+const NO_INPUT_BOX: typeof NO_INPUT_BOX_ERROR = 'NO_INPUT_BOX';
+/** Refusals whose words are whole as Tower wrote them. */
+const KEYS_REFUSED: readonly string[] = [DIALOG_SHOWING, NO_INPUT_BOX];
 
 /** Is `to` an address that names a Tower? Text that is not an address is not, and Tower refuses it. */
 function namesATower(to: string): boolean {
@@ -1657,9 +1661,11 @@ export class TowerClient {
        */
       escape?: boolean;
       /**
-       * Issue #2146: write the `escape` or `interrupt` keys even when the recipient's screen shows
-       * a dialog or first-run screen only a person answers. Without it Tower refuses such a write
-       * (`DIALOG_SHOWING`), saying what the screen is and what to do instead.
+       * Issue #2146: write the `escape` key even when the recipient's screen shows a dialog or
+       * first-run screen only a person answers. Without it Tower refuses such a write
+       * (`DIALOG_SHOWING`), saying what the screen is and what to do instead. With `interrupt`
+       * (Issue #2300) it overrides neither that nor an open panel: it only writes, without looking,
+       * to an app whose screen Tower has no profile to read, which is otherwise refused (`NO_INPUT_BOX`).
        */
       force?: boolean;
       /**
@@ -1745,6 +1751,11 @@ export class TowerClient {
      * there since. Omitted by older Towers, which always wrote it.
      */
     enterSent?: boolean;
+    /**
+     * Issue #2300: on a held `interrupt`, which key went (or that none did) and why its message did not: in
+     * words for a person, saying that the message waits. Absent otherwise.
+     */
+    interruptNote?: string;
     /**
      * Spec 1313 round 3: due time (epoch ms) of a scheduled (`deliverAfter`) send. Present
      * only when `scheduled` — the row is persisted at request time and delivers not before
@@ -1836,6 +1847,7 @@ export class TowerClient {
       degraded?: boolean;
       degradedReason?: string;
       enterSent?: boolean;
+      interruptNote?: string;
       notBefore?: number;
       bodyLength?: number;
       verified?: boolean;
@@ -1855,8 +1867,9 @@ export class TowerClient {
       if (result.errorCode === undefined) return failure;
       const message = result.errorBody?.message;
       // Words that say the message is stored and not to send it again, or why Tower wrote no key
-      // into a dialog (Issue #2146, whose words end on how to force it): those, and nothing appended.
-      if ((result.errorCode === REMOTE_HELD_ON_FAULT || result.errorCode === DIALOG_SHOWING) && typeof message === 'string') {
+      // into a dialog (Issue #2146, whose words end on how to force it) or a screen with no input box
+      // (Issue #2300): those, and nothing appended.
+      if ((result.errorCode === REMOTE_HELD_ON_FAULT || KEYS_REFUSED.includes(result.errorCode)) && typeof message === 'string') {
         // Issue #2263: a message held on a fault is stored, under an id, for a Tower named beside it.
         const { mailboxId, peer } = result.errorBody ?? {};
         const held =
@@ -1887,6 +1900,7 @@ export class TowerClient {
       degraded: result.data!.degraded,
       degradedReason: result.data!.degradedReason,
       ...(typeof result.data!.enterSent === 'boolean' ? { enterSent: result.data!.enterSent } : {}),
+      ...(typeof result.data!.interruptNote === 'string' ? { interruptNote: result.data!.interruptNote } : {}),
       notBefore: result.data!.notBefore,
       bodyLength: result.data!.bodyLength,
       verified: result.data!.verified,

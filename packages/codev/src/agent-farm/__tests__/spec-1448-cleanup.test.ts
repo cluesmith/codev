@@ -13,6 +13,7 @@
  * long-lived process is started.
  */
 
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -118,6 +119,7 @@ vi.mock('../utils/logger.js', async (importOriginal) => {
 
 import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
 import { parseWorktreeList } from '../../commands/check/roots.js';
+import { checkWorktree } from '../../commands/check/worktree.js';
 import { windowsShellperCmdline } from '../../terminal/__tests__/windows-cmdline-fixtures.js';
 import { useFakeHome } from '../../commands/check/__tests__/helpers/fake-home.js';
 import { createFixture, type Fixture } from '../../commands/check/__tests__/helpers/git-fixture.js';
@@ -552,6 +554,141 @@ describe('Spec 1448 — afx cleanup', { timeout: 120_000 }, () => {
       expect(shared.builders).toContainEqual(row);
       expect(fs.existsSync(keptDir('air-36'))).toBe(false);
       for (const rel of SCAFFOLD_FILES) expect(fs.existsSync(path.join(b.dir, rel)), rel).toBe(true);
+    });
+  });
+
+  // #2347: git lists a nested repository as one path ending in `/`. The check counted it as a file
+  // to keep, and the copy failed on it after the builder's session had been stopped.
+  describe('what cleanup cannot copy out of the keep list is found before anything is stopped (#2347)', () => {
+    /** A finished lane whose builder still has a terminal and a shellper to stop. */
+    function running(id: string): { b: Builder; row: BuilderRow } {
+      const b = finished(id);
+      const row = rowFor(b, 'protocol', { terminalId: `term-${id}` });
+      census.push({ pid: 300, ppid: 1, rssKb: 1, cmdline: shellperCmdline(b.dir) });
+      terminals.push({ id: `term-${id}`, pid: 300, label: 'builder' });
+      return { b, row };
+    }
+
+    /** A repository of its own at `rel` in the worktree, holding one commit. Returns the commit. */
+    function nestedRepo(b: Builder, rel: string): string {
+      const dir = path.join(b.dir, ...rel.split('/'));
+      fs.mkdirSync(dir, { recursive: true });
+      fx.git(dir, 'init', '-q');
+      return fx.commit(dir, { 'work.md': `work in ${rel}\n` }, 'work of its own');
+    }
+
+    /** `codev check worktree`'s answer for the same worktree: the verdict word and the `ignored` check. */
+    async function checked(id: string): Promise<{ removable: string; exitCode: number; ignored: { status: string; summary: string; details: Record<string, unknown> } }> {
+      const { report, exitCode } = await checkWorktree(id, { cwd: fx.main, env: fx.env, timeoutMs: 20_000 });
+      if ('error' in report) throw new Error(report.error.message);
+      const ignored = report.checks.find((c) => c.id === 'ignored');
+      if (!ignored) throw new Error('no ignored check');
+      return { removable: report.removable, exitCode, ignored };
+    }
+
+    /** Kept by the evaluation: exit 1, no terminal or shellper stopped, nothing copied or removed. */
+    function expectNothingDone(b: Builder, row: BuilderRow): void {
+      expect(output()).toContain(`warn: Kept .builders/${b.id} (${row.id}). Nothing was changed.`);
+      expect(shared.killedTerminals).toEqual([]);
+      expect(stopCalls).toEqual([]);
+      expectUntouched(b, row);
+      expectNoForceNoPush();
+    }
+
+    it('a nested repository: the check names it, cleanup keeps the worktree for it, and once it is moved out both let it go', async () => {
+      const { b, row } = running('air-60');
+      const commit = nestedRepo(b, 'tmp/x/clone');
+      fs.writeFileSync(path.join(b.dir, 'tmp/x/clone/draft.md'), 'uncommitted\n');
+
+      const before = await checked('air-60');
+      expect(before).toMatchObject({ removable: 'not-removable', exitCode: 1 });
+      expect(before.ignored.details).toMatchObject({ keep: ['tmp/notes.md'], nestedRepositories: ['tmp/x/clone/'] });
+
+      for (const force of [false, true]) {
+        shared.logged = [];
+        expect(await run({ project: row.id, force })).toBe(1);
+        expect(output()).toContain(
+          '  - 1 nested repository would be lost: tmp/x/clone/ ' +
+            '(cleanup does not copy one: push any work in it, move it out of the worktree or delete it, then run afx cleanup again)',
+        );
+        expectNothingDone(b, row);
+      }
+      expect(fx.git(path.join(b.dir, 'tmp/x/clone'), 'rev-parse', 'HEAD').trim()).toBe(commit);
+      expect(fs.readFileSync(path.join(b.dir, 'tmp/x/clone/draft.md'), 'utf-8')).toBe('uncommitted\n');
+
+      fs.renameSync(path.join(b.dir, 'tmp/x/clone'), path.join(fx.root, 'moved-clone'));
+      expect(await checked('air-60')).toMatchObject({ removable: 'removable-after-keeping' });
+      expect(await run({ project: row.id })).toBe(0);
+      expect(fs.existsSync(b.dir)).toBe(false);
+      expect(filesUnder(keptDir('air-60'))).toEqual(['tmp/notes.md', ...SCAFFOLD_FILES].sort());
+    });
+
+    it('several nested repositories are all named in one reason', async () => {
+      const { b, row } = running('air-61');
+      nestedRepo(b, 'tmp/b');
+      nestedRepo(b, 'tmp/a');
+      expect(await run({ project: row.id })).toBe(1);
+      expect(output()).toContain('  - 2 nested repositories would be lost: tmp/a/, tmp/b/ (cleanup does not copy one: ');
+      expectNothingDone(b, row);
+    });
+
+    it('a nested repository made while the session was stopping: the re-check keeps the worktree', async () => {
+      const { b, row } = running('air-62');
+      expect(await run({ project: row.id }, { afterStop: async () => void nestedRepo(b, 'tmp/late') })).toBe(1);
+      expect(output()).toContain('The re-check before removal kept it: its session was stopped; nothing else was changed.');
+      expect(output()).toContain('  - 1 nested repository would be lost: tmp/late/ ');
+      expectUntouched(b, row);
+    });
+
+    // Copying a FIFO would wait for a writer for ever. Git lists neither a FIFO nor a socket, so
+    // neither reaches the copy.
+    it.skipIf(isWindows)('a FIFO under the keep list, or named like one of spawn\'s files, is never copied: the worktree is removed', async () => {
+      const { b, row } = running('air-64');
+      execFileSync('mkfifo', [path.join(b.dir, 'tmp/pipe'), path.join(b.dir, '.builder-pipe')]);
+      expect((await checked('air-64')).ignored.details).toMatchObject({ keep: ['tmp/notes.md'], nestedRepositories: [] });
+      expect(await run({ project: row.id })).toBe(0);
+      expect(fs.existsSync(b.dir)).toBe(false);
+      expect(filesUnder(keptDir('air-64'))).toEqual(['tmp/notes.md', ...SCAFFOLD_FILES].sort());
+    });
+
+    // Root reads a file whatever its mode, and Windows has no such mode.
+    const unreadable: Array<[string, (b: Builder) => string, string]> = [
+      [
+        'a keep-list file that cannot be read',
+        (b) => {
+          writeFiles(b.dir, { 'tmp/locked.md': 'x\n' });
+          return path.join(b.dir, 'tmp/locked.md');
+        },
+        'ignored files could not be read: could not read tmp/locked.md: EACCES',
+      ],
+      [
+        'a keep-list folder that cannot be read',
+        (b) => {
+          writeFiles(b.dir, { 'tmp/locked/a.md': 'x\n' });
+          return path.join(b.dir, 'tmp/locked');
+        },
+        'ignored files could not be read: could not read the directory tmp/locked/: Permission denied',
+      ],
+      [
+        "one of spawn's files that cannot be read",
+        (b) => path.join(b.dir, '.builder-prompt.txt'),
+        'uncommitted files could not be read: could not read .builder-prompt.txt: EACCES',
+      ],
+    ];
+
+    it.skipIf(isWindows || process.getuid?.() === 0).each(unreadable)('%s', async (_name, arrange, reason) => {
+      const { b, row } = running('air-63');
+      const locked = arrange(b);
+      const mode = fs.statSync(locked).mode;
+      fs.chmodSync(locked, 0o000);
+      try {
+        expect(await checked('air-63')).toMatchObject({ removable: 'not-removable', exitCode: 1 });
+        expect(await run({ project: row.id })).toBe(1);
+        expect(output()).toContain(`  - ${reason}`);
+        expectNothingDone(b, row);
+      } finally {
+        fs.chmodSync(locked, mode);
+      }
     });
   });
 

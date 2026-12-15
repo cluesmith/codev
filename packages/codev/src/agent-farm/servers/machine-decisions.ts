@@ -7,7 +7,8 @@
  * resolves each configured path and stats each file, and neither reads nor parses one. Neither read
  * spawns a process or makes a network call. The questions and answers on the items (Spec 2209), and
  * each workspace's open requests (Spec 2269), are laid over this Tower's own read alone
- * ({@link withMachineThreads}), never over a peer's.
+ * ({@link withMachineThreads}), never over a peer's. So are the stuck terminals (Spec 2294,
+ * {@link withMachineStuck}).
  */
 
 import {
@@ -17,6 +18,7 @@ import {
   type MachineRequestCounts,
   type MachineWorkspace,
   type OverviewAttention,
+  type StuckTerminal,
 } from '@cluesmith/codev-types';
 import { recordList } from '../db/attention-log.js';
 import { openRequestCounts } from '../db/attention-thread.js';
@@ -72,6 +74,22 @@ export function withMachineThreads(
       const reader = threads(w.path);
       return { ...w, open: w.open === null ? null : withItemThreads(w.open, reader), requests: recordedRequests(reader) };
     }),
+  };
+}
+
+/**
+ * The decisions read with each workspace's stuck terminals and the Machine Manager's record (Spec 2294),
+ * judged together by `stuckIn` (`stuckInWorkspaces`). They need no Decisions file either.
+ */
+export async function withMachineStuck(
+  report: MachineDecisionsReport,
+  stuckIn: (workspacePaths: string[]) => Promise<{ stuck: StuckTerminal[][]; machineManager: StuckTerminal | null }>,
+): Promise<MachineDecisionsReport> {
+  const { stuck, machineManager } = await stuckIn(report.workspaces.map((w) => w.path));
+  return {
+    ...report,
+    workspaces: report.workspaces.map((w, i) => ({ ...w, stuck: stuck[i] })),
+    machineManagerStuck: machineManager,
   };
 }
 

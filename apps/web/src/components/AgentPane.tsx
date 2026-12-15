@@ -16,7 +16,9 @@
  * remounted when Tower's identification of it arrives or changes; only a `claude` tab gets the
  * Conversation control, the one icon that flips the tab (Issue #2226). It lies over both views, in one
  * place, at the right end of the terminal's own controls. The Machine Manager's pane on Tower's landing
- * page renders its terminal through it too, as the tab `machine-manager` (Spec 2245).
+ * page renders its terminal through it too, as the tab `machine-manager` (Spec 2245). So does a stuck
+ * agent's session opened there (Spec 2294), which is another workspace's than the page's: it is given
+ * that workspace's base, shows its terminal first whatever is remembered, and remembers no choice.
  *
  * A session the view cannot read (R11.2) hands the tab to its terminal with a banner over the
  * terminal's top saying why, and "Try the conversation view again" (R10.6).
@@ -30,7 +32,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { MisfitBanner } from '../conversation/cards/MisfitBanner.js';
 import type { HandedBack, MisfitDetail } from '../conversation/ConversationView.js';
-import { pagePlace, readTabMode, writeTabMode, type TabMode } from '../conversation/storage.js';
+import { readTabMode, workspacePlace, writeTabMode, type TabMode } from '../conversation/storage.js';
 import type { PaneId } from '../conversation/streams.js';
 import type { ConversationSetting } from '../conversation/useConversationSetting.js';
 import { ConversationControl } from './ConversationControl.js';
@@ -56,6 +58,13 @@ export interface AgentPaneProps {
   onPermanentClose?: () => void;
   /** The terminal's image paste, passed on only when set (the Machine Manager's pane sets false, Spec 2245). */
   allowImagePaste?: boolean;
+  /**
+   * Spec 2294: the agent's workspace (`./workspace/<enc>/`), for a page that is not that workspace's own.
+   * Its conversation is read there; the tab starts on its terminal, and a choice made here is not remembered.
+   */
+  workspaceBase?: string;
+  /** The terminal takes the cursor as it opens; passed on only when set. */
+  autoFocus?: boolean;
 }
 
 export function AgentPane({
@@ -71,13 +80,16 @@ export function AgentPane({
   toolbarExtra,
   onPermanentClose,
   allowImagePaste,
+  workspaceBase,
+  autoFocus,
 }: AgentPaneProps) {
-  const place = useMemo(() => pagePlace(window.location.pathname), []);
-  const [mode, setModeState] = useState<TabMode>(() => readTabMode(place.towerPath, place.workspace, tabId));
+  const remembered = workspaceBase === undefined;
+  const place = useMemo(() => workspacePlace(), []);
+  const [mode, setModeState] = useState<TabMode>(() => (remembered ? readTabMode(place.towerPath, place.workspace, tabId) : 'terminal'));
   const setMode = useCallback((next: TabMode) => {
     setModeState(next);
-    writeTabMode(place.towerPath, place.workspace, tabId, next);
-  }, [place, tabId]);
+    if (remembered) writeTabMode(place.towerPath, place.workspace, tabId, next);
+  }, [place, tabId, remembered]);
 
   // Turned off for every agent, every tab is its terminal again: the flip that turns it back on, on one
   // tab, then changes no other (Issue #2226).
@@ -156,6 +168,7 @@ export function AgentPane({
           link={viewMounted ? link : undefined}
           // Only when set, so an agent tab's terminal gets exactly the props it gets without it.
           {...(allowImagePaste === undefined ? {} : { allowImagePaste })}
+          {...(autoFocus === undefined ? {} : { autoFocus })}
         />
       </div>
       {claude && bannerShown && handedBack === 'misfit' && (
@@ -173,6 +186,7 @@ export function AgentPane({
               onSwitch={switchTo}
               onHandedBack={onHandedBack}
               link={link}
+              workspaceBase={workspaceBase}
             />
           </Suspense>
         </div>

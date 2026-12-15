@@ -295,6 +295,21 @@
   vertical-align: bottom;
 }
 
+/* Issue #2336: what an idle agent left running, in the muted text colour under its state. */
+.builder-state-detail {
+  display: block;
+  font-size: var(--codev-wv-font-size-md, 13px);
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+}
+
+/* On a phone, or in a narrow editor panel, it wraps rather than take width from the title. */
+@media (max-width: 768px) {
+  .builder-state-detail {
+    min-width: 8em;
+    white-space: normal;
+  }
+}
+
 /* Spec 1595: an exited agent reads distinctly from the waits (SC7). */
 .builder-state-dead {
   font-size: var(--codev-wv-font-size-lg, 14px);
@@ -835,6 +850,50 @@ a.attention-row {
 .decisions-item-id {
   font-family: var(--codev-wv-font-mono, monospace);
   color: var(--codev-wv-accent, #3b82f6);
+}
+
+/* Spec 2294: a stuck terminal, marked as what waits is, with its age across from its name. */
+.decisions-stuck-card {
+  border-left: 3px solid var(--codev-wv-status-waiting, #eab308);
+}
+
+.decisions-stuck-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.decisions-stuck-head .decisions-card-question {
+  margin: 0 0 4px;
+  min-width: 0;
+}
+
+.decisions-stuck-age {
+  flex-shrink: 0;
+  font-size: var(--codev-wv-font-size-sm, 12px);
+  font-variant-numeric: tabular-nums;
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+}
+
+/* Tower's words, which can hold a command an agent asks permission for: kept as written, inside the card. */
+.decisions-stuck-why,
+.decisions-stuck-action,
+.decisions-stuck-held {
+  margin: 0 0 6px;
+  font-size: var(--codev-wv-font-size-md, 13px);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.decisions-stuck-why {
+  color: var(--codev-wv-fg, #e0e0e0);
+}
+
+.decisions-stuck-action,
+.decisions-stuck-held {
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
 }
 
 /* Spec 2045: the workspace a held draft comes from, on a page listing several. */

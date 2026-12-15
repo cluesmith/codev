@@ -45,6 +45,21 @@ describe('useTabs — Decisions tab (Spec 1819)', () => {
     expect(tabWith({ hasFile: true, waiting: 2, responding: 0 })).not.toHaveProperty('responding');
   });
 
+  it('carries the stuck terminals as a number of their own, while the file can be read (Spec 2294)', () => {
+    const tabWith = (attention: OverviewAttention | null | undefined, stuck?: number) => {
+      const { result } = renderHook(() => useTabs(makeState({ decisionsEnabled: true }), attention, stuck));
+      return result.current.tabs.find(t => t.type === 'decisions');
+    };
+    expect(tabWith({ hasFile: true, waiting: 3, responding: 1 }, 2)).toMatchObject({ count: 3, stuck: 2, responding: 1 });
+    expect(tabWith({ hasFile: true, waiting: 0 }, 2)).toEqual({ id: 'decisions', type: 'decisions', label: 'Attention', closable: false, stuck: 2 });
+    // None stuck, and an older Tower.
+    expect(tabWith({ hasFile: true, waiting: 3 }, 0)).not.toHaveProperty('stuck');
+    expect(tabWith({ hasFile: true, waiting: 3 })).not.toHaveProperty('stuck');
+    // With no file, or one that cannot be read, the tab lists none.
+    expect(tabWith({ hasFile: false, waiting: 0 }, 2)).not.toHaveProperty('stuck');
+    expect(tabWith(null, 2)).not.toHaveProperty('stuck');
+  });
+
   it('follows the count as the overview changes', () => {
     const { result, rerender } = renderHook(({ waiting }) => useTabs(makeState({ decisionsEnabled: true }), { hasFile: true, waiting }), {
       initialProps: { waiting: 2 },

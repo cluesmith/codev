@@ -17,6 +17,7 @@ vi.mock('../../src/machine/overview.js', async (importOriginal) => ({
   overviewWorkspaces: () => { throw new Error('the workspaces block broke'); },
 }));
 
+import { ConversationSettingStore } from '../../src/conversation/useConversationSetting.js';
 import { MachineView } from '../../src/machine/MachineView.js';
 import { createMachineInputStore } from '../../src/machine/machineInput.js';
 import type { MachineReads, MachineReadsState } from '../../src/machine/machineReads.js';
@@ -52,12 +53,13 @@ describe('Spec 2045 Phase 6: the Machine view\'s section boundaries', () => {
     document.body.append(panels.decisions, panels.workspaces);
     const { container: overview } = render(
       <MachineView
-        host={{ openIde: () => {}, startWorkspace: async () => ({}), stopWorkspace: async () => {}, selectTab: () => {}, showTabCounts: () => {}, showFallback: () => {} }}
+        host={{ openIde: () => {}, startWorkspace: async () => ({}), stopWorkspace: async () => {}, selectTab: () => {}, showTabCounts: () => {}, showMachineManager: () => {}, showFallback: () => {} }}
         input={createMachineInputStore()}
         reads={idleReads()}
         clock={{ now: () => NOW, subscribe: () => () => {} }}
         expansion={createExpansionMemory(null)}
         panels={panels}
+        conversationSetting={new ConversationSettingStore({ read: () => new Promise(() => {}), write: async (value) => value })}
       />,
     );
     const alerts = (element: HTMLElement) => within(element).queryAllByRole('alert').map((alert) => alert.textContent);

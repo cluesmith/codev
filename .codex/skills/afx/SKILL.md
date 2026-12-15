@@ -169,8 +169,8 @@ afx send [builder] [message]
 | `--all` | Send to all builders |
 | `--file <path>` | Append a file's content to the message |
 | `--message-file <path>` | Read the message body from a file — no shell quoting. Combines with `--file`; 48 KB limit on the result. |
-| `--interrupt` | Send Ctrl+C first |
-| `--force` | With `--interrupt`: send even into a dialog only a person answers |
+| `--interrupt` | Send Ctrl+C first, or Esc at a permission prompt or a question, which it declines. Nothing is sent, and the command fails, when the target shows a panel or dialog instead of its input box |
+| `--force` | With `--interrupt`, for an app Tower cannot read (not Claude Code, codex or agy): write without looking. Overrides nothing on those three |
 | `--raw` | Skip structured formatting |
 | `--no-enter` | Don't press Enter after message |
 | `--delay <seconds>` | Deliver after N seconds (persisted; survives a Tower restart, except a delayed `--interrupt` ^C) |
@@ -279,13 +279,14 @@ afx interrupt <builder>
 | `--force` | Send even when the builder shows a dialog only a person answers |
 
 A builder chaining foreground waits inside one turn queues every `afx send` unread — including your order
-to stop. ESC ends the turn so the queue processes. Distinct from `afx send --interrupt` (Ctrl+C). The Enter
+to stop. ESC ends the turn so the queue processes. Distinct from `afx send --interrupt` (Ctrl+C, then your message). The Enter
 goes only onto an input box Tower sees after the ESC; with a panel open none is sent, and the command says so.
 
 At a Claude Code dialog that waits for a person's choice (e.g. "This session belongs to another account",
 where Enter or Esc ends the session) or a first-run screen, Tower refuses the keys and says why; open the
-builder's terminal and let the person choose. The same refusal covers `afx send --interrupt` and
-`afx refresh --interrupt-first`; `--force` sends anyway.
+builder's terminal and let the person choose. The same refusal covers `afx refresh --interrupt-first`;
+`--force` sends the ESC anyway. `afx send --interrupt` is refused there with `--force` too, and at an open
+panel (`NO_INPUT_BOX`); sent without `--interrupt`, the message waits and is delivered once the box is back.
 
 ```bash
 afx interrupt spir-42
@@ -441,7 +442,7 @@ above). With `--all`: `{"results": [ … one per builder … ]}`.
 | `delivered`, `scheduled` | `null` |
 | `held` — stored; **never resend** | `busy` (with `detail`: `user-text`, `no-composer-marker`, `dialog:account`, …), `no-live-pty`, `no-profile`, `held-for-release`; to another Tower `queued`, `tower-offline`, …; `REMOTE_HELD_ON_FAULT` |
 | `unverified` — recorded as delivered; never resend | `no-echo`, `input-raced`, `submit-wait-ceiling-expired` |
-| `refused` | Tower's code: `NOT_FOUND`, `REFUSED`, `MALFORMED_ADDRESS`, `AMBIGUOUS`, `DIALOG_SHOWING`, …; to another Tower the refusal's reason (`no-grant`, `remote-off`, …) with `remote.refusedBy` |
+| `refused` | Tower's code: `NOT_FOUND`, `REFUSED`, `MALFORMED_ADDRESS`, `AMBIGUOUS`, `DIALOG_SHOWING`, `NO_INPUT_BOX`, …; to another Tower the refusal's reason (`no-grant`, `remote-off`, …) with `remote.refusedBy` |
 | `unknown` — no answer to read; check `afx inbox` before sending again | `null` |
 
 `remote` is `null` for a recipient on this Tower; else `tower`, `heldWhere` (`recipient` or
@@ -516,8 +517,10 @@ It removes the worktree and local branch only when all four hold:
 1. **The PR is merged.** No PR, an open one, one closed unmerged, or one whose state cannot be
    read all keep the worktree.
 2. **Nothing would be lost:** no uncommitted work beyond spawn's files, every commit on the
-   remote, an `origin` remote to check that against, no initialized submodule. These are
-   `codev check worktree`'s own checks, run with no `check.skip`.
+   remote, an `origin` remote to check that against, no initialized submodule, and no git
+   repository nested under a keep-list path (a clone in `tmp/`): push any work in it, move it out
+   or delete it, then run cleanup again. These are `codev check worktree`'s own checks, run with
+   no `check.skip`.
 3. **Nothing uses it:** no process running from it or naming its path (an `afx dev` server, a
    shell), and no `cleanup.integrationPaths` entry resolving into it.
 4. **No hold is set** (`afx hold`, or any git worktree lock).

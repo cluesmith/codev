@@ -119,6 +119,14 @@ describe('check 1: what the tab reads', () => {
     expect(lint(withLine('### web-4', '### request-3 · 2026-10-18 01:40 UTC · Keep the page when a session expires mid-edit?'))).toEqual([]);
   });
 
+  it('reports an id beginning stuck., which Tower keeps for stuck terminals (Spec 2294)', () => {
+    const reserved = withLine('### web-4', '### stuck.architect.main · 2026-10-18 01:40 UTC · Keep the page when a session expires mid-edit?');
+    const finding = { line: 1, message: 'the id begins stuck., which Tower keeps for stuck terminals; write it as <name>-<n>' };
+    expect(lint(reserved)).toEqual([finding]);
+    expect(lint(`## Open\n\n${reserved}\n## Ruled\n`, { target: 'decisions-file' })).toEqual([{ ...finding, line: 3 }]);
+    expect(lint(withLine('### web-4', '### stuck-3 · 2026-10-18 01:40 UTC · Keep the page when a session expires mid-edit?'))).toEqual([]);
+  });
+
   it("reports the decisions file's own problems", () => {
     expect(lint('# Decisions\n', { target: 'decisions-file' })).toEqual([
       { line: 1, message: 'no ## Open heading, so the tab shows no items; add ## Open above them' },

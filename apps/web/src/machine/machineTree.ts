@@ -10,6 +10,7 @@
 
 import type { MachineAgentsReport, MachineAgentsWorkspace, MachineArchitectRow, MachineBuilderRow } from '@cluesmith/codev-types';
 import {
+  BACKGROUND_WORK_WORDS,
   describeNeedsInput,
   formatAgeWords,
   isMachineFinishedBuilder,
@@ -56,11 +57,13 @@ export interface MachineAgentStatus<A extends MachineActivity | 'stopped' = Mach
   word: MachineStateWord;
   /** What an asking agent asks (`describeNeedsInput`); null otherwise. */
   ask: string | null;
+  /** "background task running" beside an idle agent that left one running (Issue #2336); null otherwise. */
+  background: string | null;
   /** When this state began (ISO 8601); null when unknown. */
   since: string | null;
   /** That time as an age in words ("12 min"); null when unknown. */
   age: string | null;
-  /** The state in words: "Working · 2 min", "Asking · asking a question · 4 min", "Stopped". */
+  /** The state in words: "Working · 2 min", "Asking · asking a question · 4 min", "Idle · background task running · 12 min", "Stopped". */
   text: string;
 }
 
@@ -70,6 +73,7 @@ const WORD: Record<MachineActivity, MachineStateWord> = { working: 'Working', as
 /** An agent's status as the tree shows it, from the SDK's reading. */
 export function agentStatus(reading: MachineActivityReading, now: number): MachineAgentStatus<MachineActivity> {
   const ask = reading.state === 'asking' ? describeNeedsInput(reading.needsInput) : null;
+  const background = reading.backgroundWork ? BACKGROUND_WORK_WORDS : null;
   const age = formatAgeWords(reading.since, now);
   const word = WORD[reading.state];
   return {
@@ -77,9 +81,10 @@ export function agentStatus(reading: MachineActivityReading, now: number): Machi
     glyph: GLYPH[reading.state],
     word,
     ask,
+    background,
     since: reading.since,
     age,
-    text: [word, ask, age].filter((part): part is string => !!part).join(' · '),
+    text: [word, ask, background, age].filter((part): part is string => !!part).join(' · '),
   };
 }
 
@@ -89,6 +94,7 @@ export const STOPPED_ARCHITECT_STATUS: MachineAgentStatus<'stopped'> = {
   glyph: 'stopped',
   word: 'Stopped',
   ask: null,
+  background: null,
   since: null,
   age: null,
   text: 'Stopped',
@@ -179,10 +185,8 @@ export interface MachineWorkspaceNode {
   decisionsChip: string | null;
   /** Issue #2295: "1 responding", its requests an architect is still answering; null with none. */
   respondingChip: string | null;
-  /** Its agents asking. */
+  /** Its agents asking: what opens its row by default. */
   asking: number;
-  /** "1 asking"; null when none is. */
-  askingChip: string | null;
   /** Whether any of its agents is working. */
   working: boolean;
   /** Its agents on show (live architects, builders not folded away) in each state: what `asking` and `working` count. */
@@ -248,11 +252,6 @@ function plural(n: number, one: string, many: string): string {
 
 function countOrNone(n: number, one: string, many: string): string {
   return n === 0 ? `no ${many}` : plural(n, one, many);
-}
-
-/** "2 asking": the chip on a workspace's row, and on the Workspaces tab's label (Issue #2060); null for none. */
-export function askingChip(asking: number): string | null {
-  return asking > 0 ? `${asking} asking` : null;
 }
 
 /** "implement 2 of 3": the protocol phase, with the active plan phase's place among those not skipped. */
@@ -381,7 +380,7 @@ function runningWorkspaceNode(ws: MachineAgentsWorkspace, decisions: number, res
   const builderReadings = ws.builders.map((b) => machineActivityState(b.agentState, b.lastDataAt, now));
   const builders = ws.builders.map((b, i) => builderNode(ws.path, b, builderReadings[i], now));
   // The workspace's own figures (asking, working, activity) are its rows on show: a finished builder
-  // is folded away, so it neither puts "1 asking" on the row nor opens it with nothing to see.
+  // is folded away, so it does not open the row with nothing to see.
   const readings = [
     ...[...live.values()].map((a) => a.reading),
     ...builderReadings.filter((_, i) => !builders[i].finished),
@@ -409,7 +408,6 @@ function runningWorkspaceNode(ws: MachineAgentsWorkspace, decisions: number, res
     decisionsChip: decisions > 0 ? `${decisions} waiting on you` : null,
     respondingChip: respondingText(responding),
     asking,
-    askingChip: askingChip(asking),
     working,
     activity,
     idle: idleAge === null ? null : `idle ${idleAge}`,

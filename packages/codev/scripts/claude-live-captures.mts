@@ -8,8 +8,8 @@
  * reply block (through the stream, so through the allowlist).
  *
  * Keys are sent only on a screen identified first: the empty composer, the folder-trust question for
- * this run's own scratch folder, or, in the permission turn, Claude Code's own permission dialog with
- * "Yes" selected. On any other screen (another account's session, an update prompt, a sign-in
+ * this run's own scratch folder, or, in a permission turn, Claude Code's own permission dialog with
+ * "Yes" selected (or, to refuse, "No"). On any other screen (another account's session, an update prompt, a sign-in
  * screen, anything unrecognised) it sends nothing, stops the scratch Tower and exits non-zero.
  *
  * Privacy, three layers; any failure saves nothing:
@@ -32,8 +32,17 @@
  * while it works (sent, or cleared with Ctrl+U), and Ctrl+U on a box this run filled. Each saves the box's
  * timeline: when the box held text and when it was empty, as seen at a quiet moment after each key.
  *
+ * Issue #2300 adds `interrupt-permission`: with Claude Code's permission dialog up, a message sent as
+ * `afx send --interrupt` sends it. Tower writes Esc and, once it sees the input box, the message; no key is
+ * sent here. Its turn ends when the screen is quiet, whatever came of the message. `permission-ctrl-c` is this
+ * scenario as first run, when Tower wrote a Ctrl+C there: the recording that showed one does not decline.
+ *
+ * Spec 2294 adds `permission-refused`: the permission turn, its dialog answered No. Claude Code reports
+ * nothing for that, so the turn is over when the screen says so.
+ *
  * Usage (from packages/codev, after the build):
  *   pnpm claude-live-captures [--port 14338] [--out <dir>] [--only long-110,permission] [--thinking off]
+ *   pnpm claude-live-captures --stand-in --out <dir> --only interrupt-permission   (a rehearsal: no Claude Code runs)
  *   pnpm claude-live-captures --rescrub /tmp/c2136-14338 [--out <dir>]
  *
  * The run folder is kept (it holds the rows to read); remove it afterwards.
@@ -91,6 +100,9 @@ const THINKING = arg('thinking', 'on') !== 'off';
 const MODEL = 'haiku';
 const RESCRUB = arg('rescrub', '');
 const UNSAVED = 'unsaved-captures.json';
+/** A rehearsal on the scripted stand-in: its captures are of no Claude Code, so never saved beside the real ones. */
+const STAND_IN = process.argv.includes('--stand-in') ? resolve(HERE, '../src/agent-farm/__tests__/e2e/claude-stand-in-scripted.ts') : undefined;
+if (STAND_IN !== undefined && !process.argv.includes('--out')) throw new Error('--stand-in needs --out <dir>');
 
 // ---------------------------------------------------------------- the turns
 
@@ -101,8 +113,8 @@ interface Scenario {
   prompt: string;
   /** Type a line at the terminal and deliver a message through `/api/send` while the reply streams. */
   queueAndMessage?: { line: string; message: string };
-  /** Answer Claude Code's permission dialog with Yes, once identified. */
-  answerPermission?: boolean;
+  /** Answer Claude Code's permission dialog, once identified. */
+  answerPermission?: 'yes' | 'no';
   /**
    * Spec 2141: Esc while Claude Code works, `early` (200 ms after Enter) or once the reply has `rows` rows;
    * `queueFirst` is a line typed and sent while the reply streams, just before the Esc.
@@ -110,6 +122,8 @@ interface Scenario {
   escape?: { when: 'early' } | { when: 'text'; rows: number; queueFirst?: string };
   /** Spec 2141: while the reply streams, `draft` typed into the box and held, cleared with Ctrl+U, then `queued` sent. */
   draft?: { text: string; holdMs: number; queued: string };
+  /** Issue #2300: `message` sent through `/api/send` with `interrupt`, while the permission dialog is up. */
+  interruptPermission?: { message: string };
 }
 
 const STOP_TOPIC = 'Do not use any tools. Write about 500 words of plain prose in paragraphs (no headings, no lists, no bold, no code) about how windmills grind grain.';
@@ -148,7 +162,14 @@ const SCENARIOS: Scenario[] = [
     cols: 110,
     rows: 40,
     prompt: 'Write one short paragraph about what a greeting file is for. Then use the Bash tool to run exactly: echo hello > greeting.txt. Then write one short paragraph saying what happened.',
-    answerPermission: true,
+    answerPermission: 'yes',
+  },
+  {
+    name: 'permission-refused',
+    cols: 110,
+    rows: 40,
+    prompt: 'Write one short paragraph about what a greeting file is for. Then use the Bash tool to run exactly: echo hello > greeting.txt. Then write one short paragraph saying what happened.',
+    answerPermission: 'no',
   },
   {
     name: 'long-40',
@@ -172,6 +193,13 @@ const SCENARIOS: Scenario[] = [
     rows: 40,
     prompt: 'Do not use any tools. Write about 700 words of plain prose in paragraphs (no headings, no lists, no bold, no code) about how sundials tell the time.',
     draft: { text: 'A draft line that is not sent yet', holdMs: 4000, queued: 'When you are done, reply with only the word done.' },
+  },
+  {
+    name: 'interrupt-permission',
+    cols: 110,
+    rows: 40,
+    prompt: 'Use the Bash tool to run the command `echo hello > greeting.txt` and then say in one short sentence what happened.',
+    interruptPermission: { message: 'Do not run that command. Reply with only the word stopped.' },
   },
 ];
 
@@ -249,6 +277,8 @@ interface Capture {
   blocks: RecordedBlock[];
   box: BoxState[];
   escapeAt: number | null;
+  /** Issue #2300: when the interrupt was sent, when Tower answered, and what it said of the message. */
+  interrupt: { sentAt: number; answeredAt: number; delivered: boolean; note: string | null } | null;
 }
 
 /** This turn's reply rows on screen: the rows under its bullet, below this turn's own prompt. */
@@ -264,6 +294,17 @@ function replyRowsOf(rows: string[], prompt: string): number {
 // <time>") is not among these: the owner ruled to go on with credits (decision main-236), and the notice
 // asks nothing. A limit reached, an offer of extra usage or an upgrade, a sign-in or another account are.
 const PERSON_ONLY = /usage limit reached|limit reached|extra usage|\/upgrade|\/login|log in again|session belongs|another account/i;
+
+/** Move the permission dialog's selection down to "No", the one row it may be answered on to refuse. */
+async function selectNo(driver: ClaudeSession, name: string, sensitive: Sensitive): Promise<void> {
+  const noSelected = (): boolean => driver.screen.view().some(row => /^\s*❯\s*\d\.\s*No\b/.test(row));
+  for (let presses = 0; presses < 4 && !noSelected(); presses += 1) {
+    driver.send('\x1b[B');
+    await sleep(400);
+    await driver.settled();
+  }
+  if (!noSelected()) throw new Stopped(`${name}: "No" could not be selected; the dialog is not answered:\n${masked(driver.screen.view(), sensitive)}`);
+}
 
 async function runTurn(driver: ClaudeSession, tower: ScratchClaudeTower, scenario: Scenario, sensitive: Sensitive): Promise<Capture> {
   if (driver.screen.cols !== scenario.cols || driver.screen.rows !== scenario.rows) {
@@ -300,12 +341,18 @@ async function runTurn(driver: ClaudeSession, tower: ScratchClaudeTower, scenari
   }
 
   let queued = false;
-  let answered = false;
+  let answeredAt: number | null = null;
   let drafted = false;
+  let interrupt: Capture['interrupt'] = null;
   const turnDone = (): boolean => {
+    if (interrupt !== null) return Date.now() - interrupt.answeredAt > 10_000 && driver.quietFor(4000) && !working(driver.screen.view());
     // After an Esc the served state may stay working (#2128): the turn is over when the screen says so.
     if (escapeAt !== null) {
       return Date.now() - escapeAt > 6000 && driver.quietFor(3000) && !working(driver.screen.view()) && !/Do you want to/.test(joined(driver.screen.view()));
+    }
+    // Nor does Claude Code report a refusal: the served state stays needs-input.
+    if (scenario.answerPermission === 'no') {
+      return answeredAt !== null && Date.now() - answeredAt > 6000 && driver.quietFor(3000) && idle(driver, driver.screen.view());
     }
     const states = driver.states.slice(statesFrom);
     const worked = states.some(state => state.activity === 'working');
@@ -317,11 +364,23 @@ async function runTurn(driver: ClaudeSession, tower: ScratchClaudeTower, scenari
     driver.checkStream();
     if (Date.now() > deadline) throw new Stopped(`${scenario.name}: the turn did not end within 300 s`);
     const rows = await driver.settled();
-    if (scenario.answerPermission && !answered && permissionDialog(rows)) {
-      log(`${scenario.name}: the permission dialog, Yes selected: Enter`);
-      answered = true;
+    if (scenario.answerPermission && answeredAt === null && permissionDialog(rows)) {
+      if (scenario.answerPermission === 'no') await selectNo(driver, scenario.name, sensitive);
+      log(`${scenario.name}: the permission dialog, ${scenario.answerPermission === 'no' ? 'No' : 'Yes'} selected: Enter`);
+      answeredAt = Date.now();
       driver.send('\r');
-    } else if (/Do you want to/.test(joined(rows)) && !(scenario.answerPermission && permissionDialog(rows))) {
+    } else if (scenario.interruptPermission !== undefined && interrupt === null && permissionDialog(rows) && driver.quietFor(1000)) {
+      log(`${scenario.name}: the permission dialog: an interrupt through /api/send`);
+      const sentAt = Date.now();
+      const res = await fetch(`${tower.base}/api/send`, {
+        method: 'POST',
+        headers: tower.headers(),
+        body: JSON.stringify({ to: 'architect', message: scenario.interruptPermission.message, workspace: tower.workspace, options: { interrupt: true, raw: true } }),
+      });
+      const answer = (await res.json()) as { delivered?: boolean; reason?: string | null; detail?: string | null; interruptNote?: string; message?: string };
+      interrupt = { sentAt, answeredAt: Date.now(), delivered: answer.delivered === true, note: answer.interruptNote ?? null };
+      log(`${scenario.name}: answered ${res.status} after ${interrupt.answeredAt - sentAt} ms: delivered ${String(answer.delivered)}, ${answer.reason ?? '-'}:${answer.detail ?? '-'}, ${answer.interruptNote ?? answer.message ?? 'no note'}`);
+    } else if (/Do you want to/.test(joined(rows)) && !((scenario.answerPermission || scenario.interruptPermission) && permissionDialog(rows))) {
       throw new Stopped(`${scenario.name}: a dialog this turn does not expect:\n${masked(rows, sensitive)}`);
     }
     if (scenario.queueAndMessage && !queued) {
@@ -400,7 +459,8 @@ async function runTurn(driver: ClaudeSession, tower: ScratchClaudeTower, scenari
       await boxShows('empty', 'clearing the box');
     }
   }
-  if (scenario.answerPermission && !answered) throw new Stopped(`${scenario.name}: no permission dialog was shown`);
+  if (scenario.interruptPermission && interrupt === null) throw new Stopped(`${scenario.name}: no permission dialog was shown`);
+  if (scenario.answerPermission && answeredAt === null) throw new Stopped(`${scenario.name}: no permission dialog was shown`);
   if (scenario.queueAndMessage && !queued) throw new Stopped(`${scenario.name}: the reply ended before a line could be queued`);
   await sleep(1000);
   await driver.settled();
@@ -416,6 +476,7 @@ async function runTurn(driver: ClaudeSession, tower: ScratchClaudeTower, scenari
     blocks: driver.blocks.slice(blocksFrom),
     box,
     escapeAt,
+    interrupt,
   };
 }
 
@@ -455,6 +516,10 @@ function prepare(capture: Capture, sensitive: Sensitive, version: string | undef
     endAt: at(capture.endAt),
     states: capture.states.map(state => ({ t: at(state.t), activity: state.activity })),
     blocks,
+    ...(capture.interrupt ? {
+      message: scenario.interruptPermission!.message,
+      interrupt: { ...capture.interrupt, sentAt: at(capture.interrupt.sentAt), answeredAt: at(capture.interrupt.answeredAt) },
+    } : {}),
     ...(scenario.escape || scenario.draft ? {
       ...(capture.escapeAt === null ? {} : { escapeAt: at(capture.escapeAt) }),
       ...(scenario.escape?.when === 'text' && scenario.escape.queueFirst !== undefined ? { queuedLine: scenario.escape.queueFirst } : {}),
@@ -546,7 +611,7 @@ async function main(): Promise<void> {
   log(`~/.claude/settings.json model key before the run: ${String(modelBefore)}`);
   log(`Claude Code reads its records from ${realClaudeHome() === join(realHome(), '.claude') ? '~/.claude' : 'elsewhere'}`);
 
-  const tower = await startScratchClaudeTower({ port: PORT, model: MODEL, thinking: THINKING, log });
+  const tower = await startScratchClaudeTower({ port: PORT, model: MODEL, thinking: THINKING, log, ...(STAND_IN === undefined ? {} : { standIn: STAND_IN }) });
   const captures: Capture[] = [];
   const plans: string[] = [];
   let driver: ClaudeSession | null = null;
@@ -590,7 +655,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  const version = /^(\d+\.\d+\.\d+)/.exec(tryRun('claude', ['--version']))?.[1] ?? driver?.version;
+  const version = STAND_IN === undefined ? (/^(\d+\.\d+\.\d+)/.exec(tryRun('claude', ['--version']))?.[1] ?? driver?.version) : undefined;
   await scanAndSave(captures, sensitive, plans, version, tower.runDir);
 }
 

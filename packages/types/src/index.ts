@@ -170,6 +170,7 @@ export {
   REMOTE_REFUSED_ERROR,
   REMOTE_HELD_ON_FAULT_ERROR,
   DIALOG_SHOWING_ERROR,
+  NO_INPUT_BOX_ERROR,
   type RemoteRefuser,
   type RemoteSendRefusal,
   type RemoteHeldWhere,
@@ -509,6 +510,14 @@ export {
   isUnderPeerEntryPath,
   type TowerPathVerdict,
 } from './peer-path.js';
+
+export {
+  STUCK_ID_PREFIX,
+  isStuckId,
+  type StuckCause,
+  type StuckTerminal,
+  type StuckTerminalKind,
+} from './stuck.js';
 
 export {
   PASTE_IMAGE_MAX_BYTES,

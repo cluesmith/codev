@@ -13,6 +13,7 @@ import { MachineView } from '../machine/MachineView.js';
 import type { MachineViewPanels } from '../machine/MachineView.js';
 import { MachinePane } from './MachinePane.js';
 import { createMachineManagerStore } from './machineManagerStore.js';
+import { createManagerRequests } from './managerRequests.js';
 import { createMachineShellsStore } from './machineShellsStore.js';
 
 /**
@@ -43,11 +44,15 @@ export interface CodevMachinePaneApi {
  * came back after being down (`afterGap`): the conversation view's setting broadcast, or the stream's
  * `connected` frame, after which the pane reads the setting again. Any other payload is ignored; it
  * answers nothing.
+ *
+ * Spec 2294: `showMachineManager` chooses the Machine Manager in the pane, where a machine shell may be
+ * chosen, and puts the cursor in its terminal.
  */
 export interface CodevMachineManagerPaneApi {
   mount(element: HTMLElement, onShellsPresent?: (present: boolean) => void): void;
   update(state: MachineManagerState | null): void;
   towerEvent(payload: unknown, afterGap: boolean): void;
+  showMachineManager(): void;
   machine: CodevMachinePaneApi;
 }
 
@@ -56,7 +61,7 @@ export interface MachineViewMountPanels extends MachineViewPanels {
   overview: HTMLElement;
 }
 
-const HOST_METHODS = ['openIde', 'startWorkspace', 'stopWorkspace', 'selectTab', 'showTabCounts', 'showFallback'] as const;
+const HOST_METHODS = ['openIde', 'startWorkspace', 'stopWorkspace', 'selectTab', 'showTabCounts', 'showMachineManager', 'showFallback'] as const;
 const PANEL_NAMES = ['overview', 'decisions', 'workspaces'] as const;
 
 function checkPanels(panels: unknown): asserts panels is MachineViewMountPanels {
@@ -80,7 +85,8 @@ function browserStorage(): ExpansionStorage | null {
   }
 }
 
-function createMachinePaneApi(): CodevMachinePaneApi {
+/** `settingStore`: the bundle's one store of the conversation view's setting (Spec 2294). */
+function createMachinePaneApi(settingStore: ConversationSettingStore): CodevMachinePaneApi {
   const input = createMachineInputStore();
   let root: Root | null = null;
   let nudge: (() => void) | null = null;
@@ -116,6 +122,7 @@ function createMachinePaneApi(): CodevMachinePaneApi {
           clock={createAgeClock()}
           expansion={createExpansionMemory(browserStorage())}
           panels={{ decisions: panels.decisions, workspaces: panels.workspaces }}
+          conversationSetting={settingStore}
         />,
       );
     },
@@ -137,8 +144,10 @@ function createMachinePaneApi(): CodevMachinePaneApi {
 
 export function createMachineManagerPaneApi(): CodevMachineManagerPaneApi {
   const store = createMachineManagerStore();
-  // The conversation view's setting on this page: the bundle's own store, read when the pane mounts.
+  // The conversation view's setting on this page: the bundle's own store, read when the pane mounts, or
+  // when a session is opened on the Attention tab of a page that shows no pane (Spec 2294).
   const settingStore = new ConversationSettingStore();
+  const managerRequests = createManagerRequests();
   let root: Root | null = null;
   return {
     mount(element, onShellsPresent) {
@@ -164,6 +173,7 @@ export function createMachineManagerPaneApi(): CodevMachineManagerPaneApi {
           shellsStore={shellsStore}
           storage={browserStorage()}
           onShellsPresent={onShellsPresent}
+          managerRequests={managerRequests}
         />,
       );
     },
@@ -173,6 +183,9 @@ export function createMachineManagerPaneApi(): CodevMachineManagerPaneApi {
     towerEvent(payload, afterGap) {
       settingStore.onEvent(payload, { afterGap: afterGap === true });
     },
-    machine: createMachinePaneApi(),
+    showMachineManager() {
+      managerRequests.ask();
+    },
+    machine: createMachinePaneApi(settingStore),
   };
 }

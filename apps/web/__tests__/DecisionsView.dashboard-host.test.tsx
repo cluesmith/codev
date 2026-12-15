@@ -9,7 +9,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, waitFor, fireEvent, within } from '@testing-library/react';
 import { TOWER_KEY_HEADER } from '@cluesmith/codev-types';
-import type { DecisionItem, DecisionsDocument } from '@cluesmith/codev-types';
+import type { DecisionItem, DecisionsDocument, StuckTerminal } from '@cluesmith/codev-types';
 import { DecisionsView } from '../src/components/DecisionsView.js';
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
@@ -47,6 +47,7 @@ function imageResponse(): Response {
 /** What the image route answers; the decisions route always answers with `document`. */
 let imageReply: () => Promise<Response>;
 let document_: DecisionsDocument;
+const onOpenSession = vi.fn<(terminal: StuckTerminal) => void>();
 let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>;
 let createObjectURL: ReturnType<typeof vi.fn<(blob: Blob) => string>>;
 let nextUrl: number;
@@ -59,7 +60,7 @@ function imageCalls() {
 
 async function show(item: Partial<DecisionItem>) {
   document_ = makeDocument(item);
-  render(<DecisionsView isActive />);
+  render(<DecisionsView isActive onOpenSession={onOpenSession} />);
   await screen.findByRole('heading', { name: 'Compact or stacked?' });
 }
 
@@ -173,7 +174,7 @@ describe('the dashboard as the Decisions view\'s host', () => {
 
   it('shows the request form and POSTs a request with the key (Spec 2269)', async () => {
     document_ = { ...makeDocument({}), requests: { to: 'main', workspaceName: 'codev', open: [] } };
-    render(<DecisionsView isActive />);
+    render(<DecisionsView isActive onOpenSession={onOpenSession} />);
     const box = await screen.findByRole('textbox', { name: /^Ask codev ?'s main architect$/ });
     fireEvent.change(box, { target: { value: 'Tidy the backlog.' } });
     fireEvent.click(within(box.closest('form')!).getByRole('button', { name: 'Send' }));
@@ -184,5 +185,17 @@ describe('the dashboard as the Decisions view\'s host', () => {
     expect(init?.headers).toEqual({ 'Content-Type': 'application/json', [TOWER_KEY_HEADER]: 'the-key' });
     expect(JSON.parse(String(init?.body))).toEqual({ text: 'Tidy the backlog.', requestId: expect.stringMatching(/^[0-9a-f]{32}$/) });
     expect(await screen.findByRole('group', { name: 'Responding' })).toBeInTheDocument();
+  });
+
+  it("hands a stuck terminal's Open to the page, as its whole record (Spec 2294)", async () => {
+    const terminal: StuckTerminal = {
+      id: 'stuck.builder.air-7', kind: 'builder', agent: 'air-7', cause: 'asks', since: new Date().toISOString(),
+      why: 'Asking permission: run the tests', action: 'Read the prompt in its terminal and answer it there.',
+      heldMessages: 0, tabId: 'air-7', terminalId: 'term-air-7', harness: 'claude',
+    };
+    document_ = { ...makeDocument({}), stuck: [terminal] };
+    render(<DecisionsView isActive onOpenSession={onOpenSession} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open air-7' }));
+    expect(onOpenSession.mock.calls).toEqual([[terminal]]);
   });
 });

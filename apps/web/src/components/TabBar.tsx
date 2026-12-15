@@ -14,10 +14,11 @@ export const TAB_ICONS: Record<Tab['type'], string> = {
   decisions: '⚖️',
 };
 
-/** A tab's title: its label, and what its numbers count ("Attention: 2 waiting on you, 1 responding"). */
-function tabTitle({ label, count, responding }: Tab): string {
+/** A tab's title: its label, and what its numbers count ("Attention: 2 waiting on you, 1 stuck, 1 responding"). */
+function tabTitle({ label, count, stuck, responding }: Tab): string {
   const counts = [
     ...(count === undefined ? [] : [`${count} waiting on you`]),
+    ...(stuck === undefined ? [] : [`${stuck} stuck`]),
     ...(responding === undefined ? [] : [`${responding} responding`]),
   ];
   return counts.length === 0 ? label : `${label}: ${counts.join(', ')}`;
@@ -56,6 +57,7 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onRefresh }: TabBarProp
           <span className="tab-icon" aria-hidden="true">{TAB_ICONS[tab.type]}</span>
           <span className="tab-label">{tab.label}</span>
           {tab.count !== undefined && <span className="tab-count">{tab.count}</span>}
+          {tab.stuck !== undefined && <span className="tab-stuck">{tab.stuck} stuck</span>}
           {tab.responding !== undefined && <span className="tab-responding">{tab.responding} responding</span>}
           {tab.closable && (
             <span

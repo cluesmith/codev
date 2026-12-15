@@ -32,6 +32,7 @@ function hostDouble() {
     stopWorkspace: vi.fn(async () => {}),
     selectTab: vi.fn<(id: string) => void>(),
     showTabCounts: vi.fn<MachineViewHost['showTabCounts']>(),
+    showMachineManager: vi.fn<() => void>(),
     showFallback: vi.fn<(reason: string) => void>(),
   } satisfies MachineViewHost;
 }

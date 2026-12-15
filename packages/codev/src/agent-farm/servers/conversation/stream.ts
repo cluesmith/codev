@@ -45,6 +45,7 @@ import {
 import {
   AGENT_LIFECYCLE_EVENT,
   AGENT_STATE_CHANGED,
+  servedActivity,
   type AgentLifecycleNotice,
   type AgentStateChange,
   type AgentStateStore,
@@ -567,17 +568,19 @@ class ConversationStream {
   /**
    * The agent's stored activity, sent at connect and whenever it or the session shown changes. Issue
    * #2275: activity stored for another session than the one shown (the view followed a moved
-   * conversation that sends no reports) is not this conversation's: not known.
+   * conversation that sends no reports) is not this conversation's: not known. Spec 2294: an ask its
+   * screen shows to be past is not sent, as in every list of agents.
    */
   private sendState(): void {
     const served = this.deps.store.get(this.agent.stateKey.workspacePath, this.agent.stateKey.agentId);
-    const stored = served !== undefined && this.sessionId !== null && served.sessionId !== this.sessionId ? undefined : served;
+    const stored = served === undefined || (this.sessionId !== null && served.sessionId !== this.sessionId) ? undefined : servedActivity(served);
     const event: ConversationStreamEvent = {
       type: 'state',
       activity: stored?.activity ?? null,
       since: stored?.activitySince ?? null,
       turnStart: stored?.turnStartedAt ?? null,
       needsInput: stored?.needsInput ?? null,
+      ...(stored !== undefined && served?.backgroundWork ? { backgroundWork: true } : {}),
     };
     const text = JSON.stringify(event);
     if (text === this.lastState) return;
