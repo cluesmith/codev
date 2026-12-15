@@ -17,25 +17,25 @@ plan_phases:
     status: complete
   - id: stop_cancels
     title: Stop cancels the page's own line while it attaches
-    status: in_progress
+    status: complete
   - id: browser_suites
     title: 'Browser suites: stand-in, drivers and scenarios, phone width first'
-    status: pending
+    status: in_progress
   - id: contract_and_session
     title: Contract-check image item and the real-session harness
     status: pending
-current_plan_phase: stop_cancels
+current_plan_phase: browser_suites
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-15T01:41:33.324Z'
-updated_at: '2026-12-15T05:35:04.168Z'
+updated_at: '2026-12-15T05:35:15.981Z'
 context_refreshes:
   - boundary: plan-phase:tower_line_images
     offered_at: '2026-12-15T02:47:26.499Z'
@@ -49,3 +49,5 @@ context_refreshes:
   - boundary: plan-phase:stop_cancels
     offered_at: '2026-12-15T04:55:00.438Z'
     acknowledged_at: '2026-12-15T04:55:57.145Z'
+  - boundary: plan-phase:browser_suites
+    offered_at: '2026-12-15T05:35:15.832Z'
