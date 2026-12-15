@@ -175,3 +175,32 @@ Its step is 34 now, and the six end-to-end files pass (28 tests).
 the account dialog). One conflict, the skill hash file: main's taken in the merge commit, then regenerated in its own
 commit. The machine is loaded, so on the architect's word no whole suite ran here: the type check and the test files
 this merge touches (15, 730 tests) pass; GitHub runs the suites, Windows and the dashboard on this head.
+
+## Gate approved; paused for a restart (15 December)
+
+The owner approved the `pr` gate (relayed by the architect, approved head `88362e17c`). `porch approve` recorded it
+and porch moved to verify, with two commits of its own on the branch: `299257557` (gate approved) and `962aaf157`
+(verify phase), both pushed. Those two pushes change only porch's status file, so the PR's suites skip on them; no
+CI run of this branch is in flight, and nothing of this builder runs on the machine.
+
+Where this stands, to pick up cold:
+
+- porch is in **verify**, task "show the PR head running, before the merge". Verify is not asked for; `porch done`
+  records it as not requested.
+- **Do not merge yet.** Three approved PRs go onto `main` first, and all touch this branch's files: Stuck (PR 2330:
+  `decisions/routes.ts`, `tower-routes.ts`), the interrupt fix (PR 2319: `shipped-skill-hashes.ts`, the SDK's
+  `tower-client.ts`), the cleanup fix (PR 2348: the `afx` skill, `shipped-skill-hashes.ts`). The architect says when
+  all three are in.
+- **Next step**, on that word: merge `origin/main`, resolve keeping both sides, and commit the merge first. Then run
+  the skill hash generator (it reads `git log` from HEAD) and commit its output on its own. Rebuild the types and the
+  SDK, then run the type check, the guard from #2297 and the test files the merge touches (on the architect's rule, no
+  whole suite here). Push, and send the architect the head and the list of files that conflicted.
+- When that head's PR checks are green on their first run and `codev check pr 2327` is CLEAR, and the architect
+  confirms: verify on that head (`afx dev` on this worktree or an install of it, never the live Tower), write what ran
+  and what was seen here, commit, push, `porch done 2303`, then `porch next 2303` for the merge task. Merge the head
+  that task names with `gh pr merge 2327 --merge --admin --match-head-commit <full sha>`, after this thread's last
+  entry is in. Then tell the architect the project is complete.
+- If another migration lands on `main` first, this feature's migration moves past it, along with `LOG_STEP` in the
+  end-to-end log test and the counts in the two migration tests.
+
+The PR body lives on GitHub (`gh pr view 2327`); nothing this work needs is held only on the machine.
