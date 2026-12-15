@@ -79,3 +79,27 @@ with no retries:
 - Without the fix (the file as on main, minus #2277's `afterEach`): 10 of 40 failed. N=3 failed 9 of
   10 and N=1 failed 1 of 10, all with the route-callback error.
 - With the fix: 80 of 80 passed, each test 20 of 20.
+
+## PR
+
+PR #2373 is open. Both reviewers approved with high confidence:
+- **codex:** no issues.
+- **claude:** checked the Playwright claims line by line in 1.59.1 and found they hold. It made four
+  points, none blocking:
+  - The PR body now says plainly that removing the `afterEach` is the part of the guard that does not
+    depend on timing.
+  - The gate-head dashboard run is named below once dispatched.
+  - The `makeArchitect` comment is reworded.
+  - It suggested a follow-up issue for the sibling files. I did not file one, because the brief says no
+    fix for them here; that is the architect's call.
+
+**Sibling files.** These still pass a polled read on to Tower with `route.fetch()`, and are not changed
+here:
+- `/api/state`: `architect-pane-layout` (this issue's exact shape, made-up architect terminal ids
+  included), `team-tab` and `bugfix-2253-keyboard`, each behind #2297's `ignoreErrors` cleanup, and
+  `spec-2136-conversation`, which has no cleanup.
+- `/api/overview`: `spec-2141-input`.
+- `/api/machine…`: `spec-2041-machine-tab`, `spec-2041-two-pane`, `spec-2045-machine-view` and the
+  `made-up-machine` helper.
+
+None of them shows the error in the logs read here.

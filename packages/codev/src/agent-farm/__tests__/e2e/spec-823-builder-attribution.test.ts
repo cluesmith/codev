@@ -38,8 +38,8 @@ const API_URL = `${TOWER_URL}/workspace/${ENCODED_PATH}`;
  * Builds a minimal architect entry for the mocked `/api/state` response.
  * The `port`, `pid`, and `terminalId` values are not used by the Work-view
  * rendering — they're filler that satisfies the `ArchitectState` shape. The
- * page does open each architect's terminal, which Tower does not have (see
- * `mockState`).
+ * page still opens a terminal for each architect, and Tower closes each of
+ * these made-up ids as an unknown session (see `mockState`).
  */
 function makeArchitect(name: string, idx: number) {
   return {
