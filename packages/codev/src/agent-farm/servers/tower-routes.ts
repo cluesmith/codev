@@ -96,6 +96,7 @@ import {
   handleDecisionsAnswer,
   handleDecisionsAsk,
   handleDecisionsGet,
+  handleDecisionsHistory,
   handleDecisionsImage,
   handleDecisionsRule,
   handleDecisionsThread,
@@ -4421,6 +4422,7 @@ const DECISIONS_ROUTES: Readonly<Record<string, DecisionsRouteKind | undefined>>
   'GET decisions': 'read',
   'GET decisions/image': 'read',
   'GET decisions/thread': 'read',
+  'GET decisions/history': 'read',
   'POST decisions/rule': 'rule',
   'POST decisions/ask': 'ask',
   'POST decisions/answer': 'answer',
@@ -4641,6 +4643,7 @@ async function handleWorkspaceRoutes(
 
     // GET /api/decisions, POST /api/decisions/rule — the Attention tab (Spec 1819) — the
     // questions on its items (Spec 2209): POST /api/decisions/ask and /answer, GET /api/decisions/thread —
+    // what ended there (Spec 2338): GET /api/decisions/history —
     // and the owner's requests (Specs 2269, 2299): GET and POST /api/decisions/requests, POST …/requests/done and …/track.
     // The file is the configured one; none of these takes a path from the request.
     // Issue #2156: nothing of a stopped workspace is read, so every decisions route refuses
@@ -4673,6 +4676,11 @@ async function handleWorkspaceRoutes(
     }
     if (req.method === 'GET' && apiPath === 'decisions/thread') {
       return handleDecisionsThread(res, workspacePath, url.searchParams.get('id'), towerThreadReader(workspacePath));
+    }
+    // Spec 2338: the page's History, read-only, of this workspace alone by its exact key; answered through
+    // the tunnel as the routes above are (the machine-wide attention-history stays refused there).
+    if (req.method === 'GET' && apiPath === 'decisions/history') {
+      return handleDecisionsHistory(res, workspacePath, url.searchParams, towerThreadReader(workspacePath));
     }
     // Spec 2269: the owner's requests to the workspace's `main` architect, which read no decisions file.
     if (req.method === 'GET' && apiPath === 'decisions/requests') {

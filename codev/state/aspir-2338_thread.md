@@ -59,6 +59,29 @@ because the machine may restart at any time.
 - `porch done 2338` passed its checks: build (96 s) and the full unit suite (897 s). Porch advanced to Phase 2
   (`history_route`) and asked for a context refresh at that boundary.
 
-Next step: after the refresh, `porch next 2338`, then Phase 2 (`history_route`): `readFileText` and
-`handleDecisionsHistory` in `routes.ts`, the dispatch in `tower-routes.ts`, `spec-2338-history-route.test.ts`,
-and the stopped and tunnel cases in `tower-routes.test.ts`. Commit, push, `porch done 2338`.
+## 2026-12-15 — Implement, Phase 2 (`history_route`)
+
+- Context refreshed at the plan-phase boundary; re-oriented from the state file.
+- `routes.ts`: `readFileText` (locate, contain, read; tells the log nothing), which `readDocument` now calls
+  before it parses and tells the log, as it did; `handleDecisionsHistory`: `q` or `topic`, or neither, each at
+  most once, nothing else, `q` at most 200, an empty `topic` refused, all before the config or the file is
+  read; the file's refusals as `GET …/api/decisions` answers them; rows `{ ok, topics, more }`, a card
+  `{ ok, topic }`, a null card `not-found` "This topic is not in this workspace's history." An empty `q`, or
+  one of spaces, is answered as no `q`.
+- `tower-routes.ts`: `'GET decisions/history': 'read'` in `DECISIONS_ROUTES` (so a stopped workspace is
+  refused before its config is loaded) and the dispatch beside `decisions/thread`, with Tower's own reader
+  (the workspace's exact key). No tunnel check added; the machine route's refusal untouched.
+- Tests: `spec-2338-history-route` (32): every parameter refusal with a config that does not load (so
+  invalid-request proves the file was never reached); not-found, outside-workspace (configured and
+  symlinked), config-error; the configured file read, not the default; rows and a search equal to the
+  read's own answer; more than fifty; only this workspace; a card with its stamp in the file's zone; nine
+  not-found keys; and two reads a second apart through Tower's real recorder, which is never told and
+  stores nothing (and the page's own read, the same way, is told and stores, so the check can fail).
+  `tower-routes.test.ts`: History, list and topic, in the stopped-workspace table; through the tunnel a
+  running workspace's History and a topic answered 200; the machine `attention-history` still 403
+  `NOT_OVER_TUNNEL`.
+- Mutations, each failing tests, then restored: zone dropped (1), parameters after the file (8), History
+  telling the log (1), the route kind removed (3), the dispatch removed (1).
+
+Next step: commit and push Phase 2, then `porch done 2338` (check the load first). Then Phase 3
+(`history_group`).
