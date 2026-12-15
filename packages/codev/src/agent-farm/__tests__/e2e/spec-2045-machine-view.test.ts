@@ -1600,7 +1600,9 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
       await page.waitForTimeout(500);
       expect(await during(5_000), `on ${tab}`).toBe(0);
     }
-    await expect.poll(() => during(1_000), { message: 'on Machine, 15 s after leaving', timeout: 15_000 }).toBe(1);
+    // Counted from one mark, not in windows: a read that lands between two looks is still counted.
+    const mark = reads.length;
+    await expect.poll(() => reads.length - mark, { message: 'on Machine, 15 s after leaving', timeout: 15_000 }).toBe(1);
     await showMachineViewTab(page, 'Attention');
     expect(await during(5_000), 'on Attention').toBeGreaterThanOrEqual(2);
   });
