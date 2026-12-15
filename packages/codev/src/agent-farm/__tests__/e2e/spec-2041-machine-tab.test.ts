@@ -185,10 +185,12 @@ test.describe('Spec 2041 — the machine tabs', () => {
 
   test("the Overview's one line about the machine — the lowest free disk, Codev — links to Machine", async ({ page }) => {
     await openTower(page);
+    const machine = (await keyedJson<MachineStatus>(page, './api/machine')).json;
     const figures = machineLine(page).getByRole('listitem');
     // Spec 2093: load and memory are the Machine block's charts, above the line.
     await expect(figures.nth(0)).toHaveText(/^(Disk \S+ \S+ free( on .+)?|Disk not known)$/);
-    await expect(figures.nth(1)).toHaveText(/^Codev \S+$/);
+    // #2322: the commit the running build was made from, beside its version.
+    await expect(figures.nth(1)).toHaveText(`Codev ${machine.codevVersion} (${machine.codevCommit})`);
     await machineViewPanel(page).getByRole('link', { name: 'Machine details' }).click();
     await expect(tab(page, 'Machine')).toHaveAttribute('aria-selected', 'true');
     await expect(tab(page, 'Machine')).toBeFocused();

@@ -56,3 +56,17 @@ The error text in `notLive` carries no path: `GET /api/version` answers without 
   inherits `notLive`; a test for a `package.json` with no version. Kept: the page header shows
   `(commit not recorded)` for a build with no stamp, as the issue asks ("never guessed"); the two small file reads
   per `/api/version` (the route is probed, not polled).
+
+## The two dispatched runs on 0304dc29b were red
+
+- Dashboard (run 49409228855): the test's fault, not the code. `spec-2041-machine-tab.test.ts` › "the Overview's one
+  line about the machine" expected the Codev figure to be `Codev <version>` and nothing more (`/^Codev \S+$/`). This
+  change puts the commit beside it on purpose; I had updated the Machine tab's assertion and missed this one. It now
+  reads the machine status and expects `Codev <version> (<commit>)` exactly. The whole file, 8 tests, passed locally
+  against its own throwaway Tower.
+- Windows (run 49409222756): one test, `tower-lifecycle.windows.test.ts` › scenario 3, its first `afx tower start`:
+  "Tower server did not respond within 30s and is still running". The file's five other Tower starts, same build,
+  took what they take on green runs (scenario 4 14.9 s against 14.6–17.1 s; bridge mode 31.8 s against 31.8–32.4 s);
+  scenario 3 is about 10 s on six green runs. What this change adds to a Tower start: two small synchronous file reads
+  at module load, no process, no git. The failure is not in the last 60 failed Windows runs of any branch. The
+  next Windows run also takes the `tower` probe, which starts Tower from the branch build and keeps its timed log.
