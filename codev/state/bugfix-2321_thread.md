@@ -103,3 +103,14 @@ here:
   `made-up-machine` helper.
 
 None of them shows the error in the logs read here.
+
+## Gate
+
+Checks on gate head `0aaaa400a`, first run:
+- **PR checks:** all 11 passed.
+- **Dashboard suite** (dispatched once, run 49630917412): passed, with no test retried or failed in
+  any step. spec-823 passed on its first attempt.
+
+The owner approved the PR at the `pr` gate on 15 December, through the Attention page, and the
+architect relayed it. Recorded with `porch approve`. Next: porch's final record, then the merge of
+the head it names.
