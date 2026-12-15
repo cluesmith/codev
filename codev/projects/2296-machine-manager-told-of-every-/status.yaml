@@ -23,11 +23,11 @@ plan_phases:
     status: complete
   - id: role_docs_proof
     title: The Machine Manager's role, the documents, and the whole path shown running
-    status: in_progress
+    status: complete
   - id: stuck_tracked
     title: Stuck items and tracked requests
-    status: pending
-current_plan_phase: role_docs_proof
+    status: in_progress
+current_plan_phase: stuck_tracked
 gates:
   spec-approval:
     status: approved
@@ -44,11 +44,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T13:58:49.739Z'
-updated_at: '2026-12-15T00:00:11.318Z'
+updated_at: '2026-12-15T00:00:17.677Z'
 context_refreshes:
   - boundary: enter:plan
     offered_at: '2026-12-14T14:27:39.850Z'
@@ -74,3 +74,5 @@ context_refreshes:
   - boundary: plan-phase:role_docs_proof
     offered_at: '2026-12-14T22:40:50.848Z'
     acknowledged_at: '2026-12-14T22:42:04.887Z'
+  - boundary: plan-phase:stuck_tracked
+    offered_at: '2026-12-15T00:00:17.553Z'
