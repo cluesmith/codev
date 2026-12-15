@@ -25,10 +25,11 @@
  * start), so an open card not sent again by that `state` was recorded while the page was away: its reply
  * is in the entries the reconnect brought, and it goes.
  *
- * One card is being written at a time, and none outlives its turn (issue #2340). Tower ends each card
- * itself; should it not, the page still never draws two: a fallback still open when a newer card begins
- * goes, and so does any card still open `STALE_CARD_MS` after the agent went idle. Either is said on the
- * console, so this guard never hides a fault in Tower.
+ * One card is open at a time, and none outlives its turn (issue #2340). Tower ends each card itself;
+ * should it not, the page still never draws two: any card still open when a newer card begins goes,
+ * and so does any card still open `STALE_CARD_MS` after the agent went idle. Either is said on the
+ * console, so this guard never hides a fault in Tower. A reply block whose record is slower than the
+ * next block's start goes too, and its text is back as an entry when the record comes.
  *
  * Streams are read with `fetch`, the key in a header, from URLs relative to the page (R12.1, R12.2).
  */
@@ -211,6 +212,11 @@ export class ConversationFeed {
   private arrived = false;
   /** The check for cards still open `STALE_CARD_MS` after the agent went idle; a newer `state` replaces it. */
   private staleCheck: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * The cards this page's guard dropped (issue #2340), until Tower ends them: one whose reply is then
+   * recorded still counts as a swap, so "Reply complete" is said when its entry comes.
+   */
+  private readonly guardDropped = new Set<string>();
   /** Set by the manager: read the window again (a page back found the cursor stale, R3.6). */
   onStale: (() => void) | null = null;
 
@@ -352,6 +358,7 @@ export class ConversationFeed {
       // frozen ones included (R6.9).
       this.dropEntries();
       this.unconfirmed = null;
+      this.guardDropped.clear();
       Object.assign(change, {
         entries: this.log.entries,
         entriesRevision: this.state.entriesRevision + 1,
@@ -376,9 +383,10 @@ export class ConversationFeed {
 
   /**
    * A card's `live`: the whole card as it stands, new or replacing what the page held. A new card ends
-   * the fallback of any card still open before it: Tower makes a card's reply its own, so a fallback
-   * beside a newer card is one it never ended (issue #2340). One a reconnect has yet to confirm is left
-   * to its first `state`.
+   * every card still open before it (issue #2340): a card Tower left open beside a newer one, or one
+   * reading what is no reply, never goes on being written. A reply already complete whose record has
+   * not come yet goes too; it is back, as its entry, when the record comes. One a reconnect has yet to
+   * confirm is left to its first `state`.
    */
   private liveCard(event: ConversationLiveEvent): void {
     this.unconfirmed?.delete(event.id);
@@ -389,8 +397,11 @@ export class ConversationFeed {
       this.update({ live: this.state.live.map(held => (held.id === event.id ? card : held)) });
       return;
     }
-    const stale = this.state.live.filter(held => !held.frozen && held.event.mode === 'fallback' && this.unconfirmed?.has(held.id) !== true);
-    for (const held of stale) warnDropped(held.id, `card ${event.id} began beside it`);
+    const stale = this.state.live.filter(held => !held.frozen && this.unconfirmed?.has(held.id) !== true);
+    for (const held of stale) {
+      this.guardDropped.add(held.id);
+      warnDropped(held.id, `card ${event.id} began beside it`);
+    }
     this.update({ live: [...this.state.live.filter(held => !stale.includes(held)), card] });
   }
 
@@ -409,7 +420,10 @@ export class ConversationFeed {
       if (this.state.status !== 'live') return;
       const stale = this.state.live.filter(card => !card.frozen);
       if (stale.length === 0) return;
-      for (const card of stale) warnDropped(card.id, `still open ${STALE_CARD_MS / 1000} s after the agent went idle`);
+      for (const card of stale) {
+        this.guardDropped.add(card.id);
+        warnDropped(card.id, `still open ${STALE_CARD_MS / 1000} s after the agent went idle`);
+      }
       this.update({ live: this.state.live.filter(card => card.frozen) });
     }, STALE_CARD_MS);
   }
@@ -431,7 +445,10 @@ export class ConversationFeed {
    */
   private liveEnd(event: ConversationLiveEndEvent): void {
     this.unconfirmed?.delete(event.id);
-    if (!this.state.live.some(card => card.id === event.id)) return;
+    if (!this.state.live.some(card => card.id === event.id)) {
+      if (this.guardDropped.delete(event.id) && event.reason === 'recorded') this.update({ swapped: this.swappedAlso([event.id]) });
+      return;
+    }
     if (event.reason === 'recorded') {
       this.update({ live: this.state.live.filter(card => card.id !== event.id), swapped: this.swappedAlso([event.id]) });
       return;
