@@ -59,3 +59,10 @@ another feature needed a retry, `spec-2269-requests.test.ts` ("on a phone: a sen
 responding"), as it did in six earlier runs on four other branches. PR #2330 (the Stuck items) touches
 `store.ts`, `stream.ts`, `machineTree.ts` and `MachineTreeView.tsx` near these lines: main is taken once
 after it merges, on the architect's word.
+
+## After the architect's read
+
+Took main once at 4172bb52a, no conflicts; nothing new in it reads the working state. In the Workspaces tree
+the words moved to where an asking builder's words are, so a builder's phase keeps its right-hand place.
+Whoever merges second between this and PR #2330 or PR #2342 takes main then; the overlaps are
+`conversation/__tests__/stream.test.ts`, `StateLine.test.tsx` and `types/src/conversation.ts`.

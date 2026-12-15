@@ -128,9 +128,9 @@ function BuilderItem({ ws, builder, ctx }: { ws: MachineWorkspaceNode; builder: 
               <Link className="codev-machine-row__name codev-machine-mono" href={dashboard.href} {...NEW_TAB}>{builder.id}</Link>
               {builder.issueTitle && <span className="codev-machine-row__title">{builder.issueTitle}</span>}
               {builder.status.ask && <span className="codev-machine-asking">{builder.status.ask}</span>}
+              {builder.status.background && <span className="codev-machine-muted codev-machine-nowrap">{builder.status.background}</span>}
               <span className="codev-machine-row__facts">
                 <span className="codev-machine-muted codev-machine-nowrap">{builder.phase}</span>
-                {builder.status.background && <span className="codev-machine-muted codev-machine-nowrap">{builder.status.background}</span>}
                 {builder.gate && <span className="codev-machine-chip">{builder.gate.text}</span>}
                 {builder.pr && <span className="codev-machine-chip">{builder.pr.text}</span>}
               </span>
