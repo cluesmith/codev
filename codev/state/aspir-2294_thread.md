@@ -283,3 +283,13 @@ item on a phone while it shows.
   needs for jsdom's localStorage; CI runs Node 22), views 23 and 522. All pass.
 - **Main taken again for #2333** (f3e30264e, the out-of-memory fix for the views build) on the architect's word, so the
   new head's macOS job can build. The merge was clean.
+
+## Main again for #2341 (Explain removed)
+
+- **On the architect's word, before the runs on 67cdc0f73 finished:** a gate on a head that cannot merge is no use to the
+  owner. Main 9b143e08e (#2341) conflicted in three places, each resolved by keeping the Stuck lines and dropping the
+  Explain ones: `apps/web/src/conversation/api.ts` (the header comment: main's words without the explanation, plus the
+  sentence on reading a conversation from its workspace's `base`), `packages/codev/playwright.config.ts`
+  (`CONVERSATION_SUITE` is 2136, 2141 and 2294; the 2289 suite is gone) and `playwright.conversation.config.ts` (its
+  header names the same three). The files git merged by itself (`stream.ts`, `tower-routes.ts`, the types' index) keep
+  no Explain code.

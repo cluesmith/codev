@@ -222,8 +222,13 @@ Both approved.
 
 ## Flaky Tests
 
-None left running that I know of. Two failed in porch's phase 2 check, in code this branch does not touch, and were
-corrected in test files only:
+- `packages/codev/src/commands/porch/__tests__/spec-1229-verify-ask.test.ts`, two cases ("Spec 1229 S9b: porch done in
+  verify > with an ask, the human's approval finishes the protocol…" and "porch verify --skip > in verify finishes the
+  protocol with the reason…"): failed once, in a whole-suite run on this Mac straight after a build, after the merge of
+  #2341, which changes nothing in porch. Passed alone three times and in the next whole run (743 files). Left running,
+  unchanged; the assertion was not kept, only the failing names.
+
+Two others failed in porch's phase 2 check, in code this branch does not touch, and were corrected in test files only:
 
 - `packages/codev/src/agent-farm/__tests__/bugfix-1871-cloud-identity.test.ts` depended on how soon the system reports a
   change in Tower's config folder; it now fires Tower's config watcher itself (#2313). That change is **main's now**: PR
