@@ -207,6 +207,24 @@ describe.skipIf(process.platform === 'win32')('Spec 2320 — Tower answers the a
     expect(got.slice(4).every((key) => key.shown === 'box')).toBe(true);
   }, 120_000);
 
+  it('Issue #2382: at 61 columns, takes "Continue" on the confirming screen too, wide, and gives the width back', async () => {
+    set([LISTED]);
+    const one = await terminal('confirming', { cols: 61, env: { STAND_IN_AFTER: 'confirm' } });
+    await tower.waitUntil(() => one.sent().length >= 6, 20_000, 'both screens to be answered');
+    await tower.waitUntil(() => notices.some((text) => text.includes('confirming: answered, and the dialog closed')), 10_000, 'the notice');
+    // What the program itself had on its screen, and marked, when each key arrived.
+    expect(one.keys().map((key) => [key.data, key.shown, key.mark, key.cols])).toEqual([
+      [DOWN, 'dialog', 0, 168], [DOWN, 'dialog', 1, 168], [DOWN, 'dialog', 2, 168], ['\r', 'dialog', 3, 168],
+      ['\x1b[A', 'confirm', 1, 168], ['\r', 'confirm', 0, 168],
+    ]);
+    await tower.waitUntil(async () => (await one.info()).cols === 61, 10_000, 'the width to be put back');
+    await pause(SEVERAL_CHECKS_MS);
+    expect(one.sent()).toHaveLength(6);
+    expect(one.record()).toMatch(/Claude Code asks to confirm[\s\S]*Up, with the mark on "Go Back"[\s\S]*Enter, with the mark on "Continue"[\s\S]*Outcome, .*: closed/);
+    expect(tower.log()).not.toContain('Tower stopped answering');
+    await one.end();
+  }, 60_000);
+
   it('after an answer that did not close the dialog, no other terminal is answered; nothing keeps the stop waiting', async () => {
     set([LISTED]);
     const stays = await terminal('stays', { env: { STAND_IN_AFTER: 'dialog' } });
