@@ -78,3 +78,8 @@ The error text in `notLive` carries no path: `GET /api/version` answers without 
 - On 209c69fe3, first attempt: Windows 49429157003 green (unit 722 files passed; scenario 3 10.2 s), dashboard
   49429162071 green, every PR check green. The Tower probe started Tower from this build: ready 1.6 s after process
   start, 1.1 s on the second start; `afx tower start` returned in 4.8 s and 4.3 s; no census delay in its log.
+
+## Approved and merged
+
+- The human approved the `pr` gate on 209c69fe3 (relayed by the architect, 01:43 UTC); `porch approve` run. After it,
+  only this thread and porch's records changed. Merged at the head porch names, once `codev check pr` said CLEAR.
