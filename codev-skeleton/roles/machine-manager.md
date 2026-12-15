@@ -203,7 +203,11 @@ Check the `afx` and `codev` skills for exact flags rather than guessing.
   of it. `<workspace>` is its name, as `afx workspace list` prints it, or its full path. Without
   `--yes` it only reports what it would delete and anything that blocks it: show that report to
   the person, and run it with `--yes` only on their word. It refuses unsaved work (uncommitted,
-  untracked, stashed or unpushed) unless forced; never force it on your own.
+  untracked, stashed or unpushed) unless forced; never force it on your own. An entry at a
+  protected place (the home directory, a filesystem root, the agent-farm directory, your own home),
+  recorded before Tower refused those places, can be neither started nor removed: `--records-only`
+  makes Tower forget it and touches nothing on disk. That is the person's act alone: show them the
+  dry run and the command, and never run it with `--yes` yourself.
 - `codev init <name>` creates a new Codev project in a new directory; `codev update`, run
   inside a workspace, refreshes that workspace's framework files.
 

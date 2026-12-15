@@ -994,6 +994,26 @@ describe('Spec 2093: the Harnesses block', () => {
     expect(claude.querySelectorAll('.codev-machine-quota, .codev-machine-harness__group, .codev-machine-harness__note')).toHaveLength(0);
   });
 
+  it('#2374: Gemini\'s 5-hour windows are left out too, and a group of only that window leaves no empty box', () => {
+    const report = withQuota();
+    report.usage!.quota[1] = {
+      harness: 'gemini', state: 'read', reason: null, nextTryAt: null, signedInAt: new Date(NOW - 60_000).toISOString(),
+      accounts: [{ label: null, current: true, plan: null, asOf: new Date(NOW - 60_000).toISOString(), groups: [
+        { name: 'Gemini Models', windows: [
+          { label: '5-hour', usedPercent: 10, resetsAt: new Date(NOW + 3 * 60 * 60_000).toISOString() },
+          { label: 'weekly', usedPercent: 35, resetsAt: new Date(NOW + 3 * DAY).toISOString() },
+        ] },
+        { name: 'Claude and GPT models', windows: [{ label: '5-hour', usedPercent: 0, resetsAt: new Date(NOW + 3 * 60 * 60_000).toISOString() }] },
+      ] }],
+    };
+    const gemini = within(rendered(report)).getByRole('list', { name: 'Harnesses' }).querySelector('[data-harness="gemini"]') as HTMLElement;
+    expect([...gemini.querySelectorAll('.codev-machine-harness__group-name')].map((n) => n.textContent)).toEqual(['Gemini Models']);
+    const windows = within(gemini).getByRole('list', { name: 'Gemini quota: Gemini Models' });
+    expect([...windows.querySelectorAll('li')].map((li) => [li.querySelector('.codev-machine-quota__label')!.textContent, li.querySelector('.codev-machine-quota__used')!.textContent]))
+      .toEqual([['weekly', '35%']]);
+    expect(gemini.querySelectorAll('.codev-machine-harness__note')).toHaveLength(0);
+  });
+
   it('a Tower that read no usage says why in each row, and still shows the sign-ins', () => {
     const block = rendered(usageReport());
     expect([...block.querySelectorAll('.codev-machine-harness__note')].map((n) => n.textContent))

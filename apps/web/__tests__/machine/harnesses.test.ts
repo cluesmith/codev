@@ -68,7 +68,7 @@ const CODEX = quota('codex', {
       current: false,
       plan: 'plus',
       asOf: iso(NOW - 3 * HOUR),
-      groups: [{ name: null, windows: [{ label: '5-hour', usedPercent: 80, resetsAt: iso(NOW - 2 * HOUR) }] }],
+      groups: [{ name: null, windows: [{ label: '5-hour', usedPercent: 80, resetsAt: iso(NOW - 2 * HOUR) }, { label: 'weekly', usedPercent: 30, resetsAt: iso(NOW + 72 * HOUR) }] }],
     }),
   ],
 });
@@ -81,7 +81,7 @@ const GEMINI = quota('gemini', {
     asOf: iso(NOW - 2 * MIN),
     groups: [
       { name: 'Gemini Models', windows: [{ label: '5-hour', usedPercent: 10, resetsAt: iso(NOW + 3 * HOUR) }, { label: 'weekly', usedPercent: 35, resetsAt: iso(NOW + 80 * HOUR) }] },
-      { name: 'Claude and GPT models', windows: [{ label: '5-hour', usedPercent: 0, resetsAt: iso(NOW + 3 * HOUR) }] },
+      { name: 'Claude and GPT models', windows: [{ label: '5-hour', usedPercent: 0, resetsAt: iso(NOW + 3 * HOUR) }, { label: 'weekly', usedPercent: 12, resetsAt: iso(NOW + 80 * HOUR) }] },
     ],
   })],
 });
@@ -143,18 +143,19 @@ describe('the rows', () => {
   it('a window within a day resets at a time; one at 90% or more is a warning; the current Codex account is unlabelled', () => {
     const codex = row(view(), 'codex');
     expect(codex).toMatchObject({ plan: 'Pro', account: null, asOf: 'as of 09:00' });
-    expect(codex.groups[0].windows.map((w) => [w.used, w.reset, w.tone])).toEqual([
-      ['42%', 'resets 16:10', 'normal'],
-      ['92%', 'resets Tue 10:00', 'warning'],
-    ]);
+    expect(codex.groups[0].windows.map((w) => [w.used, w.reset, w.tone])).toEqual([['92%', 'resets Tue 10:00', 'warning']]);
+    const soon = quota('codex', {
+      accounts: [account({ label: null, groups: [{ name: null, windows: [{ label: 'weekly', usedPercent: 41.5, resetsAt: iso(NOW + 6 * HOUR + 10 * MIN) }] }] })],
+    });
+    expect(row(withQuota(soon), 'codex').groups[0].windows.map((w) => [w.used, w.reset, w.tone])).toEqual([['42%', 'resets 16:10', 'normal']]);
   });
 
   it('Gemini: its model groups, named; signed in by the `agy usage` that read them, not the consult lane\'s older verdict', () => {
     const gemini = row(view(), 'gemini');
     expect(gemini).toMatchObject({ signIn: 'signed in', signInTone: 'normal', signInNote: null, signInDetail: null, plan: null, account: null });
     expect(gemini.groups.map((g) => [g.name, g.windows.map((w) => w.used)])).toEqual([
-      ['Gemini Models', ['10%', '35%']],
-      ['Claude and GPT models', ['0%']],
+      ['Gemini Models', ['35%']],
+      ['Claude and GPT models', ['12%']],
     ]);
   });
 
@@ -173,17 +174,16 @@ describe('the rows', () => {
   });
 
   it('a window whose reset has passed since the reading says so; one already past at the reading has no reset', () => {
-    const entry = quota('codex', {
+    const entry = quota('claude', {
       accounts: [account({
-        label: null,
         asOf: iso(NOW - 2 * HOUR),
         groups: [{ name: null, windows: [
-          { label: '5-hour', usedPercent: 97, resetsAt: iso(NOW - HOUR) },
-          { label: 'weekly', usedPercent: 20, resetsAt: iso(NOW - 3 * HOUR) },
+          { label: 'weekly', usedPercent: 97, resetsAt: iso(NOW - HOUR) },
+          { label: 'weekly · Opus', usedPercent: 20, resetsAt: iso(NOW - 3 * HOUR) },
         ] }],
       })],
     });
-    expect(row(withQuota(entry), 'codex').groups[0].windows.map((w) => w.reset)).toEqual(['reset since; no newer reading', null]);
+    expect(row(withQuota(entry), 'claude').groups[0].windows.map((w) => w.reset)).toEqual(['reset since; no newer reading', null]);
   });
 
   it('other accounts, muted, each with its age: Claude\'s seen today, Codex\'s by the last four of their id', () => {
@@ -203,12 +203,12 @@ describe('the rows', () => {
       ['other account seen today: second@example.com · Pro · weekly 74%', 'as of 09:05'],
     ]);
     expect(row(view(), 'codex').others.map((o) => [o.text, o.asOf])).toEqual([
-      ['another account · …2222 · Plus · 5-hour 80%', 'as of 07:00'],
+      ['another account · …2222 · Plus · weekly 30%', 'as of 07:00'],
     ]);
   });
 });
 
-describe('#2364: Claude\'s 5-hour window is not shown; its weekly ones are', () => {
+describe('#2364, #2374: no harness\'s 5-hour window is shown; its weekly ones are', () => {
   const WEEKLY = [
     { label: 'weekly', usedPercent: 58, resetsAt: iso(NOW + 71 * HOUR) },
     { label: 'weekly · Opus', usedPercent: 17, resetsAt: iso(NOW + 71 * HOUR) },
@@ -243,17 +243,66 @@ describe('#2364: Claude\'s 5-hour window is not shown; its weekly ones are', () 
     ]);
   });
 
-  it('Codex and Gemini still show theirs, as bars and in another account\'s line', () => {
+  it('Codex\'s and Gemini\'s bars: each group\'s weekly window, as read; the 5-hour one left out, at 90% or more alike', () => {
     const v = view();
-    expect(row(v, 'codex').groups[0].windows.map((w) => [w.label, w.used])).toEqual([['5-hour', '42%'], ['weekly', '92%']]);
-    expect(row(v, 'codex').others.map((o) => o.text)).toEqual(['another account · …2222 · Plus · 5-hour 80%']);
-    expect(row(v, 'gemini').groups.map((g) => g.windows.map((w) => w.label))).toEqual([['5-hour', 'weekly'], ['5-hour']]);
+    expect(row(v, 'codex').groups.map((g) => g.windows.map((w) => [w.label, w.used, w.reset, w.tone]))).toEqual([
+      [['weekly', '92%', 'resets Tue 10:00', 'warning']],
+    ]);
+    expect(row(v, 'gemini').groups.map((g) => [g.name, g.windows.map((w) => [w.label, w.used, w.reset])])).toEqual([
+      ['Gemini Models', [['weekly', '35%', 'resets Tue 18:00']]],
+      ['Claude and GPT models', [['weekly', '12%', 'resets Tue 18:00']]],
+    ]);
+    const hot = quota('codex', { accounts: [account({ label: null, groups: [{ name: null, windows: [
+      { label: '5-hour', usedPercent: 99, resetsAt: iso(NOW + HOUR) },
+      { label: 'weekly', usedPercent: 40, resetsAt: iso(NOW + 72 * HOUR) },
+    ] }] })] });
+    expect(row(withQuota(hot), 'codex').groups[0].windows.map((w) => [w.label, w.used, w.tone])).toEqual([['weekly', '40%', 'normal']]);
   });
 
-  it('a Claude reading of only a 5-hour window: the sign-in, plan, account and time, no bar, and nothing said as a problem', () => {
-    const only = quota('claude', { accounts: [account({ groups: [{ name: null, windows: [{ label: '5-hour', usedPercent: 31, resetsAt: iso(NOW + 3 * HOUR) }] }] })] });
-    expect(row(withQuota(only), 'claude')).toMatchObject({
-      signIn: 'signed in', signInTone: 'normal', plan: 'Ultra', account: 'owner@example.com', asOf: 'as of 09:40',
+  it('another Codex account\'s line: its weekly share only, or none when it read only a 5-hour window', () => {
+    const codex = quota('codex', {
+      accounts: [
+        ...CODEX.accounts,
+        account({ label: '…3333', current: false, plan: 'plus', asOf: iso(NOW - 3 * HOUR), groups: [{ name: null, windows: [{ label: '5-hour', usedPercent: 80, resetsAt: iso(NOW + HOUR) }] }] }),
+      ],
+    });
+    expect(row(withQuota(codex), 'codex').others.map((o) => o.text)).toEqual([
+      'another account · …2222 · Plus · weekly 30%',
+      'another account · …3333 · Plus',
+    ]);
+  });
+
+  it('a Gemini group of only a 5-hour window is left out; the row\'s other groups stay', () => {
+    const gemini = quota('gemini', {
+      signedInAt: iso(NOW - 2 * MIN),
+      accounts: [account({ label: null, plan: null, asOf: iso(NOW - 2 * MIN), groups: [
+        { name: 'Gemini Models', windows: [{ label: '5-hour', usedPercent: 10, resetsAt: iso(NOW + 3 * HOUR) }, { label: 'weekly', usedPercent: 35, resetsAt: iso(NOW + 80 * HOUR) }] },
+        { name: 'Claude and GPT models', windows: [{ label: '5-hour', usedPercent: 0, resetsAt: iso(NOW + 3 * HOUR) }] },
+      ] })],
+    });
+    expect(row(withQuota(gemini), 'gemini').groups.map((g) => [g.name, g.windows.map((w) => w.label)])).toEqual([['Gemini Models', ['weekly']]]);
+  });
+
+  it.each([
+    ['claude', 'owner@example.com', 'Ultra'],
+    ['codex', null, 'Pro'],
+    ['gemini', null, null],
+  ] as const)('%s: a reading of only 5-hour windows shows the sign-in, plan, account and time, no bar, and nothing said as a problem', (key, label, plan) => {
+    const only = quota(key, {
+      ...(key === 'gemini' ? { signedInAt: iso(NOW - 2 * MIN) } : {}),
+      accounts: [account({
+        label,
+        plan: key === 'codex' ? 'pro' : plan,
+        groups: key === 'gemini'
+          ? [
+            { name: 'Gemini Models', windows: [{ label: '5-hour', usedPercent: 10, resetsAt: iso(NOW + 3 * HOUR) }] },
+            { name: 'Claude and GPT models', windows: [{ label: '5-hour', usedPercent: 0, resetsAt: iso(NOW + 3 * HOUR) }] },
+          ]
+          : [{ name: null, windows: [{ label: '5-hour', usedPercent: 31, resetsAt: iso(NOW + 3 * HOUR) }] }],
+      })],
+    });
+    expect(row(withQuota(only), key)).toMatchObject({
+      signIn: 'signed in', signInTone: 'normal', plan, account: label, asOf: 'as of 09:40',
       quotaNote: null, quotaTone: 'normal', groups: [], others: [],
     });
   });
@@ -261,7 +310,10 @@ describe('#2364: Claude\'s 5-hour window is not shown; its weekly ones are', () 
   it('the usage read is left as it came: the page filters only what it shows', () => {
     const entry = claudeWith({ usedPercent: 31, resetsAt: iso(NOW + 3 * HOUR) });
     withQuota(entry);
+    view();
     expect(entry.accounts[0].groups[0].windows.map((w) => w.label)).toEqual(['5-hour', 'weekly', 'weekly · Opus']);
+    expect(CODEX.accounts.map((a) => a.groups[0].windows.map((w) => w.label))).toEqual([['5-hour', 'weekly'], ['5-hour', 'weekly']]);
+    expect(GEMINI.accounts[0].groups.map((g) => g.windows.map((w) => w.label))).toEqual([['5-hour', 'weekly'], ['5-hour', 'weekly']]);
   });
 });
 
@@ -363,7 +415,7 @@ describe('quota states (R7e)', () => {
       expect(row(v, key)).toMatchObject({ quotaNote: OFF, groups: [], others: [], asOf: null, signIn: 'signed in' });
     }
     expect(row(v, 'claude').plan).toBe('Ultra');
-    expect(row(v, 'codex').groups[0].windows).toHaveLength(2);
+    expect(row(v, 'codex').groups[0].windows.map((w) => w.label)).toEqual(['weekly']);
   });
 
   it('a malformed setting: unreadable, with the config\'s error', () => {

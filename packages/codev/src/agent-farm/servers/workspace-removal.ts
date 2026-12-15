@@ -23,6 +23,12 @@
  *
  * With `dryRun` the route only reports the check (known, what remains running, the other known
  * workspaces), so the command's refusals and the purge's are one computation.
+ *
+ * With `recordsOnly` (Issue #2362, `afx workspace remove --records-only`) the purge is the same, but
+ * its directory stays: Tower forgets only an entry at a protected place (`lib/workspace-places.ts`),
+ * which it can neither start nor delete, and checks that for itself in place of the directory being
+ * gone. What runs is the same check, counting only what is of the workspace itself: such a place
+ * may hold other workspaces and the Machine Manager's home, and what runs of them is theirs.
  */
 
 import fs from 'node:fs';
@@ -44,6 +50,7 @@ import { loggedWorkspaceName } from './attention-history.js';
 import { forgetAttentionLogOf } from './machine-decisions.js';
 import { listProcessCensus } from './process-census.js';
 import { isTowerShellper } from './machine-status.js';
+import { defaultProtectedPlaces, protectedRefusals, type ProtectedPlaces } from '../lib/workspace-places.js';
 import { getRecordedWorkspacePaths } from './tower-instances.js';
 import { getRegisteredWorkspaces, getWorkspaceImport } from '../state.js';
 import { findRegisteredWorkspace, type WorkspaceLookup } from '../utils/workspace-address.js';
@@ -104,6 +111,8 @@ export interface WorkspaceRemovalDeps {
   peerOutbox: PeerOutboxPort;
   /** Told once a workspace's records are purged: every window's overview refetches, and Tower forgets what it had logged of it. */
   onPurged?: (workspacePath: string) => void;
+  /** Issue #2362: the places whose entry `recordsOnly` forgets. Default: this machine's ({@link defaultProtectedPlaces}). */
+  protectedPlaces?: ProtectedPlaces;
 }
 
 /** The outbox as the purge uses it: the held messages a workspace sent, and their dismissal. */
@@ -143,21 +152,49 @@ function sessionRowsIn(db: Database.Database, workspacePath: string): SessionRow
     .map((row) => ({ id: row.id, workspacePath: row.workspace_path, type: row.type, roleId: row.role_id }));
 }
 
-/** What still runs for the workspace, one line each. Reads every source; hides none. */
-export async function workspaceRemains(workspacePath: string, deps: WorkspaceRemovalDeps): Promise<string[]> {
+/**
+ * Issue #2362: what is not of the workspace itself, though it lies in its tree. Another recorded
+ * workspace inside the tree keeps what runs in its own; a machine-scope session (the Machine Manager,
+ * a machine shell) is no workspace's, and its shellper is known by its session row's pid. A stale
+ * machine-scope row whose pid a shellper in the tree has since reused would set that one aside too;
+ * the row is deleted once its shellper is gone, so that window is narrow.
+ */
+export interface NotItsOwn {
+  /** The recorded workspaces inside the tree, the workspace itself excluded. */
+  nestedWorkspaces: readonly string[];
+  /** The shellper pids of the machine-scope session rows. */
+  machineShellperPids: ReadonlySet<number>;
+}
+
+function machineShellperPids(db: Database.Database): Set<number> {
+  const rows = db
+    .prepare('SELECT shellper_pid FROM terminal_sessions WHERE workspace_path IS NULL AND shellper_pid IS NOT NULL')
+    .all() as Array<{ shellper_pid: number }>;
+  return new Set(rows.map((row) => row.shellper_pid));
+}
+
+/**
+ * What still runs for the workspace, one line each. Reads every source; hides none, but what
+ * `notItsOwn` names: given, only what is of the workspace itself counts (Issue #2362).
+ */
+export async function workspaceRemains(workspacePath: string, deps: WorkspaceRemovalDeps, notItsOwn?: NotItsOwn): Promise<string[]> {
+  const ofIt = (candidate: string) =>
+    inTree(workspacePath, candidate) && !(notItsOwn?.nestedWorkspaces.some((nested) => inTree(nested, candidate)) ?? false);
   const remains: string[] = [];
   for (const terminal of deps.liveTerminals()) {
-    if (!inTree(workspacePath, terminal.workspacePath)) continue;
+    if (!ofIt(terminal.workspacePath)) continue;
     const pid = terminal.pid === null ? '' : `, pid ${terminal.pid}`;
     remains.push(`live ${terminal.kind} terminal ${terminal.name} (terminal ${terminal.terminalId}${pid})`);
   }
   for (const row of sessionRowsIn(deps.db(), workspacePath)) {
+    if (!ofIt(row.workspacePath)) continue;
     const role = row.roleId === null ? '' : ` ${row.roleId}`;
     remains.push(`terminal-session record for ${row.type}${role} (terminal ${row.id}, under ${row.workspacePath})`);
   }
   try {
     for (const shellper of await deps.towerShellpers()) {
-      if (shellper.cwd !== null && inTree(workspacePath, shellper.cwd)) {
+      if (notItsOwn?.machineShellperPids.has(shellper.pid)) continue;
+      if (shellper.cwd !== null && ofIt(shellper.cwd)) {
         remains.push(`shellper process ${shellper.pid} running in ${shellper.cwd}`);
       }
     }
@@ -188,19 +225,25 @@ function attentionToKeep(workspacePath: string, db: Database.Database): Attentio
 
 /**
  * The workspace's check: whether Tower knows it, what still runs, the other workspaces, and, for
- * one that came by import, its import record.
+ * one that came by import, its import record. `recordsOnly` (Issue #2362): what runs counts only
+ * what is of the workspace itself ({@link NotItsOwn}), since its directory stays.
  */
-export async function checkWorkspaceForRemoval(target: string, deps: WorkspaceRemovalDeps): Promise<WorkspaceRemovalCheck> {
+export async function checkWorkspaceForRemoval(target: string, deps: WorkspaceRemovalDeps, recordsOnly = false): Promise<WorkspaceRemovalCheck> {
   const key = workspaceKey(target);
   const known = deps.knownWorkspaces();
   const match = isBuilderWorktreePath(key) ? undefined : known.find((p) => workspaceKey(p) === key);
   const workspacePath = match ?? null;
   const importRecord = workspacePath === null ? null : importRecordFor(workspacePath, deps);
   const attentionKept = workspacePath === null ? null : attentionToKeep(workspacePath, deps.db());
+  const otherWorkspaces = known.filter((p) => workspaceKey(p) !== key);
+  const tree = workspacePath ?? key;
+  const notItsOwn: NotItsOwn | undefined = recordsOnly
+    ? { nestedWorkspaces: otherWorkspaces.filter((p) => inTree(tree, p)), machineShellperPids: machineShellperPids(deps.db()) }
+    : undefined;
   return {
     workspacePath,
-    remains: await workspaceRemains(workspacePath ?? key, deps),
-    otherWorkspaces: known.filter((p) => workspaceKey(p) !== key),
+    remains: await workspaceRemains(tree, deps, notItsOwn),
+    otherWorkspaces,
     // Only a known workspace is purged, so only its unsent mail would be cancelled.
     ...(workspacePath !== null ? { unsent: unsentMail(workspacePath, deps) } : {}),
     ...(importRecord !== null ? { importRecord } : {}),
@@ -281,7 +324,14 @@ export async function answerRemoveRecords(
   if (typeof target !== 'string' || !isAbsoluteHostPath(target)) {
     return { status: 400, body: refusal('BAD_REQUEST', 'workspacePath must be an absolute path') };
   }
-  const check = await checkWorkspaceForRemoval(target, deps);
+  if (body.recordsOnly !== undefined && typeof body.recordsOnly !== 'boolean') {
+    return { status: 400, body: refusal('BAD_REQUEST', 'recordsOnly must be a boolean') };
+  }
+  // Issue #2362: Tower judges the place for itself, once, for both the check and the purge: what
+  // runs is counted as only the workspace's own only for a protected place, even in a dry run.
+  const recordsOnly = body.recordsOnly === true;
+  const atProtectedPlace = recordsOnly && protectedRefusals(target, deps.protectedPlaces ?? defaultProtectedPlaces()).length > 0;
+  const check = await checkWorkspaceForRemoval(target, deps, atProtectedPlace);
   if (body.dryRun === true) {
     if (body.name !== undefined && typeof body.name !== 'string') {
       return { status: 400, body: refusal('BAD_REQUEST', 'name must be a string') };
@@ -293,7 +343,19 @@ export async function answerRemoveRecords(
   if (check.workspacePath === null) {
     return { status: 404, body: refusal('NOT_KNOWN', `Tower knows no workspace at ${target}`, check) };
   }
-  if (deps.exists(check.workspacePath) || deps.exists(target)) {
+  if (recordsOnly) {
+    // Issue #2362: Tower checks the place for itself, as it checks the directory is gone below.
+    if (!atProtectedPlace) {
+      return {
+        status: 409,
+        body: refusal(
+          'NOT_PROTECTED',
+          `${check.workspacePath} is not at a protected place, and Tower forgets only an entry at one; \`afx workspace remove\` removes any other, its directory first`,
+          check,
+        ),
+      };
+    }
+  } else if (deps.exists(check.workspacePath) || deps.exists(target)) {
     return {
       status: 409,
       body: refusal('DIRECTORY_EXISTS', `${check.workspacePath} still exists; Tower's records are removed only once its directory is gone`, check),

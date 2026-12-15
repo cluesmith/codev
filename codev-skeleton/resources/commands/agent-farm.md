@@ -245,6 +245,8 @@ Remove a stopped workspace: its directory, then Tower's records of it (Spec 2041
 afx workspace remove <workspace>                 # dry run: report only
 afx workspace remove <workspace> --yes           # delete
 afx workspace remove <workspace> --yes --force   # delete, even with unsaved work
+afx workspace remove <workspace> --records-only  # dry run: forget an entry at a protected place
+afx workspace remove <workspace> --records-only --yes --a-human-explicitly-approved-this   # a person forgets it
 ```
 
 **Description:**
@@ -283,7 +285,7 @@ Refused whatever the flags:
   working in its tree. Anything a stop left behind is listed;
 - a target that is itself a symbolic link;
 - a filesystem root, the home directory, the Machine Manager's home or the agent-farm directory, or
-  anything inside or holding one of them;
+  anything inside or holding one of them (an entry Tower recorded at one: `--records-only`, below);
 - a directory inside another known workspace, or holding one;
 - a tree holding a mount point (an entry on another device): deletion never crosses a
   file-system boundary;
@@ -314,6 +316,27 @@ Symbolic links inside the tree are removed as links, never followed. A deletion 
 part-way exits non-zero, lists what remains and keeps Tower's records, so the workspace stays
 listed; run the command again once the cause is dealt with. Exit code `1` for any refusal.
 Needs Tower running: without it, nothing can be said about what runs.
+
+**`--records-only`** (Issue #2362) is for an entry Tower recorded at a protected place (a
+filesystem root, the home directory or a directory holding it, the agent-farm directory, the Machine
+Manager's home, or anything inside or holding one of them) before it refused to add one. Tower can
+neither start such an entry nor delete it, so this makes Tower forget it: the same records the
+removal above clears, with its Attention history kept, its held messages dismissed and its unsent
+ones cancelled. Nothing on disk is touched: not the directory, nothing under it, no conversation
+folder. Without `--yes` it is a dry run that says what it would forget and what blocks it.
+
+It is a person's act, never an agent's on its own initiative: with `--yes` it also needs
+`--a-human-explicitly-approved-this`, and without that it refuses before anything is asked of Tower.
+`--force` does not apply.
+
+Refused: any workspace that is not at a protected place (pointed at `afx workspace remove`, which
+removes it with its directory), one Tower does not know, and one while anything of it runs: the same
+check as above, counting only what is of the workspace itself. A live terminal or terminal-session
+row recorded under it always counts. In its tree, what belongs to another workspace Tower has
+recorded inside it, or to the Machine Manager or a machine shell, is not its own; any other shellper
+there counts, and so does a process table Tower cannot read. A workspace inside it is not a refusal,
+since nothing is deleted, and keeps every record of its own. Tower checks the place, and what runs,
+again for itself before it forgets anything.
 
 ---
 

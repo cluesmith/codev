@@ -21,6 +21,12 @@ export interface RemoveRecordsRequest {
    * answer is {@link WorkspaceRemovalCheck.named}.
    */
   name?: string;
+  /**
+   * Issue #2362: forget the workspace's records and leave its directory, for an entry at a protected
+   * place only (`lib/workspace-places.ts`), which Tower checks for itself. With `dryRun`, the check
+   * counts only what runs of the workspace itself (see `workspaceRemains`).
+   */
+  recordsOnly?: boolean;
 }
 
 /** What Tower knows about a workspace that is to be removed. */
@@ -130,7 +136,7 @@ export interface CancelledMail extends UnsentMail {
   peerMessagesInFlight: string[];
 }
 
-export type RemoveRecordsRefusal = 'BAD_REQUEST' | 'NOT_KNOWN' | 'RUNNING' | 'DIRECTORY_EXISTS';
+export type RemoveRecordsRefusal = 'BAD_REQUEST' | 'NOT_KNOWN' | 'RUNNING' | 'DIRECTORY_EXISTS' | 'NOT_PROTECTED';
 
 export type RemoveRecordsResponse =
   | { ok: true; dryRun: true; check: WorkspaceRemovalCheck }
