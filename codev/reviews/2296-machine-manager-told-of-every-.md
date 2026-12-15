@@ -198,7 +198,8 @@ No per-phase consultation: SPIR's default since this project started (`opt_in_re
 - **Not every kind of change was timed on a trial Tower** → **Addressed**: `spec-2296-manager-told.e2e.test.ts`
   now makes edited, a question asked and answered, a request sent, answered, replied to, tracked and ended, and
   (on POSIX) a file unreadable and readable again, one at a time, each waited for at most 30 s on its own
-  item's line; the Stuck browser test also waits for "cleared" in the inbox.
+  item's line (9 of 9 pass on a trial Tower); the Stuck browser test also waits for "cleared" in the inbox,
+  and both its 40 s bounds now count from when Tower may write, checked every time (Flaky Tests).
 
 #### Claude (COMMENT)
 - **The dashboard run is not named in the PR** → **Addressed**, as Codex's first point.
