@@ -32,3 +32,11 @@
   undefined: Node 26.15 here turns on its own experimental `localStorage` global, which hides
   jsdom's. With `NODE_OPTIONS=--no-experimental-webstorage` the same files pass; without it they
   fail, the base commit included. The two changed test files: 84/84.
+
+## 2026-12-15 — gate and merge
+
+- PR #2366 on head `39a1a92`: every CI check passed on its first attempt; `dashboard-e2e`,
+  dispatched once on that head, passed. CMAP skipped (a small, page-only change).
+- The owner approved the `pr` gate through the Attention page; the architect relayed it, and the
+  approval is recorded with `porch approve`. Next: porch's final record, then the merge of exactly
+  the head porch names once `codev check pr` is CLEAR on it.
