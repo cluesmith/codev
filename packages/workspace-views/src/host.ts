@@ -32,6 +32,7 @@ import type {
   DecisionsRuleResponse as TowerRuleResponse,
   OverviewBuilder,
   OverviewData,
+  StuckTerminal,
 } from '@cluesmith/codev-types';
 
 /**
@@ -56,6 +57,7 @@ export type {
   DecisionsRequestDoneBody,
   DecisionsRequestTrackBody,
   DecisionsRuleRequest,
+  StuckTerminal,
 } from '@cluesmith/codev-types';
 
 /**
@@ -181,6 +183,12 @@ export interface DecisionsViewHost {
    * Without it, or from a Tower whose requests carry no `tracked`, a request shows no Track.
    */
   trackRequest?(body: DecisionsRequestTrackBody): Promise<DecisionRequestResult>;
+  /**
+   * Spec 2294: a stuck terminal's Open: show that agent's session, where a person can answer it. It gets
+   * the whole record, for a page to find the session by its `tabId` or its `terminalId`. Called only for
+   * a terminal with a running session. Without it, the stuck terminals show with no Open.
+   */
+  openSession?(terminal: StuckTerminal): void;
   /**
    * An image an item names by its workspace path (as written: relative to the decisions file, or
    * `/`-rooted at the workspace). The view aborts `signal` when the image leaves the screen, and

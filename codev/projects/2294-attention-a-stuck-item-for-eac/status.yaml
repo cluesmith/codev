@@ -1,0 +1,75 @@
+id: '2294'
+title: attention-a-stuck-item-for-eac
+protocol: aspir
+phase: verified
+plan_phases:
+  - id: stuck_judgment
+    title: One judgment for the state word, the notice and the item
+    status: complete
+  - id: stuck_reads
+    title: Stuck terminals in Tower's reads
+    status: complete
+  - id: answered_asks
+    title: An answered ask stops counting
+    status: complete
+  - id: shared_view
+    title: The Stuck group in the shared view, the workspace page and the Cockpit
+    status: complete
+  - id: landing_items
+    title: Stuck items and counts on the landing page
+    status: complete
+  - id: landing_session
+    title: The session opened in place on the landing page
+    status: complete
+  - id: browser_proof
+    title: Browser proof, screenshots and documents
+    status: complete
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-14T23:35:32.469Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2330
+    approved_at: '2026-12-15T07:50:13.704Z'
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+opt_in_reviews: true
+started_at: '2026-12-14T13:55:03.072Z'
+updated_at: '2026-12-15T07:53:31.169Z'
+context_refreshes:
+  - boundary: enter:implement
+    offered_at: '2026-12-14T14:23:46.783Z'
+    acknowledged_at: '2026-12-14T14:25:13.164Z'
+  - boundary: plan-phase:stuck_reads
+    offered_at: '2026-12-14T17:48:30.985Z'
+    acknowledged_at: '2026-12-14T17:52:53.794Z'
+  - boundary: plan-phase:answered_asks
+    offered_at: '2026-12-14T19:46:26.134Z'
+    acknowledged_at: '2026-12-14T19:47:42.842Z'
+  - boundary: plan-phase:shared_view
+    offered_at: '2026-12-14T20:50:45.826Z'
+    acknowledged_at: '2026-12-14T20:51:46.049Z'
+  - boundary: plan-phase:landing_items
+    offered_at: '2026-12-14T21:52:45.715Z'
+    acknowledged_at: '2026-12-14T21:53:42.709Z'
+  - boundary: plan-phase:landing_session
+    offered_at: '2026-12-14T22:29:33.670Z'
+    acknowledged_at: '2026-12-14T22:31:00.124Z'
+  - boundary: plan-phase:browser_proof
+    offered_at: '2026-12-14T22:50:40.673Z'
+    acknowledged_at: '2026-12-14T22:51:30.327Z'
+  - boundary: enter:review
+    offered_at: '2026-12-14T23:08:27.281Z'
+    acknowledged_at: '2026-12-14T23:09:36.785Z'
+pr_history:
+  - phase: review
+    pr_number: 2330
+    branch: builder/aspir-2294
+    created_at: '2026-12-14T23:26:01.989Z'
+pr_ready_for_human: false
+context:
+  verify_skip_reason: not requested

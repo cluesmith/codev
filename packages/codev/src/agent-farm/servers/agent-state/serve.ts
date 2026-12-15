@@ -13,7 +13,7 @@ import {
   type AgentLivenessFact,
   type ReportedActivityFact,
 } from '@cluesmith/codev-core/agent-state';
-import { agentStateStore, type AgentStateStore } from './store.js';
+import { agentStateStore, servedActivity, type AgentStateStore } from './store.js';
 import { getAgentLiveness, type AgentLiveness } from './liveness.js';
 
 /** The porch facts the overview already computed for the agent. */
@@ -39,13 +39,14 @@ function livenessFact(liveness: AgentLiveness | undefined): AgentLivenessFact | 
 function reportedFact(store: AgentStateStore, workspacePath: string, agentId: string): ReportedActivityFact | null {
   const stored = store.get(workspacePath, agentId);
   if (stored === undefined) return null;
+  const { activity, activitySince, needsInput } = servedActivity(stored);
   const fact: ReportedActivityFact = {
-    activity: stored.activity,
-    since: new Date(stored.activitySince).toISOString(),
+    activity,
+    since: new Date(activitySince).toISOString(),
     at: new Date(stored.reportedAt).toISOString(),
     backgroundWork: stored.backgroundWork,
   };
-  if (stored.needsInput !== undefined) fact.needsInput = stored.needsInput;
+  if (needsInput !== undefined) fact.needsInput = needsInput;
   return fact;
 }
 

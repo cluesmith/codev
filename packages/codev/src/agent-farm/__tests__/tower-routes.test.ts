@@ -973,7 +973,10 @@ describe('tower-routes', () => {
       expect(statusCode()).toBe(200);
       expect(headers()['Content-Type']).toBe('application/json');
       const report = JSON.parse(body()) as MachineDecisionsReport;
-      expect(Object.keys(report).sort()).toEqual(['decisionsApi', 'generatedAt', 'workspaces']);
+      // Spec 2294: a page's own read also says which terminals are stuck: none here.
+      expect(Object.keys(report).sort()).toEqual(['decisionsApi', 'generatedAt', 'machineManagerStuck', 'workspaces']);
+      expect(report.machineManagerStuck).toBeNull();
+      expect(report.workspaces[0].stuck).toEqual([]);
       expect(report.decisionsApi).toBe(DECISIONS_API);
       expect(report.workspaces.map((w) => w.name)).toEqual(['main-ws']);
       expect(report.workspaces[0]).toMatchObject({

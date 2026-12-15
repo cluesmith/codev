@@ -40,19 +40,26 @@ export const OPEN_DECISIONS_COMMAND = 'codev.openDecisions';
 /**
  * Spec 2209: what the Attention entry says beside its label, and on its own line in the tooltip, for
  * the overview's `attention`: absent from a Tower that serves none, null when the file cannot be read.
+ * `stuck` is the overview's stuck terminals (Spec 2294), said only where the panel lists them: with a file it can read.
  */
-export function attentionCount(attention: OverviewData['attention']): { description?: string; about?: string } {
+export function attentionCount(attention: OverviewData['attention'], stuck = 0): { description?: string; about?: string } {
   if (attention === undefined) { return {}; }
   if (attention === null) { return { description: 'not read', about: 'Its decisions file could not be read.' }; }
   if (!attention.hasFile) { return { description: 'no file', about: 'It has no decisions file.' }; }
   // Issue #2295: the requests being answered, beside the count and never in it; absent from an older Tower.
-  const responding = attention.responding ? `${attention.responding} responding` : undefined;
+  const beside = [
+    ...(stuck > 0 ? [`${stuck} stuck`] : []),
+    ...(attention.responding ? [`${attention.responding} responding`] : []),
+  ];
   if (attention.waiting === 0) {
-    return { ...(responding && { description: responding }), about: `Nothing is waiting on you.${responding ? ` ${responding}.` : ''}` };
+    return {
+      ...(beside.length > 0 && { description: beside.join(' · ') }),
+      about: `Nothing is waiting on you.${beside.length > 0 ? ` ${beside.join(', ')}.` : ''}`,
+    };
   }
   return {
-    description: [String(attention.waiting), responding].filter(Boolean).join(' · '),
-    about: `${attention.waiting} waiting on you${responding ? `, ${responding}` : ''}.`,
+    description: [String(attention.waiting), ...beside].join(' · '),
+    about: `${[`${attention.waiting} waiting on you`, ...beside].join(', ')}.`,
   };
 }
 
@@ -536,7 +543,8 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, Ac
     const item = new vscode.TreeItem('Attention', vscode.TreeItemCollapsibleState.None);
     item.id = COCKPIT_IDS.decisions(ws.entry.workspace.path);
     item.iconPath = new vscode.ThemeIcon('law');
-    const count = attentionCount(this.dataFor(ws)?.attention);
+    const overview = this.dataFor(ws);
+    const count = attentionCount(overview?.attention, overview?.stuck);
     if (count.description !== undefined) { item.description = count.description; }
     const about = `What waits on you in this workspace: decisions, tasks, information and operational problems.${count.about ? `\n${count.about}` : ''}`;
     if (this.actsHere(ws)) {

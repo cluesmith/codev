@@ -132,6 +132,21 @@ const isDecisionRequests = shape({
   tracked: optional(arrayOf(isDecisionRequest)),
 });
 
+/** Spec 2294: a stuck terminal. Its kind and cause are any text, so that one added later does not refuse the read. */
+const isStuckTerminal = shape({
+  id: isString,
+  kind: isString,
+  agent: isString,
+  cause: isString,
+  since: isTime,
+  why: isString,
+  action: isString,
+  heldMessages: isNumber,
+  tabId: nullOr(isString),
+  terminalId: nullOr(isString),
+  harness: nullOr(isString),
+});
+
 const isDecisionsWorkspace = shape({
   path: isString,
   name: isString,
@@ -145,11 +160,14 @@ const isDecisionsWorkspace = shape({
   })),
   reason: nullOr(isString),
   requests: optional(isDecisionRequests),
+  // Absent from a Tower older than the stuck terminals.
+  stuck: optional(arrayOf(isStuckTerminal)),
 });
 
 const isDecisionsReport = shape({
   generatedAt: isString,
   workspaces: arrayOf(isDecisionsWorkspace),
+  machineManagerStuck: optional(nullOr(isStuckTerminal)),
 });
 
 /**

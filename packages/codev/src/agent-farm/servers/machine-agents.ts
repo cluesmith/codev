@@ -37,7 +37,7 @@ import type {
 } from '@cluesmith/codev-types';
 import { workspaceKey } from '../utils/workspace-path.js';
 import { architectsNotStarted } from './architects-not-started.js';
-import { applyLiveAgentFacts, liveBuilderRoleIds, type SessionLookup } from './live-agents.js';
+import { applyLiveAgentFacts, architectTabId, liveBuilderRoleIds, type SessionLookup } from './live-agents.js';
 import { listWorkspaceBuilders, type HeldForgeFacts, type OverviewCache } from './overview.js';
 import { SharedBuilds } from './shared-builds.js';
 import { getInstances } from './tower-instances.js';
@@ -123,14 +123,11 @@ async function readWorkspaceAgents(sources: MachineAgentsSources, source: Machin
   return workspace;
 }
 
-/**
- * An architect's row. Its tab id is the one the dashboard gives it: `architect` for the first
- * listed (`main` whenever it is running), `architect:<name>` for the others.
- */
+/** An architect's row, with the tab id the dashboard gives it. */
 function architectRow(architect: ArchitectState, index: number): MachineArchitectRow {
   return {
     name: architect.name,
-    tabId: index === 0 ? 'architect' : `architect:${architect.name}`,
+    tabId: architectTabId(architect.name, index),
     agentState: architect.agentState ?? null,
     lastDataAt: architect.lastDataAt ?? null,
   };
