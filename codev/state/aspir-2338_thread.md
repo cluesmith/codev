@@ -133,3 +133,36 @@ documents in both trees, and the pictures for the gate.
 
 - Committed 3fbcdd853 (feature) and 5bee4f3a8 (tests), pushed. `porch done 2338` passed its checks: build
   (43 s) and the full unit suite (835 s).
+
+## Phase 4: history_browser_docs (2026-12-15)
+
+- Context refreshed at the plan-phase boundary; re-oriented from the state file.
+- `spec-2338-history.test.ts`: seeds a workspace through Tower's own routes and the file, as `main` writes it
+  (fifty-four items and three old lines; the oldest asked about and answered with a word found nowhere else
+  and ruled on the page; eighteen ruled in the file; one on the page; a request answered and ended;
+  twenty-seven in the file; three on the page, one with a picture and a question; a second request ended;
+  fifty-two closed by the test as `main` closes them, two with no word). Each step reads the file twice a
+  second apart, as the recorder needs. At 390 px with touch, then 1280 wide: lines alone before anything
+  ended; closed on load with no count; the fifty newest in Tower's order, a ruled item and a done request
+  side by side; a row opened, its picture loaded, nothing to press but the fold; the oldest topic found by
+  its thread's word; a suggestion tapped; no match; more than fifty; cleared. Nothing scrolls sideways.
+  Two runs: the first failed on my own wrong guess of the thread's shape (one entry per message, not per
+  question); the second passed, 26.6 s for both widths.
+- Deviation from the plan: the suite is in the decisions config's one-worker `listed` project, not
+  `unlisted`. The #2349 guard counts any suite that imports `requests-suite.ts` as one that may list a
+  workspace, and this suite does; its own workspaces are in the temp folder.
+- Docs: `decision-protocol.md` in both trees (`## Ruled` shown in History with Tower's record, Closed only
+  where a page shows no History), and its test, which ties the label to the page's `<summary>`;
+  `docs/workspace-views.md` (the two host members, the route, "History is such an addition: version 1");
+  `arch.md` (the page now shows the kept log; the route). No new `--codev-wv-*` token.
+- Pictures in `codev/reviews/2338-attention-page-a-history-group/`: at 390 px closed, opened with fifty,
+  a row open, the filter with a match older than the fifty, the suggestions, one chosen, no match; at
+  1280 a row open and the suggestions.
+- The suggestion list judged at 390 px: it reads as a second copy of the rows and covers them (typing a
+  title's word, the drop-down lists the same titles in the same order, over the first rows). A line's
+  suggestion also shows its raw markdown. Sent the architect the pictures and a proposal (drop the
+  drop-down: the narrowing rows are the suggestions), with keeping it as built (and fixing the line's
+  markdown) as the other choice. Nothing changed meanwhile; the architect decides before the gate.
+
+Next step: the whole decisions config on a trial Tower, then `porch done 2338` (build and the unit suite),
+then the review phase. The suggestion list waits on the architect's word.
