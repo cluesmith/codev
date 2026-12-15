@@ -53,8 +53,8 @@ because the machine may restart at any time.
   each made tests fail). 2303's tests unchanged and green, with the decisions and attention suites (794).
 - Timing (`spec-2338-history-timing.e2e`, 5,000 kept topics, 1,000 unheld lines and 500 held): medians
   106 to 149 ms, slowest 363 ms, against the 500 ms budget. The scan is enough; no in-memory store.
-- A slip of mine: the first full build was started at a one-minute load of 40, above the standing limit of 30.
-  Every run since was started under 30.
+- A slip of mine: the first full build was started while the machine's load was above the standing limit.
+  Every run since was started under it.
 
 - `porch done 2338` passed its checks: build (96 s) and the full unit suite (897 s). Porch advanced to Phase 2
   (`history_route`) and asked for a context refresh at that boundary.
@@ -188,3 +188,19 @@ Next step: `porch done 2338` (build and the unit suite, under the load limit), t
 the review document, the PR (the route's four reasons in the spec's words; History or Closed by the
 host's members; the drop-down built, judged and removed, with its picture), the dashboard-e2e run on the
 PR's head, and the gate message.
+
+## Review (2026-12-15)
+
+- Context refreshed at `enter:review`; re-oriented from the state file. `main` has not moved since the branch
+  base, so nothing to merge.
+- Implementation read again against the spec: every success criterion met but the dashboard browser suite on
+  the gate's head, which is dispatched once, after the PR's consultation settles.
+- The packages porch's checks do not run, run whole after the drop-down's removal: `workspace-views` types and
+  suite (561 passed), `apps/web` types and suite (2202 passed, 1 skipped, as on `main`). History's read, route
+  and protocol-doc tests: 125 passed.
+- Review written (`codev/reviews/2338-attention-page-a-history-group.md`). Two lessons routed cold
+  (Architecture: a read beside reads that feed a recorder; UI/UX: a drop-down over rows that already narrow).
+  No hot-tier change; `arch.md` was updated in Phase 4.
+- An earlier entry of this thread named a load figure; reworded, since public text carries none.
+
+Next step: commit and push the review, open the PR, `porch done 2338`, run the consultations porch hands.
