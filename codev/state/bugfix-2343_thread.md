@@ -93,9 +93,22 @@ a known workspace. `afx workspace remove` refuses exactly these for deletion.
 - The whole suite ran (first run, passed) before the review fixes. Since then: the regression file,
   the neighbouring files and tsc. CI's own test job runs the suite on the PR head.
 
+## CMAP round 3 (head f22909678)
+
+- claude: APPROVE. Non-blocking: file the "forget" follow-up (a protected record can also arise
+  from repointing HOME or CODEV_AGENT_FARM_DIR under a recorded workspace); `/api/create` answers 500
+  on the refusal (now named in the PR body); no symlink-to-protected-place case (covered by
+  construction: the check runs on the real path).
+- codex: REQUEST_CHANGES: wants a pair recorded nested refused on start too. Rebutted, not changed:
+  the issue scopes nesting to adding; refusing a recorded nested pair strands both (removal refuses
+  nesting as well, and there is no forget), breaking a setup people may rely on; unlike a home, a
+  nested pair is not harm in itself. A one-line change (drop the `isKnown` branch) if the owner
+  wants it, best after a forget path exists. Put to the architect at the gate.
+
 ## Next step
 
-CMAP round 3 on the new head, with dispatch of
-dashboard-e2e.yml and windows.yml on the final head, wait for them and the PR's own checks, record
-the PR with porch, send the gate message (Problem / Root cause / Fix / Testing, not checked, checks
-on the gate head), `porch done bugfix-2343`, and stop at the `pr` gate.
+Record PR #2359 with porch, request the gate (`porch done`), dispatch dashboard-e2e.yml and
+windows.yml on that gate head, wait for them and CI, then send the gate report. Old runs on
+f22909678 cancelled. The gate report: Problem / Root cause / Fix / Testing, what was not checked,
+the checks on the gate head, the codex nesting question, and whether to file the forget follow-up.
+Then stop at the `pr` gate.
