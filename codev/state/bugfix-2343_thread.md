@@ -52,7 +52,16 @@ a known workspace. `afx workspace remove` refuses exactly these for deletion.
   activate of home, inside a workspace, holder of it → all 400 with the sentence; two ordinary
   workspaces → 200; restart of a known one → 200. Registered: only the two. Nothing left running.
 
+- Browser (scratch Tower, Playwright, cached Chromium): Add with `~` at 390 px and a directory
+  inside a running workspace at 1280 px both show `Could not add it: <the refusal>`. The sentence
+  named the path twice and wrapped badly at phone width, so it was shortened to
+  `Refusing to add a workspace: <path> <why>.` (commit "name the refused path once"). The first
+  screenshots carried the per-user temp folder path, so they are not committed; they are retaken from
+  a `/tmp` scratch root once dist is rebuilt.
+- The architect said wait for their "go" before the whole suite (one at a time across builders).
+
 ## Next step
 
-Browser check of the Workspaces tab's Add at 390 then 1280 (screenshots in
-`codev/reviews/bugfix-2343/`), then the architect's go for the whole suite, then `porch done`.
+On the architect's "go": `porch done bugfix-2343` (runs build + the whole suite). Then retake the two
+screenshots from the rebuilt dist (scratch root under /tmp), commit them, open the PR (body drafted),
+dispatch dashboard-e2e.yml and windows.yml on the branch, run CMAP, and report at the gate.
