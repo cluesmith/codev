@@ -25,6 +25,11 @@
  * start), so an open card not sent again by that `state` was recorded while the page was away: its reply
  * is in the entries the reconnect brought, and it goes.
  *
+ * One card is being written at a time, and none outlives its turn (issue #2340). Tower ends each card
+ * itself; should it not, the page still never draws two: a fallback still open when a newer card begins
+ * goes, and so does any card still open `STALE_CARD_MS` after the agent went idle. Either is said on the
+ * console, so this guard never hides a fault in Tower.
+ *
  * Streams are read with `fetch`, the key in a header, from URLs relative to the page (R12.1, R12.2).
  */
 
@@ -55,6 +60,11 @@ export const BACKOFF_MAX_MS = 15_000;
 export const STEADY_MS = BACKOFF_MAX_MS;
 /** Tower pings every 15 s: a stream silent for three pings is taken as dropped. */
 export const SILENCE_MS = 45_000;
+/**
+ * Tower ends every card within 5 s of its turn's end (R6.9). A card still open this long after the agent
+ * went idle it never will: the page drops it, and says so (issue #2340).
+ */
+export const STALE_CARD_MS = 15_000;
 
 /** A live card as the page holds it (R6). */
 export interface LiveCardState {
@@ -65,6 +75,11 @@ export interface LiveCardState {
   receivedAt: number;
   /** `live-end not-recorded`: frozen and marked "Claude Code did not record this reply" (R6.9). */
   frozen: boolean;
+  /**
+   * The page's clock when the agent went idle with the card open: its turn is over, so its elapsed time
+   * stops there (issue #2340: the state wins). Null while its turn goes on.
+   */
+  stoppedAt: number | null;
   /**
    * For a frozen card: the newest entry Tower had read when it froze (`live-end`'s `after`), so the
    * card keeps its place as the conversation goes on (null: before every entry).
@@ -263,6 +278,7 @@ export class ConversationFeed {
         return 'continue';
       case 'state':
         this.update({ agentState: event, ...this.confirmCards() });
+        if (event.activity === 'idle') this.turnOver(event);
         return 'continue';
       case 'live':
         this.liveCard(event);
@@ -355,16 +371,42 @@ export class ConversationFeed {
     this.update(change);
   }
 
-  /** A card's `live`: the whole card as it stands, new or replacing what the page held. */
+  /**
+   * A card's `live`: the whole card as it stands, new or replacing what the page held. A new card ends
+   * the fallback of any card still open before it: Tower makes a card's reply its own, so a fallback
+   * beside a newer card is one it never ended (issue #2340). One a reconnect has yet to confirm is left
+   * to its first `state`.
+   */
   private liveCard(event: ConversationLiveEvent): void {
     this.unconfirmed?.delete(event.id);
     // A frozen card never changes: Tower sends it again only to a stream that joins (R6.9).
     if (this.state.live.some(held => held.id === event.id && held.frozen)) return;
-    const card: LiveCardState = { id: event.id, event, receivedAt: this.deps.now(), frozen: false, after: null };
-    const live = this.state.live.some(held => held.id === event.id)
-      ? this.state.live.map(held => (held.id === event.id ? card : held))
-      : [...this.state.live, card];
-    this.update({ live });
+    const card: LiveCardState = { id: event.id, event, receivedAt: this.deps.now(), frozen: false, after: null, stoppedAt: null };
+    if (this.state.live.some(held => held.id === event.id)) {
+      this.update({ live: this.state.live.map(held => (held.id === event.id ? card : held)) });
+      return;
+    }
+    const stale = this.state.live.filter(held => !held.frozen && held.event.mode === 'fallback' && this.unconfirmed?.has(held.id) !== true);
+    for (const held of stale) warnDropped(held.id, `card ${event.id} began while it was open`);
+    this.update({ live: [...this.state.live.filter(held => !stale.includes(held)), card] });
+  }
+
+  /**
+   * The agent went idle: the turn is over, and so is every card still open (the state wins). Their
+   * clocks stop now. One Tower has not ended `STALE_CARD_MS` later, with the agent still idle, it never
+   * will: it goes.
+   */
+  private turnOver(idle: ConversationStateEvent): void {
+    if (!this.state.live.some(card => !card.frozen)) return;
+    const now = this.deps.now();
+    this.update({ live: this.state.live.map(card => (card.frozen || card.stoppedAt !== null ? card : { ...card, stoppedAt: now })) });
+    setTimeout(() => {
+      if (this.state.agentState !== idle) return;
+      const stale = this.state.live.filter(card => !card.frozen);
+      if (stale.length === 0) return;
+      for (const card of stale) warnDropped(card.id, `still open ${STALE_CARD_MS / 1000} s after the agent went idle`);
+      this.update({ live: this.state.live.filter(card => card.frozen) });
+    }, STALE_CARD_MS);
   }
 
   /**
@@ -530,6 +572,14 @@ class StreamConnection {
     if (this.silence !== null) clearTimeout(this.silence);
     this.silence = null;
   }
+}
+
+/**
+ * The page dropped a live card Tower never ended (issue #2340). Said, so the page's guard never hides a
+ * fault in Tower.
+ */
+function warnDropped(id: string, why: string): void {
+  console.warn(`[conversation] live card ${id} dropped: Tower never ended it (${why})`);
 }
 
 /** One SSE frame's event, or null when it holds no JSON `data`. */

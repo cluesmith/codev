@@ -57,9 +57,12 @@ export function wordCount(text: string): number {
   return text.split(/\s+/u).filter(word => /[\p{L}\p{N}]/u.test(word)).length;
 }
 
-/** The fallback's elapsed time now: Tower's at its last event, plus the page's time since. */
-export function liveElapsedMs(card: Pick<LiveCardState, 'event' | 'receivedAt'>, now: number): number {
-  return card.event.elapsedMs + Math.max(0, now - card.receivedAt);
+/**
+ * The fallback's elapsed time now: Tower's at its last event, plus the page's time since, up to the
+ * moment its turn was over (issue #2340).
+ */
+export function liveElapsedMs(card: Pick<LiveCardState, 'event' | 'receivedAt' | 'stoppedAt'>, now: number): number {
+  return card.event.elapsedMs + Math.max(0, Math.min(now, card.stoppedAt ?? now) - card.receivedAt);
 }
 
 /** "2,410 tokens": the count Claude Code's status line showed. */
@@ -71,9 +74,9 @@ function activityWords(event: ConversationLiveEvent): string {
   return event.activity === 'thinking' ? 'Thinking' : 'Claude Code is writing';
 }
 
-/** The fallback's facts: what Claude Code is doing, for how long, and its tokens, ticking every second. */
+/** The fallback's facts: what Claude Code is doing, for how long, and its tokens, ticking every second while its turn goes on. */
 function Facts({ card }: { card: LiveCardState }) {
-  const now = useNow(true);
+  const now = useNow(card.stoppedAt === null);
   const tokens = card.event.tokens;
   const words = [activityWords(card.event), elapsedShort(liveElapsedMs(card, now)), ...(tokens === undefined ? [] : [tokensText(tokens)])];
   return (
@@ -101,7 +104,11 @@ function LiveText({ text }: { text: string }) {
   );
 }
 
-export function LiveCardView({ card }: { card: LiveCardState }) {
+/**
+ * `newest`: the newest card still open. Only it closes with the facts (issue #2340): an older card's
+ * reply is no longer being written, and the page shows one clock for one turn.
+ */
+export function LiveCardView({ card, newest = true }: { card: LiveCardState; newest?: boolean }) {
   const { event, frozen } = card;
   const text = event.mode === 'text' ? event.text ?? '' : '';
   const label = frozen ? 'Claude, from the terminal, not recorded' : 'Claude, writing, live from the terminal';
@@ -121,7 +128,7 @@ export function LiveCardView({ card }: { card: LiveCardState }) {
           {event.more === true && !frozen && (
             <>
               <p className="cv-note cv-live-more">{MORE_LINE}</p>
-              <Facts card={card} />
+              {newest && <Facts card={card} />}
             </>
           )}
         </>

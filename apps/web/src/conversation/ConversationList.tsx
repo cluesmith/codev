@@ -128,6 +128,7 @@ export function ConversationList({
     [model.items, hiddenQueued, prefs.alsoShow, prefs.opened, newSession],
   );
   const placed = useMemo(() => placeLiveCards(rows, entries, live), [rows, entries, live]);
+  const newestOpen = live.filter(card => !card.frozen).at(-1)?.id ?? null;
   const fold = useMemo(() => ({ fold: prefs.fold, toggleItem: prefs.toggleItem }), [prefs.fold, prefs.toggleItem]);
   const openRun = useOpenRun(prefs.openRun);
   return (
@@ -138,7 +139,7 @@ export function ConversationList({
             <div ref={openRun.list} className="cv-list" role="log" aria-live="polite" aria-label="Conversation">
               {placed.map(item => item.type === 'row'
                 ? <ConversationRowView key={item.row.id} row={item.row} />
-                : <LiveCardView key={`live:${item.card.id}`} card={item.card} />)}
+                : <LiveCardView key={`live:${item.card.id}`} card={item.card} newest={item.card.id === newestOpen} />)}
               {sent.map(line => <SentLineView key={`sent:${line.key}`} line={line} pressEnter={pressEnter} />)}
               {model.returnedToTerminal !== null && <ReturnedView returned={model.returnedToTerminal} />}
               {startup && <StartupCard notFound={sessionNotFound} />}
