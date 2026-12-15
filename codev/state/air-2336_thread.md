@@ -51,3 +51,11 @@ The owner's ruling replaces SC5: the turn is over, so the agent is idle; the tas
   subagent's call unmarked, so that old Tower shows working. True, and kept: it is what that Tower did
   before, it ends at the restart, and not resending would leave a granted permission shown as needs-input,
   since the script cannot tell a background subagent from one inside the turn. Now named in the PR's limits.
+
+## At the gate
+
+PR #2346. Every check and the dashboard browser suite (run 49465222427) are green on 33582686b. One test of
+another feature needed a retry, `spec-2269-requests.test.ts` ("on a phone: a sent request counts as
+responding"), as it did in six earlier runs on four other branches. PR #2330 (the Stuck items) touches
+`store.ts`, `stream.ts`, `machineTree.ts` and `MachineTreeView.tsx` near these lines: main is taken once
+after it merges, on the architect's word.
