@@ -8,10 +8,10 @@ plan_phases:
     status: complete
   - id: tower_line_images
     title: Tower writes a line with images as one prompt
-    status: in_progress
+    status: complete
   - id: page_attach
     title: The box attaches, uploads and sends images
-    status: pending
+    status: in_progress
   - id: page_draw
     title: Images drawn in the conversation, and lines with images matched
     status: pending
@@ -24,19 +24,21 @@ plan_phases:
   - id: contract_and_session
     title: Contract-check image item and the real-session harness
     status: pending
-current_plan_phase: tower_line_images
+current_plan_phase: page_attach
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-15T01:41:33.324Z'
-updated_at: '2026-12-15T03:31:28.506Z'
+updated_at: '2026-12-15T03:31:35.583Z'
 context_refreshes:
   - boundary: plan-phase:tower_line_images
     offered_at: '2026-12-15T02:47:26.499Z'
     acknowledged_at: '2026-12-15T02:48:20.057Z'
+  - boundary: plan-phase:page_attach
+    offered_at: '2026-12-15T03:31:35.473Z'
