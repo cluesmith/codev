@@ -487,7 +487,7 @@ export class SessionManager extends EventEmitter {
       stdio: ['pipe', 'pipe', stderrFd ?? 'ignore'],
     });
     // A shellper that ends before reading its launch fails below, by its exit.
-    writeShellperLaunch(child.stdin!, launch, (err) => {
+    writeShellperLaunch(child.stdin, launch, (err) => {
       this.log(`Session ${opts.sessionId}: the launch could not be written to the shellper: ${err.message}`);
     });
 

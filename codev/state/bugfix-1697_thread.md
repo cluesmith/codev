@@ -107,3 +107,21 @@ Full suite, first run (architect's go): 6 failures, all in `session-manager-job.
 start a shellper looked for `shellper-main` and missed spawn mocks that never name it; the other
 spawn-mocking files that use SessionManager are the spawn-config test (already updated) and the
 #2201 identity test (no createSession). Mock given a stdin; the file passes. Rerun needs the slot.
+
+## 2026-12-15 — PR #2380, CMAP
+
+codex: REQUEST_CHANGES, one issue: the Windows workflow with suites has not run on the PR head.
+Planned for the final gate head; runs after these fixes.
+claude: APPROVE, with minor items:
+1. `child.stdin` can be null when Node's spawn fails before wiring stdio (EMFILE/ENFILE): the
+   non-null assertion threw before the stderr fd was closed. Fixed: `writeShellperLaunch` takes a
+   null stdin and reports it to its handler; the spawn's own error fails the session. Test added.
+2. The 5 s deadline was absolute: a document larger than the pipe, still draining while Tower is
+   blocked a moment, could be refused mid-delivery. Fixed: each part restarts the wait, with its own
+   message when delivery stalls. Tests for parts arriving in time and for a stall.
+3. `process.stdin.destroy()` leaves fd 0 closed: rebutted. Node closes an ended pipe itself
+   (autoDestroy), so fd 0 is closed either way; the shellper already closes fd 1 after its info, and
+   node-pty gives the PTY child its own descriptors.
+4. The Windows suites run: as codex.
+Residual named by claude, not changed: the shellper process still inherits Tower's environment (the
+#1219/#1626/#1627 family), visible to the same user through `ps eww`; this issue is the command line.

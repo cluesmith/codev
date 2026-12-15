@@ -88,6 +88,24 @@ describe('#1697 the launch on standard input', () => {
     expect(errors).toEqual(['write EPIPE']);
   });
 
+  it('passes a spawn that gave no standard input to its error handler', () => {
+    const errors: string[] = [];
+    writeShellperLaunch(null, LAUNCH, (err) => errors.push(err.message));
+    expect(errors).toEqual(['the shellper has no standard input']);
+  });
+
+  it('waits on while the document arrives in parts, each within the deadline', async () => {
+    const pipe = new PassThrough();
+    const read = readShellperLaunch(pipe, 80);
+    const text = JSON.stringify(LAUNCH);
+    for (let at = 0; at < text.length; at += 20) {
+      pipe.write(text.slice(at, at + 20));
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+    pipe.end();
+    expect(await read).toEqual(LAUNCH);
+  });
+
   it('refuses no document', async () => {
     const pipe = new PassThrough();
     const read = readShellperLaunch(pipe, 1_000);
@@ -117,10 +135,15 @@ describe('#1697 the launch on standard input', () => {
     await expect(read).rejects.toThrow('standard input could not be read (EBADF)');
   });
 
-  it('refuses when standard input has not ended by the deadline', async () => {
+  it('refuses when nothing arrives by the deadline', async () => {
+    await expect(readShellperLaunch(new PassThrough(), 50)).rejects.toThrow('no launch document on standard input within 50 ms');
+  });
+
+  it('refuses when the document stops arriving before its end', async () => {
     const pipe = new PassThrough();
+    const read = readShellperLaunch(pipe, 50);
     pipe.write('{"command":"claude"');
-    await expect(readShellperLaunch(pipe, 50)).rejects.toThrow('no launch document on standard input within 50 ms');
+    await expect(read).rejects.toThrow('the launch document on standard input stopped arriving (nothing for 50 ms before its end)');
   });
 });
 

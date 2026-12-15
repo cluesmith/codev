@@ -88,18 +88,25 @@ export function shellperCommandLineConfig(identity: ShellperIdentity, launch: Pi
 
 /**
  * Tower's end: write the launch document to the shellper's standard input and close it. A write
- * that fails (the shellper ended before reading) is passed to `onError`: the shellper's own exit
- * is what fails the session.
+ * that fails (the shellper ended before reading), or a spawn that gave no standard input at all
+ * (Node's spawn failing before it wires stdio), is passed to `onError`: the shellper's own exit, or
+ * the spawn's error, is what fails the session.
  */
-export function writeShellperLaunch(stdin: NodeJS.WritableStream, launch: ShellperLaunch, onError: (err: Error) => void): void {
+export function writeShellperLaunch(stdin: NodeJS.WritableStream | null, launch: ShellperLaunch, onError: (err: Error) => void): void {
+  if (stdin === null) {
+    onError(new Error('the shellper has no standard input'));
+    return;
+  }
   stdin.on('error', onError);
   stdin.end(JSON.stringify(launch));
 }
 
 /**
- * How long a shellper waits for its launch document before it refuses to start. Tower writes it as
- * it spawns, so it is waiting in the pipe; well inside Tower's own wait for the shellper's info,
- * so Tower reports the shellper's reason rather than its own timeout.
+ * How long a shellper waits for its launch document, or for the next part of one, before it
+ * refuses to start. Tower writes it as it spawns, so it is waiting in the pipe; well inside Tower's
+ * own wait for the shellper's info, so Tower reports the shellper's reason rather than its own
+ * timeout. A document larger than the pipe arrives in parts as Tower's event loop drains it: each
+ * part restarts the wait, so a Tower busy for a moment mid-delivery is not taken for none.
  */
 export const SHELLPER_LAUNCH_DEADLINE_MS = 5_000;
 
@@ -142,7 +149,8 @@ export function parseShellperLaunch(text: string): ShellperLaunch {
 
 /**
  * The shellper's end: read standard input to its end and parse the launch document. Rejects, saying
- * why, when the input cannot be read, holds no valid document, or has not ended within `deadlineMs`.
+ * why, when the input cannot be read, holds no valid document, or brings nothing for `deadlineMs`
+ * before its end.
  */
 export function readShellperLaunch(input: NodeJS.ReadableStream, deadlineMs: number = SHELLPER_LAUNCH_DEADLINE_MS): Promise<ShellperLaunch> {
   return new Promise((resolve, reject) => {
@@ -158,10 +166,17 @@ export function readShellperLaunch(input: NodeJS.ReadableStream, deadlineMs: num
         reject(err as Error);
       }
     };
-    const timer = setTimeout(() => settle(() => {
-      throw new Error(`no launch document on standard input within ${deadlineMs} ms`);
-    }), deadlineMs);
-    input.on('data', (chunk: Buffer | string) => { chunks.push(Buffer.from(chunk)); });
+    const expire = () => settle(() => {
+      throw new Error(chunks.length === 0
+        ? `no launch document on standard input within ${deadlineMs} ms`
+        : `the launch document on standard input stopped arriving (nothing for ${deadlineMs} ms before its end)`);
+    });
+    let timer = setTimeout(expire, deadlineMs);
+    input.on('data', (chunk: Buffer | string) => {
+      chunks.push(Buffer.from(chunk));
+      clearTimeout(timer);
+      timer = setTimeout(expire, deadlineMs);
+    });
     input.on('end', () => settle(() => parseShellperLaunch(Buffer.concat(chunks).toString('utf8'))));
     input.on('error', (err: Error) => settle(() => {
       throw new Error(`standard input could not be read (${err.message})`);
