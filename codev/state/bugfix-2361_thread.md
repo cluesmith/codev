@@ -131,3 +131,15 @@ APPROVE (high, no issues; two minor notes).
 
 Next: `porch done` (requests the `pr` gate, pushes this), dashboard-e2e on the gate head, then
 the gate report to the architect with the checks on that head.
+
+## 2026-12-15 — at the pr gate
+
+Gate requested; gate head `9b8186f9f`. Checks on it, first run, all green: Tests (Unit, Tower
+Integration, CLI Integration, Web Terminal Browser, Artifact-Canvas Browser, Package Install,
+Tunnel), CLI Tests (macOS, Ubuntu), push-kind. dashboard-e2e dispatched once on the gate head:
+run 49608663773, success, attempt 1 (peers step 57 passed, #2315's run had 55: the two #2361
+cases ran).
+
+Gate report sent to the architect (PRFT, the 390 picture, not checked, the merged-PR window: at
+most 10 minutes, only for an out-of-band merge of a PR Tower had read by `pr-view` as open).
+Waiting for the human's word; nothing runs from my folder.
