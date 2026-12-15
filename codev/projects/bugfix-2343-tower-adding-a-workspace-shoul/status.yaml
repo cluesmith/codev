@@ -1,7 +1,7 @@
 id: bugfix-2343
 title: tower-adding-a-workspace-shoul
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-15T12:49:26.119Z'
-updated_at: '2026-12-15T16:39:24.917Z'
+updated_at: '2026-12-15T16:39:36.021Z'
 pr_history:
   - phase: pr
     pr_number: 2359
