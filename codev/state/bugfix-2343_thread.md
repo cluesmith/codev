@@ -122,8 +122,19 @@ a known workspace. `afx workspace remove` refuses exactly these for deletion.
   directory inside a workspace and one holding it both add and register. The 1280 px picture now
   shows a refusal that remains (a directory inside the agent-farm directory).
 
+## At the gate (2026-12-15, before the owner's restart)
+
+- Head 11c218ee4, first runs, all green: 11 PR checks (Unit, CLI macOS and Ubuntu, CLI and Tower
+  integration, package install, tunnel, artifact-canvas and web-terminal browser), dashboard-e2e
+  run 49565060972 success, windows run 49565068467 success. Superseded runs on 6114ef74d cancelled.
+- The architect read the head, said it is what they asked, and put it to the owner (main-315).
+- `pr` gate requested, not approved. This thread commit is the only change after 11c218ee4.
+
 ## Next step
 
-One push, then cancel the superseded runs on 6114ef74d, dispatch dashboard-e2e.yml and windows.yml
-on the new head (first runs), update the PR title/body (nesting left out by the architect's
-decision, in general words), wait for CI and both runs, send the gate report, stop at `pr`.
+Stopped at the `pr` gate. Start nothing: no test run, no dispatch, no build. After the restart, read
+this file and wait. Before any whole suite, wait for one line from the architect. When the
+architect relays the owner's approval: `porch approve bugfix-2343 pr
+--a-human-explicitly-approved-this`, then `porch next` for the merge task; `codev check pr 2359`
+CLEAR on the head it names; merge exactly as that task says (`--merge`, no branch delete); then
+`afx send architect "Project bugfix-2343 complete. PR merged. Ready for cleanup."`
