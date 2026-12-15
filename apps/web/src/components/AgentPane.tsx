@@ -65,6 +65,13 @@ export interface AgentPaneProps {
   workspaceBase?: string;
   /** The terminal takes the cursor as it opens; passed on only when set. */
   autoFocus?: boolean;
+  /**
+   * Issue #2354: the view this page opens the tab on, in place of the one remembered (a fullscreen
+   * page's `view=conversation`). It is never written: what is remembered stays the ordinary layouts'.
+   * Where the conversation view is not offered the tab shows its terminal; the setting turned off drops
+   * it, and the person's own flip replaces it. Read when the pane mounts: a later value is not applied.
+   */
+  opensOn?: TabMode;
 }
 
 export function AgentPane({
@@ -82,20 +89,26 @@ export function AgentPane({
   allowImagePaste,
   workspaceBase,
   autoFocus,
+  opensOn,
 }: AgentPaneProps) {
   const remembered = workspaceBase === undefined;
   const place = useMemo(() => workspacePlace(), []);
-  const [mode, setModeState] = useState<TabMode>(() => (remembered ? readTabMode(place.towerPath, place.workspace, tabId) : 'terminal'));
+  const [chosen, setChosen] = useState<TabMode>(() => (remembered ? readTabMode(place.towerPath, place.workspace, tabId) : 'terminal'));
+  const [opening, setOpening] = useState(opensOn);
+  const mode = opening ?? chosen;
   const setMode = useCallback((next: TabMode) => {
-    setModeState(next);
+    setOpening(undefined);
+    setChosen(next);
     if (remembered) writeTabMode(place.towerPath, place.workspace, tabId, next);
   }, [place, tabId, remembered]);
 
   // Turned off for every agent, every tab is its terminal again: the flip that turns it back on, on one
-  // tab, then changes no other (Issue #2226).
+  // tab, then changes no other (Issue #2226). The page's own opening view is dropped, not written.
   useEffect(() => {
-    if (setting.value === 'off' && mode === 'conversation') setMode('terminal');
-  }, [setting.value, mode, setMode]);
+    if (setting.value !== 'off') return;
+    setOpening(undefined);
+    if (chosen === 'conversation') setMode('terminal');
+  }, [setting.value, chosen, setMode]);
 
   // Handed back to the terminal by the view (not offered, or a record it cannot read); asked again when
   // the setting, the harness or the terminal changes, or the person asks.
