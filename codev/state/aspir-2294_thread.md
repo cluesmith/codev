@@ -234,3 +234,32 @@ item on a phone while it shows.
   is said only above zero, as before; and `judgeState` says that one read holds one `now`. Two corrections to the review
   document. One note rebutted: reading the stuck terminals softly (an empty list on error) would serve "nothing stuck" in
   silence.
+
+## The dashboard's S9, decision A, and main taken once
+
+- **The dashboard run was red on S9, twice** (49416724984, 49420923270). The test wanted "Attention 3"; the page said
+  "Attention 3 2 stuck". Reproduced locally with the whole Machine Manager config and a poller of Tower's read: the two
+  stub architects (view-alpha, view-beta) were stuck by the rule, `no-input-box` with one held message each, the
+  notices of rulings made a few tests earlier. The stub never draws an input box. Run alone, S9 passed: it depends on
+  what the tests before it sent.
+- **The architect's decision (A):** the judgment stays. An architect with mail waiting and no input box for that long is
+  stuck, whoever sent the mail, and the item and the notice keep agreeing. No stub drawn to suit the test either. S9 now
+  reads Tower's stuck numbers and checks that every place gives them; a comment says why the stubs are stuck.
+- **Main taken once, after Track (#2324) merged** (d6836b86f: Track, the panel fix #2317, Explain #2316), 157
+  commits. Conflicts were in the decisions thread and routes, the views' host, the Tower page's list and panel, the
+  conversation api's header, two Playwright configs, the views' lint script, the docs and four test files. Each
+  side was kept whole. Stuck is the first group, Tracking the last. A workspace with only tracked requests stays in
+  the menu at 0, and one with a stuck terminal is counted stuck. Main touched none of `stuck.ts`, `stuck-terminals.ts` or
+  `StuckCard.tsx`.
+- **Track's change to `findStarvingAgents`** (the owner's lines to the Machine Manager are no held mail for a notice)
+  reaches the item's held count too, since it reads the same query, so the item and the notice still agree. The
+  no-input-box cause still counts any held mail, as the served state has since #2214.
+- **#2317 removed the third limit.** A command echoed above its panel (`/config`) is now read as no input box. The spec,
+  `arch.md`, both `agent-farm.md` and the review name two limits, and the browser test opens the echoed panel on the
+  phone and `/rewind`'s on the desktop.
+- **On the merged tree:** type checks clean for every package; the conflicted and neighbouring unit suites pass (codev
+  791 and 369, web 1291, views 522); #2297's guard 7 of 7; the skill hashes unchanged.
+- **The whole Machine Manager config, locally, in CI's order:** S9 and S10 (S10 now reads its Stuck group and counts from
+  Tower too) passed. The cloud-policy ruling test then failed the same way: it wanted an empty list after the ruling.
+  It now checks that the item leaves and the list holds only what Tower has stuck. Run again: 98 passed, 5 skipped
+  (the opt-in screenshot tests), none failed. This spec's own six: passed.
