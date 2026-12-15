@@ -37,3 +37,9 @@ one unit-test file changed and no page (the architect's word).
 Reviews: codex APPROVE, claude APPROVE, nothing blocking, so no changes. Claude doubted the margin of the `team-github.test.ts`
 test left alone above. Checked: it makes one forge call (the repository comes from the local git remote), and against the 10 s
 `gh` it took 10 s and passed, so the note stands.
+
+## Gate
+
+The owner approved the pr gate (relayed by the architect). The two skipped `afx team deprecation` tests stay skipped, on the
+architect's decision: 20 runs of the file alone do not test their recorded reason, spy state across the whole suite, so
+enabling them is its own change. Merge from porch's merge task once `codev check pr` is CLEAR on the head it names.
