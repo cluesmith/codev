@@ -1,0 +1,539 @@
+[
+  {
+    "name": "one-image",
+    "placeholderMs": [
+      22
+    ],
+    "boxBeforeEnter": "[Image #1] marker-a Do not use any tools. In at most five words: what shape and colour is in the image?",
+    "imagesInBoxBeforeEnter": 1,
+    "boxEmptyAfter": true,
+    "recorded": {
+      "found": true,
+      "entry": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "[Image #1] marker-a Do not use any tools. In at most five words: what shape and colour is in the image?"
+        },
+        {
+          "type": "image",
+          "source": "base64",
+          "mediaType": "image/png",
+          "dataChars": 1268
+        }
+      ],
+      "otherKeys": [
+        "promptId",
+        "imagePasteIds",
+        "permissionMode",
+        "origin",
+        "promptSource",
+        "turnOrigin",
+        "turnPromptId",
+        "turnPosition",
+        "entrypoint",
+        "dataFlowOn"
+      ],
+      "around": [
+        {
+          "type": "attachment",
+          "attachment": "environment"
+        },
+        {
+          "type": "attachment",
+          "attachment": "model"
+        },
+        {
+          "type": "attachment",
+          "attachment": "deferred_tools_delta"
+        }
+      ],
+      "reply": "Solid red square on a white background."
+    }
+  },
+  {
+    "name": "one-image-no-wait",
+    "placeholderMs": [],
+    "boxBeforeEnter": "[Image #2] marker-b Do not use any tools. In at most five words: what shape and colour is in the image?",
+    "imagesInBoxBeforeEnter": 1,
+    "boxEmptyAfter": true,
+    "recorded": {
+      "found": true,
+      "entry": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "[Image #2] marker-b Do not use any tools. In at most five words: what shape and colour is in the image?"
+        },
+        {
+          "type": "image",
+          "source": "base64",
+          "mediaType": "image/png",
+          "dataChars": 1268
+        }
+      ],
+      "otherKeys": [
+        "promptId",
+        "imagePasteIds",
+        "permissionMode",
+        "origin",
+        "promptSource",
+        "turnOrigin",
+        "turnPromptId",
+        "turnPosition",
+        "entrypoint",
+        "dataFlowOn"
+      ],
+      "around": [
+        {
+          "type": "attachment",
+          "attachment": "total_tokens_reminder"
+        },
+        {
+          "type": "user",
+          "isMeta": true,
+          "content": [
+            {
+              "type": "text",
+              "text": "[Image: source: <upload>]"
+            }
+          ]
+        }
+      ],
+      "reply": "Red square on white."
+    }
+  },
+  {
+    "name": "two-images",
+    "placeholderMs": [
+      64,
+      66
+    ],
+    "boxBeforeEnter": "[Image #3] [Image #4] marker-c Do not use any tools. Two images. For each, in order, give its shape and\ncolour in at most four words.",
+    "imagesInBoxBeforeEnter": 2,
+    "boxEmptyAfter": true,
+    "recorded": {
+      "found": true,
+      "entry": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "[Image #3] [Image #4] marker-c Do not use any tools. Two images. For each, in order, give its shape and colour in at most four words."
+        },
+        {
+          "type": "image",
+          "source": "base64",
+          "mediaType": "image/png",
+          "dataChars": 1268
+        },
+        {
+          "type": "image",
+          "source": "base64",
+          "mediaType": "image/png",
+          "dataChars": 1560
+        }
+      ],
+      "otherKeys": [
+        "promptId",
+        "imagePasteIds",
+        "permissionMode",
+        "origin",
+        "promptSource",
+        "turnOrigin",
+        "turnPromptId",
+        "turnPosition",
+        "entrypoint",
+        "dataFlowOn"
+      ],
+      "around": [
+        {
+          "type": "attachment",
+          "attachment": "total_tokens_reminder"
+        },
+        {
+          "type": "user",
+          "isMeta": true,
+          "content": [
+            {
+              "type": "text",
+              "text": "[Image: source: <upload>]"
+            },
+            {
+              "type": "text",
+              "text": "[Image: source: <upload>]"
+            }
+          ]
+        }
+      ],
+      "reply": "1. Red square\n2. Blue triangle"
+    }
+  },
+  {
+    "name": "two-images-no-wait",
+    "placeholderMs": [],
+    "boxBeforeEnter": "[Image #5] [Image #6] marker-d Do not use any tools. Two images. For each, in order, give its shape and\ncolour in at most four words.",
+    "imagesInBoxBeforeEnter": 2,
+    "boxEmptyAfter": true,
+    "recorded": {
+      "found": true,
+      "entry": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "[Image #5] [Image #6] marker-d Do not use any tools. Two images. For each, in order, give its shape and colour in at most four words."
+        },
+        {
+          "type": "image",
+          "source": "base64",
+          "mediaType": "image/png",
+          "dataChars": 1560
+        },
+        {
+          "type": "image",
+          "source": "base64",
+          "mediaType": "image/png",
+          "dataChars": 1268
+        }
+      ],
+      "otherKeys": [
+        "promptId",
+        "imagePasteIds",
+        "permissionMode",
+        "origin",
+        "promptSource",
+        "turnOrigin",
+        "turnPromptId",
+        "turnPosition",
+        "entrypoint",
+        "dataFlowOn"
+      ],
+      "around": [
+        {
+          "type": "attachment",
+          "attachment": "total_tokens_reminder"
+        },
+        {
+          "type": "user",
+          "isMeta": true,
+          "content": [
+            {
+              "type": "text",
+              "text": "[Image: source: <upload>]"
+            },
+            {
+              "type": "text",
+              "text": "[Image: source: <upload>]"
+            }
+          ]
+        }
+      ],
+      "reply": "1. Blue triangle\n2. Red square"
+    }
+  },
+  {
+    "name": "image-only",
+    "placeholderMs": [
+      107
+    ],
+    "boxBeforeEnter": "[Image #7]",
+    "imagesInBoxBeforeEnter": 1,
+    "boxEmptyAfter": true,
+    "recorded": {
+      "found": false
+    }
+  },
+  {
+    "name": "image-only: record",
+    "entries": [
+      {
+        "type": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "[Image #7]"
+          },
+          {
+            "type": "image",
+            "source": "base64",
+            "mediaType": "image/png",
+            "dataChars": 1560
+          }
+        ]
+      },
+      {
+        "type": "user",
+        "isMeta": true,
+        "content": [
+          {
+            "type": "text",
+            "text": "[Image: source: <upload>]"
+          }
+        ]
+      },
+      {
+        "type": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Blue triangle on white."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "file-removed-before-enter",
+    "placeholderMs": [
+      64
+    ],
+    "boxBeforeEnter": "[Image #8] marker-e Do not use any tools. In at most five words: what shape and colour is in the image?",
+    "imagesInBoxBeforeEnter": 1,
+    "boxEmptyAfter": true,
+    "recorded": {
+      "found": true,
+      "entry": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "[Image #8] marker-e Do not use any tools. In at most five words: what shape and colour is in the image?"
+        },
+        {
+          "type": "image",
+          "source": "base64",
+          "mediaType": "image/png",
+          "dataChars": 1268
+        }
+      ],
+      "otherKeys": [
+        "promptId",
+        "imagePasteIds",
+        "permissionMode",
+        "origin",
+        "promptSource",
+        "turnOrigin",
+        "turnPromptId",
+        "turnPosition",
+        "entrypoint",
+        "dataFlowOn"
+      ],
+      "around": [
+        {
+          "type": "attachment",
+          "attachment": "total_tokens_reminder"
+        },
+        {
+          "type": "user",
+          "isMeta": true,
+          "content": [
+            {
+              "type": "text",
+              "text": "[Image: source: <upload>]"
+            }
+          ]
+        }
+      ],
+      "reply": "Red square on white."
+    }
+  },
+  {
+    "name": "queued",
+    "placeholderMs": 40,
+    "boxBeforeEnter": "[Image #9] marker-f Do not use any tools. In at most five words: what shape and colour is in the image?",
+    "queueOperations": [
+      {
+        "operation": "enqueue",
+        "content": "[Image #9] marker-f Do not use any tools. In at most five words: what shape and colour is in the image?"
+      },
+      {
+        "operation": "dequeue"
+      }
+    ],
+    "recorded": {
+      "found": true,
+      "entry": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "[Image #9] marker-f Do not use any tools. In at most five words: what shape and colour is in the image?"
+        },
+        {
+          "type": "image",
+          "source": "base64",
+          "mediaType": "image/png",
+          "dataChars": 1560
+        }
+      ],
+      "otherKeys": [
+        "promptId",
+        "imagePasteIds",
+        "permissionMode",
+        "origin",
+        "promptSource",
+        "sentAtMs",
+        "turnOrigin",
+        "turnPromptId",
+        "turnPosition",
+        "entrypoint",
+        "dataFlowOn"
+      ],
+      "around": [
+        {
+          "type": "queue-operation",
+          "operation": "dequeue"
+        },
+        {
+          "type": "attachment",
+          "attachment": "total_tokens_reminder"
+        },
+        {
+          "type": "user",
+          "isMeta": true,
+          "content": [
+            {
+              "type": "text",
+              "text": "[Image: source: <upload>]"
+            }
+          ]
+        }
+      ],
+      "reply": "Blue triangle on white."
+    }
+  },
+  {
+    "name": "stop-hand-back",
+    "placeholderMs": 21,
+    "boxAfterStop": "[Image #10] marker-g Do not use any tools. Write about 400 words of plain prose in paragraphs about how\nwindmills grind grain.",
+    "imagesInBox": 1,
+    "recorded": {
+      "found": true,
+      "entry": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "[Image #10] marker-g Do not use any tools. Write about 400 words of plain prose in paragraphs about how windmills grind grain."
+        },
+        {
+          "type": "image",
+          "source": "base64",
+          "mediaType": "image/png",
+          "dataChars": 1268
+        }
+      ],
+      "otherKeys": [
+        "promptId",
+        "imagePasteIds",
+        "permissionMode",
+        "origin",
+        "promptSource",
+        "turnOrigin",
+        "turnPromptId",
+        "turnPosition",
+        "entrypoint",
+        "dataFlowOn"
+      ],
+      "around": [
+        {
+          "type": "attachment",
+          "attachment": "total_tokens_reminder"
+        },
+        {
+          "type": "user",
+          "isMeta": true,
+          "content": [
+            {
+              "type": "text",
+              "text": "[Image: source: <upload>]"
+            }
+          ]
+        }
+      ],
+      "reply": null
+    }
+  },
+  {
+    "name": "stop-hand-back: cleared",
+    "presses": 2,
+    "emptied": true
+  },
+  {
+    "name": "after-clear: next placeholder",
+    "box": "[Image #11]"
+  },
+  {
+    "name": "after-clear: cleared",
+    "presses": 1,
+    "emptied": true
+  },
+  {
+    "name": "missing-file",
+    "attachedMs": null,
+    "box": "<path>"
+  },
+  {
+    "name": "missing-file: cleared",
+    "presses": 1,
+    "emptied": true
+  },
+  {
+    "name": "not-an-image",
+    "attachedMs": null,
+    "box": "<upload>"
+  },
+  {
+    "name": "not-an-image: cleared",
+    "presses": 1,
+    "emptied": true
+  },
+  {
+    "name": "large-image",
+    "placeholderMs": [
+      2209
+    ],
+    "boxBeforeEnter": "[Image #1] marker-h Do not use any tools. In at most five words: what does the image look like?",
+    "imagesInBoxBeforeEnter": 1,
+    "boxEmptyAfter": true,
+    "recorded": {
+      "found": true,
+      "entry": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "[Image #1] marker-h Do not use any tools. In at most five words: what does the image look like?"
+        },
+        {
+          "type": "image",
+          "source": "base64",
+          "mediaType": "image/jpeg",
+          "dataChars": 673396
+        }
+      ],
+      "otherKeys": [
+        "promptId",
+        "imagePasteIds",
+        "permissionMode",
+        "origin",
+        "promptSource",
+        "turnOrigin",
+        "turnPromptId",
+        "turnPosition",
+        "entrypoint",
+        "dataFlowOn"
+      ],
+      "around": [
+        {
+          "type": "attachment",
+          "attachment": "environment"
+        },
+        {
+          "type": "attachment",
+          "attachment": "model"
+        },
+        {
+          "type": "attachment",
+          "attachment": "deferred_tools_delta"
+        }
+      ],
+      "reply": "Colorful static noise over gray."
+    }
+  }
+]

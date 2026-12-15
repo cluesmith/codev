@@ -33,7 +33,7 @@
  */
 
 import type { Terminal as HeadlessTerminal } from '@xterm/headless';
-import { BOX_PLACEHOLDER, PASTE_PLACEHOLDER } from '@cluesmith/codev-types';
+import { BOX_PLACEHOLDER, IMAGE_PLACEHOLDER, PASTE_PLACEHOLDER, leadingImagePlaceholders } from '@cluesmith/codev-types';
 import { isRecognisedScreen, type RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
 import type { PtySession } from '../../../../terminal/pty-session.js';
 import type { ScreenView } from '../../../../terminal/session-screen.js';
@@ -229,11 +229,32 @@ export interface LastLine {
   text: string;
   /** Written as one bracketed paste (`lineIsPasted`): the box may show Claude Code's placeholder. */
   pasted: boolean;
+  /** How many images it carried (Spec 2337): the box shows one placeholder for each, before its text. None when absent. */
+  images?: number;
 }
 
 /** A text with every kind of white space taken out: the box wraps a line onto rows and draws no-break spaces. */
 function bare(text: string): string {
   return text.replace(/[\s\u00a0]+/gu, '');
+}
+
+/**
+ * How many image placeholders (`[Image #3]`) the box's text holds (Spec 2337 R4.1), counted with its
+ * white space taken out: Claude Code word-wraps its box, and on a narrow terminal `[Image` and `#3]` fall
+ * on two rows.
+ */
+export function countImagePlaceholders(boxText: string): number {
+  return bare(boxText).match(IMAGE_PLACEHOLDER)?.length ?? 0;
+}
+
+/**
+ * Whether the box's text is exactly `count` image placeholders and nothing else, white space aside (Spec
+ * 2337 R4.1). Not "at least": a placeholder that is not the line's (an image Claude Code finished reading
+ * after its cancelled line was emptied out of the box, R4.8) would stand for a path still drawn as text,
+ * which Enter would send as words.
+ */
+export function holdsOnlyImages(boxText: string, count: number): boolean {
+  return countImagePlaceholders(boxText) === count && bare(boxText).replace(IMAGE_PLACEHOLDER, '') === '';
 }
 
 /**
@@ -265,12 +286,18 @@ export function holdsDraft(boxText: string, text: string): boolean {
   return at === want.length;
 }
 
-/** Whether the box's text, as read, is `line` (C4, R7.3): its text white space aside, or its paste placeholder. */
+/**
+ * Whether the box's text, as read, is `line` (C4, R7.3): exactly as many image placeholders at its start
+ * as the line had images (Spec 2337 R5.7), then its text white space aside, or its paste placeholder. A
+ * line of images alone is its placeholders and nothing after them.
+ */
 export function holdsLine(boxText: string, line: LastLine): boolean {
-  const held = bare(boxText);
-  if (held === '') return false;
+  if (bare(boxText) === '') return false;
+  const rest = leadingImagePlaceholders(boxText, line.images ?? 0);
+  if (rest === null) return false;
+  const held = bare(rest);
   if (held === bare(line.text)) return true;
-  return line.pasted && PASTE_PLACEHOLDER.test(boxText.replace(/[\s\u00a0]+/gu, ' ').trim());
+  return line.pasted && PASTE_PLACEHOLDER.test(rest.replace(/[\s\u00a0]+/gu, ' ').trim());
 }
 
 /** The viewport's rows, right-trimmed, as the classifier reads them: for a screen with no box located. */
@@ -362,6 +389,37 @@ export async function lookForSettledBox<T>(
     if (reading.settled) return { settled: true, value: act(reading) };
     const left = until - clock.now();
     if (left <= 0) return { settled: false, why: reading.why };
+    await clock.sleep(Math.min(BOX_LOOK_INTERVAL_MS, left));
+  }
+}
+
+/** What {@link waitForPlaceholders} came to. */
+export type PlaceholdersOutcome = 'shown' | 'not-shown' | 'stopped';
+
+/**
+ * After a line's image path was pasted (Spec 2337 R4.1, R4.2): read the box every
+ * {@link BOX_LOOK_INTERVAL_MS} until a settled reading shows exactly `count` image placeholders and
+ * nothing else ({@link holdsOnlyImages}: `shown`), `until` passes on `clock` (`not-shown`), or `stop()`
+ * says to stop (`stopped`: the line was cancelled, or an operator passed the lock). It reads, never writes.
+ *
+ * There is no early end on the path drawn in the box as text: a good image shows that way too until
+ * Claude Code has read it (2.2 s for one near the size limit, measured). The box held nothing before the
+ * line's first paste, so it holds the line's placeholders alone; with anything more in it, the line is
+ * refused rather than sent.
+ */
+export async function waitForPlaceholders(
+  session: BoxSession,
+  count: number,
+  until: number,
+  clock: BoxClock = realBoxClock,
+  stop: () => boolean = () => false,
+): Promise<PlaceholdersOutcome> {
+  for (;;) {
+    if (stop()) return 'stopped';
+    const reading = readBox(session, clock.now());
+    if (reading.settled && reading.box === 'text' && holdsOnlyImages(reading.text, count)) return 'shown';
+    const left = until - clock.now();
+    if (left <= 0) return 'not-shown';
     await clock.sleep(Math.min(BOX_LOOK_INTERVAL_MS, left));
   }
 }

@@ -1,0 +1,72 @@
+id: '2337'
+title: conversation-view-send-an-imag
+protocol: aspir
+phase: verified
+plan_phases:
+  - id: upload_route
+    title: 'The upload route: image types, Tower''s own folder, the daily sweep'
+    status: complete
+  - id: tower_line_images
+    title: Tower writes a line with images as one prompt
+    status: complete
+  - id: page_attach
+    title: The box attaches, uploads and sends images
+    status: complete
+  - id: page_draw
+    title: Images drawn in the conversation, and lines with images matched
+    status: complete
+  - id: stop_cancels
+    title: Stop cancels the page's own line while it attaches
+    status: complete
+  - id: browser_suites
+    title: 'Browser suites: stand-in, drivers and scenarios, phone width first'
+    status: complete
+  - id: contract_and_session
+    title: Contract-check image item and the real-session harness
+    status: complete
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-15T17:31:36.124Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2353
+    approved_at: '2026-12-15T19:01:44.764Z'
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+opt_in_reviews: true
+started_at: '2026-12-15T01:41:33.324Z'
+updated_at: '2026-12-15T19:03:12.215Z'
+context_refreshes:
+  - boundary: plan-phase:tower_line_images
+    offered_at: '2026-12-15T02:47:26.499Z'
+    acknowledged_at: '2026-12-15T02:48:20.057Z'
+  - boundary: plan-phase:page_attach
+    offered_at: '2026-12-15T03:31:35.473Z'
+    acknowledged_at: '2026-12-15T03:32:23.832Z'
+  - boundary: plan-phase:page_draw
+    offered_at: '2026-12-15T04:25:05.371Z'
+    acknowledged_at: '2026-12-15T04:25:57.823Z'
+  - boundary: plan-phase:stop_cancels
+    offered_at: '2026-12-15T04:55:00.438Z'
+    acknowledged_at: '2026-12-15T04:55:57.145Z'
+  - boundary: plan-phase:browser_suites
+    offered_at: '2026-12-15T05:35:15.832Z'
+    acknowledged_at: '2026-12-15T05:36:21.377Z'
+  - boundary: plan-phase:contract_and_session
+    offered_at: '2026-12-15T06:32:36.473Z'
+    acknowledged_at: '2026-12-15T07:15:41.347Z'
+  - boundary: enter:review
+    offered_at: '2026-12-15T08:15:20.016Z'
+    acknowledged_at: '2026-12-15T08:16:31.229Z'
+pr_history:
+  - phase: review
+    pr_number: 2353
+    branch: builder/aspir-2337
+    created_at: '2026-12-15T08:22:35.085Z'
+pr_ready_for_human: false
+context:
+  verify_skip_reason: not requested

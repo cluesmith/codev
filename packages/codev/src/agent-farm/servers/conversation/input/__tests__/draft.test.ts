@@ -14,10 +14,10 @@ import { SessionScreen } from '../../../../../terminal/session-screen.js';
 import { submitMessagePaced } from '../../../message-write.js';
 import { LINE_LOCK_WAIT_MS, isSubmissionInFlight, pendingSubmissionSessions, resetSubmissionChains, submitToSession } from '../../../session-submit.js';
 import { loadCapture } from '../../live/__tests__/harness.js';
+import { clearKeys } from '../clear-box.js';
 import { readBox, type SettledBox } from '../composer.js';
 import type { LineSession } from '../deliver-line.js';
 import { DRAFT_CONFIRM_MS, decidePut, decideTake, putDraft, takeDraft } from '../draft.js';
-import { clearKeys } from '../keys.js';
 
 const ESC = '\x1b';
 const CTRL_U = '\x15';

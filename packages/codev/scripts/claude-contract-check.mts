@@ -42,6 +42,10 @@
  *   each recorded as detail 11's framing says (typed text, with every new line; whole, with the picker
  *   closed; inside `<pasted_content>`): SC2.27;
  * - a line taken mid-turn: an `enqueue` with its text, then taken;
+ * - a line with an image (Spec 2337 R4.7), uploaded through the page's route: Claude Code attaches the
+ *   pasted path (`[Image #N]` in its box, which Tower waits for) and takes one prompt, its text the
+ *   placeholder and then the line, the image after it; and the image's path, which Claude Code records
+ *   beside it in an `isMeta` entry, is not on the stream a page reads;
  * - the working screen: "esc to interrupt" while a turn runs and not at idle, where a Stop is refused
  *   `not-working`;
  * - Stop during text: written; the interrupt row (`INTERRUPTED_ROW`) and the plain interrupt marker;
@@ -95,6 +99,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MENU_FOOTER, secondEscCloses } from './lib/panel-close.mts';
 import { requireBuild } from './lib/require-build.mts';
+import type { Block, Json } from './lib/claude-record.mts';
 import {
   TOWER_ENTRY,
   checkModelKeyUnchanged,
@@ -143,13 +148,17 @@ const {
   composerHoldsText,
   gateDetail,
   idle,
+  idleScreen,
   joined,
+  notOurs,
   permissionDialog,
   sleep,
   startUp,
+  turnOver: sessionTurnOver,
   waitForArchitect,
   working,
 } = await import('./lib/claude-session.mts');
+const { blocksOf, imagePrompt, isOneImagePrompt, readRecord, textOf } = await import('./lib/claude-record.mts');
 type ClaudeSession = InstanceType<typeof ClaudeSession>;
 
 const VERSIONS_FILE = resolve(HERE, '../src/agent-farm/servers/conversation/claude-contract-versions.ts');
@@ -212,7 +221,7 @@ function measured(id: string, what: string, detail: string): void {
 
 // ---------------------------------------------------------------- the scratch workspace
 
-/** A 2×2 PNG, written by hand: the image the Read tool returns as an image-only result. */
+/** A 2×2 PNG, written by hand: the image the Read tool returns as an image-only result, and a line's image. */
 function tinyPng(): Buffer {
   const chunk = (type: string, data: Buffer) => {
     const length = Buffer.alloc(4);
@@ -371,36 +380,6 @@ function bulletBelow(rows: string[], prompt: string): number {
 }
 
 // ---------------------------------------------------------------- the record
-
-type Json = Record<string, unknown>;
-interface Block { type?: string; [key: string]: unknown }
-
-function readRecord(path: string): Json[] {
-  return readFileSync(path, 'utf8').split('\n').filter(line => line.trim() !== '').flatMap(line => {
-    try {
-      return [JSON.parse(line) as Json];
-    } catch {
-      return [];
-    }
-  });
-}
-
-function blocksOf(entry: Json): Block[] {
-  const content = (entry.message as Json | undefined)?.content;
-  return Array.isArray(content) ? content as Block[] : [];
-}
-
-function textOf(entry: Json): string {
-  const content = (entry.message as Json | undefined)?.content;
-  if (typeof content === 'string') return content;
-  if (entry.type === 'attachment') {
-    const prompt = (entry.attachment as Json | undefined)?.prompt;
-    if (typeof prompt === 'string') return prompt;
-    if (Array.isArray(prompt)) return prompt.map(part => (part as Block).text ?? '').join('\n');
-  }
-  if (entry.type === 'system' && typeof entry.content === 'string') return entry.content;
-  return blocksOf(entry).filter(block => block.type === 'text').map(block => String(block.text ?? '')).join('\n');
-}
 
 function originOf(entry: Json): string | undefined {
   const origin = (entry.origin ?? (entry.attachment as Json | undefined)?.origin) as Json | undefined;
@@ -808,28 +787,18 @@ function idleAfter(session: ClaudeSession, from: number): number | null {
   return state === undefined ? null : state.t - from;
 }
 
-/** The idle screen, quiet: before a line or a key that needs it. */
-async function idleScreen(session: ClaudeSession, what: string): Promise<void> {
-  await session.waitFor(`${what}: the idle screen`, 120_000, () => session.quietFor(1500) && idle(session, session.screen.view()));
+/** A turn the input items started is over; its screens are read for the screen's facts meanwhile. */
+async function turnOver(session: ClaudeSession, what: string, from: number): Promise<void> {
+  await sessionTurnOver(session, what, from, undefined, rows => noteScreen(rows, session));
 }
 
-/** Until the served state has gone back to idle and the screen is idle: a turn the input items started is over. */
-async function turnOver(session: ClaudeSession, what: string, from: number, maxMs = 240_000): Promise<void> {
-  await session.waitFor(`${what}: the turn over`, maxMs, () => {
-    const rows = session.screen.view();
-    noteScreen(rows, session);
-    const last = session.states.filter(event => event.t >= from).at(-1);
-    return last?.activity === 'idle' && session.quietFor(2000) && idle(session, rows);
-  });
-}
-
-/** A line from the page's frames at the idle screen; its answer, once the turn it started is over. */
-async function idleLine(session: ClaudeSession, what: string, text: string): Promise<{ status: string; wholeFrames: boolean }> {
+/** A line from the page's frames at the idle screen, with its uploaded images; its answer, once the turn it started is over. */
+async function idleLine(session: ClaudeSession, what: string, text: string, attachments: readonly string[] = []): Promise<{ status: string; wholeFrames: boolean }> {
   await idleScreen(session, what);
   const wholeFrames = session.cursorShown();
   const from = Date.now();
-  log(`${what}: a line (${Buffer.byteLength(text, 'utf8')} bytes)`);
-  const answer = await session.line(text);
+  log(`${what}: a line (${Buffer.byteLength(text, 'utf8')} bytes${attachments.length === 0 ? '' : `, ${attachments.length} image`})`);
+  const answer = await session.line(text, attachments);
   if (answer.status === 'written') await turnOver(session, what, from);
   return { status: answer.status, wholeFrames };
 }
@@ -916,6 +885,20 @@ async function inputTurns(session: ClaudeSession): Promise<void> {
     `${midTurn.status}; enqueue with its text: ${enqueued ? 'yes' : 'no'}; taken: ${taken ? 'yes' : 'no'}`);
   item('input-working-screen', 'While a turn runs the screen says "esc to interrupt"; at idle it does not, and a Stop there is refused', workingSeen > 0 && idleStop.refusal === 'not-working',
     `${workingSeen} working readings during the turn; the Stop at idle: ${idleStop.refusal ?? idleStop.status}`);
+
+  // Spec 2337 R4.7: a line with an image, as the page sends one.
+  const imageLine = 'Reply with only the word noted. (contract check 2337: a line with an image)';
+  const upload = await session.uploadImage(tinyPng());
+  const withImage = await idleLine(session, 'line with an image', imageLine, [upload]);
+  const held = imagePrompt(readRecord(recordPath()), imageLine, 1);
+  const named = session.eventsNaming(upload);
+  item('input-line-image', 'A line with an image: Claude Code attaches the pasted path, and takes one prompt whose text is `[Image #N]` and then the line, and which holds the image; the image\'s path never reaches the stream', session.takesImages && withImage.status === 'written' && isOneImagePrompt(held, 1) && named === 0,
+    `Tower takes images here: ${session.takesImages ? 'yes' : 'no'}; ${withImage.status}; prompts holding the line: ${held.prompts}; images in it: ${held.images}; image placeholders in its text: ${held.placeholders}; its text the placeholder and then the line: ${held.asSent ? 'yes' : 'no'}; stream events naming the image's file: ${named}`);
+  if (withImage.status === 'image-not-attached') {
+    // What Tower wrote stays in Claude Code's box (R4.2): emptied, as the person would, so the rest is still checked.
+    const emptied = await session.key('clear-composer');
+    log(`line with an image: not attached; Clear it: ${emptied.status}`);
+  }
 
   const glaciers = 'Do not use any tools. Write about 800 words of plain prose in paragraphs about how glaciers carve valleys. (contract check 2141: Stop during text)';
   await idleScreen(session, 'Stop during text');
@@ -1054,14 +1037,6 @@ for (const name of MENUS_OPENED) {
 }
 
 /**
- * Words of a screen this check must never answer, even with Esc: a limit reached, extra usage or credits,
- * the sign-in, the account, an update. Seen after a menu command, the run stops with no key sent. They are
- * a dialog's phrases, not a settings list's rows: 2.1.346's `/config` lists "Continue automatically at
- * usage limit" among its settings.
- */
-const NOT_OURS = /limit reached|reached (?:your|the) (?:usage )?limit|rate limit|extra usage|out of credits|(?:buy|add|using) credits|credit balance|sign in to|signed out|please log ?in|run \/login|log ?in again|login expired|logged in as|another account|update available|update now|upgrade to/i;
-
-/**
  * `CLAUDE_MENU_COMMANDS` (R10.2): each of {@link MENUS_OPENED}, typed at the idle screen as a person would
  * and entered, opens a screen that is not the input box (a menu, a dialog), and Esc brings the box back.
  * The list errs safe: a command on it that opens no menu here (`/agents` since 2.1.198 prints a line)
@@ -1101,7 +1076,7 @@ async function openAndClose(session: ClaudeSession, command: string): Promise<Me
     log(`${command}: no menu`);
     return 'no menu';
   }
-  if (NOT_OURS.test(joined(menu))) throw new Stopped(`${command}: the screen after it is not a menu this check may close (it names a limit, credits, the sign-in, the account or an update); no key sent`);
+  if (notOurs(menu) !== null) throw new Stopped(`${command}: the screen after it is not a menu this check may close (it names a limit, credits, the sign-in, the account or an update); no key sent`);
   gateOnMenus.set(command, gateDetail(session));
   const closed = () => session.quietFor(1000) && idle(session, session.screen.view());
   log(`${command}: a menu; Esc`);
@@ -1114,7 +1089,7 @@ async function openAndClose(session: ClaudeSession, command: string): Promise<Me
     log(`${command}: ${left}`);
     return left === 'closed' ? 'closed' : 'open';
   }
-  if (NOT_OURS.test(joined(session.screen.view()))) throw new Stopped(`${command}: the screen after its first Esc is not a menu this check may close; no further key sent`);
+  if (notOurs(session.screen.view()) !== null) throw new Stopped(`${command}: the screen after its first Esc is not a menu this check may close; no further key sent`);
   log(`${command}: the first Esc left a field; the footer now reads "esc to close"; Esc`);
   session.send('\x1b');
   const back = await session.waitFor(`${command}: closed`, 8_000, closed).catch(() => false);
@@ -1356,7 +1331,7 @@ function writeReport(runDir: string, version: string, failure: unknown): { passe
   const failed = items.filter(entry => entry.outcome === 'fail');
   const passed = failure === null && failed.length === 0 && items.length > 0;
   const lines = [
-    `# Claude Code contract check (Specs 2136 and 2141, steps 1 and 2)${STAND_IN ? ', against the scripted stand-in' : ''}: ${passed ? 'PASS' : 'FAIL'}`,
+    `# Claude Code contract check (Specs 2136, 2141 and 2337)${STAND_IN ? ', against the scripted stand-in' : ''}: ${passed ? 'PASS' : 'FAIL'}`,
     '',
     `- Claude Code ${version}; model \`${MODEL}\`; run ${new Date(t0).toISOString()}`,
     ...(failure === null ? [] : [`- The run stopped before every item was checked: ${reportable(failure)}`]),

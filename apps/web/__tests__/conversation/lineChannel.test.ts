@@ -1,11 +1,12 @@
 /**
  * Spec 2141, plan phases 4 and 6: the page's line channel on a terminal's link (R8.7, R8.9; details 1–3;
  * SC2.21 and SC2.23 at the channel, SC2.5's page half), and its keys (R7.2, R7.3, R8.11; detail 5).
+ * Spec 2337 plan phase 3: lines with images (R2, R3.8, R5.3, R5.4, R5.6, R7).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LINE_MAX_BYTES } from '@cluesmith/codev-types';
+import { IMAGE_ATTACH_WAIT_MS, LINE_IMAGES_MAX, LINE_MAX_BYTES } from '@cluesmith/codev-types';
 import { TerminalLink, type LinkConnection, type LinkFrame } from '../../src/components/terminalLink.js';
-import { HAND_BACK_WAIT_MS, HELLO_WAIT_MS, LINE_ANSWER_WAIT_MS, LineChannel } from '../../src/conversation/input/lineChannel.js';
+import { HAND_BACK_WAIT_MS, HELLO_WAIT_MS, LINE_ANSWER_WAIT_MS, LineChannel, type LineImage } from '../../src/conversation/input/lineChannel.js';
 
 /** A terminal's connection as a link sees it: what was sent on it, and the reconnects asked for. */
 class FakeConnection {
@@ -640,5 +641,157 @@ describe('drafts (Issue #2260)', () => {
     vi.advanceTimersByTime(LINE_ANSWER_WAIT_MS);
     expect(await answer).toEqual({ status: 'unknown' });
     expect(channel.snapshot().readiness).toBe('not-connected');
+  });
+});
+
+describe('lines with images (Spec 2337 R2, R3.8, R5, R7)', () => {
+  const image = (n: number): LineImage => ({
+    path: `/state/paste-images/paste-${n}.png`,
+    file: new Blob([String(n)], { type: 'image/png' }),
+    name: `photo-${n}.png`,
+    preview: `blob:page/${n}`,
+  });
+
+  /** A connection whose Tower answers the hello with `input-ready` saying `payload`. */
+  function answered(payload: Record<string, unknown>): void {
+    connection.answer('input-ready', payload);
+    connection.answer('pong');
+  }
+
+  beforeEach(() => {
+    connection = new FakeConnection('open');
+    channel = new LineChannel(connection.link);
+  });
+
+  it('a line with two images: one line frame naming both paths in order, and its answer wait is 20 s', () => {
+    answered({ drafts: true, images: true });
+    const sent = channel.send('what is in these?', [image(1), image(2)]);
+    expect(sent).toMatchObject({ sent: true });
+    const frames = connection.sent.filter(frame => frame.type === 'line');
+    expect(frames).toEqual([{ type: 'line', payload: { id: 1, text: 'what is in these?', attachments: [image(1).path, image(2).path] } }]);
+    expect(channel.snapshot().lines[0]!.images).toEqual([image(1), image(2)]);
+    expect(LINE_ANSWER_WAIT_MS + 2 * IMAGE_ATTACH_WAIT_MS).toBe(20_000);
+    vi.advanceTimersByTime(20_000 - 1);
+    expect(progresses()).toEqual(['sending']);
+    vi.advanceTimersByTime(1);
+    expect(progresses()).toEqual(['unknown']);
+  });
+
+  it('a line without images is as before: no attachments in its frame, none on the line, the 10 s wait', () => {
+    answered({ drafts: true, images: true });
+    channel.send('plain');
+    expect(connection.sent.find(frame => frame.type === 'line')).toEqual({ type: 'line', payload: { id: 1, text: 'plain' } });
+    expect(channel.snapshot().lines[0]).not.toHaveProperty('images');
+    vi.advanceTimersByTime(LINE_ANSWER_WAIT_MS);
+    expect(progresses()).toEqual(['unknown']);
+  });
+
+  it('a line of images alone goes with the text \'\'; white space alone with no images is still empty', () => {
+    answered({ images: true });
+    expect(channel.send('  \n', [image(1)])).toMatchObject({ sent: true });
+    expect(connection.lines()).toEqual([[1, '']]);
+    expect(channel.send('   ')).toEqual({ sent: false, reason: 'empty' });
+  });
+
+  it('more images than a line carries: nothing sent', () => {
+    answered({ images: true });
+    const five = Array.from({ length: LINE_IMAGES_MAX + 1 }, (_, i) => image(i + 1));
+    expect(channel.send('x', five)).toEqual({ sent: false, reason: 'too-many-images' });
+    expect(connection.lines()).toEqual([]);
+  });
+
+  it('the new statuses settle the line and bring it back with its images; lines behind it are not sent', () => {
+    answered({ images: true });
+    for (const [index, status] of (['image-missing', 'image-not-attached', 'cancelled'] as const).entries()) {
+      const result = channel.send(`line ${index}`, [image(index)]);
+      channel.send('behind');
+      if (!result.sent) throw new Error('not sent');
+      const id = connection.lines().length;
+      connection.answer('line-result', { id, status });
+      const lines = channel.snapshot().lines;
+      expect(lines.find(line => line.key === result.key)).toMatchObject({ progress: status, images: [image(index)] });
+      expect(lines.at(-1)!.progress).toBe('not-sent');
+    }
+  });
+
+  it('image-missing names the images that are gone; an answer naming none it knows marks every one', () => {
+    answered({ images: true });
+    channel.send('a', [image(1), image(2), image(3)]);
+    connection.answer('line-result', { id: 1, status: 'image-missing', missing: [2, 0, 7, -1, 'x', 0] });
+    expect(channel.snapshot().lines[0]!.missing).toEqual([0, 2]);
+    channel.send('b', [image(4), image(5)]);
+    connection.answer('line-result', { id: 2, status: 'image-missing' });
+    expect(channel.snapshot().lines[1]!.missing).toEqual([0, 1]);
+  });
+
+  it('a Stop handed back brings the line\'s images with it (R5.6)', async () => {
+    answered({ images: true });
+    channel.send('stop me', [image(1)]);
+    connection.answer('line-result', { id: 1, status: 'written' });
+    const key = channel.snapshot().lines[0]!.key;
+    const onHandBack = vi.fn();
+    const stop = channel.press('escape', onHandBack);
+    connection.answer('key-result', { id: 1, status: 'written' });
+    await stop;
+    connection.answer('key-result', { id: 1, status: 'written', composerBusy: true, handedBack: true });
+    expect(onHandBack).toHaveBeenCalledWith({ line: { key, text: 'stop me', images: [image(1)] } });
+  });
+
+  it('a Stop that cancelled the sending line: the line settles first, the key says cancelled, and no hand-back is listened for (R4.8)', async () => {
+    answered({ images: true });
+    channel.send('not that one', [image(1)]);
+    const onHandBack = vi.fn();
+    const stop = channel.press('escape', onHandBack);
+    connection.answer('line-result', { id: 1, status: 'cancelled' });
+    expect(progresses()).toEqual(['cancelled']);
+    connection.answer('key-result', { id: 1, status: 'written', cancelled: true });
+    await expect(stop).resolves.toEqual({ status: 'written', cancelled: true });
+    connection.answer('key-result', { id: 1, status: 'written', composerBusy: true, handedBack: false });
+    expect(onHandBack).not.toHaveBeenCalled();
+  });
+
+  it('a key answer whose cancelled is not true is an ordinary one', async () => {
+    answered({ images: true });
+    const stop = channel.press('escape');
+    connection.answer('key-result', { id: 1, status: 'written', cancelled: 'yes' });
+    await expect(stop).resolves.toEqual({ status: 'written' });
+  });
+
+  describe('whether images may go (R3.8, R7)', () => {
+    it('before any answer, none known; then each connection\'s input-ready decides', () => {
+      expect(channel.snapshot().images).toBeNull();
+      answered({ drafts: true, images: true });
+      expect(channel.snapshot().images).toBe('taken');
+    });
+
+    it('true, then an older Tower\'s answer without it: not taken at once, and a line with images is not sent', () => {
+      answered({ drafts: true, images: true });
+      connection.is('waiting');
+      connection.is('open');
+      // A new connection that has not answered: the last answer stands, so the button does not flicker.
+      expect(channel.snapshot().images).toBe('taken');
+      answered({});
+      expect(channel.snapshot().images).toBe('old-tower');
+      expect(channel.send('look', [image(1)])).toEqual({ sent: false, reason: 'no-images' });
+      expect(connection.lines()).toEqual([]);
+      // A line without images still goes.
+      expect(channel.send('plain')).toMatchObject({ sent: true });
+    });
+
+    it('a Tower that moves drafts but says nothing of images: an agent that cannot take them', () => {
+      answered({ drafts: true });
+      expect(channel.snapshot().images).toBe('not-this-agent');
+    });
+
+    it('a Tower too old for lines (a pong alone): an old Tower', () => {
+      connection.answer('pong');
+      expect(channel.snapshot().images).toBe('old-tower');
+    });
+
+    it('not connected: the reason is the connection, whatever the images', () => {
+      answered({ images: true });
+      connection.is('down');
+      expect(channel.send('look', [image(1)])).toEqual({ sent: false, reason: 'not-connected' });
+    });
   });
 });

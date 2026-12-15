@@ -3,15 +3,19 @@
  *
  * The page says `line-hello` on every (re)connect and sends a `ping` after it; this answers
  * `input-ready` at once, before anything is awaited, so it always reaches the page before that ping's
- * `pong` and the page knows this Tower takes lines (R8.9).
+ * `pong` and the page knows this Tower takes lines (R8.9). It says `images: true` when the terminal's
+ * agent is Claude Code (Spec 2337 R2.3): only then does Tower take a line's attachments.
  *
  * A `line` is answered by exactly one `line-result`, in the order the lines came. It is refused as
  * `rejected`, with nothing written, when it is not one Tower takes: an id that is not a whole number
  * of at least 1, text that is not a string or is longer than `LINE_MAX_BYTES`, nothing but white space
- * once its control characters are removed (detail 3), attachments (step 3), a terminal whose agent
- * Tower does not identify as Claude Code (detail 6), or a second line while one is pending on this
- * connection (R8.7). Otherwise `deliverLine` writes it and its status is the answer. A delivery that
- * throws is answered too: `rejected` before its first byte, `dropped` after.
+ * once its control characters are removed (detail 3) and no images, a terminal whose agent Tower does
+ * not identify as Claude Code (detail 6), or a second line while one is pending on this connection
+ * (R8.7). Its attachments (Spec 2337 R2.2) must be a list of at most `LINE_IMAGES_MAX` strings, each
+ * one of Tower's own uploads (`ownPasteImage`), and not on a command (`lineIsCommand`): else
+ * `rejected`; an upload of Tower's that is gone is `image-missing`, naming which (`missing`, R5.4);
+ * nothing is written for either. A line of images alone is taken with the text `''`. Otherwise
+ * `deliverLine` writes it and its status is the answer. A delivery that throws is answered too: `rejected` before its first byte, `dropped` after.
  *
  * A `key` (Stop, Press Enter, Clear it: plan phase 6) is answered by one `key-result` when it is done,
  * whatever lines are pending: `pressKey` decides and writes it, under the lock behind any line. It is
@@ -22,6 +26,11 @@
  * whether that text is this connection's last line (`handedBack`, R7.3). Press Enter and the hand-back
  * compare with the last line this connection wrote. A Stop that was written also arms Tower's interrupt
  * watch (`interrupted`), which ends the served turn when the screen shows it ended (R7.5).
+ *
+ * A Stop from the connection whose own line with images has not had its Enter written cancels that line
+ * instead (Spec 2337 R4.8): it waits for no lock, presses nothing, and is answered `written` with
+ * `cancelled: true` right after the line's own `line-result`, whatever that came to. No Esc was written, so
+ * neither watch follows it. Once the Enter is written, and from any other connection, a Stop is as above.
  *
  * A `draft` (Issue #2260: `take` on entering the view, `put` on flipping to the terminal) is answered by
  * one `draft-result` when it is done: `takeDraft` or `putDraft` decides and writes it, under the lock
@@ -37,24 +46,29 @@
  * Nothing here is size: a line never takes or changes the terminal's size (Spec 2202), and the
  * connection hands these frames here before its keyboard input path, never through it.
  *
- * Logged: each line's id, length, status and time, never its text; each key's id, name, status and time;
- * each draft's id, op, length, status and time, never its text or token.
+ * Logged: each line's id, length, number of images, status and time, never its text or a path; each
+ * key's id, name, status and time; each draft's id, op, length, status and time, never its text or token.
  */
 
 import {
   DRAFT_KEPT_MS,
   DRAFT_TOKEN_MAX,
+  LINE_IMAGES_MAX,
   LINE_MAX_BYTES,
   cleanLine,
+  lineIsCommand,
   lineIsPasted,
   type ControlMessage,
   type DraftResultPayload,
   type InputKey,
+  type InputReadyPayload,
   type KeyResultPayload,
+  type LineResultPayload,
   type LineStatus,
 } from '@cluesmith/codev-types';
+import { ownPasteImage } from '../../paste-images.js';
 import type { BoxClock } from './composer.js';
-import { deliverLine, type DeliverLineOptions, type DeliveredStatus, type LineSession } from './deliver-line.js';
+import { deliverLine, type DeliverLineOptions, type DeliveredStatus, type LineProgress, type LineSession } from './deliver-line.js';
 import { putDraft, takeDraft, type DraftOptions, type DraftOutcome, type TakeRequest } from './draft.js';
 import { pressKey, watchHandBack, type HandBack, type KeyOutcome, type LastLine, type PressedKey, type PressKeyOptions, type WatchHandBackOptions } from './keys.js';
 
@@ -90,6 +104,8 @@ export interface LineChannelDeps {
   clock?: BoxClock;
   /** A Stop's Esc was written: Tower's interrupt watch looks for the turn's end (R7.5). */
   interrupted?: () => void;
+  /** Whether an attachment is one of Tower's own uploads; `ownPasteImage` on Tower's folder by default (tests pass another folder's). */
+  ownImage?: (file: unknown) => 'own' | 'missing' | 'not-own';
 }
 
 /**
@@ -170,11 +186,29 @@ function claimKept(session: LineSession, token: string, now: number): string | n
   return now < entry.until ? entry.text : null;
 }
 
-/** A line Tower takes: its text as `cleanLine` left it, and how many control characters that removed. */
+/**
+ * A line Tower takes: its text as `cleanLine` left it (`''` for a line of images alone), how many control
+ * characters that removed, and its images' paths, checked as Tower's own uploads.
+ */
 interface Accepted {
   text: string;
   removed: number;
+  images: string[];
 }
+
+/** Why a line is not taken, and the status that answers it; nothing is written for either. */
+interface Refusal {
+  status: 'rejected' | 'image-missing';
+  /** For the log: never the line's text or a path. */
+  reason: string;
+  /** With `image-missing`: the positions in the line's attachments of the images that are gone (R5.4). */
+  missing?: number[];
+}
+
+/** A line's answer: its status, and for `image-missing` which images are gone. */
+type LineAnswer = Pick<LineResultPayload, 'status' | 'missing'>;
+
+const rejected = (reason: string): Refusal => ({ status: 'rejected', reason });
 
 export class LineChannel {
   private pending = false;
@@ -184,6 +218,8 @@ export class LineChannel {
   private readonly keys = new Set<Promise<void>>();
   /** The last line this connection wrote: what Press Enter and a Stop's hand-back compare with. */
   private lastLine: LastLine | null = null;
+  /** This connection's line with images, while it is delivered: what its Stop cancels until its Enter (Spec 2337 R4.8). */
+  private attaching: { id: number; progress: LineProgress; cancelled: boolean } | null = null;
   private closed = false;
   /** A draft from this connection awaits its result. */
   private draftPending = false;
@@ -193,7 +229,7 @@ export class LineChannel {
   /** A `line-hello`, `line` or `key` frame from this connection. Never throws. */
   take(message: ControlMessage & { type: LineFrameType }): void {
     try {
-      if (message.type === 'line-hello') this.send({ type: 'input-ready', payload: { drafts: true } });
+      if (message.type === 'line-hello') this.send({ type: 'input-ready', payload: this.inputReady() as Record<string, unknown> });
       else if (message.type === 'line') this.line(message.payload);
       else if (message.type === 'draft') this.draft(message.payload);
       else this.key(message.payload);
@@ -218,57 +254,95 @@ export class LineChannel {
     while (this.keys.size > 0) await Promise.all([...this.keys]);
   }
 
+  /** What `input-ready` says this connection may send: drafts always; images when the agent is Claude Code (a throw counts as no). */
+  private inputReady(): InputReadyPayload {
+    return this.notClaudeCode() === null ? { drafts: true, images: true } : { drafts: true };
+  }
+
   private line(payload: unknown): void {
     const id = idOf(payload);
     const started = this.now();
     const bytes = textBytes(payload);
+    const images = imagesNote(payload);
     let outcome: Promise<LineStatus>;
-    const refusal = id === null ? 'its id is not a whole number of at least 1' : this.refusal(payload);
+    let answer: LineAnswer | null = null;
+    const refusal = id === null ? rejected('its id is not a whole number of at least 1') : this.refusal(payload);
     if (refusal !== null) {
-      this.deps.log('WARN', `line ${id ?? '?'} on ${this.deps.session.id} rejected (${bytes ?? '?'} bytes): ${refusal}`);
-      outcome = Promise.resolve('rejected');
+      this.deps.log('WARN', `line ${id ?? '?'} on ${this.deps.session.id} ${refusal.status} (${bytes ?? '?'} bytes${images}): ${refusal.reason}`);
+      answer = refusal.missing === undefined ? { status: refusal.status } : { status: refusal.status, missing: refusal.missing };
+      outcome = Promise.resolve(refusal.status);
     } else {
-      const accepted = cleanLine((payload as { text: string }).text) as Accepted;
+      const { text, attachments } = payload as { text: string; attachments?: string[] };
+      // A line of images alone: its text, nothing but white space, is not written (R2.1).
+      const accepted: Accepted = { ...(cleanLine(text) ?? { text: '', removed: 0 }), images: attachments ?? [] };
       this.pending = true;
       outcome = this.deliver(id as number, accepted).finally(() => {
         this.pending = false;
       });
       outcome.then(status => {
         const removed = accepted.removed > 0 ? ` removed=${accepted.removed}` : '';
-        this.deps.log('INFO', `line ${id} on ${this.deps.session.id}: ${status} (${bytes} bytes${removed}, ${this.now() - started} ms)`);
+        this.deps.log('INFO', `line ${id} on ${this.deps.session.id}: ${status} (${bytes} bytes${removed}${images}, ${this.now() - started} ms)`);
       }, () => undefined);
     }
     const answerId = id ?? 0;
     this.answered = this.answered.then(() => outcome).then(
-      status => this.send({ type: 'line-result', payload: { id: answerId, status } }),
+      status => this.send({ type: 'line-result', payload: { id: answerId, ...(answer ?? { status }) } }),
       // `outcome` never rejects; kept so the queue can never stop answering.
       () => this.send({ type: 'line-result', payload: { id: answerId, status: 'rejected' } }),
     );
   }
 
-  /** Why a line with a good id is not taken, or null when it is. */
-  private refusal(payload: unknown): string | null {
-    if (this.pending) return 'a line is already pending on this connection';
-    const { text, attachments } = payload as { text?: unknown; attachments?: unknown };
-    if (typeof text !== 'string') return 'its text is not a string';
-    if (Buffer.byteLength(text, 'utf8') > LINE_MAX_BYTES) return `longer than ${LINE_MAX_BYTES} bytes`;
-    if (cleanLine(text) === null) return 'nothing but white space once control characters are removed';
-    if (attachments !== undefined && !(Array.isArray(attachments) && attachments.length === 0)) return 'attachments are not taken';
-    return this.notClaudeCode();
+  /**
+   * Why a line with a good id is not taken, or null when it is. The attachments' files are read last,
+   * once everything else would take the line; one that is not Tower's own outweighs one that is gone.
+   */
+  private refusal(payload: unknown): Refusal | null {
+    if (this.pending) return rejected('a line is already pending on this connection');
+    const { text, attachments = [] } = payload as { text?: unknown; attachments?: unknown };
+    if (typeof text !== 'string') return rejected('its text is not a string');
+    if (Buffer.byteLength(text, 'utf8') > LINE_MAX_BYTES) return rejected(`longer than ${LINE_MAX_BYTES} bytes`);
+    if (!Array.isArray(attachments)) return rejected('its attachments are not a list');
+    if (attachments.length > LINE_IMAGES_MAX) return rejected(`more than ${LINE_IMAGES_MAX} attachments`);
+    if (attachments.some(entry => typeof entry !== 'string')) return rejected('an attachment is not a string');
+    if (attachments.length === 0 && cleanLine(text) === null) return rejected('nothing but white space once control characters are removed');
+    if (attachments.length > 0 && lineIsCommand(text)) return rejected('a command carries no images');
+    const notClaudeCode = this.notClaudeCode();
+    if (notClaudeCode !== null) return rejected(notClaudeCode);
+    if (attachments.length === 0) return null;
+    let owned: Array<'own' | 'missing' | 'not-own'>;
+    try {
+      owned = attachments.map(entry => (this.deps.ownImage ?? ownPasteImage)(entry));
+    } catch (err) {
+      // Its message may name a path: the code alone is logged.
+      return rejected(`its attachments could not be checked (${(err as NodeJS.ErrnoException).code ?? 'a fault'})`);
+    }
+    if (owned.includes('not-own')) return rejected("an attachment is not one of Tower's own uploads");
+    if (owned.includes('missing')) {
+      const missing = owned.flatMap((state, index) => (state === 'missing' ? [index] : []));
+      return { status: 'image-missing', reason: 'an image is no longer on Tower', missing };
+    }
+    return null;
   }
 
   /** The delivery, answered whatever happens: a throw is `rejected` before the first byte, `dropped` after. */
   private async deliver(id: number, line: Accepted): Promise<LineStatus> {
-    const progress = { wrote: false };
+    const progress: LineProgress = { wrote: false, entered: false };
+    const attaching = line.images.length > 0 ? { id, progress, cancelled: false } : null;
+    const images = attaching !== null ? { images: line.images, cancelled: () => attaching.cancelled } : {};
+    this.attaching = attaching;
     takeBoxTurn(this.deps.session);
     try {
-      const status = await (this.deps.deliver ?? deliverLine)(this.deps.session, line.text, { progress, clock: this.deps.clock });
-      if (status === 'written' || status === 'interrupted') this.lastLine = { text: line.text, pasted: lineIsPasted(line.text) };
+      const status = await (this.deps.deliver ?? deliverLine)(this.deps.session, line.text, { progress, clock: this.deps.clock, ...images });
+      if (status === 'written' || status === 'interrupted') {
+        this.lastLine = { text: line.text, pasted: lineIsPasted(line.text), ...(line.images.length > 0 ? { images: line.images.length } : {}) };
+      }
       return status;
     } catch (err) {
       const status: LineStatus = progress.wrote ? 'dropped' : 'rejected';
       this.deps.log('ERROR', `line ${id} on ${this.deps.session.id} failed ${progress.wrote ? 'after' : 'before'} its first byte, answered ${status}: ${describe(err)}`);
       return status;
+    } finally {
+      this.attaching = null;
     }
   }
 
@@ -287,7 +361,21 @@ export class LineChannel {
       this.answerKey({ id: id ?? 0, status: 'rejected' });
       return;
     }
+    const { attaching } = this;
+    if (key === 'escape' && attaching !== null && !attaching.progress.entered) {
+      attaching.cancelled = true;
+      this.track(this.cancelled(id as number, attaching.id));
+      return;
+    }
     this.track(this.pressed(id as number, key as PressedKey));
+  }
+
+  /** A Stop that cancelled line `line`: answered once that line is (Spec 2337 R4.8). */
+  private async cancelled(id: number, line: number): Promise<void> {
+    const started = this.now();
+    await this.answered;
+    this.deps.log('INFO', `key ${id} (escape) on ${this.deps.session.id}: cancelled line ${line} rather than pressed (${this.now() - started} ms)`);
+    this.answerKey({ id, status: 'written', cancelled: true });
   }
 
   /** Press the key, answer it, and after a Stop that was written watch for the hand-back. */
@@ -470,6 +558,13 @@ function idOf(payload: unknown): number | null {
   if (typeof payload !== 'object' || payload === null) return null;
   const id = (payload as { id?: unknown }).id;
   return typeof id === 'number' && Number.isSafeInteger(id) && id >= 1 ? id : null;
+}
+
+/** ` images=N` for the log when the line carries a list of attachments, never their paths; else nothing. */
+function imagesNote(payload: unknown): string {
+  if (typeof payload !== 'object' || payload === null) return '';
+  const attachments = (payload as { attachments?: unknown }).attachments;
+  return Array.isArray(attachments) && attachments.length > 0 ? ` images=${attachments.length}` : '';
 }
 
 /** The text's length in UTF-8 bytes, for the log, when it is a string. */

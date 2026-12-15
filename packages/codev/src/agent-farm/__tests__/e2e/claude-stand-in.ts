@@ -12,6 +12,9 @@
  *   Ctrl+U empties the box's last line, where its caret is (the box is drawn word-wrapped, the cursor
  *   left at the caret, as Claude Code draws it). A bracketed paste goes in whole; one longer than
  *   {@link PLACEHOLDER_OVER} characters shows as Claude Code's placeholder, `[Pasted text #N +M lines]`.
+ * - A bracketed paste of nothing but an image's path is attached, as Claude Code attaches one
+ *   (`stand-in-images.ts`), {@link IMAGE_DELAY_MS} after it, or as the driver says. Told to refuse images, or
+ *   for a path to no image, it leaves the path as text.
  * - Enter takes the box's text, if it holds any: idle, as a turn's prompt (echoed, the status line and
  *   "esc to interrupt" drawn); during a turn, queued, as Claude Code queues a line.
  * - Esc during a turn stops it: before any output, the turn's prompt comes back to an empty box (R7.3's
@@ -28,9 +31,13 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ClaudeScreen, type StatusFacts } from './conversation-screen.js';
+import { StandInImages, pastedImage, type AttachedImage } from './stand-in-images.js';
 
 /** A paste longer than this shows in the box as Claude Code's placeholder. */
 const PLACEHOLDER_OVER = 800;
+
+/** How long the stand-in takes to read a pasted image, unless the driver says otherwise (measured: 21 ms and up). */
+const IMAGE_DELAY_MS = 30;
 
 /** How often the command file is read. */
 const COMMAND_POLL_MS = 20;
@@ -56,11 +63,18 @@ export type StandInCommand =
   /** Every frame left unfinished (the cursor hidden) for `ms`, then a whole one (detail 8). */
   | { op: 'unsettled'; ms: number }
   /** The next Enter is not taken: the line stays in the box (a line Claude Code has not taken, R8.11). */
-  | { op: 'lose-enter' };
+  | { op: 'lose-enter' }
+  /** Each image pasted from now on is attached `ms` after its paste (Spec 2337). */
+  | { op: 'image-delay'; ms: number }
+  /** No image is attached from now on: its path stays in the box as text (Spec 2337 R4.2). */
+  | { op: 'refuse-images' };
 
 /** A line the stand-in took with Enter. */
 export interface Taken {
+  /** The box's text, an image's placeholder where Claude Code draws it. */
   text: string;
+  /** The paths of the images attached to it, in the order of their placeholders (Spec 2337). */
+  images: string[];
   at: number;
   /** Taken at idle as a turn's prompt, or queued during a turn. */
   as: 'prompt' | 'queued';
@@ -149,6 +163,9 @@ class StandIn {
   private pasteCount = 0;
   /** Each placeholder in the box, and the paste it stands for. */
   private readonly placeholders = new Map<string, string>();
+  private readonly images = new StandInImages();
+  private imageDelayMs = IMAGE_DELAY_MS;
+  private refusesImages = false;
   /** A bracketed paste still arriving, and input not yet whole (an escape sequence cut by a chunk). */
   private pasting: string | null = null;
   private pending = '';
@@ -264,6 +281,12 @@ class StandIn {
   private pasted(text: string): void {
     this.state.pastes.push(text);
     if (this.state.dialog !== null) return;
+    const image = this.refusesImages ? null : pastedImage(text);
+    if (image !== null) {
+      this.state.box += text;
+      setTimeout(() => this.attached(image), this.imageDelayMs);
+      return;
+    }
     if (text.length > PLACEHOLDER_OVER) {
       this.pasteCount += 1;
       const lines = text.split('\n').length;
@@ -273,6 +296,15 @@ class StandIn {
     } else {
       this.state.box += text;
     }
+  }
+
+  /** The image is read: its placeholder takes its path's place, if the box still holds it. */
+  private attached(image: AttachedImage): void {
+    const box = this.images.attach(image, this.state.box);
+    if (box === null) return;
+    this.state.box = box;
+    this.redraw();
+    this.save();
   }
 
   private where(): KeySeen['on'] {
@@ -295,11 +327,12 @@ class StandIn {
     for (const [placeholder, paste] of this.placeholders) text = text.split(placeholder).join(paste);
     this.placeholders.clear();
     this.state.box = '';
+    const images = this.images.in(text).map(image => image.path);
     if (this.state.turn === null) {
-      this.state.taken.push({ text, at: Date.now(), as: 'prompt' });
+      this.state.taken.push({ text, images, at: Date.now(), as: 'prompt' });
       this.beginTurn(text);
     } else {
-      this.state.taken.push({ text, at: Date.now(), as: 'queued' });
+      this.state.taken.push({ text, images, at: Date.now(), as: 'queued' });
       this.state.turn.queued.push(text);
     }
   }
@@ -387,6 +420,12 @@ class StandIn {
       }
       case 'lose-enter':
         this.loseEnter = true;
+        break;
+      case 'image-delay':
+        this.imageDelayMs = command.ms;
+        break;
+      case 'refuse-images':
+        this.refusesImages = true;
         break;
     }
     // Acknowledged once what it drew is written.

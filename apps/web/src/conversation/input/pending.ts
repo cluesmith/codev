@@ -12,6 +12,10 @@
  * unmatched is **gone**: it leaves the page's list. Lines match in the order sent, each record entry to
  * one line at most, so two equal lines match two entries. A turn starting does not take a line.
  *
+ * A line with images (Spec 2337 R5.2) matches after exactly as many image placeholders as it has images
+ * are taken off the start of the recorded text (`[Image #5] [Image #6] text`); a prompt must also hold
+ * that many images (an enqueue holds none, only the placeholders). Any other placeholder is text.
+ *
  * A line written that the record has not shown for {@link NOT_TAKEN_AFTER_MS}, with no turn started
  * since it was sent, is **not taken yet** (R8.11, plan phase 6): its item says so and offers Press Enter
  * in the terminal ({@link lineDoubt}). Only while the view can tell (Issue #2274): the agent reports its
@@ -20,7 +24,7 @@
  * its item says the view **cannot tell**, with Open terminal instead of Press Enter.
  */
 
-import { PASTE_PLACEHOLDER, type ConversationEntry } from '@cluesmith/codev-types';
+import { PASTE_PLACEHOLDER, leadingImagePlaceholders, type ConversationEntry } from '@cluesmith/codev-types';
 import type { ConversationModel } from '../model/items.js';
 import type { LineProgress } from './lineChannel.js';
 
@@ -32,6 +36,8 @@ export interface SentLine {
   text: string;
   /** Written as a bracketed paste (`lineIsPasted`): it may be recorded as a placeholder. */
   pasted: boolean;
+  /** How many images it carries (Spec 2337). */
+  images: number;
   /** The newest entry the page held when it was sent; null when it held none. */
   after: string | null;
   /** The session the page showed when it was sent; null when not known. */
@@ -63,6 +69,8 @@ interface Candidate {
   itemId: string;
   /** Comparable text; for a command, `/name args`. */
   text: string;
+  /** How many images the entry holds: none on an enqueue, whatever its text says. */
+  images: number;
 }
 
 function userText(entry: ConversationEntry | undefined): string {
@@ -70,6 +78,10 @@ function userText(entry: ConversationEntry | undefined): string {
   let text = '';
   for (const block of entry.message.content) if (block.type === 'text') text += block.text;
   return text;
+}
+
+function userImages(entry: ConversationEntry | undefined): number {
+  return entry?.type === 'user' ? entry.message.content.filter(block => block.type === 'image').length : 0;
 }
 
 /** The record's prompts, commands and queued lines, in record order. */
@@ -83,15 +95,15 @@ function candidates(entries: readonly ConversationEntry[], model: ConversationMo
     switch (item.kind) {
       case 'prompt':
       case 'message':
-        found.push({ index: at, uuid: item.uuid, kind: 'prompt', itemId: item.id, text: comparable(userText(entries[at])) });
+        found.push({ index: at, uuid: item.uuid, kind: 'prompt', itemId: item.id, text: comparable(userText(entries[at])), images: userImages(entries[at]) });
         break;
       case 'queued':
-        found.push({ index: at, uuid: item.uuid, kind: 'queued', itemId: item.id, text: comparable(item.content) });
+        found.push({ index: at, uuid: item.uuid, kind: 'queued', itemId: item.id, text: comparable(item.content), images: 0 });
         break;
       case 'slash':
         if (item.command !== null && item.command.name !== '') {
           const name = item.command.name.startsWith('/') ? item.command.name : `/${item.command.name}`;
-          found.push({ index: at, uuid: item.uuid, kind: 'slash', itemId: item.id, text: comparable(`${name} ${item.command.args}`) });
+          found.push({ index: at, uuid: item.uuid, kind: 'slash', itemId: item.id, text: comparable(`${name} ${item.command.args}`), images: 0 });
         }
         break;
       default:
@@ -103,7 +115,9 @@ function candidates(entries: readonly ConversationEntry[], model: ConversationMo
 
 function matches(line: SentLine, text: string, candidate: Candidate): boolean {
   if (candidate.kind === 'slash') return text.startsWith('/') && candidate.text === text;
-  return candidate.text === text || (line.pasted && PASTE_PLACEHOLDER.test(candidate.text));
+  if (line.images > 0 && candidate.kind === 'prompt' && candidate.images !== line.images) return false;
+  const own = leadingImagePlaceholders(candidate.text, line.images);
+  return own !== null && (own === text || (line.pasted && PASTE_PLACEHOLDER.test(own)));
 }
 
 /**

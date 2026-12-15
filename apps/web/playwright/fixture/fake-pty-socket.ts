@@ -25,6 +25,10 @@
  * takes lines does: `line-hello` with `input-ready`, `ping` with `pong`, a `line` with `written` (the
  * line then reaches the PTY as typed and entered) and a `key` with `written`, unless a scenario scripts
  * otherwise in `window.__ptyLines[path]` ({@link PtyLineScript}).
+ *
+ * Spec 2337: it says it takes images unless scripted not to, and `lines` keeps the paths each line named.
+ * As Tower, while Claude Code is still attaching a line's images (`attachMs` for each) a Stop cancels that
+ * line: it is answered `cancelled`, then the key `written` with `cancelled: true`, and nothing is written.
  */
 import { Terminal as XTerm } from '@xterm/xterm';
 
@@ -45,7 +49,7 @@ export interface PtyRecord {
   /** Every control frame sent on an open connection, in order (Spec 2141). */
   controls: { type: string; payload: unknown }[];
   /** The `line` frames received, and the `key` frames. */
-  lines: { id: number; text: string }[];
+  lines: { id: number; text: string; attachments: string[] }[];
   keys: { id: number; key: string }[];
   /** When each `line-result` reached the page (`performance.now()`), by line id. */
   answeredAt: { [id: number]: number };
@@ -58,10 +62,14 @@ export interface PtyRecord {
 export interface PtyLineScript {
   /** Answers `line-hello` with `input-ready`. False: an older Tower, which ignores it. */
   takesLines?: boolean;
+  /** Says in `input-ready` that it takes images (Spec 2337). False: a Tower from before them. */
+  takesImages?: boolean;
   /** Answers `ping` with `pong`. False, with `takesLines` false: a connection that answers nothing. */
   answersPing?: boolean;
-  /** Each `line`'s status, in order; past the end, `written`. Null: never answered. */
-  lineResults?: Array<string | null>;
+  /** Each `line`'s answer, in order; past the end, `written`. Null: never answered. */
+  lineResults?: Array<string | PtyLineResult | null>;
+  /** How long Claude Code takes to attach each of a line's images, in ms; none by default (Spec 2337). */
+  attachMs?: number;
   /** Each `key`'s answer, in order; past the end, `written`. Null: never answered. */
   keyResults?: Array<string | PtyKeyResult | null>;
   /** How long each `line-result` takes to arrive, in ms: added one-way delay (SC2.16). */
@@ -78,9 +86,16 @@ export interface PtyKeyResult {
   handBack?: { handedBack: boolean; afterMs?: number };
 }
 
-/** The status scripted for the frame at `index`: past the script's end, `written`; null, no answer. */
-function scripted(results: Array<string | null> | undefined, index: number): string | null {
-  return results !== undefined && index < results.length ? (results[index] ?? null) : 'written';
+/** A line's scripted answer: its status, and which of its images were no longer on Tower (Spec 2337). */
+export interface PtyLineResult {
+  status: string;
+  missing?: number[];
+}
+
+/** The answer scripted for the frame at `index`: past the script's end, `written`; null, no answer. */
+function scripted<T extends { status: string }>(results: Array<string | T | null> | undefined, index: number): T | { status: string } | null {
+  const result = results !== undefined && index < results.length ? results[index] : 'written';
+  return typeof result === 'string' ? { status: result } : result ?? null;
 }
 
 function lineScript(path: string): PtyLineScript {
@@ -175,6 +190,8 @@ export class FakePtySocket {
   private readonly path: string;
   /** With `sizes`: this window holds the terminal's size. */
   private holds = false;
+  /** The line whose images Claude Code is attaching: a Stop cancels it (Spec 2337). */
+  private attaching: { id: number; timer: ReturnType<typeof setTimeout> } | null = null;
 
   constructor(url: string) {
     const path = new URL(url, window.location.href).pathname;
@@ -242,30 +259,39 @@ export class FakePtySocket {
   private answer(type: string, payload: Record<string, unknown>): void {
     const script = lineScript(this.path);
     if (type === 'line-hello') {
-      if (script.takesLines !== false) this.control('input-ready', {});
+      if (script.takesLines !== false) this.control('input-ready', script.takesImages === false ? {} : { images: true });
     } else if (type === 'ping') {
       if (script.answersPing !== false) this.control('pong', {});
     } else if (type === 'line') {
       const id = payload.id as number;
       const text = payload.text as string;
-      this.record.lines.push({ id, text });
-      const status = scripted(script.lineResults, this.record.lines.length - 1);
-      if (status === 'written') {
-        this.record.submitted.push(text);
-        this.echo(`${text.replace(/\n/g, '\r\n')}\r\n$ `);
-      }
-      if (status !== null) {
-        this.control('line-result', { id, status }, script.resultDelayMs ?? 0, () => {
-          this.record.answeredAt[id] = performance.now();
-        });
-      }
+      const attachments = (payload.attachments ?? []) as string[];
+      this.record.lines.push({ id, text, attachments });
+      const result = scripted(script.lineResults, this.record.lines.length - 1);
+      const answer = () => {
+        this.attaching = null;
+        if (result === null) return;
+        if (result.status === 'written') {
+          this.record.submitted.push(text);
+          this.echo(`${text.replace(/\n/g, '\r\n')}\r\n$ `);
+        }
+        this.lineResult(id, result, script.resultDelayMs ?? 0);
+      };
+      const attachMs = (script.attachMs ?? 0) * attachments.length;
+      if (attachMs === 0) answer();
+      else this.attaching = { id, timer: setTimeout(answer, attachMs) };
     } else if (type === 'key') {
       const id = payload.id as number;
       this.record.keys.push({ id, key: payload.key as string });
-      const index = this.record.keys.length - 1;
-      const answer = script.keyResults !== undefined && index < script.keyResults.length ? script.keyResults[index] : 'written';
-      if (answer === null) return;
-      const result: PtyKeyResult = typeof answer === 'string' ? { status: answer } : answer;
+      if (payload.key === 'escape' && this.attaching !== null) {
+        clearTimeout(this.attaching.timer);
+        this.lineResult(this.attaching.id, { status: 'cancelled' }, 0);
+        this.attaching = null;
+        this.control('key-result', { id, status: 'written', cancelled: true });
+        return;
+      }
+      const result: PtyKeyResult | null = scripted(script.keyResults, this.record.keys.length - 1);
+      if (result === null) return;
       this.control('key-result', { id, status: result.status, ...(result.refusal === undefined ? {} : { refusal: result.refusal }) });
       if (result.handBack !== undefined) {
         this.control('key-result', { id, status: 'written', composerBusy: true, handedBack: result.handBack.handedBack }, result.handBack.afterMs ?? 200);
@@ -273,9 +299,17 @@ export class FakePtySocket {
     }
   }
 
+  private lineResult(id: number, result: PtyLineResult, delayMs: number): void {
+    this.control('line-result', { id, ...result }, delayMs, () => {
+      this.record.answeredAt[id] = performance.now();
+    });
+  }
+
   /** The connection drops: closed with 1006, as the browser reports a reset, or with `code`. */
   reset(code = 1006): void {
     this.readyState = FakePtySocket.CLOSED;
+    if (this.attaching !== null) clearTimeout(this.attaching.timer);
+    this.attaching = null;
     this.onclose?.({ code } as CloseEvent);
   }
 

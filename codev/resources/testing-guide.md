@@ -127,8 +127,17 @@ TOWER_TEST_PORT=14104 npx playwright test --config playwright.conversation.confi
 Neither runs Claude Code. What the view relies on in Claude Code's records and screen is checked
 against the real thing by `pnpm claude-contract-check` (packages/codev, after `pnpm build`), which runs a few `haiku`
 turns on a scratch Tower with the person's own sign-in; since Spec 2141 it also sends lines and keys
-through the page's own frames (detail 11's framing, Stop and the hand-back, the safe menu commands). The
-RELEASE protocol runs it before each release; `--evidence` adds the review's timing measurements.
+through the page's own frames (detail 11's framing, Stop and the hand-back, the safe menu commands), and
+since Spec 2337 a line with an image. The RELEASE protocol runs it before each release; `--evidence` adds
+the review's timing measurements.
+
+`pnpm claude-image-session` (packages/codev, after `pnpm build`) sends images from the page itself, at phone
+width through the prefix stand-in, to a real Claude Code (`haiku`) on a scratch Tower, and checks that its
+replies say what is in them (Spec 2337, SC12). It is run by hand, when the way images reach Claude Code
+changes. Both scripts take `--stand-in`, which runs all of it against a scripted stand-in, with no session
+and no sign-in: run that first, so that a real run never stops on the script itself. Both stop, with no
+further key, at a usage or limit, account, sign-in or update notice anywhere on Claude Code's screen
+(`scripts/lib/screen-notices.mts`): a real run spends the person's own usage, under their own account.
 
 ## Tower/Agent Farm Regression Prevention
 

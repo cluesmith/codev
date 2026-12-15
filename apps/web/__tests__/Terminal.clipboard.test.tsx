@@ -87,7 +87,7 @@ vi.stubGlobal('ResizeObserver', class {
 
 // Import after mocks are set up
 import { Terminal } from '../src/components/Terminal.js';
-import { PasteImageTooLargeError } from '../src/lib/paste-image.js';
+import { PasteImageTooLargeError, PasteImageUploadError } from '../src/lib/paste-image.js';
 
 describe('Terminal clipboard handling (Issue #203, #252)', () => {
   let clipboardReadText: ReturnType<typeof vi.fn>;
@@ -263,6 +263,25 @@ describe('Terminal clipboard handling (Issue #203, #252)', () => {
         expect(mockWrite).toHaveBeenCalledWith(expect.stringContaining('[Image upload failed]'));
       });
       // Should NOT fall back to text paste when image was detected
+      expect(clipboardReadText).not.toHaveBeenCalled();
+    });
+
+    it('says Tower\'s reason when Tower refuses the image (Spec 2337 R1.2)', async () => {
+      const mockBlob = new Blob(['not an image'], { type: 'image/png' });
+      clipboardRead.mockResolvedValue([
+        {
+          types: ['image/png'],
+          getType: vi.fn().mockResolvedValue(mockBlob),
+        },
+      ]);
+      mockUploadPasteImage.mockRejectedValue(new PasteImageUploadError(415, 'Not an image: PNG, JPEG, GIF or WebP only'));
+
+      const handler = renderTerminal();
+      handler(makeKeyEvent('v', { metaKey: true }));
+
+      await vi.waitFor(() => {
+        expect(mockWrite).toHaveBeenCalledWith(expect.stringContaining('[Image upload failed: Not an image: PNG, JPEG, GIF or WebP only]'));
+      });
       expect(clipboardReadText).not.toHaveBeenCalled();
     });
 

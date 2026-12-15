@@ -624,7 +624,7 @@ describe('what only the terminal has says so, with Open terminal (R4.4, R11.2)',
   it('a message\'s part the page cannot show', () => {
     const { container } = draw([user([text(pasted(builderFrame('b1', 'architect', 'Look'))), image], { origin: { kind: 'human' } })], 'expanded');
     const [row] = rows(container);
-    expect(notes(row)).toEqual(['An image: shown only in the terminal.']);
+    expect(notes(row)).toEqual(['Image 1: shown only in the terminal.']);
     expect(within(row).getByRole('button', { name: 'Open terminal' })).toBeTruthy();
   });
 });

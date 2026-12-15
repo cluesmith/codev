@@ -19,25 +19,31 @@
  *   `null` result (held until the connection drops). Any other status it names must be what the screen
  *   gives, or the scenario fails: the scenarios scripting refusals a screen cannot give here are run on
  *   the stub Tower only (`FIXTURE_ONLY` in the suite), and the real refusals have tests of their own;
+ * - an image (Spec 2337) is uploaded to Tower's own route, and the stand-in attaches the file Tower kept,
+ *   `attachMs` after its paste. Only an upload a scenario fails or holds is answered, or kept waiting, on
+ *   its way (`page.route`);
  * - the connection dropping and Tower saying the session is gone are the stand-in proxy's doing, on the
  *   terminal's socket: a reset drop, and close code 4404.
  */
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
+import type { Browser, BrowserContext, Locator, Page, Request } from '@playwright/test';
 import type { ConversationEntry } from '@cluesmith/codev-types';
 import type {
   AgentState,
   InputDriver,
+  InputFile,
   LineScript,
   PaneTab,
   TerminalTraffic,
+  UploadFailure,
+  UploadSeen,
   Viewport,
 } from '../../../../../../apps/web/playwright/conversation/driver.js';
-import { breakStorage, coverBottom, deviceStorage, hideAndShow, putDeviceStorage } from '../../../../../../apps/web/playwright/conversation/device.js';
+import { breakStorage, chooseFiles, coverBottom, deviceStorage, dropFiles, hideAndShow, pasteFiles, putDeviceStorage } from '../../../../../../apps/web/playwright/conversation/device.js';
 import { standInFiles, type StandInCommand, type StandInState } from './claude-stand-in.js';
 import { TowerPaneDriver, type ConversationSite, type TowerCalls } from './conversation-tower-driver.js';
 
@@ -74,14 +80,76 @@ export function standInCommand(site: ConversationSite): string {
   return command;
 }
 
+/** The page's uploads (Spec 2337 R1): Tower's route, as the page asks for it through the prefix. */
+const UPLOAD = /\/api\/paste-image$/;
+
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 /** The box over a real Tower's dashboard (`InputDriver`). */
 export class TowerInputDriver implements InputDriver {
   private activity: AgentState['activity'] | 'none' = 'none';
   private turns = 0;
+  /** The uploads asked for, in order, and what came back: null while nothing has. */
+  private readonly uploadsSeen = new Map<Request, UploadSeen>();
+  private readonly keptBefore: ReadonlySet<string>;
+  /** Answers being read: `uploads` waits for them. */
+  private readonly uploadsRead: Array<Promise<void>> = [];
+  private readonly uploadFailures: UploadFailure[] = [];
+  /** While uploads are held: resolves when they are let go. */
+  private uploadsHeld: Promise<void> | null = null;
 
-  private constructor(readonly pane: TowerPaneDriver, private readonly site: ConversationSite) {}
+  private constructor(readonly pane: TowerPaneDriver, private readonly site: ConversationSite) {
+    this.keptBefore = new Set(this.keptImages());
+    const { page } = pane;
+    page.on('request', request => {
+      if (UPLOAD.test(new URL(request.url()).pathname)) this.uploadsSeen.set(request, { type: request.headers()['content-type'] ?? '', status: null, path: null, bytes: null });
+    });
+    page.on('requestfailed', request => {
+      const upload = this.uploadsSeen.get(request);
+      if (upload !== undefined) upload.status = 0;
+    });
+    page.on('requestfinished', request => {
+      const upload = this.uploadsSeen.get(request);
+      if (upload !== undefined) this.uploadsRead.push(this.uploadAnswered(request, upload));
+    });
+  }
+
+  /**
+   * An upload Tower took is a file it kept since this driver was made, and not another upload's. Read in
+   * Tower's folder, not in the answer: Chromium does not always keep an answer's body for a test to read.
+   * Of two answered together either may be given either's file: a test tells them apart by their bytes.
+   */
+  private async uploadAnswered(request: Request, upload: UploadSeen): Promise<void> {
+    const status = (await request.response())!.status();
+    if (status === 200) {
+      const others = new Set([...this.uploadsSeen.values()].map(seen => seen.path));
+      const kept = this.keptImages().find(file => !this.keptBefore.has(file) && !others.has(file));
+      if (kept === undefined) throw new Error('Tower said it kept an upload, and its folder holds no new file');
+      upload.path = kept;
+      upload.bytes = statSync(kept).size;
+    }
+    upload.status = status;
+  }
+
+  /** Every image in Tower's folder. The run's Tower is shared: those of the tests before are there too. */
+  private keptImages(): string[] {
+    const folder = path.join(this.site.agentFarm, 'paste-images');
+    return existsSync(folder) ? readdirSync(folder).map(name => path.join(folder, name)) : [];
+  }
+
+  /** Every upload passes here once a scenario fails or holds one: failed, held, or on to Tower as it came. */
+  private async routeUploads(): Promise<void> {
+    await this.page.unroute(UPLOAD);
+    await this.page.route(UPLOAD, async route => {
+      const failure = this.uploadFailures.shift();
+      await this.uploadsHeld;
+      // One the page abandoned while it was held has nobody to answer.
+      if (this.uploadsSeen.get(route.request())?.status === 0) return;
+      if (failure === undefined) await route.continue();
+      else if (failure === 'dropped') await route.abort('connectionreset');
+      else await route.fulfill({ status: failure.status, json: failure.reason === undefined ? {} : { error: failure.reason } });
+    });
+  }
 
   static async create(browser: Browser, viewport: Viewport, site: ConversationSite): Promise<TowerInputDriver> {
     return new TowerInputDriver(await TowerPaneDriver.create(browser, viewport, site, { architect: standInCommand(site) }), site);
@@ -129,6 +197,10 @@ export class TowerInputDriver implements InputDriver {
     return this.view.getByRole('button', { name: /^Stop/ });
   }
 
+  get attachButton(): Locator {
+    return this.view.getByRole('button', { name: 'Attach an image', exact: true });
+  }
+
   /** The view's terminal on Tower. */
   get terminalId(): string {
     return this.pane.terminalIdOf(INPUT_TABS.view);
@@ -141,7 +213,7 @@ export class TowerInputDriver implements InputDriver {
   }
 
   async open(entries: readonly ConversationEntry[], script?: LineScript): Promise<void> {
-    if (script?.takesLines === false) throw new Error('a real Tower of this version takes lines: an older Tower is the stub Tower\'s');
+    if (script?.takesLines === false || script?.takesImages === false) throw new Error('a real Tower of this version takes lines and images: an older Tower is the stub Tower\'s');
     await this.pane.setSetting('on');
     await this.pane.openPage(TowerInputDriver.tabs(entries));
     await this.ready();
@@ -182,11 +254,13 @@ export class TowerInputDriver implements InputDriver {
 
   /**
    * What the network does to the view's terminal from now on: Tower's frames delayed, or the next
-   * line's result held until the connection drops. Every other status is Tower's, from the screen.
+   * line's result held until the connection drops. And how long the stand-in takes to attach an image.
+   * Every other status is Tower's, from the screen.
    */
   async script(script: LineScript): Promise<void> {
     const sockets = this.socketPath();
     this.site.standIn.delaySockets(sockets, script.resultDelayMs ?? 0);
+    if (script.attachMs !== undefined) await this.command({ op: 'image-delay', ms: script.attachMs });
     const sent = this.pane.socketRecord(INPUT_TABS.view).lines.length;
     (script.lineResults ?? []).forEach((status, index) => {
       if (status !== null) return;
@@ -222,6 +296,42 @@ export class TowerInputDriver implements InputDriver {
 
   async sentLines(): Promise<string[]> {
     return this.pane.socketRecord(INPUT_TABS.view).lines;
+  }
+
+  async sentAttachments(): Promise<string[][]> {
+    return this.pane.socketRecord(INPUT_TABS.view).attachments;
+  }
+
+  async attach(files: readonly InputFile[]): Promise<void> {
+    await chooseFiles(this.page, this.attachButton, files, this.viewport.touch);
+  }
+
+  async pasteImages(files: readonly InputFile[], text?: string): Promise<void> {
+    await pasteFiles(this.box, files, text);
+  }
+
+  async dropImages(files: readonly InputFile[]): Promise<void> {
+    await dropFiles(this.box, files);
+  }
+
+  async uploads(): Promise<UploadSeen[]> {
+    await Promise.all(this.uploadsRead);
+    return [...this.uploadsSeen.values()];
+  }
+
+  async failUploads(...failures: UploadFailure[]): Promise<void> {
+    this.uploadFailures.push(...failures);
+    await this.routeUploads();
+  }
+
+  async holdUploads(): Promise<() => Promise<void>> {
+    let release!: () => void;
+    this.uploadsHeld = new Promise<void>(go => { release = go; });
+    await this.routeUploads();
+    return async () => {
+      this.uploadsHeld = null;
+      release();
+    };
   }
 
   async sentKeys(): Promise<string[]> {

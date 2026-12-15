@@ -30,25 +30,25 @@ import { firstVisit, runWords } from './checks.js';
 import { DESKTOP, PHONE, type InputDriver, type InputScenario } from './driver.js';
 
 const BOTH = [DESKTOP, PHONE] as const;
-const IDLE = { activity: 'idle', since: Date.now(), turnStart: null, needsInput: null } as const;
+export const IDLE = { activity: 'idle', since: Date.now(), turnStart: null, needsInput: null } as const;
 
-function working() {
+export function working() {
   return { activity: 'working', since: Date.now(), turnStart: Date.now(), needsInput: null } as const;
 }
 
-function session(): ConversationEntry[] {
+export function session(): ConversationEntry[] {
   resetFixtures();
   return [prompt('Look at the failing test'), assistant('m1', [text('It fails because the fixture is stale.')])];
 }
 
 /** Send what is in the box as the person would: a tap on Send on a phone, Enter on a desktop. */
-async function sendIt(driver: InputDriver): Promise<void> {
+export async function sendIt(driver: InputDriver): Promise<void> {
   if (driver.viewport.touch) await driver.sendButton.tap();
   else await driver.box.press('Enter');
 }
 
 /** The one row of the list drawing this text: the page's sent line, or the recorded prompt after it. */
-function rowOf(driver: InputDriver, line: string): Locator {
+export function rowOf(driver: Pick<InputDriver, 'view'>, line: string): Locator {
   return driver.view.locator('.cv-list > article', { hasText: line });
 }
 
@@ -67,9 +67,9 @@ async function shapeOf(target: Locator): Promise<Shape> {
   });
 }
 
-/** The box's row, measured: the box, Send and Stop. */
-async function rowShapes(driver: InputDriver): Promise<Shape[]> {
-  return [await shapeOf(driver.box), await shapeOf(driver.sendButton), await shapeOf(driver.stopButton)];
+/** The box's row, measured: the attach button, the box, Send and Stop. */
+export async function rowShapes(driver: InputDriver): Promise<Shape[]> {
+  return [await shapeOf(driver.attachButton), await shapeOf(driver.box), await shapeOf(driver.sendButton), await shapeOf(driver.stopButton)];
 }
 
 /** The frames that would change the terminal's size or who holds it (Spec 2202). */
@@ -78,7 +78,7 @@ function sizeFrames(controls: readonly string[]): string[] {
 }
 
 /** Until nothing more is sent for a while: what the connection carried, settled. */
-async function settledLines(driver: InputDriver): Promise<string[]> {
+export async function settledLines(driver: InputDriver): Promise<string[]> {
   let before = await driver.sentLines();
   for (;;) {
     await driver.page.waitForTimeout(400);
@@ -88,7 +88,7 @@ async function settledLines(driver: InputDriver): Promise<string[]> {
   }
 }
 
-async function expectNoSeriousAxeViolations(page: Page): Promise<void> {
+export async function expectNoSeriousAxeViolations(page: Page): Promise<void> {
   const results = await new AxeBuilder({ page }).include('.cv-view').analyze();
   const serious = results.violations
     .filter(violation => violation.impact === 'serious' || violation.impact === 'critical')
@@ -542,7 +542,7 @@ const accessible: InputScenario = {
 };
 
 /** A press as the person makes it: a tap on a phone, a click on a desktop. */
-async function pressIt(driver: InputDriver, target: Locator): Promise<void> {
+export async function pressIt(driver: InputDriver, target: Locator): Promise<void> {
   if (driver.viewport.touch) await target.tap();
   else await target.click();
 }

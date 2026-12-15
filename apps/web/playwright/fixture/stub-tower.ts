@@ -9,7 +9,9 @@
  * - `GET api/conversation/<id>/stream[?after=<cursor>]`: the conversation stream (R13.1): `hello`,
  *   `session`, the initial window (or the entries after the cursor), then whatever is pushed, and a
  *   `ping` every 15 s; with the setting off, `hello { supported: false, reason: 'setting-off' }`;
- * - `GET api/conversation/<id>/entries?before=<cursor>[&limit=<n>]`: a page back (R13.2).
+ * - `GET api/conversation/<id>/entries?before=<cursor>[&limit=<n>]`: a page back (R13.2);
+ * - `POST api/paste-image` (Spec 2337): as Tower's route: a path for a PNG, JPEG, GIF or WebP by its bytes,
+ *   415 for anything else, 413 over the limit; or the next scripted failure.
  *
  * Each browser context is its own Tower: the setting, the event streams and the counts belong to the
  * `codev-stub-tower` cookie the fixture driver sets (two contexts given one cookie are two devices on
@@ -29,11 +31,16 @@
  *   window;
  * - `POST __stub/conversation/<id>/drop` `{ ms }`: end every open stream, and refuse new ones for `ms`;
  * - `GET __stub/streams`: `{ open, opened }`, the conversation streams this context holds open now, and
- *   the requests for one it has made.
+ *   the requests for one it has made;
+ * - `GET __stub/paste-image`: `{ uploads }`, the uploads sent, in order, each `{ type, status, path, bytes }`;
+ *   `PUT __stub/paste-image` `{ failures?, hold? }`: the next uploads fail so, each `{ status, reason? }` or
+ *   `dropped` (the connection ended partway through the answer); with `hold: true` none is answered from now on, until
+ *   `hold: false`.
  *
  * A cursor is the count of entries before its position.
  */
 
+import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 import {
@@ -41,6 +48,7 @@ import {
   CONVERSATION_WINDOW_BYTES,
   CONVERSATION_WINDOW_ITEMS,
   ConversationItemCounter,
+  PASTE_IMAGE_MAX_BYTES,
   type ConversationEntriesPage,
   type ConversationEntry,
   type ConversationLiveEvent,
@@ -48,6 +56,7 @@ import {
   type ConversationStreamEvent,
   type ConversationViewSettingValue,
 } from '@cluesmith/codev-types';
+import type { UploadFailure, UploadSeen } from '../conversation/driver.js';
 
 export const FIXTURE_BASE = '/playwright/fixture/';
 
@@ -74,6 +83,15 @@ interface StubTower {
   events: Set<ServerResponse>;
   open: number;
   opened: number;
+  uploads: StubUploads;
+}
+
+/** Spec 2337: the images this Tower was sent, and how it answers the next ones. */
+interface StubUploads {
+  seen: UploadSeen[];
+  failures: UploadFailure[];
+  /** While held: what lets each waiting upload's answer go. */
+  held: Array<() => void> | null;
 }
 
 const towers = new Map<string, StubTower>();
@@ -86,7 +104,7 @@ function towerOf(req: IncomingMessage): StubTower {
   const key = match === null ? '' : decodeURIComponent(match[1]);
   let tower = towers.get(key);
   if (tower === undefined) {
-    tower = { setting: 'off', events: new Set(), open: 0, opened: 0 };
+    tower = { setting: 'off', events: new Set(), open: 0, opened: 0, uploads: { seen: [], failures: [], held: null } };
     towers.set(key, tower);
   }
   return tower;
@@ -150,11 +168,62 @@ function json(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
-async function readJson(req: IncomingMessage): Promise<unknown> {
+async function readBody(req: IncomingMessage): Promise<Buffer> {
   const chunks: Buffer[] = [];
   for await (const chunk of req) chunks.push(chunk as Buffer);
-  const text = Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks);
+}
+
+async function readJson(req: IncomingMessage): Promise<unknown> {
+  const text = (await readBody(req)).toString('utf8');
   return text === '' ? {} : JSON.parse(text);
+}
+
+/** What the bytes are, as Tower's route reads them (Spec 2337 R1.2): the file's extension, or null. */
+function imageKind(bytes: Buffer): string | null {
+  const head = bytes.toString('latin1', 0, 12);
+  if (head.startsWith('\x89PNG\r\n\x1a\n')) return 'png';
+  if (head.startsWith('\xff\xd8\xff')) return 'jpg';
+  if (/^GIF8[79]a/.test(head)) return 'gif';
+  return /^RIFF[^]{4}WEBP/.test(head) ? 'webp' : null;
+}
+
+/** `POST api/paste-image`: kept, refused as Tower refuses, or failed as scripted; held while told to. */
+async function takeUpload(uploads: StubUploads, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const upload: UploadSeen = { type: req.headers['content-type'] ?? '', status: null, path: null, bytes: null };
+  uploads.seen.push(upload);
+  const failure = uploads.failures.shift();
+  // The page abandoned it: no answer of ours reaches it.
+  res.on('close', () => {
+    upload.status ??= 0;
+  });
+  const body = await readBody(req);
+  if (uploads.held !== null) await new Promise<void>(go => uploads.held!.push(go));
+  if (res.destroyed) return;
+  if (failure === 'dropped') {
+    // Cut partway through the answer: a connection ended before any answer makes a browser send the request
+    // again by itself when it had used that connection before.
+    upload.status = 0;
+    res.writeHead(200, { 'content-type': 'application/json', 'content-length': '100' });
+    res.write('{', () => res.destroy());
+    return;
+  }
+  const answer = (status: number, said: object) => {
+    upload.status = status;
+    json(res, status, said);
+  };
+  if (failure !== undefined) {
+    answer(failure.status, failure.reason === undefined ? {} : { error: failure.reason });
+    return;
+  }
+  const kind = imageKind(body);
+  if (body.length > PASTE_IMAGE_MAX_BYTES) answer(413, { error: 'Image too large' });
+  else if (kind === null) answer(415, { error: 'Not an image: PNG, JPEG, GIF or WebP only' });
+  else {
+    upload.path = `/stub-tower/paste-images/paste-${randomUUID()}.${kind}`;
+    upload.bytes = body.length;
+    answer(200, { path: upload.path });
+  }
 }
 
 function openStream(tower: StubTower, conversation: StubConversation, id: string, after: string | null, res: ServerResponse): void {
@@ -274,6 +343,27 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
       }
     }
     json(res, 200, { conversationView: tower.setting });
+    return true;
+  }
+
+  if (path === 'api/paste-image' && method === 'POST') {
+    await takeUpload(tower.uploads, req, res);
+    return true;
+  }
+
+  if (path === '__stub/paste-image') {
+    const { uploads } = tower;
+    if (method === 'PUT') {
+      const { failures, hold } = await readJson(req) as { failures?: UploadFailure[]; hold?: boolean };
+      uploads.failures.push(...(failures ?? []));
+      if (hold === true) uploads.held ??= [];
+      if (hold === false) {
+        const waiting = uploads.held ?? [];
+        uploads.held = null;
+        for (const go of waiting) go();
+      }
+    }
+    json(res, 200, { uploads: uploads.seen });
     return true;
   }
 
