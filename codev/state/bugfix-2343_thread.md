@@ -77,9 +77,25 @@ a known workspace. `afx workspace remove` refuses exactly these for deletion.
   directory is gone still counts, as for removal) and `/api/create` leaving its init'd directory go
   in the PR body; `_deps?.` kept, since the helper stands alone.
 
+## CMAP round 2
+
+- claude: APPROVE. Suggests a follow-up for a records-only "forget", since a protected place
+  recorded through #2343 can never be removed (removal refuses it).
+- codex: REQUEST_CHANGES. The known-workspace exemption let a recorded home, root or agent-farm dir
+  still start an architect. Re-weighed my own decision: a recorded home is unremovable whether or
+  not it can start, so the exemption bought nothing but the harm the issue names. Changed: protected
+  places are refused on every start ("Refusing to start a workspace: …" when Tower knew it); the
+  known-workspace exemption now covers only the nesting check, so pairs recorded nested still start.
+  New case (recorded home refused through both routes) fails with the old exemption. 11/11;
+  neighbours 207/207; tsc clean. The module comment now names export/import's separate list.
+- The two workflow runs dispatched on the round-2 head were still queued; cancelled, to re-dispatch
+  on the final head.
+- The whole suite ran (first run, passed) before the review fixes. Since then: the regression file,
+  the neighbouring files and tsc. CI's own test job runs the suite on the PR head.
+
 ## Next step
 
-Re-run CMAP on the new head. Then dispatch
+CMAP round 3 on the new head, with dispatch of
 dashboard-e2e.yml and windows.yml on the final head, wait for them and the PR's own checks, record
 the PR with porch, send the gate message (Problem / Root cause / Fix / Testing, not checked, checks
 on the gate head), `porch done bugfix-2343`, and stop at the `pr` gate.
