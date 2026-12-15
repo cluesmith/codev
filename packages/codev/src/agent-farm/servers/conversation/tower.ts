@@ -13,6 +13,8 @@
 
 import { readFileSync } from 'node:fs';
 import type http from 'node:http';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import type { PtySession } from '../../../terminal/pty-session.js';
 import { getArchitectByName, getArchitects, getMachineManagerRecord, setArchitectSessionId } from '../../state.js';
 import { SessionLineage } from '../../utils/session-lineage.js';
@@ -26,6 +28,9 @@ import { getTerminalManager, getWorkspaceTerminals, logTerminal } from '../tower
 import { ConversationAgentDirectory, type ConversationAgentInfo } from './agents.js';
 import { conversationCounters } from './counters.js';
 import { handleConversationEntries } from './entries-route.js';
+import { readExplainConfig, type ExplainConfigRead } from './explain/config.js';
+import { Explainer } from './explain/explainer.js';
+import { handleConversationExplain } from './explain/route.js';
 import { claudeHome, discoverRecord } from './record-location.js';
 import { RecordReaderRegistry } from './record-reader.js';
 import { conversationViewSetting } from './setting.js';
@@ -59,6 +64,10 @@ let machineDeps: ConversationDeps | null = null;
 let machineStreams: ConversationStreams | null = null;
 let machineLive: LiveCards | null = null;
 let machineInterrupts: InterruptWatch | null = null;
+
+let explainer: Explainer | null = null;
+/** Whether the last reading of the owner's config failed, and so has been logged. */
+let explainConfigUnreadable = false;
 
 /** Tower's agent directory. */
 export function conversationAgents(): ConversationAgentDirectory<PtySession> {
@@ -206,6 +215,40 @@ export function askReported(terminalId: string): boolean {
   return stored?.activity === 'needs-input' && ['permission', 'question'].includes(stored.needsInput?.kind ?? 'permission');
 }
 
+/**
+ * Who is asked to explain a command, read from the owner's file as it is now (Spec 2289, R1.5): the one
+ * reader, for the route and for every stream's `hello`. A file that cannot be read is logged once, and
+ * again only after a reading in between has succeeded, since every page load reads it.
+ */
+function explainConfig(log: ConversationLog): ExplainConfigRead {
+  const read = readExplainConfig(join(homedir(), '.codev', 'config.json'));
+  if (read.state === 'unreadable' && !explainConfigUnreadable) {
+    log('WARN', `conversation: explain: ${read.problem}, so no command can be explained`);
+  }
+  explainConfigUnreadable = read.state === 'unreadable';
+  return read;
+}
+
+/**
+ * Whether a page offers to explain a command (R1.6). A block that is there but malformed is offered: the
+ * press is how the person learns which setting is wrong.
+ */
+function explainOffered(log: ConversationLog): boolean {
+  const { state } = explainConfig(log);
+  return state === 'ready' || state === 'invalid';
+}
+
+/** `POST api/conversation-view/explain`, at Tower's root and under a workspace's base alike. */
+export function handleExplainCommand(req: http.IncomingMessage, res: http.ServerResponse, log: ConversationLog): Promise<void> {
+  explainer ??= new Explainer({ log });
+  return handleConversationExplain(req, res, {
+    log,
+    setting: conversationViewSetting,
+    config: () => explainConfig(log),
+    explainer,
+  });
+}
+
 function towerDeps(log: ConversationLog): ConversationDeps {
   if (deps === null) {
     const home = claudeHome(process.env);
@@ -221,6 +264,7 @@ function towerDeps(log: ConversationLog): ConversationDeps {
       counters: conversationCounters,
       log,
       live: startConversationLive(log),
+      explainOffered: () => explainOffered(log),
       follow: rememberFollow((agent, sessionId) => followAgentSession(
         lineage, home, agent, sessionId,
         () => getArchitects(agent.stateKey.workspacePath)
@@ -284,6 +328,7 @@ function machineConversationDeps(log: ConversationLog): ConversationDeps {
       log,
       streamCap: MACHINE_CONVERSATION_STREAM_CAP,
       live: startMachineConversationLive(log),
+      explainOffered: shared.explainOffered,
     };
   }
   return machineDeps;
@@ -343,7 +388,7 @@ export function isClaudeCodeTerminal(terminalId: string, scope: TerminalScope = 
 
 /**
  * End every stream, stop the live cards, the interrupt watches and every reader, the Machine Manager's
- * too (Tower shutting down).
+ * too, and abort every explanation being asked for (Tower shutting down).
  */
 export function stopConversationView(): void {
   streams?.stop();
@@ -353,6 +398,7 @@ export function stopConversationView(): void {
   interrupts?.stop();
   machineInterrupts?.stop();
   sessionFollow?.stop();
+  explainer?.stop();
   deps?.registry.stopAll();
   streams = null;
   machineStreams = null;
@@ -361,6 +407,8 @@ export function stopConversationView(): void {
   interrupts = null;
   machineInterrupts = null;
   sessionFollow = null;
+  explainer = null;
+  explainConfigUnreadable = false;
   deps = null;
   machineDeps = null;
   // What it remembered of the Machine Manager's harness and launch session goes with it.
