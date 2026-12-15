@@ -38,6 +38,12 @@
  * fails at an entry whose kind it cannot be certain of (`checkKinds`).
  * Only once the tree is gone does Tower purge its records (and Tower checks that for itself). A
  * deletion that fails part-way exits non-zero, lists what remains, and keeps the records.
+ *
+ * `--records-only` (Issue #2362): Tower forgets an entry at a protected place, recorded before Tower
+ * refused those places (#2343), which can then be neither started nor deleted. The same purge, and
+ * nothing on disk is touched: not its directory, not a conversation folder. Refused for any other
+ * workspace, and while anything of it runs; a target holding other workspaces is not refused, since
+ * nothing is deleted. With `--yes` it is a person's act: it also needs `--a-human-explicitly-approved-this`.
  */
 
 import { execFile } from 'node:child_process';
@@ -61,6 +67,7 @@ import {
   type UnsentMail,
 } from '../lib/workspace-removal-contract.js';
 import { nestingRefusals, protectedRefusals } from '../lib/workspace-places.js';
+import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
 import { shellWord } from '../../lib/shell-quote.js';
 import { logger } from '../utils/logger.js';
 import { machineManagerHome } from '../utils/machine-manager-home.js';
@@ -536,6 +543,10 @@ export interface RemovalReport {
   attentionKept: AttentionKept | null;
   /** Spec 2104 C7: the conversation folders its import created; null when it did not come by import. */
   importedConversations: ImportedConversations | null;
+  /** Issue #2362: `--records-only`, which forgets Tower's records and touches nothing on disk. */
+  recordsOnly: boolean;
+  /** Issue #2362: with `--records-only`, why the target is a protected place; empty otherwise. */
+  protectedPlace: string[];
 }
 
 /**
@@ -625,8 +636,14 @@ async function resolveTarget(
 /**
  * Every check, run now: what would be deleted, and everything that blocks it. Changes nothing.
  * Throws only when Tower gives no answer, since then nothing can be said about what runs.
+ * `recordsOnly` (Issue #2362): what forgetting the records alone needs, and nothing under the target.
  */
-export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDeps = {}): Promise<RemovalReport> {
+export async function inspectRemoval(
+  workspace: string,
+  deps: WorkspaceRemoveDeps = {},
+  options: { recordsOnly?: boolean } = {},
+): Promise<RemovalReport> {
+  const recordsOnly = options.recordsOnly === true;
   const tower = deps.tower ?? towerRemovalCall();
   const git = deps.git ?? runGit;
   const asPath = path.resolve(deps.cwd ?? process.cwd(), expandHomePath(workspace));
@@ -649,6 +666,8 @@ export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDep
     unsent: null,
     attentionKept: null,
     importedConversations: null,
+    recordsOnly,
+    protectedPlace: [],
   };
   if (!resolved.ok) {
     report.refusals.push(resolved.refusal);
@@ -687,13 +706,27 @@ export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDep
     agentFarmDir: deps.agentFarmDir ?? AGENT_FARM_DIR,
     machineManagerHome: deps.machineManagerHome ?? machineManagerHome(deps.agentFarmDir ?? AGENT_FARM_DIR),
   });
-  if (guarded.length > 0) {
+  if (recordsOnly) {
+    if (guarded.length === 0) {
+      report.refusals.push(
+        `${target} is not at a protected place, and --records-only forgets only an entry at one: `
+        + `\`afx workspace remove ${shellWord(target)}\` removes any other workspace, its directory first`,
+      );
+      report.notes.push('Nothing under it was inspected.');
+      return report;
+    }
+    report.protectedPlace = guarded;
+  } else if (guarded.length > 0) {
     report.refusals.push(...guarded);
     report.notes.push('Nothing under it was inspected.');
+    report.notes.push(
+      `If Tower lists it as a workspace, recorded before Tower refused these places, \`afx workspace remove ${shellWord(target)} --records-only\` `
+      + 'makes Tower forget it and touches nothing on disk.',
+    );
     return report;
   }
 
-  const answer = await tower({ workspacePath: target, dryRun: true });
+  const answer = await tower({ workspacePath: target, dryRun: true, ...(recordsOnly ? { recordsOnly: true } : {}) });
   if (!answer.ok) throw new Error(`Tower refused the check: ${answer.error}`);
   if (!answer.dryRun) throw new Error('Tower answered the check with a purge result');
   const check = answer.check;
@@ -715,6 +748,8 @@ export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDep
   if (check.remains.length > 0) {
     report.notes.push(`Stop it first (\`cd ${target} && afx workspace stop\`), then check again; anything a stop leaves behind is listed here.`);
   }
+  // Nothing on disk is touched, so neither the nesting nor anything under the target matters.
+  if (recordsOnly) return report;
 
   report.refusals.push(...nestingRefusals(target, check.otherWorkspaces));
 
@@ -780,12 +815,52 @@ function importedConversations(
   return { copy, folders: [...folders], gone };
 }
 
+/** What the purge removes, for both forms of the command. */
+const TOWER_RECORDS = "Tower's records of it: its registry entry (it is no longer listed), architect and builder records, "
+  + 'file tabs, cron state and peer grants; messages still held for its agents are dismissed.';
+
 /** The report as lines for a person. */
 export function formatReport(report: RemovalReport, options: { force?: boolean }): string[] {
   const lines: string[] = [];
   // The full path first, whichever way the argument was read (architect's ruling, 2 Dec 2026).
   if (report.resolvedBy === 'name') lines.push(`Workspace "${report.written}": ${report.target}`);
   else if (report.resolvedBy === 'path') lines.push(`Path: ${report.target}`);
+  if (report.recordsOnly) {
+    lines.push(...formatRecordsOnly(report));
+  } else {
+    lines.push(...formatDeletion(report));
+  }
+  if (report.refusals.length > 0) {
+    lines.push('Refused (no flag overrides these):');
+    for (const refusal of report.refusals) lines.push(`  - ${refusal}`);
+  }
+  if (report.unsaved.length > 0) {
+    lines.push(options.force ? 'Unsaved work (deleted anyway: --force):' : 'Unsaved work (refused unless --force):');
+    for (const unsaved of report.unsaved) lines.push(`  - ${unsaved}`);
+  }
+  for (const note of report.notes) lines.push(note);
+  return lines;
+}
+
+/** Issue #2362: what `--records-only` would forget, and that it touches nothing on disk. */
+function formatRecordsOnly(report: RemovalReport): string[] {
+  const lines: string[] = [];
+  if (report.protectedPlace.length > 0) {
+    lines.push(`It is at a protected place, so Tower neither starts it nor deletes it: ${report.protectedPlace.join('; ')}.`);
+  }
+  if (report.workspacePath !== null) {
+    lines.push(`Would remove only ${TOWER_RECORDS}`);
+    lines.push(`Nothing on disk is touched: not ${report.target}, nothing under it, no conversation folder.`);
+    const unsent = formatUnsent(report.unsent);
+    if (unsent !== null) lines.push(unsent);
+    if (report.attentionKept !== null) lines.push(formatAttentionKept(report.attentionKept));
+  }
+  return lines;
+}
+
+/** What removal would delete: the tree, a copy's conversation folders, then Tower's records. */
+function formatDeletion(report: RemovalReport): string[] {
+  const lines: string[] = [];
   if (report.exists && report.tree !== null) {
     const tree = report.tree;
     lines.push(
@@ -802,20 +877,11 @@ export function formatReport(report: RemovalReport, options: { force?: boolean }
   }
   lines.push(...formatImportedConversations(report.importedConversations));
   if (report.workspacePath !== null) {
-    lines.push("Then Tower's records of it: its registry entry (it is no longer listed), architect and builder records, file tabs, cron state and peer grants; messages still held for its agents are dismissed.");
+    lines.push(`Then ${TOWER_RECORDS}`);
     const unsent = formatUnsent(report.unsent);
     if (unsent !== null) lines.push(unsent);
     if (report.attentionKept !== null) lines.push(formatAttentionKept(report.attentionKept));
   }
-  if (report.refusals.length > 0) {
-    lines.push('Refused (no flag overrides these):');
-    for (const refusal of report.refusals) lines.push(`  - ${refusal}`);
-  }
-  if (report.unsaved.length > 0) {
-    lines.push(options.force ? 'Unsaved work (deleted anyway: --force):' : 'Unsaved work (refused unless --force):');
-    for (const unsaved of report.unsaved) lines.push(`  - ${unsaved}`);
-  }
-  for (const note of report.notes) lines.push(note);
   return lines;
 }
 
@@ -894,10 +960,16 @@ export interface WorkspaceRemoveOptions {
   force?: boolean;
   /** Tower's port; absent, `CODEV_TOWER_PORT`, else 4100 (Spec 2041). */
   port?: number;
+  /** Issue #2362: forget Tower's records of an entry at a protected place; touch nothing on disk. */
+  recordsOnly?: boolean;
+  /** Issue #2362: `--a-human-explicitly-approved-this`, which `--records-only --yes` needs. */
+  humanApproved?: boolean;
 }
 
 export type WorkspaceRemoveResult =
   | { outcome: 'dry-run'; report: RemovalReport }
+  /** Issue #2362: `--records-only --yes`; nothing on disk was touched. */
+  | { outcome: 'forgotten'; report: RemovalReport; purged: PurgeCounts }
   /** `conversationFoldersRemoved`: the copy's conversation folders this run deleted (Spec 2104 C7). */
   | { outcome: 'removed'; report: RemovalReport; purged: PurgeCounts; conversationFoldersRemoved: string[] };
 
@@ -932,18 +1004,29 @@ function remainingEntries(target: string): string {
   }
 }
 
-/** `afx workspace remove <workspace> [--yes] [--force]`. Throws, with the reason, on any refusal or failure. */
+/** Why the report blocks the act, for the one-line refusal that ends the command. */
+function blockedReason(report: RemovalReport, act: string): string {
+  const n = report.refusals.length;
+  return n > 0
+    ? `${plural(n, 'check')} ${n === 1 ? 'blocks' : 'block'} ${act} ${report.target}`
+    : `${report.target} has unsaved work (${plural(report.unsaved.length, 'item')}); --force removes it anyway, so ask its owner first`;
+}
+
+/**
+ * `afx workspace remove <workspace> [--yes] [--force]`, or with `--records-only` (Issue #2362).
+ * Throws, with the reason, on any refusal or failure.
+ */
 export async function workspaceRemove(options: WorkspaceRemoveOptions, deps: WorkspaceRemoveDeps = {}): Promise<WorkspaceRemoveResult> {
+  if (options.recordsOnly) return forgetRecords(options, deps);
+  if (options.humanApproved) {
+    throw new Error(`${HUMAN_APPROVAL_FLAG} is for --records-only; removing a workspace with its directory does not take it. Nothing was deleted.`);
+  }
   const tower = deps.tower ?? towerRemovalCall(options.port);
   const report = await inspectRemoval(options.workspace, { ...deps, tower });
   for (const line of formatReport(report, options)) console.log(line);
 
   if (isBlocked(report, options)) {
-    const n = report.refusals.length;
-    const reason = n > 0
-      ? `${plural(n, 'check')} ${n === 1 ? 'blocks' : 'block'} removing ${report.target}`
-      : `${report.target} has unsaved work (${plural(report.unsaved.length, 'item')}); --force removes it anyway, so ask its owner first`;
-    throw new Error(`Refused: ${reason}, listed above. Nothing was deleted.`);
+    throw new Error(`Refused: ${blockedReason(report, 'removing')}, listed above. Nothing was deleted.`);
   }
   if (!options.yes) {
     logger.info('Dry run: nothing was deleted. Run it again with --yes to delete; every check runs again then.');
@@ -991,6 +1074,46 @@ export async function workspaceRemove(options: WorkspaceRemoveOptions, deps: Wor
   if (conversationFoldersRemoved.length > 0) {
     logger.info(`Conversation folders its import created, deleted: ${conversationFoldersRemoved.join(', ')}.`);
   }
+  logPurged(p);
+  return { outcome: 'removed', report, purged: p, conversationFoldersRemoved };
+}
+
+/**
+ * Issue #2362: `afx workspace remove <workspace> --records-only [--yes --a-human-explicitly-approved-this]`.
+ * Tower forgets an entry at a protected place; nothing on disk is touched. Tower checks the place,
+ * and that nothing of the workspace runs, again for itself before it purges.
+ */
+async function forgetRecords(options: WorkspaceRemoveOptions, deps: WorkspaceRemoveDeps): Promise<WorkspaceRemoveResult> {
+  if (options.force) throw new Error('--force does not apply to --records-only, which deletes nothing on disk. Nothing was changed.');
+  if (options.yes && !options.humanApproved) {
+    throw new Error(
+      `Refused: forgetting a workspace's records is a person's act, so --records-only --yes also needs ${HUMAN_APPROVAL_FLAG}, `
+      + 'which a person adds; an agent never runs it on its own initiative. Nothing was changed.',
+    );
+  }
+  const tower = deps.tower ?? towerRemovalCall(options.port);
+  const report = await inspectRemoval(options.workspace, { ...deps, tower }, { recordsOnly: true });
+  for (const line of formatReport(report, options)) console.log(line);
+
+  if (isBlocked(report, options)) {
+    throw new Error(`Refused: ${blockedReason(report, 'forgetting')}, listed above. Nothing was changed.`);
+  }
+  if (!options.yes) {
+    logger.info(`Dry run: nothing was changed. A person forgets it with --yes ${HUMAN_APPROVAL_FLAG}; every check runs again then.`);
+    return { outcome: 'dry-run', report };
+  }
+
+  // Not null: an unknown workspace is refused above.
+  const answer = await tower({ workspacePath: report.workspacePath!, recordsOnly: true });
+  if (!answer.ok) throw new Error(`Tower kept its records of ${report.target}: ${answer.error}. Nothing was changed.`);
+  if (answer.dryRun) throw new Error('Tower answered the purge with a check');
+  logger.success(`Tower forgot ${report.target}; nothing on disk was touched.`);
+  logPurged(answer.purged);
+  return { outcome: 'forgotten', report, purged: answer.purged };
+}
+
+/** What Tower's purge removed, kept and cancelled, as `afx workspace remove` prints it after either form. */
+function logPurged(p: PurgeCounts): void {
   logger.info(
     `Tower's records removed: registry ${p.registry}, architects ${p.architects}, builders ${p.builders}, terminal sessions ${p.terminalSessions}, `
     + `file tabs ${p.fileTabs}, cron tasks ${p.cronTasks}, peer grants ${p.peerGrants}`
@@ -1011,5 +1134,4 @@ export async function workspaceRemove(options: WorkspaceRemoveOptions, deps: Wor
       );
     }
   }
-  return { outcome: 'removed', report, purged: p, conversationFoldersRemoved };
 }
