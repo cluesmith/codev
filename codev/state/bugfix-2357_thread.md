@@ -200,3 +200,17 @@ human's word; no merge before porch's merge task.
 **Next step:** codex review of the new diff (local diff against origin/main, read-only), fix what it
 finds, push, dispatch `dashboard-e2e.yml` once on the new head, then send the architect the new head
 and the gate report's changed lines only. Then wait for the human's word.
+- Pushed 2e0faa758 before the architect's "push after codex" arrived (consult's PR review reads only
+  the pushed branch); told them. codex on 2e0faa758: APPROVE, no issues. PR body updated (the Fix
+  section, the tab-type line the architect asked for, codex's second verdict, the test plan).
+  dashboard-e2e 49603823432 dispatched once on 2e0faa758; new head and changed gate lines sent.
+
+**Next step:** when the checks and dashboard-e2e on 2e0faa758 end, send the architect the results (no
+re-runs). Then wait for the human's word on the `pr` gate; no merge before porch's merge task.
+- Results on 2e0faa758, first runs, nothing re-run: CI 11/11 pass (Tests 49603497798, CLI Integration
+  49603497737, both attempt 1); dashboard-e2e 49603823432 success, attempt 1. Sent to the architect
+  (held for their prompt, delivers automatically).
+
+**Next step:** wait for the human's word on the `pr` gate, relayed by the architect. Then `porch approve
+bugfix-2357 pr --a-human-explicitly-approved-this`, `porch next`, the thread's last entry, `codev check
+pr 2367`, and the merge with porch's command on the exact head; no `--delete-branch`.
