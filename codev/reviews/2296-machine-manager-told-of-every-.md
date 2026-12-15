@@ -103,6 +103,17 @@ account or permission dialog judged stuck and told; and a notification seen by a
   kept log through the shared parse cache, which writes only when a file's version changes. The Stuck browser
   test starts #2294's stand-in as a second architect on a profile, since the suite's architect stub replaces
   every architect started on the default.
+- **Review, the Machine Manager's role**: the Windows run on the first PR head found that the Machine Manager
+  could not start on native Windows (`spawn ENAMETOOLONG`). Its role travels as `--append-system-prompt <role>`
+  inside the shellper's JSON config, with its whole environment, on one command line of at most 32,767
+  characters; this work had grown the role from 12.5 KB to 17.5 KB. On the architect's word the role now holds
+  only judgment, and how a message reads and how `afx notify` behaves moved into the `afx` skill, which Tower
+  writes into the Machine Manager's directory at every launch (15.4 KB). `spec-2296-role-size.test.ts` guards the
+  size until the shellper's config leaves its command line (#1697, a separate fix).
+- **Review, a test of Spec 2338**: the same Windows run failed the History route test in `tower-routes.test.ts`.
+  Only the test: it recorded the log under the real `normalizeWorkspacePath` while the file mocks the route's to
+  the path as given, and a Windows temp folder has two spellings. In Tower both are one function. Fixed in its own
+  commit.
 - **Review**: the CI workflow's system-library install for full Chromium moved from the first install step
   to a step of its own before the notifications suite. One dashboard run failed before any test ran, when the
   runner's package sources refused an unsigned third-party repository; with the libraries installed first,
@@ -288,6 +299,13 @@ No per-phase consultation: SPIR's default since this project started (`opt_in_re
   - Applies when: a timeout alarm is computed from stored timestamps across process lifetimes; does not apply
     when: the alarm's clock starts with the process.
   - Came from: something that went right (found while building).
+- Routed: cold — Architecture — [From 2296] An agent's role passed on its command line counts against Windows'
+  32,767-character limit twice over: on Windows the shellper's JSON config, with the agent's arguments and its
+  whole environment, is itself on the shellper's command line. Growing the Machine Manager's role by 5 KB stopped
+  it starting on the Windows runner, whose environment is large, while every POSIX run passed.
+  - Applies when: adding text to a role or prompt passed as an argument (`--append-system-prompt`); does not apply
+    when: the harness reads its role from a file in its directory.
+  - Came from: something that went wrong (caught by the on-demand Windows run before the gate).
 - Routed: cold — Process — [From 2296] Hold a spec consultation while the issue has an open owner decision
   that reshapes the spec: the channel decision arrived mid-round, the reviewers read a draft about to be
   rewritten, and the round ran twice.
