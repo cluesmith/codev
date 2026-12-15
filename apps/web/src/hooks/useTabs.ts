@@ -299,7 +299,7 @@ export function useTabs(state: DashboardState | null, attention?: OverviewAttent
   const activeTab = tabs.find(t => t.id === activeTabId) ?? tabs[0];
   // Issue #2357: a fullscreen page whose address has been read and whose tab is not among the tabs
   // (none named, none of that name, or gone since).
-  const tabMissing = fullscreen && addressRead && activeTab.id !== activeTabId;
+  const tabMissing = fullscreen && addressRead && !tabs.some(t => t.id === activeTabId);
 
   return { tabs, activeTab, activeTabId, selectTab, decisionsFocusItem, consumeDecisionsFocusItem, tabMissing };
 }

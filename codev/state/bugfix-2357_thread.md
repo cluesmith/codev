@@ -151,3 +151,24 @@ cases from the draft, then the remaining steps listed under "Waiting on" above.
 
 **Next step:** one line to the architect, then wait for "go" before a whole suite (porch's build +
 tests check runs on `porch done`). Then `porch done` → PR → dashboard-e2e dispatch → CMAP → gate.
+
+## 2026-12-15 — Suite, PR #2367, CMAP
+
+- Suite slot from the architect; started when the 5-minute load was under 30. `porch done` (fix):
+  build passed (67 s), full `packages/codev` tests passed (806 s). Architect told at once.
+- Main checked before the PR: it moved, but the branch merges cleanly, so main was not merged again.
+- PR #2367 opened. CMAP:
+  - codex: REQUEST_CHANGES. `?tab=architect:<name>&fullscreen=1` kept Spec 761's fallback to the
+    first architect, so a reload after that architect closed framed another agent. Fixed
+    (`4d8847050`): no fallback in fullscreen; the name is kept and the line shows. Regression cases:
+    the two fullscreen ones fail with the fallback; a third pins the ordinary layout's fallback.
+    (The first codex run said "No PR found for branch": run seconds after the PR opened; re-run fine.)
+  - claude: APPROVE. Same fallback (fixed); `?tab=work|decisions&fullscreen=1` still blank (pre-existing,
+    no Tower link makes it; a true line would need wording of its own) → PR "Noticed, not changed";
+    nits applied: `tabMissing` compares by id (`!tabs.some(...)`), the browser watcher installed once.
+- After the changes: unit 65/65 (fullscreen files, Spec 761's architects file, #2355's App file), web
+  tsc clean, dashboard rebuilt, the 4 browser cases passed again.
+
+**Next step:** `porch done bugfix-2357` (requests the `pr` gate, pushes porch's record), then dispatch
+`dashboard-e2e.yml` once on that head, then the gate message to the architect. Then wait for the
+human's word; no merge before porch's merge task.

@@ -187,6 +187,8 @@ for (const viewport of [PHONE, DESKTOP]) {
       await run(browser, viewport, async driver => {
         resetFixtures();
         await driver.setSetting('on');
+        // Watches every load of this page; read after each reload, it speaks for that load.
+        const lineDrawn = await watchForTheLine(driver);
         for (const extra of ['', '&view=conversation']) {
           await driver.openFullscreen([ARCHITECT, SHELL], 'architect', extra, HERE);
           const page = driver.page.locator('.fullscreen-terminal');
@@ -197,7 +199,6 @@ for (const viewport of [PHONE, DESKTOP]) {
           await expect.poll(() => driver.terminalScreen('architect')).toContain(said);
 
           // The dashboard's state comes a second and a half late: the line must not show on the way.
-          const lineDrawn = await watchForTheLine(driver);
           await driver.page.route('**/api/state', async route => {
             await new Promise(resolve => setTimeout(resolve, 1500));
             await route.continue().catch(() => undefined);
