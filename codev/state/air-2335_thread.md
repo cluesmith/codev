@@ -67,3 +67,13 @@
   changed (PowerShell and Monitor also carry descriptions; the issue names Bash). It also checked that a
   cut description can never leave a mark with no heading: Tower keeps the first bytes, so a cut
   description is never empty. No code change from either.
+
+## The gate and the merge
+
+- Every check green on its first run on the gate head bb3c8580b: Tests, CLI Tests (macOS built fine,
+  no #2332), dashboard-e2e and Windows (suites and both Tower probes), the last two dispatched on it.
+- The architect read the head (the removal commit the exact inverse of the Explain merge, nothing of
+  it left outside 2289's records, both phone pictures) and asked for no change.
+- The owner approved PR #2341 at the `pr` gate (relayed by the architect). He did not ask for a colon
+  in the heading, so it stays as drawn: the label, then the description.
+- Merging before the account-dialog PR, which then takes main for `lib/config.ts`.
