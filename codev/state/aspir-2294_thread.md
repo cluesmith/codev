@@ -305,3 +305,21 @@ item on a phone while it shows.
   `packages/codev/dist`, so rebuild before running one locally.
 - **Machine load:** no whole-suite run locally on the architect's word; the stuck judgment, #2317's test and #2320's
   reading tests (156) and `tsc` pass, and CI runs the whole suites.
+
+## Verify: the PR head running, before the merge
+
+- **The owner approved the pr gate** (main-302, "approve", 07:47 UTC, for 4b10207cf), relayed by the architect; porch
+  approved it and handed verify before the merge. Porch's two records moved the head to d62f7d969 (status.yaml only).
+- **What I ran:** the head d62f7d969 built fresh (`pnpm build`; the views build at 202 MB of its 512 MB budget), then
+  this spec's own browser test file, `spec-2294-stuck.test.ts`, through `playwright.conversation.config.ts`, on
+  scratch Towers started from that build with homes of their own, never the live Tower: a real Chromium, phone
+  390×844 first, then desktop 1280×800. One file, under the night rule.
+- **What I saw:** 6 of 6 passed in 2.0 min. On the phone, at Claude Code's account dialog, the Stuck item says what the
+  dialog asks and what each choice does, above the eight decisions, and the tab reads "Attention 8 · 1 stuck". Its
+  session opened from the item, was answered there, and Back found the list as it was left. At a permission prompt
+  the agent reported, answering it in the session took the item away with no further report (#1851). At an open panel
+  with its command echoed above it (`/config`, now caught since #2317) and one message held, the item says Tower found
+  no input box, what to look at, "1 message is held for it" and Open, and the tab reads "Attention · 1 stuck". It went
+  when the input box came back, and the held message was delivered. The desktop run, with `/rewind`'s panel, gave the
+  same.
+- **verify-approval:** not asked by the architect, so `porch done` records it as not requested.
