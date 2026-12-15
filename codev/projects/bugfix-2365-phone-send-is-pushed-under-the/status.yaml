@@ -1,7 +1,7 @@
 id: bugfix-2365
 title: phone-send-is-pushed-under-the
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-15T16:57:25.574Z'
-updated_at: '2026-12-15T20:14:10.461Z'
+updated_at: '2026-12-15T20:14:18.461Z'
 pr_history:
   - phase: pr
     pr_number: 2369
