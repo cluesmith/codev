@@ -35,3 +35,10 @@
   limit said in place; Stop on the page's own line while it attaches images cancels it (decided: cheap,
   the hold already checks between images); terminal view and VS Code uploads tested against the route;
   a fresh paste is never swept.
+
+## 2026-12-15 — Plan
+
+- Seven phases, one PR: upload route; Tower writes a line with images; the box attaches; images drawn and
+  matched; Stop cancels; browser suites (stand-in, drivers, scenarios, screenshots); contract item and
+  the SC12 harness. The real-session runs (SC12, the contract item on real Claude Code) wait for the
+  architect's word, proposed first.
