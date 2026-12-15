@@ -124,3 +124,10 @@
   dialog it is refused as before. Read in the code and its comments; no test runs the two together.
 - Type check clean; 978 tests pass in the 17 files the merge touches (this fix's, `tower-routes`, the lock's, the
   account dialog's, the conversation's keys and reading). The whole suite is left to CI.
+- **The owner approved the `pr` gate** (2026-12-15, relayed by the architect); `porch approve` recorded it.
+- **Main taken once more before the merge**, with Stuck (#2330), the cleanup fix (#2348) and #2351. One conflict,
+  in `scripts/claude-live-captures.mts`: Stuck's `permission-refused` scenario and this fix's `interrupt-permission`
+  added side by side; Stuck renamed `answered` to `answeredAt`, and both checks at the turn's end now use its name.
+  Merge committed first, then the skill hashes as their own commit (none of main's dropped, one added). The
+  script is in no type check; checked by hand, it adds no error of its own. Type check clean; 915 tests pass in the
+  17 files the merge touches, Stuck's and the recorded screens' among them. This is the thread's last entry.
