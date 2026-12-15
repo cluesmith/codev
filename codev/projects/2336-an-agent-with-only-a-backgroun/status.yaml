@@ -1,7 +1,7 @@
 id: '2336'
 title: an-agent-with-only-a-backgroun
 protocol: air
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-15T04:05:01.834Z'
-updated_at: '2026-12-15T07:55:07.554Z'
+updated_at: '2026-12-15T08:17:43.541Z'
 pr_history:
   - phase: pr
     pr_number: 2346
