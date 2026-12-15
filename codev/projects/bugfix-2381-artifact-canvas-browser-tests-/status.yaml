@@ -1,0 +1,14 @@
+id: bugfix-2381
+title: artifact-canvas-browser-tests-
+protocol: bugfix
+phase: investigate
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-15T21:58:27.835Z'
+updated_at: '2026-12-15T21:58:28.109Z'
