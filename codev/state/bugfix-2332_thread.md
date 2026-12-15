@@ -51,3 +51,16 @@ stated budget well under the smallest runner's limit, and print the peak on ever
   refused, and the budget's pass and fail.
 - Measured here on Node 26. The CI run on the PR prints the peak on Node 22 on both runners. That
   run is the arm64 macOS measurement.
+
+## PR #2333
+
+- **Node 22.23.5 in CI** (CLI Integration Tests run 49438867987, the fix before the review nit):
+  `peak heap 196 MB` on the arm64 macOS runner and `198 MB` on Ubuntu, both of a 512 MB budget.
+  Both `CLI Tests` jobs passed. The macOS run that failed on this step had died at 2047 MB.
+- CMAP: codex APPROVE, claude APPROVE (high confidence, nothing blocking). Taken from claude: the
+  peak is read with `reduce` instead of spreading one argument per collection, and both heap errors
+  carry one prefix. Clarified in the PR body: the budget is a constant, not an environment variable,
+  and the check runs at the end of the build, so only the Ubuntu job would report a jump straight
+  past 2 GB.
+- Dashboard browser suite dispatched on the branch: run 49438901050 (head before the nit) and run
+  49439499508 (head with it).
