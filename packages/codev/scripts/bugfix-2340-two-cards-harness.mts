@@ -4,7 +4,8 @@
  * the command line, never `/model`).
  *
  * It follows the architect's conversation stream as the page does and keeps every event with when it
- * arrived. After each `live`, `live-end`, `state` and `session` it applies the page's own rules for its
+ * arrived. After each `live`, `live-end`, `state` and `session` it applies the page's own rules (as they
+ * stood before this fix, without its guard, so that what it counts is what Tower sent) for its
  * cards (`apps/web/src/conversation/streams.ts`: a card added for an id not held, dropped on
  * `live-end recorded`, a fallback dropped on `not-recorded`, a text card frozen; on a reconnect the cards
  * not sent again go at the first `state`), and logs every moment two or more cards are open (not frozen),

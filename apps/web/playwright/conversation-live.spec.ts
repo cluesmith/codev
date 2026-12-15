@@ -98,7 +98,8 @@ for (const viewport of [PHONE, DESKTOP]) {
       }
 
       await driver.setState({ activity: 'idle', since: Date.now(), turnStart: null, needsInput: null });
-      await page.waitForTimeout(200);
+      // The page has the idle state once its state line says so: the card's clock stopped then.
+      await expect(page.locator('.cv-state-line')).toHaveAttribute('data-state', 'idle');
       const stopped = await status.textContent();
       await page.waitForTimeout(2_100);
       await expect(status).toHaveText(stopped ?? '');

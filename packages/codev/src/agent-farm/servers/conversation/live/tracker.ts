@@ -197,7 +197,9 @@ interface Turn {
    * normalised characters (issue #2340). Their bullets are kept (`done`), but a frame can draw the reply
    * again on another row (a line queued while a tool runs), where no bullet marks it. Drawn again, the
    * reply is whole at once: rows whose key is either one are that reply, never a new card. A new reply
-   * that merely begins like one (its key a prefix, or one longer) still gets its card.
+   * that merely begins like one (its key a prefix, or one longer) still gets its card. The key is the
+   * swap's own identity: two replies of one turn alike for their first 200 characters are one reply to
+   * the swap as well (`matchesCard`), so the later one is never shown live; its entry still comes.
    */
   taken: Array<{ key: string; reply: string }>;
 }
@@ -625,7 +627,7 @@ class AgentTracker {
     if (card === undefined) return;
     this.endCard(card, 'recorded', uuid);
     if (turn !== null) {
-      if (card.held !== null) turn.taken.push({ key: card.key, reply: [...normalizeForSwap(text)].slice(0, SWAP_PREFIX_CHARS).join('') });
+      if (card.held !== null) turn.taken.push({ key: card.key, reply: swapKey(text) });
       turn.swappedAt = this.now();
       turn.swappedEntryAt = at;
     }

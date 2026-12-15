@@ -664,6 +664,7 @@ A dashboard pane can show a Claude Code agent's session as a conversation (promp
 
 Known limitations:
 - A turn end never reported (Claude Code's `Stop` and its 60 s `idle_prompt` both lost) leaves the served turn under way, so the next prompt is taken as a line typed into it: the state line keeps counting from the old turn's start (`turnBeganAt`), as the live tracker keeps its turn (`Turn.reported`). Both agree; neither restarts. `turnStartedAt`, which the interrupt watch reads, follows every `turn-started` (issue #2340).
+- A compaction (a same-session `SessionStart`) ends the turn as a turn's start does: a card takes only a reply recorded before it. A reply in flight whose entry is written after the compaction's hook time is said "not recorded" though it was (issue #2340: before, the card was dropped with nothing sent).
 - After Esc, which fires no hook, a new prompt is taken as part of the same turn until the interrupt's entry is read (the interrupt watch, above, now ends the served turn from the screen; the live tracker still waits for the entry).
 
 ### Worktree Management
