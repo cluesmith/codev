@@ -1057,6 +1057,54 @@ describe('tower-tunnel', () => {
   });
 
   // =========================================================================
+  // Issue #2313: a report of the credentials the client was made from keeps it
+  // =========================================================================
+
+  describe('issue #2313: the config watcher replaces the client only for new credentials', () => {
+    /** Registered with FAKE_CONFIG, the client in `state`: how many clients one report of `config` starts. */
+    async function clientsStartedByReport(state: string, config: Record<string, string>): Promise<number> {
+      vi.useFakeTimers();
+      try {
+        mockReadCloudConfig.mockReturnValue(FAKE_CONFIG);
+        await initTunnel(makeDeps(), { getInstances: async () => [] });
+        const before = mockConnect.mock.calls.length;
+        mockGetState.mockReturnValue(state);
+        mockReadCloudConfig.mockReturnValue(config);
+        const watchCallback = mockFsWatch.mock.calls.at(-1)![1] as (eventType: string, filename: string) => void;
+        watchCallback('change', 'cloud-config.json');
+        await vi.advanceTimersByTimeAsync(600);
+        return mockConnect.mock.calls.length - before;
+      } finally {
+        mockGetState.mockReturnValue('disconnected');
+        vi.useRealTimers();
+      }
+    }
+
+    it.each(['connected', 'connecting', 'disconnected', 'displaced', 'auth_failed'])(
+      'keeps a client that is %s when the key, Tower id and server URL are the ones it was made from',
+      async (state) => {
+        expect(await clientsStartedByReport(state, { ...FAKE_CONFIG })).toBe(0);
+      },
+    );
+
+    it('keeps it when only the names changed: the client is not made from them', async () => {
+      expect(await clientsStartedByReport('disconnected', { ...FAKE_CONFIG, tower_name: 'renamed', display_name: 'Renamed' })).toBe(0);
+    });
+
+    it.each([
+      ['the key', { api_key: 'sk-test-5678efgh' }],
+      ['the Tower id', { tower_id: 'tower-def' }],
+      ['the server URL', { server_url: 'https://cloud.example.test' }],
+    ])('replaces it when %s changed', async (_what, change) => {
+      expect(await clientsStartedByReport('displaced', { ...FAKE_CONFIG, ...change })).toBe(1);
+    });
+
+    it('replaces a client that will never sign in again (deregistered)', async () => {
+      expect(await clientsStartedByReport('deregistered', { ...FAKE_CONFIG })).toBe(1);
+    });
+  });
+
+  // =========================================================================
   // Issue #2180: displaced, rate limited, flapping — in words, with the remedy
   // =========================================================================
 
