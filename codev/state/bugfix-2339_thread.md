@@ -65,3 +65,10 @@ Exact next step after resume: start nothing. Wait for the architect. On the rela
 approval: `porch approve bugfix-2339 pr --a-human-explicitly-approved-this`, then `porch next`
 for the merge task, `codev check pr 2358` CLEAR on the head it names, merge with its command.
 Before any whole-suite run, wait for one line from the architect.
+
+## Approved (2026-12-15)
+
+The owner approved PR #2358 at the `pr` gate (relayed by the architect, on head 103b92716);
+recorded with `porch approve`. This is the thread's last entry: next, porch writes the final
+record and hands the merge task; the merge goes in once `codev check pr 2358` is CLEAR on the
+head it names. No code changed after the approval.
