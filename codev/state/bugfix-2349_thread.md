@@ -66,9 +66,8 @@ Local: the requests file alone, three runs, retries off: 13 of 13 each time.
 ## State at the restart notice (2026-12-15, 08:35 UTC)
 
 - Running, on GitHub only: dashboard-e2e on the merge (59fb6938e), runs 49498272664 and 49498285546.
-  A second codex review of the PR was started locally; if no verdict file
-  `codev/projects/bugfix-2349-*/bugfix-2349-pr-iter2-codex.txt` exists after the restart, run it again:
-  `consult -m codex --protocol bugfix --type pr`.
+  The second codex review finished before the restart: APPROVE, no issues. CMAP is complete: codex
+  APPROVE (round 2), claude APPROVE (round 1).
 - Nothing runs from this worktree or a scratch folder; no scratch Tower is up.
 - Next step: read both runs' logs for first-try failures and flaky tests per step (the "Decisions tab…"
   step must be 77 passed, 1 skipped, nothing flaky), add them to the PR body's Test Plan and this thread,
