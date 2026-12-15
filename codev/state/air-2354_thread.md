@@ -70,3 +70,20 @@ cause / Fix / Testing, pictures, CMAP verdicts and the run. Stop at the gate.
 
 Next step: `porch done 2354` (gate-requested commit = gate head) → `gh workflow run dashboard-e2e.yml
 --ref builder/air-2354` → wait green → `afx send architect` gate message. Then stop.
+
+## 2026-12-15 — at the pr gate; restart notice
+
+- pr gate requested; PR #2355 recorded. Gate message sent to main (12:4x UTC). Main filed it with the
+  owner as main-312 on the Attention page. Main's decisions: the pictures stay (gate evidence main asked
+  for, main's decision); the fullscreen-reload fault gets its own issue from main, not touched here.
+- Evidence on gate head 7e3c395: dashboard-e2e run 49534832270 success on attempt 1, no flaky/retries
+  (conversation step 137 passed vs main's 131); every PR check green. This commit adds only this thread
+  entry on top of 7e3c395.
+- Restart notice from main (15:33 UTC): committed this entry and pushed once; started nothing.
+
+Next step after resume: read this file; wait for main's one line before any whole suite. Wait for the
+owner's word on the pr gate, relayed by main. On approval: `porch approve 2354 pr
+--a-human-explicitly-approved-this`, add this thread's last entry, commit+push, then `porch next 2354`
+and follow its merge task (merge exactly the head it names, `gh pr merge 2355 --merge`, only after
+`codev check pr 2355` reports CLEAR on that head); then `afx send architect "Project 2354 complete. PR
+merged. Ready for cleanup."`
