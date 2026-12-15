@@ -60,8 +60,14 @@ a known workspace. `afx workspace remove` refuses exactly these for deletion.
   a `/tmp` scratch root once dist is rebuilt.
 - The architect said wait for their "go" before the whole suite (one at a time across builders).
 
+- Architect's "go" given; `porch done` ran build (ok) and the whole package suite (ok) on the first
+  run. Told the architect the slot is free.
+- Screenshots retaken from the rebuilt dist with the scratch root under /tmp, committed in
+  `codev/reviews/bugfix-2343/`. PR #2359 opened. CMAP (codex, claude) running.
+
 ## Next step
 
-On the architect's "go": `porch done bugfix-2343` (runs build + the whole suite). Then retake the two
-screenshots from the rebuilt dist (scratch root under /tmp), commit them, open the PR (body drafted),
-dispatch dashboard-e2e.yml and windows.yml on the branch, run CMAP, and report at the gate.
+Read both CMAP verdicts; address or rebut each REQUEST_CHANGES; commit. Then dispatch
+dashboard-e2e.yml and windows.yml on the final head, wait for them and the PR's own checks, record
+the PR with porch, send the gate message (Problem / Root cause / Fix / Testing, not checked, checks
+on the gate head), `porch done bugfix-2343`, and stop at the `pr` gate.
