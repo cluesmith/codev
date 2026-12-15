@@ -126,17 +126,17 @@ describe('the decisions read', () => {
     delete older.machineManagerStuck;
     for (const ws of older.workspaces) delete ws.stuck;
     expect(isMachineDecisionsReport(older)).toBe(true);
-    expect(isMachineDecisionsReport(withValue(fullDecisions(), ['workspaces', 2, 'stuck', 0, 'cause'], 'out-of-paper'))).toBe(true);
-    expect(isMachineDecisionsReport(withValue(fullDecisions(), ['workspaces', 2, 'stuck', 0, 'kind'], 'printer'))).toBe(true);
+    expect(isMachineDecisionsReport(withValue(fullDecisions(), ['workspaces', 3, 'stuck', 0, 'cause'], 'out-of-paper'))).toBe(true);
+    expect(isMachineDecisionsReport(withValue(fullDecisions(), ['workspaces', 3, 'stuck', 0, 'kind'], 'printer'))).toBe(true);
   });
 
   it.each([
     ['no answer', null, null],
-    ['stuck terminals that are no list', ['workspaces', 2, 'stuck'], null],
-    ['a stuck terminal with no id', ['workspaces', 2, 'stuck', 0, 'id'], undefined],
-    ['a stuck terminal with no reason', ['workspaces', 2, 'stuck', 0, 'why'], null],
-    ['a stuck terminal whose start is no time', ['workspaces', 2, 'stuck', 0, 'since'], 'a while ago'],
-    ['a stuck terminal whose held messages are no number', ['workspaces', 2, 'stuck', 0, 'heldMessages'], '3'],
+    ['stuck terminals that are no list', ['workspaces', 3, 'stuck'], null],
+    ['a stuck terminal with no id', ['workspaces', 3, 'stuck', 0, 'id'], undefined],
+    ['a stuck terminal with no reason', ['workspaces', 3, 'stuck', 0, 'why'], null],
+    ['a stuck terminal whose start is no time', ['workspaces', 3, 'stuck', 0, 'since'], 'a while ago'],
+    ['a stuck terminal whose held messages are no number', ['workspaces', 3, 'stuck', 0, 'heldMessages'], '3'],
     ['a stuck Machine Manager with no action', ['machineManagerStuck', 'action'], undefined],
     ['a workspace that is null', ['workspaces', 0], null],
     ['an open section with no items list', ['workspaces', 0, 'open', 'items'], 'none'],
