@@ -4,7 +4,8 @@ import { issueRef } from '../lib/issueIds.js';
 import { hostLinkClick } from '../lib/links.js';
 
 interface NeedsAttentionListProps {
-  prs: OverviewPR[];
+  /** The open PRs, or null when the PR list could not be read (#2315). */
+  prs: OverviewPR[] | null;
   builders: OverviewBuilder[];
   /** Spec 1595: the overview's architects, so one at a prompt or dead is listed under its name. */
   architects?: ArchitectState[];
@@ -91,7 +92,7 @@ function prRowSince(pr: OverviewPR, linked: OverviewBuilder[]): string | null {
 }
 
 export function buildItems(
-  prs: OverviewPR[],
+  prs: OverviewPR[] | null,
   builders: OverviewBuilder[],
   architects: ArchitectState[] = [],
   now: number = Date.now(),
@@ -117,7 +118,7 @@ export function buildItems(
   // If a pr-ready builder's PR is absent from `prs` (cache miss / pagination /
   // merged), nothing is emitted here; the next refresh surfaces it once
   // `pendingPRs` includes the open PR.
-  for (const pr of prs) {
+  for (const pr of prs ?? []) {
     const linked = pr.linkedIssue === null ? [] : (buildersByIssue.get(pr.linkedIssue) ?? []);
     const waitingSince = prRowSince(pr, linked);
     if (waitingSince === null) continue;
@@ -138,9 +139,11 @@ export function buildItems(
   // rule, #927). Skipping them here also keeps the `pr` gate out of the
   // gate-row path: `pr` remains in the shared GATE_LABELS (VSCode depends on
   // it), but a pr-gate-pending builder is `prReady`, so it never reaches the
-  // gate-row emission below.
+  // gate-row emission below. #2315: while the PR list could not be read there
+  // is no PR row, so a PR-ready builder gets its own gate row here: it is still
+  // waiting on a person.
   for (const b of builders) {
-    if (b.prReady) continue;
+    if (b.prReady && prs !== null) continue;
     if (!b.blocked || !b.blockedSince) continue;
     const label = b.issueId ? issueRef(b.issueId) : b.id;
     items.push({
@@ -227,7 +230,8 @@ export function NeedsAttentionList({ prs, builders, architects = [], onOpenExter
   const items = buildItems(prs, builders, architects);
 
   if (items.length === 0) {
-    return <p className="work-empty">No pull requests or builders waiting</p>;
+    // #2315: with the PR list unread, say nothing of pull requests.
+    return <p className="work-empty">{prs === null ? 'No builders waiting' : 'No pull requests or builders waiting'}</p>;
   }
 
   return (

@@ -329,6 +329,22 @@ describe('NeedsAttentionList buildItems — PR gating (issue #844)', () => {
   });
 });
 
+describe('NeedsAttentionList buildItems — the PR list could not be read (#2315)', () => {
+  const blockedSince = new Date('2026-01-02T00:00:00Z').toISOString();
+  const atPrGate = makeBuilder({ id: 'b-1', blocked: 'PR review', blockedGate: 'pr', blockedSince, prReady: true });
+
+  it('lists a builder at the pr gate as its own row, unlinked, while the PR list is unread', () => {
+    expect(buildItems(null, [atPrGate])).toEqual([{
+      key: 'gate-b-1', issueOrPR: '#42', title: 'Issue 42', kind: 'PR review', kindClass: 'attention-kind--pr', waitingSince: blockedSince,
+    }]);
+  });
+
+  it('keeps such a builder to its PR row when the list is read (#927)', () => {
+    expect(buildItems([makePR({ id: '111', linkedIssue: '42' })], [atPrGate]).map(i => i.key)).toEqual(['pr-111']);
+    expect(buildItems([], [atPrGate])).toEqual([]);
+  });
+});
+
 describe('NeedsAttentionList buildItems — non-core gates (#1779)', () => {
   it.each([
     ['experiment review', 'experiment-complete'],

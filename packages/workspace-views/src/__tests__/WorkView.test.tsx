@@ -4,7 +4,7 @@
  * host with what it needs.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
 import type { ArchitectState, OverviewBacklogItem, OverviewBuilder, OverviewData, OverviewPR, OverviewRecentlyClosed } from '@cluesmith/codev-types';
 import { WorkView } from '../components/WorkView.js';
 import type { WorkViewHost } from '../host.js';
@@ -284,5 +284,43 @@ describe('WorkView — issue and PR links', () => {
   it('keeps the Recently Closed PR link a plain link without openExternal, its click kept from the row', () => {
     show(fakeWorkHost({ overview: { data, error: null } }));
     expect(reachesWindow(link('Recently Closed PR'))).toEqual({ notPrevented: true, reached: false });
+  });
+});
+
+describe('WorkView — the PR list could not be read (#2315)', () => {
+  const FORGE_ERROR = 'gh CLI unavailable — could not fetch PRs';
+  const GATE_SINCE = '2026-01-01T00:00:00Z';
+
+  /** The "Pull requests and builders" section, so a builder's title on its card above does not count. */
+  function attentionSection(): HTMLElement {
+    return screen.getByRole('heading', { name: 'Pull requests and builders' }).closest('section')!;
+  }
+
+  it('shows the error as a line above the list and still lists a builder waiting at a gate', () => {
+    const waiting = makeBuilder({ blocked: 'spec review', blockedGate: 'spec-approval', blockedSince: GATE_SINCE });
+    show(fakeWorkHost({ overview: { data: makeOverview({ builders: [waiting], errors: { prs: FORGE_ERROR } }), error: null } }));
+    const section = within(attentionSection());
+    const error = section.getByText(FORGE_ERROR);
+    const row = section.getByText('Fix the scan');
+    expect(section.getByText('spec review')).toBeInTheDocument();
+    // The error is one line above the list, not in its place.
+    expect(error.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('lists a builder waiting at the pr gate, whose PR row cannot be shown without the PR list', () => {
+    const atPrGate = makeBuilder({ blocked: 'PR review', blockedGate: 'pr', blockedSince: GATE_SINCE, prReady: true });
+    show(fakeWorkHost({ overview: { data: makeOverview({ builders: [atPrGate], errors: { prs: FORGE_ERROR } }), error: null } }));
+    const section = within(attentionSection());
+    expect(section.getByText(FORGE_ERROR)).toBeInTheDocument();
+    expect(section.getByText('Fix the scan')).toBeInTheDocument();
+    expect(section.getByText('PR review')).toBeInTheDocument();
+  });
+
+  it('claims nothing about pull requests when nothing else is waiting', () => {
+    show(fakeWorkHost({ overview: { data: makeOverview({ errors: { prs: FORGE_ERROR } }), error: null } }));
+    const section = within(attentionSection());
+    expect(section.getByText(FORGE_ERROR)).toBeInTheDocument();
+    expect(section.queryByText('No pull requests or builders waiting')).toBeNull();
+    expect(section.getByText('No builders waiting')).toBeInTheDocument();
   });
 });
