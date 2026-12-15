@@ -1,17 +1,32 @@
 id: '2338'
 title: attention-page-a-history-group
 protocol: aspir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: history_read
+    title: 'Tower''s History read: rows, search and card'
+    status: in_progress
+  - id: history_route
+    title: The History route under the workspace's decisions API
+    status: pending
+  - id: history_group
+    title: The History group on the Attention page, and the dashboard's host
+    status: pending
+  - id: history_browser_docs
+    title: The browser suite, the documents and the pictures
+    status: pending
+current_plan_phase: history_read
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-15T11:32:34.841Z'
-updated_at: '2026-12-15T11:52:55.400Z'
+updated_at: '2026-12-15T12:00:34.305Z'
+context_refreshes:
+  - boundary: enter:implement
+    offered_at: '2026-12-15T12:00:34.176Z'
