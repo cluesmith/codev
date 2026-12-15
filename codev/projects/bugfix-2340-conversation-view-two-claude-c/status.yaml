@@ -1,0 +1,14 @@
+id: bugfix-2340
+title: conversation-view-two-claude-c
+protocol: bugfix
+phase: investigate
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-15T02:06:05.403Z'
+updated_at: '2026-12-15T02:06:05.724Z'
