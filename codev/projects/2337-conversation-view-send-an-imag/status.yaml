@@ -1,7 +1,7 @@
 id: '2337'
 title: conversation-view-send-an-imag
 protocol: aspir
-phase: review
+phase: verify
 plan_phases:
   - id: upload_route
     title: 'The upload route: image types, Tower''s own folder, the daily sweep'
@@ -35,11 +35,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-15T01:41:33.324Z'
-updated_at: '2026-12-15T19:01:44.997Z'
+updated_at: '2026-12-15T19:02:12.105Z'
 context_refreshes:
   - boundary: plan-phase:tower_line_images
     offered_at: '2026-12-15T02:47:26.499Z'
