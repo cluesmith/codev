@@ -24,6 +24,7 @@ import { DecisionsView } from './DecisionsView.js';
 import { AgentPane } from './AgentPane.js';
 import { useConversationSetting } from '../conversation/useConversationSetting.js';
 import type { PaneId } from '../conversation/streams.js';
+import type { TabMode } from '../conversation/storage.js';
 
 
 /** Spec 443: Build the overview title string with optional hostname. */
@@ -161,6 +162,12 @@ export function App() {
     const urlParams = new URLSearchParams(window.location.search);
     return urlParams.get('fullscreen') === '1';
   });
+  // Issue #2354: `view=conversation`, with `fullscreen=1` only, opens its agent tab on the conversation
+  // where that view is offered; any other value, or none, leaves the tab on the view remembered.
+  const [fullscreenOpensOn] = useState<TabMode | undefined>(() => {
+    const urlParams = new URLSearchParams(window.location.search);
+    return isFullscreen && urlParams.get('view') === 'conversation' ? 'conversation' : undefined;
+  });
 
   // Bugfix #205: Mark terminal tabs as activated when first selected
   useEffect(() => {
@@ -175,14 +182,6 @@ export function App() {
       });
     }
   }, [activeTab?.id, activeTab?.type]);
-
-  const renderTerminal = (tab: { type: string; terminalId?: string; persistent?: boolean }) => {
-    const wsPath = getTerminalWsPath(tab);
-    if (!wsPath) return <div className="no-terminal">No terminal session</div>;
-    // Spec 0092: Pass file open handler for clickable file paths in terminal
-    // Spec 0104: Pass persistent flag for shellper-backed session indicator
-    return <Terminal wsPath={wsPath} onFileOpen={handleFileOpen} persistent={tab.persistent} onPermanentClose={refresh} />;
-  };
 
   const renderAnnotation = (tab: { annotationId?: string; initialLine?: number }) => {
     if (!tab.annotationId || !state) return <div className="no-terminal">No file viewer</div>;
@@ -205,6 +204,7 @@ export function App() {
     pane: PaneId,
     active: boolean,
     toolbarExtra?: ReactNode,
+    opensOn?: TabMode,
   ) => {
     if ((tab.type === 'architect' || tab.type === 'builder') && tab.terminalId) {
       return (
@@ -220,6 +220,7 @@ export function App() {
           persistent={tab.persistent}
           toolbarExtra={toolbarExtra}
           onPermanentClose={refresh}
+          opensOn={opensOn}
         />
       );
     }
@@ -312,11 +313,16 @@ export function App() {
   // desktop-layout render that mounts a Terminal (creating a WebSocket)
   // only to unmount it one frame later when activeTabId switches,
   // killing the WebSocket before its handshake completes.
+  // Issue #2354: an agent's tab is drawn through AgentPane, as in the other layouts, in the page's one
+  // pane (as on a phone); a shell stays a bare Terminal. Keyed by tab, so another tab starts afresh.
   if (isFullscreen) {
     if (activeTab && (activeTab.type === 'architect' || activeTab.type === 'builder' || activeTab.type === 'shell')) {
+      const wsPath = getTerminalWsPath(activeTab);
       return (
-        <div className="fullscreen-terminal">
-          {renderTerminal(activeTab)}
+        <div className="fullscreen-terminal" key={activeTab.id}>
+          {wsPath
+            ? renderAgentOrTerminal(activeTab, wsPath, 'phone', true, undefined, fullscreenOpensOn)
+            : <div className="no-terminal">No terminal session</div>}
         </div>
       );
     }
