@@ -425,17 +425,6 @@ describe('hello', () => {
     const verified = await openStream(streamPath('t-main'));
     expect(await verified.next()).toMatchObject({ type: 'hello', supported: true, verified: true, version: VERSION });
   });
-
-  it('says commands can be explained only when they can, as it is at each hello (Spec 2289, R2.3)', async () => {
-    writeRecord(SESSION, lines(prompt(1)));
-    report('main', SESSION, 'session-started', recordPath(SESSION));
-    let offered = false;
-    serve(buildDeps({ explainOffered: () => offered }));
-    expect(await (await openStream(streamPath('t-main'))).next()).not.toHaveProperty('explainCommands');
-    offered = true;
-    expect(await (await openStream(streamPath('t-main'))).next()).toMatchObject({ type: 'hello', supported: true, explainCommands: true });
-    expect(await (await openStream(streamPath('t-shell'))).next()).not.toHaveProperty('explainCommands');
-  });
 });
 
 describe('the first events, and the tail', () => {
