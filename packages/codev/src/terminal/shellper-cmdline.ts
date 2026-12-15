@@ -4,7 +4,10 @@
  *
  * A shellper is launched as `node shellper-main.js <json-config>`, and the
  * sweeps identify their own shellpers by fields of that config (`socketDir`,
- * `cwd`, `CODEV_ARCHITECT_NAME`). On POSIX, `ps` prints the argv verbatim, so
+ * `cwd`, `CODEV_ARCHITECT_NAME`). Since #1697 the config on the command line is
+ * only what identifies the process (`shellperCommandLineConfig`, its allowlist);
+ * one started before carries the whole launch. Readers find the same fields in
+ * both shapes. On POSIX, `ps` prints the argv verbatim, so
  * the JSON appears raw. On Windows the census reports the process's raw
  * command line, where the JSON argument carries Windows argv quoting: every
  * `"` is written `\"`, and backslashes before a quote are doubled. A path such

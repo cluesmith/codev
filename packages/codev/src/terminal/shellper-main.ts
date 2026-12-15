@@ -4,19 +4,25 @@
  * Shellper main: standalone entry point spawned by Tower as a detached process.
  *
  * Usage:
- *   node shellper-main.js <json-config>
+ *   node shellper-main.js <json-identity>   (its launch document on standard input)
  *
- * Where json-config is a JSON string with:
- *   { command, args, cwd, env, cols, rows, socketPath }
- * plus, on Windows only, { socketDir, sessionId } (Spec 1658).
+ * What it acts on, { command, args, cwd, env, cols, rows }, it reads from
+ * standard input alone: one JSON document, read to the end before anything else
+ * (#1697, `shellper-launch.ts`). The command-line argument identifies the process
+ * to readers of the process table: { socketPath } plus, on Windows only,
+ * { socketDir, sessionId, deferPty } (Spec 1658), and copies of the launch's cwd,
+ * identity variables and session flag. Those copies are for readers only: it
+ * never takes command, args or env from its command line.
  *
  * On startup:
- * 1. Creates socket directory with 0700 permissions (POSIX)
- * 2. Spawns PTY with requested command (on Windows with `deferPty`, on
+ * 1. Reads its launch from standard input, and refuses to start without a valid
+ *    one (none, malformed, or none within SHELLPER_LAUNCH_DEADLINE_MS)
+ * 2. Creates socket directory with 0700 permissions (POSIX)
+ * 3. Spawns PTY with requested command (on Windows with `deferPty`, on
  *    Tower's first HELLO instead, once Tower has assigned the session job)
- * 3. Writes { pid, startTime } to stdout as JSON, then closes stdout
- * 4. Listens on the Unix socket or named pipe at socketPath
- * 5. Handles SIGTERM gracefully
+ * 4. Writes { pid, startTime } to stdout as JSON, then closes stdout
+ * 5. Listens on the Unix socket or named pipe at socketPath
+ * 6. Handles SIGTERM gracefully
  *
  * A named-pipe shellper requires the per-session secret in its environment
  * (SHELLPER_SECRET_ENV) and refuses to start without it. The secret is removed
@@ -30,6 +36,7 @@ import path from 'node:path';
 import { DEFER_PTY_DEADLINE_MS, ShellperProcess, type IShellperPty, type PtyOptions, type ShellperAuth } from './shellper-process.js';
 import { SHELLPER_SECRET_ENV, isPipeEndpoint, removeStaleEndpoint } from './shellper-endpoint.js';
 import { REPLAY_BUFFER_MAX_BYTES } from './shellper-replay-buffer.js';
+import { readShellperLaunch, type ShellperIdentity, type ShellperLaunch } from './shellper-launch.js';
 import { isWindows } from '../lib/platform.js';
 import { ptyCommand } from '../lib/pty-command.js';
 import { withNativeLoadExplanation } from '../lib/native-deps.js';
@@ -48,32 +55,6 @@ function logStderr(message: string): void {
       throw err;
     }
   }
-}
-
-interface ShellperConfig {
-  command: string;
-  args: string[];
-  cwd: string;
-  env: Record<string, string>;
-  cols: number;
-  rows: number;
-  socketPath: string;
-  replayBufferLines?: number;
-  /** Byte ceiling on the replay buffer (#1205). Defaults to REPLAY_BUFFER_MAX_BYTES. */
-  replayBufferBytes?: number;
-  /**
-   * Windows only (Spec 1658). A pipe name does not contain the socket directory,
-   * so it is carried separately: it is the Tower-instance scope marker the orphan
-   * sweep matches in this process's command line.
-   */
-  socketDir?: string;
-  /** Windows only (Spec 1658): the session id reported in WELCOME. */
-  sessionId?: string;
-  /**
-   * Windows only (Spec 1658 Phase 3b): hold the first PTY spawn until Tower's
-   * HELLO, after Tower has put this process in its per-session job.
-   */
-  deferPty?: boolean;
 }
 
 function createRealPty(): IShellperPty {
@@ -182,17 +163,28 @@ async function main(): Promise<void> {
 
   const configJson = process.argv[2];
   if (!configJson) {
-    process.stderr.write('Usage: shellper-main.js <json-config>\n');
+    process.stderr.write('Usage: shellper-main.js <json-identity> (launch document on standard input)\n');
     process.exit(1);
   }
 
-  let config: ShellperConfig;
+  let config: ShellperIdentity;
   try {
-    config = JSON.parse(configJson) as ShellperConfig;
+    config = JSON.parse(configJson) as ShellperIdentity;
   } catch {
     process.stderr.write('Invalid JSON config\n');
     process.exit(1);
   }
+
+  // #1697: what this shellper acts on comes from standard input alone. The
+  // command line's copies of the launch are for readers of the process table.
+  let launch: ShellperLaunch;
+  try {
+    launch = await readShellperLaunch(process.stdin);
+  } catch (err) {
+    logStderr(`Shellper refusing to start: ${(err as Error).message}`);
+    process.exit(1);
+  }
+  process.stdin.destroy();
 
   // Spec 1658: take the secret out of the environment before anything can
   // inherit it. A pipe shellper without one would be open to every local user.
@@ -217,13 +209,13 @@ async function main(): Promise<void> {
   const shellper = new ShellperProcess(
     createRealPty,
     config.socketPath,
-    config.replayBufferLines ?? 10_000,
+    launch.replayBufferLines ?? 10_000,
     logStderr,
-    config.replayBufferBytes ?? REPLAY_BUFFER_MAX_BYTES,
+    launch.replayBufferBytes ?? REPLAY_BUFFER_MAX_BYTES,
     auth,
   );
 
-  logStderr(`Shellper started: pid=${process.pid}, command=${config.command}, socket=${config.socketPath}`);
+  logStderr(`Shellper started: pid=${process.pid}, command=${launch.command}, socket=${config.socketPath}`);
 
   // A deferred spawn needs the secret gate: only an authenticated Tower may start the PTY.
   let deferSpawnMs: number | undefined;
@@ -238,19 +230,19 @@ async function main(): Promise<void> {
 
   // Start the shellper (spawns PTY, unless deferred, and listens on socket)
   await shellper.start(
-    config.command,
-    config.args,
-    config.cwd,
-    config.env,
-    config.cols,
-    config.rows,
+    launch.command,
+    launch.args,
+    launch.cwd,
+    launch.env,
+    launch.cols,
+    launch.rows,
     deferSpawnMs,
   );
 
   if (shellper.spawnDeferred) {
-    logStderr(`PTY spawn deferred until Tower connects, cols=${config.cols}, rows=${config.rows}`);
+    logStderr(`PTY spawn deferred until Tower connects, cols=${launch.cols}, rows=${launch.rows}`);
   } else {
-    logStderr(`PTY spawned: pid=${shellper.getPid()}, cols=${config.cols}, rows=${config.rows}`);
+    logStderr(`PTY spawned: pid=${shellper.getPid()}, cols=${launch.cols}, rows=${launch.rows}`);
   }
   logStderr(`Socket listening: ${config.socketPath}`);
 
