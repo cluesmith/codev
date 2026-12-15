@@ -43,12 +43,23 @@ gates:
     status: pending
   verify-approval:
     status: pending
-iteration: 1
-build_complete: true
-history: []
+iteration: 2
+build_complete: false
+history:
+  - iteration: 1
+    build_output: ''
+    reviews:
+      - model: codex
+        verdict: REQUEST_CHANGES
+        file: >-
+          /Users/mwk/Development/cluesmith/codev/.builders/spir-2296/codev/projects/2296-machine-manager-told-of-every-/2296-review-iter1-codex.txt
+      - model: claude
+        verdict: COMMENT
+        file: >-
+          /Users/mwk/Development/cluesmith/codev/.builders/spir-2296/codev/projects/2296-machine-manager-told-of-every-/2296-review-iter1-claude.txt
 opt_in_reviews: true
 started_at: '2026-12-14T13:58:49.739Z'
-updated_at: '2026-12-15T19:32:59.710Z'
+updated_at: '2026-12-15T20:20:40.654Z'
 context_refreshes:
   - boundary: enter:plan
     offered_at: '2026-12-14T14:27:39.850Z'
