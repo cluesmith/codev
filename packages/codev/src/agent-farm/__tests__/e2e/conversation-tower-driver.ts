@@ -668,6 +668,11 @@ interface OpenedTab extends PaneTab {
   terminalId: string;
   /** The dashboard's id for the tab, and its label in the tab bar. */
   tabId: string;
+  /**
+   * Issue #2357: the `tab=` that names it on a fullscreen page, where the bare `architect` is main:
+   * another architect is `architect:<name>` even while it is the first and has the id `architect`.
+   */
+  link: string;
   label: string;
   session: Session | null;
 }
@@ -794,7 +799,7 @@ export class TowerPaneDriver implements PaneDriver {
   }
 
   /**
-   * Issue #2354: the dashboard's fullscreen page on one of these tabs (`?tab=<its id>&fullscreen=1`),
+   * Issue #2354: the dashboard's fullscreen page on one of these tabs (`?tab=<its link>&fullscreen=1`),
    * `extra` appended to the address; resolves once that tab's terminal is connected. No other tab is
    * shown, so no other terminal is mounted: `terminalTraffic` says what each one's sockets did.
    */
@@ -805,7 +810,7 @@ export class TowerPaneDriver implements PaneDriver {
     const flipped = this.tabs.filter(opened => tabs.find(tab => tab.id === opened.id)?.flipped === true).map(tab => tab.tabId);
     await rememberFlipped(this.context, url, flipped);
     const tab = this.tabOf(id);
-    await this.page.goto(`${url}?tab=${encodeURIComponent(tab.tabId)}&fullscreen=1${extra}`);
+    await this.page.goto(`${url}?tab=${encodeURIComponent(tab.link)}&fullscreen=1${extra}`);
     await this.waitForSocket(tab.terminalId);
   }
 
@@ -972,7 +977,7 @@ export class TowerPaneDriver implements PaneDriver {
         terminalId = created.id;
       }
       if (terminalId === '') throw new Error(`no terminal for tab ${tab.id}`);
-      opened.tabs.push({ ...tab, terminalId, tabId: '', label: '', session });
+      opened.tabs.push({ ...tab, terminalId, tabId: '', link: '', label: '', session });
     }
     // The dashboard's id and label for each, from the workspace's state.
     const state = await workspace.state();
@@ -982,18 +987,21 @@ export class TowerPaneDriver implements PaneDriver {
       if (index !== -1) {
         const name = architects[index].name ?? MAIN_ARCHITECT;
         tab.tabId = index === 0 ? MAIN_ARCHITECT_TAB : `architect:${name}`;
+        tab.link = name === MAIN_ARCHITECT ? MAIN_ARCHITECT_TAB : `architect:${name}`;
         tab.label = architects.length === 1 ? 'Architect' : name;
         continue;
       }
       const builder = state.builders?.find(candidate => candidate.terminalId === tab.terminalId);
       if (builder !== undefined) {
         tab.tabId = builder.id;
+        tab.link = builder.id;
         tab.label = builder.name || builder.id;
         continue;
       }
       const util = state.utils?.find(candidate => candidate.terminalId === tab.terminalId);
       if (util === undefined) throw new Error(`tab ${tab.id} is not in the workspace's state`);
       tab.tabId = util.id;
+      tab.link = util.id;
       tab.label = util.name || `Shell ${util.id}`;
     }
     return tabs.map(tab => opened.tabs.find(existing => existing.id === tab.id)!);

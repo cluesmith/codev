@@ -45,11 +45,12 @@ describe('useTabs — the Decisions item deep link (R10)', () => {
     expect(window.location.search).toBe('?other=1');
   });
 
-  // Issue #2357: this asserted `?fullscreen=1`, which a reload could not draw; the item still goes.
-  it('keeps tab= as well on a fullscreen page', () => {
+  // Issue #2357: this asserted `?fullscreen=1`, which a reload could not draw. A fullscreen page leaves
+  // its address as it is (it never draws the Decisions view, so the item has nothing to focus).
+  it('leaves a fullscreen page\'s address as it is', () => {
     open('?tab=decisions&item=main-3&fullscreen=1');
     renderHook(() => useTabs(makeState()));
-    expect(window.location.search).toBe('?tab=decisions&fullscreen=1');
+    expect(window.location.search).toBe('?tab=decisions&item=main-3&fullscreen=1');
   });
 
   it('holds no item without one, or with an empty one', () => {

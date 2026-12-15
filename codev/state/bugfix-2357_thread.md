@@ -172,3 +172,31 @@ tests check runs on `porch done`). Then `porch done` → PR → dashboard-e2e di
 **Next step:** `porch done bugfix-2357` (requests the `pr` gate, pushes porch's record), then dispatch
 `dashboard-e2e.yml` once on that head, then the gate message to the architect. Then wait for the
 human's word; no merge before porch's merge task.
+
+## 2026-12-15 — Gate, then the architect's case: architect:main before main is up
+
+- Gate requested at `b59e682b2`; gate message sent. dashboard-e2e `49600992574` dispatched, then
+  cancelled at the architect's word (the head changes).
+- The architect's case: `?tab=architect:main&fullscreen=1` opened while main is not up stored
+  `architect:main` as the active id and marked the address handled; main's tab, when it came, had the id
+  `architect`, so the line stayed until a reload. Their suggestion (re-read the address on each state)
+  fixed that, but not main gone while another architect becomes first and takes the id `architect`:
+  the page then showed that architect, at least for a render.
+- Rewrite, with the architect's go: in fullscreen the page's tab is found during render from the
+  address read once at load (`findLinkedTab`, shared with the ordinary deep link). Fullscreen state
+  gone (`activeTabId`, `addressRead`, "handled"); the deep-link effect and auto-switch skip fullscreen;
+  the address is never rewritten there (`item=` stays). The architect's rulings: bare
+  `?tab=architect` in fullscreen means main; the ordinary layout exactly as before. Mine, under their
+  rule (a page that sends what a person types never moves to another agent): in fullscreen a value
+  matches a tab's id only, not its type (`?tab=builder` named the first builder).
+- Writers of a fullscreen address in this repo: only the e2e driver's `openFullscreen`. It now writes
+  a `link`: bare `architect` for main, `architect:<name>` for any other architect, first or not.
+- Tests: new cases (architect:main and bare, before main is up then up; main gone while another is
+  first, then back; `?tab=builder`; the App-level one mounts main's terminal and never the other's)
+  all fail on `b59e682b2`'s useTabs (6 + 2) and pass now. 18 web files on useTabs/App: 174/174. web
+  tsc clean. Then the machine was overloaded: no browser run or build locally; GitHub's dashboard-e2e
+  runs the conversation config, which holds the fullscreen browser cases.
+
+**Next step:** codex review of the new diff (local diff against origin/main, read-only), fix what it
+finds, push, dispatch `dashboard-e2e.yml` once on the new head, then send the architect the new head
+and the gate report's changed lines only. Then wait for the human's word.

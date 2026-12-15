@@ -232,3 +232,33 @@ describe('fullscreen: the page stays on its own tab (Issue #2357)', () => {
     expect(Object.fromEntries(hoisted.unmounts)).toEqual({});
   });
 });
+
+describe('fullscreen: a page on main never shows another architect (Issue #2357)', () => {
+  const MAIN = '/ws/terminal/arch-1';
+  const SECOND = '/ws/terminal/arch-2';
+  const main = { name: 'main', port: 0, pid: 1, terminalId: 'arch-1' };
+  const second = { name: 'second', port: 0, pid: 2, terminalId: 'arch-2' };
+  // While main is not up, `second` is the first architect, with the id `architect`.
+  const architects = (...list: Array<typeof main>) => ({ ...dashboardState(), architects: list });
+
+  it.each([
+    ['architect:main', '?tab=architect:main&fullscreen=1'],
+    ['the bare architect', '?tab=architect&fullscreen=1'],
+  ])('with %s: the line before main is up, main once it is, the line while it is gone, never the other', async (_name, search) => {
+    window.history.replaceState({}, '', `/${search}`);
+    render(<App />);
+    act(() => hoisted.state.set(architects(second)));
+    await waitFor(() => expect(screen.getByText(MISSING)).toBeTruthy());
+
+    act(() => hoisted.state.set(architects(main, second)));
+    await waitFor(() => expect(screen.getByTestId(`terminal-${MAIN}`)).toBeTruthy());
+
+    act(() => hoisted.state.set(architects(second)));
+    await waitFor(() => expect(screen.getByText(MISSING)).toBeTruthy());
+
+    act(() => hoisted.state.set(architects(main, second)));
+    await waitFor(() => expect(screen.getByTestId(`terminal-${MAIN}`)).toBeTruthy());
+    expect(hoisted.mounts.has(SECOND)).toBe(false);
+    expect(window.location.search).toBe(search);
+  });
+});

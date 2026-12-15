@@ -167,19 +167,46 @@ function buildTabs(
 }
 
 /**
+ * The tab a `?tab=` deep link names among `tabs`. Spec 761: `architect:<name>` is the architect of
+ * that name; otherwise a tab's id. With `loose` (the ordinary layout), an architect:<name> none has is
+ * the first architect (as the bare `?tab=architect` gives), and a type names the first tab of it.
+ * Issue #2357: a fullscreen page is not loose, so it never stands another agent in for its own.
+ */
+function findLinkedTab(tabs: Tab[], link: string, loose: boolean): Tab | undefined {
+  if (link.startsWith('architect:')) {
+    const name = link.slice('architect:'.length);
+    const archTab = tabs.find(t => t.type === 'architect' && t.architectName === name)
+      ?? (loose ? tabs.find(t => t.type === 'architect') : undefined);
+    if (archTab) return archTab;
+  }
+  return tabs.find(t => t.id === link || (loose && t.type === link));
+}
+
+/**
+ * Issue #2357: the `tab=` of a fullscreen page's address (`fullscreen=1`, as App reads it), or null on
+ * any other page; '' when it names none. A fullscreen page can send what a person types, so it never
+ * moves to another agent by itself: the bare `architect`, the first architect elsewhere, is main here.
+ */
+function readFullscreenLink(): string | null {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('fullscreen') !== '1') return null;
+  const link = params.get('tab') ?? '';
+  return link === 'architect' ? 'architect:main' : link;
+}
+
+/**
  * The dashboard's tabs. `attention` is the overview's (Spec 2209): the Decisions tab's number; absent
  * before the overview's first answer and from an older Tower. `stuck` is the overview's too (Spec 2294).
  */
 export function useTabs(state: DashboardState | null, attention?: OverviewAttention | null, stuck?: number) {
-  // Issue #2357: a fullscreen page (`fullscreen=1`, read once, as App reads it) shows the one tab its
-  // address names and nothing else. Its `tab=` stays in the address, so a reload shows that tab again;
-  // it starts on no tab, is not moved to a new one, and has no other to fall back to when its own goes.
-  const [fullscreen] = useState(() => new URLSearchParams(window.location.search).get('fullscreen') === '1');
-  const [activeTabId, setActiveTabId] = useState<string>(fullscreen ? '' : 'work');
+  // Issue #2357: a fullscreen page shows the one tab its address names, found among the tabs as they
+  // are on every render, and nothing else. Its address is left as it is, so a reload shows that tab
+  // again; it is not moved to a new tab, and has no other to fall back to when its own is not there.
+  const [fullscreenLink] = useState(readFullscreenLink);
+  const fullscreen = fullscreenLink !== null;
+  const [activeTabId, setActiveTabId] = useState<string>('work');
   const knownTabIds = useRef<Set<string> | null>(null);
   const urlTabHandled = useRef(false);
-  // Issue #2357: the address has been read against a real state; until then a fullscreen page waits.
-  const [addressRead, setAddressRead] = useState(false);
   // Spec 1819: the Decisions tab appears once the workspace reports its decisions
   // file, then stays for the page session — so a file that disappears while the tab
   // is open shows a not-found message (and any held drafts) rather than the tab
@@ -198,51 +225,27 @@ export function useTabs(state: DashboardState | null, attention?: OverviewAttent
   // lives in App.tsx, which reads localStorage independently. The mobile
   // tradeoff is small: on reload, the active tab defaults to `'work'`
   // rather than restoring the previously-viewed architect.
+  //
+  // Issue #2357: not on a fullscreen page, whose tab is found on every render instead.
   useEffect(() => {
-    if (urlTabHandled.current || state === null) return;
+    if (fullscreen || urlTabHandled.current || state === null) return;
 
     const urlParams = new URLSearchParams(window.location.search);
     const tabParam = urlParams.get('tab');
-
-    if (tabParam) {
-      // Spec 761: handle the architect:<name> deep-link form. If the named
-      // architect isn't registered, fall back to the first architect tab
-      // (matches the bare ?tab=architect behaviour for graceful degradation).
-      // Issue #2357: not on a fullscreen page, which shows that architect or says it is not open.
-      if (tabParam.startsWith('architect:')) {
-        const name = tabParam.slice('architect:'.length);
-        const archTab = tabs.find(t => t.type === 'architect' && t.architectName === name)
-          ?? (fullscreen ? undefined : tabs.find(t => t.type === 'architect'));
-        if (archTab) {
-          setActiveTabId(archTab.id);
-          urlTabHandled.current = true;
-          setAddressRead(true);
-          const url = new URL(window.location.href);
-          if (!fullscreen) url.searchParams.delete('tab');
-          window.history.replaceState({}, '', url.toString());
-          return;
-        }
+    // Spec 761: an architect:<name> the workspace does not have gives the first architect.
+    const linked = tabParam ? findLinkedTab(tabs, tabParam, true) : undefined;
+    if (linked) {
+      setActiveTabId(linked.id);
+      const url = new URL(window.location.href);
+      url.searchParams.delete('tab');
+      if (linked.type === 'decisions') {
+        const item = url.searchParams.get('item');
+        if (item) setDecisionsFocusItem(item);
+        url.searchParams.delete('item');
       }
-      const matchingTab = tabs.find(t => t.id === tabParam || t.type === tabParam);
-      if (matchingTab) {
-        setActiveTabId(matchingTab.id);
-        urlTabHandled.current = true;
-        setAddressRead(true);
-        const url = new URL(window.location.href);
-        if (!fullscreen) url.searchParams.delete('tab');
-        if (matchingTab.type === 'decisions') {
-          const item = url.searchParams.get('item');
-          if (item) setDecisionsFocusItem(item);
-          url.searchParams.delete('item');
-        }
-        window.history.replaceState({}, '', url.toString());
-        return;
-      }
+      window.history.replaceState({}, '', url.toString());
     }
-    // Issue #2357: a fullscreen page whose tab is not here keeps its id, and shows it if it comes.
-    if (fullscreen && tabParam) setActiveTabId(tabParam);
     urlTabHandled.current = true;
-    setAddressRead(true);
   }, [tabs, state, fullscreen]);
 
   // Auto-switch to genuinely new tabs (created after page load).
@@ -296,10 +299,11 @@ export function useTabs(state: DashboardState | null, attention?: OverviewAttent
     setDecisionsFocusItem(null);
   }, []);
 
-  const activeTab = tabs.find(t => t.id === activeTabId) ?? tabs[0];
-  // Issue #2357: a fullscreen page whose address has been read and whose tab is not among the tabs
-  // (none named, none of that name, or gone since).
-  const tabMissing = fullscreen && addressRead && !tabs.some(t => t.id === activeTabId);
+  // Issue #2357: a fullscreen page's tab, by the deep link's strict rules; until the first state it is
+  // not missing, as there is nothing yet to find it among.
+  const pageTab = fullscreenLink ? findLinkedTab(tabs, fullscreenLink, false) : undefined;
+  const activeTab = (fullscreen ? pageTab : tabs.find(t => t.id === activeTabId)) ?? tabs[0];
+  const tabMissing = fullscreen && state !== null && pageTab === undefined;
 
   return { tabs, activeTab, activeTabId, selectTab, decisionsFocusItem, consumeDecisionsFocusItem, tabMissing };
 }
