@@ -94,6 +94,12 @@ body {
   width: 100%;
 }
 
+/* Issue #2357: the one line a fullscreen page shows when its tab is not there. */
+.fullscreen-missing {
+  padding: 16px;
+  color: var(--text-secondary);
+}
+
 /* App layout */
 .app {
   display: flex;
