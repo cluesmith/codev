@@ -584,7 +584,7 @@ interface SendToAllResults {
   /** #1950: the most severe outcome across recipients, for `--exit-code`. */
   worst: SendOutcome;
   delivered: string[];
-  held: Array<{ id: string; reason?: string; detail?: string; mailboxId?: string }>;
+  held: Array<{ id: string; reason?: string; detail?: string; mailboxId?: string; note?: string }>;
   /** Spec 1307 `--delay`: accepted for later delivery, not sent now. */
   scheduled: string[];
   failed: string[];
@@ -641,6 +641,7 @@ async function sendToAll(
           reason: result.reason,
           detail: result.detail, // Issue #1482: which kind of hold, not just that it held
           mailboxId: result.mailboxId,
+          note: result.interruptNote,
         });
       } else {
         results.delivered.push(builder.id);
@@ -771,6 +772,7 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
     // Broadcast to all builders
     const results = await sendToAll(client, message, workspace, from, options, retry);
     if (options.json) {
+      for (const { note } of results.held) if (note) console.error(note);
       const all: SendAllJson = { results: results.entries };
       printJson(all);
       return results.worst;
@@ -787,6 +789,7 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
         `Held for ${results.held.length} builder(s): ${detail}. ` +
           `Each delivers automatically when its prompt is clear.`,
       );
+      for (const { note } of results.held) if (note) logger.warn(note);
     }
     if (results.scheduled.length > 0) {
       logger.success(
@@ -836,6 +839,8 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
               ? `It is kept ${NO_LIVE_PTY_WAIT}.`
               : `It delivers automatically when the prompt is clear.`),
         );
+        // Issue #2300: an interrupt whose key went and whose message could not follow.
+        if (result.interruptNote) logger.warn(result.interruptNote);
         // Spec 2041: why the Machine Manager cannot take it now (not ready, stopped, …), as Tower
         // says it. It names the cause and the remedy, so it stands in for the warning below.
         if (result.recipientNote) {
@@ -936,6 +941,7 @@ async function sendOneJson(
       throw new Error(result.error || 'The message was refused, without the reason.');
     }
   }
+  if (result.interruptNote) console.error(result.interruptNote); // a notice for a person: stdout has only the object
   printJson(sendJsonResult(target, result));
   return classify(result);
 }

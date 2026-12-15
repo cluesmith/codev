@@ -170,6 +170,7 @@ export {
   REMOTE_REFUSED_ERROR,
   REMOTE_HELD_ON_FAULT_ERROR,
   DIALOG_SHOWING_ERROR,
+  NO_INPUT_BOX_ERROR,
   type RemoteRefuser,
   type RemoteSendRefusal,
   type RemoteHeldWhere,

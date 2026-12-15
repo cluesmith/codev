@@ -1352,8 +1352,8 @@ afx send [builder] [message] [options]
 **Options:**
 - `--all` - Send to all builders
 - `--file <path>` - Include file content in message
-- `--interrupt` - Send Ctrl+C first
-- `--force` - With `--interrupt`: send even when the recipient shows a dialog only a person answers (see `afx interrupt`)
+- `--interrupt` - Send Ctrl+C first (Esc at a permission prompt or a question). Refused, with nothing sent, when Tower sees no input box on the recipient's screen (see **Interrupting with a message** below)
+- `--force` - With `--interrupt`, for an app whose screen Tower cannot read: write without looking. It overrides nothing on Claude Code, codex or agy
 - `--raw` - Skip structured message formatting
 - `--no-enter` - Do not send Enter after message
 - `--delay <seconds>` - Deliver after N seconds instead of immediately
@@ -1388,7 +1388,7 @@ free to exit in the meantime. That is the point: a session can schedule a messag
   `--delay` means.
 - **Reporting:** the CLI says "scheduled", not "sent", and returns the message id of the
   persisted row.
-- `--interrupt` is combinable (the Ctrl+C defers *with* the message); the API's `escape`
+- `--interrupt` is combinable (its key defers *with* the message); the API's `escape`
   option is not (an ESC bypasses buffering precisely so it interrupts the *current* turn).
 
 ```bash
@@ -1439,7 +1439,25 @@ mid-turn is safe and lands as one message when the turn ends — the gate waits 
 behind whole turns: measured over 24 h, 227 deliveries waited more than 2 s, averaging 54 s and
 peaking at 561 s.
 
-A held message is **never force-injected** onto a busy line: a message body is only ever written to a verified-empty prompt, so it cannot fuse with a draft the gate can see, and held rows survive Tower restart/shutdown (no shutdown force-flush). Two signals make a draft visible (Issue #1473) — the composer classifier reads it off the rendered screen, and every write that reaches the PTY **through Tower** (browser and VS Code keystrokes, the terminal input API, an ungated `--interrupt`/`--escape`) is observed there — whatever survives the terminal-reply filter bumps an input counter the gate folds into its change token, so even a keystroke the app has not echoed yet holds the message, while a chunk that is nothing but a DA/DSR/CPR answer moves nothing. **`afx attach` is the one exception:** it pipes your keystrokes straight to the shellper socket, never through Tower's `PtySession.write()`, so they move no counter — a draft typed under `afx attach` is seen only once the app has echoed it and the classifier can read it off the screen. See held messages with `afx inbox`, read one (including its body) with `afx inbox show <id>`, and clear one with `afx inbox dismiss <id>`. `--interrupt` is the explicit, deliberate bypass: it interrupts the agent and writes without holding (unchanged semantics).
+A held message is **never force-injected** onto a busy line: a message body is only ever written to a verified-empty prompt, so it cannot fuse with a draft the gate can see, and held rows survive Tower restart/shutdown (no shutdown force-flush). Two signals make a draft visible (Issue #1473) — the composer classifier reads it off the rendered screen, and every write that reaches the PTY **through Tower** (browser and VS Code keystrokes, the terminal input API, an ungated `--interrupt`/`--escape`) is observed there — whatever survives the terminal-reply filter bumps an input counter the gate folds into its change token, so even a keystroke the app has not echoed yet holds the message, while a chunk that is nothing but a DA/DSR/CPR answer moves nothing. **`afx attach` is the one exception:** it pipes your keystrokes straight to the shellper socket, never through Tower's `PtySession.write()`, so they move no counter — a draft typed under `afx attach` is seen only once the app has echoed it and the classifier can read it off the screen. See held messages with `afx inbox`, read one (including its body) with `afx inbox show <id>`, and clear one with `afx inbox dismiss <id>`. `--interrupt` is the explicit, deliberate bypass: it interrupts the agent and writes without waiting for an empty prompt, but only onto an input box (**Interrupting with a message**, below).
+
+**Interrupting with a message (`--interrupt`, Issue #2300):** a key that stops the agent, then the message and
+its Enter. They do not wait for an idle prompt, but Tower looks at the recipient's screen before the key and
+again before the message, so neither goes into an open panel or dialog.
+
+| What Tower sees | What is sent |
+|---|---|
+| An input box, idle, holding a draft or in the middle of a turn | Ctrl+C, then the message |
+| A permission prompt or a question that Claude Code has reported to Tower | Esc, which declines it (one Ctrl+C does not), then the message once the input box is back and empty |
+| An open panel or menu, or another screen with no input box | Nothing. The command fails (`NO_INPUT_BOX`) and says so |
+| A dialog or first-run screen only a person answers | Nothing. The command fails (`DIALOG_SHOWING`) and says what the screen is |
+| An app Tower has no render-gate profile for (not Claude Code, codex or agy) | Nothing, unless you add `--force`: then Ctrl+C and the message, to whatever is on that screen, a dialog included |
+
+When the key has gone and no input box shows within a second (a dialog appeared, or someone typed), or after an
+Esc the box holds a draft, the message is **held** in the inbox like any other, goes by the ordinary gate once the
+box is back and empty, and the command says which key went and why the message did not (with `--json`, on stderr).
+With `--delay` the same key is sent when the message is due, or none where the table says nothing is sent, and the
+message waits for the gate.
 
 **How a body is typed (Issue #1567):** a frame under 4 lines and at most 256 bytes is one write plus
 Enter, as always. Anything longer is written as **one explicit bracketed paste** (`ESC[200~ … ESC[201~`,
@@ -1739,7 +1757,7 @@ addressed and `resolvedTo` as Tower resolved it. The exit code keeps its meaning
 | `scheduled` | Stored for delivery after `--delay` | `null` |
 | `held` | Stored; delivered when it can be. Never resend it | The hold: `busy` (`detail` is the render gate's code: `user-text`, `recent-input`, `composer-redraw`, `no-region-end`, `no-composer-marker`, a first-run screen, `dialog:account`, `dialog`), `no-live-pty`, `no-profile`, `held-for-release`. To another Tower, held here: `queued`, `tower-offline`, `no-answer`, `rate-limited`, …; held on a fault: `REMOTE_HELD_ON_FAULT` (exits 1, as without `--json`) |
 | `unverified` | Written, not confirmed clean. Recorded as delivered; never resend it | `no-echo`, `input-raced`, `submit-wait-ceiling-expired` |
-| `refused` | Tower would not take it | Tower's code: `NOT_FOUND`, `REFUSED`, `MALFORMED_ADDRESS`, `AMBIGUOUS`, `INVALID_PARAMS`, `LOCAL_ADDRESS_ONLY`, `MESSAGE_TOO_LARGE`, `REQUEST_TOO_LARGE`, `TERMINAL_NOT_WRITABLE`, `DIALOG_SHOWING`, `STOPPED_IMPORTED`. To another Tower, the refusal's reason (`remote-off`, `no-grant`, `no-such-agent`, `unknown-tower`, `builder-rule`, …), with `remote.refusedBy` |
+| `refused` | Tower would not take it | Tower's code: `NOT_FOUND`, `REFUSED`, `MALFORMED_ADDRESS`, `AMBIGUOUS`, `INVALID_PARAMS`, `LOCAL_ADDRESS_ONLY`, `MESSAGE_TOO_LARGE`, `REQUEST_TOO_LARGE`, `TERMINAL_NOT_WRITABLE`, `DIALOG_SHOWING`, `NO_INPUT_BOX`, `STOPPED_IMPORTED`. To another Tower, the refusal's reason (`remote-off`, `no-grant`, `no-such-agent`, `unknown-tower`, `builder-rule`, …), with `remote.refusedBy` |
 | `unknown` | No answer this command could read (a timeout, a refused connection, an error with no code). Whether it is stored is not known: look in `afx inbox` before sending again | `null` |
 
 `remote` is `null` for a recipient on this Tower. For one on another Tower it is what is known of
@@ -1933,8 +1951,9 @@ Distinct from `afx send --interrupt`, which sends Ctrl+C.
 dialog that waits for a person's choice, such as "This session belongs to another account" (where
 Enter takes the preselected *Exit Claude Code* and Esc exits too, so either key ends the session), or
 a first-run screen, Tower writes no ESC: the command says what the screen is and to open the
-builder's terminal and let the person choose. `afx send --interrupt` and `afx refresh
---interrupt-first` are refused the same way; `--force` sends anyway. Tower reads the screen again
+builder's terminal and let the person choose. `afx refresh --interrupt-first` is refused the same way;
+`--force` sends the ESC anyway. `afx send --interrupt` is refused there too, with `--force` as well: its
+message would end in an Enter (see **Interrupting with a message**). Tower reads the screen again
 inside the terminal's write lock, right before the keys, so a dialog drawn while they waited stops
 them too; a screen that keeps changing too fast to read is refused, saying so. A delayed
 `afx send --interrupt` never sends its ^C into such a screen; its message waits for the person's choice.
