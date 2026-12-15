@@ -93,6 +93,15 @@ export function App() {
     }
   }, [activeTab?.id, activeTab?.type, activeTab?.architectName]);
 
+  // Issue #2349: on a desktop an architect is shown in the left pane, so when one becomes the active tab
+  // (started again, newly added, linked to, or after the active tab closed) the right pane stays on the
+  // tab it had, or on Work once that tab is gone. On a phone there is one pane, and the architect shows in it.
+  const [lastContentTabId, setLastContentTabId] = useState('work');
+  if (activeTab && activeTab.type !== 'architect' && activeTab.id !== lastContentTabId) setLastContentTabId(activeTab.id);
+  const contentTab = !isMobile && activeTab?.type === 'architect'
+    ? tabs.find(t => t.id === lastContentTabId) ?? tabs[0]
+    : activeTab;
+
   // Spec 2294: a stuck terminal's Open on the Attention tab shows that agent's tab. On a wide screen an
   // architect's tab is its own pane, beside this one, which keeps showing Attention: the cursor goes to its
   // terminal, as it may have been on screen all along. A tab this page has
@@ -270,30 +279,30 @@ export function App() {
 
     return (
       <>
-        {renderPersistentTerminals(persistentTabs, activeTabId, pane, paneShown)}
-        <div style={{ display: activeTab?.type === 'work' ? undefined : 'none', height: '100%' }}>
+        {renderPersistentTerminals(persistentTabs, contentTab?.id ?? null, pane, paneShown)}
+        <div style={{ display: contentTab?.type === 'work' ? undefined : 'none', height: '100%' }}>
           <WorkView state={state} onRefresh={refresh} onSelectTab={selectTab} />
         </div>
-        <div style={{ display: activeTab?.type === 'analytics' ? undefined : 'none', height: '100%' }}>
-          <AnalyticsView isActive={activeTab?.type === 'analytics'} />
+        <div style={{ display: contentTab?.type === 'analytics' ? undefined : 'none', height: '100%' }}>
+          <AnalyticsView isActive={contentTab?.type === 'analytics'} />
         </div>
         {state?.teamEnabled && (
-          <div style={{ display: activeTab?.type === 'team' ? undefined : 'none', height: '100%' }}>
-            <TeamView isActive={activeTab?.type === 'team'} />
+          <div style={{ display: contentTab?.type === 'team' ? undefined : 'none', height: '100%' }}>
+            <TeamView isActive={contentTab?.type === 'team'} />
           </div>
         )}
         {/* Spec 1819: mounted for as long as the tab exists, so drafts survive tab switches. */}
         {tabs.some(t => t.type === 'decisions') && (
-          <div style={{ display: activeTab?.type === 'decisions' ? undefined : 'none', height: '100%' }}>
+          <div style={{ display: contentTab?.type === 'decisions' ? undefined : 'none', height: '100%' }}>
             <DecisionsView
-              isActive={activeTab?.type === 'decisions'}
+              isActive={contentTab?.type === 'decisions'}
               focusItem={decisionsFocusItem}
               onFocusItemConsumed={consumeDecisionsFocusItem}
               onOpenSession={openSession}
             />
           </div>
         )}
-        {activeTab?.type === 'file' && renderAnnotation(activeTab)}
+        {contentTab?.type === 'file' && renderAnnotation(contentTab)}
       </>
     );
   };
@@ -473,7 +482,7 @@ export function App() {
             <div className="right-panel">
               <TabBar
                 tabs={tabs.filter(t => t.type !== 'architect')}
-                activeTabId={activeTabId}
+                activeTabId={contentTab?.id ?? ''}
                 onSelectTab={selectTab}
                 onRefresh={refresh}
               />

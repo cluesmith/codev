@@ -67,8 +67,10 @@ vi.mock('../src/components/MobileLayout.js', () => ({
 }));
 
 vi.mock('../src/components/TabBar.js', () => ({
-  TabBar: ({ tabs }: { tabs: Array<{ id: string; label: string }> }) => (
-    <div data-testid="tab-bar">{tabs.map(t => <span key={t.id}>{t.label}</span>)}</div>
+  TabBar: ({ tabs, activeTabId, onSelectTab }: { tabs: Array<{ id: string; label: string }>; activeTabId: string; onSelectTab: (id: string) => void }) => (
+    <div data-testid="tab-bar" data-active={activeTabId}>
+      {tabs.map(t => <button key={t.id} onClick={() => onSelectTab(t.id)}>{t.label}</button>)}
+    </div>
   ),
 }));
 
@@ -291,6 +293,73 @@ describe('App multi-architect dashboard (Spec 761)', () => {
 
     // Restore the URL for subsequent tests.
     window.history.replaceState({}, '', '/');
+  });
+
+  // Issue #2349: on a desktop an architect is shown in the left pane. The right pane has nothing to draw
+  // for one, so it went blank, with no tab selected, whenever an architect became the active tab.
+  describe('Issue #2349 — an architect becoming the active tab leaves the right pane as it was', () => {
+    const shell = { id: 'shell-1', name: 'Shell 1', port: 0, pid: 1, terminalId: 'term-shell', persistent: false };
+
+    function show(architects: string[], utils: Array<typeof shell> = []) {
+      const entries = architects.map(name => archEntry(name, `term-${name}`));
+      mockUseBuilderStatus.mockReturnValue({
+        state: { architect: entries[0] ?? null, architects: entries, builders: [], utils, annotations: [] },
+        refresh: vi.fn(),
+      });
+    }
+
+    const hidden = (testId: string) => screen.getByTestId(testId).parentElement!.style.display === 'none';
+    const selected = () => screen.getByTestId('tab-bar').dataset.active;
+
+    it('main starts again while the owner is on another tab', () => {
+      show([]);
+      const { rerender } = render(<App />);
+      fireEvent.click(screen.getByRole('button', { name: 'Analytics' }));
+      expect(hidden('analytics-view')).toBe(false);
+
+      show(['main']);
+      rerender(<App />);
+
+      expect(screen.getByTestId('split-left')).toContainElement(screen.getByTestId('terminal-/ws/terminal/term-main'));
+      expect(hidden('analytics-view')).toBe(false);
+      expect(hidden('work-view')).toBe(true);
+      expect(selected()).toBe('analytics');
+    });
+
+    it('a second architect is added while the owner is in a shell: it is shown on the left, the shell stays on the right', () => {
+      show(['main'], [shell]);
+      const { rerender } = render(<App />);
+      fireEvent.click(screen.getByRole('button', { name: 'Shell 1' }));
+
+      show(['main', 'sibling'], [shell]);
+      rerender(<App />);
+
+      expect(screen.getByTestId('terminal-/ws/terminal/term-sibling').closest('.terminal-tab-pane')).not.toHaveStyle({ display: 'none' });
+      expect(screen.getByTestId('terminal-/ws/terminal/term-shell').closest('.terminal-tab-pane')).not.toHaveStyle({ display: 'none' });
+      expect(selected()).toBe('shell-1');
+    });
+
+    it('the tab on the right is closed: the right pane shows Work', () => {
+      show(['main'], [shell]);
+      const { rerender } = render(<App />);
+      fireEvent.click(screen.getByRole('button', { name: 'Shell 1' }));
+
+      show(['main']);
+      rerender(<App />);
+
+      expect(hidden('work-view')).toBe(false);
+      expect(selected()).toBe('work');
+    });
+
+    it('a link to an architect: the right pane shows Work', () => {
+      window.history.replaceState({}, '', '/?tab=architect');
+      show(['main']);
+      render(<App />);
+
+      expect(hidden('work-view')).toBe(false);
+      expect(selected()).toBe('work');
+      window.history.replaceState({}, '', '/');
+    });
   });
 
   // Spec 786 Phase 4: remove-architect confirmation modal flow.
