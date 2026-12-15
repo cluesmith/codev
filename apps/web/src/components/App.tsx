@@ -322,7 +322,7 @@ export function App() {
     }
     // Issue #2357: its tab is not here (none named, none of that name, or gone since): one line.
     if (tabMissing) {
-      return <div className="fullscreen-terminal"><div className="fullscreen-missing">This tab no longer exists.</div></div>;
+      return <div className="fullscreen-terminal"><div className="fullscreen-missing">This address names no open tab.</div></div>;
     }
     // Waiting for tab selection — render empty container to avoid layout flash
     return <div className="fullscreen-terminal" />;
