@@ -5,10 +5,10 @@ phase: implement
 plan_phases:
   - id: upload_route
     title: 'The upload route: image types, Tower''s own folder, the daily sweep'
-    status: in_progress
+    status: complete
   - id: tower_line_images
     title: Tower writes a line with images as one prompt
-    status: pending
+    status: in_progress
   - id: page_attach
     title: The box attaches, uploads and sends images
     status: pending
@@ -24,15 +24,18 @@ plan_phases:
   - id: contract_and_session
     title: Contract-check image item and the real-session harness
     status: pending
-current_plan_phase: upload_route
+current_plan_phase: tower_line_images
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-15T01:41:33.324Z'
-updated_at: '2026-12-15T02:47:19.517Z'
+updated_at: '2026-12-15T02:47:26.687Z'
+context_refreshes:
+  - boundary: plan-phase:tower_line_images
+    offered_at: '2026-12-15T02:47:26.499Z'
