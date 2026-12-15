@@ -1,6 +1,7 @@
 /**
  * Issue #2201, on the real thing: a REAL shellper, started as Tower starts one
- * (`process.execPath`, the built `shellper-main.js`, its JSON config), read by
+ * (`process.execPath`, the built `shellper-main.js`, its JSON config, its launch
+ * on standard input), read by
  * the REAL census: its table, and its program read (macOS `ps -o ucomm`, Linux
  * `/proc/<pid>/exe`). The unit tests feed the reader fixtures; this proves the
  * kernel on this platform and this Node release report a shellper as one.
@@ -28,6 +29,7 @@ import path from 'node:path';
 import { processes } from '../../lib/platform/processes.js';
 import { isShellperInScope, isShellperProcess, shellperConfigOf, shellpersOfTower } from '../shellper-cmdline.js';
 import { readJsonStringField } from '../shellper-config-field.js';
+import { shellperCommandLineConfig, writeShellperLaunch } from '../shellper-launch.js';
 import { killShellperProcesses } from '../../agent-farm/commands/cleanup.js';
 import { findOwnArchitectShellpers } from '../../agent-farm/servers/architect-session-holder.js';
 import { isRunning, killProcessAndGroup, stopShellperTree } from './shellper-tree-teardown.js';
@@ -55,18 +57,19 @@ describe.skipIf(process.platform === 'win32')('#2201: a real shellper, read by t
   /** Start a shellper the way Tower does, in `dir`, and resolve its pid once its socket exists. */
   async function startShellper(dir: string, runtime = process.execPath): Promise<{ pid: number; config: string }> {
     const socketPath = path.join(dir, 's.sock');
-    const config = JSON.stringify({
+    const launch = {
       command: '/bin/sh',
       args: ['-c', 'sleep 300'],
       cwd: dir,
-      env: { PATH: process.env.PATH, HOME: dir, TERM: 'xterm-256color', CODEV_ARCHITECT_NAME: ARCHITECT },
+      env: { PATH: process.env.PATH ?? '', HOME: dir, TERM: 'xterm-256color', CODEV_ARCHITECT_NAME: ARCHITECT },
       cols: 80,
       rows: 24,
-      socketPath,
-    });
+    };
+    const config = shellperCommandLineConfig({ socketPath }, launch);
     const stderrFd = fs.openSync(path.join(dir, 'shellper.log'), 'a');
-    const child = cpSpawn(runtime, [SHELLPER_SCRIPT, config], { detached: true, stdio: ['ignore', 'pipe', stderrFd] });
+    const child = cpSpawn(runtime, [SHELLPER_SCRIPT, config], { detached: true, stdio: ['pipe', 'pipe', stderrFd] });
     fs.closeSync(stderrFd);
+    writeShellperLaunch(child.stdin!, launch, () => {});
     if (child.pid !== undefined) shellperPid = child.pid;
     const info = await new Promise<{ pid: number }>((resolve, reject) => {
       let data = '';

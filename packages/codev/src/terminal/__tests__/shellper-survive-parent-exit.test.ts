@@ -20,6 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { socketTempRoot } from '../../agent-farm/__tests__/helpers/socket-temp-root.js';
+import { shellperCommandLineConfig, writeShellperLaunch } from '../shellper-launch.js';
 import { descendantsOf, isRunning, killProcessAndGroup, stopShellperTree } from './shellper-tree-teardown.js';
 
 // POSIX-only assertions: the shellper hosts a /bin/sh child on a Unix-domain
@@ -57,15 +58,15 @@ describe.skipIf(process.platform === 'win32')('Bugfix #324: shellper survives pa
       return;
     }
 
-    const config = JSON.stringify({
+    const launch = {
       command: '/bin/sh',
       args: ['-c', 'sleep 300'],
       cwd: '/tmp',
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, TERM: 'xterm-256color' },
+      env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', TERM: 'xterm-256color' },
       cols: 80,
       rows: 24,
-      socketPath,
-    });
+    };
+    const config = shellperCommandLineConfig({ socketPath }, launch);
 
     // Open stderr log file — this is the Bugfix #324 approach:
     // file FD instead of pipe, so shellper survives parent exit
@@ -73,8 +74,9 @@ describe.skipIf(process.platform === 'win32')('Bugfix #324: shellper survives pa
 
     const child = cpSpawn(process.execPath, [shellperScript, config], {
       detached: true,
-      stdio: ['ignore', 'pipe', stderrFd],
+      stdio: ['pipe', 'pipe', stderrFd],
     });
+    writeShellperLaunch(child.stdin!, launch, () => {});
 
     // Close our copy of the stderr log FD (child has its own after fork)
     fs.closeSync(stderrFd);
@@ -163,21 +165,22 @@ describe.skipIf(process.platform === 'win32')('Bugfix #324: shellper survives pa
       return;
     }
 
-    const config = JSON.stringify({
+    const launch = {
       command: '/bin/sh',
       args: ['-c', 'sleep 300'],
       cwd: '/tmp',
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, TERM: 'xterm-256color' },
+      env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', TERM: 'xterm-256color' },
       cols: 80,
       rows: 24,
-      socketPath,
-    });
+    };
+    const config = shellperCommandLineConfig({ socketPath }, launch);
 
     // Spawn with pipe for stderr (the OLD behavior that caused #324)
     const child = cpSpawn(process.execPath, [shellperScript, config], {
       detached: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['pipe', 'pipe', 'pipe'],
     });
+    writeShellperLaunch(child.stdin!, launch, () => {});
 
     // Bugfix #341: Capture child PID immediately for afterEach cleanup.
     // If stdout parsing fails, the afterEach still needs to kill the process
@@ -272,22 +275,23 @@ describe.skipIf(process.platform === 'win32')('Bugfix #324: shellper survives pa
     // The PTY child ignores SIGHUP: it stands in for a child the closing PTY
     // master cannot hang up, as with a node-pty spawn-helper killed before it
     // opened its terminal (#2174). Only a signal sent to the child itself ends it.
-    const config = JSON.stringify({
+    const launch = {
       command: '/bin/sh',
       // `: >` is a builtin, so no process but the child itself appears under the shellper.
       args: ['-c', `trap '' HUP; : > '${readyPath}'; exec sleep 60`],
       cwd: tmpDir,
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, TERM: 'xterm-256color' },
+      env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', TERM: 'xterm-256color' },
       cols: 80,
       rows: 24,
-      socketPath,
-    });
+    };
+    const config = shellperCommandLineConfig({ socketPath }, launch);
 
     const stderrFd = fs.openSync(stderrLogPath, 'a');
     const child = cpSpawn(process.execPath, [shellperScript, config], {
       detached: true,
-      stdio: ['ignore', 'pipe', stderrFd],
+      stdio: ['pipe', 'pipe', stderrFd],
     });
+    writeShellperLaunch(child.stdin!, launch, () => {});
     fs.closeSync(stderrFd);
     if (child.pid) shellperPid = child.pid;
     child.unref();
