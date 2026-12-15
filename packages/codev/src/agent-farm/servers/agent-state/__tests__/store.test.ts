@@ -108,6 +108,24 @@ describe('AgentStateStore: event to activity', () => {
     expect(store.get(WS, ID)).not.toHaveProperty('needsInput');
   });
 
+  it.each([
+    ['a turn end that listed no background work', { event: 'turn-ended', backgroundWork: false }],
+    ['a session start', { event: 'session-started' }],
+  ] as const)('a subagent\'s tool call after %s starts no turn', (_label, before) => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ ...before, at: NOW - 300 }));
+    expect(store.apply(WS, ID, event({ event: 'tool-activity', subagent: true, at: NOW - 200 }))).toBe('unchanged');
+    expect(store.get(WS, ID)).toMatchObject({ activity: 'idle', backgroundWork: false, activitySince: NOW - 300, latestHookAt: NOW - 200 });
+  });
+
+  it('an interrupt at what a background subagent asks ends no turn: that turn had already ended', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ event: 'turn-ended', backgroundWork: true, at: NOW - 400 }));
+    store.apply(WS, ID, event({ event: 'needs-input', needsInput: { kind: 'permission', tool: 'Bash' }, at: NOW - 300 }));
+    expect(store.interrupted(WS, ID, 's1', NOW - 200)).toBe('unchanged');
+    expect(store.get(WS, ID)).toMatchObject({ activity: 'needs-input', backgroundWork: true });
+  });
+
   it('a subagent\'s tool call inside a turn is the turn\'s: the agent is working', () => {
     const store = makeStore();
     store.apply(WS, ID, event({ event: 'turn-started', at: NOW - 400 }));

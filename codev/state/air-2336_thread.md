@@ -40,3 +40,14 @@ The owner's ruling replaces SC5: the turn is over, so the agent is idle; the tas
   real home runs `codex login status` (status only). Answer `/api/machine` from a fixture to avoid it.
 - `apps/web` unit tests need `NODE_OPTIONS=--no-experimental-webstorage` on Node 26 (already in
   lessons-learned; 243 failures without it, none with it).
+
+## Reviews at the PR
+
+- **claude: APPROVE**, with notes. Taken: a subagent's tool call now never takes an idle session to working,
+  even when the turn end listed no background work; a test for an interrupt at a background subagent's ask;
+  the wire doc says the detail can come with needs-input. I first thought Esc left the same hole; it does
+  not, the store already ignores every report after an interrupt until a new prompt.
+- **codex: REQUEST_CHANGES**, one point: a new hook script with a Tower not yet restarted resends a
+  subagent's call unmarked, so that old Tower shows working. True, and kept: it is what that Tower did
+  before, it ends at the restart, and not resending would leave a granted permission shown as needs-input,
+  since the script cannot tell a background subagent from one inside the turn. Now named in the PR's limits.

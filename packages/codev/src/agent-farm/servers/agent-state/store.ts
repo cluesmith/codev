@@ -166,14 +166,14 @@ function backgroundWorkAfter(event: AgentLifecycleEvent, previous: StoredAgentAc
 }
 
 /**
- * True when `event` carries nothing new about an agent already idle with its background work running:
- * a turn end that does not say whether any runs, or a background subagent's tool call.
+ * True when `event` carries nothing new about a session already idle: a turn end that does not say whether
+ * background work runs, while some is held, or a subagent's tool call. No subagent's call starts a turn,
+ * even when the turn end listed no background work.
  */
-function repeatsBackgroundIdle(event: AgentLifecycleEvent, previous: StoredAgentActivity): boolean {
+function repeatsIdle(event: AgentLifecycleEvent, previous: StoredAgentActivity): boolean {
   return previous.activity === 'idle'
-    && previous.backgroundWork
     && previous.sessionId === event.sessionId
-    && ((event.event === 'turn-ended' && event.backgroundWork === undefined)
+    && ((event.event === 'turn-ended' && event.backgroundWork === undefined && previous.backgroundWork)
       || (event.event === 'tool-activity' && event.subagent === true));
 }
 
@@ -255,7 +255,7 @@ export class AgentStateStore extends EventEmitter {
       if (event.sessionId !== previous.sessionId && event.at === previous.latestHookAt) return 'stale';
       if (reportsClosedTurn(event, previous)) return 'stale';
     }
-    if (previous !== undefined && repeatsBackgroundIdle(event, previous)) {
+    if (previous !== undefined && repeatsIdle(event, previous)) {
       // What is served stays, its time included; only the ordering watermark moves, so a
       // delayed report older than this one is still ignored.
       this.entries.set(key, { ...previous, latestHookAt: event.at });

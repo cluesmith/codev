@@ -285,6 +285,8 @@ function main(raw) {
   // Any 400 is answered the same way, whichever field Tower refused: a resend without the fields
   // an older Tower does not know, that Tower refuses again (a hook time in the future, say), changes
   // nothing, and one that the overall deadline cuts short is lost like any other report (fail-open, SC15).
+  // A subagent's call is still worth sending unmarked: inside a turn it is what ends a granted
+  // permission's needs-input, and nothing here tells a background subagent from one inside the turn.
   post(body, key, port, (status) => {
     if (status !== 400 || (event.record === undefined && event.subagent === undefined)) return done();
     delete event.record;
