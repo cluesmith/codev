@@ -21,3 +21,13 @@
   group gained a weekly window so their lines still show a share.
 - Browser suite (`spec-2093-overview.test.ts`): Codex `12%`, Gemini `35%` and `12%`, 5 bars (was 8),
   and no `5-hour` label anywhere in the block.
+
+## 2026-12-15 — checks and pictures
+
+- The two changed test files: 89/89 pass. Against the old Claude-only filter, 10 of the new or
+  changed tests fail, so they test this change. apps/web type check passes.
+- `spec-2093-overview.test.ts` (the Machine Manager config, its own trial Towers on throwaway ports
+  with scratch agent-farm and socket dirs): 6/6 pass, Codex `12%`, Gemini `35%` and `12%`, 5 bars.
+- Pictures (`codev/reviews/air-2374/harnesses-390.png`, `harnesses-1280.png`): taken on that suite's
+  usage Tower (stub figures) by a temporary spec, deleted after, not committed. The account address
+  is masked. Every harness shows its weekly windows only; Gemini's two groups each keep a weekly bar.
