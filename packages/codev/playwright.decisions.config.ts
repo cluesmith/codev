@@ -35,10 +35,22 @@ for (const name of ['CODEV_AGENT_FARM_DIR', 'SHELLPER_SOCKET_DIR']) {
   }
 }
 
+/**
+ * Issue #2349: the suites that start workspaces the Tower page lists (under ~/.agent-farm/test-workspaces).
+ * The page counts what waits on the owner across every workspace it lists, so two of these at once count
+ * each other's items. They share one worker; a suite whose workspaces are all in the temp directory,
+ * which the page leaves out, runs beside them.
+ */
+const LISTED_SUITES = [DECISIONS_SUITE, KEYBOARD_SUITE, REQUESTS_SUITE, TRACK_SUITE];
+const UNLISTED_SUITES = [WORKSPACE_SVG_SUITE, FILE_VIEWER_SUITE, PASTE_LIMIT_SUITE, SIZE_HOLDER_SUITE, REFRESH_SUITE];
+
 export default defineConfig({
   ...base,
-  testMatch: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, FILE_VIEWER_SUITE, PASTE_LIMIT_SUITE, SIZE_HOLDER_SUITE, REFRESH_SUITE, KEYBOARD_SUITE, REQUESTS_SUITE, TRACK_SUITE],
   testIgnore: [],
+  projects: [
+    { name: 'listed', testMatch: LISTED_SUITES, workers: 1 },
+    { name: 'unlisted', testMatch: UNLISTED_SUITES },
+  ],
   globalSetup: undefined,
   // Always start a fresh Tower with the environment checked above. A server already listening on
   // the port (a stale test Tower started with other dirs) fails the run instead of being reused.
