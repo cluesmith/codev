@@ -214,11 +214,35 @@ describe('Issue #2382 — the confirming screen left to a person', () => {
     expect(record(on)).toContain('Left at the confirming screen after the Up, with no Enter');
   });
 
-  it('no Enter when a key from a window lands after the Up', async () => {
+  /** Each falls 1 ms after Tower's Up: nothing can run inside its own write. */
+  const afterUp: ReadonlyArray<readonly [string, (on: FakeTerminal) => void, string]> = [
+    ['a key from a window', (on) => on.typed(), 'something else was put into the terminal'],
+    ['a resize', (on) => { on.resize(100, 30); on.draw(); }, 'the terminal was resized'],
+    ['an afx attach', (on) => { on.sizes.heldByAttach = true; }, 'an afx attach took the terminal'],
+    ['the session ending', (on) => { on.status = 'exited'; }, 'the session ended'],
+    ['Tower stopping', () => { stopping = true; }, 'Tower is stopping'],
+    ['the screen naming another account', (on) => {
+      on.override = (rows) => rows.map((row) => row.replaceAll(LOGGED_IN_AS, 'sam@example.com'));
+    }, 'the confirming screen changed'],
+    ['the screen leaving', (on) => { on.drawMs = null; on.show('other'); }, 'the confirming screen left the screen'],
+  ];
+  for (const [what, change, why] of afterUp) {
+    it(`no Enter after ${what} between the Up and the Enter`, async () => {
+      const on = await terminal();
+      on.onKey = (key, nth) => { if (key === UP && nth === 5) clock.after(1, () => change(on)); };
+      const got = await answer(on);
+      expect(got).toMatchObject({ kind: 'attempt', outcome: 'something-else', byOthers: false });
+      expect((got as Extract<Answer, { kind: 'attempt' }>).detail).toContain(`${why}, after an Up and no Enter`);
+      expect(on.keys).toEqual([...FOUR, UP]);
+    });
+  }
+
+  it('no Enter when the terminal does not take the Up', async () => {
     const on = await terminal();
-    on.onKey = (key, nth) => { if (key === UP && nth === 5) clock.after(1, () => on.typed()); };
-    expect(await answer(on)).toMatchObject({ outcome: 'something-else', detail: expect.stringContaining('something else was put into the terminal') });
-    expect(on.keys).toEqual([...FOUR, UP]);
+    const write = on.write.bind(on);
+    on.write = (key) => (key === UP ? false : write(key));
+    expect(await answer(on)).toMatchObject({ outcome: 'something-else', detail: expect.stringContaining('the terminal did not take the key') });
+    expect(on.keys).toEqual(FOUR);
   });
 
   it('no key there when its record cannot be written', async () => {
