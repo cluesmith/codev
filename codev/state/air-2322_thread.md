@@ -70,3 +70,8 @@ The error text in `notLive` carries no path: `GET /api/version` answers without 
   scenario 3 is about 10 s on six green runs. What this change adds to a Tower start: two small synchronous file reads
   at module load, no process, no git. The failure is not in the last 60 failed Windows runs of any branch. The
   next Windows run also takes the `tower` probe, which starts Tower from the branch build and keeps its timed log.
+- The older scan (about 150 failed Windows runs back to 2026-10-21) found the same timeout once, on 2026-12-02, in
+  the Tower probe that starts the published package, so before this change. That run kept the Tower log: three
+  PowerShell process-census queries at boot each ran into their 10 s timeout one after another, plus the job helper's
+  12 s; `/api/status` answered 503 meanwhile, and Tower was ready at 32.2 s, 2 s after `afx tower start` stopped
+  waiting. A fault that predates this work: filed as #2331 (area/tower).
