@@ -31,3 +31,12 @@
 - Pictures (`codev/reviews/air-2374/harnesses-390.png`, `harnesses-1280.png`): taken on that suite's
   usage Tower (stub figures) by a temporary spec, deleted after, not committed. The account address
   is masked. Every harness shows its weekly windows only; Gemini's two groups each keep a weekly bar.
+- Whole suites, one at a time in the architect's slot: `porch done` checks (build, the
+  `packages/codev` unit suite) pass; apps/web unit suite, run as
+  `NODE_OPTIONS=--no-experimental-webstorage pnpm test` (Node 26's own `localStorage` global hides
+  jsdom's on this Mac, as #2364 found): 118 files, 2271 passed, 1 skipped.
+
+## 2026-12-15 — PR
+
+- PR opened with the review in its body. CMAP skipped: a small, page-only change that widens an
+  existing filter; the issue settles every question.
