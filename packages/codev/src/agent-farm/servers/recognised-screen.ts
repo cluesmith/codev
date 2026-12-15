@@ -19,12 +19,13 @@ import {
   NO_INPUT_BOX_SUMMARY,
   recognisedScreenKeys,
   recognisedScreenWords,
+  type Dialog,
   type RecognisedScreenDetail,
 } from '@cluesmith/codev-sdk/hold-verdict';
 import type { PtySession } from '../../terminal/pty-session.js';
 import type { ScreenView } from '../../terminal/session-screen.js';
-import type { AccountDialogReading } from './first-run-screens.js';
-import { classifyBuffer, readAccountDialogOn, recognisedScreenDetail } from './render-gate.js';
+import type { AccountConfirmReading, AccountDialogReading } from './first-run-screens.js';
+import { classifyBuffer, readAccountConfirmOn, readAccountDialogOn, recognisedScreenDetail } from './render-gate.js';
 import { resolveAgentProfile } from './gate-profiles.js';
 import { sessionProfileSources, type SessionAgent } from './agent-profile.js';
 import { submitToSession, type LockedWrite, type SubmitOptions } from './session-submit.js';
@@ -75,12 +76,29 @@ export function lockedScreen(session: ScreenSession, agent?: SessionAgent): Reco
  * a session with no mirror, where there is no dialog to answer.
  */
 export function lockedAccountDialog(session: ScreenSession, agent?: SessionAgent): AccountDialogReading | 'none' | 'unread' {
+  return lockedReading(session, agent, 'account', readAccountDialogOn);
+}
+
+/**
+ * Claude Code's confirming screen after the account dialog (Issue #2382), read as {@link lockedAccountDialog} reads
+ * the dialog: the gate names it a dialog of no known kind on the same frame.
+ */
+export function lockedAccountConfirm(session: ScreenSession, agent?: SessionAgent): AccountConfirmReading | 'none' | 'unread' {
+  return lockedReading(session, agent, 'choice', readAccountConfirmOn);
+}
+
+function lockedReading<T>(
+  session: ScreenSession,
+  agent: SessionAgent | undefined,
+  dialog: Dialog,
+  read: (term: ScreenView['term'], rows: number, app: string) => T | null,
+): T | 'none' | 'unread' {
   const screen = session.gateScreen;
   if (!screen) return 'none';
   const view = screen.peek();
   if (!view) return 'unread';
-  if (detailOn(view, session, agent) !== dialogGateDetail('account')) return 'none';
-  return readAccountDialogOn(view.term, view.rows, CLAUDE_APP) ?? 'none';
+  if (detailOn(view, session, agent) !== dialogGateDetail(dialog)) return 'none';
+  return read(view.term, view.rows, CLAUDE_APP) ?? 'none';
 }
 
 /** How many times a key write flushes the screen and takes the lock again while the screen stays unread. */

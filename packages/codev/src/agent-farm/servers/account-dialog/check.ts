@@ -6,8 +6,10 @@
  * nothing in Tower reads every screen on a timer already: an agent's state and the Stuck item are read when a
  * page asks. Without the setting a check reads the config file and nothing else.
  *
- * Nobody at Codev has seen what the choice does, so the rules keep a surprise small. One appearance of the
- * dialog gets one attempt; it is over when the input box is read again. A dialog back within
+ * The choice has a second step, Claude Code's confirming screen (Issue #2382), which the attempt takes too
+ * (`answer.ts`). Little more is known of what it does, so the rules keep a surprise small. One appearance of the
+ * dialog gets one attempt; it is over when the input box is read again. A terminal found at the confirming
+ * screen, outside an attempt, is left to a person and logged. A dialog back within
  * {@link COME_BACK_MS} is left. After an attempt that did not close the dialog, no other terminal is answered
  * until the person changes the setting, unless nothing was chosen: someone else used the terminal, or its
  * time ran out, which is gone on with at the next checks.
@@ -19,7 +21,7 @@
 import { dialogGateDetail } from '@cluesmith/codev-sdk/hold-verdict';
 import { CLAUDE_ACCOUNT_DIALOG_CHOICE, type ClaudeAccountDialogSetting } from '../../../lib/config.js';
 import { readBox } from '../conversation/input/composer.js';
-import { lockedAccountDialog, peekRecognisedScreen } from '../recognised-screen.js';
+import { lockedAccountConfirm, lockedAccountDialog, peekRecognisedScreen } from '../recognised-screen.js';
 import { screenLines } from '../render-gate.js';
 import { answerAccountDialog, type Answer, type AnswerClock, type AnswerProgress, type DialogTerminal, type LeaveReason } from './answer.js';
 import { AccountDialogRecord } from './record.js';
@@ -33,6 +35,8 @@ export const TRIES = 3;
 const NAMED = 3;
 
 const DIALOG = dialogGateDetail('account');
+/** How the gate names Claude Code's confirming screen after the dialog: a dialog of no known kind. */
+const CHOICE = dialogGateDetail('choice');
 const NOTICE = 'account-dialog';
 const TITLE = "Claude Code's account dialog";
 
@@ -175,11 +179,17 @@ export class AccountDialogCheck {
     const { session, agent, id } = terminal;
     const shown = peekRecognisedScreen(session, agent);
     const before = this.seen.get(id);
+    const seen: Seen = before ?? { finished: false, progress: null, unfinished: 0, unreadable: 0, leftWide: null, attemptedAt: null, said: null };
     if (shown !== DIALOG) {
       if (before) this.maybeOver(terminal, before);
+      // Issue #2382: Tower takes "Continue" there only right after its own Enter, inside an attempt. An attempt that
+      // ended there has said so already.
+      if (shown === CHOICE && !seen.finished && typeof lockedAccountConfirm(session, agent) === 'object') {
+        this.seen.set(id, seen);
+        this.say(terminal, seen, 'it is at the confirming screen after the dialog, which Tower answers only right after its own choice in the dialog');
+      }
       return null;
     }
-    const seen: Seen = before ?? { finished: false, progress: null, unfinished: 0, unreadable: 0, leftWide: null, attemptedAt: null, said: null };
     this.seen.set(id, seen);
     const key = settingKey(setting);
     if (seen.finished || seen.leftWide === key) return null;
