@@ -1,0 +1,14 @@
+id: bugfix-2313
+title: the-tunnel-s-config-watcher-re
+protocol: bugfix
+phase: investigate
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-15T14:42:54.376Z'
+updated_at: '2026-12-15T14:42:54.484Z'
