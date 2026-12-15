@@ -75,6 +75,12 @@ export const REQUESTS_SUITE = '**/spec-2269-requests.test.ts';
 export const TRACK_SUITE = '**/spec-2299-track.test.ts';
 
 /**
+ * The Attention page's History (Spec 2338) starts throwaway workspaces whose `main` is the claude stand-in,
+ * with the requests suite's helpers, so it runs through `playwright.decisions.config.ts` with the suites above.
+ */
+export const HISTORY_SUITE = '**/spec-2338-history.test.ts';
+
+/**
  * The Peers panel suite and the held-count suite (Spec 1967), the dialog-state suite (Issue
  * #2146), the merged-gate suite (Spec 1229), the Try now suite (Issue #2193) and the profile-labels
  * suite (Spec 2178) run only through
@@ -118,7 +124,7 @@ export const MACHINE_CONVERSATION_SUITE = ['**/spec-2245-*.test.ts'];
 
 export default defineConfig({
   testDir: './src/agent-farm/__tests__/e2e',
-  testIgnore: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, FILE_VIEWER_SUITE, PASTE_LIMIT_SUITE, SIZE_HOLDER_SUITE, REFRESH_SUITE, KEYBOARD_SUITE, REQUESTS_SUITE, TRACK_SUITE, ...PEERS_SUITE, ...MACHINE_MANAGER_SUITE, ...CONVERSATION_SUITE, ...MACHINE_CONVERSATION_SUITE],
+  testIgnore: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, FILE_VIEWER_SUITE, PASTE_LIMIT_SUITE, SIZE_HOLDER_SUITE, REFRESH_SUITE, KEYBOARD_SUITE, REQUESTS_SUITE, TRACK_SUITE, HISTORY_SUITE, ...PEERS_SUITE, ...MACHINE_MANAGER_SUITE, ...CONVERSATION_SUITE, ...MACHINE_CONVERSATION_SUITE],
   timeout: 60_000,
   retries: 0,
   globalSetup: './src/agent-farm/__tests__/e2e/global-setup.ts',
