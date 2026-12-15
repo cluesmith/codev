@@ -1,7 +1,7 @@
 id: '2303'
 title: attention-a-kept-log-of-every-
 protocol: aspir
-phase: review
+phase: verify
 plan_phases:
   - id: log_store
     title: The log's tables, and the one function that fills them
@@ -32,11 +32,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T14:37:09.577Z'
-updated_at: '2026-12-15T07:55:02.809Z'
+updated_at: '2026-12-15T07:55:08.167Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-14T15:12:02.273Z'
