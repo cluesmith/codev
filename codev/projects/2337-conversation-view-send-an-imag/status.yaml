@@ -1,0 +1,17 @@
+id: '2337'
+title: conversation-view-send-an-imag
+protocol: aspir
+phase: specify
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+opt_in_reviews: true
+started_at: '2026-12-15T01:41:33.324Z'
+updated_at: '2026-12-15T01:41:33.557Z'
