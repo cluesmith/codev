@@ -228,11 +228,60 @@ describe('fullscreen: view=conversation', () => {
     expect(agentPane().getAttribute('data-mode')).toBe('terminal');
     expect(document.querySelector('.cv-view, .agent-pane-view, [role="alert"]')).toBeNull();
     expect(rememberedKeys()).toEqual([]);
+  });
 
-    // Turned on later, the tab stays on its terminal: only the person's flip shows the conversation.
+  it('Issue #2371: off when the page loads, then turned on: the conversation, with no reload, and nothing written', async () => {
+    settingStore.set('off');
+    await open('?tab=architect&fullscreen=1&view=conversation');
+    await waitFor(() => expect(screen.getByTestId(`terminal-${ARCHITECT}`)).toBeTruthy());
+    await act(async () => {});
+    expect(agentPane().getAttribute('data-mode')).toBe('terminal');
+
+    act(() => settingStore.set('on'));
+    await waitFor(() => expect(screen.getByTestId('view-arch-1')).toBeTruthy());
+    expect(agentPane().getAttribute('data-mode')).toBe('conversation');
+    expect(rememberedKeys()).toEqual([]);
+    expectOnlyMounted(ARCHITECT);
+
+    // The person's own switch to the terminal wins from then on, and is remembered as anywhere.
+    fireEvent.click(screen.getByRole('button', { name: 'Conversation view' }));
+    await waitFor(() => expect(agentPane().getAttribute('data-mode')).toBe('terminal'));
+    expect(readTabMode('', '', 'architect')).toBe('terminal');
+    act(() => settingStore.set('off'));
     act(() => settingStore.set('on'));
     await act(async () => {});
     expect(agentPane().getAttribute('data-mode')).toBe('terminal');
+  });
+
+  it('Issue #2371: off when the page loads, with the conversation remembered for the tab: that is reset, and turned on the page still opens on its conversation', async () => {
+    // Remembered here, then the setting turned off on another device while no page here had the tab.
+    writeTabMode('', '', 'architect', 'conversation');
+    settingStore.set('off');
+    await open('?tab=architect&fullscreen=1&view=conversation');
+    await waitFor(() => expect(screen.getByTestId(`terminal-${ARCHITECT}`)).toBeTruthy());
+    await act(async () => {});
+    expect(agentPane().getAttribute('data-mode')).toBe('terminal');
+    // As #2226 has it: off, every tab is its terminal again.
+    expect(readTabMode('', '', 'architect')).toBe('terminal');
+
+    act(() => settingStore.set('on'));
+    await waitFor(() => expect(screen.getByTestId('view-arch-1')).toBeTruthy());
+    expect(agentPane().getAttribute('data-mode')).toBe('conversation');
+    expect(readTabMode('', '', 'architect')).toBe('terminal');
+  });
+
+  it('Issue #2371: on, turned off while the page is open, then on again: the terminal, as #2226 has it, and nothing written', async () => {
+    await open('?tab=architect&fullscreen=1&view=conversation');
+    await waitFor(() => expect(screen.getByTestId('view-arch-1')).toBeTruthy());
+    expect(agentPane().getAttribute('data-mode')).toBe('conversation');
+
+    act(() => settingStore.set('off'));
+    await waitFor(() => expect(agentPane().getAttribute('data-mode')).toBe('terminal'));
+    act(() => settingStore.set('on'));
+    await act(async () => {});
+    expect(agentPane().getAttribute('data-mode')).toBe('terminal');
+    expect(rememberedKeys()).toEqual([]);
+    expectOnlyMounted(ARCHITECT);
   });
 
   it('with a harness that has no conversation view: the terminal, and no control', async () => {
