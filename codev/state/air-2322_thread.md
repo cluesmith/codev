@@ -83,3 +83,8 @@ The error text in `notLive` carries no path: `GET /api/version` answers without 
 
 - The human approved the `pr` gate on 209c69fe3 (relayed by the architect, 01:43 UTC); `porch approve` run. After it,
   only this thread and porch's records changed. Merged at the head porch names, once `codev check pr` said CLEAR.
+- Not merged at d2af3fca8: its PR checks failed one test, skill-refresh › "lists the current version of every shipped
+  skill". CI tests the merge into main, and main had taken Spec 2299, which also edits the afx skill: the merged skill
+  was a third version with no hash. On the architect's word, main (d6836b86f) merged once, the merge committed first,
+  then the skill-hash generator run: the merged afx skill's hash, in its .claude and .codex lists. skill-refresh and
+  the executable-write guard pass. Windows and dashboard dispatched on the new head.
