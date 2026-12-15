@@ -435,6 +435,16 @@ describe('decision-protocol.md — the four kinds and the questions (Spec 2209, 
     expect(prose).toContain('under the label "Closed"');
   });
 
+  it("names History by the label the page shows, and says what is in it (Spec 2338)", () => {
+    const history = read('packages/workspace-views/src/components/decisions/History.tsx');
+    const label = /<summary>([^<]+)<\/summary>/.exec(history)?.[1];
+    expect(label).toBe('History');
+    expect(prose).toContain(`in the group "${label}" at the bottom of the page`);
+    expect(prose).toContain('it lists the last fifty topics');
+    expect(prose).toContain('A line the record holds is shown as its item, never twice.');
+    expect(prose).toContain('One box at the top searches every topic, not only the fifty.');
+  });
+
   it('a task never asks for a secret through the tab, and says so in the words the page shows', () => {
     const shown = /<p className="decisions-no-secrets">([^<]+)<\/p>/.exec(read('packages/workspace-views/src/components/decisions/AskForm.tsx'))?.[1];
     expect(shown).toBe('Do not type a password or key here.');

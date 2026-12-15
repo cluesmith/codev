@@ -154,10 +154,22 @@ export interface RulingHandlers {
   onShowHeld: (key: number) => void;
 }
 
-const NO_RULINGS: RulingState = {
+/** The empty draft store: nothing typed, held or in flight. Spec 2338: what a History card is drawn with. */
+export const NO_RULINGS: RulingState = {
   drafts: new Map(), held: [], submitting: new Set(), questions: new Map(), asking: new Set(), sendingHeld: new Set(), sentWithRuling: [],
   replies: new Map(), replying: new Set(), ending: new Set(), tracking: new Set(), endRefusals: new Map(), nextHeldKey: 0,
 };
+
+/** Does nothing: a card given {@link NO_ACTIONS} never calls it. */
+function noAction(): void {}
+
+/**
+ * Spec 2338 (D8): no action at all, for a card that is only shown (a History card). With no `question`
+ * and no `request`, a card offers no question box, reply box, Track or Done; the three required
+ * callbacks do nothing and are never reached, since such a card's item is not writable and, with
+ * {@link NO_RULINGS}, nothing of it is held.
+ */
+export const NO_ACTIONS: RulingHandlers = { onEdit: noAction, onSubmit: noAction, onShowHeld: noAction };
 
 /** What a submit writes under the item, and what a held draft shows: the word, a blank line, the comment. */
 export function draftText(draft: Draft): string {

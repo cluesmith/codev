@@ -115,6 +115,20 @@ describe('createDecisionsHost with a base', () => {
     expect(call().init.signal).toBe(controller.signal);
   });
 
+  it("reads the workspace's History and a topic's card under the base, with the given headers (Spec 2338)", async () => {
+    const card = { type: 'request', key: 'request:request.0a1b2c3d', request: { id: 'request.0a1b2c3d', qa: [], waitingOn: 'owner' }, doneAt: '2026-12-14T21:00:00.000Z' };
+    fetchMock.mockResolvedValueOnce(json(200, { ok: true, topics: [], more: false }));
+    fetchMock.mockResolvedValueOnce(json(200, { ok: true, topic: card }));
+    const host = createDecisionsHost(BASE, () => ({ [TOWER_KEY_HEADER]: 'pane-key' }));
+    expect(await host.history!('back up')).toEqual({ kind: 'topics', topics: [], more: false });
+    expect(await host.historyTopic!('request:request.0a1b2c3d')).toEqual({ kind: 'topic', topic: card });
+    expect([0, 1].map(index => call(index).url)).toEqual([
+      `${BASE}api/decisions/history?q=back%20up`,
+      `${BASE}api/decisions/history?topic=request%3Arequest.0a1b2c3d`,
+    ]);
+    for (const index of [0, 1]) expect(call(index).init.headers).toEqual({ [TOWER_KEY_HEADER]: 'pane-key' });
+  });
+
   it('reads the headers on every request, so a key stored later is sent', async () => {
     let key = 'first';
     const host = createDecisionsHost(BASE, () => ({ [TOWER_KEY_HEADER]: key }));

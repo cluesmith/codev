@@ -349,8 +349,15 @@ per option, a comment box, and above them a box to ask its architect a question 
   card takes a submit, which writes the chosen word on the next line and then the comment after
   a blank line, exactly as the owner would type them. Once any text follows the line, typed by
   hand or written by the tab, the card shows it as the current ruling and takes no new submit.
-- **`## Ruled`** is shown read-only, as written, under the label "Closed", since not everything
-  in it was ruled.
+- **`## Ruled`** is shown read-only, as written, in the group "History" at the bottom of the
+  page, with Tower's record of what has ended there (section 3g). History is closed on every load
+  and counts nothing. Opened, it lists the last fifty topics, ruled items and requests the owner
+  ended, newest first, each with how it ended and when; a row opens in place to the card it had,
+  read-only. Then come the lines of `## Ruled` the record does not hold, each as written: nothing
+  more of them was kept. A line the record holds is shown as its item, never twice. One box at the
+  top searches every topic, not only the fifty. A page that does not show History (the VS Code
+  panel) shows `## Ruled` as written under the label "Closed", since not everything in it was
+  ruled.
 
 In a file that names its zone, a bare time converts, and a heading without a stamp is an id
 and a question (the item bodies are left out here):
@@ -615,7 +622,9 @@ machine, for every workspace. It deletes nothing from this record, also when the
 
 `afx attention history` lists what is over, in every workspace, newest first, and
 `afx attention show <id>` prints a closed item as it was, with its rulings. Use them to cite an
-earlier ruling. `afx attention history --json` writes the whole record out.
+earlier ruling. `afx attention history --json` writes the whole record out. The Attention page
+shows the same record for its own workspace, in History (What the tab reads); reading it there
+records nothing.
 
 ## 4. The file
 

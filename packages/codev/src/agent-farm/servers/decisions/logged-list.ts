@@ -77,21 +77,40 @@ function wordOf(item: Pick<ParsedItem, 'currentRuling' | 'options'>): string | n
   return item.options.some((option) => option.word === word) ? word : null;
 }
 
-/** `## Ruled`'s entries by id, in the file's order. Lines that begin no entry, and their continuations, are skipped. */
-function closingLines(ruledMarkdown: string): Map<string, string[]> {
-  const byId = new Map<string, string[]>();
+/** One block of `## Ruled`: a line and the lines that continue it, as written. */
+export interface RuledBlock {
+  /** The bold id it begins with, as an entry of the decision protocol does; null when it begins with none. */
+  id: string | null;
+  text: string;
+}
+
+/**
+ * `## Ruled` as blocks, in the file's order (Spec 2338). A block is a non-blank line that does not
+ * continue the one before it, with the lines that do: indented, not blank, and not the start of an
+ * entry. Every non-blank line of the section is in exactly one block.
+ */
+export function ruledBlocks(ruledMarkdown: string): RuledBlock[] {
+  const blocks: RuledBlock[] = [];
   const lines = ruledMarkdown === '' ? [] : ruledMarkdown.split('\n');
   for (let i = 0; i < lines.length; i++) {
-    const match = RULED_LINE_RE.exec(lines[i]);
-    if (!match) continue;
-    const entry = [lines[i]];
+    if (lines[i].trim() === '') continue;
+    const block = [lines[i]];
     while (i + 1 < lines.length && lines[i + 1].trim() !== '' && CONTINUATION_INDENT_RE.test(lines[i + 1]) && !RULED_LINE_RE.test(lines[i + 1])) {
-      entry.push(lines[++i]);
+      block.push(lines[++i]);
     }
-    const id = match[1].trim();
+    blocks.push({ id: RULED_LINE_RE.exec(block[0])?.[1].trim() ?? null, text: block.join('\n') });
+  }
+  return blocks;
+}
+
+/** `## Ruled`'s entries by id, in the file's order. Blocks that begin no entry are skipped. */
+function closingLines(ruledMarkdown: string): Map<string, string[]> {
+  const byId = new Map<string, string[]>();
+  for (const { id, text } of ruledBlocks(ruledMarkdown)) {
+    if (id === null) continue;
     const found = byId.get(id);
-    if (found) found.push(entry.join('\n'));
-    else byId.set(id, [entry.join('\n')]);
+    if (found) found.push(text);
+    else byId.set(id, [text]);
   }
   return byId;
 }

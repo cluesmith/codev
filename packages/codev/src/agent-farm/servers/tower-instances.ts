@@ -69,6 +69,7 @@ import { architectKey, signInGate, workspaceArchitectsKey } from './sign-in-gate
 import { warnIfMailWillBeHeld } from './agent-profile.js';
 import { setArchitect, setArchitectByName, getArchitects, getArchitectByName } from '../state.js';
 import { workspaceKey } from '../utils/workspace-path.js';
+import { defaultProtectedPlaces, protectedRefusals, type ProtectedPlaces } from '../lib/workspace-places.js';
 import type { WorkspaceKeyedMap } from './tower-terminals.js';
 
 // ============================================================================
@@ -103,6 +104,10 @@ export interface InstanceDeps {
   getTerminalsForWorkspace: (
     workspacePath: string, proxyUrl: string,
   ) => Promise<{ terminals: TerminalEntry[] }>;
+  /** Issue #2343: the places never added as a workspace. Default: this machine's ({@link defaultProtectedPlaces}). */
+  protectedPlaces?: ProtectedPlaces;
+  /** Set up Codev in a directory that has no `codev/`. Default: `npx codev adopt --yes` in it. */
+  adopt?: (workspacePath: string) => Promise<void>;
 }
 
 // ============================================================================
@@ -530,6 +535,26 @@ function builderWorktreeRefusal(workspacePath: string): string | null {
     + `Builder worktrees are managed by their parent workspace; activate ${worktree.workspaceRoot} instead.`;
 }
 
+/**
+ * Issue #2343: the refusal for a workspace at `realPath`, one sentence naming it and why, or null.
+ * Refused at the places `afx workspace remove` refuses to delete, by the same function
+ * (`lib/workspace-places.ts`): a filesystem root, the home directory or a directory holding it,
+ * the agent-farm directory or the Machine Manager's home or anything inside or holding one. A
+ * protected place is refused even when Tower recorded it before this check (a home added by
+ * mistake): no architect starts there.
+ *
+ * Nesting is not refused here, unlike removal: a directory inside or holding a known workspace
+ * adds as before, since a parent workspace with workspaces under it is an established way of
+ * working (architect's decision on #2343).
+ */
+function workspacePlaceRefusal(realPath: string): string | null {
+  const refusals = protectedRefusals(realPath, _deps?.protectedPlaces ?? defaultProtectedPlaces());
+  if (refusals.length === 0) return null;
+  const key = workspaceKey(realPath);
+  const isKnown = getRecordedWorkspacePaths().some((p) => workspaceKey(p) === key);
+  return `Refusing to ${isKnown ? 'start' : 'add'} a workspace: ${refusals.join('; ')}.`;
+}
+
 /** Spec 2104 S1: where a person names the architects' harness, for the not-checked words. */
 const ARCHITECT_HARNESS_SETTING = "`shell.architectHarness` in the workspace's .codev/config.json";
 
@@ -702,9 +727,16 @@ export async function launchInstance(workspacePath: string, opts: { mainLaunch?:
 
   // A symlink can point into a worktree, so refuse on the real path too, still
   // before the adopt step below can run in it.
-  const realPathRefusal = builderWorktreeRefusal(fs.realpathSync(workspacePath));
+  const realPath = fs.realpathSync(workspacePath);
+  const realPathRefusal = builderWorktreeRefusal(realPath);
   if (realPathRefusal) {
     return { success: false, error: realPathRefusal };
+  }
+
+  // Issue #2343: nor is a place `afx workspace remove` refuses, before anything is adopted, registered or started.
+  const placeRefusal = workspacePlaceRefusal(realPath);
+  if (placeRefusal) {
+    return { success: false, error: placeRefusal };
   }
 
   // Spec 2178 (R3, R4): a launch chosen for main that cannot start is refused before the directory
@@ -724,11 +756,15 @@ export async function launchInstance(workspacePath: string, opts: { mainLaunch?:
   if (!fs.existsSync(codevDir)) {
     try {
       // Run codev adopt --yes to set up the workspace
-      await execAsync('npx codev adopt --yes', {
-        cwd: workspacePath,
-        timeout: 30000,
-        windowsHide: true,
-      });
+      if (_deps.adopt) {
+        await _deps.adopt(workspacePath);
+      } else {
+        await execAsync('npx codev adopt --yes', {
+          cwd: workspacePath,
+          timeout: 30000,
+          windowsHide: true,
+        });
+      }
       adopted = true;
       _deps.log('INFO', `Auto-adopted codev in: ${workspacePath}`);
     } catch (err) {

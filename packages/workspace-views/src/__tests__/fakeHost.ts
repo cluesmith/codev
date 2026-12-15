@@ -1,6 +1,15 @@
 /** Fake hosts for the views' tests: every member a spy, answering what each test sets. */
 import { vi } from 'vitest';
-import type { DecisionImageResult, DecisionRequestResult, DecisionRulingResult, DecisionsFetchResult, DecisionsViewHost, WorkViewHost } from '../host.js';
+import type {
+  DecisionHistoryResult,
+  DecisionHistoryTopicResult,
+  DecisionImageResult,
+  DecisionRequestResult,
+  DecisionRulingResult,
+  DecisionsFetchResult,
+  DecisionsViewHost,
+  WorkViewHost,
+} from '../host.js';
 
 export function fakeDecisionsHost() {
   return {
@@ -19,6 +28,15 @@ export function fakeRequestsHost() {
     sendRequest: vi.fn<NonNullable<DecisionsViewHost['sendRequest']>>(async (): Promise<DecisionRequestResult> => ({ kind: 'error', message: 'sendRequest is not set up in this test' })),
     endRequest: vi.fn<NonNullable<DecisionsViewHost['endRequest']>>(async (): Promise<DecisionRequestResult> => ({ kind: 'error', message: 'endRequest is not set up in this test' })),
     trackRequest: vi.fn<NonNullable<DecisionsViewHost['trackRequest']>>(async (): Promise<DecisionRequestResult> => ({ kind: 'error', message: 'trackRequest is not set up in this test' })),
+  } satisfies DecisionsViewHost;
+}
+
+/** Spec 2338: a Decisions host that also reads History, both of its members. */
+export function fakeHistoryHost() {
+  return {
+    ...fakeDecisionsHost(),
+    history: vi.fn<NonNullable<DecisionsViewHost['history']>>(async (): Promise<DecisionHistoryResult> => ({ kind: 'error', message: 'history is not set up in this test' })),
+    historyTopic: vi.fn<NonNullable<DecisionsViewHost['historyTopic']>>(async (): Promise<DecisionHistoryTopicResult> => ({ kind: 'error', message: 'historyTopic is not set up in this test' })),
   } satisfies DecisionsViewHost;
 }
 

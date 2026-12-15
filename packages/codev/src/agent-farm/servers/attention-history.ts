@@ -130,8 +130,8 @@ export function loggedWorkspaceName(workspacePath: string, explicitName: string 
   return explicitName ?? path.basename(workspacePath);
 }
 
-/** An entry chosen for the answer, before its texts are read. */
-interface Chosen {
+/** An entry chosen for the answer, before its texts are read. History (Spec 2338) orders its topics by these too. */
+export interface Chosen {
   outcome: AttentionHistoryOutcome;
   at: number;
   startedAt: number;
@@ -140,7 +140,7 @@ interface Chosen {
 }
 
 /** How an entry ended and the time it is listed by, the first that applies (the spec's table). */
-function chosenItem(times: ItemTimes, removedAt: number | null): Chosen {
+export function chosenItem(times: ItemTimes, removedAt: number | null): Chosen {
   const endedAt = times.leftAt ?? removedAt;
   const common = { startedAt: times.startedAt, endedAt, source: { type: 'item', times } as const };
   if (endedAt === null) return { ...common, outcome: 'open', at: times.startedAt };
@@ -148,7 +148,7 @@ function chosenItem(times: ItemTimes, removedAt: number | null): Chosen {
   return { ...common, outcome: times.leftAt === null ? 'workspace-removed' : 'closed', at: endedAt };
 }
 
-function chosenRequest(times: RequestTimes, removedAt: number | null): Chosen {
+export function chosenRequest(times: RequestTimes, removedAt: number | null): Chosen {
   const endedAt = times.doneAt ?? removedAt;
   const common = { startedAt: times.startedAt, endedAt, source: { type: 'request', times } as const };
   if (endedAt === null) return { ...common, outcome: 'open', at: times.startedAt };
@@ -156,10 +156,17 @@ function chosenRequest(times: RequestTimes, removedAt: number | null): Chosen {
 }
 
 /** Newest first. Equal times: items before requests, then the later row first, so two reads agree. */
-function newestFirst(a: Chosen, b: Chosen): number {
+export function newestFirst(a: Chosen, b: Chosen): number {
   if (a.at !== b.at) return b.at - a.at;
   if (a.source.type !== b.source.type) return a.source.type === 'item' ? -1 : 1;
   return b.source.times.row - a.source.times.row;
+}
+
+/** What an item's entry is listed with as its word: for `ruled`, the word, or the first line of the comment when it names none. */
+export function rulingWordOf(outcome: AttentionHistoryOutcome, times: Pick<ItemTimes, 'rulingWord' | 'rulingText'>): string | null {
+  if (outcome !== 'ruled') return null;
+  // `ruled` is chosen only for an entry with a standing ruling, which has its text.
+  return times.rulingWord ?? times.rulingText!.split('\n')[0];
 }
 
 const iso = (at: number): string => new Date(at).toISOString();
@@ -226,7 +233,7 @@ function withWords(db: Database.Database, chosen: readonly Chosen[], workspaces:
       ...common,
       title: last.title,
       kind: last.kind,
-      word: outcome === 'ruled' ? times.rulingWord ?? times.rulingText!.split('\n')[0] : null,
+      word: rulingWordOf(outcome, times),
       texts: texts.map((text) => ({ at: iso(text.at), text: text.text })),
       rulings: readItemRulings(db, times.row).map((ruling) => ({
         at: iso(ruling.at),
@@ -242,7 +249,7 @@ function withWords(db: Database.Database, chosen: readonly Chosen[], workspaces:
 }
 
 /** A request's title as the page has it (the views' `requestTitle`): the first line of the owner's first words, else its id. */
-function requestTitle(id: string, rows: readonly DbAttentionThread[]): string {
+export function requestTitle(id: string, rows: readonly DbAttentionThread[]): string {
   const first = rows.find((row) => row.kind === 'question');
   return first?.text.split('\n').map((line) => line.trim()).find((line) => line !== '') ?? id;
 }

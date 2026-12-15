@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { DecisionRequest, DecisionsDocument, StuckTerminal } from '@cluesmith/codev-types';
 import { useDecisions } from '../hooks/useDecisions.js';
+import { offersHistory } from '../hooks/useHistory.js';
+import type { HistoryHost } from '../hooks/useHistory.js';
 import type { DecisionsViewHost } from '../host.js';
 import { DecisionCard, decisionCardDomId, decisionCardKeys } from './decisions/DecisionCard.js';
 import { DecisionsMarkdown } from './decisions/DecisionsMarkdown.js';
 import { DECISIONS_FILE_PROBLEM_TEXT } from './decisions/fileProblems.js';
 import { HeldDrafts } from './decisions/HeldDrafts.js';
+import { History } from './decisions/History.js';
 import { attentionCounts } from './decisions/counts.js';
 import { groupByKind, isWaiting, respondingCount, waitingCount } from './decisions/kinds.js';
 import { DecisionsHostProvider } from './decisions/HostContext.js';
@@ -102,9 +105,11 @@ interface DecisionsBodyProps {
   form: RequestFormState | null;
   /** Shows a stuck terminal's session; absent where the host opens none. */
   onOpenSession?: (terminal: StuckTerminal) => void;
+  /** Spec 2338 (D11): the host, where it offers History, which then takes the Closed list's place; else null. */
+  history: HistoryHost | null;
 }
 
-function DecisionsBody({ doc, ruling, handlers, form, onOpenSession }: DecisionsBodyProps) {
+function DecisionsBody({ doc, ruling, handlers, form, onOpenSession, history }: DecisionsBodyProps) {
   // Keyed over the whole file, in its order, before grouping: a card's key and anchor do not depend on its group.
   const keys = decisionCardKeys(doc.items);
   const groups = groupByKind(doc.items.map((item, index) => ({ item, ...keys[index] })), (entry) => entry.item);
@@ -155,12 +160,15 @@ function DecisionsBody({ doc, ruling, handlers, form, onOpenSession }: Decisions
       )}
       <RequestGroup kind="responding" heading="Responding" open={open.filter(isResponding)} {...requestGroup} />
       <Tracking tracked={requests?.tracked ?? []} {...requestGroup} />
-      <details className="decisions-ruled">
-        <summary>Closed</summary>
-        {doc.ruledMarkdown
-          ? <DecisionsMarkdown source={doc.ruledMarkdown} />
-          : <div className="decisions-ruled-empty">Nothing under <code>## Ruled</code> yet.</div>}
-      </details>
+      {/* Spec 2338: what has ended, read again whenever the document changes; never beside the Closed list. */}
+      {history ? <History host={history} version={doc.version} /> : (
+        <details className="decisions-ruled">
+          <summary>Closed</summary>
+          {doc.ruledMarkdown
+            ? <DecisionsMarkdown source={doc.ruledMarkdown} />
+            : <div className="decisions-ruled-empty">Nothing under <code>## Ruled</code> yet.</div>}
+        </details>
+      )}
     </>
   );
 }
@@ -248,6 +256,7 @@ export function DecisionsView({ host, isActive, focusItem, onFocusItemConsumed }
               handlers={handlers}
               form={host.sendRequest ? requestForm : null}
               onOpenSession={host.openSession ? openSession : undefined}
+              history={offersHistory(host) ? host : null}
             />
           )}
         </div>
