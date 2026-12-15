@@ -31,6 +31,7 @@ vi.mock('../lib/tower-client.js', () => ({
     isRunning: (...a: any[]) => mockIsRunning(...a),
     probeHealth: async () => ((await mockIsRunning()) ? { state: 'running' } : { state: 'not-running' }),
     getHealth: (...a: any[]) => mockGetHealth(...a),
+    getVersion: async () => ({ ok: false, status: 404, error: 'Not found' }),
     getWorkspaceStatus: (...a: any[]) => mockGetWorkspaceStatus(...a),
     getOverview: (...a: any[]) => mockGetOverview(...a),
     // Spec 2041: a Tower from before the Machine Manager; `afx status` then leaves it out.
@@ -167,6 +168,21 @@ describe('afx status — live builder state (#1893)', () => {
     expect(byId['builder-spir-43'].slice(3)).toEqual(['', 'complete', '—', 'stopped']);
     expect(byId['builder-task-AbCd'].slice(3)).toEqual(['', '—', '—', 'just now']);
     expect(mockGather).not.toHaveBeenCalled();
+  });
+
+  it('prints the same for a builder with only a background task running as for an idle one (Issue #2336)', async () => {
+    const printed = async (backgroundWork: boolean) => {
+      mockLoggerRow.mockClear();
+      mockLoggerInfo.mockClear();
+      const at = isoAgo(5 * 60_000 + 1000);
+      const agentState = { state: 'idle', since: at, source: 'harness', alive: true, activity: 'idle', activityAt: at, backgroundWork };
+      mockGetOverview.mockResolvedValue({ builders: [{ roleId: 'builder-spir-42', lastDataAt: at, agentState }], heldCount: 0, mailboxEscalated: false });
+      await status({});
+      return [...rows().map((cols) => cols.join(' ')), ...infoLines()];
+    };
+    const idle = await printed(false);
+    expect(await printed(true)).toEqual(idle);
+    expect(idle.join('\n')).not.toMatch(/working/i);
   });
 
   it('still reads phase and gate from the worktree when Tower is down; activity is unknown', async () => {

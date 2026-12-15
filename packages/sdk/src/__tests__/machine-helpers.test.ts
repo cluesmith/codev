@@ -7,7 +7,6 @@
 import { describe, it, expect } from 'vitest';
 import type { ServedAgentState } from '@cluesmith/codev-types';
 import {
-  BACKGROUND_WORK_STALE_MS,
   IDLE_WAITING_THRESHOLD_MS,
   agentAttentionState,
   formatAge,
@@ -67,13 +66,16 @@ describe('machineActivityState — each served state (Spec 2045)', () => {
   it('reads a stale working as idle, aged from its last output', () => {
     expect(machineActivityState(served('working'), STALE, NOW)).toEqual({ state: 'idle', since: STALE });
   });
-  it('keeps a stale working with fresh background work as working', () => {
-    const state = served('working', { backgroundWork: true, activityAt: ago(BACKGROUND_WORK_STALE_MS - 60_000) });
-    expect(machineActivityState(state, STALE, NOW).state).toBe('working');
+  it('reads idle with background work running as idle, with the work beside it (Issue #2336)', () => {
+    expect(machineActivityState(served('idle', { backgroundWork: true }), FRESH, NOW)).toEqual({ state: 'idle', since: SINCE, backgroundWork: true });
   });
-  it('reads a stale working whose background work is also stale as idle', () => {
-    const state = served('working', { backgroundWork: true, activityAt: ago(BACKGROUND_WORK_STALE_MS + 60_000) });
-    expect(machineActivityState(state, STALE, NOW).state).toBe('idle');
+  it('reads an older Tower\'s working with background work as idle too, aged from its last output', () => {
+    expect(machineActivityState(served('working', { backgroundWork: true, activityAt: FRESH }), FRESH, NOW))
+      .toEqual({ state: 'idle', since: FRESH, backgroundWork: true });
+  });
+  it('says nothing of background work on an agent that asks or exited', () => {
+    expect(machineActivityState(served('needs-input', { backgroundWork: true }), FRESH, NOW)).not.toHaveProperty('backgroundWork');
+    expect(machineActivityState(served('dead', { alive: false, backgroundWork: true }), FRESH, NOW)).not.toHaveProperty('backgroundWork');
   });
   it('reads needs-input as asking, with what it asks', () => {
     const needsInput = { kind: 'permission' as const, tool: 'Bash', summary: 'npm run deploy:preview' };
@@ -102,6 +104,10 @@ describe('machineActivityState — at a gate, the agent keeps its own activity (
   it('reads a reported working as working, aged from the report', () => {
     expect(machineActivityState(gated({ activity: 'working', activityAt: ACTIVITY_AT }), FRESH, NOW))
       .toEqual({ state: 'working', since: ACTIVITY_AT });
+  });
+  it('reads an ended turn with background work running as idle, with the work beside it (Issue #2336)', () => {
+    expect(machineActivityState(gated({ activity: 'idle', activityAt: ACTIVITY_AT, backgroundWork: true }), FRESH, NOW))
+      .toEqual({ state: 'idle', since: ACTIVITY_AT, backgroundWork: true });
   });
   it('applies the staleness rule to a reported working, still aged from the report', () => {
     expect(machineActivityState(gated({ activity: 'working', activityAt: ACTIVITY_AT }), STALE, NOW))

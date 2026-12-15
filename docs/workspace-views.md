@@ -105,9 +105,27 @@ leaves them or `gone` is `'workspace-stopped'`. `RequestForm`, `useRequestForm` 
 are exported for such a page, with `requestTitle` (the first line of a request's first words) and
 `waitsOnOwner` (its last word is the architect's, or its architect never got it), which name and count a request as the view does;
 its opposite `isResponding` and `respondingLabel("main")` ("main is responding"); and
-`attentionCounts({ waiting, responding })` ("1 waiting · 1 responding"; null with neither), with the
-short form `attentionCountsShort` for a menu, which say the counts in the view's words.
+`attentionCounts({ waiting, stuck, responding })` ("1 waiting · 1 responding"; null with none to say;
+`stuck` may be left out), with the short form `attentionCountsShort` for a menu, which say the counts
+in the view's words.
 Give `RequestCard` the `aside` prop for a request from `requests.tracked`: it then offers no Track.
+
+**Stuck terminals.** A Tower that judges them (Spec 2294) carries, in its document, the workspace's
+terminals that cannot go on without a person (`document.stuck`, each a `StuckTerminal`): one at a
+dialog, one whose agent asks permission, one whose messages have been held too long. The view lists
+them in a Stuck group above every other group, oldest first, each with its agent, how long, why, what
+to do there and how many messages are held for it, and counts them beside the waiting count, never in
+it ("3 waiting · 2 stuck · 1 responding"). An item appears and goes by itself, so it has no ruling
+box and no dismiss. `why` and `action` are Tower's words, as plain text; the view never reads them as
+markup, and a page that shows them elsewhere must not either. One host member, optional, acts on them:
+
+- `openSession(terminal)` shows that agent's session, where a person can answer it. With it each item
+  whose terminal has a running session (`terminalId` is not null) shows Open. It gets the whole record,
+  so a page finds the session by its `tabId` or its `terminalId`, whichever it uses.
+
+A host without it shows the items with no Open, and a document with no `stuck` shows no group.
+`StuckCard` is exported for a page that lists several workspaces' items: give it a `name` that says which
+workspace ("alpha › main").
 
 **Content policy.** A workspace image reaches the view as a `Blob` from `host.image()`, and the view
 shows it through a `blob:` URL, or a `data:` URL for an SVG. A page with a Content-Security-Policy

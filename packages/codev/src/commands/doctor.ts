@@ -14,6 +14,7 @@ import { describePrViewBound, projectHourlyForgeCalls, type OverviewPlan } from 
 import { detectHarnessFromCommand, getRetirement } from '../agent-farm/utils/harness.js';
 import { auditPrGates, formatPrGateWarning } from '../lib/pr-gate-audit.js';
 import { auditStateFileIgnore } from '../lib/gitignore.js';
+import { describeBuild, runningBuild } from '../lib/build-info.js';
 import { auditFrameworkRefs, formatFrameworkRefFinding, hasFrameworkOverrides } from '../lib/framework-ref-audit.js';
 import {
   auditProtocolDrift,
@@ -1074,7 +1075,8 @@ function checkNpmDependencies(): CheckResult {
     const ownPkgPath = resolve(__dirname, '..', '..', 'package.json');
     if (existsSync(ownPkgPath)) {
       const pkgJson = JSON.parse(readFileSync(ownPkgPath, 'utf-8'));
-      return { status: 'ok', version: pkgJson.version || 'installed' };
+      // #2322: with the commit it was built from, which `--version` leaves out (tools read that bare).
+      return { status: 'ok', version: pkgJson.version ? describeBuild({ ...runningBuild, version: pkgJson.version }) : 'installed' };
     }
   } catch {
     // Fall through to other checks

@@ -13,6 +13,7 @@
 
 import type { ServedAgentState } from '@cluesmith/codev-types';
 import {
+  dialogGateDetail,
   isRecognisedScreen,
   NO_INPUT_BOX_SCREEN,
   NO_INPUT_BOX_SUMMARY,
@@ -22,7 +23,8 @@ import {
 } from '@cluesmith/codev-sdk/hold-verdict';
 import type { PtySession } from '../../terminal/pty-session.js';
 import type { ScreenView } from '../../terminal/session-screen.js';
-import { classifyBuffer, recognisedScreenDetail } from './render-gate.js';
+import type { AccountDialogReading } from './first-run-screens.js';
+import { classifyBuffer, readAccountDialogOn, recognisedScreenDetail } from './render-gate.js';
 import { resolveAgentProfile } from './gate-profiles.js';
 import { sessionProfileSources, type SessionAgent } from './agent-profile.js';
 import { submitToSession, type SubmitOptions } from './session-submit.js';
@@ -65,6 +67,20 @@ export function lockedScreen(session: ScreenSession, agent?: SessionAgent): Reco
   const view = screen.peek();
   if (!view) return 'unread';
   return detailOn(view, session, agent) ?? 'clear';
+}
+
+/**
+ * The account dialog `session` shows (Spec 2320), read as {@link lockedScreen} reads and from one look:
+ * the gate must name it on the same frame the strict reading is of. `none` for any other screen, and for
+ * a session with no mirror, where there is no dialog to answer.
+ */
+export function lockedAccountDialog(session: ScreenSession, agent?: SessionAgent): AccountDialogReading | 'none' | 'unread' {
+  const screen = session.gateScreen;
+  if (!screen) return 'none';
+  const view = screen.peek();
+  if (!view) return 'unread';
+  if (detailOn(view, session, agent) !== dialogGateDetail('account')) return 'none';
+  return readAccountDialogOn(view.term, view.rows, CLAUDE_APP) ?? 'none';
 }
 
 /** How many times a key write flushes the screen and takes the lock again while the screen stays unread. */
@@ -121,9 +137,20 @@ export async function submitUnlessRecognisedScreen(
 export type ServedScreen = RecognisedScreenDetail | typeof NO_INPUT_BOX_SCREEN;
 
 /**
+ * Issue #2310: whether an agent's report says what it asks (a permission or a question), so that its own words
+ * stand over "no input box found": a prompt is what hides the box. An ask of kind `other`, or one with no detail
+ * (Claude Code's permission notification carries none), says only "needs input", and the missing box says more.
+ * The one rule for the served state here and the stuck judgment's order of causes (`stuck.ts`, Spec 2294).
+ */
+export function saysWhatItAsks(served: ServedAgentState | null | undefined): boolean {
+  const ask = served?.state === 'needs-input' ? served.needsInput : undefined;
+  return ask !== undefined && ask.kind !== 'other';
+}
+
+/**
  * The served state of an agent whose screen shows `detail`: `needs-input`, with the screen's words
- * as a `dialog` detail, since `drawnAt`: the session's last output, which a screen waiting for a
- * person is (its draw), or now when unknown. Unchanged when it shows none, and for a dead agent,
+ * as a `dialog` detail, since `drawnAt`: when the screen was drawn, as the judgment remembers it
+ * (Spec 2294, `stuck.ts`), or now when unknown. Unchanged when it shows none, and for a dead agent,
  * whose last screen outlives it.
  */
 export function withRecognisedScreen(
@@ -133,8 +160,7 @@ export function withRecognisedScreen(
 ): ServedAgentState | null {
   if (detail === null || served?.state === 'dead') return served;
   // Issue #2310: an agent that says what it asks keeps its own words. A prompt is what hides the input box.
-  const ask = served?.state === 'needs-input' ? served.needsInput : undefined;
-  if (detail === NO_INPUT_BOX_SCREEN && ask !== undefined && ask.kind !== 'other') return served;
+  if (detail === NO_INPUT_BOX_SCREEN && saysWhatItAsks(served)) return served;
   const summary = detail === NO_INPUT_BOX_SCREEN ? NO_INPUT_BOX_SUMMARY : recognisedScreenWords(detail);
   return {
     state: 'needs-input',

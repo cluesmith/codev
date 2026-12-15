@@ -423,6 +423,7 @@ export {
   type TunnelStatus,
   RATE_LIMITED_FAILURE,
   type TowerVersionInfo,
+  type CodevBuild,
   type LaunchProfileListing,
   type LaunchChoiceRequest,
   type SessionProcessNotEnded,
@@ -488,6 +489,14 @@ export {
   isUnderPeerEntryPath,
   type TowerPathVerdict,
 } from './peer-path.js';
+
+export {
+  STUCK_ID_PREFIX,
+  isStuckId,
+  type StuckCause,
+  type StuckTerminal,
+  type StuckTerminalKind,
+} from './stuck.js';
 
 export {
   PASTE_IMAGE_MAX_BYTES,

@@ -44,6 +44,12 @@ describe('stateLineText', () => {
     expect(line.name).toBe('Working, 43 seconds');
   });
 
+  it('idle with a background task running stays idle, the task in words beside it (Issue #2336)', () => {
+    expect(stateLineText(state({ activity: 'idle', backgroundWork: true }), 'b', NOW))
+      .toEqual({ kind: 'idle', text: 'Idle · background task running', name: 'Idle, background task running' });
+    expect(stateLineText(state({ activity: 'needs-input', backgroundWork: true }), 'b', NOW).text).toBe('Needs you');
+  });
+
   it('needs input, idle, and not known yet keep plain words', () => {
     expect(stateLineText(state({ activity: 'needs-input', needsInput: { kind: 'permission', tool: 'Bash' } }), 'b', NOW).text).toBe('Needs you: permission for Bash');
     expect(stateLineText(state({ activity: 'needs-input', needsInput: { kind: 'permission' } }), 'b', NOW).text).toBe('Needs you: a permission');

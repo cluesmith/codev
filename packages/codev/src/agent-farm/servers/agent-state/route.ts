@@ -46,7 +46,7 @@ const EVENT_NAMES: ReadonlySet<string> = new Set<AgentLifecycleEventName>([
 ]);
 /** The kinds an agent may report. `dialog` is not one: Tower reads it off the screen (Issue #2146). */
 const NEEDS_INPUT_KINDS: ReadonlySet<string> = new Set<NeedsInputDetail['kind']>(['permission', 'question', 'other']);
-const EVENT_KEYS: ReadonlySet<string> = new Set(['agent', 'sessionId', 'event', 'at', 'needsInput', 'backgroundWork', 'record']);
+const EVENT_KEYS: ReadonlySet<string> = new Set(['agent', 'sessionId', 'event', 'at', 'needsInput', 'backgroundWork', 'subagent', 'record']);
 const BUILDER_KEYS: ReadonlySet<string> = new Set(['kind', 'worktreePath']);
 const ARCHITECT_KEYS: ReadonlySet<string> = new Set(['kind', 'workspacePath', 'name']);
 const MACHINE_MANAGER_KEYS: ReadonlySet<string> = new Set(['kind']);
@@ -188,7 +188,8 @@ function parseDetail(value: unknown): NeedsInputDetail | null {
 /**
  * Validate a parsed body against the `AgentLifecycleEvent` contract, or `null`.
  * Strict: unknown keys anywhere are rejected, `needsInput` is accepted only on a
- * `needs-input` event, `backgroundWork` only on `turn-ended`, and `record` (an absolute
+ * `needs-input` event, `backgroundWork` only on `turn-ended`, `subagent` (only ever `true`,
+ * Issue #2336) only on `tool-activity`, and `record` (an absolute
  * path, Spec 2136) on any event: Issue #2274 checks every report's session against it.
  */
 export function parseLifecycleEvent(value: unknown): AgentLifecycleEvent | null {
@@ -214,6 +215,10 @@ export function parseLifecycleEvent(value: unknown): AgentLifecycleEvent | null 
   if (value.backgroundWork !== undefined) {
     if (event.event !== 'turn-ended' || typeof value.backgroundWork !== 'boolean') return null;
     event.backgroundWork = value.backgroundWork;
+  }
+  if (value.subagent !== undefined) {
+    if (event.event !== 'tool-activity' || value.subagent !== true) return null;
+    event.subagent = true;
   }
   if (value.record !== undefined) {
     if (!isAbsolutePath(value.record)) return null;

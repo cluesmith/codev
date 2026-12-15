@@ -21,17 +21,34 @@ import { parseFrontmatter } from '../lib/team.js';
 
 let tmpDir: string;
 
+/** What the workspace's stand-in for the forge's `user-identity` concept answers. */
+const FORGE_LOGIN = 'stand-in-forge-login';
+
+/**
+ * Set the command the workspace runs for the forge's `user-identity` concept. Without one it is the
+ * real forge CLI, so the test would wait on the network and depend on who is signed in (#2350).
+ */
+async function setForgeIdentity(command: string) {
+  await fs.mkdir(path.join(tmpDir, '.codev'), { recursive: true });
+  await fs.writeFile(
+    path.join(tmpDir, '.codev', 'config.json'),
+    JSON.stringify({ forge: { 'user-identity': command } }),
+  );
+}
+
 beforeEach(async () => {
   tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'team-cli-test-'));
   // Create a minimal git repo so findWorkspaceRoot works
   await fs.mkdir(path.join(tmpDir, '.git'), { recursive: true });
   // Create codev directory
   await fs.mkdir(path.join(tmpDir, 'codev', 'team', 'people'), { recursive: true });
+  await setForgeIdentity(`echo ${FORGE_LOGIN}`);
 });
 
 afterEach(async () => {
   await fs.rm(tmpDir, { recursive: true, force: true });
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 async function createMember(name: string, github: string, role = 'member') {
@@ -140,15 +157,28 @@ describe('teamMessage', () => {
   it('auto-detects author when not provided', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
 
-    // Without explicit author, detectAuthor will try gh then git config.
-    // In this test env, at least one should succeed and produce a non-empty string.
     await teamMessage({ text: 'auto-detect test', cwd: tmpDir });
 
     const messagesPath = path.join(tmpDir, 'codev', 'team', 'messages.md');
     const result = await loadMessages(messagesPath);
     expect(result.items).toHaveLength(1);
-    // Author should be a non-empty string (from gh or git config)
-    expect(result.items[0].author.length).toBeGreaterThan(0);
+    expect(result.items[0].author).toBe(FORGE_LOGIN);
+  });
+
+  it('falls back to the git user name when the forge cannot say who is signed in', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    await setForgeIdentity('exit 1');
+    // Git reads these over every config file, so the machine's own user.name does not matter.
+    vi.stubEnv('GIT_CONFIG_COUNT', '1');
+    vi.stubEnv('GIT_CONFIG_KEY_0', 'user.name');
+    vi.stubEnv('GIT_CONFIG_VALUE_0', 'Stand-in Git User');
+
+    await teamMessage({ text: 'fallback test', cwd: tmpDir });
+
+    const messagesPath = path.join(tmpDir, 'codev', 'team', 'messages.md');
+    const result = await loadMessages(messagesPath);
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0].author).toBe('Stand-in Git User');
   });
 });
 

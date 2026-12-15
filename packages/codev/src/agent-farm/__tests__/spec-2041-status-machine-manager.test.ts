@@ -25,6 +25,7 @@ vi.mock('../lib/tower-client.js', () => ({
   getTowerClient: () => ({
     probeHealth: (...a: unknown[]) => mockProbe(...a),
     getHealth: async () => ({ status: 'healthy', uptime: 1, activeWorkspaces: 0, memoryUsage: 0 }),
+    getVersion: async () => ({ ok: false, status: 404, error: 'Not found' }),
     getWorkspaceStatus: async () => null,
     getOverview: async () => null,
     getMachineManager: (...a: unknown[]) => mockGetMachineManager(...a),

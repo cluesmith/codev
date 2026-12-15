@@ -464,6 +464,20 @@ describe('SizeHolder (Spec 2202)', () => {
       expect(logs.map((line) => line.split(': ').pop())).toEqual(['asked', 'focused']);
     });
 
+    it('says whether an attach holds it: until a window takes it, it lapses, or the size is taken again (Spec 2320)', () => {
+      const a = window();
+      holder.report(a.id, 177, 60);
+      expect(holder.heldByAttach).toBe(false);
+      holder.attachTake('4242-ab12', 120, 40);
+      expect(holder.heldByAttach).toBe(true);
+      holder.input(a.id);
+      expect(holder.heldByAttach).toBe(false);
+      holder.attachTake('4242-ab12', 120, 40);
+      expect(holder.heldByAttach).toBe(true);
+      vi.advanceTimersByTime(ATTACH_HOLD_LAPSE_MS);
+      expect(holder.heldByAttach).toBe(false);
+    });
+
     it('typing in a window takes it from attach too', () => {
       const a = window();
       holder.report(a.id, 177, 60);

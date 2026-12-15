@@ -212,7 +212,7 @@ function attentionRows(a: AttentionSummary): TowerNode[] {
     rows.push({ kind: 'attention', label: builderLabel(gate), description, icon, color: 'list.warningForeground' });
   }
   for (const wait of a.waiting) {
-    const glance = describeWait(wait.state, wait.since);
+    const glance = describeWait(wait.state, wait.since, wait.backgroundWork);
     rows.push({ kind: 'attention', label: builderLabel(wait), description: glance.text, icon: glance.icon, color: glance.color });
   }
   // Spec 1595: architects at a prompt or with their agent dead, under their own name.

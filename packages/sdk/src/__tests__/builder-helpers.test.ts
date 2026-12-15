@@ -8,9 +8,10 @@ import type { ArchitectState, NeedsInputDetail, OverviewBuilder, OverviewData, S
 import {
   agentAttentionState,
   architectAttentionState,
-  BACKGROUND_WORK_STALE_MS,
+  BACKGROUND_WORK_WORDS,
   compareAttention,
   deriveAttention,
+  describeBackgroundWork,
   describeNeedsInput,
   describePeerNeedsInput,
   NEEDS_A_PERSON,
@@ -105,34 +106,10 @@ describe('agentAttentionState / isIdleWaiting over a served state (Spec 1595)', 
     { name: 'working just under the threshold', agentState: served('working'), lastDataAt: ago(IDLE_WAITING_THRESHOLD_MS), expected: 'working', waiting: false },
     { name: 'working silent past the threshold (SC6)', agentState: served('working'), lastDataAt: STALE, expected: 'idle', waiting: true },
     { name: 'working with no output yet', agentState: served('working'), lastDataAt: null, expected: 'working', waiting: false },
-    {
-      name: 'background working, silent, report within its bound',
-      agentState: served('working', { backgroundWork: true, activityAt: ago(BACKGROUND_WORK_STALE_MS - 60_000) }),
-      lastDataAt: ago(OVER_THRESHOLD),
-      expected: 'working',
-      waiting: false,
-    },
-    {
-      name: 'background working, silent, report past its bound',
-      agentState: served('working', { backgroundWork: true, activityAt: ago(BACKGROUND_WORK_STALE_MS + 60_000) }),
-      lastDataAt: ago(BACKGROUND_WORK_STALE_MS + 60_000),
-      expected: 'idle',
-      waiting: true,
-    },
-    {
-      name: 'background working with no report time falls back to the output rule',
-      agentState: served('working', { backgroundWork: true, activityAt: null }),
-      lastDataAt: STALE,
-      expected: 'idle',
-      waiting: true,
-    },
-    {
-      name: 'background working with fresh output stays working past its bound',
-      agentState: served('working', { backgroundWork: true, activityAt: ago(BACKGROUND_WORK_STALE_MS + 60_000) }),
-      lastDataAt: FRESH,
-      expected: 'working',
-      waiting: false,
-    },
+    // Issue #2336: an ended turn is over, whatever it left running. A Tower before it served `working`.
+    { name: 'idle with background work running', agentState: served('idle', { backgroundWork: true }), lastDataAt: FRESH, expected: 'idle', waiting: true },
+    { name: 'an older Tower\'s working with background work, fresh output', agentState: served('working', { backgroundWork: true, activityAt: ago(60_000) }), lastDataAt: FRESH, expected: 'idle', waiting: true },
+    { name: 'an older Tower\'s working with background work, no output yet', agentState: served('working', { backgroundWork: true }), lastDataAt: null, expected: 'idle', waiting: true },
   ];
 
   for (const c of cases) {
@@ -325,6 +302,16 @@ describe('deriveAttention architects (Spec 1595)', () => {
   });
 });
 
+describe('describeBackgroundWork (Issue #2336)', () => {
+  it('words the work an agent left running, and nothing for one that left none or serves no state', () => {
+    expect(describeBackgroundWork(served('idle', { backgroundWork: true }))).toBe(BACKGROUND_WORK_WORDS);
+    expect(BACKGROUND_WORK_WORDS).toBe('background task running');
+    expect(describeBackgroundWork(served('idle'))).toBeNull();
+    expect(describeBackgroundWork(null)).toBeNull();
+    expect(describeBackgroundWork(undefined)).toBeNull();
+  });
+});
+
 describe('deriveAttention', () => {
   it('projects a blocked builder into a pending-gate row with its label and timestamp', () => {
     const summary = deriveAttention(overview({
@@ -380,6 +367,24 @@ describe('deriveAttention', () => {
     const summary = deriveAttention(overview({ builders: [builderRow({ id: 'air-1108', lastDataAt: STALE })] }), NOW);
     expect(summary.waiting).toEqual([{ builderId: 'air-1108', issueId: null, issueTitle: null, since: STALE }]);
     expect(summary.isEmpty).toBe(false);
+  });
+
+  it('marks an idle builder whose own background work still runs, and no other wait (Issue #2336)', () => {
+    const summary = deriveAttention(overview({
+      builders: [
+        builderRow({ id: 'air-1', agentState: served('idle', { backgroundWork: true }), lastDataAt: FRESH }),
+        builderRow({ id: 'air-2', agentState: served('idle'), lastDataAt: FRESH }),
+        builderRow({ id: 'air-3', agentState: served('needs-input', { backgroundWork: true }), lastDataAt: FRESH }),
+      ],
+      architects: [{ name: 'main', port: 0, pid: 0, agentState: served('idle', { backgroundWork: true }), lastDataAt: FRESH }],
+    }), NOW);
+    expect(summary.waiting.map(w => [w.builderId, w.state, w.backgroundWork])).toEqual([
+      ['air-1', 'idle', true],
+      ['air-2', 'idle', undefined],
+      ['air-3', 'needs-input', undefined],
+    ]);
+    // An idle architect is at rest, with a background task as without one.
+    expect(summary.architects).toEqual([]);
   });
 
   it('does not double-list a builder that is both idle and at a gate (gate wins)', () => {

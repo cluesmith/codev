@@ -9,6 +9,7 @@ import { logger } from '../utils/logger.js';
 import { getConfig } from '../utils/config.js';
 import { getTowerClient } from '../lib/tower-client.js';
 import { checkTower, type TowerCheck } from '../lib/tower-check.js';
+import { readTowerBuild, renderInstalledBuild, renderTowerBuild, type TowerBuildRead } from '../lib/tower-build.js';
 import { getTypeColor } from '../utils/display.js';
 import { currentArchitectName } from '../utils/architect-name.js';
 import {
@@ -563,6 +564,9 @@ function renderHolds(read: HoldsRead): void {
  */
 function emitStatusJson(params: {
   tower: TowerCheck;
+  // #2322: the running Tower's build, and the line when the installed one is not live; null when
+  // Tower is down.
+  towerBuild: TowerBuildRead | null;
   // `name` is explicitly nullable (not optional): an unregistered workspace
   // must still emit `"name": null` so the machine-readable contract is stable
   // for tooling — `JSON.stringify` would otherwise drop an `undefined` key.
@@ -595,7 +599,7 @@ function emitStatusJson(params: {
   holds: HoldJson[] | null;
   holdsError: string | null;
 }): void {
-  const { tower, workspace, architects, overview, visible, views, ownerFilter, fleet, mailbox, machineManager, heldForSignIn, architectsNotStarted, signInNotChecked, holds, holdsError } = params;
+  const { tower, towerBuild, workspace, architects, overview, visible, views, ownerFilter, fleet, mailbox, machineManager, heldForSignIn, architectsNotStarted, signInNotChecked, holds, holdsError } = params;
 
   const payload = {
     // `running: false` covers both a Tower that is down and one that took the connection but did
@@ -604,6 +608,9 @@ function emitStatusJson(params: {
       running: tower.state === 'running',
       state: tower.state,
       error: tower.state === 'unresponsive' ? tower.error : null,
+      build: towerBuild?.build ?? null,
+      notLive: towerBuild?.notLive ?? null,
+      buildError: towerBuild?.buildError ?? null,
     },
     workspace,
     fleet,
@@ -706,6 +713,8 @@ export async function status(options: StatusOptions = {}): Promise<void> {
   const machineManagerResult = towerRunning ? await client.getMachineManager() : null;
   const machineManager = machineManagerResult?.ok ? machineManagerResult.machineManager : null;
 
+  const towerBuild = towerRunning ? await readTowerBuild(client) : null;
+
   // Machine-readable mode (Spec 1057): gather workspace metadata when Tower is
   // up, then emit JSON and return before any human-facing output.
   if (options.json) {
@@ -737,6 +746,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
     }
     emitStatusJson({
       tower,
+      towerBuild,
       workspace: { path: workspacePath, name: workspaceName ?? null, active: workspaceActive },
       architects,
       overview,
@@ -762,6 +772,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
     const health = await client.getHealth();
     if (health) {
       logger.kv('Tower', chalk.green('running'));
+      if (towerBuild) renderTowerBuild(towerBuild, '  Build');
       logger.kv('  Uptime', `${Math.floor(health.uptime)}s`);
       logger.kv('  Active Workspaces', health.activeWorkspaces);
       logger.kv('  Memory', `${Math.round(health.memoryUsage / 1024 / 1024)}MB`);
@@ -909,6 +920,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
     logger.kv('Tower', chalk.gray('not running'));
     logger.info(`Run 'afx tower start' to start the tower daemon`);
   }
+  renderInstalledBuild();
 
   showArtifactConfig(workspacePath);
 

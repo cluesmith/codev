@@ -6,7 +6,7 @@
  */
 
 import type { OverviewBuilder } from '@cluesmith/codev-types';
-import { agentAttentionState, describeNeedsInput, isIdleWaiting } from '@cluesmith/codev-sdk/builder-helpers';
+import { agentAttentionState, describeBackgroundWork, describeNeedsInput, isIdleWaiting } from '@cluesmith/codev-sdk/builder-helpers';
 import { issueRef } from '../issue-id.js';
 import { withLaunchTooltip } from './launch-display.js';
 
@@ -162,22 +162,29 @@ function waitSince(b: OverviewBuilder, state: BuilderState): string | null {
   return b.lastDataAt;
 }
 
-/** True when the row's idle comes from a served turn end, not from PTY silence. */
+/**
+ * True when the row's idle comes from a served turn end, not from PTY silence. A `working` with
+ * `backgroundWork` is one too: a Tower older than Issue #2336 serves an ended turn so.
+ */
 function isServedIdle(b: OverviewBuilder): boolean {
-  return !!b.agentState && b.agentState.state === 'idle';
+  return !!b.agentState && (b.agentState.state === 'idle' || b.agentState.backgroundWork);
 }
 
 /**
  * The plain-text phrase for a row's state, shared by its label and tooltip:
  * empty for an active row, `blocked on <label>` for a gate. Never Markdown: the
- * needs-input detail is reporter-built text and is shown verbatim (SC19).
+ * needs-input detail is reporter-built text and is shown verbatim (SC19). An idle
+ * builder that left its own background work running says so after its state (Issue #2336).
  */
 function stateText(b: OverviewBuilder, state: BuilderState): string {
   if (state === 'blocked') { return `blocked on ${b.blocked ?? 'a gate'}`; }
   if (state === 'needs-input') { return describeNeedsInput(b.agentState?.needsInput); }
   if (state === 'dead') { return 'agent exited'; }
-  if (state === 'idle' && isServedIdle(b)) { return 'turn ended'; }
-  if (state === 'idle') { return 'waiting on input'; }
+  if (state === 'idle') {
+    const background = describeBackgroundWork(b.agentState);
+    if (background !== null) { return `turn ended, ${background}`; }
+    return isServedIdle(b) ? 'turn ended' : 'waiting on input';
+  }
   return '';
 }
 
@@ -193,7 +200,8 @@ function stateText(b: OverviewBuilder, state: BuilderState): string {
  * The state-dispatched suffix carries the wait's duration:
  *  - blocked:     ` blocked on <label> [<elapsed>]`
  *  - needs-input: ` at a permission prompt: <tool> <summary> [<elapsed>]` or ` asking a question [<elapsed>]`
- *  - idle:        ` turn ended [<elapsed>]`, or ` waiting on input [<elapsed> silent]` from PTY silence
+ *  - idle:        ` turn ended [<elapsed>]`, ` turn ended, background task running [<elapsed>]`,
+ *                 or ` waiting on input [<elapsed> silent]` from PTY silence
  *  - dead:        ` agent exited [<elapsed>]`
  *  - active:      (empty)
  *

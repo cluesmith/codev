@@ -1,7 +1,8 @@
 /**
  * The conversation view's requests (Spec 2136, R12.1, R13): the setting's `GET` and `PUT`, the
  * conversation stream's URL and a page back. Every URL is relative to the page's base (`apiUrl`), so
- * the view works under Codev Cloud's path prefix; every request carries Tower's key.
+ * the view works under Codev Cloud's path prefix; every request carries Tower's key. A conversation shown
+ * on a page that is not its workspace's own is read from that workspace's `base` (Spec 2294).
  *
  * A response that is not what the wire contract says is an error, never read as a value.
  */
@@ -71,9 +72,9 @@ export function isConnectedEvent(payload: unknown): boolean {
 }
 
 /** The stream of one terminal's conversation, resuming after `after` when given (R3.7, R13.1). */
-export function conversationStreamUrl(terminalId: string, after: string | null): string {
+export function conversationStreamUrl(terminalId: string, after: string | null, base?: string): string {
   const query = after === null ? '' : `?after=${encodeURIComponent(after)}`;
-  return apiUrl(`api/conversation/${encodeURIComponent(terminalId)}/stream${query}`);
+  return apiUrl(`api/conversation/${encodeURIComponent(terminalId)}/stream${query}`, base);
 }
 
 /** A page back: the entries before `before`, or `stale` when Tower refused the cursor (`409`, R3.6). */
@@ -86,9 +87,9 @@ function isPage(body: unknown): body is ConversationEntriesPage {
 }
 
 /** "Show earlier" (R5.11, R13.2). Throws when the page cannot be read. */
-export async function fetchEarlier(terminalId: string, before: string, signal?: AbortSignal): Promise<EarlierPage> {
+export async function fetchEarlier(terminalId: string, before: string, signal?: AbortSignal, base?: string): Promise<EarlierPage> {
   const query = `before=${encodeURIComponent(before)}&limit=${CONVERSATION_WINDOW_ITEMS}`;
-  const response = await fetch(apiUrl(`api/conversation/${encodeURIComponent(terminalId)}/entries?${query}`), {
+  const response = await fetch(apiUrl(`api/conversation/${encodeURIComponent(terminalId)}/entries?${query}`, base), {
     headers: getAuthHeaders(),
     signal,
   });

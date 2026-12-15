@@ -193,3 +193,22 @@ Round 4 (head 16ff9e209, main merged): codex REQUEST_CHANGES, claude APPROVE.
 - claude: the contract item no longer expects an MCP label to be bold (not seen drawn). A text card the
   guard dropped that Tower then ends `not-recorded` is not shown as "did not record this reply" on that
   page; named in the PR.
+
+Gate: the owner approved the pr gate (relayed by the architect, for head c7bda5847); recorded with
+porch approve. The architect's ruling, filed with it: merge without Tower ending the older text card early.
+
+Merge of main (Stuck, PR 2330; Background tasks, PR 2346). Git's conflicts, all three kept both sides:
+- `apps/web/src/conversation/streams.ts`, the header comment only: this branch's paragraph on one open
+  card, then main's wording of the URL sentence (Spec 2294). No code conflicted.
+- `packages/types/src/conversation.ts`: both new fields, `turnBegan` and `backgroundWork`.
+- `apps/web/__tests__/conversation/StateLine.test.tsx`: both new tests.
+One that git did not see: Stuck's `servedActivity` (an ask the screen shows past) served the turn's start
+but not `turnBeganAt`, so the state line lost its start while an ask was past. It now goes with
+`turnStartedAt`. Main's tests that compare the whole state event now expect `turnBegan` (stream.test,
+ask-past.test). Focused tests: Tower 499 pass, web 62 pass; both type-check.
+
+Next, if picking this up cold: porch next writes the final record; push; send the architect the full
+head, the conflicts and the streams.ts resolution; run `apps/web/playwright/conversation-live.spec.ts`
+once from that head (fresh process) and report it. Merge only on the architect's confirmation:
+`gh pr merge 2342 --merge --admin --match-head-commit <that sha>`, then tell the architect it is
+complete. Nothing runs on this machine for this project; CI runs on GitHub.

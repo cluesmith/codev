@@ -7,8 +7,11 @@
  * - **Agents**: read at start; then on a nudge (an event on the page's one stream), at most once
  *   per second however many nudges arrive: a nudge after a quiet second reads at once, those
  *   within the second read once on its trailing edge; and every 15 s as a backstop.
- * - **Decisions**: every 2 s (the Decisions tab's cadence), only while Overview or Decisions is shown and the
- *   page is visible; at once when either becomes true again, and at once after a ruling.
+ * - **Decisions**: only while the page is visible; at once when it becomes so again, and at once after a
+ *   ruling. Every 2 s (the Decisions tab's cadence) while Overview or Decisions is shown, and at once when
+ *   one is. On the page's other tabs (Spec 2294), for the number the Attention label carries there: every
+ *   15 s, and every 5 s while the last answer held a stuck terminal, so that its number does not stay
+ *   once it has cleared (some causes take Tower two reads to clear).
  * - **Usage** (Spec 2093): every 60 s, only while Overview is shown and the page is visible; at once
  *   when both become true again. Never otherwise.
  * - **Failures** (R13a): a failed read keeps the last good data, with its time and the reason; the
@@ -30,6 +33,14 @@ export const AGENTS_MIN_INTERVAL_MS = 1000;
 export const AGENTS_BACKSTOP_MS = 15_000;
 /** The decisions read's cadence while shown: the Decisions tab's own. */
 export { DECISIONS_POLL_MS };
+/** Spec 2294: its cadence on the page's other tabs, where only the Attention label's number is seen. */
+export const DECISIONS_ELSEWHERE_MS = 15_000;
+/** Spec 2294: and there while something is stuck. */
+export const DECISIONS_ELSEWHERE_STUCK_MS = 5_000;
+
+function anyStuck(report: MachineDecisionsReport | null): boolean {
+  return report !== null && (!!report.machineManagerStuck || report.workspaces.some((ws) => (ws.stuck?.length ?? 0) > 0));
+}
 /** The usage read's cadence while the Overview is shown: Tower samples the machine once a minute. */
 export const USAGE_POLL_MS = 60_000;
 /**
@@ -120,7 +131,7 @@ export interface MachineReads {
    * on its way may predate what the caller just did). Rejects if the reads stop first.
    */
   readAgentsAgain(): Promise<ReadSnapshot<MachineAgentsReport>>;
-  /** Whether a tab showing the open decisions (Overview or Decisions) is shown: the decisions read runs only while one is and the page is visible. */
+  /** Whether a tab showing the open decisions (Overview or Decisions) is shown: the decisions are read more often while one is. */
   setMachineShown(shown: boolean): void;
   /** Spec 2093: whether the Overview is shown: the usage read runs only while it is and the page is visible. */
   setOverviewShown(shown: boolean): void;
@@ -273,20 +284,19 @@ export function createMachineReads(deps: MachineReadsDeps): MachineReads {
     pumpAgents();
   }
 
-  // --- Decisions and usage: read while their tab is shown ------------------
+  // --- Decisions and usage: read while the page is visible ------------------
 
   /**
-   * A read made at once when its tab is shown (and the page visible), then every `intervalMs` while
-   * both hold, one at a time; never otherwise. An answer on its way when the tab is hidden still
-   * lands; one that began before a `changed()` or a stop is dropped.
+   * A read made at once when it is wanted on screen (`shown`, and the page visible), then again after
+   * each answer by `nextReadMs` while both hold, one at a time; never otherwise. An answer on its way
+   * when the tab is hidden still lands; one that began before a `changed()` or a stop is dropped.
    */
   function shownRead<K extends 'decisions' | 'usage'>(options: {
     which: K;
     path: string;
     isValid: (body: unknown) => body is NonNullable<MachineReadsState[K]['data']>;
-    intervalMs: number;
-    /** The next read's delay after a good answer, when it depends on the answer; else `intervalMs`. */
-    nextReadMs?: (data: NonNullable<MachineReadsState[K]['data']>) => number;
+    /** The next read's delay, after an answer; null after a read that failed. */
+    nextReadMs: (data: NonNullable<MachineReadsState[K]['data']> | null) => number;
     shown: () => boolean;
     absentOn404?: boolean;
   }) {
@@ -318,16 +328,17 @@ export function createMachineReads(deps: MachineReadsDeps): MachineReads {
       if (current === controller) current = null;
       if (started === generation) {
         applyResult(options.which, result);
-        if (active() && !wanted) {
-          const delay = result.ok && options.nextReadMs ? options.nextReadMs(result.data) : options.intervalMs;
-          timer = timers.setTimeout(() => {
-            timer = null;
-            wanted = true;
-            pump();
-          }, delay);
-        }
+        if (active() && !wanted) readAfter(options.nextReadMs(result.ok ? result.data : null));
       }
       pump();
+    }
+
+    function readAfter(delay: number) {
+      timer = timers.setTimeout(() => {
+        timer = null;
+        wanted = true;
+        pump();
+      }, delay);
     }
 
     return {
@@ -338,6 +349,12 @@ export function createMachineReads(deps: MachineReadsDeps): MachineReads {
           wanted = true;
           pump();
         }
+      },
+      /** The cadence changed and nothing need be read at once: a read that was waiting waits by the new one, from now. */
+      paceChanged() {
+        if (timer === null) return;
+        clearTimer();
+        readAfter(options.nextReadMs(state[options.which].data as NonNullable<MachineReadsState[K]['data']> | null));
       },
       /** Read at once, dropping any answer that started before now. */
       changed() {
@@ -362,8 +379,12 @@ export function createMachineReads(deps: MachineReadsDeps): MachineReads {
     which: 'decisions',
     path: 'api/machine/decisions',
     isValid: isMachineDecisionsReport,
-    intervalMs: DECISIONS_POLL_MS,
-    shown: () => machineShown,
+    nextReadMs: () => {
+      if (machineShown) return DECISIONS_POLL_MS;
+      // The last good answer, which a failed read leaves in place.
+      return anyStuck(state.decisions.data) ? DECISIONS_ELSEWHERE_STUCK_MS : DECISIONS_ELSEWHERE_MS;
+    },
+    shown: () => true,
   });
 
   let overviewShown = false;
@@ -371,8 +392,7 @@ export function createMachineReads(deps: MachineReadsDeps): MachineReads {
     which: 'usage',
     path: 'api/machine/usage',
     isValid: isMachineUsageReport,
-    intervalMs: USAGE_POLL_MS,
-    nextReadMs: usageNextReadMs,
+    nextReadMs: (report) => (report === null ? USAGE_POLL_MS : usageNextReadMs(report)),
     shown: () => overviewShown,
     absentOn404: true,
   });
@@ -430,7 +450,8 @@ export function createMachineReads(deps: MachineReadsDeps): MachineReads {
     setMachineShown(shown) {
       if (shown === machineShown) return;
       machineShown = shown;
-      decisions.activityChanged();
+      if (shown) decisions.activityChanged();
+      else decisions.paceChanged();
     },
     setOverviewShown(shown) {
       if (shown === overviewShown) return;

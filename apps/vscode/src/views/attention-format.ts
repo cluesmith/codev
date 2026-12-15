@@ -1,4 +1,4 @@
-import { formatAge } from '@cluesmith/codev-sdk/builder-helpers';
+import { BACKGROUND_WORK_WORDS, formatAge } from '@cluesmith/codev-sdk/builder-helpers';
 import type { AttentionSummary, ArchitectAttentionItem, WaitingItem } from '@cluesmith/codev-sdk/builder-helpers';
 
 /**
@@ -26,7 +26,7 @@ export function describeAttention(a: AttentionSummary): AttentionGlance | null {
   }
   const wait = mostUrgentWait(a);
   if (wait !== null) {
-    return describeWait(wait.state, wait.since);
+    return describeWait(wait.state, wait.since, wait.backgroundWork);
   }
   // Mirror `urgencyBucket`'s held predicate (heldTotal OR heldMail rows), so a workspace never
   // buckets as held-mail yet reads as quiet here.
@@ -52,6 +52,9 @@ export function totalQueued(a: AttentionSummary): number {
   return total;
 }
 
+/** What a glance reads of a wait, a builder's or an architect's. */
+type GlanceWait = Pick<WaitingItem, 'since' | 'backgroundWork'> & { state?: WaitState };
+
 /** What a waiting builder or architect is waiting in; absent for the PTY-silence fallback. */
 export type WaitState = WaitingItem['state'] | ArchitectAttentionItem['state'];
 
@@ -66,8 +69,8 @@ function waitRank(state: WaitState): number {
  * The waiting item a workspace's glance shows (Spec 1595): across waiting builders and architects,
  * the first at a prompt, else the first dead, else the first idle. `null` when nothing waits.
  */
-function mostUrgentWait(a: AttentionSummary): { state?: WaitState; since: string | null } | null {
-  let best: { state?: WaitState; since: string | null } | null = null;
+function mostUrgentWait(a: AttentionSummary): GlanceWait | null {
+  let best: GlanceWait | null = null;
   for (const item of [...a.waiting, ...a.architects]) {
     if (best === null || waitRank(item.state) < waitRank(best.state)) { best = item; }
   }
@@ -76,9 +79,10 @@ function mostUrgentWait(a: AttentionSummary): { state?: WaitState; since: string
 
 /**
  * How one wait reads (Spec 1595), shared by the workspace glance and its expanded rows: `needs
- * input · 6m` at a prompt, `agent exited · 6m` when dead, `waiting 6m` when idle or silent.
+ * input · 6m` at a prompt, `agent exited · 6m` when dead, `waiting 6m` when idle or silent, and
+ * `waiting 6m · background task running` when idle with its own still running (Issue #2336).
  */
-export function describeWait(state: WaitState, since: string | null): AttentionGlance {
+export function describeWait(state: WaitState, since: string | null, backgroundWork?: boolean): AttentionGlance {
   const age = formatAge(since);
   if (state === 'needs-input') {
     return { icon: 'question', color: 'list.warningForeground', text: withAge('needs input', age) };
@@ -88,6 +92,7 @@ export function describeWait(state: WaitState, since: string | null): AttentionG
   }
   let text = 'waiting';
   if (age) { text = `waiting ${age}`; }
+  if (backgroundWork) { text = `${text} · ${BACKGROUND_WORK_WORDS}`; }
   return { icon: 'clock', text };
 }
 

@@ -31,7 +31,8 @@
  * console, so this guard never hides a fault in Tower. A reply block whose record is slower than the
  * next block's start goes too, and its text is back as an entry when the record comes.
  *
- * Streams are read with `fetch`, the key in a header, from URLs relative to the page (R12.1, R12.2).
+ * Streams are read with `fetch`, the key in a header, from URLs relative to the page (R12.1, R12.2), or
+ * to the workspace's base the feed was first asked for with (Spec 2294).
  */
 
 import type {
@@ -142,7 +143,7 @@ export interface FeedSnapshot {
 /** What the streams use from the page; tests give their own. */
 export interface StreamDeps {
   fetch(url: string, init: RequestInit): Promise<Response>;
-  fetchEarlier(terminalId: string, before: string, signal: AbortSignal): Promise<EarlierPage>;
+  fetchEarlier(terminalId: string, before: string, signal: AbortSignal, base?: string): Promise<EarlierPage>;
   /** Whether the document is hidden, and a way to hear it change. */
   hidden(): boolean;
   onVisibilityChange(listener: () => void): () => void;
@@ -220,6 +221,8 @@ export class ConversationFeed {
   constructor(
     readonly terminalId: string,
     private readonly deps: Pick<StreamDeps, 'fetchEarlier' | 'now'> = browserDeps,
+    /** The workspace's base, for a page that is not its own (Spec 2294); absent, the page's. */
+    readonly base?: string,
   ) {}
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -311,7 +314,9 @@ export class ConversationFeed {
     this.update({ earlier: 'loading', earlierError: null });
     let result: EarlierPage;
     try {
-      result = await this.deps.fetchEarlier(this.terminalId, before, request.signal);
+      result = await (this.base === undefined
+        ? this.deps.fetchEarlier(this.terminalId, before, request.signal)
+        : this.deps.fetchEarlier(this.terminalId, before, request.signal, this.base));
     } catch (err) {
       if (generation !== this.generation || request.signal.aborted) return;
       this.earlierRequest = null;
@@ -533,7 +538,7 @@ class StreamConnection {
   ) {}
 
   open(): void {
-    const url = conversationStreamUrl(this.feed.terminalId, this.feed.resumeAfter());
+    const url = conversationStreamUrl(this.feed.terminalId, this.feed.resumeAfter(), this.feed.base);
     this.feed.setStatus('connecting');
     this.armSilence();
     void this.read(url);
@@ -654,11 +659,18 @@ export class ConversationStreams {
     this.stopVisibility = deps.onVisibilityChange(() => this.visibilityChanged());
   }
 
-  /** The feed of a terminal, held until `release`. */
-  acquire(terminalId: string): ConversationFeed {
+  /**
+   * The feed of a terminal, held until `release`; read from `base`, its workspace's, when given (Spec 2294).
+   * One feed per terminal reads from one address: a second holder asking for another throws, rather than
+   * being handed a feed that reads from the first's.
+   */
+  acquire(terminalId: string, base?: string): ConversationFeed {
     let feed = this.feeds.get(terminalId);
+    if (feed !== undefined && feed.base !== base) {
+      throw new Error(`conversation feed ${terminalId}: held from ${feed.base ?? "the page's own address"}, asked for from ${base ?? "the page's own address"}`);
+    }
     if (feed === undefined) {
-      feed = new ConversationFeed(terminalId, this.deps);
+      feed = new ConversationFeed(terminalId, this.deps, base);
       feed.onStale = () => this.reopen(feed!);
       feed.onMisfit = () => this.stopStream(feed!);
       this.feeds.set(terminalId, feed);

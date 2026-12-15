@@ -23,6 +23,7 @@ import { decodeWorkspacePath } from '../lib/tower-client.js';
 import { readCloudConfig } from '../lib/cloud-config.js';
 import { fileURLToPath } from 'node:url';
 import { version } from '../../version.js';
+import { describeCommit, notLiveNotice, runningBuild } from '../../lib/build-info.js';
 import { sanitizeAgentEnv, withTowerPort } from '../../lib/agent-env.js';
 
 const execAsync = promisify(exec);
@@ -248,7 +249,8 @@ import {
   startTimeLookupFor,
 } from './shellper-husk-sweep.js';
 import { fleetMemory, isTowerShellper, readMachineStatus, towerMachineStatusSources } from './machine-status.js';
-import { readMachineDecisions, towerMachineDecisionsSources, towerThreadReader, towerWorkspaceAttention, withMachineThreads } from './machine-decisions.js';
+import { readMachineDecisions, towerMachineDecisionsSources, towerThreadReader, towerWorkspaceAttention, withMachineStuck, withMachineThreads } from './machine-decisions.js';
+import { stuckInWorkspace, stuckInWorkspaces, towerStuckSources } from './stuck-terminals.js';
 import { SharedMachineAgentsRead, machineAgentsReport, towerMachineAgentsSources } from './machine-agents.js';
 import { readMachineUsage, towerMachineUsageSources } from './machine-usage.js';
 import { REMOVE_RECORDS_ROUTE, handleRemoveRecords, towerWorkspaceRemovalDeps } from './workspace-removal.js';
@@ -297,6 +299,9 @@ const overviewCache = new OverviewCache({ probe: probeGhGraphqlRateLimit });
 // Spec 2045: the machine's agents read, built from the overview's functions and its cache's held
 // forge facts, and shared across callers as the overview's builds are.
 const machineAgentsRead = new SharedMachineAgentsRead(towerMachineAgentsSources(overviewCache));
+
+/** What the Stuck items are judged from (Spec 2294). */
+const stuckSources = towerStuckSources(overviewCache);
 
 /** Issue #2274: which lifecycle reports name a session that is not the named agent's. */
 const foreignSessions = new ForeignSessions({
@@ -1171,10 +1176,16 @@ function handleShutdown(req: http.IncomingMessage, res: http.ServerResponse, ctx
  * so it reflects the code Tower is actually executing — not the on-disk binary
  * `codev --version` inspects. After an `npm install -g` upgrade without a Tower
  * restart, the two diverge; the VS Code preflight probes this to detect that.
+ * `build` and `notLive` (#2322) tell builds of one version apart, by their stamps.
  * Read-only, no auth beyond the existing Host/Origin gate (same as /health).
  */
 function handleVersion(res: http.ServerResponse, ctx: RouteContext): void {
-  const body: TowerVersionInfo = { version: ctx.version, startedAt: ctx.startedAt };
+  const body: TowerVersionInfo = {
+    version: ctx.version,
+    startedAt: ctx.startedAt,
+    build: runningBuild,
+    notLive: notLiveNotice(),
+  };
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(body));
 }
@@ -1192,6 +1203,7 @@ function handleLiveness(res: http.ServerResponse, ctx: RouteContext): void {
     status: 'healthy',
     version: ctx.version,
     startedAt: ctx.startedAt,
+    build: runningBuild,
     schemaVersion: GLOBAL_CURRENT_VERSION,
   };
   res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -2092,7 +2104,8 @@ async function handleMachineStatus(res: http.ServerResponse, ctx: RouteContext):
  * has not changed since the last read is only stat'ed.
  */
 async function handleMachineDecisions(res: http.ServerResponse): Promise<void> {
-  const report = withMachineThreads(await readMachineDecisions(towerMachineDecisionsSources()), towerThreadReader);
+  const threaded = withMachineThreads(await readMachineDecisions(towerMachineDecisionsSources()), towerThreadReader);
+  const report = await withMachineStuck(threaded, (workspacePaths) => stuckInWorkspaces(stuckSources, workspacePaths));
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(report));
 }
@@ -2255,7 +2268,11 @@ async function handleOverview(res: http.ServerResponse, url: URL, workspaceOverr
   if (data.heldReasons !== undefined) data.heldReasons = withHeldFacts(data.heldReasons, workspaceRoot);
   // Spec 2209: what waits on the owner, per request and beside the live facts, never in the shared
   // build. Issue #2156: a stopped workspace's file is not read, so it carries none.
-  if (holdsTerminals(terminals)) data.attention = await towerWorkspaceAttention(workspaceRoot);
+  // Spec 2294: so are its stuck terminals, judged now, as the list a page reads a moment later is.
+  if (holdsTerminals(terminals)) {
+    data.attention = await towerWorkspaceAttention(workspaceRoot);
+    data.stuck = stuckInWorkspace(stuckSources, workspaceRoot, entry).length;
+  }
 
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(data));
@@ -4634,8 +4651,10 @@ async function handleWorkspaceRoutes(
         return handleDecisionsWorkspaceStopped(res, getWorkspaceName(workspacePath), decisionsRoute);
       }
     }
+    // Spec 2294: the workspace's stuck terminals, judged when a decisions document is answered.
+    const stuck = async () => stuckInWorkspace(stuckSources, workspacePath, await stuckSources.terminals(workspacePath));
     if (req.method === 'GET' && apiPath === 'decisions') {
-      return handleDecisionsGet(res, workspacePath, towerThreadReader(workspacePath));
+      return handleDecisionsGet(res, workspacePath, towerThreadReader(workspacePath), stuck);
     }
     // GET /api/decisions/image?path= — an image an item references (#1938), contained by the route.
     if (req.method === 'GET' && apiPath === 'decisions/image') {
@@ -4643,13 +4662,13 @@ async function handleWorkspaceRoutes(
     }
     if (req.method === 'POST' && apiPath === 'decisions/rule') {
       const notify = (message: string) => notifyHubOfRuling(workspacePath, message, ctx.log);
-      return handleDecisionsRule(req, res, workspacePath, ctx.log, notify, towerThreadReader(workspacePath));
+      return handleDecisionsRule(req, res, workspacePath, ctx.log, notify, towerThreadReader(workspacePath), stuck);
     }
     if (req.method === 'POST' && apiPath === 'decisions/ask') {
-      return handleDecisionsAsk(req, res, workspacePath, ctx.log, decisionsThreadPorts(workspacePath, ctx.log));
+      return handleDecisionsAsk(req, res, workspacePath, ctx.log, decisionsThreadPorts(workspacePath, ctx.log), stuck);
     }
     if (req.method === 'POST' && apiPath === 'decisions/answer') {
-      return handleDecisionsAnswer(req, res, workspacePath, ctx.log, towerThreadReader(workspacePath));
+      return handleDecisionsAnswer(req, res, workspacePath, ctx.log, towerThreadReader(workspacePath), stuck);
     }
     if (req.method === 'GET' && apiPath === 'decisions/thread') {
       return handleDecisionsThread(res, workspacePath, url.searchParams.get('id'), towerThreadReader(workspacePath));
@@ -4825,6 +4844,7 @@ async function handleWorkspaceState(
     annotations: [],
     workspaceName: path.basename(workspacePath),
     version,
+    commit: describeCommit(runningBuild),
     // A human-facing title (Spec 443): the display name the owner chose, not the
     // cloud's routing slug, which tower_name holds since #1871.
     hostname: (() => { try { const c = readCloudConfig(); return c ? (c.display_name ?? c.tower_name) : undefined; } catch { return undefined; } })(),

@@ -516,8 +516,10 @@ It removes the worktree and local branch only when all four hold:
 1. **The PR is merged.** No PR, an open one, one closed unmerged, or one whose state cannot be
    read all keep the worktree.
 2. **Nothing would be lost:** no uncommitted work beyond spawn's files, every commit on the
-   remote, an `origin` remote to check that against, no initialized submodule. These are
-   `codev check worktree`'s own checks, run with no `check.skip`.
+   remote, an `origin` remote to check that against, no initialized submodule, and no git
+   repository nested under a keep-list path (a clone in `tmp/`): push any work in it, move it out
+   or delete it, then run cleanup again. These are `codev check worktree`'s own checks, run with
+   no `check.skip`.
 3. **Nothing uses it:** no process running from it or naming its path (an `afx dev` server, a
    shell), and no `cleanup.integrationPaths` entry resolving into it.
 4. **No hold is set** (`afx hold`, or any git worktree lock).
@@ -571,6 +573,9 @@ afx status --activity           # Also: last transcript lines, API-error flag, r
 afx status --json               # Machine-readable (add --activity for the activity fields)
 ```
 
+Under `Tower`, `Build` is what the running Tower was built from: version, commit, build time. When
+another build is installed, a line says `Installed but not live`: a restart makes it live, and a
+restart of Tower is a person's decision. `--json` carries both (`tower.build`, `tower.notLive`).
 A `Remote messaging` line gives the switch, peers online, and this workspace's messages held for
 release and waiting for a peer. Each builder row shows its live porch **Phase** and the **Gate** it waits at with its age (read from the builder's own worktree `status.yaml`), and **Last active** — time since its terminal last printed (`stopped` = no live session). A field that cannot be read shows `unknown`.
 Every architect and builder shows its **Profile** and harness (`codex · codex`), or nothing when
@@ -667,7 +672,7 @@ waits up to 10 s and then fails, naming the process: end it, or start with `--ne
 afx tower start                 # Start Tower (-p, else CODEV_TOWER_PORT, else 4100)
 afx tower stop                  # Stop Tower
 afx tower log                   # Tail Tower logs
-afx tower status                # Daemon and cloud connection; time reporting while on; this Tower's name and remote messaging
+afx tower status                # Daemon, its build (and whether the installed one is live) and cloud connection; time reporting while on; this Tower's name and remote messaging
 afx tower connect               # Connect to Codev Cloud
 afx tower connect --service <url>   # To a cloud other than the default
 afx tower connect --retry       # Try the connection again now with this registration (displaced, rate limited, flapping); never re-registers

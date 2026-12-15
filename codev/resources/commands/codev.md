@@ -141,6 +141,7 @@ Verifies that all required dependencies are installed and properly configured:
 - Node.js (>= 22.0.0)
 - git (>= 2.5.0)
 - gh (GitHub CLI, authenticated)
+- `@cluesmith/codev` itself: the version, the commit it was built from and when, with `+ uncommitted changes` when the build had some, or `commit not recorded`. `codev --version` prints the version alone, which other programs read.
 
 **AI CLI Dependencies (at least one required):**
 - Claude (the installed `claude` CLI, 2.1.323 or newer; its login is checked with `claude auth status`, with no model call)
@@ -176,7 +177,7 @@ Core Dependencies (required for Agent Farm)
   ✓ Node.js      22.12.0
   ✓ git          2.42.0
   ✓ gh           authenticated
-  ✓ @cluesmith/codev  1.0.0
+  ✓ @cluesmith/codev  1.0.0 · 0123abcde · built 2026-12-14 20:31Z
 
 AI CLI Dependencies (at least one required)
 
@@ -503,10 +504,20 @@ nothing) is listed apart as `path -> target` and makes the worktree `NOT REMOVAB
 `afx cleanup` never copies a link, so it cannot keep one. This errs on the safe
 side: a link to an unkept file inside the worktree also blocks.
 
+**Nested repositories among the keep-list files.** A git repository of its own under a keep-list
+path (a clone in `tmp/`, or another repository's linked worktree) is listed apart by its folder,
+never counted as a file, and makes the worktree `NOT REMOVABLE`: it can hold commits that were
+never pushed, and `afx cleanup` does not copy one. Push any work in it, then move it out of the
+worktree or delete it. One inside dependency or build output counts as regenerable, like the rest
+of that output. A bare repository is plain files, and is kept as files.
+
+**What cannot be read.** A keep-list file or folder, or one of spawn's files, that the check
+cannot read is named, its check is `not run`, and the worktree is `NOT REMOVABLE`.
+
 **What `regenerable` counts.** Every ignored path that is not a keep-list file, as
 `git ls-files --ignored --directory` lists it: a wholly ignored directory counts once (so the
 number is approximate inside collapsed directories), and a directory holding a keep-list match
-is left out. A nested repository's `dir/` entry is counted as listed, not expanded.
+is left out. A nested repository outside the keep list counts as listed, not expanded.
 
 #### Configuration
 
@@ -611,7 +622,7 @@ partial. Paths are repository-relative; SHAs are full.
 | `commits` | `{ total, notOnBase, unsafe }`: `unsafe` is the commits on no remote branch, which are what blocks removal |
 | `remote` | `{ remoteSha, relation }`: `relation` is `matches`, `ahead`, `behind`, `diverged` or `absent`; `remoteSha` is `null` when absent |
 | `pr` | `{ number?, state?, mergedHead? }` |
-| `ignored` | `{ keep, regenerable, links: [{ path, target, missing }], scaffold }`: `keep` is the keep-list files that would be lost, `regenerable` the count above, `links` the keep-list links that block removal (`missing` when the target does not exist), `scaffold` spawn's links among the ignored files |
+| `ignored` | `{ keep, regenerable, links: [{ path, target, missing }], nestedRepositories, scaffold }`: `keep` is the keep-list files that would be lost, `regenerable` the count above, `links` the keep-list links that block removal (`missing` when the target does not exist), `nestedRepositories` the folders of the nested repositories that block it, `scaffold` spawn's links among the ignored files |
 
 ### codev forge
 

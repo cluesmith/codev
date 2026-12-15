@@ -898,6 +898,12 @@ Displays the current state of Tower, the registered architects, and every
 builder. Each architect's line ends with its profile and harness; each builder
 row shows its own, and what the builder is doing now:
 
+- **Build** - what the running Tower was built from: the version, the commit
+  (`+ uncommitted changes` when the build had some) and the build time, or
+  `commit not recorded`. When the installed build is another one, the line under
+  it says `Installed but not live`: a restart of Tower makes it live. With Tower
+  down, `Installed build` shows this program's own. In `--json`: `tower.build`,
+  `tower.notLive`, and `tower.buildError` when it could not be read
 - **Profile** - the profile and harness it was started on (see
   [afx profiles](#afx-profiles)): `default · claude` for the workspace's own
   command, nothing for an agent started before profiles, `unreadable`
@@ -921,6 +927,7 @@ row shows its own, and what the builder is doing now:
 ```
 Agent Farm Status
   Tower: running
+    Build: 4.0.0 · 0123abcde · built 2026-12-14 20:31Z
     Uptime: 1342s
     Active Workspaces: 1
     Memory: 87MB
@@ -1168,6 +1175,52 @@ From the next read, without a restart, Tower reads no Claude credential, calls n
 no `agy usage`; those rows keep their sign-in and plan, and Codex's quota still shows. Any value but
 `true` or `false` is an error naming the key.
 
+**Answering Claude Code's account dialog** (Spec 2320). Off unless you turn it on. After the Claude
+login on a machine changes, each running Claude Code may ask "This session belongs to another account"
+and wait, in every terminal, for a person. To have Tower take "Continue, and don't ask again" for you,
+list the accounts it may continue under in `~/.codev/config.json` (the machine config, never a project's
+or a synced framework's):
+
+```json
+{
+  "tower": {
+    "claudeAccountDialog": {
+      "choose": "Continue, and don't ask again",
+      "accounts": ["robin@example.com"]
+    }
+  }
+}
+```
+
+**What that choice does after it is taken has not been observed by Codev**: whether it holds for the
+session or for good, and which account the session then uses. The dialog's line names a pair of
+accounts, which suggests that it is remembered for that pair, but that is only a reading of its words.
+
+- `choose` takes those words and no others. Tower never takes "Exit Claude Code", "Change login" or
+  "Copy to … and continue". `accounts` holds names as the dialog shows them after "Logged in as"; letter
+  case does not matter. Anything else is an error naming the key, and Tower then answers nothing.
+- Tower looks at every terminal every 10 seconds and reads the setting each time, so an edit needs no
+  restart. It answers only when the account now logged in is listed, the dialog is line for line the one
+  Codev knows, its mark is still on "Exit Claude Code", and nobody has used the terminal for 5 seconds. An
+  `afx attach` in use keeps Tower away for up to 10 minutes after its last key. Tower moves the mark one
+  choice at a time, reads the screen after each key, and presses Enter only when it has just read the mark
+  on that choice.
+- The list goes by the name the dialog shows. If one address is used both for a subscription and for a
+  pay-per-use account, Tower cannot tell them apart: do not list it.
+- In a terminal too narrow to show the whole choice on one line (a phone's), Tower makes the terminal
+  168 columns wide for about a second and then gives it its own width back. Someone watching sees the wide
+  drawing wrapped meanwhile. This works from 41 columns; below that the dialog is left to you.
+- Each dialog is answered once. One that comes back within 10 minutes is left to you, and after an answer
+  that did not close the dialog Tower answers no other terminal until you change the setting, or remove it
+  and put it back.
+- A short notice on Tower's page says what came of it, and Tower's log has a line for each answer and for
+  each dialog left, with the reason. The record of each answer, with the accounts, every key and the
+  screens before and after, is `~/.agent-farm/logs/account-dialog-<terminal id>.log`, readable by you only
+  and deleted with the other logs there.
+
+Agents still cannot answer this dialog: `afx interrupt` and `afx send --interrupt` are refused at it as
+before, and messages wait until it is gone.
+
 **Reporting your time to Codev Cloud** (Issue #2113). Off unless you turn it on. Your time on the
 Overview covers this Tower's last 24 hours. To keep one figure per workspace across your Towers and
 across weeks, Tower can send Codev Cloud its counts: set `tower.reportTime` to `true` in
@@ -1283,7 +1336,7 @@ afx cleanup -p <id> | -i <issue> | -t <task> [options]
 **The rule (Spec 1448):** cleanup removes the worktree and local branch only when all four parts hold.
 
 1. **The PR is merged.** It is found through the forge by exact head branch. No PR, an open PR, a PR closed without merging, or a PR whose state cannot be read (the forge unreachable or unauthenticated) keeps the worktree.
-2. **Nothing would be lost.** These are `codev check worktree`'s own data checks, run by the same code and never skipped (`check.skip` does not apply): no uncommitted work apart from spawn's files, every commit on the remote, and no keep-list symlink. A repository with no `origin` remote cannot show that its commits are saved, so the worktree is kept. An initialized submodule is kept too, since git refuses to remove it without `--force` (remove it by hand after checking).
+2. **Nothing would be lost.** These are `codev check worktree`'s own data checks, run by the same code and never skipped (`check.skip` does not apply): no uncommitted work apart from spawn's files, every commit on the remote, no keep-list symlink, no nested repository under a keep-list path, and nothing cleanup would copy that cannot be read. A nested repository (a clone in `tmp/`, say) can hold unpushed work and is never copied: push what is in it, move it out of the worktree or delete it, then run cleanup again. A repository with no `origin` remote cannot show that its commits are saved, so the worktree is kept. An initialized submodule is kept too, since git refuses to remove it without `--force` (remove it by hand after checking).
 3. **Nothing uses the worktree.** No process runs from it (its working directory is the worktree or inside it) or names its path on the command line; an `afx dev` server is named as one. The builder's own session and orphaned shellpers in the worktree do not count: cleanup stops those itself. No `cleanup.integrationPaths` entry resolves into it. If the process table cannot be read within 15 seconds, the part fails and the worktree is kept. On Windows the working directory is known only for Codev's own terminals; the command line is checked for every process.
 4. **No hold is set.** A hold from `afx hold`, or any other git worktree lock, keeps it.
 
@@ -1307,7 +1360,7 @@ Removed .builders/air-2071: worktree removed, local branch deleted, remote branc
 
 **The remote branch is never deleted**, for any builder type or flag. Deleting it is left to the forge's own setting (for example GitHub's "automatically delete head branches") or to a person.
 
-**The kept folder** is `~/.agent-farm/kept/<workspace-name>/<worktree-dir>/`, named for the worktree's directory under `.builders/` (`air-2071`), so a registered builder and a worktree later cleaned with no row meet the same folder. It receives the keep list (ignored files matching `cleanup.keepIgnored`, default `codev/projects/**`, `codev/state/**`, `.builder-*`, `tmp/**`, `scratch/**`) and spawn's regular files (`.builder-prompt.txt`, `.builder-role.md`, …), which record what the builder was told. Dependency and build output (`node_modules`, `dist`, `build`, `target`, virtualenvs and the like) is never copied, whatever the list says; nor is any symlink. Each copy is checked by SHA-256, and a failed copy stops cleanup with nothing removed. A record beside the folder (`<builder-id>.kept.json`) names the worktree and branch tip it came from, so a re-run copies into its own earlier folder again. A kept folder from anything else is a reason to keep: `kept folder already exists: <path> (not from this worktree)`.
+**The kept folder** is `~/.agent-farm/kept/<workspace-name>/<worktree-dir>/`, named for the worktree's directory under `.builders/` (`air-2071`), so a registered builder and a worktree later cleaned with no row meet the same folder. It receives the keep list (ignored files matching `cleanup.keepIgnored`, default `codev/projects/**`, `codev/state/**`, `.builder-*`, `tmp/**`, `scratch/**`) and spawn's regular files (`.builder-prompt.txt`, `.builder-role.md`, …), which record what the builder was told. Dependency and build output (`node_modules`, `dist`, `build`, `target`, virtualenvs and the like) is never copied, whatever the list says; nor is any symlink or nested repository. Each copy is checked by SHA-256, and a failed copy stops cleanup with nothing removed. A record beside the folder (`<builder-id>.kept.json`) names the worktree and branch tip it came from, so a re-run copies into its own earlier folder again. A kept folder from anything else is a reason to keep: `kept folder already exists: <path> (not from this worktree)`.
 
 **Selecting the target.** `-p`, `-i` and `-t` look up the registry row first. Failing that, they look for a registered git worktree under `.builders/` whose directory name is the argument, or the one directory matching `<protocol>-<id>[-<slug>]` (more than one match refuses and lists them). A worktree found that way is a **left-behind** worktree: the same rule applies, and there is no row to remove. A directory git does not list as a worktree is refused and never deleted. The branch judged is the one git reports checked out in the worktree, never the row's.
 
@@ -2036,6 +2089,8 @@ builder's terminal and let the person choose. `afx send --interrupt` and `afx re
 inside the terminal's write lock, right before the keys, so a dialog drawn while they waited stops
 them too; a screen that keeps changing too fast to read is refused, saying so. A delayed
 `afx send --interrupt` never sends its ^C into such a screen; its message waits for the person's choice.
+The person can make the choice for the account dialog beforehand: see `tower.claudeAccountDialog` under
+"Answering Claude Code's account dialog" above.
 
 **Examples:**
 
@@ -2335,7 +2390,7 @@ Calls the codevos.ai API to delete the tower, removes local credentials from `~/
 
 #### afx tower status
 
-Show tower status including cloud connection info.
+Show tower status: its build (as in [afx status](#afx-status), with the line when the installed build is not live) and its cloud connection.
 
 ```bash
 afx tower status [options]
@@ -2685,6 +2740,8 @@ When a workspace has a pending-decisions file, the dashboard shows an **Attentio
 **Requests.** At the top of the view, the owner can send the workspace's `main` architect a request ("Ask <workspace>'s main architect"); on the machine's landing page, for a running workspace they choose. A request is not an item and never enters the file: Tower keeps it as a thread of its own under an id it makes, `request.` and eight hex characters (`afx attention lint` reports an item whose id takes that prefix). It reaches `main` through the inbox and its gate as `REQUEST <request-id> #1 from the owner`, with the owner's words quoted after `> ` and the command that answers it. `main` answers with [`afx attention answer`](#afx-attention-answer), and asks the owner anything back inside its answer; the owner replies in the request's card, and each reply is the next number. One whose last entry is an answer counts as waiting on the owner, and shows in a Requests group above the items; so does one whose message was dismissed from the inbox, which says "main did not get it" until the owner asks again or ends it. One `main` is still answering, or whose message is still on its way, does not: it counts as responding, shown beside the waiting count wherever that count is ("2 waiting · 1 responding", each only when it is not zero), and it shows in a Responding group below the items, saying "main is responding" (#2295). When an answer arrives, any answer, it moves from responding to waiting by itself. The owner ends a request with Done; if `main` still owed an answer, it is sent `DONE <request-id>: the owner ended this request; no answer is needed.` [`afx attention requests`](#afx-attention-requests) lists the open ones.
 
 **Tracking.** Beside Done, the owner can press Track (Spec 2299): the request leaves the open list, and every count of what waits on them, for a collapsed Tracking group under it, and the machine's Machine Manager is sent one line through its inbox to follow what comes of it. The request stays open: its card in the group keeps its thread, the reply box and Done, and `main` answers it as before. An answer brings it back to the open list, marked Tracked. Done on a request that was ever tracked sends the Machine Manager a line to stop. [`afx attention tracked`](#afx-attention-tracked) prints every tracked request on the machine with its thread, and [`afx attention track`](#afx-attention-track) tracks one from a terminal.
+
+**Stuck terminals.** Above everything else, a Stuck group lists each terminal that cannot go on without a person (Spec 2294): an agent at a screen Tower recognises (such as Claude Code's account dialog, or folder trust), one that shows no input box while a message waits for it, one that reported a permission prompt or a question, and one whose messages have been held past the time Tower reports. Each says which agent, for how long, why, what to do there and, for a recognised screen, what its choices do, with **Open**. Open shows that agent's session: on the workspace's own page its tab; on the machine's landing page the live session in place of the list, its terminal first, with Back to the list as it was. An item appears and goes by itself, within seconds of its cause, and nothing about it is in the decisions file. How many there are is said wherever the waiting count is ("2 waiting · 1 stuck · 1 responding", each only when it is not zero). The tab itself still needs a decisions file; the landing page lists the stuck terminals of every running workspace, with a file or without one. Two things make no item. Tower looks for an input box only while a message waits for that agent, so a terminal left at an open panel with none waiting is not listed. And Tower remembers reported prompts in memory only, so after a Tower restart an agent still at a permission prompt is not listed until it reports again or a message for it is held; a recognised screen is read off the terminal and is listed either way.
 
 The file's format and the process around it are in [`decision-protocol.md`](../decision-protocol.md): one hub architect, `main`, is the only agent that edits the file, other architects send it their items, and the hub relays each word. The tab reads exactly the item format that document describes.
 

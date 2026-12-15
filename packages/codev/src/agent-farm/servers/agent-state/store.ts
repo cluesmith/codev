@@ -18,14 +18,23 @@
  * hook time; a hook time more than `MAX_FUTURE_SKEW_MS` ahead of Tower's clock is
  * rejected.
  *
- * Background work (SC5): a turn end with `backgroundWork: true` holds the agent
- * `working`. A later same-session turn end that makes no background-work claim
- * (the field absent) does not release that hold; a new turn does.
+ * Background work (Issue #2336, the owner's ruling, over Spec 1595's SC5): a turn
+ * that ended is over, so an agent whose background task still runs is `idle`, with
+ * `backgroundWork` held beside it as a detail. The detail lasts until a new turn or
+ * session starts, or a turn end says there is none. A turn end that does not say,
+ * and what a background subagent reports (its tool calls, what it asks), leave it
+ * as it is: none of them starts a turn.
  *
  * Interrupts (Spec 2141 R7.5, #2128): Claude Code reports nothing when a turn is
  * interrupted, so the interrupt watch (`interrupt-watch.ts`) ends the turn here,
  * from what Claude Code's screen shows (`interrupted`). That closes the turn: the
  * same session's later reports of it change nothing until a new turn starts.
+ *
+ * Answered asks (Spec 2294, #1851): Claude Code reports nothing either when a person answers its prompt,
+ * so a reported ask would outlive it until the next report. The judgment of stuck terminals tells the
+ * store what it reads of the agent's input box (`inputBoxRead`), and once that proves the ask past, the
+ * agent is served working or idle in its place ({@link servedActivity}). The report itself stays as it
+ * is, so a prompt seen again is served again.
  */
 
 import { EventEmitter } from 'node:events';
@@ -44,6 +53,28 @@ export const AGENT_STATE_CHANGED = 'agent-state-changed';
  */
 export const AGENT_LIFECYCLE_EVENT = 'agent-lifecycle-event';
 
+/** Readings of the input box in this time after an ask's report do not count: the report comes before its prompt is drawn. */
+export const ASK_DRAWN_MS = 5_000;
+
+/** How far apart two readings that find the input box back must be, with none against it between them. */
+export const BOX_BACK_READINGS_APART_MS = 1_000;
+
+/**
+ * What one settled reading of an agent's screen says of an ask it reported (Spec 2294): its input box is
+ * not back, or it is, and whether the agent is idle at it (null when the screen does not say).
+ */
+export type InputBoxSeen = { back: true; idle: boolean | null } | { back: false };
+
+/** The readings in a row that found the input box back while an ask is reported (Spec 2294). */
+export interface PastAsk {
+  /** When the first of them was (epoch ms). */
+  backSince: number;
+  /** When the first was that also found the agent idle, with none since that did not; null for none. */
+  idleSince: number | null;
+  /** What is served in place of the ask; null until the readings prove it past. */
+  served: { activity: 'working' | 'idle'; since: number } | null;
+}
+
 /** One agent's reported activity, as held in memory. */
 export interface StoredAgentActivity {
   /** The harness session the activity belongs to. */
@@ -58,7 +89,7 @@ export interface StoredAgentActivity {
    * changed nothing served. The ordering watermark (SC17): never behind `reportedAt`.
    */
   latestHookAt: number;
-  /** True when the agent ended its turn with its own background work running. */
+  /** True when the agent ended its turn with its own background work running; never while `working`. */
   backgroundWork: boolean;
   /** Present only while `activity` is `needs-input`. */
   needsInput?: NeedsInputDetail;
@@ -91,6 +122,34 @@ export interface StoredAgentActivity {
    * turn's, however late they arrive. Null otherwise; any report the store takes clears it. Not served.
    */
   closedTurnAt: number | null;
+  /**
+   * Spec 2294: what its screen has shown of the reported ask being over. Only while `activity` is
+   * `needs-input`, and only for this report: the next one starts without it.
+   */
+  pastAsk?: PastAsk;
+}
+
+/**
+ * The activity to serve of what is stored: the report's own, or, for an ask its screen shows to be past,
+ * working or idle, without the ask's detail. An ask made while background work is held came after the
+ * turn ended, so once it is past the agent is idle, whatever the screen shows, from when the ask was
+ * first seen past (Issue #2336).
+ */
+export function servedActivity(
+  stored: StoredAgentActivity,
+): Pick<StoredAgentActivity, 'activity' | 'activitySince' | 'turnStartedAt' | 'turnBeganAt' | 'needsInput'> {
+  const past = stored.pastAsk?.served;
+  if (!past) return stored;
+  if (stored.backgroundWork) return { activity: 'idle', activitySince: stored.pastAsk!.backSince, turnStartedAt: null, turnBeganAt: null };
+  // As for a reported one: no turn is under way once the agent is idle. `turnBeganAt` goes with
+  // `turnStartedAt` (issue #2340).
+  const idle = past.activity === 'idle';
+  return {
+    activity: past.activity,
+    activitySince: past.since,
+    turnStartedAt: idle ? null : stored.turnStartedAt,
+    turnBeganAt: idle ? null : stored.turnBeganAt,
+  };
 }
 
 /** The payload of `AGENT_STATE_CHANGED`. */
@@ -132,35 +191,55 @@ function sameDetail(a: NeedsInputDetail | undefined, b: NeedsInputDetail | undef
   return a.kind === b.kind && a.tool === b.tool && a.summary === b.summary;
 }
 
-/** The activity a lifecycle event moves the agent into. */
-function activityFor(event: AgentLifecycleEvent): AgentActivity {
+/** The activity a lifecycle event moves the agent into, given {@link backgroundWorkAfter} it. */
+function activityFor(event: AgentLifecycleEvent, backgroundWork: boolean): AgentActivity {
   switch (event.event) {
     case 'session-started':
       return 'idle';
     case 'turn-started':
-    case 'tool-activity':
       return 'working';
+    case 'tool-activity':
+      // With background work held the turn is over: the call is a background subagent's.
+      return backgroundWork ? 'idle' : 'working';
     case 'needs-input':
       return 'needs-input';
     case 'turn-ended':
-      if (event.backgroundWork === true) return 'working';
       return 'idle';
   }
 }
 
 /**
- * True when `event` is a turn end that makes no background-work claim, arriving
- * while the same session's turn end with background work is held. Such a report
- * carries nothing new: Claude's 60 s `idle_prompt` (the second chance for a lost
- * turn end) fires while the agent's own background task still runs, and must not
- * end the background-work hold early. Real-session finding, Phase 8.
+ * Whether the session's turn is over with its own background work still running, once `event` is
+ * applied. Claude Code's Stop says so. Two reports after it say nothing of it and leave it as it was:
+ * its 60 s `idle_prompt` (a turn end with no claim: the second chance for a lost one, which fires while
+ * the task still runs; Spec 1595's real-session finding), and what a background subagent causes. An ask
+ * leaves it too, whoever asked: a turn's own ask follows its `turn-started`, which cleared it.
  */
-function repeatsBackgroundTurnEnd(event: AgentLifecycleEvent, previous: StoredAgentActivity | undefined): boolean {
-  return event.event === 'turn-ended'
-    && event.backgroundWork === undefined
-    && previous !== undefined
+function backgroundWorkAfter(event: AgentLifecycleEvent, previous: StoredAgentActivity | undefined): boolean {
+  const held = previous !== undefined && previous.sessionId === event.sessionId && previous.backgroundWork;
+  switch (event.event) {
+    case 'session-started':
+    case 'turn-started':
+      return false;
+    case 'tool-activity':
+      return held && event.subagent === true;
+    case 'needs-input':
+      return held;
+    case 'turn-ended':
+      return event.backgroundWork ?? held;
+  }
+}
+
+/**
+ * True when `event` carries nothing new about a session already idle: a turn end that does not say whether
+ * background work runs, while some is held, or a subagent's tool call. No subagent's call starts a turn,
+ * even when the turn end listed no background work.
+ */
+function repeatsIdle(event: AgentLifecycleEvent, previous: StoredAgentActivity): boolean {
+  return previous.activity === 'idle'
     && previous.sessionId === event.sessionId
-    && previous.backgroundWork;
+    && ((event.event === 'turn-ended' && event.backgroundWork === undefined && previous.backgroundWork)
+      || (event.event === 'tool-activity' && event.subagent === true));
 }
 
 /**
@@ -215,9 +294,8 @@ function reportsClosedTurn(event: AgentLifecycleEvent, previous: StoredAgentActi
  * Whether `stored` is `sessionId` still in a turn begun no later than `at`: what an interrupt at `at`
  * ends (Spec 2141 R7.5). In a turn is `working`, or `needs-input` (an ask is part of its turn: Esc on
  * Claude Code's dialog declines it, which ends the turn with no hook either, Spec 1595's measurement).
- * Not after a newer turn started (its prompt came after the interrupt), not once the turn ended, and not
- * a background-work hold (that turn had already ended; the agent's own task still runs). A turn whose
- * start Tower did not see counts.
+ * Not after a newer turn started (its prompt came after the interrupt), and not once the turn ended,
+ * which an ask of its background work's is after too. A turn whose start Tower did not see counts.
  */
 export function inTurnAtInterrupt(stored: StoredAgentActivity | undefined, sessionId: string, at: number): boolean {
   return stored !== undefined
@@ -232,6 +310,21 @@ function recordFor(event: AgentLifecycleEvent, previous: StoredAgentActivity | u
   if (event.record !== undefined) return event.record;
   if (previous !== undefined && previous.sessionId === event.sessionId) return previous.record;
   return null;
+}
+
+/** The readings with one more that finds the box back, at `now`. */
+function withBoxBack(before: PastAsk | undefined, idle: boolean | null, now: number): PastAsk {
+  const backSince = before?.backSince ?? now;
+  const idleSince = idle === false ? null : (before?.idleSince ?? (idle ? now : null));
+  if (now - backSince < BOX_BACK_READINGS_APART_MS) return { backSince, idleSince, served: null };
+  const was = before?.served ?? null;
+  // Idle takes the same proof as the box: one frame between two steps of a turn can look idle. A reading
+  // that does not say leaves what was served, and is no proof of idle.
+  const provenIdle = idle === true && now - idleSince! >= BOX_BACK_READINGS_APART_MS;
+  const activity = idle === null ? (was?.activity ?? 'working') : provenIdle ? 'idle' : 'working';
+  if (was?.activity === activity) return { backSince, idleSince, served: was };
+  const since = activity === 'idle' ? idleSince! : was === null ? backSince : now;
+  return { backSince, idleSince, served: { activity, since } };
 }
 
 export class AgentStateStore extends EventEmitter {
@@ -257,14 +350,15 @@ export class AgentStateStore extends EventEmitter {
       if (event.sessionId !== previous.sessionId && event.at === previous.latestHookAt) return 'stale';
       if (reportsClosedTurn(event, previous)) return 'stale';
     }
-    if (previous !== undefined && repeatsBackgroundTurnEnd(event, previous)) {
-      // The hold and its served time stay; only the ordering watermark moves, so a
+    if (previous !== undefined && repeatsIdle(event, previous)) {
+      // What is served stays, its time included; only the ordering watermark moves, so a
       // delayed report older than this one is still ignored.
       this.entries.set(key, { ...previous, latestHookAt: event.at });
       return this.applied(workspacePath, agentId, event, 'unchanged');
     }
 
-    const activity = activityFor(event);
+    const backgroundWork = backgroundWorkAfter(event, previous);
+    const activity = activityFor(event, backgroundWork);
     let activitySince = event.at;
     if (previous !== undefined && previous.sessionId === event.sessionId && previous.activity === activity) {
       activitySince = previous.activitySince;
@@ -275,7 +369,7 @@ export class AgentStateStore extends EventEmitter {
       activitySince,
       reportedAt: event.at,
       latestHookAt: event.at,
-      backgroundWork: event.event === 'turn-ended' && event.backgroundWork === true,
+      backgroundWork,
       record: recordFor(event, previous),
       turnStartedAt: turnStartFor(event, activity, previous),
       turnBeganAt: turnBeganFor(event, activity, previous),
@@ -334,6 +428,25 @@ export class AgentStateStore extends EventEmitter {
     this.emit(AGENT_STATE_CHANGED, change);
     const notice: AgentLifecycleNotice = { workspacePath, agentId, event: 'turn-ended', sessionId, outcome: 'changed' };
     this.emit(AGENT_LIFECYCLE_EVENT, notice);
+    return 'changed';
+  }
+
+  /**
+   * Spec 2294 (#1851): what a settled reading of the agent's screen at `now` says of its input box while
+   * an ask is the latest report. The ask is past once two readings at least
+   * {@link BOX_BACK_READINGS_APART_MS} apart find the box back, with none against it between them and
+   * none from the first {@link ASK_DRAWN_MS} after the report. One reading without the box brings the ask
+   * back. Nothing else is changed: not the report, nor the order of reports.
+   */
+  inputBoxRead(workspacePath: string, agentId: string, box: InputBoxSeen, now: number): 'changed' | 'unchanged' {
+    const key = storeKey(workspacePath, agentId);
+    const stored = this.entries.get(key);
+    if (stored?.activity !== 'needs-input' || now - stored.latestHookAt < ASK_DRAWN_MS) return 'unchanged';
+    const pastAsk = box.back ? withBoxBack(stored.pastAsk, box.idle, now) : undefined;
+    this.entries.set(key, { ...stored, pastAsk });
+    if (pastAsk?.served?.activity === stored.pastAsk?.served?.activity) return 'unchanged';
+    const change: AgentStateChange = { workspacePath, agentId, timestampOnly: false };
+    this.emit(AGENT_STATE_CHANGED, change);
     return 'changed';
   }
 

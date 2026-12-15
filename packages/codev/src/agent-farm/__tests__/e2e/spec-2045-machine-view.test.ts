@@ -27,8 +27,9 @@
  * - **The Overview (#2060, Spec 2093).** Its blocks in the owner's order (Machine, Decisions,
  *   Workspaces), the Workspaces block's table and no stopped count; each kind of row lands on its tab
  *   at its row (a decision open and in view; an agent or a workspace open, in view and focused),
- *   clearing a filter that hides the target and leaving the remembered expansion as it was; the tab labels carry the counts
- *   and drop them on a live update; the decisions read runs on Overview and Decisions only.
+ *   clearing a filter that hides the target and leaving the remembered expansion as it was; the
+ *   Attention label carries what waits and what is stuck (Spec 2294), and drops each on a live update;
+ *   the decisions are read every 2 s on Overview and Decisions, and more rarely elsewhere.
  * - **Questions and answers (Spec 2209).** The owner asks on an item from its row, at both widths and
  *   under the prefix stand-in, and the answer appears there; a closed row says where a question
  *   stands. The architect is the stub, so the test answers for it.
@@ -57,6 +58,7 @@ import type {
   MachineStatus,
   MachineUsageReport,
   MachineWorkspace,
+  StuckTerminal,
 } from '@cluesmith/codev-types';
 import { startPrefixStandIn, type PrefixStandIn } from './prefix-stand-in.js';
 import {
@@ -190,8 +192,6 @@ const overviewLine = (block: Locator, text: string | RegExp) => block.getByRole(
 const workspaceTable = (block: Locator) => block.getByRole('table', { name: 'Workspaces' });
 /** A workspace's link in the Overview's Workspaces table, by its name. */
 const workspaceLink = (block: Locator, name: string) => workspaceTable(block).getByRole('link', { name: new RegExp(`^${name}\\b`) });
-/** The Overview's asking lines. */
-const askingLines = (block: Locator) => block.getByRole('listitem').filter({ has: block.page().getByRole('img', { name: 'Asking' }) });
 /** The Machine Manager's controls: not its terminal's, nor the pane's + Shell in its line (Spec 2225). */
 const paneControls = (page: Page) => page.locator('.codev-mm-pane__header .codev-mm-pane__controls').getByRole('button');
 /** The Workspaces tab's Add, its form and the form's field (#2061). */
@@ -407,6 +407,24 @@ function decisionsFixture(): MachineDecisionsReport {
       decisionsWorkspace('mobile-app', []),
     ],
   };
+}
+
+/** The fixture's decisions with `docs-site`'s architect stuck at the permission prompt it asks with (Spec 2294). */
+function withStuck(report: MachineDecisionsReport): MachineDecisionsReport {
+  const stuck: StuckTerminal = {
+    id: 'stuck.architect.main',
+    kind: 'architect',
+    agent: 'main',
+    cause: 'asks',
+    since: iso(4 * MIN),
+    why: 'It asks permission: Bash npm run deploy:preview.',
+    action: 'Read the prompt in its terminal and answer it there.',
+    heldMessages: 0,
+    tabId: 'architect',
+    terminalId: 'docs-main',
+    harness: 'claude',
+  };
+  return { ...report, machineManagerStuck: null, workspaces: report.workspaces.map((ws) => ({ ...ws, stuck: ws.name === 'docs-site' ? [stuck] : [] })) };
 }
 
 interface Fixture {
@@ -952,7 +970,8 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
     ]);
     await expect(treeRow(page, 'codev')).toContainText('2 architects · 8 builders');
     await expect(treeRow(page, 'codev')).toContainText('2 waiting on you');
-    await expect(treeRow(page, 'docs-site')).toContainText('1 asking');
+    // Its architect's row says what it asks; the workspace's carries no "1 asking" (Spec 2294).
+    await expect(treeRow(page, 'docs-site')).not.toContainText(/\d asking/);
     await expect(treeRow(page, 'mobile-app')).toHaveAttribute('aria-expanded', 'false');
     await expect(treeRow(page, 'mobile-app')).toContainText('idle 2 d');
     await expect(treeRow(page, 'main')).toContainText('Working · 2 min');
@@ -1192,27 +1211,27 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
   });
 
   test('at 360 px nothing scrolls sideways on any tab, the four tabs fit, and every row keeps its icons on its right', async ({ page, context }) => {
-    const fixture = { agents: agentsFixture('asking'), decisions: decisionsFixture() };
+    const fixture = { agents: agentsFixture('asking'), decisions: withStuck(decisionsFixture()) };
     await serveFixture(page, context, fixture);
     await page.setViewportSize({ width: 360, height: 800 });
     await openTower(page);
-    await expect(machineViewTab(page, 'Workspaces')).toHaveText('Workspaces 2 asking', { timeout: 15_000 });
-    await expect(machineViewTab(page, 'Attention')).toHaveText('Attention 3', { timeout: 15_000 });
+    await expect(machineViewTab(page, 'Attention')).toHaveText('Attention 3 1 stuck', { timeout: 15_000 });
+    await expect(machineViewTab(page, 'Workspaces')).toHaveText('Workspaces');
     const overflow = (tab: string) => page.evaluate((tab) => {
       const panel = document.getElementById(`machine-tab-panel-${tab}`)!;
       const tabs = document.getElementById('machine-tabs')!;
       const doc = document.scrollingElement!;
       return { doc: doc.scrollWidth - doc.clientWidth, panel: panel.scrollWidth - panel.clientWidth, tabs: tabs.scrollWidth - tabs.clientWidth };
     }, tab);
-    // Every tab of the strip within the page's width, and on one line (architect, Spec 2209): with both
-    // counts showing, Machine no longer drops to a second line of its own.
+    // Every tab of the strip within the page's width, and on one line (architect, Spec 2209): with the
+    // number and what is stuck showing, Machine does not drop to a second line of its own.
     const tabBoxes = await page.locator('#machine-tabs [role="tab"]').evaluateAll((tabs) => tabs.map((t) => {
       const box = t.getBoundingClientRect();
       return { right: box.right, top: box.top, width: box.width };
     }));
     for (const box of tabBoxes) expect(box.right).toBeLessThanOrEqual(360);
     expect(new Set(tabBoxes.map((box) => box.top)).size, JSON.stringify(tabBoxes)).toBe(1);
-    await expect(overviewBlock(page, 'Workspaces')).toContainText('docs-site › main');
+    await expect(overviewBlock(page, 'Attention')).toContainText('docs-site › main');
     expect(await overflow('overview')).toEqual({ doc: 0, panel: 0, tabs: 0 });
     await showMachineViewTab(page, 'Machine');
     await expect(panel(page, 'machine').getByRole('heading', { name: 'Load and memory' })).toBeVisible({ timeout: 15_000 });
@@ -1303,10 +1322,6 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
     await nudge(page);
     await expect(treeRow(page, 'air-2044').getByRole('img')).toHaveAttribute('aria-label', /^Asking/, { timeout: 10_000 });
     await shoot('workspaces', 'workspaces-700-asking-builder.png');
-    // The Overview with that builder asking too: two asking lines, the Workspaces label's "2 asking".
-    await showMachineViewTab(page, 'Overview');
-    await expect(machineViewTab(page, 'Workspaces')).toHaveText('Workspaces 2 asking');
-    await shoot('overview', 'overview-700-two-asking.png');
   });
 });
 
@@ -1351,12 +1366,6 @@ function manyDecisionsFixture(): MachineDecisionsReport {
   return report;
 }
 
-/** The fixture's agents with nobody asking: docs-site gone and air-2044 working. */
-function nobodyAsking(): MachineAgentsReport {
-  const agents = agentsFixture('working');
-  return { ...agents, workspaces: agents.workspaces.filter((ws) => ws.name !== 'docs-site') };
-}
-
 /** Whether keyboard focus is in the Decisions row `ref` (on its chevron, where a landing puts it). */
 async function focusInDecision(page: Page, ref: string): Promise<boolean> {
   return page.evaluate((ref) => {
@@ -1375,7 +1384,7 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     });
     await openTower(page);
     await expect(machineViewTab(page, 'Overview')).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('#machine-tabs [role="tab"]')).toHaveText(['Overview', 'Attention 3', 'Workspaces 1 asking', 'Machine'], { timeout: 15_000 });
+    await expect(page.locator('#machine-tabs [role="tab"]')).toHaveText(['Overview', 'Attention 3', 'Workspaces', 'Machine'], { timeout: 15_000 });
     // Spec 2093 R0: Machine, then Decisions, then Harnesses, then Workspaces.
     await expect(panel(page, 'overview').getByRole('region')).toHaveText([/^Machine/, /^Attention · 3 waiting/, /^Harnesses/, /^Workspaces · 4 running/]);
 
@@ -1390,10 +1399,9 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     // Spec 2093 R3: the running count only; three are stopped, and the block never says so.
     await expect(workspaces).toHaveAccessibleName('Workspaces · 4 running');
     await expect(workspaces).not.toContainText(/stopped|old-api|blog|infra/i);
-    await expect(askingLines(workspaces)).toHaveCount(1);
-    await expect(workspaces.getByRole('listitem')).toHaveText([
-      /^docs-site › main.*at a permission prompt: Bash npm run deploy:preview · 4 min/,
-    ]);
+    // Who asks is not listed here (Spec 2294): what is stuck is in the Attention block.
+    await expect(workspaces.getByRole('listitem')).toHaveCount(0);
+    await expect(workspaces).not.toContainText(/asking/i);
     const table = workspaceTable(workspaces);
     await expect(table.getByRole('columnheader')).toHaveText(['Workspace', 'Agents', 'Tokens · 24 h', 'Your time']);
     await expect(table.locator('tbody tr')).toHaveText([
@@ -1401,7 +1409,7 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
       // architect that is not running); main and air-2044 working. The finished spir-2010 and
       // bugfix-2001, and the exited aspir-2033, are left out.
       /^codev.*2 waiting on you.*2 architects · 5 builders · 2 working18\.4M1 h 48 min$/,
-      /^docs-site.*1 asking.*1 architect920K0 min$/,
+      /^docs-site.*1 architect920K0 min$/,
       /^mobile-app.*1 architect00 min$/,
       /^shop-api.*1 waiting on you.*1 builder4\.1M36 min$/,
     ], { timeout: 15_000 });
@@ -1418,7 +1426,7 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     await expect(panel(page, 'overview').getByRole('button')).toHaveCount(0);
     const hrefs = await panel(page, 'overview').getByRole('link').evaluateAll((links) => links.map((link) => link.getAttribute('href')));
     // The Harnesses heading (Spec 2093) leads to Machine; its rows are not links.
-    expect(hrefs).toHaveLength(13);
+    expect(hrefs).toHaveLength(12);
     for (const href of hrefs) expect(href).toMatch(/^#machine-tab-panel-(decisions|workspaces|machine)$/);
 
     for (const [heading, tab] of [['Attention', 'Attention'], ['Harnesses', 'Machine'], ['Workspaces', 'Workspaces'], ['Machine', 'Machine']] as const) {
@@ -1459,7 +1467,28 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     await expect(machineViewTab(page, 'Attention')).toHaveAttribute('aria-selected', 'true');
   });
 
-  test('an asking line, by keyboard, lands on the Workspaces tab at the agent: its workspace and architect opened for the visit, the row in view and focused; the remembered expansion is kept', async ({ page, context }) => {
+  test('a stuck terminal\'s line comes first, and by keyboard lands on the Attention tab at its card, in view and focused (Spec 2294)', async ({ page, context }) => {
+    await serveFixture(page, context, { agents: agentsFixture(), decisions: withStuck(decisionsFixture()) });
+    await page.setViewportSize({ width: 1280, height: 520 });
+    await openTower(page);
+    const attention = overviewBlock(page, 'Attention');
+    await expect(attention).toHaveAccessibleName('Attention · 3 waiting · 1 stuck', { timeout: 15_000 });
+    await expect(attention.locator('.codev-machine-overview__ref')).toHaveText(['docs-site › main', 'codev › review-7', 'shop-api › main-14', 'codev › main-96']);
+    const line = overviewLine(attention, 'docs-site › main');
+    await expect(line).toContainText('It asks permission: Bash npm run deploy:preview.');
+    await expect(line).toContainText(/Stuck.*4 min/);
+    await attention.getByRole('heading').getByRole('link').focus();
+    await page.keyboard.press('Tab');
+    await expect(line).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(machineViewTab(page, 'Attention')).toHaveAttribute('aria-selected', 'true');
+    const stuck = decisionsSection(page).getByRole('article', { name: 'docs-site › main' });
+    await expect(stuck).toBeFocused();
+    await expect(stuck).toBeInViewport();
+    await expect(stuck).toContainText('Read the prompt in its terminal and answer it there.');
+  });
+
+  test('a workspace\'s table row, by keyboard, opens a workspace the person closed for the visit only: the remembered expansion is kept', async ({ page, context }) => {
     const fixture = { agents: agentsFixture('asking'), decisions: decisionsFixture() };
     await serveFixture(page, context, fixture);
     await page.setViewportSize({ width: 1280, height: 520 });
@@ -1470,21 +1499,19 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     await treeRow(page, 'codev').locator('.codev-machine-chevron').click();
     await expect(treeRow(page, 'codev')).toHaveAttribute('aria-expanded', 'false');
 
-    // The Overview's rows are ordinary links in tab order: Tab from the block's heading reaches the line.
+    // The Overview's rows are ordinary links in tab order: Tab from the block's heading reaches the first.
     await showMachineViewTab(page, 'Overview');
     const workspaces = overviewBlock(page, 'Workspaces');
-    await expect(askingLines(workspaces)).toHaveCount(2);
     await expect(workspaceTable(workspaces).locator('tbody tr')).toHaveCount(4);
     await workspaces.getByRole('heading').getByRole('link').focus();
     await page.keyboard.press('Tab');
-    await expect(overviewLine(workspaces, 'codev › air-2044')).toBeFocused();
+    await expect(workspaceLink(workspaces, 'codev')).toBeFocused();
     await page.keyboard.press('Enter');
 
     await expect(machineViewTab(page, 'Workspaces')).toHaveAttribute('aria-selected', 'true');
     await expect(treeRow(page, 'codev')).toHaveAttribute('aria-expanded', 'true');
-    await expect(treeRow(page, 'main')).toHaveAttribute('aria-expanded', 'true');
-    await expect(treeRow(page, 'air-2044')).toBeInViewport();
-    await expect.poll(() => focusedRow(page)).toBe('air-2044');
+    await expect(treeRow(page, 'codev')).toBeInViewport();
+    await expect.poll(() => focusedRow(page)).toBe('codev');
 
     // The visit ends with another tab: codev is as the person left it.
     await showMachineViewTab(page, 'Machine');
@@ -1526,30 +1553,32 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     await expect(treeRow(page, 'shop-api')).toBeInViewport();
   });
 
-  test('the tab labels carry the open decisions and the asking agents, and drop them on a live update', async ({ page, context }) => {
-    const fixture = { agents: agentsFixture('working'), decisions: decisionsFixture() };
+  test('the Attention label carries the open decisions and what is stuck, and drops each on a live update, on the other tabs too; no other label has a number (Spec 2294)', async ({ page, context }) => {
+    const fixture = { agents: agentsFixture('asking'), decisions: decisionsFixture() };
     await serveFixture(page, context, fixture);
     await openTower(page);
-    await expect(machineViewTab(page, 'Attention')).toHaveText('Attention 3', { timeout: 15_000 });
-    await expect(machineViewTab(page, 'Workspaces')).toHaveText('Workspaces 1 asking');
+    const labels = page.locator('#machine-tabs [role="tab"]');
+    // Two agents ask: no label says so by itself.
+    await expect(labels).toHaveText(['Overview', 'Attention 3', 'Workspaces', 'Machine'], { timeout: 15_000 });
 
-    fixture.agents = agentsFixture('asking');
-    await nudge(page);
-    await expect(machineViewTab(page, 'Workspaces')).toHaveText('Workspaces 2 asking', { timeout: 10_000 });
-    await expect(askingLines(overviewBlock(page, 'Workspaces'))).toHaveCount(2);
+    // The decisions read, every 2 s on the Overview.
+    fixture.decisions = withStuck(decisionsFixture());
+    await expect(labels).toHaveText(['Overview', 'Attention 3 1 stuck', 'Workspaces', 'Machine'], { timeout: 10_000 });
 
-    fixture.agents = nobodyAsking();
-    await nudge(page);
-    await expect(machineViewTab(page, 'Workspaces')).toHaveText('Workspaces', { timeout: 10_000 });
+    // On another tab, where it is read every 5 s while something is stuck: cleared there, the number goes.
+    await showMachineViewTab(page, 'Workspaces');
+    fixture.decisions = decisionsFixture();
+    await expect(machineViewTab(page, 'Attention')).toHaveText('Attention 3', { timeout: 20_000 });
 
-    // The decisions read (every 2 s on the Overview): none open, no number.
+    // None open, no number.
+    await showMachineViewTab(page, 'Overview');
     fixture.decisions = { ...decisionsFixture(), workspaces: decisionsFixture().workspaces.map((ws) => ({ ...ws, open: { ...ws.open!, items: [] } })) };
     await expect(machineViewTab(page, 'Attention')).toHaveText('Attention', { timeout: 10_000 });
     await expect(overviewBlock(page, 'Attention')).toHaveAccessibleName('Attention');
     await expect(overviewBlock(page, 'Attention')).toContainText('Nothing needs your attention.');
   });
 
-  test('the decisions read runs while Overview or Attention is shown, and not on Workspaces or Machine (R4)', async ({ page, context }) => {
+  test('the decisions are read every 2 s while Overview or Attention is shown, and only every 15 s on Workspaces and Machine (R4, Spec 2294)', async ({ page, context }) => {
     await serveFixture(page, context, { agents: agentsFixture(), decisions: decisionsFixture() });
     const reads: number[] = [];
     page.on('request', (request) => {
@@ -1564,12 +1593,16 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
       return reads.length - before;
     };
     expect(await during(5_000), 'on Overview').toBeGreaterThanOrEqual(2);
+    // The next read is 15 s after leaving: both tabs are looked at before it.
     for (const tab of ['Workspaces', 'Machine'] as const) {
       await showMachineViewTab(page, tab);
       // A read already under way may still land.
       await page.waitForTimeout(500);
       expect(await during(5_000), `on ${tab}`).toBe(0);
     }
+    // Counted from one mark, not in windows: a read that lands between two looks is still counted.
+    const mark = reads.length;
+    await expect.poll(() => reads.length - mark, { message: 'on Machine, 15 s after leaving', timeout: 15_000 }).toBe(1);
     await showMachineViewTab(page, 'Attention');
     expect(await during(5_000), 'on Attention').toBeGreaterThanOrEqual(2);
   });
@@ -1591,6 +1624,8 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     await expect(machineViewTab(page, 'Attention')).toHaveText('Attention 3', { timeout: 15_000 });
 
     await showMachineViewTab(page, 'Workspaces');
+    // The decisions read, every 15 s here (Spec 2294), is on its way from now on: only /api/machine answers.
+    await page.route('**/api/machine/decisions', () => new Promise<void>(() => {}));
     open = { codev: 4, 'shop-api': 1 };
     // The view's tabs share the page's 10 s read of /api/machine.
     await expect(machineViewTab(page, 'Attention')).toHaveText('Attention 5', { timeout: 15_000 });
@@ -1663,6 +1698,27 @@ test.describe('Spec 2209 — asking from the Tower page, on a real Tower', () =>
   }
 });
 
+/**
+ * Spec 2294: the stuck terminals as Tower judges them now, on the whole machine and in one workspace. This
+ * suite's architects are stubs that never draw an input box, so a ruling's notice to one is held and, about
+ * 15 s later, it is stuck by the rule: which of them is depends on what the tests before this one sent.
+ */
+async function towerStuck(page: Page): Promise<{ machine: number; in: (workspace: string) => number }> {
+  const { json } = await keyedJson<MachineDecisionsReport>(page, './api/machine/decisions');
+  const each = new Map(json.workspaces.map((ws) => [ws.path, ws.stuck?.length ?? 0]));
+  return {
+    machine: [...each.values()].reduce((sum, n) => sum + n, 0) + (json.machineManagerStuck ? 1 : 0),
+    in: (workspace) => each.get(workspace) ?? 0,
+  };
+}
+
+/** Until a place says what Tower's stuck terminals make of it: each try reads Tower again. */
+async function agreesWithTower(page: Page, check: (stuck: Awaited<ReturnType<typeof towerStuck>>) => Promise<void>): Promise<void> {
+  await expect(async () => check(await towerStuck(page))).toPass({ timeout: 30_000 });
+}
+
+const stuckAfter = (stuck: number, join: string): string => (stuck === 0 ? '' : `${join}${stuck} stuck`);
+
 test.describe('Spec 2209 — groups and one count, on a real Tower', () => {
   /** `afx machine decisions` against this run's Tower, with the page's key: what a person at the machine reads. */
   async function afxMachineDecisions(page: Page): Promise<string> {
@@ -1686,10 +1742,15 @@ test.describe('Spec 2209 — groups and one count, on a real Tower', () => {
       'approve\n',
     ));
     await openTower(page);
-    await expect(machineViewTab(page, 'Attention')).toHaveText('Attention 3', { timeout: 15_000 });
-    await expect(overviewBlock(page, 'Attention')).toHaveAccessibleName('Attention · 3 waiting', { timeout: 15_000 });
+    // Spec 2294: each place also says what is stuck, and each says the same as Tower.
+    await agreesWithTower(page, async (s) => {
+      await expect(machineViewTab(page, 'Attention')).toHaveText(`Attention 3${stuckAfter(s.machine, ' ')}`, { timeout: 2_000 });
+      await expect(overviewBlock(page, 'Attention')).toHaveAccessibleName(`Attention · 3 waiting${stuckAfter(s.machine, ' · ')}`, { timeout: 2_000 });
+    });
     await showMachineViewTab(page, 'Attention');
-    await expect(decisionsSection(page).locator('.codev-machine-decisions__count')).toHaveText('· 3 waiting');
+    await agreesWithTower(page, async (s) => {
+      await expect(decisionsSection(page).locator('.codev-machine-decisions__count')).toHaveText(`· 3 waiting${stuckAfter(s.machine, ' · ')}`, { timeout: 2_000 });
+    });
     await showMachineViewTab(page, 'Workspaces');
     await expect(workspaceRow(page, 'view-alpha')).toContainText('3 waiting on you', { timeout: 15_000 });
     await expect(workspaceRow(page, 'view-beta')).not.toContainText('waiting on you');
@@ -1698,14 +1759,22 @@ test.describe('Spec 2209 — groups and one count, on a real Tower', () => {
     for (const [workspace, attention] of [[ALPHA, { hasFile: true, waiting: 3, responding: 0 }], [BETA, { hasFile: true, waiting: 0, responding: 0 }]] as const) {
       const overview = await keyedJson<{ attention?: unknown }>(page, `./workspace/${b64url(workspace)}/api/overview`);
       expect(overview.json.attention).toEqual(attention);
+      await agreesWithTower(page, async (s) => {
+        const read = await keyedJson<{ stuck?: number }>(page, `./workspace/${b64url(workspace)}/api/overview`);
+        expect(read.json.stuck ?? 0, `the overview's stuck number for ${path.basename(workspace)}`).toBe(s.in(workspace));
+      });
     }
     const dashboard = await context.newPage();
     await dashboard.goto(`/workspace/${b64url(ALPHA)}/`);
     const decisionsTab = dashboard.getByRole('tab', { name: /^Attention/ });
     await expect(decisionsTab).toContainText('Attention3', { timeout: 15_000 });
-    await expect(decisionsTab).toHaveAttribute('title', 'Attention: 3 waiting on you');
+    await agreesWithTower(page, async (s) => {
+      await expect(decisionsTab).toHaveAttribute('title', `Attention: 3 waiting on you${stuckAfter(s.in(ALPHA), ', ')}`, { timeout: 2_000 });
+    });
     await decisionsTab.click();
-    await expect(dashboard.locator('.decisions-count')).toHaveText('3 waiting');
+    await agreesWithTower(page, async (s) => {
+      await expect(dashboard.locator('.decisions-count')).toHaveText(`3 waiting${stuckAfter(s.in(ALPHA), ' · ')}`, { timeout: 2_000 });
+    });
     await dashboard.close();
 
     const printed = await afxMachineDecisions(page);
@@ -1729,13 +1798,21 @@ test.describe('Spec 2209 — groups and one count, on a real Tower', () => {
       { id: 'main-44', ago: MIN, question: 'The nightly backup has failed twice', kind: 'operational' },
     ]));
     await expect(decisionRefs(page)).toHaveText(['view-beta › main-44', 'view-alpha › main-42', 'view-alpha › main-41', 'view-beta › main-43'], { timeout: 15_000 });
-    await expect(decisionsSection(page).locator('.codev-machine-decisions__group-heading')).toHaveText(['Operational1', 'Tasks1', 'Decisions1', 'Information1']);
+    // Spec 2294: the stuck terminals, as Tower has them, are a group of their own above the rest.
+    await agreesWithTower(page, async (s) => {
+      await expect(decisionsSection(page).locator('.codev-machine-decisions__group-heading'))
+        .toHaveText([...(s.machine === 0 ? [] : [`Stuck${s.machine}`]), 'Operational1', 'Tasks1', 'Decisions1', 'Information1'], { timeout: 2_000 });
+    });
 
     const menu = decisionsSection(page).getByRole('combobox', { name: 'Workspace', exact: true });
-    await menu.selectOption({ label: 'view-alpha (2)' });
+    await agreesWithTower(page, async (s) => {
+      await menu.selectOption({ label: s.in(ALPHA) === 0 ? 'view-alpha (2)' : `view-alpha (2 waiting · ${s.in(ALPHA)} stuck)` }, { timeout: 2_000 });
+    });
     await expect(decisionRefs(page)).toHaveText(['view-alpha › main-42', 'view-alpha › main-41']);
-    // The tab and the heading still count everything waiting.
-    await expect(machineViewTab(page, 'Attention')).toHaveText('Attention 4');
+    // The tab and the heading still count everything waiting, and everything stuck.
+    await agreesWithTower(page, async (s) => {
+      await expect(machineViewTab(page, 'Attention')).toHaveText(`Attention 4${stuckAfter(s.machine, ' ')}`, { timeout: 2_000 });
+    });
 
     await page.reload();
     await expect.poll(() => page.evaluate(() => localStorage.getItem('codev-tower-key') !== null)).toBe(true);
@@ -2095,7 +2172,12 @@ test.describe("Spec 2045 — under Codev Cloud's content policy", () => {
     const before = readDecisions(ALPHA);
     await itemCard.getByRole('radio', { name: /^approve/ }).check();
     await itemCard.getByRole('button', { name: 'Submit' }).click();
-    await expect(decisionsSection(page).getByText('Nothing needs your attention.')).toBeVisible({ timeout: 15_000 });
+    await expect(row).toHaveCount(0, { timeout: 15_000 });
+    // Spec 2294: with nothing else open, the list is empty, or holds only the stuck terminals Tower has.
+    await agreesWithTower(page, async (s) => {
+      if (s.machine === 0) await expect(decisionsSection(page).getByText('Nothing needs your attention.')).toBeVisible({ timeout: 2_000 });
+      else await expect(decisionsSection(page).locator('.codev-machine-decisions__group-heading')).toHaveText([`Stuck${s.machine}`], { timeout: 2_000 });
+    });
     expect(readDecisions(ALPHA)).toBe(withRuling(before, '### main-6 · ', 'approve\n'));
   });
 
