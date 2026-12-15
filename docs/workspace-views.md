@@ -89,7 +89,7 @@ form nor the group.
 
 **Tracking.** A request the owner tracks is set aside: Tower moves it from `requests.open` to
 `requests.tracked` until an architect answers it again, and it is never in both. The view shows those in a
-collapsed Tracking group at its end, below Responding and above Closed, each with its thread, reply box and Done, and
+collapsed Tracking group at its end, below Responding and above History (or Closed), each with its thread, reply box and Done, and
 counts them nowhere else: neither as waiting nor as responding. One answered since is back in `open` with `trackedAt` set (an ISO-8601 time), and its card says
 "Tracked". `requests.tracked` is `[]` when there are none and absent from a Tower older than Track;
 the view then shows no Track and no group, whatever the host can send. A page that reads only
@@ -109,6 +109,24 @@ its opposite `isResponding` and `respondingLabel("main")` ("main is responding")
 `stuck` may be left out), with the short form `attentionCountsShort` for a menu, which say the counts
 in the view's words.
 Give `RequestCard` the `aside` prop for a request from `requests.tracked`: it then offers no Track.
+
+**History.** Two host members, both optional, show what has ended in the workspace (Spec 2338):
+
+- `history(q)` reads the workspace's History: the latest topics when `q` is empty, else those holding
+  every word of `q`, newest first, at most fifty (`DECISIONS_HISTORY_LIMIT`). It answers a
+  `DecisionHistoryResult`: `{ kind: 'topics', topics, more }`, `more` when there were more than those
+  given; or a refusal or an error, as `rule` does. The view never sends a `q` longer than 200 characters
+  (`DECISIONS_HISTORY_QUERY_MAX`).
+- `historyTopic(key)` reads one topic's card, by the `key` an answer of `history` gave it. It answers a
+  `DecisionHistoryTopicResult`: `{ kind: 'topic', topic }`, or a refusal or an error.
+
+A host with both shows a collapsed History group at the view's very end, where the Closed list was: the
+workspace's last fifty ruled items and ended requests, newest first, then the lines of `## Ruled` Tower's
+record does not hold; each topic opens in place to the card it had, read-only; one box at its top
+searches every topic on Tower, not only the fifty, and suggests the matching titles. The group reads only
+while it is open, counts nothing, and is closed on every load. A host with neither, or with one alone,
+shows `## Ruled` as written under Closed, as before, so a host written before them keeps working
+unchanged. A host that reads a Tower passes the two to `GET api/decisions/history` (below).
 
 **Stuck terminals.** A Tower that judges them (Spec 2294) carries, in its document, the workspace's
 terminals that cannot go on without a person (`document.stuck`, each a `StuckTerminal`): one at a
@@ -173,6 +191,8 @@ declared in `@cluesmith/codev-types` and exported as types from `host.js`.
 | `POST api/decisions/requests` with a `DecisionsRequestBody` | `{ ok: true, id, requests }`: a new request to the workspace's `main` without `id`, the owner's reply on request `id` with one. The view makes the `requestId` and sends the same one again after a failure, so pass the body on as it is |
 | `POST api/decisions/requests/done` with a `DecisionsRequestDoneBody` (`{ id }`) | `{ ok: true, id, requests }`: the request ended, and gone from `requests` |
 | `POST api/decisions/requests/track` with a `DecisionsRequestTrackBody` (`{ id, answers? }`) | `{ ok: true, id, requests }`: the request tracked, in `requests.tracked` unless an answer came after the `answers` the view was showing, when it stays in `requests.open`. `answers` may be left out, and then covers every answer recorded |
+| `GET api/decisions/history`, or `…?q=<text>` | `DecisionsHistoryResponse`: `{ ok: true, topics, more }`, the latest topics that have ended in the workspace, or those matching the text, at most fifty. It writes nothing. A `q` over 200 characters, a parameter given twice or one it does not know is refused `invalid-request` |
+| `GET api/decisions/history?topic=<key>` | `DecisionsHistoryTopicResponse`: `{ ok: true, topic }`, one topic's card, by the `key` a list gave it; `not-found` for a key that is not this workspace's, or not ended |
 
 **Refusal codes are an open set.** A Tower may answer a code your host does not know; show its
 `message`, which is written for a person. The response types in `host.js` say so: `code` is one of
@@ -194,7 +214,7 @@ A host reads a Tower's `decisionsApi` before it shows the Attention views:
 The views in this folder are written for `decisionsApi` 1, which `host.js` exports as
 `DECISIONS_API` for a host to compare with. A Tower raises the number only for a
 change a host must know about (a route or field removed, or its meaning changed); a new optional
-field, route or refusal code does not raise it. Requests and tracking are such additions: the version stays 1.
+field, route or refusal code does not raise it. Requests, tracking and History are such additions: the version stays 1.
 
 - **The number is the one your copy speaks:** show the views.
 - **It is absent:** the Tower predates the field (Codev 4.0.0 or earlier). Its workspace routes,
