@@ -1,7 +1,7 @@
 id: '2296'
 title: machine-manager-told-of-every-
 protocol: spir
-phase: implement
+phase: review
 plan_phases:
   - id: changes_noticed
     title: Tower notices every change on the Attention page
@@ -26,8 +26,8 @@ plan_phases:
     status: complete
   - id: stuck_tracked
     title: Stuck items and tracked requests
-    status: in_progress
-current_plan_phase: stuck_tracked
+    status: complete
+current_plan_phase: null
 gates:
   spec-approval:
     status: approved
@@ -44,11 +44,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T13:58:49.739Z'
-updated_at: '2026-12-15T19:27:03.902Z'
+updated_at: '2026-12-15T19:27:13.754Z'
 context_refreshes:
   - boundary: enter:plan
     offered_at: '2026-12-14T14:27:39.850Z'
@@ -77,3 +77,5 @@ context_refreshes:
   - boundary: plan-phase:stuck_tracked
     offered_at: '2026-12-15T00:00:17.553Z'
     acknowledged_at: '2026-12-15T00:01:32.073Z'
+  - boundary: enter:review
+    offered_at: '2026-12-15T19:27:13.472Z'
