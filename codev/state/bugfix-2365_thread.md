@@ -1,0 +1,72 @@
+# bugfix-2365 thread
+
+Issue #2365: on a phone, the Attention request box grows under the person's typing and pushes Send under
+the on-screen keyboard.
+
+## Investigate (2026-12-15)
+
+Reproduced on a throwaway Tower (own port, own state and socket dirs), Chromium with touch, the keyboard
+simulated as the #2253 suite does (the visual viewport shortened by 300 px, no pan).
+
+Tower page, Attention, the request box, 390×660 (the screen ends at 360):
+
+| Typed | Box | Send |
+|---|---|---|
+| nothing | 263–299 | 328–360 |
+| 1 sentence | 263–322 | 351–383 |
+| 2 sentences | 263–344 | 373–405 |
+| 4 and more | to 369 | 398–430 |
+
+The issue's table, to the pixel. The workspace page at 390×660 keeps Send in sight to about the eighth
+sentence; at 360×560 it loses Send from the fourth.
+
+Root cause, as the issue says:
+- `keepFocusedFieldInView` (apps/web `lib/visibleArea.ts`) runs only when the keyboard inset changes.
+  The box grows on each keystroke (`useFitHeight`), and nothing brings Send back.
+- The box may grow to `max-height: 50vh`; `vh` does not shrink for the keyboard, so the box alone can
+  outgrow the visible part of its list.
+
+Found beyond the issue: at 360×560 with a 300 px keyboard the Tower page's header, pane switch and tabs
+take 192 px, leaving the Attention list 68 px. An empty one-line box (36), the "Do not type a password"
+line and Send need 97 px, so nothing inside the list can show them together there. Told the architect,
+with options; going ahead with the mechanism meanwhile.
+
+The architect chose (a) and relaxed the figure: the Tower page down to about 290 px of visible height,
+the workspace page down to 360×560; below that, the line being typed wins and Send is reached by
+scrolling the list; the limit never under one line, never jumping while typing; check 412×780 with
+360 covered too. Known limit noted on the issue in one line.
+
+## Fix (2026-12-15)
+
+All in apps/web `lib/visibleArea.ts`, beside `keepFocusedFieldInView`; `packages/workspace-views` is
+untouched, so a host that does not run it keeps today's behaviour.
+
+- With the keyboard up, the focused box whose form has a submit control gets an inline `max-height`:
+  the visible part of its scroll containers less what stands under it down to Send, never less than its
+  rows, never more than its own `50vh`. Measured when the keyboard comes or goes and on focus, not as
+  the text grows, so it holds still while typing. Focus moving to Send (the press) leaves it in place, so
+  nothing moves under the finger; the keyboard going removes it.
+- After each `input` in that box, with the keyboard up, a frame callback scrolls Send then the box into
+  view (the old `keepFocusedFieldInView` body), before the frame is drawn.
+
+Surprise on the way: a ResizeObserver on the box (my first try) was not enough. Once the box stops
+growing, Chrome's own caret reveal scrolled the list back by about a line on each new line, taking Send
+under the keyboard again. Following `input` instead covers both the growth and that.
+
+Second surprise: at 360 px wide, a count beside Attention ("1 responding") wraps the Tower page's tabs
+to two lines: its chrome is then 229 px, not 192, so the Tower page holds from about 330 px visible
+there. Told the architect; the test's near-limit screen is 390×600 (tabs on one line).
+
+Tests (packages/codev `bugfix-2253-keyboard.test.ts`, the keyboard suite): the request, question and
+reply boxes on both pages, keyboard first, then a word at a time, checking after every word: 390×660
+less 300, 412×780 less 360, 390×600 less 300 (both show); 360×560 less 300 (the workspace page both;
+the Tower page the line, then Send reached by scrolling the list). On the code before the fix all four
+fail (390×660: Send at 351–383 after the first sentence, as in the issue); with it all eight of the suite
+pass. Merged main (History, PR 2360) after; re-run waits for the machine's load and the architect's slot.
+
+On the merged head (with main's History change): the four older keyboard tests and the four new ones
+pass (the run was paused once for the machine's load, then finished with the new ones). Pictures at
+390×660 less 300, before and after, the same typing on both builds, in `codev/reviews/bugfix-2365/`:
+the Tower page's request box at 2 and 8 sentences, its question and reply boxes at 8, and the workspace
+page's request box at 8. Before, Send is under the keyboard from the first sentence on the Tower page
+and the line being typed is cut; after, both show and the box scrolls inside itself.
