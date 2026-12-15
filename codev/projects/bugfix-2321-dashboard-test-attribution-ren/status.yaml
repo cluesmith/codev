@@ -1,7 +1,7 @@
 id: bugfix-2321
 title: dashboard-test-attribution-ren
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-15T18:37:21.617Z'
-updated_at: '2026-12-15T20:40:19.893Z'
+updated_at: '2026-12-15T20:40:30.357Z'
 pr_ready_for_human: false
 pr_history:
   - phase: pr
