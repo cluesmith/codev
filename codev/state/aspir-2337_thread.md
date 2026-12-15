@@ -300,3 +300,29 @@
 - CI dispatched on the code head: dashboard-e2e 49511069427, Windows 49511075169. Tests and CLI come from
   the PR on its newest head (this thread commit's).
 - Next step: unchanged from 08:35's entry.
+
+## 2026-12-15 15:35 UTC — Mac restart (owner's system update): where I stand, next step
+
+- Head: 994d24ff8 plus this thread commit. PR #2353, mergeable at last look. Review phase, iteration 1.
+  Rebuttal written and committed (`2337-review-iter1-rebuttals.md`). `porch done 2337` for it NOT yet run,
+  on purpose: it waits until CI is green on the head, so the rebuttal's "results are in the PR" is true.
+- CI on the code head 4bd653b84 / 994d24ff8:
+  - Tests 49511262381: success. CLI Integration Tests 49511262421: success.
+  - dashboard-e2e 49511069427 and Windows 49511075169: result not read (GitHub refused the connection
+    at 15:35). Read them first after the restart: `gh run view <id>`.
+- Nothing runs from this worktree or a scratch dir: no Tower, no test, no build. The two CI watchers
+  were background `gh` polls only and die with the restart.
+- Exact next step after the restart (and after the architect's one line, before any whole suite):
+  1. `gh run view 49511069427` and `gh run view 49511075169`. If either failed: diagnose, fix, run only
+     the touched test files locally, push, re-dispatch (`gh workflow run dashboard-e2e.yml` /
+     `windows.yml --ref builder/aspir-2337 -f purpose='…' -f suites=true`). `doctor-drift.e2e.test.ts`
+     failing again on Windows goes under Flaky Tests, not fixed here (file untouched by this branch).
+  2. When green: replace the PR body line "The run on this PR's head will be linked here" with the
+     dashboard-e2e Firefox and WebKit counts and the Windows, Tests and CLI run links; thread entry;
+     commit and push.
+  3. `porch done 2337`, then `porch next 2337`. If porch hands review iteration 2, run exactly the
+     consult commands it names, in the background.
+  4. At the `pr` gate: stop and `afx send architect` with the gate, PR #2353, SC13 left to the release's
+     contract check (needs the architect's and the human's acceptance in words), the real runs (SC12
+     passed; the Stop during the large attach not exercised, "Pasting…"; the two script faults fixed, no
+     account address), the phone pictures in the PR, and the CI results including Firefox and WebKit.
