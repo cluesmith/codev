@@ -139,3 +139,28 @@ Round 3 (head 66feaf94d): codex REQUEST_CHANGES.
   preview, and its entry still comes. The `taken` comment now says so.
 - codex: the PR body still said `turnBeganAt` was served as `turnStart` (it had read the body before
   that round's edit). The body is current.
+
+## Second cause: a tool call's line read as a reply (2026-12-14)
+
+The owner's second picture showed five live cards in one turn, each holding a Web Search call's line. The
+compaction cause leaves one card per compaction, so it does not explain that. Reproduced on the scratch
+Tower (haiku, Claude Code 2.1.347, harness scenario `web-tools`): five web searches in one turn left five
+open text cards, one per search, up to 5 s after the turn; then all five ended `not-recorded`, which a
+page shows as "Claude Code did not record this reply".
+
+Cause: `TOOL_LABEL` told a tool call by its letters (one word running into `(`), and 2.1.347 draws
+`Web Search("...")`. Its comment named this gap. `other-tools` found a second shape, `Stop Task`, with no
+bracket at all; that card then kept the turn's real reply from replacing it. WebFetch is drawn `Fetch(`.
+The session had no Glob, Grep or task-list tools, so how those are drawn was not seen.
+
+Fix: a tool's name is drawn bold whatever the name (2.1.340's captures and 2.1.347 alike), and runs
+straight into `(`; that is a label. A bold row standing alone may be a label or a reply's heading, so it
+is held back until more is drawn under it. Replaying the run's 442 real frames: the old rule found the
+five searches and `Stop Task` as replies, the new one only the two real replies. The release contract
+check has an item for the bold name (not run yet: it needs a session of its own).
+
+Page guard widened: any card still open when a newer one begins goes, said on the console. Two reply
+blocks in one turn, the first not recorded yet when the second's card begins: the first's text goes, and
+is back as its entry when the record comes, with "Reply complete" said then.
+
+Issue 2345 (the owner's word): no Open terminal button on the live card.

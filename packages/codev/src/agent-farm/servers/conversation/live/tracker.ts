@@ -70,10 +70,10 @@ import {
   isConversationViewOn,
   type ConversationViewSettingStore,
 } from '../setting.js';
-import { REPLY_INDENT, isReplyBullet, isWholeFrame, type StatusFacts } from './contract.js';
-import { replyAt, replyBullets, replyFromTop, statusOf } from './extract.js';
+import { REPLY_INDENT, isWholeFrame, type StatusFacts } from './contract.js';
+import { replyAt, replyBullets, replyFromTop, startsReply, statusOf } from './extract.js';
 import { HeldReply } from './hold.js';
-import { markTurn, mirrorRows, turnRows, type TurnMark, type TurnRows } from './mark.js';
+import { markTurn, mirrorBold, mirrorRows, turnRows, type TurnMark, type TurnRows } from './mark.js';
 import { matchesCard, normalizeForSwap, SWAP_PREFIX_CHARS, swapKey } from './normalize.js';
 
 /** How often an agent's mirror is read while a page streams it (R6.1). */
@@ -833,16 +833,17 @@ class AgentTracker {
       current?.held?.apply([], true);
       return;
     }
+    const boldAt = mirrorBold(view);
     if (current?.held != null && current.bullet !== null) {
       if (!current.bullet.isDisposed && current.bullet.line >= 0) {
         const line = current.bullet.line;
-        current.held.apply(isReplyBullet(rows[line] ?? '') ? replyAt(rows, line).rows : [], true);
+        current.held.apply(startsReply(rows, line, boldAt) ? replyAt(rows, line, boldAt).rows : [], true);
       } else {
         // The bullet has left the scrollback: the reply's rows from the top of the turn's rows.
-        current.held.apply(turn.markGone ? replyFromTop(rows, 0).rows : [], false);
+        current.held.apply(turn.markGone ? replyFromTop(rows, 0, boldAt).rows : [], false);
       }
     }
-    const bullets = replyBullets(rows, turn.start);
+    const bullets = replyBullets(rows, turn.start, boldAt);
     const newest = bullets[bullets.length - 1];
     if (newest === undefined) return;
     const currentLine = current?.bullet != null && !current.bullet.isDisposed ? current.bullet.line : -1;
@@ -855,7 +856,7 @@ class AgentTracker {
       bullet.dispose();
       return;
     }
-    const held = new HeldReply(replyAt(rows, newest).rows, view.cols - REPLY_INDENT);
+    const held = new HeldReply(replyAt(rows, newest, boldAt).rows, view.cols - REPLY_INDENT);
     const key = swapKey(held.value);
     if (this.turn !== null && key !== '' && (this.turn.recorded.some(text => text.startsWith(key)) || this.turn.taken.some(taken => key === taken.key || key === taken.reply))) {
       // Recorded before any reading found it, or drawn again where no bullet marks it: never a card.

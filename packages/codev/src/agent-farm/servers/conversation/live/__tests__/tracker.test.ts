@@ -458,6 +458,82 @@ describe('the swap', () => {
   });
 });
 
+/** A tool call's label as Claude Code 2.1.347 draws it: the bullet grey, the tool's name bold (issue #2340's capture). */
+const toolLabel = (name: string, input = ''): string => `\x1b[38;5;246m⏺\x1b[39m \x1b[1m${name}\x1b[22m${input}`;
+/** The same row in the frame its bullet is blinked off. */
+const toolLabelOff = (name: string, input = ''): string => `  \x1b[1m${name}\x1b[22m${input}`;
+
+describe('a tool call\'s line is never a reply, whatever the tool\'s name (issue #2340)', () => {
+  const SEARCHES = [
+    'how deep is the Atlantic Ocean on average',
+    'who invented the Fresnel lens for lighthouses',
+    'how long is the river Danube from source to sea',
+    'which lighthouse is the tallest in the world',
+    'how fast does sound travel in sea water',
+  ];
+
+  it('five web searches in one turn: one card throughout, the fallback, which the reply replaces', async () => {
+    start();
+    const p = page();
+    const attachment = open(p);
+    await startTurn();
+    const drawn: string[] = [];
+    for (const query of SEARCHES) {
+      draw(screen, turnScreen([...drawn, toolLabelOff('Web Search', `("${query}")`)]));
+      await wait(600);
+      draw(screen, turnScreen([...drawn, toolLabel('Web Search', `("${query}")`)]));
+      await wait(600);
+      drawn.push(toolLabel('Web Search', `("${query}")`), '  ⎿  Did 1 search in 4s', '');
+    }
+    expect(new Set(lives(p).map(event => event.id))).toEqual(new Set(['card-1']));
+    expect(lives(p).every(event => event.mode === 'fallback' && event.text === undefined)).toBe(true);
+    attachment.recorded([assistantText('The searches are done.')], false);
+    await wait(100);
+    expect(p.events.map(item => item.event).filter(event => event.type === 'live-end')).toMatchObject([{ id: 'card-1', reason: 'recorded' }]);
+  });
+
+  it('a label that is a bold name and nothing else (`Stop Task`) starts no card, with or without its result under it', async () => {
+    start();
+    const p = page();
+    open(p);
+    await startTurn();
+    draw(screen, turnScreen([toolLabel('Stop Task')]));
+    await wait(600);
+    draw(screen, turnScreen([toolLabel('Stop Task'), '  ⎿  sh slow20.sh · stopped']));
+    await wait(600);
+    expect(lives(p).every(event => event.mode === 'fallback')).toBe(true);
+  });
+
+  it('a reply that opens with a bold heading gets its card once its text follows; one that opens with bold words, at once', async () => {
+    start();
+    const p = page();
+    open(p);
+    await startTurn();
+    draw(screen, turnScreen(['⏺ \x1b[1mSummary\x1b[22m']));
+    await wait(600);
+    expect(lives(p).at(-1)).toMatchObject({ mode: 'fallback' });
+    draw(screen, turnScreen(['⏺ \x1b[1mSummary\x1b[22m', '', '  The lamp is lit.']));
+    await wait(600);
+    expect(lives(p).at(-1)).toMatchObject({ id: 'card-1', mode: 'text', text: 'Summary\n\nThe lamp is lit.' });
+    draw(screen, turnScreen(['⏺ \x1b[1mSummary\x1b[22m', '', '  The lamp is lit.', '', '⏺ \x1b[1mNote\x1b[22m (a short one): the sea is calm.']));
+    await wait(600);
+    expect(lives(p).at(-1)).toMatchObject({ id: 'card-2', mode: 'text', text: 'Note (a short one): the sea is calm.' });
+  });
+
+  it('a label under a reply, its bullet blinked off, is no part of the reply', async () => {
+    start();
+    const p = page();
+    open(p);
+    await startTurn();
+    draw(screen, turnScreen(['⏺ I will look that up.', '', toolLabelOff('Web Search', '("how deep is the sea")')]));
+    await wait(600);
+    expect(lives(p).at(-1)).toMatchObject({ mode: 'text', text: 'I will look that up.' });
+    draw(screen, turnScreen(['⏺ I will look that up.', '', toolLabelOff('Stop Task')]));
+    await wait(600);
+    expect(lives(p).at(-1)).toMatchObject({ mode: 'text', text: 'I will look that up.' });
+  });
+});
+
 describe('one card being written at a time (issue #2340)', () => {
   const THINKING = '✻ Pondering… (1s · ↓ 20 tokens · thinking)';
 

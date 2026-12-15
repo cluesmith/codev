@@ -26,6 +26,8 @@
  *   - `compact-queued`: `/compact` typed while a command runs, so it goes in at the turn's end while the
  *     turn's last card waits for its reply; then the next prompt. This one left two cards open: the
  *     compaction's `SessionStart` (same session) dropped the waiting card with no `live-end`.
+ *   - `web-tools`: five web searches and a fetch in one turn (these reach the web, on neutral public
+ *     subjects). `other-tools`: other built-in tools, each once. Both keep every bullet row drawn.
  *
  * Writes `<run folder>/bugfix-2340-trace.json` (stream events, card text cut to 60 characters, and the
  * hook log) and prints the overlaps. The run folder is kept for reading; remove it afterwards.
@@ -60,7 +62,7 @@ const T0 = Date.now();
 const log = (message: string): void => console.log(`[${((Date.now() - T0) / 1000).toFixed(1).padStart(6)}s] ${message}`);
 
 const SLOW = (seconds: number) => `#!/bin/sh\n# Waits, then says so.\nsleep ${seconds}\necho waited\n`;
-const ALLOWED = ['Bash(sh:*)', 'Bash(echo:*)', 'Bash(true)', 'Read'];
+const ALLOWED = ['Bash(sh:*)', 'Bash(echo:*)', 'Bash(true)', 'Read', 'WebSearch', 'WebFetch', 'Glob', 'Grep', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskOutput', 'TaskStop', 'BashOutput', 'KillShell', 'NotebookEdit', 'ToolSearch', 'ListMcpResourcesTool'];
 
 /** Four invented notes files of about 8,000 words each, for filling the context (the compaction scenario). */
 const NOTES: Record<string, string> = Object.fromEntries([1, 2, 3, 4].map(n => [`notes${n}.txt`, Array.from({ length: 800 }, (_, i) =>
@@ -222,7 +224,51 @@ async function servedIdle(session: ClaudeSession, what: string, quietMs: number,
 
 const LONG = 'Do not use any tools. Write about 500 words of plain prose in paragraphs (no headings, no lists) about the history of lighthouses.';
 
+/** Each distinct row Claude Code drew with a bullet (or a tool's label blinked off), when first seen, and the row under it. */
+const BULLETS: Array<{ t: number; row: string; under: string }> = [];
+
+/** Keep every bullet row the screen shows while `run` goes on. */
+async function watchingBullets(session: ClaudeSession, run: () => Promise<void>): Promise<void> {
+  const seen = new Set<string>();
+  const timer = setInterval(() => {
+    const rows = session.screen.view();
+    rows.forEach((row, i) => {
+      if (!/^[⏺●] \S/.test(row) && !/^ {2}[A-Z][\w -]*\(/.test(row)) return;
+      if (seen.has(row.trimEnd())) return;
+      seen.add(row.trimEnd());
+      BULLETS.push({ t: Date.now(), row: row.trimEnd(), under: (rows[i + 1] ?? '').trimEnd() });
+    });
+  }, 50);
+  try {
+    await run();
+  } finally {
+    clearInterval(timer);
+  }
+}
+
 const SCENARIOS: Record<string, (session: ClaudeSession) => Promise<void>> = {
+  /** Several web searches and a fetch in one turn: how their labels are drawn, and what cards they leave. */
+  async 'web-tools'(session) {
+    await waitIdle(session, 'web-tools: the empty composer');
+    await watchingBullets(session, async () => {
+      await type(session, 'web-tools', 'Use the WebSearch tool five times, one search at a time, for: how deep is the Atlantic Ocean on average; who invented the Fresnel lens for lighthouses; how long is the river Danube from source to sea; which lighthouse is the tallest in the world; how fast does sound travel in sea water. Then use the WebFetch tool on https://example.com to read its title. Then reply with one short sentence.');
+      await session.waitFor('web-tools: three searches drawn', 120_000, () => session.screen.view().filter(row => /^[⏺●] Web Search\(/.test(row)).length >= 3);
+      await sleep(1_000);
+      await shot('web-search-during');
+      await sleep(15_000);
+      await servedIdle(session, 'web-tools: idle at the end', 8_000, 400_000);
+      await shot('web-search-turn-over');
+    });
+  },
+  /** The other built-in tools, each once: which names this version draws with a space in them. */
+  async 'other-tools'(session) {
+    await waitIdle(session, 'other-tools: the empty composer');
+    await watchingBullets(session, async () => {
+      await type(session, 'other-tools', 'This is a test of your tools. Call each of these once, one at a time, skipping any you do not have: Glob for *.sh; Grep for "sleep" in slow15.sh; the to-do or task list tool to add one item named "check the lamp", then to mark it done; Bash with run_in_background set to true for `sh slow20.sh`; the tool that reads a background command\'s output; the tool that stops a background command; the tool that lists MCP resources; ToolSearch for "notebook". Then reply with one short sentence.');
+      await sleep(20_000);
+      await servedIdle(session, 'other-tools: idle at the end', 8_000, 400_000);
+    });
+  },
   async bg(session) {
     await waitIdle(session, 'bg: the empty composer');
     await type(session, 'bg', 'Use the Bash tool with run_in_background set to true to run the command `sh slow20.sh` (exactly that, nothing else), then reply with only the word started.');
@@ -451,6 +497,7 @@ async function main(): Promise<void> {
       overlaps: [...page.overlaps, ...PAGES.flatMap(p => p.model.overlaps)],
       shots: SHOT_LOG,
       warnings: WARNINGS,
+      bullets: BULLETS,
     };
     for (const p of PAGES) p.close();
     writeFileSync(join(tower.runDir, 'bugfix-2340-trace.json'), `${JSON.stringify(trace, null, 2)}\n`);
@@ -458,6 +505,7 @@ async function main(): Promise<void> {
     for (const overlap of trace.overlaps) {
       log(`OVERLAP at ${((overlap.t - T0) / 1000).toFixed(1)}s after ${overlap.after}: ${overlap.cards.map(card => `${card.id.slice(0, 8)} ${card.mode} ${Math.round(card.elapsedMs / 1000)}s ${card.tokens ?? '-'}tok`).join(' | ')}; state ${String(overlap.state?.activity)} turnStart ${overlap.state?.turnStart === null || overlap.state?.turnStart === undefined ? '-' : `${((overlap.t - Number(overlap.state.turnStart)) / 1000).toFixed(0)}s ago`}`);
     }
+    for (const bullet of BULLETS) log(`row at ${((bullet.t - T0) / 1000).toFixed(1)}s: ${bullet.row}  /  ${bullet.under}`);
     if (SHOTS !== undefined) log(`the page's console warnings: ${WARNINGS.length === 0 ? 'none' : WARNINGS.join(' / ')}`);
     await browser?.close();
     session?.close();
