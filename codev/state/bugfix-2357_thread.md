@@ -108,3 +108,16 @@ porch done → PR).
 
 Push only when a step is complete, not commit by commit; never re-run or re-dispatch a run to hurry
 it. (This entry is committed locally and goes up with the next complete step.)
+
+## 2026-12-15 15:33 — Restart notice: state saved
+
+**State:** fix phase. Fix and tests committed and pushed. No PR (none until PR #2355 merges, which
+waits on the owner's word). Nothing runs from this folder. The browser draft is at
+`tmp/bugfix-2357/draft-2357-browser.ts` (ignored; survives the restart).
+
+**Exact next step after resume:** read this thread, then wait. Run no whole suite before the
+architect's one line. When the architect says PR #2355 merged:
+`git fetch origin main && git merge origin/main` (once), then re-run the single files
+`useTabs.fullscreen.test.ts`, `useTabs.decisions-item.test.ts`, `App.fullscreen-reload.test.tsx` and
+`App.fullscreen.test.tsx` (with `NODE_OPTIONS=--no-experimental-webstorage`). After that, the browser
+cases from the draft, then the remaining steps listed under "Waiting on" above.
