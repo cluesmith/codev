@@ -99,7 +99,8 @@ function carried(files: readonly InputFile[]): Array<{ name: string; type: strin
 /**
  * Paste `files` into the focused `box`, with `text` beside them when given (Spec 2337 R3.1): the `paste`
  * event a browser raises, since only Chromium lets a test fill the clipboard it pastes from (the scenario
- * that does is Chromium's alone).
+ * that does is Chromium's alone). Its data is set on the event: Firefox ignores `clipboardData` given to the
+ * constructor and hands the page an empty one (Mozilla bug 2027025).
  */
 export async function pasteFiles(box: Locator, files: readonly InputFile[], text?: string): Promise<void> {
   await box.focus();
@@ -109,7 +110,10 @@ export async function pasteFiles(box: Locator, files: readonly InputFile[], text
     for (const { name, type, base64 } of items) {
       data.items.add(new File([Uint8Array.from(atob(base64), char => char.charCodeAt(0))], name, { type }));
     }
-    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: data });
+    if (event.clipboardData?.files.length !== items.length) throw new Error('the paste event does not carry its files');
+    element.dispatchEvent(event);
   }, { items: carried(files), plain: text ?? null });
 }
 

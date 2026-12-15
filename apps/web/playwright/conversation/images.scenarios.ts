@@ -32,6 +32,9 @@ import {
 /** The phone first: there the conversation view is the usable one, and the button is the only way in. */
 const BOTH = [PHONE, DESKTOP] as const;
 
+/** A measured length's rounding, in px: Firefox gives a 64 px side as 64.00001525878906. */
+const ROUNDING = 0.01;
+
 /** The images in the box, above its text: each in its own list item. */
 function attached(driver: InputDriver): Locator {
   return driver.view.getByRole('list', { name: 'Attached images' }).getByRole('listitem');
@@ -62,7 +65,7 @@ async function expectPictures(thumbnails: Locator, files: readonly InputFile[], 
     await expect.poll(() => thumbnail.evaluate(element => (element as HTMLImageElement).naturalWidth), file.name).toBe(file.buffer.readUInt32BE(16));
     const box = await thumbnail.boundingBox();
     expect(Math.max(box?.width ?? 0, box?.height ?? 0), `${file.name}, drawn`).toBeGreaterThan(0);
-    expect(Math.max(box?.width ?? Infinity, box?.height ?? Infinity), `${file.name}, long side`).toBeLessThanOrEqual(side);
+    expect(Math.max(box?.width ?? Infinity, box?.height ?? Infinity), `${file.name}, long side`).toBeLessThanOrEqual(side + ROUNDING);
   }
 }
 
@@ -197,7 +200,7 @@ const buttonDropRemove: InputScenario = {
     await expectNoSeriousAxeViolations(driver.page);
     if (driver.viewport.touch) {
       for (const button of await driver.view.locator('.cv-input button:visible').all()) {
-        expect((await button.boundingBox())?.height ?? 0, await button.getAttribute('aria-label') ?? '').toBeGreaterThanOrEqual(44);
+        expect((await button.boundingBox())?.height ?? 0, await button.getAttribute('aria-label') ?? '').toBeGreaterThanOrEqual(44 - ROUNDING);
       }
     }
 

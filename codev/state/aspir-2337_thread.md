@@ -173,5 +173,14 @@
   events made by the test.
 - Not run here: Firefox and WebKit, whose builds for this Playwright are not on this machine. CI runs the
   scenarios in all three.
+- First CI run of the branch's browser suites, dashboard-e2e 49477944075 on 0be5db373: every real-Tower suite,
+  Chromium and WebKit passed; Firefox failed nine image scenarios, each from the test and not the page. Firefox
+  ignores the data given to a constructed paste event (Mozilla bug 2027025), so nothing was pasted; and it
+  measures a 64 px thumbnail as 64.00001525878906. Both fixed in the tests, and the suites dispatched again.
+  So in Firefox and WebKit the page's paste handling is checked with an event the test makes; a paste from
+  those browsers' own clipboard is not checked by any run.
+- Flaky there, passing on retry, and not in what this project changes: `spec-2269-requests.test.ts`, "on a
+  desktop: with main offline the request is held and says so…" ("main is responding" not shown in 30 s) and
+  "on a phone: a sent request counts as responding…" (the Attention link's count not shown in 5 s).
 - Screenshots, phone and desktop, in `codev/reviews/2337-conversation-view-send-an-imag/`: one attached, two
   attached, refused and not uploaded, sent, recorded.
