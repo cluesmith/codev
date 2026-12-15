@@ -1,0 +1,14 @@
+id: '2362'
+title: tower-a-workspace-recorded-at-
+protocol: air
+phase: implement
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-15T18:37:27.130Z'
+updated_at: '2026-12-15T18:37:27.274Z'
