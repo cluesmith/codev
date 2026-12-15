@@ -43,3 +43,32 @@ must survive the reload too. Whole-suite runs need the architect's "go"; single 
   address) goes on top of PR #2355's driver once it merges.
 
 **Next step:** `porch done bugfix-2357` → fix phase.
+
+## 2026-12-15 — Fix (in progress)
+
+**Done and pushed:** `5b6a11500` Fix, `8df799a7d` Test.
+- `useTabs.ts`: reads `fullscreen=1` once. Fullscreen keeps `tab=` (still removes `item=`), starts on
+  no tab (`''`), keeps an unmatched `tab=` as its id (a tab that comes later under it is drawn), skips
+  the auto-switch effect (no jump to a new builder or file tab, no fallback to the architect), and
+  returns `tabMissing` (address read against a real state, and the page's tab not among the tabs).
+- `App.tsx`: 2 lines (destructure `tabMissing`; the one line "This tab no longer exists." in the
+  fullscreen branch). Lines PR #2355 does not touch. `index.css`: `.fullscreen-missing` (padding, muted).
+- Tests: `useTabs.fullscreen.test.ts` (new), `App.fullscreen-reload.test.tsx` (new),
+  `useTabs.decisions-item.test.ts` "keeps other params" changed on purpose (+ a fullscreen case).
+  Without the fix 19 of 30 fail; with it 30/30. Neighbouring `useTabs*`/`App.*`/MobileLayout files:
+  111/111. `tsc --noEmit` clean.
+- Local Node is 26: its own `localStorage` global shadows jsdom's, so every App test logs unhandled
+  `getItem` rejections (pre-existing; CI pins Node 22). Run web tests here with
+  `NODE_OPTIONS=--no-experimental-webstorage` for a clean run.
+
+**Waiting on:** PR #2355 to merge (architect tells me). Then:
+1. `git fetch origin main && git merge origin/main` (once), re-run the three test files and
+   `App.fullscreen.test.tsx`.
+2. Browser cases: draft at the scratchpad `draft-2357-browser.ts` — add `reloadFullscreen(id)` to
+   `TowerPaneDriver` (the existing `reload()` re-walks the ordinary layout's tabs), and two cases to
+   `issue-2354-fullscreen.test.ts` (reload draws the same tab, one connection, `tab=` and
+   `view=conversation` still in the address; a missing tab says so in one line). Fix that file's
+   stale comment "(the page took `tab` out of its own once it was handled)".
+3. Ask the architect's "go" for whole suites (porch's build+tests check, the conversation config run);
+   pictures at 390 first, then 1280, into `codev/reviews/bugfix-2357/`.
+4. `porch done bugfix-2357` (fix), then PR, dashboard-e2e dispatch, CMAP, gate.
