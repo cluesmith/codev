@@ -1,0 +1,66 @@
+# bugfix-2313 thread
+
+Issue #2313: the tunnel's config watcher replaces its client on a late file-change report for an
+unchanged config. Subject per the issue's comments and the architect's brief: a late or repeated
+report for a cloud config whose credentials have not changed since the current client was made
+must not replace the client. Plus: one test through the system's real file watcher again.
+
+## Investigate (2026-12-15)
+
+Root cause, `startConfigWatcher` in `packages/codev/src/agent-farm/servers/tower-tunnel.ts`: a
+report for a config with the same credentials is skipped only while the client is `connected`. In
+every other state the watcher builds a new client, which forgets what the current one knows:
+
+- between attempts (`disconnected`): the new client has never connected, so a key the cloud now
+  refuses ends in `auth_failed` (breaker, retry in 15 min) instead of `deregistered` — the
+  #1871 test's failure in the issue's trace;
+- `displaced`: the new client signs in at once and takes the registration back, and the slow
+  curve's place is lost — this is also the try-now-route test's timeout ("keeps a displaced
+  Tower's place"), whose `until(displaced)` never came true once a late report of its own first
+  write replaced the displaced client with one that connected;
+- `connecting` / `auth_failed`: an extra sign-in, and for `auth_failed` a second alarm.
+
+What the client is made from: `api_key`, `tower_id`, `server_url` (the existing
+`sameCredentials`); `tower_name`/`display_name` reach only log lines and the identity write-back.
+Every path that lets a client go on purpose also sets `tunnelClient = null`, so a held client is
+never a destroyed one.
+
+Neighbouring tests with private polling helpers: only the tests that run `initTunnel` with the
+real `fs.watch` depend on file-change timing (try-now-route, clean-stop; 1871 now fires the
+watcher by hand, peer-entry-point mocks cloud-config). The other tunnel tests' `waitFor`s wait on
+local sockets only.
+
+Reproduced on the unfixed code (new tests, not yet committed): `bugfix-2313-config-watcher.test.ts`
+(real tunnel module and client against MockTunnelServer, scratch CODEV_AGENT_FARM_DIR) and an
+`it.each` in `tower-tunnel.test.ts`: 9 fail, each for the reported reason — a report of unchanged
+credentials while the client is between attempts ends `auth_failed` instead of `deregistered`;
+displaced, auth_failed, connecting and identity-only cases start a new client.
+
+Decision on "the same": key, Tower id, server URL (what `new TunnelClient` is given). Kept in every
+state the client still tries from, `auth_failed` included (it half-opens every 15 min; Try now /
+`afx tower connect --retry` reset its breaker on the same client since #2193, and the CLI's
+re-registration signals that route too). Replaced only when it will never sign in again
+(`deregistered`). Scope: the watcher in tower-tunnel.ts and its tests only.
+
+Next step: fix phase — add the comparison in `startConfigWatcher`, run the two test files, commit.
+
+## Fix (2026-12-15)
+
+`keepsClientFor(config)` in tower-tunnel.ts: client set, not `deregistered`, and
+`sameCredentials(tunnelRegistration, config)`; the watcher logs "keeping it (<state>)" and returns.
+Commits: Fix 03345add5, Test e9a69ca8d. Unfixed: 9 of the new cases fail for the reported reason;
+fixed: the new file and five neighbouring tunnel files pass (175 tests), tsc clean, new file
+stable over repeated runs. Architect confirmed: no dashboard-e2e for this change; Windows run on
+the gate head only.
+
+Next step: ask the architect for a "go" on the whole suite (porch done's `tests` check is
+`npm test` in packages/codev), then `porch done bugfix-2313`, then the PR phase.
+
+Whole suite through `porch done` on the architect's go: build and tests passed first run. Advanced
+to the PR phase.
+
+## PR (2026-12-15)
+
+Next step: push, open the PR (body in my scratchpad draft), run CMAP (codex, claude) in the
+background, then notify the architect with both verdicts, dispatch the Windows workflow on the
+gate head, and `porch done bugfix-2313` for the `pr` gate. Stop there.
