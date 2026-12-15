@@ -1,7 +1,7 @@
 id: '2338'
 title: attention-page-a-history-group
 protocol: aspir
-phase: specify
+phase: plan
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -10,8 +10,8 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-15T11:32:34.841Z'
-updated_at: '2026-12-15T11:41:13.062Z'
+updated_at: '2026-12-15T11:48:35.645Z'
