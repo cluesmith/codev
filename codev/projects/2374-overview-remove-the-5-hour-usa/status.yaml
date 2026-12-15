@@ -7,8 +7,11 @@ current_plan_phase: null
 gates:
   pr:
     status: pending
+    requested_at: '2026-12-15T20:07:09.136Z'
+    reviewers: '0 of 2 reviewers ran; codex skipped: no review on file; claude skipped: no review on file'
 iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-15T19:41:11.253Z'
-updated_at: '2026-12-15T20:05:57.171Z'
+updated_at: '2026-12-15T20:07:09.353Z'
+pr_ready_for_human: true
