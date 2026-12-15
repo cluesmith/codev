@@ -100,3 +100,12 @@ architect ONE line with them; then wait. No whole suite without the architect's 
 relayed human approval: `porch approve bugfix-2313 pr --a-human-explicitly-approved-this`, commit
 the thread's last entry, `porch next` for the merge task, merge only the head it names once
 `codev check pr 2363` is CLEAR, no --delete-branch.
+
+## Approval and merge (2026-12-15)
+
+First runs, all green: on 10a280035 Tests, CLI Integration Tests and Windows (on demand)
+49572174818; on 56a6f88c5 Tests and CLI Integration Tests. The owner approved PR #2363 on head
+56a6f88c5 (relayed by the architect); `porch approve bugfix-2313 pr` recorded it. This is the
+thread's last entry: porch's final record and the merge follow, merged with
+`gh pr merge 2363 --merge --admin --match-head-commit <head porch names>` once
+`codev check pr 2363` is CLEAR on that head; no main merged in while git merges cleanly.
