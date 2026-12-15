@@ -52,6 +52,7 @@ import {
   type ReadProjection,
   type PeerReadSources,
 } from '../peer/reads.js';
+import { renderMachineAgents } from '../commands/machine-render.js';
 import { readCursorKey } from '../peer/store.js';
 
 import {
@@ -404,6 +405,18 @@ describe('Issue #2191: what a needs-input agent waits on crosses as identifiers,
     report.workspaces = [{ ...report.workspaces[0], builders: [builderRow('builder-w', { agentState: working })] }];
     const read = projectAgents(report) as Extract<ReturnType<typeof projectAgents>, { read: 'agents' }>;
     expect(read.agents.workspaces[0].builders[0].agentState).toEqual({ state: 'working', since: SINCE });
+  });
+
+  it('Issue #2336: an agent with only a background task running is idle on another machine and in `afx machine`', () => {
+    const report = agentsReport();
+    const idle = servedState('w', { state: 'idle', backgroundWork: true, needsInput: undefined });
+    report.workspaces = [{ ...report.workspaces[0], builders: [builderRow('builder-w', { agentState: idle })] }];
+    const read = projectAgents(report) as Extract<ReturnType<typeof projectAgents>, { read: 'agents' }>;
+    // The state alone: the detail is not in what one machine tells another.
+    expect(read.agents.workspaces[0].builders[0].agentState).toEqual({ state: 'idle', since: SINCE });
+    const lines = renderMachineAgents(read.agents);
+    expect(lines.slice(lines.indexOf('    builders:'))[1]).toMatch(/^ {6}builder-w: .*\bidle\b/);
+    expect(lines.join('\n')).not.toContain('working');
   });
 
   it('bounds a screen id as an identifier: lowercase words joined by : or -, at most 64 bytes', () => {

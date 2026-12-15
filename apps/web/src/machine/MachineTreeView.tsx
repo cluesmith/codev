@@ -98,9 +98,9 @@ function Chevron({ hasChildItems }: { hasChildItems: boolean }) {
   );
 }
 
-/** "Working · 2 min": the word in the state's colour, then what it asks and its age. */
+/** "Working · 2 min": the word in the state's colour, then what it asks or left running, and its age. */
 function StateText({ status }: { status: MachineAgentStatus }) {
-  const rest = [status.ask, status.age].filter((part): part is string => !!part).join(' · ');
+  const rest = [status.ask, status.background, status.age].filter((part): part is string => !!part).join(' · ');
   return (
     <span className="codev-machine-state">
       <span className="codev-machine-state__word" data-glyph={status.glyph}>{status.word}</span>
@@ -130,6 +130,7 @@ function BuilderItem({ ws, builder, ctx }: { ws: MachineWorkspaceNode; builder: 
               {builder.status.ask && <span className="codev-machine-asking">{builder.status.ask}</span>}
               <span className="codev-machine-row__facts">
                 <span className="codev-machine-muted codev-machine-nowrap">{builder.phase}</span>
+                {builder.status.background && <span className="codev-machine-muted codev-machine-nowrap">{builder.status.background}</span>}
                 {builder.gate && <span className="codev-machine-chip">{builder.gate.text}</span>}
                 {builder.pr && <span className="codev-machine-chip">{builder.pr.text}</span>}
               </span>

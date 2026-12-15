@@ -23,14 +23,6 @@ export { NO_INPUT_BOX_LABEL, NO_INPUT_BOX_WORDS } from './hold-verdict.js';
 export const IDLE_WAITING_THRESHOLD_MS = 5 * 60 * 1000;
 
 /**
- * Spec 1595: how long a served `working` with `backgroundWork` (the agent ended its turn with its
- * own background tasks still running) is trusted after its report (`activityAt`). Such an agent sits
- * at a still prompt by design, so the PTY-silence bound alone would call it waiting too early. Past
- * this bound the agent reads as idle, so a lost resume can never pin it `working`.
- */
-export const BACKGROUND_WORK_STALE_MS = 30 * 60 * 1000;
-
-/**
  * Issue #2036: the `OverviewData` fields that change on almost every fetch without anything else
  * changing. `idleMs` is computed against Tower's clock on every request, `lastDataAt` moves on
  * each PTY output frame, and an agent state's `activityAt` on each accepted lifecycle report. A
@@ -53,9 +45,11 @@ function olderThan(iso: string | null | undefined, thresholdMs: number, now: num
 /**
  * Apply the `working` staleness rule to a served state. A reported `working` is trusted only while
  * the agent's PTY output is fresher than `IDLE_WAITING_THRESHOLD_MS` (the TUI repaints while a turn
- * runs), or, with `backgroundWork`, while its report is younger than `BACKGROUND_WORK_STALE_MS`.
- * Past both it reads as `idle`, so a turn end that never arrived (an interrupt, a report lost while
- * Tower was down) behaves as today's silence rule would (SC6). A `null` or absent state is `null`.
+ * runs). Past it the agent reads as `idle`, so a turn end that never arrived (an interrupt, a report
+ * lost while Tower was down) behaves as today's silence rule would (SC6). One with `backgroundWork` is
+ * `idle` at once: its turn ended, and only its background task runs (Issue #2336). A Tower since then
+ * serves that as `idle` itself; an older one, which a client can be newer than, serves `working`. A
+ * `null` or absent state is `null`.
  */
 function classifyServedState(
   agentState: ServedAgentState | null | undefined,
@@ -64,11 +58,20 @@ function classifyServedState(
 ): AgentAttentionState | null {
   if (!agentState) { return null; }
   if (agentState.state !== 'working') { return agentState.state; }
-  if (!olderThan(lastDataAt, IDLE_WAITING_THRESHOLD_MS, now)) { return 'working'; }
-  if (agentState.backgroundWork && agentState.activityAt && !olderThan(agentState.activityAt, BACKGROUND_WORK_STALE_MS, now)) {
-    return 'working';
-  }
-  return 'idle';
+  if (agentState.backgroundWork || olderThan(lastDataAt, IDLE_WAITING_THRESHOLD_MS, now)) { return 'idle'; }
+  return 'working';
+}
+
+/**
+ * Issue #2336: what every surface puts beside an idle agent that left its own background work running
+ * when it ended its turn. A detail in words, never a state: the agent does nothing until that work wakes
+ * it, or a person does.
+ */
+export const BACKGROUND_WORK_WORDS = 'background task running';
+
+/** {@link BACKGROUND_WORK_WORDS} for an agent that left some running, else `null`. For a row drawn as idle only. */
+export function describeBackgroundWork(agentState: Pick<ServedAgentState, 'backgroundWork'> | null | undefined): string | null {
+  return agentState?.backgroundWork ? BACKGROUND_WORK_WORDS : null;
 }
 
 /**
@@ -309,6 +312,8 @@ export interface WaitingItem extends AttentionBuilderRef {
   /** ISO timestamp the wait began, for an age display: the served state's `since` for a served
    *  needs-input, idle or dead; otherwise the builder's last output (`lastDataAt`). */
   since: string | null;
+  /** Issue #2336: present on an `idle` builder whose own background work still runs. */
+  backgroundWork?: true;
 }
 
 /** Spec 1595: an architect waiting on a human, at a prompt or with its agent dead. An idle
@@ -461,6 +466,7 @@ function waitingItem(builder: OverviewBuilder, ref: AttentionBuilderRef, atGate:
   // A stale `working` reads as idle; its wait began at the last output, not when `working` began.
   let since: string | null = builder.lastDataAt;
   if (builder.agentState && builder.agentState.state === state) { since = builder.agentState.since; }
+  if (state === 'idle' && builder.agentState?.backgroundWork) { return { ...ref, state, since, backgroundWork: true }; }
   return { ...ref, state, since };
 }
 
@@ -633,6 +639,8 @@ export interface MachineActivityReading {
   since: string | null;
   /** What it asks; present only for `asking`, and only when the agent said. */
   needsInput?: NeedsInputDetail;
+  /** Issue #2336: present on an `idle` agent whose own background work still runs. */
+  backgroundWork?: true;
 }
 
 /**
@@ -641,7 +649,7 @@ export interface MachineActivityReading {
  *
  * - `working`: a served `working` that is not stale (the {@link IDLE_WAITING_THRESHOLD_MS} rule);
  * - `asking`: a served `needs-input`, with what it asks (word it with {@link describeNeedsInput});
- * - `idle`: a served `idle`, or a stale `working`;
+ * - `idle`: a served `idle`, or a stale `working`; with `backgroundWork` when its own still runs;
  * - `exited`: its process exited (served `dead`).
  *
  * Two cases the attention classifier does not cover:
@@ -658,8 +666,10 @@ export function machineActivityState(
   now: number = Date.now(),
 ): MachineActivityReading {
   if (!agentState) { return silenceReading(lastDataAt ?? null, now); }
-  if (agentState.state === 'blocked') { return gatedReading(agentState, lastDataAt ?? null, now); }
-  return servedReading(agentState, lastDataAt ?? null, now);
+  const reading = agentState.state === 'blocked'
+    ? gatedReading(agentState, lastDataAt ?? null, now)
+    : servedReading(agentState, lastDataAt ?? null, now);
+  return reading.state === 'idle' && agentState.backgroundWork ? { ...reading, backgroundWork: true } : reading;
 }
 
 /** The PTY-silence rule, for an agent Tower serves no state for (or no activity, at a gate). */

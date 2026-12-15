@@ -10,6 +10,7 @@
 
 import type { MachineAgentsReport, MachineAgentsWorkspace, MachineArchitectRow, MachineBuilderRow } from '@cluesmith/codev-types';
 import {
+  BACKGROUND_WORK_WORDS,
   describeNeedsInput,
   formatAgeWords,
   isMachineFinishedBuilder,
@@ -56,11 +57,13 @@ export interface MachineAgentStatus<A extends MachineActivity | 'stopped' = Mach
   word: MachineStateWord;
   /** What an asking agent asks (`describeNeedsInput`); null otherwise. */
   ask: string | null;
+  /** "background task running" beside an idle agent that left one running (Issue #2336); null otherwise. */
+  background: string | null;
   /** When this state began (ISO 8601); null when unknown. */
   since: string | null;
   /** That time as an age in words ("12 min"); null when unknown. */
   age: string | null;
-  /** The state in words: "Working · 2 min", "Asking · asking a question · 4 min", "Stopped". */
+  /** The state in words: "Working · 2 min", "Asking · asking a question · 4 min", "Idle · background task running · 12 min", "Stopped". */
   text: string;
 }
 
@@ -70,6 +73,7 @@ const WORD: Record<MachineActivity, MachineStateWord> = { working: 'Working', as
 /** An agent's status as the tree shows it, from the SDK's reading. */
 export function agentStatus(reading: MachineActivityReading, now: number): MachineAgentStatus<MachineActivity> {
   const ask = reading.state === 'asking' ? describeNeedsInput(reading.needsInput) : null;
+  const background = reading.backgroundWork ? BACKGROUND_WORK_WORDS : null;
   const age = formatAgeWords(reading.since, now);
   const word = WORD[reading.state];
   return {
@@ -77,9 +81,10 @@ export function agentStatus(reading: MachineActivityReading, now: number): Machi
     glyph: GLYPH[reading.state],
     word,
     ask,
+    background,
     since: reading.since,
     age,
-    text: [word, ask, age].filter((part): part is string => !!part).join(' · '),
+    text: [word, ask, background, age].filter((part): part is string => !!part).join(' · '),
   };
 }
 
@@ -89,6 +94,7 @@ export const STOPPED_ARCHITECT_STATUS: MachineAgentStatus<'stopped'> = {
   glyph: 'stopped',
   word: 'Stopped',
   ask: null,
+  background: null,
   since: null,
   age: null,
   text: 'Stopped',

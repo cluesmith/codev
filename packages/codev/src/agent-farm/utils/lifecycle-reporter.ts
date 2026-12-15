@@ -22,10 +22,10 @@
  * Fail-open by construction (SC15): every hook is `async`, the script makes one
  * request with a sub-second deadline and no retry, writes nothing to stdout
  * (so it can never make a permission decision), and always exits 0. The one
- * exception to "no retry" (Spec 2136): a report carrying `record` that Tower
- * rejects as invalid (400, as a Tower older than the script does for any field
- * it does not know) is sent once more without it, inside the same overall
- * deadline, so that Tower still gets the turn state. The hook
+ * exception to "no retry" (Spec 2136): a report carrying `record` or `subagent`
+ * that Tower rejects as invalid (400, as a Tower older than the script does for
+ * any field it does not know) is sent once more without them, inside the same
+ * overall deadline, so that Tower still gets the turn state. The hook
  * command is a shell wrapper that exits 0 silently even when the script is
  * missing. Neither file embeds a secret: the local key is read at hook time.
  *
@@ -147,7 +147,7 @@ function recordPath(input) {
   return value;
 }
 
-// Claude hook payload -> neutral { event, needsInput?, backgroundWork? }, or null.
+// Claude hook payload -> neutral { event, needsInput?, backgroundWork?, subagent? }, or null.
 function translate(input) {
   switch (input.hook_event_name) {
     case 'SessionStart':
@@ -155,6 +155,9 @@ function translate(input) {
     case 'UserPromptSubmit':
       return { event: 'turn-started' };
     case 'PostToolUse':
+      // agent_id is there only for a call made inside a subagent (Issue #2336): one left running
+      // in the background goes on calling tools after the agent's own turn ended.
+      if (typeof input.agent_id === 'string' && input.agent_id) return { event: 'tool-activity', subagent: true };
       return { event: 'tool-activity' };
     case 'PreToolUse':
       if (input.tool_name !== QUESTION_TOOL) return null;
@@ -267,6 +270,7 @@ function main(raw) {
   const event = { agent: agent, sessionId: sessionId, event: translated.event, at: at };
   if (translated.needsInput) event.needsInput = translated.needsInput;
   if (translated.backgroundWork !== undefined) event.backgroundWork = translated.backgroundWork;
+  if (translated.subagent) event.subagent = true;
   const record = recordPath(input);
   if (record !== undefined) event.record = record;
 
@@ -278,12 +282,13 @@ function main(raw) {
     body = JSON.stringify(event);
   }
   if (Buffer.byteLength(body) > MAX_BODY_BYTES) return done();
-  // Any 400 is answered the same way, whichever field Tower refused: a resend without record
-  // that Tower refuses again (a hook time in the future, say) changes nothing, and one that the
-  // overall deadline cuts short is lost like any other report (fail-open, SC15).
+  // Any 400 is answered the same way, whichever field Tower refused: a resend without the fields
+  // an older Tower does not know, that Tower refuses again (a hook time in the future, say), changes
+  // nothing, and one that the overall deadline cuts short is lost like any other report (fail-open, SC15).
   post(body, key, port, (status) => {
-    if (status !== 400 || event.record === undefined) return done();
+    if (status !== 400 || (event.record === undefined && event.subagent === undefined)) return done();
     delete event.record;
+    delete event.subagent;
     post(JSON.stringify(event), key, port, done);
   });
 }

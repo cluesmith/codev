@@ -1,0 +1,42 @@
+# air-2336: an agent with only a background task running is not working
+
+## Where the state came from
+
+Claude Code's Stop hook says whether the session's background tasks still run. Spec 1595's SC5 made the
+store hold such an agent `working`, and the sdk believed that for 30 minutes even with a silent terminal.
+The owner's ruling replaces SC5: the turn is over, so the agent is idle; the task is a detail.
+
+## What changed
+
+- **Store**: a turn end is always `idle`. `backgroundWork` is held beside it, cleared by a new turn or
+  session or a turn end that says there is none.
+- **A second hole**: a subagent left running in the background goes on calling tools, and each call is a
+  `PostToolUse` hook of the same session. Flipping the Stop alone would have shown the agent working again
+  from the first of them. The hook carries `agent_id` only inside a subagent, so the reporter marks those
+  calls (`subagent: true`) and the store does not take them for a turn. An older Tower refuses the new
+  field with a 400; the reporter's one resend drops it.
+- **sdk**: the 30 minute hold is gone. `working` with `backgroundWork`, which only an older Tower serves,
+  reads as idle, so a newer client beside an older Tower agrees.
+- **Surfaces**: "background task running", in the muted colour, beside Idle: dashboard card, Workspaces
+  tree, conversation state line, VS Code rows, Tower view and contextual panel.
+
+## The one real session (small model, throwaway Tower)
+
+1. Background shell task, turn ended: idle within half a second, the task beside it. Still so after Claude
+   Code's 60 s `idle_prompt`. The task finished after 200 s: working, then idle with no task.
+2. Background subagent making eight tool calls after the turn ended: idle through all of them, each hook
+   carrying `agent_id`. Confirms the field, which I had only from the CLI's own documentation.
+3. A message sent while that subagent ran was delivered at once: delivery reads the screen, not this state.
+
+## Worth knowing
+
+- The VS Code status bar count and activity badge count idle builders as waiting, so a builder whose
+  background task runs is now in that count. That is "what it would show with no background task".
+- A person who kills a background task from Claude Code's own screen may wake nothing; the words then stay
+  until the next turn. The state is right either way.
+- What one Tower tells another (`afx machine agents`) has the state and not the detail: that shape is an
+  allowlist between machines of different versions, so I left it.
+- Opening a Tower page's Overview makes that Tower check each harness's sign-in, so a trial Tower with the
+  real home runs `codex login status` (status only). Answer `/api/machine` from a fixture to avoid it.
+- `apps/web` unit tests need `NODE_OPTIONS=--no-experimental-webstorage` on Node 26 (already in
+  lessons-learned; 243 failures without it, none with it).

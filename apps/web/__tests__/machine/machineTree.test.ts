@@ -147,6 +147,18 @@ describe('state mapping (R8)', () => {
     expect(none.ask).toBe('no input box found in its terminal for a while; look there before pressing any key');
   });
 
+  it('words an agent with only a background task running as idle, the task beside it (Issue #2336)', () => {
+    const idle = statusOf(served('idle', { since: ago(12 * MIN), backgroundWork: true }), ago(10_000));
+    expect(idle).toMatchObject({ glyph: 'idle', word: 'Idle', background: 'background task running', text: 'Idle · background task running · 12 min' });
+    expect(statusOf(served('idle'), null).background).toBeNull();
+    const ws = only(tree([workspace('codev', {
+      architects: [architect('main', { agentState: served('idle', { backgroundWork: true }) })],
+      builders: [builder('air-1', { agentState: served('idle', { backgroundWork: true }) })],
+    })]));
+    expect(ws.working).toBe(false);
+    expect(ws.activity).toEqual({ working: 0, asking: 0, idle: 2 });
+  });
+
   it('reads a stale working as idle', () => {
     expect(statusOf(served('working', { since: ago(HOUR) }), ago(20 * MIN))).toMatchObject({ word: 'Idle', since: ago(20 * MIN) });
   });

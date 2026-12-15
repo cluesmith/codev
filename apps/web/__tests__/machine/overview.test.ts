@@ -265,6 +265,19 @@ describe('Spec 2093 R3: the Overview, Workspaces block', () => {
     expect(overviewWorkspaces(t, null, time, NO_USAGE).rows).toEqual(rows);
   });
 
+  it('the working count leaves out an agent with only a background task running (Issue #2336)', () => {
+    const background = served('idle', { backgroundWork: true });
+    const [ws] = buildMachineTree({
+      agents: agentsReport([workspace('codev', {
+        architects: [architect('main', { agentState: background })],
+        builders: [builder('b-1', { agentState: background }), builder('b-2', { agentState: served('working') })],
+      })]),
+      openDecisions: new Map(),
+      now: NOW,
+    }).running;
+    expect(agentsCellText(workspaceAgentCounts(ws))).toBe('1 architect · 2 builders · 1 working');
+  });
+
   it('the Agents cell leaves out finished builders and exited agents, and its working count is the tree\'s', () => {
     const t = buildMachineTree({
       agents: agentsReport([

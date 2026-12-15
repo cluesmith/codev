@@ -283,6 +283,19 @@ describe('builderRowLabel over a served state (Spec 1595)', () => {
     expect(builderRowLabel(builder({ issueId: '1', issueTitle: 'x', agentState: served('dead') }), 'dead', NOW, '')).toBe('#1 x agent exited [3m]');
   });
 
+  it('an idle builder with a background task running is a waiting row that says so (Issue #2336)', () => {
+    const b = builder({ issueId: '1', issueTitle: 'x', lastDataAt: ONE_MIN_AGO, agentState: served('idle', { backgroundWork: true }) });
+    expect(classifyBuilderRow(b, NOW)).toBe('idle');
+    expect(builderRowLabel(b, 'idle', NOW, '')).toBe('#1 x turn ended, background task running [3m]');
+    expect(builderRowTooltip(b, 'idle')).toContain('\nTurn ended, background task running');
+  });
+
+  it('a Tower older than Issue #2336 serves that builder as working: the row reads the same, aged from the last output', () => {
+    const b = builder({ issueId: '1', issueTitle: 'x', lastDataAt: ONE_MIN_AGO, agentState: served('working', { backgroundWork: true }) });
+    expect(classifyBuilderRow(b, NOW)).toBe('idle');
+    expect(builderRowLabel(b, 'idle', NOW, '')).toBe('#1 x turn ended, background task running [1m]');
+  });
+
   it('a stale working reads as silence, aged from the last output', () => {
     const b = builder({ issueId: '1', issueTitle: 'x', lastDataAt: SIX_MIN_AGO, agentState: served('working', { since: TWELVE_MIN_AGO }) });
     expect(builderRowLabel(b, 'idle', NOW, '')).toBe('#1 x waiting on input [6m silent]');

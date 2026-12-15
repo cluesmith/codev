@@ -490,6 +490,17 @@ describe('the first events, and the tail', () => {
       .toEqual(['idle', 'working', 'needs-input', 'working']);
   });
 
+  it('sends idle, with the background work beside it, for a turn that ended leaving a task running (Issue #2336)', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'turn-started', recordPath(SESSION));
+    clock += 1;
+    store.apply(WS, 'main', { agent: { kind: 'architect', workspacePath: WS, name: 'main' }, sessionId: SESSION, event: 'turn-ended', backgroundWork: true, at: clock });
+    const ended = clock;
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    expect(await stream.next()).toEqual({ type: 'state', activity: 'idle', since: ended, turnStart: null, needsInput: null, backgroundWork: true });
+  });
+
   it('carries the turn\'s start through a needs-input episode, and drops it when the turn ends (R7.1)', async () => {
     writeRecord(SESSION, lines(prompt(1)));
     report('main', SESSION, 'session-started', recordPath(SESSION));

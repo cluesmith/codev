@@ -11,7 +11,7 @@ Bring Codev's Agent Farm into VS Code — monitor builders, open terminals, appr
 - **Per-engineer config overrides** — `.codev/config.local.json` layers your personal settings (local devCommand, tunnel hostnames, staging URLs) over the shared project config without committing them.
 - **Per-builder changed files** — expand any builder row to see its diff vs main inline with native SCM-style status badges. Toggle between folder tree and flat list.
 - **Gate review** — toast with one-click **Approve** when a builder reaches a human-approval gate, plus inline `REVIEW(@architect):` comment threads on plan / spec files.
-- **"Waiting on input" indicator** — a builder whose terminal has been idle for ≥5 minutes outside a gate gets a chat-bubble icon in Agents and is counted in the status bar.
+- **"Waiting on input" indicator** — a builder whose turn has ended outside a gate (or, when its agent reports no state, whose terminal has been silent for ≥5 minutes) gets a chat-bubble icon in Agents and is counted in the status bar. One that left a background task running is waiting too, and its row says so.
 - **Image paste** — `Cmd+Alt+V` / `Ctrl+Alt+V` in a focused Codev terminal uploads the clipboard image to Tower and injects the saved file path into the terminal.
 
 ## Requirements

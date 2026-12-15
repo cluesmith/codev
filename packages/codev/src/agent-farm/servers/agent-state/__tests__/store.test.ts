@@ -43,7 +43,7 @@ describe('AgentStateStore: event to activity', () => {
       [{ event: 'needs-input', needsInput: { kind: 'permission', tool: 'Bash' } }, 'needs-input'],
       [{ event: 'tool-activity' }, 'working'],
       [{ event: 'turn-ended' }, 'idle'],
-      [{ event: 'turn-ended', backgroundWork: true }, 'working'],
+      [{ event: 'turn-ended', backgroundWork: true }, 'idle'],
     ];
     let at = NOW - 10_000;
     for (const [overrides, activity] of cases) {
@@ -61,16 +61,78 @@ describe('AgentStateStore: event to activity', () => {
     expect(store.get(WS, ID)?.backgroundWork).toBe(false);
   });
 
+  // Issue #2336: the owner's ruling. An ended turn is over, whatever it left running.
+  it('a turn that ends with background work running is idle from its end, with the work kept beside it', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ event: 'turn-started', at: NOW - 500 }));
+    const changes = vi.fn();
+    store.on(AGENT_STATE_CHANGED, changes);
+    expect(store.apply(WS, ID, event({ event: 'turn-ended', backgroundWork: true, at: NOW - 100 }))).toBe('changed');
+    expect(store.get(WS, ID)).toMatchObject({
+      activity: 'idle', activitySince: NOW - 100, backgroundWork: true, turnStartedAt: null,
+    });
+    // A change of state, so it is broadcast promptly.
+    expect(changes).toHaveBeenCalledWith({ workspacePath: WS, agentId: ID, timestampOnly: false });
+  });
+
+  // What Claude Code reports when the task finishes: a new turn, then its end with no task left.
+  it('the task finishing wakes the agent: working, then idle with no background work', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ event: 'turn-ended', backgroundWork: true, at: NOW - 300 }));
+    store.apply(WS, ID, event({ event: 'turn-started', at: NOW - 200 }));
+    expect(store.get(WS, ID)).toMatchObject({ activity: 'working', backgroundWork: false, turnStartedAt: NOW - 200 });
+    store.apply(WS, ID, event({ event: 'turn-ended', backgroundWork: false, at: NOW - 100 }));
+    expect(store.get(WS, ID)).toMatchObject({ activity: 'idle', activitySince: NOW - 100, backgroundWork: false });
+  });
+
+  // A subagent left running in the background: its hooks go on after the agent's own turn ended.
+  it('a background subagent\'s tool calls leave the agent idle, changing only the order of reports', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ event: 'turn-ended', backgroundWork: true, at: NOW - 300 }));
+    const changes = vi.fn();
+    store.on(AGENT_STATE_CHANGED, changes);
+    expect(store.apply(WS, ID, event({ event: 'tool-activity', subagent: true, at: NOW - 200 }))).toBe('unchanged');
+    expect(store.get(WS, ID)).toMatchObject({
+      activity: 'idle', backgroundWork: true, activitySince: NOW - 300, reportedAt: NOW - 300, latestHookAt: NOW - 200,
+    });
+    expect(changes).not.toHaveBeenCalled();
+  });
+
+  it('a background subagent that asks something needs input, and is idle again once it goes on', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ event: 'turn-ended', backgroundWork: true, at: NOW - 400 }));
+    store.apply(WS, ID, event({ event: 'needs-input', needsInput: { kind: 'permission', tool: 'Bash' }, at: NOW - 300 }));
+    expect(store.get(WS, ID)).toMatchObject({ activity: 'needs-input', backgroundWork: true, needsInput: { tool: 'Bash' } });
+    store.apply(WS, ID, event({ event: 'tool-activity', subagent: true, at: NOW - 200 }));
+    expect(store.get(WS, ID)).toMatchObject({ activity: 'idle', activitySince: NOW - 200, backgroundWork: true });
+    expect(store.get(WS, ID)).not.toHaveProperty('needsInput');
+  });
+
+  it('a subagent\'s tool call inside a turn is the turn\'s: the agent is working', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ event: 'turn-started', at: NOW - 400 }));
+    store.apply(WS, ID, event({ event: 'needs-input', needsInput: { kind: 'permission', tool: 'Bash' }, at: NOW - 300 }));
+    store.apply(WS, ID, event({ event: 'tool-activity', subagent: true, at: NOW - 200 }));
+    expect(store.get(WS, ID)).toMatchObject({ activity: 'working', backgroundWork: false });
+  });
+
+  it('the agent\'s own tool call after the turn ended is a turn under way, even with its start unreported', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ event: 'turn-ended', backgroundWork: true, at: NOW - 300 }));
+    expect(store.apply(WS, ID, event({ event: 'tool-activity', at: NOW - 200 }))).toBe('changed');
+    expect(store.get(WS, ID)).toMatchObject({ activity: 'working', backgroundWork: false });
+  });
+
   // Phase 8 real-session finding: Claude's idle_prompt (a turn-ended with no
   // background claim) fires 60 s after Stop while the background task still runs.
-  it('a claim-less turn end does not release a same-session background-work hold', () => {
+  it('a claim-less turn end repeated in the session keeps the background work and the idle time', () => {
     const store = makeStore();
     const listener = vi.fn();
     store.apply(WS, ID, event({ event: 'turn-ended', backgroundWork: true, at: NOW - 100 }));
     store.on(AGENT_STATE_CHANGED, listener);
     expect(store.apply(WS, ID, event({ event: 'turn-ended', at: NOW - 40 }))).toBe('unchanged');
     expect(store.get(WS, ID)).toMatchObject({
-      activity: 'working', backgroundWork: true, activitySince: NOW - 100, reportedAt: NOW - 100,
+      activity: 'idle', backgroundWork: true, activitySince: NOW - 100, reportedAt: NOW - 100,
     });
     expect(listener).not.toHaveBeenCalled();
   });
@@ -82,14 +144,14 @@ describe('AgentStateStore: event to activity', () => {
     // A delayed report from between the two must not regress the held state.
     expect(store.apply(WS, ID, event({ event: 'tool-activity', at: NOW - 70 }))).toBe('stale');
     expect(store.get(WS, ID)).toMatchObject({
-      activity: 'working', backgroundWork: true, reportedAt: NOW - 100, latestHookAt: NOW - 40,
+      activity: 'idle', backgroundWork: true, reportedAt: NOW - 100, latestHookAt: NOW - 40,
     });
     // A newer report is accepted as usual.
     expect(store.apply(WS, ID, event({ event: 'turn-started', at: NOW - 10 }))).toBe('changed');
     expect(store.get(WS, ID)).toMatchObject({ backgroundWork: false, reportedAt: NOW - 10, latestHookAt: NOW - 10 });
   });
 
-  it('the background-work hold is released by an explicit turn end, a new turn, or a new session', () => {
+  it('the background work is cleared by a turn end that says there is none, a new turn, or a new session', () => {
     const releases: Array<[Partial<AgentLifecycleEvent>, string]> = [
       [{ event: 'turn-ended', backgroundWork: false }, 'idle'],
       [{ event: 'turn-started' }, 'working'],
@@ -274,7 +336,7 @@ describe('AgentStateStore: change event', () => {
       ['working -> needs-input', [{ event: 'turn-started', at: NOW - 200 }, { event: 'needs-input', at: NOW - 100 }]],
       ['needs-input -> working', [{ event: 'needs-input', at: NOW - 200 }, { event: 'tool-activity', at: NOW - 100 }]],
       ['working -> idle', [{ event: 'turn-started', at: NOW - 200 }, { event: 'turn-ended', at: NOW - 100 }]],
-      ['background work set', [{ event: 'turn-started', at: NOW - 200 }, { event: 'turn-ended', backgroundWork: true, at: NOW - 100 }]],
+      ['background work set', [{ event: 'turn-ended', backgroundWork: false, at: NOW - 200 }, { event: 'turn-ended', backgroundWork: true, at: NOW - 100 }]],
       ['background work cleared', [{ event: 'turn-ended', backgroundWork: true, at: NOW - 200 }, { event: 'tool-activity', at: NOW - 100 }]],
       ['new session, same activity', [{ event: 'turn-started', at: NOW - 200 }, { event: 'turn-started', sessionId: 's2', at: NOW - 100 }]],
     ];
@@ -374,7 +436,7 @@ describe('AgentStateStore: the session record and lifecycle notices (Spec 2136)'
     ]);
   });
 
-  it('notifies a claim-less turn end held by background work as unchanged', () => {
+  it('notifies a claim-less turn end repeated over background work as unchanged', () => {
     const store = makeStore();
     store.apply(WS, ID, event({ event: 'turn-ended', backgroundWork: true, at: NOW - 100 }));
     const notices = vi.fn();
@@ -490,7 +552,7 @@ describe('AgentStateStore: an interrupted turn (Spec 2141 R7.5, #2128)', () => {
     store.apply(WS, ID, event({ event: 'turn-started', at: NOW - 5000 }));
     store.apply(WS, ID, event({ event: 'turn-ended', backgroundWork: true, at: NOW - 4000 }));
     expect(store.interrupted(WS, ID, 's1', INTERRUPT)).toBe('unchanged');
-    expect(store.get(WS, ID)).toMatchObject({ activity: 'working', backgroundWork: true });
+    expect(store.get(WS, ID)).toMatchObject({ activity: 'idle', activitySince: NOW - 4000, backgroundWork: true });
   });
 
   it.each([

@@ -125,6 +125,20 @@ describe('Spec 2045 Phase 6: the tree as rendered', () => {
     expect(within(working).getByRole('img', { name: /^Working/ })).toBeInTheDocument();
   });
 
+  it('shows an agent with only a background task running as idle, with the task in muted words (Issue #2336)', () => {
+    const report = machineReport();
+    report.workspaces[0].architects[1].agentState = served('idle', { backgroundWork: true });
+    report.workspaces[0].builders.find((b) => b.id === 'aspir-1990')!.agentState = served('idle', { backgroundWork: true });
+    renderTree({}, report);
+    const row = rowNamed(/^review/);
+    expect(row.querySelector('.codev-machine-state')!.textContent).toBe('Idle · background task running · 2 min');
+    expect(row.querySelector('.codev-machine-state__word')!.textContent).toBe('Idle');
+    const builderRow = rowNamed('aspir-1990');
+    expect(within(builderRow).getByRole('img', { name: /^Idle/ })).toBeInTheDocument();
+    expect(within(builderRow).getByText('background task running')).toHaveClass('codev-machine-muted');
+    expect(screen.getAllByText('background task running')).toHaveLength(1); // that builder's alone
+  });
+
   it('prints what an architect that has yet to start waits for, with no glyph and no state word (Spec 2178)', () => {
     const report = machineReport();
     report.workspaces[0].architectsNotStarted = [{ name: 'design', words: 'held until codex is signed in, on profile codex' }];

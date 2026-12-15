@@ -59,7 +59,7 @@ export interface ServedAgentState {
   /** The latest accepted reported activity, or `null` when none has been reported. */
   activity: AgentActivity | null;
   /**
-   * ISO hook time of the latest report applied to the served fields, or `null`. A claim-less turn end repeated while `backgroundWork` is held advances ordering only and does not move it.
+   * ISO hook time of the latest report applied to the served fields, or `null`. A claim-less turn end repeated while `backgroundWork` is held, or a background subagent's tool call (Issue #2336), advances ordering only and does not move it.
    *
    * Freshness (Issue #2036): a report that moves only this field (a tool call while already `working`)
    * is broadcast on a slow lane, so a client that refetches on `overview-changed` sees it refreshed
@@ -67,7 +67,11 @@ export interface ServedAgentState {
    * broadcast within about half a second. Read it as "last seen active", not as a live clock.
    */
   activityAt: string | null;
-  /** True when the agent ended its turn with its own background work still running. */
+  /**
+   * True when the agent ended its turn with its own background work still running. A detail beside the
+   * state, never the state (Issue #2336): the turn is over, so `state` is `idle`, or `needs-input` when
+   * that work asks something. Tower before #2336 served `working` for it.
+   */
   backgroundWork: boolean;
   /**
    * Present while `activity` is `needs-input`, and while Tower reads a dialog on the agent's screen
@@ -123,6 +127,12 @@ export interface AgentLifecycleEvent {
   at: number;
   needsInput?: NeedsInputDetail;
   backgroundWork?: boolean;
+  /**
+   * Issue #2336: true on a `tool-activity` that is a subagent's tool call, not the agent's own; never on
+   * another event. A subagent left running in the background goes on calling tools after the turn
+   * ended, and none of those calls starts a turn.
+   */
+  subagent?: true;
   /**
    * Spec 2136 (R3.1): where the harness writes the session's record (Claude Code's
    * `transcript_path`), on any event (Issue #2274: Tower refuses a report whose session it shows is

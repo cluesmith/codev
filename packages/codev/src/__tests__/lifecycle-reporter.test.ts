@@ -66,7 +66,7 @@ afterAll(() => {
 // Stub Tower
 // ---------------------------------------------------------------------------
 
-/** `old-tower` answers 400 to a body carrying `record`, as a Tower older than Spec 2136 does. */
+/** `old-tower` answers 400 to a body carrying `record` or `subagent`, as a Tower older than each does. */
 type StubMode = 'accept' | 'hang' | 'error' | 'reject' | 'old-tower' | 'foreign';
 
 interface Received {
@@ -99,7 +99,7 @@ async function startStub(mode: StubMode): Promise<Stub> {
       } else if (mode === 'error') {
         res.writeHead(500, { 'Content-Type': 'application/json' });
         res.end('{"error":"boom"}');
-      } else if (mode === 'reject' || (mode === 'old-tower' && 'record' in JSON.parse(body))) {
+      } else if (mode === 'reject' || (mode === 'old-tower' && ('record' in JSON.parse(body) || 'subagent' in JSON.parse(body)))) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end('{"error":"INVALID_EVENT"}');
       } else if (mode === 'old-tower') {
@@ -235,6 +235,7 @@ describe('lifecycle reporter translation', () => {
     ['Notification permission_prompt', hook('Notification', { notification_type: 'permission_prompt', message: 'Claude needs your permission' }), { event: 'needs-input' }],
     ['Notification elicitation_dialog', hook('Notification', { notification_type: 'elicitation_dialog' }), { event: 'needs-input', needsInput: { kind: 'question' } }],
     ['Notification idle_prompt', hook('Notification', { notification_type: 'idle_prompt' }), { event: 'turn-ended' }],
+    ['PostToolUse inside a subagent (Issue #2336)', hook('PostToolUse', { tool_name: 'Bash', agent_id: 'a1b2', agent_type: 'general-purpose' }), { event: 'tool-activity', subagent: true }],
     ['Stop with background tasks', hook('Stop', { background_tasks: [{ id: 'b1' }] }), { event: 'turn-ended', backgroundWork: true }],
     ['Stop with no background tasks', hook('Stop', { background_tasks: [] }), { event: 'turn-ended', backgroundWork: false }],
     ['Stop without the field', hook('Stop'), { event: 'turn-ended', backgroundWork: false }],
@@ -471,6 +472,17 @@ describe('lifecycle reporter record field', () => {
     const { record: _sent, ...withoutRecord } = bodies[0];
     expect(bodies[1]).toEqual(withoutRecord);
     expect(result.elapsedMs).toBeLessThan(LIFECYCLE_HOOK_TIMEOUT_SECONDS * 1000);
+  });
+
+  it('Issue #2336: resends a subagent\'s tool call without its mark to a Tower that does not know it', async () => {
+    const stub = await startStub('old-tower');
+    const result = await runReporter(hook('PostToolUse', { tool_name: 'Bash', agent_id: 'a1b2' }), reporterEnv(stub.port));
+    expect(result).toMatchObject({ code: 0, stdout: '', stderr: '' });
+    const bodies = stub.received.map(r => JSON.parse(r.body) as Record<string, unknown>);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).toMatchObject({ event: 'tool-activity', subagent: true });
+    const { subagent: _sent, ...withoutSubagent } = bodies[0];
+    expect(bodies[1]).toEqual(withoutSubagent);
   });
 
   it('does not resend when Tower rejects a second time', async () => {
