@@ -18,3 +18,17 @@
   the type still allows null, and the issue keeps the types and the read as they are.
 - The reset-since unit test used Claude's 5-hour window; moved it to Codex's, which still shows.
 - Dependencies installed with `pnpm install --offline` (the local store; nothing downloaded).
+
+## 2026-12-15 — checks and pictures
+
+- `spec-2093-overview.test.ts` (the Machine Manager config, its own trial Towers on throwaway ports
+  with scratch agent-farm and socket dirs): 6/6 pass with Claude's windows now `58%`, `17%` and 8
+  bars in the block, not 9.
+- Pictures (`codev/reviews/air-2364/harnesses-390.png`, `harnesses-1280.png`): taken on that suite's
+  usage Tower (stub figures) by a temporary spec, deleted after, not committed. The account address
+  is masked. Claude shows weekly and weekly · Opus; Codex and Gemini keep their 5-hour bars. At
+  390 px "weekly · Opus" wraps its reset under the bar, as it did before.
+- apps/web's whole unit run on this Mac: 265 failures, none in this change. All are `localStorage`
+  undefined: Node 26.15 here turns on its own experimental `localStorage` global, which hides
+  jsdom's. With `NODE_OPTIONS=--no-experimental-webstorage` the same files pass; without it they
+  fail, the base commit included. The two changed test files: 84/84.
