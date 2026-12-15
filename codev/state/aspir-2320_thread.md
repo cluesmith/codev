@@ -130,3 +130,20 @@ On the merged tree, all passing:
 
 Two files at first failed to load: `CREDENTIAL_SHAPES` was undefined. That was this worktree's old build of
 `codev-types`; main added the export. After rebuilding the types and sdk packages, both pass.
+
+## Main merged again (d6836b86f: Track, #2324)
+
+One conflict, in `lessons-learned.md`: both sides added Architecture lessons at the same place. Kept main's three
+[From 2299] lessons, then this branch's [From 2320]. No code file conflicted. Track also changed seven files this
+branch touches, and git merged them without conflict. Each was checked against main:
+- `mailbox-wiring.ts` still differs only by `screenPeers` exported;
+- `tower-routes.test.ts` differs only by this branch's case;
+- `bugfix-2193-clean-stop.test.ts` is now identical to main, so that cherry-pick is a no-op too;
+- `arch.md` and both command references differ only by this branch's paragraphs.
+Track changed the types and sdk packages, which were rebuilt before the tests.
+
+Coming: Explain a command is being removed (issue 2335). That deletes the `explainCommands` type, which sits just under
+`claudeAccountDialog` in `lib/config.ts`. Whichever lands second merges main once more, keeping this branch's lines and
+dropping the explain ones.
+On the merged tree: tsc; 21 test files, 1127 tests (this branch's, the panel fix's, the dialog tests, the 2041 mailbox
+scope test, clean-stop, the #2277 guard); trial-Tower e2e 5 of 5. All pass.

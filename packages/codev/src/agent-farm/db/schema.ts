@@ -501,6 +501,23 @@ CREATE TABLE IF NOT EXISTS attention_request_done (
 `;
 
 /**
+ * Spec 2299: the owner's presses of Track on requests, one row each, only ever added. `answers` is how
+ * many of the request's recorded answers (superseded ones included) the press covers: those the owner
+ * had been shown. A request is set aside while it is not ended and has no more answers than the most
+ * any of its rows covers. `at` is epoch ms. Removing a workspace removes its own. Created by
+ * GLOBAL_SCHEMA and migration v33.
+ */
+export const ATTENTION_REQUEST_TRACKED_SCHEMA = `
+CREATE TABLE IF NOT EXISTS attention_request_tracked (
+  workspace_path TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  answers INTEGER NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (workspace_path, item_id, answers)
+);
+`;
+
+/**
  * Global registry schema (global.db)
  * Stores terminal sessions and migrations across all workspaces
  */
@@ -665,4 +682,5 @@ ${OWNER_INPUT_BLOCKS_SCHEMA}
 ${WORKSPACE_IMPORTS_SCHEMA}
 ${OWNER_SETTINGS_SCHEMA}
 ${ATTENTION_THREAD_SCHEMA}
-${ATTENTION_REQUEST_DONE_SCHEMA}`;
+${ATTENTION_REQUEST_DONE_SCHEMA}
+${ATTENTION_REQUEST_TRACKED_SCHEMA}`;

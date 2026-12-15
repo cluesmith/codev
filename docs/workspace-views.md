@@ -71,23 +71,33 @@ view's waiting count and in a Requests group above the items. So is one whose me
 before `main` got it: the owner asks again, or ends it. One `main` is still answering is not
 (#2295): the view counts it as responding, beside the waiting count ("1 waiting · 1 responding", each
 only when it is not zero), and shows it in a Responding group below the items, saying "main is
-responding". A host has nothing to do for this: the view counts what the document carries. Two host members, both
-optional, act on requests:
+responding". A host has nothing to do for this: the view counts what the document carries. Three host members,
+all optional, act on requests:
 
 - `sendRequest(body)` sends the owner's new request (`{ text, requestId }`) or a reply on one
   (`{ id, text, requestId }`). With it the view shows the form at its top, "Ask <workspace>'s main
   architect", and a reply box on each request.
 - `endRequest(id)` ends a request. With it each request shows Done.
+- `trackRequest(body)` tracks one (`{ id, answers }`). With it each open request shows Track, beside
+  Done. The view fills `answers`, the number of answers it was showing, so pass the body on as it is.
 
 Each answers a `DecisionRequestResult`: `{ kind: 'requests', id, requests }` with the workspace's
-open requests as Tower now has them, or a refusal or an error, as `rule` does. A host without them
-shows the requests read-only: their threads, no form, no reply box, no Done. So a host written
+requests as Tower now has them, or a refusal or an error, as `rule` does. A host without them
+shows the requests read-only: their threads, no form, no reply box, no buttons. So a host written
 before them keeps working unchanged, and a Tower whose document has no `requests` shows neither the
 form nor the group.
 
+**Tracking.** A request the owner tracks is set aside: Tower moves it from `requests.open` to
+`requests.tracked` until an architect answers it again, and it is never in both. The view shows those in a
+collapsed Tracking group at its end, below Responding and above Closed, each with its thread, reply box and Done, and
+counts them nowhere else: neither as waiting nor as responding. One answered since is back in `open` with `trackedAt` set (an ISO-8601 time), and its card says
+"Tracked". `requests.tracked` is `[]` when there are none and absent from a Tower older than Track;
+the view then shows no Track and no group, whatever the host can send. A page that reads only
+`requests.open` goes on working: it shows no request that is set aside, and its counts are right.
+
 A page that shows cards outside the view (several workspaces' items in one list) keeps the replies
 on a workspace's requests in the same `useRulingState` store as its items, through its optional
-fifth argument, `{ requests, onRequests }`: the workspace's open requests as last read (null while
+fifth argument, `{ requests, onRequests }`: the workspace's requests as last read (null while
 none are read), and where to put the requests an action returns. A store called with four arguments
 keeps nothing of requests, as before. A request needs no decisions file, so a store given the
 requests keeps a reply when its `gone` is `'file-missing'`, and holds it only when the request
@@ -97,6 +107,7 @@ are exported for such a page, with `requestTitle` (the first line of a request's
 its opposite `isResponding` and `respondingLabel("main")` ("main is responding"); and
 `attentionCounts({ waiting, responding })` ("1 waiting · 1 responding"; null with neither), with the
 short form `attentionCountsShort` for a menu, which say the counts in the view's words.
+Give `RequestCard` the `aside` prop for a request from `requests.tracked`: it then offers no Track.
 
 **Content policy.** A workspace image reaches the view as a `Blob` from `host.image()`, and the view
 shows it through a `blob:` URL, or a `data:` URL for an SVG. A page with a Content-Security-Policy
@@ -140,9 +151,10 @@ declared in `@cluesmith/codev-types` and exported as types from `host.js`.
 | `POST api/decisions/rule` with a `DecisionsRuleRequest` body | `DecisionsRuleResponse`: on success the document re-read from the file just written |
 | `POST api/decisions/ask` with a `DecisionsAskRequest` body | the same, the question on its item. The view makes the `requestId` and sends the same one again after a failure, so pass the body on as it is |
 | `GET api/decisions/image?path=<path as the item writes it>` | the image's bytes, or a refusal as JSON |
-| `GET api/decisions/requests` | `DecisionsRequestsResponse`: `{ ok: true, requests }`, the workspace's open requests. The view reads them inside `GET api/decisions`; a host need not call this |
+| `GET api/decisions/requests` | `DecisionsRequestsResponse`: `{ ok: true, requests }`, the workspace's requests, open and tracked. The view reads them inside `GET api/decisions`; a host need not call this |
 | `POST api/decisions/requests` with a `DecisionsRequestBody` | `{ ok: true, id, requests }`: a new request to the workspace's `main` without `id`, the owner's reply on request `id` with one. The view makes the `requestId` and sends the same one again after a failure, so pass the body on as it is |
 | `POST api/decisions/requests/done` with a `DecisionsRequestDoneBody` (`{ id }`) | `{ ok: true, id, requests }`: the request ended, and gone from `requests` |
+| `POST api/decisions/requests/track` with a `DecisionsRequestTrackBody` (`{ id, answers? }`) | `{ ok: true, id, requests }`: the request tracked, in `requests.tracked` unless an answer came after the `answers` the view was showing, when it stays in `requests.open`. `answers` may be left out, and then covers every answer recorded |
 
 **Refusal codes are an open set.** A Tower may answer a code your host does not know; show its
 `message`, which is written for a person. The response types in `host.js` say so: `code` is one of
@@ -164,7 +176,7 @@ A host reads a Tower's `decisionsApi` before it shows the Attention views:
 The views in this folder are written for `decisionsApi` 1, which `host.js` exports as
 `DECISIONS_API` for a host to compare with. A Tower raises the number only for a
 change a host must know about (a route or field removed, or its meaning changed); a new optional
-field, route or refusal code does not raise it. Requests are such an addition: the version stays 1.
+field, route or refusal code does not raise it. Requests and tracking are such additions: the version stays 1.
 
 - **The number is the one your copy speaks:** show the views.
 - **It is absent:** the Tower predates the field (Codev 4.0.0 or earlier). Its workspace routes,

@@ -149,6 +149,8 @@ owner asks to use it, run `afx attention init` and follow `codev/resources/decis
 - **Answering a request.** The human can also send `main` a request from the Attention page,
   outside the file; it arrives as `REQUEST <request-id> #<n>`. Answer it with the same command, and
   ask the human anything back inside the answer. `afx attention requests` lists the open ones.
+  A request the human has tracked is listed there under "Tracking"; it takes answers as before, and a
+  new one brings it back to their open list.
 
 ## Closing the loop
 

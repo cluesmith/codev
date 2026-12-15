@@ -92,7 +92,7 @@ this change. The stand-in received Down, Down, Down, Enter and nothing else:
 - **Two test-only cherry-picks**, on the architect's word, for flaky tests that blocked porch's checks (see
   Flaky Tests): `bugfix-1871-cloud-identity` (69f5446e0, from builder/aspir-2294; `main` now has the same
   file via #2318, so it is a no-op after the merge) and `bugfix-2193-clean-stop` (975d36f61, from the same
-  branch; not on `main` yet).
+  branch; `main` now carries the same file too, so after the merge of d6836b86f neither changes anything).
 
 ## Consultation Feedback
 
