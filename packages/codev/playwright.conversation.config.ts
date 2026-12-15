@@ -1,7 +1,7 @@
 /**
  * Spec 2136, plan phase 9: the conversation view end to end on real Towers, through the Codev Cloud
- * prefix stand-in (`spec-2136-conversation.test.ts`); and, on the main one, Spec 2141's typing and Stop
- * (`spec-2141-input.test.ts`) and Spec 2289's Explain, its model a stub (`spec-2289-explain.test.ts`).
+ * prefix stand-in (`spec-2136-conversation.test.ts`); and Spec 2141's typing and Stop, on the main one
+ * (`spec-2141-input.test.ts`).
  *
  * Run with: TOWER_TEST_PORT=<free port, not 4100> npx playwright test --config playwright.conversation.config.ts
  *

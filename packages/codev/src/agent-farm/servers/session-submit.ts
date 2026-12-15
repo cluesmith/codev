@@ -172,6 +172,11 @@
  *     `waitMs`, which the bounded hold fits under, and on expiry answer `busy` without passing it;
  *   - the holder itself never writes past anything: on expiry it runs nothing, and its link in the
  *     chain still waits for what it waited for, so nothing behind it is let past either.
+ *
+ * One `'operator'` holder keeps it longer: Tower's own answer to Claude Code's account dialog
+ * (`account-dialog/answer.ts`, Spec 2320), up to 5 s and about one second as a rule, because it reads the
+ * screen between four keys. Whoever waits behind it loses nothing: at that dialog a delivery is held and
+ * every key is refused anyway.
  */
 
 /**

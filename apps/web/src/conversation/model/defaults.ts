@@ -77,7 +77,20 @@ export interface ClosedLine {
   verdict?: string;
   /** The label names who the message is from or to: it is never cut. */
   keepLabel?: boolean;
+  /** The detail is plain words (a Bash call's description), not code: drawn in the replies' type. */
+  words?: boolean;
   error: boolean;
+}
+
+/**
+ * A Bash call's description, the plain-words account of its command (Issue #2335): when it gives one,
+ * the call's heading is `Bash: <description>`, closed and opened, and the command comes second. Null
+ * for any other call, and for a Bash call whose description is missing or empty: it keeps the command.
+ */
+export function bashDescription(item: ConversationItem): string | null {
+  if (item.kind !== 'tool' || item.name !== 'Bash' || typeof item.input !== 'object' || item.input === null) return null;
+  const description = (item.input as Record<string, unknown>).description;
+  return typeof description === 'string' && description.trim() !== '' ? description : null;
 }
 
 /** The line as one string. */
@@ -151,8 +164,12 @@ export function closedLine(item: ConversationItem): ClosedLine | null {
         error: error || item.verdict?.kind === 'failed' || (item.verdict?.kind === 'broadcast' && item.verdict.failed > 0),
       };
     }
-    case 'tool':
-      return { label: item.name, detail: firstLine(primaryArgument(item.name, item.input)), error };
+    case 'tool': {
+      const description = bashDescription(item);
+      return description === null
+        ? { label: item.name, detail: firstLine(primaryArgument(item.name, item.input)), error }
+        : { label: item.name, detail: firstLine(description), words: true, error };
+    }
     case 'thought':
       return { label: thoughtLabel(item.durationMs), detail: '', error: false };
     case 'compacted':

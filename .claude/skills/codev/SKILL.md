@@ -67,6 +67,9 @@ Checks dependencies: Node.js (>=22), git (>=2.5), your forge's CLI and its auth 
 codev doctor
 ```
 
+Its `@cluesmith/codev` line says what the installed build was made from: version, commit and build
+time, with `+ uncommitted changes` when there were some (`codev --version` prints the version alone).
+
 ## codev check
 
 Read-only: never merges, pushes, comments, deletes or moves a ref. Verdict on the first line,

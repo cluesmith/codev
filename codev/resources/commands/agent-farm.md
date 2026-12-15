@@ -898,6 +898,12 @@ Displays the current state of Tower, the registered architects, and every
 builder. Each architect's line ends with its profile and harness; each builder
 row shows its own, and what the builder is doing now:
 
+- **Build** - what the running Tower was built from: the version, the commit
+  (`+ uncommitted changes` when the build had some) and the build time, or
+  `commit not recorded`. When the installed build is another one, the line under
+  it says `Installed but not live`: a restart of Tower makes it live. With Tower
+  down, `Installed build` shows this program's own. In `--json`: `tower.build`,
+  `tower.notLive`, and `tower.buildError` when it could not be read
 - **Profile** - the profile and harness it was started on (see
   [afx profiles](#afx-profiles)): `default · claude` for the workspace's own
   command, nothing for an agent started before profiles, `unreadable`
@@ -921,6 +927,7 @@ row shows its own, and what the builder is doing now:
 ```
 Agent Farm Status
   Tower: running
+    Build: 4.0.0 · 0123abcde · built 2026-12-14 20:31Z
     Uptime: 1342s
     Active Workspaces: 1
     Memory: 87MB
@@ -1167,6 +1174,52 @@ in `~/.codev/config.json` (the machine config, never a project's or a synced fra
 From the next read, without a restart, Tower reads no Claude credential, calls no endpoint and runs
 no `agy usage`; those rows keep their sign-in and plan, and Codex's quota still shows. Any value but
 `true` or `false` is an error naming the key.
+
+**Answering Claude Code's account dialog** (Spec 2320). Off unless you turn it on. After the Claude
+login on a machine changes, each running Claude Code may ask "This session belongs to another account"
+and wait, in every terminal, for a person. To have Tower take "Continue, and don't ask again" for you,
+list the accounts it may continue under in `~/.codev/config.json` (the machine config, never a project's
+or a synced framework's):
+
+```json
+{
+  "tower": {
+    "claudeAccountDialog": {
+      "choose": "Continue, and don't ask again",
+      "accounts": ["robin@example.com"]
+    }
+  }
+}
+```
+
+**What that choice does after it is taken has not been observed by Codev**: whether it holds for the
+session or for good, and which account the session then uses. The dialog's line names a pair of
+accounts, which suggests that it is remembered for that pair, but that is only a reading of its words.
+
+- `choose` takes those words and no others. Tower never takes "Exit Claude Code", "Change login" or
+  "Copy to … and continue". `accounts` holds names as the dialog shows them after "Logged in as"; letter
+  case does not matter. Anything else is an error naming the key, and Tower then answers nothing.
+- Tower looks at every terminal every 10 seconds and reads the setting each time, so an edit needs no
+  restart. It answers only when the account now logged in is listed, the dialog is line for line the one
+  Codev knows, its mark is still on "Exit Claude Code", and nobody has used the terminal for 5 seconds. An
+  `afx attach` in use keeps Tower away for up to 10 minutes after its last key. Tower moves the mark one
+  choice at a time, reads the screen after each key, and presses Enter only when it has just read the mark
+  on that choice.
+- The list goes by the name the dialog shows. If one address is used both for a subscription and for a
+  pay-per-use account, Tower cannot tell them apart: do not list it.
+- In a terminal too narrow to show the whole choice on one line (a phone's), Tower makes the terminal
+  168 columns wide for about a second and then gives it its own width back. Someone watching sees the wide
+  drawing wrapped meanwhile. This works from 41 columns; below that the dialog is left to you.
+- Each dialog is answered once. One that comes back within 10 minutes is left to you, and after an answer
+  that did not close the dialog Tower answers no other terminal until you change the setting, or remove it
+  and put it back.
+- A short notice on Tower's page says what came of it, and Tower's log has a line for each answer and for
+  each dialog left, with the reason. The record of each answer, with the accounts, every key and the
+  screens before and after, is `~/.agent-farm/logs/account-dialog-<terminal id>.log`, readable by you only
+  and deleted with the other logs there.
+
+Agents still cannot answer this dialog: `afx interrupt` and `afx send --interrupt` are refused at it as
+before, and messages wait until it is gone.
 
 **Reporting your time to Codev Cloud** (Issue #2113). Off unless you turn it on. Your time on the
 Overview covers this Tower's last 24 hours. To keep one figure per workspace across your Towers and
@@ -2055,6 +2108,8 @@ message would end in an Enter (see **Interrupting with a message**). Tower reads
 inside the terminal's write lock, right before the keys, so a dialog drawn while they waited stops
 them too; a screen that keeps changing too fast to read is refused, saying so. A delayed
 `afx send --interrupt` never sends its ^C into such a screen; its message waits for the person's choice.
+The person can make the choice for the account dialog beforehand: see `tower.claudeAccountDialog` under
+"Answering Claude Code's account dialog" above.
 
 **Examples:**
 
@@ -2354,7 +2409,7 @@ Calls the codevos.ai API to delete the tower, removes local credentials from `~/
 
 #### afx tower status
 
-Show tower status including cloud connection info.
+Show tower status: its build (as in [afx status](#afx-status), with the line when the installed build is not live) and its cloud connection.
 
 ```bash
 afx tower status [options]
@@ -2724,70 +2779,6 @@ The file is `codev/state/pending-decisions.md` unless `dashboard.decisionsFile` 
 The tab appears once the file exists (within about 5 seconds of a change to the setting), and then stays for the page session: if the file is deleted while the tab is open, the tab says so and keeps any unsent draft. A reload of a workspace without the file shows no tab. A submit is refused, with a message on the card and the draft kept, when the item has changed or been ruled since the tab showed it. Tower applies one write to a file at a time and replaces the file atomically (a temporary file renamed over it).
 
 After each ruling is written, Tower tells the workspace's hub architect, the one named `main`, in one message delivered like an `afx send architect`: `RULED <id>: <word>`, or `QUESTION <id>:` for a comment-only submit, with the comment on the lines after it, under a `[USER via Attention tab]` header. Like any message it waits for a clear prompt, and it waits for `main` to come back if `main` is not running. A workspace with no architect named `main` gets no notice: Tower logs a warning naming the workspace and does not pick another architect. A failed send is logged and leaves the ruling as written: the file is still the source of truth for every word, and a ruling typed into the file by hand reaches the hub only when it scans the file.
-
-### Explaining a shell command
-
-The conversation view can explain a shell command in plain words: what it does, and what is risky about it. An **Explain** button stands under the command in an opened `Bash`, `PowerShell` or `Monitor` call. Pressing it makes Tower ask a small model you choose, and the answer appears under the command. Nothing is asked without a press. It is off, with no button drawn, until you set it up.
-
-The conversation view is the other way to see an agent's tab: the **Conversation view** icon at the tab's top right corner switches between it and the terminal. The first click also turns the view on for this Tower.
-
-1. Put the model provider's API key, alone on one line, in a file outside every repository that only you can read:
-
-   ```bash
-   mkdir -p ~/.codev/keys
-   ${EDITOR:-nano} ~/.codev/keys/explain-commands
-   chmod 600 ~/.codev/keys/explain-commands
-   ```
-
-2. Add one block to `~/.codev/config.json` on the machine Tower runs on, beside whatever the file already holds:
-
-   ```json
-   {
-     "tower": {
-       "explainCommands": {
-         "endpoint": "https://serving.thinkingmachines.dev/prod/oai/api/v1/chat/completions",
-         "model": "thinkingmachines/Inkling-2-Mini:peft:262144:serving",
-         "apiKeyFile": "~/.codev/keys/explain-commands",
-         "reasoningEffort": "none"
-       }
-     }
-   }
-   ```
-
-3. Reload the page, show an agent's conversation and open a command in it. Commands are behind the "N steps hidden" lines: click one, or tick **Tool calls** under **View options** to always see them. Tower needs no restart.
-
-| Key | Rule |
-|---|---|
-| `endpoint` | The full URL of an OpenAI-compatible chat-completions API, used as written. `https:`, or `http:` to this machine only (`localhost`, `127.0.0.1`, `[::1]`), so a model on your own machine works too. No user name or password in it. |
-| `model` | The model's id, as that provider writes it. |
-| `apiKeyFile` | The key file's path: absolute, or starting with `~/`. It is read at each call, so a new key needs no restart. An endpoint that needs no key still needs the file, with any one word in it. The key goes in this file and nowhere else: never in `config.json`. |
-| `apiKeyName` | Optional, for a key that already stands in a file of `NAME=value` lines, such as a `.env` file: the name of its line, for example `"MY_PROVIDER_API_KEY"`. Only that line's value is used. `export`, quotes and a comment after the value are fine; nothing in the value is expanded. Leave it out when the file is the key alone. |
-| `reasoningEffort` | Optional. Sent as `reasoning_effort`; leave it out for an endpoint that refuses the field. |
-
-Any model behind an OpenAI-compatible chat-completions API can be asked: to change it, change `endpoint`, `model` and the key in the file, and leave `reasoningEffort` out unless that model takes it. The example is Inkling 2 Mini, a small model that suits this, from either of two providers. For it, set `reasoningEffort` to `"none"`: it thinks at `"high"` otherwise, which is slower and can use up the room its answer has.
-
-| Provider | `endpoint` | `model` |
-|---|---|---|
-| Thinking Machines (Tinker) | `https://serving.thinkingmachines.dev/prod/oai/api/v1/chat/completions` | `thinkingmachines/Inkling-2-Mini:peft:262144:serving` |
-| OpenRouter | `https://openrouter.ai/api/v1/chat/completions` | `thinkingmachines/inkling-2-mini` |
-
-Thinking Machines refuses every call with HTTP 403 until its Serving Addendum is accepted in the Tinker console; its quickstart also asks for billing to be set up there.
-
-**Only your own file is read.** A project's `.codev/config.json` cannot turn this on or change it, because a repository you clone could otherwise name its own endpoint and any private file on your machine as the key.
-
-**What leaves the machine.** The command's text, whole, with a fixed instruction, to the endpoint you named, under your key. Not the command's output, its description, the agent, the workspace or anything else of the conversation; but a path, a host name or a person's name written in the command goes with it. What the provider keeps is the provider's policy: read it first. Tower keeps an answer in memory only, so the same command is asked once until Tower restarts, and writes neither commands nor explanations to its log or disk.
-
-**What is never sent.** A command over 16 KB, and a command that looks like it holds a password or key. Tower then says so and sends nothing; there is no "send anyway". It looks for these shapes:
-
-- OpenAI, Anthropic, GitHub, GitLab, AWS, Google and Slack keys and tokens, private keys, JSON Web Tokens and `Bearer` headers;
-- a name ending in `password`, `passwd`, `pwd`, `passphrase`, `secret`, `token`, `api key`, `access key` or `private key` that is given a value of 8 characters or more: `OPENAI_API_KEY=…`, `"api_key": "…"`, `--token …`, and, when the value has a digit in it, a header such as `X-Api-Key: …`;
-- a password in a URL: `https://me:…@host`.
-
-A value that is a reference or a path is not a secret (`$API_KEY`, `--token "$T"`, `--password-file /x`), and such a command is sent. This is a guard against common shapes, not a guarantee: a password with no such name beside it (`mysql -phunter2`) is sent.
-
-**An explanation can be wrong.** It is a model's reading of the command, drawn as plain text. A command can hold text written to mislead the model.
-
-**When it does not work.** No button in an opened `Bash` call of the conversation: check that the block is in `~/.codev/config.json` on Tower's machine, that the file is valid JSON, and that the name is spelled `explainCommands`; then reload the page. A button that answers "Explanations are not set up correctly" names the setting to check. Removing the block turns it off.
 
 ### Language-Agnostic Porch Checks
 

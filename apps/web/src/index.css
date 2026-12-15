@@ -159,6 +159,7 @@ body {
   font-size: 11px;
   color: var(--text-secondary);
   font-weight: 400;
+  white-space: nowrap;
 }
 
 .app-body {

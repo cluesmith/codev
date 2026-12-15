@@ -155,18 +155,6 @@ export {
 } from './conversation.js';
 
 export {
-  EXPLAIN_COMMAND_MAX_BYTES,
-  EXPLAIN_TIMEOUT_MS,
-  type ConversationExplainRequest,
-  type ConversationExplainReply,
-  type ConversationExplainSetting,
-  type ConversationExplainErrorCode,
-  type ConversationExplainError,
-} from './conversation-explain.js';
-
-export { CREDENTIAL_SHAPES, credentialShapeIn, type CredentialShape } from './credential-shapes.js';
-
-export {
   VSCODE_USER_SENDER,
   DECISIONS_TAB_SENDER,
   type AgentAddress,
@@ -436,6 +424,7 @@ export {
   type TunnelStatus,
   RATE_LIMITED_FAILURE,
   type TowerVersionInfo,
+  type CodevBuild,
   type LaunchProfileListing,
   type LaunchChoiceRequest,
   type SessionProcessNotEnded,

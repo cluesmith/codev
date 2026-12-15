@@ -141,6 +141,7 @@ Verifies that all required dependencies are installed and properly configured:
 - Node.js (>= 22.0.0)
 - git (>= 2.5.0)
 - gh (GitHub CLI, authenticated)
+- `@cluesmith/codev` itself: the version, the commit it was built from and when, with `+ uncommitted changes` when the build had some, or `commit not recorded`. `codev --version` prints the version alone, which other programs read.
 
 **AI CLI Dependencies (at least one required):**
 - Claude (the installed `claude` CLI, 2.1.323 or newer; its login is checked with `claude auth status`, with no model call)
@@ -176,7 +177,7 @@ Core Dependencies (required for Agent Farm)
   ✓ Node.js      22.12.0
   ✓ git          2.42.0
   ✓ gh           authenticated
-  ✓ @cluesmith/codev  1.0.0
+  ✓ @cluesmith/codev  1.0.0 · 0123abcde · built 2026-12-14 20:31Z
 
 AI CLI Dependencies (at least one required)
 

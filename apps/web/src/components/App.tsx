@@ -440,7 +440,7 @@ export function App() {
             loadMessages={fetchInbox}
             loadWaitingForPeer={fetchWaitingForPeer}
           />
-          {state?.version && <span className="header-version">v{state.version}</span>}
+          {state?.version && <span className="header-version">v{state.version}{state.commit && ` (${state.commit})`}</span>}
         </div>
       </header>
       <div className="app-body">

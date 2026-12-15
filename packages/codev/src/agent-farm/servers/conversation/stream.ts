@@ -128,8 +128,6 @@ export interface ConversationDeps {
   live?: Pick<LiveCards, 'attach'>;
   /** Issue #2275: follows a session's chain of derived records; without it the session is shown as served. */
   follow?: FollowSession;
-  /** Spec 2289: whether the page may ask for a command's explanation, asked at each supported `hello`. */
-  explainOffered?: () => boolean;
 }
 
 function answerJson(res: http.ServerResponse, status: number, body: object, headers: Record<string, string> = {}): void {
@@ -345,7 +343,6 @@ class ConversationStream {
       agent: { kind: this.agent.kind, id: this.agent.id },
       verified: this.verified(version),
       ...(version === undefined ? {} : { version }),
-      ...(this.deps.explainOffered?.() === true ? { explainCommands: true } : {}),
     });
   }
 

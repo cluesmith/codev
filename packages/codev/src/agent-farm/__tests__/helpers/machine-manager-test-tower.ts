@@ -234,12 +234,12 @@ export function alive(pid: number): boolean {
 }
 
 /**
- * A stub launched under a command named `claude`, so the render gate resolves claude's screen
+ * A stub (the Machine Manager's, or `script`) launched under a command named `claude`, so the render gate resolves claude's screen
  * profile for it and Tower reads its readiness as it would a real claude's. A shell script in
  * `dir` that runs the stub with the arguments it is given. POSIX only.
  */
-export function claudeNamedStub(dir: string): string {
+export function claudeNamedStub(dir: string, script: string = STUB): string {
   const file = path.join(dir, 'claude');
-  fs.writeFileSync(file, `#!/bin/sh\nexec "${process.execPath}" "${STUB}" "$@"\n`, { mode: 0o755 });
+  fs.writeFileSync(file, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`, { mode: 0o755 });
   return file;
 }
