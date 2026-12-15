@@ -374,8 +374,9 @@ for (const viewport of [PHONE, DESKTOP]) {
     test('at a panel with no input box and a message held: the item, in a workspace with no decisions file, until the box is back', async ({ browser }) => {
       await scenario(browser, viewport, { label: 'docs-site', decisions: false }, async (agent, { open }) => {
         const attention = await landing(await open(), 'Attention');
-        // No command echoed above it: the gate reads an echo as text typed in the box, not as no box.
-        await agent.command({ op: 'dialog', kind: 'panel', echo: false });
+        // On the phone the panel's command is echoed above it (`/config`), which the gate reads as no input
+        // box since #2310; on the desktop there is none (`/rewind`). Both are the same item.
+        await agent.command({ op: 'dialog', kind: 'panel', ...(viewport === PHONE ? {} : { echo: false as const }) });
         const sent = await agent.calls.json<{ held?: boolean; reason?: string }>('POST', '/api/send', {
           to: 'architect:main', message: 'The invented importer is ready for you.', workspace: agent.workspace.path,
         });

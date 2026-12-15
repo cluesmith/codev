@@ -1798,13 +1798,21 @@ test.describe('Spec 2209 — groups and one count, on a real Tower', () => {
       { id: 'main-44', ago: MIN, question: 'The nightly backup has failed twice', kind: 'operational' },
     ]));
     await expect(decisionRefs(page)).toHaveText(['view-beta › main-44', 'view-alpha › main-42', 'view-alpha › main-41', 'view-beta › main-43'], { timeout: 15_000 });
-    await expect(decisionsSection(page).locator('.codev-machine-decisions__group-heading')).toHaveText(['Operational1', 'Tasks1', 'Decisions1', 'Information1']);
+    // Spec 2294: the stuck terminals, as Tower has them, are a group of their own above the rest.
+    await agreesWithTower(page, async (s) => {
+      await expect(decisionsSection(page).locator('.codev-machine-decisions__group-heading'))
+        .toHaveText([...(s.machine === 0 ? [] : [`Stuck${s.machine}`]), 'Operational1', 'Tasks1', 'Decisions1', 'Information1'], { timeout: 2_000 });
+    });
 
     const menu = decisionsSection(page).getByRole('combobox', { name: 'Workspace', exact: true });
-    await menu.selectOption({ label: 'view-alpha (2)' });
+    await agreesWithTower(page, async (s) => {
+      await menu.selectOption({ label: s.in(ALPHA) === 0 ? 'view-alpha (2)' : `view-alpha (2 waiting · ${s.in(ALPHA)} stuck)` }, { timeout: 2_000 });
+    });
     await expect(decisionRefs(page)).toHaveText(['view-alpha › main-42', 'view-alpha › main-41']);
-    // The tab and the heading still count everything waiting.
-    await expect(machineViewTab(page, 'Attention')).toHaveText('Attention 4');
+    // The tab and the heading still count everything waiting, and everything stuck.
+    await agreesWithTower(page, async (s) => {
+      await expect(machineViewTab(page, 'Attention')).toHaveText(`Attention 4${stuckAfter(s.machine, ' ')}`, { timeout: 2_000 });
+    });
 
     await page.reload();
     await expect.poll(() => page.evaluate(() => localStorage.getItem('codev-tower-key') !== null)).toBe(true);
