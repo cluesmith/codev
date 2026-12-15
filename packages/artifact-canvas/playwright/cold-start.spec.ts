@@ -18,6 +18,9 @@ import { createServer } from 'vite';
 
 const EXAMPLES = fileURLToPath(new URL('../examples', import.meta.url));
 
+/** Inside the test's own 30s, so a pre-bundle that never comes is named as such. */
+const FIRST_PRE_BUNDLE_MS = 20_000;
+
 /** Vite's record of the pre-bundle it serves, rewritten each time it bundles again. */
 function readPreBundle(metadataFile: string): { browserHash: string; optimized: Record<string, unknown> } {
   return JSON.parse(readFileSync(metadataFile, 'utf8'));
@@ -36,7 +39,11 @@ test('a cold first load of the examples page is served by Vite\'s first dependen
     await server.listen();
     const metadataFile = join(cacheDir, 'deps', '_metadata.json');
     // A Playwright worker's browser arrives once the first pre-bundle is done; so does this page.
-    while (!existsSync(metadataFile)) await new Promise((resolve) => setTimeout(resolve, 50));
+    const deadline = Date.now() + FIRST_PRE_BUNDLE_MS;
+    while (!existsSync(metadataFile)) {
+      if (Date.now() > deadline) throw new Error(`Vite wrote no first pre-bundle (${metadataFile}) within ${FIRST_PRE_BUNDLE_MS}ms`);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
     const first = readPreBundle(metadataFile);
 
     await page.goto(new URL('/?fixture=columns&mode=horizontal', server.resolvedUrls!.local[0]).href);

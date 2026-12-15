@@ -21,7 +21,10 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   try {
     const page = await browser.newPage();
     page.setDefaultTimeout(FIRST_COMPILE_MS);
-    for (const fixture of FIXTURE_PAGES) await page.goto(new URL(`/playwright/fixture/${fixture}`, baseURL).href);
+    for (const fixture of FIXTURE_PAGES) {
+      const response = await page.goto(new URL(`/playwright/fixture/${fixture}`, baseURL).href);
+      if (!response?.ok()) throw new Error(`global setup: ${fixture} answered ${response?.status() ?? 'nothing'}`);
+    }
   } finally {
     await browser.close();
   }
