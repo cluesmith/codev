@@ -10,8 +10,8 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: false
+build_complete: true
 history: []
 opt_in_reviews: true
 started_at: '2026-12-15T01:41:33.324Z'
-updated_at: '2026-12-15T02:06:11.796Z'
+updated_at: '2026-12-15T02:09:14.782Z'
