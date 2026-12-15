@@ -167,6 +167,14 @@ export function readThreads(
   return threadsOf(rows);
 }
 
+/** Spec 2338: every thread of the workspace, items' and requests', ended ones too, in one read; by item id as {@link readThreads} gives them. */
+export function readWorkspaceThreads(db: Database.Database, workspacePath: string): Map<string, DbAttentionThread[]> {
+  const rows = db
+    .prepare("SELECT * FROM attention_thread WHERE workspace_path = ? ORDER BY item_id, number, kind = 'answer', id")
+    .all(workspacePath) as DbAttentionThread[];
+  return threadsOf(rows);
+}
+
 /** Rows by their item's id, each item's in the order given. */
 function threadsOf(rows: readonly DbAttentionThread[]): Map<string, DbAttentionThread[]> {
   const threads = new Map<string, DbAttentionThread[]>();

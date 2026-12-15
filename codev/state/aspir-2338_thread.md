@@ -36,6 +36,26 @@ because the machine may restart at any time.
   The big one: History draws the open `DecisionCard` / `RequestCard` with no actions, not a copy of them.
 - Porch moved to Implement and offered a context refresh at `enter:implement`.
 
-Next step: the context refresh, then Phase 1 (`history_read`): `AF/servers/decisions/history.ts`,
-`assignClosingLines` out of `takeClosingLines` (returning places), `ruledBlocks`, the types in
-`packages/types/src/api.ts`, and `T/spec-2338-history-read.test.ts`. Commit, `porch done 2338`.
+## 2026-12-15 — Implement, Phase 1 (`history_read`)
+
+- Context refreshed at `enter:implement`; re-oriented from the state file.
+- The worktree had no `node_modules`: installed with `pnpm install --offline --frozen-lockfile`, from the
+  local store only, nothing downloaded.
+- Built as planned: the types (`DecisionHistoryTopic`, `DecisionHistoryCard`, the two responses, the route and
+  the two limits); `assignClosingLines` taken out of `takeClosingLines`, returning places (D1); `ruledBlocks`,
+  with `closingLines` built from it (D2); `chosenItem`, `chosenRequest`, `newestFirst`, `requestTitle` exported,
+  and the ruled word as one function, `rulingWordOf`, which `afx attention history` now uses too (D3);
+  `requestOnPage` (D6); `fileZoneOf`; and `servers/decisions/history.ts` (`readHistory`, `readHistoryCard`,
+  `historyWords`).
+- Beyond the plan's list: `readClosedEntries` (the query `takeClosingLines` ran, now shared with History) and
+  `readWorkspaceThreads` (a workspace's threads in one read).
+- Tests: `spec-2338-history-read` (35, first run green; two mutations, held lines and every-word matching,
+  each made tests fail). 2303's tests unchanged and green, with the decisions and attention suites (794).
+- Timing (`spec-2338-history-timing.e2e`, 5,000 kept topics, 1,000 unheld lines and 500 held): medians
+  106 to 149 ms, slowest 363 ms, against the 500 ms budget. The scan is enough; no in-memory store.
+- A slip of mine: the first full build was started at a one-minute load of 40, above the standing limit of 30.
+  Every run since was started under 30.
+
+Next step: commit Phase 1 and run `porch done 2338` (its build and unit-test checks), then Phase 2
+(`history_route`): `readFileText` and `handleDecisionsHistory` in `routes.ts`, the dispatch in
+`tower-routes.ts`, `spec-2338-history-route.test.ts`, and the stopped and tunnel cases in `tower-routes.test.ts`.

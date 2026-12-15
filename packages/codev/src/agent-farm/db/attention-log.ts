@@ -48,7 +48,7 @@ interface OpenEntry {
 }
 
 /** A closed entry, with what the closing-line step needs. */
-interface ClosedEntry {
+export interface ClosedEntry {
   id: number;
   item_id: string;
   closing_line: string | null;
@@ -159,48 +159,76 @@ function recordRuling(
 }
 
 /**
- * Step 6: the hub's lines in `## Ruled` for closed entries. For each id, newest entry first: an entry
- * keeps the line it holds when the file still has it, and follows it when the hub has added to it (the
- * file's line begins with the held one: ` → DONE …`). Then the entries with no line take the lines
- * left, in the file's order (newest first). A line held by one entry is never taken by another, and a
- * held line the file no longer has stays as it is.
+ * Step 6: the hub's lines in `## Ruled` for closed entries, by {@link assignClosingLines}: each entry
+ * given a line holds it from now on.
  */
 function takeClosingLines(db: Database.Database, workspacePath: string, lines: ReadonlyMap<string, readonly string[]>): void {
   if (lines.size === 0) return;
-  const closed = db
+  const closed = readClosedEntries(db, workspacePath, [...lines.keys()]);
+  const byId = new Map(closed.map((entry) => [entry.id, entry]));
+  const update = db.prepare('UPDATE attention_item SET closing_line = ? WHERE id = ?');
+  for (const [entryId, place] of assignClosingLines(closed, lines)) {
+    const entry = byId.get(entryId)!;
+    const line = lines.get(entry.item_id)![place];
+    if (line !== entry.closing_line) update.run(line, entry.id);
+  }
+}
+
+/** A workspace's closed entries of the ids given, newest first: what {@link assignClosingLines} is run over. */
+export function readClosedEntries(db: Database.Database, workspacePath: string, itemIds: readonly string[]): ClosedEntry[] {
+  return db
     .prepare(
       `SELECT id, item_id, closing_line FROM attention_item
        WHERE workspace_path = ? AND left_at IS NOT NULL AND item_id IN (SELECT value FROM json_each(?))
        ORDER BY id DESC`,
     )
-    .all(workspacePath, JSON.stringify([...lines.keys()])) as ClosedEntry[];
-  const update = db.prepare('UPDATE attention_item SET closing_line = ? WHERE id = ?');
+    .all(workspacePath, JSON.stringify(itemIds)) as ClosedEntry[];
+}
 
+/**
+ * Which of the hub's lines in `## Ruled` each closed entry holds: by entry id, the line's place in its
+ * id's list in `lines`. The log's own rule, which History applies too (Spec 2338), so the two never
+ * disagree. `entries` are newest first. For each id: an entry keeps the line it holds when the file
+ * still has it, and follows it when the hub has added to it (the file's line begins with the held one:
+ * ` → DONE …`). Then the entries with no line take the lines left, in the file's order (newest first).
+ * A line held by one entry is never taken by another; an entry whose held line the file no longer has
+ * is given none, and keeps the one it holds. Places, not texts, so two equal lines stay apart.
+ */
+export function assignClosingLines(
+  entries: readonly ClosedEntry[],
+  lines: ReadonlyMap<string, readonly string[]>,
+): Map<number, number> {
+  const assigned = new Map<number, number>();
+  const byItem = new Map<string, ClosedEntry[]>();
+  for (const entry of entries) {
+    const own = byItem.get(entry.item_id);
+    if (own) own.push(entry);
+    else byItem.set(entry.item_id, [entry]);
+  }
   for (const [itemId, fileLines] of lines) {
-    const entries = closed.filter((entry) => entry.item_id === itemId);
-    const free = [...fileLines];
-    const settled = new Set<number>();
+    const own = byItem.get(itemId) ?? [];
+    const free = fileLines.map((line, place) => ({ line, place }));
     const claim = (entry: ClosedEntry, index: number) => {
-      const [line] = free.splice(index, 1);
-      settled.add(entry.id);
-      if (line !== entry.closing_line) update.run(line, entry.id);
+      const [{ place }] = free.splice(index, 1);
+      assigned.set(entry.id, place);
     };
-    for (const entry of entries) {
+    for (const entry of own) {
       if (entry.closing_line === null) continue;
-      const index = free.indexOf(entry.closing_line);
+      const index = free.findIndex(({ line }) => line === entry.closing_line);
       if (index !== -1) claim(entry, index);
     }
-    for (const entry of entries) {
-      if (entry.closing_line === null || settled.has(entry.id)) continue;
+    for (const entry of own) {
+      if (entry.closing_line === null || assigned.has(entry.id)) continue;
       const held = entry.closing_line;
-      const index = free.findIndex((line) => line.startsWith(held));
+      const index = free.findIndex(({ line }) => line.startsWith(held));
       if (index !== -1) claim(entry, index);
     }
-    for (const entry of entries) {
+    for (const entry of own) {
       if (entry.closing_line !== null || free.length === 0) continue;
       claim(entry, 0);
     }
   }
+  return assigned;
 }
 
 // --- Removing its workspace ---
@@ -260,6 +288,13 @@ export interface ItemTimes {
   rulingText: string | null;
 }
 
+/** An entry's times, with its standing ruling: the last ruling not lifted. */
+const ITEM_TIMES_SELECT = `SELECT i.id AS row, i.workspace_path AS workspacePath, i.item_id AS itemId, i.first_seen_at AS startedAt,
+         i.left_at AS leftAt, i.closing_line AS closingLine, r.at AS rulingAt, r.word AS rulingWord, r.text AS rulingText
+       FROM attention_item i
+       LEFT JOIN attention_item_ruling r
+         ON r.id = (SELECT MAX(s.id) FROM attention_item_ruling s WHERE s.item = i.id AND s.lifted_at IS NULL)`;
+
 /**
  * Every entry, open ones too, in the workspaces whose keys are given (null: all) and, with `itemId`,
  * only that id's. No item's text is read.
@@ -271,15 +306,45 @@ export function readItemTimes(
   const keys = filter.workspacePaths === null ? null : JSON.stringify(filter.workspacePaths);
   return db
     .prepare(
-      `SELECT i.id AS row, i.workspace_path AS workspacePath, i.item_id AS itemId, i.first_seen_at AS startedAt,
-         i.left_at AS leftAt, i.closing_line AS closingLine, r.at AS rulingAt, r.word AS rulingWord, r.text AS rulingText
-       FROM attention_item i
-       LEFT JOIN attention_item_ruling r
-         ON r.id = (SELECT MAX(s.id) FROM attention_item_ruling s WHERE s.item = i.id AND s.lifted_at IS NULL)
+      `${ITEM_TIMES_SELECT}
        WHERE (@keys IS NULL OR i.workspace_path IN (SELECT value FROM json_each(@keys)))
          AND (@itemId IS NULL OR i.item_id = @itemId)`,
     )
     .all({ keys, itemId: filter.itemId }) as ItemTimes[];
+}
+
+/** Spec 2338: entry `row`'s times, when it is under `workspacePath` exactly and has left the open list; else null. */
+export function readClosedEntry(db: Database.Database, workspacePath: string, row: number): ItemTimes | null {
+  const times = db
+    .prepare(`${ITEM_TIMES_SELECT} WHERE i.id = ? AND i.workspace_path = ? AND i.left_at IS NOT NULL`)
+    .get(row, workspacePath) as ItemTimes | undefined;
+  return times ?? null;
+}
+
+/** An entry's last text, as History searches it. */
+export type LastItemText = Pick<DbAttentionItemText, 'item' | 'kind' | 'title' | 'text'>;
+
+/** Spec 2338: the last text of each entry under `workspacePath` exactly that has left the open list, in one read. */
+export function readClosedItemTexts(db: Database.Database, workspacePath: string): LastItemText[] {
+  return db
+    .prepare(
+      `SELECT t.item, t.kind, t.title, t.text FROM attention_item_text t
+       WHERE t.id IN (
+         SELECT MAX(u.id) FROM attention_item_text u JOIN attention_item i ON i.id = u.item
+         WHERE i.workspace_path = ? AND i.left_at IS NOT NULL GROUP BY u.item
+       )`,
+    )
+    .all(workspacePath) as LastItemText[];
+}
+
+/** Spec 2338: every ruling, lifted ones too, of each entry under `workspacePath` exactly that has left the open list, in one read. */
+export function readClosedItemRulings(db: Database.Database, workspacePath: string): Array<Pick<DbAttentionItemRuling, 'item' | 'text'>> {
+  return db
+    .prepare(
+      `SELECT r.item, r.text FROM attention_item_ruling r JOIN attention_item i ON i.id = r.item
+       WHERE i.workspace_path = ? AND i.left_at IS NOT NULL ORDER BY r.id`,
+    )
+    .all(workspacePath) as Array<Pick<DbAttentionItemRuling, 'item' | 'text'>>;
 }
 
 /** An entry's texts, oldest first. */

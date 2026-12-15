@@ -111,6 +111,11 @@ function fileZone(lines: SourceLine[]): string | null {
   return zones.length === 1 ? zones[0] : null;
 }
 
+/** The zone of a decisions file's text, as {@link parseDecisions} reads it (Spec 2338: a kept item's stamp is read in it). */
+export function fileZoneOf(text: string): string | null {
+  return fileZone(classifyLines(text));
+}
+
 /**
  * Split a heading's text into id, stamp and question: the first token is the id; after a
  * ` · `, the first part is the stamp and the rest (re-joined) the question. A heading
