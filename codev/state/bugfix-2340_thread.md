@@ -164,3 +164,20 @@ blocks in one turn, the first not recorded yet when the second's card begins: th
 is back as its entry when the record comes, with "Reply complete" said then.
 
 Issue 2345 (the owner's word): no Open terminal button on the live card.
+
+The rule was checked against: all 11 committed captures (2.1.340 and 2.1.345), where it agrees with the
+old one on every bullet row, though only two of them show a tool's label and both are `Bash`
+(`live-captures.test.ts` pins that); and the real 2.1.347 run (`Web Search`, `Fetch`, `Bash`, `Stop Task`).
+Glob, Grep and the task-list tools were not seen drawn in 2.1.347.
+
+What a person sees while a bold row standing alone waits: the fallback ("Claude Code is writing", its
+clock) when it would open the reply, or the card without that one last line when it would end it. It
+shows within about half a second of the next row being drawn under it. With nothing ever drawn under it
+(a reply that is one bold line), it comes as the formatted reply when recorded.
+
+Re-run on the fixed build (`web-tools`, haiku, 2.1.347, the architect's word for one more session): the same
+five searches left one card, the fallback, for the whole turn; the reply replaced it; no moment with two
+open cards (31 before); the page's guard dropped nothing. Screenshots `bugfix-2340-web-search-*.png`.
+The notice in them ("Claude Code's input box holds text this view cannot show") is the harness typing in
+the terminal as the page opened, not this fault. `bugfix-2340-compact-queued-next-turn-phone-390.png` is
+removed: it showed the button.
