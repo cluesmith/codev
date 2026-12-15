@@ -324,3 +324,14 @@ describe('WorkView — the PR list could not be read (#2315)', () => {
     expect(section.getByText('No builders waiting')).toBeInTheDocument();
   });
 });
+
+describe('WorkView — the PR list was read but lacks a waiting builder\'s PR (#2361)', () => {
+  it('lists the builder at the pr gate under "Pull requests and builders", once', () => {
+    const atPrGate = makeBuilder({ blocked: 'PR review', blockedGate: 'pr', blockedSince: '2026-01-01T00:00:00Z', prReady: true, prGatePr: 500 });
+    show(fakeWorkHost({ overview: { data: makeOverview({ builders: [atPrGate], pendingPRs: [PR] }), error: null } }));
+    const section = within(screen.getByRole('heading', { name: 'Pull requests and builders' }).closest('section')!);
+    expect(section.getByText('Fix the scan')).toBeInTheDocument();
+    expect(section.getAllByText('PR review')).toHaveLength(2);
+    expect(section.getByText('A human-authored change')).toBeInTheDocument();
+  });
+});

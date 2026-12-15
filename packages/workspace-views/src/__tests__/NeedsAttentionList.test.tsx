@@ -173,34 +173,31 @@ describe('NeedsAttentionList buildItems — PR gating (issue #844)', () => {
     expect(pr!.waitingSince).toBe(blockedSince);
   });
 
-  it('does NOT surface a prReady BUGFIX builder when its PR is missing from prs (#927: no builder stand-in)', () => {
-    // #927 inverts the pre-existing defensive builder-emit: a builder NEVER
-    // stands in for a PR. If a prReady builder's PR is absent from `prs` (cache
-    // miss / pagination / merged), emit NOTHING — the next refresh surfaces it
-    // once `pendingPRs` includes the open PR.
-    const prs: OverviewPR[] = [];
+  it('lists a prReady builder as its own gate row when the read list lacks its PR (#2361; #927 gave it none)', () => {
+    // #927: a builder never stands in for a PR that has a row. Its PR absent
+    // from a read list (pagination, cache, not listed yet) has no row, so the
+    // builder is listed as its own gate row: it still waits on a person.
+    const blockedSince = new Date('2026-01-05T12:00:00Z').toISOString();
+    const prs = [makePR({ id: '7', linkedIssue: '99', reviewStatus: 'APPROVED' })];
     const builders = [
       makeBuilder({
         id: 'bugfix-42',
         issueId: '42',
         protocol: 'bugfix',
-        phase: 'verified',
-        blocked: null,
-        blockedGate: null,
-        blockedSince: null,
-        startedAt: new Date('2026-01-05T12:00:00Z').toISOString(),
+        blocked: 'PR review',
+        blockedGate: 'pr',
+        blockedSince,
         prReady: true,
+        prGatePr: 100,
       }),
     ];
 
-    const items = buildItems(prs, builders);
-
-    expect(items.find(i => i.key === 'gate-bugfix-42')).toBeUndefined();
-    expect(items).toHaveLength(0);
+    expect(buildItems(prs, builders)).toEqual([{
+      key: 'gate-bugfix-42', issueOrPR: '#42', title: 'Issue 42', kind: 'PR review', kindClass: 'attention-kind--pr', waitingSince: blockedSince,
+    }]);
   });
 
-  it('does NOT surface a prReady gated builder (AIR/SPIR shape) when its PR is missing from prs (#927)', () => {
-    // Same rule for the gate-bearing shape: prReady + PR absent ⇒ no row.
+  it('lists a prReady gated builder (AIR/SPIR shape) as its own gate row when the list is empty (#2361)', () => {
     const prs: OverviewPR[] = [];
     const builders = [
       makeBuilder({
@@ -214,34 +211,30 @@ describe('NeedsAttentionList buildItems — PR gating (issue #844)', () => {
       }),
     ];
 
-    const items = buildItems(prs, builders);
-
-    expect(items.find(i => i.key === 'gate-air-42')).toBeUndefined();
-    expect(items).toHaveLength(0);
+    expect(buildItems(prs, builders).map(i => i.key)).toEqual(['gate-air-42']);
   });
 
-  it('does NOT surface a merged PR (absent from prs) — no recentlyMerged list needed (#927)', () => {
-    // Post-merge the PR is correctly absent from `prs` (open-only) and the
-    // builder may still carry stale prReady. #927 removed the merged-suppression
-    // list (recentlyMergedIssueIds): a missing PR simply yields no row, by the
-    // same "no builder stand-in" rule.
+  it('does NOT list a merged PR or its builder: the PR is off the open list, Tower clears prReady', () => {
+    // The open list never holds a merged PR, and Tower's gate overlay (Spec
+    // 1229) ends the `pr` gate its PR's merge decided: prReady false, nothing
+    // blocked, the note says so. Neither a PR row nor a gate row.
     const prs: OverviewPR[] = [];
     const builders = [
       makeBuilder({
         id: 'spir-1842',
         issueId: '1842',
         protocol: 'spir',
-        phase: 'verified',
         blocked: null,
         blockedGate: null,
         blockedSince: null,
-        prReady: true,
+        prReady: false,
+        prGatePr: 1900,
+        gatePrNote: 'PR #1900 merged',
+        pr: { number: 1900, merged: true, state: 'merged' },
       }),
     ];
 
-    const items = buildItems(prs, builders);
-
-    expect(items).toHaveLength(0);
+    expect(buildItems(prs, builders)).toEqual([]);
   });
 
   it('surfaces a verify-approval-pending builder as a gate row labeled "verify review" (#927)', () => {
@@ -339,9 +332,56 @@ describe('NeedsAttentionList buildItems — the PR list could not be read (#2315
     }]);
   });
 
-  it('keeps such a builder to its PR row when the list is read (#927)', () => {
+  it('keeps such a builder to its PR row when the list holds its PR (#927), and its own row when not (#2361)', () => {
     expect(buildItems([makePR({ id: '111', linkedIssue: '42' })], [atPrGate]).map(i => i.key)).toEqual(['pr-111']);
-    expect(buildItems([], [atPrGate])).toEqual([]);
+    expect(buildItems([], [atPrGate]).map(i => i.key)).toEqual(['gate-b-1']);
+  });
+});
+
+describe('NeedsAttentionList buildItems — the PR list was read but lacks the builder\'s PR (#2361)', () => {
+  const GATE_SINCE = new Date('2026-01-02T00:00:00Z').toISOString();
+  const atPrGate = (overrides: Partial<OverviewBuilder> = {}) =>
+    makeBuilder({ id: 'b-1', blocked: 'PR review', blockedGate: 'pr', blockedSince: GATE_SINCE, prReady: true, prGatePr: 100, ...overrides });
+  const unrelated = makePR({ id: '7', linkedIssue: '99', reviewStatus: 'APPROVED' });
+  const keys = (prs: OverviewPR[] | null, builders: OverviewBuilder[]) => buildItems(prs, builders).map(i => i.key);
+
+  it('gives the same one gate row whether the list was unread or read without the PR', () => {
+    const unread = buildItems(null, [atPrGate()]);
+    expect(unread).toHaveLength(1);
+    expect(buildItems([unrelated], [atPrGate()])).toEqual(unread);
+    expect(buildItems([], [atPrGate()])).toEqual(unread);
+  });
+
+  it('turns into the PR row alone on the next read that holds the PR', () => {
+    expect(keys([unrelated], [atPrGate()])).toEqual(['gate-b-1']);
+    expect(keys([unrelated, makePR({ id: '100', linkedIssue: '42' })], [atPrGate()])).toEqual(['pr-100']);
+  });
+
+  it('knows its PR by the gate\'s number, whatever issue the PR links: one row, aged from the gate', () => {
+    for (const linkedIssue of [null, '7']) {
+      const own = makePR({ id: '100', linkedIssue, reviewStatus: 'REVIEW_REQUIRED', createdAt: new Date('2026-01-01T00:00:00Z').toISOString() });
+      const items = buildItems([own], [atPrGate()]);
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({ key: 'pr-100', waitingSince: GATE_SINCE });
+    }
+  });
+
+  it('with no recorded PR number, takes a listed PR linked to its issue as its own, else lists its gate row', () => {
+    for (const prGatePr of [null, undefined]) {
+      expect(keys([makePR({ id: '5', linkedIssue: '42' })], [atPrGate({ prGatePr })])).toEqual(['pr-5']);
+      expect(keys([unrelated], [atPrGate({ prGatePr })])).toEqual(['gate-b-1']);
+    }
+  });
+
+  it('lists its gate row beside a follow-on PR on its issue, which keeps its own terms', () => {
+    const followOn = makePR({ id: '101', linkedIssue: '42', reviewStatus: 'REVIEW_REQUIRED', createdAt: new Date('2026-01-03T00:00:00Z').toISOString() });
+    expect(keys([followOn], [atPrGate()])).toEqual(['gate-b-1', 'pr-101']);
+  });
+
+  it('lists a builder with no issue by its id, and by its PR\'s row once the list holds it', () => {
+    const noIssue = atPrGate({ issueId: null, issueTitle: null });
+    expect(buildItems([unrelated], [noIssue])).toMatchObject([{ key: 'gate-b-1', issueOrPR: 'b-1', title: 'b-1' }]);
+    expect(keys([makePR({ id: '100', linkedIssue: null })], [noIssue])).toEqual(['pr-100']);
   });
 });
 
