@@ -1,7 +1,7 @@
 id: '2299'
 title: attention-track-a-request-besi
 protocol: aspir
-phase: review
+phase: verify
 plan_phases:
   - id: track_storage
     title: 'Storage: the tracked table and what is set aside'
@@ -32,11 +32,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T14:02:22.421Z'
-updated_at: '2026-12-15T00:51:22.476Z'
+updated_at: '2026-12-15T00:51:25.789Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-14T14:24:49.086Z'
