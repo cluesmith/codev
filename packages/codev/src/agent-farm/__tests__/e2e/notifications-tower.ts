@@ -141,6 +141,20 @@ export function changeMessages(): ChangeMessage[] {
   }
 }
 
+/** `tell.ts`'s ATTENTION_MESSAGE_SPACING_MS: with none held, Tower writes a message of changes no sooner after the last delivered. */
+const MESSAGE_SPACING_MS = 60_000;
+
+/**
+ * When Tower could first write the message, written at `writtenAt`, about a change made at `madeAt`: at the change,
+ * or a minute after the last message of changes delivered before this one was written, if that is later. Such a
+ * delivery may come before the change or after it, while Tower waits to gather; either spaces the message.
+ */
+export function mayWriteFrom(madeAt: number, writtenAt: number): { from: number; spacedBy: number | null } {
+  const deliveries = changeMessages().flatMap((m) => (m.status === 'delivered' && m.resolvedAt !== null && m.resolvedAt <= writtenAt ? [m.resolvedAt] : []));
+  const last = deliveries.length > 0 ? Math.max(...deliveries) : null;
+  return last !== null && last + MESSAGE_SPACING_MS > madeAt ? { from: last + MESSAGE_SPACING_MS, spacedBy: last } : { from: madeAt, spacedBy: null };
+}
+
 /**
  * What a test that waited in vain for a message to the Machine Manager needs to say why: its terminal, every
  * message of changes with its state and the gate's reason, the changes untold, and the stand-in's runs.

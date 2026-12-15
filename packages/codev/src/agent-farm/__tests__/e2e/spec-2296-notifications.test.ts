@@ -22,12 +22,23 @@ import {
   setDocumentHidden, showMachineViewTab, stopWorkspaces, type Workspaces,
 } from './machine-manager-page.js';
 import {
-  afxInManager, changeMessages, clearManagerPrompt, comparedOnce, deliveredChanges, forgetNotifications, managerMailReport, tellManagerOfChanges,
-  writeRules,
+  afxInManager, changeMessages, clearManagerPrompt, comparedOnce, deliveredChanges, forgetNotifications, managerMailReport, mayWriteFrom,
+  tellManagerOfChanges, writeRules,
 } from './notifications-tower.js';
 import { startPrefixStandIn, type PrefixStandIn } from './prefix-stand-in.js';
 
 const TOWER = `http://localhost:${process.env.TOWER_TEST_PORT}`;
+
+/** Milliseconds as seconds, to a tenth. */
+const seconds = (ms: number): string => (ms / 1000).toFixed(1);
+
+/** What spaced a message, when a delivery did, timed from `at` (the change) and to the message, `writtenAt`. */
+function spacedBy(allowed: { from: number; spacedBy: number | null }, at: number, writtenAt: number, what: string): string {
+  if (allowed.spacedBy === null) return '';
+  const delivered = allowed.spacedBy - at;
+  return `, spaced by a message delivered ${seconds(Math.abs(delivered))} s ${delivered < 0 ? 'before' : 'after'} ${what}: `
+    + `${seconds(writtenAt - allowed.from)} s after the spacing let it be written`;
+}
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 800 };
 
@@ -577,15 +588,14 @@ test.describe('Spec 2296: pressing one', () => {
         sender, `./api/workspaces/${Buffer.from(desk).toString('base64url')}/architects`, { name: 'clerk', launch: { profile: 'stand-in' } });
       expect(added.json.success, added.json.error).toBe(true);
       await expect.poll(() => fs.existsSync(files.state), { message: 'the stand-in starts', timeout: 30_000 }).toBe(true);
-      const before = changeMessages();
       await command({ op: 'dialog', kind: 'account' });
       const stuckAt = Date.now();
       await expect.poll(stuckIds, { message: 'Tower finds it stuck', timeout: 20_000 }).toEqual([ID]);
 
       // The Machine Manager is told, in a line that names the terminal and gives the code to notify it by. The plan's
-      // bound, 40 s to its inbox, holds unless a message was delivered in the minute before, which spaces the next.
+      // bound, 40 s to its inbox, counts from when Tower may write: a message delivered in the minute before spaces
+      // the next, and that delivery may come after the dialog, while Tower gathers.
       const names = (text: string) => text.includes('] desk · stuck since ') && text.includes(' · architect clerk · appeared: ');
-      const spaced = !before.some((m) => m.status === 'held') && before.some((m) => m.status === 'delivered' && m.resolvedAt !== null && stuckAt - m.resolvedAt < 60_000);
       let told: string | undefined;
       let seen = -1;
       try {
@@ -602,10 +612,11 @@ test.describe('Spec 2296: pressing one', () => {
         throw new Error(`No message told the Machine Manager that clerk in desk is stuck:\n${managerMailReport()}`, { cause: err });
       }
       const inboxAt = Math.min(...changeMessages().filter((m) => names(m.text)).map((m) => m.createdAt));
-      const toldIn = `in the inbox ${((inboxAt - stuckAt) / 1000).toFixed(1)} s after the dialog${spaced ? ', spaced by a message in the minute before' : ''}`;
+      const toldFrom = mayWriteFrom(stuckAt, inboxAt);
+      const toldIn = `in the inbox ${seconds(inboxAt - stuckAt)} s after the dialog${spacedBy(toldFrom, stuckAt, inboxAt, 'it')}`;
       test.info().annotations.push({ type: 'told', description: toldIn });
       console.log(`clerk's Stuck item: ${toldIn}`);
-      if (!spaced) expect(inboxAt - stuckAt).toBeLessThanOrEqual(40_000);
+      expect(inboxAt - toldFrom.from).toBeLessThanOrEqual(40_000);
       expect(/\[([0-9a-f]{8})\] desk · stuck since /.exec(told!)?.[1]).toBe(attentionItemCode(desk, ID));
 
       const { page } = await turnedOn(browser);
@@ -623,28 +634,26 @@ test.describe('Spec 2296: pressing one', () => {
       // The person answers the dialog between the showing and the press.
       await showMachineViewTab(page, 'Overview');
       await about(ID, 'clerk is still at the dialog', desk);
-      const beforeClear = changeMessages();
       await command({ op: 'close-dialog' });
       const clearedAt = Date.now();
       await expect.poll(stuckIds, { message: 'Tower finds it no longer stuck', timeout: 20_000 }).toEqual([]);
       await press(page);
       await expect(panel(page).getByText('architect clerk in desk is no longer stuck.')).toBeInViewport();
 
-      // Its clearing is told too, held or delivered, under the same bound unless the message about it appearing,
-      // delivered within the minute, spaces this one.
+      // Its clearing is told too, held or delivered, under the same bound, counted the same way: the message about
+      // it appearing, delivered within the minute, spaces this one.
       const clears = (text: string) => text.includes('] desk · stuck since ') && text.includes(' · architect clerk · ') && text.includes('cleared');
-      const clearSpaced = !beforeClear.some((m) => m.status === 'held')
-        && beforeClear.some((m) => m.status === 'delivered' && m.resolvedAt !== null && clearedAt - m.resolvedAt < 60_000);
       try {
         await expect.poll(() => changeMessages().some((m) => m.createdAt >= clearedAt && clears(m.text)), { timeout: 100_000, intervals: [1_000] }).toBe(true);
       } catch (err) {
         throw new Error(`No message told the Machine Manager that clerk in desk is no longer stuck:\n${managerMailReport()}`, { cause: err });
       }
       const clearedInboxAt = Math.min(...changeMessages().filter((m) => m.createdAt >= clearedAt && clears(m.text)).map((m) => m.createdAt));
-      const clearedIn = `in the inbox ${((clearedInboxAt - clearedAt) / 1000).toFixed(1)} s after the dialog closed${clearSpaced ? ', spaced by a message in the minute before' : ''}`;
+      const cleared = mayWriteFrom(clearedAt, clearedInboxAt);
+      const clearedIn = `in the inbox ${seconds(clearedInboxAt - clearedAt)} s after the dialog closed${spacedBy(cleared, clearedAt, clearedInboxAt, 'it closed')}`;
       test.info().annotations.push({ type: 'cleared', description: clearedIn });
       console.log(`clerk's Stuck item cleared: ${clearedIn}`);
-      if (!clearSpaced) expect(clearedInboxAt - clearedAt).toBeLessThanOrEqual(40_000);
+      expect(clearedInboxAt - cleared.from).toBeLessThanOrEqual(40_000);
     } finally {
       await stopWorkspaces(sender, [desk]);
       removeWorkspaces(own);
