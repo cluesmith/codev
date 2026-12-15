@@ -166,3 +166,7 @@ The owner now wants a History group on the Attention page after all (issue 2338,
 built here: it was dropped before the first spec draft, so no commit holds it. That issue can start from
 `GET /api/machine/attention-history`, which the tunnel refuses today: a page opened through Codev Cloud cannot read it.
 
+On the merged head the whole unit suite passed (17,976 tests); the end-to-end log test failed in all 8 of its
+steps: it undid migration 33 to stand for an upgrade, which is now Track's, so the log's tables were never made.
+Its step is 34 now, and the six end-to-end files pass (28 tests).
+

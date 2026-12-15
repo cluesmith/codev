@@ -128,6 +128,10 @@ On the architect's word: the log does not record a Track press, as the spec says
 marks, so on a copy a tracked request is back in the open list, never hidden (#2334). The command reference says so.
 Track's test that `show --workspace` refuses a stopped workspace became the test that it reads the log; one test each
 covers the three cases, and Track's own test still runs the command a `TRACK` line ends with, as printed.
+The merge's conflicts did not show every place that named the step: two migration tests counted 33 markers or the
+last 7 log lines, and the end-to-end test that undoes the step to stand for an upgrade still undid v33, Track's, so
+its Tower never made the log's tables. The unit suite found the first two; only the end-to-end run, which the unit
+suite does not include, found the third. All fixed.
 
 Three commits on this branch belong to others. All were cherry-picked on the architect's word and change tests or test
 settings alone, and all three have left this diff, since `main` now carries the same change:

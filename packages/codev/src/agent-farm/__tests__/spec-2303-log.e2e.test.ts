@@ -32,7 +32,7 @@ import { parseDecisions } from '../servers/decisions/parse.js';
 const AFX = path.resolve(import.meta.dirname, '../../../bin/afx.js');
 
 /** The migration that adds the log's tables. */
-const LOG_STEP = 33;
+const LOG_STEP = 34;
 const LOG_TABLES = ['attention_item_ruling', 'attention_item_text', 'attention_item', 'attention_removed_workspace'];
 
 /** A word in every text an owner or an architect writes here: Tower's own log may hold none of them. */
