@@ -155,7 +155,9 @@ function sessionRowsIn(db: Database.Database, workspacePath: string): SessionRow
 /**
  * Issue #2362: what is not of the workspace itself, though it lies in its tree. Another recorded
  * workspace inside the tree keeps what runs in its own; a machine-scope session (the Machine Manager,
- * a machine shell) is no workspace's, and its shellper is known by its session row.
+ * a machine shell) is no workspace's, and its shellper is known by its session row's pid. A stale
+ * machine-scope row whose pid a shellper in the tree has since reused would set that one aside too;
+ * the row is deleted once its shellper is gone, so that window is narrow.
  */
 export interface NotItsOwn {
   /** The recorded workspaces inside the tree, the workspace itself excluded. */
@@ -316,8 +318,11 @@ export async function answerRemoveRecords(
   if (body.recordsOnly !== undefined && typeof body.recordsOnly !== 'boolean') {
     return { status: 400, body: refusal('BAD_REQUEST', 'recordsOnly must be a boolean') };
   }
+  // Issue #2362: Tower judges the place for itself, once, for both the check and the purge: what
+  // runs is counted as only the workspace's own only for a protected place, even in a dry run.
   const recordsOnly = body.recordsOnly === true;
-  const check = await checkWorkspaceForRemoval(target, deps, recordsOnly);
+  const atProtectedPlace = recordsOnly && protectedRefusals(target, deps.protectedPlaces ?? defaultProtectedPlaces()).length > 0;
+  const check = await checkWorkspaceForRemoval(target, deps, atProtectedPlace);
   if (body.dryRun === true) {
     if (body.name !== undefined && typeof body.name !== 'string') {
       return { status: 400, body: refusal('BAD_REQUEST', 'name must be a string') };
@@ -331,7 +336,7 @@ export async function answerRemoveRecords(
   }
   if (recordsOnly) {
     // Issue #2362: Tower checks the place for itself, as it checks the directory is gone below.
-    if (protectedRefusals(check.workspacePath, deps.protectedPlaces ?? defaultProtectedPlaces()).length === 0) {
+    if (!atProtectedPlace) {
       return {
         status: 409,
         body: refusal(

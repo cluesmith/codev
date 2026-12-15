@@ -70,3 +70,16 @@ started nor removed. This adds a way to make Tower forget it, touching nothing o
   architect; the machine-scope rows stayed; the agent-farm entry was forgotten while the stub
   Machine Manager ran inside it, and it kept running. Asked again, the home is "not a workspace
   Tower knows". Torn down; nothing left running.
+
+## PR #2370 and CMAP round 1 (2026-12-15)
+
+- porch done on the architect's go: build ok, whole unit suite ok, first run. PR #2370 opened.
+- CMAP: codex APPROVE (HIGH, no issues); claude APPROVE (HIGH), with minor comments.
+- Taken: (1) a records-only dry run for an ORDINARY workspace answered with the relaxed running
+  check. Now Tower judges the place once (`atProtectedPlace`) and uses it for both the check and the
+  purge's NOT_PROTECTED; new test (fails with the old code). (2) The pid-reuse window of the
+  machine-scope set-aside is named in its doc comment. (3) A test covers the dry run's unsent-mail
+  and kept-Attention-history lines, which no test reached.
+- Not taken: a wording change about builder worktrees ("nothing under it" already covers them);
+  naming `--records-only` in Tower's start refusal (outside the brief; raised at the gate).
+- 22/22 in the file; removal neighbours 126/126; tsc clean.

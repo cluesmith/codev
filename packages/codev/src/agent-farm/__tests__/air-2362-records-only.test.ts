@@ -24,6 +24,7 @@ import Database from 'better-sqlite3';
 import { AGENT_FARM_DIR } from '@cluesmith/codev-core/constants';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { enqueue } from '../db/mailbox.js';
+import { recordRequest } from '../db/attention-thread.js';
 import { putGrant } from '../peer/store.js';
 import { getRegisteredWorkspaces } from '../state.js';
 import { findRegisteredWorkspace } from '../utils/workspace-address.js';
@@ -146,6 +147,19 @@ describe("Issue #2362 — Tower's route: recordsOnly", () => {
     expect(answer.body).toMatchObject({ ok: false, code: 'NOT_PROTECTED' });
     expect((answer.body as { error: string }).error).toContain('`afx workspace remove`');
     expect(recordsOf(db, ORDINARY)).toEqual(ALL_ONE);
+  });
+
+  it('a recordsOnly dry run for an ordinary workspace counts all that runs in its tree, as the ordinary check does', async () => {
+    const inner = `${ORDINARY}/inner`;
+    const live: LiveTerminal[] = [{ workspacePath: inner, kind: 'architect', name: 'main', terminalId: 't-inner', pid: 4300 }];
+    const { db, deps } = setup({ liveTerminals: () => live });
+    seedWorkspace(db, inner);
+    const dryRun = await answerRemoveRecords({ workspacePath: ORDINARY, dryRun: true, recordsOnly: true }, deps);
+    expect(dryRun.body).toMatchObject({
+      ok: true,
+      dryRun: true,
+      check: { workspacePath: ORDINARY, remains: ['live architect terminal main (terminal t-inner, pid 4300)'] },
+    });
   });
 
   it('without recordsOnly, a protected place whose directory exists is still refused', async () => {
@@ -301,6 +315,19 @@ describe('Issue #2362 — afx workspace remove --records-only', () => {
     expect(calls).toEqual([{ workspacePath: home, dryRun: true, recordsOnly: true }]);
     expect(recordsOf(db, home)).toEqual(ALL_ONE);
     expect(snapshot(home)).toEqual(before);
+  });
+
+  it('the dry run names the unsent mail it cancels and the Attention history it keeps', async () => {
+    const other = path.join(root, 'ws', 'beta');
+    enqueue(db, {
+      workspacePath: other, toAgent: 'architect', body: 'b', formattedMessage: 'f', reason: null,
+      fromAgent: 'architect', fromWorkspace: home, notBefore: T0 + 60_000,
+    }, T0);
+    const request = recordRequest(db, { workspacePath: home, to: 'main', text: 'Why?', requestId: 'press-1' }, () => {}, { now: T0 });
+    expect(request.recorded).toBe(true);
+    await workspaceRemove({ workspace: home, recordsOnly: true }, commandDeps());
+    expect(lines).toContain('Messages its agents sent that have not left yet are cancelled (dismissed, kept as history, never sent): 1 delayed send not yet due.');
+    expect(lines).toContain('Kept: its Attention history, 0 items and 1 request. It is not deleted. Read it with: afx attention history --workspace home');
   });
 
   it(`with --yes and ${HUMAN}: Tower forgets it, and its directory is untouched`, async () => {
