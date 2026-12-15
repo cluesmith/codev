@@ -263,3 +263,23 @@ item on a phone while it shows.
   Tower too) passed. The cloud-policy ruling test then failed the same way: it wanted an empty list after the ruling.
   It now checks that the item leaves and the list holds only what Tower has stuck. Run again: 98 passed, 5 skipped
   (the opt-in screenshot tests), none failed. This spec's own six: passed.
+
+## Red on e15a2fc4e: two copies of one rule, and main again for #2333
+
+- **The dashboard was green on e15a2fc4e** (49445544757), first run. Three jobs were red: macOS CLI died building
+  ("Reached heap limit", #2332, not re-run as the architect said), and Unit Tests and Windows' unit tests failed on one
+  test, the same in both.
+- **The test was #2317's own** (`bugfix-2214-no-input-box.test.ts`, "an agent that reported what it asks keeps its
+  own words"), and it failed every time here too: a fault of the merge, not a flake. #2317 and this branch had each
+  written when an agent's ask names it before "no input box found". #2317 only lets an ask that says what it asks win;
+  this branch also let a bare needs-input win (Claude Code's permission notification carries no detail), which says
+  only "needs input". Every served state goes through `judgeState`, so #2317's rule was lost for that case.
+- **The fix:** one exported predicate, `saysWhatItAsks` in `recognised-screen.ts`, used by `withRecognisedScreen` and
+  `judgeState`. A bare ask at a missing box is named by the box, as kind `other` already was. With nothing else wrong, a
+  bare ask is still an `asks` item. A stuck-judgment row pins it; the spec sentence, `arch.md`, the review and one cold
+  lesson say it. The architect agreed with the fix before it was pushed.
+- **Why it got through:** after the merge I ran the suites near the conflicts, not the whole suite. Run whole now:
+  codev 749 files and 17,950 tests, web 114 and 2,191 (with `--no-experimental-webstorage`, which this Mac's Node 26
+  needs for jsdom's localStorage; CI runs Node 22), views 23 and 522. All pass.
+- **Main taken again for #2333** (f3e30264e, the out-of-memory fix for the views build) on the architect's word, so the
+  new head's macOS job can build. The merge was clean.
