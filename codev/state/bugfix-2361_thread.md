@@ -101,3 +101,21 @@ merge, so the builder is not `prReady` when its PR merges.
 
 Next: build (porch check), then the browser look via a new peers e2e
 (`bugfix-2361-pr-not-listed.test.ts`, the #2315 harness), 390 first.
+
+## 2026-12-15 — browser look and the suite
+
+Build passed. New peers e2e `bugfix-2361-pr-not-listed.test.ts` (fresh throwaway Tower via
+`playwright.peers.config.ts`, own port and temp dirs, Machine Manager off; routes mocked: the PR
+list read with one unrelated PR #57, one builder at the `pr` gate on PR #131, not listed). Phone
+390 first, then 1280: "#31 Test 31 · PR review · 20m" listed once beside "#57 · PR review · 2h",
+no read-error line. 2/2 (`--grep "Issue #2361"`). Pictures in `codev/reviews/bugfix-2361/`.
+apps/web `WorkView.dashboard-host` + `App.workview-scroll`: 4/4.
+
+Seen, not changed (as in #2315's picture): at 390 a row whose age is wider ("20m" vs "2h") wraps
+the age to a second line (the phone media query's `flex-wrap` with the title held at 60%).
+
+Whole suite: first start stopped on the architect's word (machine overloaded), one SIGTERM each
+to my porch/npm/vitest tree, nothing left, no failure logged before the stop. Restarted after two
+5-minute readings under 30: `porch done` build ✓ (50s), tests ✓ (12 min), first complete run.
+
+Next: push, open the PR, CMAP (codex, claude), dashboard-e2e on the gate head.
