@@ -69,3 +69,8 @@ The architect agreed: keep and name it, and the reason must say what the person 
 Windows full suites, the dashboard browser suite and the PR's own checks passed. What a person will
 notice: a worktree with a clone under `tmp/` is now kept, with the folder named and what to do about
 it, until someone moves or deletes that clone. `--force` does not override it.
+
+## Approved
+
+The owner approved the pr gate (main-308, relayed by the architect) for PR #2348 at 521311a. This is
+the last entry: the merge follows porch's merge task, and nothing is recorded after it.
