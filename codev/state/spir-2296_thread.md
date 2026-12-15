@@ -260,3 +260,11 @@
   Next, once the 5-minute load is under 30: rebuild types and SDK, typecheck both packages, run the migration tests
   and the touched files one at a time, regenerate the skill hashes (after this commit) and commit them; then the
   notifications browser suite, as the entry above says.
+- **Verified after the take, in main's slot** (15 Dec): the build and both typechecks; the migration tests; v35 run on a
+  copy of a v34 database (its five tables added empty, no other table's rows changed, a second run did nothing); the
+  whole unit suite, every file passing; and the notifications browser suite, 26 of 26. The new Stuck test failed at
+  first: that suite's Tower runs every architect started on the default as its own stub, main among them, so the
+  stand-in never ran. It is now a second architect, started on a profile, which the stub never replaces. Seen in the
+  screenshot: the press opens Attention with the Stuck card first, ringed, and the tab counts it as stuck.
+- **Next**: the cost harness with the Stuck reads, a trial-Tower check of a Stuck item reaching the Machine Manager's
+  inbox, then `porch done`.
