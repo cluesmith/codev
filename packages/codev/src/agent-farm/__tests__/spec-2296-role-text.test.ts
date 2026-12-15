@@ -180,7 +180,7 @@ describe('Spec 2296: the documents name afx notify', () => {
     expect(skill).toContain(`the Attention tab of the Tower page, "${TURN_ON_LABEL}"`);
     // What the Machine Manager's role leaves to the skill: how a message reads, in the words message.ts writes.
     expect(skill).toMatch(/whose first line begins `ATTENTION:`/);
-    expect(skill).toMatch(/one rule to a line, each with the date they gave it/);
+    expect(skill).toMatch(/The Machine Manager writes that file: the owner's own words, one rule to a line, each with the date they gave it, such as `- Notify me/);
     expect(skill).toMatch(/Stuck items come first, each as `stuck since <time>`, the terminal and why; `cleared` means it went on/);
     expect(skill).toMatch(/The Machine Manager's own terminal is never one/);
     expect(skill).toMatch(/Every line about a request the owner tracks says `tracked`, and `ended, no longer tracked` once they press Done/);

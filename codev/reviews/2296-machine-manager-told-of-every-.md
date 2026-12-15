@@ -20,13 +20,14 @@ Screenshots of each state of the page's line, at phone width first, are in
 - [x] The same with no page open: it waits, and shows once when a page opens (Phase 5, Phase 7).
 - [x] At phone width in a browser that cannot notify: the page's own message on opening, and the press opens
   the request (Phase 6, Phase 7).
-- [x] **Each change in the Machine Manager's inbox within 30 s (40 for Stuck)**, partly on a trial Tower and
-  partly in unit tests. Timed on a trial Tower: filed, ruled, closed and a first look
-  (`spec-2296-manager-told.e2e.test.ts`, 30 s bound), a request sent and answered (the whole-path browser
-  test), and a Stuck item (11.7 s alone; the browser test checks 40 s unless a delivery in the minute before
-  spaces it, as the spec says). Edited, asked, replied, unreadable, readable again, tracked and ended are found
-  by the same comparison (`spec-2296-compare.test.ts`, every kind) and told by the same writer, but each is
-  not timed on its own on a trial Tower (Phases 1, 2, 8).
+- [x] **Each change in the Machine Manager's inbox within 30 s (40 for Stuck)**, each timed on its own on a
+  trial Tower. `spec-2296-manager-told.e2e.test.ts` (30 s bound, 9 of 9 pass): filed, ruled, closed and a first
+  look; edited, a question asked and answered, a request sent, answered, replied to, tracked and ended (no
+  longer tracked); on POSIX, a file that cannot be read and can be read again, closing nothing. The whole-path
+  browser test: a request sent and answered. The Stuck browser test: a Stuck item appearing and cleared, each
+  within 40 s of when Tower may write, since a delivery in the minute before spaces the next message, as the
+  spec says (11.7 s alone, unspaced). The comparison finds every kind (`spec-2296-compare.test.ts`) (Phases 1,
+  2, 8 and Review).
 - [x] 100 changes to 40 items give one message naming all 40; 70 items split 50 and 20; no message passes
   40 KB with 70 longest lines and 4 KB of rules (`spec-2296-message.test.ts`, `spec-2296-tell.test.ts`, Phase 2).
 - [x] Tracked requests: tracking and Done on a tracked one are told; "tracked" is on every line about a
@@ -211,6 +212,24 @@ No per-phase consultation: SPIR's default since this project started (`opt_in_re
   intended: the held message is replaced, not followed, while nobody reads it. Said under Follow-up Items so
   it is not read as a bug.
 
+### PR (Round 2)
+
+#### Codex (REQUEST_CHANGES)
+- **The gate-head runs are not yet named** → **Addressed** at the gate, as in round 1.
+- **The review's timing criterion and the suite count are stale** → **Addressed**: the criterion lists every
+  kind timed on its own; the PR gives the suite on the merged head.
+
+#### Claude (COMMENT)
+- **The gate-head runs** → **Addressed** at the gate.
+- **A `detail` that cannot be read fails every message, logged once** → **Addressed** in part: the `detail` is
+  Tower's own `JSON.stringify`, so the message still fails where the fault is; but that failure no longer
+  silences the look after it, so the person hears within 15 minutes, by Tower's own notification, that nothing
+  reaches them.
+- **A workspace name is not cut in a line** → **Rebutted**: the spec says a line is cut "its code and
+  workspace never"; the 40 KB bound is measured on the lines as written, and one line always fits.
+- **The skill describes dated rules that nothing asks for** → **Addressed**: the instruction to date each rule
+  was lost in the move to the skill; the skill now tells the Machine Manager to write it, with an example.
+
 ## Lessons Learned
 
 ### What Went Well
@@ -329,10 +348,12 @@ No per-phase consultation: SPIR's default since this project started (`opt_in_re
   lines and chunks end": ran out of its 5 s limit on a loaded machine, under 2 s alone. Took the architect's
   `CODEV_TEST_LOADED_MACHINE=1` from PR #2297 for local runs; the default and CI are unchanged.
 - `packages/codev/src/agent-farm/__tests__/e2e/spec-2296-notifications.test.ts`, the Stuck test (this work's own):
-  failed once, its Stuck message 74 s after the dialog against a 40 s bound. Tower was right: a message held at
-  the dialog was delivered 9 s after it, and the minute's spacing then held the next one back. The test exempted
-  only a delivery before the dialog. Both its bounds (stuck, cleared) now count from when Tower may write, and
-  apply every time; the rerun gave 4.9 s after the spacing allowed, each.
+  failed once here and once on CI (74 s and 68 s after the dialog, against a 40 s bound). Tower was right: a
+  message held at the dialog was delivered after it, and the minute's spacing then held the next one back. The
+  test exempted only a delivery before the dialog. Both its bounds (stuck, cleared) now count from when Tower may
+  write, and apply every time; the rerun gave 4.9 s after the spacing allowed, each. On CI its retries failed
+  too, on the first attempt's message still in the same Tower's inbox; it now counts only a message written
+  after its own attempt's dialog.
 - Not a test: one Dashboard E2E run failed in its install step when the runner's package sources refused an
   unsigned third-party repository; no test ran. A fresh dispatch passed that step. The install is now in its
   own step (Deviations, Review).

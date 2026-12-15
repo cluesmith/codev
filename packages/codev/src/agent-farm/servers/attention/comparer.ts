@@ -123,7 +123,12 @@ export class AttentionComparer {
         if (!this.stopped && this.ticks++ % STUCK_EVERY_TICKS === 0) {
           await this.compareStuck([...reads.keys()]).catch((err: unknown) => this.logFailure('the Stuck items could not be read', err));
         }
-        if (!this.stopped) await this.deps.teller.tell(() => this.waitingNow(reads));
+        // A message that cannot be written leaves its changes untold, which is what the look after it watches for:
+        // the failure must not silence the person's notification that the Machine Manager is not being told.
+        if (!this.stopped) {
+          await this.deps.teller.tell(() => this.waitingNow(reads))
+            .catch((err: unknown) => this.logFailure('the changes could not be told to the Machine Manager', err));
+        }
         if (!this.stopped) {
           const { teller } = this.deps;
           await this.deps.notListening.look({ since: teller.untoldSince(), trackedSince: () => teller.trackedUntoldSince() });

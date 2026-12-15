@@ -23,7 +23,7 @@ import {
 } from './machine-manager-page.js';
 import {
   afxInManager, changeMessages, clearManagerPrompt, comparedOnce, deliveredChanges, forgetNotifications, managerMailReport, mayWriteFrom,
-  tellManagerOfChanges, writeRules,
+  tellManagerOfChanges, writeRules, type ChangeMessage,
 } from './notifications-tower.js';
 import { startPrefixStandIn, type PrefixStandIn } from './prefix-stand-in.js';
 
@@ -588,6 +588,9 @@ test.describe('Spec 2296: pressing one', () => {
         sender, `./api/workspaces/${Buffer.from(desk).toString('base64url')}/architects`, { name: 'clerk', launch: { profile: 'stand-in' } });
       expect(added.json.success, added.json.error).toBe(true);
       await expect.poll(() => fs.existsSync(files.state), { message: 'the stand-in starts', timeout: 30_000 }).toBe(true);
+      // A retry runs on the same Tower, whose inbox still holds an earlier attempt's message about clerk: only one
+      // written after this attempt's dialog counts.
+      const asked = Date.now();
       await command({ op: 'dialog', kind: 'account' });
       const stuckAt = Date.now();
       await expect.poll(stuckIds, { message: 'Tower finds it stuck', timeout: 20_000 }).toEqual([ID]);
@@ -595,13 +598,14 @@ test.describe('Spec 2296: pressing one', () => {
       // The Machine Manager is told, in a line that names the terminal and gives the code to notify it by. The plan's
       // bound, 40 s to its inbox, counts from when Tower may write: a message delivered in the minute before spaces
       // the next, and that delivery may come after the dialog, while Tower gathers.
-      const names = (text: string) => text.includes('] desk · stuck since ') && text.includes(' · architect clerk · appeared: ');
+      const names = (m: ChangeMessage) => m.createdAt >= asked
+        && m.text.includes('] desk · stuck since ') && m.text.includes(' · architect clerk · appeared: ');
       let told: string | undefined;
       let seen = -1;
       try {
         await expect.poll(async () => {
           const delivered = changeMessages().filter((m) => m.status === 'delivered');
-          told = delivered.find((m) => names(m.text))?.text;
+          told = delivered.find(names)?.text;
           if (told === undefined && delivered.length !== seen) {
             seen = delivered.length;
             await clearManagerPrompt();
@@ -611,7 +615,7 @@ test.describe('Spec 2296: pressing one', () => {
       } catch (err) {
         throw new Error(`No message told the Machine Manager that clerk in desk is stuck:\n${managerMailReport()}`, { cause: err });
       }
-      const inboxAt = Math.min(...changeMessages().filter((m) => names(m.text)).map((m) => m.createdAt));
+      const inboxAt = Math.min(...changeMessages().filter(names).map((m) => m.createdAt));
       const toldFrom = mayWriteFrom(stuckAt, inboxAt);
       const toldIn = `in the inbox ${seconds(inboxAt - stuckAt)} s after the dialog${spacedBy(toldFrom, stuckAt, inboxAt, 'it')}`;
       test.info().annotations.push({ type: 'told', description: toldIn });

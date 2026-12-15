@@ -689,7 +689,9 @@ describe('Spec 2296 — when the Machine Manager is told', () => {
     const t = tower(workspace('shop'));
     t.teller.tell.mockRejectedValue(new Error('database is locked'));
     await t.tick(2);
-    expect(t.state.logs).toEqual([expect.stringContaining('database is locked')]);
+    expect(t.state.logs).toEqual(['ERROR [attention] the changes could not be told to the Machine Manager: database is locked']);
+    // What it leaves untold is still looked at, so the person hears that the Machine Manager is not being told.
+    expect(t.notListening.look).toHaveBeenCalledTimes(2);
     t.teller.tell.mockClear();
     const under = t.tick();
     t.comparer.stop();

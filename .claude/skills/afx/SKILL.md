@@ -679,9 +679,11 @@ tracked or ended). Stuck items come first, each as `stuck since <time>`, the ter
 request the owner tracks says `tracked`, and `ended, no longer tracked` once they press Done. A line
 with no code is about a whole workspace, such as a Decisions file that cannot be read: notify about
 it without `--item`, naming the workspace. Under the lines come how many items wait on the owner and
-the owner's notification rules, quoted from `notification-rules.md` in its directory (their own
-words, one rule to a line, each with the date they gave it), or that there are none, or that they
-cannot be read. While it is busy or stopped, that one message waits and is kept up to date.
+the owner's notification rules, quoted from `notification-rules.md` in its directory, or that there
+are none, or that they cannot be read. The Machine Manager writes that file: the owner's own words,
+one rule to a line, each with the date they gave it, such as
+`- Notify me whenever any attention request comes in. (14 December 2026)`. While it is busy or
+stopped, that one message waits and is kept up to date.
 `machineManager.attentionChanges: false` in `~/.codev/config.json` turns these messages off.
 
 While the Machine Manager is stopped or at a dialog, no rule is applied. So when a change has waited
