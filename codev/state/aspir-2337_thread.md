@@ -110,3 +110,26 @@
     place on the slow curve…": timed out in 5000 ms.
   - `packages/codev/src/agent-farm/__tests__/spec-2093-usage-route.test.ts`, "readers first made without a
     log…": `ENOTEMPTY` from its `afterEach` removing its temporary folder.
+
+- Phase 4 (images drawn in the conversation, lines with images matched): a sent line draws its thumbnails
+  above its text from "Sending…" to "Sent", and its recorded prompt keeps them in place of the record's
+  image notes. Any other prompt with images, and the page's own after a reload, draws "Image 1: shown only
+  in the terminal." for each. A prompt's text loses as many leading placeholders as it has images; any
+  other placeholder stays text. `seeLines` matches a line with images after exactly its number of leading
+  placeholders, and a prompt must hold that many images (an enqueue holds none).
+- Found while doing it, and fixed: the box revoked a returned line's object URLs, but a prompt stopped after
+  it was recorded is both handed back and drawn (the `stop-hand-back` measurement), so its thumbnails would
+  have broken. Now a URL belongs to whoever draws the image: the box until Send, then the view, which
+  releases it when the line comes back, the session changes or the view goes. The box's copy of a returned
+  image always gets a URL of its own.
+- Two small choices: the numbered notes stand above the text, where the thumbnails and Claude Code's own
+  placeholders are (today's un-numbered note stood below it); and each sent thumbnail has a 96 px square
+  from the first draw, since the scroller follows its own height, not its content's, and an image decoded
+  late would have pushed a reader at the bottom off it.
+- Tests: `pending.test.ts`, `items.test.ts`, and `ConversationView.images.test.tsx`, the whole view on a real
+  feed and line channel. Seven mutations, each caught by a named test.
+- Seen in a real browser (Chromium, phone and desktop, a throwaway spec with the stand-in told to take
+  images): the strip in the box, the sent thumbnails, the recorded prompt keeping them, the numbered notes
+  after a reload, and the reader still at the bottom each time. It showed a 20 px image blown up to fill its
+  square; now drawn at its own size. The existing box and items browser suites pass with the attach button
+  in the row (62). The image scenarios themselves are phase 6.

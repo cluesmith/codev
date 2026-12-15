@@ -23,6 +23,7 @@
 
 import {
   conversationPairPart,
+  leadingImagePlaceholders,
   type ConversationAssistantEntry,
   type ConversationBlock,
   type ConversationEntry,
@@ -45,10 +46,13 @@ import type { AlsoShow, ShowGroup } from './alsoShow.js';
 
 // --- Items ---
 
-/** A part of a prompt: the person's text, a message it carries, or a block the page cannot show. */
+/**
+ * A part of a prompt: the person's text, a message it carries, or a block the page cannot show. `number`
+ * is an image's place among the prompt's images, from 1 (Spec 2337 R6.4).
+ */
 export type PromptPart =
   | PromptTextPart
-  | { type: 'image' }
+  | { type: 'image'; number: number }
   | { type: 'withheld' }
   | { type: 'unknown' };
 
@@ -231,18 +235,34 @@ function slashOutput(text: string, cut: number | null, withheld: boolean): Slash
   return { text: tagged[2].trim(), stream: tagged[1] as 'stdout' | 'stderr', cut, withheld };
 }
 
+/**
+ * A prompt's text without the placeholders Claude Code put at its start for the images it holds (Spec
+ * 2337 R6.3, R6.4): at most `images` of them. A placeholder anywhere else stays text.
+ */
+function withoutImagePlaceholders(text: string, images: number): string {
+  for (let count = images; count > 0; count -= 1) {
+    const rest = leadingImagePlaceholders(text, count);
+    if (rest !== null) return rest;
+  }
+  return text;
+}
+
 function promptParts(entry: ConversationUserEntry): PromptPart[] {
   const origin = entry.origin?.kind;
   const parts: PromptPart[] = [];
+  const images = entry.message.content.filter(block => block.type === 'image').length;
+  const firstText = entry.message.content.find(block => block.type === 'text');
+  let number = 0;
   for (const block of entry.message.content) {
     switch (block.type) {
       case 'tool_result':
         break;
       case 'text':
-        parts.push(...parsePromptText(block.text, origin));
+        parts.push(...parsePromptText(block === firstText ? withoutImagePlaceholders(block.text, images) : block.text, origin));
         break;
       case 'image':
-        parts.push({ type: 'image' });
+        number += 1;
+        parts.push({ type: 'image', number });
         break;
       case 'withheld':
         parts.push({ type: 'withheld' });

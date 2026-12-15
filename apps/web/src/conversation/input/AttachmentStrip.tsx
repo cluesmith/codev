@@ -11,7 +11,7 @@
  */
 
 import { useId, useRef, type ChangeEvent } from 'react';
-import { IMAGE_ACCEPT, type Attachment } from './attachments.js';
+import { IMAGE_ACCEPT, imagePosition, type Attachment } from './attachments.js';
 
 export interface AttachmentsProps {
   attachments: readonly Attachment[];
@@ -25,7 +25,7 @@ export function Attachments({ attachments, remove, retry }: AttachmentsProps) {
   return (
     <ul className="cv-attachments" aria-label="Attached images">
       {attachments.map((item, index) => {
-        const position = `Image ${index + 1} of ${count}`;
+        const position = imagePosition(index, count);
         return (
           <li key={item.id} className="cv-attachment" data-state={item.state}>
             <span className="cv-attachment-main">

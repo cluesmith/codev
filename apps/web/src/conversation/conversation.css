@@ -680,6 +680,30 @@
   padding: 0;
 }
 
+/*
+ * A sent line's images (Spec 2337 R5.1, R6.2), above its text: each drawn at most 96 px on its long side,
+ * a smaller one at its own size, in a 96 px square from the first draw, so an image decoded later moves
+ * nothing under the reader.
+ */
+.cv-line-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0 4px;
+  padding: 0;
+  list-style: none;
+}
+
+.cv-line-image {
+  display: block;
+  box-sizing: border-box;
+  width: 96px;
+  height: 96px;
+  border: 1px solid var(--border-color);
+  background: var(--conversation-agent-bg);
+  object-fit: scale-down;
+}
+
 /* A line the page sent, drawn as the person's prompt (D3): its small word. */
 .cv-sent-word {
   margin: 2px 0 0;

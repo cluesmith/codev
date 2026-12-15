@@ -51,7 +51,7 @@
  *   its images back into the box, after those it holds. Images live in the page's memory only: never in
  *   the history or the saved draft, and a draft with images attached stays here (R5.8). The button is
  *   enabled only while this connection's Tower takes images (R3.8). Each image's object URL is revoked
- *   when it leaves the page, and every one this box made when it unmounts.
+ *   when it leaves the box, or the box the page; a sent image's is the view's to revoke (`attachments.ts`).
  *
  * Text is 16 px: Safari zooms the page into a smaller box. `enterkeyhint="send"` labels the phone's
  * return key.
@@ -137,7 +137,10 @@ export interface InputBoxProps {
   shown: boolean;
   /** The tab is in view, showing this agent's terminal: leaving the view for it puts the draft there. */
   terminalShown: boolean;
-  /** A line was sent, under the channel's key: the view draws it as the person's prompt (D3). */
+  /**
+   * A line was sent, under the channel's key: the view draws it as the person's prompt (D3), and its
+   * images' object URLs are the view's from here.
+   */
   onSent(key: number): void;
   /** The keys of lines the record has shown: a notice about them goes (detail 1). */
   seen: ReadonlySet<number>;
@@ -215,8 +218,6 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
   const attachmentsNow = useRef<readonly Attachment[]>([]);
   /** Each image's upload under way, by the image's id: removing the image abandons it. */
   const uploads = useRef(new Map<number, AbortController>());
-  /** Every object URL this box made and has not revoked: the box's images', and its sent lines'. */
-  const previews = useRef(new Set<string>());
   /** Whether images may be attached now (R3.8), read by the paste and drop handlers. */
   const unavailable = imagesUnavailable(lines.images);
   const unavailableNow = useRef(unavailable);
@@ -231,17 +232,6 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
     const next = change(attachmentsNow.current);
     attachmentsNow.current = next;
     setAttachmentsState(next);
-  }, []);
-
-  /** An object URL of an image, this box's to revoke. */
-  const preview = useCallback((file: Blob): string => {
-    const url = URL.createObjectURL(file);
-    previews.current.add(url);
-    return url;
-  }, []);
-
-  const revoke = useCallback((url: string) => {
-    if (previews.current.delete(url)) URL.revokeObjectURL(url);
   }, []);
 
   /**
@@ -311,15 +301,14 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
   useEffect(() => {
     live.current = true;
     const running = uploads.current;
-    const made = previews.current;
     return () => {
       live.current = false;
       if (stoppingTimer.current !== null) clearTimeout(stoppingTimer.current);
-      // The box's images leave the page with it: their uploads end, and every object URL it made goes.
+      // The box's images leave the page with it: their uploads end, and their object URLs go.
       for (const controller of running.values()) controller.abort();
       running.clear();
-      for (const url of made) URL.revokeObjectURL(url);
-      made.clear();
+      for (const item of attachmentsNow.current) URL.revokeObjectURL(item.preview);
+      attachmentsNow.current = [];
     };
   }, []);
 
@@ -336,10 +325,10 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
     const plan = addFiles(attachmentsNow.current.length, files);
     if (plan.notice !== null) setNotice({ text: plan.notice, openTerminal: false, unknownKeys: [] });
     if (plan.attach.length === 0) return;
-    const added = plan.attach.map((file): Attachment => ({ id: nextAttachmentId++, file, name: nameOf(file), preview: preview(file), state: 'uploading' }));
+    const added = plan.attach.map((file): Attachment => ({ id: nextAttachmentId++, file, name: nameOf(file), preview: URL.createObjectURL(file), state: 'uploading' }));
     changeAttachments(current => [...current, ...added]);
     for (const item of added) upload(item.id, item.file);
-  }, [changeAttachments, preview, upload]);
+  }, [changeAttachments, upload]);
 
   /** Remove an image (R3.6, R3.9): in any state; one uploading has its request abandoned. */
   const removeImage = useCallback((id: number) => {
@@ -348,8 +337,8 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
     uploads.current.get(id)?.abort();
     uploads.current.delete(id);
     changeAttachments(current => current.filter(candidate => candidate.id !== id));
-    revoke(item.preview);
-  }, [changeAttachments, revoke]);
+    URL.revokeObjectURL(item.preview);
+  }, [changeAttachments]);
 
   /** Try again on an image not uploaded: the page's copy, uploaded again (R3.6, R5.4). */
   const retryImage = useCallback((id: number) => {
@@ -361,14 +350,12 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
 
   /**
    * A line's images back into the box (R5.3, R5.4, R5.6), after those it holds, each with an object URL
-   * of its own. A line no longer drawn as sent has its own URLs revoked; one whose fate is not known may
-   * still be, and keeps them.
+   * of its own: the line's are the view's, which may still draw them (`attachments.ts`).
    */
-  const bringBack = useCallback((images: readonly LineImage[] | undefined, missing: readonly number[], drawn: boolean) => {
+  const bringBack = useCallback((images: readonly LineImage[] | undefined, missing: readonly number[]) => {
     if (images === undefined || images.length === 0) return;
-    changeAttachments(current => returnImages(current, images, missing, image => ({ id: nextAttachmentId++, preview: preview(image.file) })));
-    if (!drawn) for (const image of images) revoke(image.preview);
-  }, [changeAttachments, preview, revoke]);
+    changeAttachments(current => returnImages(current, images, missing, image => ({ id: nextAttachmentId++, preview: URL.createObjectURL(image.file) })));
+  }, [changeAttachments]);
 
   const show = useCallback((next: BoxNotice | null) => {
     setNotice(next === null ? null : { ...next, unknownKeys: [] });
@@ -400,7 +387,7 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
       // It was stopped before Claude Code recorded it: no longer the view's to draw as sent.
       channel.dismiss(handBack.line.key);
       // Its images come back from the page's copy (R5.6).
-      bringBack(handBack.line.images, [], false);
+      bringBack(handBack.line.images, []);
     }
     show(handBackNotice(handBack, to));
   }, [channel, remember, setValue, show, bringBack]);
@@ -638,7 +625,7 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
       }
       to ??= where;
       // Its images come back into the box whichever way its text went (R5.3).
-      bringBack(line.images, line.progress === 'image-missing' ? line.missing ?? [] : [], line.progress === 'unknown');
+      bringBack(line.images, line.progress === 'image-missing' ? line.missing ?? [] : []);
       // A line whose fate is not known stays for the record to show it (detail 1).
       if (line.progress !== 'unknown') channel.dismiss(line.key);
     }
@@ -716,7 +703,7 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
     walk.current = null;
     draft.current = '';
     setValue('');
-    // The images are the sent line's now, its object URLs with them.
+    // The images are the sent line's now, and their object URLs the view's (`onSent`).
     changeAttachments(() => []);
     setNotice(null);
     if (text.trim() !== '') remember(text);

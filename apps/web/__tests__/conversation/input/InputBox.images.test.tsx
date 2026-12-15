@@ -269,7 +269,7 @@ describe('attaching and uploading (R3.2, R3.4–R3.6, R3.9)', () => {
     expect(screen.getByText('Not uploaded: it did not reach Tower')).toBeInTheDocument();
   });
 
-  it('unmounting abandons the uploads and revokes every object URL the box made, its sent lines\' too', async () => {
+  it('unmounting abandons the uploads and revokes its images\' object URLs; a sent line\'s are the view\'s', async () => {
     const view = mount();
     connection.ready({ images: true });
     pick(png('a.png'));
@@ -278,7 +278,7 @@ describe('attaching and uploading (R3.2, R3.4–R3.6, R3.9)', () => {
     pick(png('b.png'));
     view.unmount();
     expect(uploads[1]!.signal?.aborted).toBe(true);
-    expect(revoked.sort()).toEqual(['blob:test/1', 'blob:test/2']);
+    expect(revoked).toEqual(['blob:test/2']);
   });
 });
 
@@ -423,7 +423,7 @@ describe('coming back with its images (R5.3–R5.6)', () => {
     expect(connection.lines().at(-1)).toEqual({ id: 2, text: 'look', attachments: ['/p/a.png', '/p/b-again.png'] });
   });
 
-  it('image-not-attached and composer-busy bring the line back with its images; the line\'s own object URLs are revoked', async () => {
+  it('image-not-attached and composer-busy bring the line back with its images, each with an object URL of its own', async () => {
     mount();
     connection.ready({ images: true });
     for (const [id, status] of [[1, 'image-not-attached'], [2, 'composer-busy']] as const) {
@@ -432,7 +432,6 @@ describe('coming back with its images (R5.3–R5.6)', () => {
       connection.answer('line-result', { id, status });
       expect(thumbnails().map(([, name]) => name)).toEqual([`${status}.png`]);
       expect(screen.getByRole('img').getAttribute('src')).not.toBe(madeForLine);
-      expect(revoked).toContain(madeForLine);
       expect(sendButton()).toBeEnabled();
       act(() => {
         fireEvent.click(screen.getByRole('button', { name: 'Remove image 1 of 1' }));
@@ -457,7 +456,6 @@ describe('coming back with its images (R5.3–R5.6)', () => {
     connection.ready({ images: true });
     await sendWith('stop me', 'a.png');
     connection.answer('line-result', { id: 1, status: 'written' });
-    const madeForLine = `blob:test/${urls}`;
     act(() => {
       fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     });
@@ -467,7 +465,6 @@ describe('coming back with its images (R5.3–R5.6)', () => {
     expect(thumbnails()).toEqual([['Image 1 of 1', 'a.png']]);
     // Ready with its path, from the page's copy: Send sends it again on the person's press alone.
     expect(sendButton()).toBeEnabled();
-    expect(revoked).toContain(madeForLine);
     expect(notice()).toBe("Claude Code's input box holds your stopped line.");
   });
 });

@@ -101,7 +101,7 @@ export interface LineImage {
   path: string;
   file: Blob;
   name: string;
-  /** An object URL of `file`, made and revoked by the box. */
+  /** An object URL of `file`, made by the box; the line's once sent, for the view to draw and revoke. */
   preview: string;
 }
 

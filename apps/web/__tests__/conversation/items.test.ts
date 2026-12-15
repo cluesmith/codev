@@ -197,7 +197,23 @@ describe('every item kind of R5.1', () => {
 
   it('keeps an image and an unknown block inside the person\'s prompt', () => {
     const [item] = items([user([text('Look at this'), image, unknown], { origin: { kind: 'human' } })]);
-    expect(item).toMatchObject({ kind: 'prompt', parts: [{ type: 'text', text: 'Look at this' }, { type: 'image' }, { type: 'unknown' }] });
+    expect(item).toMatchObject({ kind: 'prompt', parts: [{ type: 'text', text: 'Look at this' }, { type: 'image', number: 1 }, { type: 'unknown' }] });
+  });
+
+  it('a prompt\'s text loses the placeholders at its start, as many as it has images; any other stays text (Spec 2337 R6.4)', () => {
+    const parts = (value: string, images: number) => {
+      const [item] = items([user([text(value), ...Array.from({ length: images }, () => image)], { origin: { kind: 'human' } })]);
+      return item.kind === 'prompt' ? item.parts : [];
+    };
+    expect(parts('[Image #3] [Image #4] marker-c words', 2)).toEqual([
+      { type: 'text', text: 'marker-c words' }, { type: 'image', number: 1 }, { type: 'image', number: 2 },
+    ]);
+    // Of images alone: no text part.
+    expect(parts('[Image #7]', 1)).toEqual([{ type: 'image', number: 1 }]);
+    // More placeholders than images, one in the middle, one with no image at all: text.
+    expect(parts('[Image #3] [Image #1] is the old one', 1)[0]).toEqual({ type: 'text', text: '[Image #1] is the old one' });
+    expect(parts('[Image #3] beside [Image #4]', 2)[0]).toEqual({ type: 'text', text: 'beside [Image #4]' });
+    expect(parts('[Image #1] typed by hand', 0)).toEqual([{ type: 'text', text: '[Image #1] typed by hand' }]);
   });
 });
 

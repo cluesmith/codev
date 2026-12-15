@@ -11,6 +11,10 @@
  * - **Each uploaded at once** (R3.6): `uploading`, then `ready` with Tower's path, or `failed` with the
  *   reason and Try again. Send waits while any is uploading or failed.
  * - **Never kept on the device** (R3.10): they live in the page's memory only.
+ * - **Object URLs.** Each belongs to whoever draws the image: the box's images to the box, a sent line's
+ *   to the view, which draws it and then its recorded prompt (`ConversationView.tsx`). An image that comes
+ *   back with its line gets one of its own in the box, since the view may still be drawing the line's: a
+ *   prompt stopped after it was recorded is both handed back and drawn.
  */
 
 import { LINE_IMAGES_MAX, PASTE_IMAGE_MAX_BYTES, pasteImageTooLargeMessage } from '@cluesmith/codev-types';
@@ -33,7 +37,7 @@ export interface Attachment {
   /** The page's copy: uploaded from, drawn from, uploaded again from on Try again. */
   file: Blob;
   name: string;
-  /** An object URL of `file`, made and revoked by the box. */
+  /** An object URL of `file`, made by the box, and revoked by it unless the image is sent. */
   preview: string;
   state: AttachmentState;
   /** With `ready`: Tower's path for the upload. */
@@ -52,6 +56,11 @@ export interface ImageFile {
 /** A file's name as the box says it: a pasted image may come without one. */
 export function nameOf(file: { name?: string }): string {
   return file.name !== undefined && file.name !== '' ? file.name : 'image';
+}
+
+/** An image's accessible name, in the box and in the line sent (R6.2): its place among them, `index` from 0. */
+export function imagePosition(index: number, count: number): string {
+  return `Image ${index + 1} of ${count}`;
 }
 
 /** R3.4: why a file is not attached, or null when it may be. */
