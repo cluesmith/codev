@@ -6,9 +6,10 @@
 //   POST /workspace/<enc>/api/decisions/answer      → an architect's answer to one
 //   GET  /workspace/<enc>/api/decisions/thread?id=  → one item's questions and answers, open or closed
 //   GET  /workspace/<enc>/api/decisions/image?path= → one image an item references (#1938)
-//   GET  /workspace/<enc>/api/decisions/requests    → the owner's open requests to `main` (Spec 2269)
+//   GET  /workspace/<enc>/api/decisions/requests    → the owner's requests to `main`, open and tracked (Spec 2269)
 //   POST /workspace/<enc>/api/decisions/requests    → a new request to `main`, or a reply on one
 //   POST /workspace/<enc>/api/decisions/requests/done → the owner ends a request
+//   POST /workspace/<enc>/api/decisions/requests/track → the owner tracks one (Spec 2299)
 //
 // The document and ruling routes never read a path from the request: the file is the
 // configured one, resolved and contained by file.ts at every call. A write takes its turn
@@ -17,7 +18,7 @@
 // Asking and answering only read the file: what they record is in Tower's database (thread.ts),
 // and every document answered carries it, and the workspace's stuck terminals as they are then (Spec
 // 2294). Requests (Spec 2269) never read the file at all: answering
-// or showing a request, and the three requests routes, work with no decisions file.
+// or showing a request, and the requests routes, work with no decisions file.
 // The image route is the one that takes a path, so it fails closed (see handleDecisionsImage).
 // None of them reads anything of a workspace that is not running (Issue #2156): Tower answers
 // `workspace-stopped` before the config is loaded (handleDecisionsWorkspaceStopped).
@@ -48,6 +49,7 @@ import {
   recordRequest,
   recordRequestDone,
   recordRequestReply,
+  recordRequestTracked,
   requestedBefore,
   requestStatus,
 } from '../../db/attention-thread.js';
@@ -71,6 +73,8 @@ import {
   requestDoneNotice,
   requestMessage,
   requestThread,
+  trackedDoneNotice,
+  trackNotice,
   type StuckReader,
   type ThreadPorts,
   type ThreadReader,
@@ -149,9 +153,9 @@ function sendRefusal(res: http.ServerResponse, refused: Refusal): void {
 
 /**
  * What a request to a decisions route asks for: the routes that read, and each that records
- * something (Spec 2269: `request`, a new request or a reply; `done`, ending one).
+ * something (Spec 2269: `request`, a new request or a reply; `done`, ending one; Spec 2299: `track`).
  */
-export type DecisionsRouteKind = 'read' | 'rule' | 'ask' | 'answer' | 'request' | 'done';
+export type DecisionsRouteKind = 'read' | 'rule' | 'ask' | 'answer' | 'request' | 'done' | 'track';
 
 /** Issue #2156: what a stopped workspace's answer says after "its Attention items are not read". */
 const WORKSPACE_STOPPED: Record<DecisionsRouteKind, string> = {
@@ -161,6 +165,7 @@ const WORKSPACE_STOPPED: Record<DecisionsRouteKind, string> = {
   answer: ' and this answer was not recorded. Start it, then answer again.',
   request: ' and this request was not sent. Start it, then send it again.',
   done: ' and this request was not ended. Start it, then press Done again.',
+  track: ' and this request was not tracked. Start it, then press Track again.',
 };
 
 /**
@@ -333,7 +338,7 @@ export async function handleDecisionsImage(res: http.ServerResponse, workspacePa
  * How a route that records something refuses: logged (never the text it was sent), then answered. A
  * body over the limit is refused as {@link refuseOversizedBody} does.
  */
-function refuser(req: http.IncomingMessage, res: http.ServerResponse, log: DecisionsLog, what: 'ruling' | 'question' | 'answer' | 'request' | 'Done') {
+function refuser(req: http.IncomingMessage, res: http.ServerResponse, log: DecisionsLog, what: 'ruling' | 'question' | 'answer' | 'request' | 'Done' | 'Track') {
   return ({ tooLarge, ...refused }: Refusal & { tooLarge?: true }, id?: string): void => {
     log('WARN', `Attention ${what} refused${id ? ` for ${id}` : ''} (${refused.code}): ${refused.message}`);
     if (tooLarge) refuseOversizedBody(req, res, refused, DECISIONS_REFUSAL_STATUS[refused.code]);
@@ -589,7 +594,7 @@ export async function handleDecisionsThread(
 
 // --- Requests (Spec 2269) ---
 
-/** GET …/api/decisions/requests — the workspace's open requests, oldest first. Reads no decisions file. */
+/** GET …/api/decisions/requests — the workspace's requests, open and tracked, oldest first. Reads no decisions file. */
 export function handleRequestsGet(res: http.ServerResponse, threads: ThreadReader): void {
   send(res, 200, { ok: true, requests: recordedRequests(threads) });
 }
@@ -678,6 +683,8 @@ export async function handleRequestsPost(
  * POST …/api/decisions/requests/done — the owner ends request `id`. When it is newly ended while
  * `main` still owes its latest answer, `main` is then sent one line saying so, after the response;
  * that notice is best-effort, and a failure to save or offer it is logged and never undoes the Done.
+ * When the owner had tracked it, the Machine Manager's line is saved with the Done, both or neither
+ * (Spec 2299), since it would otherwise go on following a request that is over.
  */
 export async function handleRequestsDone(
   req: http.IncomingMessage,
@@ -690,12 +697,23 @@ export async function handleRequestsDone(
   if (!read.ok) return refuse(read);
   const { id } = read;
   if (!isRequestId(id)) return refuse(refusal('invalid-request', `${id} is not a request, so nothing was ended.`), id);
-  const { outcome, owed } = recordRequestDone(threads.db, threads.workspacePath, id);
+  const managerMessageId = randomUUID();
+  let managerTold = false;
+  const { outcome, owed } = recordRequestDone(threads.db, threads.workspacePath, id, Date.now(), (firstWords) => {
+    threads.manager.save(trackedDoneNotice(threads, id, firstWords), managerMessageId);
+    managerTold = true;
+  });
   if (outcome === 'request-unknown') return refuse(refusal('request-unknown', `There is no request ${id} in this workspace, so nothing was ended.`), id);
   log('INFO', `Attention request ${id} ${outcome === 'already' ? 'was already ended' : 'ended'}`);
   send(res, 200, { ok: true, id, requests: recordedRequests(threads) });
 
-  if (!owed) return;
+  // `main` first: its line is not saved yet, and the Machine Manager's is.
+  if (owed) await tellMainOfDone(id, log, threads);
+  if (managerTold) await offerToManager(id, managerMessageId, log, threads);
+}
+
+/** Tell `main`, which still owed request `id` an answer, that the owner ended it. Best-effort: a failure is logged. */
+async function tellMainOfDone(id: string, log: DecisionsLog, threads: ThreadPorts): Promise<void> {
   const to = DEFAULT_ARCHITECT_NAME;
   if (!threads.architects().includes(to)) {
     log('WARN', `Attention request ${id} was ended while waiting for ${to}, who is not registered, so ${to} was not told.`);
@@ -708,4 +726,50 @@ export async function handleRequestsDone(
   } catch (err) {
     log('WARN', `Attention request ${id} was ended, but ${to} could not be told: ${(err as Error).message}`);
   }
+}
+
+/** Offer the Machine Manager a saved line about request `id`. A failure is logged: the line stays in its inbox. */
+async function offerToManager(id: string, messageId: string, log: DecisionsLog, threads: ThreadPorts): Promise<void> {
+  try {
+    await threads.manager.deliver(messageId);
+  } catch (err) {
+    log('WARN', `The line about Attention request ${id} was saved, but could not be offered to the Machine Manager: ${(err as Error).message}`);
+  }
+}
+
+/**
+ * POST …/api/decisions/requests/track — the owner tracks request `id` (Spec 2299): it is set aside
+ * until an architect answers it again, and the Machine Manager is told to follow it. The mark and its
+ * line are saved together, so a line that cannot be saved fails the press; it is offered after the
+ * response. A press that covers no more answers than an earlier one records and sends nothing.
+ */
+export async function handleRequestsTrack(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  log: DecisionsLog,
+  threads: ThreadPorts,
+): Promise<void> {
+  const refuse = refuser(req, res, log, 'Track');
+  const read = await readRequestBody(req);
+  if (!read.ok) return refuse(read);
+  const { id, body: { answers } } = read;
+  const lost = 'nothing was tracked';
+  if (!isRequestId(id)) return refuse(refusal('invalid-request', `${id} is not a request, so ${lost}.`), id);
+  if (answers !== undefined && !isWholeNumber(answers)) {
+    return refuse(refusal('invalid-request', `"answers" must be a whole number from 0 when present, so ${lost}.`), id);
+  }
+  const messageId = randomUUID();
+  const outcome = recordRequestTracked(threads.db, { workspacePath: threads.workspacePath, id, answers }, (firstWords) =>
+    threads.manager.save(trackNotice(threads, id, firstWords), messageId));
+  if (outcome === 'request-unknown') return refuse(refusal('request-unknown', `There is no request ${id} in this workspace, so ${lost}.`), id);
+  if (outcome === 'request-done') return refuse(refusal('request-done', `You ended request ${id}, so ${lost}.`), id);
+  if (outcome === 'answers-unknown') return refuse(refusal('invalid-request', `Request ${id} has fewer than ${answers} answers, so ${lost}.`), id);
+  log('INFO', `Attention request ${id} ${outcome === 'already' ? 'was already tracked' : 'tracked'}`);
+  send(res, 200, { ok: true, id, requests: recordedRequests(threads) });
+  if (outcome === 'recorded') await offerToManager(id, messageId, log, threads);
+}
+
+/** A whole number from 0 that JSON carries exactly. */
+function isWholeNumber(value: unknown): value is number {
+  return Number.isSafeInteger(value) && (value as number) >= 0;
 }

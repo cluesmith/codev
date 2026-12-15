@@ -1004,7 +1004,8 @@ export async function workspaceRemove(options: WorkspaceRemoveOptions, deps: Wor
     + `file tabs ${p.fileTabs}, cron tasks ${p.cronTasks}, peer grants ${p.peerGrants}`
     + `${p.importRecords ? `, import record ${p.importRecords}` : ''}`
     + `${p.threadEntries ? `, questions and answers ${p.threadEntries}` : ''}`
-    + `${p.requestsEnded ? `, ended requests ${p.requestsEnded}` : ''}; held messages dismissed ${p.heldMailDismissed}.`,
+    + `${p.requestsEnded ? `, ended requests ${p.requestsEnded}` : ''}`
+    + `${p.trackRecords ? `, Track records ${p.trackRecords}` : ''}; held messages dismissed ${p.heldMailDismissed}.`,
   );
   if (p.cancelled !== undefined) {
     const c = p.cancelled;

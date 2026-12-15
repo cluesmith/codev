@@ -41,7 +41,7 @@ import {
   importedBuilderOfCopy,
 } from '../state.js';
 import { stoppedImportedBuilderText } from '../lib/workspace-import/builder-notices.js';
-import { isSameWorkspace, validateProposedName, workspaceAddressName } from '../utils/workspace-address.js';
+import { isSameWorkspace, printableAddressName, validateProposedName, workspaceAddressName } from '../utils/workspace-address.js';
 import { DEFAULT_ARCHITECT_NAME } from '../utils/architect-name.js';
 import { chosenLaunchOf, type ChosenLaunch } from '../utils/launch-profiles.js';
 import { DEFAULT_COLS, defaultSessionOptions } from '../../terminal/index.js';
@@ -101,6 +101,7 @@ import {
   handleRequestsDone,
   handleRequestsGet,
   handleRequestsPost,
+  handleRequestsTrack,
   type DecisionsRouteKind,
 } from './decisions/routes.js';
 import type { ThreadPorts } from './decisions/thread.js';
@@ -209,6 +210,7 @@ import {
   conversationAgents,
   handleConversationPage,
   handleConversationStream,
+  handleExplainCommand,
   handleMachineConversationPage,
   handleMachineConversationStream,
   harnessOfTerminal,
@@ -472,6 +474,13 @@ const ROUTES: Record<string, RouteEntry> = {
   'POST /api/conversation-view/setting': (req, res, _url, ctx) => handleConversationViewSetting(req, res, ctx),
   'PATCH /api/conversation-view/setting': (req, res, _url, ctx) => handleConversationViewSetting(req, res, ctx),
   'DELETE /api/conversation-view/setting': (req, res, _url, ctx) => handleConversationViewSetting(req, res, ctx),
+  // Spec 2289: a shell command explained by the model the owner configured; also served under every
+  // workspace's base. Other methods answer 405 in both places, as for the setting.
+  'POST /api/conversation-view/explain': (req, res, _url, ctx) => handleExplainCommand(req, res, ctx.log),
+  'GET /api/conversation-view/explain': (req, res, _url, ctx) => handleExplainCommand(req, res, ctx.log),
+  'PUT /api/conversation-view/explain': (req, res, _url, ctx) => handleExplainCommand(req, res, ctx.log),
+  'PATCH /api/conversation-view/explain': (req, res, _url, ctx) => handleExplainCommand(req, res, ctx.log),
+  'DELETE /api/conversation-view/explain': (req, res, _url, ctx) => handleExplainCommand(req, res, ctx.log),
   'GET /api/browse':      (_req, res, url) => handleBrowse(res, url),
   'POST /api/create':     (req, res, _url, ctx) => handleCreateWorkspace(req, res, ctx),
   'POST /api/launch':     (req, res) => handleLaunchInstance(req, res),
@@ -2784,6 +2793,8 @@ function formatMessageForTarget(
   // the Machine Manager writes only workspace-qualified addresses and this sender has none.
   if (recipient.workspacePath === null) {
     if (raw) return message;
+    // Spec 2299: the owner's own word from the Attention tab, framed as it is to an architect.
+    if (from === DECISIONS_TAB_SENDER) return formatUserViaAttentionTabMessage(toAgent, message);
     // A plain shell sends as `architect` (or `architect:<name>`), and its header says so.
     if (from === undefined || from === 'architect' || from.startsWith('architect:')) {
       return formatArchitectMessage(toAgent, message, undefined, false, from);
@@ -2876,34 +2887,33 @@ export async function deliverCronMessage(
   return { outcome: 'unresolved', reason: null, detail: null, mailboxId: null };
 }
 
+/** Who a message from a workspace's Attention tab goes to: one of its architects, or the Machine Manager (Spec 2299). */
+const tabArchitect = (workspacePath: string, name: string): MessageRecipient => ({ workspacePath, agent: name, isArchitect: true });
+const TAB_MACHINE_MANAGER: MessageRecipient = { workspacePath: null, agent: MACHINE_MANAGER_ADDRESS, isArchitect: false };
+
 /**
- * Save a message the owner sent an architect from the Attention tab: a mailbox row, to be offered
- * to its recipient by {@link deliverTabMessage}. Synchronous, so a caller can save it in a
+ * Save a message the owner sent from the Attention tab of `fromWorkspace`: a mailbox row, to be
+ * offered to its recipient by {@link deliverTabMessage}. Synchronous, so a caller can save it in a
  * transaction of its own.
  */
-function saveTabMessage(workspacePath: string, toAgent: string, message: string, id?: string): DbMailbox {
+function saveTabMessage(to: MessageRecipient, fromWorkspace: string, message: string, id?: string): DbMailbox {
   return enqueueMailbox(getGlobalDb(), {
     ...(id !== undefined && { id }),
-    workspacePath,
-    toAgent,
+    workspacePath: to.workspacePath,
+    toAgent: to.agent,
     body: message,
-    // Tower's own message to an architect of this workspace: no sending agent, and the same workspace.
-    formattedMessage: formatMessageForTarget(
-      { workspacePath, agent: toAgent, isArchitect: true },
-      { id: DECISIONS_TAB_SENDER, workspace: workspacePath },
-      message,
-      false,
-    ),
+    // The owner's own words: no sending agent.
+    formattedMessage: formatMessageForTarget(to, { id: DECISIONS_TAB_SENDER, workspace: fromWorkspace }, message, false),
     fromAgent: DECISIONS_TAB_SENDER,
-    fromWorkspace: workspacePath,
+    fromWorkspace,
   });
 }
 
 /**
  * Offer a saved message to the same gated delivery `handleSend` uses; a busy line holds it for the
- * backstop, and an offline architect holds it (`no-live-pty`).
+ * backstop, and a recipient that is not running holds it (`no-live-pty`).
  */
-async function deliverTabMessage(workspacePath: string, toAgent: string, id: string, log: RouteContext['log']): Promise<void> {
+async function deliverTabMessage({ workspacePath, agent: toAgent }: MessageRecipient, id: string, log: RouteContext['log']): Promise<void> {
   const db = getGlobalDb();
   const ports = makeDeliveryPorts(log);
   ports.onHeldStateChange(workspacePath);
@@ -2915,16 +2925,22 @@ async function deliverTabMessage(workspacePath: string, toAgent: string, id: str
   }
   const stored = getMailboxById(db, id);
   const fate = stored?.status === 'delivered' ? 'delivered' : `held (${stored?.reason ?? 'unknown'})`;
-  log('INFO', `Attention tab message ${fate} → ${toAgent} @ ${path.basename(workspacePath)} (message id ${id.slice(0, 8)}...)`);
+  log('INFO', `Attention tab message ${fate} → ${toAgent} @ ${scopeLabel(workspacePath)} (message id ${id.slice(0, 8)}...)`);
 }
 
-/** Spec 2209: Tower's thread reader ({@link towerThreadReader}), and the inbox a question is sent through. */
+/** Spec 2209: Tower's thread reader ({@link towerThreadReader}), and the inboxes the owner's words are sent through. */
 function decisionsThreadPorts(workspacePath: string, log: RouteContext['log']): ThreadPorts {
   const reader = towerThreadReader(workspacePath);
   return {
     ...reader,
-    saveMessage: (to, message, messageId) => { saveTabMessage(reader.workspacePath, to, message, messageId); },
-    deliverMessage: (to, messageId) => deliverTabMessage(reader.workspacePath, to, messageId, log),
+    saveMessage: (to, message, messageId) => { saveTabMessage(tabArchitect(reader.workspacePath, to), reader.workspacePath, message, messageId); },
+    deliverMessage: (to, messageId) => deliverTabMessage(tabArchitect(reader.workspacePath, to), messageId, log),
+    // Saved whatever the Machine Manager's state, unlike `afx send manager`: the owner's press works, and the line waits.
+    manager: {
+      addressName: () => printableAddressName(reader.workspacePath, getRegisteredWorkspaces(), runningWorkspacePaths()).name,
+      save: (message, messageId) => { saveTabMessage(TAB_MACHINE_MANAGER, reader.workspacePath, message, messageId); },
+      deliver: (messageId) => deliverTabMessage(TAB_MACHINE_MANAGER, messageId, log),
+    },
   };
 }
 
@@ -2943,8 +2959,9 @@ async function notifyHubOfRuling(workspacePath: string, message: string, log: Ro
     throw new Error(`no architect named '${toAgent}' is registered in workspace ${workspacePath}`);
   }
 
-  const row = saveTabMessage(workspacePath, toAgent, message);
-  await deliverTabMessage(workspacePath, toAgent, row.id, log);
+  const to = tabArchitect(workspacePath, toAgent);
+  const row = saveTabMessage(to, workspacePath, message);
+  await deliverTabMessage(to, row.id, log);
 }
 
 /**
@@ -4409,6 +4426,7 @@ const DECISIONS_ROUTES: Readonly<Record<string, DecisionsRouteKind | undefined>>
   'GET decisions/requests': 'read',
   'POST decisions/requests': 'request',
   'POST decisions/requests/done': 'done',
+  'POST decisions/requests/track': 'track',
 };
 
 async function handleWorkspaceRoutes(
@@ -4508,6 +4526,11 @@ async function handleWorkspaceRoutes(
     // Spec 2136: the conversation view setting, Tower-wide (the same value as at the root).
     if (apiPath === 'conversation-view/setting') {
       return handleConversationViewSetting(req, res, ctx);
+    }
+
+    // Spec 2289: a shell command explained; nothing of the workspace goes with it.
+    if (apiPath === 'conversation-view/explain') {
+      return handleExplainCommand(req, res, ctx.log);
     }
 
     // Spec 2136 (R13.1, R13.2): an agent's conversation, by its terminal id under this workspace.
@@ -4622,7 +4645,7 @@ async function handleWorkspaceRoutes(
 
     // GET /api/decisions, POST /api/decisions/rule — the Attention tab (Spec 1819) — the
     // questions on its items (Spec 2209): POST /api/decisions/ask and /answer, GET /api/decisions/thread —
-    // and the owner's requests (Spec 2269): GET and POST /api/decisions/requests, POST …/requests/done.
+    // and the owner's requests (Specs 2269, 2299): GET and POST /api/decisions/requests, POST …/requests/done and …/track.
     // The file is the configured one; none of these takes a path from the request.
     // Issue #2156: nothing of a stopped workspace is read, so every decisions route refuses
     // one before its config is loaded.
@@ -4664,6 +4687,9 @@ async function handleWorkspaceRoutes(
     }
     if (req.method === 'POST' && apiPath === 'decisions/requests/done') {
       return handleRequestsDone(req, res, ctx.log, decisionsThreadPorts(workspacePath, ctx.log));
+    }
+    if (req.method === 'POST' && apiPath === 'decisions/requests/track') {
+      return handleRequestsTrack(req, res, ctx.log, decisionsThreadPorts(workspacePath, ctx.log));
     }
 
     // GET /api/annotate/:tabId/* — Serve rich annotator template and sub-APIs

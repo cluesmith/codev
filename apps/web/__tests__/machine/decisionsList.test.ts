@@ -25,7 +25,7 @@ import {
 } from '../../src/machine/decisionsList.js';
 import type { MachineStatus, MachineWorkspace } from '@cluesmith/codev-types';
 import { pendingWord } from '@cluesmith/codev-workspace-views';
-import { HOUR, MIN, NOW, ago, answerEntry, askedEntry, decisionsReport, decisionsWorkspace, item, option, request, requestsOf, stuckManager, stuckTerminal } from './fixtures.js';
+import { HOUR, MIN, NOW, ago, answerEntry, askedEntry, decisionsReport, decisionsWorkspace, item, option, request, requestsOf, stuckManager, stuckTerminal, trackedOf } from './fixtures.js';
 
 const stamped = (id: string, msAgo: number, extra = {}) => item(id, { stamp: { raw: 'r', instant: ago(msAgo) }, ...extra });
 const unstamped = (id: string) => item(id, { stamp: null });
@@ -51,7 +51,7 @@ describe('membership', () => {
       decisionsWorkspace('codev', []),
       decisionsWorkspace('bare', [], { hasFile: false, open: null }),
     ]), NOW);
-    expect(list).toEqual({ rows: [], groups: [], notes: [], stuck: [], requests: [] });
+    expect(list).toEqual({ rows: [], groups: [], notes: [], requests: [], tracked: [], stuck: [] });
   });
 });
 
@@ -359,6 +359,55 @@ describe('stuck terminals (Spec 2294)', () => {
   it('do not open a row beside them, nor keep a lone one closed', () => {
     const list = buildDecisionsList(report(), NOW);
     expect(initialDecisionExpansion(list)).toEqual(new Set([list.rows[0].key]));
+  });
+});
+
+describe('tracked requests (Spec 2299)', () => {
+  const A = 'request.0000000a';
+  const B = 'request.0000000b';
+  const C = 'request.0000000c';
+  const report = () => decisionsReport([
+    decisionsWorkspace('codev', [item('main-1')], { requests: trackedOf('codev', [request(A, 'Open.', HOUR, true)], [request(B, 'Newer.', 2 * HOUR, true)]) }),
+    decisionsWorkspace('docs', [], { hasFile: false, open: null, requests: trackedOf('docs', [], [request(C, 'Older.', 3 * HOUR)]) }),
+  ]);
+  const list = () => buildDecisionsList(report(), NOW);
+
+  it('are a list of their own, oldest first across workspaces, keyed apart from the open ones', () => {
+    expect(list().requests.map((r) => r.request.id)).toEqual([A]);
+    expect(list().tracked.map((r) => [r.workspaceName, r.request.id, r.title, r.age, r.state])).toEqual([
+      ['docs', C, 'Older.', '3 h', 'main is responding'],
+      ['codev', B, 'Newer.', '2 h', 'answered'],
+    ]);
+    expect(list().tracked[1].key).toBe(`tracked:${JSON.stringify(['/Users/dev/codev', B])}`);
+  });
+
+  it('count nowhere, waiting or responding: the list, its requests, the menu and the workspace chips', () => {
+    expect(waitingRequestCount(list())).toBe(1);
+    expect(decisionsWaiting(list())).toBe(2);
+    expect(listCounts(list())).toEqual({ waiting: 2, stuck: 0, responding: 0 });
+    expect(respondingCounts(report(), null)).toEqual(new Map([['/Users/dev/codev', 0], ['/Users/dev/docs', 0]]));
+    expect(openDecisionCounts(report(), null)).toEqual(new Map([['/Users/dev/codev', 2], ['/Users/dev/docs', 0]]));
+  });
+
+  it('keep their workspace in the menu, counted 0, and are narrowed with the rest', () => {
+    expect(decisionsMenu(list()).map((ws) => [ws.name, ws.waiting, ws.responding])).toEqual([['codev', 2, 0], ['docs', 0, 0]]);
+    expect(narrowDecisionsList(list(), '/Users/dev/docs')).toMatchObject({ rows: [], requests: [], tracked: [{ request: { id: C } }] });
+  });
+
+  it('are no row for the rule that opens a lone one', () => {
+    const alone = buildDecisionsList(decisionsReport([decisionsWorkspace('codev', [], { requests: trackedOf('codev', [], [request(B, 'Aside.', HOUR)]) })]), NOW);
+    expect(initialDecisionExpansion(alone)).toEqual(new Set());
+    const beside = buildDecisionsList(decisionsReport([decisionsWorkspace('codev', [item('main-1')], { requests: trackedOf('codev', [], [request(B, 'Aside.', HOUR)]) })]), NOW);
+    expect(initialDecisionExpansion(beside)).toEqual(new Set([beside.rows[0].key]));
+  });
+
+  it('reach the store that keeps the replies typed on them', () => {
+    const [codev] = report().workspaces;
+    expect(rulingInputs(codev).requests!.tracked!.map((r) => r.id)).toEqual([B]);
+  });
+
+  it('are none from a Tower older than Track', () => {
+    expect(buildDecisionsList(decisionsReport([decisionsWorkspace('codev', [], { requests: requestsOf('codev', [request(A, 'Go.', HOUR)]) })]), NOW).tracked).toEqual([]);
   });
 });
 

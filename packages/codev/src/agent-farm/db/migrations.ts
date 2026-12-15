@@ -26,6 +26,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
   ATTENTION_REQUEST_DONE_SCHEMA,
+  ATTENTION_REQUEST_TRACKED_SCHEMA,
   ATTENTION_THREAD_SCHEMA,
   MAILBOX_COLUMNS,
   MAILBOX_INDEXES,
@@ -41,7 +42,7 @@ import {
 } from './schema.js';
 
 /** Current migration version — bump when adding new migrations. */
-export const GLOBAL_CURRENT_VERSION = 32;
+export const GLOBAL_CURRENT_VERSION = 33;
 
 /**
  * The migration that gives an architect row its launch record (Spec 2178). A Tower whose
@@ -884,6 +885,18 @@ export function runGlobalMigrations(
       db.prepare('INSERT INTO _migrations (version) VALUES (32)').run();
     })();
     log('[info] Added the attention_request_done table (Spec 2269)');
+  }
+
+  // Migration v33: the owner's presses of Track on requests (Spec 2299). One new table from
+  // ATTENTION_REQUEST_TRACKED_SCHEMA, the same text GLOBAL_SCHEMA embeds; no other table is touched.
+  // One transaction: a failure leaves neither the table nor the marker.
+  const v33 = db.prepare('SELECT version FROM _migrations WHERE version = 33').get();
+  if (!v33) {
+    db.transaction(() => {
+      db.exec(ATTENTION_REQUEST_TRACKED_SCHEMA);
+      db.prepare('INSERT INTO _migrations (version) VALUES (33)').run();
+    })();
+    log('[info] Added the attention_request_tracked table (Spec 2299)');
   }
 }
 

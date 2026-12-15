@@ -10,6 +10,15 @@ export function requestTitle(request: Pick<DecisionRequest, 'id' | 'qa'>): strin
   return line ?? request.id;
 }
 
+/**
+ * Spec 2299: how many answers the document gives a request: every answer entry of its thread, those a
+ * later one replaced and those folded out of sight included, since the owner was given each and can
+ * open it. A press of Track covers these, so an answer that comes meanwhile is not put out of sight.
+ */
+export function answersHeld(request: Pick<DecisionRequest, 'qa'>): number {
+  return request.qa.filter(entry => entry.kind === 'answer').length;
+}
+
 /** Spec 2269: whether a request waits on the owner, as Tower says: its latest question has an answer, or its architect never got it. */
 export function waitsOnOwner(request: Pick<DecisionRequest, 'waitingOn'>): boolean {
   return request.waitingOn === 'owner';

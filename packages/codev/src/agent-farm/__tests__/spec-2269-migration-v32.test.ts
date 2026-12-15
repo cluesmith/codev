@@ -15,6 +15,8 @@ import { GLOBAL_CURRENT_VERSION, runGlobalMigrations } from '../db/migrations.js
 
 const STEP = 32;
 const STEP_LOG = '[info] Added the attention_request_done table (Spec 2269)';
+/** v33 (Spec 2299) runs after it, adding the table of tracked requests. */
+const NEXT_LOG = '[info] Added the attention_request_tracked table (Spec 2299)';
 
 let dir: string;
 let db: Database.Database;
@@ -55,8 +57,8 @@ afterEach(() => {
 });
 
 describe('Spec 2269 — migration v32 (attention_request_done)', () => {
-  it('is the newest step', () => {
-    expect(GLOBAL_CURRENT_VERSION).toBe(STEP);
+  it('is not the newest step: v33 (Spec 2299) follows it', () => {
+    expect(GLOBAL_CURRENT_VERSION).toBe(STEP + 1);
   });
 
   it('walks a v31 database to v32: it adds the table empty and touches no other', () => {
@@ -64,9 +66,9 @@ describe('Spec 2269 — migration v32 (attention_request_done)', () => {
     const before = tableNames();
     migrate();
 
-    expect(logs).toEqual([STEP_LOG]);
-    expect(markers()).toEqual(Array.from({ length: STEP }, (_, i) => i + 1));
-    expect(tableNames()).toEqual([...before, 'attention_request_done'].sort());
+    expect(logs).toEqual([STEP_LOG, NEXT_LOG]);
+    expect(markers()).toEqual(Array.from({ length: STEP + 1 }, (_, i) => i + 1));
+    expect(tableNames()).toEqual([...before, 'attention_request_done', 'attention_request_tracked'].sort());
     expect(db.prepare('SELECT * FROM attention_request_done').all()).toEqual([]);
     expect(db.prepare('SELECT workspace_path, name FROM known_workspaces').all()).toEqual([{ workspace_path: '/w/one', name: 'one' }]);
   });

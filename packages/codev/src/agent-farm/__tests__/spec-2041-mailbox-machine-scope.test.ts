@@ -16,7 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
-import type { MachineManagerState } from '@cluesmith/codev-types';
+import { DECISIONS_TAB_SENDER, type MachineManagerState } from '@cluesmith/codev-types';
 
 const holder = vi.hoisted(() => ({
   db: null as unknown as import('better-sqlite3').Database,
@@ -227,6 +227,19 @@ describe('Spec 2041 — every mailbox path matches the machine scope explicitly'
     ]);
   });
 
+  it("leaves the owner's lines from the Attention tab out of both: an agent's own mail is judged by its own age (Spec 2299)", () => {
+    toManager({ fromAgent: DECISIONS_TAB_SENDER, fromWorkspace: WS_A }, NOW - 900_000);
+    expect(mailbox.findStarvingAgents(db, NOW)).toEqual([]);
+    expect(mailbox.findHeldSenders(db, null, MANAGER, NOW)).toEqual([]);
+    toManager({ fromAgent: 'architect:main', fromWorkspace: WS_A }, NOW - 40);
+    toManager({ fromAgent: null, fromWorkspace: null }, NOW - 30);
+    expect(mailbox.findStarvingAgents(db, NOW)).toEqual([expect.objectContaining({ workspacePath: null, toAgent: MANAGER, count: 2, stuckSince: NOW - 40 })]);
+    expect(mailbox.findHeldSenders(db, null, MANAGER, NOW).map((s) => s.fromAgent)).toEqual(['architect:main', null]);
+    // The owner's words to an architect are its mail like any other, as before.
+    mailbox.enqueue(db, { workspacePath: WS_A, toAgent: 'main', body: 'b', formattedMessage: 'b', fromAgent: DECISIONS_TAB_SENDER, fromWorkspace: WS_A }, NOW - 50);
+    expect(mailbox.findStarvingAgents(db, NOW)).toContainEqual(expect.objectContaining({ workspacePath: WS_A, toAgent: 'main', count: 1 }));
+  });
+
   it('dismissHeldWithKeyPrefix clears every held local row under a prefix, and nothing else', () => {
     const a = mailbox.supersede(db, WS_A, 'mailbox-notice:manager@machine:main', {
       workspacePath: WS_A, toAgent: 'main', body: 'n', formattedMessage: 'n',
@@ -403,6 +416,63 @@ describe('Spec 2041 — the delivery path serves the machine scope', () => {
   });
 });
 
+describe("Spec 2299 — the owner's line from the Attention tab, delivered or held", () => {
+  const ownersLine = (now = NOW) => toManager({ fromAgent: DECISIONS_TAB_SENDER, fromWorkspace: WS_A, formattedMessage: '[TRACK]', reason: undefined }, now);
+
+  it('is given to a Machine Manager at an empty prompt, in the order the lines were sent', async () => {
+    ownersLine(NOW - 2);
+    toManager({ fromAgent: DECISIONS_TAB_SENDER, fromWorkspace: WS_B, formattedMessage: '[DONE]' }, NOW - 1);
+    const f = fakePorts(cleanSession());
+    await deliverAgentMail(f.ports, db, null, MANAGER);
+    await deliverAgentMail(f.ports, db, null, MANAGER);
+    expect(f.written).toEqual(['[TRACK]', '[DONE]']);
+  });
+
+  it.each([
+    ['something typed at its prompt', 'busy', 'user-text'],
+    ['working, its prompt not shown', 'busy', 'no-composer-marker'],
+    ['a first-run or sign-in screen Tower has no profile for', 'no-profile', null],
+  ] as const)('is held with the reason while there is %s, and given once the prompt is empty', async (_what, reason, detail) => {
+    const line = ownersLine();
+    const f = fakePorts(cleanSession());
+    let clean = false;
+    f.ports.classify = async () => (clean ? { clean: true, detail: 'empty' } : ({ clean: false, reason, detail } as never));
+    await deliverAgentMail(f.ports, db, null, MANAGER);
+    expect(mailbox.getById(db, line.id)).toMatchObject({ status: 'held', reason, detail });
+    clean = true;
+    await deliverAgentMail(f.ports, db, null, MANAGER);
+    expect(statusOf(line.id)).toBe('delivered');
+    expect(f.written).toEqual(['[TRACK]']);
+  });
+
+  it('is held `no-live-pty` while none runs, and given when one starts', async () => {
+    const line = ownersLine();
+    await deliverAgentMail(fakePorts(null).ports, db, null, MANAGER);
+    expect(mailbox.getById(db, line.id)).toMatchObject({ status: 'held', reason: 'no-live-pty' });
+    const f = fakePorts(cleanSession());
+    await deliverAgentMail(f.ports, db, null, MANAGER);
+    expect(statusOf(line.id)).toBe('delivered');
+  });
+
+  it('raises no held-mail notice however long it waits; mail an agent sent beside it does, at its own age', async () => {
+    ownersLine(NOW - 900_000);
+    const f = fakePorts(cleanSession(), false);
+    const drainer = new MailboxDrainer({ intervalMs: 3_600_000, escalationMs: 60_000, ownerNoticeMs: 180_000 });
+    drainer.start(f.ports, db);
+    try {
+      await drainer.tick();
+      toManager({}, NOW - 1_000);
+      await drainer.tick();
+      expect(f.notices).toEqual([]);
+      f.now = NOW + 180_000;
+      await drainer.tick();
+      expect(f.notices).toEqual([expect.objectContaining({ workspacePath: null, toAgent: MANAGER, heldCount: 1 })]);
+    } finally {
+      drainer.stop();
+    }
+  });
+});
+
 // ============================================================================
 // The wiring: the Machine Manager's session, and notices to its senders
 // ============================================================================
@@ -501,6 +571,24 @@ describe('Spec 2041 — the wiring finds the Machine Manager and tells its sende
     toManager({ fromAgent: 'spir-1', fromWorkspace: WS_B }, sentAt + 3);
     expect(makeDeliveryPorts(() => {}).escalateHeldToOwner!(info)).toBe(true);
     expect(notices()).toHaveLength(2);
+  });
+
+  it("no architect is told of the owner's lines from the Attention tab, and an agent whose own mail waits still is (Spec 2299)", () => {
+    present(NOT_READY);
+    toManager({ fromAgent: DECISIONS_TAB_SENDER, fromWorkspace: WS_A }, NOW - 900_000);
+    const log = vi.fn();
+    const ports = makeDeliveryPorts(log);
+    const info: HeldOwnerNoticeInfo = {
+      workspacePath: null, toAgent: MANAGER, reason: 'no-live-pty', detail: null, ageMs: 900_000, heldCount: 1, streak: 1,
+    };
+    const notices = () => mailbox.listHeld(db).filter((r) => r.supersede_key?.startsWith(machineScopeNoticeKeyPrefix(MANAGER)));
+    expect(ports.escalateHeldToOwner!(info)).toBe(false);
+    expect(notices()).toEqual([]);
+    expect(log).not.toHaveBeenCalled();
+
+    toManager({ fromAgent: 'spir-1', fromWorkspace: WS_A }, NOW - 300_000);
+    expect(ports.escalateHeldToOwner!(info)).toBe(true);
+    expect(notices()).toEqual([expect.objectContaining({ workspace_path: WS_A, to_agent: 'spir-1', body: expect.stringMatching(/^1 message you sent/) })]);
   });
 
   it('with nobody to tell, no notice is raised', () => {

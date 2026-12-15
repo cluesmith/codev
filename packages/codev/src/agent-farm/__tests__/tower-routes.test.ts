@@ -28,7 +28,7 @@ import type { AddressBookResponse, OverviewData, TerminalSizePayload } from '@cl
 import type { RouteContext } from '../servers/tower-routes.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import * as mailbox from '../db/mailbox.js';
-import { recordAnswer, recordRequest } from '../db/attention-thread.js';
+import { recordAnswer, recordRequest, recordRequestTracked } from '../db/attention-thread.js';
 import { MAX_MESSAGE_BYTES, MAX_SENDER_ID_LENGTH } from '../utils/message-format.js';
 import { normalizeWorkspacePath, workspaceKey } from '../utils/workspace-path.js';
 import { SessionScreen } from '../../terminal/session-screen.js';
@@ -1641,7 +1641,8 @@ describe('tower-routes', () => {
           ['GET', 'api/decisions/requests', 'are not read. Start it to see them.'],
           ['POST', 'api/decisions/requests', 'are not read and this request was not sent. Start it, then send it again.'],
           ['POST', 'api/decisions/requests/done', 'are not read and this request was not ended. Start it, then press Done again.'],
-        ])('%s %s answers workspace-stopped before the request is read (Specs 2209, 2269)', async (method, route, said) => {
+          ['POST', 'api/decisions/requests/track', 'are not read and this request was not tracked. Start it, then press Track again.'],
+        ])('%s %s answers workspace-stopped before the request is read (Specs 2209, 2269, 2299)', async (method, route, said) => {
           const { status, body } = await request(method, route);
           expect(mockParseJsonBody).not.toHaveBeenCalled();
           expect(status).toBe(409);
@@ -1878,6 +1879,120 @@ describe('tower-routes', () => {
           });
         });
 
+        // Spec 2299: the owner tracks a request, and the Machine Manager is told through its own inbox.
+        describe('the owner tracks a request (Spec 2299)', () => {
+          const WHO = '### [USER via Attention tab → manager | <time>] ###';
+          const FOOTER = '###############################';
+          const mask = (frame: string) => frame.replace(/\| \d{4}-\d\d-\d\dT[\d:.]+Z\]/, '| <time>]');
+          const managerRows = () => allRows().filter((row) => row.to_agent === 'manager');
+
+          async function post(route: string, body: Record<string, unknown>, ctx = makeCtx()) {
+            mockParseJsonBody.mockResolvedValueOnce(body);
+            const { res, statusCode, body: answered } = makeRes();
+            await handleRequest(makeReq('POST', `/workspace/${encoded}/${route}`), res, ctx);
+            return { status: statusCode(), body: JSON.parse(answered()) };
+          }
+
+          /** The Machine Manager as its module registers itself, live on a clean prompt, or in `state` with no terminal. */
+          function machineManager(state: MachineManagerState['state'], write?: ReturnType<typeof vi.fn>): void {
+            const terminalId = write ? 'term-mm' : null;
+            setMachineManagerPresence({
+              terminalId: () => terminalId,
+              state: () => ({ state, reason: null, harness: 'claude', terminalId }) as unknown as MachineManagerState,
+            });
+            mockGetTerminalManager.mockReturnValue({
+              listSessions: mockListSessions.mockReturnValue([]),
+              getSession: (id: string) => (write && id === 'term-mm' ? gateSession(write, '❯ ', true, id) : null),
+            });
+          }
+
+          async function tracked(ctx = makeCtx()) {
+            register('main');
+            const sent = await post('api/decisions/requests', { text: 'Look into the failing build', requestId: 'press-1' }, ctx);
+            const id = sent.body.id as string;
+            return { id, answered: await post('api/decisions/requests/track', { id, answers: 0 }, ctx) };
+          }
+
+          beforeEach(() => {
+            fs.rmSync(decisionsFile, { force: true });
+          });
+
+          afterEach(() => {
+            setMachineManagerPresence(null);
+          });
+
+          it("gives a Machine Manager at an empty prompt one line, framed as the owner's, in machine scope; Done gives it another", async () => {
+            const write = vi.fn();
+            machineManager('running', write);
+            const ctx = makeCtx();
+            const { id, answered } = await tracked(ctx);
+
+            expect(answered).toMatchObject({ status: 200, body: { ok: true, id, requests: { open: [], tracked: [{ id }] } } });
+            expect(managerRows()).toHaveLength(1);
+            const [row] = managerRows();
+            expect(row).toMatchObject({ workspace_path: null, to_agent: 'manager', from_agent: DECISIONS_TAB_SENDER, from_workspace: workspace, status: 'delivered' });
+            // Its address name, as `afx workspace list` prints it: the directory's, in lower case.
+            const name = path.basename(workspace).toLowerCase();
+            expect(mask(row.formatted_message)).toBe(
+              `${WHO}\nTRACK ${id} in ${name}, "Look into the failing build": the owner wants to keep an eye on what happens next, so follow it and tell them. `
+              + `Its thread: afx attention show ${id} --workspace ${name}\n${FOOTER}`,
+            );
+            expect(write.mock.calls.map(([data]) => data).join('')).toContain(`TRACK ${id} in `);
+            expect(ctx.log).toHaveBeenCalledWith('INFO', expect.stringMatching(/^Attention tab message delivered → manager @ \(machine\) /));
+
+            expect((await post('api/decisions/requests/done', { id }, ctx)).status).toBe(200);
+            expect(managerRows()).toHaveLength(2);
+            expect(managerRows()[1]).toMatchObject({ workspace_path: null, status: 'delivered', body: expect.stringMatching(new RegExp(`^DONE ${id.replace('.', '\\.')} in .+: the owner ended this request, so stop following it\\.$`)) });
+            // `main` still owed its answer, and is told so apart from it.
+            expect(allRows().at(-1)).toMatchObject({ workspace_path: workspace, to_agent: 'main', body: `DONE ${id}: the owner ended this request; no answer is needed.` });
+          });
+
+          it.each(['off', 'stopped', 'failed'] as const)('works with the Machine Manager %s: the line is held `no-live-pty`', async (state) => {
+            machineManager(state);
+            const { answered } = await tracked();
+            expect(answered.status).toBe(200);
+            expect(managerRows()).toMatchObject([{ workspace_path: null, status: 'held', reason: 'no-live-pty' }]);
+          });
+
+          it('works on a Tower that runs no Machine Manager', async () => {
+            const { answered } = await tracked();
+            expect(answered.status).toBe(200);
+            expect(managerRows()).toMatchObject([{ status: 'held', reason: 'no-live-pty' }]);
+          });
+
+          it('answers an error, keeps no mark and tells nobody when the line cannot be saved; likewise Done, which leaves it tracked', async () => {
+            const { id } = await tracked();
+            const marks = () => (sendDbHolder.db.prepare('SELECT COUNT(*) AS n FROM attention_request_tracked').get() as { n: number }).n;
+            const other = (await post('api/decisions/requests', { text: 'Another', requestId: 'press-2' })).body.id as string;
+            const rows = allRows().length;
+            sendDbHolder.db.exec("CREATE TRIGGER full BEFORE INSERT ON mailbox BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+            for (const [route, body] of [['track', { id: other, answers: 0 }], ['done', { id }]] as const) {
+              mockParseJsonBody.mockResolvedValueOnce(body);
+              const { res, statusCode } = makeRes();
+              await handleRequest(makeReq('POST', `/workspace/${encoded}/api/decisions/requests/${route}`), res, makeCtx());
+              expect(statusCode(), route).toBe(500);
+            }
+            expect(marks()).toBe(1);
+            expect(allRows()).toHaveLength(rows);
+            expect((await request('GET', 'api/decisions/requests')).body.requests).toMatchObject({ open: [{ id: other }], tracked: [{ id }] });
+          });
+
+          it("counts as the owner's input, in no workspace (Spec 2093 R4)", async () => {
+            register('main');
+            const { id } = await tracked();
+            await post('api/decisions/answer', { id, number: 1, answer: 'Started.', from: 'main' });
+            const counter = ownerInputCounter();
+            let totals: Map<string | null, number>;
+            try {
+              expect((await post('api/decisions/requests/track', { id, answers: 1 })).status).toBe(200);
+              expect((await post('api/decisions/requests/track', { id, answers: 1 })).status).toBe(200);
+            } finally {
+              totals = counter.stop();
+            }
+            expect(totals).toEqual(new Map([[null, 1]]));
+          });
+        });
+
         it('counts the notice once as the owner\'s input, in its workspace (Spec 2093 R4)', async () => {
           liveArchitects('main');
           register('main');
@@ -1972,11 +2087,11 @@ describe('tower-routes', () => {
         });
       });
 
-      it('rejects both routes without the Tower key', async () => {
+      it('rejects the routes without the Tower key, Track among them (Spec 2299)', async () => {
         fs.writeFileSync(decisionsFile, FIXTURE);
         const actual = await vi.importActual<typeof import('../utils/server-utils.js')>('../utils/server-utils.js');
         const { isRequestAllowed } = await import('../utils/server-utils.js');
-        for (const [method, sub] of [['GET', 'api/decisions'], ['POST', 'api/decisions/rule']]) {
+        for (const [method, sub] of [['GET', 'api/decisions'], ['POST', 'api/decisions/rule'], ['POST', 'api/decisions/requests/track']]) {
           (isRequestAllowed as any).mockImplementationOnce(actual.isRequestAllowed);
           const { res, statusCode, body } = makeRes();
           await handleRequest(makeReq(method, `/workspace/${encoded}/${sub}`), res, makeCtx());
@@ -2893,6 +3008,22 @@ describe('tower-routes', () => {
         }
         expect((await overviewOf(withFile)).attention).toEqual({ hasFile: true, waiting: 2, responding: 1 });
         expect((await overviewOf(noFile)).attention).toEqual({ hasFile: false, waiting: 0 });
+      });
+
+      it('leaves out a request the owner tracked, until an architect answers it again (Spec 2299)', async () => {
+        const ws = attentionWorkspace('tracked-request', '# Decisions\n\n## Open\n');
+        // Stored under the key Tower stores them under: on Windows the temp dir may be an 8.3 short name.
+        const workspacePath = normalizeWorkspacePath(ws);
+        const made = recordRequest(sendDbHolder.db, { workspacePath, to: 'main', text: 'Look', requestId: 'p' }, () => {});
+        if (!made.recorded) throw new Error('not recorded');
+        const answer = (text: string) => recordAnswer(sendDbHolder.db, { workspacePath, itemId: made.id, number: 1, from: 'main', text });
+        const waiting = async () => (await overviewOf(ws)).attention?.waiting;
+        answer('Started.');
+        expect(await waiting()).toBe(1);
+        expect(recordRequestTracked(sendDbHolder.db, { workspacePath, id: made.id }, () => {})).toBe('recorded');
+        expect(await waiting()).toBe(0);
+        answer('Finished.');
+        expect(await waiting()).toBe(1);
       });
 
       it('a file that cannot be read is null, never 0 waiting', async () => {

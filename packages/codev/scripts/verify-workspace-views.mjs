@@ -27,11 +27,17 @@ const VIEWS = `@cluesmith/codev/${WORKSPACE_VIEWS_DIR}`;
 const CONSUMER_TS = `import { createElement } from 'react';
 import { DecisionCard, DecisionsHostProvider, DecisionsView } from '${VIEWS}/index.js';
 import { DECISIONS_API } from '${VIEWS}/host.js';
-import type { DecisionItem, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, DecisionsViewHost, StuckTerminal } from '${VIEWS}/host.js';
+import type { DecisionItem, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRequestTrackBody, DecisionsRuleRequest, DecisionsRuleResponse, DecisionsViewHost, StuckTerminal } from '${VIEWS}/host.js';
 const host: DecisionsViewHost = {
   read: async () => ({ kind: 'not-found', message: 'There is no decisions file.' }),
   rule: async () => ({ kind: 'error', message: 'This page is read-only.' }),
   image: async () => ({ kind: 'not-loaded', message: 'This page shows no images.' }),
+};
+// The host above was written before requests could be tracked; this one tracks them (Spec 2299).
+export const tracks: DecisionsViewHost = {
+  ...host,
+  trackRequest: async (body: DecisionsRequestTrackBody) =>
+    ({ kind: 'requests', id: body.id, requests: { to: 'main', workspaceName: 'shop', open: [], tracked: [{ id: body.id, qa: [], waitingOn: 'owner', trackedAt: '2026-12-14T14:02:31.000Z' }] } }),
 };
 // Spec 2294: the host above opens no sessions; one that does gets the whole record.
 export const opened: Array<StuckTerminal['terminalId']> = [];

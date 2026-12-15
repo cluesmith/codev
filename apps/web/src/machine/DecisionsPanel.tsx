@@ -31,6 +31,9 @@
  *   under them all (Issue #2295), each opening in place to the request's card, whose reply and Done go through that
  *   workspace's host and store. The requests an action returns stand in for that workspace's until the
  *   next read (asked for at once), so a sent request shows without waiting for it.
+ * - **Tracking** (Spec 2299): the requests the owner set aside, of every running workspace, in a
+ *   collapsed group at the end. Their rows are open in it, so opening the group shows each request; one
+ *   can be folded. The menu narrows it, and no count takes it in.
  */
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -64,6 +67,7 @@ import {
   initialDecisionExpansion,
   listCounts,
   narrowDecisionsList,
+  requestRowKey,
   requestTargets,
   rulingInputs,
 } from './decisionsList.js';
@@ -113,7 +117,7 @@ interface ReportPatch {
   report: MachineDecisionsReport;
   /** The document a ruling or a question returned. */
   docs: ReadonlyMap<string, DecisionsDocument>;
-  /** Spec 2269: the requests a request, a reply or a Done returned. */
+  /** Spec 2269: the requests a request, a reply, a Done or a Track returned. */
   requests: ReadonlyMap<string, DecisionRequests>;
 }
 
@@ -160,6 +164,7 @@ function panelList(list: MachineDecisionsList): PanelList {
   return {
     notes: list.notes,
     requests: list.requests,
+    tracked: list.tracked,
     stuck: list.stuck,
     rows: list.rows.map(panelRow),
     groups: list.groups.map((group) => ({ ...group, items: group.items.map(panelRow) })),
@@ -195,7 +200,7 @@ function useSlots() {
   return { slots, refFor };
 }
 
-function WorkspaceRulingScope({ path, name, workspace, host, rows, requestRows, expanded, slots, heldSlot, onDocument, onRequests, onHolds }: {
+function WorkspaceRulingScope({ path, name, workspace, host, rows, requestRows, trackedRows, expanded, slots, heldSlot, onTrackedFocus, onDocument, onRequests, onHolds }: {
   path: string;
   name: string;
   /** Its entry in the latest read; null after it left the read (it stopped). */
@@ -204,11 +209,15 @@ function WorkspaceRulingScope({ path, name, workspace, host, rows, requestRows, 
   rows: readonly PanelRow[];
   /** Spec 2269: its open requests' rows. */
   requestRows: readonly MachineRequestRow[];
+  /** Spec 2299: its tracked requests' rows; each shows its card wherever its row gives it a place, which a folded one does not. */
+  trackedRows: readonly MachineRequestRow[];
   expanded: ReadonlySet<string>;
   slots: ReadonlyMap<string, HTMLElement>;
   heldSlot: HTMLElement | undefined;
+  /** Spec 2299: the owner is at work in a tracked request's card. */
+  onTrackedFocus: (row: MachineRequestRow) => void;
   onDocument: (doc: DecisionsDocument) => void;
-  /** Spec 2269: the requests a reply or a Done returned. */
+  /** Spec 2269: the requests a reply, a Done or a Track returned. */
   onRequests: (requests: DecisionRequests) => void;
   /** #2244: whether this workspace holds a draft, question or reply at the top of the list. */
   onHolds: (path: string, holds: boolean) => void;
@@ -248,6 +257,17 @@ function WorkspaceRulingScope({ path, name, workspace, host, rows, requestRows, 
         if (!slot) return null;
         return createPortal(
           <RequestCard request={row.request} to={inputs.requests?.to ?? null} ruling={store.ruling} handlers={store.handlers} />,
+          slot,
+          row.key,
+        );
+      })}
+      {trackedRows.map((row) => {
+        const slot = slots.get(row.key);
+        if (!slot) return null;
+        return createPortal(
+          <div onFocus={() => onTrackedFocus(row)}>
+            <RequestCard request={row.request} to={inputs.requests?.to ?? null} ruling={store.ruling} handlers={store.handlers} aside />
+          </div>,
           slot,
           row.key,
         );
@@ -308,7 +328,7 @@ function DecisionRowView({ row, expanded, onToggle, bodyRef, ide, onOpenIde }: {
 }
 
 /**
- * Spec 2269: one of the owner's open requests: its workspace, the first line of its first words, its
+ * Spec 2269: one of the owner's requests, open or tracked: its workspace, the first line of its first words, its
  * age and where it stands (the pending word while main has it, as an item's row shows a question, and
  * beside it that main is responding, Issue #2295).
  * It opens in place to the request's card.
@@ -541,12 +561,19 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
     (row?.querySelector<HTMLElement>('button') ?? sectionRef.current)?.focus({ preventScroll: true });
   }, [session]);
   const open = expanded ?? new Set<string>();
-  const toggle = (key: string) => setExpanded((prev) => {
-    const next = new Set(prev ?? []);
+  const toggled = (keys: ReadonlySet<string> | null, key: string) => {
+    const next = new Set(keys ?? []);
     if (next.has(key)) next.delete(key);
     else next.add(key);
     return next;
-  });
+  };
+  const toggle = (key: string) => setExpanded((prev) => toggled(prev, key));
+  // Spec 2299: a tracked request's row is open in its group unless it was folded.
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
+  // One the owner is at work in opens in the list too when an answer brings it back, so a reply being typed goes on there.
+  const onTrackedFocus = useCallback((row: MachineRequestRow) => {
+    setExpanded((prev) => new Set(prev ?? []).add(requestRowKey('open', row.workspacePath, row.request.id)));
+  }, []);
 
   // One host per workspace, kept: the card keys its effects on its host.
   const baseFor = useCallback((path: string) => dashboardBase(path).replace(/^\.\//, baseUrl), [baseUrl]);
@@ -582,7 +609,7 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
     }
     return callback;
   };
-  // Spec 2269: the requests a request, a reply or a Done returned, for that workspace alone.
+  // Spec 2269: the requests a request, a reply, a Done or a Track returned, for that workspace alone.
   const requestsCallbacks = useRef(new Map<string, (requests: DecisionRequests) => void>());
   const onRequestsFor = useCallback((path: string) => {
     let callback = requestsCallbacks.current.get(path);
@@ -672,8 +699,9 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
               value={chosen ?? ''}
               onChange={(event) => setChosen(event.target.value === '' ? null : event.target.value)}
             >
-              <option value="">All {MACHINE_NOUN.many} ({attentionCountsShort(counts)})</option>
-              {menu.map((ws) => <option key={ws.path} value={ws.path}>{ws.name} ({attentionCountsShort(ws)})</option>)}
+              <option value="">All {MACHINE_NOUN.many} ({attentionCountsShort(counts) ?? 0})</option>
+              {/* A workspace with only tracked requests is offered, and counts nothing. */}
+              {menu.map((ws) => <option key={ws.path} value={ws.path}>{ws.name} ({attentionCountsShort(ws) ?? 0})</option>)}
             </select>
           </label>
         </div>
@@ -715,6 +743,26 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
         </div>
       ))}
       {shown && requestGroup('responding', 'Responding', shown.requests.filter(isResponding))}
+      {shown && shown.tracked.length > 0 && (
+        <details className="codev-machine-decisions__tracking">
+          <summary className="codev-machine-decisions__group-heading">
+            Tracking <span className="codev-machine-decisions__group-count">{shown.tracked.length}</span>
+          </summary>
+          <ul className="codev-machine-decisions__list">
+            {shown.tracked.map((row) => (
+              <RequestRowView
+                key={row.key}
+                row={row}
+                expanded={!folded.has(row.key)}
+                onToggle={() => setFolded((prev) => toggled(prev, row.key))}
+                bodyRef={refFor(row.key)}
+                ide={shownIde}
+                onOpenIde={onOpenIde}
+              />
+            ))}
+          </ul>
+        </details>
+      )}
       {byName.map(([path, name]) => (
         <WorkspaceRulingScope
           key={path}
@@ -724,9 +772,11 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
           host={hostFor(path)}
           rows={view?.rows.filter((row) => row.workspacePath === path) ?? []}
           requestRows={view?.requests.filter((row) => row.workspacePath === path) ?? []}
+          trackedRows={view?.tracked.filter((row) => row.workspacePath === path) ?? []}
           expanded={open}
           slots={slots}
           heldSlot={slots.get(`held:${path}`)}
+          onTrackedFocus={onTrackedFocus}
           onDocument={onDocumentFor(path)}
           onRequests={onRequestsFor(path)}
           onHolds={onHolds}

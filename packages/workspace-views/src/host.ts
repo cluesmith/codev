@@ -26,6 +26,7 @@ import type {
   DecisionsReadResponse as TowerReadResponse,
   DecisionsRefusalCode,
   DecisionsRequestBody,
+  DecisionsRequestTrackBody,
   DecisionsRequestsResponse as TowerRequestsResponse,
   DecisionsRuleRequest,
   DecisionsRuleResponse as TowerRuleResponse,
@@ -54,6 +55,7 @@ export type {
   DecisionsRefusalCode,
   DecisionsRequestBody,
   DecisionsRequestDoneBody,
+  DecisionsRequestTrackBody,
   DecisionsRuleRequest,
   StuckTerminal,
 } from '@cluesmith/codev-types';
@@ -80,8 +82,8 @@ export type DecisionsRuleResponse =
   | { ok: false; code: OpenRefusalCode; message: string };
 
 /**
- * Spec 2269: `GET` and `POST …/api/decisions/requests` and `POST …/requests/done` as a host receives
- * them: Tower's shape, with the refusal's `code` open.
+ * Spec 2269: `GET` and `POST …/api/decisions/requests`, `POST …/requests/done` and (Spec 2299)
+ * `POST …/requests/track` as a host receives them: Tower's shape, with the refusal's `code` open.
  */
 export type DecisionsRequestsResponse =
   | Extract<TowerRequestsResponse, { ok: true }>
@@ -107,10 +109,10 @@ export type DecisionRulingResult =
   | { kind: 'error'; message: string };
 
 /**
- * Spec 2269: the outcome of sending the owner's request or reply, or of ending a request. Never
- * thrown: the form or the card shows a refusal or a transport failure and keeps the owner's words.
- * Success carries the workspace's open requests as Tower now has them, and the id of the request
- * recorded or ended.
+ * Spec 2269: the outcome of sending the owner's request or reply, or of ending or (Spec 2299) tracking a
+ * request. Never thrown: the form or the card shows a refusal or a transport failure and keeps the
+ * owner's words. Success carries the workspace's requests as Tower now has them, and the id of the
+ * request recorded, ended or tracked.
  */
 export type DecisionRequestResult =
   | { kind: 'requests'; id: string; requests: DecisionRequests }
@@ -175,6 +177,12 @@ export interface DecisionsViewHost {
   sendRequest?(body: DecisionsRequestBody): Promise<DecisionRequestResult>;
   /** Spec 2269: end request `id` (its Done). Without it, a request shows no Done. */
   endRequest?(id: string): Promise<DecisionRequestResult>;
+  /**
+   * Spec 2299: track a request (its Track): set it aside, under Tracking, until an architect answers
+   * it again. The view fills `answers` from the document it shows, so pass the body on as it is.
+   * Without it, or from a Tower whose requests carry no `tracked`, a request shows no Track.
+   */
+  trackRequest?(body: DecisionsRequestTrackBody): Promise<DecisionRequestResult>;
   /**
    * Spec 2294: a stuck terminal's Open: show that agent's session, where a person can answer it. It gets
    * the whole record, for a page to find the session by its `tabId` or its `terminalId`. Called only for

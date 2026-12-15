@@ -173,3 +173,8 @@ export function request(id: string, words: string, msAgo: number, answered = fal
 export function requestsOf(name: string, open: DecisionRequest[], to: string | null = 'main'): DecisionRequests {
   return { to, workspaceName: name, open };
 }
+
+/** Spec 2299: a workspace's requests from a Tower that tracks them: the open ones, and those the owner set aside a minute ago. */
+export function trackedOf(name: string, open: DecisionRequest[], tracked: DecisionRequest[]): DecisionRequests {
+  return { ...requestsOf(name, open), tracked: tracked.map((each) => ({ ...each, trackedAt: ago(MIN) })) };
+}

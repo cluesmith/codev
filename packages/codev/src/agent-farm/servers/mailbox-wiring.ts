@@ -853,7 +853,8 @@ function senderNoticeRecipient(sender: HeldSender): { workspacePath: string; age
  * Raise the held-mail notice for a machine-scope agent, the Machine Manager (Spec 2041): it has no
  * owner architect, so each agent that sent it mail now stuck is told, once per episode, in its
  * own workspace, through the gate. A sender in no workspace has no one to tell, and the log
- * says so. Returns true if any sender has its notice, enqueued now or already by an earlier
+ * says so. The owner's lines from the Attention tab (Spec 2299) are not among the mail it is raised
+ * for ({@link findHeldSenders}). Returns true if any sender has its notice, enqueued now or already by an earlier
  * Tower lifetime (Issue #2182), as {@link escalateHeldToOwner} does.
  */
 function escalateHeldToSenders(info: HeldOwnerNoticeInfo & { workspacePath: null }, log: LogFn): boolean {

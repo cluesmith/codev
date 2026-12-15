@@ -1,7 +1,7 @@
 /**
  * Spec 2269 — the owner's requests to a workspace's `main` architect, at the routes: GET and POST
- * …/requests, POST …/requests/done, a request's answer and thread through …/answer and …/thread, and
- * the open requests on the document GET …/api/decisions answers with.
+ * …/requests, POST …/requests/done and …/requests/track (Spec 2299), a request's answer and thread
+ * through …/answer and …/thread, and the requests on the document GET …/api/decisions answers with.
  * Against a real temporary workspace and a real database; the inbox is the test's.
  */
 
@@ -24,9 +24,10 @@ import {
   handleRequestsDone,
   handleRequestsGet,
   handleRequestsPost,
+  handleRequestsTrack,
   MAX_RULE_BODY_BYTES,
 } from '../servers/decisions/routes.js';
-import { MAX_THREAD_TEXT_LENGTH, requestDoneNotice, requestMessage, type ThreadPorts } from '../servers/decisions/thread.js';
+import { MAX_THREAD_TEXT_LENGTH, requestDoneNotice, requestMessage, trackedDoneNotice, trackNotice, type ThreadPorts } from '../servers/decisions/thread.js';
 
 const FILE = [
   '# Decisions', '', '## Open', '',
@@ -44,6 +45,7 @@ let log: ReturnType<typeof vi.fn>;
 /** What happened, in order: each response sent, and each message saved or offered. */
 let events: string[];
 let deliverMessage: ReturnType<typeof vi.fn>;
+let deliverToManager: ReturnType<typeof vi.fn>;
 let saveFails: boolean;
 
 beforeEach(() => {
@@ -61,6 +63,7 @@ beforeEach(() => {
   events = [];
   saveFails = false;
   deliverMessage = vi.fn(async (to: string) => { events.push(`offer ${to}`); });
+  deliverToManager = vi.fn(async () => { events.push('offer manager'); });
 });
 
 afterEach(() => {
@@ -81,6 +84,15 @@ function ports(): ThreadPorts {
       events.push(`save ${to}`);
     },
     deliverMessage,
+    manager: {
+      addressName: () => 'alpha',
+      save: (message, id) => {
+        if (saveFails) throw new Error('disk full');
+        enqueue(db, { id, workspacePath: null, toAgent: 'manager', body: message, formattedMessage: message, fromAgent: 'decisions-tab', fromWorkspace: workspace });
+        events.push('save manager');
+      },
+      deliver: deliverToManager,
+    },
   };
 }
 
@@ -110,6 +122,7 @@ let press = 0;
 const send = (body: Record<string, unknown> = {}) =>
   call(handleRequestsPost, { text: 'Can you look at the flaky test?', requestId: `press-${++press}`, ...body });
 const done = (id: string) => call(handleRequestsDone, { id });
+const track = (id: string, answers?: unknown) => call(handleRequestsTrack, { id, ...(answers === undefined ? {} : { answers }) });
 
 async function sent(body: Record<string, unknown> = {}): Promise<string> {
   const r = await send(body);
@@ -138,11 +151,14 @@ function requests(): DecisionRequests {
 
 const saved = () => db.prepare('SELECT id, to_agent, body FROM mailbox ORDER BY created_at, rowid').all() as Array<{ id: string; to_agent: string; body: string }>;
 const entryCount = () => (db.prepare('SELECT COUNT(*) AS n FROM attention_thread').get() as { n: number }).n;
+/** The lines the Machine Manager's inbox holds, in order. */
+const managerLines = () => saved().filter((m) => m.to_agent === 'manager').map((m) => m.body);
+const trackCount = () => (db.prepare('SELECT COUNT(*) AS n FROM attention_request_tracked').get() as { n: number }).n;
 const doneCount = () => (db.prepare('SELECT COUNT(*) AS n FROM attention_request_done').get() as { n: number }).n;
 
 describe('GET decisions/requests', () => {
   it('answers whom a new request goes to, the workspace name, and no requests yet', () => {
-    expect(requests()).toEqual({ to: 'main', workspaceName: 'alpha', open: [] });
+    expect(requests()).toEqual({ to: 'main', workspaceName: 'alpha', open: [], tracked: [] });
   });
 
   it('says nobody takes one when main is not registered', () => {
@@ -332,7 +348,7 @@ describe('POST decisions/requests/done', () => {
   it('ends a request, which leaves the open requests, and adds nothing on a second press', async () => {
     const id = await sent();
     const r = await done(id);
-    expect(r).toEqual({ status: 200, body: { ok: true, id, requests: { to: 'main', workspaceName: 'alpha', open: [] } } });
+    expect(r).toEqual({ status: 200, body: { ok: true, id, requests: { to: 'main', workspaceName: 'alpha', open: [], tracked: [] } } });
     expect(await done(id)).toEqual(r);
     expect(doneCount()).toBe(1);
   });
@@ -392,6 +408,166 @@ describe('POST decisions/requests/done', () => {
     });
     expect(await call(handleRequestsDone, {})).toMatchObject({ status: 400, body: { code: 'invalid-request' } });
     expect(doneCount()).toBe(0);
+  });
+});
+
+describe('POST decisions/requests/track (Spec 2299)', () => {
+  const at = expect.stringMatching(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/);
+
+  it('moves the request from open to tracked, saving the mark and one line together, and offers it after responding', async () => {
+    const id = await sent();
+    await answer({ id });
+    events = [];
+
+    const r = await track(id, 1);
+
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ ok: true, id, requests: { to: 'main', workspaceName: 'alpha', open: [] } });
+    expect(r.body.requests.tracked).toEqual([{
+      id, waitingOn: 'owner', trackedAt: at, qa: [expect.objectContaining({ kind: 'asked' }), expect.objectContaining({ kind: 'answer' })],
+    }]);
+    expect(events).toEqual(['save manager', 'respond 200', 'offer manager']);
+    expect(requests()).toEqual(r.body.requests);
+    expect(managerLines()).toEqual([trackNotice(ports(), id, 'Can you look at the flaky test?')]);
+    expect(deliverToManager.mock.calls).toEqual([[saved().at(-1)!.id]]);
+  });
+
+  it('covers every recorded answer when the press does not say how many', async () => {
+    const id = await sent();
+    await answer({ id });
+    expect((await track(id)).body.requests).toMatchObject({ open: [], tracked: [{ id }] });
+  });
+
+  it('keeps the request open, marked, when an answer came after the ones the page showed; the Machine Manager is still told', async () => {
+    const id = await sent();
+    await answer({ id });
+    const r = await track(id, 0);
+    expect(r.body.requests).toMatchObject({ open: [{ id, waitingOn: 'owner', trackedAt: at }], tracked: [] });
+    expect(managerLines()).toHaveLength(1);
+  });
+
+  it('stays tracked through a reply, and comes back to open on a new answer; Track again sends another line', async () => {
+    const id = await sent();
+    await answer({ id });
+    await track(id, 1);
+    expect((await send({ id, text: 'And the other one?' })).body.requests).toMatchObject({ open: [], tracked: [{ id, waitingOn: 'architect' }] });
+    await answer({ id, number: 2 });
+    expect(requests()).toMatchObject({ open: [{ id, waitingOn: 'owner', trackedAt: at }], tracked: [] });
+    expect((await track(id, 2)).body.requests).toMatchObject({ open: [], tracked: [{ id }] });
+    expect(managerLines()).toHaveLength(2);
+  });
+
+  it('answers a repeated and a stale press as the first, saving and offering nothing more', async () => {
+    const id = await sent();
+    await answer({ id });
+    const first = await track(id, 1);
+    expect(await track(id, 1)).toEqual(first);
+    expect(await track(id, 0)).toEqual(first);
+    expect(trackCount()).toBe(1);
+    expect(managerLines()).toHaveLength(1);
+    expect(deliverToManager).toHaveBeenCalledTimes(1);
+  });
+
+  it('works with main gone, and with no decisions file', async () => {
+    const id = await sent();
+    architects = [];
+    fs.rmSync(decisionsFile);
+    expect(await track(id, 0)).toMatchObject({ status: 200, body: { requests: { to: null, tracked: [{ id }] } } });
+  });
+
+  it.each([
+    ['negative', -1], ['fractional', 1.5], ['a string', '1'], ['null', null], ['a boolean', true], ['not exact as a number', 2 ** 53],
+  ])('refuses answers that are %s, recording nothing', async (_what, answers) => {
+    const id = await sent();
+    const r = await track(id, answers);
+    expect(r).toMatchObject({ status: 400, body: { code: 'invalid-request', message: '"answers" must be a whole number from 0 when present, so nothing was tracked.' } });
+    expect(trackCount()).toBe(0);
+    expect(managerLines()).toEqual([]);
+  });
+
+  it('refuses more answers than are recorded, an item, an unknown and an ended request, and a body without an id', async () => {
+    const id = await sent();
+    expect(await track(id, 1)).toMatchObject({ status: 400, body: { code: 'invalid-request', message: `Request ${id} has fewer than 1 answers, so nothing was tracked.` } });
+    expect(await track('main-1')).toMatchObject({ status: 400, body: { code: 'invalid-request', message: 'main-1 is not a request, so nothing was tracked.' } });
+    expect(await track('request.00000009')).toMatchObject({
+      status: 404,
+      body: { code: 'request-unknown', message: 'There is no request request.00000009 in this workspace, so nothing was tracked.' },
+    });
+    await done(id);
+    expect(await track(id, 0)).toMatchObject({ status: 409, body: { code: 'request-done', message: `You ended request ${id}, so nothing was tracked.` } });
+    expect(await call(handleRequestsTrack, {})).toMatchObject({ status: 400, body: { code: 'invalid-request' } });
+    expect(trackCount()).toBe(0);
+    expect(managerLines()).toEqual([]);
+    expect(deliverToManager).not.toHaveBeenCalled();
+  });
+
+  it('fails whole when the line cannot be saved: no mark, no success answered, nothing offered', async () => {
+    const id = await sent();
+    events = [];
+    saveFails = true;
+    await expect(track(id, 0)).rejects.toThrow('disk full');
+    expect(events).toEqual([]);
+    expect(trackCount()).toBe(0);
+    expect(requests()).toMatchObject({ open: [{ id }], tracked: [] });
+    expect(deliverToManager).not.toHaveBeenCalled();
+  });
+
+  it('keeps the mark and the saved line when the line cannot be offered, and logs it', async () => {
+    const id = await sent();
+    deliverToManager.mockRejectedValueOnce(new Error('terminal gone'));
+    expect((await track(id, 0)).status).toBe(200);
+    expect(trackCount()).toBe(1);
+    expect(managerLines()).toHaveLength(1);
+    expect(log).toHaveBeenCalledWith('WARN', `The line about Attention request ${id} was saved, but could not be offered to the Machine Manager: terminal gone`);
+  });
+});
+
+describe('POST decisions/requests/done on a tracked request (Spec 2299)', () => {
+  const ended = (id: string) => trackedDoneNotice(ports(), id, 'Can you look at the flaky test?');
+
+  it('tells the Machine Manager once, set aside or back in the open list; its line is saved with the Done', async () => {
+    const aside = await sent();
+    const back = await sent();
+    for (const id of [aside, back]) {
+      await answer({ id });
+      await track(id, 1);
+    }
+    await answer({ id: back, answer: 'Finished.' });
+    events = [];
+
+    expect((await done(aside)).body.requests).toMatchObject({ open: [{ id: back }], tracked: [] });
+    expect(events).toEqual(['save manager', 'respond 200', 'offer manager']);
+    expect((await done(back)).body.requests).toMatchObject({ open: [], tracked: [] });
+    await done(aside);
+
+    expect(managerLines().slice(2)).toEqual([ended(aside), ended(back)]);
+  });
+
+  it('tells main too while it owes an answer, each apart from the other', async () => {
+    const id = await sent();
+    await track(id, 0);
+    events = [];
+    deliverMessage.mockRejectedValueOnce(new Error('terminal gone'));
+    expect((await done(id)).status).toBe(200);
+    expect(events).toEqual(['save manager', 'respond 200', 'save main', 'offer manager']);
+    expect(saved().slice(-2).map((m) => [m.to_agent, m.body])).toEqual([['manager', ended(id)], ['main', requestDoneNotice(id)]]);
+  });
+
+  it('tells it nothing of a request never tracked', async () => {
+    await done(await sent());
+    expect(managerLines()).toEqual([]);
+    expect(deliverToManager).not.toHaveBeenCalled();
+  });
+
+  it('fails whole when the line cannot be saved: the request stays open to the owner, tracked, and nobody is told', async () => {
+    const id = await sent();
+    await track(id, 0);
+    events = [];
+    saveFails = true;
+    await expect(done(id)).rejects.toThrow('disk full');
+    expect(events).toEqual([]);
+    expect(doneCount()).toBe(0);
+    expect(requests()).toMatchObject({ open: [], tracked: [{ id }] });
   });
 });
 
@@ -455,7 +631,7 @@ describe('GET decisions: the document carries the open requests', () => {
       expect(version).not.toBe(last);
       last = version;
     };
-    expect((await document()).requests).toEqual({ to: 'main', workspaceName: 'alpha', open: [] });
+    expect((await document()).requests).toEqual({ to: 'main', workspaceName: 'alpha', open: [], tracked: [] });
     const id = await sent();
     await moved();
     expect((await document()).requests).toEqual(requests());
@@ -466,7 +642,20 @@ describe('GET decisions: the document carries the open requests', () => {
     await moved();
     expect((await done(id)).status).toBe(200);
     await moved();
-    expect((await document()).requests).toEqual({ to: 'main', workspaceName: 'alpha', open: [] });
+    expect((await document()).requests).toEqual({ to: 'main', workspaceName: 'alpha', open: [], tracked: [] });
+  });
+
+  it('its version moves with a Track, and with the answer that brings the request back (Spec 2299)', async () => {
+    const id = await sent();
+    const before = (await document()).version;
+    await track(id, 0);
+    const tracked = await document();
+    expect(tracked.requests).toEqual(requests());
+    expect(tracked.requests).toMatchObject({ open: [], tracked: [{ id }] });
+    await answer({ id });
+    const back = await document();
+    expect(back.requests).toMatchObject({ open: [{ id }], tracked: [] });
+    expect(new Set([before, tracked.version, back.version]).size).toBe(3);
   });
 
   it("gives an item the file names with a request's id no recipient and no thread; the request keeps its own", async () => {

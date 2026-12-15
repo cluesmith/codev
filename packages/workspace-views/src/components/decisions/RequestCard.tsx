@@ -13,6 +13,8 @@ export interface RequestCardProps {
   /** The draft store of the request's workspace (`useRulingState`, given its requests). */
   ruling: RulingState;
   handlers: RulingHandlers;
+  /** Spec 2299: the card is in the Tracking group: it offers no Track, and says nothing of being tracked, which the group does. */
+  aside?: boolean;
 }
 
 /** The reply box the owner is typing in, and its request; null once they leave it. */
@@ -48,24 +50,28 @@ function useKeptTyping(requestId: string, boxRef: RefObject<HTMLTextAreaElement 
 
 /**
  * Spec 2269: one of the owner's open requests to a workspace's `main`: its thread, drawn as an item's
- * is, the box to reply in, and Done. The box shows only where the host sends requests, and Done only
- * where it ends them, so a host without either shows the thread read-only.
+ * is, the box to reply in, Track (Spec 2299) and Done. The box shows only where the host sends
+ * requests, and each button only where it does what the button says, so a host without any shows the
+ * thread read-only. A request tracked before and answered since says "Tracked" beside its id.
  * Rendered inside a `DecisionsHostProvider`.
  */
-export function RequestCard({ request, to, ruling, handlers }: RequestCardProps) {
+export function RequestCard({ request, to, ruling, handlers, aside = false }: RequestCardProps) {
   const titleId = useId();
   const boxId = useId();
   const reply = handlers.request?.reply;
   const onDone = handlers.request?.onDone;
+  const onTrack = aside ? undefined : handlers.request?.onTrack;
   const draft = ruling.replies.get(request.id);
   const text = draft?.text ?? '';
   const replying = ruling.replying.has(request.id);
   const ending = ruling.ending.has(request.id);
+  const tracking = ruling.tracking.has(request.id);
+  const busy = replying || ending || tracking;
   const endRefusal = ruling.endRefusals.get(request.id);
   const boxRef = useFitHeight(text, reply !== undefined && to !== null);
   const kept = useKeptTyping(request.id, boxRef);
 
-  const canReply = !replying && !ending && text.trim() !== '';
+  const canReply = !busy && text.trim() !== '';
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
     if (canReply && reply && draft) reply.onReply(request, draft);
@@ -74,6 +80,7 @@ export function RequestCard({ request, to, ruling, handlers }: RequestCardProps)
     <article className="decisions-card decisions-request-card" aria-labelledby={titleId}>
       <div className="decisions-card-meta">
         <span className="decisions-request-id">{request.id}</span>
+        {!aside && request.trackedAt !== undefined && <span className="decisions-request-tracked">Tracked</span>}
       </div>
       <h3 id={titleId} className="decisions-card-question">{requestTitle(request)}</h3>
       {/* Issue #2268: folded, with the pending word, as an item's thread is; keyed by the request's id. */}
@@ -99,13 +106,20 @@ export function RequestCard({ request, to, ruling, handlers }: RequestCardProps)
           </div>
         </form>
       ))}
-      {onDone && (
+      {(onDone || onTrack) && (
         <div className="decisions-request-end">
           {endRefusal && <div className="decisions-error" role="alert">{endRefusal}</div>}
           <div className="decisions-form-actions">
-            <button type="button" className="decisions-discard-btn" disabled={ending || replying} onClick={() => onDone(request)}>
-              {ending ? 'Ending…' : 'Done'}
-            </button>
+            {onTrack && (
+              <button type="button" className="decisions-discard-btn" disabled={busy} onClick={() => onTrack(request)}>
+                {tracking ? 'Tracking…' : 'Track'}
+              </button>
+            )}
+            {onDone && (
+              <button type="button" className="decisions-discard-btn" disabled={busy} onClick={() => onDone(request)}>
+                {ending ? 'Ending…' : 'Done'}
+              </button>
+            )}
           </div>
         </div>
       )}

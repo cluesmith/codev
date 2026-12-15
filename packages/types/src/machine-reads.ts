@@ -171,7 +171,7 @@ export interface MachineDecisionsWorkspace {
   /** Why `hasFile` or `open` is null other than for a missing file, for a person; null otherwise. */
   reason: string | null;
   /**
-   * Spec 2269: the workspace's open requests to its `main` architect, whether or not it has a
+   * Spec 2269: the workspace's requests to its `main` architect, open and tracked, whether or not it has a
    * Decisions file (so with `open: null` too). Laid over this Tower's own read for its page; absent
    * from another Tower's read and from an older Tower.
    */

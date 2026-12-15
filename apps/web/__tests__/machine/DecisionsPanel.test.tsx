@@ -16,7 +16,7 @@ import { DecisionsPanel } from '../../src/machine/DecisionsPanel.js';
 import type { DecisionsPanelProps } from '../../src/machine/DecisionsPanel.js';
 import type { ReadSnapshot } from '../../src/machine/machineReads.js';
 import { ConversationSettingStore } from '../../src/conversation/useConversationSetting.js';
-import { ago, answerEntry, askedEntry, decisionsReport, decisionsWorkspace, HOUR, item, MIN, NOW, option, request, requestsOf, stuckManager, stuckTerminal } from './fixtures.js';
+import { ago, answerEntry, askedEntry, decisionsReport, decisionsWorkspace, HOUR, item, MIN, NOW, option, request, requestsOf, stuckManager, stuckTerminal, trackedOf } from './fixtures.js';
 
 // A session opened from the Stuck group holds a terminal (xterm), which needs a canvas jsdom lacks: StuckSession.test.tsx.
 vi.mock('../../src/components/Terminal.js', () => ({ Terminal: () => null }));
@@ -556,6 +556,123 @@ describe('Spec 2294: stuck terminals on the landing page', () => {
     const card = screen.getByRole('article', { name: 'beta › review' });
     expect(document.activeElement).toBe(card);
     expect(card).toHaveAttribute('data-linked');
+  });
+});
+
+describe('Spec 2299: Track and the Tracking group on the landing page', () => {
+  const A = 'request.0000000a';
+  const B = 'request.0000000b';
+  const C = 'request.0000000c';
+  const PORT = request(A, 'Which port does the trial Tower use?', 3 * HOUR, true);
+  const DOCS = request(B, 'Rebuild the docs index', 2 * HOUR, true);
+  const PAGE = request(C, 'Speed up the page', 4 * HOUR);
+  const PORT_TITLE = 'Which port does the trial Tower use?';
+
+  const count = () => screen.getByRole('heading', { name: 'Attention' }).parentElement!.querySelector('.codev-machine-decisions__count')?.textContent ?? null;
+  const tracking = () => document.querySelector<HTMLDetailsElement>('.codev-machine-decisions__tracking');
+  const trackedRows = () => [...tracking()!.querySelectorAll<HTMLElement>('.codev-machine-request')];
+  const titleOf = (row: HTMLElement) => row.querySelector('.codev-machine-decision__question')!.textContent;
+  const menu = () => screen.getByRole('combobox', { name: 'Workspace' });
+  const menuWords = () => within(menu()).getAllByRole('option').map((o) => o.textContent);
+
+  it('Track on a row goes through its workspace, and moves it to a collapsed group at once, every count dropping by one', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(200, { ok: true, id: A, requests: trackedOf('alpha', [], [PORT]) }));
+    const { onRuled } = renderPanel(decisionsReport([
+      decisionsWorkspace('alpha', [item('main-1')], { requests: trackedOf('alpha', [PORT], []) }),
+      decisionsWorkspace('beta', [], { requests: trackedOf('beta', [DOCS], []) }),
+    ]));
+    expect(count()).toBe('· 3 waiting');
+    expect(menuWords()).toEqual(['All workspaces (3)', 'alpha (2)', 'beta (1)']);
+    expect(tracking()).toBeNull();
+
+    act(() => { fireEvent.click(screen.getByRole('button', { name: `Show alpha's request: ${PORT_TITLE}` })); });
+    await act(async () => { fireEvent.click(within(screen.getByRole('article', { name: PORT_TITLE })).getByRole('button', { name: 'Track' })); });
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`./workspace/${encodeWorkspacePath(ALPHA)}/api/decisions/requests/track`);
+    expect(JSON.parse(String(init.body))).toEqual({ id: A, answers: 1 });
+    expect(onRuled).toHaveBeenCalledTimes(1);
+    expect(count()).toBe('· 2 waiting');
+    expect(menuWords()).toEqual(['All workspaces (2)', 'alpha (1)', 'beta (1)']);
+    expect(screen.getByRole('group', { name: 'Requests' }).querySelector('.codev-machine-decisions__group-heading')).toHaveTextContent(/^Requests1$/);
+    expect(tracking()!.open).toBe(false);
+    expect(tracking()!.querySelector('summary')).toHaveTextContent(/^Tracking 1$/);
+    expect(trackedRows().map(titleOf)).toEqual([PORT_TITLE]);
+  });
+
+  it("is last in the panel and holds every running workspace's, oldest first, each open to its card without Track, and foldable", () => {
+    renderPanel(decisionsReport([
+      decisionsWorkspace('alpha', [item('main-1')], { requests: trackedOf('alpha', [], [PORT]) }),
+      decisionsWorkspace('beta', [], { hasFile: false, open: null, requests: trackedOf('beta', [], [PAGE, DOCS]) }),
+    ]));
+    expect(trackedRows().map((row) => [row.querySelector('.codev-machine-decision__ref')!.textContent, titleOf(row)])).toEqual([
+      ['beta', 'Speed up the page'], ['alpha', PORT_TITLE], ['beta', 'Rebuild the docs index'],
+    ]);
+    expect(tracking()!.compareDocumentPosition(screen.getByRole('group', { name: 'Decisions' })) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    const cards = within(tracking()!).getAllByRole('article', { hidden: true });
+    expect(cards).toHaveLength(3);
+    for (const card of cards) {
+      const buttons = within(card).getAllByRole('button', { hidden: true }).map((button) => button.textContent);
+      expect(buttons).toContain('Done');
+      expect(buttons).not.toContain('Track');
+    }
+    const row = () => trackedRows()[1];
+    act(() => { fireEvent.click(within(row()).getByRole('button', { name: `Hide alpha's request: ${PORT_TITLE}`, hidden: true })); });
+    expect(within(row()).queryByRole('article', { hidden: true })).toBeNull();
+    expect(row()).toHaveTextContent('answered');
+    act(() => { fireEvent.click(within(row()).getByRole('button', { name: `Show alpha's request: ${PORT_TITLE}`, hidden: true })); });
+    expect(within(row()).getByRole('article', { hidden: true })).toHaveTextContent(A);
+  });
+
+  it('with only tracked requests, says nothing needs attention; the menu keeps their workspaces, counted 0, and narrows the group', () => {
+    renderPanel(decisionsReport([
+      decisionsWorkspace('alpha', [], { requests: trackedOf('alpha', [], [PORT]) }),
+      decisionsWorkspace('beta', [], { requests: trackedOf('beta', [], [DOCS, PAGE]) }),
+    ]));
+    expect(screen.getByText('Nothing needs your attention.')).toBeInTheDocument();
+    expect(count()).toBeNull();
+    expect(menuWords()).toEqual(['All workspaces (0)', 'alpha (0)', 'beta (0)']);
+    act(() => { fireEvent.change(menu(), { target: { value: BETA } }); });
+    expect(trackedRows().map(titleOf)).toEqual(['Speed up the page', 'Rebuild the docs index']);
+    expect(tracking()!.querySelector('summary')).toHaveTextContent(/^Tracking 2$/);
+  });
+
+  it('a new answer brings the request back to its row, waiting and marked, with the reply typed on it kept', () => {
+    const before = decisionsReport([decisionsWorkspace('alpha', [item('main-1')], { requests: trackedOf('alpha', [], [PORT]) })]);
+    const { rerender, props } = renderPanel(before);
+    act(() => { fireEvent.change(within(tracking()!).getByRole('textbox', { name: 'Ask main', hidden: true }), { target: { value: 'And the second?' } }); });
+    const back: DecisionRequest = { ...PORT, trackedAt: ago(MIN), qa: [...PORT.qa, answerEntry(1, 'Port 4301, sorry.', 0)] };
+    rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [item('main-1')], { requests: trackedOf('alpha', [back], []) })]))} />);
+    expect(tracking()).toBeNull();
+    expect(count()).toBe('· 2 waiting');
+    act(() => { fireEvent.click(screen.getByRole('button', { name: `Show alpha's request: ${PORT_TITLE}` })); });
+    const card = screen.getByRole('article', { name: PORT_TITLE });
+    expect(within(card).getByText('Tracked')).toBeInTheDocument();
+    expect(within(card).getByRole('textbox', { name: 'Ask main' })).toHaveValue('And the second?');
+    expect(screen.queryByRole('region', { name: 'Held drafts in alpha' })).toBeNull();
+  });
+
+  it('a request the owner is typing a reply on comes back with its card open, and the cursor where it was', () => {
+    const { rerender, props } = renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1'), item('main-2')], { requests: trackedOf('alpha', [], [PORT]) })]));
+    act(() => { tracking()!.open = true; });
+    const box = within(tracking()!).getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask main' });
+    act(() => { box.focus(); });
+    act(() => { fireEvent.change(box, { target: { value: 'And the second?' } }); });
+    box.setSelectionRange(4, 4);
+    const back: DecisionRequest = { ...PORT, trackedAt: ago(MIN), qa: [...PORT.qa, answerEntry(1, 'Port 4301, sorry.', 0)] };
+    rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [item('main-1'), item('main-2')], { requests: trackedOf('alpha', [back], []) })]))} />);
+    const moved = within(screen.getByRole('group', { name: 'Requests' })).getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask main' });
+    expect(moved).toHaveValue('And the second?');
+    expect(moved).toHaveFocus();
+    expect(moved.selectionStart).toBe(4);
+  });
+
+  it('a Tower older than Track shows neither', () => {
+    renderPanel(decisionsReport([decisionsWorkspace('alpha', [], { requests: requestsOf('alpha', [PORT]) })]));
+    const card = screen.getByRole('article', { name: PORT_TITLE });
+    expect(within(card).getByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: 'Track' })).toBeNull();
+    expect(tracking()).toBeNull();
   });
 });
 

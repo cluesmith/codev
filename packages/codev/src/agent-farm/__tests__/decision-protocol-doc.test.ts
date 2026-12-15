@@ -526,6 +526,15 @@ describe("decision-protocol.md — the owner's requests to main (Spec 2269)", ()
     expect(sectionProse).toContain('**`afx attention requests`** lists the workspace\'s open requests');
     expect(sectionProse).toContain('`afx attention show <request-id>` prints a request\'s thread, `(open)` or `(done)`.');
   });
+
+  it('3f says what tracking is, that an answer brings a request back, and what to do when the Machine Manager asks (Spec 2299)', () => {
+    const sectionProse = section.replace(/\s+/g, ' ');
+    expect(sectionProse).toContain('beside Done: it leaves their open list for a collapsed Tracking list, where it stays until an architect answers it again');
+    expect(sectionProse).toContain('Each new answer brings the request back to the owner\'s open list');
+    expect(sectionProse).toContain('write the whole answer, not an addition');
+    expect(sectionProse).toContain('asked for the news, answer the request');
+    expect(sectionProse).toContain('`afx attention track <request-id>` is the owner\'s Track from a terminal');
+  });
 });
 
 describe('decision-protocol.md — reaches both trees and is linked where adopters look', () => {
@@ -579,6 +588,17 @@ describe('decision-protocol.md — reaches both trees and is linked where adopte
       expect(section).toContain('](#afx-attention-requests)');
     });
 
+    it(`${tree}: the role and the command reference teach tracking (Spec 2299)`, () => {
+      const role = read(`${tree}/roles/architect.md`).replace(/\s+/g, ' ');
+      expect(role).toContain('it takes answers as before, and a new one brings it back to their open list');
+      const reference = read(`${tree}/resources/commands/agent-farm.md`);
+      for (const heading of ['### afx attention track', '### afx attention tracked']) expect(reference, heading).toContain(`\n${heading}\n`);
+      expect(reference).toContain('afx attention show <id> [--workspace <workspace>]');
+      const section = reference.match(/^### Attention tab\n[\s\S]*?(?=^### )/m)?.[0] ?? '';
+      expect(section).toContain('**Tracking.**');
+      expect(section).toContain('](#afx-attention-tracked)');
+    });
+
     it(`${tree}: the architect role leads a decision with its impact, not the old fixed labels (#2070)`, () => {
       const role = read(`${tree}/roles/architect.md`);
       expect(role).not.toContain('Problem · Root Cause · Fix · Testing');
@@ -596,12 +616,17 @@ describe('decision-protocol.md — reaches both trees and is linked where adopte
     // Spec 2269: the owner's requests to main.
     expect(copies[0]).toContain('afx attention requests');
     expect(copies[0]).toContain('`REQUEST <request-id> #<n>`');
+    // Spec 2299: tracking one.
+    for (const command of ['afx attention track <id>', 'afx attention tracked', 'afx attention show <id> --workspace <name>']) {
+      expect(copies[0], command).toContain(command);
+    }
   });
 
   it('the architecture notes say where the questions live: the file is no longer the only state (S17)', () => {
     const arch = read('codev/resources/arch.md');
     expect(arch).not.toContain('The file is the only state');
     expect(arch).toContain('`attention_thread`');
+    expect(arch).toContain('`attention_request_tracked`');
   });
 
   it("the doc's own link to agent-farm.md resolves", () => {

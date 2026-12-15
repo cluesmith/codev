@@ -31,7 +31,7 @@ import { getConfig } from '../utils/config.js';
 import { MAX_SENDER_ID_LENGTH } from '../utils/message-format.js';
 import { olderTowerError } from '../utils/older-tower.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
-import { dialogOfDetail, dialogWords, firstRunWords, formatVerdict, NO_LIVE_PTY_WAIT, NO_INPUT_BOX_WORDS, OLD_SESSION_PROCESS_WORDS, recognisedScreenKeys, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
+import { dialogOfDetail, dialogWords, firstRunWords, formatVerdict, NO_LIVE_PTY_WAIT, NO_INPUT_BOX_WORDS, OLD_SESSION_PROCESS_WORDS, OPEN_PANEL_REMEDY, recognisedScreenKeys, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
 import { lastPathSegment } from '../../lib/host-paths.js';
 import { readMachineManagerFlag, RETIRED_MACHINE_MANAGER_ENV_MESSAGE } from '../utils/machine-manager-identity.js';
 
@@ -171,7 +171,7 @@ function truncate(text: string, width: number): string {
  * `recent-input` and `composer-redraw` will (something outside the gate is writing to the
  * terminal, or the composer is mid-repaint, and it stops),
  * the other two will not (the classifier cannot find a bounded composer region at all, so no
- * amount of waiting helps).
+ * amount of waiting helps), unless the app has a panel open, which a person closes (Issue #2310).
  *
  * Every value the gate can persist needs a case here. `recent-input` was missing for exactly
  * one release of this feature: the LIST view rendered `busy:recent-input` correctly through the
@@ -196,7 +196,7 @@ function describeDetail(detail: string): string {
     case 'no-region-end':
       return `the composer marker was found but nothing bounds the region below it (a partial frame, or dimensions that do not match the real terminal) — this will not clear on its own; ${REDRAW_REMEDY}`;
     case 'no-composer-marker':
-      return `no composer marker on screen at all (a boot/wrapper screen, a drifted app profile, an unrenderable frame, or a screen copy rebuilt after a Tower restart that holds no current frame) — this will not clear on its own; ${REDRAW_REMEDY}`;
+      return `no input box on screen: ${OPEN_PANEL_REMEDY}. Anything else (a boot/wrapper screen, a drifted app profile, an unrenderable frame, or a screen copy rebuilt after a Tower restart that holds no current frame) will not clear on its own; ${REDRAW_REMEDY}`;
     default:
       return 'unrecognized gate detail';
   }
