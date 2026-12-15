@@ -16,7 +16,7 @@
 import { describe, it, expect } from 'vitest';
 import Database from 'better-sqlite3';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
-import { recordRequest, recordRequestDone } from '../db/attention-thread.js';
+import { recordRequest, recordRequestDone, recordRequestTracked } from '../db/attention-thread.js';
 import { enqueue, markDelivered } from '../db/mailbox.js';
 import { getOutbox, insertOutbox, putGrant, listGrants, resolveOutbox } from '../peer/store.js';
 import { heldOutboxForWorkspace } from '../peer/surfaces.js';
@@ -46,9 +46,11 @@ function seedWorkspace(db: Database.Database, workspacePath: string): void {
   );
   db.prepare("INSERT INTO cron_tasks (id, workspace_path, task_name) VALUES (?, ?, 'nightly')").run(`cron-${workspacePath}`, workspacePath);
   // Spec 2209: the questions on its Attention items, and their answers, go with the others.
-  // A request the owner sent and ended (Spec 2269): one thread entry and one ended request.
+  // A request the owner sent, tracked (Spec 2299) and ended (Spec 2269): one thread entry, one press
+  // of Track and one ended request.
   const request = recordRequest(db, { workspacePath, to: 'main', text: 'Why?', requestId: 'press-1' }, () => {}, { now: T0 });
   if (!request.recorded) throw new Error('unreachable');
+  recordRequestTracked(db, { workspacePath, id: request.id }, () => {}, T0);
   recordRequestDone(db, workspacePath, request.id, T0);
   // Spec 2296: what was last compared of its Attention list, an untold change, and a notification about an
   // item of it, with what one browser made of it.
@@ -146,7 +148,7 @@ function count(db: Database.Database, table: string, workspacePath: string): num
 }
 
 const RECORD_TABLES = [
-  'known_workspaces', 'architect', 'builders', 'file_tabs', 'cron_tasks', 'workspace_imports', 'attention_thread', 'attention_request_done',
+  'known_workspaces', 'architect', 'builders', 'file_tabs', 'cron_tasks', 'workspace_imports', 'attention_thread', 'attention_request_done', 'attention_request_tracked',
   'attention_seen', 'attention_changes', 'notifications',
 ];
 
@@ -268,6 +270,7 @@ describe('Spec 2041 — the purge route, once the directory is gone and nothing 
           importRecords: 1,
           threadEntries: 1,
           requestsEnded: 1,
+          trackRecords: 1,
           attentionSeen: 1,
           attentionChanges: 1,
           notifications: 1,

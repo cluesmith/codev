@@ -540,6 +540,23 @@ describe('canonicalizeWorkspacePathRows (boot, Windows)', () => {
     ]);
   });
 
+  it('moves the presses of Track on requests, and keeps once one both spellings hold (Spec 2299)', () => {
+    const track = db.prepare('INSERT INTO attention_request_tracked (workspace_path, item_id, answers, at) VALUES (?, ?, ?, ?)');
+    track.run(UPPER, 'request.0000000a', 1, 10);
+    track.run(LOWER, 'request.0000000a', 1, 20);
+    track.run(LOWER, 'request.0000000a', 2, 30);
+    track.run(LOWER, 'request.0000000b', 0, 40);
+
+    const report = canonicalizeWorkspacePathRows(db, opts);
+
+    expect(report.dropped).toEqual([{ table: 'attention_request_tracked', key: `${LOWER} request.0000000a` }]);
+    expect(rows('SELECT workspace_path, item_id, answers, at FROM attention_request_tracked ORDER BY item_id, answers')).toEqual([
+      { workspace_path: UPPER, item_id: 'request.0000000a', answers: 1, at: 10 },
+      { workspace_path: UPPER, item_id: 'request.0000000a', answers: 2, at: 30 },
+      { workspace_path: UPPER, item_id: 'request.0000000b', answers: 0, at: 40 },
+    ]);
+  });
+
   describe("what Tower compared of a workspace's Attention list (Spec 2296)", () => {
     const seen = (workspace: string, kind: string, id: string, title = id) =>
       db.prepare("INSERT INTO attention_seen (workspace_path, kind, item_id, title, state) VALUES (?, ?, ?, ?, '{}')").run(workspace, kind, id, title);

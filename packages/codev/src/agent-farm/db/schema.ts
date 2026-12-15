@@ -501,6 +501,23 @@ CREATE TABLE IF NOT EXISTS attention_request_done (
 `;
 
 /**
+ * Spec 2299: the owner's presses of Track on requests, one row each, only ever added. `answers` is how
+ * many of the request's recorded answers (superseded ones included) the press covers: those the owner
+ * had been shown. A request is set aside while it is not ended and has no more answers than the most
+ * any of its rows covers. `at` is epoch ms. Removing a workspace removes its own. Created by
+ * GLOBAL_SCHEMA and migration v33.
+ */
+export const ATTENTION_REQUEST_TRACKED_SCHEMA = `
+CREATE TABLE IF NOT EXISTS attention_request_tracked (
+  workspace_path TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  answers INTEGER NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (workspace_path, item_id, answers)
+);
+`;
+
+/**
  * Spec 2296: what Tower last compared of each workspace's Attention list, and each change not yet told
  * to the Machine Manager.
  *
@@ -514,7 +531,7 @@ CREATE TABLE IF NOT EXISTS attention_request_done (
  * why a file cannot be read, or a first comparison's counts as JSON. `message_id` is the last inbox message
  * that named it, and `told_at` is set once one was delivered or dismissed, and never cleared: the inbox
  * forgets its messages sooner. Times are epoch ms. Removing a workspace removes its rows. Created by
- * GLOBAL_SCHEMA and migration v33.
+ * GLOBAL_SCHEMA and migration v34.
  */
 export const ATTENTION_CHANGES_SCHEMA = `
 CREATE TABLE IF NOT EXISTS attention_seen (
@@ -550,7 +567,7 @@ CREATE INDEX IF NOT EXISTS idx_attention_changes_told ON attention_changes(told_
  * then offered to no browser. `notification_targets` has the browsers with notifications on.
  * `notification_shows` has one row for each notification and browser, so a notification is given to one
  * tab of a browser alone; a browser without notifications has rows there only, with the channel `page`.
- * `browser` is a random id the browser keeps. Times are epoch ms. Created by GLOBAL_SCHEMA and migration v33.
+ * `browser` is a random id the browser keeps. Times are epoch ms. Created by GLOBAL_SCHEMA and migration v34.
  */
 export const NOTIFICATIONS_SCHEMA = `
 CREATE TABLE IF NOT EXISTS notifications (
@@ -750,5 +767,6 @@ ${WORKSPACE_IMPORTS_SCHEMA}
 ${OWNER_SETTINGS_SCHEMA}
 ${ATTENTION_THREAD_SCHEMA}
 ${ATTENTION_REQUEST_DONE_SCHEMA}
+${ATTENTION_REQUEST_TRACKED_SCHEMA}
 ${ATTENTION_CHANGES_SCHEMA}
 ${NOTIFICATIONS_SCHEMA}`;

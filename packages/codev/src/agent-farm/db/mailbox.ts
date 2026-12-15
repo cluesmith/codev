@@ -36,7 +36,7 @@
 
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
-import { ATTENTION_CHANGES_SENDER, PEER_COORDINATOR_ROLE, type PeerHeldReason } from '@cluesmith/codev-types';
+import { ATTENTION_CHANGES_SENDER, DECISIONS_TAB_SENDER, PEER_COORDINATOR_ROLE, type PeerHeldReason } from '@cluesmith/codev-types';
 import { isRoleList, readWireSenderAddress, SLUG_PATTERN, STATEMENT_FIELD_RULES } from '../peer/contract.js';
 import {
   getAccepted,
@@ -846,12 +846,15 @@ export function markEscalatedDelivered(db: Database.Database, id: string, now: n
 export const NOTICE_SUPERSEDE_PREFIX = 'mailbox-notice:';
 
 /**
- * Leaves Tower's message of Attention changes to the Machine Manager (Spec 2296) out of every query a
- * held-mail notice is judged by. The Machine Manager's senders are the ones told, and Tower is no agent: the
- * notice would have no one to go to, and one that has waited long would have an agent told at once that its
- * own new message is stuck.
+ * Leaves two kinds of message to the Machine Manager out of every query a held-mail notice is judged by:
+ * Tower's message of Attention changes (Spec 2296), and the owner's lines from the Attention tab (Spec 2299).
+ * The Machine Manager's senders are the ones told, and neither Tower nor the owner is an agent: the notice
+ * would have no one to go to, or would put the owner's line to an architect as a message it sent; and one that
+ * has waited long would have an agent told at once that its own new message is stuck. `IS`, not `IN`, so that a
+ * row with no sender is kept.
  */
-const NOT_ATTENTION_CHANGES_SQL = `NOT (workspace_path IS NULL AND from_agent IS '${ATTENTION_CHANGES_SENDER}')`;
+const NOT_FROM_TOWER_OR_OWNER_SQL =
+  `NOT (workspace_path IS NULL AND (from_agent IS '${ATTENTION_CHANGES_SENDER}' OR from_agent IS '${DECISIONS_TAB_SENDER}'))`;
 
 /** Per-agent aggregate over an agent's ELIGIBLE, non-notice held rows (Spec 1313 round 3). */
 export interface StarvingAgent {
@@ -885,8 +888,8 @@ export interface StarvingAgent {
  * membership of the returned set to decide when a prior notice can be cleared (agent no longer
  * has any eligible non-notice held row → drained). PRE-DUE delayed rows are excluded (not
  * stuck), so a scheduled send never trips the alarm nor keeps one alive. So are rows held for
- * release (Spec 1967): an agent is not starving for mail a human has chosen to hold; and the message of
- * Attention changes ({@link NOT_ATTENTION_CHANGES_SQL}).
+ * release (Spec 1967): an agent is not starving for mail a human has chosen to hold; and the messages to the
+ * Machine Manager from Tower and the owner ({@link NOT_FROM_TOWER_OR_OWNER_SQL}).
  */
 export function findStarvingAgents(db: Database.Database, now: number = Date.now()): StarvingAgent[] {
   return db
@@ -901,7 +904,7 @@ export function findStarvingAgents(db: Database.Database, now: number = Date.now
           AND release_hold = 0
           AND (not_before IS NULL OR not_before <= ?)
           AND (supersede_key IS NULL OR supersede_key NOT LIKE ?)
-          AND ${NOT_ATTENTION_CHANGES_SQL}
+          AND ${NOT_FROM_TOWER_OR_OWNER_SQL}
         GROUP BY workspace_path, to_agent`
     )
     .all(now, `${NOTICE_SUPERSEDE_PREFIX}%`) as StarvingAgent[];
@@ -961,7 +964,7 @@ export interface HeldSender {
  * Who sent the ELIGIBLE held mail waiting for one agent, grouped by sender, oldest first
  * (Spec 2041). The Machine Manager has no owner to tell that its mail is stuck, so its senders
  * are told instead. The same rows as {@link findStarvingAgents} counts: due, not held for
- * release, not themselves notices, and not the message of Attention changes.
+ * release, not themselves notices, and not the messages to the Machine Manager from Tower or the owner.
  */
 export function findHeldSenders(
   db: Database.Database,
@@ -980,7 +983,7 @@ export function findHeldSenders(
           AND release_hold = 0
           AND (not_before IS NULL OR not_before <= ?)
           AND (supersede_key IS NULL OR supersede_key NOT LIKE ?)
-          AND ${NOT_ATTENTION_CHANGES_SQL}
+          AND ${NOT_FROM_TOWER_OR_OWNER_SQL}
         GROUP BY from_agent, from_workspace
         ORDER BY stuckSince ASC`
     )
@@ -1145,7 +1148,7 @@ export function noticedThisEpisode(
          SELECT ${ESCALATION_START_SQL} AS since, resolved_at AS until FROM mailbox
           WHERE ${SCOPE_MATCH} AND to_agent = ?
             AND (supersede_key IS NULL OR supersede_key NOT LIKE ?)
-            AND ${NOT_ATTENTION_CHANGES_SQL}
+            AND ${NOT_FROM_TOWER_OR_OWNER_SQL}
             AND release_hold = 0
             AND NOT (remote_tower_id IS NOT NULL AND resolved_at IS NOT NULL AND released_at IS NULL)
        ),

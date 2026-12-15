@@ -20,6 +20,7 @@ import {
   type TerminalTraffic,
   type Viewport,
 } from './driver.js';
+import type { ExplainAnswer, ExplainScript } from './explain.scenarios.js';
 import { breakStorage, coverBottom, deviceStorage, hideAndShow, putDeviceStorage } from './device.js';
 import { SHOW_ALL_STORAGE } from '../../__tests__/conversation/fixtures.js';
 
@@ -82,6 +83,14 @@ export class FixtureDriver implements ConversationDriver {
     await stub(driver.page, 'PUT', 'api/conversation-view/setting', { conversationView: 'on' });
     return driver;
   }
+
+  /** This device's Tower answering Explain (Spec 2289). */
+  readonly explain: ExplainScript = {
+    offer: async () => { await stub(this.page, 'PUT', '__stub/explain', { answers: [] }); },
+    answerNext: async (...answers: ExplainAnswer[]) => { await stub(this.page, 'PUT', '__stub/explain', { answers }); },
+    release: async () => { await stub(this.page, 'POST', '__stub/explain/release'); },
+    asked: async () => (await stub(this.page, 'GET', '__stub/explain') as { asked: string[] }).asked,
+  };
 
   async open(entries: readonly ConversationEntry[]): Promise<void> {
     this.id = `c${unique()}`;

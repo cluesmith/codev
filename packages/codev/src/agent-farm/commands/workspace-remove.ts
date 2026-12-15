@@ -1005,6 +1005,7 @@ export async function workspaceRemove(options: WorkspaceRemoveOptions, deps: Wor
     + `${p.importRecords ? `, import record ${p.importRecords}` : ''}`
     + `${p.threadEntries ? `, questions and answers ${p.threadEntries}` : ''}`
     + `${p.requestsEnded ? `, ended requests ${p.requestsEnded}` : ''}`
+    + `${p.trackRecords ? `, Track records ${p.trackRecords}` : ''}`
     + `${p.attentionSeen ? `, Attention items last compared ${p.attentionSeen}` : ''}`
     + `${p.attentionChanges ? `, Attention changes ${p.attentionChanges}` : ''}`
     + `${p.notifications ? `, notifications ${p.notifications}` : ''}; held messages dismissed ${p.heldMailDismissed}.`,

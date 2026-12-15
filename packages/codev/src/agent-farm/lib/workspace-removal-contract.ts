@@ -92,6 +92,11 @@ export interface PurgeCounts {
    */
   requestsEnded?: number;
   /**
+   * The owner's presses of Track on the workspace's requests (Spec 2299 `attention_request_tracked`):
+   * one request may have several. Absent from a Tower older than Track.
+   */
+  trackRecords?: number;
+  /**
    * Spec 2296: what Tower last compared of the workspace's Attention list (`attention_seen`), the changes
    * it found there, told to the Machine Manager or not, and the notifications about its items. Absent from
    * a Tower older than them.

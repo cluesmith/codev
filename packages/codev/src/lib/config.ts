@@ -92,6 +92,12 @@ export interface CodevConfig {
     reportTime?: boolean;
     /** Address names of workspaces whose counts are never sent (Issue #2113). */
     reportTimeExclude?: string[];
+    /**
+     * The model Tower asks to explain a shell command (Spec 2289). Not read through this loader: only
+     * from `~/.codev/config.json` itself, by `agent-farm/servers/conversation/explain/config.ts`, which
+     * says why and checks it.
+     */
+    explainCommands?: { endpoint: string; model: string; apiKeyFile: string; apiKeyName?: string; reasoningEffort?: string };
   };
   /** Custom harness provider definitions. Keys are harness names, values define role injection. */
   harness?: Record<string, {

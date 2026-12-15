@@ -1,11 +1,11 @@
 /**
- * Spec 2269: postDecisionRequest and postDecisionRequestDone never throw. They map every response the
+ * Specs 2269, 2299: postDecisionRequest, postDecisionRequestDone and postDecisionRequestTrack never throw. They map every response the
  * requests routes (or anything in front of them) can give to the workspace's open requests, a refusal
  * or an error, as fetchDecisions does for the document.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import type { DecisionRequests } from '@cluesmith/codev-types';
-import { postDecisionRequest, postDecisionRequestDone } from '../src/lib/api.js';
+import { postDecisionRequest, postDecisionRequestDone, postDecisionRequestTrack } from '../src/lib/api.js';
 
 // localStorage mock for jsdom (same pattern as the other web tests); the key lookup reads it.
 const storageMap = new Map<string, string>();
@@ -41,6 +41,7 @@ describe.each([
   ['postDecisionRequest', () => postDecisionRequest(BODY), './api/decisions/requests', BODY],
   ['postDecisionRequest, a reply', () => postDecisionRequest({ id: 'request.0a1b2c3d', ...BODY }), './api/decisions/requests', { id: 'request.0a1b2c3d', ...BODY }],
   ['postDecisionRequestDone', () => postDecisionRequestDone('request.0a1b2c3d'), './api/decisions/requests/done', { id: 'request.0a1b2c3d' }],
+  ['postDecisionRequestTrack', () => postDecisionRequestTrack({ id: 'request.0a1b2c3d', answers: 2 }), './api/decisions/requests/track', { id: 'request.0a1b2c3d', answers: 2 }],
 ])('%s', (_name, send, route, sentBody) => {
   it('posts its body as JSON to its route relative to the workspace', async () => {
     respond(200, JSON.stringify({ ok: true, id: 'request.0a1b2c3d', requests: REQUESTS }));
@@ -55,6 +56,12 @@ describe.each([
   it('returns the request\'s id and the open requests from a 200', async () => {
     respond(200, JSON.stringify({ ok: true, id: 'request.0a1b2c3d', requests: REQUESTS }));
     expect(await send()).toEqual({ kind: 'requests', id: 'request.0a1b2c3d', requests: REQUESTS });
+  });
+
+  it('takes the tracked requests a newer Tower sends beside them (Spec 2299)', async () => {
+    const requests: DecisionRequests = { ...REQUESTS, tracked: [{ id: 'request.4e5f6a7b', qa: [], waitingOn: 'owner', trackedAt: '2026-12-14T14:02:31.000Z' }] };
+    respond(200, JSON.stringify({ ok: true, id: 'request.4e5f6a7b', requests }));
+    expect(await send()).toEqual({ kind: 'requests', id: 'request.4e5f6a7b', requests });
   });
 
   it.each([
@@ -72,6 +79,7 @@ describe.each([
     ['without an id', { ok: true, requests: REQUESTS }],
     ['without requests', { ok: true, id: 'request.0a1b2c3d' }],
     ['with requests of another shape', { ok: true, id: 'request.0a1b2c3d', requests: { open: [] } }],
+    ['with tracked requests that are not a list', { ok: true, id: 'request.0a1b2c3d', requests: { ...REQUESTS, tracked: {} } }],
     ['with the document instead', { ok: true, document: { version: 'v', items: [] } }],
   ])('treats an `ok: true` body %s as an error', async (_what, body) => {
     respond(200, JSON.stringify(body));

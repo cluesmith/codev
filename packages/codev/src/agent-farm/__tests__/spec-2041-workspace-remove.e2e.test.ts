@@ -183,6 +183,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — afx workspace remov
       importRecords: 0,
       threadEntries: 0,
       requestsEnded: 0,
+      trackRecords: 0,
       attentionSeen: 0,
       attentionChanges: 0,
       notifications: 0,

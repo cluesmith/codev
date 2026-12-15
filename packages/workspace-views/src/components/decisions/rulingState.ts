@@ -2,7 +2,7 @@ import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import type { DecisionItem, DecisionRequest, DecisionRequests, DecisionsDocument } from '@cluesmith/codev-types';
 import type { DecisionRequestResult, DecisionRulingResult, DecisionsViewHost } from '../../host.js';
 import { kindOf } from './kinds.js';
-import { requestTitle } from './requests.js';
+import { answersHeld, requestTitle } from './requests.js';
 
 /**
  * What the drafts are reconciled against: the file's open items. Only `items` is read, so the Tower
@@ -110,7 +110,9 @@ export interface RulingState {
   replying: ReadonlySet<string>;
   /** Spec 2269: requests whose Done is in flight. */
   ending: ReadonlySet<string>;
-  /** Spec 2269: why the last Done on a request did not go, by request id. */
+  /** Spec 2299: requests whose Track is in flight. */
+  tracking: ReadonlySet<string>;
+  /** Spec 2269: why the last Done or (Spec 2299) Track on a request did not go, by request id. */
   endRefusals: ReadonlyMap<string, string>;
   nextHeldKey: number;
 }
@@ -130,6 +132,11 @@ export interface RequestHandlers {
   };
   /** Done; absent when the host ends no requests (`endRequest`), and the card then shows none. */
   onDone?: (request: DecisionRequest) => void;
+  /**
+   * Spec 2299: Track; absent when the host tracks no requests (`trackRequest`) or the Tower's requests
+   * carry no `tracked` (it is older than Track), and the card then shows none.
+   */
+  onTrack?: (request: DecisionRequest) => void;
 }
 
 /** What a card does with the owner's input. */
@@ -140,7 +147,7 @@ export interface RulingHandlers {
   question?: QuestionHandlers;
   /**
    * Spec 2269: a request card's; present only when the store was given the requests (its fifth
-   * argument) and the host sends or ends requests.
+   * argument) and the host sends, ends or tracks requests.
    */
   request?: RequestHandlers;
   /** The card's "Show it": scroll to that held draft. */
@@ -149,7 +156,7 @@ export interface RulingHandlers {
 
 const NO_RULINGS: RulingState = {
   drafts: new Map(), held: [], submitting: new Set(), questions: new Map(), asking: new Set(), sendingHeld: new Set(), sentWithRuling: [],
-  replies: new Map(), replying: new Set(), ending: new Set(), endRefusals: new Map(), nextHeldKey: 0,
+  replies: new Map(), replying: new Set(), ending: new Set(), tracking: new Set(), endRefusals: new Map(), nextHeldKey: 0,
 };
 
 /** What a submit writes under the item, and what a held draft shows: the word, a blank line, the comment. */
@@ -201,15 +208,15 @@ function withReply(ruling: RulingState, id: string, draft: ReplyDraft | null, re
   return { ...ruling, replies, replying: inFlight };
 }
 
-/** `ruling` with request `id`'s Done in flight or not, and why its last press did not go (or nothing). */
-function withEnding(ruling: RulingState, id: string, ending: boolean, refusal: string | undefined): RulingState {
-  const inFlight = new Set(ruling.ending);
-  if (ending) inFlight.add(id);
+/** `ruling` with request `id`'s Done (`ending`) or Track (`tracking`) in flight or not, and why the last press of either did not go (or nothing). */
+function withPress(ruling: RulingState, press: 'ending' | 'tracking', id: string, pressing: boolean, refusal: string | undefined): RulingState {
+  const inFlight = new Set(ruling[press]);
+  if (pressing) inFlight.add(id);
   else inFlight.delete(id);
   const endRefusals = new Map(ruling.endRefusals);
   if (refusal === undefined) endRefusals.delete(id);
   else endRefusals.set(id, refusal);
-  return { ...ruling, ending: inFlight, endRefusals };
+  return { ...ruling, [press]: inFlight, endRefusals };
 }
 
 /**
@@ -244,8 +251,8 @@ function questionTarget(doc: RulingDocument | null, id: string, gone: DocumentGo
 }
 
 /**
- * Spec 2269: the open request a reply typed on `id` goes to, or why the reply must be held: the
- * request was ended, or its workspace stopped. Null while that cannot be told: nothing is read yet, or
+ * Spec 2269: the request a reply typed on `id` goes to, open or (Spec 2299) set aside under Tracking,
+ * or why the reply must be held: the request was ended, or its workspace stopped. Null while that cannot be told: nothing is read yet, or
  * the Tower sends no requests. A request needs no decisions file, so a missing file holds a reply only
  * where its requests went with the file (the tab's document); the landing page, which reads a
  * workspace's requests apart from its file, keeps it.
@@ -253,7 +260,7 @@ function questionTarget(doc: RulingDocument | null, id: string, gone: DocumentGo
 function replyTarget(requests: DecisionRequests | null, id: string, gone: DocumentGone | null): DecisionRequest | HeldReason | null {
   if (gone === 'workspace-stopped' || (gone !== null && requests === null)) return gone;
   if (!requests) return null;
-  return requests.open.find(request => request.id === id) ?? 'request-ended';
+  return [...requests.open, ...(requests.tracked ?? [])].find(request => request.id === id) ?? 'request-ended';
 }
 
 /**
@@ -262,7 +269,7 @@ function replyTarget(requests: DecisionRequests | null, id: string, gone: Docume
  * chosen word the item no longer offers is cleared and named. One in flight waits for the reply.
  * A line saying questions went with a ruling goes once its item has left `## Open`.
  * Spec 2269: likewise a reply whose request is no longer open (`requests`, when known), and the reason
- * a Done did not go is dropped with its request.
+ * a Done or a Track did not go is dropped with its request.
  * Returns `ruling` itself when nothing changes, so calling it on its own result changes nothing.
  */
 export function reconcile(
@@ -326,7 +333,7 @@ export function reconcile(
     });
   }
   for (const id of requestsKnown ? ruling.endRefusals.keys() : []) {
-    if (ruling.ending.has(id) || typeof replyTarget(requests, id, gone) !== 'string') continue;
+    if (ruling.ending.has(id) || ruling.tracking.has(id) || typeof replyTarget(requests, id, gone) !== 'string') continue;
     endRefusals ??= new Map(ruling.endRefusals);
     endRefusals.delete(id);
   }
@@ -395,8 +402,8 @@ export interface RulingRequests {
  * the draft is cleared, so the card it came from re-renders from that document.
  *
  * Spec 2269: given `requests`, it keeps the owner's replies on the workspace's requests too, sent
- * through `host.sendRequest`, and ends a request through `host.endRequest`; the requests either returns
- * are handed to `requests.onRequests` before the draft is cleared. A reply whose request leaves is
+ * through `host.sendRequest`, and ends a request through `host.endRequest` or tracks it through
+ * `host.trackRequest` (Spec 2299); the requests each returns are handed to `requests.onRequests` before the draft is cleared. A reply whose request leaves is
  * held with the other drafts. Without it (every caller before Spec 2269) nothing of requests is kept.
  *
  * One store per document: two workspaces' items may share an id.
@@ -404,7 +411,7 @@ export interface RulingRequests {
 export function useRulingState(
   doc: RulingDocument | null,
   gone: DocumentGone | null,
-  host: Pick<DecisionsViewHost, 'rule' | 'ask' | 'sendRequest' | 'endRequest'>,
+  host: Pick<DecisionsViewHost, 'rule' | 'ask' | 'sendRequest' | 'endRequest' | 'trackRequest'>,
   onDocument: (doc: DecisionsDocument) => void,
   requests?: RulingRequests,
 ): RulingStore {
@@ -596,23 +603,33 @@ export function useRulingState(
     setRuling(prev => withReply(prev, request.id, { ...draft, sent, refusal: result.message }, false));
   }, [host, onRequests]);
 
-  /** Spec 2269: end a request (its Done). A reply still typed on it is then held, as for one ended elsewhere. */
-  const onDone = useCallback(async (request: DecisionRequest) => {
-    setRuling(prev => withEnding(prev, request.id, true, undefined));
+  /** One press of a request's Done or Track: `send` it, and take the requests it returns or say why it did not go. */
+  const pressOn = useCallback(async (
+    press: 'ending' | 'tracking', id: string, done: string, send: () => Promise<DecisionRequestResult>,
+  ): Promise<void> => {
+    setRuling(prev => withPress(prev, press, id, true, undefined));
     let result: DecisionRequestResult;
     try {
-      if (!host.endRequest) throw new Error('this page ends no requests');
-      result = await host.endRequest(request.id);
+      result = await send();
     } catch (err) {
-      result = { kind: 'error', message: `The request could not be ended: ${err instanceof Error ? err.message : String(err)}` };
+      result = { kind: 'error', message: `The request could not be ${done}: ${err instanceof Error ? err.message : String(err)}` };
     }
-    if (result.kind === 'requests') {
-      onRequests?.(result.requests);
-      setRuling(prev => withEnding(prev, request.id, false, undefined));
-      return;
-    }
-    setRuling(prev => withEnding(prev, request.id, false, result.message));
-  }, [host, onRequests]);
+    if (result.kind === 'requests') onRequests?.(result.requests);
+    const refusal = result.kind === 'requests' ? undefined : result.message;
+    setRuling(prev => withPress(prev, press, id, false, refusal));
+  }, [onRequests]);
+
+  /** Spec 2269: end a request (its Done). A reply still typed on it is then held, as for one ended elsewhere. */
+  const onDone = useCallback((request: DecisionRequest) => pressOn('ending', request.id, 'ended', async () => {
+    if (!host.endRequest) throw new Error('this page ends no requests');
+    return host.endRequest(request.id);
+  }), [host, pressOn]);
+
+  /** Spec 2299: track a request (its Track), covering the answers shown. A reply typed on it stays, in whichever list the request then is. */
+  const onTrack = useCallback((request: DecisionRequest) => pressOn('tracking', request.id, 'tracked', async () => {
+    if (!host.trackRequest) throw new Error('this page tracks no requests');
+    return host.trackRequest({ id: request.id, answers: answersHeld(request) });
+  }), [host, pressOn]);
 
   const onDiscard = useCallback((key: number) => {
     setRuling(prev => ({ ...prev, held: prev.held.filter(draft => draft.key !== key) }));
@@ -628,18 +645,21 @@ export function useRulingState(
   const takesQuestions = host.ask !== undefined;
   const sendsRequests = requests !== undefined && host.sendRequest !== undefined;
   const endsRequests = requests !== undefined && host.endRequest !== undefined;
+  // Spec 2299: a Tower that sends no `tracked` has no Track, whatever the host can send.
+  const tracksRequests = openRequests?.tracked !== undefined && host.trackRequest !== undefined;
   const handlers = useMemo<RulingHandlers>(() => ({
     onEdit,
     onSubmit,
     ...(takesQuestions && { question: { onEdit: onQuestionEdit, onAsk } }),
-    ...((sendsRequests || endsRequests) && {
+    ...((sendsRequests || endsRequests || tracksRequests) && {
       request: {
         ...(sendsRequests && { reply: { onEdit: onReplyEdit, onReply } }),
         ...(endsRequests && { onDone }),
+        ...(tracksRequests && { onTrack }),
       },
     }),
     onShowHeld,
-  }), [onEdit, onSubmit, takesQuestions, onQuestionEdit, onAsk, sendsRequests, endsRequests, onReplyEdit, onReply, onDone, onShowHeld]);
+  }), [onEdit, onSubmit, takesQuestions, onQuestionEdit, onAsk, sendsRequests, endsRequests, tracksRequests, onReplyEdit, onReply, onDone, onTrack, onShowHeld]);
 
   const onSend = useCallback((key: number) => { void sendHeld(key); }, [sendHeld]);
   const sendable = useMemo(() => new Set(ruling.held

@@ -217,6 +217,7 @@ export function purgeWorkspaceRecords(
       importRecords: remove('workspace_imports'),
       threadEntries: remove('attention_thread'),
       requestsEnded: remove('attention_request_done'),
+      trackRecords: remove('attention_request_tracked'),
       attentionSeen: remove('attention_seen'),
       attentionChanges: remove('attention_changes'),
       notifications: removeNotificationsForWorkspace(db, workspacePath),

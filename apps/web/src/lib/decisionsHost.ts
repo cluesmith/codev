@@ -13,6 +13,7 @@ import {
   postDecisionQuestion,
   postDecisionRequest,
   postDecisionRequestDone,
+  postDecisionRequestTrack,
   postDecisionRuling,
 } from './api.js';
 import type { DecisionsEndpoint } from './api.js';
@@ -62,9 +63,10 @@ export function createDecisionsHost(baseUrl: string, authHeaders: () => Record<s
     read: () => fetchDecisions(endpoint),
     rule: request => postDecisionRuling(request, endpoint),
     ask: request => postDecisionQuestion(request, endpoint),
-    // Spec 2269: the owner's requests to the workspace's main, and their Done.
+    // Specs 2269, 2299: the owner's requests to the workspace's main, their Done and their Track.
     sendRequest: body => postDecisionRequest(body, endpoint),
     endRequest: id => postDecisionRequestDone(id, endpoint),
+    trackRequest: body => postDecisionRequestTrack(body, endpoint),
     image: (path, signal) => fetchDecisionImage(path, signal, endpoint),
     openExternal: openInNewTab,
     showImage: openFullSize,

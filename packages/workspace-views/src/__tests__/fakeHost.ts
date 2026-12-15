@@ -12,12 +12,13 @@ export function fakeDecisionsHost() {
   } satisfies DecisionsViewHost;
 }
 
-/** Spec 2269: a Decisions host that also sends and ends requests. */
+/** Specs 2269, 2299: a Decisions host that also sends, ends and tracks requests. */
 export function fakeRequestsHost() {
   return {
     ...fakeDecisionsHost(),
     sendRequest: vi.fn<NonNullable<DecisionsViewHost['sendRequest']>>(async (): Promise<DecisionRequestResult> => ({ kind: 'error', message: 'sendRequest is not set up in this test' })),
     endRequest: vi.fn<NonNullable<DecisionsViewHost['endRequest']>>(async (): Promise<DecisionRequestResult> => ({ kind: 'error', message: 'endRequest is not set up in this test' })),
+    trackRequest: vi.fn<NonNullable<DecisionsViewHost['trackRequest']>>(async (): Promise<DecisionRequestResult> => ({ kind: 'error', message: 'trackRequest is not set up in this test' })),
   } satisfies DecisionsViewHost;
 }
 
