@@ -371,6 +371,8 @@ interface Grown {
   line: Box;
   send: Box;
   height: number;
+  /** One line of text in the box, with its padding and borders: the shortest it may be. */
+  oneLine: number;
   scrolls: boolean;
 }
 
@@ -396,6 +398,18 @@ async function measure(box: Locator, send: Locator): Promise<Grown> {
     const lineHeight = style.lineHeight === 'normal' ? 1.2 * parseFloat(style.fontSize) : parseFloat(style.lineHeight);
     const lineBottom = inside.top - field.scrollTop + field.scrollHeight - parseFloat(style.paddingBottom);
     const send = button!.getBoundingClientRect();
+    // An empty copy of the box, one row tall, beside it and unseen: the box's own styles, untouched.
+    const oneRow = (): number => {
+      const probe = field.cloneNode(false) as HTMLTextAreaElement;
+      probe.removeAttribute('id');
+      probe.removeAttribute('style');
+      probe.rows = 1;
+      Object.assign(probe.style, { position: 'absolute', visibility: 'hidden' });
+      field.parentElement!.appendChild(probe);
+      const height = probe.offsetHeight;
+      probe.remove();
+      return height;
+    };
     return {
       seenBox: seen(field),
       seenSend: seen(button!),
@@ -403,6 +417,7 @@ async function measure(box: Locator, send: Locator): Promise<Grown> {
       line: { top: lineBottom - lineHeight, bottom: lineBottom },
       send: { top: send.top, bottom: send.bottom },
       height: rect.height,
+      oneLine: oneRow(),
       scrolls: field.scrollHeight > field.clientHeight + 1,
     };
   }, button);
@@ -422,20 +437,22 @@ function cut(grown: Grown, sendShows: boolean): string[] {
 
 /**
  * Tap the box; the keyboard comes up; then type, a word at a time. After each word the line being typed
- * shows, and so (`sendShows`) does the whole of Send; the box never gets shorter, so it is never shorter
- * than its one line. At the end it scrolls inside itself. Where Send need not show, it is reached by
- * scrolling the list. Then the box is emptied and the keyboard goes.
+ * shows, and so (`sendShows`) does the whole of Send; the box is never shorter than one line, and from
+ * the first word on it never gets shorter (empty, it is as tall as its hint, which a wider font wraps to
+ * two lines: `useFitHeight`). At the end it scrolls inside itself. Where Send need not show, it is reached
+ * by scrolling the list. Then the box is emptied and the keyboard goes.
  */
 async function typeWithKeyboardUp(page: Page, box: Locator, send: Locator, covered: number, name: string, sendShows: boolean): Promise<void> {
   await keyboard(page, 0);
   await box.tap();
   await keyboard(page, covered);
   await expect.poll(async () => cut(await measure(box, send), sendShows), { message: `${name}, empty` }).toEqual([]);
-  let height = (await measure(box, send)).height;
+  let height = 0;
   for (const word of LONG_TEXT.split(' ')) {
     await page.keyboard.insertText(`${word} `);
     await expect.poll(async () => cut(await measure(box, send), sendShows), { message: `${name}, after "${word}"`, timeout: 2_000 }).toEqual([]);
     const grown = await measure(box, send);
+    expect(grown.height, `${name}: the box after "${word}" against one line`).toBeGreaterThanOrEqual(grown.oneLine - 0.5);
     expect(grown.height, `${name}: the box after "${word}" against before it`).toBeGreaterThanOrEqual(height - 0.5);
     height = grown.height;
   }

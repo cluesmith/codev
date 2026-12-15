@@ -79,3 +79,20 @@ blocking. Taken: a comment saying why only scroll containers bound the box's roo
 grows with its content would give the room it has now). Not taken, answered on the PR: re-measuring on
 every window resize (a turn whose inset comes out the same is rare and heals on the next focus); a unit
 test of the room arithmetic (the browser tests check it at four screens, failing before the fix).
+
+## dashboard-e2e, first run (2026-12-15)
+
+Run 49611943810 on eb45ee8d6 failed in three of the four new tests (412×780 passed), all on the
+workspace page's question box at the first word: my check that the box never gets shorter. An empty box
+is as tall as its hint (`useFitHeight`, on purpose), and Linux's wider font wraps "A question before
+you give your word" to two lines, so the first word, on one line, makes the box shorter. The test's
+starting point was wrong, not the fix (the architect checked AskForm.tsx and agreed). Those three tests
+stopped at the first word on Linux, so nothing after it was checked there: the next run is the first
+real one. The owner ruled HOLD on the PR meanwhile.
+
+Test fixed: "never gets shorter" counts from the first word; a new check holds the box to at least one
+line, measured on an unseen one-row copy of the box (a first try estimated `line-height: normal` as
+1.2em and was 1.2 px too tall). Checked locally with the hint wrapped at 330 px (empty 50 px, one line
+32 px), and the whole keyboard suite: all pass. Locally a full run of the config once lost the line typed
+into a new shell in the older #2253 terminal test (it arrived before the shell was ready); it passed in
+CI and in my other runs: named as flaky in the PR, left as it is.
