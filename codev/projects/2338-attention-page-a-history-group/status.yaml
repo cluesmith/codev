@@ -11,22 +11,22 @@ plan_phases:
     status: complete
   - id: history_group
     title: The History group on the Attention page, and the dashboard's host
-    status: in_progress
+    status: complete
   - id: history_browser_docs
     title: The browser suite, the documents and the pictures
-    status: pending
-current_plan_phase: history_group
+    status: in_progress
+current_plan_phase: history_browser_docs
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-15T11:32:34.841Z'
-updated_at: '2026-12-15T13:25:07.586Z'
+updated_at: '2026-12-15T13:25:18.368Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-15T12:00:34.176Z'
@@ -37,3 +37,5 @@ context_refreshes:
   - boundary: plan-phase:history_group
     offered_at: '2026-12-15T12:53:38.705Z'
     acknowledged_at: '2026-12-15T12:54:47.388Z'
+  - boundary: plan-phase:history_browser_docs
+    offered_at: '2026-12-15T13:25:18.213Z'
