@@ -24,6 +24,7 @@ import { DecisionsView } from './DecisionsView.js';
 import { AgentPane } from './AgentPane.js';
 import { useConversationSetting } from '../conversation/useConversationSetting.js';
 import type { PaneId } from '../conversation/streams.js';
+import type { TabMode } from '../conversation/storage.js';
 
 
 /** Spec 443: Build the overview title string with optional hostname. */
@@ -93,6 +94,15 @@ export function App() {
     }
   }, [activeTab?.id, activeTab?.type, activeTab?.architectName]);
 
+  // Issue #2349: on a desktop an architect is shown in the left pane, so when one becomes the active tab
+  // (started again, newly added, linked to, or after the active tab closed) the right pane stays on the
+  // tab it had, or on Work once that tab is gone. On a phone there is one pane, and the architect shows in it.
+  const [lastContentTabId, setLastContentTabId] = useState('work');
+  if (activeTab && activeTab.type !== 'architect' && activeTab.id !== lastContentTabId) setLastContentTabId(activeTab.id);
+  const contentTab = !isMobile && activeTab?.type === 'architect'
+    ? tabs.find(t => t.id === lastContentTabId) ?? tabs[0]
+    : activeTab;
+
   // Spec 2294: a stuck terminal's Open on the Attention tab shows that agent's tab. On a wide screen an
   // architect's tab is its own pane, beside this one, which keeps showing Attention: the cursor goes to its
   // terminal, as it may have been on screen all along. A tab this page has
@@ -152,6 +162,12 @@ export function App() {
     const urlParams = new URLSearchParams(window.location.search);
     return urlParams.get('fullscreen') === '1';
   });
+  // Issue #2354: `view=conversation`, with `fullscreen=1` only, opens its agent tab on the conversation
+  // where that view is offered; any other value, or none, leaves the tab on the view remembered.
+  const [fullscreenOpensOn] = useState<TabMode | undefined>(() => {
+    const urlParams = new URLSearchParams(window.location.search);
+    return isFullscreen && urlParams.get('view') === 'conversation' ? 'conversation' : undefined;
+  });
 
   // Bugfix #205: Mark terminal tabs as activated when first selected
   useEffect(() => {
@@ -166,14 +182,6 @@ export function App() {
       });
     }
   }, [activeTab?.id, activeTab?.type]);
-
-  const renderTerminal = (tab: { type: string; terminalId?: string; persistent?: boolean }) => {
-    const wsPath = getTerminalWsPath(tab);
-    if (!wsPath) return <div className="no-terminal">No terminal session</div>;
-    // Spec 0092: Pass file open handler for clickable file paths in terminal
-    // Spec 0104: Pass persistent flag for shellper-backed session indicator
-    return <Terminal wsPath={wsPath} onFileOpen={handleFileOpen} persistent={tab.persistent} onPermanentClose={refresh} />;
-  };
 
   const renderAnnotation = (tab: { annotationId?: string; initialLine?: number }) => {
     if (!tab.annotationId || !state) return <div className="no-terminal">No file viewer</div>;
@@ -196,6 +204,7 @@ export function App() {
     pane: PaneId,
     active: boolean,
     toolbarExtra?: ReactNode,
+    opensOn?: TabMode,
   ) => {
     if ((tab.type === 'architect' || tab.type === 'builder') && tab.terminalId) {
       return (
@@ -211,6 +220,7 @@ export function App() {
           persistent={tab.persistent}
           toolbarExtra={toolbarExtra}
           onPermanentClose={refresh}
+          opensOn={opensOn}
         />
       );
     }
@@ -270,30 +280,30 @@ export function App() {
 
     return (
       <>
-        {renderPersistentTerminals(persistentTabs, activeTabId, pane, paneShown)}
-        <div style={{ display: activeTab?.type === 'work' ? undefined : 'none', height: '100%' }}>
+        {renderPersistentTerminals(persistentTabs, contentTab?.id ?? null, pane, paneShown)}
+        <div style={{ display: contentTab?.type === 'work' ? undefined : 'none', height: '100%' }}>
           <WorkView state={state} onRefresh={refresh} onSelectTab={selectTab} />
         </div>
-        <div style={{ display: activeTab?.type === 'analytics' ? undefined : 'none', height: '100%' }}>
-          <AnalyticsView isActive={activeTab?.type === 'analytics'} />
+        <div style={{ display: contentTab?.type === 'analytics' ? undefined : 'none', height: '100%' }}>
+          <AnalyticsView isActive={contentTab?.type === 'analytics'} />
         </div>
         {state?.teamEnabled && (
-          <div style={{ display: activeTab?.type === 'team' ? undefined : 'none', height: '100%' }}>
-            <TeamView isActive={activeTab?.type === 'team'} />
+          <div style={{ display: contentTab?.type === 'team' ? undefined : 'none', height: '100%' }}>
+            <TeamView isActive={contentTab?.type === 'team'} />
           </div>
         )}
         {/* Spec 1819: mounted for as long as the tab exists, so drafts survive tab switches. */}
         {tabs.some(t => t.type === 'decisions') && (
-          <div style={{ display: activeTab?.type === 'decisions' ? undefined : 'none', height: '100%' }}>
+          <div style={{ display: contentTab?.type === 'decisions' ? undefined : 'none', height: '100%' }}>
             <DecisionsView
-              isActive={activeTab?.type === 'decisions'}
+              isActive={contentTab?.type === 'decisions'}
               focusItem={decisionsFocusItem}
               onFocusItemConsumed={consumeDecisionsFocusItem}
               onOpenSession={openSession}
             />
           </div>
         )}
-        {activeTab?.type === 'file' && renderAnnotation(activeTab)}
+        {contentTab?.type === 'file' && renderAnnotation(contentTab)}
       </>
     );
   };
@@ -303,11 +313,16 @@ export function App() {
   // desktop-layout render that mounts a Terminal (creating a WebSocket)
   // only to unmount it one frame later when activeTabId switches,
   // killing the WebSocket before its handshake completes.
+  // Issue #2354: an agent's tab is drawn through AgentPane, as in the other layouts, in the page's one
+  // pane (as on a phone); a shell stays a bare Terminal. Keyed by tab, so another tab starts afresh.
   if (isFullscreen) {
     if (activeTab && (activeTab.type === 'architect' || activeTab.type === 'builder' || activeTab.type === 'shell')) {
+      const wsPath = getTerminalWsPath(activeTab);
       return (
-        <div className="fullscreen-terminal">
-          {renderTerminal(activeTab)}
+        <div className="fullscreen-terminal" key={activeTab.id}>
+          {wsPath
+            ? renderAgentOrTerminal(activeTab, wsPath, 'phone', true, undefined, fullscreenOpensOn)
+            : <div className="no-terminal">No terminal session</div>}
         </div>
       );
     }
@@ -473,7 +488,7 @@ export function App() {
             <div className="right-panel">
               <TabBar
                 tabs={tabs.filter(t => t.type !== 'architect')}
-                activeTabId={activeTabId}
+                activeTabId={contentTab?.id ?? ''}
                 onSelectTab={selectTab}
                 onRefresh={refresh}
               />

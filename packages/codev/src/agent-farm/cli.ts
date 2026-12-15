@@ -245,7 +245,8 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .option('-o, --output <file>', 'The archive to write (default: <name>-<YYYYMMDD-HHMMSS>.codev-workspace.tar.gz here); never overwritten')
     .option('--include-env', 'Carry the workspace\'s .env, .env.* and .envrc files (left out by default)')
     .option('--exclude <pattern>', 'Leave out paths matching a gitignore-style pattern, relative to the workspace (repeatable)', (value: string, previous: string[]) => [...previous, value], [] as string[])
-    .action(async (workspace: string | undefined, options: { output?: string; includeEnv?: boolean; exclude: string[] }) => {
+    .option('--no-attention-history', 'Leave out what was decided, asked and ended on the Attention page; an older Codev then takes the archive')
+    .action(async (workspace: string | undefined, options: { output?: string; includeEnv?: boolean; exclude: string[]; attentionHistory: boolean }) => {
       const { workspaceExport } = await import('./commands/workspace-export.js');
       try {
         await workspaceExport({
@@ -253,6 +254,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
           output: options.output,
           includeEnv: options.includeEnv === true,
           exclude: options.exclude,
+          attentionHistory: options.attentionHistory,
         });
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));
@@ -837,8 +839,8 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .description('Send instructions to a running builder')
     .option('--all', 'Send to all builders')
     .option('--file <path>', 'Include file content in message')
-    .option('--interrupt', 'Send Ctrl+C first')
-    .option('--force', 'With --interrupt: send even when the target shows a dialog only a person answers')
+    .option('--interrupt', 'Send Ctrl+C first (Esc at a permission prompt or a question); refused when the target shows a panel or dialog instead of its input box')
+    .option('--force', 'With --interrupt, to an app whose screen Tower cannot read: write without looking')
     .option('--raw', 'Skip structured message formatting')
     .option('--no-enter', 'Do not send Enter after message')
     .option('--delay <seconds>', 'Deliver after N seconds (persisted; survives a Tower restart, except a delayed --interrupt ^C nudge)')
@@ -1582,8 +1584,8 @@ export async function runAgentFarm(args: string[]): Promise<void> {
 
   attentionCmd
     .command('show <id>')
-    .description("Print an item's or a request's questions and answers, whether it is open, closed or done")
-    .option('--workspace <workspace>', "The workspace it is in, by its name in afx workspace list or its full path (default: this directory's)")
+    .description("Print an item's or a request's questions and answers, whether it is open, closed or done; for a closed item, its full text and rulings too")
+    .option('--workspace <workspace>', "The workspace it is in, by its name in afx workspace list or its full path (default: this directory's); one stopped or removed is read from its Attention history")
     .action(async (id: string, options: { workspace?: string }) => {
       const { attentionShow } = await import('./commands/attention.js');
       try {
@@ -1627,6 +1629,31 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       const { attentionTracked } = await import('./commands/attention.js');
       try {
         await attentionTracked();
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  attentionCmd
+    .command('history')
+    .description('List what was decided, closed and ended on the Attention page, newest first, in every workspace on this machine')
+    .option('--workspace <name>', 'Only this workspace: a name from afx workspace list, or a path; a removed one too')
+    .option('--since <date>', 'Everything since a day (2026-12-01) or a time with its zone (2026-12-01T09:00:00Z); without it, the latest 50')
+    .option('--json', 'Write the whole log as one JSON file: every text, ruling, question and answer, and what is still open')
+    .addHelpText(
+      'after',
+      [
+        '',
+        'Tower keeps every item it has seen in a decisions file, with its full text, each ruling and the line',
+        'it was closed with, and every request. Nothing is deleted from it, also when a workspace is removed.',
+        'Print one: afx attention show <id> --workspace <name>.',
+      ].join('\n'),
+    )
+    .action(async (options: { workspace?: string; since?: string; json?: boolean }) => {
+      const { attentionHistory } = await import('./commands/attention-history.js');
+      try {
+        await attentionHistory(options);
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));
         process.exit(1);

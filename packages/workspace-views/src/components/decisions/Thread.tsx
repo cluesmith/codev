@@ -84,9 +84,18 @@ function EntryTime({ entry, text }: { entry: DecisionQaEntry; text: string }) {
 
 /**
  * What an unanswered question is waiting for. A request's (Issue #2295) says who is responding, never
- * that it waits; `passedOver`, a later question of the request has its answer, so nobody is.
+ * that it waits; `passedOver`, a later question of the request has its answer, so nobody is. Spec 2338
+ * (D9): on an `ended` topic's card nobody is answering either, and nothing is still being sent: it had no
+ * answer, and says when it was asked unless its label already does.
  */
-function QuestionState({ itemId, entry, passedOver }: { itemId: string; entry: Asked; passedOver: boolean }) {
+function QuestionState({ itemId, entry, passedOver, ended }: { itemId: string; entry: Asked; passedOver: boolean; ended: boolean }) {
+  if (ended) {
+    return (
+      <div className="decisions-thread-awaiting">
+        No answer to this one{isPendingQuestion(entry) && <> · asked <EntryTime entry={entry} text={askedWhen(entry)} /></>}
+      </div>
+    );
+  }
   if (!isRecorded(entry)) return <div className="decisions-thread-awaiting">Awaiting an answer</div>;
   const { to, delivery, deliveryReason } = entry;
   if (delivery === 'dismissed') return <div className="decisions-thread-awaiting">{to} did not get this. Ask again.</div>;
@@ -160,7 +169,7 @@ export function foldedLabel(entries: readonly DecisionQaEntry[], folded: Readonl
   return `${count} earlier questions and answers`;
 }
 
-function ThreadEntry({ itemId, entry, passedOver }: { itemId: string; entry: DecisionQaEntry; passedOver: boolean }) {
+function ThreadEntry({ itemId, entry, passedOver, ended }: { itemId: string; entry: DecisionQaEntry; passedOver: boolean; ended: boolean }) {
   const superseded = isSuperseded(entry);
   return (
     <li className={`decisions-thread-entry decisions-thread-${entry.kind}${superseded ? ' decisions-thread-superseded' : ''}`}>
@@ -171,7 +180,7 @@ function ThreadEntry({ itemId, entry, passedOver }: { itemId: string; entry: Dec
         {superseded && <><span className="decisions-thread-dot" aria-hidden="true">·</span><span className="decisions-thread-superseded-tag">Superseded</span></>}
       </div>
       <DecisionsMarkdown source={entry.markdown} />
-      {entry.kind === 'asked' && !entry.answered && <QuestionState itemId={itemId} entry={entry} passedOver={passedOver} />}
+      {entry.kind === 'asked' && !entry.answered && <QuestionState itemId={itemId} entry={entry} passedOver={passedOver} ended={ended} />}
     </li>
   );
 }
@@ -185,8 +194,11 @@ function ThreadEntry({ itemId, entry, passedOver }: { itemId: string; entry: Dec
  * Issue #2268: the thread shows the last question and the newest answer; the earlier exchanges
  * {@link foldedEntries} names sit behind one line that opens them in place, in the thread's order.
  * Open or folded lasts while the card is drawn: a new question or answer does not fold it again.
+ *
+ * Spec 2338 (D9): `ended`, the thread of a topic that has ended (a History card): a question with no
+ * answer says so, never that someone is answering it.
  */
-export function Thread({ itemId, entries }: { itemId: string; entries: readonly DecisionQaEntry[] }) {
+export function Thread({ itemId, entries, ended = false }: { itemId: string; entries: readonly DecisionQaEntry[]; ended?: boolean }) {
   const [open, setOpen] = useState(false);
   const listId = useId();
   const folded = foldedEntries(entries);
@@ -202,7 +214,7 @@ export function Thread({ itemId, entries }: { itemId: string; entries: readonly 
         </button>
       )}
       <ol id={listId} className="decisions-thread-list" aria-label="Questions and answers">
-        {entries.map((entry, index) => (open || !folded.has(index)) && <ThreadEntry key={index} itemId={itemId} entry={entry} passedOver={answered} />)}
+        {entries.map((entry, index) => (open || !folded.has(index)) && <ThreadEntry key={index} itemId={itemId} entry={entry} passedOver={answered} ended={ended} />)}
       </ol>
     </div>
   );

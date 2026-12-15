@@ -16,9 +16,9 @@ import { readRequests } from '../db/attention-thread.js';
 
 const STEP = 33;
 const STEP_LOG = '[info] Added the attention_request_tracked table (Spec 2299)';
-/** v34 (Spec 2296) runs after it, adding five tables of its own, which this test leaves aside. */
-const NEXT_LOG = '[info] Added the Attention changes and notifications tables (Spec 2296)';
-const NEXT_TABLES = ['attention_changes', 'attention_seen', 'notification_shows', 'notification_targets', 'notifications'];
+/** v34 (Spec 2303) and v35 (Spec 2296) run after it, adding tables of their own, which this test leaves aside. */
+const NEXT_LOGS = ['[info] Added the Attention log tables (Spec 2303)', '[info] Added the Attention changes and notifications tables (Spec 2296)'];
+const NEXT_TABLES = ['attention_item', 'attention_item_ruling', 'attention_item_text', 'attention_removed_workspace', 'attention_changes', 'attention_seen', 'notification_shows', 'notification_targets', 'notifications'];
 const ID = 'request.0a1b2c3d';
 
 let dir: string;
@@ -42,7 +42,7 @@ function buildV32(): void {
   db.prepare(`INSERT INTO attention_request_done (workspace_path, item_id, at) VALUES ('/w/one', 'request.0a1b2c3e', 2)`).run();
 }
 
-/** Everything the database holds but the new table, its rows and the markers, and the next step's tables. */
+/** Everything the database holds but the new table (and the next steps' after it), its rows and the markers. */
 const everythingElse = () =>
   (db.prepare(`SELECT name, tbl_name, sql FROM sqlite_master ORDER BY name`).all() as Array<{ name: string; tbl_name: string; sql: string | null }>)
     .filter((o) => o.tbl_name !== 'attention_request_tracked' && !NEXT_TABLES.includes(o.tbl_name))
@@ -68,8 +68,8 @@ afterEach(() => {
 });
 
 describe('Spec 2299 — migration v33 (attention_request_tracked)', () => {
-  it('is not the newest step: v34 (Spec 2296) follows it', () => {
-    expect(GLOBAL_CURRENT_VERSION).toBe(STEP + 1);
+  it('is not the newest step: v34 (Spec 2303) and v35 (Spec 2296) follow it', () => {
+    expect(GLOBAL_CURRENT_VERSION).toBe(STEP + NEXT_LOGS.length);
   });
 
   it('walks a v32 database to v33: it adds the table empty and changes nothing else, so no request is tracked', () => {
@@ -77,8 +77,8 @@ describe('Spec 2299 — migration v33 (attention_request_tracked)', () => {
     const before = everythingElse();
     migrate();
 
-    expect(logs).toEqual([STEP_LOG, NEXT_LOG]);
-    expect(markers()).toEqual(Array.from({ length: STEP + 1 }, (_, i) => i + 1));
+    expect(logs).toEqual([STEP_LOG, ...NEXT_LOGS]);
+    expect(markers()).toEqual(Array.from({ length: STEP + NEXT_LOGS.length }, (_, i) => i + 1));
     expect(everythingElse()).toEqual(before);
     expect(db.prepare('SELECT * FROM attention_request_tracked').all()).toEqual([]);
     expect(readRequests(db, '/w/one').map((r) => [r.id, r.trackedAt, r.setAside])).toEqual([[ID, null, false]]);

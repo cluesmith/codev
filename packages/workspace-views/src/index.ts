@@ -5,6 +5,8 @@
  */
 
 export type {
+  DecisionHistoryResult,
+  DecisionHistoryTopicResult,
   DecisionImageResult,
   DecisionRequestResult,
   DecisionRulingResult,

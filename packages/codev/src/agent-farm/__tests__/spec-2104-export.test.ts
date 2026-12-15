@@ -23,8 +23,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
+import type { WorkspaceRows } from '@cluesmith/codev-types';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { GLOBAL_CURRENT_VERSION } from '../db/migrations.js';
+import { recordList } from '../db/attention-log.js';
+import { recordRequest } from '../db/attention-thread.js';
+import { loggedList } from '../servers/decisions/logged-list.js';
 import {
   ExportRefusedError, defaultArchiveName, gitConfigFiles, urlCredential, workspaceExport,
   type WorkspaceExportDeps, type WorkspaceExportOptions, type WorkspaceExportResult,
@@ -549,6 +553,33 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace export', () => {
       expect(Object.keys(rows)).toEqual(['known_workspaces', 'architect', 'builders', 'cron_tasks']);
       expect(rows.architect).toEqual([{ id: 'main', session_id: MAIN_SESSION, cmd: 'claude --dangerously-skip-permissions', started_at: '2026-12-01T00:00:00.000Z' }]);
       expect(rows.cron_tasks).toEqual([{ task_name: 'nightly', enabled: 1 }]);
+    });
+
+    it('carries the Attention history and says what an older Codev does with it; --no-attention-history leaves it out (Spec 2303)', async () => {
+      seed();
+      const none = await run({ output: join(f.root, 'out', 'none.tar.gz') });
+      expect(none.lines).toContain('Attention history: none.');
+      const db = new Database(f.dbPath);
+      recordList(db, f.ws, loggedList('## Open\n\n### web-1 · Keep it?\n\n**Your word:** `yes`\n'), { now: 1 });
+      recordRequest(db, { workspacePath: f.ws, to: 'main', text: 'Words', requestId: 'p' }, () => {}, { now: 2 });
+      db.close();
+
+      const whole = await run();
+      expect(whole.lines).toContain(
+        'Attention history: 1 item and 1 request. Importing this archive needs a Codev with Attention history; --no-attention-history makes one an older Codev takes.',
+      );
+      const rowsOf = async (path: string) => (await validated(path)).rows as WorkspaceRows;
+      expect((await rowsOf(f.out)).attention).toMatchObject({ items: [{ item_id: 'web-1', left_at: null }], thread: [{ kind: 'question', text: 'Words' }], requestsDone: [] });
+
+      const left = join(f.root, 'out', 'left.tar.gz');
+      const without = await run({ output: left, attentionHistory: false });
+      expect(without.lines).toContain('Attention history: 1 item and 1 request left out, and kept on this machine (--no-attention-history).');
+      expect(await rowsOf(left)).toEqual(await rowsOf(join(f.root, 'out', 'none.tar.gz')));
+    });
+
+    it('says a Tower not yet run on this Codev keeps no items (Spec 2303)', async () => {
+      seed({ extra: (db) => db.exec('DROP TABLE attention_item_text; DROP TABLE attention_item_ruling; DROP TABLE attention_item;') });
+      expect((await run()).lines).toContain('Attention history: none. This Tower has not yet run on a Codev that keeps one.');
     });
 
     it('says so when a stopped workspace has no builder rows', async () => {

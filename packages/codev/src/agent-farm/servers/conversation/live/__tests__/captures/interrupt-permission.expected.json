@@ -1,0 +1,62 @@
+{
+  "name": "interrupt-permission",
+  "claudeCode": "2.1.347",
+  "model": "haiku",
+  "cols": 110,
+  "rows": 40,
+  "prompt": "Use the Bash tool to run the command `echo hello > greeting.txt` and then say in one short sentence what happened.",
+  "enterAt": 408,
+  "endAt": 14213,
+  "states": [
+    {
+      "t": 519,
+      "activity": "working"
+    },
+    {
+      "t": 1902,
+      "activity": "needs-input"
+    },
+    {
+      "t": 3196,
+      "activity": "working"
+    },
+    {
+      "t": 4021,
+      "activity": "idle"
+    }
+  ],
+  "blocks": [
+    {
+      "t": 678,
+      "kind": "prompt",
+      "text": "Use the Bash tool to run the command `echo hello > greeting.txt` and then say in one short sentence what happened."
+    },
+    {
+      "t": 1879,
+      "kind": "tool_use",
+      "name": "Bash"
+    },
+    {
+      "t": 2940,
+      "kind": "prompt",
+      "text": "[Request interrupted by user for tool use]"
+    },
+    {
+      "t": 3241,
+      "kind": "prompt",
+      "text": "Do not run that command. Reply with only the word stopped."
+    },
+    {
+      "t": 4156,
+      "kind": "text",
+      "text": "stopped"
+    }
+  ],
+  "message": "Do not run that command. Reply with only the word stopped.",
+  "interrupt": {
+    "sentAt": 2744,
+    "answeredAt": 3117,
+    "delivered": true,
+    "note": null
+  }
+}

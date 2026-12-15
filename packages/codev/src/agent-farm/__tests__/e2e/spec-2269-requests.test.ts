@@ -20,6 +20,8 @@
  * refuses port 4100 and demands a state dir and a shellper socket dir of its own; every workspace is
  * a throwaway `mkdtemp` folder outside the repo, removed afterwards (one the Tower page must list goes
  * under ~/.agent-farm/test-workspaces, as there); every workspace it starts is stopped in the same test.
+ * The counts asserted here are the whole Tower page's, so no other suite may have a workspace listed on it
+ * meanwhile: the config runs the suites that list one, one at a time (Issue #2349).
  * `main` is the stand-in, named by absolute path. Run the suite with `CODEV_TEST_ISOLATION=1` on a
  * machine with a real `claude` installed: its Tower then runs no harness CLI for its sign-in check.
  *
@@ -220,10 +222,18 @@ test.describe('Spec 2269: requests to a workspace\'s main', () => {
         await launch(request, ws);
         expect(mainRuns(ws)).toBe(runs + 1);
         await expectReceived(`REQUEST ${id} #1 from the owner`);
-        // The dashboard may show main's new terminal as it starts; the owner goes back to Attention.
+        // Issue #2349: main has its message before the dashboard's next poll shows main's terminal, so wait for
+        // the terminal. A phone shows it in place of Attention, and the owner goes back; a desktop shows it in
+        // the left pane, and Attention stays where it was.
         const attention = page.getByRole('tab', { name: /Attention/ });
-        await attention.click();
+        if (viewport === PHONE) {
+          await expect(page.getByRole('tab', { name: 'Architect', exact: true })).toHaveAttribute('aria-selected', 'true', { timeout: 15_000 });
+          await attention.click();
+        } else {
+          await expect(page.getByText('No architect terminal')).toHaveCount(0, { timeout: 15_000 });
+        }
         await expect(attention).toHaveAttribute('aria-selected', 'true');
+        await expect(card).toBeVisible();
         await expectDelivered(threadEntries(card).nth(0));
 
         // Ended while main owes the answer: main is told it need not answer.

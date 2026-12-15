@@ -18,6 +18,28 @@ if (typeof window !== 'undefined') {
   // call it (Issue #2060), and their tests spy on this one.
   if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
 
+  // Bugfix #2217: Node 26 defines a global `localStorage` that is unusable without
+  // `--localstorage-file` (and warns when touched). Vitest's jsdom environment copies window keys onto
+  // globalThis only when globalThis does not already own them, and `localStorage`/`sessionStorage` are
+  // not in its always-copy KEYS list — so Node's global shadows jsdom's Storage and tests fail with
+  // `Cannot read properties of undefined (reading 'getItem')`. The jsdom environment exposes its
+  // JSDOM instance as `window.jsdom`; define the storages from that window so jsdom's implementation
+  // wins. Kept a no-op when the handle is absent; `__tests__/storage-env.test.ts` pins the behavior so
+  // a future vitest/jsdom change fails loudly instead of silently reintroducing the shadowing.
+  const jsdomWindow = (window as unknown as { jsdom?: { window?: Window } }).jsdom?.window;
+  if (jsdomWindow) {
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      writable: true,
+      value: jsdomWindow.localStorage,
+    });
+    Object.defineProperty(globalThis, 'sessionStorage', {
+      configurable: true,
+      writable: true,
+      value: jsdomWindow.sessionStorage,
+    });
+  }
+
   // Mock window.matchMedia for components that use useMediaQuery (e.g., Terminal)
   Object.defineProperty(window, 'matchMedia', {
     writable: true,

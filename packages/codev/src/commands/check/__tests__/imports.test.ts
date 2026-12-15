@@ -25,7 +25,7 @@ interface ImportRule {
 const ALLOWED: Record<string, ImportRule> = {
   'node:path': { names: '*', reason: 'path arithmetic only; no I/O' },
   'node:fs': {
-    names: ['existsSync', 'readFileSync', 'realpathSync', 'statSync', 'lstatSync', 'readlinkSync'],
+    names: ['accessSync', 'constants', 'existsSync', 'readFileSync', 'realpathSync', 'statSync', 'lstatSync', 'readlinkSync'],
     reason: 'read-only file system calls',
   },
   '../../lib/config.js': {
@@ -41,7 +41,7 @@ const ALLOWED: Record<string, ImportRule> = {
     reason: "the forge's PR state word, normalized; one rule shared with porch and Tower's gate readers (Spec 1229; audited below)",
   },
   '../../agent-farm/lib/builder-scaffold.js': {
-    names: ['comparablePath', 'isBuilderScaffold', 'isSpawnMade', 'linkAt', 'realPath'],
+    names: ['comparablePath', 'isBuilderScaffold', 'isSpawnMade', 'linkAt', 'readableAt', 'realPath'],
     reason: "spawn's scaffold files and the entries it links in, one rule shared with afx cleanup; read-only (audited below)",
   },
 };

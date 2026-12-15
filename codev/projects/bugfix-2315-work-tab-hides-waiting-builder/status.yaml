@@ -1,0 +1,24 @@
+id: bugfix-2315
+title: work-tab-hides-waiting-builder
+protocol: bugfix
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-15T12:50:08.511Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2356
+    approved_at: '2026-12-15T16:38:23.688Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-15T12:11:29.518Z'
+updated_at: '2026-12-15T16:38:34.765Z'
+pr_history:
+  - phase: pr
+    pr_number: 2356
+    branch: builder/bugfix-2315
+    created_at: '2026-12-15T12:46:13.973Z'
+pr_ready_for_human: false

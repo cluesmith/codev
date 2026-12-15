@@ -29,6 +29,7 @@ import type { DbAttentionThread } from '../../db/types.js';
 import { shellWord } from '../../../lib/shell-quote.js';
 import { normalizeRemoteBody } from '../../peer/contract.js';
 import { DEFAULT_ARCHITECT_NAME } from '../../utils/architect-name.js';
+import type { AttentionLogPort } from './recorder.js';
 
 /** Longest question or answer accepted, in characters. */
 export const MAX_THREAD_TEXT_LENGTH = 10_000;
@@ -42,6 +43,8 @@ export interface ThreadReader {
   architects(): readonly string[];
   /** The workspace's name, as Tower shows it (Spec 2269: "Ask <name>'s main architect"). */
   workspaceName(): string;
+  /** Spec 2303: where the routes tell what they read and wrote of the file. Tower always gives it; a test may leave it out. */
+  log?: AttentionLogPort;
 }
 
 /** What asking needs besides: the inbox. */
@@ -167,17 +170,22 @@ export function trackedDoneNotice(workspace: LineWorkspace, id: string, firstWor
  */
 export function recordedRequests(reader: ThreadReader): DecisionRequests {
   const requests = readRequests(reader.db, reader.workspacePath);
-  const onPage = (request: StoredRequest): DecisionRequest => ({
-    id: request.id,
-    qa: recordedEntries(reader.db, request.rows),
-    waitingOn: waitsOnOwner(reader.db, request) ? 'owner' : 'architect',
-    ...(request.trackedAt === null ? {} : { trackedAt: new Date(request.trackedAt).toISOString() }),
-  });
+  const onPage = (request: StoredRequest): DecisionRequest => requestOnPage(reader.db, request);
   return {
     to: reader.architects().includes(DEFAULT_ARCHITECT_NAME) ? DEFAULT_ARCHITECT_NAME : null,
     workspaceName: reader.workspaceName(),
     open: requests.filter((request) => !request.setAside).map(onPage),
     tracked: requests.filter((request) => request.setAside).map(onPage),
+  };
+}
+
+/** A stored request as a page reads it; History's card of an ended one too (Spec 2338). */
+export function requestOnPage(db: Database.Database, request: StoredRequest): DecisionRequest {
+  return {
+    id: request.id,
+    qa: recordedEntries(db, request.rows),
+    waitingOn: waitsOnOwner(db, request) ? 'owner' : 'architect',
+    ...(request.trackedAt === null ? {} : { trackedAt: new Date(request.trackedAt).toISOString() }),
   };
 }
 

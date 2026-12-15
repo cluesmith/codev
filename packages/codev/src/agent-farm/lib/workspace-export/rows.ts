@@ -1,23 +1,24 @@
 /**
  * Spec 2104 (X4, "Table-by-table", C8): the `global.db` rows an export carries.
  *
- * Four tables travel, each with only its listed columns: runtime columns (pid, port,
+ * Four tables travel, and the workspace's Attention history (Spec 2303, `attention.ts`), each with only its listed columns: runtime columns (pid, port,
  * terminal_id), derived ones (cron_tasks.id, imported_from) and captured command output
  * (cron_tasks.last_output, last_result) never leave the machine. Export also reads, without
  * carrying, the workspace's import record (to refuse an uncut copy) and its held mail count.
  *
  * Export reads a database back to schema v17 (Codev 3.3.0), read-only, so a machine can be left
  * without restarting its Tower first. Checked column by column against the migration history:
- * every column read here exists at v17 and no migration from v17 to v29 changes its meaning,
- * except three that later versions add: `known_workspaces.address_name` (v20; absent means none),
- * the `workspace_imports` table (v26; absent means the workspace is not a copy) and the
- * architect's launch record columns (v29, Spec 2178; absent means unrecorded). The columns are
+ * every column read here exists at v17 and no migration from v17 to v33 changes its meaning,
+ * except those that later versions add: `known_workspaces.address_name` (v20; absent means none),
+ * the `workspace_imports` table (v26; absent means the workspace is not a copy), the
+ * architect's launch record columns (v29, Spec 2178; absent means unrecorded) and the Attention
+ * tables (v30, v32 and v33; absent means nothing of that kind was kept). The columns are
  * checked again at runtime, and a missing one stops export, naming it.
  */
 
 import type Database from 'better-sqlite3';
 import type {
-  WorkspaceCopyOf, WorkspaceRowArchitect, WorkspaceRowBuilder, WorkspaceRowCronTask, WorkspaceRowKnown, WorkspaceRows,
+  WorkspaceCopyOf, WorkspaceRowArchitect, WorkspaceRowBuilder, WorkspaceRowCronTask, WorkspaceRowKnown, WorkspaceRows, WorkspaceRowsAttention,
 } from '@cluesmith/codev-types';
 import { countHeld } from '../../db/mailbox.js';
 import { workspaceCopyOf } from '../../state.js';
@@ -29,6 +30,7 @@ import {
 } from '../../utils/launch-profiles.js';
 import type { ManifestAgent } from '../workspace-archive/manifest.js';
 import { worktreeInsideWorkspace } from '../workspace-import/containment.js';
+import { readAttentionRows } from './attention.js';
 
 /** The oldest schema export reads: Codev 3.3.0. Before it, agents lived in per-workspace files. */
 export const MIN_EXPORT_SCHEMA_VERSION = 17;
@@ -41,6 +43,12 @@ export interface ExportSchema {
   workspaceImports: boolean;
   /** The architect's launch record columns, `profile`, `harness` and `command` (v29, Spec 2178). */
   launchRecords: boolean;
+  /** The questions, answers and requests of the Attention page (`attention_thread`, v30). */
+  attentionThread: boolean;
+  /** The requests the owner ended (`attention_request_done`, v32). */
+  attentionRequestDone: boolean;
+  /** The kept log of Attention items (`attention_item` and its rows, v33, Spec 2303). */
+  attentionLog: boolean;
 }
 
 function columnsOf(db: Database.Database, table: string): string[] {
@@ -72,6 +80,9 @@ export function readExportSchema(db: Database.Database): ExportSchema {
     addressName: columnsOf(db, 'known_workspaces').includes('address_name'),
     workspaceImports: columnsOf(db, 'workspace_imports').length > 0,
     launchRecords: LAUNCH_COLUMNS.every((c) => architectColumns.includes(c)),
+    attentionThread: columnsOf(db, 'attention_thread').length > 0,
+    attentionRequestDone: columnsOf(db, 'attention_request_done').length > 0,
+    attentionLog: columnsOf(db, 'attention_item').length > 0,
   };
 }
 
@@ -201,6 +212,8 @@ export interface ExportRowsRead {
   heldMail: number;
   /** Non-null when the workspace is itself a copy not yet cut over (export refuses it). */
   copyOf: WorkspaceCopyOf | null;
+  /** Spec 2303: whether the source keeps the items of the Attention page; one from before v33 does not. */
+  keepsItems: boolean;
 }
 
 export class NotKnownWorkspaceError extends Error {
@@ -222,6 +235,9 @@ export interface RawExportRows {
   architects: RawExportArchitect[];
   builders: ExportBuilder[];
   cronTasks: ExportCronTask[];
+  /** Spec 2303: null when nothing is logged. */
+  attention: WorkspaceRowsAttention | null;
+  keepsItems: boolean;
   heldMail: number;
   copyOf: WorkspaceCopyOf | null;
 }
@@ -260,6 +276,8 @@ export function readRawExportRows(db: Database.Database, workspacePath: string):
       .all(workspacePath) as ExportCronTask[];
     return {
       known, architects, builders, cronTasks,
+      attention: readAttentionRows(db, workspacePath, schema),
+      keepsItems: schema.attentionLog,
       heldMail: countHeld(db, workspacePath),
       copyOf: schema.workspaceImports ? workspaceCopyOf(workspacePath, db) : null,
     };
@@ -274,7 +292,7 @@ export function readRawExportRows(db: Database.Database, workspacePath: string):
  */
 export function classifyExportRows(raw: RawExportRows, opts: ReadExportRowsOptions): ExportRowsRead {
   const harnessOf = opts.harnessOf ?? harnessFromCommand;
-  const { known, architects, builders, cronTasks, heldMail, copyOf } = raw;
+  const { known, architects, builders, cronTasks, attention, keepsItems, heldMail, copyOf } = raw;
 
   const workspaceSessions = opts.carriedSessions.get(known.workspace_path);
   const agents: ManifestAgent[] = [];
@@ -340,13 +358,20 @@ export function classifyExportRows(raw: RawExportRows, opts: ReadExportRowsOptio
   }
 
   return {
-    rows: { known_workspaces: known, architect: carriedArchitects, builders: exportedBuilders, cron_tasks: cronTasks },
+    rows: {
+      known_workspaces: known,
+      architect: carriedArchitects,
+      builders: exportedBuilders,
+      cron_tasks: cronTasks,
+      ...(attention !== null && { attention }),
+    },
     agents,
     leftOut,
     reassigned,
     outsideWorktrees,
     heldMail,
     copyOf,
+    keepsItems,
   };
 }
 

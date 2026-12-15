@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
-import { formatCopyLabel } from '@cluesmith/codev-types';
+import { formatCopyLabel, type WorkspaceRows, type WorkspaceRowsAttention } from '@cluesmith/codev-types';
 import { installedClaudeVersion } from '../../lib/claude-cli.js';
 import { expandHomePath } from '../../lib/host-paths.js';
 import { formatBytes } from '../../lib/migration-backup-audit.js';
@@ -30,9 +30,11 @@ import { getGlobalDbPath } from '../db/index.js';
 import { readTrustFlags, type TrustFlagsRead } from '../lib/claude-trust.js';
 import { readSourceIdentity } from '../lib/cloud-config.js';
 import { AGENT_FARM_DIR } from '../lib/tower-client.js';
-import { createArchiveWriter, type ArchiveWriter, type ArchiveWriterOptions } from '../lib/workspace-archive/writer.js';
+import { archivedJson, createArchiveWriter, type ArchiveWriter, type ArchiveWriterOptions } from '../lib/workspace-archive/writer.js';
 import type { Manifest, ManifestAgent } from '../lib/workspace-archive/manifest.js';
 import { ROWS_NAME } from '../lib/workspace-archive/entries.js';
+import { MAX_JSON_BYTES } from '../lib/workspace-archive/reader.js';
+import { attentionCounts } from '../lib/workspace-export/attention.js';
 import {
   conversationsRoot, knownConversationPaths, selectConversations, type ConversationSelection, type UncarriedReason,
 } from '../lib/workspace-export/conversations.js';
@@ -56,6 +58,8 @@ export interface WorkspaceExportOptions {
   output?: string;
   includeEnv?: boolean;
   exclude?: readonly string[];
+  /** False (`--no-attention-history`): the workspace's Attention history stays here (Spec 2303). */
+  attentionHistory?: boolean;
 }
 
 /** Roots and seams; production passes nothing and gets the real ones. */
@@ -418,6 +422,30 @@ interface Report {
   selection: ConversationSelection;
   trust: TrustFlagsRead;
   includeEnv: boolean;
+  /** Spec 2303: the workspace's Attention history, carried or left out; null when nothing is logged. */
+  history: WorkspaceRowsAttention | null;
+}
+
+/** Spec 2303: what travels of the Attention history, or why none does. */
+function attentionLine({ rows, history }: Pick<Report, 'rows' | 'history'>): string {
+  const beforeItems = rows.keepsItems ? '' : " Its items are not among them: this Tower has not yet run on a Codev that keeps them.";
+  if (history === null) return `Attention history: none.${rows.keepsItems ? '' : ' This Tower has not yet run on a Codev that keeps one.'}`;
+  const { items, requests } = attentionCounts(history);
+  const size = `${plural(items, 'item')} and ${plural(requests, 'request')}`;
+  if (rows.rows.attention === undefined) return `Attention history: ${size} left out, and kept on this machine (--no-attention-history).`;
+  return `Attention history: ${size}.${beforeItems} Importing this archive needs a Codev with Attention history; --no-attention-history makes one an older Codev takes.`;
+}
+
+/**
+ * Why these rows cannot travel, or null: the archive reader takes a `rows.json` of so many bytes, and
+ * the Attention history is the one part with no limit of its own (Spec 2303).
+ */
+export function rowsSizeRefusal(rows: WorkspaceRows, limit: number = MAX_JSON_BYTES): string | null {
+  if (rows.attention === undefined) return null;
+  const bytes = archivedJson(rows).length;
+  if (bytes <= limit) return null;
+  return `Its records are ${formatBytes(bytes)} with its Attention history, and an archive holds at most ${formatBytes(limit)} of them. `
+    + 'Export without it: --no-attention-history. It stays on this machine; afx attention history --json writes it to a file you can take along.';
 }
 
 function formatReport(r: Report): string[] {
@@ -473,6 +501,7 @@ function formatReport(r: Report): string[] {
   for (const f of r.trust.flags) lines.push(`Trust: ${f.path} was ${f.trusted ? 'trusted' : 'not trusted'} by Claude Code (recorded)`);
   for (const p of r.trust.noEntry) lines.push(`Trust: ${p} has no trust decision in Claude Code's state; nothing recorded`);
 
+  lines.push(attentionLine(r));
   lines.push(`Held messages: ${plural(r.rows.heldMail, 'held message')} stay${r.rows.heldMail === 1 ? 's' : ''} on this machine (messages are not carried).`);
   return lines;
 }
@@ -575,7 +604,13 @@ export async function workspaceExport(options: WorkspaceExportOptions, deps: Wor
   if (credentialRefusals.length > 0) throw new ExportRefusedError(workspacePath, credentialRefusals);
 
   const selection = selectConversations(conversationsRoot(homeDir), workspacePath, knownPaths);
-  const rows = classifyExportRows(raw, { carriedSessions: selection.sessionsByCwd });
+  const history = raw.attention;
+  const rows = classifyExportRows(
+    options.attentionHistory === false ? { ...raw, attention: null } : raw,
+    { carriedSessions: selection.sessionsByCwd },
+  );
+  const tooLarge = rowsSizeRefusal(rows.rows);
+  if (tooLarge !== null) throw new ExportRefusedError(workspacePath, [tooLarge]);
   const trust = readTrustFlags(homeDir, knownPaths);
   const identity = readSourceIdentity(stateDir);
   const hostname = (deps.hostname ?? os.hostname)();
@@ -624,7 +659,7 @@ export async function workspaceExport(options: WorkspaceExportOptions, deps: Wor
     throw err;
   }
 
-  for (const line of formatReport({ workspacePath, rows, walk, selection, trust, includeEnv })) print(line);
+  for (const line of formatReport({ workspacePath, rows, walk, selection, trust, includeEnv, history })) print(line);
   for (const relPath of vanished) print(`Vanished during export (not carried): ${relPath}`);
   print(`Source: ${identity?.towerSlug ?? `${hostname} (not connected to Codev Cloud)`}; Claude Code ${claudeVersion ?? 'version unknown (claude --version failed)'}.`);
   print(

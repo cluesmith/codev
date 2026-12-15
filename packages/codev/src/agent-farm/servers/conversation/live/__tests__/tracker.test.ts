@@ -72,6 +72,21 @@ function page(): Page {
   return { events, sink: event => events.push({ t: Date.now() - BASE_TIME, event }) };
 }
 
+/** The cards a page holds open after its events: each opens at its first `live`, and its `live-end` ends it. */
+function openCards(p: Page, upTo = p.events.length): string[] {
+  const open = new Set<string>();
+  for (const { event } of p.events.slice(0, upTo)) {
+    if (event.type === 'live') open.add(event.id);
+    else open.delete(event.id);
+  }
+  return [...open];
+}
+
+/** The most cards a page held open at once. */
+function mostOpen(p: Page): number {
+  return Math.max(0, ...p.events.map((_, i) => openCards(p, i + 1).length));
+}
+
 function lives(p: Page): ConversationLiveEvent[] {
   return p.events.map(item => item.event).filter((event): event is ConversationLiveEvent => event.type === 'live');
 }
@@ -419,7 +434,7 @@ describe('the swap', () => {
     report(store, 'turn-ended');
     await wait(LIVE_NOT_RECORDED_MS + 100);
     attachment.detach();
-    report(store, 'session-started');
+    report(store, 'session-started', 'another-session');
     const next = page();
     open(next);
     expect(next.events).toEqual([]);
@@ -440,6 +455,208 @@ describe('the swap', () => {
     const next = page();
     open(next);
     expect(next.events.filter(item => item.event.id === 'card-1')).toEqual([]);
+  });
+});
+
+/** A tool call's label as Claude Code 2.1.347 draws it: the bullet grey, the tool's name bold (issue #2340's capture). */
+const toolLabel = (name: string, input = ''): string => `\x1b[38;5;246m⏺\x1b[39m \x1b[1m${name}\x1b[22m${input}`;
+/** The same row in the frame its bullet is blinked off. */
+const toolLabelOff = (name: string, input = ''): string => `  \x1b[1m${name}\x1b[22m${input}`;
+
+describe('a tool call\'s line is never a reply, whatever the tool\'s name (issue #2340)', () => {
+  const SEARCHES = [
+    'how deep is the Atlantic Ocean on average',
+    'who invented the Fresnel lens for lighthouses',
+    'how long is the river Danube from source to sea',
+    'which lighthouse is the tallest in the world',
+    'how fast does sound travel in sea water',
+  ];
+
+  it('five web searches in one turn: one card throughout, the fallback, which the reply replaces', async () => {
+    start();
+    const p = page();
+    const attachment = open(p);
+    await startTurn();
+    const drawn: string[] = [];
+    for (const query of SEARCHES) {
+      draw(screen, turnScreen([...drawn, toolLabelOff('Web Search', `("${query}")`)]));
+      await wait(600);
+      draw(screen, turnScreen([...drawn, toolLabel('Web Search', `("${query}")`)]));
+      await wait(600);
+      drawn.push(toolLabel('Web Search', `("${query}")`), '  ⎿  Did 1 search in 4s', '');
+    }
+    expect(new Set(lives(p).map(event => event.id))).toEqual(new Set(['card-1']));
+    expect(lives(p).every(event => event.mode === 'fallback' && event.text === undefined)).toBe(true);
+    attachment.recorded([assistantText('The searches are done.')], false);
+    await wait(100);
+    expect(p.events.map(item => item.event).filter(event => event.type === 'live-end')).toMatchObject([{ id: 'card-1', reason: 'recorded' }]);
+  });
+
+  it('a label that is a bold name and nothing else (`Stop Task`) starts no card, with or without its result under it', async () => {
+    start();
+    const p = page();
+    open(p);
+    await startTurn();
+    draw(screen, turnScreen([toolLabel('Stop Task')]));
+    await wait(600);
+    draw(screen, turnScreen([toolLabel('Stop Task'), '  ⎿  sh slow20.sh · stopped']));
+    await wait(600);
+    expect(lives(p).every(event => event.mode === 'fallback')).toBe(true);
+  });
+
+  it('a reply that opens with a bold heading gets its card once its text follows; one that opens with bold words, at once', async () => {
+    start();
+    const p = page();
+    open(p);
+    await startTurn();
+    draw(screen, turnScreen(['⏺ \x1b[1mSummary\x1b[22m']));
+    await wait(600);
+    expect(lives(p).at(-1)).toMatchObject({ mode: 'fallback' });
+    draw(screen, turnScreen(['⏺ \x1b[1mSummary\x1b[22m', '', '  The lamp is lit.']));
+    await wait(600);
+    expect(lives(p).at(-1)).toMatchObject({ id: 'card-1', mode: 'text', text: 'Summary\n\nThe lamp is lit.' });
+    draw(screen, turnScreen(['⏺ \x1b[1mSummary\x1b[22m', '', '  The lamp is lit.', '', '⏺ \x1b[1mNote\x1b[22m (a short one): the sea is calm.']));
+    await wait(600);
+    expect(lives(p).at(-1)).toMatchObject({ id: 'card-2', mode: 'text', text: 'Note (a short one): the sea is calm.' });
+  });
+
+  it('a label under a reply, its bullet blinked off, is no part of the reply', async () => {
+    start();
+    const p = page();
+    open(p);
+    await startTurn();
+    draw(screen, turnScreen(['⏺ I will look that up.', '', toolLabelOff('Web Search', '("how deep is the sea")')]));
+    await wait(600);
+    expect(lives(p).at(-1)).toMatchObject({ mode: 'text', text: 'I will look that up.' });
+    draw(screen, turnScreen(['⏺ I will look that up.', '', toolLabelOff('Stop Task')]));
+    await wait(600);
+    expect(lives(p).at(-1)).toMatchObject({ mode: 'text', text: 'I will look that up.' });
+  });
+});
+
+describe('one card being written at a time (issue #2340)', () => {
+  const THINKING = '✻ Pondering… (1s · ↓ 20 tokens · thinking)';
+
+  it('a compaction while the ended turn\'s card waits for its reply still ends that card (the reproduced sequence)', async () => {
+    start();
+    const p = page();
+    open(p);
+    await startTurn();
+    await wait(600);
+    expect(openCards(p)).toEqual(['card-1']);
+    report(store, 'turn-ended');
+    await wait(1_000);
+    // `/compact`, typed while the turn ran, goes in at its end: Claude Code starts the same session again.
+    report(store, 'session-started');
+    await wait(LIVE_NOT_RECORDED_MS + 100);
+    expect(p.events.filter(item => item.event.type === 'live-end').map(item => item.event))
+      .toEqual([{ type: 'live-end', id: 'card-1', reason: 'not-recorded', after: null }]);
+    // The next prompt's card is the only one the page holds.
+    draw(screen, turnScreen([THINKING], 'and now the shore'));
+    report(store, 'turn-started');
+    await wait(1_000);
+    expect(openCards(p)).toEqual(['card-2']);
+    expect(mostOpen(p)).toBe(1);
+  });
+
+  it('a compaction mid-turn ends the card before the turn goes on with a card of its own', async () => {
+    start();
+    const p = page();
+    open(p);
+    await startTurn();
+    report(store, 'tool-activity');
+    await wait(3_000);
+    // Claude Code compacts the context, then the turn goes on: no turn start is reported.
+    report(store, 'session-started');
+    await wait(2_000);
+    report(store, 'tool-activity');
+    await wait(1_000);
+    expect(openCards(p)).toEqual(['card-2']);
+    expect(mostOpen(p)).toBe(1);
+  });
+
+  it('a new turn\'s card ends the last turn\'s fallback at once, not when its 5 s run out', async () => {
+    start();
+    const p = page();
+    open(p);
+    await startTurn();
+    await wait(600);
+    report(store, 'turn-ended');
+    await wait(1_000);
+    draw(screen, turnScreen([THINKING], 'and now the shore'));
+    report(store, 'turn-started');
+    await wait(600);
+    expect(openCards(p)).toEqual(['card-2']);
+    expect(mostOpen(p)).toBe(1);
+  });
+
+  it('a card with text from the last turn still waits for its reply', async () => {
+    start();
+    const p = page();
+    const attachment = open(p);
+    await startTurn();
+    draw(screen, turnScreen(PARAGRAPH));
+    await wait(600);
+    report(store, 'turn-ended');
+    await wait(1_000);
+    draw(screen, turnScreen([THINKING], 'and now the shore'));
+    report(store, 'turn-started');
+    await wait(600);
+    expect(openCards(p)).toEqual(['card-1', 'card-2']);
+    attachment.recorded([assistantText(PARAGRAPH.map(row => row.slice(2)).join(' '), Date.now() - 2_000)], false);
+    expect(p.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'recorded' });
+  });
+
+  it('a new session ends every card a page holds, and sends each end it still owed', async () => {
+    start();
+    const first = page();
+    const second = page();
+    const firstAttachment = open(first);
+    open(second);
+    await startTurn();
+    draw(screen, turnScreen(['⏺ The sea is calm.']));
+    await wait(600);
+    // The first stream has sent the reply's entry; the second has not yet, so its end waits.
+    firstAttachment.recorded([assistantText('The sea is calm.')], false);
+    expect(openCards(first)).toEqual([]);
+    expect(openCards(second)).toEqual(['card-1']);
+    await wait(FALLBACK_GRACE_MS + 600);
+    expect(openCards(first)).toEqual(['card-2']);
+    // The agent's next report is from another session.
+    report(store, 'tool-activity', 'another-session');
+    expect(openCards(first)).toEqual([]);
+    expect(openCards(second)).toEqual([]);
+  });
+
+  it('a reply drawn again on another row after its swap is not taken by the next card', async () => {
+    start();
+    const p = page();
+    const attachment = open(p);
+    await startTurn();
+    draw(screen, turnScreen(['⏺ ok']));
+    await wait(600);
+    attachment.recorded([assistantText('ok')], false);
+    await wait(FALLBACK_GRACE_MS + 600);
+    expect(lives(p).at(-1)).toMatchObject({ id: 'card-2', mode: 'fallback' });
+    // A line typed while a command runs: Claude Code draws the turn again, two rows lower.
+    draw(screen, ['', '', ...turnScreen(['⏺ ok', '', '⏺ Bash(sh slow20.sh)', '  ⎿  Running…'])]);
+    await wait(1_200);
+    expect(lives(p).filter(event => event.id === 'card-2').map(event => event.mode)).not.toContain('text');
+    expect(lives(p).filter(event => event.id !== 'card-1').map(event => event.text)).not.toContain('ok');
+  });
+
+  it('a later reply that begins with a short earlier one still gets its card', async () => {
+    start();
+    const p = page();
+    const attachment = open(p);
+    await startTurn();
+    draw(screen, turnScreen(['⏺ ok']));
+    await wait(600);
+    attachment.recorded([assistantText('ok')], false);
+    await wait(FALLBACK_GRACE_MS + 600);
+    draw(screen, turnScreen(['⏺ ok', '', '⏺ ok, here is the plan.']));
+    await wait(600);
+    expect(lives(p).at(-1)).toMatchObject({ id: 'card-2', mode: 'text', text: 'ok, here is the plan.' });
   });
 });
 
@@ -800,7 +1017,7 @@ describe('a card whose 5 s run out with no page open', () => {
     report(store, 'turn-ended');
     await wait(LIVE_NOT_RECORDED_MS + 100);
     // A new session forgets the card left undecided.
-    report(store, 'session-started');
+    report(store, 'session-started', 'another-session');
     const next = join({ entries: [], window: true, hasEarlier: false });
     expect(next.events.filter(item => item.event.type === 'live' || item.event.type === 'live-end')).toEqual([]);
   });

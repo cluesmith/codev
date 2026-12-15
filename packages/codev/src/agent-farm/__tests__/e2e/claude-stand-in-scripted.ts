@@ -373,7 +373,8 @@ class ScriptedClaude {
           break;
         }
         case '\x03':
-          if (this.turn !== null) this.escape();
+          // One Ctrl+C leaves an ask's dialog up (recorded on Claude Code 2.1.347, Issue #2300).
+          if (this.turn !== null && this.dialog === null) this.escape();
           break;
         default:
           if (char >= ' ' && this.dialog === null && this.menu === null) this.box += char;

@@ -295,6 +295,21 @@
   vertical-align: bottom;
 }
 
+/* Issue #2336: what an idle agent left running, in the muted text colour under its state. */
+.builder-state-detail {
+  display: block;
+  font-size: var(--codev-wv-font-size-md, 13px);
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+}
+
+/* On a phone, or in a narrow editor panel, it wraps rather than take width from the title. */
+@media (max-width: 768px) {
+  .builder-state-detail {
+    min-width: 8em;
+    white-space: normal;
+  }
+}
+
 /* Spec 1595: an exited agent reads distinctly from the waits (SC7). */
 .builder-state-dead {
   font-size: var(--codev-wv-font-size-lg, 14px);
@@ -1418,6 +1433,160 @@ a.attention-row {
   color: var(--codev-wv-fg-muted, #666666);
 }
 
+/* Spec 2338: History, drawn as the Closed list it replaces, at the bottom of the page. */
+.decisions-history {
+  margin-top: 16px;
+  padding-top: 8px;
+  border-top: 1px solid var(--codev-wv-border, #333333);
+}
+
+.decisions-history > summary {
+  cursor: pointer;
+  font-size: var(--codev-wv-font-size-md, 13px);
+  font-weight: 600;
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+  padding: 4px 0;
+}
+
+.decisions-history-content {
+  margin-top: 8px;
+}
+
+/* The one box: the rows under it narrow as the owner types. */
+.decisions-history-box {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: var(--codev-wv-font-size-md, 13px);
+  color: var(--codev-wv-fg, #e0e0e0);
+  background: var(--codev-wv-bg, #1a1a1a);
+  border: 1px solid var(--codev-wv-border, #333333);
+  border-radius: 4px;
+}
+
+.decisions-history-box:focus {
+  outline: none;
+  border-color: var(--codev-wv-accent, #3b82f6);
+}
+
+.decisions-history-time {
+  font-size: var(--codev-wv-font-size-sm, 12px);
+  color: var(--codev-wv-fg-muted, #666666);
+  white-space: nowrap;
+}
+
+/* The rows, ruled off one from the next. */
+.decisions-history-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.decisions-history-row {
+  padding: 6px 0;
+  border-top: 1px solid var(--codev-wv-border, #333333);
+}
+
+.decisions-history-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+/* The machine-wide Attention view's chevron: it turns when its row is open. */
+.decisions-history-chevron {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+  cursor: pointer;
+}
+
+.decisions-history-chevron:hover {
+  background: var(--codev-wv-bg-hover, #333333);
+  color: var(--codev-wv-fg, #e0e0e0);
+}
+
+.decisions-history-chevron svg {
+  transition: transform 0.1s ease;
+}
+
+.decisions-history-row[data-expanded] .decisions-history-chevron svg {
+  transform: rotate(90deg);
+}
+
+.decisions-history-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+  padding-top: 2px;
+}
+
+.decisions-history-title {
+  flex: 1 1 16em;
+  min-width: 0;
+  font-size: var(--codev-wv-font-size-md, 13px);
+  color: var(--codev-wv-fg, #e0e0e0);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.decisions-history-meta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-left: auto;
+  min-width: 0;
+  font-size: var(--codev-wv-font-size-sm, 12px);
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+}
+
+/* A word, or the first line of a comment that named none: one line, cut where it runs out of room. */
+.decisions-history-word {
+  display: inline-block;
+  max-width: 16em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  font-family: var(--codev-wv-font-mono, monospace);
+}
+
+.decisions-history-body {
+  margin: 6px 0 4px 28px;
+}
+
+.decisions-history-note,
+.decisions-history-more,
+.decisions-history-empty {
+  margin: 12px 0 4px;
+  font-size: var(--codev-wv-font-size-sm, 12px);
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+}
+
+/* A History card's last lines: how it ended, and its line in ## Ruled. */
+.decisions-history-ending {
+  margin: 8px 0 4px;
+  font-size: var(--codev-wv-font-size-sm, 12px);
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+}
+
+.decisions-history-closing {
+  margin-top: 8px;
+}
+
 @media (max-width: 768px) {
   .decisions-content {
     padding: 8px 12px;
@@ -1437,5 +1606,20 @@ a.attention-row {
   .decisions-request-end .decisions-discard-btn {
     padding: 8px 18px;
     font-size: var(--codev-wv-font-size-lg, 14px);
+  }
+
+  /* Spec 2338: 16px keeps iOS from zooming the page when the box takes focus. */
+  .decisions-history-box {
+    font-size: var(--codev-wv-font-size-xl, 16px);
+  }
+
+  /* How a topic ended and when, on a line of their own under its title. */
+  .decisions-history-meta {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+
+  .decisions-history-body {
+    margin-left: 0;
   }
 }

@@ -16,13 +16,16 @@
 //   2296: Tower's comparison of the Attention lists, which runs all day with no page open).
 // - An edit that leaves time, size and inode all unchanged is missed until the next edit (accepted
 //   by the spec).
-// Nothing here writes, and nothing here is the source of truth: the file is.
+// Nothing here writes, and nothing here is the source of truth: the file is. Each read that found a
+// file, or found there is none, is also told to `seen`, which feeds the Attention log (Spec 2303): it
+// adds no read and no call to these deps.
 
 import { promises as fsp, type BigIntStats } from 'node:fs';
 import path from 'node:path';
 import type { DecisionsDocument, MachineDecisionsOpen, MachineDecisionsWorkspace } from '@cluesmith/codev-types';
 import { configuredDecisionsPath, resolveDecisionsPath, type ResolvedDecisionsPath } from './file.js';
 import { parseDecisions, toDecisionsDocument } from './parse.js';
+import { NO_FILE_VERSION } from './recorder.js';
 
 /** One workspace's Decisions file, as the Machine view's reads report it. */
 export type DecisionsFileRead = Omit<MachineDecisionsWorkspace, 'path' | 'name' | 'requests'>;
@@ -51,8 +54,17 @@ export interface DecisionsReadOptions {
   anyDay?: boolean;
 }
 
+/**
+ * Spec 2303: told of each read that answered what is open: the file's version and text, or
+ * {@link NO_FILE_VERSION} and null when there is none. A read that could not tell is not told. It must
+ * not throw.
+ */
+export type DecisionsFileSeen = (workspacePath: string, version: string, text: string | null) => void;
+
 interface Entry {
   key: string;
+  /** The file's text, kept for `seen`: a list is stored at a later read than the one that parsed it. */
+  text: string;
   /** Handed out by reference on every hit, to both machine reads: callers must not mutate it. */
   open: MachineDecisionsOpen;
   /** It holds a time-only stamp, so it is parsed on every read but an `anyDay` one. */
@@ -88,7 +100,10 @@ function keyOf(resolved: { canonicalPath: string; displayPath: string }, stat: P
 export class DecisionsParseCache {
   private readonly entries = new Map<string, Entry>();
 
-  constructor(private readonly deps: DecisionsParseCacheDeps = DISK_DEPS) {}
+  constructor(
+    private readonly deps: DecisionsParseCacheDeps = DISK_DEPS,
+    private readonly seen?: DecisionsFileSeen,
+  ) {}
 
   /**
    * Read `workspacePaths`' Decisions files, after dropping the entries of workspaces not in `known`.
@@ -117,6 +132,7 @@ export class DecisionsParseCache {
   async read(workspacePath: string, options: DecisionsReadOptions = {}): Promise<DecisionsFileRead> {
     const drop = (read: DecisionsFileRead): DecisionsFileRead => {
       this.entries.delete(workspacePath);
+      if (read.hasFile === false) this.seen?.(workspacePath, NO_FILE_VERSION, null);
       return read;
     };
     if (!path.isAbsolute(workspacePath)) return drop(cannotTell('not a local path'));
@@ -147,6 +163,7 @@ export class DecisionsParseCache {
     }
     const cached = this.entries.get(workspacePath);
     if (cached && cached.key === key && (!cached.timeOnly || options.anyDay === true)) {
+      this.seen?.(workspacePath, cached.open.version, cached.text);
       return { hasFile: true, filePath: displayPath, open: cached.open, reason: null };
     }
 
@@ -158,9 +175,11 @@ export class DecisionsParseCache {
     } catch (err) {
       return drop(isMissing(err) ? noFile(displayPath) : unreadable(displayPath, err));
     }
-    const { ruledMarkdown: _ruled, ...open } = this.deps.parse(bytes.toString('utf8'), displayPath);
+    const text = bytes.toString('utf8');
+    const { ruledMarkdown: _ruled, ...open } = this.deps.parse(text, displayPath);
     const timeOnly = open.items.some((item) => item.stamp?.timeOnly === true || item.qa.some((entry) => entry.timeOnly === true));
-    this.entries.set(workspacePath, { key, open, timeOnly });
+    this.entries.set(workspacePath, { key, text, open, timeOnly });
+    this.seen?.(workspacePath, open.version, text);
     return { hasFile: true, filePath: displayPath, open, reason: null };
   }
 }

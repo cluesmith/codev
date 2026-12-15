@@ -174,6 +174,12 @@ describe('handleAgentLifecycle: validation', () => {
     });
   });
 
+  it('Issue #2336: an ended turn with a background subagent at work stays idle through its tool calls', async () => {
+    await post(report({ event: 'turn-ended', backgroundWork: true, at: NOW - 300 }));
+    expect((await post(report({ event: 'tool-activity', subagent: true, at: NOW - 200 }))).status).toBe(204);
+    expect(store.get(WS, 'builder-spir-1595')).toMatchObject({ activity: 'idle', backgroundWork: true });
+  });
+
   it('accepts an architect identity', async () => {
     const res = await post(report({ agent: { kind: 'architect', workspacePath: WS, name: 'main' } }));
     expect(res.status).toBe(204);
@@ -197,6 +203,8 @@ describe('handleAgentLifecycle: validation', () => {
     ['needsInput on a non-needs-input event', report({ needsInput: { kind: 'permission' } })],
     ['backgroundWork on a non-turn-ended event', report({ backgroundWork: true })],
     ['a non-boolean backgroundWork', report({ event: 'turn-ended', backgroundWork: 'yes' })],
+    ['subagent on a non-tool-activity event', report({ event: 'turn-ended', subagent: true })],
+    ['a subagent that is not true', report({ event: 'tool-activity', subagent: false })],
     ['an unknown needs-input kind', report({ event: 'needs-input', needsInput: { kind: 'menu' } })],
     ['an unknown needs-input key', report({ event: 'needs-input', needsInput: { kind: 'other', html: '<b>' } })],
     ['a control character in the summary', report({ event: 'needs-input', needsInput: { kind: 'permission', summary: 'a\nb' } })],

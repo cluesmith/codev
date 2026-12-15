@@ -793,6 +793,22 @@ export class TowerPaneDriver implements PaneDriver {
     await this.visit(where);
   }
 
+  /**
+   * Issue #2354: the dashboard's fullscreen page on one of these tabs (`?tab=<its id>&fullscreen=1`),
+   * `extra` appended to the address; resolves once that tab's terminal is connected. No other tab is
+   * shown, so no other terminal is mounted: `terminalTraffic` says what each one's sockets did.
+   */
+  async openFullscreen(tabs: readonly PaneTab[], id: string, extra = '', place: Place = this.place): Promise<void> {
+    this.place = place;
+    this.tabs = await this.make(tabs, place.workspace);
+    const url = this.world.workspaces.get(place.workspace)!.workspace.pageUrl(place.tower);
+    const flipped = this.tabs.filter(opened => tabs.find(tab => tab.id === opened.id)?.flipped === true).map(tab => tab.tabId);
+    await rememberFlipped(this.context, url, flipped);
+    const tab = this.tabOf(id);
+    await this.page.goto(`${url}?tab=${encodeURIComponent(tab.tabId)}&fullscreen=1${extra}`);
+    await this.waitForSocket(tab.terminalId);
+  }
+
   async visit(place: Place): Promise<void> {
     this.place = place;
     const opened = this.world.workspaces.get(place.workspace);

@@ -1,0 +1,34 @@
+{
+  "name": "permission-ctrl-c",
+  "claudeCode": "2.1.347",
+  "model": "haiku",
+  "cols": 110,
+  "rows": 40,
+  "prompt": "Use the Bash tool to run the command `echo hello > greeting.txt` and then say in one short sentence what happened.",
+  "enterAt": 411,
+  "endAt": 18712,
+  "states": [
+    {
+      "t": 588,
+      "activity": "working"
+    },
+    {
+      "t": 1727,
+      "activity": "needs-input"
+    }
+  ],
+  "blocks": [
+    {
+      "t": 1810,
+      "kind": "tool_use",
+      "name": "Bash"
+    }
+  ],
+  "message": "Do not run that command. Reply with only the word stopped.",
+  "interrupt": {
+    "sentAt": 2643,
+    "answeredAt": 3658,
+    "delivered": false,
+    "note": "The Ctrl+C was sent to 'main', but not the message: it is still at a permission prompt or a question. The message waits in the inbox."
+  }
+}

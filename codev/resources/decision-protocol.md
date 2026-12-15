@@ -349,8 +349,15 @@ per option, a comment box, and above them a box to ask its architect a question 
   card takes a submit, which writes the chosen word on the next line and then the comment after
   a blank line, exactly as the owner would type them. Once any text follows the line, typed by
   hand or written by the tab, the card shows it as the current ruling and takes no new submit.
-- **`## Ruled`** is shown read-only, as written, under the label "Closed", since not everything
-  in it was ruled.
+- **`## Ruled`** is shown read-only, as written, in the group "History" at the bottom of the
+  page, with Tower's record of what has ended there (section 3g). History is closed on every load
+  and counts nothing. Opened, it lists the last fifty topics, ruled items and requests the owner
+  ended, newest first, each with how it ended and when; a row opens in place to the card it had,
+  read-only. Then come the lines of `## Ruled` the record does not hold, each as written: nothing
+  more of them was kept. A line the record holds is shown as its item, never twice. One box at the
+  top searches every topic, not only the fifty. A page that does not show History (the VS Code
+  panel) shows `## Ruled` as written under the label "Closed", since not everything in it was
+  ruled.
 
 In a file that names its zone, a bare time converts, and a heading without a stamp is an id
 and a question (the item bodies are left out here):
@@ -404,7 +411,9 @@ _Zone: UTC_
    ``- **<id>** · <title> → CLEARED <time> UTC: <what happened>``. An item of any kind that no
    longer needs the owner goes the same way with `WITHDRAWN <id>: <why>`, recorded as
    ``- **<id>** · <title> → WITHDRAWN <time> UTC: <why>``. If the owner gave a word first, the
-   word stands: the architect acts on it and replies `DONE`, as for any ruling.
+   word stands: the architect acts on it and replies `DONE`, as for any ruling. Begin every line
+   in `## Ruled` with ``- **<id>**``: Tower keeps the line with the item (section 3g), and finds
+   it by that.
 7. If the owner rules in chat to another architect directly, that architect sends the hub
    `RULED <id>: <word> (owner, <time> UTC, in chat)`, and the hub records it the same way.
 8. The hub's own items use the same format, under `main-<n>`.
@@ -593,6 +602,30 @@ Answer it in plain words: afx attention answer request.3f9a2c1b 1 --file <file>
   <request-id>` is the owner's Track from a terminal, for when they ask for it in words.
   `afx attention show <request-id>` prints a request's thread, `(open)` or `(done)`.
 
+### 3g. What is kept
+
+The file holds an item in full only while it is open. Tower keeps the rest, in its database on this
+machine, for every workspace. It deletes nothing from this record, also when the workspace is removed.
+
+- **Of an item**: its whole text, and each different text it had while it was open; each word or
+  comment that stood under its `**Your word:**` line, with the time and whether it came from the
+  Attention page or from the file; when it left `## Open`; and its line in `## Ruled`, as written,
+  with what the hub adds to it later. Its questions and answers are kept as well.
+- **Of a request**: its whole thread, ended or not.
+- **A word given in chat is kept only by the closing line.** Tower never sees the chat. Such an item
+  is listed as "closed", not with a word, and the hub's line in `## Ruled` is all that says what the
+  owner decided: write the word and the comment in it (step 4).
+- **What nothing read is not kept.** Tower records a list when a page or a command reads it and the
+  file has stayed the same for a second, and a ruling made on the Attention page at once. An item
+  filed and closed while nothing was reading is not there. An image is kept as its name and path, not
+  as a picture.
+
+`afx attention history` lists what is over, in every workspace, newest first, and
+`afx attention show <id>` prints a closed item as it was, with its rulings. Use them to cite an
+earlier ruling. `afx attention history --json` writes the whole record out. The Attention page
+shows the same record for its own workspace, in History (What the tab reads); reading it there
+records nothing.
+
 ## 4. The file
 
 Create it with `afx attention init`, which writes the template below to
@@ -617,4 +650,5 @@ _Zone: UTC_
 The `_Zone: UTC_` line stays UTC. Agents write every stamp in UTC, and the line is the zone of
 any stamp that names none, bare times included; a person who types a time in another zone
 writes the zone after it. Newest first in both sections.
-`## Open` holds only what still needs a word; `## Ruled` keeps one line per item.
+`## Open` holds only what still needs a word; `## Ruled` keeps one line per item. The item's full
+text is in Tower's record (section 3g).

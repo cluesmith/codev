@@ -14,29 +14,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { emptyUsageHome, USAGE_HOME_ENV } from './e2e/usage-home-env.js';
+import { enclosingObject } from './helpers/config-text.js';
 import { usageTower, usageTowerEnv } from './e2e/machine-manager-usage-tower.js';
 
 const PACKAGE_ROOT = path.resolve(import.meta.dirname, '../../..');
-
-/** The innermost object literal around offset `at` in `text`: from its `{` to its matching `}`. */
-function enclosingObject(text: string, at: number): string {
-  let depth = 0;
-  let start = -1;
-  for (let i = at; i >= 0; i--) {
-    if (text[i] === '}') depth++;
-    else if (text[i] === '{') {
-      if (depth === 0) { start = i; break; }
-      depth--;
-    }
-  }
-  if (start < 0) throw new Error(`no object encloses offset ${at}`);
-  depth = 0;
-  for (let i = start; i < text.length; i++) {
-    if (text[i] === '{') depth++;
-    else if (text[i] === '}' && --depth === 0) return text.slice(start, i + 1);
-  }
-  throw new Error(`the object at offset ${start} is not closed`);
-}
 
 /** The webServer entries in a config that start a Tower, as source text. */
 function towerServers(text: string): string[] {

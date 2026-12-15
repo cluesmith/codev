@@ -169,8 +169,8 @@ afx send [builder] [message]
 | `--all` | Send to all builders |
 | `--file <path>` | Append a file's content to the message |
 | `--message-file <path>` | Read the message body from a file — no shell quoting. Combines with `--file`; 48 KB limit on the result. |
-| `--interrupt` | Send Ctrl+C first |
-| `--force` | With `--interrupt`: send even into a dialog only a person answers |
+| `--interrupt` | Send Ctrl+C first, or Esc at a permission prompt or a question, which it declines. Nothing is sent, and the command fails, when the target shows a panel or dialog instead of its input box |
+| `--force` | With `--interrupt`, for an app Tower cannot read (not Claude Code, codex or agy): write without looking. Overrides nothing on those three |
 | `--raw` | Skip structured formatting |
 | `--no-enter` | Don't press Enter after message |
 | `--delay <seconds>` | Deliver after N seconds (persisted; survives a Tower restart, except a delayed `--interrupt` ^C) |
@@ -279,13 +279,14 @@ afx interrupt <builder>
 | `--force` | Send even when the builder shows a dialog only a person answers |
 
 A builder chaining foreground waits inside one turn queues every `afx send` unread — including your order
-to stop. ESC ends the turn so the queue processes. Distinct from `afx send --interrupt` (Ctrl+C). The Enter
+to stop. ESC ends the turn so the queue processes. Distinct from `afx send --interrupt` (Ctrl+C, then your message). The Enter
 goes only onto an input box Tower sees after the ESC; with a panel open none is sent, and the command says so.
 
 At a Claude Code dialog that waits for a person's choice (e.g. "This session belongs to another account",
 where Enter or Esc ends the session) or a first-run screen, Tower refuses the keys and says why; open the
-builder's terminal and let the person choose. The same refusal covers `afx send --interrupt` and
-`afx refresh --interrupt-first`; `--force` sends anyway.
+builder's terminal and let the person choose. The same refusal covers `afx refresh --interrupt-first`;
+`--force` sends the ESC anyway. `afx send --interrupt` is refused there with `--force` too, and at an open
+panel (`NO_INPUT_BOX`); sent without `--interrupt`, the message waits and is delivered once the box is back.
 
 ```bash
 afx interrupt spir-42
@@ -441,7 +442,7 @@ above). With `--all`: `{"results": [ … one per builder … ]}`.
 | `delivered`, `scheduled` | `null` |
 | `held` — stored; **never resend** | `busy` (with `detail`: `user-text`, `no-composer-marker`, `dialog:account`, …), `no-live-pty`, `no-profile`, `held-for-release`; to another Tower `queued`, `tower-offline`, …; `REMOTE_HELD_ON_FAULT` |
 | `unverified` — recorded as delivered; never resend | `no-echo`, `input-raced`, `submit-wait-ceiling-expired` |
-| `refused` | Tower's code: `NOT_FOUND`, `REFUSED`, `MALFORMED_ADDRESS`, `AMBIGUOUS`, `DIALOG_SHOWING`, …; to another Tower the refusal's reason (`no-grant`, `remote-off`, …) with `remote.refusedBy` |
+| `refused` | Tower's code: `NOT_FOUND`, `REFUSED`, `MALFORMED_ADDRESS`, `AMBIGUOUS`, `DIALOG_SHOWING`, `NO_INPUT_BOX`, …; to another Tower the refusal's reason (`no-grant`, `remote-off`, …) with `remote.refusedBy` |
 | `unknown` — no answer to read; check `afx inbox` before sending again | `null` |
 
 `remote` is `null` for a recipient on this Tower; else `tower`, `heldWhere` (`recipient` or
@@ -516,8 +517,10 @@ It removes the worktree and local branch only when all four hold:
 1. **The PR is merged.** No PR, an open one, one closed unmerged, or one whose state cannot be
    read all keep the worktree.
 2. **Nothing would be lost:** no uncommitted work beyond spawn's files, every commit on the
-   remote, an `origin` remote to check that against, no initialized submodule. These are
-   `codev check worktree`'s own checks, run with no `check.skip`.
+   remote, an `origin` remote to check that against, no initialized submodule, and no git
+   repository nested under a keep-list path (a clone in `tmp/`): push any work in it, move it out
+   or delete it, then run cleanup again. These are `codev check worktree`'s own checks, run with
+   no `check.skip`.
 3. **Nothing uses it:** no process running from it or naming its path (an `afx dev` server, a
    shell), and no `cleanup.integrationPaths` entry resolving into it.
 4. **No hold is set** (`afx hold`, or any git worktree lock).
@@ -801,7 +804,8 @@ output. Stop the workspace first.
 Without `--yes` it deletes nothing: it reports what it would delete (with the files git ignores,
 which are not counted as work) and everything that blocks it. With `--yes` every check runs
 again, then the tree is deleted, then Tower removes its records: registry entry (it is no
-longer listed), architect and builder records, file tabs, cron state and peer grants; messages still held
+longer listed), architect and builder records, file tabs, cron state and peer grants. Its Attention
+history is kept, and the output says how to read it (`afx attention history --workspace <name>`). Messages still held
 for its agents are dismissed, and messages they sent that have not left (for another Tower, or a
 delayed send not yet due) are cancelled, counted in the dry run. Refused whatever the flags: a workspace Tower does not know (a
 builder worktree never is: use `afx cleanup`), one still running (anything a stop left behind is
@@ -820,10 +824,11 @@ the conversation folders its import created.
 
 **Moving a workspace to another machine** (`export`, `import`, `cutover`). On the old machine, while
 the workspace runs (a stop deletes builder rows): `afx workspace export [-o <file>] [--include-env]
-[--exclude <pattern>]`. It writes one `0600` archive: the folder (`.git`, worktrees and gitignored
+[--exclude <pattern>] [--no-attention-history]`. It writes one `0600` archive: the folder (`.git`, worktrees and gitignored
 state included; ignored dependency/build folders, untracked credential files and untracked `.env*`
 left out and named; a tracked file always travels), Tower's `known_workspaces`, `architect`,
-`builders` and `cron_tasks` rows (no runtime columns, no cron output, nothing else of `global.db`),
+`builders` and `cron_tasks` rows (no runtime columns, no cron output), its Attention history (a Codev
+older than that refuses the archive: `--no-attention-history` leaves it out), nothing else of `global.db`,
 and each agent's Claude Code sessions whose recorded `cwd`s all lie in the workspace (other
 harnesses' conversations are not carried). The archive holds conversations: treat it as sensitive.
 On the new machine: `afx workspace import <archive> --dry-run`, then without `--dry-run`. Import puts
@@ -922,8 +927,9 @@ afx attention init              # Create the decisions file; turns on the Attent
 afx attention lint [file]       # Check items before posting: exit 0 clean, 1 findings, 2 unreadable
 afx attention answer <id> <n> --file <path>   # Answer the owner's question <n> on item <id>, from an architect's terminal
 afx attention answer <id> <n> '<answer>'      # The same, with the answer in quotes
-afx attention show <id>         # An item's questions and answers, open or closed; a request's, open or done
-afx attention show <id> --workspace <name>    # The same, from outside its workspace (a name or a full path)
+afx attention show <id>         # An item's questions and answers, open or closed, a closed item's full text and rulings too; a request's, open or done
+afx attention show <id> --workspace <name>    # The same, from outside its workspace (a name or a full path); a stopped or removed one's from the kept history
+afx attention history [--workspace <name>] [--since <date>] [--json]   # What was decided, closed and ended, in every workspace
 afx attention requests          # The owner's requests to main: those main is responding to, those waiting on the owner, then those tracked
 afx attention track <id>        # Track a request for the owner, when they ask: set aside until it is answered again
 afx attention tracked           # Every request the owner tracks, in every running workspace, with its thread
@@ -938,6 +944,10 @@ The owner can also send `main` a request from the Attention page, outside the fi
 `REQUEST <request-id> #<n>` (ids begin `request.`, which no item's id may) and is answered with
 the same `afx attention answer`; ask the owner anything back inside the answer. The owner ends it
 with Done, and `main`, if it still owed an answer, gets one `DONE <request-id>` line.
+Tower keeps each item's full text, rulings and closing line, and every request, and deletes none of it.
+`history` lists what is over, newest first (the latest 50; `--since 2026-12-01` for all since then), and
+`--json` writes the whole record, open items too. To cite an earlier ruling, print it with `show`. A word
+given in chat is kept only by the item's line in `## Ruled`, so such an item is listed as `closed`.
 The owner can track a request (Track, beside Done): it leaves their open list until an architect
 answers it again, and the Machine Manager gets one `TRACK <request-id>` line, and a `DONE` line when
 the owner ends it. A tracked request takes answers as before; each new one brings it back.

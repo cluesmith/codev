@@ -329,6 +329,22 @@ describe('NeedsAttentionList buildItems — PR gating (issue #844)', () => {
   });
 });
 
+describe('NeedsAttentionList buildItems — the PR list could not be read (#2315)', () => {
+  const blockedSince = new Date('2026-01-02T00:00:00Z').toISOString();
+  const atPrGate = makeBuilder({ id: 'b-1', blocked: 'PR review', blockedGate: 'pr', blockedSince, prReady: true });
+
+  it('lists a builder at the pr gate as its own row, unlinked, while the PR list is unread', () => {
+    expect(buildItems(null, [atPrGate])).toEqual([{
+      key: 'gate-b-1', issueOrPR: '#42', title: 'Issue 42', kind: 'PR review', kindClass: 'attention-kind--pr', waitingSince: blockedSince,
+    }]);
+  });
+
+  it('keeps such a builder to its PR row when the list is read (#927)', () => {
+    expect(buildItems([makePR({ id: '111', linkedIssue: '42' })], [atPrGate]).map(i => i.key)).toEqual(['pr-111']);
+    expect(buildItems([], [atPrGate])).toEqual([]);
+  });
+});
+
 describe('NeedsAttentionList buildItems — non-core gates (#1779)', () => {
   it.each([
     ['experiment review', 'experiment-complete'],
@@ -377,6 +393,9 @@ describe('NeedsAttentionList buildItems — agent rows (Spec 1595)', () => {
       makeBuilder({ id: 'b-4', issueId: '4', issueTitle: 'four', lastDataAt: fresh, agentState: served('working') }),
     ];
     const items = buildItems([], builders, [], NOW);
+    // Issue #2336: nor one that only has a background task running.
+    const background = makeBuilder({ id: 'b-5', lastDataAt: fresh, agentState: { ...served('idle'), backgroundWork: true } });
+    expect(buildItems([], [background], [], NOW)).toEqual([]);
     expect(items.map(i => [i.key, i.kind, i.kindClass, i.waitingSince])).toEqual([
       ['agent-b-1', 'Needs input', 'attention-kind--needs-input', since],
       ['agent-b-2', 'Agent exited', 'attention-kind--dead', since],

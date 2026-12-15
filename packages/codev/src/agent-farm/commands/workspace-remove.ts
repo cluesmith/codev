@@ -12,7 +12,9 @@
  *   of Tower's working in its tree (Tower answers this, see `servers/workspace-removal.ts`);
  * - a target that is itself a symbolic link; a filesystem root, the home directory, the Machine
  *   Manager's home or the agent-farm directory, or anything inside or holding one of them;
- * - a target inside another known workspace, or holding one;
+ * - a target inside another known workspace, or holding one (these places and this nesting are
+ *   `lib/workspace-places.ts`; Tower refuses to add a workspace at the same places, though not
+ *   for nesting, Issue #2343);
  * - a target holding its repository's git data while a worktree of that repository lies outside
  *   it: deleting the target would leave that checkout without its git data (architect's ruling,
  *   2 Dec 2026). Each is named, with how to remove it first;
@@ -52,11 +54,14 @@ import { conversationsRoot } from '../lib/workspace-export/conversations.js';
 import {
   REMOVE_RECORDS_ROUTE,
   isWithin,
+  type AttentionKept,
   type PurgeCounts,
   type RemoveRecordsRequest,
   type RemoveRecordsResponse,
   type UnsentMail,
 } from '../lib/workspace-removal-contract.js';
+import { nestingRefusals, protectedRefusals } from '../lib/workspace-places.js';
+import { shellWord } from '../../lib/shell-quote.js';
 import { logger } from '../utils/logger.js';
 import { machineManagerHome } from '../utils/machine-manager-home.js';
 import { workspaceKey } from '../utils/workspace-path.js';
@@ -527,6 +532,8 @@ export interface RemovalReport {
   ignored: IgnoredSummary[];
   /** Mail its agents sent that has not left yet, which the purge cancels; null when Tower does not say. */
   unsent: UnsentMail | null;
+  /** Spec 2303: the Attention history that stays; null when there is none, or Tower does not say. */
+  attentionKept: AttentionKept | null;
   /** Spec 2104 C7: the conversation folders its import created; null when it did not come by import. */
   importedConversations: ImportedConversations | null;
 }
@@ -567,29 +574,6 @@ function realpathOr(p: string): string {
   } catch {
     return p;
   }
-}
-
-/** The protected directories a target may not be, lie in or hold. */
-function protectedRefusals(target: string, deps: Required<Pick<WorkspaceRemoveDeps, 'homeDir' | 'agentFarmDir' | 'machineManagerHome'>>): string[] {
-  const key = (p: string) => workspaceKey(path.resolve(realpathOr(p)));
-  const t = key(target);
-  const refusals: string[] = [];
-  if (path.parse(t).root === t) refusals.push(`${target} is a filesystem root`);
-
-  const home = key(deps.homeDir);
-  if (t === home) refusals.push(`${target} is the home directory`);
-  else if (isWithin(t, home)) refusals.push(`${target} holds the home directory`);
-
-  const protectedDirs: Array<[string, string]> = [
-    [key(deps.machineManagerHome), "the Machine Manager's home"],
-    [key(deps.agentFarmDir), 'the agent-farm directory'],
-  ];
-  for (const [dir, what] of protectedDirs) {
-    if (t === dir) refusals.push(`${target} is ${what}`);
-    else if (isWithin(dir, t)) refusals.push(`${target} lies inside ${what} (${dir})`);
-    else if (isWithin(t, dir)) refusals.push(`${target} holds ${what} (${dir})`);
-  }
-  return refusals;
 }
 
 type ResolvedTarget = { ok: true; path: string; by: 'name' | 'path' } | { ok: false; refusal: string };
@@ -663,6 +647,7 @@ export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDep
     builderWorktrees: [],
     ignored: [],
     unsent: null,
+    attentionKept: null,
     importedConversations: null,
   };
   if (!resolved.ok) {
@@ -714,6 +699,7 @@ export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDep
   const check = answer.check;
   report.workspacePath = check.workspacePath;
   report.unsent = check.unsent ?? null;
+  report.attentionKept = check.attentionKept ?? null;
 
   if (check.workspacePath === null) {
     report.refusals.push(
@@ -730,12 +716,7 @@ export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDep
     report.notes.push(`Stop it first (\`cd ${target} && afx workspace stop\`), then check again; anything a stop leaves behind is listed here.`);
   }
 
-  const t = workspaceKey(target);
-  for (const other of check.otherWorkspaces) {
-    const o = workspaceKey(other);
-    if (isWithin(t, o)) report.refusals.push(`${target} holds another workspace, ${other}`);
-    else if (isWithin(o, t)) report.refusals.push(`${target} lies inside another workspace, ${other}`);
-  }
+  report.refusals.push(...nestingRefusals(target, check.otherWorkspaces));
 
   if (check.importRecord !== undefined) {
     report.importedConversations = importedConversations(check.importRecord.copy, check.importRecord.conversationFolders, homeDir, presence, report.refusals);
@@ -824,6 +805,7 @@ export function formatReport(report: RemovalReport, options: { force?: boolean }
     lines.push("Then Tower's records of it: its registry entry (it is no longer listed), architect and builder records, file tabs, cron state and peer grants; messages still held for its agents are dismissed.");
     const unsent = formatUnsent(report.unsent);
     if (unsent !== null) lines.push(unsent);
+    if (report.attentionKept !== null) lines.push(formatAttentionKept(report.attentionKept));
   }
   if (report.refusals.length > 0) {
     lines.push('Refused (no flag overrides these):');
@@ -850,6 +832,16 @@ function formatImportedConversations(imported: ImportedConversations | null): st
     'Then the conversation folders its import created (it is a copy, not cut over), deleted as the tree is:',
     ...imported.folders.map((folder) => `    ${folder}${imported.gone.includes(folder) ? ' (already gone)' : ''}`),
   ];
+}
+
+/**
+ * Spec 2303: what removal keeps, before it and after it. Only questions asked on items that closed
+ * before the history was kept have neither an item nor a request to count.
+ */
+function formatAttentionKept({ name, items, requests }: AttentionKept): string {
+  if (items === 0 && requests === 0) return 'Kept: the questions and answers on its Attention items. They are not deleted.';
+  return `Kept: its Attention history, ${plural(items, 'item')} and ${plural(requests, 'request')}. It is not deleted. `
+    + `Read it with: afx attention history --workspace ${shellWord(name)}`;
 }
 
 /** The unsent mail the purge would cancel, as a line; null when there is none, or Tower does not say. */
@@ -1010,6 +1002,7 @@ export async function workspaceRemove(options: WorkspaceRemoveOptions, deps: Wor
     + `${p.attentionChanges ? `, Attention changes ${p.attentionChanges}` : ''}`
     + `${p.notifications ? `, notifications ${p.notifications}` : ''}; held messages dismissed ${p.heldMailDismissed}.`,
   );
+  if (p.attentionKept !== undefined) logger.info(formatAttentionKept(p.attentionKept));
   if (p.cancelled !== undefined) {
     const c = p.cancelled;
     if (c.peerMessages > 0 || c.delayedSends > 0) {

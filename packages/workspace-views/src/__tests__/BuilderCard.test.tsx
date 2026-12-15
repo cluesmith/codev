@@ -157,6 +157,26 @@ describe('BuilderCard — Spec 1595 agent state', () => {
     expect(stateCell().textContent).toBe('Needs input');
   });
 
+  // Issue #2336: the state is the state of an idle builder; the background task is words under it.
+  it('shows a builder that only has a background task running as Idle, with the task as a quiet detail', () => {
+    renderBuilder({ builder: makeBuilder(served('idle', { backgroundWork: true })) });
+    expect(stateCell().textContent).toBe('Idle');
+    expect(document.querySelector('.builder-state-detail')!.textContent).toBe('background task running');
+    const withTask = { row: document.querySelector('.builder-row')!.className, state: stateCell().className };
+    cleanup();
+    renderBuilder({ builder: makeBuilder(served('idle')) });
+    expect(document.querySelector('.builder-state-detail')).toBeNull();
+    expect({ row: document.querySelector('.builder-row')!.className, state: stateCell().className }).toEqual(withTask);
+  });
+
+  it('shows the background task beside no other state', () => {
+    for (const row of [served('needs-input', { backgroundWork: true }), { ...served('blocked', { backgroundWork: true }), blocked: 'plan review' }]) {
+      renderBuilder({ builder: makeBuilder(row) });
+      expect(document.querySelector('.builder-state-detail')).toBeNull();
+      cleanup();
+    }
+  });
+
   // Issue #2146: Tower's needs-input for a builder at a dialog only a person answers.
   it('shows a builder at a dialog as needing a person, in words, even at a porch gate', () => {
     const words = 'waiting at a Claude Code dialog: it asks which account this session continues under; a person must choose in its terminal';

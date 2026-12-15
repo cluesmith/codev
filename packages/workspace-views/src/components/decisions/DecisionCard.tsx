@@ -225,6 +225,13 @@ export interface DecisionCardProps {
    * a later item with the same id as an earlier one. An item with no id never carries one.
    */
   anchored?: boolean;
+  /**
+   * Spec 2338 (D9): the item has ended (a History card): its thread says a question had no answer,
+   * never that someone is answering it.
+   */
+  ended?: boolean;
+  /** Spec 2338 (D8): drawn last inside the card; a History card's ruling and closing line. */
+  children?: ReactNode;
 }
 
 /**
@@ -233,7 +240,7 @@ export interface DecisionCardProps {
  * Rendered inside a `DecisionsHostProvider`. An anchored card can take focus from a script (a deep
  * link), not from Tab.
  */
-export function DecisionCard({ item, ruling, handlers, scope, anchored = true }: DecisionCardProps) {
+export function DecisionCard({ item, ruling, handlers, scope, anchored = true, ended = false, children }: DecisionCardProps) {
   const questionId = useId();
   const idLabelId = useId();
   // Spec 2269: never a held reply, which is a request's, whatever its id.
@@ -266,7 +273,7 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true }:
         </div>
       )}
       {item.bodyMarkdown && <div className="decisions-card-body"><DecisionsMarkdown source={item.bodyMarkdown} /></div>}
-      {item.qa.length > 0 && <Thread itemId={item.id} entries={item.qa} />}
+      {item.qa.length > 0 && <Thread itemId={item.id} entries={item.qa} ended={ended} />}
       {/* Once for the card, above the boxes it is about (architect, 2026-12-11). */}
       {kind === 'task' && (asks || item.writable) && <NoSecrets />}
       {handlers.question && item.currentRuling === '' && (
@@ -297,6 +304,7 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true }:
           </button>
         </div>
       )}
+      {children}
     </article>
   );
 }

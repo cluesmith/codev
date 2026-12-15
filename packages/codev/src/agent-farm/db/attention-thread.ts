@@ -17,7 +17,7 @@
 
 import { randomBytes, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
-import { REQUEST_ID_PREFIX, isRequestId, type MachineRequestCounts } from '@cluesmith/codev-types';
+import { REQUEST_ID_PREFIX, isRequestId, type MachineRequestCounts, type WorkspaceRowsAttention } from '@cluesmith/codev-types';
 import { getById as getMessage } from './mailbox.js';
 import type { DbAttentionRequestTracked, DbAttentionThread, DbMailbox } from './types.js';
 
@@ -164,6 +164,14 @@ export function readThreads(
        ORDER BY number, kind = 'answer', id`,
     )
     .all(workspacePath, JSON.stringify(itemIds)) as DbAttentionThread[];
+  return threadsOf(rows);
+}
+
+/** Spec 2338: every thread of the workspace, items' and requests', ended ones too, in one read; by item id as {@link readThreads} gives them. */
+export function readWorkspaceThreads(db: Database.Database, workspacePath: string): Map<string, DbAttentionThread[]> {
+  const rows = db
+    .prepare("SELECT * FROM attention_thread WHERE workspace_path = ? ORDER BY item_id, number, kind = 'answer', id")
+    .all(workspacePath) as DbAttentionThread[];
   return threadsOf(rows);
 }
 
@@ -443,6 +451,37 @@ export function readRequests(
     .sort((a, b) => started(a) - started(b) || a.rows[0].id - b.rows[0].id);
 }
 
+/** When a request was sent, and when the owner ended it; `row` is its first row, which orders equal times. */
+export interface RequestTimes {
+  workspacePath: string;
+  itemId: string;
+  row: number;
+  startedAt: number;
+  doneAt: number | null;
+}
+
+/**
+ * Spec 2303: every request's times, ended ones included, in the workspaces whose keys are given (null:
+ * all) and, with `itemId`, only that one's. What the log lists is decided on these, before any text is read.
+ */
+export function readRequestTimes(
+  db: Database.Database,
+  filter: { workspacePaths: readonly string[] | null; itemId: string | null },
+): RequestTimes[] {
+  const keys = filter.workspacePaths === null ? null : JSON.stringify(filter.workspacePaths);
+  return db
+    .prepare(
+      `SELECT t.workspace_path AS workspacePath, t.item_id AS itemId, MIN(t.id) AS row, MIN(t.at) AS startedAt,
+         (SELECT d.at FROM attention_request_done d WHERE d.workspace_path = t.workspace_path AND d.item_id = t.item_id) AS doneAt
+       FROM attention_thread t
+       WHERE t.${REQUEST_RANGE.replace(' AND ', ' AND t.')}
+         AND (@keys IS NULL OR t.workspace_path IN (SELECT value FROM json_each(@keys)))
+         AND (@itemId IS NULL OR t.item_id = @itemId)
+       GROUP BY t.workspace_path, t.item_id`,
+    )
+    .all({ keys, itemId: filter.itemId }) as RequestTimes[];
+}
+
 /** Whether a question's message was cleared from the inbox undelivered, so its agent never gets it. */
 export function wasDismissed(message: Pick<DbMailbox, 'status'> | null): boolean {
   return message !== null && message.status !== 'delivered' && message.status !== 'held';
@@ -504,4 +543,26 @@ function latestQuestionOwed(db: Database.Database, workspacePath: string, id: st
   return db
     .prepare("SELECT 1 FROM attention_thread WHERE workspace_path = ? AND item_id = ? AND number = ? AND kind = 'answer'")
     .get(workspacePath, id, latest) === undefined;
+}
+
+/**
+ * Spec 2303: add an imported workspace's questions, answers and ended requests (`rows.json`'s
+ * `attention`, checked), in their order, inside the import's own transaction. A question's press and
+ * message were the other Tower's, so each gets new ids here: no message stands behind it.
+ */
+export function insertImportedThreads(
+  db: Database.Database,
+  workspacePath: string,
+  { thread, requestsDone }: Pick<WorkspaceRowsAttention, 'thread' | 'requestsDone'>,
+): void {
+  const insertEntry = db.prepare(
+    `INSERT INTO attention_thread (workspace_path, item_id, number, kind, agent, text, at, request_id, message_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  for (const { item_id, number, kind, agent, text, at } of thread) {
+    const [press, message] = kind === 'question' ? [randomUUID(), randomUUID()] : [null, null];
+    insertEntry.run(workspacePath, item_id, number, kind, agent, text, at, press, message);
+  }
+  const insertDone = db.prepare('INSERT INTO attention_request_done (workspace_path, item_id, at) VALUES (?, ?, ?)');
+  for (const { item_id, at } of requestsDone) insertDone.run(workspacePath, item_id, at);
 }

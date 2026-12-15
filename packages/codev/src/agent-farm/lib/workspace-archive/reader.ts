@@ -29,7 +29,7 @@ import {
 import { ARCHIVE_PARTS, ManifestError, parseManifest, type ArchivePart, type Manifest } from './manifest.js';
 
 /** `manifest.json` and `rows.json` are read into memory; larger ones are refused. */
-const MAX_JSON_BYTES = 64 * 1024 * 1024;
+export const MAX_JSON_BYTES = 64 * 1024 * 1024;
 const READ_CHUNK = 1024 * 1024;
 
 export interface ValidatedEntry extends DigestEntry {

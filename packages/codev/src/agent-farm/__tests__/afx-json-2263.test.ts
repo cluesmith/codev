@@ -126,7 +126,7 @@ describe('the contract (field names and codes are not renamed or removed)', () =
     expect(REMOTE_HELD_ON_FAULT_CODE).toBe('REMOTE_HELD_ON_FAULT');
     expect(SEND_REFUSAL_CODES).toEqual([
       'MALFORMED_ADDRESS', 'INVALID_PARAMS', 'NOT_FOUND', 'AMBIGUOUS', 'REFUSED', 'LOCAL_ADDRESS_ONLY', 'MESSAGE_TOO_LARGE',
-      'REQUEST_TOO_LARGE', 'TERMINAL_NOT_WRITABLE', 'DIALOG_SHOWING', 'STOPPED_IMPORTED', 'REMOTE_REFUSED',
+      'REQUEST_TOO_LARGE', 'TERMINAL_NOT_WRITABLE', 'DIALOG_SHOWING', 'NO_INPUT_BOX', 'STOPPED_IMPORTED', 'REMOTE_REFUSED',
     ]);
     expect(REMOTE_REASON_CODES).toEqual([
       'address', 'remote-off', 'not-connected', 'not-registered', 'no-relay', 'option-not-allowed', 'too-large', 'unknown-tower',

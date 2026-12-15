@@ -1,4 +1,4 @@
-import { TOWER_KEY_HEADER, PASTE_IMAGE_MAX_BYTES } from '@cluesmith/codev-types';
+import { TOWER_KEY_HEADER, PASTE_IMAGE_MAX_BYTES, DECISIONS_HISTORY_ROUTE } from '@cluesmith/codev-types';
 import { getApiBase } from './constants.js';
 import { PasteImageTooLargeError } from './paste-image.js';
 
@@ -122,6 +122,8 @@ import type {
   HeldMessage,
   PeerOutboxResponse,
   DashboardState,
+  DecisionHistoryCard,
+  DecisionHistoryTopic,
   DecisionRequests,
   DecisionsAskRequest,
   DecisionsDocument,
@@ -147,8 +149,22 @@ export async function fetchTeam(): Promise<TeamApiResponse> {
 
 // Spec 1819 / #1938: the decisions results the dashboard's host returns. They are the shared
 // Decisions view's host contract (Spec 1963), so they are defined with it.
-export type { DecisionsFetchResult, DecisionRulingResult, DecisionImageResult, DecisionRequestResult } from '@cluesmith/codev-workspace-views';
-import type { DecisionsFetchResult, DecisionRulingResult, DecisionImageResult, DecisionRequestResult } from '@cluesmith/codev-workspace-views';
+export type {
+  DecisionsFetchResult,
+  DecisionRulingResult,
+  DecisionImageResult,
+  DecisionRequestResult,
+  DecisionHistoryResult,
+  DecisionHistoryTopicResult,
+} from '@cluesmith/codev-workspace-views';
+import type {
+  DecisionsFetchResult,
+  DecisionRulingResult,
+  DecisionImageResult,
+  DecisionRequestResult,
+  DecisionHistoryResult,
+  DecisionHistoryTopicResult,
+} from '@cluesmith/codev-workspace-views';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -324,6 +340,39 @@ export async function postDecisionRequestTrack(
   endpoint: DecisionsEndpoint = DASHBOARD_DECISIONS,
 ): Promise<DecisionRequestResult> {
   return requestRequests(endpoint, 'api/decisions/requests/track', request);
+}
+
+/**
+ * Spec 2338: read the workspace's History: the latest topics with `q` empty, else those matching it. A
+ * Tower without the route answers its dispatcher's 404, which comes back as an error.
+ */
+export async function fetchDecisionsHistory(
+  q: string,
+  endpoint: DecisionsEndpoint = DASHBOARD_DECISIONS,
+): Promise<DecisionHistoryResult> {
+  const path = q === '' ? DECISIONS_HISTORY_ROUTE : `${DECISIONS_HISTORY_ROUTE}?q=${encodeURIComponent(q)}`;
+  const reply = await callDecisions(endpoint, path, { headers: endpoint.authHeaders() });
+  if (reply.kind === 'error') return reply;
+  const { body } = reply;
+  if (isRecord(body) && body.ok === true && Array.isArray(body.topics) && typeof body.more === 'boolean') {
+    return { kind: 'topics', topics: body.topics as DecisionHistoryTopic[], more: body.more };
+  }
+  return refusalOrError(reply);
+}
+
+/** Spec 2338: read one History topic's card, by the key an answer of {@link fetchDecisionsHistory} gave it. */
+export async function fetchDecisionsHistoryTopic(
+  key: string,
+  endpoint: DecisionsEndpoint = DASHBOARD_DECISIONS,
+): Promise<DecisionHistoryTopicResult> {
+  const reply = await callDecisions(endpoint, `${DECISIONS_HISTORY_ROUTE}?topic=${encodeURIComponent(key)}`, { headers: endpoint.authHeaders() });
+  if (reply.kind === 'error') return reply;
+  const { body } = reply;
+  if (isRecord(body) && body.ok === true && isRecord(body.topic)
+    && (body.topic.type === 'item' || body.topic.type === 'request') && typeof body.topic.key === 'string') {
+    return { kind: 'topic', topic: body.topic as unknown as DecisionHistoryCard };
+  }
+  return refusalOrError(reply);
 }
 
 export async function fetchOverview(): Promise<OverviewData> {

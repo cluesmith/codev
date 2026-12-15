@@ -540,6 +540,25 @@ describe('canonicalizeWorkspacePathRows (boot, Windows)', () => {
     ]);
   });
 
+  it('moves the kept log of Attention items, and leaves a removed workspace\'s rows under their key (Spec 2303)', () => {
+    const entry = db.prepare('INSERT INTO attention_item (workspace_path, item_id, first_seen_at) VALUES (?, ?, ?)');
+    entry.run(UPPER, 'main-1', 1);
+    entry.run(LOWER, 'main-1', 2);
+    entry.run('removed:0c1d', 'main-1', 3);
+    db.prepare("INSERT INTO attention_request_done (workspace_path, item_id, at) VALUES ('removed:0c1d', 'request.0000000a', 4)").run();
+
+    const report = canonicalizeWorkspacePathRows(db, { ...opts, canonicalize: (p) => (p.startsWith('removed:') ? `C:\\cwd\\${p}` : opts.canonicalize(p)) });
+
+    expect(report.moved).toEqual([{ from: LOWER, to: UPPER }]);
+    expect(report.dropped).toEqual([]);
+    expect(rows('SELECT workspace_path, first_seen_at FROM attention_item ORDER BY id')).toEqual([
+      { workspace_path: UPPER, first_seen_at: 1 },
+      { workspace_path: UPPER, first_seen_at: 2 },
+      { workspace_path: 'removed:0c1d', first_seen_at: 3 },
+    ]);
+    expect(rows('SELECT workspace_path FROM attention_request_done')).toEqual([{ workspace_path: 'removed:0c1d' }]);
+  });
+
   it('moves the presses of Track on requests, and keeps once one both spellings hold (Spec 2299)', () => {
     const track = db.prepare('INSERT INTO attention_request_tracked (workspace_path, item_id, answers, at) VALUES (?, ?, ?, ?)');
     track.run(UPPER, 'request.0000000a', 1, 10);

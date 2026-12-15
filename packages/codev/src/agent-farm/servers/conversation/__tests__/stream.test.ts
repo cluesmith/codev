@@ -440,7 +440,7 @@ describe('the first events, and the tail', () => {
     expect(uuids(window!)).toEqual(['p-1', 'r-1', 'p-2', 'r-2']);
     expect(typeof window!.cursor).toBe('string');
     expect(typeof window!.earliest).toBe('string');
-    expect(await stream.next()).toEqual({ type: 'state', activity: 'idle', since: clock, turnStart: null, needsInput: null });
+    expect(await stream.next()).toEqual({ type: 'state', activity: 'idle', since: clock, turnStart: null, turnBegan: null, needsInput: null });
     expect(counters.streamsOpened).toBe(1);
 
     appendFileSync(recordPath(SESSION), lines(prompt(3)));
@@ -472,11 +472,11 @@ describe('the first events, and the tail', () => {
 
     report('main', SESSION, 'turn-started');
     const working = clock;
-    expect(await stream.until(event => event.type === 'state')).toEqual({ type: 'state', activity: 'working', since: working, turnStart: working, needsInput: null });
+    expect(await stream.until(event => event.type === 'state')).toEqual({ type: 'state', activity: 'working', since: working, turnStart: working, turnBegan: working, needsInput: null });
     clock += 1;
     store.apply(WS, 'main', { agent: { kind: 'architect', workspacePath: WS, name: 'main' }, sessionId: SESSION, event: 'needs-input', at: clock, needsInput: { kind: 'permission', tool: 'Bash', summary: 'ls' } });
     expect(await stream.until(event => event.type === 'state')).toEqual({
-      type: 'state', activity: 'needs-input', since: clock, turnStart: working, needsInput: { kind: 'permission', tool: 'Bash', summary: 'ls' },
+      type: 'state', activity: 'needs-input', since: clock, turnStart: working, turnBegan: working, needsInput: { kind: 'permission', tool: 'Bash', summary: 'ls' },
     });
     // A tool call while already working moves only the report time: no state event.
     report('main', SESSION, 'turn-started');
@@ -490,6 +490,17 @@ describe('the first events, and the tail', () => {
       .toEqual(['idle', 'working', 'needs-input', 'working']);
   });
 
+  it('sends idle, with the background work beside it, for a turn that ended leaving a task running (Issue #2336)', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'turn-started', recordPath(SESSION));
+    clock += 1;
+    store.apply(WS, 'main', { agent: { kind: 'architect', workspacePath: WS, name: 'main' }, sessionId: SESSION, event: 'turn-ended', backgroundWork: true, at: clock });
+    const ended = clock;
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    expect(await stream.next()).toEqual({ type: 'state', activity: 'idle', since: ended, turnStart: null, turnBegan: null, needsInput: null, backgroundWork: true });
+  });
+
   it('sends an ask its screen shows to be past as working, then idle, and the ask again when its prompt is seen (Spec 2294)', async () => {
     writeRecord(SESSION, lines(prompt(1)));
     report('main', SESSION, 'session-started', recordPath(SESSION));
@@ -501,14 +512,14 @@ describe('the first events, and the tail', () => {
     const asked = clock;
     const needsInput = { kind: 'permission', tool: 'Bash', summary: 'ls' } as const;
     store.apply(WS, 'main', { agent: { kind: 'architect', workspacePath: WS, name: 'main' }, sessionId: SESSION, event: 'needs-input', at: asked, needsInput });
-    const ask = { type: 'state', activity: 'needs-input', since: asked, turnStart: turn, needsInput };
+    const ask = { type: 'state', activity: 'needs-input', since: asked, turnStart: turn, turnBegan: turn, needsInput };
     expect(await stream.until(event => event.type === 'state' && event.activity === 'needs-input')).toEqual(ask);
 
     const drawn = asked + ASK_DRAWN_MS;
     for (const at of [drawn, drawn + 1_000]) store.inputBoxRead(WS, 'main', { back: true, idle: false }, at);
-    expect(await stream.until(event => event.type === 'state')).toEqual({ type: 'state', activity: 'working', since: drawn, turnStart: turn, needsInput: null });
+    expect(await stream.until(event => event.type === 'state')).toEqual({ type: 'state', activity: 'working', since: drawn, turnStart: turn, turnBegan: turn, needsInput: null });
     for (const at of [drawn + 2_000, drawn + 3_000]) store.inputBoxRead(WS, 'main', { back: true, idle: true }, at);
-    expect(await stream.until(event => event.type === 'state')).toEqual({ type: 'state', activity: 'idle', since: drawn + 2_000, turnStart: null, needsInput: null });
+    expect(await stream.until(event => event.type === 'state')).toEqual({ type: 'state', activity: 'idle', since: drawn + 2_000, turnStart: null, turnBegan: null, needsInput: null });
     store.inputBoxRead(WS, 'main', { back: false }, drawn + 4_000);
     expect(await stream.until(event => event.type === 'state')).toEqual(ask);
   });
@@ -534,6 +545,25 @@ describe('the first events, and the tail', () => {
     clock += 1;
     report('main', SESSION, 'turn-ended');
     expect(await stream.until(event => event.type === 'state')).toMatchObject({ activity: 'idle', turnStart: null });
+  });
+
+  it('keeps when the turn began when a line typed while the agent works is reported as a prompt (issue #2340)', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    expect(await stream.next()).toMatchObject({ type: 'state', activity: 'idle', turnStart: null, turnBegan: null });
+
+    report('main', SESSION, 'turn-started');
+    const turn = clock;
+    expect(await stream.until(event => event.type === 'state')).toMatchObject({ activity: 'working', since: turn, turnStart: turn, turnBegan: turn });
+    // A line typed while Claude Code works: it reports the line's submission, and the turn goes on.
+    // `turnStart` moves (the page reads that as the line going in); the state line's `turnBegan` stays.
+    report('main', SESSION, 'turn-started');
+    const typed = clock;
+    expect(await stream.until(event => event.type === 'state')).toMatchObject({ activity: 'working', since: turn, turnStart: typed, turnBegan: turn });
+    report('main', SESSION, 'turn-ended');
+    expect(await stream.until(event => event.type === 'state')).toMatchObject({ activity: 'idle', turnStart: null, turnBegan: null });
   });
 
   it('pings', async () => {
@@ -1653,7 +1683,7 @@ describe('the Machine Manager\'s conversation, in machine scope (Spec 2245)', ()
     });
     expect(session).toEqual({ type: 'session', sessionId: MM_SESSION, recordFound: true, verified: false, version: VERSION });
     expect(uuids(window!)).toEqual(['p-1', 'r-1', 'p-2', 'r-2']);
-    expect(await stream.next()).toEqual({ type: 'state', activity: 'idle', since: clock, turnStart: null, needsInput: null });
+    expect(await stream.next()).toEqual({ type: 'state', activity: 'idle', since: clock, turnStart: null, turnBegan: null, needsInput: null });
 
     appendFileSync(recordPath(MM_SESSION, MM_CWD), lines(prompt(3)));
     expect(uuids(await stream.until(isEntries))).toEqual(['p-3']);
@@ -1693,7 +1723,7 @@ describe('the Machine Manager\'s conversation, in machine scope (Spec 2245)', ()
     expect(hello).toMatchObject({ type: 'hello', supported: true, agent: { kind: 'machine-manager', id: 'machine-manager' } });
     expect(session).toMatchObject({ type: 'session', sessionId: MM_SESSION, recordFound: true });
     expect(uuids(window!)).toEqual(['p-1', 'r-1']);
-    expect(await stream.next()).toEqual({ type: 'state', activity: null, since: null, turnStart: null, needsInput: null });
+    expect(await stream.next()).toEqual({ type: 'state', activity: null, since: null, turnStart: null, turnBegan: null, needsInput: null });
   });
 
   it('a new run (a relaunch of its harness) sends state with no activity to an open stream', async () => {
@@ -1703,7 +1733,7 @@ describe('the Machine Manager\'s conversation, in machine scope (Spec 2245)', ()
     await firstEvents(stream);
     expect(await stream.next()).toMatchObject({ type: 'state', activity: 'working' });
     machine.beginRun(clock + 1);
-    expect(await stream.next()).toEqual({ type: 'state', activity: null, since: null, turnStart: null, needsInput: null });
+    expect(await stream.next()).toEqual({ type: 'state', activity: null, since: null, turnStart: null, turnBegan: null, needsInput: null });
   });
 
   describe('Issue #2252: a conversation Tower cannot determine', () => {

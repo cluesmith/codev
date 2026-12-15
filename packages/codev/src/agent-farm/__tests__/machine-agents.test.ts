@@ -387,6 +387,30 @@ describe('Spec 2045 — the machine agents read', () => {
     }
   });
 
+  it('serves a builder whose turn ended with a background task running as idle, the task as a detail (Issue #2336)', async () => {
+    const list = statusReport();
+    const agentWorkspace = normalizeWorkspacePath(list[0].source.workspacePath);
+    const report = (event: 'turn-started' | 'turn-ended', at: number, extra: { backgroundWork?: boolean } = {}) =>
+      agentStateStore.apply(agentWorkspace, 'builder-spir-102', {
+        agent: { kind: 'builder', worktreePath: path.join(list[0].source.workspacePath, '.builders', 'spir-102') },
+        sessionId: 's1', event, at, ...extra,
+      });
+    const served = async () => builderOf((await readMachineAgents(sources(list))).workspaces[0], 'spir-102').agentState;
+    const t = Date.now();
+    try {
+      report('turn-started', t - 4_000);
+      expect(await served()).toMatchObject({ state: 'working', backgroundWork: false });
+      report('turn-ended', t - 3_000, { backgroundWork: true });
+      expect(await served()).toMatchObject({ state: 'idle', since: new Date(t - 3_000).toISOString(), backgroundWork: true });
+      report('turn-started', t - 2_000);
+      expect(await served()).toMatchObject({ state: 'working', backgroundWork: false });
+      report('turn-ended', t - 1_000, { backgroundWork: false });
+      expect(await served()).toMatchObject({ state: 'idle', backgroundWork: false });
+    } finally {
+      agentStateStore.drop(agentWorkspace, 'builder-spir-102');
+    }
+  });
+
   it('a cold overview cache: titles from status.yaml, drafts not known, and the forge never asked', async () => {
     const [codev] = (await readMachineAgents(sources(statusReport(), new OverviewCache()))).workspaces;
     // Spec 1229: no PR state held, so the gate is shown as the file says.

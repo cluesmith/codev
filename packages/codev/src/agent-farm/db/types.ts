@@ -307,6 +307,58 @@ export interface DbAttentionRequestDone {
   at: number;
 }
 
+/** Spec 2303: one stay of an item on a workspace's open list. See ATTENTION_LOG_SCHEMA. */
+export interface DbAttentionItem {
+  id: number;
+  /** The workspace as Tower keys it, or `removed:<id>` for a removed workspace's kept rows. */
+  workspace_path: string;
+  item_id: string;
+  /** Epoch ms. */
+  first_seen_at: number;
+  /** Epoch ms; null while the item is on the open list. */
+  left_at: number | null;
+  /** The hub's line for it in `## Ruled`; null when there is none, and always while it is open. */
+  closing_line: string | null;
+}
+
+/** Spec 2303: one text an item had. */
+export interface DbAttentionItemText {
+  id: number;
+  item: number;
+  /** Epoch ms: when Tower first saw this text. */
+  at: number;
+  /** SHA-256 (hex) of `text`. */
+  digest: string;
+  kind: 'decision' | 'task' | 'information' | 'operational' | 'unknown';
+  title: string;
+  text: string;
+}
+
+/** Spec 2303: one ruling found under an item's word line. */
+export interface DbAttentionItemRuling {
+  id: number;
+  item: number;
+  /** Epoch ms. */
+  at: number;
+  /** `tab`: written by the Attention page's ruling route; `file`: found in the file. */
+  route: 'tab' | 'file';
+  /** The option its first line names; null when it names none. */
+  word: string | null;
+  text: string;
+  /** Epoch ms when it was no longer under the word line; null while it stands. */
+  lifted_at: number | null;
+}
+
+/** Spec 2303: a removed workspace whose Attention log was kept. */
+export interface DbAttentionRemovedWorkspace {
+  /** The kept rows' key is `removed:<id>`. */
+  id: string;
+  workspace_path: string;
+  name: string;
+  /** Epoch ms. */
+  removed_at: number;
+}
+
 /**
  * Database row type for the attention_request_tracked table (Spec 2299): one press of Track on a
  * request. See ATTENTION_REQUEST_TRACKED_SCHEMA.

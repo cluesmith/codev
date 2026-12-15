@@ -31,7 +31,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import type { ImportRecordsRequest, ImportRecordsResponse } from '@cluesmith/codev-types';
+import type { ImportRecordsRequest, ImportRecordsResponse, WorkspaceRows } from '@cluesmith/codev-types';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { GLOBAL_CURRENT_VERSION } from '../db/migrations.js';
 import { workspaceExport } from '../commands/workspace-export.js';
@@ -254,7 +254,7 @@ function expectNothingWritten(): void {
 }
 
 /** An archive whose workspace is at `workspacePath`, with no agents and no conversations. */
-async function craftAt(workspacePath: string, fields: Partial<ManifestFields> = {}): Promise<string> {
+async function craftAt(workspacePath: string, fields: Partial<ManifestFields> = {}, rows: Partial<WorkspaceRows> = {}): Promise<string> {
   const archive = join(w.root, 'crafted.tar.gz');
   const name = basename(workspacePath);
   await craftArchive(archive, [{ name: 'workspace/a.txt', body: 'a' }], {
@@ -264,7 +264,7 @@ async function craftAt(workspacePath: string, fields: Partial<ManifestFields> = 
       trust: [], trustNotRead: null, excluded: { credentialFiles: [], envFiles: [], folders: [], special: [] }, conversations: [], agents: [],
       ...fields,
     },
-    rows: { known_workspaces: { workspace_path: workspacePath, name, address_name: null }, architect: [], builders: [], cron_tasks: [] },
+    rows: { known_workspaces: { workspace_path: workspacePath, name, address_name: null }, architect: [], builders: [], cron_tasks: [], ...rows },
   });
   return archive;
 }
@@ -298,6 +298,23 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace import', () => {
       // Dry run, then the real request: the same rows, the folders and the archive's hash.
       expect(calls.map((c) => c.dryRun === true)).toEqual([true, false]);
       expect(calls[1].archiveSha256).toBe(calls[0].archiveSha256);
+    });
+
+    it('says the Attention history it carries, in the dry run and when Tower has written it (Spec 2303)', async () => {
+      const archive = await craftAt(w.ws, {}, {
+        attention: {
+          items: [{ item_id: 'web-1', first_seen_at: 1, left_at: null, closing_line: null, texts: [{ at: 1, kind: 'task', title: 'T', text: 'Body' }], rulings: [] }],
+          thread: [{ item_id: 'request.0000000a', number: 1, kind: 'question', agent: 'main', text: 'Words', at: 2 }],
+          requestsDone: [],
+        },
+      });
+      await run({ archive, dryRun: true });
+      expect(lines.filter((l) => l.endsWith('; its Attention history, 1 item and 1 request'))).toHaveLength(1);
+      expect(rowCount('attention_item')).toBe(0);
+      lines = [];
+      await run({ archive });
+      expect(lines).toContain('Tower also wrote its Attention history, 1 item and 1 request.');
+      expect([rowCount('attention_item'), rowCount('attention_item_text'), rowCount('attention_thread')]).toEqual([1, 1, 1]);
     });
 
     it("leaves git status as clean as the source's: a tracked .env.example travels, the untracked .env does not (X2)", async () => {

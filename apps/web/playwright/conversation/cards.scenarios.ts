@@ -224,7 +224,7 @@ async function expectReachable(target: Locator): Promise<void> {
 }
 
 const phone: Scenario = {
-  name: 'SC1.19 on a phone no sideways page scroll with a wide diff, table and command; the switch and Open terminal reachable; buttons 44 px high',
+  name: 'SC1.19 on a phone no sideways page scroll with a wide diff, table and command; the switch and the waiting card\'s Open terminal reachable, none on the live card; buttons 44 px high',
   viewports: [PHONE],
   async run(driver) {
     const { page } = driver;
@@ -237,7 +237,10 @@ const phone: Scenario = {
 
     await expectReachable(page.getByRole('button', { name: 'Conversation view', exact: true }));
     await expectReachable(card(page, 'ask').getByRole('button', { name: 'Open terminal' }));
-    await expectReachable(page.locator('.cv-list > article[data-kind="live"]').getByRole('button', { name: 'Open terminal' }));
+    // The live card carries no Open terminal (issue #2345).
+    const live = page.locator('.cv-list > article[data-kind="live"]');
+    await expect(live).toHaveCount(1);
+    await expect(live.getByRole('button')).toHaveCount(0);
     await expectTallButtons(page);
   },
 };

@@ -21,7 +21,7 @@ vi.mock('../commands/send.js', () => ({
 
 const client = vi.hoisted(() => ({
   probeHealth: vi.fn(), answerDecision: vi.fn(), getDecisionThread: vi.fn(), getDecisionRequests: vi.fn(),
-  trackDecisionRequest: vi.fn(), getMachineDecisions: vi.fn(), getAddressBook: vi.fn(),
+  trackDecisionRequest: vi.fn(), getMachineDecisions: vi.fn(), getAddressBook: vi.fn(), getAttentionHistory: vi.fn(),
 }));
 vi.mock('../lib/tower-client.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/tower-client.js')>()),
@@ -42,6 +42,8 @@ beforeEach(() => {
   client.answerDecision.mockReset().mockResolvedValue({ kind: 'verdict', status: 200, verdict: { ok: true, document: { items: [] } } });
   client.getDecisionThread.mockReset();
   client.getDecisionRequests.mockReset();
+  // Spec 2303: nothing logged here; what `show` prints of a closed item is spec-2303-history-command's.
+  client.getAttentionHistory.mockReset().mockResolvedValue({ kind: 'verdict', status: 200, verdict: { ok: true, entries: [], more: false } });
   client.trackDecisionRequest.mockReset();
   client.getMachineDecisions.mockReset();
   client.getAddressBook.mockReset().mockResolvedValue({ ok: true, result: { workspaces: [
@@ -462,10 +464,13 @@ describe('a request (Spec 2269)', () => {
       },
     );
 
-    it('refuses a name or path Tower does not know, and a workspace that is not running, saying which', async () => {
-      await expect(attentionShow({ id: ID, workspace: 'two' })).rejects.toThrow('Tower knows no workspace two; afx workspace list prints their names.');
-      await expect(attentionShow({ id: ID, workspace: '/w/None here' })).rejects.toThrow("Tower knows no workspace '/w/None here'; afx workspace list prints their names.");
-      await expect(attentionShow({ id: ID, workspace: 'stopped' })).rejects.toThrow('stopped is not running, so its Attention items are not read. Start it to see them.');
+    // Spec 2303: one not running, or not listed, is read from what Tower kept of it, which knows a removed
+    // one too; spec-2303-history-command prints it. Here nothing is kept, and Tower's words say so.
+    it('reads a name or path that is no running workspace from its Attention history, never the live thread', async () => {
+      await expect(attentionShow({ id: ID, workspace: 'two' })).rejects.toThrow(`Nothing is logged of ${ID} in two.`);
+      await expect(attentionShow({ id: ID, workspace: '/w/None here' })).rejects.toThrow(`Nothing is logged of ${ID} in /w/None here.`);
+      await expect(attentionShow({ id: ID, workspace: 'stopped' })).rejects.toThrow(`Nothing is logged of ${ID} in stopped.`);
+      expect(client.getAttentionHistory.mock.calls.map(([query]) => query.workspace)).toEqual(['two', '/w/None here', 'stopped']);
       expect(client.getDecisionThread).not.toHaveBeenCalled();
     });
 

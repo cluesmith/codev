@@ -1,7 +1,7 @@
 /**
- * Spec 2296, migration v34: the Attention changes told to the Machine Manager (`attention_seen`,
+ * Spec 2296, migration v35: the Attention changes told to the Machine Manager (`attention_seen`,
  * `attention_changes`), and the person's notifications (`notifications`, `notification_targets`,
- * `notification_shows`). Driven through the real production runner against a database at v33 (Spec 2299's
+ * `notification_shows`). Driven through the real production runner against a database at v34 (Spec 2303's
  * step, the newest before it), and compared with a fresh install's tables. The full chain from v20 on real
  * tables is `peer-storage-migration.test.ts`'s.
  */
@@ -11,10 +11,10 @@ import Database from 'better-sqlite3';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { GLOBAL_SCHEMA } from '../db/schema.js';
+import { ATTENTION_LOG_SCHEMA, GLOBAL_SCHEMA } from '../db/schema.js';
 import { GLOBAL_CURRENT_VERSION, runGlobalMigrations } from '../db/migrations.js';
 
-const STEP = 34;
+const STEP = 35;
 const STEP_LOG = '[info] Added the Attention changes and notifications tables (Spec 2296)';
 const TABLES = ['attention_changes', 'attention_seen', 'notification_shows', 'notification_targets', 'notifications'];
 
@@ -26,12 +26,14 @@ function migrate(): void {
   runGlobalMigrations(db, { log: (m) => logs.push(m), runDir: join(dir, 'run') });
 }
 
-/** A database one step before this one, with a row the step must leave alone. */
-function buildV33(): void {
+/** A database one step before this one, with the kept log's tables and rows the step must leave alone. */
+function buildV34(): void {
   db.exec(`CREATE TABLE _migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (datetime('now')))`);
   for (let v = 1; v < STEP; v++) db.prepare('INSERT INTO _migrations (version) VALUES (?)').run(v);
   db.exec(`CREATE TABLE known_workspaces (workspace_path TEXT PRIMARY KEY, name TEXT NOT NULL)`);
   db.prepare(`INSERT INTO known_workspaces (workspace_path, name) VALUES ('/w/one', 'one')`).run();
+  db.exec(ATTENTION_LOG_SCHEMA);
+  db.prepare(`INSERT INTO attention_item (workspace_path, item_id, first_seen_at) VALUES ('/w/one', 'main-1', 5)`).run();
 }
 
 const tableNames = (): string[] =>
@@ -47,7 +49,7 @@ const definitions = (target: Database.Database) =>
     .map((row) => ({ ...row, sql: row.sql?.replace(/\s+/g, ' ') ?? null }));
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'spec-2296-v34-'));
+  dir = mkdtempSync(join(tmpdir(), 'spec-2296-v35-'));
   db = new Database(join(dir, 'global.db'));
   logs = [];
 });
@@ -57,13 +59,13 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe('Spec 2296 — migration v34 (Attention changes and notifications)', () => {
+describe('Spec 2296 — migration v35 (Attention changes and notifications)', () => {
   it('is the newest step', () => {
     expect(GLOBAL_CURRENT_VERSION).toBe(STEP);
   });
 
-  it('walks a v33 database to v34: it adds the five tables empty and touches no other', () => {
-    buildV33();
+  it('walks a v34 database to v35: it adds the five tables empty and touches no other', () => {
+    buildV34();
     const before = tableNames();
     migrate();
 
@@ -72,10 +74,11 @@ describe('Spec 2296 — migration v34 (Attention changes and notifications)', ()
     expect(tableNames()).toEqual([...before, ...TABLES].sort());
     for (const table of TABLES) expect(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get(), table).toEqual({ n: 0 });
     expect(db.prepare('SELECT workspace_path, name FROM known_workspaces').all()).toEqual([{ workspace_path: '/w/one', name: 'one' }]);
+    expect(db.prepare('SELECT workspace_path, item_id FROM attention_item').all()).toEqual([{ workspace_path: '/w/one', item_id: 'main-1' }]);
   });
 
   it('leaves the tables and their indexes exactly as a fresh install has them', () => {
-    buildV33();
+    buildV34();
     migrate();
 
     const fresh = new Database(':memory:');
@@ -90,7 +93,7 @@ describe('Spec 2296 — migration v34 (Attention changes and notifications)', ()
   });
 
   it('running it twice changes nothing: no second log, the rows kept', () => {
-    buildV33();
+    buildV34();
     migrate();
     db.prepare(`INSERT INTO attention_seen (workspace_path, kind, item_id, title, state) VALUES ('/w/one', 'item', 'main-1', 'Ship?', '{}')`).run();
     logs = [];
@@ -101,7 +104,7 @@ describe('Spec 2296 — migration v34 (Attention changes and notifications)', ()
   });
 
   it('holds one row for an item, one for a notification in a browser, and an item or no item for a notification', () => {
-    buildV33();
+    buildV34();
     migrate();
     const seen = db.prepare(`INSERT INTO attention_seen (workspace_path, kind, item_id, title, state) VALUES ('/w/one', ?, 'x', 't', '{}')`);
     seen.run('item');
