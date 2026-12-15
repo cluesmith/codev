@@ -83,3 +83,16 @@ PR #2356 opened, recorded with `porch done --pr`. CMAP (codex, claude) running.
 
 Next step: read both verdicts, address any REQUEST_CHANGES, push; then dispatch dashboard-e2e on
 the gate head, send the architect PRFT + pictures + checks, `porch done` (fires the `pr` gate), stop.
+
+CMAP iter 1: codex APPROVE (no issues), claude APPROVE (minor, non-blocking):
+- "No builders waiting" does not name architects — kept: the architect agreed the wording, and
+  the old text did not name them either.
+- The pre-existing #927 gap: a pr-gate builder whose PR is absent from a list that WAS read
+  (pagination, cache miss) still has no row. Out of this fix's scope; changing the #927 rule is a
+  design decision — raised with the architect at the gate, with an offer to file it.
+- dashboard-e2e not yet run — dispatched on the gate head next.
+No code change from CMAP. Codex warned the repo moved during its review: it was only my own
+thread commit (one file), checked in the reflog. Lesson: no commits while a review runs.
+
+Next step: `porch done` (gate-requested commit = the gate head), dispatch dashboard-e2e on it,
+wait for it and the PR checks (first run), then send the architect PRFT + pictures + checks; stop.
