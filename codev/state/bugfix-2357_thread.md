@@ -121,3 +121,33 @@ architect's one line. When the architect says PR #2355 merged:
 `useTabs.fullscreen.test.ts`, `useTabs.decisions-item.test.ts`, `App.fullscreen-reload.test.tsx` and
 `App.fullscreen.test.tsx` (with `NODE_OPTIONS=--no-experimental-webstorage`). After that, the browser
 cases from the draft, then the remaining steps listed under "Waiting on" above.
+
+## 2026-12-15 — PR #2355 merged; main merged once; browser cases
+
+- `git merge origin/main` (main 9441bb895, PR #2355 in) merged cleanly; my `App.tsx` lines sit after
+  #2355's fullscreen branch unchanged. No library or lockfile changes came with it.
+- Unit, the four single files (`useTabs.fullscreen`, `useTabs.decisions-item`, `App.fullscreen-reload`,
+  #2355's `App.fullscreen`): 48/48. Web `tsc --noEmit` clean.
+- Browser, in `issue-2354-fullscreen.test.ts` (the fullscreen page's suite; conversation config: two
+  fresh Towers, scratch HOME/agent-farm/socket dirs, trial port, no Machine Manager, echo-stub agents):
+  - `TowerPaneDriver.reloadFullscreen(id)`: `page.reload()`, then wait for that tab's socket.
+  - "reloaded on a slow first load…": `/api/state` held 1.5 s on the reload; an init-script
+    MutationObserver records whether the line is ever added; for `''` and `&view=conversation`: the
+    same tab drawn again, its terminal connected once (the shell's not at all), `tab=` and
+    `view=conversation` still in the address, the conversation reopened and nothing remembered.
+  - "a page whose address names no open tab, or whose tab closes while it is open…": a fullscreen
+    shell closed through Tower (`DELETE …/api/tabs/<id>`) shows the line; an address naming no tab
+    shows the line, keeps its `tab=`, and connects no terminal.
+  - Stale comment in that file fixed ("the page took `tab` out of its own" is no longer so).
+  - Result: whole file 10/10 across the runs (8 of #2355's/mine on run 1; my reload case failed on my
+    own `.xterm-rows` check: WebGL renderer, no DOM rows; replaced by `.xterm-screen` visible + the
+    picture); my 4 cases passed on run 2.
+  - **Fails without the fix:** dashboard rebuilt from origin/main's `useTabs.ts`/`App.tsx`, the reload
+    case failed on both viewports: address `?fullscreen=1` where `?tab=architect&fullscreen=1` was
+    expected. Dashboard then rebuilt from the fixed sources.
+  - e2e files type-checked with a throwaway tsconfig (tests are excluded from the package's tsc).
+- Pictures, phone first: `codev/reviews/bugfix-2357/d-reloaded-phone-390.png`,
+  `e-no-open-tab-phone-390.png`, then the `-desktop-1280` pair.
+
+**Next step:** one line to the architect, then wait for "go" before a whole suite (porch's build +
+tests check runs on `porch done`). Then `porch done` → PR → dashboard-e2e dispatch → CMAP → gate.

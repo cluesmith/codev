@@ -809,6 +809,15 @@ export class TowerPaneDriver implements PaneDriver {
     await this.waitForSocket(tab.terminalId);
   }
 
+  /**
+   * Issue #2357: the fullscreen page reloaded, at the address it has now; resolves once that tab's
+   * terminal is connected again. (`reload` walks the ordinary layout's tabs, which this page has not.)
+   */
+  async reloadFullscreen(id: string): Promise<void> {
+    await this.page.reload();
+    await this.waitForSocket(this.tabOf(id).terminalId);
+  }
+
   async visit(place: Place): Promise<void> {
     this.place = place;
     const opened = this.world.workspaces.get(place.workspace);
