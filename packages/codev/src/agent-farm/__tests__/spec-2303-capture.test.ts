@@ -89,19 +89,22 @@ function makeRes() {
   return { res, status: () => status, raw: () => body };
 }
 
+/** The workspace's stuck terminals (Spec 2294): none here; the log is about the file. */
+const noStuck = async (): Promise<never[]> => [];
+
 const makeReq = (body: unknown) =>
   Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { method: 'POST', headers: {} }) as unknown as http.IncomingMessage;
 
 async function page(withLog = true): Promise<string> {
   const r = makeRes();
-  await handleDecisionsGet(r.res, workspace, threads(withLog));
+  await handleDecisionsGet(r.res, workspace, threads(withLog), noStuck);
   return r.raw();
 }
 
 async function rule(id: string, word: string): Promise<number> {
   const fingerprint = parseDecisions(fs.readFileSync(decisionsFile, 'utf8')).items.find((i) => i.id === id)!.fingerprint;
   const r = makeRes();
-  await handleDecisionsRule(makeReq({ id, fingerprint, word }), r.res, workspace, (_level, message) => towerLog.push(message), async () => {}, threads());
+  await handleDecisionsRule(makeReq({ id, fingerprint, word }), r.res, workspace, (_level, message) => towerLog.push(message), async () => {}, threads(), noStuck);
   return r.status();
 }
 
@@ -137,7 +140,7 @@ describe('Spec 2303 — what feeds the log', () => {
     fs.writeFileSync(decisionsFile, file([ITEM]));
     await handleDecisionsThread(makeRes().res, workspace, 'web-2', threads());
     now += 2000;
-    await handleDecisionsAnswer(makeReq({ id: 'web-2', number: 1, answer: 'x', from: 'main' }), makeRes().res, workspace, () => {}, threads());
+    await handleDecisionsAnswer(makeReq({ id: 'web-2', number: 1, answer: 'x', from: 'main' }), makeRes().res, workspace, () => {}, threads(), noStuck);
     expect(texts()).toEqual([ITEM]);
   });
 
