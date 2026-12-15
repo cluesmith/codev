@@ -127,6 +127,9 @@ Attention page (`packages/workspace-views`), the host's two optional members, an
   Manager pane) because this machine's Node 26 has a `localStorage` global of its own that shadows jsdom's.
   With `NODE_OPTIONS=--no-experimental-webstorage` all 2202 pass. CI's web job runs on its default Node line.
 
-Next step: `porch done 2338` (build and the unit suite, at a load under 30); then Phase 4
+Next step: `porch done 2338` (build and the unit suite); then Phase 4
 (`history_browser_docs`): the browser suite at 390 px and wide, the suggestion list judged at 390 px, the
 documents in both trees, and the pictures for the gate.
+
+- Committed 3fbcdd853 (feature) and 5bee4f3a8 (tests), pushed. `porch done 2338` passed its checks: build
+  (43 s) and the full unit suite (835 s).
