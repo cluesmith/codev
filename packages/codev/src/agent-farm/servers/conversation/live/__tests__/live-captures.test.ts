@@ -11,9 +11,9 @@
 import { describe, expect, it } from 'vitest';
 import type { ConversationLiveEvent } from '@cluesmith/codev-types';
 import { bufferLines } from '../../../render-gate.js';
-import { isReplyBullet } from '../contract.js';
+import { REPLY_BULLET, REPLY_INDENT, TOOL_LABEL, isReplyBullet } from '../contract.js';
 import { replyAt, replyBullets } from '../extract.js';
-import { markTurn, type TurnMark } from '../mark.js';
+import { markTurn, mirrorBold, type TurnMark } from '../mark.js';
 import { normalizeForSwap } from '../normalize.js';
 import { CAPTURE_NAMES, insertAt, loadCapture, runCapture, texts, type Capture, type CardLog, type LiveRun } from './harness.js';
 
@@ -178,4 +178,35 @@ describe('the blink: a running tool\'s bullet, on and off, leaves the reply\'s r
       }
     });
   }
+});
+
+describe('a tool\'s name is drawn bold (issue #2340)', () => {
+  it('in every capture that shows a tool call: each label is told by its bold name alone, and no reply row is', async () => {
+    const { SessionScreen } = await import('../../../../../terminal/session-screen.js');
+    const labels: Record<string, string[]> = {};
+    for (const name of CAPTURE_NAMES) {
+      const capture = loadCapture(name);
+      const screen = new SessionScreen(capture.cols, capture.rows);
+      screen.feed(capture.prelude);
+      const seen = new Set<string>();
+      for (const frame of capture.frames) {
+        screen.feed(frame.d);
+        const view = await screen.read();
+        if (screen.cursorHidden !== false) continue;
+        const rows = bufferLines(view.term);
+        const boldAt = mirrorBold(view);
+        rows.forEach((row, i) => {
+          if (!REPLY_BULLET.test(row)) return;
+          const boldName = boldAt(i) !== '' && row.startsWith(`${boldAt(i)}(`, REPLY_INDENT);
+          expect(boldName, `${name}: ${row}`).toBe(TOOL_LABEL.test(row));
+          if (boldName) seen.add(boldAt(i));
+        });
+      }
+      screen.dispose();
+      if (seen.size > 0) labels[name] = [...seen];
+    }
+    // Only two captures show a tool's own label, both Bash (2.1.340). 2.1.347's `Web Search`, `Fetch`, `Bash`
+    // and `Stop Task` were read from a real session; their rows, as drawn, are in `tracker.test.ts`.
+    expect(labels).toEqual({ 'long-40': ['Bash'], permission: ['Bash'] });
+  });
 });
