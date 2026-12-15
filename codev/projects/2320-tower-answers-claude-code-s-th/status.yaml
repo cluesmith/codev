@@ -21,9 +21,10 @@ plan_phases:
 current_plan_phase: null
 gates:
   pr:
-    status: pending
+    status: approved
     requested_at: '2026-12-14T23:26:07.470Z'
     reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-15T03:16:21.729Z'
   verify-approval:
     status: pending
 iteration: 1
@@ -31,7 +32,7 @@ build_complete: true
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T20:21:15.677Z'
-updated_at: '2026-12-14T23:26:14.765Z'
+updated_at: '2026-12-15T03:16:21.981Z'
 context_refreshes:
   - boundary: plan-phase:temporary_width
     offered_at: '2026-12-14T21:49:27.097Z'
@@ -48,7 +49,7 @@ context_refreshes:
   - boundary: enter:review
     offered_at: '2026-12-14T23:07:35.753Z'
     acknowledged_at: '2026-12-14T23:09:18.533Z'
-pr_ready_for_human: true
+pr_ready_for_human: false
 pr_history:
   - phase: review
     pr_number: 2329
