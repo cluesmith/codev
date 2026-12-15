@@ -73,3 +73,11 @@ Local: the requests file alone, three runs, retries off: 13 of 13 each time.
   step must be 77 passed, 1 skipped, nothing flaky), add them to the PR body's Test Plan and this thread,
   then `afx send architect` the gate report (Problem / Root cause / Fix / Testing, with CMAP verdicts and
   first-try passes in a row) and `porch done bugfix-2349`, which requests the `pr` gate. Then stop.
+
+## The runs on the merge, and the gate (2026-12-15, 09:35 UTC)
+
+- dashboard-e2e on the merge (59fb6938e), runs 49498272664 and 49498285546: every test of every step
+  passed on its first try, none flaky; the step holding both tests 77 passed, 1 skipped, each time.
+  With the four on a6ddcaff1, six first-try passes in a row on this branch. The PR's Test Plan says so.
+- Gate report sent to the architect; `porch done bugfix-2349` requests the `pr` gate. Waiting there for
+  the human's word.
