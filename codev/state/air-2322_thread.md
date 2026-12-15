@@ -91,3 +91,9 @@ The error text in `notLive` carries no path: `GET /api/version` answers without 
 - On ededd869f the macOS CLI job died building on the heap limit (#2332); not re-run. Its fix (PR #2333) merged;
   on the architect's word main (f3e30264e) merged once more. It merged without conflicts and touches no skill:
   skill-refresh passes without new hashes.
+- ca960725a: all green but one Windows unit test, `bugfix-2252-machine-manager-conversation` › "a Restart while what it
+  stopped still holds the conversation". The test's race: its stand-in exited on a 1.5 s timer, and the restart had to
+  read the process table before that. With each read slowed to 5 s the old test fails here on the same assertion in
+  10.4 s (11.0 s on Windows). Fixed here on the architect's word, test only: the stand-in exits when the start logs
+  that it is held; the case gets 60 s for its three reads. The file's other stand-ins live until the test ends them.
+  An earlier failure of this test (2026-12-13) was not this race: the table came from a cache then, fixed the same day.
