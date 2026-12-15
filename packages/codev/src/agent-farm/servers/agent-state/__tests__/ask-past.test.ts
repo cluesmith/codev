@@ -176,6 +176,23 @@ describe('a draft in the box', () => {
   });
 });
 
+describe('an ask from background work (Issue #2336)', () => {
+  it('is past to idle, beside the work, whatever the screen shows: the turn had ended', () => {
+    const asked = ASKED + 2_000;
+    const drawn = asked + ASK_DRAWN_MS;
+    report('turn-ended', ASKED + 1_000, { backgroundWork: true });
+    report('needs-input', asked, { needsInput: PERMISSION });
+    expect(served()).toMatchObject({ state: 'needs-input', backgroundWork: true });
+    look(drawn, WORKING);
+    expect(look(drawn + APART, WORKING)).toBe('idle');
+    expect(served()).toMatchObject({ since: new Date(drawn).toISOString(), backgroundWork: true });
+    look(drawn + 2 * APART, IDLE);
+    expect(look(drawn + 3 * APART, IDLE)).toBe('idle');
+    expect(servedActivity(store.get(WS, ID)!)).toEqual({ activity: 'idle', activitySince: drawn, turnStartedAt: null });
+    expect(look(drawn + 4 * APART, PROMPT)).toBe('needs-input');
+  });
+});
+
 describe('what else it touches', () => {
   it('raises one change for each turn of what is served, and no report', () => {
     const reports: unknown[] = [];

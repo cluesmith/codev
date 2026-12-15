@@ -122,13 +122,16 @@ export interface StoredAgentActivity {
 
 /**
  * The activity to serve of what is stored: the report's own, or, for an ask its screen shows to be past,
- * working or idle, without the ask's detail.
+ * working or idle, without the ask's detail. An ask made while background work is held came after the
+ * turn ended, so once it is past the agent is idle, whatever the screen shows, from when the ask was
+ * first seen past (Issue #2336).
  */
 export function servedActivity(
   stored: StoredAgentActivity,
 ): Pick<StoredAgentActivity, 'activity' | 'activitySince' | 'turnStartedAt' | 'needsInput'> {
   const past = stored.pastAsk?.served;
   if (!past) return stored;
+  if (stored.backgroundWork) return { activity: 'idle', activitySince: stored.pastAsk!.backSince, turnStartedAt: null };
   // As for a reported one: no turn is under way once the agent is idle.
   return { activity: past.activity, activitySince: past.since, turnStartedAt: past.activity === 'idle' ? null : stored.turnStartedAt };
 }
