@@ -22,7 +22,7 @@ import {
   setDocumentHidden, showMachineViewTab, stopWorkspaces, type Workspaces,
 } from './machine-manager-page.js';
 import {
-  afxInManager, clearManagerPrompt, comparedOnce, deliveredChanges, forgetNotifications, managerMailReport, tellManagerOfChanges,
+  afxInManager, changeMessages, clearManagerPrompt, comparedOnce, deliveredChanges, forgetNotifications, managerMailReport, tellManagerOfChanges,
   writeRules,
 } from './notifications-tower.js';
 import { startPrefixStandIn, type PrefixStandIn } from './prefix-stand-in.js';
@@ -547,8 +547,8 @@ test.describe('Spec 2296: pressing one', () => {
     }
   });
 
-  test("a stuck terminal, drawn by #2294's stand-in at the account dialog: the press rings its card; cleared before the press, the tab says so (Spec 2294)", async ({ browser }) => {
-    test.setTimeout(120_000);
+  test("a stuck terminal, drawn by #2294's stand-in at the account dialog: the Machine Manager is told, the press rings its card; cleared before the press, the tab says so (Spec 2294)", async ({ browser }) => {
+    test.setTimeout(240_000);
     // A workspace of its own, so the other presses' lists have no Stuck group above them.
     const own = makeWorkspaces('notifications-stuck', ['desk']);
     const [desk] = own.paths;
@@ -576,8 +576,36 @@ test.describe('Spec 2296: pressing one', () => {
         sender, `./api/workspaces/${Buffer.from(desk).toString('base64url')}/architects`, { name: 'clerk', launch: { profile: 'stand-in' } });
       expect(added.json.success, added.json.error).toBe(true);
       await expect.poll(() => fs.existsSync(files.state), { message: 'the stand-in starts', timeout: 30_000 }).toBe(true);
+      const before = changeMessages();
       await command({ op: 'dialog', kind: 'account' });
+      const stuckAt = Date.now();
       await expect.poll(stuckIds, { message: 'Tower finds it stuck', timeout: 20_000 }).toEqual([ID]);
+
+      // The Machine Manager is told, in a line that names the terminal and gives the code to notify it by. The plan's
+      // bound, 40 s to its inbox, holds unless a message was delivered in the minute before, which spaces the next.
+      const names = (text: string) => text.includes('] desk · stuck since ') && text.includes(' · architect clerk · appeared: ');
+      const spaced = !before.some((m) => m.status === 'held') && before.some((m) => m.status === 'delivered' && m.resolvedAt !== null && stuckAt - m.resolvedAt < 60_000);
+      let told: string | undefined;
+      let seen = -1;
+      try {
+        await expect.poll(async () => {
+          const delivered = changeMessages().filter((m) => m.status === 'delivered');
+          told = delivered.find((m) => names(m.text))?.text;
+          if (told === undefined && delivered.length !== seen) {
+            seen = delivered.length;
+            await clearManagerPrompt();
+          }
+          return told !== undefined;
+        }, { timeout: 100_000, intervals: [1_000] }).toBe(true);
+      } catch (err) {
+        throw new Error(`No message told the Machine Manager that clerk in desk is stuck:\n${managerMailReport()}`, { cause: err });
+      }
+      const inboxAt = Math.min(...changeMessages().filter((m) => names(m.text)).map((m) => m.createdAt));
+      const toldIn = `in the inbox ${((inboxAt - stuckAt) / 1000).toFixed(1)} s after the dialog${spaced ? ', spaced by a message in the minute before' : ''}`;
+      test.info().annotations.push({ type: 'told', description: toldIn });
+      console.log(`clerk's Stuck item: ${toldIn}`);
+      if (!spaced) expect(inboxAt - stuckAt).toBeLessThanOrEqual(40_000);
+      expect(/\[([0-9a-f]{8})\] desk · stuck since /.exec(told!)?.[1]).toBe(attentionItemCode(desk, ID));
 
       const { page } = await turnedOn(browser);
       await showMachineViewTab(page, 'Overview');

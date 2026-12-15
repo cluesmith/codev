@@ -268,3 +268,13 @@
   screenshot: the press opens Attention with the Stuck card first, ringed, and the tab counts it as stuck.
 - **Next**: the cost harness with the Stuck reads, a trial-Tower check of a Stuck item reaching the Machine Manager's
   inbox, then `porch done`.
+- **A Stuck item in the Machine Manager's inbox, shown** (15 Dec): the Stuck browser test now also waits for the message
+  that names the terminal, `[code] desk · stuck since HH:MM · architect clerk · appeared: …`, and checks its code is
+  the one a notification about it is posted by. Run alone, the item was in the inbox 11.7 s after the stand-in drew
+  the account dialog (the plan's bound is 40 s). In the whole suite it took 61.5 s, because a message had been
+  delivered in the minute before, and the next waits for that minute to end, as the spec says. The test checks the
+  40 s bound only when no message spaces it. The whole notifications suite passes, 26 of 26.
+- **Cost, with the Stuck reads**: 0.42% of one core with nothing changing (Tower at 1.56% with `attentionChanges` on,
+  1.14% off, ten minutes each; it was 0.36% before the Stuck reads). Under the 1% bound. None of the harness's
+  terminals is stuck, so this is the common case: a builder that stays stuck adds the listing of its files every 15 s.
+- **Next**: `porch done 2296` (its checks run the build and the whole unit suite, after main's go), then review.

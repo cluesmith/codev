@@ -121,6 +121,26 @@ export function deliveredChanges(): string[] {
   }
 }
 
+/** A message of changes for the Machine Manager, in whatever state: its text, when it was made, and when settled. */
+export interface ChangeMessage {
+  text: string;
+  status: string;
+  createdAt: number;
+  resolvedAt: number | null;
+}
+
+/** Every message of changes for the Machine Manager, held, delivered or replaced, oldest first. */
+export function changeMessages(): ChangeMessage[] {
+  const db = openDatabase();
+  try {
+    return db
+      .prepare<[], ChangeMessage>("SELECT formatted_message AS text, status, created_at AS createdAt, resolved_at AS resolvedAt FROM mailbox WHERE from_agent = 'af-attention' ORDER BY rowid")
+      .all();
+  } finally {
+    db.close();
+  }
+}
+
 /**
  * What a test that waited in vain for a message to the Machine Manager needs to say why: its terminal, every
  * message of changes with its state and the gate's reason, the changes untold, and the stand-in's runs.
