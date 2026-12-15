@@ -44,7 +44,7 @@ gates:
   verify-approval:
     status: pending
 iteration: 2
-build_complete: false
+build_complete: true
 history:
   - iteration: 1
     build_output: ''
@@ -59,7 +59,7 @@ history:
           /Users/mwk/Development/cluesmith/codev/.builders/spir-2296/codev/projects/2296-machine-manager-told-of-every-/2296-review-iter1-claude.txt
 opt_in_reviews: true
 started_at: '2026-12-14T13:58:49.739Z'
-updated_at: '2026-12-15T20:20:40.654Z'
+updated_at: '2026-12-15T20:21:13.547Z'
 context_refreshes:
   - boundary: enter:plan
     offered_at: '2026-12-14T14:27:39.850Z'
