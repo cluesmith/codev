@@ -7,7 +7,7 @@
  * nothing copied from a real record.
  */
 
-import { expect } from '@playwright/test';
+import { expect, type Locator } from '@playwright/test';
 import type { ConversationEntry } from '@cluesmith/codev-types';
 import { KIND_DEFAULTS, type FoldKind } from '../../src/conversation/model/defaults.js';
 import {
@@ -179,12 +179,12 @@ function toolsSession(): ConversationEntry[] {
   ];
 }
 
-/** Each tool's closed line, by R5.5's rule: the tool, then its primary argument. */
+/** Each tool's closed line, by R5.5's rule: the tool, then its primary argument; a Bash call's description first (Issue #2335). */
 const CLOSED: Array<{ kind: FoldKind; label: string; detail: string; error?: boolean }> = [
   { kind: 'tool', label: 'Edit', detail: '/repo/src/app.ts' },
   { kind: 'tool', label: 'MultiEdit', detail: '/repo/README.md' },
   { kind: 'tool', label: 'Write', detail: '/repo/notes.txt' },
-  { kind: 'tool', label: 'Bash', detail: 'seq 1 21' },
+  { kind: 'tool', label: 'Bash', detail: 'Print 21 lines' },
   { kind: 'tool', label: 'Bash', detail: 'seq 1 20' },
   { kind: 'tool', label: 'Bash', detail: 'npm test', error: true },
   { kind: 'tool', label: 'Read', detail: '/repo/build.sh' },
@@ -245,9 +245,11 @@ const renderers: Scenario = {
     const write = await open(2);
     await expect(write).toContainText('/repo/notes.txt');
     await expect(write.locator('.cv-pre').first()).toHaveText('first note\nsecond note');
-    // Bash: the description, the command and the output; 21 lines show 20 and "Show all".
+    // Bash: headed by its description, opened as closed; then the command and the output; 21 lines show 20 and "Show all".
     const long = await open(3);
-    await expect(long).toContainText('Print 21 lines');
+    await expect(toggleOf(long).locator('.cv-line-detail')).toHaveText('Print 21 lines');
+    await expect(long.locator('.cv-body .cv-field-label')).toHaveText(['Command', 'Output']);
+    await expect(long.locator('.cv-body .cv-pre').first()).toHaveText('seq 1 21');
     const longOutput = long.locator('.cv-result .cv-pre');
     await expect(longOutput).toHaveText(lines(20));
     const showAll = long.getByRole('button', { name: 'Show all (1 more line)' });
@@ -497,4 +499,67 @@ const oneColumn: Scenario = {
   },
 };
 
-export const itemsScenarios: readonly Scenario[] = [messages, renderers, defaults, oneColumn, ...alsoShowScenarios];
+/** The long description in `bashSession`, which wraps when its call is opened. */
+const LONG_DESCRIPTION = 'Copy the built site to the staging server and reload its web server, so the new export page is the one served';
+
+/** Issue #2335: Bash calls with a description, a long one and none. Invented text. */
+export function bashSession(): ConversationEntry[] {
+  resetFixtures();
+  const call = (id: string, input: unknown, output: string): ConversationEntry[] => [
+    assistant(`m-${id}`, [toolUse(id, 'Bash', input)]),
+    user([toolResult(id, output)]),
+  ];
+  return [
+    prompt('Are the export tests passing now, and is the page on staging?'),
+    ...call('b1', { command: 'npm test -- export --reporter=dot', description: 'Run the export tests' }, 'PASS 12 tests'),
+    ...call('b2', { command: 'git status --short' }, ' M src/export/zip.ts'),
+    ...call('b3', { command: 'rsync -az --delete dist/ deploy@staging:/srv/site && ssh deploy@staging "sudo systemctl reload nginx"', description: LONG_DESCRIPTION }, 'sent 1,204 bytes'),
+    assistant('m-done', [text('All 12 export tests pass, and staging serves the new page.')]),
+  ];
+}
+
+const bashHeading: Scenario = {
+  name: 'Issue #2335: a Bash call is headed "Bash: <description>", and its command comes only when it is opened',
+  viewports: [PHONE, DESKTOP],
+  async run(driver) {
+    const { page } = driver;
+    await driver.open(bashSession());
+    const calls = rowsOf(page, 'tool');
+    await expect(calls).toHaveCount(3);
+    const [described, bare, long] = [calls.nth(0), calls.nth(1), calls.nth(2)];
+    const detail = (row: Locator) => toggleOf(row).locator('.cv-line-detail');
+
+    // Closed: the description and nothing of the command; with none, the command's first line.
+    await expect(detail(described)).toHaveText('Run the export tests');
+    await expect(described).not.toContainText('npm test');
+    await expect(described).toHaveAttribute('aria-label', /^Bash: Run the export tests\b/);
+    await expect(detail(bare)).toHaveText('git status --short');
+    await expect(bare).toHaveAttribute('aria-label', /^Tool call: Bash\b/);
+    await expect(detail(long)).toHaveText(LONG_DESCRIPTION);
+    await expect(long).not.toContainText('rsync');
+    for (const row of [described, bare, long]) await expectOneLine(row);
+    // The description is words, in the replies' type; a command is code.
+    const family = (row: Locator) => detail(row).evaluate(element => getComputedStyle(element).fontFamily);
+    expect(await family(described)).not.toBe(await family(bare));
+
+    // Opened: the same heading, then the command; no Description field.
+    for (const row of [described, bare, long]) await toggleOf(row).click();
+    await expect(detail(described)).toHaveText('Run the export tests');
+    await expect(described.locator('.cv-body .cv-field-label')).toHaveText(['Command', 'Output']);
+    await expect(described.locator('.cv-body .cv-pre').first()).toHaveText('npm test -- export --reporter=dot');
+    await expect(detail(bare)).toHaveText('git status --short');
+    await expect(bare.locator('.cv-body .cv-field-label')).toHaveText(['Command', 'Output']);
+    // A long description is shown whole when opened: wrapped, not cut.
+    const { height, lineHeight, cut } = await detail(long).evaluate(element => ({
+      height: element.getBoundingClientRect().height,
+      lineHeight: parseFloat(getComputedStyle(element).lineHeight),
+      cut: element.scrollWidth > element.clientWidth,
+    }));
+    expect(cut).toBe(false);
+    if (driver.viewport.touch) expect(height).toBeGreaterThan(lineHeight * 1.5);
+    await expect(long.locator('.cv-body .cv-pre').first()).toContainText('rsync -az --delete dist/');
+    await expectNoSidewaysScroll(page);
+  },
+};
+
+export const itemsScenarios: readonly Scenario[] = [messages, renderers, defaults, oneColumn, bashHeading, ...alsoShowScenarios];

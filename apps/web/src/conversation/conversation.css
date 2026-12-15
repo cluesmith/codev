@@ -237,8 +237,15 @@
   white-space: nowrap;
 }
 
-.cv-look-message .cv-line-detail {
+.cv-look-message .cv-line-detail,
+.cv-line-detail.cv-line-words {
   font-family: inherit;
+}
+
+/* An opened Bash call's heading (Issue #2335): its description whole, not cut to one line. */
+.cv-line-detail.cv-line-whole {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .cv-toggle.cv-error .cv-line-label,
