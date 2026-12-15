@@ -69,7 +69,7 @@ export interface AgentPaneProps {
    * Issue #2354: the view this page opens the tab on, in place of the one remembered (a fullscreen
    * page's `view=conversation`). It is never written: what is remembered stays the ordinary layouts'.
    * Where the conversation view is not offered the tab shows its terminal; the setting turned off drops
-   * it, and the person's own flip replaces it.
+   * it, and the person's own flip replaces it. Read when the pane mounts: a later value is not applied.
    */
   opensOn?: TabMode;
 }
