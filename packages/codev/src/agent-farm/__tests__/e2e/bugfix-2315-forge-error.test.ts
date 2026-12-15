@@ -68,7 +68,8 @@ const OVERVIEW = JSON.stringify({
   pendingPRs: [],
   backlog: [],
   recentlyClosed: [],
-  errors: { prs: FORGE_ERROR },
+  // A forge outage fails the issue read too, as Tower then reports it.
+  errors: { prs: FORGE_ERROR, issues: 'gh CLI unavailable — could not fetch issues' },
   forgeStatus: 'unavailable',
   heldCount: 0,
   mailboxEscalated: false,

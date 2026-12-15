@@ -44,3 +44,20 @@ both ways, as it should. With the fix: WorkView + NeedsAttentionList files 61/61
 Next step: build (porch check) and the browser look — trial Tower or Playwright with a routed
 `/api/overview` carrying `errors.prs` and one waiting builder; screenshots at 390 then wide, into
 the review folder. Whole `npm test` needs the architect's "go" first.
+
+## 2026-12-15 — browser look
+
+Build (`npm run build` in packages/codev, the porch check's command) passed.
+
+New e2e `bugfix-2315-forge-error.test.ts` in the peers suite (fresh throwaway Tower, its own port
+and temp state/socket/home dirs; routes mocked: a forge outage, PRs and issues unread, one builder
+at the `pr` gate). Phone 390 first, then 1280: the PR error is one line above the list, and
+"#31 Test 31 · PR review · 20m" is listed under it. Pictures in `codev/reviews/bugfix-2315/`.
+The first run's file filter did not narrow, so the whole peers suite ran with it: 55/55. The
+second run (`--grep "Issue #2315"`) ran only the two cases: 2/2. Nothing left running after.
+
+Seen, not changed (before this fix too): at 390 the Builders table's title column truncates
+("T…") and the row runs past the right edge.
+
+Next step: ask the architect for a "go" on the whole `npm test` (porch's tests check), then
+`porch done` fix, dispatch dashboard-e2e on the branch, open the PR, CMAP.
