@@ -93,3 +93,13 @@ started nor removed. This adds a way to make Tower forget it, touching nothing o
   backslashes (right for PowerShell and Git Bash). The tests expected the bare path. They now build
   the expectation with `shellWord()`, as the product does. 22/22 locally. One fresh Windows run on
   the new head, as the architect asked.
+- Windows run 49631990234 on 5f0643d84: unit tests fail only the known History (Spec 2338, fixed
+  in PR 2372); CLI tests timed out twice in doctor-drift.e2e (slow runner: that run's suite took
+  ~1175 s against ~420 s; passed in the four runs before; passes locally). The architect accepted
+  both, no re-run; both named in PR 2370 under Flaky Tests.
+
+## At the gate (2026-12-15)
+
+- PR 2370 checks on 5f0643d84: 11 of 11 green, first run. CMAP: codex APPROVE, claude APPROVE.
+- `porch done 2362 --pr 2370 --branch builder/air-2362` requests the `pr` gate; this entry rides
+  with porch's record. Stopped there; waiting for the human's decision, relayed by the architect.
