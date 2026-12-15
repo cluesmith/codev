@@ -1709,7 +1709,11 @@ describe('tower-routes', () => {
 
         it('answers a running workspace\'s History, from its file and its log under its exact key, and a topic opened', async () => {
           const kept = '### web-1 · Ship it?\n\nBody.\n\n**Your word:** `yes` / `no`\n';
-          const key = normalizeWorkspacePath(workspace);
+          // Recorded under the key the route reads by: tower-utils' normalizeWorkspacePath, which this file mocks to
+          // the path as given. The real one, from utils/workspace-path, respells a Windows temp folder, so a key
+          // made with it is one the route never reads there (in Tower both are the one real function).
+          const { normalizeWorkspacePath: routeKey } = await import('../servers/tower-utils.js');
+          const key = routeKey(workspace);
           recordList(sendDbHolder.db, key, loggedList(`## Open\n\n${kept}`), { now: Date.UTC(2026, 11, 1) });
           recordList(sendDbHolder.db, key, loggedList('## Open\n\n'), { now: Date.UTC(2026, 11, 1, 0, 1) });
           fs.writeFileSync(decisionsFile, FIXTURE);
