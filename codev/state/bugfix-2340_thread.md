@@ -85,3 +85,19 @@ Tests: tracker (5 new, each failing on the old tracker; the 3 session ones fail 
 removed), store (3), stream (1), page feed (5: 2 fail on the old page, 3 guard against over-dropping),
 LiveCard (2, both fail on the old page). Two old tracker tests named a new session but reported the same
 session id; they now report another one.
+
+## Verification
+
+- porch's fix checks: build, and the whole codev suite (845 s), passed.
+- The reproduced sequence re-run on the fixed build (`compact-queued`, haiku, scratch Tower), with the view
+  open in a browser at phone width: `/compact` queued at 8.9 s as before; card B stayed a fallback (the
+  redraw re-take is gone), the turn's last reply replaced it at the turn's end, so the compaction found
+  nothing open; the next prompt's card was the only one drawn, its clock and the state line both 8 s; no
+  moment with two cards; the page's console said nothing of dropped cards (only WebGL driver noise). That
+  run did not reach "compaction while a card waits": the tracker tests pin it.
+  Screenshots: `codev/reviews/bugfix-2340/bugfix-2340-compact-queued-*-phone-390.png`.
+- A stub-Tower browser test sends the old Tower's sequence: one card drawn, the console warning, idle
+  stops the clock; fails on the page before the fix. Screenshots `bugfix-2340-page-guard-*.png`.
+- apps/web: the conversation tests pass and `check-types` passes. The whole apps/web unit suite fails
+  here in files this change does not touch (`localStorage` undefined, no canvas under this machine's
+  Node), so CI's run is the one that counts for it.
