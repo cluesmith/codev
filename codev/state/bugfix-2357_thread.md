@@ -64,7 +64,7 @@ must survive the reload too. Whole-suite runs need the architect's "go"; single 
 **Waiting on:** PR #2355 to merge (architect tells me). Then:
 1. `git fetch origin main && git merge origin/main` (once), re-run the three test files and
    `App.fullscreen.test.tsx`.
-2. Browser cases: draft at the scratchpad `draft-2357-browser.ts` — add `reloadFullscreen(id)` to
+2. Browser cases: draft at `tmp/bugfix-2357/draft-2357-browser.ts` in this worktree (ignored, survives a restart) — add `reloadFullscreen(id)` to
    `TowerPaneDriver` (the existing `reload()` re-walks the ordinary layout's tabs), and two cases to
    `issue-2354-fullscreen.test.ts` (reload draws the same tab, one connection, `tab=` and
    `view=conversation` still in the address; a missing tab says so in one line). Fix that file's
