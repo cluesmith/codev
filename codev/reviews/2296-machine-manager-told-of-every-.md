@@ -323,6 +323,11 @@ No per-phase consultation: SPIR's default since this project started (`opt_in_re
 - `packages/codev/src/agent-farm/__tests__/record-reader.test.ts`, "reads the same entries both ways, wherever
   lines and chunks end": ran out of its 5 s limit on a loaded machine, under 2 s alone. Took the architect's
   `CODEV_TEST_LOADED_MACHINE=1` from PR #2297 for local runs; the default and CI are unchanged.
+- `packages/codev/src/agent-farm/__tests__/e2e/spec-2296-notifications.test.ts`, the Stuck test (this work's own):
+  failed once, its Stuck message 74 s after the dialog against a 40 s bound. Tower was right: a message held at
+  the dialog was delivered 9 s after it, and the minute's spacing then held the next one back. The test exempted
+  only a delivery before the dialog. Both its bounds (stuck, cleared) now count from when Tower may write, and
+  apply every time; the rerun gave 4.9 s after the spacing allowed, each.
 - Not a test: one Dashboard E2E run failed in its install step when the runner's package sources refused an
   unsigned third-party repository; no test ran. A fresh dispatch passed that step. The install is now in its
   own step (Deviations, Review).
