@@ -1708,6 +1708,27 @@ test.describe('Spec 2209 — groups and one count, on a real Tower', () => {
     });
   }
 
+  /**
+   * Spec 2294: the stuck terminals as Tower judges them now, on the whole machine and in one workspace. This
+   * suite's architects are stubs that never draw an input box, so a ruling's notice to one is held and, about
+   * 15 s later, it is stuck by the rule: which of them is depends on what the tests before this one sent.
+   */
+  async function towerStuck(page: Page): Promise<{ machine: number; in: (workspace: string) => number }> {
+    const { json } = await keyedJson<MachineDecisionsReport>(page, './api/machine/decisions');
+    const each = new Map(json.workspaces.map((ws) => [ws.path, ws.stuck?.length ?? 0]));
+    return {
+      machine: [...each.values()].reduce((sum, n) => sum + n, 0) + (json.machineManagerStuck ? 1 : 0),
+      in: (workspace) => each.get(workspace) ?? 0,
+    };
+  }
+
+  /** Until a place says what Tower's stuck terminals make of it: each try reads Tower again. */
+  async function agreesWithTower(page: Page, check: (stuck: Awaited<ReturnType<typeof towerStuck>>) => Promise<void>): Promise<void> {
+    await expect(async () => check(await towerStuck(page))).toPass({ timeout: 30_000 });
+  }
+
+  const stuckAfter = (stuck: number, join: string): string => (stuck === 0 ? '' : `${join}${stuck} stuck`);
+
   test('every place gives the same number: both tabs, the Overview, the workspace row, the overview the Cockpit reads, and afx machine decisions (S9)', async ({ page, context }) => {
     writeDecisions(ALPHA, decisionsFile([
       { id: 'main-31', ago: 3 * HOUR, question: 'Keep the cache warm overnight?' },
@@ -1721,10 +1742,15 @@ test.describe('Spec 2209 — groups and one count, on a real Tower', () => {
       'approve\n',
     ));
     await openTower(page);
-    await expect(machineViewTab(page, 'Attention')).toHaveText('Attention 3', { timeout: 15_000 });
-    await expect(overviewBlock(page, 'Attention')).toHaveAccessibleName('Attention · 3 waiting', { timeout: 15_000 });
+    // Spec 2294: each place also says what is stuck, and each says the same as Tower.
+    await agreesWithTower(page, async (s) => {
+      await expect(machineViewTab(page, 'Attention')).toHaveText(`Attention 3${stuckAfter(s.machine, ' ')}`, { timeout: 2_000 });
+      await expect(overviewBlock(page, 'Attention')).toHaveAccessibleName(`Attention · 3 waiting${stuckAfter(s.machine, ' · ')}`, { timeout: 2_000 });
+    });
     await showMachineViewTab(page, 'Attention');
-    await expect(decisionsSection(page).locator('.codev-machine-decisions__count')).toHaveText('· 3 waiting');
+    await agreesWithTower(page, async (s) => {
+      await expect(decisionsSection(page).locator('.codev-machine-decisions__count')).toHaveText(`· 3 waiting${stuckAfter(s.machine, ' · ')}`, { timeout: 2_000 });
+    });
     await showMachineViewTab(page, 'Workspaces');
     await expect(workspaceRow(page, 'view-alpha')).toContainText('3 waiting on you', { timeout: 15_000 });
     await expect(workspaceRow(page, 'view-beta')).not.toContainText('waiting on you');
@@ -1733,14 +1759,22 @@ test.describe('Spec 2209 — groups and one count, on a real Tower', () => {
     for (const [workspace, attention] of [[ALPHA, { hasFile: true, waiting: 3, responding: 0 }], [BETA, { hasFile: true, waiting: 0, responding: 0 }]] as const) {
       const overview = await keyedJson<{ attention?: unknown }>(page, `./workspace/${b64url(workspace)}/api/overview`);
       expect(overview.json.attention).toEqual(attention);
+      await agreesWithTower(page, async (s) => {
+        const read = await keyedJson<{ stuck?: number }>(page, `./workspace/${b64url(workspace)}/api/overview`);
+        expect(read.json.stuck ?? 0, `the overview's stuck number for ${path.basename(workspace)}`).toBe(s.in(workspace));
+      });
     }
     const dashboard = await context.newPage();
     await dashboard.goto(`/workspace/${b64url(ALPHA)}/`);
     const decisionsTab = dashboard.getByRole('tab', { name: /^Attention/ });
     await expect(decisionsTab).toContainText('Attention3', { timeout: 15_000 });
-    await expect(decisionsTab).toHaveAttribute('title', 'Attention: 3 waiting on you');
+    await agreesWithTower(page, async (s) => {
+      await expect(decisionsTab).toHaveAttribute('title', `Attention: 3 waiting on you${stuckAfter(s.in(ALPHA), ', ')}`, { timeout: 2_000 });
+    });
     await decisionsTab.click();
-    await expect(dashboard.locator('.decisions-count')).toHaveText('3 waiting');
+    await agreesWithTower(page, async (s) => {
+      await expect(dashboard.locator('.decisions-count')).toHaveText(`3 waiting${stuckAfter(s.in(ALPHA), ' · ')}`, { timeout: 2_000 });
+    });
     await dashboard.close();
 
     const printed = await afxMachineDecisions(page);
