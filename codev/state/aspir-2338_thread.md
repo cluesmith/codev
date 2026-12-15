@@ -90,3 +90,43 @@ because the machine may restart at any time.
 Next step: after the refresh, `porch next 2338`, then Phase 3 (`history_group`): the History group on the
 Attention page (`packages/workspace-views`), the host's two optional members, and the dashboard's host
 (`apps/web/src/lib/decisionsHost.ts`), per the plan's Phase 3.
+
+## Phase 3: history_group (2026-12-15)
+
+- Context refreshed at the plan-phase boundary; re-oriented from the state file.
+- `packages/workspace-views`: the host's `history?` and `historyTopic?`, their result types (refusal code
+  open, as the others), the two limits' copies (held to codev-types in `decisions-api.test.ts`), and the
+  route's answers as a host receives them. `DecisionsView` shows History where Closed was, below Tracking,
+  for a host that gives both members (`offersHistory`, D11), and the Closed list otherwise.
+- `History.tsx`: a `<details>` closed on every mount, no count; one `type="search"` combobox (D10) with the
+  title suggestions (`inTitle`, at most eight, with dates) dropping under it as an overlay; the kept rows with
+  the machine view's chevron (drawn as an inline SVG: the views have no lucide); the lines in a list of their
+  own under the one note; "Loading…", "Nothing has ended here yet.", "Nothing matches “…”.", the "more" line,
+  and a refusal above the list last shown.
+- `useHistory.ts`: reads at once on opening and on a document change while open, a quarter second after the
+  box changed; never while closed or while a chosen topic is shown; applies only the latest read's answer,
+  and only while the box still holds what it answers. Cards read on opening a row, dropped on closing it.
+- `HistoryCard.tsx`: `DecisionCard`/`RequestCard` with `NO_RULINGS`, `NO_ACTIONS`, `anchored={false}` and
+  `ended`; as children the ruling (verbatim, "Ruled `w` · when · on the Attention page / in the file", or
+  "Comment"), "Closed with no word Tower saw · when", the closing line, or "Done · when". `ended` on `Thread`
+  says "No answer to this one", never the pending word; on `RequestCard`, no "Tracked".
+- `apps/web`: `fetchDecisionsHistory(q)` and `fetchDecisionsHistoryTopic(key)` with `callDecisions` and
+  `refusalOrError`, and both members in `createDecisionsHost`. The Machine list uses that host but draws no
+  `DecisionsView`, so it gains no History. VS Code's host is untouched: it keeps Closed.
+- Deviation from the plan: `refusalOrError`'s return type needed no widening: the History results' refusal
+  and error are the same shapes as the ruling result's, and the build type-checks.
+- Considered and left: History's state is not reset when the host object changes. A host is one per
+  workspace by contract (host.ts), and the dashboard's is remade only when Open's target changes, for the
+  same workspace; the drafts' store does the same.
+- Tests: `DecisionsView.history` (24, scenarios 13 to 16), `useHistory` (14), `decisions-api` (+3),
+  `fetchDecisionsHistory` (21), `createDecisionsHost` (+1). Views 565/565; existing view tests unchanged.
+  Mutations, each failing tests, then restored: an item card not `ended`, History beside Closed, reads while
+  closed, reads while chosen, "Tracked" on an ended request, suggestions not limited to titles, the "more"
+  line with an empty box, an answer applied for text the box no longer holds.
+- Local note: `apps/web`'s suite fails here in 22 files I did not touch (terminal, agent pane, Machine
+  Manager pane) because this machine's Node 26 has a `localStorage` global of its own that shadows jsdom's.
+  With `NODE_OPTIONS=--no-experimental-webstorage` all 2202 pass. CI's web job runs on its default Node line.
+
+Next step: `porch done 2338` (build and the unit suite, at a load under 30); then Phase 4
+(`history_browser_docs`): the browser suite at 390 px and wide, the suggestion list judged at 390 px, the
+documents in both trees, and the pictures for the gate.
