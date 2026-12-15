@@ -568,6 +568,20 @@ describe('one card being written at a time (issue #2340)', () => {
     expect(lives(p).filter(event => event.id === 'card-2').map(event => event.mode)).not.toContain('text');
     expect(lives(p).filter(event => event.id !== 'card-1').map(event => event.text)).not.toContain('ok');
   });
+
+  it('a later reply that begins with a short earlier one still gets its card', async () => {
+    start();
+    const p = page();
+    const attachment = open(p);
+    await startTurn();
+    draw(screen, turnScreen(['⏺ ok']));
+    await wait(600);
+    attachment.recorded([assistantText('ok')], false);
+    await wait(FALLBACK_GRACE_MS + 600);
+    draw(screen, turnScreen(['⏺ ok', '', '⏺ ok, here is the plan.']));
+    await wait(600);
+    expect(lives(p).at(-1)).toMatchObject({ id: 'card-2', mode: 'text', text: 'ok, here is the plan.' });
+  });
 });
 
 describe('cards of a turn', () => {

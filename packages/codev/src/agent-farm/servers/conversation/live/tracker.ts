@@ -193,11 +193,13 @@ interface Turn {
   /** Normalised texts of this turn's recorded replies that no text card took. */
   recorded: string[];
   /**
-   * The keys of this turn's text cards a recorded reply replaced (issue #2340). Their bullets are kept
-   * (`done`), but a frame can draw the reply again on another row (a line queued while a tool runs), where
-   * no bullet marks it: rows holding all of a key are that reply, never a new card.
+   * This turn's text cards a recorded reply replaced: the card's key, and the reply's first 200
+   * normalised characters (issue #2340). Their bullets are kept (`done`), but a frame can draw the reply
+   * again on another row (a line queued while a tool runs), where no bullet marks it. Drawn again, the
+   * reply is whole at once: rows whose key is either one are that reply, never a new card. A new reply
+   * that merely begins like one (its key a prefix, or one longer) still gets its card.
    */
-  taken: string[];
+  taken: Array<{ key: string; reply: string }>;
 }
 
 const NO_STATUS: StatusFacts = { thinking: false };
@@ -623,7 +625,7 @@ class AgentTracker {
     if (card === undefined) return;
     this.endCard(card, 'recorded', uuid);
     if (turn !== null) {
-      if (card.held !== null) turn.taken.push(card.key);
+      if (card.held !== null) turn.taken.push({ key: card.key, reply: [...normalizeForSwap(text)].slice(0, SWAP_PREFIX_CHARS).join('') });
       turn.swappedAt = this.now();
       turn.swappedEntryAt = at;
     }
@@ -853,7 +855,7 @@ class AgentTracker {
     }
     const held = new HeldReply(replyAt(rows, newest).rows, view.cols - REPLY_INDENT);
     const key = swapKey(held.value);
-    if (this.turn !== null && key !== '' && (this.turn.recorded.some(text => text.startsWith(key)) || this.turn.taken.some(taken => key.startsWith(taken)))) {
+    if (this.turn !== null && key !== '' && (this.turn.recorded.some(text => text.startsWith(key)) || this.turn.taken.some(taken => key === taken.key || key === taken.reply))) {
       // Recorded before any reading found it, or drawn again where no bullet marks it: never a card.
       this.done.push(bullet);
       return;
