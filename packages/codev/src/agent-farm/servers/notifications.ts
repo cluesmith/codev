@@ -295,7 +295,7 @@ export class NotificationService {
     return setting.on ? 'listening' : 'not-told';
   }
 
-  /** The one open item or request that `code` names, over the running workspaces. */
+  /** The one open item or request, a tracked one included, that `code` names, over the running workspaces. */
   private async findItem(code: string): Promise<{ ok: true; item: OpenItem } | NotifyRefusal> {
     if (!/^[0-9a-f]{8}$/.test(code)) {
       return { ok: false, code: 'invalid', message: 'An item is named by its code: the 8 characters in brackets on its line, 0 to 9 and a to f.' };
@@ -304,7 +304,7 @@ export class NotificationService {
     const found: OpenItem[] = [];
     const unreadable: string[] = [];
     for (const [reader, read] of await this.readWorkspaces(this.deps.running())) {
-      const entries = [...itemEntries(read.open?.items ?? []), ...requestEntries(recordedRequests(reader).open)];
+      const entries = [...itemEntries(read.open?.items ?? []), ...requestEntries(recordedRequests(reader))];
       for (const entry of entries) {
         if (attentionItemCode(reader.workspacePath, entry.id) === code) found.push({ workspacePath: reader.workspacePath, entry });
       }

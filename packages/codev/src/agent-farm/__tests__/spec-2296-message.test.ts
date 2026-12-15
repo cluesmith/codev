@@ -28,7 +28,7 @@ function change(over: Partial<UntoldChange> = {}): UntoldChange {
   const id = nextId++;
   return {
     id, at: id * 1000, workspace_path: '/w/shop', kind: 'item', item_id: 'main-1', item_kind: 'decision', what: 'filed',
-    detail: null, title: 'Ship it?', message_id: null, told_at: null, waits: false, ...over,
+    detail: null, title: 'Ship it?', message_id: null, told_at: null, waits: false, tracked: false, ...over,
   };
 }
 const request = (over: Partial<UntoldChange> = {}): UntoldChange => change({ kind: 'request', item_id: 'req-1', item_kind: null, what: 'sent', title: 'Look into it', ...over });
@@ -94,11 +94,39 @@ describe('Spec 2296 — the message of changes', () => {
     expect(words({ what: 'ruled', detail: 'go `now`' })).toBe("ruled `go 'now'`");
     expect(words({ what: 'closed' })).toBe('closed');
     expect(words({ what: 'ended' })).toBe('ended');
+    // Spec 2299.
+    expect(words({ kind: 'request', item_kind: null, what: 'tracked', tracked: true })).toBe('the person tracked it');
+    expect(words({ kind: 'request', item_kind: null, what: 'ended', detail: 'tracked' })).toBe('ended, no longer tracked');
 
     const many = [...Array.from({ length: 6 }, () => change({ what: 'edited' })), change({ what: 'ruled', detail: 'yes' }), change({ what: 'closed' })];
     expect(itemLines(message(many).body)).toEqual([
       `1. [${code('/w/shop', 'main-1')}] shop · decision main-1 · 3 earlier changes, then edited, then edited, then edited, then ruled \`yes\`, then closed: "Ship it?"`,
     ]);
+  });
+
+  it('every line about a tracked request says so, and no other; the sentence on them names their lines (Spec 2299)', () => {
+    const { body } = message([
+      request({ item_id: 'req-1', what: 'tracked', tracked: true, title: 'Look into the nightly failure' }),
+      change({ workspace_path: '/w/books', item_id: 'main-120', title: 'Which cover to print' }),
+      request({ item_id: 'req-2', what: 'answered', detail: 'main', tracked: true, waits: true, title: 'Fix the build' }),
+      request({ item_id: 'req-3', title: 'Order paper' }),
+      request({ item_id: 'req-4', what: 'ended', detail: 'tracked', title: 'Clean the logs' }),
+    ]);
+    expect(itemLines(body)).toEqual([
+      `1. [${code('/w/shop', 'req-2')}] shop · request · tracked · answered by main, waits on the person: "Fix the build"`,
+      `2. [${code('/w/shop', 'req-1')}] shop · request · tracked · the person tracked it: "Look into the nightly failure"`,
+      `3. [${code('/w/books', 'main-120')}] books · decision main-120 · filed: "Which cover to print"`,
+      `4. [${code('/w/shop', 'req-3')}] shop · request · sent: "Order paper"`,
+      `5. [${code('/w/shop', 'req-4')}] shop · request · ended, no longer tracked: "Clean the logs"`,
+    ]);
+    expect(body.split('\n').slice(-3)).toEqual([
+      'If a change above matches a rule, run: afx notify --item <its code in brackets> "<one line for the person>"',
+      'Lines 1 and 2 are tracked: the person asked to be told what happens next on them. That needs no rule; use judgment.',
+      'Otherwise send none.',
+    ]);
+    expect(message([request({ tracked: true })]).body).toContain('\nLine 1 is tracked: the person asked to be told what happens next on it.');
+    // The sentence is there only when a tracked request is named.
+    expect(message([request(), request({ item_id: 'req-2', what: 'ended', detail: 'tracked' })]).body).not.toContain('is tracked');
   });
 
   it("a workspace's own line has no code, and says how to notify about it", () => {
@@ -185,6 +213,13 @@ describe('Spec 2296 — how much one message holds', () => {
 
     const rest = message(changes.filter((c) => !first.changeIds.includes(c.id)), { rules: fourKb });
     expect(rest).toMatchObject({ items: first.left, left: 0 });
+
+    // Spec 2299: every one a tracked request, so the sentence on them is at its longest too.
+    const tracked = changes.map((c) => ({ ...c, kind: 'request' as const, item_id: `request.${c.item_id}`, tracked: true }));
+    const named = message(tracked, { rules: fourKb });
+    expect(bytes(formatAttentionChangesMessage('manager', named.body))).toBeLessThanOrEqual(MAX_MESSAGE_BYTES);
+    expect(named.body).toContain(`Lines 1, 2, 3, `);
+    expect(named.body).toContain(` and ${named.items} are tracked:`);
   });
 
   it('50 items at most, 100 changes to 40 items in one message', () => {
@@ -238,6 +273,24 @@ describe("Spec 2296 — the person's rules", () => {
     expect(await read('')).toEqual({ state: 'none' });
     expect(await read(' \n\t\n')).toEqual({ state: 'none' });
     expect(part({ state: 'none' })).toBe('The person has given no notification rule, so none of this calls for a notification.');
+  });
+
+  it('none, with a tracked request named: only it can call for one; after Done, nothing does (Spec 2299)', () => {
+    const withTracked = (rules: NotificationRules): string =>
+      message([change(), request({ what: 'tracked', tracked: true })], { rules }).body.split('Waiting on the person now: 4.\n\n')[1];
+    const lines = [
+      'Line 2 is tracked: the person asked to be told what happens next on it. That needs no rule; use judgment.',
+      'To notify the person, run: afx notify --item <its code in brackets> "<one line for the person>"',
+    ];
+    expect(withTracked({ state: 'none' })).toBe(
+      ['The person has given no notification rule, so only the tracked requests here can call for one.', ...lines].join('\n'),
+    );
+    expect(withTracked({ state: 'unreadable', reason: 'it is not a file' })).toBe(
+      ["The person's rules could not be read: it is not a file. Tell the person; do not assume there are none.", ...lines].join('\n'),
+    );
+    nextId = 1;
+    expect(message([request({ what: 'ended', detail: 'tracked' })], { rules: { state: 'none' } }).body)
+      .toContain('\n\nThe person has given no notification rule, so none of this calls for a notification.');
   });
 
   it('a file that cannot be read is said to be, never taken for no rules', async () => {

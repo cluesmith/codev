@@ -16,13 +16,14 @@ import fs, { promises as fsp } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { MachineManagerStateName } from '@cluesmith/codev-types';
-import { recordAnswer, recordQuestion, recordRequest, recordRequestDone, recordRequestReply } from '../db/attention-thread.js';
+import { recordAnswer, recordQuestion, recordRequest, recordRequestDone, recordRequestReply, recordRequestTracked } from '../db/attention-thread.js';
 import { TOLD_CHANGE_RETENTION_MS } from '../db/attention-changes.js';
 import { dismiss, enqueue } from '../db/mailbox.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import type { DbAttentionChange } from '../db/types.js';
 import { ATTENTION_PRUNE_MS, ATTENTION_TICK_MS, AttentionComparer, type AttentionComparerDeps } from '../servers/attention/comparer.js';
 import type { WaitingNow } from '../servers/attention/message.js';
+import type { UntoldTimes } from '../servers/attention/not-listening.js';
 import { AttentionChangesSettingReader, type AttentionChangesSetting } from '../servers/attention/settings.js';
 import { CONFIGURED_PATH_MEMO_MS, DEFAULT_DECISIONS_FILE } from '../servers/decisions/file.js';
 import { DecisionsParseCache, type DecisionsParseCacheDeps } from '../servers/decisions/parse-cache.js';
@@ -80,8 +81,14 @@ function tower(...running: string[]) {
     setting: { on: true } as AttentionChangesSetting,
     logs: [] as string[],
   };
-  const teller = { tell: vi.fn(async (_waitingNow: () => WaitingNow) => {}), untoldSince: vi.fn((): number | null => null), withdraw: vi.fn(), stop: vi.fn() };
-  const notListening = { look: vi.fn(async (_untoldSince: number | null) => {}) };
+  const teller = {
+    tell: vi.fn(async (_waitingNow: () => WaitingNow) => {}),
+    untoldSince: vi.fn((): number | null => null),
+    trackedUntoldSince: vi.fn((): number | null => null),
+    withdraw: vi.fn(),
+    stop: vi.fn(),
+  };
+  const notListening = { look: vi.fn(async (_untold: UntoldTimes) => {}) };
   const deps: AttentionComparerDeps = {
     db: () => db,
     now: () => Date.now(),
@@ -175,6 +182,28 @@ describe('Spec 2296 — what a comparison records', () => {
     await t.tick();
     expect(told()).toEqual([['shop', sent.id, 'ended']]);
     expect(changes().at(-1)!.title).toBe('Look into the nightly failure');
+  });
+
+  it('a request the person tracks: told as tracked, compared while set aside, in no count, and its end says so (Spec 2299)', async () => {
+    const shop = workspace('shop');
+    const told = teller();
+    const t = tower(shop);
+    const save = () => {};
+    const sent = recordRequest(db, { workspacePath: shop, to: 'main', text: 'Look into the nightly failure', requestId: 'p1' }, save);
+    if (!sent.recorded) throw new Error('unreachable');
+    recordAnswer(db, { workspacePath: shop, itemId: sent.id, number: 1, from: 'main', text: 'A full disk.' });
+    await t.tick(2);
+    told();
+    expect(recordRequestTracked(db, { workspacePath: shop, id: sent.id }, save, Date.now())).toBe('recorded');
+    await t.tick();
+    expect(told()).toEqual([['shop', sent.id, 'tracked']]);
+    expect(t.teller.tell.mock.calls.at(-1)![0]()).toEqual({ count: 0, unreadable: [] });
+    recordRequestReply(db, { workspacePath: shop, itemId: sent.id, to: 'main', text: 'And the cause?', requestId: 'p2' }, save);
+    await t.tick();
+    expect(told()).toEqual([['shop', sent.id, 'replied']]);
+    recordRequestDone(db, shop, sent.id);
+    await t.tick();
+    expect(told()).toEqual([['shop', sent.id, 'ended', 'tracked']]);
   });
 
   it('a file caught half-written tells nothing; one saved again and again is told once the saving pauses', async () => {
@@ -570,7 +599,9 @@ describe('Spec 2296 — when the Machine Manager is told', () => {
     t.teller.untoldSince.mockReturnValue(42);
     t.teller.tell.mockImplementation(async () => void expect(t.teller.untoldSince).not.toHaveBeenCalled());
     await t.tick();
-    expect(t.notListening.look.mock.calls).toEqual([[42]]);
+    expect(t.notListening.look.mock.calls).toEqual([[{ since: 42, trackedSince: expect.any(Function) }]]);
+    t.teller.trackedUntoldSince.mockReturnValue(41);
+    expect(t.notListening.look.mock.calls[0][0].trackedSince()).toBe(41);
     t.state.manager = 'off';
     await t.tick();
     t.state.manager = 'stopped';

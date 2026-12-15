@@ -34,7 +34,7 @@ import { printableAddressName } from '../../utils/workspace-address.js';
 import { getMailboxDrainer, notifyHeldStateChanged } from '../mailbox-wiring.js';
 import { machineManagerPresence } from '../machine-manager-presence.js';
 import { runningWorkspacePaths } from '../tower-messages.js';
-import { entryWaits } from './compare.js';
+import { entryTracked, entryWaits } from './compare.js';
 import { attentionMessage, type WaitingNow } from './message.js';
 import { readNotificationRules, type NotificationRules } from './rules.js';
 
@@ -101,6 +101,14 @@ export class AttentionTeller {
     return firstUntoldAt(db, 0);
   }
 
+  /** When the first untold change to a request the person tracks now was found (Spec 2299); null with none. */
+  trackedUntoldSince(): number | null {
+    const db = this.deps.db();
+    this.settle(db);
+    const found = readUntold(db).filter((change) => change.kind === 'request' && entryTracked(change.state)).map((change) => change.at);
+    return found.length === 0 ? null : Math.min(...found);
+  }
+
   /** The messages are off: withdraw a held one, leaving its changes untold. */
   withdraw(): void {
     const db = this.deps.db();
@@ -149,7 +157,7 @@ export class AttentionTeller {
     if (!this.isDue(db)) return null;
     const changes = readUntold(db);
     const message = attentionMessage({
-      changes: changes.map(({ state, ...change }) => ({ ...change, waits: entryWaits(state) })),
+      changes: changes.map(({ state, ...change }) => ({ ...change, waits: entryWaits(state), tracked: entryTracked(state) })),
       waiting: waitingNow(),
       rules,
       nameOf: this.deps.names(),

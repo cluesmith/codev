@@ -48,6 +48,17 @@ function found(id: string, what: DbAttentionChange['what'] = 'filed', waits = fa
   }, now);
 }
 
+/** Spec 2299: record request `id` as Tower compared it `now`, tracked or not, and what happened to it. */
+function request(id: string, what: DbAttentionChange['what'], tracked: boolean): void {
+  const title = `About ${id}`;
+  const state = { asked: 1, answers: 1, waits: false, ...(tracked ? { tracked: now } : {}) };
+  recordComparison(db, SHOP, {
+    changes: [{ kind: 'request', itemId: id, itemKind: null, what, detail: null, title }],
+    put: [{ kind: 'request', item_id: id, title, state: JSON.stringify(state) }],
+    remove: [],
+  }, now);
+}
+
 /** The Machine Manager's end: its terminal's gate, and every message written onto its prompt. */
 function managerEnd() {
   const end = { listening: false, prompts: [] as string[], beforeWrite: () => {} };
@@ -328,6 +339,23 @@ describe('Spec 2296 — what counts as told', () => {
     expect(named(held()[0].body)).toEqual(['main-2', 'main-1']);
     expect(held()[0].body).toMatch(/main-2 · filed, waits on the person: /);
     expect(held()[0].body).toMatch(/main-1 · filed: /);
+  });
+
+  it('a request is tracked by its state as last compared, and so is when its first untold change was found (Spec 2299)', async () => {
+    const h = teller();
+    found('main-1');
+    request('request.0000000a', 'answered', false);
+    expect(h.t.trackedUntoldSince()).toBeNull();
+    now += 1000;
+    const first = now;
+    request('request.0000000b', 'tracked', true);
+    now += 1000;
+    request('request.0000000b', 'replied', true);
+    expect(h.t.trackedUntoldSince()).toBe(first);
+    await h.tick();
+    expect(held()[0].body).toMatch(/· request · tracked · the person tracked it, then the person replied: "About request.0000000b"/);
+    expect(held()[0].body).toMatch(/· request · answered: "About request.0000000a"/);
+    expect(held()[0].body).toContain('the person asked to be told what happens next on it.');
   });
 });
 

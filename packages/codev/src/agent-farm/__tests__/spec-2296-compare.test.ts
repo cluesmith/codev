@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DecisionItem, DecisionQaEntry, DecisionRequest } from '@cluesmith/codev-types';
 import { parseDecisions, toDecisionsDocument } from '../servers/decisions/parse.js';
-import { compareAttention, type AttentionChange, type SeenEntry } from '../servers/attention/compare.js';
+import { compareAttention, entryTracked, entryWaits, type AttentionChange, type SeenEntry } from '../servers/attention/compare.js';
 import { fileReadDigest, itemEntries, requestEntries, type AttentionFile, type AttentionSnapshot } from '../servers/attention/snapshot.js';
 
 const NONE: AttentionFile = { state: 'read', items: { entries: [], open: 0, waiting: 0 } };
@@ -30,8 +30,12 @@ const asked = (number: number, markdown = 'why?', answered = false): DecisionQaE
 const answer = (number: number, name = 'main', markdown = 'because'): DecisionQaEntry =>
   ({ kind: 'answer', number, time: 't', name, markdown });
 const request = (id: string, qa: DecisionQaEntry[], waitingOn: DecisionRequest['waitingOn'] = 'architect'): DecisionRequest => ({ id, qa, waitingOn });
-const requestsOf = (...list: DecisionRequest[]): AttentionSnapshot['requests'] =>
-  ({ entries: requestEntries(list), open: list.length, waiting: list.filter((r) => r.waitingOn === 'owner').length });
+const requestsOf = (...list: DecisionRequest[]): AttentionSnapshot['requests'] => withTracked(list, []);
+/** Spec 2299: the requests in the person's open list, and those set aside in Tracking, which no count reads. */
+const withTracked = (open: DecisionRequest[], tracked: DecisionRequest[]): AttentionSnapshot['requests'] =>
+  ({ entries: requestEntries({ open, tracked }), open: open.length, waiting: open.filter((r) => r.waitingOn === 'owner').length });
+/** A request whose Track was last pressed at `ms`. */
+const trackedAt = (one: DecisionRequest, ms: number): DecisionRequest => ({ ...one, trackedAt: new Date(ms).toISOString() });
 
 /** One workspace, compared again and again; each call gives the changes of that comparison. */
 function list() {
@@ -184,6 +188,50 @@ describe('Spec 2296 — the changes of a request', () => {
     const id = 'request.0000000a';
     const one = listWith({ file: file(block(id)), requests: requestsOf(request(id, [asked(1)])) });
     expect(one.compare({ requests: requestsOf(request(id, [asked(1)])) }).map((c) => [c.kind, c.what])).toEqual([['item', 'closed']]);
+  });
+});
+
+describe('Spec 2296 — a tracked request (Spec 2299)', () => {
+  const id = 'request.0000000a';
+  const T = Date.UTC(2026, 11, 14, 9);
+  const answered = request(id, [asked(1, 'why?', true), answer(1)], 'owner');
+  const state = (one: ReturnType<typeof list>) => one.rows().find((row) => row.item_id === id)!.state;
+
+  it('tracked, never told as ended; replied to and answered while tracked; tracked again; ended, no longer tracked', () => {
+    const one = listWith({ requests: requestsOf(answered) });
+    // Track takes it out of the open list into Tracking: that is told as tracked, never as ended.
+    expect(one.compare({ requests: withTracked([], [trackedAt(answered, T)]) })).toEqual([
+      { kind: 'request', itemId: id, itemKind: null, what: 'tracked', detail: null, title: 'why?' },
+    ]);
+    expect([entryTracked(state(one)), entryWaits(state(one))]).toEqual([true, false]);
+    const replied = request(id, [asked(1, 'why?', true), answer(1), asked(2, 'and?')]);
+    expect(brief(one.compare({ requests: withTracked([], [trackedAt(replied, T)]) }))).toEqual([[id, 'replied']]);
+    // An answer brings it back to the open list, still tracked.
+    const again = request(id, [asked(1, 'why?', true), answer(1), asked(2, 'and?', true), answer(2, 'main', 'done')], 'owner');
+    expect(brief(one.compare({ requests: withTracked([trackedAt(again, T)], []) }))).toEqual([[id, 'answered', 'main']]);
+    expect([entryTracked(state(one)), entryWaits(state(one))]).toEqual([true, true]);
+    expect(brief(one.compare({ requests: withTracked([], [trackedAt(again, T + 60_000)]) }))).toEqual([[id, 'tracked']]);
+    expect(one.compare({ requests: withTracked([], []) })).toEqual([
+      { kind: 'request', itemId: id, itemKind: null, what: 'ended', detail: 'tracked', title: 'why?' },
+    ]);
+  });
+
+  it('tracked and answered between two comparisons: in the order they happened', () => {
+    const waiting = request(id, [asked(1)]);
+    // Set aside now: Track was pressed after the answer.
+    expect(brief(listWith({ requests: requestsOf(waiting) }).compare({ requests: withTracked([], [trackedAt(answered, T)]) })))
+      .toEqual([[id, 'answered', 'main'], [id, 'tracked']]);
+    // Back in the open list: the answer came after.
+    const after = request(id, [asked(1, 'why?', true), answer(1), asked(2, 'and?', true), answer(2)], 'owner');
+    expect(brief(listWith({ requests: requestsOf(answered) }).compare({ requests: withTracked([trackedAt(after, T)], []) })))
+      .toEqual([[id, 'tracked'], [id, 'replied'], [id, 'answered', 'main']]);
+  });
+
+  it('sent and tracked between two comparisons: both; one never tracked ends with nothing said of tracking', () => {
+    const one = listWith();
+    expect(brief(one.compare({ requests: withTracked([], [trackedAt(request(id, [asked(1)]), T)]) }))).toEqual([[id, 'sent'], [id, 'tracked']]);
+    const other = listWith({ requests: requestsOf(answered) });
+    expect(brief(other.compare({ requests: requestsOf() }))).toEqual([[id, 'ended']]);
   });
 });
 

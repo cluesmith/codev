@@ -528,10 +528,10 @@ CREATE TABLE IF NOT EXISTS attention_request_tracked (
  *
  * `attention_changes` has a row for each change found, at the time Tower found it. `item_kind` is what an
  * item asks of the owner (its `**Kind:**`), `detail` what `what` needs said: a ruling's word, who answered,
- * why a file cannot be read, or a first comparison's counts as JSON. `message_id` is the last inbox message
- * that named it, and `told_at` is set once one was delivered or dismissed, and never cleared: the inbox
- * forgets its messages sooner. Times are epoch ms. Removing a workspace removes its rows. Created by
- * GLOBAL_SCHEMA and migration v34.
+ * why a file cannot be read, a first comparison's counts as JSON, or `tracked` on the `ended` of a request
+ * that was tracked. `message_id` is the last inbox message that named it, and `told_at` is set once one was
+ * delivered or dismissed, and never cleared: the inbox forgets its messages sooner. Times are epoch ms.
+ * Removing a workspace removes its rows. Created by GLOBAL_SCHEMA and migration v34.
  */
 export const ATTENTION_CHANGES_SCHEMA = `
 CREATE TABLE IF NOT EXISTS attention_seen (

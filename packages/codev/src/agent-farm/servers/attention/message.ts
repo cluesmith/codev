@@ -29,8 +29,8 @@ const MAX_SHOWN_ID = 60;
 /** How many workspaces whose file cannot be read are named beside the count. */
 const MAX_UNREADABLE_NAMED = 3;
 
-/** An untold change, and whether its item waits on the person now. */
-export type UntoldChange = DbAttentionChange & { waits: boolean };
+/** An untold change, whether its item waits on the person now, and whether it is a request tracked now (Spec 2299). */
+export type UntoldChange = DbAttentionChange & { waits: boolean; tracked: boolean };
 
 /** How many items and requests wait on the person now, over the running workspaces. */
 export interface WaitingNow {
@@ -97,6 +97,10 @@ function happened(change: UntoldChange): string {
       return detail === null ? 'ruled' : `ruled \`${detail.replace(/`/g, "'")}\``;
     case 'replied':
       return 'the person replied';
+    case 'tracked':
+      return 'the person tracked it';
+    case 'ended':
+      return detail === 'tracked' ? 'ended, no longer tracked' : 'ended';
     case 'unreadable':
       return `its Decisions file cannot be read: ${detail ?? 'no reason given'}`;
     case 'readable':
@@ -109,7 +113,6 @@ function happened(change: UntoldChange): string {
     case 'edited':
     case 'closed':
     case 'sent':
-    case 'ended':
       return what;
   }
 }
@@ -136,6 +139,8 @@ function inOrder(changes: readonly UntoldChange[]): ChangedItem[] {
 
 /** What kind of thing it is, and the id its workspace knows it by. */
 function described(change: UntoldChange): string {
+  // Every line about a request the person tracks says so, and no other line does.
+  if (change.kind === 'request') return change.tracked ? 'request · tracked' : 'request';
   if (change.kind !== 'item') return change.kind;
   const id = oneLine(change.item_id, MAX_SHOWN_ID);
   // An unknown kind is a fault in the file, which the page shows; here the item is simply an item.
@@ -164,18 +169,34 @@ function waitingLine({ count, unreadable }: WaitingNow, nameOf: (workspacePath: 
   return `Waiting on the person now: ${count}, without ${names}: ${unreadable.length === 1 ? 'its Decisions file' : 'their Decisions files'} cannot be read.`;
 }
 
-/** The person's rules, and what to do with the changes above. */
-function rulesPart(rules: NotificationRules, withoutCode: boolean): string {
-  if (rules.state === 'none') return 'The person has given no notification rule, so none of this calls for a notification.';
+const NOTIFY_COMMAND = 'afx notify --item <its code in brackets> "<one line for the person>"';
+
+/** The sentence on the tracked requests (Spec 2299), by the numbers of their lines; none when none is named. */
+function trackedSentence(lines: readonly number[]): string[] {
+  if (lines.length === 0) return [];
+  const which = lines.length === 1 ? `Line ${lines[0]} is` : `Lines ${lines.slice(0, -1).join(', ')} and ${lines.at(-1)} are`;
+  const it = lines.length === 1 ? 'it' : 'them';
+  return [`${which} tracked: the person asked to be told what happens next on ${it}. That needs no rule; use judgment.`];
+}
+
+/** The person's rules, and what to do with the changes above. `tracked`: the lines about a request tracked now. */
+function rulesPart(rules: NotificationRules, withoutCode: boolean, tracked: readonly number[]): string {
+  const onTracked = trackedSentence(tracked);
+  const run = onTracked.length === 0 ? [] : [`To notify the person, run: ${NOTIFY_COMMAND}`];
+  if (rules.state === 'none') {
+    if (onTracked.length === 0) return 'The person has given no notification rule, so none of this calls for a notification.';
+    return ['The person has given no notification rule, so only the tracked requests here can call for one.', ...onTracked, ...run].join('\n');
+  }
   if (rules.state === 'unreadable') {
-    return `The person's rules could not be read: ${rules.reason}. Tell the person; do not assume there are none.`;
+    return [`The person's rules could not be read: ${rules.reason}. Tell the person; do not assume there are none.`, ...onTracked, ...run].join('\n');
   }
   const source = rules.cut ? `the first 4 KB of ${NOTIFICATION_RULES_FILE}; read the rest there` : NOTIFICATION_RULES_FILE;
   return [
     `The person's notification rules (${source}):`,
     ...rules.text.split('\n').map((line) => `> ${line}`.trimEnd()),
     '',
-    'If a change above matches a rule, run: afx notify --item <its code in brackets> "<one line for the person>"',
+    `If a change above matches a rule, run: ${NOTIFY_COMMAND}`,
+    ...onTracked,
     ...(withoutCode ? ['A line with no code is about a whole workspace: leave out --item, and name the workspace.'] : []),
     'Otherwise send none.',
   ].join('\n');
@@ -191,10 +212,15 @@ export function attentionMessage({ changes, waiting, rules, nameOf }: AttentionM
   const heading = (n: number): string => `ATTENTION: ${plural(n, 'change')} on the Attention page`;
   const leftLine = (n: number): string =>
     `And ${n} more ${n === 1 ? 'item' : 'items'} changed, named in the next message.`;
-  const ending = [waitingLine(waiting, name), rulesPart(rules, items.some((item) => item.latest.kind === 'workspace'))].join('\n\n');
+  const withoutCode = items.some((item) => item.latest.kind === 'workspace');
+  const trackedOf = (named: readonly ChangedItem[]): number[] =>
+    named.flatMap((item, i) => (item.latest.kind === 'request' && item.latest.tracked ? [i + 1] : []));
+  const ending = (named: readonly ChangedItem[]): string =>
+    [waitingLine(waiting, name), rulesPart(rules, withoutCode, trackedOf(named))].join('\n\n');
 
-  // Everything but the items' lines, at its longest, so adding a line never pushes it past the limit.
-  const around = bytes([heading(MAX_MESSAGE_ITEMS), '', '', leftLine(items.length), '', ending].join('\n'));
+  // Everything but the items' lines, at its longest, so adding a line never pushes it past the limit. The
+  // ending names the tracked lines among those that fit, which are among these.
+  const around = bytes([heading(MAX_MESSAGE_ITEMS), '', '', leftLine(items.length), '', ending(items.slice(0, MAX_MESSAGE_ITEMS))].join('\n'));
   let room = MAX_MESSAGE_BYTES - FRAME_BYTES - around;
   const lines: string[] = [];
   for (const item of items.slice(0, MAX_MESSAGE_ITEMS)) {
@@ -205,7 +231,7 @@ export function attentionMessage({ changes, waiting, rules, nameOf }: AttentionM
   }
   const left = items.length - lines.length;
   return {
-    body: [heading(lines.length), '', ...lines, ...(left === 0 ? [] : [leftLine(left)]), '', ending].join('\n'),
+    body: [heading(lines.length), '', ...lines, ...(left === 0 ? [] : [leftLine(left)]), '', ending(items.slice(0, lines.length))].join('\n'),
     changeIds: items.slice(0, lines.length).flatMap((item) => item.changes.map((change) => change.id)),
     items: lines.length,
     left,

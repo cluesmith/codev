@@ -59,7 +59,7 @@ export interface AttentionComparerDeps {
   managerState(): MachineManagerStateName | null;
   setting(): AttentionChangesSetting;
   /** Tells the Machine Manager what the comparisons found. */
-  teller: Pick<AttentionTeller, 'tell' | 'untoldSince' | 'withdraw' | 'stop'>;
+  teller: Pick<AttentionTeller, 'tell' | 'untoldSince' | 'trackedUntoldSince' | 'withdraw' | 'stop'>;
   /** Tells the person when the Machine Manager has not been listening for a while. */
   notListening: Pick<NotListening, 'look'>;
   log(level: 'INFO' | 'WARN' | 'ERROR', message: string): void;
@@ -110,7 +110,10 @@ export class AttentionComparer {
       if (on === true) {
         const reads = await this.compareRunning();
         if (!this.stopped) await this.deps.teller.tell(() => this.waitingNow(reads));
-        if (!this.stopped) await this.deps.notListening.look(this.deps.teller.untoldSince());
+        if (!this.stopped) {
+          const { teller } = this.deps;
+          await this.deps.notListening.look({ since: teller.untoldSince(), trackedSince: () => teller.trackedUntoldSince() });
+        }
       } else {
         // A file must be seen twice again before its items are compared.
         this.lastRead.clear();
@@ -180,9 +183,11 @@ export class AttentionComparer {
   private compareOne(workspacePath: string, read: DecisionsFileRead, settled: boolean): void {
     const reader = this.deps.threads(workspacePath);
     const db = this.deps.db();
-    const { open } = recordedRequests(reader);
+    const recorded = recordedRequests(reader);
+    const { open } = recorded;
+    // Counted as the page counts them: a request set aside in Tracking is in neither count.
     const requests: AttentionEntries = {
-      entries: requestEntries(open),
+      entries: requestEntries(recorded),
       open: open.length,
       waiting: open.filter((request) => request.waitingOn === 'owner').length,
     };

@@ -506,6 +506,44 @@ test.describe('Spec 2296: pressing one', () => {
     }
   });
 
+  test('a tracked request: the press opens the Tracking group and its row, also once the person shut both (Spec 2299)', async ({ browser }) => {
+    const enc = Buffer.from(shop).toString('base64url');
+    const title = 'Please weigh the blue cover';
+    const asked = await keyedJson<DecisionsRequestsResponse>(sender, `./workspace/${enc}/api/decisions/requests`, { text: title, requestId: randomUUID() });
+    if (!asked.json.ok) throw new Error(asked.json.message);
+    const id = asked.json.id!;
+    try {
+      const answered = await keyedJson<{ ok: boolean; message?: string }>(sender, `./workspace/${enc}/api/decisions/answer`, { id, number: 1, answer: 'It weighs 40 g.', from: 'main' });
+      expect(answered.json.ok, answered.json.message).toBe(true);
+      const tracked = await keyedJson<DecisionsRequestsResponse>(sender, `./workspace/${enc}/api/decisions/requests/track`, { id });
+      expect(tracked.json.requests?.tracked?.map((each) => each.id)).toEqual([id]);
+
+      const { page } = await turnedOn(browser);
+      await showMachineViewTab(page, 'Overview');
+      const group = panel(page).locator('.codev-machine-decisions__tracking');
+      const chevron = (shown: 'Hide' | 'Show') => group.getByRole('button', { name: `${shown} shop's request: ${title}`, exact: true });
+      await about(id, 'main has weighed it');
+      expect((await made(page)).at(-1)!.title).toBe(`shop · request: ${title}`);
+      await press(page);
+      await expect(group).toHaveJSProperty('open', true);
+      await expect(chevron('Hide')).toBeFocused();
+      await expect(chevron('Hide')).toBeInViewport();
+      await screenshot(page, 'pressed-tracked');
+
+      // The person folds the row and shuts the group; the next press opens both again.
+      await chevron('Hide').click();
+      await group.locator('summary').click();
+      await expect(group).toHaveJSProperty('open', false);
+      await showMachineViewTab(page, 'Overview');
+      await about(id, 'main has weighed it again');
+      await press(page);
+      await expect(group).toHaveJSProperty('open', true);
+      await expect(chevron('Hide')).toBeFocused();
+    } finally {
+      await keyedJson(sender, `./workspace/${enc}/api/decisions/requests/done`, { id });
+    }
+  });
+
   test('an item closed, and a workspace stopped, between the showing and the press: the tab says so', async ({ browser }) => {
     const { page } = await turnedOn(browser);
     await about('main-3', 'It waits on the cover');

@@ -72,7 +72,29 @@ describe('Spec 2296 — afx machine attention on this Tower', () => {
     const { workspaces } = JSON.parse(printed.join('\n')) as { workspaces: Array<Record<string, any>> };
     expect(workspaces).toHaveLength(1);
     expect(workspaces[0].items.map((item: any) => [item.id, item.code])).toEqual([['z-1', code('z-1')], ['a-2', code('a-2')]]);
-    expect(workspaces[0].requests).toEqual(REQUESTS.map((request) => ({ ...request, code: code(request.id) })));
+    expect(workspaces[0].requests).toEqual(REQUESTS.map((request) => ({ ...request, code: code(request.id), setAside: false })));
+  });
+
+  it('a tracked request is marked so; one set aside in Tracking waits on nobody and is not counted (Spec 2299)', async () => {
+    const trackedAt = '2026-12-14T18:00:00.000Z';
+    report.workspaces[0].requests = {
+      to: 'main', workspaceName: 'b', open: [{ ...REQUESTS[1], trackedAt }], tracked: [{ ...REQUESTS[0], trackedAt }],
+    };
+    await machineDecisions({ workspace: 'b' });
+    expect(printed[1]).toBe('  b: /w/b (1 waiting)');
+    expect(printed.slice(-4)).toEqual([
+      `    [${code('request.b2')}] your request (tracked): Tidy the labels`,
+      "      waiting for main's answer",
+      `    [${code('request.a1')}] your request (tracked): Look into the nightly failure`,
+      '      set aside until it is answered again',
+    ]);
+    printed = [];
+    await machineDecisions({ json: true, workspace: 'b' });
+    const { workspaces } = JSON.parse(printed.join('\n')) as { workspaces: Array<Record<string, any>> };
+    expect(workspaces[0].requests.map((request: any) => [request.id, request.setAside, request.trackedAt])).toEqual([
+      ['request.b2', false, trackedAt],
+      ['request.a1', true, trackedAt],
+    ]);
   });
 
   it('a workspace with requests and no Decisions file shows them, and counts what waits', async () => {

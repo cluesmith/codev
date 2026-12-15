@@ -50,6 +50,16 @@ function found(id: string): void {
   }, now);
 }
 
+/** Spec 2299: record that the person tracked request `id`, found `now`. */
+function tracked(id: string): void {
+  const title = `About ${id}`;
+  recordComparison(db, '/w/shop', {
+    changes: [{ kind: 'request', itemId: id, itemKind: null, what: 'tracked', detail: null, title }],
+    put: [{ kind: 'request', item_id: id, title, state: JSON.stringify({ asked: 1, answers: 1, waits: false, tracked: now }) }],
+    remove: [],
+  }, now);
+}
+
 /** A run of Tower whose Machine Manager gets no message. Another one on the same database is a restart. */
 function tower(rules: NotificationRules = RULE, over: Partial<NotListeningDeps> = {}) {
   const state = { rules, read: vi.fn(), logs: [] as string[] };
@@ -70,7 +80,7 @@ function tower(rules: NotificationRules = RULE, over: Partial<NotListeningDeps> 
   const tick = async (): Promise<void> => {
     now += ATTENTION_TICK_MS;
     await teller.tell(() => ({ count: 1, unreadable: [] }));
-    await notListening.look(teller.untoldSince());
+    await notListening.look({ since: teller.untoldSince(), trackedSince: () => teller.trackedUntoldSince() });
   };
   /** Tick until `at`, the last tick falling on it. */
   const until = async (at: number): Promise<void> => {
@@ -151,6 +161,18 @@ describe('Spec 2296 — Tower says that the Machine Manager is not listening', (
     expect(t.state.read).toHaveBeenCalledTimes(16);
     t.state.rules = RULE;
     await t.until(now + MINUTE);
+    expect(sent()).toHaveLength(1);
+  });
+
+  it('with no rule, a change to a tracked request needs none: sent once it has waited, counted from it (Spec 2299)', async () => {
+    const t = tower({ state: 'none' });
+    found('main-1');
+    await t.until(start + 10 * MINUTE);
+    tracked('request.0000000a');
+    const trackedAt = now;
+    await t.until(start + NOT_LISTENING_MS + 2 * MINUTE);
+    expect(sent()).toEqual([]);
+    await t.until(trackedAt + NOT_LISTENING_MS + MINUTE);
     expect(sent()).toHaveLength(1);
   });
 

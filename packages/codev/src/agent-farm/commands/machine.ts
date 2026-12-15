@@ -76,7 +76,11 @@ async function withRequestsAndCodes(read: PeerDecisionsRead, port: number | unde
       return {
         ...w,
         items: w.items?.map((item) => ({ code: attentionItemCode(w.path, item.id), ...item })) ?? null,
-        requests: running?.requests?.open.map((request) => ({ code: attentionItemCode(w.path, request.id), ...request })) ?? null,
+        // Spec 2299: and those set aside in Tracking, which are still open.
+        requests: running?.requests === undefined ? null : [
+          ...running.requests.open.map((request) => ({ code: attentionItemCode(w.path, request.id), setAside: false, ...request })),
+          ...(running.requests.tracked ?? []).map((request) => ({ code: attentionItemCode(w.path, request.id), setAside: true, ...request })),
+        ],
       };
     }),
   };

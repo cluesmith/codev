@@ -285,8 +285,9 @@ export function renderMachineAgents(read: PeerAgentsRead): string[] {
 }
 
 /**
- * The `decisions` read, with what this Tower's own adds (Spec 2296): the owner's open requests, and the code
- * that names each item and request in a message to the Machine Manager. Another Tower's read has neither.
+ * The `decisions` read, with what this Tower's own adds (Spec 2296): the owner's open requests, tracked ones
+ * included, and the code that names each item and request in a message to the Machine Manager. Another
+ * Tower's read has neither.
  */
 export interface AttentionRead extends Omit<PeerDecisionsRead, 'workspaces'> {
   workspaces: AttentionWorkspace[];
@@ -294,14 +295,18 @@ export interface AttentionRead extends Omit<PeerDecisionsRead, 'workspaces'> {
 
 export interface AttentionWorkspace extends Omit<PeerDecisionsWorkspace, 'items'> {
   items: Array<PeerDecisionItem & { code?: string }> | null;
-  /** Null when they could not be read, since the workspace stopped meanwhile. */
-  requests?: Array<DecisionRequest & { code: string }> | null;
+  /**
+   * Null when they could not be read, since the workspace stopped meanwhile. `setAside`: one in the Tracking list
+   * (Spec 2299), which waits on nobody until it is answered again.
+   */
+  requests?: Array<DecisionRequest & { code: string; setAside: boolean }> | null;
 }
 
 const coded = (code: string | undefined, text: string): string => (code === undefined ? text : `[${code}] ${text}`);
 
 /** Whom a request waits on, and who answered it last. */
-function requestState(request: DecisionRequest): string {
+function requestState(request: DecisionRequest & { setAside: boolean }): string {
+  if (request.setAside) return 'set aside until it is answered again';
   if (request.waitingOn === 'owner') {
     const by = request.qa.filter((entry) => entry.kind === 'answer').at(-1)?.name;
     return `answered${by === undefined ? '' : ` by ${by}`}, waiting for your word`;
@@ -321,7 +326,8 @@ export function renderMachineDecisions(read: AttentionRead): string[] {
   for (const w of read.workspaces) {
     const requests = w.requests ?? [];
     const waiting =
-      (w.items ?? []).filter((item) => item.currentRuling === '').length + requests.filter((request) => request.waitingOn === 'owner').length;
+      (w.items ?? []).filter((item) => item.currentRuling === '').length
+      + requests.filter((request) => !request.setAside && request.waitingOn === 'owner').length;
     const notes = [
       ...(w.items === null ? [w.hasFile === false ? 'no Decisions file' : 'its Decisions file could not be read'] : []),
       // With no items to count, what waits is said only when a request does.
@@ -334,7 +340,8 @@ export function renderMachineDecisions(read: AttentionRead): string[] {
       lines.push(`      ${item.currentRuling === '' ? 'waiting for your word' : `your word: ${item.currentRuling}`}${asked}`);
     }
     for (const request of requests) {
-      lines.push(`    ${coded(request.code, `your request: ${requestTitle(request)}`)}`, `      ${requestState(request)}`);
+      const tracked = request.trackedAt === undefined ? '' : ' (tracked)';
+      lines.push(`    ${coded(request.code, `your request${tracked}: ${requestTitle(request)}`)}`, `      ${requestState(request)}`);
     }
     if (w.requests === null) lines.push('    its requests could not be read: it stopped meanwhile');
   }

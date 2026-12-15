@@ -60,6 +60,11 @@ export function entryWaits(state: string | null): boolean {
   return state !== null && (JSON.parse(state) as Partial<AttentionState>).waits === true;
 }
 
+/** Whether a request is tracked now (Spec 2299), from its row's `state`; one that is gone is not. */
+export function entryTracked(state: string | null): boolean {
+  return state !== null && (JSON.parse(state) as Partial<AttentionState>).tracked !== undefined;
+}
+
 function firstChange(...lists: AttentionEntries[]): AttentionChange[] {
   const counts: FirstCounts = {
     open: lists.reduce((n, list) => n + list.open, 0),
@@ -83,6 +88,9 @@ function entryChanges(before: AttentionState | null, entry: AttentionEntry): Att
     ...(answered ? [change('answered', now.answeredBy)] : []),
   ];
   if (now.questionLast) thread.reverse();
+  // Spec 2299: a Track pressed since. One set aside was tracked after every answer it has; otherwise an answer came after.
+  const track = state.tracked !== undefined && state.tracked !== before?.tracked ? [change('tracked')] : [];
+  const followed = now.setAside ? [...thread, ...track] : [...track, ...thread];
 
   const was = before?.item;
   const is = state.item;
@@ -96,7 +104,7 @@ function entryChanges(before: AttentionState | null, entry: AttentionEntry): Att
   return [
     ...(before === null ? [change(isItem ? 'filed' : 'sent')] : []),
     ...(edited ? [change('edited')] : []),
-    ...thread,
+    ...followed,
     ...(ruled ? [change('ruled', now.word)] : []),
   ];
 }
@@ -113,13 +121,14 @@ function compareEntries(seen: readonly SeenEntry[], list: AttentionEntries): Com
     if (row === undefined || row.title !== next.title || row.state !== next.state) found.put.push(next);
   }
   for (const row of before.values()) {
-    const { item } = JSON.parse(row.state) as AttentionState;
+    const { item, tracked } = JSON.parse(row.state) as AttentionState;
     found.changes.push({
       kind: row.kind,
       itemId: row.item_id,
       itemKind: item?.kind ?? null,
       what: row.kind === 'request' ? 'ended' : 'closed',
-      detail: null,
+      // A request leaves the lists only when it ends; one tracked until then is no longer tracked.
+      detail: row.kind === 'request' && tracked !== undefined ? 'tracked' : null,
       title: row.title,
     });
     found.remove.push(row);

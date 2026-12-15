@@ -3,7 +3,8 @@
  * applies the person's rules. Without it they would take the silence for "nothing happened".
  *
  * - It is sent once a change has waited untold for {@link NOT_LISTENING_MS} and there is a rule, or the rules
- *   cannot be read. With no rule the person expects nothing.
+ *   cannot be read, or the change is to a request the person tracks (Spec 2299), which needs no rule. With no
+ *   rule and no tracked request the person expects nothing.
  * - It is sent once, until a message is delivered to the Machine Manager, which ends it (`tell.ts`). Both are
  *   in the database, so a restart of Tower does not send it again.
  * - Refused by the limit, it is sent when the limit allows the next.
@@ -29,6 +30,14 @@ export const RULES_AGAIN_MS = 60 * 1000;
 export const NOT_LISTENING_TEXT =
   'The Machine Manager is not listening, so you are not being notified of changes. Open this page to see why.';
 
+/** When the changes not yet told were found. */
+export interface UntoldTimes {
+  /** When the first was found; null when the Machine Manager was told of all. */
+  since: number | null;
+  /** When the first to a request tracked now was found, or null: read only when there is no rule. */
+  trackedSince(): number | null;
+}
+
 export interface NotListeningDeps {
   /** Epoch ms. */
   now(): number;
@@ -49,8 +58,8 @@ export class NotListening {
 
   constructor(private readonly deps: NotListeningDeps) {}
 
-  /** One look, at the end of each comparison. `untoldSince`: when the first change not yet told was found. */
-  async look(untoldSince: number | null): Promise<void> {
+  /** One look, at the end of each comparison. */
+  async look(untold: UntoldTimes): Promise<void> {
     const now = this.deps.now();
     if (this.watch === null || now < this.watch.last || now - this.watch.last > WATCH_BREAK_MS) {
       this.watch = { since: now, last: now };
@@ -58,11 +67,14 @@ export class NotListening {
     }
     this.watch.last = now;
 
-    if (untoldSince === null || !passed(untoldSince, NOT_LISTENING_MS, now)) return;
+    if (untold.since === null || !passed(untold.since, NOT_LISTENING_MS, now)) return;
     if (now - this.watch.since < WATCHED_MS || now < this.notBefore || this.deps.stands()) return;
     if ((await this.deps.rules()).state === 'none') {
-      this.notBefore = now + RULES_AGAIN_MS;
-      return;
+      const tracked = untold.trackedSince();
+      if (tracked === null || !passed(tracked, NOT_LISTENING_MS, now)) {
+        this.notBefore = now + RULES_AGAIN_MS;
+        return;
+      }
     }
     const sent = await this.deps.send(NOT_LISTENING_TEXT);
     if (sent.ok) return;

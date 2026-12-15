@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildDecisionsList } from '../../src/machine/decisionsList.js';
 import { findOpenItem } from '../../src/machine/openItem.js';
-import { agentsReport, decisionsReport, decisionsWorkspace, HOUR, item, NOW, request, requestsOf, workspace } from './fixtures.js';
+import { agentsReport, decisionsReport, decisionsWorkspace, HOUR, item, NOW, request, requestsOf, trackedOf, workspace } from './fixtures.js';
 
 const REQUEST = 'request.1a2b3c4d';
 const SHOP = '/Users/dev/shop';
@@ -23,6 +23,13 @@ describe('Spec 2296: findOpenItem', () => {
     expect(find({ item: 'main-1' }, report)).toEqual({ kind: 'row', key: `decision:${JSON.stringify([SHOP, 'main-1', 0])}` });
     expect(find({ item: 'main-1', workspace: '/Users/dev/books' }, report)).toEqual({ kind: 'row', key: `decision:${JSON.stringify(['/Users/dev/books', 'main-1', 0])}` });
     expect(find({ item: REQUEST }, report)).toEqual({ kind: 'row', key: `request:${JSON.stringify([SHOP, REQUEST])}` });
+  });
+
+  it('a request set aside in Tracking by its row there (Spec 2299)', () => {
+    const report = decisionsReport([
+      decisionsWorkspace('shop', [item('main-1')], { requests: trackedOf('shop', [], [request(REQUEST, 'Print the cover', HOUR, true)]) }),
+    ]);
+    expect(find({ item: REQUEST }, report)).toEqual({ kind: 'row', key: `tracked:${JSON.stringify([SHOP, REQUEST])}` });
   });
 
   it('an id written twice: the first that is still listed, whatever the list\'s order', () => {

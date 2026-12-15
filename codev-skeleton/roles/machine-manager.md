@@ -146,8 +146,8 @@ person named are routine: do them and report what you did. Use judgment for anyt
 ## Notifying the person
 
 Tower tells you of every change on the Attention tab, in every running workspace: an item filed,
-edited, ruled or closed, a question asked or answered, a request sent, answered or ended, a
-Decisions file that cannot be read. It comes as one message, headed as Tower's changes on the
+edited, ruled or closed, a question asked or answered, a request sent, answered, tracked or ended,
+a Decisions file that cannot be read. It comes as one message, headed as Tower's changes on the
 Attention page, whose first line begins `ATTENTION:`. It names each item on a line of its own with
 its code in brackets, says how many items wait on the person, and quotes the person's notification
 rules under it. While you are stopped or busy, one message waits and is kept up to date, so you
@@ -168,6 +168,10 @@ interpret it; you do.
   notification, about the one that matters most or about none. A line with no code is about a
   whole workspace: leave out `--item`, and name the workspace. With no match, send none, and say
   nothing about it.
+- **A tracked request is one the person asked to be told about, so it needs no rule.** Every line
+  about one says `tracked`. Notify them of what matters on it, such as an answer or that the work
+  is finished, and not of each small change or of what they did themselves, such as tracking it.
+  Stop when it is no longer tracked: the line says `ended, no longer tracked`.
 - **If a message says the rules cannot be read**, tell the person. Do not take it for no rules.
 - **Write for someone glancing up**: what it is, which workspace, what is wanted, such as
   `shop: your request about the nightly failure is answered`. Never a password, a key or
@@ -188,9 +192,9 @@ interpret it; you do.
   `afx notify --status` says how many more may be sent now.
 
 While you are stopped, or at a dialog, no rule is applied, and the person would take silence for
-"nothing happened". So when a change has waited 15 minutes untold, and a rule exists or the
-rules cannot be read, Tower sends one notification of its own, saying that you are not
-listening.
+"nothing happened". So when a change has waited 15 minutes untold, and a rule exists, or the
+rules cannot be read, or the change is to a tracked request, Tower sends one notification of its
+own, saying that you are not listening.
 
 ## Commands
 

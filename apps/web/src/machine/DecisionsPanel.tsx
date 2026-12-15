@@ -459,13 +459,19 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
   // on an empty list opens; after that, what the person opens.
   const [expanded, setExpanded] = useState<ReadonlySet<string> | null>(null);
   if (expanded === null && view !== null && view.rows.length + view.requests.length > 0) setExpanded(initialDecisionExpansion(view));
+  // Spec 2299: a tracked request's row is open in its group unless it was folded.
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
   // A row the Overview sent the person to opens, beside what is open already.
   const [revealed, setRevealed] = useState<DecisionsPanelProps['reveal']>(null);
   if (reveal !== null && reveal.seq !== revealed?.seq) {
     setRevealed(reveal);
     setExpanded((prev) => new Set(prev ?? []).add(reveal.key));
+    // Spec 2299: a tracked request's row is open unless it was folded.
+    setFolded((prev) => (prev.has(reveal.key) ? new Set([...prev].filter((key) => key !== reveal.key)) : prev));
     // The menu gives way to a row it hid.
-    const target = view?.rows.find((row) => row.key === reveal.key) ?? view?.requests.find((row) => row.key === reveal.key);
+    const target = view?.rows.find((row) => row.key === reveal.key)
+      ?? view?.requests.find((row) => row.key === reveal.key)
+      ?? view?.tracked.find((row) => row.key === reveal.key);
     if (target !== undefined && chosen !== null && target.workspacePath !== chosen) setChosen(null);
   }
   useEffect(() => {
@@ -474,6 +480,9 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
       .find((element) => element.dataset.rowKey === revealed.key);
     // An item ruled or gone since the Overview listed it: the tab alone is shown.
     if (!row) return;
+    // Spec 2299: the Tracking group is shut until opened; a row in it that the person is sent to opens it.
+    const group = row.closest('details');
+    if (group !== null && !group.open) group.open = true;
     row.scrollIntoView({ block: 'start' });
     const { activeElement, body } = document;
     if (revealed.focusIfFree && activeElement !== null && activeElement !== body) return;
@@ -492,8 +501,6 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
     return next;
   };
   const toggle = (key: string) => setExpanded((prev) => toggled(prev, key));
-  // Spec 2299: a tracked request's row is open in its group unless it was folded.
-  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
   // One the owner is at work in opens in the list too when an answer brings it back, so a reply being typed goes on there.
   const onTrackedFocus = useCallback((row: MachineRequestRow) => {
     setExpanded((prev) => new Set(prev ?? []).add(requestRowKey('open', row.workspacePath, row.request.id)));

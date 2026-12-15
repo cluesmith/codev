@@ -31,10 +31,11 @@ function nameOf(path: string, agents: MachineAgentsReport | null): string {
 export function findOpenItem(
   asked: ItemAddress,
   report: MachineDecisionsReport,
-  list: Pick<MachineDecisionsList, 'rows' | 'requests'>,
+  list: Pick<MachineDecisionsList, 'rows' | 'requests' | 'tracked'>,
   agents: MachineAgentsReport | null,
 ): FoundItem {
-  const request = list.requests.find((row) => row.workspacePath === asked.workspace && row.request.id === asked.item);
+  // Spec 2299: one set aside is in the Tracking group, and still open.
+  const request = [...list.requests, ...list.tracked].find((row) => row.workspacePath === asked.workspace && row.request.id === asked.item);
   if (request !== undefined) return { kind: 'row', key: request.key };
   // An id written more than once in a file: the first of them, which is the card that carries the id's anchor.
   const [first] = list.rows

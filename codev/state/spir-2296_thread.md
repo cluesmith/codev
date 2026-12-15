@@ -192,3 +192,25 @@
   the same kind: `afx notify --item` in two tests was given a code worked out when the file was loaded, from `/w/shop`. On Windows
   a path with no drive takes the drive of the folder it is read in, and the test then moves to its own folder on another drive,
   so Tower's code for the item was another. The code is now worked out in the test. Tower itself reads only full paths.
+
+## Phase 8: Track a request merged first (15 Dec)
+
+- **Track (#2299) merged before Stuck (#2294)**, so main's instruction was to build the tracked half now and leave the Stuck
+  half until #2294 merges. Merging main moved this project's migration to v34 (Track took v33), joined the two exclusions
+  from the held-mail notices into one, and put "Notifying the person" after "Ask the person first" in the role, because
+  #2299's test fixes both neighbours of its own section. The skill hashes were regenerated after the merge commit; run
+  during an uncommitted merge, the generator cannot see main's history and drops main's hashes.
+- **What #2299 gives**: a tracked request has a `trackedAt` (its latest Track), and is set aside in the Tracking list until
+  an answer comes after that. Only Done ends tracking, so "no longer tracked" happens only at Done, which is told as
+  "ended, no longer tracked". A second Track records only once a new answer has come, so a newer `trackedAt` is a new press.
+- **Built**: the comparison reads the Tracking list too, so a set-aside request is still compared, named by its code and
+  opened from a notification. One set aside waits on nobody, as the page counts it. The request's state keeps `tracked` (ms).
+  A newer one is told as "the person tracked it", ordered against an answer from the same five seconds: set aside means
+  Track came after every answer. Every line about a request tracked now says `tracked`; the message names those lines
+  ("Line 2 is tracked: ... That needs no rule; use judgment."), and with no rule it says only the tracked requests can call
+  for a notification and gives the command. With no rule, a change to a tracked request untold for 15 minutes also brings
+  Tower's not-listening notification. `afx machine attention` lists tracked requests, marked, a set-aside one as "set aside
+  until it is answered again" and not counted. On the page, a press for a tracked request opens the Tracking group and its
+  row, also when the person had shut the group and folded the row.
+- **After an upgrade**, a request tracked before this code ran is told once as tracked: its kept state has no `tracked`.
+  That is true, and the role tells the Machine Manager not to notify the person of what they did themselves.

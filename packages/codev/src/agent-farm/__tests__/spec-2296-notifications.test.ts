@@ -10,13 +10,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { MachineManagerStateName, NotificationTakeRequest, NotificationTakeResponse } from '@cluesmith/codev-types';
-import { recordRequest, recordRequestDone } from '../db/attention-thread.js';
+import { recordAnswer, recordRequest, recordRequestDone, recordRequestTracked } from '../db/attention-thread.js';
 import { NOTIFICATION_RETENTION_MS, NOTIFICATION_TAKE_MS, NOTIFICATION_WAIT_MS, recordNotification } from '../db/notifications.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import type { DbNotification, DbNotificationShow, DbNotificationTarget } from '../db/types.js';
 import type { AttentionChangesSetting } from '../servers/attention/settings.js';
 import type { DecisionsFileRead } from '../servers/decisions/parse-cache.js';
 import { parseDecisions, toDecisionsDocument } from '../servers/decisions/parse.js';
+import { recordedRequests } from '../servers/decisions/thread.js';
 import { NOTIFICATION_OFFER_AGAIN_MS, NOTIFICATION_PRUNE_MS, NOTIFY_WAIT_MS, NotificationService, type NotificationServiceDeps, type NotifyInput } from '../servers/notifications.js';
 import { attentionItemCode } from '../utils/attention-item-code.js';
 import { normalizeWorkspacePath } from '../utils/workspace-path.js';
@@ -224,6 +225,17 @@ describe('Spec 2296 — what is sent', () => {
       [SHOP, request, 'shop · request', 'Look into the nightly failure'],
       [SHOP, request, 'shop · request: Look into the nightly failure', 'main answered'],
     ]);
+  });
+
+  it('a request set aside in Tracking is still open, and named by its code (Spec 2299)', async () => {
+    const t = tower({ [SHOP]: fileWith('main-1') });
+    const request = askMain('Look into the nightly failure');
+    recordAnswer(db, { workspacePath: SHOP, itemId: request, number: 1, from: 'main', text: 'A full disk.' });
+    expect(recordRequestTracked(db, { workspacePath: SHOP, id: request }, () => {})).toBe('recorded');
+    const reader = { db, workspacePath: SHOP, architects: () => ['main'], workspaceName: () => 'shop' };
+    expect(recordedRequests(reader).tracked?.map((each) => each.id)).toEqual([request]);
+    await t.sent({ item: attentionItemCode(SHOP, request), text: 'main answered' });
+    expect(rows().map((row) => [row.item_id, row.title, row.text])).toEqual([[request, 'shop · request: Look into the nightly failure', 'main answered']]);
   });
 
   it('an id that holds a colon, a space, a quote or `$( )` is named by its code like any other', async () => {

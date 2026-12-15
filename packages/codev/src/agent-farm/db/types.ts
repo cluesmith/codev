@@ -213,12 +213,12 @@ export type AttentionKind = 'item' | 'request' | 'stuck' | 'workspace';
 
 /**
  * Spec 2296: what happened to an Attention item (`filed` to `closed`), a request (`sent`, `answered`,
- * `replied`, `ended`), a workspace's Decisions file (`unreadable`, `readable`), or that a workspace's list
- * was compared for the first time (`first`).
+ * `replied`, `tracked` (Spec 2299's Track pressed), `ended`), a workspace's Decisions file (`unreadable`,
+ * `readable`), or that a workspace's list was compared for the first time (`first`).
  */
 export type AttentionWhat =
   | 'filed' | 'edited' | 'asked' | 'answered' | 'ruled' | 'closed'
-  | 'sent' | 'replied' | 'ended'
+  | 'sent' | 'replied' | 'tracked' | 'ended'
   | 'unreadable' | 'readable'
   | 'first';
 
@@ -244,7 +244,10 @@ export interface DbAttentionChange {
   /** What an item asks of the owner; null for anything but an item. */
   item_kind: string | null;
   what: AttentionWhat;
-  /** A ruling's word, who answered, why a file cannot be read, or a first comparison's counts as JSON. */
+  /**
+   * A ruling's word, who answered, why a file cannot be read, or a first comparison's counts as JSON; on
+   * `ended`, `tracked` when the request was tracked until then (Spec 2299).
+   */
   detail: string | null;
   title: string;
   /** The last inbox message that named it. */

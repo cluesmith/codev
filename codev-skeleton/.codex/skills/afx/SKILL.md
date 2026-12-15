@@ -629,10 +629,11 @@ afx machine attention [--tower <tower>]   # What waits on the owner in each work
 
 Each takes `--workspace <name>` and `--json`. A read carries a fixed set of fields: names, states,
 phases, gates, numbers and times, and for Attention items the title and the word. On this Tower
-`afx machine attention` also prints the owner's requests, and each item's and request's code in
-brackets, the code `afx notify --item` takes (JSON: `code` on each, and `requests`). Never terminal
-contents, transcripts, message bodies or other file contents. With `--tower`, `--json` adds
-`remote: { tower, readAt, pages, complete }`; a long read arrives in pages, joined. Without
+`afx machine attention` also prints the owner's requests, tracked ones marked so, and each item's and
+request's code in brackets, the code `afx notify --item` takes (JSON: `code` on each, and `requests`,
+with `setAside` on one in the Tracking list). Never terminal contents, transcripts, message bodies or
+other file contents. With `--tower`, `--json` adds `remote: { tower, readAt, pages, complete }`; a
+long read arrives in pages, joined. Without
 `--tower`, `afx machine --json` is unchanged, and `afx machine --workspace <name>` gives the read's
 shape. A refusal exits 1 and says why: a missing grant names the command to run on the other Tower
 (`On devvm: afx peer grant mbp --read`, or `On devvm: afx peer coordinator allow`); a read that

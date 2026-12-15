@@ -1,13 +1,14 @@
 /**
- * One workspace's Attention list as Tower compares it (Spec 2296): each open item and request with its
- * title and a state of short digests and counts, from the same objects the page is served. Pure.
+ * One workspace's Attention list as Tower compares it (Spec 2296): each open item and request, a tracked one
+ * included, with its title and a state of short digests and counts, from the same objects the page is
+ * served. Pure.
  *
  * Nothing here uses an instant of the Decisions file: the comparison is given parses that may have been
  * made on another day (`DecisionsReadOptions.anyDay`).
  */
 
 import { createHash } from 'node:crypto';
-import type { DecisionItem, DecisionQaEntry, DecisionRequest } from '@cluesmith/codev-types';
+import type { DecisionItem, DecisionQaEntry, DecisionRequest, DecisionRequests } from '@cluesmith/codev-types';
 import { oneLine } from '../../utils/one-line.js';
 import type { DecisionsFileRead } from '../decisions/parse-cache.js';
 
@@ -23,6 +24,8 @@ export interface AttentionState {
   answers: number;
   /** Whether it waits on the person now. */
   waits: boolean;
+  /** A request's latest Track (Spec 2299), in epoch ms; absent when the person never pressed it. */
+  tracked?: number;
   /** An item's own text, in the file. Absent on a request. */
   item?: {
     /** What it asks of the owner (`**Kind:**`). */
@@ -50,6 +53,8 @@ export interface AttentionEntry {
     answeredBy: string | null;
     /** Whether its last question has no answer, so an answer found with it came first. */
     questionLast: boolean;
+    /** Whether it is a request set aside in Tracking: its latest Track came after every answer it has. */
+    setAside: boolean;
   };
 }
 
@@ -135,7 +140,7 @@ function itemEntry(id: string, same: readonly DecisionItem[]): AttentionEntry {
         word: rulings.length === 0 ? null : digest(rulings),
       },
     },
-    now: { word: rulings.length === 0 ? null : rulingWord(rulings[0]), ...threadNow(qa) },
+    now: { word: rulings.length === 0 ? null : rulingWord(rulings[0]), ...threadNow(qa), setAside: false },
   };
 }
 
@@ -157,13 +162,21 @@ export function requestTitle(request: Pick<DecisionRequest, 'id' | 'qa'>): strin
   return oneLine(firstLine, MAX_ATTENTION_TITLE) || request.id;
 }
 
-/** The workspace's open requests. */
-export function requestEntries(requests: readonly DecisionRequest[]): AttentionEntry[] {
-  return requests.map((request) => ({
+/**
+ * The workspace's requests: those in the person's open list, and (Spec 2299) those set aside in Tracking, which
+ * are still open. One set aside waits on nobody: the person put it out of their sight until it is answered.
+ */
+export function requestEntries(requests: Pick<DecisionRequests, 'open' | 'tracked'>): AttentionEntry[] {
+  const entry = (request: DecisionRequest, setAside: boolean): AttentionEntry => ({
     kind: 'request',
     id: request.id,
     title: requestTitle(request),
-    state: { ...threadState(request.qa), waits: request.waitingOn === 'owner' },
-    now: { word: null, ...threadNow(request.qa) },
-  }));
+    state: {
+      ...threadState(request.qa),
+      waits: !setAside && request.waitingOn === 'owner',
+      ...(request.trackedAt === undefined ? {} : { tracked: Date.parse(request.trackedAt) }),
+    },
+    now: { word: null, ...threadNow(request.qa), setAside },
+  });
+  return [...requests.open.map((request) => entry(request, false)), ...(requests.tracked ?? []).map((request) => entry(request, true))];
 }

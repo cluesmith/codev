@@ -15,9 +15,8 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { NOTIFICATION_LIMITS } from '@cluesmith/codev-types';
 import { NOTIFICATION_RULES_FILE } from '../servers/attention/rules.js';
-import { attentionMessage } from '../servers/attention/message.js';
+import { attentionMessage, type UntoldChange } from '../servers/attention/message.js';
 import { writeMachineManagerRole } from '../servers/machine-manager.js';
-import type { DbAttentionChange } from '../db/types.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../..');
 const SKELETON = path.join(REPO_ROOT, 'codev-skeleton');
@@ -40,17 +39,21 @@ function section(text: string, heading: string): string {
 
 /** The line a message of changes tells the Machine Manager to run, as `message.ts` writes it. */
 function commandInMessage(): string {
-  const change: DbAttentionChange & { waits: boolean } = {
+  return messageOf({ what: 'answered', detail: 'main' }).split('\n').find((candidate) => candidate.startsWith('If a change above matches a rule, run: '))
+    ?? 'the message names no command';
+}
+
+/** The message of changes for one change to a request, as `message.ts` writes it. */
+function messageOf(over: Partial<UntoldChange>): string {
+  const change: UntoldChange = {
     id: 1, at: 1, workspace_path: '/w/shop', kind: 'request', item_id: 'request.0a1b2c3d', item_kind: null, what: 'answered',
-    detail: 'main', title: 'Look into the nightly failure', message_id: null, told_at: null, waits: true,
+    detail: 'main', title: 'Look into the nightly failure', message_id: null, told_at: null, waits: true, tracked: false, ...over,
   };
   const { body } = attentionMessage({
     changes: [change], waiting: { count: 1, unreadable: [] }, rules: { state: 'text', text: 'Notify me of every request.', cut: false },
     nameOf: () => 'shop',
   });
-  const line = body.split('\n').find((candidate) => candidate.startsWith('If a change above matches a rule, run: '));
-  if (line === undefined) throw new Error(`the message names no command:\n${body}`);
-  return line;
+  return body;
 }
 
 describe("Spec 2296: the Machine Manager's role says what to do with changes and with the person's rules", () => {
@@ -112,9 +115,20 @@ describe("Spec 2296: the Machine Manager's role says what to do with changes and
     for (const n of Object.values(NOTIFICATION_LIMITS)) expect(text()).not.toMatch(new RegExp(`\\b${n} notifications\\b`));
   });
 
+  it('a tracked request needs no rule: what matters on it, not each small change nor what they did, until it ends (Spec 2299)', () => {
+    expect(text()).toMatch(/a tracked request is one the person asked to be told about, so it needs no rule\.\*\* every line about one says `tracked`/i);
+    expect(text()).toMatch(/not of each small change or of what they did themselves, such as tracking it/);
+    // In the words the message uses.
+    expect(messageOf({ tracked: true })).toContain(' · request · tracked · ');
+    expect(text()).toContain('`ended, no longer tracked`');
+    expect(messageOf({ what: 'ended', detail: 'tracked', waits: false })).toContain(' · request · ended, no longer tracked: ');
+    expect(text()).toMatch(/a request sent, answered, tracked or ended/);
+  });
+
   it("says what Tower does when the Machine Manager is not listening", () => {
     expect(text()).toMatch(/while you are stopped, or at a dialog, no rule is applied/i);
     expect(text()).toMatch(/one notification of its own, saying that you are not listening/);
+    expect(text()).toMatch(/and a rule exists, or the rules cannot be read, or the change is to a tracked request, Tower sends/);
   });
 
   it('lists the commands, and the landing page by its tabs as they are', () => {
@@ -156,7 +170,7 @@ describe('Spec 2296: the documents name afx notify', () => {
     expect(skill).toContain('## afx notify');
     expect(skill).toContain('afx notify --item <code> "<text>"');
     expect(skill).toContain('afx notify --status');
-    expect(skill).toMatch(/`afx machine attention` also prints the owner's requests, and each item's and request's code/);
+    expect(skill).toMatch(/`afx machine attention` also prints the owner's requests, tracked ones marked so, and each item's and request's code/);
     expect(skill).toContain('machineManager.attentionChanges: false');
     expect(skill).toContain(`"${TURN_ON_LABEL}"`);
   });
