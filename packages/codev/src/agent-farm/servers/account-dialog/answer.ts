@@ -34,7 +34,7 @@ import type { PtySession, PtySessionInfo } from '../../../terminal/pty-session.j
 import type { SizeHolder } from '../../../terminal/size-holder.js';
 import type { SessionAgent } from '../agent-profile.js';
 import { readBox } from '../conversation/input/composer.js';
-import type { AccountChoice, AccountConfirmReading, AccountDialogReading } from '../first-run-screens.js';
+import type { AccountChoice, AccountConfirmChoice, AccountConfirmReading, AccountDialogReading } from '../first-run-screens.js';
 import { lockedAccountConfirm, lockedAccountDialog, lockedScreen } from '../recognised-screen.js';
 import { screenLines } from '../render-gate.js';
 import { holdSessionToRead, isSubmissionInFlight, watchBypasses, type BypassWatch } from '../session-submit.js';
@@ -69,7 +69,6 @@ const CHOICE_WORDS: Record<AccountChoice, string> = {
 };
 const DOWNS = ORDER.indexOf('continue');
 const CONFIRM_WORDS: Record<AccountConfirmChoice, string> = { continue: 'Continue', 'go-back': 'Go Back' };
-type AccountConfirmChoice = AccountConfirmReading['mark'];
 /** The gate's name for the dialog, and for one of no known kind, as it names the confirming screen. */
 const DIALOG = dialogGateDetail('account');
 const CHOICE = dialogGateDetail('choice');
