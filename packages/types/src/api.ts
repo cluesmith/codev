@@ -1216,8 +1216,6 @@ export interface DecisionHistoryTopic {
   at: string | null;
   /** For a line: the block as written in `## Ruled`, list marker and continuation lines included. Null otherwise. */
   line: string | null;
-  /** Only in an answer to a search: whether the title or the id holds every word. */
-  inTitle?: boolean;
 }
 
 /** Spec 2338: one History topic opened: the card it had, read-only. */

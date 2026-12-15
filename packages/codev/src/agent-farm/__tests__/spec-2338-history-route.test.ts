@@ -236,12 +236,12 @@ describe('Spec 2338 — the History route: rows', () => {
     expect(body.more).toBe(false);
   });
 
-  it('answers a search with the matching topics, each saying whether its title holds the words', async () => {
+  it('answers a search with the matching topics', async () => {
     const text = fill();
     const { status, body } = await history('q=ship');
     expect(status).toBe(200);
     expect(body).toEqual({ ok: true, ...readHistory(db, workspace, historyFile(text), 'ship') });
-    expect(body.topics.map((t: { id: string; inTitle: boolean }) => [t.id, t.inTitle])).toEqual([['web-2', true]]);
+    expect(body.topics.map((t: { id: string }) => t.id)).toEqual(['web-2']);
   });
 
   it('says there are more when more than fifty topics ended', async () => {

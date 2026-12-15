@@ -58,11 +58,10 @@ export function historyWords(q: string): string[] {
   return trimmed === '' ? [] : trimmed.split(/\s+/).map((word) => word.toLowerCase());
 }
 
-/** A topic, and what a search looks in: everything it is searched by, and its title and id. */
+/** A topic, and what a search looks in: everything it is searched by. */
 interface Candidate {
   topic: DecisionHistoryTopic;
   searched: () => string[];
-  named: string[];
 }
 
 /**
@@ -78,7 +77,7 @@ export function readHistory(db: Database.Database, workspacePath: string, file: 
     const matches = words.length === 0 ? candidates : candidates.filter((candidate) => holdsEvery(candidate.searched(), words));
     const shown = matches.slice(0, DECISIONS_HISTORY_LIMIT);
     return {
-      topics: shown.map(({ topic, named }) => (words.length === 0 ? topic : { ...topic, inTitle: holdsEvery(named, words) })),
+      topics: shown.map(({ topic }) => topic),
       more: matches.length > shown.length,
     };
   })();
@@ -129,7 +128,6 @@ function readCandidates(db: Database.Database, workspacePath: string, file: Hist
       return {
         topic: { key: `request:${id}`, type: 'request', id, title, outcome: 'ended', word: null, at: iso(at), line: null },
         searched: () => [id, title, ...threadTexts(id)],
-        named: [title, id],
       };
     }
     const { times } = source;
@@ -150,7 +148,6 @@ function readCandidates(db: Database.Database, workspacePath: string, file: Hist
         // Spec 2269: an item the file gives a request's id shows no request's thread.
         ...(isRequestId(times.itemId) ? [] : threadTexts(times.itemId)),
       ],
-      named: [title, times.itemId],
     };
   });
 
@@ -161,7 +158,6 @@ function readCandidates(db: Database.Database, workspacePath: string, file: Hist
     return [{
       topic: { key: `line:${index + 1}`, type: 'line', id, title, outcome: null, word: null, at: null, line: block.text },
       searched: () => [block.text],
-      named: [title, id],
     }];
   });
 

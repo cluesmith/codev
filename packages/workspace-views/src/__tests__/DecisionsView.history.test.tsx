@@ -1,7 +1,7 @@
 /**
  * Spec 2338: the History group in the Attention view (test scenarios 13 to 16): closed on every mount
  * with no count, read on opening and when the document changes while open; its rows, the line note and
- * a row opened in place to a read-only card; the one box, its suggestions and the states of section 7;
+ * a row opened in place to a read-only card; the one box, the rows narrowing under it, and the states of section 7;
  * and History or Closed by what the host offers, never both.
  *
  * The polling hook is replaced by a stateful fake, as in DecisionsView.requests.test.tsx, so a test can
@@ -145,7 +145,7 @@ function show(viewHost: DecisionsViewHost = host) {
 }
 
 const group = () => screen.getByText('History', { selector: 'summary' }).closest('details')!;
-const box = () => screen.getByRole<HTMLInputElement>('combobox', { name: 'Search all history' });
+const box = () => screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search all history' });
 
 /** Lets answered reads land. */
 async function settle() {
@@ -184,7 +184,7 @@ describe('History, closed (scenario 13)', () => {
     expect(details.parentElement!.lastElementChild).toBe(details);
     await settle();
     expect(host.history).not.toHaveBeenCalled();
-    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
   });
 
   it("leaves the page's count as it is without History", () => {
@@ -368,27 +368,30 @@ describe('History, its rows (scenario 14)', () => {
 });
 
 describe('History, the box (scenario 15)', () => {
-  const OLD = topic(80, { title: 'Backup the old disk', at: '2025-03-02T09:00:00.000Z', inTitle: true });
+  const OLD = topic(80, { title: 'Backup the old disk', at: '2025-03-02T09:00:00.000Z' });
   const searched = (more = false): DecisionHistoryResult => ({
     kind: 'topics',
     topics: [
-      topic(3, { title: 'Backup tonight?', inTitle: true }),
-      topic(4, { title: 'Rotate the keys', inTitle: false }),
+      topic(3, { title: 'Backup tonight?' }),
+      topic(4, { title: 'Rotate the keys' }),
       OLD,
-      { ...lineTopic(5, 'main-12', 'backup moved'), inTitle: true },
+      lineTopic(5, 'main-12', 'backup moved'),
     ],
     more,
   });
 
-  const options = () => screen.queryAllByRole('option');
+  const titles = () => [...document.querySelectorAll('.decisions-history-title')].map(title => title.textContent);
 
-  it('is one search box that sends at most 200 characters', async () => {
+  it('is one plain search box that sends at most 200 characters, with no drop-down', async () => {
     show();
     await openGroup();
     expect(box()).toHaveAttribute('placeholder', 'Search all history');
     expect(box()).toHaveAttribute('maxlength', '200');
     expect(box()).toHaveAttribute('type', 'search');
-    expect(within(group()).getAllByRole('combobox')).toHaveLength(1);
+    expect(within(group()).getAllByRole('searchbox')).toHaveLength(1);
+    expect(within(group()).queryByRole('combobox')).not.toBeInTheDocument();
+    expect(box()).not.toHaveAttribute('aria-expanded');
+    expect(box()).not.toHaveAttribute('aria-controls');
   });
 
   it('reads a quarter second after the last keystroke, and narrows the list to the answer', async () => {
@@ -404,97 +407,47 @@ describe('History, the box (scenario 15)', () => {
     expect(screen.queryByText('Ship the backup job?')).not.toBeInTheDocument();
   });
 
-  it('suggests the matching titles only, at most eight, with their dates, while it has focus', async () => {
-    const many = Array.from({ length: 10 }, (_, i) => topic(20 + i, { title: `Backup ${i}`, inTitle: true }));
-    host.history.mockImplementation(async q => (q === '' ? topics(RULED) : q === 'many' ? { kind: 'topics', topics: many, more: false } : searched()));
+  it('narrows to rows alone, a line among them rendered as text, and nothing drops under the box', async () => {
+    host.history.mockImplementation(async q => (q === '' ? topics(RULED) : searched()));
     show();
     await openGroup();
     box().focus();
     await type('back');
-    expect(box()).toHaveAttribute('aria-expanded', 'true');
-    expect(options().map(option => option.querySelector('.decisions-history-suggestion-title')!.textContent))
-      .toEqual(['Backup tonight?', 'Backup the old disk', '**main-12** · backup moved']);
-    expect(within(options()[1]).getByText(historyWhen(OLD.at!))).toHaveTextContent('2025');
-    expect(options()[2].querySelector('time')).toBeNull();
-    await type('many');
-    expect(options()).toHaveLength(8);
-    // Focus elsewhere: none.
-    fireEvent.blur(box());
-    expect(options()).toHaveLength(0);
-    expect(box()).toHaveAttribute('aria-expanded', 'false');
+    expect(titles()).toEqual(['Backup tonight?', 'Rotate the keys', 'Backup the old disk']);
+    const lines = screen.getByRole('list', { name: 'Lines of ## Ruled' });
+    expect(within(lines).getByText('main-12').tagName).toBe('STRONG');
+    expect(group().textContent).not.toContain('**');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(screen.queryAllByRole('option')).toHaveLength(0);
+    // The keys that chose a suggestion do nothing now.
+    host.history.mockClear();
+    fireEvent.keyDown(box(), { key: 'ArrowDown' });
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    await settle();
+    expect(box()).toHaveValue('back');
+    expect(titles()).toEqual(['Backup tonight?', 'Rotate the keys', 'Backup the old disk']);
+    expect(host.history).not.toHaveBeenCalled();
+    expect(host.historyTopic).not.toHaveBeenCalled();
   });
 
-  it('moves through the suggestions with the arrow keys, chooses with Enter, and shows that topic alone, open', async () => {
+  it('opens a narrowed row in place on a tap on its title, and keeps the list narrowed', async () => {
     host.history.mockImplementation(async q => (q === '' ? topics(RULED) : searched()));
     host.historyTopic.mockResolvedValue({ kind: 'topic', topic: { ...ITEM_CARD, key: OLD.key, item: { ...ITEM, question: 'Backup the old disk' } } });
     show();
     await openGroup();
-    box().focus();
     await type('back');
-    host.history.mockClear();
-    fireEvent.keyDown(box(), { key: 'ArrowDown' });
-    fireEvent.keyDown(box(), { key: 'ArrowDown' });
-    fireEvent.keyDown(box(), { key: 'ArrowDown' });
-    fireEvent.keyDown(box(), { key: 'ArrowUp' });
-    expect(options()[1]).toHaveAttribute('aria-selected', 'true');
-    expect(box()).toHaveAttribute('aria-activedescendant', options()[1].id);
-    fireEvent.keyDown(box(), { key: 'Enter' });
+    fireEvent.click(screen.getByText('Backup the old disk', { selector: '.decisions-history-title' }));
     await settle();
-    expect(box()).toHaveValue('Backup the old disk');
-    expect(options()).toHaveLength(0);
-    const titles = [...document.querySelectorAll('.decisions-history-title')].map(title => title.textContent);
-    expect(titles).toEqual(['Backup the old disk']);
-    expect(chevron('Backup the old disk')).toHaveAttribute('aria-expanded', 'true');
     expect(host.historyTopic).toHaveBeenCalledExactlyOnceWith('item:80');
-    // Shown by its key: a change of the document reads nothing.
-    act(() => pushState({ status: 'ready', document: documentOf('v2') }));
-    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-    expect(host.history).not.toHaveBeenCalled();
-    // Typing again: back to the narrowing list.
-    await type('Backup the old');
-    expect(host.history).toHaveBeenCalledExactlyOnceWith('Backup the old');
-    expect(document.querySelectorAll('.decisions-history-title')).toHaveLength(3);
-  });
-
-  it('closes the suggestions on Escape and keeps the text; a press on one chooses it', async () => {
-    host.history.mockImplementation(async q => (q === '' ? topics(RULED) : searched()));
-    show();
-    await openGroup();
-    box().focus();
-    await type('back');
-    const escape = fireEvent.keyDown(box(), { key: 'Escape' });
-    expect(escape).toBe(false);
-    expect(options()).toHaveLength(0);
+    expect(chevron('Backup the old disk')).toHaveAttribute('aria-expanded', 'true');
     expect(box()).toHaveValue('back');
-    await type('backu');
-    const option = options()[2];
-    // Pressed, the option keeps the box's focus; chosen on the click.
-    expect(fireEvent.mouseDown(option)).toBe(false);
-    fireEvent.click(option);
-    await settle();
-    // A line chosen: its row, with nothing to open, under the note.
-    expect(box()).toHaveValue('**main-12** · backup moved');
-    const lines = screen.getByRole('list', { name: 'Lines of ## Ruled' });
-    expect(within(lines).getByText('main-12').tagName).toBe('STRONG');
-    expect(screen.queryByRole('list', { name: 'Topics' })).not.toBeInTheDocument();
-    expect(screen.getByText('Kept only as their line in the decisions file: nothing more to open.')).toBeInTheDocument();
-    expect(host.historyTopic).not.toHaveBeenCalled();
-  });
-
-  it('holds the first 200 characters of a longer title chosen, and shows the topic by its key', async () => {
-    const LONG = topic(81, { title: `Backup ${'x'.repeat(300)}`, inTitle: true });
-    host.history.mockImplementation(async q => (q === '' ? topics(RULED) : topics(LONG)));
-    show();
-    await openGroup();
-    box().focus();
-    await type('backup');
+    expect(titles()).toEqual(['Backup tonight?', 'Rotate the keys', 'Backup the old disk']);
+    // A change of the document reads the narrowed list again; the open row stays open.
     host.history.mockClear();
-    fireEvent.click(options()[0]);
+    act(() => pushState({ status: 'ready', document: documentOf('v2') }));
     await settle();
-    expect(box().value).toHaveLength(200);
-    expect(LONG.title.startsWith(box().value)).toBe(true);
-    expect(host.historyTopic).toHaveBeenCalledExactlyOnceWith('item:81');
-    expect(host.history).not.toHaveBeenCalled();
+    expect(host.history).toHaveBeenCalledExactlyOnceWith('back');
+    expect(chevron('Backup the old disk')).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('says when nothing matches, says when more match than fifty, and returns to the last fifty when cleared', async () => {
@@ -505,6 +458,7 @@ describe('History, the box (scenario 15)', () => {
     expect(within(group()).queryByText(/More match than these fifty/)).not.toBeInTheDocument();
     await type('zzz');
     expect(within(group()).getByText('Nothing matches “zzz”.')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Topics' })).not.toBeInTheDocument();
     await type('back');
     expect(within(group()).getByText('More match than these fifty: add a word to narrow them.')).toBeInTheDocument();
     await type('');
@@ -513,7 +467,7 @@ describe('History, the box (scenario 15)', () => {
     expect(within(group()).queryByText(/More match than these fifty/)).not.toBeInTheDocument();
   });
 
-  it('keeps the box, the chosen topic and the open rows when closed and opened again, and reads again', async () => {
+  it('keeps the box and the open rows when closed and opened again, and reads again', async () => {
     host.history.mockImplementation(async q => (q === '' ? topics(RULED, CLOSED) : searched()));
     show();
     await openGroup();
@@ -527,17 +481,6 @@ describe('History, the box (scenario 15)', () => {
     await type('');
     expect(chevron('Rotate the keys?')).toHaveAttribute('aria-expanded', 'true');
     expect(host.historyTopic).toHaveBeenCalledTimes(1);
-    // A chosen topic is kept too, and nothing is read for it.
-    box().focus();
-    await type('back');
-    fireEvent.click(options()[0]);
-    await settle();
-    host.history.mockClear();
-    await closeGroup();
-    await openGroup();
-    expect(box()).toHaveValue('Backup tonight?');
-    expect([...document.querySelectorAll('.decisions-history-title')].map(title => title.textContent)).toEqual(['Backup tonight?']);
-    expect(host.history).not.toHaveBeenCalled();
   });
 });
 

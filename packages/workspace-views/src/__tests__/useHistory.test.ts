@@ -1,14 +1,14 @@
 /**
  * Spec 2338: when the History group reads. Opening reads at once; a change of the box waits a quarter
  * second after the last keystroke; a change of the page's document reads again while the group is
- * open, never while it is closed or a chosen topic is shown; only the answer to the latest read, for
+ * open, never while it is closed, and then reads what the box holds; only the answer to the latest read, for
  * what the box holds now, is applied. A row's card is read on opening, dropped on closing.
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import type { DecisionHistoryTopic } from '@cluesmith/codev-types';
 import type { DecisionHistoryResult, DecisionHistoryTopicResult } from '../host.js';
-import { boxText, HISTORY_PAUSE_MS, offersHistory, useHistory } from '../hooks/useHistory.js';
+import { HISTORY_PAUSE_MS, offersHistory, useHistory } from '../hooks/useHistory.js';
 import { fakeDecisionsHost, fakeHistoryHost } from './fakeHost.js';
 
 function topic(n: number, overrides: Partial<DecisionHistoryTopic> = {}): DecisionHistoryTopic {
@@ -141,23 +141,16 @@ describe('useHistory reads', () => {
     expect(host.history).toHaveBeenCalledTimes(3);
   });
 
-  it('nothing while a chosen topic is shown, and again once the owner types', async () => {
+  it("reads the box's text again, at once, when the document changes while it narrows the list", async () => {
     const { result, rerender } = mount();
     act(() => result.current.setOpen(true));
     await settle();
-    act(() => result.current.choose(topic(4, { type: 'line', key: 'line:4', title: 'A line' })));
+    act(() => result.current.edit('backup'));
+    await wait(HISTORY_PAUSE_MS);
     host.history.mockClear();
     rerender({ v: 'v2' });
-    act(() => result.current.setOpen(false));
-    act(() => result.current.setOpen(true));
-    await wait(1000);
-    expect(host.history).not.toHaveBeenCalled();
-    expect(result.current.chosen?.key).toBe('line:4');
-    expect(result.current.text).toBe('A line');
-    act(() => result.current.edit('A lin'));
-    expect(result.current.chosen).toBeNull();
-    await wait(HISTORY_PAUSE_MS);
-    expect(host.history).toHaveBeenCalledExactlyOnceWith('A lin');
+    await settle();
+    expect(host.history).toHaveBeenCalledExactlyOnceWith('backup');
   });
 
   it('keeps the list last shown under a refusal, and clears the message with the next answer', async () => {
@@ -213,22 +206,4 @@ describe("useHistory's cards", () => {
     expect(result.current.cards.get('item:9')).toEqual({ status: 'failed', message: "This topic is not in this workspace's history." });
   });
 
-  it('opens a chosen kept topic, once, and not a chosen line', async () => {
-    host.historyTopic.mockImplementation(async key => card(key));
-    const { result } = mount();
-    act(() => result.current.choose(topic(2)));
-    expect(result.current.openRows).toEqual(new Set(['item:2']));
-    act(() => result.current.choose(topic(2)));
-    expect(host.historyTopic).toHaveBeenCalledTimes(1);
-    act(() => result.current.choose(topic(5, { type: 'line', key: 'line:5' })));
-    expect(host.historyTopic).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('boxText', () => {
-  it('is the title, cut to 200, never through a surrogate pair', () => {
-    expect(boxText('Short')).toBe('Short');
-    expect(boxText('x'.repeat(250))).toBe('x'.repeat(200));
-    expect(boxText(`${'x'.repeat(199)}😀tail`)).toBe('x'.repeat(199));
-  });
 });

@@ -19,8 +19,10 @@
  *
  * Each width (a phone, with touch, first; then 1280 wide): closed on load, with no count; opened, the fifty
  * newest, a ruled item and a done request side by side; a row opened, its picture loaded and nothing to
- * press in it; the filter finding the oldest topic by its thread's word; a suggestion chosen; no match;
- * more than fifty; cleared. Nothing scrolls sideways. The pictures for the gate are saved by the run.
+ * press in it; the filter finding the oldest topic by its thread's word; the rows narrowing to a title's
+ * word, an old line among them as text, and one opened by a tap on its title; no match; more than fifty;
+ * cleared. Nothing drops under the box. Nothing scrolls sideways. The pictures for the gate are saved by
+ * the run.
  *
  * Run:
  *   TOWER_TEST_PORT=14111 CODEV_AGENT_FARM_DIR="$(mktemp -d)" SHELLPER_SOCKET_DIR="$(mktemp -d)" \
@@ -56,7 +58,7 @@ const YOUR_WORD = '**Your word:** `accept` = go ahead / `rework` = send it back 
 /** The recorder keeps a file once it has read the same for a second (Spec 2303, `SETTLE_MS`). */
 const SETTLE_MS = 1_000;
 
-/** The oldest topic: found by the word in its thread alone, and suggested by the word in its title. */
+/** The oldest topic: found by the word in its thread alone, and by the word in its title. */
 const OLDEST = { id: 'main-1', title: 'Keep the nightly backup of the photo library?' };
 const THREAD_WORD = 'periwinkle';
 const TITLE_WORD = 'backup';
@@ -232,8 +234,7 @@ async function seed(request: APIRequestContext, ws: Workspace, context: BrowserC
 
 const group = (page: Page) => page.locator('details.decisions-history');
 const summary = (page: Page) => group(page).locator('summary');
-const box = (page: Page) => group(page).getByRole('combobox', { name: 'Search all history' });
-const suggestions = (page: Page) => group(page).getByRole('listbox', { name: 'Matching titles' });
+const box = (page: Page) => group(page).getByRole('searchbox', { name: 'Search all history' });
 const keptRows = (page: Page) => group(page).getByRole('list', { name: 'Topics', exact: true }).locator(':scope > li');
 const lineRows = (page: Page) => group(page).getByRole('list', { name: 'Lines of ## Ruled' }).locator(':scope > li');
 const rowTitles = (page: Page) => keptRows(page).locator('.decisions-history-title');
@@ -334,10 +335,9 @@ test.describe('Spec 2338: the Attention page\'s History', () => {
           await press(pictured.getByRole('button', { name: `Hide ${PICTURED.title}` }));
           await expect(card).toHaveCount(0);
 
-          // The filter: the oldest topic, older than the fifty, by a word only in its thread. Not a title, so no suggestion.
+          // The filter: the oldest topic, older than the fifty, by a word only in its thread.
           await box(page).fill(THREAD_WORD);
           await expect(rowTitles(page)).toHaveText([OLDEST.title], { timeout: 10_000 });
-          await expect(suggestions(page)).toBeHidden();
           const oldest = keptRow(page, OLDEST.title);
           await press(oldest.getByRole('button', { name: `Show ${OLDEST.title}` }));
           const oldestCard = oldest.getByRole('article', { name: OLDEST.title, exact: true });
@@ -345,23 +345,27 @@ test.describe('Spec 2338: the Attention page\'s History', () => {
           await expect(controls(oldestCard)).toHaveCount(0);
           expect(await scrollsSideways(page)).toBe(false);
           await shot('filter-older', box(page));
+          await press(oldest.getByRole('button', { name: `Hide ${OLDEST.title}` }));
+          await expect(oldestCard).toHaveCount(0);
 
-          // Suggestions: the titles that hold the word, newest first, the old line among them. One chosen shows it alone, open.
+          // A title's word: the rows narrow to the titles that hold it, newest first, then the old line that
+          // does, rendered as text under its note. Nothing drops under the box.
           await box(page).fill(TITLE_WORD);
-          const options = suggestions(page).getByRole('option');
-          await expect(options.locator('.decisions-history-suggestion-title')).toHaveText([titleOf(50), titleOf(30), OLDEST.title, /old-7/], { timeout: 10_000 });
-          await expect(rowTitles(page)).toHaveText([titleOf(50), titleOf(30), OLDEST.title]);
+          await expect(rowTitles(page)).toHaveText([titleOf(50), titleOf(30), OLDEST.title], { timeout: 10_000 });
           await expect(lineRows(page)).toHaveCount(1);
+          await expect(lineRows(page).locator('strong')).toHaveText('old-7');
+          await expect(lineRows(page)).not.toContainText('**');
+          await expect(group(page).getByRole('listbox')).toHaveCount(0);
+          await expect(group(page).getByRole('option')).toHaveCount(0);
           expect(await scrollsSideways(page)).toBe(false);
-          await shot('suggestions', box(page));
-          await press(options.filter({ hasText: OLDEST.title }));
-          await expect(box(page)).toHaveValue(OLDEST.title);
-          await expect(suggestions(page)).toBeHidden();
-          await expect(keptRows(page)).toHaveCount(1);
+          await shot('narrowed', box(page));
+          // A tap on a narrowed row's title opens it in place; the list stays narrowed.
+          await press(oldest.locator('.decisions-history-title'));
           await expect(oldest).toHaveAttribute('data-expanded', 'true');
           await expect(threadEntries(oldestCard).nth(1)).toContainText(THREAD_WORD, { timeout: 10_000 });
-          await expect(lineRows(page)).toHaveCount(0);
-          await shot('chosen', box(page));
+          await expect(box(page)).toHaveValue(TITLE_WORD);
+          await expect(rowTitles(page)).toHaveText([titleOf(50), titleOf(30), OLDEST.title]);
+          await shot('narrowed-open', oldest);
 
           // No match says so.
           const nothing = 'zebra quartz';

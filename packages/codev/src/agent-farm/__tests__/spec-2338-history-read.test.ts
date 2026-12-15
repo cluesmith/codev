@@ -111,7 +111,7 @@ describe('Spec 2338 — the order', () => {
     record(0, ['### web-9\n\nBody.\n\n**Your word:** `yes` / `no`\n']);
     record(1, []);
     expect(topics().map((t) => [t.id, t.title])).toEqual([['web-9', 'web-9']]);
-    expect(topics(ruledFile(), 'WEB-9').map((t) => [t.title, t.inTitle])).toEqual([['web-9', true]]);
+    expect(topics(ruledFile(), 'WEB-9').map((t) => t.title)).toEqual(['web-9']);
   });
 
   it('gives each item its key in the log and each request its id, every key once', () => {
@@ -350,17 +350,17 @@ describe('Spec 2338 — the search', () => {
   it('finds a topic older than the fifty shown', () => {
     closeMany(60, (n) => (n === 1 ? 'The oldest, about the platypus.' : `Body ${n}.`));
     expect(topics().map((t) => t.id)).not.toContain('web-1');
-    expect(topics(ruledFile(), 'platypus').map((t) => [t.id, t.inTitle])).toEqual([['web-1', false]]);
+    expect(topics(ruledFile(), 'platypus').map((t) => t.id)).toEqual(['web-1']);
   });
 
-  it('says whether the title or the id holds every word, only for a search', () => {
+  it('answers a search with the topics as the list gives them, by title and by body alike', () => {
     closeWith(0, 'web-1', { title: 'The quokka question' });
     closeWith(10, 'web-2', { body: 'A quokka in the body.' });
-    expect(topics(ruledFile(), 'quokka').map((t) => [t.id, t.inTitle])).toEqual([['web-2', false], ['web-1', true]]);
-    expect(topics(ruledFile(), 'quokka web-2').map((t) => [t.id, t.inTitle])).toEqual([['web-2', false]]);
-    expect(topics(ruledFile(), 'quokka web-1').map((t) => [t.id, t.inTitle])).toEqual([['web-1', true]]);
-    expect(topics().every((t) => !('inTitle' in t))).toBe(true);
-    expect(topics(ruledFile(), '   ').every((t) => !('inTitle' in t))).toBe(true);
+    const listed = topics();
+    expect(topics(ruledFile(), 'quokka')).toEqual(listed.filter((t) => t.id === 'web-2' || t.id === 'web-1'));
+    expect(topics(ruledFile(), 'quokka').map((t) => t.id)).toEqual(['web-2', 'web-1']);
+    expect(topics(ruledFile(), 'quokka web-2').map((t) => t.id)).toEqual(['web-2']);
+    expect(topics(ruledFile(), '   ')).toEqual(listed);
   });
 
   it('takes a search of 200 characters and throws on 201: refusing one is the route\'s', () => {

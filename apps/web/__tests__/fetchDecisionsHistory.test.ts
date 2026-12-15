@@ -71,8 +71,8 @@ describe('their URLs', () => {
 
 describe('fetchDecisionsHistory', () => {
   it('returns the topics and whether there were more from a 200', async () => {
-    respond(200, JSON.stringify({ ok: true, topics: [{ ...TOPIC, inTitle: true }], more: true }));
-    expect(await fetchDecisionsHistory('ship')).toEqual({ kind: 'topics', topics: [{ ...TOPIC, inTitle: true }], more: true });
+    respond(200, JSON.stringify({ ok: true, topics: [TOPIC], more: true }));
+    expect(await fetchDecisionsHistory('ship')).toEqual({ kind: 'topics', topics: [TOPIC], more: true });
   });
 
   it.each([

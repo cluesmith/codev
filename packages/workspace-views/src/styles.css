@@ -1452,11 +1452,7 @@ a.attention-row {
   margin-top: 8px;
 }
 
-/* The one box, with its suggestions dropping under it (D10). */
-.decisions-history-search {
-  position: relative;
-}
-
+/* The one box: the rows under it narrow as the owner types. */
 .decisions-history-box {
   display: block;
   width: 100%;
@@ -1473,46 +1469,6 @@ a.attention-row {
 .decisions-history-box:focus {
   outline: none;
   border-color: var(--codev-wv-accent, #3b82f6);
-}
-
-.decisions-history-suggestions {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  z-index: 2;
-  margin: 2px 0 0;
-  padding: 4px 0;
-  list-style: none;
-  background: var(--codev-wv-bg-secondary, #252525);
-  border: 1px solid var(--codev-wv-border, #333333);
-  border-radius: 4px;
-}
-
-.decisions-history-suggestions[hidden] {
-  display: none;
-}
-
-.decisions-history-suggestion {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 2px 10px;
-  padding: 6px 10px;
-  font-size: var(--codev-wv-font-size-md, 13px);
-  color: var(--codev-wv-fg, #e0e0e0);
-  cursor: pointer;
-}
-
-.decisions-history-suggestion:hover,
-.decisions-history-suggestion[aria-selected='true'] {
-  background: var(--codev-wv-bg-hover, #333333);
-}
-
-.decisions-history-suggestion-title {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 .decisions-history-time {
