@@ -12,7 +12,8 @@
  *   of Tower's working in its tree (Tower answers this, see `servers/workspace-removal.ts`);
  * - a target that is itself a symbolic link; a filesystem root, the home directory, the Machine
  *   Manager's home or the agent-farm directory, or anything inside or holding one of them;
- * - a target inside another known workspace, or holding one;
+ * - a target inside another known workspace, or holding one (these places and this nesting are
+ *   `lib/workspace-places.ts`, the list Tower also refuses to add a workspace at, Issue #2343);
  * - a target holding its repository's git data while a worktree of that repository lies outside
  *   it: deleting the target would leave that checkout without its git data (architect's ruling,
  *   2 Dec 2026). Each is named, with how to remove it first;
@@ -58,6 +59,7 @@ import {
   type RemoveRecordsResponse,
   type UnsentMail,
 } from '../lib/workspace-removal-contract.js';
+import { nestingRefusals, protectedRefusals } from '../lib/workspace-places.js';
 import { shellWord } from '../../lib/shell-quote.js';
 import { logger } from '../utils/logger.js';
 import { machineManagerHome } from '../utils/machine-manager-home.js';
@@ -573,29 +575,6 @@ function realpathOr(p: string): string {
   }
 }
 
-/** The protected directories a target may not be, lie in or hold. */
-function protectedRefusals(target: string, deps: Required<Pick<WorkspaceRemoveDeps, 'homeDir' | 'agentFarmDir' | 'machineManagerHome'>>): string[] {
-  const key = (p: string) => workspaceKey(path.resolve(realpathOr(p)));
-  const t = key(target);
-  const refusals: string[] = [];
-  if (path.parse(t).root === t) refusals.push(`${target} is a filesystem root`);
-
-  const home = key(deps.homeDir);
-  if (t === home) refusals.push(`${target} is the home directory`);
-  else if (isWithin(t, home)) refusals.push(`${target} holds the home directory`);
-
-  const protectedDirs: Array<[string, string]> = [
-    [key(deps.machineManagerHome), "the Machine Manager's home"],
-    [key(deps.agentFarmDir), 'the agent-farm directory'],
-  ];
-  for (const [dir, what] of protectedDirs) {
-    if (t === dir) refusals.push(`${target} is ${what}`);
-    else if (isWithin(dir, t)) refusals.push(`${target} lies inside ${what} (${dir})`);
-    else if (isWithin(t, dir)) refusals.push(`${target} holds ${what} (${dir})`);
-  }
-  return refusals;
-}
-
 type ResolvedTarget = { ok: true; path: string; by: 'name' | 'path' } | { ok: false; refusal: string };
 
 /**
@@ -736,12 +715,7 @@ export async function inspectRemoval(workspace: string, deps: WorkspaceRemoveDep
     report.notes.push(`Stop it first (\`cd ${target} && afx workspace stop\`), then check again; anything a stop leaves behind is listed here.`);
   }
 
-  const t = workspaceKey(target);
-  for (const other of check.otherWorkspaces) {
-    const o = workspaceKey(other);
-    if (isWithin(t, o)) report.refusals.push(`${target} holds another workspace, ${other}`);
-    else if (isWithin(o, t)) report.refusals.push(`${target} lies inside another workspace, ${other}`);
-  }
+  report.refusals.push(...nestingRefusals(target, check.otherWorkspaces));
 
   if (check.importRecord !== undefined) {
     report.importedConversations = importedConversations(check.importRecord.copy, check.importRecord.conversationFolders, homeDir, presence, report.refusals);
