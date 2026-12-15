@@ -83,3 +83,19 @@
   stale comment in `session-submit.ts`, and three costs now named in the PR (the lock held for the looks, a
   dropped write sent again, two development scripts that may now be refused).
 - Windows and the dashboard browser suite passed before the last merge of main, and run again on the final head.
+
+## Three more merges of main, and the checks
+
+- **GitHub's Unit Tests failed once, on a check of my own making**: the send end-to-end test made its socket folder
+  under a bare `/tmp`, which the `/tmp` check refuses. It now takes one under the shared socket root
+  (`socketTempRoot()`). Nothing else failed.
+- **Merged main with #2318**: clean.
+- **Merged main with #2317 (the panel fix of #2310), which shares `interrupt-enter.ts`.** One conflict, in its import
+  lines only: #2317 moved `cursorInBox` from the composer to the render gate, and this branch had added an import on
+  the next line. Both kept. The panel reading changed under this fix (the render gate now says a command echoed above
+  an open panel is no box); every test of this fix and of the reading still passes.
+- **On that head every check passed at its first attempt**: Windows, the dashboard browser suite, and all of the
+  PR's.
+- **Then main merged #2316 (Spec 2289)**, which conflicted in `conversation/tower.ts`: both add a new function in
+  the same place (`askReported` here, its explain handlers there). Both kept; no other line touched. After each of
+  the two merges: type check clean, and the 876 tests of the ten files the changes share pass.
