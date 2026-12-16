@@ -188,6 +188,15 @@ describe('resolveSpawnable', () => {
     expect(spawnable.args[3]).toBe(`"${NPM_DIR}\\claude.CMD ^^^"a^^^&b^^^""`);
   });
 
+  it("does not take a .cmd that does more than npm's shim for one, though it ends the same (#2389)", () => {
+    const shim = NPM_EXE_SHIM.replace('CALL :find_dp0\r\n', 'CALL :find_dp0\r\nSET REQUIRED=value\r\n');
+    const host = fakeWindows({ [`${NPM_DIR}\\claude.cmd`]: shim, [CLAUDE_EXE]: '' }, WIN_ENV);
+    expect(resolveSpawnable('claude', ['x'], host).command).toBe('C:\\Windows\\System32\\cmd.exe');
+    const oneLine = `@SET REQUIRED=value\r\n${OLD_NPM_EXE_SHIM}`;
+    const oldHost = fakeWindows({ [`${NPM_DIR}\\claude.cmd`]: oneLine, [CLAUDE_EXE]: '' }, WIN_ENV);
+    expect(resolveSpawnable('claude', ['x'], oldHost).command).toBe('C:\\Windows\\System32\\cmd.exe');
+  });
+
   it('does not take an executable named mid-line in a .cmd for an npm shim', () => {
     const shim = '@echo off\r\n"%dp0%\\tool.exe" --fixed %*\r\n';
     const host = fakeWindows({ 'C:\\tools\\tool.cmd': shim, 'C:\\tools\\tool.exe': '' }, { ...WIN_ENV, PATH: 'C:\\tools' });

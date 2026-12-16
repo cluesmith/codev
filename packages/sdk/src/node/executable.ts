@@ -196,9 +196,14 @@ export function isExecutableOnPath(name: string, options: ExecutableLookupOption
 const NPM_SHIM_ENTRY = /"%~?dp0%?\\?([^"]+\.(?:c|m)?js)"/i;
 
 // For a bin with no shebang, a native executable (Claude Code's `bin/claude.exe`),
-// cmd-shim runs it directly: `"%dp0%\<relative exe>"   %*` (older cmd-shim:
-// `@"%~dp0\<relative exe>"   %*`).
-const NPM_SHIM_EXECUTABLE = /^@?"%~?dp0%?\\?([^"]+\.exe)"[ \t]+%\*[ \t]*\r?$/im;
+// cmd-shim writes a shim that runs it directly. Only its whole template is taken,
+// so a hand-written `.cmd` that does more before the same line still runs as
+// written: the `:find_dp0` head then `"%dp0%\<relative exe>"   %*`, or, from
+// older cmd-shim, the one line `@"%~dp0\<relative exe>"   %*`.
+const NPM_SHIM_EXECUTABLE = [
+  /^@ECHO off\r?\nGOTO start\r?\n:find_dp0\r?\nSET dp0=%~dp0\r?\nEXIT \/b\r?\n:start\r?\nSETLOCAL\r?\nCALL :find_dp0\r?\n"%dp0%\\([^"\r\n]+\.exe)"[ \t]+%\*\s*$/i,
+  /^@"%~dp0\\?([^"\r\n]+\.exe)"[ \t]+%\*\s*$/i,
+];
 
 /** What an npm-generated `.cmd` shim starts: a script it runs with node, or an executable it runs directly. */
 interface NpmShimEntry {
@@ -216,9 +221,11 @@ function npmShimEntry(shimPath: string, opts: ResolvedOptions): NpmShimEntry | n
   if (script !== null) {
     return { relative: script[1], executable: false };
   }
-  const executable = text.match(NPM_SHIM_EXECUTABLE);
-  if (executable !== null) {
-    return { relative: executable[1], executable: true };
+  for (const template of NPM_SHIM_EXECUTABLE) {
+    const executable = text.match(template);
+    if (executable !== null) {
+      return { relative: executable[1], executable: true };
+    }
   }
   return null;
 }
