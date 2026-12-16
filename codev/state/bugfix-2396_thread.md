@@ -80,3 +80,23 @@ CMAP: codex APPROVE (high), claude APPROVE (high). Claude's minor notes, none ch
 - `spec-2178-command-words` and `ide-extensions` also read JSONL logs line by line, but only after
   the writer has exited (`execFileSync`, an awaited subprocess). No concurrent writer, so not this
   pattern.
+
+## A fourth: peer-surfaces dismiss (the architect's addition)
+
+The PR's first CI run failed three cases of `peer-surfaces.e2e.test.ts`, which this change doesn't
+touch. The case "afx inbox dismiss stops a message waiting for a peer" got `IN_FLIGHT`, and the two
+cases after it failed because b was left offline. With b offline, a's outbox retries the message
+(harness back-off 50 ms, doubling to 1.2 s), and the case dismissed at an arbitrary moment.
+`Outbox.dismiss` refuses while that message's relay call is in flight: the peer may be accepting it,
+so the answer decides it. The refusal is right. The same case also counted relay calls before the
+dismissal, which a finishing try could break.
+
+Reproduced deterministically. The stand-in relay's `answer-delay` applies only after a forward, and
+an offline recipient is answered before that, so I added `hold-call`: C holds a message relay call
+before step 7, the live-session check. Holding the next try 1.5 s and then running the original
+single dismissal gave exactly the CI failures, the same `IN_FLIGHT` and both later cases.
+
+Fix (test code only): dismiss again while the answer is `IN_FLIGHT`, as the refusal says to, and
+fail on any other answer. Count relay calls from the dismissal. Bring b back online in a `finally`.
+The case now always holds the next try 3 s and asserts at least one `IN_FLIGHT` came first. The
+file passed 3 of 3 runs, and the relay's unit test 59 of 59.
