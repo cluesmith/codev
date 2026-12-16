@@ -742,7 +742,7 @@ describe('Issue #2344: for a host that embeds these views', () => {
       renderTree({ onStopWorkspace: undefined });
       openStopped();
       expect(buttonNames().filter((n) => /^Stop/.test(n))).toEqual([]);
-      expect(document.querySelector('.codev-machine-stop, .codev-machine-confirm')).toBeNull();
+      expect(document.querySelector('.codev-machine-stop')).toBeNull();
       expect(within(rowNamed(/^alpha/)).getByRole('link', { name: "Open alpha's dashboard" })).toBeInTheDocument();
       expect(within(rowNamed(/^alpha/)).getByRole('button', { name: 'Open alpha in the Codev IDE' })).toBeInTheDocument();
       expect(buttonNames().filter((n) => /^Start/.test(n)).sort()).toEqual(['Start delta', 'Start gamma']);

@@ -1074,7 +1074,8 @@ describe('Issue #2344: a base and the IDE per workspace, for a host that embeds 
     expect(section).toHaveTextContent('gamma: its Decisions file could not be read: it is locked');
 
     const keys = Object.keys(bases);
-    const shows = (text: string) => keys.some((key) => text.includes(key) || text.includes(encodeURIComponent(key)));
+    // Raw, or in either form a path takes in a URL.
+    const shows = (text: string) => keys.some((key) => [key, encodeURIComponent(key), encodeWorkspacePath(key)].some((form) => text.includes(form)));
     expect(shows(section.textContent ?? '')).toBe(false);
     for (const element of section.querySelectorAll('*')) {
       for (const attr of element.attributes) {

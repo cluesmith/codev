@@ -34,3 +34,20 @@ Checks run:
 - Dropping any one of the three acts from `MachineView.tsx` fails the new test that Codev's own page gives
   all three (tried each, then put the file back).
 - Dependencies were installed with `pnpm install --offline` (from the local store; nothing downloaded).
+
+## 2026-12-15: PR #2399 and CMAP
+
+Ran the checks in the suite slot the architect gave me: the web app's whole unit suite (129 files, 2584 passed,
+1 skipped), then `porch done` (codev build, and its unit suite in 569 s), both green.
+
+CMAP (codex, claude):
+- codex: REQUEST_CHANGES, only because the dashboard browser suite had not run yet. It runs on the gate head.
+- claude: APPROVE, with notes. Acted on three:
+  - A cross-origin `workspaceBase` would lose its origin in the stuck session's terminal socket
+    (`StuckSession.tsx` takes only the base's pathname). The issue does not ask for cross-origin bases, so
+    the panel's prop doc now says the socket takes only the base's path, on the page's own origin.
+    `StuckSession.tsx` itself is left alone, since PR 2398 is changing it.
+  - The no-Stop test's `.codev-machine-confirm` half could never fail: dropped.
+  - The no-path sweep now also checks the base64url form paths take in links. Checked by taking
+    `workspaceBase` out of that test: it then fails on the default hrefs.
+- Kept: `ideFor` returning null means "not known yet", with no fallback to `ide`. Documented and tested.

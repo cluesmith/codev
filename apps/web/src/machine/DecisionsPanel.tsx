@@ -107,7 +107,8 @@ export interface DecisionsPanelProps {
   /**
    * Issue #2344: the base (ending in `/`) of a workspace's routes and of every link to it, by its
    * path: its host and a stuck session's routes, and each row's link. Default:
-   * `baseUrl + 'workspace/' + encodeWorkspacePath(path) + '/'` (`dashboardBase`).
+   * `baseUrl + 'workspace/' + encodeWorkspacePath(path) + '/'` (`dashboardBase`). A stuck session's
+   * terminal socket takes only the base's path, on this page's own origin.
    */
   workspaceBase?: (path: string) => string;
   /** Issue #2344: the IDE's availability for the workspace at `path`. Default: `ide`, for every workspace. */
