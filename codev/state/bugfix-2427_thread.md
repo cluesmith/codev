@@ -105,3 +105,9 @@ steer restored with its text. The PR says "unexplained" and what the fix does if
   check looks for the frame's own text, not for an empty box, so a hint or a ghost suggestion
   cannot make a submitted message read not-submitted.
 - `npm run build` passes on the two commits.
+- First whole-suite run (porch done, on the architect's go): 5 failed of 19,073, all from this
+  change, none flaky. Three gate assertions compared the whole verdict, which now carries the box
+  text; the interrupt route test expected Codex's message written plain; and the skill-hash history
+  needed regenerating after the afx skill edit. My targeted list missed the first three: they compare
+  whole verdict objects without naming the modules I changed. Fixed all of them; those 4 files passed
+  585 of 585.

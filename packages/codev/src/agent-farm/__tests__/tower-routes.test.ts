@@ -4274,11 +4274,12 @@ describe('tower-routes', () => {
         expect(rows.map(row => row.status)).toEqual(['held']);
       });
 
-      it.each<[string, string, string, number]>([
-        ['codex', 'gate/codex-idle.clean.txt', 'codex', 32],
-        ['agy', 'gate/agy15-idle.clean.txt', 'agy', 32],
-      ])('%s at its input box: all of it', async (_what, file, command, rows) => {
-        expect((await interrupted(recording(file), rows, { command })).written).toEqual(WHOLE);
+      it.each<[string, string, string, number, string[]]>([
+        // Issue #2427: every message to codex is one bracketed paste, its Enter apart.
+        ['codex', 'gate/codex-idle.clean.txt', 'codex', 32, ['\x03', `${PASTE_BEGIN}stop and report${PASTE_END}`, '\r']],
+        ['agy', 'gate/agy15-idle.clean.txt', 'agy', 32, WHOLE],
+      ])('%s at its input box: all of it', async (_what, file, command, rows, whole) => {
+        expect((await interrupted(recording(file), rows, { command })).written).toEqual(whole);
       });
 
       it.each<[string, string, string]>([
