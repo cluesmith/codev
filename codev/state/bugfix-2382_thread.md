@@ -58,3 +58,10 @@
   first case's whole-log read stays: that no account is in the log is a property of all of it.
 - The architect replayed the real confirming screen from the terminal's own output at 61 columns through
   `readAccountConfirm`: exact, mark go-back, then continue.
+
+## Gate and merge (2026-12-16)
+
+- All 11 PR checks passed on 581bc9232, first run. The owner approved the PR through the Attention page; the
+  architect relayed it, and I ran `porch approve bugfix-2382 pr --a-human-explicitly-approved-this`.
+- Merge: as porch's merge task names it, once `codev check pr 2384` is CLEAR on the head carrying porch's final
+  record (this entry with it). No code after the gate.
