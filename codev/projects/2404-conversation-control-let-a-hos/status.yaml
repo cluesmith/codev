@@ -1,0 +1,14 @@
+id: '2404'
+title: conversation-control-let-a-hos
+protocol: air
+phase: implement
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-16T14:39:42.694Z'
+updated_at: '2026-12-16T14:39:42.788Z'
