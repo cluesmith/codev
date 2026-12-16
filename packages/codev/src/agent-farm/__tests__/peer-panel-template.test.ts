@@ -80,12 +80,14 @@ const PANEL_HELPERS = [
   'peersCoordinatorOffered(coordinator)',
   'peersCoordinatorSection(panel)',
   'peersCoordinatorAsk(asking)',
+  'peersFocusedControl(container)',
+  'peersFocusControl(container, testid)',
   'peersCoordinatorRefusal(status, body)',
   'peersListingNote(panel)',
   'peersRelayNote(relay)',
   'peersPanelShown(panel)',
   'peerWarnings(state)',
-  'renderPeers(state)',
+  'renderPeers(state, focusTo)',
 ];
 
 type PanelState = { kind: 'ready'; panel: PeerPanelResponse };
@@ -100,8 +102,9 @@ function mount(
   },
   before = '',
 ) {
-  const container = { innerHTML: before };
-  const document = { getElementById: (id: string) => (id === 'peers-container' ? container : null) };
+  // Nothing holds the focus here; the browser's focus is e2e/peers-panel.test.ts's.
+  const container = { innerHTML: before, contains: () => false, querySelector: () => null };
+  const document = { activeElement: null, getElementById: (id: string) => (id === 'peers-container' ? container : null) };
   let refreshes = 0;
   const refreshPeers = async () => void refreshes++;
   const source = [
@@ -381,7 +384,7 @@ describe("Spec 2402: the account's coordinator's sentence and Turn off for this 
     expect(sent[0].init.method).toBe('POST');
     expect(sent[0].init.headers).toEqual({ 'Content-Type': 'application/json' });
     expect(JSON.parse(String(sent[0].init.body))).toEqual({ answer: 'deny', registration: REGISTRATION });
-    expect(shown.html()).toContain('turned off at this machine on 2026-12-16 18:00 UTC. A person at this machine turns it back on with: <code>afx peer coordinator allow</code>');
+    expect(shown.html()).toContain('turned off at this machine on <span class="peers-time">2026-12-16 18:00 UTC</span>. A person at this machine turns it back on with: <code>afx peer coordinator allow</code>');
     expect(shown.html()).not.toContain(CONTROL);
     expect(shown.html()).not.toContain('peers-coordinator-confirm');
     expect(shown.generation()).toBe(before + 1);

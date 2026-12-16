@@ -257,6 +257,11 @@
       margin-bottom: 8px;
     }
 
+    /* The sentence's time stays on one line: at phone width it broke at the date's hyphen. */
+    .peers-time {
+      white-space: nowrap;
+    }
+
     .peers-coordinator-confirm {
       border: 1px solid var(--border);
       border-radius: 6px;
@@ -1546,11 +1551,11 @@
       return registration ? `${registration.serverUrl} ${registration.towerId}` : null;
     }
 
-    // The sentence as text, its commands in code.
+    // The sentence as text, its commands in code and its time (`2026-12-16 18:30 UTC`) on one line.
     function peersSentenceHtml(sentence) {
       let html = escapeHtml(sentence);
       for (const command of PEERS_COORDINATOR_COMMANDS) html = html.split(command).join(`<code>${command}</code>`);
-      return html;
+      return html.replace(/\b\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC\b/g, (time) => `<span class="peers-time">${time}</span>`);
     }
 
     // The control is offered while this Tower is connected, is not itself the coordinator, and the
@@ -1594,10 +1599,28 @@
       `;
     }
 
-    // Open or close the inline question.
+    // Open or close the inline question. Opening it puts the focus on Cancel, the safe answer;
+    // closing it puts the focus back on the button that opened it.
     function peersCoordinatorAsk(asking) {
       peersCoordinatorUi = { ...peersCoordinatorUi, asking, refusal: null };
-      if (lastPeersState) renderPeers(lastPeersState);
+      if (lastPeersState) renderPeers(lastPeersState, asking ? 'peers-coordinator-cancel' : 'peers-coordinator-turn-off');
+    }
+
+    // The coordinator control that holds the keyboard focus, by its data-testid ('' when none
+    // does). The panel is drawn again every PEERS_REFRESH_MS and after each answer, and replacing
+    // its HTML would otherwise drop the focus.
+    function peersFocusedControl(container) {
+      const active = document.activeElement;
+      if (!active || !container.contains(active)) return '';
+      const testid = active.getAttribute('data-testid') || '';
+      return testid.startsWith('peers-coordinator-') ? testid : '';
+    }
+
+    // Focus the coordinator control named, if it is drawn and can take it.
+    function peersFocusControl(container, testid) {
+      if (!testid) return;
+      const target = container.querySelector(`[data-testid="${testid}"]`);
+      if (target && !target.disabled) target.focus();
     }
 
     // A refusal of Turn off, in the route's words. A registration that changed since the panel was
@@ -1636,7 +1659,9 @@
       const latest = lastPeersState && lastPeersState.kind === 'ready' ? lastPeersState : drawn;
       if (answer === null) {
         peersCoordinatorUi = { ...peersCoordinatorUi, asking: false, sending: false, refusal };
-        renderPeers(latest);
+        // The Turn off button was disabled while it was sent, which drops the focus: put it back
+        // on the button that opens the question.
+        renderPeers(latest, 'peers-coordinator-turn-off');
         return;
       }
       // A panel answer requested before the no is dropped, so it cannot draw the control again.
@@ -1699,8 +1724,11 @@
       return panel.towerName !== null;
     }
 
-    function renderPeers(state) {
+    // `focusTo` names the coordinator control to focus once drawn; without it, the control that held
+    // the focus before the redraw keeps it.
+    function renderPeers(state, focusTo) {
       const container = document.getElementById('peers-container');
+      const focused = focusTo || peersFocusedControl(container);
       lastPeersState = state;
       if (state.kind === 'ready' && !peersPanelShown(state.panel)) {
         container.innerHTML = '';
@@ -1765,6 +1793,7 @@
           <p class="peers-foot">More: <code>afx peer list</code> · <code>afx peer grants</code> · <code>afx peer coordinator</code> · <code>afx peer log</code></p>
         </section>
       `;
+      peersFocusControl(container, focused);
     }
 
     // Cloud status

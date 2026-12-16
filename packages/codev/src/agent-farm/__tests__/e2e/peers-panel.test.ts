@@ -390,6 +390,83 @@ test.describe("Spec 2402: the account's coordinator's sentence and Turn off for 
     expect(sent).toEqual([]);
   });
 
+  test('keyboard: opening the question puts the focus on Cancel', async ({ page }) => {
+    await denyAnswered(page, before(), after());
+    await showPanel(page);
+    await page.getByRole('button', { name: 'Turn off for this machine' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('peers-coordinator-confirm')).toContainText(QUESTION);
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  });
+
+  test('keyboard: Cancel puts the focus back on Turn off for this machine', async ({ page }) => {
+    const sent = await denyAnswered(page, before(), after());
+    await showPanel(page);
+    await page.getByRole('button', { name: 'Turn off for this machine' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('peers-coordinator-confirm')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Turn off for this machine' })).toBeFocused();
+    expect(sent).toEqual([]);
+  });
+
+  test('keyboard: the panel drawn again (every 30 seconds) keeps the focus on the same control, and takes none it did not hold', async ({ page }) => {
+    await denyAnswered(page, before(), after());
+    await showPanel(page);
+    /** Draws the panel again as its timer does, and says whether the control named was replaced. */
+    const redrawn = async (testid: string) => {
+      await page.evaluate((id) => {
+        (document.querySelector(`[data-testid="${id}"]`) as HTMLElement & { __drawnBefore?: boolean }).__drawnBefore = true;
+      }, testid);
+      await page.evaluate(() => (window as unknown as { refreshPeers: () => Promise<void> }).refreshPeers());
+      return page.evaluate(
+        (id) => (document.querySelector(`[data-testid="${id}"]`) as HTMLElement & { __drawnBefore?: boolean }).__drawnBefore !== true,
+        testid,
+      );
+    };
+
+    const turnOff = page.getByRole('button', { name: 'Turn off for this machine' });
+    await turnOff.focus();
+    expect(await redrawn('peers-coordinator-turn-off')).toBe(true);
+    await expect(turnOff).toBeFocused();
+
+    await page.keyboard.press('Enter');
+    const cancel = page.getByRole('button', { name: 'Cancel' });
+    await expect(cancel).toBeFocused();
+    expect(await redrawn('peers-coordinator-cancel')).toBe(true);
+    await expect(cancel).toBeFocused();
+
+    const confirm = page.getByTestId('peers-coordinator-confirm').getByRole('button', { name: 'Turn off', exact: true });
+    await confirm.focus();
+    expect(await redrawn('peers-coordinator-confirm-off')).toBe(true);
+    await expect(confirm).toBeFocused();
+
+    // Focus outside the panel stays where it is.
+    const machineTab = page.getByRole('tab', { name: 'Machine' });
+    await machineTab.focus();
+    expect(await redrawn('peers-coordinator-cancel')).toBe(true);
+    await expect(machineTab).toBeFocused();
+  });
+
+  test('keyboard: a refused Turn off puts the focus back on Turn off for this machine', async ({ page }) => {
+    await page.route('**/api/peer/panel', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(before()) }));
+    await page.route('**/api/peer/coordinator', (route) =>
+      route.fulfill({
+        status: 409,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'NOT_CONNECTED', message: "This Tower is not connected to Codev Cloud: there is no account's coordinator to change here." }),
+      }),
+    );
+    await showPanel(page);
+    await page.getByRole('button', { name: 'Turn off for this machine' }).focus();
+    await page.keyboard.press('Enter');
+    await page.getByTestId('peers-coordinator-confirm').getByRole('button', { name: 'Turn off', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('peers-coordinator-refusal')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Turn off for this machine' })).toBeFocused();
+  });
+
   for (const width of [390, 1280]) {
     test(`at ${width}px: Turn off asks once, sends one deny under the registration drawn with, then shows the off sentence and no control`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
