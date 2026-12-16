@@ -1,7 +1,7 @@
 id: bugfix-2395
 title: machine-manager-s-conversation
 protocol: bugfix
-phase: investigate
+phase: fix
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-16T03:54:40.368Z'
-updated_at: '2026-12-16T03:54:40.468Z'
+updated_at: '2026-12-16T04:05:01.351Z'
