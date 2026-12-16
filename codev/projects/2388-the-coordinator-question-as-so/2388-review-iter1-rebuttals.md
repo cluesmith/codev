@@ -45,3 +45,10 @@
 5. **"Working tree changed during the review."** The writer was this builder. The Codex fix above was made
    while the Claude lane was still running. Claude's point 2 describes the code before that change, and
    is answered by it.
+
+## Disputed: a corrupt `cloud-config.json` should not fail the Attention read (Claude, comment 1)
+
+Kept as built. If the coordinator's state cannot be read, the read fails and names the file. It does not
+show "no question", which would be a fallback that hides a real failure. The cost, and the one place to
+change it, are stated in the review and the gate report, and the decision to reverse it is the
+architect's.
