@@ -74,7 +74,10 @@ export function ConversationControl({ setting, mode, showing, onSwitch, handedBa
   useEffect(() => {
     if (!open) return;
     const onPointer = (event: PointerEvent) => {
-      if (wrapper.current !== null && !wrapper.current.contains(event.target as Node)) setOpen(false);
+      if (wrapper.current === null || wrapper.current.contains(event.target as Node)) return;
+      // Pressed elsewhere: the keys go where the person went, so none are held to give back.
+      returnTo.current = null;
+      setOpen(false);
     };
     document.addEventListener('pointerdown', onPointer);
     return () => document.removeEventListener('pointerdown', onPointer);

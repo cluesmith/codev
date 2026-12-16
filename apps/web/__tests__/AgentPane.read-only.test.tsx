@@ -192,6 +192,26 @@ describe('could not be read, no value known', () => {
   });
 });
 
+describe('the panel dismissed by a press elsewhere', () => {
+  it('the control taken away later leaves the focus where the person went', async () => {
+    const { store } = readOnly(new Error('Tower answered 500'), 'off');
+    render(<><input aria-label="Elsewhere" /><Pane store={store} /></>);
+    await screen.findByRole('button', { name: 'Conversation view' });
+    const terminalInput = screen.getByRole('textbox', { name: 'Terminal input' });
+    const elsewhere = screen.getByRole('textbox', { name: 'Elsewhere' });
+    terminalInput.focus();
+    fireEvent.contextMenu(icon());
+    expect(panel()).not.toBeNull();
+    fireEvent.pointerDown(elsewhere);
+    elsewhere.focus();
+    expect(panel()).toBeNull();
+
+    await act(async () => { await store.load(); });
+    expect(screen.queryByRole('button', { name: 'Conversation view' })).toBeNull();
+    expect(elsewhere).toHaveFocus();
+  });
+});
+
 describe('changes made elsewhere', () => {
   it('on brings the control; off takes it away and puts the tab on its terminal', async () => {
     const { store, set } = readOnly('off');

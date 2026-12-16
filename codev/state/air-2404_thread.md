@@ -41,3 +41,15 @@ How it is built:
     says so.
   - Unguarded `localStorage` read in the fixture: left, as the terminal fixture reads its key the same
     way.
+
+## 2026-12-16: architect's review of the focus fix
+
+- Fault (architect): the unmount effect gave the focus back whenever `returnTo` was set, and a press
+  outside closed the panel without clearing it. Open the panel, press elsewhere, type there; when the
+  control later went away (read-only and off, or the pane closed, with a write too), the focus jumped
+  back to where it was before the panel.
+- Fixed: the outside press clears `returnTo`, so it is held only while the panel is open. Two tests,
+  read-only and with a write, both seen failing first (focus went to the terminal, and to the field
+  outside the pane), now pass.
+- The earlier dashboard run had already finished (passed), so nothing to cancel; a new one runs on the
+  new head.
