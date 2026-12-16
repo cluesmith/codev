@@ -7,6 +7,9 @@
  * A long press, a right-click, or Shift+F10, the Menu key or the down arrow on the icon opens a small
  * panel with what a click does not do: turning the view off for every agent, and trying again. What
  * keeps a tab from the conversation it was asked for is marked on its icon and said in the panel.
+ *
+ * A setting that can be read and not changed here has no `set` (Issue #2404): its panel offers no turning
+ * off, and opens only for what it does offer, trying the view or a read again; a click never writes it.
  */
 
 import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
@@ -56,6 +59,10 @@ export function ConversationControl({ setting, mode, showing, onSwitch, handedBa
   const [asked, setAsked] = useState(false);
   /** The press now ending opened the panel, so the click it ends in flips nothing. */
   const panelPress = useRef(false);
+  const { set } = setting;
+  // What the panel offers a setting that cannot be changed here: a read tried again, or the view tried
+  // again after it gave the tab back. With nothing, the icon has no panel.
+  const offers = set !== undefined || setting.status === 'unreadable' || (setting.value === 'on' && handedBack !== null);
 
   useEffect(() => {
     if (!open) return;
@@ -79,7 +86,7 @@ export function ConversationControl({ setting, mode, showing, onSwitch, handedBa
 
   const openPanel = () => {
     endPress();
-    if (open) return;
+    if (open || !offers) return;
     const active = document.activeElement;
     returnTo.current = active instanceof HTMLElement && active !== document.body ? active : null;
     setOpen(true);
@@ -91,6 +98,10 @@ export function ConversationControl({ setting, mode, showing, onSwitch, handedBa
     if (back !== null && back.isConnected && back.closest('[inert]') === null) back.focus();
     else button.current?.focus();
   };
+  // What it offered is gone (a read answered, the view tried again): the panel closes.
+  useEffect(() => {
+    if (open && !offers) close();
+  }, [open, offers]);
 
   const startPress = (event: ReactPointerEvent) => {
     // The keys stay where they are: the icon does not take them from the terminal.
@@ -114,17 +125,18 @@ export function ConversationControl({ setting, mode, showing, onSwitch, handedBa
     if (showing) return onSwitch('terminal');
     if (setting.value === 'on') return onSwitch('conversation');
     setAsked(true);
-    if (setting.value === null) return setting.retry();
-    if (!setting.writing && await setting.set('on')) onSwitch('conversation');
+    // A setting that cannot be changed here is read again, never written.
+    if (setting.value === null || set === undefined) return setting.retry();
+    if (!setting.writing && await set('on')) onSwitch('conversation');
   };
   const click = () => {
     endPress();
     if (panelPress.current) panelPress.current = false;
     else void flip();
   };
-  const turnOff = async () => {
+  const turnOff = async (change: NonNullable<ConversationSetting['set']>) => {
     setAsked(true);
-    if (await setting.set('off')) close();
+    if (await change('off')) close();
   };
 
   // What keeps the tab from the conversation it was asked for, or the last change from being taken.
@@ -160,16 +172,16 @@ export function ConversationControl({ setting, mode, showing, onSwitch, handedBa
         title={problem === null ? action : `${action}. ${problem}`}
         aria-pressed={showing}
         aria-busy={setting.writing}
-        aria-expanded={open}
-        aria-controls={panelId}
-        aria-keyshortcuts="Shift+F10"
+        aria-expanded={offers ? open : undefined}
+        aria-controls={offers ? panelId : undefined}
+        aria-keyshortcuts={offers ? 'Shift+F10' : undefined}
         onPointerDown={startPress}
         onPointerMove={movePress}
         onPointerUp={endPress}
         onPointerCancel={endPress}
         onPointerLeave={endPress}
         onKeyDown={event => {
-          if (event.key === 'ArrowDown' || event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+          if (offers && (event.key === 'ArrowDown' || event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) {
             event.preventDefault();
             openPanel();
           }
@@ -186,7 +198,7 @@ export function ConversationControl({ setting, mode, showing, onSwitch, handedBa
           </>
         )}
       </span>
-      {open && (
+      {open && offers && (
         <div className="conversation-control-panel" id={panelId} ref={panel} role="group" aria-label="Conversation view">
           {setting.status === 'unreadable' ? (
             <>
@@ -203,9 +215,11 @@ export function ConversationControl({ setting, mode, showing, onSwitch, handedBa
                   </button>
                 </>
               )}
-              <button type="button" className="conversation-control-action" disabled={setting.writing} onClick={() => void turnOff()}>
-                {TURN_OFF}
-              </button>
+              {set !== undefined && (
+                <button type="button" className="conversation-control-action" disabled={setting.writing} onClick={() => void turnOff(set)}>
+                  {TURN_OFF}
+                </button>
+              )}
             </>
           ) : (
             <button type="button" className="conversation-control-action" disabled={setting.writing} onClick={() => void flip()}>
