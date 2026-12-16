@@ -566,164 +566,188 @@ const WIDE: Viewport = { name: 'desktop 1440×900', width: 1440, height: 900, to
 
 for (const viewport of [PHONE, WIDE]) {
   test.describe(`Issue 2401, ${viewport.name}`, () => {
-    test('rules 1, 2, 5, 6: one session open under its card, still while the list changes, folded only by the person', async ({ browser }) => {
-      await agentsScenario(browser, viewport, [{ label: 'importer', decisions: false }, { label: 'storefront', decisions: true }], async ([older, agent], { open }) => {
-        const attention = await landing(await open(), 'Attention');
-        // The older one first, so its card stands above the other's. The other's screen is full, as a real
-        // agent's usually is: earlier output, and the dialog in its last rows.
-        await older.command({ op: 'dialog', kind: 'account' });
-        await expect(item(attention, older.title)).toBeVisible({ timeout: ON_SCREEN_MS });
-        await agent.command({ op: 'fill' });
-        await agent.command({ op: 'dialog', kind: 'account' });
-        await expect(item(attention, agent.title)).toBeVisible({ timeout: ON_SCREEN_MS });
-        expect((await boxOf(item(attention, older.title))).top).toBeLessThan((await boxOf(item(attention, agent.title))).top);
-        await shot(attention, viewport, '2401-folded');
+    // With decisions under the cards, as a list usually has; and with none, in a window 160 px taller (the
+    // session's share grows by half of it), so the list is at its end when the session opens and can only
+    // scroll back. A list a session cannot bring its card to the top of must hold still as well.
+    for (const state of [{ name: 'decisions under them', decisions: true, taller: 0 }, { name: 'the list at its end', decisions: false, taller: 160 }]) {
+      test(`rules 1, 2, 5, 6, ${state.name}: one session open under its card, still while the list changes, folded only by the person`, async ({ browser }) => {
+        const size = { ...viewport, height: viewport.height + state.taller };
+        await agentsScenario(browser, size, [{ label: 'importer', decisions: false }, { label: 'storefront', decisions: state.decisions }], async ([older, agent], { open }) => {
+          const attention = await landing(await open(), 'Attention');
+          // The pictures are of the list with decisions under the cards.
+          const picture = (name: string) => (state.decisions ? shot(attention, viewport, name) : Promise.resolve());
+          // The older one first, so its card stands above the other's. The other's screen is full, as a real
+          // agent's usually is: earlier output, and the dialog in its last rows.
+          await older.command({ op: 'dialog', kind: 'account' });
+          await expect(item(attention, older.title)).toBeVisible({ timeout: ON_SCREEN_MS });
+          await agent.command({ op: 'fill' });
+          await agent.command({ op: 'dialog', kind: 'account' });
+          await expect(item(attention, agent.title)).toBeVisible({ timeout: ON_SCREEN_MS });
+          expect((await boxOf(item(attention, older.title))).top).toBeLessThan((await boxOf(item(attention, agent.title))).top);
+          await picture('2401-folded');
 
-        // Rule 5: opening brings the card's top into view, Close visible, the session under it.
-        const session = sessionOn(attention, agent);
-        await openButton(attention, agent.title).click();
-        await expect(session.region).toBeVisible();
-        await expect(session.close).toBeVisible();
-        await expect.poll(session.screen).toContain('This session belongs to another account');
-        const [card, region, seen] = [await boxOf(session.card), await boxOf(session.region), await seenOfList(attention)];
-        expect(card.top).toBeGreaterThanOrEqual(seen.top - 0.5);
-        expect(card.top).toBeLessThan(seen.top + 24);
-        expect(region.top).toBeGreaterThanOrEqual(card.bottom);
-        if (viewport.touch) await expect(session.close).toBeFocused();
-        else await expect(session.terminal.locator('.xterm-helper-textarea')).toBeFocused();
-        // Opened on a full screen, the dialog's choices and its last row are in sight with no scrolling.
-        await expect.poll(() => rowInSight(session.region, CHOICE)).toBe(true);
-        await expect.poll(() => rowInSight(session.region, DIALOG_FOOT)).toBe(true);
-        // There is no second header and no way back but Close.
-        await expect(attention.getByRole('button', { name: 'Back to the list' })).toHaveCount(0);
-
-        // Rule 6: a bounded share of what is seen of the list, whose edge shows under it.
-        expect(region.height).toBeGreaterThan(seen.height * 0.4);
-        expect(region.height).toBeLessThan(seen.height * 0.6);
-        expect(region.bottom).toBeLessThan(seen.bottom - 8);
-        await shot(attention, viewport, '2401-open');
-        // The page scrolls under a finger (or the wheel) outside the terminal: on the list's edge below it.
-        const before = await listPanel(attention).evaluate((panel) => panel.scrollTop);
-        await scrollAt(attention, viewport, region.left + region.width / 2, (region.bottom + seen.bottom) / 2, 120);
-        await expect.poll(() => listPanel(attention).evaluate((panel) => panel.scrollTop)).toBeGreaterThan(before);
-        await listPanel(attention).evaluate((panel, top) => { panel.scrollTop = top; }, before);
-
-        if (viewport.touch) {
-          // With the keyboard up the session follows what is seen and stays in view; the terminal's grid keeps its size.
-          await session.terminal.tap();
-          await expect.poll(() => cursorIn(session.terminal)).toBe(true);
-          const grid = await boxOf(session.terminal.locator('.xterm-screen'));
-          await keyboard(attention, 300);
-          await expect.poll(async () => (await seenOfList(attention)).height).toBeLessThan(seen.height - 250);
-          const up = await seenOfList(attention);
-          await expect.poll(async () => (await boxOf(session.region)).height).toBeLessThan(up.height * 0.6);
-          expect((await boxOf(session.region)).height).toBeGreaterThan(up.height * 0.4);
-          const regionUp = await boxOf(session.region);
-          expect(regionUp.top).toBeGreaterThanOrEqual(up.top - 0.5);
-          expect(regionUp.bottom).toBeLessThanOrEqual(up.bottom + 0.5);
-          expect((await boxOf(session.terminal.locator('.xterm-screen'))).height).toBe(grid.height);
-          // The full screen's last rows, the choices and the row the cursor is left on, are the ones in sight.
+          // Rule 5: opening brings the card's top into view, Close visible, the session under it.
+          const session = sessionOn(attention, agent);
+          await openButton(attention, agent.title).click();
+          await expect(session.region).toBeVisible();
+          await expect(session.close).toBeVisible();
+          await expect.poll(session.screen).toContain('This session belongs to another account');
+          const [card, region, seen] = [await boxOf(session.card), await boxOf(session.region), await seenOfList(attention)];
+          expect(card.top).toBeGreaterThanOrEqual(seen.top - 0.5);
+          // At the top of the view, unless the list ends before it can come there.
+          const scroll = await listPanel(attention).evaluate((panel) => ({ top: panel.scrollTop, end: panel.scrollHeight - panel.clientHeight }));
+          const atEnd = scroll.top >= scroll.end - 1;
+          if (!atEnd) expect(card.top).toBeLessThan(seen.top + 24);
+          if (!state.decisions) expect(atEnd, `the list at its end when the session opens: ${scroll.top} of ${scroll.end}, the card ${card.top}–${card.bottom}, the session to ${region.bottom}, the list seen ${seen.top}–${seen.bottom}`).toBe(true);
+          expect(region.top).toBeGreaterThanOrEqual(card.bottom);
+          if (viewport.touch) await expect(session.close).toBeFocused();
+          else await expect(session.terminal.locator('.xterm-helper-textarea')).toBeFocused();
+          // Opened on a full screen, the dialog's choices and its last row are in sight with no scrolling.
           await expect.poll(() => rowInSight(session.region, CHOICE)).toBe(true);
           await expect.poll(() => rowInSight(session.region, DIALOG_FOOT)).toBe(true);
-          await drawKeyboard(attention, 300);
-          await shot(attention, viewport, '2401-open-keyboard-up');
-          await drawKeyboard(attention, 0);
-          await keyboard(attention, 0);
-          await expect.poll(async () => (await boxOf(session.region)).height).toBe(region.height);
-          expect((await boxOf(session.terminal.locator('.xterm-screen'))).height).toBe(grid.height);
-          await session.card.evaluate((element) => element.scrollIntoView({ block: 'start' }));
-        }
+          // There is no second header and no way back but Close.
+          await expect(attention.getByRole('button', { name: 'Back to the list' })).toHaveCount(0);
 
-        // Rule 2: the item above leaves and comes back under it, and a draft waits in the conversation's box:
-        // the terminal is the same element, keeps the cursor and its scroll, and the page does not move.
-        await session.control.click();
-        const box = session.conversation.getByRole('textbox').first();
-        await box.fill('A draft the list must not lose');
-        await session.control.click();
-        await expect(session.agentPane).toHaveAttribute('data-mode', 'terminal');
-        if (viewport.touch) await session.terminal.tap();
-        else await session.terminal.click();
-        await expect.poll(() => cursorIn(session.terminal)).toBe(true);
-        await markTerminal(session.terminal);
-        const scrolledBack = await terminalScroll(session.terminal);
-        const still = (await boxOf(session.card)).top;
-        await older.command({ op: 'close-dialog' });
-        await expect(item(attention, older.title)).toHaveCount(0, { timeout: ON_SCREEN_MS });
-        await older.command({ op: 'dialog', kind: 'account' });
-        await expect(item(attention, older.title)).toBeVisible({ timeout: ON_SCREEN_MS });
-        expect((await boxOf(item(attention, older.title))).top).toBeGreaterThan((await boxOf(session.region)).bottom);
-        expect((await boxOf(session.card)).top).toBeCloseTo(still, 0);
-        expect(await terminalKept(session.terminal)).toBe(true);
-        expect(await cursorIn(session.terminal)).toBe(true);
-        expect(await terminalScroll(session.terminal)).toBe(scrolledBack);
-        await session.control.click();
-        await expect(box).toHaveValue('A draft the list must not lose');
-        await box.fill('');
-        await session.control.click();
+          // Rule 6: a bounded share of what is seen of the list, whose edge shows under it.
+          expect(region.height).toBeGreaterThan(seen.height * 0.4);
+          expect(region.height).toBeLessThan(seen.height * 0.6);
+          expect(region.bottom).toBeLessThan(seen.bottom - 8);
+          await picture('2401-open');
+          // The page scrolls under a finger (or the wheel) outside the terminal: on the list's edge below it,
+          // on where the list has room, back where it ends. Not under Tower's notice of a stuck agent, which
+          // lies fixed over the foot of a phone's page for its four seconds and takes the finger itself.
+          await expect(attention.locator('.toast')).toHaveCount(0, { timeout: 10_000 });
+          const { top: before, end } = await listPanel(attention).evaluate((panel) => ({ top: panel.scrollTop, end: panel.scrollHeight - panel.clientHeight }));
+          const onward = before < end - 1;
+          if (!state.decisions) expect(onward, `the list at its end, ${before} of ${end}`).toBe(false);
+          await scrollAt(attention, viewport, region.left + region.width / 2, (region.bottom + seen.bottom) / 2, onward ? 120 : -120);
+          const scrolledTop = () => listPanel(attention).evaluate((panel) => panel.scrollTop);
+          const said = { message: `the list scrolled ${onward ? 'on' : 'back'} by touch outside the terminal, from ${before} of ${end}` };
+          if (onward) await expect.poll(scrolledTop, said).toBeGreaterThan(before);
+          else await expect.poll(scrolledTop, said).toBeLessThan(before);
+          await listPanel(attention).evaluate((panel, top) => { panel.scrollTop = top; }, before);
 
-        // Rule 5: one at a time; closing puts the focus on Open and leaves the page where it is.
-        const other = sessionOn(attention, older);
-        await openButton(attention, older.title).click();
-        await expect(other.region).toBeVisible();
-        await expect(session.region).toHaveCount(0);
-        await expect(openButton(attention, agent.title)).toBeVisible();
-        const place = await listPanel(attention).evaluate((panel) => panel.scrollTop);
-        const cardAt = (await boxOf(other.card)).top;
-        await other.close.click();
-        await expect(other.region).toHaveCount(0);
-        await expect(openButton(attention, older.title)).toBeFocused();
-        // Where it was, unless the list, shorter now, ends above that: then at its end.
-        const after = await listPanel(attention).evaluate((panel) => ({ top: panel.scrollTop, end: panel.scrollHeight - panel.clientHeight }));
-        expect(after.top).toBeCloseTo(Math.min(place, after.end), 0);
-        if (place <= after.end) expect((await boxOf(other.card)).top).toBeCloseTo(cardAt, 0);
+          if (viewport.touch) {
+            // With the keyboard up the session follows what is seen and stays in view; the terminal's grid keeps its size.
+            await session.terminal.tap();
+            await expect.poll(() => cursorIn(session.terminal)).toBe(true);
+            const grid = await boxOf(session.terminal.locator('.xterm-screen'));
+            await keyboard(attention, 300);
+            await expect.poll(async () => (await seenOfList(attention)).height).toBeLessThan(seen.height - 250);
+            const up = await seenOfList(attention);
+            await expect.poll(async () => (await boxOf(session.region)).height).toBeLessThan(up.height * 0.6);
+            expect((await boxOf(session.region)).height).toBeGreaterThan(up.height * 0.4);
+            const regionUp = await boxOf(session.region);
+            expect(regionUp.top).toBeGreaterThanOrEqual(up.top - 0.5);
+            expect(regionUp.bottom).toBeLessThanOrEqual(up.bottom + 0.5);
+            expect((await boxOf(session.terminal.locator('.xterm-screen'))).height).toBe(grid.height);
+            // The full screen's last rows, the choices and the row the cursor is left on, are the ones in sight.
+            await expect.poll(() => rowInSight(session.region, CHOICE)).toBe(true);
+            await expect.poll(() => rowInSight(session.region, DIALOG_FOOT)).toBe(true);
+            await drawKeyboard(attention, 300);
+            await picture('2401-open-keyboard-up');
+            await drawKeyboard(attention, 0);
+            await keyboard(attention, 0);
+            await expect.poll(async () => (await boxOf(session.region)).height).toBe(region.height);
+            expect((await boxOf(session.terminal.locator('.xterm-screen'))).height).toBe(grid.height);
+            await session.card.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+          }
 
-        // Rule 1: no longer stuck, the card stays and says so; stuck again, why; its session ended, it says so
-        // and keeps the last screen. It leaves the list once folded, the focus going to the list.
-        await openButton(attention, agent.title).click();
-        await expect.poll(session.screen).toContain('This session belongs to another account');
-        await agent.command({ op: 'close-dialog' });
-        await expect(session.why).toHaveText('It is no longer stuck.', { timeout: ON_SCREEN_MS });
-        await expect(session.close).toBeVisible();
-        await expect(session.region).toBeVisible();
-        await shot(attention, viewport, '2401-open-no-longer-stuck');
-        // Typing at the box in the full screen's last rows (with the keyboard up on a phone): the line typed
-        // and the cursor stay in sight, row after row.
-        if (viewport.touch) await session.terminal.tap();
-        else await session.terminal.click();
-        if (viewport.touch) await keyboard(attention, 300);
-        // On a phone, the soft keyboard's committed text, as a phone sends it (key presses on an emulated
-        // touch device double a capital and each space in the terminal's touch input: see the 2245 suite).
-        let typed = '';
-        for (const word of ['Look', 'at', 'the', 'invented', 'importer']) {
-          if (viewport.touch) await attention.keyboard.insertText(`${word} `);
-          else await attention.keyboard.type(`${word} `);
-          typed += `${word} `;
-          await expect.poll(() => agent.state().box).toBe(typed);
-          await expect.poll(() => rowInSight(session.region, typed.trimEnd())).toBe(true);
-          await expect.poll(() => cursorInSight(session.region)).toBe(true);
-        }
-        if (viewport.touch) {
-          await drawKeyboard(attention, 300);
-          await shot(attention, viewport, '2401-typing-keyboard-up');
-          await drawKeyboard(attention, 0);
-          await keyboard(attention, 0);
-        }
-        await attention.keyboard.press('Control+U');
-        await expect.poll(() => agent.state().box).toBe('');
-        await agent.command({ op: 'dialog', kind: 'account' });
-        await expect(session.why).toContainText('it asks which account this session continues under', { timeout: ON_SCREEN_MS });
-        // Its workspace stopped: the agent leaves the read. Tower drops the terminal's socket without
-        // closing it, so the page cannot tell an ended session from one no longer stuck (the words for an
-        // ended one are held by the unit tests); the card stays, the session's last screen kept.
-        await agent.workspace.deactivate();
-        await expect(session.why).toHaveText('It is no longer stuck.', { timeout: ON_SCREEN_MS });
-        await expect(session.region).toBeVisible();
-        expect(await session.screen()).toContain('This session belongs to another account');
-        await session.close.click();
-        await expect(item(attention, agent.title)).toHaveCount(0);
-        await expect(list(attention)).toBeFocused();
+          // Rule 2: the item above leaves and comes back under it, and a draft waits in the conversation's box:
+          // the terminal is the same element, keeps the cursor and its scroll, and the page does not move.
+          await session.control.click();
+          const box = session.conversation.getByRole('textbox').first();
+          await box.fill('A draft the list must not lose');
+          await session.control.click();
+          await expect(session.agentPane).toHaveAttribute('data-mode', 'terminal');
+          if (viewport.touch) await session.terminal.tap();
+          else await session.terminal.click();
+          await expect.poll(() => cursorIn(session.terminal)).toBe(true);
+          await markTerminal(session.terminal);
+          const scrolledBack = await terminalScroll(session.terminal);
+          const still = (await boxOf(session.card)).top;
+          // The card above it, with its gap, and how far the list is scrolled: a list scrolled less than that
+          // cannot scroll it all away, and then fits its view, its open card moving up by the rest.
+          const removed = still - (await boxOf(item(attention, older.title))).top;
+          const scrolledFor = await listPanel(attention).evaluate((panel) => panel.scrollTop);
+          await older.command({ op: 'close-dialog' });
+          await expect(item(attention, older.title)).toHaveCount(0, { timeout: ON_SCREEN_MS });
+          await older.command({ op: 'dialog', kind: 'account' });
+          await expect(item(attention, older.title)).toBeVisible({ timeout: ON_SCREEN_MS });
+          expect((await boxOf(item(attention, older.title))).top).toBeGreaterThan((await boxOf(session.region)).bottom);
+          expect((await boxOf(session.card)).top).toBeCloseTo(still - Math.max(0, removed - scrolledFor), 0);
+          expect(await terminalKept(session.terminal)).toBe(true);
+          expect(await cursorIn(session.terminal)).toBe(true);
+          expect(await terminalScroll(session.terminal)).toBe(scrolledBack);
+          await session.control.click();
+          await expect(box).toHaveValue('A draft the list must not lose');
+          await box.fill('');
+          await session.control.click();
+
+          // Rule 5: one at a time; closing puts the focus on Open and leaves the page where it is.
+          const other = sessionOn(attention, older);
+          await openButton(attention, older.title).click();
+          await expect(other.region).toBeVisible();
+          await expect(session.region).toHaveCount(0);
+          await expect(openButton(attention, agent.title)).toBeVisible();
+          const place = await listPanel(attention).evaluate((panel) => panel.scrollTop);
+          const cardAt = (await boxOf(other.card)).top;
+          await other.close.click();
+          await expect(other.region).toHaveCount(0);
+          await expect(openButton(attention, older.title)).toBeFocused();
+          // Where it was, unless the list, shorter now, ends above that: then at its end.
+          const after = await listPanel(attention).evaluate((panel) => ({ top: panel.scrollTop, end: panel.scrollHeight - panel.clientHeight }));
+          expect(after.top).toBeCloseTo(Math.min(place, after.end), 0);
+          if (place <= after.end) expect((await boxOf(other.card)).top).toBeCloseTo(cardAt, 0);
+
+          // Rule 1: no longer stuck, the card stays and says so; stuck again, why; its session ended, it says so
+          // and keeps the last screen. It leaves the list once folded, the focus going to the list.
+          await openButton(attention, agent.title).click();
+          await expect.poll(session.screen).toContain('This session belongs to another account');
+          await agent.command({ op: 'close-dialog' });
+          await expect(session.why).toHaveText('It is no longer stuck.', { timeout: ON_SCREEN_MS });
+          await expect(session.close).toBeVisible();
+          await expect(session.region).toBeVisible();
+          await picture('2401-open-no-longer-stuck');
+          // Typing at the box in the full screen's last rows (with the keyboard up on a phone): the line typed
+          // and the cursor stay in sight, row after row.
+          if (viewport.touch) await session.terminal.tap();
+          else await session.terminal.click();
+          if (viewport.touch) await keyboard(attention, 300);
+          // On a phone, the soft keyboard's committed text, as a phone sends it (key presses on an emulated
+          // touch device double a capital and each space in the terminal's touch input: see the 2245 suite).
+          let typed = '';
+          for (const word of ['Look', 'at', 'the', 'invented', 'importer']) {
+            if (viewport.touch) await attention.keyboard.insertText(`${word} `);
+            else await attention.keyboard.type(`${word} `);
+            typed += `${word} `;
+            await expect.poll(() => agent.state().box).toBe(typed);
+            await expect.poll(() => rowInSight(session.region, typed.trimEnd())).toBe(true);
+            await expect.poll(() => cursorInSight(session.region)).toBe(true);
+          }
+          if (viewport.touch) {
+            await drawKeyboard(attention, 300);
+            await picture('2401-typing-keyboard-up');
+            await drawKeyboard(attention, 0);
+            await keyboard(attention, 0);
+          }
+          await attention.keyboard.press('Control+U');
+          await expect.poll(() => agent.state().box).toBe('');
+          await agent.command({ op: 'dialog', kind: 'account' });
+          await expect(session.why).toContainText('it asks which account this session continues under', { timeout: ON_SCREEN_MS });
+          // Its workspace stopped: the agent leaves the read. Tower drops the terminal's socket without
+          // closing it, so the page cannot tell an ended session from one no longer stuck (the words for an
+          // ended one are held by the unit tests); the card stays, the session's last screen kept.
+          await agent.workspace.deactivate();
+          await expect(session.why).toHaveText('It is no longer stuck.', { timeout: ON_SCREEN_MS });
+          await expect(session.region).toBeVisible();
+          expect(await session.screen()).toContain('This session belongs to another account');
+          await session.close.click();
+          await expect(item(attention, agent.title)).toHaveCount(0);
+          await expect(list(attention)).toBeFocused();
+        });
       });
-    });
+    }
 
     test('rules 3, 4: the menu and a press on the Overview leave the session open; a reload forgets it', async ({ browser }) => {
       await agentsScenario(browser, viewport, [{ label: 'storefront', decisions: true }, { label: 'docs-site', decisions: false }], async ([agent, other], { open }) => {

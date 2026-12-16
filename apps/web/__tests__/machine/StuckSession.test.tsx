@@ -464,6 +464,38 @@ describe('a new read never disturbs it (rule 2)', () => {
     expect(panel.scrollTop).toBe(200);
   });
 
+  it('a list at its end holds still too: made up for from where it was, not from where the browser left it', async () => {
+    const { panel, update } = renderPanel();
+    let above = 600;
+    const item = itemOf(ALPHA_KEY);
+    vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 390, 700));
+    vi.spyOn(item, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 100 + above - panel.scrollTop, 390, 500));
+    await open();
+    panel.scrollTop = 590;
+    update(before());
+    // Beta's card leaves from above, and the list, shorter, is scrolled back to its new end (450) by the
+    // browser before the change is seen: scrolled to 380, as far from 590 as the item moved.
+    above = 390;
+    panel.scrollTop = 450;
+    resized();
+    expect(panel.scrollTop).toBe(380);
+    expect(item.getBoundingClientRect().top).toBe(110);
+    // Seen first through the scroll that clamping sends: the same.
+    above = 600;
+    update(before());
+    expect(panel.scrollTop).toBe(590);
+    above = 390;
+    panel.scrollTop = 450;
+    act(() => { fireEvent.scroll(panel); });
+    expect(panel.scrollTop).toBe(380);
+    // The person's own scroll, the item unmoved, is kept, and later changes are made up for from it.
+    panel.scrollTop = 300;
+    act(() => { fireEvent.scroll(panel); });
+    above = 470;
+    resized();
+    expect(panel.scrollTop).toBe(380);
+  });
+
   it("the list's drafts and open rows are untouched by opening and folding", async () => {
     renderPanel(decisionsReport([
       decisionsWorkspace('alpha', [item('main-1'), item('main-2')], { stuck: [stuckTerminal('main', 4 * MIN)] }),

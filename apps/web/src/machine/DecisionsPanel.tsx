@@ -678,9 +678,12 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
     (rowElement(was.key)?.querySelector<HTMLElement>('button') ?? sectionRef.current)?.focus({ preventScroll: true });
   }, [session]);
   // Issue #2401: the open session holds still while the list changes around it. Where its item starts in
-  // the scroll container's content is kept, and the container scrolled by however far it moved; the
+  // the scroll container's content is kept, with where the person had the container scrolled; when the
+  // item moves, the container is scrolled from there by as far. From there, not from where it is now: a
+  // list made shorter above the item may have been scrolled back to its new end by the browser already.
+  // A scroll that does not move the item in the content is the person's (or this one's), and is kept. The
   // browser's own anchoring is off meanwhile (machine.css), so the two never both move it.
-  const held = useRef<{ id: string; top: number } | null>(null);
+  const held = useRef<{ id: string; top: number; scroll: number } | null>(null);
   const holdStill = useCallback(() => {
     const open = shownSession.current;
     const item = open === null ? null : rowElement(open.key);
@@ -690,21 +693,28 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
     }
     const scroller = scrollContainerOf(item);
     let top = contentTop(item, scroller);
-    const moved = held.current?.id === openedId(open) ? top - held.current.top : 0;
-    if (Math.abs(moved) >= 1) {
-      scroller.scrollTop += moved;
+    const before = held.current?.id === openedId(open) ? held.current : null;
+    if (before !== null && Math.abs(top - before.top) >= 1) {
+      scroller.scrollTop = before.scroll + (top - before.top);
       top = contentTop(item, scroller);
     }
-    held.current = { id: openedId(open), top };
+    held.current = { id: openedId(open), top, scroll: scroller.scrollTop };
   }, []);
   useLayoutEffect(holdStill);
   useEffect(() => {
     const section = sectionRef.current;
     if (session === null || section === null) return;
-    // What changes without this panel drawing again (a workspace's held drafts, a card's wording) moves it too.
+    // What changes without this panel drawing again (a workspace's held drafts, a card's wording) moves it
+    // too; a scroll is recorded, or, if the item moved first, made up for.
     const observer = new ResizeObserver(holdStill);
     observer.observe(section);
-    return () => observer.disconnect();
+    const scroller = scrollContainerOf(section);
+    const scrolled = scroller === document.scrollingElement ? window : scroller;
+    scrolled.addEventListener('scroll', holdStill, { passive: true });
+    return () => {
+      observer.disconnect();
+      scrolled.removeEventListener('scroll', holdStill);
+    };
   }, [session, holdStill]);
   const open = expanded ?? new Set<string>();
   const toggled = (keys: ReadonlySet<string> | null, key: string) => {
