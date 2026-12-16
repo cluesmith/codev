@@ -27,3 +27,18 @@
   prefix suite's test 26, machine-tab's narrow case, first-run, machine shells, the conversation pane,
   the 2253 keyboard case, and the 2296 phone case). The prefix suite's Start test opens `?pane=manager`.
   The suites that read the tree expect "Machine Manager" as its first row, and the keyboard walk starts on it.
+
+## Verified in a browser
+
+- Trial Towers from the machine-manager config on their own port and folders (never the live Tower).
+  `spec-2041-two-pane`: 9 passed. `spec-2041-proxy-prefix`: 6 passed. `spec-2045-machine-view`: 34 passed
+  (5 skipped: existing screenshot-only tests gated on an environment variable). The first two cover the new row at 390 px and
+  1440 px: the default page is the tabs alone, the row is first, and the page it opens shows the pane,
+  its state and its terminal. Under the prefix, the row's address and the opened page's terminal socket
+  stay under `/t/<tower>/`.
+- The pictures of the Workspaces tab, local and under the prefix, phone first, are in
+  `codev/reviews/air-2376/`. The pictures of the Machine Manager's page are not committed: the stub
+  harness's state line names a path on this machine.
+- The architect agreed on the pressed notification: the `?pane=manager` page becomes the tabs alone with
+  the item open. The Machine Manager page that was open in that browser tab is replaced, and the row
+  brings it back.
