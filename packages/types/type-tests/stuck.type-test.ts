@@ -49,7 +49,8 @@ const ids: boolean[] = [isStuckId(atDialog.id), `${STUCK_ID_PREFIX}manager` === 
 declare const document: Omit<DecisionsDocument, 'stuck'>;
 declare const overview: Omit<OverviewData, 'stuck'>;
 declare const workspace: Omit<MachineDecisionsWorkspace, 'stuck'>;
-declare const report: Omit<MachineDecisionsReport, 'machineManagerStuck'>;
+// The report without the coordinator question too, as a Tower older than Spec 2388 answers it.
+declare const report: Omit<MachineDecisionsReport, 'machineManagerStuck' | 'coordinatorQuestion'>;
 const fromOlderTower: [DecisionsDocument, OverviewData, MachineDecisionsWorkspace, MachineDecisionsReport] = [
   document, overview, workspace, report,
 ];

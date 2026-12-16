@@ -94,6 +94,7 @@ export type {
   MachineBuilderRow,
   MachineBuilderPr,
   MachineDecisionsReport,
+  MachineCoordinatorQuestion,
   MachineDecisionsOpen,
   MachineDecisionsWorkspace,
   MachineUsageReport,

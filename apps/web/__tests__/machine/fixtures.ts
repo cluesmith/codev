@@ -13,6 +13,7 @@ import type {
   MachineAgentsWorkspace,
   MachineArchitectRow,
   MachineBuilderRow,
+  MachineCoordinatorQuestion,
   MachineDecisionsReport,
   MachineDecisionsWorkspace,
   StuckTerminal,
@@ -150,6 +151,17 @@ export function stuckTerminal(agent: string, msAgo: number, extra: Partial<Stuck
 /** Spec 2294: the Machine Manager's. */
 export function stuckManager(msAgo: number, extra: Partial<StuckTerminal> = {}): StuckTerminal {
   return stuckTerminal('manager', msAgo, { id: 'stuck.manager', kind: 'machine-manager', tabId: null, ...extra });
+}
+
+/** Spec 2388: the account's coordinator question, `hub` named under this Tower's registration, remote messaging off. */
+export function coordinatorQuestion(extra: Partial<MachineCoordinatorQuestion> = {}): MachineCoordinatorQuestion {
+  return {
+    name: 'hub',
+    towerId: '01JHUB0000000000000000000A',
+    registration: { serverUrl: 'https://cloud.example', towerId: '01JSELF0000000000000000AAA' },
+    remoteMessaging: 'off',
+    ...extra,
+  };
 }
 
 /** Spec 2269: the owner's question `number` on a request, `msAgo` before `NOW`; with `main` and unanswered unless said. */

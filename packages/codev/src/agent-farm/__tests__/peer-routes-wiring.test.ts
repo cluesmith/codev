@@ -61,6 +61,8 @@ vi.mock('../servers/tower-terminals.js', () => ({
   getWorkspaceTerminals: vi.fn(() => new Map()),
   getTerminalManager: vi.fn(() => ({ getSession: vi.fn(), listSessions: vi.fn(() => []) })),
   getWorkspaceTerminalsEntry: vi.fn(),
+  // The decisions read's stuck terminals (Spec 2294) look at a running workspace's: none here.
+  getRehydratedTerminalsEntry: vi.fn(async () => ({ architects: new Map(), builders: new Map(), shells: new Map(), fileTabs: new Map() })),
   getNextShellId: vi.fn(),
   saveTerminalSession: vi.fn(),
   isSessionPersistent: vi.fn(),
@@ -403,6 +405,54 @@ describe('the peer routes through handleRequest', () => {
       body: { error: 'UNSUPPORTED_MEDIA_TYPE' },
     });
     expect(store.readCoordinatorAnswer(holder.db)?.answer).toBe('allow');
+  });
+
+  it("lay the coordinator question over this Tower's own decisions read, never a peer's, until a person answers (Spec 2388)", async () => {
+    mkdirSync(workspace);
+    const running = [{ workspacePath: workspace, workspaceName: 'codev', running: true }] as unknown as Awaited<ReturnType<typeof getInstances>>;
+    vi.mocked(getInstances).mockResolvedValue(running);
+    try {
+      // The listing names no coordinator: nothing to ask.
+      const before = await call('GET', '/api/machine/decisions');
+      expect(before).toMatchObject({ status: 200, body: { coordinatorQuestion: null } });
+
+      store.writeListing(
+        holder.db,
+        {
+          relay: { protocols: [1] },
+          limits: { messagesPerTowerPerMinute: 60, messagesPerPairPerMinute: 30, queriesPerPairPerMinute: 10 },
+          towers: [{ towerId: DEVVM, slug: 'devvm', online: true, protocols: [1], remoteMessaging: 'on', roles: ['coordinator'] }],
+          selfRoles: [],
+          fetchedFor: FETCHED_FOR,
+        },
+        Date.now(),
+      );
+      const registration = { serverUrl: 'http://cloud.example', towerId: '01JSELF0000000000000000AAA' };
+      const asked = await call('GET', '/api/machine/decisions');
+      expect(asked.status).toBe(200);
+      expect(asked.body.coordinatorQuestion).toEqual({ name: 'devvm', towerId: DEVVM, registration, remoteMessaging: 'off' });
+      // Through Codev Cloud's address the page reads the same question.
+      expect((await call('GET', '/api/machine/decisions', undefined, { 'x-codev-tunnel-proxy': '1' })).body.coordinatorQuestion).toEqual(
+        asked.body.coordinatorQuestion,
+      );
+      // The same function as the reminder.
+      expect((await call('GET', '/api/peer/coordinator')).body.reminder).toEqual(expect.stringContaining('devvm'));
+
+      // A peer's decisions read (the coordinator's own included) is the projection, with no question in it.
+      const peerRead = await call('GET', '/api/peer/read?read=decisions');
+      expect(peerRead.status).toBe(200);
+      expect(Object.keys(peerRead.body.decisions as object).sort()).toEqual(['generatedAt', 'workspaces']);
+      expect((peerRead.body.decisions as { workspaces: Array<{ path: string }> }).workspaces.map((w) => w.path)).toEqual([workspace]);
+      expect(JSON.stringify(peerRead.body)).not.toContain(DEVVM);
+
+      // A person's no, from the page: the question is gone, and so is the reminder.
+      const answered = await call('POST', '/api/peer/coordinator', { answer: 'deny', registration, humanApproved: true, via: 'page' });
+      expect(answered).toMatchObject({ status: 200, body: { answer: 'deny', recorded: true } });
+      expect((await call('GET', '/api/machine/decisions')).body.coordinatorQuestion).toBeNull();
+      expect((await call('GET', '/api/peer/coordinator')).body.reminder).toBeNull();
+    } finally {
+      vi.mocked(getInstances).mockResolvedValue([]);
+    }
   });
 
   it('answer an unknown peer path with a coded 404, so a client can tell it from an older Tower', async () => {

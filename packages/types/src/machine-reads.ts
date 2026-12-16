@@ -17,7 +17,7 @@
  * cannot be read never fails the whole read: its own `error` or `reason` says why.
  */
 
-import type { ArchitectNotStarted, DecisionRequests, DecisionsDocument, PlanPhase } from './api.js';
+import type { ArchitectNotStarted, DecisionRequests, DecisionsDocument, PeerRegistrationView, PlanPhase } from './api.js';
 import type { ServedAgentState } from './agent-state.js';
 import type { MachineHarnessName } from './machine-status.js';
 import type { StuckTerminal } from './stuck.js';
@@ -142,6 +142,26 @@ export interface MachineDecisionsReport {
    * read for its page; absent from another Tower's read and from an older Tower.
    */
   machineManagerStuck?: StuckTerminal | null;
+  /**
+   * Spec 2388: the account's coordinator question while it stands (a coordinator other than this
+   * Tower is named and no person has answered under the registration Tower holds), else null. Set
+   * exactly when `GET /api/peer/coordinator` shows the reminder, from what this Tower already holds:
+   * no call to Codev Cloud. Laid over this Tower's own read for its page; absent from another Tower's
+   * read and from an older Tower.
+   */
+  coordinatorQuestion?: MachineCoordinatorQuestion | null;
+}
+
+/** Spec 2388: the coordinator question, as the Attention tab asks it. */
+export interface MachineCoordinatorQuestion {
+  /** The coordinator's name, as the latest listing gives it. */
+  name: string;
+  /** The coordinator's Tower id, as the latest listing gives it. */
+  towerId: string;
+  /** The registration the question is asked under; the answer names it back (`PeerCoordinatorRequest.registration`). */
+  registration: PeerRegistrationView;
+  /** This Tower's switch now: a yes turns remote messaging on, which the confirming words say only while it is off. */
+  remoteMessaging: 'on' | 'off';
 }
 
 /**

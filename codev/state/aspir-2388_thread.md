@@ -96,3 +96,38 @@ Decisions on wording, mine:
 The wiring test needed two stubs it never used before: the notification service (the route asks for
 it before its tunnel check) and `runStartupTasksAtCutover` in the cron stub (the import route's deps
 reach it). The docs that quote the reminder wait for Phase 5, as planned.
+
+## Implement, Phase 3: the question in this Tower's Attention report (16 Dec)
+
+Picked up after a context refresh at the phase boundary.
+
+`GET /api/machine/decisions` now carries `coordinatorQuestion` (`MachineCoordinatorQuestion` in
+codev-types: the coordinator's name and Tower id, the registration the answer names back, the switch's
+state), or `null`:
+- `coordinatorQuestion(view)` in `peer/consent.ts` is set exactly while the view shows the reminder,
+  so the condition stays in `coordinatorView`. A view showing the reminder without a coordinator
+  named under a registration throws: that would be a bug, never a question to no one.
+- `currentCoordinatorView(deps)` in `peer-routes.ts` is now the one function behind both
+  `GET /api/peer/coordinator` and the decisions route, so the two cannot disagree. It reads only the
+  database and the cloud config file; no call to Codev Cloud.
+- `withCoordinatorQuestion` lays it over the page's own read, after the stuck terminals. A peer's
+  `decisions` read is still built from `towerPeerReadSources`, never from this route, and its
+  projection keeps only its own fields anyway. Tests hold both.
+- The web shape accepts the field absent, `null` or well formed, and refuses a malformed one.
+
+My decision: a cloud config Tower cannot read now fails the decisions read (500, naming the file and
+why) instead of showing no question. A question shown as none when it could not be read is the
+failure the review checklist names. The cost: with a broken `cloud-config.json` the Attention tab and
+`afx attention` fail until the file is fixed (its message says how). Before this change they did not
+read the file. Easy to reverse if the architect prefers it the other way.
+
+Tests:
+- new `spec-2388-question-report.test.ts`: scenario 7 case by case, plus agreement with the reminder
+  in every state; scenario 8 through `buildRead`;
+- `peer-routes-wiring.test.ts`: the route through the real dispatch, locally and through the tunnel,
+  a peer's read of the same Tower without it, and a person's no clearing it;
+- `tower-routes.test.ts`: the page read's exact key list, plus the error path above.
+
+The tower-routes harness had returned `undefined` for the cloud config by default, which
+`readCloudConfig` never does, and one test's throwing stub leaked into the tests after it. Its
+`beforeEach` now sets the real "never registered" answer, `null`.

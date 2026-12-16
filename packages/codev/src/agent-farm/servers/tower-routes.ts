@@ -133,7 +133,8 @@ import { machineManagerHoldNote, machineManagerPresence } from './machine-manage
 import { addressBook } from './tower-address-book.js';
 import { handleCommandRoute, COMMAND_ROUTE } from './command-relay.js';
 import { handleCanvasRoute, CANVAS_ROUTE_PREFIX } from './canvas-relay.js';
-import { createPeerRouteHandler, PEER_ROUTE_PREFIX, type PeerRouteDeps } from './peer-routes.js';
+import { createPeerRouteHandler, currentCoordinatorView, PEER_ROUTE_PREFIX, type PeerRouteDeps } from './peer-routes.js';
+import { coordinatorQuestion } from '../peer/consent.js';
 import { handleNotificationReport, handleNotificationsStatus, handleNotificationsTake, handleNotificationTarget, handleNotifyPerson } from './notification-routes.js';
 import { notificationService } from './notifications.js';
 import type { PeerReadSources } from '../peer/reads.js';
@@ -266,7 +267,15 @@ import {
 } from './shellper-husk-sweep.js';
 import { fleetMemory, isTowerShellper, readMachineStatus, towerMachineStatusSources } from './machine-status.js';
 import { handleAttentionHistory } from './attention-history.js';
-import { readMachineDecisions, towerMachineDecisionsSources, towerThreadReader, towerWorkspaceAttention, withMachineStuck, withMachineThreads } from './machine-decisions.js';
+import {
+  readMachineDecisions,
+  towerMachineDecisionsSources,
+  towerThreadReader,
+  towerWorkspaceAttention,
+  withCoordinatorQuestion,
+  withMachineStuck,
+  withMachineThreads,
+} from './machine-decisions.js';
 import { stuckInWorkspace, stuckInWorkspaces, towerStuckSources } from './stuck-terminals.js';
 import { SharedMachineAgentsRead, machineAgentsReport, towerMachineAgentsSources } from './machine-agents.js';
 import { readMachineUsage, towerMachineUsageSources } from './machine-usage.js';
@@ -456,7 +465,7 @@ const ROUTES: Record<string, RouteEntry> = {
   'GET /api/machine':        (_req, res, _url, ctx) => handleMachineStatus(res, ctx),
   // Spec 2045: every running workspace's open decisions, for the landing page's Machine view. Machine
   // scope and behind the key, like `/api/machine`.
-  'GET /api/machine/decisions': (_req, res) => handleMachineDecisions(res),
+  'GET /api/machine/decisions': (_req, res, _url, ctx) => handleMachineDecisions(res, ctx),
   // Spec 2303: the kept log of Attention items and requests, for `afx attention` on this machine alone:
   // behind the key, and refused through Codev Cloud's tunnel. Not one of another Tower's reads.
   'GET /api/machine/attention-history': (req, res, url) => handleAttentionHistory(req, res, url, getGlobalDb),
@@ -2147,11 +2156,14 @@ async function handleMachineStatus(res: http.ServerResponse, ctx: RouteContext):
 /**
  * `GET /api/machine/decisions` (Spec 2045): each running workspace's Decisions file, the shared
  * `MachineDecisionsReport`, with the questions and answers on its items (Spec 2209). A file that
- * has not changed since the last read is only stat'ed.
+ * has not changed since the last read is only stat'ed. The account's coordinator question (Spec 2388)
+ * is laid over it from what this Tower already holds, with no call to Codev Cloud. A peer's read is
+ * built from `towerPeerReadSources`, never from this route, so carries none of these overlays.
  */
-async function handleMachineDecisions(res: http.ServerResponse): Promise<void> {
+async function handleMachineDecisions(res: http.ServerResponse, ctx: RouteContext): Promise<void> {
   const threaded = withMachineThreads(await readMachineDecisions(towerMachineDecisionsSources()), towerThreadReader);
-  const report = await withMachineStuck(threaded, (workspacePaths) => stuckInWorkspaces(stuckSources, workspacePaths));
+  const stuck = await withMachineStuck(threaded, (workspacePaths) => stuckInWorkspaces(stuckSources, workspacePaths));
+  const report = withCoordinatorQuestion(stuck, coordinatorQuestion(currentCoordinatorView(peerRouteDeps(ctx))));
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(report));
 }

@@ -164,10 +164,20 @@ const isDecisionsWorkspace = shape({
   stuck: optional(arrayOf(isStuckTerminal)),
 });
 
+/** Spec 2388: the account's coordinator question, with the registration its answer names back. */
+const isCoordinatorQuestion = shape({
+  name: isString,
+  towerId: isString,
+  registration: shape({ serverUrl: isString, towerId: isString }),
+  remoteMessaging: oneOf('on', 'off'),
+});
+
 const isDecisionsReport = shape({
   generatedAt: isString,
   workspaces: arrayOf(isDecisionsWorkspace),
   machineManagerStuck: optional(nullOr(isStuckTerminal)),
+  // Absent from a Tower older than the question on the Attention tab.
+  coordinatorQuestion: optional(nullOr(isCoordinatorQuestion)),
 });
 
 /**

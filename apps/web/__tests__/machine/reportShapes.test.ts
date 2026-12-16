@@ -19,6 +19,7 @@ import {
   workspace,
   stuckManager,
   stuckTerminal,
+  coordinatorQuestion,
 } from './fixtures.js';
 
 const fullAgents = () => agentsReport([
@@ -67,7 +68,7 @@ const fullDecisions = () => decisionsReport([
   // Spec 2299: and those the owner tracks.
   decisionsWorkspace('tracks', [], { hasFile: false, open: null, requests: trackedOf('tracks', [], [request('request.0000000c', 'Follow it.', HOUR, true)]) }),
   decisionsWorkspace('bad', [], { hasFile: null, filePath: null, open: null, reason: 'invalid path', requests: requestsOf('bad', [], null), stuck: [stuckTerminal('main', HOUR), stuckTerminal('gone', HOUR, { tabId: null, terminalId: null, harness: null })] }),
-], { machineManagerStuck: stuckManager(HOUR) });
+], { machineManagerStuck: stuckManager(HOUR), coordinatorQuestion: coordinatorQuestion() });
 
 /** `report` with one nested value replaced, by a path of keys and indexes. */
 function withValue<T>(report: T, path: Array<string | number>, value: unknown): unknown {
@@ -130,8 +131,24 @@ describe('the decisions read', () => {
     expect(isMachineDecisionsReport(withValue(fullDecisions(), ['workspaces', 3, 'stuck', 0, 'kind'], 'printer'))).toBe(true);
   });
 
+  it('accepts a read with the coordinator question, with none, and from a Tower that sends no question (Spec 2388)', () => {
+    expect(isMachineDecisionsReport(fullDecisions())).toBe(true);
+    expect(isMachineDecisionsReport(withValue(fullDecisions(), ['coordinatorQuestion', 'remoteMessaging'], 'on'))).toBe(true);
+    expect(isMachineDecisionsReport({ ...fullDecisions(), coordinatorQuestion: null })).toBe(true);
+    const older = fullDecisions();
+    delete older.coordinatorQuestion;
+    expect(isMachineDecisionsReport(older)).toBe(true);
+  });
+
   it.each([
     ['no answer', null, null],
+    ['a coordinator question that is no record', ['coordinatorQuestion'], 'hub'],
+    ['a coordinator question with no name', ['coordinatorQuestion', 'name'], undefined],
+    ['a coordinator question with no Tower id', ['coordinatorQuestion', 'towerId'], 5],
+    ['a coordinator question with no registration', ['coordinatorQuestion', 'registration'], null],
+    ['a coordinator question whose registration names no server', ['coordinatorQuestion', 'registration', 'serverUrl'], undefined],
+    ['a coordinator question whose registration names no Tower', ['coordinatorQuestion', 'registration', 'towerId'], null],
+    ['a coordinator question whose switch is neither on nor off', ['coordinatorQuestion', 'remoteMessaging'], 'held'],
     ['stuck terminals that are no list', ['workspaces', 3, 'stuck'], null],
     ['a stuck terminal with no id', ['workspaces', 3, 'stuck', 0, 'id'], undefined],
     ['a stuck terminal with no reason', ['workspaces', 3, 'stuck', 0, 'why'], null],

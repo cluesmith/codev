@@ -8,11 +8,13 @@
  * spawns a process or makes a network call. The questions and answers on the items (Spec 2209), and
  * each workspace's open requests (Spec 2269), are laid over this Tower's own read alone
  * ({@link withMachineThreads}), never over a peer's. So are the stuck terminals (Spec 2294,
- * {@link withMachineStuck}).
+ * {@link withMachineStuck}) and the account's coordinator question (Spec 2388,
+ * {@link withCoordinatorQuestion}).
  */
 
 import {
   DECISIONS_API,
+  type MachineCoordinatorQuestion,
   type MachineDecisionsOpen,
   type MachineDecisionsReport,
   type MachineRequestCounts,
@@ -91,6 +93,17 @@ export async function withMachineStuck(
     workspaces: report.workspaces.map((w, i) => ({ ...w, stuck: stuck[i] })),
     machineManagerStuck: machineManager,
   };
+}
+
+/**
+ * The decisions read with the account's coordinator question (Spec 2388): `question` while it stands,
+ * else null. This Tower's own read for its page only; a peer's read never carries it.
+ */
+export function withCoordinatorQuestion(
+  report: MachineDecisionsReport,
+  question: MachineCoordinatorQuestion | null,
+): MachineDecisionsReport {
+  return { ...report, coordinatorQuestion: question };
 }
 
 /** A decisions source answers each workspace asked about, in order; anything else is a bug, never a silent gap. */

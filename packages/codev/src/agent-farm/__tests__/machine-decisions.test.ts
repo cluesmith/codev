@@ -56,11 +56,11 @@ async function watchedChildProcess(importOriginal: () => Promise<typeof import('
 vi.mock('node:child_process', (importOriginal) => watchedChildProcess(importOriginal as never));
 vi.mock('child_process', (importOriginal) => watchedChildProcess(importOriginal as never));
 
-// The plain read, which another Tower is sent, carries no requests (Spec 2269) and no stuck terminals
-// (Spec 2294): only a page's read does.
+// The plain read, which another Tower is sent, carries no requests (Spec 2269), no stuck terminals
+// (Spec 2294) and no coordinator question (Spec 2388): only a page's read does.
 const REPORT_FIELDS = Object.keys({
   generatedAt: true, decisionsApi: true, workspaces: true,
-} satisfies Record<Exclude<keyof MachineDecisionsReport, 'machineManagerStuck'>, true>).sort();
+} satisfies Record<Exclude<keyof MachineDecisionsReport, 'machineManagerStuck' | 'coordinatorQuestion'>, true>).sort();
 const WORKSPACE_FIELDS = Object.keys({
   path: true, name: true, hasFile: true, filePath: true, open: true, reason: true,
 } satisfies Record<Exclude<keyof MachineDecisionsWorkspace, 'requests' | 'stuck'>, true>).sort();

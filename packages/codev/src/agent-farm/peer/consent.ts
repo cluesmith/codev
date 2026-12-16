@@ -10,7 +10,13 @@
  */
 
 import type Database from 'better-sqlite3';
-import type { PeerCoordinatorAnswerView, PeerCoordinatorMay, PeerCoordinatorNamed, PeerCoordinatorResponse } from '@cluesmith/codev-types';
+import type {
+  MachineCoordinatorQuestion,
+  PeerCoordinatorAnswerView,
+  PeerCoordinatorMay,
+  PeerCoordinatorNamed,
+  PeerCoordinatorResponse,
+} from '@cluesmith/codev-types';
 import { COORDINATOR_MAY_NOTHING, coordinatorReminderText, maySentence } from './coordinator-words.js';
 import { speaksOfRoles } from './contract.js';
 import { describeGrant, type GrantWorld } from './grants.js';
@@ -149,5 +155,25 @@ export function coordinatorView(
     bundleWhole: isBundleWhole(roleGrants, registration),
     answer,
     reminder,
+  };
+}
+
+/**
+ * The coordinator question as the Attention tab asks it (Spec 2388): set exactly while `view` shows
+ * the reminder, so the page asks when `afx tower status`, the peer list and `codev doctor` remind, and
+ * never otherwise. `null` while there is no reminder.
+ */
+export function coordinatorQuestion(view: PeerCoordinatorResponse): MachineCoordinatorQuestion | null {
+  const { coordinator, registration } = view;
+  if (view.reminder === null) return null;
+  // The reminder shows only with a registration and a coordinator named; anything else is a bug.
+  if (coordinator.state !== 'named' || registration === null) {
+    throw new Error(`The coordinator reminder shows without a coordinator named under a registration (${coordinator.state})`);
+  }
+  return {
+    name: coordinator.name,
+    towerId: coordinator.towerId,
+    registration: { serverUrl: registration.serverUrl, towerId: registration.towerId },
+    remoteMessaging: view.remoteMessaging,
   };
 }

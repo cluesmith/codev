@@ -366,6 +366,15 @@ function refreshedText(refreshedAt: number | null): string {
   return refreshedAt === null ? 'it has not listed its peers yet' : `its peer list from ${new Date(refreshedAt).toISOString()}`;
 }
 
+/**
+ * The account's coordinator on this Tower now, from what it already holds (no cloud call): what
+ * `GET /api/peer/coordinator` answers, and what the coordinator question on this Tower's own
+ * Attention report is built from (Spec 2388), so the two cannot disagree.
+ */
+export function currentCoordinatorView(deps: Pick<PeerRouteDeps, 'db' | 'world' | 'cloud' | 'ownTower'>): PeerCoordinatorResponse {
+  return coordinatorView(deps.db(), deps.world(), deps.cloud().registration(), deps.ownTower().name);
+}
+
 export function createPeerRouteHandler(deps: PeerRouteDeps): (
   req: http.IncomingMessage,
   res: http.ServerResponse,
@@ -745,7 +754,7 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
 
   /** The account's coordinator here, from what this Tower knows now (no cloud call). */
   function currentCoordinator(): PeerCoordinatorResponse {
-    return coordinatorView(deps.db(), deps.world(), deps.cloud().registration(), deps.ownTower().name);
+    return currentCoordinatorView(deps);
   }
 
   /**
