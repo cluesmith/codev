@@ -22,25 +22,17 @@ current_plan_phase: null
 gates:
   pr:
     status: pending
+    requested_at: '2026-12-16T06:45:04.167Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2400
   verify-approval:
     status: pending
-iteration: 2
-build_complete: true
-history:
-  - iteration: 1
-    build_output: ''
-    reviews:
-      - model: codex
-        verdict: REQUEST_CHANGES
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/aspir-2388/codev/projects/2388-the-coordinator-question-as-so/2388-review-iter1-codex.txt
-      - model: claude
-        verdict: APPROVE
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/aspir-2388/codev/projects/2388-the-coordinator-question-as-so/2388-review-iter1-claude.txt
+iteration: 1
+build_complete: false
+history: []
 opt_in_reviews: true
 started_at: '2026-12-16T00:55:13.480Z'
-updated_at: '2026-12-16T06:38:46.828Z'
+updated_at: '2026-12-16T06:45:04.265Z'
 context_refreshes:
   - boundary: plan-phase:phase_2
     offered_at: '2026-12-16T01:47:47.373Z'
@@ -62,3 +54,4 @@ pr_history:
     pr_number: 2400
     branch: builder/aspir-2388
     created_at: '2026-12-16T06:30:02.097Z'
+pr_ready_for_human: true
