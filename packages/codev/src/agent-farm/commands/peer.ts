@@ -987,13 +987,21 @@ export function logLine(entry: PeerLogEntry): string {
 }
 
 /**
- * The sentence `afx peer log` prints first. A Tower older than the coordinator route has none to
- * give, and the log is shown without it.
+ * The sentence `afx peer log` prints first, asked of Tower after the log itself was read. A Tower
+ * older than the coordinator route has none to give, and the log is shown without it. Any other
+ * failure of that second call is said as a warning in its place, and the log is still shown: the
+ * log was read, and the command is the log.
  */
-async function logSentence(deps: PeerDeps): Promise<string | null> {
+async function printLogSentence(deps: PeerDeps): Promise<void> {
   const outcome = await deps.client.getPeerCoordinator();
-  if (!outcome.ok && outcome.unknownRoute) return null;
-  return sentenceFirst(answerOf(outcome, LACKS_COORDINATOR));
+  if (outcome.ok) {
+    const first = sentenceFirst(outcome.result);
+    if (first !== null) deps.out.line(first);
+    return;
+  }
+  if (outcome.unknownRoute) return;
+  const why = outcome.notRunning ? 'Tower stopped answering' : outcome.error;
+  deps.out.warn(`What the account's coordinator may do here could not be read (${why}). See: afx peer coordinator`);
 }
 
 /**
@@ -1008,8 +1016,7 @@ export async function peerLog(options: PeerLogOptions, deps: PeerDeps = defaultD
     await deps.client.getPeerLog({ tower: options.tower, limit: options.limit }),
     'keeps no record of cross-Tower attempts it can show',
   );
-  const first = await logSentence(deps);
-  if (first !== null) deps.out.line(first);
+  await printLogSentence(deps);
   for (const mark of answer.marks) deps.out.line(`! ${mark.peer}: ${markText(mark)}`);
   const clock = clockNote(answer.clockSkewSince);
   if (clock !== null) deps.out.line(`! ${clock}`);

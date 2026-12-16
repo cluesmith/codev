@@ -1635,6 +1635,34 @@ describe("afx peer coordinator: who the account's coordinator is, and what it ma
     expect((await run((d) => peerGrants({}, d))).printed.at(-1)).toBe(`No grants: no Tower may message this Tower. Allow one with: afx peer grant <tower> <recipients>`);
   });
 
+  it('afx peer log: the log read, the second call for the sentence failing, warns in its place and still shows the log', async () => {
+    listCoordinator(MBP);
+    const real = harness.deps.client;
+    const failing = (failure: { status: number; error: string; notRunning?: true; unknownRoute?: true }) => ({
+      ...real,
+      getPeerLog: real.getPeerLog.bind(real),
+      getPeerCoordinator: async () => ({ ok: false as const, ...failure }),
+    });
+    try {
+      harness.deps.client = failing({ status: 500, error: 'The peer route failed; see the Tower log.' }) as typeof real;
+      const shown = await run((d) => peerLog({}, d));
+      expect(shown.error).toBeNull();
+      expect(shown.printed).toEqual([
+        "[warn] What the account's coordinator may do here could not be read (The peer route failed; see the Tower log.). See: afx peer coordinator",
+        'No cross-Tower attempts recorded.',
+      ]);
+      harness.deps.client = failing({ status: 0, error: 'connection refused', notRunning: true }) as typeof real;
+      expect((await run((d) => peerLog({}, d))).printed[0]).toBe(
+        "[warn] What the account's coordinator may do here could not be read (Tower stopped answering). See: afx peer coordinator",
+      );
+      // A Tower older than the route: the log alone, with no warning.
+      harness.deps.client = failing({ status: 404, error: 'Not found', unknownRoute: true }) as typeof real;
+      expect((await run((d) => peerLog({}, d))).printed).toEqual(['No cross-Tower attempts recorded.']);
+    } finally {
+      harness.deps.client = real;
+    }
+  });
+
   it('the status route: no sentence while not connected, the self sentence on the coordinator itself', async () => {
     listCoordinator('self');
     expect((await harness.raw('GET', '/api/peer/status')).body.coordinator).toMatchObject({ sentence: SELF_SENTENCE });

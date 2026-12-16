@@ -444,6 +444,21 @@ describe('revoke --coordinator', () => {
     expect(snapshot()).toEqual(before);
   });
 
+  it('on the default, naming only a grant stored under an older registration: it goes, and the bundle is stored as a choice made here', async () => {
+    // A decision, by the spec's words: a revoke on the default stores the bundle first and records
+    // `grant` while anything is left. What the role may do is unchanged; why becomes this machine.
+    store.putGrant(db, { subject: 'coordinator', peerTowerId: null, capability: 'mail', scope: 'architect', workspacePath: CODEV, architect: 'local', mode: 'deliver', registration: OLDER }, T0 - 5);
+    const res = await raw('POST', '/api/peer/grants/revoke', { coordinator: true, addresses: ['codev:architect:local'] });
+    expect(res.status).toBe(200);
+    expect((res.body.removed as Array<{ scope: string }>).map((g) => g.scope)).toEqual(['architect']);
+    expect(roleRows()).toEqual(BUNDLE_ROWS);
+    expect(store.readCoordinatorAnswer(db)).toEqual({ answer: 'grant', answeredAt: T0, registration: REGISTRATION });
+    expect((await raw('GET', '/api/peer/coordinator')).body).toMatchObject({
+      access: { why: 'this-machine', since: T0 },
+      maySentence: 'may message every architect here and read this Tower',
+    });
+  });
+
   it('is accepted through the tunnel: it only takes access away', async () => {
     expect((await raw('POST', '/api/peer/grants/revoke', { coordinator: true, readDecisions: true }, TUNNEL)).status).toBe(200);
     expect(roleRows()).toEqual(BUNDLE_ROWS.slice(0, 2));
