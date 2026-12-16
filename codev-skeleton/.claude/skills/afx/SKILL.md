@@ -377,8 +377,9 @@ decides which, and the role changes only in the owner's signed-in session). Then
 whether the coordinator may message every architect on this Tower and read it; a yes turns remote
 messaging on and grants that, with no further step. A Tower connected before that shows a reminder
 (`afx tower status`, `afx peer list`, `afx peer coordinator`, `codev doctor`, the Peers panel) until
-a person answers with `afx peer coordinator allow` or `deny`. The grant follows the role, not a
-Tower: whichever Tower Codev Cloud names as coordinator when a request arrives.
+a person answers, with `afx peer coordinator allow` or `deny` or on the Attention tab of Tower's page.
+The grant follows the role, not a Tower: whichever Tower Codev Cloud names as coordinator when a
+request arrives.
 
 ```bash
 afx peer list                   # The switch, and your other Towers: online or not, what each may message and read here
@@ -409,6 +410,15 @@ afx peer limits                 # The limits this Tower enforces, and Codev Clou
 - A yes to the coordinator grants it, bound to this Tower's registration: messages to every
   architect, delivered (still through the mailbox and the render gate), and both reads. A Tower that
   registers again (a new Tower id, or another account) is asked again.
+- **The question on the page:** until a person answers under this registration, the Attention tab of
+  Tower's page asks it first: Allow… (then a confirming "Allow <name>") and Deny. It works at the
+  Tower's own address and through Codev Cloud's, the one answer the cloud's browser proxy carries in.
+  A yes does what `afx peer coordinator allow` does. Deny records a person's no, and the page does not
+  ask again under this registration: only a command (`afx peer coordinator allow`) undoes it.
+- Each answer is recorded with the way it came: through Codev Cloud's address, on this Tower's page at
+  its own address, or at this machine with the command (`afx peer coordinator`, `afx peer log`). An
+  answer through Codev Cloud's address is always recorded as such; the other two are what the request
+  said of itself, since a process here can claim either. No record proves a person gave the answer.
 - A round trip needs the switch on at both Towers and a grant on each receiving one.
 - **"Does not speak remote messaging":** a Tower states its protocol only when it connects, so that
   Tower must be upgraded and reconnected (its Tower restarted: a human's decision).
@@ -418,9 +428,10 @@ afx peer limits                 # The limits this Tower enforces, and Codev Clou
   into an agent's prompt or read this Tower. An agent does not run them on its own initiative.
   Through Codev Cloud's browser proxy they are refused: they are done at the Tower's own machine.
 - **The coordinator question is a human's:** never answer it at `afx tower connect`, never pass
-  `--allow-coordinator` or `--deny-coordinator`, never run `afx peer coordinator allow`, and never
-  record a no (`afx peer coordinator deny` at a terminal or with the human's flag). Without the flag
-  `deny` only removes the grants, so an agent may withdraw access but cannot silence the reminder.
+  `--allow-coordinator` or `--deny-coordinator`, never run `afx peer coordinator allow`, never press
+  Allow…, "Allow <name>" or Deny where Tower's page asks it, and never record a no (`afx peer
+  coordinator deny` at a terminal or with the human's flag). Without the flag `deny` only removes the
+  grants, so an agent may withdraw access but cannot silence the reminder.
 - `afx peer off` and `afx peer revoke` refuse further messages and reads at once; `off` keeps every
   grant. Messages from that Tower accepted but not yet delivered move to held for release.
 
@@ -737,8 +748,9 @@ There is NO `afx tower restart` — use `afx tower stop && afx tower start`.
 
 When the account has a coordinator, `afx tower connect` asks at the terminal whether it may message
 every architect here and read this Tower (Enter is a no). Off a terminal with neither option it
-grants nothing, says so, and exits non-zero. Connecting is a human's act, and so is the answer:
-never answer the question or pass either option.
+grants nothing, says so, and exits non-zero; a person can answer later on the Attention tab of
+Tower's page. Connecting is a human's act, and so is the answer: never answer the question, pass
+either option, or press the page's buttons.
 
 **Reporting your time to Codev Cloud** (Issue #2113) is off unless the owner turns it on:
 `{ "tower": { "reportTime": true } }` in `~/.codev/config.json`. Then, while connected, Tower sends

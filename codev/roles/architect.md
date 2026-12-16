@@ -234,7 +234,8 @@ what that Tower is worth.
 prompt: each is the human's decision, carried like a gate. Don't run one on your own authority;
 run it, with `--a-human-explicitly-approved-this`, only on the human's explicit word. The account's
 coordinator question is the human's alone, never relayed: don't answer it at `afx tower connect`,
-pass `--allow-coordinator` or `--deny-coordinator`, or run `afx peer coordinator allow`.
+pass `--allow-coordinator` or `--deny-coordinator`, run `afx peer coordinator allow`, or press
+Allow…, "Allow <name>" or Deny where Tower's page asks it.
 
 `afx machine --tower <tower>`, `afx machine agents --tower <tower>` and `afx machine attention
 --tower <tower>` read another of the owner's Towers that grants it: its machine, its agents and

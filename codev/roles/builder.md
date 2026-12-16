@@ -101,7 +101,8 @@ the slash are what that Tower says. Reply with the command on its last line.
 prompt, so each is a human's decision. Don't run one on your own initiative; when your architect
 relays a human's decision to, run it with `--a-human-explicitly-approved-this`. The account's
 coordinator question is a person's alone: never answer it at `afx tower connect`, pass
-`--allow-coordinator` or `--deny-coordinator`, or run `afx peer coordinator allow`.
+`--allow-coordinator` or `--deny-coordinator`, run `afx peer coordinator allow`, or press Allow…,
+"Allow <name>" or Deny where Tower's page asks it.
 
 ## Waiting on external work
 

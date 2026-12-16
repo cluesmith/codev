@@ -195,3 +195,17 @@ after Allow… the question was asked twice, the short one and then the confirmi
 confirming, the confirming words now stand in place of the short question. Checked by the component
 test, the file's web tests (90 passed) and the Playwright confirming case at 390 and 1440 px (no full
 suite, as the architect said). The pictures are retaken.
+
+## Implement, Phase 5: the docs (16 Dec)
+
+Both trees. The command reference has a new part, "The question on the page", with the record table
+and what it proves (the spec's words). It also covers the page as the one act the proxy carries in,
+the mistaken Deny undone only by `afx peer coordinator allow`, the new reminder, and the log's answer
+lines. The `afx` skill (four identical copies), the role texts, the agent-rule templates, the root
+`CLAUDE.md`/`AGENTS.md` (still byte-identical) and the cheatsheets now name the page and its buttons
+among the routes no agent uses. No text weakens the rule. Every claim was checked against the code
+(the answer line, the log's answer line, the `--peer` filter, deny's effect).
+Left alone: `docs/releases/UNRELEASED.md`. Its "Upgrading" line still says a person at that machine
+runs `afx peer coordinator allow`. The release notes are the architect's own changelog workflow, on
+its own branch, so I named it to the architect instead of editing it here.
+Tests that read these docs: 23 files, 563 passed.
