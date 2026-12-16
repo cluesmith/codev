@@ -194,7 +194,8 @@ function describeDetail(detail: string): string {
     case 'composer-redraw':
       return 'the composer is empty but its rendered region moved a moment ago — a turn-end redraw, a rotating placeholder, a resize, or an interrupt clearing the line; delivery resumes about a quarter second after it stops moving (the recipient simply producing output is not a hold)';
     case 'no-region-end':
-      return `the composer marker was found but nothing bounds the region below it (a partial frame, or dimensions that do not match the real terminal) — this will not clear on its own; ${REDRAW_REMEDY}`;
+      // Issue #1858: an app update that changed the line under the input box looks exactly like this.
+      return `the composer marker was found but nothing bounds the region below it (a partial frame, dimensions that do not match the real terminal, or an app update that changed the line under its input box, which only a Codev update that reads the new line fixes) — this will not clear on its own; ${REDRAW_REMEDY}`;
     case 'no-composer-marker':
       return `no input box on screen: ${OPEN_PANEL_REMEDY}. Anything else (a boot/wrapper screen, a drifted app profile, an unrenderable frame, or a screen copy rebuilt after a Tower restart that holds no current frame) will not clear on its own; ${REDRAW_REMEDY}`;
     default:

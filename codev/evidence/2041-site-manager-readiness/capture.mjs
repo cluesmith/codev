@@ -19,7 +19,7 @@
  *   harness, writes the raw PTY bytes to `<outfile>`, and prints one JSON line: the time to
  *   first output, to the first painted composer (any verdict but `no-composer-marker`), to the
  *   first clean prompt (null if never), and the last verdict. The composer time is what codex
- *   0.167 can be timed by: its prompt classifies `no-region-end`, never clean (#1858).
+ *   0.167 could be timed by: its prompt classified `no-region-end`, never clean, until #1858.
  *
  * Nothing is typed into the harness: a folder-trust or sign-in screen is captured as shown,
  * never answered, so no harness config is written.

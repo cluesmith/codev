@@ -21,7 +21,7 @@ import xtermHeadless from '@xterm/headless';
 import type { Terminal as HeadlessTerminal } from '@xterm/headless';
 import { RingBuffer } from '../../terminal/ring-buffer.js';
 import { SessionScreen } from '../../terminal/session-screen.js';
-import { classifyScreen, classifyBuffer, composerRegionFingerprint } from '../servers/render-gate.js';
+import { classifyScreen, classifyBuffer, composerRegionFingerprint, isLocated, locateComposerRegion } from '../servers/render-gate.js';
 import type { RingSnapshot, GateProfile, GateVerdict } from '../servers/render-gate.js';
 import { CLAUDE_PROFILE, CODEX_PROFILE, AGY_PROFILE, resolveProfile } from '../servers/gate-profiles.js';
 
@@ -68,6 +68,17 @@ function screen(...lines: string[]): string {
 
 const FIXTURE_DIR = fileURLToPath(new URL('./fixtures/gate', import.meta.url));
 
+/** The size a fixture was recorded at: a `-<cols>x<rows>` suffix names one other than 110x32. */
+function sizeOf(name: string): [cols: number, rows: number] {
+  const size = /-(\d+)x(\d+)\./.exec(name);
+  return size ? [Number(size[1]), Number(size[2])] : [COLS, ROWS];
+}
+
+/** A fixture's bytes, through the production data path, at the size it was recorded at. */
+function fixtureSnapshot(name: string): RingSnapshot {
+  return snapshotFromRaw(readFileSync(`${FIXTURE_DIR}/${name}`, 'utf8'), ...sizeOf(name));
+}
+
 function profileForFixture(name: string): GateProfile {
   if (name.startsWith('codex')) return CODEX_PROFILE;
   if (name.startsWith('agy')) return AGY_PROFILE;
@@ -87,6 +98,9 @@ describe('render-gate — real captured fixtures (Spec 1313)', () => {
       'codex-draft.busy',
       'codex-menu.busy',
       'codex-picker.busy',
+      // #1858 — codex-cli 0.167.2's capitalised status line (rows captured by another workspace).
+      'codex1672-idle-80x24.clean',
+      'codex1672-draft-80x24.busy',
       'agy-idle.clean',
       'agy-draft.busy',
       'agy-trust.busy',
@@ -116,9 +130,8 @@ describe('render-gate — real captured fixtures (Spec 1313)', () => {
   // so these captures are where those two region shapes are exercised.
   for (const name of fixtures.filter((f) => f.includes('.clean.'))) {
     it(`${name} → fingerprints a locatable composer region`, async () => {
-      const raw = readFileSync(`${FIXTURE_DIR}/${name}`, 'utf8');
       const profile = profileForFixture(name);
-      const snapshot = snapshotFromRaw(raw);
+      const snapshot = fixtureSnapshot(name);
       const term = new Terminal({ cols: snapshot.cols, rows: snapshot.rows, allowProposedApi: true, scrollback: 2000 });
       try {
         await new Promise<void>((resolve) => term.write(snapshot.replay, resolve));
@@ -134,16 +147,17 @@ describe('render-gate — real captured fixtures (Spec 1313)', () => {
   }
 
   it('a draft moves the fingerprint for every profile that captured one', async () => {
-    const drafts = fixtures.filter((f) => f.includes('-draft.busy.'));
+    // A `-<cols>x<rows>` size suffix may sit between the state and the verdict (#1858).
+    const drafts = fixtures.filter((f) => /-draft(?:-\d+x\d+)?\.busy\./.test(f));
     // Without this the loop below is vacuous if the fixture naming ever drifts, and a test that
     // asserts nothing passes loudest.
     expect(drafts.length).toBeGreaterThanOrEqual(3); // claude, codex, agy
     for (const name of drafts) {
       const profile = profileForFixture(name);
-      const idle = fixtures.find((f) => f.startsWith(name.split('-')[0]) && f.includes('-idle.clean.'));
+      const idle = fixtures.find((f) => f.startsWith(`${name.split('-')[0]}-`) && /-idle(?:-\d+x\d+)?\.clean\./.test(f));
       expect(idle).toBeDefined();
       const fp = async (fixture: string): Promise<string | null> => {
-        const snapshot = snapshotFromRaw(readFileSync(`${FIXTURE_DIR}/${fixture}`, 'utf8'));
+        const snapshot = fixtureSnapshot(fixture);
         const term = new Terminal({ cols: snapshot.cols, rows: snapshot.rows, allowProposedApi: true, scrollback: 2000 });
         try {
           await new Promise<void>((resolve) => term.write(snapshot.replay, resolve));
@@ -159,8 +173,7 @@ describe('render-gate — real captured fixtures (Spec 1313)', () => {
   for (const name of fixtures) {
     const expectClean = name.includes('.clean.');
     it(`${name} → ${expectClean ? 'clean' : 'busy'}`, async () => {
-      const raw = readFileSync(`${FIXTURE_DIR}/${name}`, 'utf8');
-      const verdict = await classifyScreen(snapshotFromRaw(raw), profileForFixture(name));
+      const verdict = await classifyScreen(fixtureSnapshot(name), profileForFixture(name));
       expect(verdict.clean).toBe(expectClean);
       if (!expectClean) expect(verdict.reason).toBe('busy');
     });
@@ -267,6 +280,74 @@ describe('render-gate — real captured fixtures (Spec 1313)', () => {
         markerFg: [{ palette: 12 }, { rgb: [138, 180, 248] }],
       };
       expect(await verdictFor('agy15-torn-echo.busy.txt', weightBlind)).toMatchObject({ detail: 'user-text' });
+    });
+  });
+
+  /**
+   * #1858 — codex's status line, the row that bounds its composer from below, as real codex screens
+   * draw it. From codex-cli 0.162.1 the model name is in capitals and the word after it is `medium`
+   * or `default`, not `high:`, and the old lowercase-only pattern matched none of them: every
+   * message to a codex agent held `no-region-end`, idle or not.
+   */
+  describe('codex status line (#1858)', () => {
+    /** Where the composer was found on a fixture: its marker row and the row that ends it. */
+    const locate = async (raw: string, cols: number, rows: number) => {
+      const snapshot = snapshotFromRaw(raw, cols, rows);
+      const term = new Terminal({ cols, rows, allowProposedApi: true, scrollback: 2000 });
+      try {
+        await new Promise<void>((resolve) => term.write(snapshot.replay, resolve));
+        const region = locateComposerRegion(term, rows, CODEX_PROFILE);
+        return isLocated(region) ? { marker: region.lines[region.markerRow], end: region.lines[region.endRow] } : region;
+      } finally {
+        term.dispose();
+      }
+    };
+
+    it('codex-cli 0.167.2, rows captured by another workspace: the idle composer is clean, bounded by `GPT-6.1-Sol default`', async () => {
+      const name = 'codex1672-idle-80x24.clean.txt';
+      expect(await classifyScreen(fixtureSnapshot(name), CODEX_PROFILE)).toEqual({ clean: true, detail: 'empty' });
+      expect(await locate(readFileSync(`${FIXTURE_DIR}/${name}`, 'utf8'), 80, 24)).toEqual({
+        marker: '› Ask Codex to do anything',
+        end: '  GPT-6.1-Sol default · ~/x · ← for age…  ⚠ 1 warning · f2 to view',
+      });
+    });
+
+    it('codex-cli 0.167.2, rows captured by another workspace: a draft holds as user-text, not no-region-end', async () => {
+      expect(await classifyScreen(fixtureSnapshot('codex1672-draft-80x24.busy.txt'), CODEX_PROFILE)).toMatchObject({
+        clean: false,
+        detail: 'user-text',
+      });
+    });
+
+    it("codex-cli 0.167.0, this repo's Spec 2041 capture: the ready prompt is clean, bounded by `GPT-6-Astra medium`", async () => {
+      const raw = readFileSync(
+        fileURLToPath(new URL('./fixtures/machine-manager-readiness/codex-prompt.ready.txt', import.meta.url)),
+        'utf8',
+      );
+      expect(await classifyScreen(snapshotFromRaw(raw), CODEX_PROFILE)).toEqual({ clean: true, detail: 'empty' });
+      const located = await locate(raw, COLS, ROWS);
+      expect(located).toMatchObject({ marker: '› Ask Codex to do anything' });
+      expect((located as { end: string }).end).toMatch(/^ {2}GPT-6-Astra medium · /);
+    });
+
+    it('codex-cli 0.146, the gate fixtures: the lowercase status line still bounds the composer', async () => {
+      const located = await locate(readFileSync(`${FIXTURE_DIR}/codex-idle.clean.txt`, 'utf8'), COLS, ROWS);
+      expect((located as { end: string }).end).toMatch(/^ {2}gpt-5\.6-sol max · /);
+    });
+
+    it("codex-cli 0.167.2, reported by the same workspace: a status line set to start with the cwd still bounds it (only the row's start was passed on)", async () => {
+      const raw = `\x1b[H\x1b[2J${BOLD}›${RESET} ${DIM}Ask Codex to do anything${RESET}\r\n \r\n  ~/x`;
+      expect(await classifyScreen(snapshotFromRaw(raw, 80, 24), CODEX_PROFILE)).toEqual({ clean: true, detail: 'empty' });
+    });
+
+    it('no looser than a real status line: an indented `HIGH:` row, or the word `GPT`, bounds nothing', async () => {
+      // `high:` came from the spike classifier and was never seen in capitals, and every recorded
+      // model name is `gpt-…`. Either widening would admit text no real status line has shown,
+      // which in a draft is the false-clean direction.
+      for (const row of ['  HIGH: on', '  GPT is the model I mean']) {
+        const raw = `${BOLD}›${RESET} ${DIM}Ask Codex to do anything${RESET}\r\n${row}`;
+        expect(await classifyScreen(snapshotFromRaw(raw), CODEX_PROFILE)).toMatchObject({ clean: false, detail: 'no-region-end' });
+      }
     });
   });
 
