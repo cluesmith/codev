@@ -180,6 +180,10 @@ describe('every item kind of R5.1', () => {
     expect(list.map(item => item.forToolUse)).toEqual([false, true]);
   });
 
+  it("draws another harness's interrupt marker (a system entry, Spec 2410) as the plain interrupt", () => {
+    expect(items([system('interrupted')])).toEqual([expect.objectContaining({ kind: 'interrupted', forToolUse: false })]);
+  });
+
   it('marks an API error', () => {
     expect(items([assistant('m1', [text('API Error: 500')], { isApiErrorMessage: true })])).toEqual([
       expect.objectContaining({ kind: 'api-error', text: 'API Error: 500' }),
@@ -434,6 +438,7 @@ describe('the item count agrees with ConversationItemCounter', () => {
       [queue('enqueue', 'one'), queue('enqueue', 'two'), queue('popAll'), queue('dequeue')],
       [assistant('m1', [toolUse('t1', 'Bash', { command: 'ls' })]), assistant('m1', [toolUse('t1', 'Bash', { command: 'ls' })])],
       [user([]), user([toolResult('t9', 'x'), text('and')])],
+      [system('interrupted'), system('compact_boundary'), system('interrupted')],
     ];
     for (const run of runs) expect(items(run)).toHaveLength(countConversationItems(run));
   });
@@ -472,6 +477,7 @@ describe('the item count agrees with ConversationItemCounter', () => {
       () => system('compact_boundary'),
       () => user([text('summary')], { isCompactSummary: true }),
       () => system('turn_duration', { durationMs: 1 }),
+      () => system('interrupted'),
       () => queue('enqueue', `q${random(3)}`),
       () => queue('dequeue'),
       () => queue('remove', `q${random(3)}`),

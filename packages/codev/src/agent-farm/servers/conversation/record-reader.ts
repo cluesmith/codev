@@ -568,7 +568,7 @@ export class RecordReader {
       const from = Math.max(begin, firstWhole);
       const value = parsed(chunk.subarray(from, end));
       if (isObject(value)) {
-        const version = this.definition.versionOf(value, this.headValue());
+        const version = this.versionOf(value);
         if (version !== undefined) return version;
       }
       end = from - 1;
@@ -585,6 +585,13 @@ export class RecordReader {
   /** The head's value, when the head was read and fits. */
   private headValue(): unknown {
     return this.head !== undefined && 'head' in this.head ? this.head.head : undefined;
+  }
+
+  /** The harness version a line names, by its definition, else the one a head that does not fit names. */
+  private versionOf(raw: Record<string, unknown>): string | undefined {
+    const version = this.definition.versionOf(raw, this.headValue());
+    if (version !== undefined) return version;
+    return this.head !== undefined && 'misfit' in this.head ? this.head.version : undefined;
   }
 
   private reset(reason: 'shrunk' | 'replaced'): void {
@@ -687,7 +694,7 @@ export class RecordReader {
       this.reports.skippedLine(this.sessionId, line.length);
       return {};
     }
-    const version = this.definition.versionOf(raw, this.headValue());
+    const version = this.versionOf(raw);
     const result = this.head !== undefined && 'misfit' in this.head
       ? { misfit: this.head.misfit }
       : this.definition.allowLine(raw, offset, this.headValue());

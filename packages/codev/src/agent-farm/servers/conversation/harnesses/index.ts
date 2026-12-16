@@ -10,6 +10,7 @@ import type { HarnessDefinition } from './types.js';
 
 export type { HarnessDefinition, HarnessHeadResult, HarnessLineResult, HarnessRecordLocation } from './types.js';
 export { CLAUDE_HARNESS_ID, createClaudeHarness, type ClaudeHarnessOptions } from './claude.js';
+export { CODEX_HARNESS_ID, createCodexHarness, type CodexHarnessOptions } from './codex/definition.js';
 
 export class HarnessRegistry {
   private readonly byId = new Map<string, HarnessDefinition>();

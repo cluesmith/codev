@@ -33,9 +33,10 @@ export type HarnessLineResult =
 
 /**
  * What a record's first line (its head) tells of the whole record, for a harness whose lines are read in
- * its light; or a misfit, when the head does not fit (every line of that record is then one).
+ * its light; or a misfit, when the head does not fit (every line of that record is then one), with the
+ * harness version the head names when it names one.
  */
-export type HarnessHeadResult = { head: unknown } | { misfit: string };
+export type HarnessHeadResult = { head: unknown } | { misfit: string; version?: string };
 
 /** One harness's definition. Methods are pure unless named otherwise, and never throw for record text. */
 export interface HarnessDefinition {

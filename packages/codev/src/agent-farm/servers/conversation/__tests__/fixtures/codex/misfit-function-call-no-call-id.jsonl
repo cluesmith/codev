@@ -1,0 +1,3 @@
+{"timestamp":"2026-12-16T10:00:00.000Z","type":"session_meta","payload":{"id":"019b2410-0000-7000-8000-0000000001e9","timestamp":"2026-12-16T10:00:00.000Z","cwd":"/home/owner/secret-project","originator":"codex_cli_rs","cli_version":"0.162.1","instructions":"SECRET-INSTRUCTIONS","git":{"commit_hash":"deadbeef","branch":"secret-branch"}}}
+{"timestamp":"2026-12-16T10:00:05.000Z","type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"command\":[\"ls\"]}"}}
+{"timestamp":"2026-12-16T10:00:04.000Z","type":"event_msg","payload":{"type":"agent_message","message":"Running the tests first."}}

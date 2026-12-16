@@ -38,6 +38,7 @@ import type http from 'node:http';
 import {
   CONVERSATION_PROTOCOL,
   CONVERSATION_RECORD_UNREADABLE,
+  conversationHarness,
   type ConversationAgent,
   type ConversationEntry,
   type ConversationHelloEvent,
@@ -52,10 +53,11 @@ import {
   type AgentStateChange,
   type AgentStateStore,
 } from '../agent-state/store.js';
+import { codexHome } from '../../utils/codex-home.js';
 import type { ConversationAgentInfo, TerminalLookup } from './agents.js';
 import { isClaudeVersionVerified } from './claude-contract-versions.js';
 import type { ConversationCounters } from './counters.js';
-import { createClaudeHarness, HarnessRegistry, type HarnessDefinition } from './harnesses/index.js';
+import { createClaudeHarness, createCodexHarness, HarnessRegistry, type HarnessDefinition } from './harnesses/index.js';
 import type { LiveAttachment, LiveCards } from './live/tracker.js';
 import type { RecordLease, RecordListener, RecordMisfit, RecordReader, RecordReaderRegistry } from './record-reader.js';
 import { currentSessionId, findRecord, sessionUndetermined, type FollowSession } from './session-record.js';
@@ -117,12 +119,14 @@ export interface ConversationDeps {
   store: AgentStateStore;
   registry: RecordReaderRegistry;
   /**
-   * The harness definitions agents' conversations are read by (Spec 2410, R2). Absent, Claude Code's
-   * alone, for `claudeHome` and `isVerified` (`conversationHarnesses`).
+   * The harness definitions agents' conversations are read by (Spec 2410, R2). Absent, Claude Code's for
+   * `claudeHome` and `isVerified`, and Codex's for `codexHome` (`conversationHarnesses`).
    */
   harnesses?: HarnessRegistry;
   /** Claude Code's own directory (`claudeHome()`), where every record read must be: only without `harnesses`. */
   claudeHome?: string;
+  /** Codex's home, only without `harnesses`; `codexHome()` for Tower's environment when absent. */
+  codexHome?: string;
   counters: ConversationCounters;
   log: ConversationLog;
   /** Whether the release contract check has passed a Claude Code version: only without `harnesses`. */
@@ -143,18 +147,22 @@ export interface ConversationDeps {
 const claudeOnly = new WeakMap<ConversationDeps, HarnessRegistry>();
 
 /**
- * The harness definitions `deps` reads conversations by: its own, or for deps that name none (made before
- * the seam), Claude Code's alone for its `claudeHome` and `isVerified`. Throws when deps name neither.
+ * The harness definitions `deps` reads conversations by: its own, or for deps that name none, Claude Code's
+ * for its `claudeHome` and `isVerified` and Codex's for its `codexHome`. Throws when deps name neither
+ * definitions nor Claude Code's directory.
  */
 export function conversationHarnesses(deps: ConversationDeps): HarnessRegistry {
   if (deps.harnesses !== undefined) return deps.harnesses;
   let made = claudeOnly.get(deps);
   if (made === undefined) {
     if (deps.claudeHome === undefined) throw new Error('the conversation view was given neither harness definitions nor Claude Code\'s directory');
-    made = new HarnessRegistry([createClaudeHarness({
-      home: deps.claudeHome,
-      isVerified: version => (deps.isVerified ?? isClaudeVersionVerified)(version),
-    })]);
+    made = new HarnessRegistry([
+      createClaudeHarness({
+        home: deps.claudeHome,
+        isVerified: version => (deps.isVerified ?? isClaudeVersionVerified)(version),
+      }),
+      createCodexHarness({ home: deps.codexHome ?? codexHome(process.env) }),
+    ]);
     claudeOnly.set(deps, made);
   }
   return made;
@@ -300,6 +308,9 @@ class ConversationStream {
   /** Set once the first events are sent: from then on the store's notices are heard. */
   private listening = false;
 
+  /** The record path the agent's report named for the session when its record was last looked for. */
+  private attachedReport: string | null = null;
+
   private readonly listener: RecordListener = event => {
     if (this.sessionId === null) return;
     switch (event.type) {
@@ -348,8 +359,10 @@ class ConversationStream {
       const attached = await this.attachSession(sessionId, after);
       if (this.closed) return;
       // Attached before the window is written, so the window's entries reach the cards' swap; sent the
-      // open cards only once the window is out, so a card the window replaced is never sent.
-      this.live = this.deps.live?.attach(this.agent, event => this.emit(event)) ?? null;
+      // open cards only once the window is out, so a card the window replaced is never sent. Only for a
+      // harness the types package's table gives live cards (Spec 2410, R7.7: none for Codex).
+      const live = conversationHarness(this.definition.id)?.capabilities.live === true;
+      this.live = live ? this.deps.live?.attach(this.agent, event => this.emit(event)) ?? null : null;
       this.asWindow(() => {
         this.sendHello();
         this.announce(sessionId, attached);
@@ -452,6 +465,10 @@ class ConversationStream {
     this.agent = lookup.agent;
     const sessionId = currentSessionId(this.agent, this.deps.store, this.deps.follow, this.definition);
     const changed = sessionId !== this.sessionId;
+    if (!changed && sessionId !== null && this.lease !== null && this.reportedRecord(sessionId) !== this.attachedReport) {
+      await this.moveRecord(sessionId);
+      return;
+    }
     // Issue #2252: still without a record, the session may have become known, or stopped being.
     const undeterminedChanged = this.lease === null && sessionUndetermined(this.agent, this.deps.store) !== this.undetermined;
     if (!changed && !undeterminedChanged && (this.lease !== null || sessionId === null)) return;
@@ -473,6 +490,36 @@ class ConversationStream {
     if (changed) this.sendState();
   }
 
+  /** The record path the agent's latest report names for `sessionId`, or null when none does. */
+  private reportedRecord(sessionId: string): string | null {
+    const stored = this.deps.store.get(this.agent.stateKey.workspacePath, this.agent.stateKey.agentId);
+    return stored !== undefined && stored.sessionId === sessionId ? stored.record : null;
+  }
+
+  /**
+   * Spec 2410, R5.3: a report names another record for the session shown (Codex writes a new file after an
+   * edit of an earlier message). The record it names, when accepted and another file, is read after
+   * `reset { replaced }`; one not accepted leaves the session without a record, as the latest report says.
+   */
+  private async moveRecord(sessionId: string): Promise<void> {
+    this.attachedReport = this.reportedRecord(sessionId);
+    const path = findRecord(this.definition, this.agent, sessionId, this.deps.store, this.deps.counters);
+    if (path !== null && path === this.lease?.reader.path) return;
+    this.dropRecord();
+    this.holding = true;
+    const attached = path === null ? null : await this.attachSession(sessionId, undefined, path);
+    if (this.closed) return;
+    this.asWindow(() => {
+      if (attached === null) {
+        this.announce(sessionId, null);
+        return;
+      }
+      this.write({ type: 'reset', sessionId, reason: 'replaced' });
+      for (const event of attached) this.write(event);
+      this.release();
+    });
+  }
+
   /** Send `session` and what joining its record gave, then the tail's held events. */
   private announce(sessionId: string | null, attached: ConversationStreamEvent[] | null): void {
     // `knownVersion` is cleared when the session changes, so it is this session's when set.
@@ -492,13 +539,14 @@ class ConversationStream {
   }
 
   /**
-   * Find session `sessionId`'s record and join its tail: from `after` when that cursor is usable,
-   * else from a new window (after `reset { cursor-stale }` when a cursor was given). The events to
-   * send, or null while the session has no record.
+   * Find session `sessionId`'s record (or take `found`, already found) and join its tail: from `after`
+   * when that cursor is usable, else from a new window (after `reset { cursor-stale }` when a cursor was
+   * given). The events to send, or null while the session has no record.
    */
-  private async attachSession(sessionId: string | null, after: string | undefined): Promise<ConversationStreamEvent[] | null> {
+  private async attachSession(sessionId: string | null, after: string | undefined, found?: string): Promise<ConversationStreamEvent[] | null> {
     if (sessionId === null) return null;
-    const path = findRecord(this.definition, this.agent, sessionId, this.deps.store, this.deps.counters);
+    this.attachedReport = this.reportedRecord(sessionId);
+    const path = found ?? findRecord(this.definition, this.agent, sessionId, this.deps.store, this.deps.counters);
     if (path === null) return null;
     const lease = this.deps.registry.acquire(path, sessionId, this.definition);
     this.lease = lease;

@@ -159,8 +159,12 @@ export interface ConversationAssistantEntry extends ConversationEntryBase {
   message: { id?: string; role: 'assistant'; content: ConversationBlock[] };
 }
 
-/** The three `system` subtypes that pass (R4.1). */
-export type ConversationSystemSubtype = 'local_command' | 'turn_duration' | 'compact_boundary';
+/**
+ * The `system` subtypes that pass: Claude Code's three (R4.1), and `interrupted` (Spec 2410, R8.2), an
+ * interrupt marker sent only for a harness other than Claude Code (whose interrupt stays as recorded),
+ * drawn as "Interrupted".
+ */
+export type ConversationSystemSubtype = 'local_command' | 'turn_duration' | 'compact_boundary' | 'interrupted';
 
 export interface ConversationSystemEntry extends ConversationEntryBase {
   type: 'system';
@@ -244,7 +248,7 @@ export type ConversationCountDirection = 'forward' | 'backward';
  *   command and its output (R5.1), and a compaction's boundary and its summary ("Compacted").
  *   Each half draws one when its other half is not in the run, and the pair draws one together.
  *   An output joins the latest command before it still without one (a summary, a boundary).
- * - `turn_duration` draws none.
+ * - `turn_duration` draws none; `interrupted` (another harness's interrupt marker) draws one.
  * - A queued line is drawn while it is in the queue: an enqueue draws one, and a dequeue, a
  *   remove or a popAll takes away the lines it takes out of the queue within the run. Read
  *   forward that is a negative step; read backward, a line taken out later never counts.
@@ -334,7 +338,8 @@ export class ConversationItemCounter {
         return added;
       }
       case 'system':
-        return 0;
+        // `interrupted` draws one item; `turn_duration` none (the other two are pair halves).
+        return entry.subtype === 'interrupted' ? 1 : 0;
       case 'queue-operation':
         return this.direction === 'forward' ? this.queueForward(entry, commit) : this.queueBackward(entry, commit);
     }

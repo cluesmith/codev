@@ -27,7 +27,8 @@ import { getTerminalManager, getWorkspaceTerminals, logTerminal } from '../tower
 import { ConversationAgentDirectory, type ConversationAgentInfo } from './agents.js';
 import { conversationCounters } from './counters.js';
 import { handleConversationEntries } from './entries-route.js';
-import { createClaudeHarness, HarnessRegistry } from './harnesses/index.js';
+import { codexHome } from '../../utils/codex-home.js';
+import { createClaudeHarness, createCodexHarness, HarnessRegistry } from './harnesses/index.js';
 import { claudeHome } from './record-location.js';
 import { RecordReaderRegistry } from './record-reader.js';
 import { conversationViewSetting } from './setting.js';
@@ -215,10 +216,13 @@ export function askReported(terminalId: string): boolean {
 
 /**
  * The harness definitions the view reads by (Spec 2410, R2), each for its home as Tower's environment
- * names it, made on first use: Claude Code's.
+ * names it, made on first use: Claude Code's and Codex's.
  */
 function towerHarnesses(): HarnessRegistry {
-  harnesses ??= new HarnessRegistry([createClaudeHarness({ home: claudeHome(process.env) })]);
+  harnesses ??= new HarnessRegistry([
+    createClaudeHarness({ home: claudeHome(process.env) }),
+    createCodexHarness({ home: codexHome(process.env) }),
+  ]);
   return harnesses;
 }
 

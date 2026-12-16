@@ -1,0 +1,2 @@
+{"timestamp":"2026-12-16T10:00:00.000Z","type":"session_meta","payload":{"id":"019b2410-0000-7000-8000-00000000c0de","timestamp":"2026-12-16T10:00:00.000Z","cwd":"/home/owner/secret-project","originator":"codex_cli_rs","cli_version":"0.162.1","instructions":"SECRET-INSTRUCTIONS","git":{"commit_hash":"deadbeef","branch":"secret-branch"}}}
+{"timestamp":"2026-12-16T10:00:02.000Z","type":"event_msg","payload":{"type":"user_message","message":"Fix the failing test","images":["data:image/png;base64,SECRETDATA"],"local_images":["/tmp/secret-shot.png"],"text_elements":[]}}

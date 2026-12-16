@@ -135,7 +135,7 @@ function strippedText(text: string): { text: string } | 'withheld' | 'empty' {
 }
 
 /** Each string in a tool call's input cut at `TOOL_INPUT_CUT_BYTES`, with where each cut is. */
-function cutInput(value: unknown, path: Array<string | number>, cuts: ConversationInputCut[]): unknown {
+export function cutInput(value: unknown, path: Array<string | number>, cuts: ConversationInputCut[]): unknown {
   if (typeof value === 'string') {
     const { text, cut } = cutUtf8(value, TOOL_INPUT_CUT_BYTES);
     if (cut !== undefined) cuts.push({ path: [...path], cut });

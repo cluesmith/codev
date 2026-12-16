@@ -165,3 +165,26 @@ today, for R13 and the start-up card (issues #2415, #2417, not mine to fix): Cod
 ("Trust this folder?", "Trust and continue" marked) stops an agent in a folder Codex has not been told to
 trust, drawn after an ordinary composer; and a line starting with `/arch-init` stays unsent in Codex's box
 (Codex does not run skills as slash commands). Spec (R12a, R13.5, D5) and plan (phases 6, 7) say so.
+
+## 2026-12-16: phase 2 (reading Codex's record), on single files
+
+Codex is registered beside Claude Code: its definition (location, head, allowlist, version list empty) under
+`harnesses/codex/`, the shared `codexHome()` (quota code now uses it too), and an `interrupted` system entry
+that the page draws as the plain interrupt and the counter counts as one item. Live attach follows the types
+table's `live` capability, so a Codex agent gets no live cards. Things worth knowing:
+
+- R5.3 needed a stream change: the session check now notices when the agent's latest report names another
+  record for the session shown, and sends `reset { replaced }` and the new record's window (or "no record"
+  when the named one is refused). Claude Code's report names one record per session, so its streams never
+  take that branch; the golden frames are unchanged.
+- A head that does not fit now carries the version it names, so the `misfit` event and the log say Codex's
+  version rather than "unknown".
+- Read from memory, to be confirmed by R13 or the format check: `exec_command` takes `cmd` (also read as
+  `command`), and `shell_command` is a command tool. A wrong guess only changes which card is drawn.
+- Codex's compaction is a `compact_boundary` with no summary after it: the page's pairing of the two halves
+  is checked in phase 3 when the Codex row is added.
+- The fixtures are written by hand from the format, each with fields that must never pass marked SECRET.
+
+Single files run: the three new Codex test files (39), stream, golden, seam, Spec 2093 quota tests (146),
+the whole conversation server directory and its neighbours (1530), the page's item, card and message tests
+(87); codev, web and web-test type-checks clean. Whole suites still wait for the architect's slot.

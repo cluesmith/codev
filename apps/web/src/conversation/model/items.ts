@@ -301,6 +301,8 @@ class Builder {
         this.assistant(entry);
         return;
       case 'system':
+        // `interrupted` (Spec 2410, R8.2): another harness's interrupt marker, drawn as Claude Code's is.
+        if (entry.subtype === 'interrupted') this.items.push({ ...this.base(entry, `entry:${entry.uuid}`), kind: 'interrupted', forToolUse: false });
         // `turn_duration`: no item. (`local_command` and `compact_boundary` are pair halves.)
         return;
       case 'queue-operation':
