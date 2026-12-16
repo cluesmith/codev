@@ -250,3 +250,20 @@ porch done's unit suite (on the architect's go) failed 3 tests in 2 files, my ow
 edits changed the `afx` skill and the root-doc templates, and I had not regenerated the shipped
 history (`pnpm --filter @cluesmith/codev generate-skill-hashes`). Regenerated (one new version each
 for the skill and for the templates' `CLAUDE.md`/`AGENTS.md`); the two files pass, 45 of 45.
+
+## Review (16 Dec)
+
+Picked up after a context refresh at the boundary.
+
+- Migration v36 is still free: `origin/main` is at v35, and main has not moved since the Phase 4 merge.
+  No open PR adds a migration. PR #2399 (Machine views' optional Start/Stop/Add) also changes
+  `DecisionsPanel.tsx` and `MachineView.test.tsx`; whichever merges second takes the other.
+- The plan's Phase 3 risk row promised one timing by hand of what the question adds to the Attention
+  read. It was not done in Phase 3. Done now, on a scratch in-memory database (no Tower): building the
+  question, with two reads of a cloud config file and a world of 20 workspaces, takes about 80 µs.
+  At a 2-second cadence that is nothing, so the question keeps using `coordinatorView` as built.
+  The world in that timing was a stand-in in memory; Tower's own reads its workspaces from `global.db`.
+- `codev/resources/arch.md`: "Consent stays on the machine" no longer held. The answer is now the one
+  peer act taken through the tunnel, with the JSON and cross-site checks. The page's question and the
+  record of which way an answer came get their own entries, plus a line for migration v36 and the
+  decisions route's row (which had stopped mid-sentence).
