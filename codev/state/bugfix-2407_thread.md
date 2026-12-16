@@ -48,3 +48,9 @@ appends `invocations.jsonl` under `root/stub/`. Nothing waited for it, so it cou
     name the run. The wait covers agy runs, so this cannot happen for them.
   - `spec-2093-agy-quota.test.ts` settles after every ask that starts a run, so it has no such
     leak.
+
+## Gate
+
+- The owner approved the `pr` gate on PR #2412 (relayed by the architect). The approval is
+  recorded with porch. Next comes porch's final record, then the merge of the head it names,
+  once `codev check pr` reads CLEAR.
