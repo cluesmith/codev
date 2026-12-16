@@ -1,34 +1,47 @@
 id: '2410'
 title: conversation-view-for-codex-ag
 protocol: aspir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: seam
+    title: The harness seam, with Claude Code through it unchanged
+    status: in_progress
+  - id: reading
+    title: Reading Codex's record
+    status: pending
+  - id: page
+    title: The Codex tab's view
+    status: pending
+  - id: memory
+    title: A Codex agent's record kept across Tower restarts
+    status: pending
+  - id: reporter
+    title: Codex's reporter, its trust mark and afx codex-reporter
+    status: pending
+  - id: launch
+    title: Codex agents launched with the reporter
+    status: pending
+  - id: check
+    title: Format check, docs and the real-session check
+    status: pending
+current_plan_phase: seam
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
-history:
-  - iteration: 1
-    build_output: ''
-    reviews:
-      - model: codex
-        verdict: REQUEST_CHANGES
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/aspir-2410/codev/projects/2410-conversation-view-for-codex-ag/2410-plan-iter1-codex.txt
-      - model: claude
-        verdict: REQUEST_CHANGES
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/aspir-2410/codev/projects/2410-conversation-view-for-codex-ag/2410-plan-iter1-claude.txt
+build_complete: false
+history: []
 opt_in_reviews: true
 started_at: '2026-12-16T18:19:01.338Z'
-updated_at: '2026-12-16T19:30:07.403Z'
+updated_at: '2026-12-16T19:30:10.067Z'
 force_advanced:
   phase: plan
   iteration: 1
   max_iterations: 1
   rebuttal_file: 2410-plan-iter1-rebuttals.md
   at: '2026-12-16T19:30:07.217Z'
+context_refreshes:
+  - boundary: enter:implement
+    offered_at: '2026-12-16T19:30:09.908Z'
