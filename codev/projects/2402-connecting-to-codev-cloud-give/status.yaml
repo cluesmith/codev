@@ -20,22 +20,22 @@ plan_phases:
     status: complete
   - id: e2e
     title: End to end on two Towers and the stand-in cloud
-    status: in_progress
+    status: complete
   - id: docs
     title: Docs, role texts, skills, release notes, both trees
-    status: pending
-current_plan_phase: e2e
+    status: in_progress
+current_plan_phase: docs
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-16T14:12:20.687Z'
-updated_at: '2026-12-16T20:29:01.395Z'
+updated_at: '2026-12-16T20:29:09.813Z'
 force_advanced:
   phase: plan
   iteration: 1
@@ -61,3 +61,5 @@ context_refreshes:
   - boundary: plan-phase:e2e
     offered_at: '2026-12-16T19:22:39.107Z'
     acknowledged_at: '2026-12-16T19:23:50.974Z'
+  - boundary: plan-phase:docs
+    offered_at: '2026-12-16T20:29:09.630Z'
