@@ -93,6 +93,9 @@ Cloud's address is recorded as such.
 - **Phase 4.** The plan said Phase 4 takes no pictures. Ten were taken at 390 px for the architect's
   phone read (`codev/reviews/aspir-2388/phase4-390-*.png`). That read produced one change: while
   confirming, the confirming words stand in place of the short question instead of below it.
+- **Phase 5.** The plan called the e2e file "on demand only", but CI's Tower Integration job runs every
+  e2e file. It is now `describe.skipIf` on the `playwright` library's Chromium being installed, so it is
+  reported as skipped in CI and runs wherever Chromium is installed.
 - **Phase 5.** The pictures sit in `codev/reviews/aspir-2388/` beside Phase 4's, not in the plan's
   `codev/reviews/2388-…/`, so every picture for this project is in one folder.
 - **Phase 5.** `docs/releases/UNRELEASED.md`'s "Upgrading" line was edited here (one sentence). It had
@@ -199,6 +202,18 @@ rounds' full answers are in `codev/projects/2388-*/2388-review-iter*-rebuttals.m
 - **Concern**: The question block, focused from the Overview's line, showed no focus ring. →
   **Addressed**: ringed while it holds that focus (`data-linked`), as a stuck terminal's card is.
 
+### PR Review (Round 2)
+
+#### Codex (APPROVE)
+- No concerns raised.
+
+#### Claude (APPROVE)
+- No blocking concerns. Advisory, for the architect: if the corrupt-config 500 is revisited, a third
+  option is to report the failure as a note in the decisions report, which is neither a 500 nor a
+  silent "no question". → **N/A** here: named at the gate with the decision it belongs to.
+- Notes on `answeredUnder` never clearing for the page's life, the order of `via`'s `400` before the
+  marker check, and the `415` before the body is read. Each was confirmed deliberate. → **N/A**: no change.
+
 ## Lessons Learned
 
 ### What Went Well
@@ -228,6 +243,11 @@ The PR review caught one thing the tests had not: state about the question kept 
   5 of 5.
 - **A harness default**: the tower-routes harness answered `undefined` for the cloud config, which the
   real reader never does, and a throwing stub leaked between tests. It now sets the real empty answer.
+- **CI found two faults the local runs did not.** Three type errors were in web test files, which only
+  `apps/web`'s second type check (`tsconfig.test.json`) reads. And CI's Tower Integration job runs every
+  `*.e2e.test.ts`, the browser e2e included, on a runner with no Chromium. The type errors are fixed. The
+  e2e suite is now skipped where Chromium is not installed, as the plan's "on demand only" meant; it
+  still ran here, 5 of 5.
 
 ### What Would Be Done Differently
 
@@ -280,6 +300,15 @@ The PR review caught one thing the tests had not: state about the question kept 
   - Applies when: a shared harness stubs a reader many tests use; does not apply when: each test sets its
     own answer.
   - Came from: something that went wrong.
+- Routed: cold — Testing — [From 2388] `apps/web`'s `check-types` is two type checks; run
+  `pnpm check-types` there, not `tsc -p .`.
+  - Applies when: web test files change; does not apply when: only server code changes.
+  - Came from: something that went wrong (caught by CI).
+- Routed: cold — Testing — [From 2388] Every `*.e2e.test.ts` runs in CI's Tower Integration job, which
+  installs no browser; a plan that calls an e2e file on demand says how it stays out of CI.
+  - Applies when: an e2e file needs something CI's job lacks (a browser, a harness); does not apply
+    when: it needs only built Towers.
+  - Came from: something that went wrong (caught by CI).
 - Routed: cold — Documentation — [From 2388] The same `generate-skill-hashes` also writes
   `shipped-root-doc-hashes.ts` for the templates' `CLAUDE.md` and `AGENTS.md`; run it after the last doc
   edit, before `porch done`.

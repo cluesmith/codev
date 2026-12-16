@@ -35,10 +35,14 @@
  *
  *   SPEC_2388_PICTURES=<folder> pnpm exec vitest run --config vitest.e2e.config.ts \
  *     src/agent-farm/__tests__/spec-2388-coordinator-question.e2e.test.ts
+ *
+ * It needs the `playwright` library's Chromium. Where that is not installed (CI's Tower Integration
+ * job, which runs every e2e file and installs no browser) the suite is skipped, and reported as
+ * skipped: the browser check CI runs is phase 4's Peers suite.
  */
 
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { runCli, startTwoTowers, type CliAgent, type CliRun, type HarnessTower, type TwoTowers } from './helpers/two-towers.js';
@@ -79,7 +83,10 @@ interface GrantRow {
   capability: string;
 }
 
-describe('Spec 2388 phase 5: the coordinator question pressed on the page, through Codev Cloud, end to end', () => {
+/** Whether the `playwright` library's Chromium is installed here (see the header). */
+const CHROMIUM_INSTALLED = existsSync(chromium.executablePath());
+
+describe.skipIf(!CHROMIUM_INSTALLED)('Spec 2388 phase 5: the coordinator question pressed on the page, through Codev Cloud, end to end', () => {
   let towers: TwoTowers;
   let a: HarnessTower;
   let b: HarnessTower;

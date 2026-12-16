@@ -68,7 +68,7 @@ function press(name: string) {
 
 /** The posts the block made, each with its URL, method, headers and parsed body. */
 function posts() {
-  return fetchMock.mock.calls.map(([url, init]: [string, RequestInit]) => ({
+  return (fetchMock.mock.calls as Array<[string, RequestInit]>).map(([url, init]) => ({
     url,
     method: init.method,
     headers: init.headers as Record<string, string>,

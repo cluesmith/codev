@@ -279,3 +279,14 @@ PR #2400 opened; porch's PR review, round 1 (codex, claude):
   decided and named at the gate. The `same-site` question for a cloud page on another subdomain is a
   follow-up for the cloud side.
 - The web files touched pass: 5 files, 282 tests.
+
+PR review, round 2: both approve (codex: no concerns; claude: no blocking ones).
+
+CI on the PR found two faults of mine that the local runs did not:
+- Three type errors in web test files. `apps/web`'s `check-types` also type-checks `tsconfig.test.json`,
+  and I had run only `tsc -p .`. Fixed; `pnpm check-types` in `apps/web` and the vscode extension's
+  check-types are clean, and the touched web files pass (109).
+- CI's Tower Integration job runs every `*.e2e.test.ts`, mine included, with no browser installed.
+  The plan had called the file "on demand only". It is now skipped where the `playwright` library's
+  Chromium is not installed. Checked with an empty browsers folder: 1 file skipped, 5 tests skipped.
+  Installing Chromium in that job instead, so the real path runs in CI, is the architect's call.

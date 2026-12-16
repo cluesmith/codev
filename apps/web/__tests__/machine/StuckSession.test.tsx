@@ -89,6 +89,7 @@ function renderPanel(report: MachineDecisionsReport = before(), overrides: Parti
     ide: { available: true, reason: null },
     onOpenIde: vi.fn(),
     onRuled: vi.fn(),
+    onCoordinatorAnswered: vi.fn(),
     onShowMachineManager: vi.fn(),
     conversationSetting: setting,
     active: true,

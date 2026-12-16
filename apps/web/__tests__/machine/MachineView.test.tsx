@@ -324,7 +324,7 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
 
     it("answered on the Attention tab, it leaves the panel, the label and the Overview together; a read from before the answer, or a failed read after it, brings it back to none of them; a new registration's question shows", async () => {
       const deny = { answer: 'deny', recorded: true, changes: [], removed: [], switchChanged: false, cloudReport: null, releasedWaiting: 0, coordinator: {} };
-      const fetchMock = vi.fn(async () => new Response(JSON.stringify(deny), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify(deny), { status: 200, headers: { 'Content-Type': 'application/json' } }));
       vi.stubGlobal('fetch', fetchMock);
       const reads = fakeReads({ agents, decisions: { data: asked(), readAt: NOW, failure: null } });
       const { host, overview, panels } = renderView(reads);
