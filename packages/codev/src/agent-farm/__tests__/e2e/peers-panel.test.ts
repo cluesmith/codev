@@ -427,7 +427,7 @@ test.describe("Spec 2402: the account's coordinator's sentence and Turn off for 
 
   test('drawn as through Codev Cloud: the control is offered there too, and Turn off is answered', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 900 });
-    const sent = await denyAnswered(page, before({ viaTunnel: true, remoteMessaging: 'off' }), after({ viaTunnel: true, remoteMessaging: 'off' }));
+    const sent = await denyAnswered(page, before({ viaTunnel: true }), after({ viaTunnel: true }));
     await showPanel(page);
     await expect(page.getByTestId('peers-via-cloud')).toBeVisible();
     await page.getByRole('button', { name: 'Turn off for this machine' }).click();

@@ -185,7 +185,7 @@
   `machine-commands` (21). `codev doctor` had nothing left to change (phase 3 took its check).
 - For phase 6: the e2e files still pass `{ io }` to `towerRegister`, which connect no longer reads.
 
-## Phase 5: panel (2026-12-16, in progress)
+## Phase 5: panel (2026-12-16)
 
 - Phase 4's porch done passed (build ✓, unit suite ✓); the architect read 67b925082: nothing to change.
 - The panel: the reminder block went; `peersCoordinatorSection` shows Tower's `coordinator.sentence`
@@ -204,5 +204,21 @@
   as far as the registration and refuses `NOT_CONNECTED`, which the panel shows in its words. A
   real accepted no, through a real tunnel, is phase 6's.
 - Tests: `peer-panel-template.test.ts` (19, passing alone). `e2e/peers-panel.test.ts` rewritten
-  for Spec 2402 (phone width first, then desktop; screenshots to
-  `codev/reviews/2402-connecting-to-codev-cloud-give/`), not yet run.
+  for Spec 2402 (phone width first, then desktop), run alone on a scratch Tower (its own port,
+  home, agent-farm and socket folders, stopped and removed by the teardown): 19 of 19.
+- The first run found a real fault, not a stale test: a fresh unregistered Tower's untouched switch
+  now reads on, so the Spec 1967 rule "shown when registered or the switch is on" would have put a
+  Peers section on every never-connected Tower, with nothing in reach (and turning on an untouched
+  switch writes nothing, so a person's `afx peer on` cannot be told apart). The section is now shown
+  by the registration alone (e819e34dc); the architect kept it and asked for a line in the spec's
+  Peers panel part (836dfc5df). A page quiet before the upgrade stays quiet; the section appears
+  on connecting.
+- Pictures: under load one element screenshot came out blank (the Machine view above the panel
+  grew while it was taken; the test passed). Rerun once the neighbouring suites were through, with
+  no timing changed: all seven drawn. Looking at them found one fixture Tower never sends (the
+  through-Codev-Cloud test had the switch off but a sentence without the switch note); that test
+  now keeps the switch as drawn elsewhere. Saved in `codev/reviews/2402-connecting-to-codev-cloud-give/`:
+  `peers-panel-coordinator-{390,1280}`, `peers-panel-turn-off-asked-{390,1280}`,
+  `peers-panel-turned-off-{390,1280}`, `peers-panel-turned-off-via-cloud-390`.
+- Not changed: the off sentence's time is printed as ISO 8601, as the peer CLI prints every time
+  today; the sentence is one string Tower composes for the CLI, `afx tower status` and the panel.
