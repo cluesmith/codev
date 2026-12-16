@@ -59,8 +59,11 @@ export interface ArchitectLaunchSpec {
 /** An architect's launch, resolved from its row. */
 export interface ArchitectLaunch {
   spec: ArchitectLaunchSpec;
-  /** The words to run: the program, then its arguments. */
-  argv: string[];
+  /**
+   * The words to run: the program, then its arguments. Built when first read, and kept: building
+   * them may probe the program (Issue #2417), which a caller that reads only `spec` never pays.
+   */
+  readonly argv: string[];
   /**
    * The record the row keeps, written in the same statement as the row at this start. Null when
    * the row could not be read: the write then leaves whatever record it holds as it is.
@@ -185,13 +188,17 @@ export function architectLaunchFor(
     if (refusal !== null) throw new ArchitectLaunchRefusedError(refusal);
   }
 
+  let argv: string[] | undefined;
   return {
     spec: {
       record: running,
       provider,
       currentProvider: () => recordedProvider(running, loadConfig(workspacePath).harness, who, rechoose),
     },
-    argv: launchArgv(provider, running.command),
+    get argv() {
+      argv ??= launchArgv(provider, running.command);
+      return argv;
+    },
     store: readFailed && !opts.choice ? null : record,
     ...(row !== null && stored === undefined && !opts.choice
       ? { notice: `${who} had no launch record (it was started before profiles, or on another machine): it starts on the workspace default, ${describeLaunch(record)}, and keeps it from now on.` }

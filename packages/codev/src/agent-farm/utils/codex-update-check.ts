@@ -49,18 +49,20 @@ registerTestReset(() => {
   probing = false;
 });
 
-/** Test seam: probe (a stand-in program) in this test, each probe given `timeoutMs`. */
+/**
+ * Test seam: probe (a stand-in program) in this test, each probe given `timeoutMs`. Answers already
+ * kept stay kept, as in a running Tower; each test starts with none.
+ */
 export function probeCodexInThisTest(opts: { timeoutMs?: number } = {}): void {
-  takesKey.clear();
   probeTimeoutMs = opts.timeoutMs ?? PROBE_TIMEOUT_MS;
   probing = true;
 }
 
 /**
  * Whether `program` takes {@link CODEX_UPDATE_CHECK_OFF}: it ran `features list` with the key and
- * exited 0 within the deadline. A non-zero exit (a refusal) is no. Both are kept for the life of the
- * process. A timeout, a signal or a program that cannot start is no for this launch only: it is not
- * kept, one log line says so, and the next launch asks again.
+ * exited 0 within the deadline. A non-zero exit (a refusal) is no, and one log line says so. Both
+ * are kept for the life of the process. A timeout, a signal or a program that cannot start is no for
+ * this launch only: it is not kept, one log line says so, and the next launch asks again.
  */
 export function codexTakesUpdateCheckKey(program: string): boolean {
   if (!probing) return false;
@@ -76,6 +78,7 @@ export function codexTakesUpdateCheckKey(program: string): boolean {
     if (result.error === undefined && result.signal === null && typeof result.status === 'number') {
       const takes = result.status === 0;
       takesKey.set(program, takes);
+      if (!takes) logger.info(`Codex at ${program} refused ${CODEX_UPDATE_CHECK_OFF.join(' ')} (exit ${result.status}): its agents launch without it, and may stop at Codex's update question.`);
       return takes;
     }
     why = result.error

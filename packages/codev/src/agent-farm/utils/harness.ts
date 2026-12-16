@@ -431,13 +431,15 @@ export function getBuiltinHarness(name: string): HarnessProvider | undefined {
 
 /**
  * Issue #2417: the words a launch on `harness` adds right after `command` (argv, or a shell line,
- * whose program is its first word), or none when the harness has none to add.
+ * whose program is its first word after any `NAME=value` assignments), or none when the harness has
+ * none to add.
  */
 export function harnessLaunchArgs(harness: HarnessProvider, command: readonly string[] | string): string[] {
   if (!harness.launchArgs) return [];
   const words = typeof command === 'string' ? command.trim().split(/\s+/) : command;
-  if (!words[0]) return [];
-  return harness.launchArgs(words[0], words.join(' '));
+  const program = typeof command === 'string' ? words.find((word) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) : words[0];
+  if (!program) return [];
+  return harness.launchArgs(program, words.join(' '));
 }
 
 // =============================================================================

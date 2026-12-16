@@ -83,3 +83,16 @@ and the next launch asks again (a test has a slow Codex get the key on its next 
 probe was weighed and left: `architectLaunchFor` and the session manager's `FreshLaunch.next` are
 synchronous, so the first Codex launch after a Tower start can pause Tower up to 5 s per program.
 The PR says so.
+
+## 2026-12-16: pr, review round 1
+
+PR #2423. CMAP: codex APPROVE (no issues); claude APPROVE with four points, all taken:
+- The deadline test asked for a yes under the 300 ms deadline (a full Node start, two on Windows):
+  the second probe now runs at the normal deadline. For that, the test seam no longer clears kept
+  answers (each test starts with none anyway), so the yes still proves the timeout was not kept.
+- A refusal was kept with nothing logged: now one info line, once per program per process.
+- Callers that read only `architectLaunchFor(...).spec` (sibling liveness at workspace start, the
+  pre-flight of a chosen main launch) built argv and so paid the probe: argv is now a memoized
+  getter, built when a launch reads it.
+- A builder shell line starting `NAME=value codex …` probed `NAME=value` (a start error, logged on
+  every launch, no key): `harnessLaunchArgs` now takes the first word after the assignments.

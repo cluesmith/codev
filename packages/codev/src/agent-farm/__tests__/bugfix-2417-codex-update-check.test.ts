@@ -50,7 +50,7 @@ vi.mock('../lib/tower-client.js', async (importOriginal) => {
 });
 
 const { codexTakesUpdateCheckKey, probeCodexInThisTest } = await import('../utils/codex-update-check.js');
-const { CODEX_HARNESS } = await import('../utils/harness.js');
+const { CODEX_HARNESS, harnessLaunchArgs } = await import('../utils/harness.js');
 const { logger } = await import('../utils/logger.js');
 const { architectLaunchFor } = await import('../servers/architect-launch.js');
 const { buildArchitectFreshLaunch, buildArchitectReconnectRestartOptions, resolveArchitectLaunch } = await import('../servers/tower-utils.js');
@@ -175,11 +175,15 @@ describe('the probe: whether this Codex takes the key', () => {
     expect(runsOf(codex)).toEqual([[...KEY, 'features', 'list']]);
   });
 
-  it('a Codex that refuses it says no, and that answer is kept too', () => {
+  it('a Codex that refuses it says no, one line says so, and that answer is kept too', () => {
+    const info = vi.spyOn(logger, 'info').mockImplementation(() => {});
     const codex = makeCodex('refuses', 'refuses');
     expect(codexTakesUpdateCheckKey(codex)).toBe(false);
     expect(codexTakesUpdateCheckKey(codex)).toBe(false);
     expect(runsOf(codex)).toHaveLength(1);
+    expect(info).toHaveBeenCalledWith(expect.stringMatching(/refused -c check_for_update_on_startup=false \(exit 1\)/));
+    expect(info.mock.calls.filter(([line]) => String(line).includes(codex))).toHaveLength(1);
+    info.mockRestore();
   });
 
   it('a probe past its deadline is no for this launch only: one line says so, and the next launch asks again', () => {
@@ -187,12 +191,13 @@ describe('the probe: whether this Codex takes the key', () => {
     probeCodexInThisTest({ timeoutMs: 300 });
     const codex = makeCodex('slow', 'hangs');
     expect(codexTakesUpdateCheckKey(codex)).toBe(false);
-    expect(warn).toHaveBeenCalledOnce();
-    expect(warn.mock.calls[0][0]).toMatch(/did not answer \(no answer in 300 ms\).*the next launch asks again/);
-    // The machine is less loaded now, and this Codex answers: the next launch has the key.
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/did not answer \(no answer in 300 ms\).*the next launch asks again/));
+    // The machine is less loaded now, and this Codex answers in time: the next launch has the key,
+    // which it could not if the timeout had been kept as a no.
+    probeCodexInThisTest();
     makeCodex('slow', 'takes');
     expect(codexTakesUpdateCheckKey(codex)).toBe(true);
-    expect(runsOf(codex)).toHaveLength(2);
+    expect(runsOf(codex).at(-1)).toEqual([...KEY, 'features', 'list']);
     warn.mockRestore();
   });
 
@@ -203,6 +208,12 @@ describe('the probe: whether this Codex takes the key', () => {
     expect(codexTakesUpdateCheckKey(missing)).toBe(false);
     expect(warn).toHaveBeenCalledTimes(2);
     warn.mockRestore();
+  });
+
+  it('a shell line that sets variables first probes its program, not the first assignment', () => {
+    const codex = makeCodex('takes', 'takes');
+    expect(harnessLaunchArgs(CODEX_HARNESS, `CODEX_HOME=/somewhere ${codex} --yolo`)).toEqual(KEY);
+    expect(runsOf(codex)).toHaveLength(1);
   });
 
   it('under a test runner, a test that has not asked probes nothing', () => {
@@ -240,6 +251,17 @@ describe('an architect (architectLaunchFor: every start, rerun and restart)', ()
     expect(restart?.command).toBe(codex);
     expect(keyCount(restart!.args)).toBe(1);
     // Asked once in the process, however many launches.
+    expect(runsOf(codex)).toHaveLength(1);
+  });
+
+  it('a caller that reads only the launch spec (a sibling liveness check) probes nothing', () => {
+    const codex = makeCodex('takes', 'takes');
+    writeConfig({ shell: { architect: codex, architectHarness: 'codex' } });
+    const launch = architectLaunchFor(workspace, 'main', { mode: 'start', log, row: null });
+    expect(launch.spec.record.harness).toBe('codex');
+    expect(runsOf(codex)).toEqual([]);
+    expect(launch.argv).toEqual([codex, ...KEY]);
+    expect(launch.argv).toEqual([codex, ...KEY]);
     expect(runsOf(codex)).toHaveLength(1);
   });
 
