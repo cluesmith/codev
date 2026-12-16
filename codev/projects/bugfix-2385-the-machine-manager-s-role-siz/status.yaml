@@ -1,7 +1,7 @@
 id: bugfix-2385
 title: the-machine-manager-s-role-siz
 protocol: bugfix
-phase: fix
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-16T00:06:35.208Z'
-updated_at: '2026-12-16T00:10:31.240Z'
+updated_at: '2026-12-16T00:33:58.000Z'
