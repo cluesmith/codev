@@ -63,3 +63,20 @@ string … 2697`. Usage route: 0 stub runs where 1 is expected. Tunnel: with the
 runs get 502. With the fixes: the tunnel cases passed 10 of 10 runs, the usage-route file 5 of 5,
 and the five other unit files that use the changed helpers 61 of 61. Repetition only, no load
 generator; the in-test holds stand in for load.
+
+## PR
+
+PR #2397. Build and the full unit suite passed in porch's checks, in the suite slot the architect
+granted. The reported e2e file (`spec-2178-held-start`) passed 2 of 2 on isolated trial Towers.
+Nothing from my runs was left running.
+
+CMAP: codex APPROVE (high), claude APPROVE (high). Claude's minor notes, none changed:
+- "The tunnel case can pass without its reset firing": it can't. With no `end` on the far side,
+  `untilClosed` gives `answered: false` and `downTunnel` gives `ended: 'reset'`, and the case
+  fails on its own assertion.
+- `halfOf`'s 2697 cut "clamps silently": the record beside it is 3000 characters long.
+- `startedRunEnded()` would build a fresh reader if a case moved `USAGE_HOME_ENV` mid-case: no
+  case does. A guard would need a product accessor, which is outside this test-only change.
+- `spec-2178-command-words` and `ide-extensions` also read JSONL logs line by line, but only after
+  the writer has exited (`execFileSync`, an awaited subprocess). No concurrent writer, so not this
+  pattern.
