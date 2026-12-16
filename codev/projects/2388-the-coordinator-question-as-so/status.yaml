@@ -11,25 +11,25 @@ plan_phases:
     status: complete
   - id: phase_3
     title: The question in this Tower's Attention report
-    status: in_progress
+    status: complete
   - id: phase_4
     title: The question on the Attention tab
-    status: pending
+    status: in_progress
   - id: phase_5
     title: The headline path end to end, and the docs
     status: pending
-current_plan_phase: phase_3
+current_plan_phase: phase_4
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-16T00:55:13.480Z'
-updated_at: '2026-12-16T02:55:07.613Z'
+updated_at: '2026-12-16T02:55:16.524Z'
 context_refreshes:
   - boundary: plan-phase:phase_2
     offered_at: '2026-12-16T01:47:47.373Z'
@@ -37,3 +37,5 @@ context_refreshes:
   - boundary: plan-phase:phase_3
     offered_at: '2026-12-16T02:10:16.628Z'
     acknowledged_at: '2026-12-16T02:11:14.729Z'
+  - boundary: plan-phase:phase_4
+    offered_at: '2026-12-16T02:55:16.423Z'
