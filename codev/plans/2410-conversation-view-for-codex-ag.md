@@ -426,6 +426,12 @@ The format check (spec R9.3), the docs, and spec R13 on the owner's word.
   `codev-skeleton/.claude/skills/afx/SKILL.md`, `.codex/skills/afx/SKILL.md` and
   `codev-skeleton/.codex/skills/afx/SKILL.md` (`afx codex-view`); a repository-wide grep for
   `not-claude-code`, "Claude Code only" and the conversation view across `codev/` and `codev-skeleton/`.
+- **Modify** `codev/resources/arch-critical.md`'s line on state (harness-reported agent state is Tower
+  memory only, never `global.db`) and the matching text in `arch.md` to name this project's exception
+  exactly: two values (a Codex agent's last session id and record path) in `conversation_record`, bound to
+  its terminal's process, why (Codex has no launch session to fall back to after a restart), and when
+  rows go (at use when the process is not the same, and in the sweep after Tower's reconcile); within the
+  hot file's cap (the architect's word, 2026-12-16).
 - **Modify** `harnesses/codex/contract-versions.ts` with the version R13 passes.
 - **Possible work R13 may call for**, each fixed in this PR before the merge (spec R13): a rule that ends a
   needs-input after a declined approval if no report does (R4.8); R5.3 amended if `transcript_path` does
