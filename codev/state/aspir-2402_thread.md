@@ -272,3 +272,31 @@
   refusals. It now expects the sentence, then the mark; the file passes alone, 7 of 7.
 - For phase 7: `resources/commands/agent-farm.md` (~line 1744, "it starts off, on a fresh
   install…") and the `afx` skill (~line 363, "starts off") say the switch starts off, in both trees.
+
+## Phase 7: docs (2026-12-16)
+
+- Release notes were done early in phase 6 (5cffabdac); not redone.
+- Rewritten to "connecting is the yes", with the spec's role-text paragraph and, in the command
+  reference and the `afx` skill, its risk paragraph in its words:
+  - root `CLAUDE.md`/`AGENTS.md`; `templates/CLAUDE.md`, `templates/AGENTS.md` and
+    `templates/cheatsheet.md` in both trees; `codev/resources/cheatsheet.md`;
+  - `roles/architect.md` and `roles/builder.md` in both trees;
+  - the `afx` skill (`.claude` and `.codex`, both trees): the switch reads on untouched, the
+    coordinator paragraph, the command list, `--json`'s `coordinator` field, the read refusal now
+    naming `afx peer coordinator`, and connect's one line with `--deny-coordinator` only;
+  - `resources/commands/agent-farm.md` in both trees: the switch, the human-only paragraph, every
+    `afx peer` row that named the question or the reminder, the coordinator section (the rule as a
+    table), the panel's one control, the JSON example, connect's options and its one line, and
+    `afx tower status`'s sentence;
+  - `codev/resources/arch.md`: "Consent stays on the machine" became the rule; the switch and
+    panel bullets above it no longer say the switch starts off or the panel shows by the switch.
+- Found by a wider grep than the plan's: `README.md`, `docs/faq.md` and `docs/tips.md` still said
+  connect asks the question. Rewritten in the same words.
+- The skill and template changes needed the shipped hashes regenerated
+  (`generate-skill-hashes`); `skill-refresh.test.ts` named it.
+- Grep: `git grep -n -i "coordinator question\|allow-coordinator\|coordinatorReminder"` outside
+  specs, plans, reviews, projects and state, tests excluded: no hits. `--allow-coordinator`
+  remains only in the two tests that prove it is an unknown option. `--deny-coordinator` stays
+  where it is documented (command reference, skill, release notes).
+- `cmp`: root `CLAUDE.md` = `AGENTS.md`; the skill identical in all four copies; both roles, both
+  templates and the templates cheatsheet identical across the trees.
