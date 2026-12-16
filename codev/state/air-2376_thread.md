@@ -107,3 +107,12 @@
   with the bundle 3 s late. When the case fails, it now reports what the page held.
 - Test 24 failed on the group's retries 1 to 3, not on its own: it ends by stopping the off Tower, so a retry
   of the serial group finds that Tower "Stopped", not "Off". My change does not touch what it reads.
+- The architect: fix it in this PR. The page now keeps a `connected` frame it had to drop because no pane was
+  mounted (`handToPane`), only the last one and no other frame, and hands it once as the panes mount
+  (`handMissedConnected`, called last in `mountPanes`). The notifications need no such hand-off: they ask
+  for what waits as they start.
+- The browser case now has five runs, each in its own tab. Three have the frame before mount: `/`,
+  `?pane=manager` and `?pane=both`. The page logs "SSE connected:" in the same step that hands the frame on,
+  and the pane script is let through only after that log, so the order is exact, not timed. Two hold the
+  stream until the page is drawn: `/` and `?pane=manager`. Each reloads as the page it was.
+- Test 24 is not made retry-safe: no route turns a Tower back to "Off" short of restarting it.

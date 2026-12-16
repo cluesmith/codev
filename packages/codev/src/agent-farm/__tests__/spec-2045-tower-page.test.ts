@@ -407,7 +407,7 @@ describe("Spec 2245: handToPane, the page's guarded hand-off to the pane", () =>
     const fakeConsole = { error: (...args: unknown[]) => errors.push(args) };
     const hand = new Function(
       'window', 'machineManagerPaneMounted', 'machineViewMounted', 'console',
-      `${fnSource('handToPane(data, afterGap)')}\nreturn handToPane;`,
+      `let missedConnected = null;\n${fnSource('handToPane(data, afterGap)')}\nreturn handToPane;`,
     )({ codevMachineManagerPane: pane }, mounted, viewMounted, fakeConsole) as (data: unknown, afterGap: boolean) => void;
     return { hand, errors };
   }
@@ -446,6 +446,68 @@ describe("Spec 2245: handToPane, the page's guarded hand-off to the pane", () =>
     expect(errors).toHaveLength(1);
     expect(errors[0][0]).toBe('Machine Manager pane event failed:');
     expect((errors[0][1] as Error).message).toBe('pane broke');
+  });
+});
+
+describe("Issue #2376: a 'connected' frame that comes before any pane mounts is handed once, as they mount", () => {
+  // The page as it loads: nothing mounted until mount() says which; the stream may answer first.
+  function loadingPage(pane: unknown) {
+    const run = new Function('window', 'console', `
+      let machineManagerPaneMounted = false;
+      let machineViewMounted = false;
+      let missedConnected = null;
+      ${fnSource('handToPane(data, afterGap)')}
+      ${fnSource('handMissedConnected()')}
+      return {
+        hand: handToPane,
+        mount(paneToo, viewToo) {
+          machineManagerPaneMounted = paneToo;
+          machineViewMounted = viewToo;
+          handMissedConnected();
+        },
+        missed: () => missedConnected,
+      };`);
+    return run({ codevMachineManagerPane: pane }, { error() {} }) as {
+      hand: (data: unknown, afterGap: boolean) => void;
+      mount: (paneToo: boolean, viewToo: boolean) => void;
+      missed: () => unknown;
+    };
+  }
+
+  it('the frame before mounting reaches the pane once, as the panes mount, with whether it came after a gap', () => {
+    const towerEvent = vi.fn();
+    const page = loadingPage({ towerEvent });
+    page.hand({ type: 'connected', build: 'aaaa' }, false);
+    expect(towerEvent).not.toHaveBeenCalled();
+    page.mount(true, true);
+    expect(towerEvent.mock.calls).toEqual([[{ type: 'connected', build: 'aaaa' }, false]]);
+    expect(page.missed()).toBeNull();
+    // A later frame is handed as it comes, and nothing is handed twice.
+    page.hand({ type: 'connected', build: 'bbbb' }, true);
+    page.mount(true, true);
+    expect(towerEvent.mock.calls).toEqual([[{ type: 'connected', build: 'aaaa' }, false], [{ type: 'connected', build: 'bbbb' }, true]]);
+  });
+
+  it('the last such frame only, and no other frame', () => {
+    const towerEvent = vi.fn();
+    const page = loadingPage({ towerEvent });
+    page.hand({ type: 'connected', build: 'aaaa' }, false);
+    page.hand({ type: 'conversation-view-setting', value: 'off' }, false);
+    page.hand({ type: 'connected', build: 'bbbb' }, true);
+    page.mount(false, true);
+    expect(towerEvent.mock.calls).toEqual([[{ type: 'connected', build: 'bbbb' }, true]]);
+  });
+
+  it('nothing when no frame came first, and kept while nothing mounts (no script)', () => {
+    const towerEvent = vi.fn();
+    const page = loadingPage({ towerEvent });
+    page.mount(true, false);
+    expect(towerEvent).not.toHaveBeenCalled();
+
+    const unmounted = loadingPage(undefined);
+    unmounted.hand({ type: 'connected', build: 'aaaa' }, false);
+    unmounted.mount(false, false);
+    expect(unmounted.missed()).toEqual({ data: { type: 'connected', build: 'aaaa' }, afterGap: false });
   });
 });
 

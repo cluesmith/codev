@@ -485,8 +485,18 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
     await expect(paneSwitch(page)).toBeVisible();
   });
 
-  test('Issue #2376 with #2375: a page loaded from another build loads itself again, the tabs alone as before, and ?pane=manager as ?pane=manager', async ({ context }) => {
-    for (const url of ['/', '/?pane=manager']) {
+  test("Issue #2376 with #2375: a page loaded from another build loads itself again as the page it was, also when the stream's first frame comes before the pane's script has run", async ({ context }) => {
+    // `before`: the stream's 'connected' frame is heard before the deferred pane script arrives, so before any
+    // pane mounts (a slow bundle, as on a phone through Codev Cloud): the page hands it on as they mount.
+    // `after`: the frame comes once the page is drawn, as when Tower comes back on another build.
+    const CASES = [
+      { url: '/', first: 'before' },
+      { url: '/?pane=manager', first: 'before' },
+      { url: '/?pane=both', first: 'before' },
+      { url: '/', first: 'after' },
+      { url: '/?pane=manager', first: 'after' },
+    ] as const;
+    for (const { url, first } of CASES) {
       // A tab of its own each: a page reloads once per build value, remembered for the tab.
       const page = await context.newPage();
       // The first load says it came from another build than the Tower runs; the reloaded one is as served.
@@ -515,17 +525,30 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
           return answer;
         };
       });
-      // The stream's first frame comes once the page is drawn, as when Tower comes back on another build while
-      // the page is open. A frame that comes before the pane's script has run is not heard (see the PR).
       let drawn!: () => void;
       const pageDrawn = new Promise<void>((resolve) => { drawn = resolve; });
-      let held = false;
-      await page.route((u) => u.pathname === '/api/events', async (route) => {
-        if (held) return route.fallback();
-        held = true;
-        await pageDrawn;
-        await route.fallback();
-      });
+      if (first === 'before') {
+        // The page logs the frame in the same step that hands it on: the pane's script comes only after it.
+        let heard!: () => void;
+        const frameHeard = new Promise<void>((resolve) => { heard = resolve; });
+        page.on('console', (message) => { if (message.text().startsWith('SSE connected:')) heard(); });
+        let late = false;
+        await page.route(PANE_SCRIPT_URL, async (route) => {
+          if (late) return route.fallback();
+          late = true;
+          await frameHeard;
+          await route.fallback();
+        });
+        drawn();
+      } else {
+        let held = false;
+        await page.route((u) => u.pathname === '/api/events', async (route) => {
+          if (held) return route.fallback();
+          held = true;
+          await pageDrawn;
+          await route.fallback();
+        });
+      }
       await openTower(page, url);
       await expect(page.locator(url === '/' ? '#machine-view .codev-machine' : '#machine-manager-pane .codev-mm-pane').first()).toBeAttached({ timeout: 15_000 });
       drawn();
@@ -573,6 +596,12 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
         await expect(managerColumn(page)).toBeHidden();
         await showMachineViewTab(page, 'Workspaces');
         await expect(machineTree(page).getByRole('row').first()).toHaveAttribute('aria-label', 'Machine Manager', { timeout: 15_000 });
+      } else if (url === BOTH) {
+        // Back as the two panes.
+        await expect(page.locator('#machine-frame')).toHaveAttribute('data-pane', 'both');
+        await expect(managerColumn(page)).toBeVisible();
+        await expect(tabsColumn(page)).toBeVisible();
+        await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
       } else {
         // Back as the Machine Manager's page, its terminal attached again.
         await expect(page.locator('#machine-frame')).toHaveAttribute('data-pane', 'manager');

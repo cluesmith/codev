@@ -1974,6 +1974,7 @@
         mountMachineManagerPane();
         mountMachineView();
         mountNotifications();
+        handMissedConnected();
       };
       if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', mountPanes);
@@ -2008,6 +2009,18 @@
       updateMachineManagerPane(machineManagerState);
     }
 
+    // Issue #2376: the stream starts as the page loads, and the deferred pane script mounts later, so the
+    // stream's 'connected' frame can come before any pane takes it. The last one that did is handed once, as
+    // the panes mount, and no other frame: it names the build Tower runs (Issue #2375).
+    let missedConnected = null;
+
+    function handMissedConnected() {
+      if (missedConnected === null) return;
+      const { data, afterGap } = missedConnected;
+      missedConnected = null;
+      handToPane(data, afterGap);
+    }
+
     // Spec 2245: an event from this page's stream that is the pane's (the conversation view's setting,
     // or the stream's return), with whether the stream came back after being down. Nothing when neither
     // the pane nor the Machine view is mounted, or the script is an older one with no towerEvent; a
@@ -2015,7 +2028,10 @@
     function handToPane(data, afterGap) {
       // The Machine view alone, on a page showing the tabs only, takes them too (Spec 2294): a session
       // opened on its Attention tab has the conversation view.
-      if (!machineManagerPaneMounted && !machineViewMounted) return;
+      if (!machineManagerPaneMounted && !machineViewMounted) {
+        if (data && data.type === 'connected') missedConnected = { data, afterGap };
+        return;
+      }
       const pane = window.codevMachineManagerPane;
       if (!pane || typeof pane.towerEvent !== 'function') return;
       try {
