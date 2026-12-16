@@ -319,3 +319,18 @@
   change (both hot files at cap; the behaviour is in the always-on root CLAUDE.md/AGENTS.md).
 - Flaky, left running: `a call in flight when it turns off: its answer is dropped`
   (`spec-2093-quota-setting.test.ts`, afterEach `rmSync` ENOTEMPTY). Named in the review and PR.
+
+## Took main once, at the gate (2026-12-16)
+
+- PR #2421 (architect role text, Issue #2416) merged first; on the architect's word, `main` merged in
+  (a merge commit, 948107b04's tree): it also brought PR #2406 (`apps/web` conversation pane,
+  read-only setting) and PR #2412 (Bugfix #2407, which fixes the flaky test named in the review).
+- No conflicts. Role and decision-protocol twins identical across the trees; no old coordinator
+  wording came back; the shipped hashes did not move (regenerated, no diff: they cover skills and
+  the template root docs, not roles).
+- Single files run: `air-2416-started-report`, `skill-refresh`, `templates`, the role-text tests
+  (`bugfix-527`, `spec-1280`, `spec-2209`, `bugfix-1902`, `issue-2126`, `bugfix-1910`, `spec-1229`)
+  and `spec-2093-quota-setting`: 230 of 230.
+- The merge brings page code the dashboard workflow tests (`apps/web` conversation pane, run by its
+  conversation specs), not ours: `tower.html` is untouched by it. So dashboard run 49906480210, on
+  the head before the merge, does not cover the merged head.

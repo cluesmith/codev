@@ -253,7 +253,7 @@ This project's consultation runs two lanes, Codex and Claude (`.codev/config.jso
 - **`a call in flight when it turns off: its answer is dropped`**, in
   `packages/codev/src/agent-farm/__tests__/spec-2093-quota-setting.test.ts`. It failed in a unit
   suite run during the implement phases, in its `afterEach` cleanup (`rmSync` → `ENOTEMPTY` on its
-  temporary folder), unrelated to this change, and passed on the next run. It was left running, not skipped, and the architect was told.
+  temporary folder), unrelated to this change, and passed on the next run. It was left running, not skipped, and the architect was told. Since fixed on `main` by PR #2412 (Bugfix #2407: the in-flight test waits for every reader its asks started), which this branch took in when it merged `main`.
 
 ## Follow-up Items
 
