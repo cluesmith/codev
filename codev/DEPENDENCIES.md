@@ -245,6 +245,15 @@ How it works and what to know:
   `windows.gitBashPath` in `.codev/config.json` or `CLAUDE_CODE_GIT_BASH_PATH`, else the standard
   Git for Windows install paths, else `PATH`. An override that points at a bash other than Git
   Bash is an error.
+- **Claude Code.** Both installs are supported, and neither starts Claude Code through `cmd.exe`.
+  The native installer's `claude.exe` starts from `PATH`. For
+  `npm install -g @anthropic-ai/claude-code`, Codev starts the `claude.exe` that npm's `claude.cmd`
+  names (an npm `.cmd` for a script, such as `afx`, starts as the `node <script>` it names), and a
+  builder's Git Bash start script runs npm's `claude` shell shim, which starts the same
+  `claude.exe`. This matters because an architect and the Machine Manager take their role as an
+  argument longer than the 8,191 characters `cmd.exe` accepts. A `.cmd` that is not npm's runs
+  through `cmd.exe`, and a launch whose line would pass that limit stops before it starts, with an
+  error naming the program, the length and the limit.
 - **Long paths.** Builder worktrees nest under `.builders/<id>/`, and dependency trees inside them
   can pass Windows' 260-character path limit. Keep the workspace root short (for example
   `C:\src\<repo>`) and enable long paths in git for your user (no admin needed):

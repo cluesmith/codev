@@ -1348,7 +1348,9 @@ branches are testable on macOS/Linux.
   refuses an unresolved bare `codev`/`afx` name instead.
 - **Resolvers**: `lib/platform/windows/git-bash.ts` (Git Bash: override, then install paths, then `PATH`; never the
   System32 WSL launcher), `codev-sdk/node/executable` (`findExecutable` with `PATHEXT`,
-  `resolveSpawnable` turns `.cmd` shims into `node <entry>` or `%COMSPEC% /d /s /c`),
+  `resolveSpawnable` turns an npm `.cmd` shim into the `node <entry>` or the `.exe` it runs, any
+  other `.cmd` into `%COMSPEC% /d /s /c`, and throws before the spawn when that line is past
+  `cmd.exe`'s 8,191 characters (#2389)),
   `windows/git-bash-launch.ts` (every Windows plumbing launch site routes through it),
   `lib/host-executable.ts` (host `which` and shell-free spawn form), `windows/msys-path.ts` (path
   translation across the Git Bash boundary), `lib/host-paths.ts`, and
