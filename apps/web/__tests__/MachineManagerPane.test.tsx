@@ -366,6 +366,24 @@ describe('Spec 2041 — window.codevMachineManagerPane', () => {
     act(() => { api.mount(host); });
     expect(() => api.mount(document.createElement('div'))).toThrow('already mounted');
   });
+
+  it('Issue #2376: unmount takes the pane down, its terminal with it; before mounting it does nothing', () => {
+    const api = createMachineManagerPaneApi();
+    expect(() => api.unmount()).not.toThrow();
+    api.update(machineManager('running'));
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    act(() => { api.mount(host); });
+    expect(host.querySelector('.codev-mm-pane')).not.toBeNull();
+    expect(host.querySelector('[data-testid="terminal"]')).not.toBeNull();
+
+    act(() => { api.unmount(); });
+    expect(host.childElementCount).toBe(0);
+    // Its state still reaches the store, and nothing is drawn.
+    act(() => { api.update(machineManager('failed')); });
+    expect(host.childElementCount).toBe(0);
+    host.remove();
+  });
 });
 
 describe('Spec 2245 — the conversation view on the Machine Manager pane', () => {

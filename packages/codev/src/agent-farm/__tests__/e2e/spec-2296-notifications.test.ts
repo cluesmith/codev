@@ -11,7 +11,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type Browser, type BrowserContext, type Page, type WebSocket } from '@playwright/test';
 import type { DecisionsRequestsResponse, MachineDecisionsReport, NotificationsResponse, NotifyResponse } from '@cluesmith/codev-types';
 import { attentionItemCode } from '../../utils/attention-item-code.js';
 import { standInFiles, type StandInCommand, type StandInState } from './claude-stand-in.js';
@@ -490,15 +490,21 @@ test.describe('Spec 2296: pressing one', () => {
     await page.close();
 
     const alone = await context.newPage();
+    const terminalSockets: WebSocket[] = [];
+    alone.on('websocket', (ws) => { if (ws.url().includes('/ws/terminal/')) terminalSockets.push(ws); });
     await alone.setViewportSize(DESKTOP);
     await openTower(alone, './?pane=manager&x=1');
+    await expect.poll(() => terminalSockets.length).toBeGreaterThan(0);
     await about('main-4', 'From the pane alone');
     await press(alone);
     await isOpen(alone, 'main-4');
     expect(new URL(alone.url()).search).toBe('?x=1');
-    // The page it becomes is the page as served, the tabs alone (Issue #2376).
+    // The page it becomes is the page as served, the tabs alone (Issue #2376), and the Machine Manager's pane
+    // is taken down with its terminal's connection, as on a page served as the tabs.
     await expect(alone.locator('#tabs-column')).toBeVisible();
     await expect(alone.locator('#machine-manager-column')).toBeHidden();
+    await expect(alone.locator('#machine-manager-column .codev-mm-pane')).toHaveCount(0);
+    await expect.poll(() => terminalSockets.filter((ws) => !ws.isClosed()).length).toBe(0);
   });
 
   test('a request, opened the same way', async ({ browser }) => {

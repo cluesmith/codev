@@ -61,3 +61,18 @@
   then was about 20. The same steps passed at 1280 px and at 390 px behind the prefix in that run, and
   the test passed twice when re-run alone at a load near 9. My edit to that suite only opens `?pane=both`,
   which was the page's default before. I name it as flaky rather than skip it, and told the architect.
+
+## Second review round, and the pane taken down
+
+- My first CMAP run wrote the reviews to a scratch file (`--output`), so porch saw none at the gate. I re-ran
+  both exactly as porch printed them, on the pushed head: codex COMMENT, claude APPROVE.
+- Both raised the same point: a notification pressed on the `?pane=manager` page turned it into the tabs
+  but left the Machine Manager's pane mounted and hidden, so its terminal's connection and the shells'
+  five-second reads kept running unseen. This came from my change (before, that page became two panes, so
+  the pane was visible). Fixed: the pane API gained `unmount()`, like the Machine view's, and the page calls
+  it, guarded, when it turns a manager page into the tabs. That matches the page as served, which does not
+  attach the terminal on the tabs alone. The 2296 browser test now also checks that the pane is gone and
+  its terminal's socket is closed.
+- Claude's nits taken: three test file headers no longer say "left pane". Left as they are: the shared
+  `machineManagerWord.ts` stays in `pane/`, and the tree's label "Workspaces" and its count leave out the
+  Machine Manager's row (as the issue has it).

@@ -2086,10 +2086,23 @@
         url.searchParams.delete('pane');
         window.history.replaceState(window.history.state, '', url);
         document.getElementById('machine-frame').dataset.pane = paneMode();
+        unmountMachineManagerPane();
         mountMachineView();
         startMachinePolling();
       }
       showNarrowPane('tabs');
+    }
+
+    // Issue #2376: the tabs alone have no use for the Machine Manager's terminal, as at mounting: where its page
+    // becomes the tabs, the pane is taken down, and its terminal's connection and the shells' reads with it.
+    function unmountMachineManagerPane() {
+      if (!machineManagerPaneMounted) return;
+      machineManagerPaneMounted = false;
+      try {
+        window.codevMachineManagerPane.unmount();
+      } catch (err) {
+        console.error('Machine Manager pane unmount failed:', err);
+      }
     }
 
     // Spec 2225: the phone's switch (?pane=both) names the left pane by what it holds: the Machine Manager, and

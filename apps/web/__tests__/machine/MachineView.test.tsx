@@ -1185,9 +1185,9 @@ describe('Spec 2045 Phase 6: codevMachineManagerPane.machine', () => {
     vi.stubGlobal('fetch', fetchMock);
   });
 
-  it('is part of the one global the bundle adds, beside the Machine Manager pane\'s mount, update, towerEvent (Spec 2245), showMachineManager (Spec 2294) and the notifications (Spec 2296)', () => {
+  it('is part of the one global the bundle adds, beside the Machine Manager pane\'s mount, update, towerEvent (Spec 2245), showMachineManager (Spec 2294), unmount (Issue #2376) and the notifications (Spec 2296)', () => {
     const api = createMachineManagerPaneApi();
-    expect(Object.keys(api).sort()).toEqual(['machine', 'mount', 'notifications', 'showMachineManager', 'towerEvent', 'update']);
+    expect(Object.keys(api).sort()).toEqual(['machine', 'mount', 'notifications', 'showMachineManager', 'towerEvent', 'unmount', 'update']);
     expect(Object.keys(api.notifications).sort()).toEqual(['managerChanged', 'mount', 'towerEvent']);
     expect(Object.keys(api.machine).sort()).toEqual(['mount', 'nudge', 'unmount', 'update']);
   });

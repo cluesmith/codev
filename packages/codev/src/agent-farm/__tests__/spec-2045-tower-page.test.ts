@@ -1014,4 +1014,61 @@ describe('Issue #2376: the tabs alone are the page, and the Machine Manager is t
       ['notifications', 'managerChanged', failed],
     ]);
   });
+
+  describe("a press that turns the Machine Manager's page into the tabs takes its pane down", () => {
+    function showTabsAt(search: string, mounted: boolean, unmount: () => void) {
+      const calls: string[] = [];
+      const errors: unknown[][] = [];
+      const frame = { dataset: { pane: search.includes('pane=manager') ? 'manager' : 'tabs' } };
+      const win = {
+        location: { href: `https://tower.example/t/tower-a/${search}`, search },
+        history: {
+          state: null,
+          replaceState(_state: unknown, _title: string, url: URL) {
+            win.location.href = url.href;
+            win.location.search = url.search;
+          },
+        },
+        codevMachineManagerPane: { unmount: () => { calls.push('unmount'); unmount(); } },
+      };
+      const run = new Function(
+        'window', 'document', 'console', 'mountMachineView', 'startMachinePolling', 'showNarrowPane', 'mounted',
+        `let machineManagerPaneMounted = mounted;
+        ${constSource('PANE_MODES')}
+        ${fnSource('paneMode()')}
+        ${fnSource('unmountMachineManagerPane()')}
+        ${fnSource('showTabsPane()')}
+        showTabsPane();
+        return machineManagerPaneMounted;`,
+      );
+      const stillMounted = run(
+        win, { getElementById: () => frame }, { error: (...args: unknown[]) => errors.push(args) },
+        () => calls.push('view'), () => calls.push('polling'), (which: string) => calls.push(`narrow:${which}`), mounted,
+      ) as boolean;
+      return { calls, errors, stillMounted, pane: frame.dataset.pane, href: win.location.href };
+    }
+
+    it('on ?pane=manager: the pane is unmounted before the tabs are drawn, and the address loses pane=', () => {
+      const { calls, errors, stillMounted, pane, href } = showTabsAt('?pane=manager&x=1', true, () => {});
+      expect(calls).toEqual(['unmount', 'view', 'polling', 'narrow:tabs']);
+      expect(stillMounted).toBe(false);
+      expect(pane).toBe('tabs');
+      expect(href).toBe('https://tower.example/t/tower-a/?x=1');
+      expect(errors).toEqual([]);
+    });
+
+    it('on the tabs alone or ?pane=both nothing is unmounted; a pane never mounted is not asked to', () => {
+      expect(showTabsAt('', false, () => {}).calls).toEqual(['narrow:tabs']);
+      expect(showTabsAt('?pane=both', true, () => {}).calls).toEqual(['narrow:tabs']);
+      expect(showTabsAt('?pane=manager', false, () => {}).calls).toEqual(['view', 'polling', 'narrow:tabs']);
+    });
+
+    it("a pane whose unmount throws is logged, and the tabs are drawn all the same", () => {
+      const { calls, errors, stillMounted } = showTabsAt('?pane=manager', true, () => { throw new Error('pane broke'); });
+      expect(calls).toEqual(['unmount', 'view', 'polling', 'narrow:tabs']);
+      expect(stillMounted).toBe(false);
+      expect(errors).toHaveLength(1);
+      expect(errors[0][0]).toBe('Machine Manager pane unmount failed:');
+    });
+  });
 });

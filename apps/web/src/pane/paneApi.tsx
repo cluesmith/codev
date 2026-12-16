@@ -75,12 +75,16 @@ export interface CodevNotificationsApi {
  *
  * Spec 2294: `showMachineManager` chooses the Machine Manager in the pane, where a machine shell may be
  * chosen, and puts the cursor in its terminal.
+ *
+ * Issue #2376: `unmount` takes the pane down where the page stops showing it; its terminal's connection and
+ * the shells' reads end with it. It is not mounted again.
  */
 export interface CodevMachineManagerPaneApi {
   mount(element: HTMLElement, onShellsPresent?: (present: boolean) => void): void;
   update(state: MachineManagerState | null): void;
   towerEvent(payload: unknown, afterGap: boolean): void;
   showMachineManager(): void;
+  unmount(): void;
   machine: CodevMachinePaneApi;
   notifications: CodevNotificationsApi;
 }
@@ -267,6 +271,9 @@ export function createMachineManagerPaneApi(): CodevMachineManagerPaneApi {
     },
     showMachineManager() {
       managerRequests.ask();
+    },
+    unmount() {
+      root?.unmount();
     },
     machine: createMachinePaneApi(settingStore),
     notifications: createNotificationsApi(),
