@@ -41,6 +41,13 @@ const HANDED_BACK_WORDS: Record<HandedBack, string> = {
   misfit: "The conversation view can't read this session. Showing the terminal.",
 };
 
+/** Gives the keys back to `back`, if it is still there to take them. */
+function refocus(back: HTMLElement | null): boolean {
+  if (back === null || !back.isConnected || back.closest('[inert]') !== null) return false;
+  back.focus();
+  return true;
+}
+
 function unreadableWords(setting: ConversationSetting): string {
   return `The conversation view setting could not be read${setting.error === null ? '' : `: ${setting.error}`}.`;
 }
@@ -95,13 +102,17 @@ export function ConversationControl({ setting, mode, showing, onSwitch, handedBa
     setOpen(false);
     const back = returnTo.current;
     returnTo.current = null;
-    if (back !== null && back.isConnected && back.closest('[inert]') === null) back.focus();
-    else button.current?.focus();
+    if (!refocus(back)) button.current?.focus();
   };
   // What it offered is gone (a read answered, the view tried again): the panel closes.
   useEffect(() => {
     if (open && !offers) close();
   }, [open, offers]);
+  // Taken away with its panel open (a setting with no `set` that turns out off), the control gives the
+  // keys back to where they were before the panel took them.
+  useEffect(() => () => {
+    refocus(returnTo.current);
+  }, []);
 
   const startPress = (event: ReactPointerEvent) => {
     // The keys stay where they are: the icon does not take them from the terminal.

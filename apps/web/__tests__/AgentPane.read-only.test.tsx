@@ -12,8 +12,9 @@ if (window.PointerEvent === undefined) {
   Object.defineProperty(window, 'PointerEvent', { value: class extends MouseEvent {}, configurable: true });
 }
 
+// The terminal takes the keys in its own box, as xterm's does.
 vi.mock('../src/components/Terminal.js', () => ({
-  Terminal: () => <div data-testid="terminal">Terminal</div>,
+  Terminal: () => <div data-testid="terminal"><textarea aria-label="Terminal input" /></div>,
 }));
 
 vi.mock('../src/conversation/ConversationView.js', () => ({
@@ -170,6 +171,23 @@ describe('could not be read, no value known', () => {
     expect(store.snapshot()).toMatchObject({ value: 'on', status: 'ready' });
     expect(panel()).toBeNull();
     expectNoPanelAnnounced();
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it('read at last and off, with the panel open: the control goes, and the keys go back to the terminal', async () => {
+    const { store, set } = readOnly(new Error('Tower answered 500'), 'off');
+    render(<Pane store={store} />);
+    await screen.findByRole('button', { name: 'Conversation view' });
+    const terminalInput = screen.getByRole('textbox', { name: 'Terminal input' });
+    terminalInput.focus();
+
+    fireEvent.contextMenu(icon());
+    const tryAgain = within(panel()!).getByRole('button', { name: 'Try again' });
+    expect(tryAgain).toHaveFocus();
+    await act(async () => { fireEvent.click(tryAgain); });
+    expect(store.snapshot()).toMatchObject({ value: 'off', status: 'ready' });
+    expect(screen.queryByRole('button', { name: 'Conversation view' })).toBeNull();
+    expect(terminalInput).toHaveFocus();
     expect(set).not.toHaveBeenCalled();
   });
 });

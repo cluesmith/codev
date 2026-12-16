@@ -25,3 +25,19 @@ How it is built:
 - Fixture: `conversation-pane.tsx` takes `codev.fixture.settingReadOnly` from storage and builds a store
   with no write, fed by the same event stream; `conversation-read-only.spec.ts` runs the browser check at
   390 and 1440.
+
+## 2026-12-16: PR and consultation
+
+- Checks: apps/web unit suite passed (130 files, 2592 tests); porch's build and packages/codev suite
+  passed. Browser scenario passed at 390 and 1440; pictures in `codev/reviews/air-2404/`.
+- PR #2406. First consult attempt found no PR (GitHub had not listed it yet); rerun.
+- CMAP: codex APPROVE, claude APPROVE. Claude's notes and what I did:
+  - Focus dropped when a read-only control is taken away with its panel open (unreadable, Try again
+    answers off): fixed. The control gives the keys back on unmount; the restore check is one helper
+    shared with `close()`. New test, which fails without the fix.
+  - A named read-only factory: not done. The issue defines a read-only store as one made without
+    `write`; the host that builds one is #2401's.
+  - A long press on a read-only icon also eats its click: intended (a hold is not a click); the PR body
+    says so.
+  - Unguarded `localStorage` read in the fixture: left, as the terminal fixture reads its key the same
+    way.
