@@ -13,6 +13,11 @@
  * timer: the losing side would go on running without the lock. After the Enter the lock is let go and Tower
  * only reads.
  *
+ * Claude Code 2.1.348 then asks to confirm (Issue #2382): "Continue this session as …?", with "Go Back" marked. Tower
+ * takes "Continue" there with the same care, under the lock again: only when its own Enter brought the screen up,
+ * nothing else has been put into the terminal since, and the screen names the dialog's two accounts. One Up, the mark
+ * read back on "Continue", then Enter. Anything else, a third screen included, is left to a person.
+ *
  * In a terminal too narrow to show the last choice on one line, the terminal is made {@link WIDE_COLS} wide
  * for the answer ({@link PtySession.widen}). It gets its own width back only once the dialog is gone: a
  * resize makes Claude Code draw again, and nobody has recorded whether the mark would stay.
@@ -29,8 +34,8 @@ import type { PtySession, PtySessionInfo } from '../../../terminal/pty-session.j
 import type { SizeHolder } from '../../../terminal/size-holder.js';
 import type { SessionAgent } from '../agent-profile.js';
 import { readBox } from '../conversation/input/composer.js';
-import type { AccountChoice, AccountDialogReading } from '../first-run-screens.js';
-import { lockedAccountDialog, lockedScreen } from '../recognised-screen.js';
+import type { AccountChoice, AccountConfirmChoice, AccountConfirmReading, AccountDialogReading } from '../first-run-screens.js';
+import { lockedAccountConfirm, lockedAccountDialog, lockedScreen } from '../recognised-screen.js';
 import { screenLines } from '../render-gate.js';
 import { holdSessionToRead, isSubmissionInFlight, watchBypasses, type BypassWatch } from '../session-submit.js';
 import { AccountDialogRecord, AccountDialogRecordError } from './record.js';
@@ -52,6 +57,7 @@ const WATCH_LOOK_MS = 100;
 export const WIDE_COLS = 168;
 
 const DOWN = '\x1b[B';
+const UP = '\x1b[A';
 const ENTER = '\r';
 /** The choices from the top: the mark's place is how many Downs it is from "Exit Claude Code". */
 const ORDER: readonly AccountChoice[] = ['exit', 'change-login', 'copy', 'continue'];
@@ -62,8 +68,10 @@ const CHOICE_WORDS: Record<AccountChoice, string> = {
   continue: "Continue, and don't ask again",
 };
 const DOWNS = ORDER.indexOf('continue');
-/** The gate's name for the dialog. */
+const CONFIRM_WORDS: Record<AccountConfirmChoice, string> = { continue: 'Continue', 'go-back': 'Go Back' };
+/** The gate's name for the dialog, and for one of no known kind, as it names the confirming screen. */
 const DIALOG = dialogGateDetail('account');
+const CHOICE = dialogGateDetail('choice');
 
 /** What an answer needs of a live session. */
 export type AnswerSession =
@@ -201,9 +209,18 @@ function look(terminal: DialogTerminal, accounts: readonly string[], progress: A
 }
 
 /** How an attempt ended before its Enter, or that the Enter was written. */
-type Held =
-  | Answer
-  | { entered: number; record: AccountDialogRecord; restore: (() => void) | null };
+type Held = Answer | Entered;
+
+/** An Enter Tower wrote, and what its watch needs to go on from it. */
+interface Entered {
+  entered: number;
+  /** The terminal's input counter right after it: any other input since is someone else's. */
+  inputSeq: number;
+  startedAs: string;
+  loggedInAs: string;
+  record: AccountDialogRecord;
+  restore: (() => void) | null;
+}
 
 /**
  * Answer the dialog on `terminal` if every rule allows it, and say what came of it. Never throws for what a
@@ -302,7 +319,8 @@ async function underLock(
     }
     if (!('entered' in result)) return result;
     entered = true;
-    return { entered: result.entered, record, restore: widened && (() => widened!.restore()) };
+    const { startedAs, loggedInAs } = found.reading;
+    return { ...result, startedAs, loggedInAs, record, restore: widened && (() => widened!.restore()) };
   } catch (err) {
     // The record could not be opened or written before a key: nothing was sent here (`sendKeys` has its own).
     // Anything else is no reason to name the record: it rejects, after the width and the record are seen to.
@@ -349,7 +367,7 @@ async function sendKeys(
   widened: boolean,
   bypasses: Pick<BypassWatch, 'raced'>,
   deps: AnswerDeps,
-): Promise<Answer | { entered: number }> {
+): Promise<Answer | { entered: number; inputSeq: number }> {
   const { session, agent } = terminal;
   const { clock } = deps;
   const resizes = session.info.resizeCount;
@@ -382,7 +400,7 @@ async function sendKeys(
       return stopped(`its record could not be written (${message(err)})`);
     }
     if (!session.write(key)) return stopped('the terminal did not take the key');
-    if (key === ENTER) return { entered: clock.now() };
+    if (key === ENTER) return { entered: clock.now(), inputSeq: session.inputSeq };
     sent++;
     inputSeq = session.inputSeq;
 
@@ -412,11 +430,106 @@ async function sendKeys(
   }
 }
 
-/** What came of the Enter: only reads, with the lock let go. Puts the width back as soon as the dialog is gone. */
-async function watch(terminal: DialogTerminal, held: Extract<Held, { entered: number }>, deps: AnswerDeps): Promise<Answer> {
+/** What came of the confirming screen: Tower's Enter there, why it left the screen to a person, or null for nothing done. */
+type Confirmed = { entered: number } | { left: string } | null;
+
+/**
+ * Take "Continue" on Claude Code's confirming screen (Issue #2382), which Tower's own Enter brought up: under the
+ * terminal's lock again, as the dialog's keys went, for {@link HOLD_MS} at most. Null when the lock is not free or the
+ * screen is not settled under it: nothing was sent, and the watch looks again.
+ */
+async function confirm(terminal: DialogTerminal, held: Entered, deps: AnswerDeps): Promise<Confirmed> {
+  if (isSubmissionInFlight(terminal.id)) return null;
+  const outcome = await holdSessionToRead(terminal.id, 'operator', () => confirmUnderLock(terminal, held, deps), { waitMs: 0, clock: deps.clock });
+  return outcome.status === 'busy' ? null : outcome.value;
+}
+
+async function confirmUnderLock(terminal: DialogTerminal, held: Entered, deps: AnswerDeps): Promise<Confirmed> {
   const { session, agent } = terminal;
   const { clock } = deps;
-  const { entered, record, restore } = held;
+  const { record, startedAs, loggedInAs } = held;
+  const until = clock.now() + HOLD_MS;
+  const resizes = session.info.resizeCount;
+  const ours = (asked: ReturnType<typeof lockedAccountConfirm>): asked is AccountConfirmReading =>
+    typeof asked === 'object' && asked.exact && asked.startedAs === startedAs && asked.loggedInAs === loggedInAs;
+  let up = false;
+  const left = (why: string): Confirmed => {
+    note(record, deps, (to) => to.line(`Left at the confirming screen ${up ? 'after the Up, with no Enter' : 'with no key sent there'}: ${why}`));
+    return { left: `${why}${up ? ', after an Up and no Enter' : ''}` };
+  };
+  const view = (): string[] => {
+    const shown = session.gateScreen?.peek();
+    return shown ? screenLines(shown.term, shown.rows) : ['(still being drawn)'];
+  };
+
+  // Read again under the lock: another writer may have had it since the look.
+  const asked = lockedAccountConfirm(session, agent);
+  if (typeof asked !== 'object' || (!asked.exact && clock.now() - session.lastDataAt < DRAWN_QUIET_MS)) return null;
+  const rows = view();
+  try {
+    record.screen('Claude Code asks to confirm. The screen', rows);
+  } catch (err) {
+    return left(`its record could not be written (${message(err)})`);
+  }
+  if (deps.stopping()) return left('Tower is stopping');
+  // Only Tower's own Enter brought this screen up: nothing else has been put into the terminal since.
+  if (session.inputSeq !== held.inputSeq) return left('something else was put into the terminal after Tower\'s Enter');
+  if (session.sizes.heldByAttach) return left('an afx attach has the terminal');
+  if (!asked.exact) return left('it is not the confirming screen Codev knows, word for word');
+  if (!ours(asked)) return left('it names other accounts than the dialog did');
+  if (asked.mark !== 'go-back') return left(`its mark is on "${CONFIRM_WORDS[asked.mark]}", not on "Go Back" where Claude Code puts it`);
+
+  const bypasses = watchBypasses(terminal.id);
+  try {
+    try {
+      record.line(`Up, with the mark on "${CONFIRM_WORDS['go-back']}"`);
+    } catch (err) {
+      return left(`its record could not be written (${message(err)})`);
+    }
+    if (!session.write(UP)) return left('the terminal did not take the key');
+    up = true;
+    const inputSeq = session.inputSeq;
+    for (;;) {
+      await clock.sleep(LOOK_MS);
+      if (deps.stopping()) return left('Tower is stopping');
+      if (session.status !== 'running') return left('the session ended');
+      if (session.inputSeq !== inputSeq || bypasses.raced()) return left('something else was put into the terminal');
+      if (session.sizes.heldByAttach) return left('an afx attach took the terminal');
+      if (session.info.resizeCount !== resizes) return left('the terminal was resized');
+
+      // The Enter goes in the same step as the reading that shows the mark on "Continue".
+      const now = lockedAccountConfirm(session, agent);
+      if (ours(now) && now.mark === 'continue') {
+        try {
+          record.line(`Enter, with the mark on "${CONFIRM_WORDS.continue}"`);
+        } catch (err) {
+          return left(`its record could not be written (${message(err)})`);
+        }
+        if (!session.write(ENTER)) return left('the terminal did not take the key');
+        return { entered: clock.now() };
+      }
+      if (clock.now() >= until) return left(`"${CONFIRM_WORDS.continue}" could not be read as selected in time`);
+      // The Up has not landed yet.
+      if (ours(now)) continue;
+      // Anything else may be a frame half drawn, until the terminal has been quiet for a moment.
+      if (now !== 'unread' && clock.now() - session.lastDataAt >= DRAWN_QUIET_MS) {
+        return left(now === 'none' ? 'the confirming screen left the screen' : 'the confirming screen changed');
+      }
+    }
+  } finally {
+    bypasses.release();
+  }
+}
+
+/** What came of the Enter: only reads, with the lock let go. Puts the width back as soon as the dialog is gone. */
+async function watch(terminal: DialogTerminal, held: Entered, deps: AnswerDeps): Promise<Answer> {
+  const { session, agent } = terminal;
+  const { clock } = deps;
+  const { record, restore } = held;
+  // The last Enter: the dialog's, then the confirming screen's.
+  let { entered } = held;
+  // Claude Code's confirming screen gets one answer at most: a key sent there, or a reason not to.
+  let confirmed = false;
   const widened = restore !== null;
   let wide = widened;
   const putBack = (): void => {
@@ -441,12 +554,40 @@ async function watch(terminal: DialogTerminal, held: Extract<Held, { entered: nu
       }
       let shown: ReturnType<typeof lockedScreen>;
       let reading: ReturnType<typeof readBox> | null;
+      let asked: ReturnType<typeof lockedAccountConfirm>;
       try {
         shown = lockedScreen(session, agent);
         reading = shown === 'clear' ? readBox(session, now) : null;
+        asked = shown === CHOICE ? lockedAccountConfirm(session, agent) : 'none';
       } catch (err) {
         // The Enter was sent: this is still the attempt's outcome, never a second try.
         [outcome, detail] = ['something-else', `the screen could not be read after the Enter (${message(err)})`];
+        break;
+      }
+      if (typeof asked === 'object') {
+        // The dialog has not gone while this is up: the terminal keeps its width.
+        if (!confirmed && !over) {
+          // A screen that is not the known one may be half drawn, until the terminal is quiet.
+          if (!asked.exact && now - session.lastDataAt < DRAWN_QUIET_MS) continue;
+          let step: Confirmed;
+          try {
+            step = await confirm(terminal, held, deps);
+          } catch (err) {
+            // As after the Enter: still this attempt's outcome, never a second try.
+            step = { left: `the screen could not be read (${message(err)})` };
+          }
+          if (step === null) continue;
+          confirmed = true;
+          if ('entered' in step) {
+            entered = step.entered;
+            continue;
+          }
+          [outcome, detail] = ['something-else', `Claude Code asked to confirm, and Tower left it there: ${step.left}`];
+          break;
+        }
+        if (!over) continue;
+        const why = deps.stopping() ? 'Tower is stopping' : 'Tower could not answer in time';
+        [outcome, detail] = ['something-else', confirmed ? 'Claude Code asked to confirm again' : `Claude Code asked to confirm, and ${why}`];
         break;
       }
       const box = reading !== null && reading.settled && reading.box !== 'none';

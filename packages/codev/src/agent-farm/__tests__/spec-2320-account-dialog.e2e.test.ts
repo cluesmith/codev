@@ -161,6 +161,8 @@ describe.skipIf(process.platform === 'win32')('Spec 2320 — Tower answers the a
     expect(one.keys().map((key) => key.cols)).toEqual([168, 168, 168, 168]);
     await tower.waitUntil(async () => (await one.info()).cols === 47, 10_000, 'the width to be put back');
     expect(one.record()).toContain('Widened to 168 columns');
+    // Ended before Tower has its outcome, the attempt would end as "the session ended" and halt the next tests.
+    await tower.waitUntil(() => /Outcome, .*: closed/.test(one.record()), 10_000, 'the outcome');
     await one.end();
   }, 60_000);
 
@@ -207,8 +209,28 @@ describe.skipIf(process.platform === 'win32')('Spec 2320 — Tower answers the a
     expect(got.slice(4).every((key) => key.shown === 'box')).toBe(true);
   }, 120_000);
 
+  it('Issue #2382: at 61 columns, takes "Continue" on the confirming screen too, wide, and gives the width back', async () => {
+    set([LISTED]);
+    const logFrom = tower.log().length;
+    const one = await terminal('confirming', { cols: 61, env: { STAND_IN_AFTER: 'confirm' } });
+    await tower.waitUntil(() => one.sent().length >= 6, 20_000, 'both screens to be answered');
+    await tower.waitUntil(() => notices.some((text) => text.includes(`terminal ${one.id}: answered, and the dialog closed`)), 10_000, 'the notice');
+    // What the program itself had on its screen, and marked, when each key arrived.
+    expect(one.keys().map((key) => [key.data, key.shown, key.mark, key.cols])).toEqual([
+      [DOWN, 'dialog', 0, 168], [DOWN, 'dialog', 1, 168], [DOWN, 'dialog', 2, 168], ['\r', 'dialog', 3, 168],
+      ['\x1b[A', 'confirm', 1, 168], ['\r', 'confirm', 0, 168],
+    ]);
+    await tower.waitUntil(async () => (await one.info()).cols === 61, 10_000, 'the width to be put back');
+    await pause(SEVERAL_CHECKS_MS);
+    expect(one.sent()).toHaveLength(6);
+    expect(one.record()).toMatch(/Claude Code asks to confirm[\s\S]*Up, with the mark on "Go Back"[\s\S]*Enter, with the mark on "Continue"[\s\S]*Outcome, .*: closed/);
+    expect(tower.log().slice(logFrom)).toContain(`(terminal ${one.id}): "Continue, and don't ask again" taken, outcome closed`);
+    await one.end();
+  }, 60_000);
+
   it('after an answer that did not close the dialog, no other terminal is answered; nothing keeps the stop waiting', async () => {
     set([LISTED]);
+    const logFrom = tower.log().length;
     const stays = await terminal('stays', { env: { STAND_IN_AFTER: 'dialog' } });
     await answered(stays, 'the dialog that stays');
     const next = await terminal('next');
@@ -216,7 +238,8 @@ describe.skipIf(process.platform === 'win32')('Spec 2320 — Tower answers the a
     await pause(SEVERAL_CHECKS_MS);
     expect(stays.sent()).toEqual(FOUR);
     expect(next.sent()).toEqual([]);
-    expect(tower.log()).toContain('Tower stopped answering after');
+    // This case's own halt, after its own terminal, said for the next one: not a line an earlier case left.
+    expect(tower.log().slice(logFrom)).toContain(`(terminal ${next.id}) is left to a person: Tower stopped answering after terminal ${stays.id}`);
 
     const began = Date.now();
     await tower.stop();

@@ -1,7 +1,8 @@
 /**
  * A terminal showing Claude Code's account dialog, for Spec 2320's tests: a real screen mirror, a made-up
  * program behind it that moves the mark as Claude Code's dialog does, and a clock the test owns. No
- * process runs. All accounts are invented.
+ * process runs. All accounts are invented. Issue #2382 adds the confirming screen Claude Code 2.1.348 draws
+ * after "Continue, and don't ask again", as the issue gives it.
  */
 
 import { SessionScreen } from '../../../terminal/session-screen.js';
@@ -10,6 +11,7 @@ import type { AnswerClock, AnswerSession, DialogTerminal } from '../../servers/a
 export const STARTED_AS = 'dana@example.org';
 export const LOGGED_IN_AS = 'robin@example.com';
 export const DOWN = '\x1b[B';
+export const UP = '\x1b[A';
 export const ENTER = '\r';
 
 /** Time that passes only when someone sleeps: what is due runs, then every mirror is brought up to date. */
@@ -40,7 +42,32 @@ export class FakeClock implements AnswerClock {
   }
 }
 
-export type Shown = 'dialog' | 'box' | 'other';
+export type Shown = 'dialog' | 'box' | 'other' | 'confirm';
+
+/** The confirming screen's heading and words, as one paragraph each (Issue #2382). */
+export function confirmWords(startedAs: string, loggedInAs: string): { heading: string; body: string } {
+  return {
+    heading: `Continue this session as ${loggedInAs}?`,
+    body:
+      'Continuing this conversation in a new account shares its history, including the files that Claude read, with that ' +
+      `account. You won't be asked again about sessions started as ${startedAs} while you're logged in as ${loggedInAs}.`,
+  };
+}
+
+/** `text` word-wrapped to `cols`, each line two columns in, as Claude Code lays out a dialog's words. */
+export function paragraph(text: string, cols: number): string[] {
+  const lines: string[] = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    if (line !== '' && 2 + line.length + 1 + word.length > cols) {
+      lines.push(`  ${line}`);
+      line = word;
+    } else {
+      line = line === '' ? word : `${line} ${word}`;
+    }
+  }
+  return [...lines, `  ${line}`];
+}
 
 export interface FakeTerminalOptions {
   id?: string;
@@ -53,6 +80,8 @@ export interface FakeTerminalOptions {
   drawMs?: number | null;
   /** What the Enter on the last choice leads to. */
   afterEnter?: Shown;
+  /** What the Enter on the confirming screen's "Continue" leads to. */
+  afterConfirm?: Shown;
 }
 
 export class FakeTerminal implements AnswerSession {
@@ -83,6 +112,7 @@ export class FakeTerminal implements AnswerSession {
   private readonly startedAs: string;
   private readonly loggedInAs: string;
   private readonly afterEnter: Shown;
+  private readonly afterConfirm: Shown;
   private readonly label: string;
 
   constructor(private readonly clock: FakeClock, options: FakeTerminalOptions = {}) {
@@ -94,6 +124,7 @@ export class FakeTerminal implements AnswerSession {
     this.loggedInAs = options.loggedInAs ?? LOGGED_IN_AS;
     this.drawMs = options.drawMs === undefined ? 20 : options.drawMs;
     this.afterEnter = options.afterEnter ?? 'box';
+    this.afterConfirm = options.afterConfirm ?? 'box';
     this.gateScreen = new SessionScreen(this.info.cols, this.info.rows);
     clock.terminals.push(this);
     this.draw();
@@ -157,10 +188,19 @@ export class FakeTerminal implements AnswerSession {
   }
 
   private take(key: string): void {
+    if (this.shown === 'confirm') {
+      // Two choices, "Continue" on top; "Go Back" goes back to the dialog.
+      if (key === UP || key === DOWN) this.mark = (this.mark + 1) % 2;
+      if (key === ENTER) [this.shown, this.mark] = this.mark === 0 ? [this.afterConfirm, 1] : ['dialog', 0];
+      this.draw();
+      return;
+    }
     if (this.shown !== 'dialog') return;
     // As a list that wraps round: a Down past the last choice would land on "Exit Claude Code".
     if (key === DOWN) this.mark = (this.mark + 1) % 4;
     if (key === ENTER) this.shown = this.mark === 3 ? this.afterEnter : 'other';
+    // The confirming screen comes up with its mark on "Go Back".
+    if (this.shown === 'confirm') this.mark = 1;
     this.draw();
   }
 
@@ -168,6 +208,15 @@ export class FakeTerminal implements AnswerSession {
     const rule = '─'.repeat(this.info.cols);
     if (this.shown === 'other') return ['⏺ Something else is on the screen.', ''];
     if (this.shown === 'box') return ['⏺ All checks passed.', '', rule, '❯ ', rule, '  ? for shortcuts'];
+    if (this.shown === 'confirm') {
+      const { heading, body } = confirmWords(this.startedAs, this.loggedInAs);
+      return [
+        '⏺ All checks passed.', '', rule,
+        ...paragraph(heading, this.info.cols), '', ...paragraph(body, this.info.cols), '',
+        ...['Continue', 'Go Back'].map((words, i) => `  ${i === this.mark ? '❯' : ' '} ${words}`),
+        '', '', '  enter to confirm · esc to cancel',
+      ];
+    }
     const choices = [
       'Exit Claude Code',
       'Change login',

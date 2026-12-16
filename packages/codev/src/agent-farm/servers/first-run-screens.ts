@@ -280,3 +280,52 @@ export function readAccountDialog(harness: string, screenText: string): AccountD
     (dialog.below.length === 0 || (dialog.below.length === 1 && dialog.below[0] === KNOWN_BELOW_ACCOUNT_DIALOG));
   return { startedAs, loggedInAs, mark, exact };
 }
+
+/** The choices of Claude Code's confirming screen (Issue #2382), from the top. */
+export type AccountConfirmChoice = 'continue' | 'go-back';
+
+/** What Claude Code's confirming screen after "Continue, and don't ask again" says (Issue #2382). */
+export interface AccountConfirmReading {
+  /** As its words name them; empty when it is not the recorded screen. */
+  startedAs: string;
+  loggedInAs: string;
+  mark: AccountConfirmChoice;
+  /** Whether it is the recorded screen, word for word ({@link readAccountConfirm}). */
+  exact: boolean;
+}
+
+/** Its heading and body as one text: Claude Code wraps them to the width, so a line break reads as a space. */
+const CONFIRM_TEXT =
+  /^Continue this session as (.+)\? Continuing this conversation in a new account shares its history, including the files that Claude read, with that account\. You won't be asked again about sessions started as (.+) while you're logged in as (.+)\.$/u;
+const CONFIRM_MARKED: ReadonlyArray<readonly [AccountConfirmChoice, string, string]> = [
+  ['continue', `${MARK}Continue`, 'Go Back'],
+  ['go-back', 'Continue', `${MARK}Go Back`],
+];
+
+/**
+ * The confirming screen `screenText` ends in, for `harness` (Issue #2382), or null. Claude Code 2.1.348 draws it in
+ * place of the account dialog once "Continue, and don't ask again" is taken: under the same rule, "Continue this
+ * session as B?", a paragraph naming both accounts, then "Continue" and "Go Back" with the mark on "Go Back", and
+ * `enter to confirm · esc to cancel`. The recogniser names it a dialog of no known kind; it is this screen when its
+ * box starts with that heading and ends in those two choices, one marked. `exact` when, besides, its words are the
+ * recorded ones (line breaks aside), both places name the same account logged in, the footer is the recorded one,
+ * and nothing is under it but the line known to be drawn there.
+ */
+export function readAccountConfirm(harness: string, screenText: string): AccountConfirmReading | null {
+  if (recognizeDialog(harness, screenText) !== 'choice') return null;
+  const dialog = dialogAtBottom(screenText.split(/\r?\n/u).map(normalizeLine).filter((line) => line !== ''));
+  // No heading means no top rule on the screen, and the box's own first line cannot be told.
+  if (dialog === null || dialog.heading.length === 0) return null;
+  const box = dialog.choices;
+  const [upper, lower] = box.slice(-2);
+  const mark = CONFIRM_MARKED.find(([, first, second]) => upper === first && lower === second)?.[0];
+  const text = box.slice(0, -2).join(' ');
+  if (mark === undefined || !text.startsWith('Continue this session as ')) return null;
+  const words = CONFIRM_TEXT.exec(text);
+  const exact =
+    words !== null &&
+    words[1] === words[3] &&
+    dialog.footer === 'enter to confirm · esc to cancel' &&
+    (dialog.below.length === 0 || (dialog.below.length === 1 && dialog.below[0] === KNOWN_BELOW_ACCOUNT_DIALOG));
+  return exact ? { startedAs: words[2], loggedInAs: words[1], mark, exact } : { startedAs: '', loggedInAs: '', mark, exact };
+}
