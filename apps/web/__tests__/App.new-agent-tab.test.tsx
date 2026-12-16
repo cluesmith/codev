@@ -239,3 +239,72 @@ describe('on a desktop, typing in a builder while an architect is added', () => 
     expect(hoisted.keys).toEqual(['term-air-7:a', 'term-air-7:b']);
   });
 });
+
+/**
+ * Issue #2409: a tab that goes away while the person is on it, as when its workspace is stopped and
+ * started, is shown again when it comes back, unless the person pressed or typed somewhere in the
+ * meantime: then they stay where they went.
+ */
+describe('a tab that goes away and comes back', () => {
+  const stopped = () => dashboardState({ architects: [], builders: [] });
+
+  it('on a phone: brought back to an architect when it comes back, not to another before it', () => {
+    hoisted.mobile = true;
+    open(dashboardState({ architects: ['main', 'web'] }));
+    fireEvent.click(screen.getByRole('tab', { name: /^web/ }));
+
+    act(() => hoisted.state.set(stopped()));
+    expect(selected('Content tabs')).toMatch(/Work/);
+    act(() => hoisted.state.set(dashboardState({ architects: ['main'], builders: [] })));
+    expect(selected('Content tabs')).toMatch(/Work/);
+    // Keys typed on after the terminal was hidden land on the page itself and choose no place.
+    fireEvent.keyDown(document.body, { key: 'x' });
+    act(() => hoisted.state.set(dashboardState({ architects: ['main', 'web'] })));
+    expect(selected('Content tabs')).toMatch(/web$/);
+  });
+
+  it('on a phone: stays on what is shown in its place, once the person pressed there in the meantime', () => {
+    hoisted.mobile = true;
+    open(dashboardState({ architects: ['main', 'web'] }));
+    fireEvent.click(screen.getByRole('tab', { name: /^web/ }));
+
+    act(() => hoisted.state.set(stopped()));
+    expect(selected('Content tabs')).toMatch(/Work/);
+    fireEvent.pointerDown(screen.getByTestId('work-view'));
+    act(() => hoisted.state.set(dashboardState({ architects: ['main', 'web'] })));
+    expect(selected('Content tabs')).toMatch(/Work/);
+  });
+
+  it('on a desktop: the left pane is brought back to its architect, and the right pane to its builder', () => {
+    open(dashboardState({ architects: ['main', 'web'] }));
+    fireEvent.click(screen.getByRole('tab', { name: 'web' }));
+    fireEvent.click(screen.getByRole('tab', { name: /air-7/ }));
+
+    act(() => hoisted.state.set(stopped()));
+    act(() => hoisted.state.set(dashboardState({ architects: ['main'], builders: [] })));
+    expect(screen.getByTestId('terminal-arch-main')).toBeTruthy();
+    expect(selected('Content tabs')).toMatch(/Work/);
+
+    act(() => hoisted.state.set(dashboardState({ architects: ['main', 'web'], builders: ['air-7'] })));
+    expect(selected('Architect tabs')).toBe('web');
+    expect(selected('Content tabs')).toMatch(/air-7/);
+  });
+
+  it('on a desktop: stays on what the person typed into in the meantime, in both panes', () => {
+    open(dashboardState({ architects: ['main', 'web'] }));
+    fireEvent.click(screen.getByRole('tab', { name: 'web' }));
+    fireEvent.click(screen.getByRole('tab', { name: /air-7/ }));
+
+    act(() => hoisted.state.set(stopped()));
+    act(() => hoisted.state.set(dashboardState({ architects: ['main'], builders: [] })));
+    const terminal = screen.getByTestId('terminal-arch-main');
+    typeInto(terminal, 'a');
+
+    act(() => hoisted.state.set(dashboardState({ architects: ['main', 'web'], builders: ['air-7'] })));
+    expect(selected('Architect tabs')).toBe('main');
+    expect(selected('Content tabs')).toMatch(/Work/);
+    expect(document.activeElement).toBe(terminal);
+    typeOn('b');
+    expect(hoisted.keys).toEqual(['arch-main:a', 'arch-main:b']);
+  });
+});
