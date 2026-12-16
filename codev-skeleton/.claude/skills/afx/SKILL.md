@@ -156,6 +156,21 @@ An agy architect started before profiles is untouched while its process runs; on
 come back as agy. To keep it, add the profile, then remove that architect and add it again with
 `--profile agy`: that starts a new conversation, and from then on it survives every restart.
 
+## afx codex-view
+
+```bash
+afx codex-view          # Once, in the person's own terminal: Codex starts with Codev's reporter; trust its hooks there, then quit
+afx codex-view --off    # Stop giving Codex agents the reporter (for this Codex home)
+```
+
+A Codex agent shows its conversation in the dashboard only when Codex runs Codev's reporter, and Codex
+stops at start-up on a hook it has not been told to trust, so Codev gives agents the reporter only after
+this command has seen Codex run it. Agents started afterwards get it (on Codex's command line, with
+`--no-daemon`; nothing is written to Codex's home); agents already running keep their launch, and their
+tab says so. A Codev release that changes the hooks needs it run again. It runs Codex interactively in the
+terminal it is started from, and trusting the hooks happens in Codex's own screen: it is the person's to
+run, not an agent's.
+
 ## afx send
 
 Sends a message to a builder or an architect (see the addressing forms below).

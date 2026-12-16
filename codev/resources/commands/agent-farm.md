@@ -913,6 +913,31 @@ and from then on it survives every restart.
 
 ---
 
+### afx codex-view
+
+Let Codex agents show their conversation in the dashboard's conversation view.
+
+```bash
+afx codex-view [--off]
+```
+
+**Options:**
+- `--off` - Stop giving Codex agents Codev's reporter, for this Codex home
+
+**Description:**
+
+A Codex agent's conversation shows in the conversation view only when Codex runs Codev's lifecycle reporter, which tells Tower the agent's session, its record (Codex's rollout file under `$CODEX_HOME/sessions`, else `~/.codex/sessions`) and its turn state. Codex stops at start-up while a hook it has not been told to trust is declared, so Codev gives an agent the reporter only after it has seen Codex run it on this machine. This command asks for that, once.
+
+Run it in a terminal of your own. It asks Codex what it supports (`codex features list`, `codex --help`), then runs Codex in the foreground, in the current folder, with exactly the hooks Codex agents get (and `--no-daemon`) and no prompt. Codex shows its own review of the hooks: trust Codev's there (or review them in Codex's `/hooks`), then quit Codex. As Codex shuts down it runs the trusted hook that writes Codev's trust mark (`codex-trust-mark.json` in Codev's hooks folder), and the command says either "Codex runs Codev's reporter: Codex agents started from now on show their conversation." or "Codex did not run Codev's reporter, so nothing changes." No model call is made.
+
+From then on each Codex architect or builder Codev starts gets the reporter on Codex's command line (`-c hooks.<Event>=…` and `--no-daemon`). Nothing is written to Codex's home, a repository or a worktree; Codev never passes `--dangerously-bypass-hook-trust`, never writes Codex's trust and never reads Codex's configuration. Agents started before keep their launch: their tab says so. A Codex that cannot run hooks, or a Codev release that changes the hooks, launches agents exactly as before until the command is run again.
+
+The reporter runs whether the conversation view's setting is on or off, so a Codex agent's row on the overview and in `afx status` shows the state Codex reports instead of liveness alone.
+
+`--off` deletes this Codex home's entry from the mark (`$CODEX_HOME`, else `~/.codex`): Codex agents started afterwards launch without the reporter. Codex's own trust of the hooks is left as it is.
+
+**Exit codes:** `0` Codex now runs the reporter, or `--off` finished; `1` it does not (Codex cannot run hooks, could not be started, or quit without running the reporter).
+
 ### afx status
 
 Show status of all agents.

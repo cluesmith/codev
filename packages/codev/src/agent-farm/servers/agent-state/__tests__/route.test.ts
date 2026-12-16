@@ -73,7 +73,7 @@ vi.mock('../../../../terminal/index.js', () => ({ DEFAULT_COLS: 120, defaultSess
 const { handleRequest } = await import('../../tower-routes.js');
 const { resetExpectedKeyCache } = await import('../../../utils/server-utils.js');
 const { AgentStateStore, agentStateStore, AGENT_LIFECYCLE_EVENT } = await import('../store.js');
-const { handleAgentLifecycle, MAX_LIFECYCLE_BODY_BYTES, UNAPPLIED_LOG_EVERY_MS, resetUnappliedLog } = await import('../route.js');
+const { handleAgentLifecycle, MAX_LIFECYCLE_BODY_BYTES, UNAPPLIED_LOG_EVERY_MS, resetUnappliedLog, RECEIVED_REPORT_MARKER } = await import('../route.js');
 const { invalidateAgentIdentityMemo } = await import('../identity.js');
 const { MACHINE_SCOPE_KEY, MachineManagerAgentState, machineManagerAgentState } = await import('../machine-scope.js');
 type RouteContext = import('../../tower-routes.js').RouteContext;
@@ -285,6 +285,24 @@ describe('handleAgentLifecycle: validation', () => {
   it('rejects a body over 8 KB with a 413', async () => {
     const res = await post(JSON.stringify(report({ pad: 'x'.repeat(MAX_LIFECYCLE_BODY_BYTES) })));
     expect(res.status).toBe(413);
+  });
+
+  it('Spec 2410 (R13.4): with traceReceived, each report received is logged with its session and record, never an ask\'s text', async () => {
+    const lines: string[] = [];
+    const traceReceived = (line: string) => lines.push(line);
+    const body = report({ event: 'needs-input', needsInput: { kind: 'permission', tool: 'shell', summary: 'SECRET-SUMMARY' }, record: RECORD });
+    const res = makeRes();
+    await handleAgentLifecycle(makeReq(JSON.stringify(body)), res, { store, resolve, machine, traceReceived });
+    expect(res.status).toBe(204);
+    expect(lines).toEqual([
+      `${RECEIVED_REPORT_MARKER}${JSON.stringify({ agent: body.agent, sessionId: 'session-1', event: 'needs-input', at: NOW, record: RECORD, needsInput: { kind: 'permission' } })}`,
+    ]);
+    expect(lines[0]).not.toContain('SECRET-SUMMARY');
+    expect(lines[0]).not.toContain('shell');
+    // A body refused before it parses as a report is not a report received.
+    await handleAgentLifecycle(makeReq('{not json'), makeRes(), { store, resolve, machine, traceReceived });
+    await handleAgentLifecycle(makeReq(JSON.stringify(report({ event: 'no-such-event' }))), makeRes(), { store, resolve, machine, traceReceived });
+    expect(lines).toHaveLength(1);
   });
 
   describe('Issue #2274: a report that does not take effect is logged, by its code and agent, never its content', () => {
@@ -504,6 +522,35 @@ describe('POST /api/agent-lifecycle through handleRequest', () => {
   it('rejects a keyed report for an unregistered builder', async () => {
     const res = await send(report({ agent: { kind: 'builder', worktreePath: `${WS}/.builders/bugfix-9-x` } }), { [TOWER_KEY_HEADER]: KEY });
     expect(res.status).toBe(404);
+  });
+
+  describe('Spec 2410 (R13.4): the received-report line, only under CODEV_DEBUG', () => {
+    const originalDebug = process.env.CODEV_DEBUG;
+
+    afterEach(() => {
+      if (originalDebug === undefined) delete process.env.CODEV_DEBUG;
+      else process.env.CODEV_DEBUG = originalDebug;
+    });
+
+    async function sendLogged(): Promise<ReturnType<typeof vi.fn>> {
+      const ctx = makeCtx();
+      const res = makeRes();
+      await handleRequest(makeReq(JSON.stringify(report({ record: RECORD })), { [TOWER_KEY_HEADER]: KEY }), res, ctx);
+      expect(res.status).toBe(204);
+      return ctx.log as unknown as ReturnType<typeof vi.fn>;
+    }
+
+    it('with CODEV_DEBUG, Tower logs each report received at INFO', async () => {
+      process.env.CODEV_DEBUG = '1';
+      const log = await sendLogged();
+      expect(log).toHaveBeenCalledWith('INFO', expect.stringContaining(RECEIVED_REPORT_MARKER));
+    });
+
+    it('without CODEV_DEBUG, it logs no such line', async () => {
+      delete process.env.CODEV_DEBUG;
+      const log = await sendLogged();
+      expect(JSON.stringify(log.mock.calls)).not.toContain(RECEIVED_REPORT_MARKER);
+    });
   });
 });
 

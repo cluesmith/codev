@@ -503,6 +503,8 @@ const ROUTES: Record<string, RouteEntry> = {
     resolve: identity => resolveAgentIdentity(identity),
     machine: machineManagerAgentState(),
     log: ctx.log,
+    // Spec 2410 (R13.4): the real-session check's capture, only under CODEV_DEBUG.
+    traceReceived: process.env.CODEV_DEBUG ? line => ctx.log('INFO', line) : undefined,
     terminalOf: agent => conversationAgents().findByStateKey(agent.workspacePath, agent.agentId)?.terminalId ?? null,
     foreign: (identity, event) => foreignSessions.judge(identity, event.sessionId, event.record) === 'foreign',
   }),
