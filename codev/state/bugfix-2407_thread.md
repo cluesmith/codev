@@ -38,3 +38,13 @@ appends `invocations.jsonl` under `root/stub/`. Nothing waited for it, so it cou
   the fix: 4 of 4, three runs.
 - The other three tests end in `ask()`, whose last `readers.ask()` starts nothing because of the
   floors. The guard now checks that for each of them, and they pass it.
+
+## PR
+
+- PR #2412 opened. porch's checks: build ok, whole suite ok (run in the architect's suite slot).
+- CMAP: codex APPROVE, claude APPROVE, no key issues. Claude raised minor points and asked for
+  no change:
+  - If a future leak got past the `afterEach` wait, `rmSync` would throw before the guard could
+    name the run. The wait covers agy runs, so this cannot happen for them.
+  - `spec-2093-agy-quota.test.ts` settles after every ask that starts a run, so it has no such
+    leak.
