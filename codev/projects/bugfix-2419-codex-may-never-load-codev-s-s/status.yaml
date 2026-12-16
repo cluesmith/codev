@@ -1,0 +1,14 @@
+id: bugfix-2419
+title: codex-may-never-load-codev-s-s
+protocol: bugfix
+phase: investigate
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-16T20:32:00.174Z'
+updated_at: '2026-12-16T20:32:00.482Z'
