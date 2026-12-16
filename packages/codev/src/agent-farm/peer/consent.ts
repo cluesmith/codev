@@ -1,17 +1,19 @@
 /**
  * The account's coordinator on this Tower as a person sees it and answers for it (Spec 2125
- * sections 4 and 5): who the latest listing names, what the role may do here now, whether a
- * person has answered under the registration Tower holds, and the reminder shown until one has.
+ * sections 4 and 5): who the latest listing names, what the role may do here now (Spec 2402: by
+ * the rule in `coordinator-access.ts`), whether a person has answered under the registration
+ * Tower holds, and the reminder shown until one has.
  *
  * Everything here reads what this Tower already knows: the cached listing, the grants and the
  * recorded answer. No call is made to Codev Cloud, so `afx tower status` and `codev doctor` can
- * show the reminder without one. Authorization never reads any of it: a request is admitted on
+ * show the reminder without one. Authorization never reads the listing: a request is admitted on
  * its own verified statement (`grants.ts`).
  */
 
 import type Database from 'better-sqlite3';
 import type { PeerCoordinatorAnswerView, PeerCoordinatorMay, PeerCoordinatorNamed, PeerCoordinatorResponse } from '@cluesmith/codev-types';
 import { COORDINATOR_MAY_NOTHING, coordinatorReminderText, maySentence } from './coordinator-words.js';
+import { COORDINATOR_BUNDLE, coordinatorAccess, ROLE_GRANTS, type BundleGrant } from './coordinator-access.js';
 import { speaksOfRoles } from './contract.js';
 import { describeGrant, type GrantWorld } from './grants.js';
 import { parseListingScope } from './peer-list.js';
@@ -22,32 +24,11 @@ import {
   readListing,
   type CachedListing,
   type PeerGrant,
-  type PeerGrantKey,
-  type PeerGrantMode,
-  type PeerGrantSubjects,
 } from './store.js';
 import { readSwitch } from './switch.js';
 
-/** The role's grants, as {@link listGrants} selects them. */
-export const ROLE_GRANTS: PeerGrantSubjects = { towerId: null, coordinator: true };
-
-/** One grant a yes makes: its key and its mode. */
-export interface BundleGrant {
-  key: PeerGrantKey;
-  mode: PeerGrantMode | null;
-}
-
-const ROLE_KEY = { subject: 'coordinator', peerTowerId: null, workspacePath: null, architect: null } as const;
-
-/**
- * The yes bundle (Spec 2125 section 3): with the account's coordinator as subject, mail to every
- * architect here, delivered; the `machine` and `agents` reads; the `decisions` read.
- */
-export const COORDINATOR_BUNDLE: readonly BundleGrant[] = [
-  { key: { ...ROLE_KEY, capability: 'mail', scope: 'every-architect' }, mode: 'deliver' },
-  { key: { ...ROLE_KEY, capability: 'read', scope: null }, mode: null },
-  { key: { ...ROLE_KEY, capability: 'read-decisions', scope: null }, mode: null },
-];
+/** The bundle and the role's subjects live with the rule; re-exported for the routes. */
+export { COORDINATOR_BUNDLE, ROLE_GRANTS, type BundleGrant };
 
 /** Is `grant` the bundle grant `wanted`, by key, mode and registration? */
 function isBundleGrant(grant: PeerGrant, wanted: BundleGrant, registration: string): boolean {
@@ -74,8 +55,8 @@ export function namedCoordinator(listing: CachedListing): PeerCoordinatorNamed {
 }
 
 /**
- * The role's grants that apply under `registration`, the one Tower holds now: those made under it,
- * and, for mail, those whose recipients are here. None without a registration.
+ * The role's grants that apply under `registration`, the one Tower holds now: those the rule gives
+ * it under that registration, and, for mail, those whose recipients are here. None without one.
  */
 function applyingRoleGrants(roleGrants: readonly PeerGrant[], world: GrantWorld, registration: string | null): PeerGrant[] {
   if (registration === null) return [];
@@ -93,7 +74,7 @@ function messageWords(grant: PeerGrant, world: GrantWorld, registration: string)
   return grant.mode === 'hold' ? `${whom} (held for release)` : whom;
 }
 
-/** What the role may do here now, from the role grants that apply under `registration`. */
+/** What the role may do here now, from the role grants the rule gives it under `registration` ({@link coordinatorAccess}). */
 export function coordinatorMay(roleGrants: readonly PeerGrant[], world: GrantWorld, registration: string | null): PeerCoordinatorMay {
   const applying = applyingRoleGrants(roleGrants, world, registration);
   if (registration === null || applying.length === 0) return COORDINATOR_MAY_NOTHING;
@@ -134,7 +115,7 @@ export function coordinatorView(
   const listing = readListing(db);
   const coordinator = namedCoordinator(listing);
   const roleGrants = listGrants(db, ROLE_GRANTS);
-  const may = coordinatorMay(roleGrants, world, registration);
+  const may = coordinatorMay(coordinatorAccess(db, registration).grants, world, registration);
   const answer = answerUnder(db, registration);
   const reminder =
     registration !== null && coordinator.state === 'named' && answer === null ? coordinatorReminderText(coordinator.name, may) : null;

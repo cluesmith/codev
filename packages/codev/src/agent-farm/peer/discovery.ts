@@ -21,8 +21,9 @@
  * 14. The peer holds a grant here: otherwise `no-grant`, and the asking Tower names the
  *     command that adds one (Departures, C8). A peer whose grants cover nothing now is
  *     answered, with no address. The grants considered are those of check 3 (Spec 2125): the
- *     sending Tower's, plus the coordinator role's when the statement names the sender as the
- *     account's coordinator, under the registration this Tower holds now. A read grant is a
+ *     sending Tower's, plus what the rule gives the coordinator role (Spec 2402) when the
+ *     statement names the sender as the account's coordinator, under the registration this
+ *     Tower holds now. A read grant is a
  *     grant: a peer that holds only read grants is answered, with no address.
  * 15. At most {@link QUERIES_PER_PEER_PER_MINUTE} answered queries from one peer a minute:
  *     otherwise `rate-limited`, with the seconds left in that minute.
@@ -69,14 +70,14 @@ import {
   countedGrants,
   grantsConsideredFor,
   grantsCounted,
-  grantSubjectsOf,
+  grantsFor,
   matchGrant,
   readsAllowed,
   type GrantsConsidered,
   type GrantWorld,
 } from './grants.js';
 import { buildProjection, openCursor, pageRead, ReadOutOfBound, ReadUnpageable, type CursorPosition, type PeerReadSources, type ReadPageAnswer } from './reads.js';
-import { listGrants, readCursorKey, type PeerGrant, type PeerGrantSubject } from './store.js';
+import { readCursorKey, type PeerGrant, type PeerGrantSubject } from './store.js';
 import { isRemoteMessagingOn } from './switch.js';
 import type { RecipientLookup } from './receiver.js';
 
@@ -253,7 +254,7 @@ export async function answerQuery(deps: DiscoveryDeps, request: VerifiedQuery): 
   // Check 3 (Spec 2125), as a message meets it.
   const registration = deps.registration();
   const considered = grantsConsideredFor(statement.fromTowerId, statementRoles(statement), registration);
-  const grants = countedGrants(listGrants(db, grantSubjectsOf(considered)), considered);
+  const grants = countedGrants(grantsFor(db, considered), considered);
   const context: QueryContext = { deps, request, registration, considered, grants };
   return payload.what === 'addresses'
     ? { ...discover(context, refused), what }

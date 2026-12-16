@@ -60,3 +60,30 @@
 - Found on the way: the worktree had no `node_modules`; installed with `pnpm install --offline
   --frozen-lockfile` (from the local store, nothing downloaded). `peer-read-fixtures.ts` has type
   errors (`predatesOutputFix` missing), which nothing typechecks; not this phase's.
+
+## 2026-12-16: Implement, phase 2 (the rule)
+
+- `peer/coordinator-access.ts` is the rule's one home: `coordinatorAccess(db, registration)` gives
+  `{ grants, why, since }` by the spec's table (not connected; a no under this registration; an
+  answer or stored grants under it, exactly what is stored; else the bundle, unstored, bound to the
+  registration). `COORDINATOR_BUNDLE` and `ROLE_GRANTS` moved there; `consent.ts` re-exports them
+  for the routes until phase 3.
+- `grants.ts` `grantsFor(db, considered)`: the sending Tower's stored grants plus, when the
+  statement named the role, what the rule gives it. The three admission sites (receiver mail,
+  held mail, discovery and reads) read it; `grantSubjectsOf` had no other use and went.
+  `notCoordinatorDetail` asks the rule. `coordinatorView` keeps its shape; its `may` is the rule's.
+- The switch: `readRemoteMessaging` reads 0 with no time, or no row, as on. `setSwitch` already
+  compared with what the switch reads, so `off` on an untouched switch now writes 0 with the time
+  and is a change; `putSwitch` already withdraws on every `off` and reports a change, so the route
+  needed nothing.
+- The guards pass unchanged on the new rule (16/16). `spec-2402-rule.test.ts`: 32 tests (the rule
+  row by row, every 2125-era row shape, admission by the default through the real receiver and
+  delivery path, held mail, the switch table and the route, nothing written by reading, a 4.0.0
+  database opened).
+- Existing tests: 10 files assumed a fresh database reads off or the role has nothing until a yes.
+  Each now states the switch it means (turned off by a person, with a time) or the answer it means.
+  `peer-commands.test.ts`'s harness starts with the switch turned off by a person; its "a fresh
+  install" test now reads on with an untouched switch. Six 2125 coordinator display and allow tests
+  there now expect what the rule gives by default, beside the reminder and the question that phases
+  3 and 4 remove.
+- Not yet: the whole unit suite (the architect's slot); single files only, all passing.

@@ -121,6 +121,9 @@ beforeEach(async () => {
   db.exec(GLOBAL_SCHEMA);
   // This Tower has listed its peers once (phase 7 fetches the listing; here it is seeded).
   store.writeListing(db, { relay: { protocols: [1] }, limits: { messagesPerTowerPerMinute: 60, messagesPerPairPerMinute: 30, queriesPerPairPerMinute: 10 }, towers: [tower(MBP, 'mbp'), tower(DEVVM, 'devvm')], fetchedFor: FETCHED_FOR }, T0);
+  // Remote messaging starts turned off by a person, as these tests mean it: since Spec 2402 a
+  // switch nobody touched reads on ('a fresh install' below).
+  store.writeRemoteMessaging(db, 'off', T0);
 
   const architects = new Map<string, string[]>([
     [CODEV, ['main', 'local']],
@@ -242,16 +245,23 @@ async function run(command: (deps: PeerDeps) => Promise<void>): Promise<{ printe
 }
 
 describe('a fresh install', () => {
-  it('is off, holds no grant, and says how to change either', async () => {
-    expect(store.readRemoteMessaging(harness.db).state).toBe('off');
+  it('reads on, since nobody touched the switch (Spec 2402), holds no grant, and says how to add one', async () => {
+    harness.db.prepare('UPDATE peer_settings SET remote_messaging = 0, remote_messaging_changed_at = NULL WHERE id = 1').run();
+    expect(store.readRemoteMessaging(harness.db)).toEqual({ state: 'on', changedAt: null });
     const shown = await run((d) => peerGrants({}, d));
     expect(shown).toEqual({
       error: null,
       printed: [
-        'Remote messaging: off — no grant applies until a human turns it on with: afx peer on',
+        'Remote messaging: on',
         'No grants: no Tower may message this Tower. Allow one with: afx peer grant <tower> <recipients>',
       ],
     });
+  });
+
+  it('was turned off by a person in the tests below: off, and says how to turn it on', async () => {
+    expect(store.readRemoteMessaging(harness.db)).toEqual({ state: 'off', changedAt: T0 });
+    const shown = await run((d) => peerGrants({}, d));
+    expect(shown.printed[0]).toBe('Remote messaging: off — no grant applies until a human turns it on with: afx peer on');
   });
 });
 
@@ -261,7 +271,7 @@ describe('afx peer on / off', () => {
     expect(refused.error).toBe(
       "Turning remote messaging on is a human's decision. A human runs: afx peer on --a-human-explicitly-approved-this",
     );
-    expect(store.readRemoteMessaging(harness.db)).toEqual({ state: 'off', changedAt: null });
+    expect(store.readRemoteMessaging(harness.db)).toEqual({ state: 'off', changedAt: T0 });
   });
 
   it('is refused by Tower too when the request does not carry the approval', async () => {
@@ -270,7 +280,7 @@ describe('afx peer on / off', () => {
       expect(answer.status).toBe(403);
       expect(answer.body.error).toBe('HUMAN_APPROVAL_REQUIRED');
     }
-    expect(store.readRemoteMessaging(harness.db)).toEqual({ state: 'off', changedAt: null });
+    expect(store.readRemoteMessaging(harness.db)).toEqual({ state: 'off', changedAt: T0 });
   });
 
   it('turns it on with the flag, as walkthrough step 2 prints, and says so when it already was', async () => {
@@ -1503,17 +1513,23 @@ const BUNDLE_ROWS = [
   ['read-decisions', null, null, FETCHED_FOR],
 ];
 
+/** What the rule gives the role while nobody answered (Spec 2402): the bundle, by connecting. */
+const DEFAULT_MAY = 'may message every architect here and read this Tower';
+const SWITCH_OFF_NOTE = 'Remote messaging is off on this Tower: nothing arrives until a human turns it on with: afx peer on';
 const REMINDER_LINES = [
-  "The account's coordinator (mbp) may not message or read this Tower.",
+  `The account's coordinator (mbp) ${DEFAULT_MAY}.`,
   'A person at this machine allows it with: afx peer coordinator allow',
 ];
+/** The line `allow` prints first when the role may already do something here. */
+const mayNow = (name: string) => `[info] The account's coordinator (now ${name}) ${DEFAULT_MAY}.`;
 
 describe("afx peer coordinator: who the account's coordinator is, and what it may do here (Spec 2125)", () => {
   it('a named coordinator nobody has answered for: what it may do, and the reminder', async () => {
     listCoordinator(MBP);
     expect((await run((d) => peerCoordinator({}, d))).printed).toEqual([
       "The account's coordinator: mbp (from this Tower's peer list at 2026-11-01T12:00:00.001Z).",
-      "The account's coordinator (now mbp) may not message or read this Tower.",
+      `The account's coordinator (now mbp) ${DEFAULT_MAY}.`,
+      SWITCH_OFF_NOTE,
       "No person has answered for the account's coordinator under this registration.",
       ...REMINDER_LINES,
     ]);
@@ -1523,6 +1539,8 @@ describe("afx peer coordinator: who the account's coordinator is, and what it ma
     listCoordinator('self');
     expect((await run((d) => peerCoordinator({}, d))).printed).toEqual([
       "This Tower is your account's coordinator.",
+      `The account's coordinator ${DEFAULT_MAY}.`,
+      SWITCH_OFF_NOTE,
       "No person has answered for the account's coordinator under this registration.",
     ]);
     listCoordinator(null);
@@ -1547,11 +1565,11 @@ describe("afx peer coordinator: who the account's coordinator is, and what it ma
     expect(towers.coordinatorReminder).toBe(REMINDER_LINES.join('\n'));
     expect(towers.towers.map((t) => [t.name, t.coordinator, t.asCoordinator])).toEqual([
       ['devvm', false, null],
-      ['mbp', true, 'may not message or read this Tower'],
+      ['mbp', true, DEFAULT_MAY],
     ]);
 
     const listed = await run((d) => peerList({}, d));
-    expect(listed.printed).toEqual(expect.arrayContaining(["  * the account's coordinator: may not message or read this Tower"]));
+    expect(listed.printed).toEqual(expect.arrayContaining([`  * the account's coordinator: ${DEFAULT_MAY}`]));
     expect(listed.printed.filter((l) => l.startsWith('[warn]'))).toEqual(REMINDER_LINES.map((l) => `[warn] ${l}`));
 
     const warned: string[] = [];
@@ -1597,6 +1615,7 @@ describe('afx peer coordinator allow (Spec 2125)', () => {
     const allowed = await run((d) => peerCoordinatorAllow(HUMAN, d));
     expect(allowed.error).toBeNull();
     expect(allowed.printed).toEqual([
+      mayNow('mbp'),
       ...questionLines('mbp'),
       "[ok] Remote messaging is on. The account's coordinator (now mbp) may message every architect here and read this Tower.",
     ]);
@@ -1619,7 +1638,7 @@ describe('afx peer coordinator allow (Spec 2125)', () => {
       listCoordinator(MBP);
       harness.deps.io = terminal(typed);
       const declined = await run((d) => peerCoordinatorAllow({}, d));
-      expect(declined.printed.slice(0, questionLines('mbp').length), JSON.stringify(typed)).toEqual(questionLines('mbp'));
+      expect(declined.printed.slice(0, 1 + questionLines('mbp').length), JSON.stringify(typed)).toEqual([mayNow('mbp'), ...questionLines('mbp')]);
       expect(declined.printed.at(-1)).toBe('[info] Nothing was changed. A person who means no records it with: afx peer coordinator deny');
       expect(roleGrantRows()).toEqual([]);
       expect(store.readCoordinatorAnswer(harness.db)).toBeNull();
@@ -1710,7 +1729,7 @@ describe('afx peer coordinator allow (Spec 2125)', () => {
     harness.deps.io = offTerminal();
     const allowed = await run((d) => peerCoordinatorAllow(HUMAN, d));
     expect(allowed.error).toBeNull();
-    expect(allowed.printed.slice(0, questionLines('devvm').length)).toEqual(questionLines('devvm'));
+    expect(allowed.printed.slice(0, 1 + questionLines('devvm').length)).toEqual([mayNow('devvm'), ...questionLines('devvm')]);
     expect(store.listGrants(harness.db, { towerId: DEVVM, coordinator: false })).toEqual([]);
     expect(roleGrantRows()).toEqual(BUNDLE_ROWS);
   });
