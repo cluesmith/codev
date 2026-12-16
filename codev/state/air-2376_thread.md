@@ -76,3 +76,18 @@
 - Claude's nits taken: three test file headers no longer say "left pane". Left as they are: the shared
   `machineManagerWord.ts` stays in `pane/`, and the tree's label "Workspaces" and its count leave out the
   Machine Manager's row (as the issue has it).
+
+## Main merged (pages that update themselves, #2375)
+
+- PR 2379 merged into main while my gate was being prepared; the architect asked me to take main once. Git
+  merged it without conflict. It touches the same two files: the pane API now takes the page's build watch
+  and hands it the stream's frames through `towerEvent`, and the page names the build in the `connected`
+  frame it hands over. My `unmount()` takes the pane's React root down and leaves `towerEvent` in place,
+  so a manager page turned into the tabs keeps its build watch (the Machine view, mounted then, keeps the
+  hand-off going).
+- New browser case in the two-pane suite: "a page loaded from another build loads itself again, the tabs
+  alone as before, and ?pane=manager as ?pane=manager". Each case uses its own tab, because the page
+  reloads once per build value, remembered for the tab. The first document is served saying another
+  build, then the page is marked hidden so it may reload at once. The reloaded page has the Tower's build,
+  the same address, and the same page: the tabs alone with the Machine Manager first in Workspaces, or the
+  Machine Manager's page with its terminal attached.

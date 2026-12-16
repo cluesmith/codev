@@ -485,6 +485,55 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
     await expect(paneSwitch(page)).toBeVisible();
   });
 
+  test('Issue #2376 with #2375: a page loaded from another build loads itself again, the tabs alone as before, and ?pane=manager as ?pane=manager', async ({ context }) => {
+    for (const url of ['/', '/?pane=manager']) {
+      // A tab of its own each: a page reloads once per build value, remembered for the tab.
+      const page = await context.newPage();
+      // The first load says it came from another build than the Tower runs; the reloaded one is as served.
+      let rewritten = false;
+      await page.route((u) => u.pathname === '/', async (route) => {
+        if (route.request().resourceType() !== 'document' || rewritten) return route.fallback();
+        rewritten = true;
+        const response = await route.fetch();
+        const served = await response.text();
+        const other = served.replace(/window\.__CODEV_BUILD__ = "[0-9a-f]+";/, 'window.__CODEV_BUILD__ = "0000000000000000";');
+        expect(other, 'the Tower writes its build into the page').not.toBe(served);
+        await route.fulfill({ response, body: other });
+      });
+      await openTower(page, url);
+      expect(await page.evaluate(() => (window as { __CODEV_BUILD__?: string }).__CODEV_BUILD__)).toBe('0000000000000000');
+
+      // Hidden, the page may reload at once (otherwise after 30 s with no key, tap or scroll).
+      const reloaded = page.waitForEvent('framenavigated', { predicate: (frame) => frame === page.mainFrame(), timeout: 30_000 });
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await reloaded;
+      await page.waitForLoadState();
+      await expect.poll(() => page.evaluate(() => (window as { __CODEV_BUILD__?: string }).__CODEV_BUILD__)).toMatch(/^[0-9a-f]{16}$/);
+      expect(await page.evaluate(() => (window as { __CODEV_BUILD__?: string }).__CODEV_BUILD__)).not.toBe('0000000000000000');
+      expect(page.url()).toBe(new URL(url, page.url()).href);
+
+      if (url === '/') {
+        // Back as the tabs alone, with the Machine Manager the first row of Workspaces.
+        await expect(page.locator('#machine-frame')).toHaveAttribute('data-pane', 'tabs');
+        await expect(tabsColumn(page)).toBeVisible();
+        await expect(managerColumn(page)).toBeHidden();
+        await showMachineViewTab(page, 'Workspaces');
+        await expect(machineTree(page).getByRole('row').first()).toHaveAttribute('aria-label', 'Machine Manager', { timeout: 15_000 });
+      } else {
+        // Back as the Machine Manager's page, its terminal attached again.
+        await expect(page.locator('#machine-frame')).toHaveAttribute('data-pane', 'manager');
+        await expect(managerColumn(page)).toBeVisible();
+        await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
+        await expect(managerColumn(page).locator('.terminal-container')).toBeVisible();
+        await expect(tabsColumn(page)).toBeHidden();
+      }
+      await page.close();
+    }
+  });
+
   test("without the pane's script the left pane says how to reach the Machine Manager, and the Overview shows the escape hatch (R19b)", async ({ page, context }) => {
     await page.route(PANE_SCRIPT_URL, (route) => route.fulfill({ status: 404, body: 'not found' }));
     await openTower(page, BOTH);
