@@ -99,3 +99,12 @@ CMAP iteration 1: codex REQUEST_CHANGES, claude APPROVE.
 - Checked #2417's branch first. It rewrites the init line the same way in both providers' copies,
   next to arch-init's diagram line 112, so whichever PR merges second may resolve one small
   conflict there. The architect has said the second to merge takes main.
+
+## 2026-12-16 — Gate approved, merge next
+
+CMAP iteration 2: codex APPROVE on the follow-up, so both reviewers approve. The architect read
+the 12-line skill diff. The owner approved the `pr` gate for PR #2425 on the gate-request head,
+and the architect relayed it; `porch approve` recorded it. What remains is porch's final record,
+then a merge of exactly the head porch names, once `codev check pr` says CLEAR. #2417 touches
+the line next to arch-init's diagram line: whichever PR merges second takes main once and says
+what moved.
