@@ -77,3 +77,18 @@ inbox line, tests.
 - Slip, recorded: one test run started at the repo root with an empty file list (zsh does not
   word-split `$files`), so vitest ran every package without its config and its UI failures mean
   nothing. The correct run is the one above.
+
+## 2026-12-15 — strays from the misconfigured run, and the gate
+
+- The root-level run above (18:29) left processes from this worktree's build: 2 trial Towers
+  (ports 14711, 14701) and 5 shellpers, each with a `workspace-move-stub.mjs` test stub, all on
+  scratch `CODEV_AGENT_FARM_DIR` / `SHELLPER_SOCKET_DIR`; none on port 4100 or real state. Found
+  by the before-done process check about 21 minutes later and stopped with one SIGTERM each (no
+  -9); nothing from the worktree or scratch ran afterwards. That run's test workspace
+  (`spec-2104-move-*`) stays in `~/.agent-farm/test-workspaces` with the older ones; deleting
+  there is the architect's call. Reported to the architect when found.
+- Lesson for me: in zsh an unquoted `$files` is one argument, and a vitest run from the repo
+  root has none of `packages/codev`'s exclusions, so it starts e2e suites that spawn Towers.
+  Run from the package with `${=files}`, and check the cwd first.
+- `pr` gate: the owner approved PR #2391 on head ad73cc318 (porch's gate record on 65a069af6),
+  relayed by the architect; recorded with `porch approve`.
