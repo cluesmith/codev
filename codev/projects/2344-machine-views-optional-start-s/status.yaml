@@ -1,0 +1,14 @@
+id: '2344'
+title: machine-views-optional-start-s
+protocol: air
+phase: implement
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-16T05:29:01.417Z'
+updated_at: '2026-12-16T05:29:01.516Z'
