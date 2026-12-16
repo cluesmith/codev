@@ -384,8 +384,10 @@ tunnel that carries `humanApproved: true` and a JSON body:
   `afx peer coordinator allow|deny`, `afx peer on` or `afx peer grant` against anything but that trial
   Tower's scratch database.
 - **Public text** (PR, commits, issue comments) carries no machine names, paths or session ids.
-- **Sequencing (issue):** the Tower page is being changed by #2376 and PR #2379; implementation takes
-  `main` after they merge, and keeps its change to `tower.html` and the Attention panel small.
+- **Sequencing (issue):** the Tower page is being changed by #2376 and PR #2379. The branch takes `main`
+  as soon as both merge. The work on the page and the Attention panel starts only after that. The
+  server work before it changes none of their files except `tower-routes.ts`, in another function.
+  The change to `tower.html` and the Attention panel stays small.
 
 ## Assumptions
 
@@ -399,7 +401,7 @@ tunnel that carries `humanApproved: true` and a JSON body:
   cloud's fault, and the `CROSS_SITE` check is then the remaining guard where the header is passed.
 - Tower serves the pane, so the page and the route are one version, except a page left open across an
   upgrade or downgrade (covered under Test Scenarios).
-- #2376 and PR #2379 merge before implementation; if they have not by then, the architect is told.
+- #2376 and PR #2379 merge before the work on the page starts; if they have not by then, the architect is told.
 
 ## Solution Approaches
 

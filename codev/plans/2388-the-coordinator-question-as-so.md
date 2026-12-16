@@ -26,9 +26,16 @@ only with the 5-minute load under 30, after one line to the architect and their 
 own suite (`pnpm --filter @cluesmith/codev-web test`) and any e2e or Playwright run are asked for the
 same way.
 
-**Sequencing.** Phases 1–3 touch neither the Tower page nor the Attention panel. Before Phase 4 begins,
-`origin/main` is merged into the branch (a merge, never a rebase) once #2376 (PR #2387) and PR #2379
-have merged. If they have not, the architect is told and decides whether Phase 4 waits.
+**Sequencing.** The issue says to take `main` when #2376 (PR #2387) and PR #2379 merge; both change
+the Tower page and the web app.
+- **Phases 1–3** change none of the files those PRs change, except `tower-routes.ts`, where PR #2379
+  changes another function (the page's build stamp) and this plan only `handleMachineDecisions`.
+- **The branch takes `origin/main`** (a merge, never a rebase) as soon as both have merged, whatever
+  phase is under way.
+- **Phase 4**, the page and the panel, starts only after that merge. If they have not merged when
+  Phase 4 is next, the architect is told and decides whether it waits.
+
+The spec's Constraints and Assumptions say the same.
 
 ## Phases (Machine Readable)
 
@@ -60,10 +67,10 @@ Give every recorded answer a `via` and a history line. Storage only; nothing wri
 - `packages/types/src/api.ts`:
   - `PeerCoordinatorVia = 'command' | 'page' | 'cloud'`;
   - `PeerCoordinatorAnswerView.via: PeerCoordinatorVia | null`;
-  - `PeerCoordinatorAnswerLogView { at; answer; via }`;
-  - `PeerLogResponse.coordinatorAnswers: PeerCoordinatorAnswerLogView[]`, documented as absent from an
-    older Tower;
   - `PeerCoordinatorRequest.via?: 'page'`.
+
+  The log's types come in Phase 2 with the route that fills them, so this phase builds on its own.
+- `packages/types/src/index.ts`: `PeerCoordinatorVia` in the explicit re-export list.
 - `packages/codev/src/agent-farm/db/schema.ts`:
   - `peer_settings` gains `coordinator_answer_via TEXT` (last, after `read_cursor_key`);
   - a new `PEER_COORDINATOR_ANSWERS_SCHEMA` (`peer_coordinator_answers`: `id`, `at`, `answer`, `via`,
@@ -90,7 +97,10 @@ Give every recorded answer a `via` and a history line. Storage only; nothing wri
   - every migration test that names the steps after it gains v36's log line and table:
     `spec-2136-migration-v28`, `spec-2209-migration`, `spec-2225-migration-v31`, `spec-2269-migration-v32`,
     `spec-2299-migration-v33`, `spec-2303-migration`, `spec-2296-migration`, `peer-storage-migration`.
-    Found by grepping for v35's log line.
+    Found by grepping for v35's log line. `spec-2296-migration`'s "is the newest step" becomes "is not
+    the newest step: v36 follows it", as `spec-2303-migration`'s is.
+  - `peer-storage-migration.test.ts`'s prune assertion (`toEqual` on `prunePeerStorage`'s result)
+    gains `coordinatorAnswers`.
 
 #### Deliverables
 
@@ -129,6 +139,11 @@ Tower's log show the record. The reminder names the Attention tab.
 
 #### Files to Create / Modify
 
+- `packages/types/src/api.ts`:
+  - `PeerCoordinatorAnswerLogView { at; answer; via }`;
+  - `PeerLogResponse.coordinatorAnswers?: PeerCoordinatorAnswerLogView[]`, optional because an older
+    Tower's log has none;
+  - `packages/types/src/index.ts` re-exports `PeerCoordinatorAnswerLogView`.
 - `packages/codev/src/agent-farm/servers/peer-routes.ts`, `postCoordinator`:
   - **Removed**: the `isOverTunnel` refusal.
   - **Added, before the body is read**:
@@ -139,8 +154,12 @@ Tower's log show the record. The reminder names the Attention tab.
     `cloud` when the request carries the tunnel mark, else `page` for `via: 'page'`, else `command`.
   - **Recording**: `allowCoordinator` and `denyCoordinator` pass `via` to `writeCoordinatorAnswer`. A
     role grant in `postGrants` records `command`.
-  - **Tower's log lines** gain the way: "Peer: a person allowed the account's coordinator (through Codev
-    Cloud's address)", and likewise for a recorded no.
+  - **Tower's log lines** gain the way, before anything else the line says:
+    - "Peer: a person allowed the account's coordinator (through Codev Cloud's address)";
+    - "Peer: a person said no to the account's coordinator (through Codev Cloud's address); N grant(s)
+      removed".
+
+    The way reads "on this Tower's page" or "at this machine" for the other two.
   - **`getLog`** returns `coordinatorAnswers` for the unfiltered log only.
   - The header comment's list of tunnel-refused acts is updated.
 - `packages/codev/src/agent-farm/peer/surfaces.ts`: `readLog` gains `coordinatorAnswers`, in the window
@@ -152,8 +171,13 @@ Tower's log show the record. The reminder names the Attention tab.
   - `answerViaWords(via)` gives "through Codev Cloud's address", "on this Tower's page at its own
     address" and "at this machine, with the command".
 - `packages/codev/src/agent-farm/commands/peer.ts`:
-  - `answerLine` ends with the way when it is known;
-  - `coordinatorAnswerLine`;
+  - `answerLine` ends with the way when it is known: "A person allowed it at <time>, through Codev
+    Cloud's address." It is unchanged for an answer recorded before v36 (`via: null`);
+  - `coordinatorAnswerLine`, one starred line per answer, as a change of coordinator has:
+    - "a person allowed the account's coordinator, <way>";
+    - "a person said no to the account's coordinator, <way>";
+    - "a person chose what the account's coordinator may do (afx peer grant --coordinator), at this
+      machine", for a role grant's answer;
   - `interleavedLog` merges entries, changes and answers by time, newest first (an entry above a starred
     line at the same moment, as today).
 - `packages/codev/src/agent-farm/lib/tunnel-client.ts`: the `isOverTunnel` comment no longer lists the
@@ -195,6 +219,9 @@ Tower's log show the record. The reminder names the Attention tab.
   - a role grant gives `command`.
 - [ ] `GET /api/peer/coordinator` carries `answer.via`. `GET /api/peer/log` carries
   `coordinatorAnswers`, and none with `?tower=`.
+- [ ] Two answers at once (the spec's scenario 20): two allows sent together through the tunnel are each
+  answered by Tower in turn, each 200. The grants are the bundle once, and the history has two lines. A
+  read of the coordinator afterwards carries no reminder.
 - [ ] Through the real dispatch, these still answer their refusal through the tunnel: switch on, grant
   to a Tower, grant to the role, inbox release, notification send, machine-wide Attention history,
   workspace import, cutover, shutdown. The same dispatch admits this answer through it.
@@ -226,7 +253,8 @@ reminder shows, and never in what a peer reads.
 - `packages/types/src/machine-reads.ts`:
   - `MachineCoordinatorQuestion { name; towerId; registration: PeerRegistrationView; remoteMessaging }`;
   - `MachineDecisionsReport.coordinatorQuestion?: MachineCoordinatorQuestion | null`, documented as
-    this Tower's own read only and absent from an older Tower.
+    this Tower's own read only and absent from an older Tower;
+  - `packages/types/src/index.ts` re-exports `MachineCoordinatorQuestion`.
 - `packages/codev/src/agent-farm/peer/consent.ts`: `coordinatorQuestion(view: PeerCoordinatorResponse)`.
   It returns the question when `view.reminder !== null` and the coordinator is `named`, else `null`.
   The condition stays in one place.
@@ -240,6 +268,13 @@ reminder shows, and never in what a peer reads.
 - Tests:
   - new `packages/codev/src/agent-farm/__tests__/spec-2388-question-report.test.ts`;
   - `apps/web/__tests__/machine/reportShapes.test.ts`.
+  - Updated, because they pin the report's keys:
+    - `machine-decisions.test.ts`: the `REPORT_FIELDS` check's `Exclude` adds `coordinatorQuestion`,
+      without which the build fails;
+    - `tower-routes.test.ts`: the page's own read's exact key list gains `coordinatorQuestion`, `null`
+      with no registration;
+    - `packages/types/type-tests/stuck.type-test.ts`: a report without `coordinatorQuestion`, as an
+      older Tower answers, still type-checks.
 
 #### Deliverables
 
@@ -283,7 +318,6 @@ note names the exception.
 - `apps/web/src/machine/coordinatorQuestion.ts` (pure):
   - the question's words, the confirming words (the switch sentence only while off) and the line
     texts;
-  - `COORDINATOR_ROW_KEY`;
   - the request body `{ answer, registration, humanApproved: true, via: 'page' }`, built only here.
 - `apps/web/src/machine/CoordinatorQuestion.tsx`: the block.
   - Allow… and Deny; Allow… swaps in the confirming words with "Allow <name>" and Cancel.
@@ -291,19 +325,23 @@ note names the exception.
   - While an answer is sent: disabled buttons and "Allowing…" / "Saying no…".
   - The line under the question: a polite live region, a refusal as an alert.
   - It carries `data-row-key` so the Overview's landing finds it.
-- `apps/web/src/lib/api.ts`: `postCoordinatorAnswer(base, authHeaders, body)`. JSON, the key headers,
-  `<base>api/peer/coordinator`. The answer, Tower's refusal (`error`, `message`) or a transport failure;
-  never thrown.
+- `apps/web/src/lib/api.ts`: `postCoordinatorAnswer(endpoint: DecisionsEndpoint, body)`, the same
+  endpoint (`base`, `authHeaders`) every other post of the Machine view takes. It posts JSON to
+  `<base>api/peer/coordinator` and returns the answer, Tower's refusal (`error`, `message`) or a
+  transport failure; it never throws.
 - `apps/web/src/machine/decisionsList.ts`:
   - `MachineDecisionsList.coordinator`;
+  - `COORDINATOR_ROW_KEY`, beside the list's other row keys, for the reveal;
   - `buildDecisionsList` takes it from the report;
   - `narrowDecisionsList` keeps it only for every workspace, as the Machine Manager's stuck row is kept;
   - `decisionsWaiting` counts it.
 - `apps/web/src/machine/DecisionsPanel.tsx`:
   - the block first in the section, under the header and the not-found line, above the request form;
   - "Nothing needs your attention" not said while it shows;
-  - after a successful answer the block is hidden for the report it was answered on, and `onRuled()`
-    reads again at once;
+  - after a successful answer the block stays hidden while the report's question names the
+    registration just answered (server and Tower id), and `onRuled()` reads again at once. A read
+    already in flight when the answer lands, carrying the question from before it, does not bring it
+    back. A new registration's question shows;
   - the reveal takes `COORDINATOR_ROW_KEY`.
 - `apps/web/src/machine/MachineView.tsx`: the label's count adds the question where it is summed from
   `/api/machine` (#2250's fallback), from the last decisions report.
@@ -330,7 +368,10 @@ note names the exception.
   - the block renders the name and words; absent or `null` renders nothing;
   - Cancel sends nothing;
   - "Allow <name>" and Deny each send exactly the body above, once;
-  - nothing else in the panel calls `postCoordinatorAnswer`;
+  - nothing else on the page answers the question: a source test over `apps/web/src` finds the route
+    named only in `lib/api.ts`'s `postCoordinatorAnswer`, called only from `CoordinatorQuestion.tsx`;
+  - after a success, a report still carrying the question under the same registration shows nothing,
+    and one under another registration shows the question;
   - focus moves as specified;
   - a refusal keeps the block with Tower's message;
   - a transport failure says the answer may not have been taken;
@@ -340,7 +381,9 @@ note names the exception.
   workspace menu narrowed to one workspace hides it.
 - [ ] The Peers panel's note through Codev Cloud carries the sentence, and at the machine nothing new.
 - [ ] Playwright, on the Peers suite's throwaway Tower through a prefix stand-in with the tunnel's mark,
-  at 390 px then 1440 px. Route mocks supply the question in the report and Tower's answers to the post.
+  at 390 px then 1440 px. Route mocks supply the question in the report and Tower's answers to the
+  post. This is the browser check CI runs; Phase 5's real-path run is on demand only. It takes no
+  pictures (Phase 5's are of the real path).
   - the question, the confirming press and Cancel;
   - the request body as the page sent it;
   - a refusal line;
@@ -373,15 +416,21 @@ texts in both trees.
   - a prefix stand-in in front of b with the tunnel's mark;
   - Chromium from the `playwright` library.
 
+  It checks only what Phase 4's mocked suite cannot: a real report, a real answer through the tunnel,
+  the grants it writes, and two Towers. The refusal lines, the count and the Overview stay Phase 4's.
+
   Steps:
-  1. b's Attention tab shows the question, at 390 px and then 1440 px.
-  2. Allow and "Allow mbp". The question goes. a's `machine` read of b, refused before, now answers.
-  3. `afx peer coordinator` on b says "through Codev Cloud's address".
+  1. b's Attention tab under the prefix shows the question from b's real report, at 390 px and then
+     1440 px. Allow… shows the confirming words.
+  2. Two pages are open on b (the spec's scenario 20). "Allow mbp" is pressed on one. The question
+     goes there at once and on the other at its next read. a's `machine` read of b, refused before,
+     now answers.
+  3. `afx peer coordinator` on b says "through Codev Cloud's address", and `afx peer log` has the line.
   4. b registers again and the question is back.
   5. Deny. The no is recorded and a's read is refused.
 
-  When `SPEC_2388_PICTURES` names a folder, it saves the question and the confirming press at both
-  widths there.
+  When `SPEC_2388_PICTURES` names a folder, it saves step 1's question and confirming words at both
+  widths there. The pictures are of the real path, not of a mock.
 - `codev/reviews/2388-the-coordinator-question-as-so/` holds the four pictures from that run (phone
   first). The review document itself is written in the Review phase.
 - Docs, both trees. The page's question and its two answers through Codev Cloud's address; the record
@@ -429,6 +478,7 @@ is the harness's scratch. A grep for each doc rule.
 | The e2e run is heavy | Medium | Low | On demand only, after the architect's "go"; one run |
 | Chromium in the e2e test | Low | Low | The `playwright` library is already a dev dependency; the Chromium build is installed; no download |
 | The architect's load rule delays phases | Medium | Low | Ask before each whole-suite run; work on the next phase's reading meanwhile |
+| The page's read every 2 s now builds the coordinator's view, which also works out what the role may do (the registry's workspaces and architects, all in memory) | Low | Low | Timed once by hand in Phase 3, the read with and without it, written in the thread (no timing in a test, which would be flaky); if it shows, the question takes only the reminder's condition, which needs no registry read |
 
 ## Documentation Updates
 

@@ -1,17 +1,32 @@
 id: '2388'
 title: the-coordinator-question-as-so
 protocol: aspir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: phase_1
+    title: 'The record of which way an answer came: storage'
+    status: in_progress
+  - id: phase_2
+    title: 'The answer through Codev Cloud''s address: the route, its record and the CLI'
+    status: pending
+  - id: phase_3
+    title: The question in this Tower's Attention report
+    status: pending
+  - id: phase_4
+    title: The question on the Attention tab
+    status: pending
+  - id: phase_5
+    title: The headline path end to end, and the docs
+    status: pending
+current_plan_phase: phase_1
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-16T00:55:13.480Z'
-updated_at: '2026-12-16T01:16:39.441Z'
+updated_at: '2026-12-16T01:24:25.561Z'
