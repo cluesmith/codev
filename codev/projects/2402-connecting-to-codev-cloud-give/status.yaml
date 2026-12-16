@@ -11,7 +11,24 @@ gates:
     status: pending
 iteration: 1
 build_complete: true
-history: []
+history:
+  - iteration: 1
+    build_output: ''
+    reviews:
+      - model: codex
+        verdict: REQUEST_CHANGES
+        file: >-
+          /Users/mwk/Development/cluesmith/codev/.builders/aspir-2402/codev/projects/2402-connecting-to-codev-cloud-give/2402-plan-iter1-codex.txt
+      - model: claude
+        verdict: APPROVE
+        file: >-
+          /Users/mwk/Development/cluesmith/codev/.builders/aspir-2402/codev/projects/2402-connecting-to-codev-cloud-give/2402-plan-iter1-claude.txt
 opt_in_reviews: true
 started_at: '2026-12-16T14:12:20.687Z'
-updated_at: '2026-12-16T14:34:43.221Z'
+updated_at: '2026-12-16T14:40:25.236Z'
+force_advanced:
+  phase: plan
+  iteration: 1
+  max_iterations: 1
+  rebuttal_file: 2402-plan-iter1-rebuttals.md
+  at: '2026-12-16T14:40:25.147Z'
