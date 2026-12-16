@@ -345,7 +345,12 @@ All of these are in `codev-types` and read by the CLI, the SDK's Tower client an
     - `since` is the recorded answer's time when an answer is recorded under this registration.
       With stored grants and no answer, it is the latest `updatedAt` among them. For
       `not-connected` and `connecting` it is `null`.
-  - `may` and `maySentence` are now computed from the rule (they were computed from stored grants).
+  - `may` and `maySentence` are now computed from the rule (they were computed from stored grants);
+  - `sentence` is added: the whole display line of "What every display says" (subject, may
+    sentence, why, the turn-off or undo command, and the switch note when the switch reads off);
+    `This Tower is your account's coordinator.` when it is; `null` when this Tower holds no
+    registration. Tower composes it from the shared words, so the CLI, `afx tower status` and the
+    panel print the same text.
 - `PeerTowersResponse` (`afx peer list --json`; `PeerPanelResponse`, the panel's, extends it) and
   `PeerStatusResponse` (`afx status`, `afx tower status`, `codev doctor`): `coordinatorReminder`
   goes, and both gain `coordinator` (the `PeerCoordinatorResponse` above).
@@ -400,8 +405,9 @@ The command reference and the `afx` skill also state the risk plainly, in these 
 
 End to end, on two scratch Towers and the stand-in cloud (the existing two-Tower harness), each
 with its own state and shellper directories and its own port. `gamma` and the other owner's Tower
-below are Tower records at the stand-in, not further Tower processes. The test makes their relay
-calls with their own keys, so `beta` receives real statements the stand-in issues for them.
+below are Tower records at the stand-in, not further Tower processes. The stand-in originates
+their requests to `beta` (`forward`), with statements MACed under `beta`'s session as the service
+issues them.
 
 - [ ] **Fresh connect, off a terminal.** `beta` starts with no registration and an empty database.
       It connects with stdin and stdout not terminals, and exits 0, printing the one line naming
@@ -494,9 +500,12 @@ calls with their own keys, so `beta` receives real statements the stand-in issue
 - The stand-in relay can do what the acceptance needs:
   - add accounts and Tower records (`addAccount`, `addTower`);
   - move the role (`setCoordinator`);
-  - issue statements for a Tower record whose relay calls a test makes with its key.
+  - originate a verified request to a running Tower as if from any Tower record (`forward`, with
+    `fromTowerId`), stating `sameOwner` and the record's roles as the service would. Relay calls
+    between two accounts are refused at the cloud (step 5), so another owner's coordinator can only
+    be stated this way.
   The harness can rewrite a database as Codev 4.0.0 left it (`rewriteAsRelease`). The plan confirms
-  each, and that a relay call can be made for a Tower record that has no Tower process.
+  each.
 - **Through Codev Cloud's address**, the panel's page and its `./api/peer/coordinator` call share
   one origin (`/t/<slug>/`). The cloud forwards the browser's `Sec-Fetch-Site` header to Tower:
   tunnel-borne requests in this codebase already arrive with it (the IDE cookie-forwarding tests
