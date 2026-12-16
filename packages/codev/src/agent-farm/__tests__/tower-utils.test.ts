@@ -33,6 +33,15 @@ import {
   type SessionHolder,
 } from '../servers/tower-utils.js';
 import type { ArchitectLaunchSpec } from '../servers/architect-launch.js';
+import { CLAUDE_HARNESS, CODEX_HARNESS } from '../utils/harness.js';
+import { lifecycleReporterDir } from '../utils/lifecycle-reporter.js';
+import {
+  CODEX_DECLARATIONS_ENV, CODEX_REPORTER_SCRIPT_NAME, CODEX_TRUST_MARK_NAME, codexDeclarationArgs, codexDeclarationsHash,
+  codexHookDeclarations,
+} from '../utils/codex-lifecycle-reporter.js';
+import { probeCodexFeaturesInThisTest } from '../utils/codex-probe.js';
+import { readyReporterProbe } from '../utils/reporter-injection.js';
+import { runTestResets } from '../../lib/test-env.js';
 
 // resolveArchitectRestart reads the architect row via getArchitectByName, and
 // buildArchitectCrashLoopFallback's onApply writes it back via
@@ -1494,5 +1503,115 @@ describe('architect lifecycle reporter injection (Spec 1595)', () => {
     expect(reporterCount(resolveArchitectLaunch({ workspacePath: workspace, name: 'main', baseArgs: [], homeDir: fakeHome }).args)).toBe(0);
     writeRole();
     expect(reporterCount(buildArchitectArgs([], workspace).args)).toBe(0);
+  });
+});
+
+/**
+ * Spec 2410 (SC-REP-2): a Codex architect's launch carries the reporter's declarations and `--no-daemon`
+ * exactly when the probe of the program it runs and the trust mark allow, on every architect path that
+ * can run Codex (a start, from config or from its record, and the clean-exit rerun). A stand-in program
+ * named `codex` answers the probe; nothing runs Codex.
+ */
+const posixOnly = process.platform === 'win32' ? describe.skip : describe;
+posixOnly('a Codex architect\'s reporter (Spec 2410)', () => {
+  let workspace: string;
+  let codexHome: string;
+  let program: string;
+  let envGuard: { restore: () => void };
+  let savedCodexHome: string | undefined;
+  const markFile = () => path.join(lifecycleReporterDir(), CODEX_TRUST_MARK_NAME);
+  const declarations = () => codexHookDeclarations(path.join(lifecycleReporterDir(), CODEX_REPORTER_SCRIPT_NAME));
+  const expected = () => [...codexDeclarationArgs(declarations()), '--no-daemon'];
+
+  function trust(): void {
+    fs.mkdirSync(lifecycleReporterDir(), { recursive: true });
+    fs.writeFileSync(markFile(), JSON.stringify({ homes: { [codexHome]: { declarations: codexDeclarationsHash(declarations()), at: 1 } } }));
+  }
+
+  /** The reporter's arguments in `args`, once, in order, at the end. */
+  function expectDeclarationsOnce(args: string[]): void {
+    const want = expected();
+    expect(args.filter(arg => arg === '--no-daemon')).toHaveLength(1);
+    expect(args.slice(-want.length)).toEqual(want);
+  }
+
+  beforeEach(async () => {
+    envGuard = isolateHarnessEnv();
+    savedCodexHome = process.env.CODEX_HOME;
+    workspace = fs.mkdtempSync(path.join(tmpdir(), 'lri-codex-ws-'));
+    codexHome = path.join(workspace, 'codex-home');
+    process.env.CODEX_HOME = codexHome;
+    const bin = fs.mkdtempSync(path.join(tmpdir(), 'lri-codex-bin-'));
+    program = path.join(bin, 'codex');
+    fs.writeFileSync(program, `#!/usr/bin/env node
+const a = process.argv.slice(2);
+if (a[0] === 'features') process.stdout.write('hooks stable true\\ndaemon_auto_start stable true\\n');
+if (a[0] === '--help') process.stdout.write('      --no-daemon   no shared server\\n');
+`, { mode: 0o755 });
+    fs.mkdirSync(path.join(workspace, '.codev'), { recursive: true });
+    fs.writeFileSync(path.join(workspace, '.codev', 'config.json'), JSON.stringify({ shell: { architect: program } }));
+    probeCodexFeaturesInThisTest();
+    await readyReporterProbe(CODEX_HARNESS, program);
+  });
+
+  afterEach(() => {
+    runTestResets();
+    fs.rmSync(markFile(), { force: true });
+    fs.rmSync(path.dirname(program), { recursive: true, force: true });
+    fs.rmSync(workspace, { recursive: true, force: true });
+    if (savedCodexHome === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = savedCodexHome;
+    envGuard.restore();
+  });
+
+  /** No reporter argument and no hash: the launch is today's (its role's `-c` stays). */
+  function expectToday(launch: { args: string[]; env: Record<string, string> }): void {
+    expect(launch.args.filter(arg => arg.startsWith('hooks.') || arg === '--no-daemon')).toEqual([]);
+    expect(launch.env).not.toHaveProperty(CODEX_DECLARATIONS_ENV);
+  }
+
+  it('untrusted: a start is exactly today\'s, with no Codex flag added', () => {
+    const launch = resolveArchitectLaunch({ workspacePath: workspace, name: 'main', baseArgs: ['--model', 'x'] });
+    expect(launch.args.slice(0, 2)).toEqual(['--model', 'x']);
+    expectToday(launch);
+  });
+
+  it('trusted: a start from config carries the declarations and --no-daemon once, and the hash', () => {
+    trust();
+    const launch = resolveArchitectLaunch({ workspacePath: workspace, name: 'main', baseArgs: ['--model', 'x'] });
+    expect(launch.args.slice(0, 2)).toEqual(['--model', 'x']);
+    expectDeclarationsOnce(launch.args);
+    expect(launch.env[CODEX_DECLARATIONS_ENV]).toBe(codexDeclarationsHash(declarations()));
+  });
+
+  it('trusted: a start from its record asks the probe of the record\'s program, whatever config says now', () => {
+    trust();
+    fs.writeFileSync(path.join(workspace, '.codev', 'config.json'), JSON.stringify({ shell: { architect: 'claude' } }));
+    const spec: ArchitectLaunchSpec = {
+      record: { profile: 'default', command: [program], harness: 'codex' },
+      provider: CODEX_HARNESS,
+      currentProvider: () => CODEX_HARNESS,
+    };
+    expectDeclarationsOnce(resolveArchitectLaunch({ workspacePath: workspace, name: 'main', baseArgs: [], launch: spec }).args);
+    // A record whose program was never probed: today's launch.
+    const other: ArchitectLaunchSpec = { ...spec, record: { ...spec.record, command: [`${program}-other`] } };
+    expectToday(resolveArchitectLaunch({ workspacePath: workspace, name: 'main', baseArgs: [], launch: other }));
+  });
+
+  it('trusted: the clean-exit rerun carries them too', () => {
+    trust();
+    const next = buildArchitectFreshLaunch({ workspacePath: workspace, architectName: 'main', baseArgs: [], baseEnv: { KEEP: '1' }, log: vi.fn() }).next();
+    expect(next !== null && 'args' in next).toBe(true);
+    if (next !== null && 'args' in next) {
+      expectDeclarationsOnce(next.args);
+      expect(next.env).toMatchObject({ KEEP: '1', [CODEX_DECLARATIONS_ENV]: codexDeclarationsHash(declarations()) });
+    }
+  });
+
+  it('a Claude Code architect beside it is unchanged by the mark', () => {
+    trust();
+    const args = buildArchitectArgs([], workspace, CLAUDE_HARNESS, 'main').args;
+    expect(args).not.toContain('--no-daemon');
+    expect(args).toContain('--settings');
   });
 });

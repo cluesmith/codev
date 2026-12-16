@@ -15,6 +15,7 @@ import { homedir } from 'node:os';
 import { endsWithHostSeparator, expandHomePath } from '../../lib/host-paths.js';
 import { encodeWorkspacePath } from '../lib/tower-client.js';
 import { sanitizeAgentEnv, withTowerPort, ARCHITECT_WORKSPACE_ENV } from '../../lib/agent-env.js';
+import { launchProgram, readyReporterProbe } from '../utils/reporter-injection.js';
 
 const execAsync = promisify(exec);
 import { getGlobalDb } from '../db/index.js';
@@ -892,6 +893,8 @@ export async function launchInstance(workspacePath: string, opts: { mainLaunch?:
         const mainChain = storedSessionId
           ? await resolveArchitectChain(workspacePath, DEFAULT_ARCHITECT_NAME, storedSessionId, { log: _deps.log })
           : undefined;
+        // Spec 2410 (R4.5): what Codex takes, learned (once per Tower, within its limit) before the launch.
+        await readyReporterProbe(mainLaunch.spec.provider, launchProgram(mainLaunch.spec.record.command));
         const { args: cmdArgs, env: harnessEnv, sessionId: mainSessionId, resumed, fallback, notice: chainNotice, resumedFrom } = resolveArchitectLaunch({
           workspacePath,
           name: DEFAULT_ARCHITECT_NAME,
@@ -1636,6 +1639,8 @@ export async function addArchitect(
   try {
     // Issue #2275: as for 'main' in launchInstance.
     const chain = storedSessionId ? await resolveArchitectChain(workspacePath, name, storedSessionId, { log: _deps.log }) : undefined;
+    // Spec 2410 (R4.5): as for 'main' in launchInstance.
+    await readyReporterProbe(launch.spec.provider, launchProgram(launch.spec.record.command));
     resolved = resolveArchitectLaunch({
       workspacePath,
       name,

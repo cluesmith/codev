@@ -33,11 +33,14 @@ export type CodexHookPlan =
   | { hooks: false; why: string };
 
 const probes = new Map<string, CodexProbe>();
+/** Probes under way, so callers at once share one. */
+const inFlight = new Map<string, Promise<CodexProbe | null>>();
 let probeTimeoutMs = PROBE_TIMEOUT_MS;
 let probing = !isUnderTestRunner();
 
 registerTestReset(() => {
   probes.clear();
+  inFlight.clear();
   probeTimeoutMs = PROBE_TIMEOUT_MS;
   probing = false;
 });
@@ -45,6 +48,7 @@ registerTestReset(() => {
 /** Test seam: probe (a stand-in program) in this test, each command given `timeoutMs`. */
 export function probeCodexFeaturesInThisTest(opts: { timeoutMs?: number } = {}): void {
   probes.clear();
+  inFlight.clear();
   probeTimeoutMs = opts.timeoutMs ?? PROBE_TIMEOUT_MS;
   probing = true;
 }
@@ -128,6 +132,15 @@ export async function probeCodex(program: string): Promise<CodexProbe | null> {
   if (!probing) return null;
   const known = probes.get(program);
   if (known !== undefined) return known;
+  let running = inFlight.get(program);
+  if (running === undefined) {
+    running = ask(program).finally(() => inFlight.delete(program));
+    inFlight.set(program, running);
+  }
+  return running;
+}
+
+async function ask(program: string): Promise<CodexProbe | null> {
   const [features, help] = await Promise.all([run(program, ['features', 'list']), run(program, ['--help'])]);
   const failed = [features, help].find((result): result is { exited: false; why: string } => !result.exited);
   if (failed !== undefined) {

@@ -275,3 +275,24 @@ read.
 - Checked by hand, outside the test runner: `afx codex-view --help`, `--off`, and a whole run with a
   stand-in on a PATH that holds no real Codex (eight declarations and `--no-daemon`, the mark written,
   exit 0), all on scratch folders.
+
+## 2026-12-16: phase 6, part 1 (Codex agents launched with the reporter)
+
+- One router, `utils/reporter-injection.ts`, for every launch path: Claude Code's settings injection
+  unchanged (its own resolver, untouched), Codex's declarations when the probe of the program the launch
+  runs and the trust mark allow, nothing for OpenCode, a custom harness or a Codex Machine Manager. It is
+  a module of its own, not a branch inside `resolveLifecycleReporterInjection` as the plan said, so the
+  Codex modules and Claude Code's reporter do not import each other in a circle.
+- Codex's provider gains `buildHookDeclarationInjection` (argv as is; in the launch script each argument
+  is one single-quoted word). Tests have `sh` and `bash` parse the fragment back and compare it byte for
+  byte with the argv form, for script paths with spaces, quotes and a Windows drive; the same test runs on
+  Git Bash in the Windows workflow.
+- The probe is keyed by the program the launch runs (the record's first word, else the configured
+  command's), so a flag is only passed to the program that was asked. Change from the plan: Tower does not
+  probe at its start (that would run `codex` for people who have none, and warn each time); Tower's start
+  of a Codex architect waits for the probe once, within its 5 s, as `afx spawn` does before writing a
+  builder's script. Restarts are synchronous and read the kept answer; one built before any answer is
+  today's. Callers at once share one probe.
+- A Codex architect only launches through `buildArchitectArgs` (its provider has no sessions), so the
+  program is passed there: a start from config or from its record, and the clean-exit rerun. `afx
+  architect` without Tower strips the agent's identity and has no Tower to report to, so it stays as it is.

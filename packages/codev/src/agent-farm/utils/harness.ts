@@ -207,6 +207,19 @@ export interface HarnessProvider {
     scriptFragment: string;
     env: Record<string, string>;
   };
+
+  /**
+   * Optional (Spec 2410, R4.4): make the agent report its lifecycle by hooks declared on its command
+   * line (Codex's `-c` declarations), not by a settings file. Given the arguments a launch adds (the
+   * declarations, and `--no-daemon` when Codex takes it) and the variables beside them, returns the
+   * same three shapes as `buildLifecycleReporterInjection`. Callers go through
+   * `resolveReporterInjection`, which adds them only when the probe and the trust mark allow.
+   */
+  buildHookDeclarationInjection?(args: readonly string[], env: Record<string, string>): {
+    args: string[];
+    scriptFragment: string;
+    env: Record<string, string>;
+  };
 }
 
 /** Custom harness definition from .codev/config.json */
@@ -364,6 +377,13 @@ export const CODEX_HARNESS: HarnessProvider = {
   buildScriptRoleInjection: (_content, filePath) => ({
     fragment: `-c model_instructions_file='${shellEscapeSingleQuote(filePath)}'`,
     env: {},
+  }),
+  // Spec 2410: the declarations are TOML full of `"`, `=`, `{` and `[`; argv elements reach Codex
+  // without a shell, and in the launch script each is one single-quoted word.
+  buildHookDeclarationInjection: (args, env) => ({
+    args: [...args],
+    scriptFragment: args.map(arg => `'${shellEscapeSingleQuote(arg)}'`).join(' '),
+    env: { ...env },
   }),
 };
 

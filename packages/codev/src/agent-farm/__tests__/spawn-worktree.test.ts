@@ -83,6 +83,32 @@ vi.mock('../utils/config.js', () => ({
   getWorktreeConfig: (...args: unknown[]) => getWorktreeConfigMock(...args),
 }));
 
+// Spec 2410: the reporter router, passed through to the real one; a test may give Codex's answer
+// (whether Codex takes the reporter is reporter-injection.test.ts's), and every call is recorded.
+const reporterControl = vi.hoisted(() => ({
+  codex: null as null | { args: string[]; env: Record<string, string> },
+  probes: [] as unknown[][],
+  resolves: [] as unknown[][],
+}));
+vi.mock('../utils/reporter-injection.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../utils/reporter-injection.js')>();
+  return {
+    ...actual,
+    readyReporterProbe: async (...args: Parameters<typeof actual.readyReporterProbe>) => {
+      reporterControl.probes.push(args);
+      await actual.readyReporterProbe(...args);
+    },
+    resolveReporterInjection: (...args: Parameters<typeof actual.resolveReporterInjection>) => {
+      reporterControl.resolves.push(args.slice(0, 3));
+      const [harness] = args;
+      if (harness.buildHookDeclarationInjection !== undefined && reporterControl.codex !== null) {
+        return harness.buildHookDeclarationInjection(reporterControl.codex.args, reporterControl.codex.env);
+      }
+      return actual.resolveReporterInjection(...args);
+    },
+  };
+});
+
 // Mock the glob package used for worktree.symlinks expansion
 const globSyncMock = vi.fn(() => [] as string[]);
 vi.mock('glob', () => ({
@@ -472,6 +498,50 @@ describe('spawn-worktree', () => {
         expect(findScript()).not.toContain('--settings');
         expect(buildWorktreeLaunchScript('/tmp/ws/.builders/task-y', name, null)).not.toContain('--settings');
       } finally {
+        getBuilderHarnessMock.mockReturnValue(CLAUDE_HARNESS);
+      }
+    });
+
+    it('Spec 2410: a Codex builder whose Codex takes the reporter carries its declarations on every launch of the script, and the hash', async () => {
+      getBuilderHarnessMock.mockReturnValue(CODEX_HARNESS);
+      const declaration = 'hooks.Stop=[{ hooks = [{ type = "command", command = "node \'/a b/x.cjs\'", async = true }] }]';
+      reporterControl.codex = { args: ['-c', declaration, '--no-daemon'], env: { CODEV_CODEX_DECLARATIONS: 'abc' } };
+      reporterControl.probes.length = 0;
+      reporterControl.resolves.length = 0;
+      const fragment = `'-c' '${declaration.replace(/'/g, `'\\''`)}' '--no-daemon'`;
+      /** Every run of `command` in `script` carries the fragment right after it; and there is at least one. */
+      const everyLaunchCarries = (script: string, command: string): void => {
+        const runs = script.split(command).length - 1;
+        expect(runs).toBeGreaterThan(0);
+        expect(script.split(`${command} ${fragment}`).length - 1).toBe(runs);
+      };
+      try {
+        await startBuilderSession(
+          { workspaceRoot: '/tmp/ws' } as any,
+          'spir-cx', '/tmp/ws/.builders/spir-cx', 'codex --model m',
+          'PROMPT', 'ROLE', 'codev',
+        );
+        const script = findScript()!;
+        everyLaunchCarries(script, 'codex --model m');
+        expect(script).toContain(`export CODEV_CODEX_DECLARATIONS='abc'`);
+        // The role and the prompt still come after it, the prompt last.
+        expect(script).toMatch(/'--no-daemon' -c model_instructions_file=.* "\$\(cat '[^']*\.builder-prompt\.txt'\)"$/m);
+        expect(reporterControl.probes).toContainEqual([CODEX_HARNESS, 'codex']);
+        expect(reporterControl.resolves).toContainEqual([CODEX_HARNESS, { kind: 'builder', worktreePath: '/tmp/ws/.builders/spir-cx', towerPort: expect.any(Number) }, 'codex']);
+
+        const worktreeMode = buildWorktreeLaunchScript('/tmp/ws/.builders/task-cx', '/opt/codex/bin/codex', null);
+        everyLaunchCarries(worktreeMode, '/opt/codex/bin/codex');
+        expect(worktreeMode).toContain(`export CODEV_CODEX_DECLARATIONS='abc'`);
+        expect(reporterControl.resolves.at(-1)?.[2]).toBe('/opt/codex/bin/codex');
+
+        // Without Codex's word, the script is exactly today's.
+        reporterControl.codex = null;
+        const today = buildWorktreeLaunchScript('/tmp/ws/.builders/task-cx', 'codex', null);
+        expect(today).not.toContain('hooks.');
+        expect(today).not.toContain('--no-daemon');
+        expect(today).not.toContain('CODEV_CODEX_DECLARATIONS');
+      } finally {
+        reporterControl.codex = null;
         getBuilderHarnessMock.mockReturnValue(CLAUDE_HARNESS);
       }
     });
