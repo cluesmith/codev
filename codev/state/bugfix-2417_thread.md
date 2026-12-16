@@ -76,3 +76,10 @@ way).
 
 Release-note line (for the architect's UNRELEASED.md, which is edited off-branch): Codex agents
 Codev starts no longer offer Codex's update; a person's own Codex still does.
+
+Architect's review of the fix: keep only a definite probe answer. Done: exit 0 (yes) and a non-zero
+exit (no) are kept for the process; a timeout, a signal or a start error is not kept, logs one line,
+and the next launch asks again (a test has a slow Codex get the key on its next launch). Awaiting the
+probe was weighed and left: `architectLaunchFor` and the session manager's `FreshLaunch.next` are
+synchronous, so the first Codex launch after a Tower start can pause Tower up to 5 s per program.
+The PR says so.

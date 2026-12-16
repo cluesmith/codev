@@ -13,11 +13,20 @@
  *   deadline. A program that refuses it, fails, or times out starts exactly as it did before.
  * - the command already sets the key, either way: a person's own choice in a profile wins.
  *
+ * Only a definite answer is kept: exit 0 is yes, a non-zero exit is no, each for the life of the
+ * process. A probe that times out, is killed by a signal or cannot start is not kept, so the next
+ * launch asks again: on a loaded machine one slow probe does not leave every later Codex stuck.
+ *
+ * The probe is synchronous, because every launch funnel and the session manager's relaunch
+ * (`FreshLaunch.next`) are. Inside Tower, the first Codex launch after a Tower start (and each one
+ * while the probe gets no answer) can pause Tower for up to the deadline, once per program.
+ *
  * The cost: Codex agents Codev starts no longer offer Codex's update; a person's own Codex does.
  */
 
 import { commandLaunch } from '../../lib/platform/command-launch.js';
 import { isUnderTestRunner, registerTestReset } from '../../lib/test-env.js';
+import { logger } from './logger.js';
 
 /** Codex's configuration key for its start-up update question. */
 export const CODEX_UPDATE_CHECK_KEY = 'check_for_update_on_startup';
@@ -28,7 +37,7 @@ export const CODEX_UPDATE_CHECK_OFF: readonly string[] = ['-c', `${CODEX_UPDATE_
 /** How long the probe may run before it counts as failed. */
 const PROBE_TIMEOUT_MS = 5000;
 
-/** Each program's answer, asked once in this process. */
+/** Each program's definite answer, kept for the life of this process. */
 const takesKey = new Map<string, boolean>();
 let probeTimeoutMs = PROBE_TIMEOUT_MS;
 /** Under a test runner nothing is probed unless the test asks: no real Codex runs in a test. */
@@ -49,26 +58,34 @@ export function probeCodexInThisTest(opts: { timeoutMs?: number } = {}): void {
 
 /**
  * Whether `program` takes {@link CODEX_UPDATE_CHECK_OFF}: it ran `features list` with the key and
- * exited 0 within the deadline. A refusal, a program that cannot start, a signal or a timeout is
- * no. Asked once per program in a process; the answer is kept, whatever it was.
+ * exited 0 within the deadline. A non-zero exit (a refusal) is no. Both are kept for the life of the
+ * process. A timeout, a signal or a program that cannot start is no for this launch only: it is not
+ * kept, one log line says so, and the next launch asks again.
  */
 export function codexTakesUpdateCheckKey(program: string): boolean {
   if (!probing) return false;
   const known = takesKey.get(program);
   if (known !== undefined) return known;
-  let takes = false;
+  let why: string;
   try {
     const result = commandLaunch().spawnSync(program, [...CODEX_UPDATE_CHECK_OFF, 'features', 'list'], {
       encoding: 'utf-8',
       stdio: 'ignore',
       timeout: probeTimeoutMs,
     });
-    takes = result.error === undefined && result.status === 0;
-  } catch {
-    takes = false;
+    if (result.error === undefined && result.signal === null && typeof result.status === 'number') {
+      const takes = result.status === 0;
+      takesKey.set(program, takes);
+      return takes;
+    }
+    why = result.error
+      ? ((result.error as NodeJS.ErrnoException).code === 'ETIMEDOUT' ? `no answer in ${probeTimeoutMs} ms` : result.error.message)
+      : `stopped by ${result.signal}`;
+  } catch (err) {
+    why = err instanceof Error ? err.message : String(err);
   }
-  takesKey.set(program, takes);
-  return takes;
+  logger.warn(`Codex update-check probe of ${program} did not answer (${why}): launching without ${CODEX_UPDATE_CHECK_OFF.join(' ')}; the next launch asks again.`);
+  return false;
 }
 
 /**

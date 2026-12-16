@@ -51,6 +51,7 @@ vi.mock('../lib/tower-client.js', async (importOriginal) => {
 
 const { codexTakesUpdateCheckKey, probeCodexInThisTest } = await import('../utils/codex-update-check.js');
 const { CODEX_HARNESS } = await import('../utils/harness.js');
+const { logger } = await import('../utils/logger.js');
 const { architectLaunchFor } = await import('../servers/architect-launch.js');
 const { buildArchitectFreshLaunch, buildArchitectReconnectRestartOptions, resolveArchitectLaunch } = await import('../servers/tower-utils.js');
 const { buildWorktreeLaunchScript, startBuilderSession } = await import('../commands/spawn-worktree.js');
@@ -174,20 +175,34 @@ describe('the probe: whether this Codex takes the key', () => {
     expect(runsOf(codex)).toEqual([[...KEY, 'features', 'list']]);
   });
 
-  it('a Codex that refuses it says no', () => {
+  it('a Codex that refuses it says no, and that answer is kept too', () => {
     const codex = makeCodex('refuses', 'refuses');
+    expect(codexTakesUpdateCheckKey(codex)).toBe(false);
     expect(codexTakesUpdateCheckKey(codex)).toBe(false);
     expect(runsOf(codex)).toHaveLength(1);
   });
 
-  it('a probe past its deadline is no', () => {
+  it('a probe past its deadline is no for this launch only: one line says so, and the next launch asks again', () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
     probeCodexInThisTest({ timeoutMs: 300 });
-    const codex = makeCodex('hangs', 'hangs');
+    const codex = makeCodex('slow', 'hangs');
     expect(codexTakesUpdateCheckKey(codex)).toBe(false);
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn.mock.calls[0][0]).toMatch(/did not answer \(no answer in 300 ms\).*the next launch asks again/);
+    // The machine is less loaded now, and this Codex answers: the next launch has the key.
+    makeCodex('slow', 'takes');
+    expect(codexTakesUpdateCheckKey(codex)).toBe(true);
+    expect(runsOf(codex)).toHaveLength(2);
+    warn.mockRestore();
   });
 
-  it('a program that cannot start is no', () => {
-    expect(codexTakesUpdateCheckKey(path.join(root, 'not-installed', 'codex'))).toBe(false);
+  it('a program that cannot start is no, and is asked again', () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    const missing = path.join(root, 'not-installed', 'codex');
+    expect(codexTakesUpdateCheckKey(missing)).toBe(false);
+    expect(codexTakesUpdateCheckKey(missing)).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
   });
 
   it('under a test runner, a test that has not asked probes nothing', () => {
@@ -246,12 +261,14 @@ describe('an architect (architectLaunchFor: every start, rerun and restart)', ()
   });
 
   it('a Codex that refuses the key, or does not answer in time, starts exactly as before', () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
     for (const behaviour of ['refuses', 'hangs'] as const) {
       probeCodexInThisTest({ timeoutMs: 300 });
       const codex = makeCodex(behaviour, behaviour);
       writeConfig({ shell: { architect: codex, architectHarness: 'codex' } });
       expect(architectLaunchFor(workspace, 'main', { mode: 'start', log, row: null }).argv).toEqual([codex]);
     }
+    warn.mockRestore();
   });
 
   it('another harness is never given it', () => {
