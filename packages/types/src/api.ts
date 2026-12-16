@@ -2029,6 +2029,17 @@ export interface PeerCoordinatorChangeView {
   source: 'statement' | 'listing';
 }
 
+/**
+ * One answer a person gave to the coordinator question (Spec 2388), as `afx peer log` shows it: "a
+ * person allowed the account's coordinator, through Codev Cloud's address".
+ */
+export interface PeerCoordinatorAnswerLogView {
+  at: number;
+  /** `allow`, `deny`, or `grant` (a person chose what the role may do with `afx peer grant --coordinator`). */
+  answer: 'allow' | 'deny' | 'grant';
+  via: PeerCoordinatorVia;
+}
+
 /** `GET /api/peer/log[?tower=<tower-ref>][&limit=<n>]`: the record, newest first, with the marks set now. */
 export interface PeerLogResponse {
   entries: PeerLogEntry[];
@@ -2038,6 +2049,11 @@ export interface PeerLogResponse {
    * Tower older than this field.
    */
   coordinatorChanges: PeerCoordinatorChangeView[];
+  /**
+   * The answers a person gave to the coordinator question in the same window, newest first (Spec
+   * 2388). An answer is not about a peer, so with `tower` there are none. Absent from an older Tower.
+   */
+  coordinatorAnswers?: PeerCoordinatorAnswerLogView[];
   /** There are older rows than those returned. */
   truncated: boolean;
   /** The marks set now on the peers in the log's scope, with the peer each is on. */

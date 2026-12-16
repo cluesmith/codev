@@ -117,9 +117,12 @@ describe("section 5's table, row by row (decideAtConnect)", () => {
   });
 
   it("a person's no under this registration is not asked again, unless an option is given", () => {
-    const denied = ready({ answer: { answer: 'deny', answeredAt: 42 } });
-    expect(decideAtConnect(NAMED, denied, {}, true)).toEqual({ kind: 'denied-before', name: 'mbp', answeredAt: 42 });
-    expect(decideAtConnect(NAMED, denied, {}, false)).toEqual({ kind: 'denied-before', name: 'mbp', answeredAt: 42 });
+    const denied = ready({ answer: { answer: 'deny', answeredAt: 42, via: 'cloud' } });
+    expect(decideAtConnect(NAMED, denied, {}, true)).toEqual({ kind: 'denied-before', name: 'mbp', answeredAt: 42, via: 'cloud' });
+    expect(decideAtConnect(NAMED, denied, {}, false)).toEqual({ kind: 'denied-before', name: 'mbp', answeredAt: 42, via: 'cloud' });
+    // An answer recorded before Tower kept the way, or from an older Tower, has none to say.
+    const deniedBefore = ready({ answer: { answer: 'deny', answeredAt: 42 } });
+    expect(decideAtConnect(NAMED, deniedBefore, {}, true)).toEqual({ kind: 'denied-before', name: 'mbp', answeredAt: 42, via: null });
     expect(decideAtConnect(NAMED, denied, { allowCoordinator: true }, false)).toEqual({ kind: 'allow', name: 'mbp', partial: null });
     // A yes recorded earlier is no reason to skip the question: the bundle is not whole now.
     expect(decideAtConnect(NAMED, ready({ answer: { answer: 'allow', answeredAt: 42 } }), {}, true)).toEqual({ kind: 'ask', name: 'mbp', partial: null });
@@ -169,7 +172,7 @@ describe('the words', () => {
 
   it("the reminder and the line after a yes, in the spec's words", () => {
     expect(coordinatorReminderText('mbp', COORDINATOR_MAY_NOTHING)).toBe(
-      "The account's coordinator (mbp) may not message or read this Tower.\nA person at this machine allows it with: afx peer coordinator allow",
+      "The account's coordinator (mbp) may not message or read this Tower.\nA person allows it on the Attention tab of this Tower's page, or with: afx peer coordinator allow",
     );
     expect(mayNowLine('mbp', maySentence(WHOLE))).toBe("The account's coordinator (now mbp) may message every architect here and read this Tower.");
     expect(mayNowLine(null, maySentence(COORDINATOR_MAY_NOTHING))).toBe("The account's coordinator may not message or read this Tower.");

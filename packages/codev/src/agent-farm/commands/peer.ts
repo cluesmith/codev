@@ -32,7 +32,9 @@ import {
   type PeerShowResponse,
   type RemoteSendRefusal,
   type PeerCloudRelay,
+  PeerCoordinatorAnswerLogView,
   PeerCoordinatorChangeView,
+  PeerCoordinatorVia,
   PeerCoordinatorResponse,
   PeerGrantChange,
   PeerGrantModeName,
@@ -54,7 +56,7 @@ import { getTowerClient } from '../lib/tower-client.js';
 import { logger } from '../utils/logger.js';
 import { olderTowerError } from '../utils/older-tower.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
-import { COORDINATOR_ALLOW_COMMAND } from '../peer/coordinator-words.js';
+import { COORDINATOR_ALLOW_COMMAND, answerViaWords } from '../peer/coordinator-words.js';
 import {
   DENY_CONFIRMATION,
   REMOTE_OFF_NOTE,
@@ -409,18 +411,32 @@ function whoLine(state: PeerCoordinatorResponse): string {
   }
 }
 
-/** Whether, and how, a person answered under the registration Tower holds now. */
+/**
+ * Which way an answer came, as the words after a comma (Spec 2388). A role grant's answer is made
+ * only with `afx peer grant --coordinator`, which the line already names, so its way is "at this
+ * machine" alone.
+ */
+function answerWay(answer: PeerCoordinatorAnswerLogView['answer'], via: PeerCoordinatorVia): string {
+  return answer === 'grant' && via === 'command' ? 'at this machine' : answerViaWords(via);
+}
+
+/**
+ * Whether, and how, a person answered under the registration Tower holds now, and which way the
+ * answer came when Tower knows it (not for an answer recorded before it kept the way, nor from an
+ * older Tower).
+ */
 function answerLine(state: PeerCoordinatorResponse): string {
   const answer = state.answer;
   if (answer === null) return 'No person has answered for the account\'s coordinator under this registration.';
   const when = at(answer.answeredAt);
+  const way = answer.via === undefined || answer.via === null ? '' : `, ${answerWay(answer.answer, answer.via)}`;
   switch (answer.answer) {
     case 'allow':
-      return `A person allowed it at ${when}.`;
+      return `A person allowed it at ${when}${way}.`;
     case 'deny':
-      return `A person said no at ${when}.`;
+      return `A person said no at ${when}${way}.`;
     case 'grant':
-      return `A person chose what it may do (afx peer grant --coordinator) at ${when}.`;
+      return `A person chose what it may do (afx peer grant --coordinator) at ${when}${way}.`;
   }
 }
 
@@ -993,6 +1009,17 @@ export function coordinatorChangeLine(change: PeerCoordinatorChangeView): string
   return [at(change.at), '*  ', change.from === null ? now : `${now}, was ${change.from}`].join('  ');
 }
 
+/** An answer a person gave to the coordinator question, as its own line of the log (Spec 2388). */
+export function coordinatorAnswerLine(answer: PeerCoordinatorAnswerLogView): string {
+  const what =
+    answer.answer === 'allow'
+      ? `a person allowed ${COORDINATOR_WORDS}`
+      : answer.answer === 'deny'
+        ? `a person said no to ${COORDINATOR_WORDS}`
+        : `a person chose what ${COORDINATOR_WORDS} may do (afx peer grant --coordinator)`;
+  return [at(answer.at), '*  ', `${what}, ${answerWay(answer.answer, answer.via)}`].join('  ');
+}
+
 /**
  * One line for one row of the record. A flood (an aggregate row) is one counted line, never one
  * line per attempt. An outbound message also says what the message itself came to, so an
@@ -1025,29 +1052,46 @@ export async function peerLog(options: PeerLogOptions, deps: PeerDeps = defaultD
   for (const mark of answer.marks) deps.out.line(`! ${mark.peer}: ${markText(mark)}`);
   const clock = clockNote(answer.clockSkewSince);
   if (clock !== null) deps.out.line(`! ${clock}`);
-  // Absent from a Tower older than the field (one not restarted since its upgrade).
+  // Each absent from a Tower older than the field (one not restarted since its upgrade).
   const changes = answer.coordinatorChanges ?? [];
-  if (answer.entries.length === 0 && changes.length === 0) {
+  const answers = answer.coordinatorAnswers ?? [];
+  if (answer.entries.length === 0 && changes.length === 0 && answers.length === 0) {
     deps.out.line(options.tower === undefined ? 'No cross-Tower attempts recorded.' : `No cross-Tower attempts recorded with ${options.tower}.`);
     return;
   }
-  for (const line of interleavedLog(answer.entries, changes)) deps.out.line(line);
+  for (const line of interleavedLog(answer.entries, changes, answers)) deps.out.line(line);
   if (answer.truncated) deps.out.info(`Older attempts are not shown. Show more with: afx peer log --limit <count>`);
 }
 
 /**
- * The entries and the coordinator changes, both newest first, as one list of lines newest first.
- * A change and an entry at the same moment: the entry first. A change seen in a statement is timed
- * by its `issuedAt`, before the request it came with was received, so it is never the newer of the
- * two; shown above that request's entry, it would read as following it.
+ * The entries, the coordinator changes and the answers to the coordinator question, each newest
+ * first, as one list of lines newest first. A starred line (a change or an answer) and an entry at
+ * the same moment: the entry first. A change seen in a statement is timed by its `issuedAt`, before
+ * the request it came with was received, so it is never the newer of the two; shown above that
+ * request's entry, it would read as following it. An answer and a change at the same moment: the
+ * answer first, since a person answers for a coordinator Tower has already learned.
  */
-export function interleavedLog(entries: readonly PeerLogEntry[], changes: readonly PeerCoordinatorChangeView[]): string[] {
-  const lines: string[] = [];
+export function interleavedLog(
+  entries: readonly PeerLogEntry[],
+  changes: readonly PeerCoordinatorChangeView[],
+  answers: readonly PeerCoordinatorAnswerLogView[],
+): string[] {
+  const starred: Array<{ at: number; line: string }> = [];
   let c = 0;
+  let a = 0;
+  while (c < changes.length || a < answers.length) {
+    if (a < answers.length && (c >= changes.length || answers[a].at >= changes[c].at)) {
+      starred.push({ at: answers[a].at, line: coordinatorAnswerLine(answers[a++]) });
+    } else {
+      starred.push({ at: changes[c].at, line: coordinatorChangeLine(changes[c++]) });
+    }
+  }
+  const lines: string[] = [];
+  let s = 0;
   for (const entry of entries) {
-    while (c < changes.length && changes[c].at > entry.at) lines.push(coordinatorChangeLine(changes[c++]));
+    while (s < starred.length && starred[s].at > entry.at) lines.push(starred[s++].line);
     lines.push(logLine(entry));
   }
-  while (c < changes.length) lines.push(coordinatorChangeLine(changes[c++]));
+  while (s < starred.length) lines.push(starred[s++].line);
   return lines;
 }

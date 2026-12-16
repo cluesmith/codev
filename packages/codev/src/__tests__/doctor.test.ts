@@ -720,7 +720,7 @@ describe('doctor command', () => {
     });
 
     describe("Spec 2125: the account's coordinator, as information", () => {
-      const REMINDER = "The account's coordinator (mbp) may not message or read this Tower.\nA person at this machine allows it with: afx peer coordinator allow";
+      const REMINDER = "The account's coordinator (mbp) may not message or read this Tower.\nA person allows it on the Attention tab of this Tower's page, or with: afx peer coordinator allow";
       const savedOutcome = towerPeerStatus.outcome;
       afterEach(() => {
         towerPeerStatus.outcome = savedOutcome;
@@ -740,7 +740,7 @@ describe('doctor command', () => {
         expect(result).toBe(0);
         const plain = out.map((line) => line.replace(/\x1b\[[0-9;]*m/g, ''));
         expect(plain).toContain("  i The account's coordinator (mbp) may not message or read this Tower.");
-        expect(plain).toContain('  i A person at this machine allows it with: afx peer coordinator allow');
+        expect(plain).toContain("  i A person allows it on the Attention tab of this Tower's page, or with: afx peer coordinator allow");
         expect(plain.some((line) => line.includes('⚠') && line.includes('coordinator'))).toBe(false);
       });
 

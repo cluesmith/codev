@@ -269,7 +269,7 @@ test.describe('Spec 1967: the Peers panel on Tower home', () => {
 
 test.describe("Spec 2125: the account's coordinator in the Peers panel", () => {
   const REMINDER =
-    "The account's coordinator (mbp) may not message or read this Tower.\nA person at this machine allows it with: afx peer coordinator allow";
+    "The account's coordinator (mbp) may not message or read this Tower.\nA person allows it on the Attention tab of this Tower's page, or with: afx peer coordinator allow";
 
   test('the coordinator row is marked and says what it may do here; the reminder is shown', async ({ page }, testInfo) => {
     await showPanel(page, panel({
@@ -284,7 +284,7 @@ test.describe("Spec 2125: the account's coordinator in the Peers panel", () => {
     const reminder = page.getByTestId('peers-coordinator-reminder');
     await expect(reminder).toBeVisible();
     await expect(reminder).toContainText("The account's coordinator (mbp) may not message or read this Tower.");
-    await expect(reminder).toContainText('A person at this machine allows it with: afx peer coordinator allow');
+    await expect(reminder).toContainText("A person allows it on the Attention tab of this Tower's page, or with: afx peer coordinator allow");
 
     const mbp = page.locator('[data-testid="peer-row"][data-peer="mbp"]');
     await expect(mbp.getByTestId('peer-coordinator')).toHaveText("the account's coordinator");

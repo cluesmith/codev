@@ -17,7 +17,7 @@
  *   GET  /api/peer/outbox         mail from a workspace waiting here for a peer ?workspace=<path>
  *   GET  /api/peer/log            the record of cross-Tower attempts [?tower=<tower-ref>][&limit=<n>]
  *   GET  /api/peer/coordinator    the account's coordinator here: who, what it may do, the answer, the reminder (no cloud call)
- *   POST /api/peer/coordinator    a person's answer to the coordinator question (a yes is a human's act)
+ *   POST /api/peer/coordinator    a person's answer to the coordinator question (a yes is a human's act), also through Codev Cloud's address (Spec 2388)
  *   GET  /api/peer/read           one read ?read=machine|agents|decisions[&tower=<tower-ref>][&workspace=<name>]: this Tower's, or another's asked of it (Spec 2125)
  *
  * Turning the switch on and adding a grant widen who may put text into an agent's prompt, or
@@ -26,6 +26,12 @@
  * Cloud's tunnel: they are acts of the owner at this machine, and the dashboard has no
  * control that makes them. Turning the switch off and removing grants only narrow access,
  * and need neither.
+ *
+ * The answer to the coordinator question is the one exception (Spec 2388, the owner's ruling):
+ * the Tower page's Attention tab asks it, through Codev Cloud's address too, so the route takes it
+ * through the tunnel. A yes still needs `humanApproved: true`. The route takes only a body declared
+ * JSON and refuses a request a browser marks as not from the same origin, and it records which way
+ * each answer came (`PeerCoordinatorVia`).
  *
  * A grant's subject is a peer Tower or the account's coordinator role (Spec 2125). A role grant
  * is made only while the latest listing names a coordinator other than this Tower, is bound to
@@ -54,6 +60,7 @@ import {
   type PeerLimitsResponse,
   type PeerCoordinatorAnswerResponse,
   type PeerCoordinatorResponse,
+  type PeerCoordinatorVia,
   type PeerLogResponse,
   type PeerOutboxResponse,
   type PeerPanelResponse,
@@ -86,6 +93,7 @@ import {
 import { HUMAN_APPROVAL_FLAG, readSwitch, setSwitch } from '../peer/switch.js';
 import { withdrawRemoteMail } from '../peer/receiver.js';
 import { coordinatorNow } from '../peer/coordinator.js';
+import { answerViaWords } from '../peer/coordinator-words.js';
 import { COORDINATOR_BUNDLE, ROLE_GRANTS, coordinatorView } from '../peer/consent.js';
 import { listingScope, type PeerListRefresh } from '../peer/peer-list.js';
 import type { PeerReadAskResult, PeerShowResult } from '../peer/sender.js';
@@ -256,6 +264,41 @@ const COORDINATOR_WORDS = "the account's coordinator";
 
 function refuseOverTunnel(act: string): never {
   throw new RequestError(403, 'NOT_OVER_TUNNEL', notOverTunnelMessage(act));
+}
+
+/**
+ * Refuse, before its body is read, a request a page on another site could have made the owner's
+ * browser send (Spec 2388): one whose body is not declared JSON (`415`; a form cannot declare it,
+ * and a script on another site can only after a preflight Tower refuses), and one the browser marks
+ * as not from the same origin (`403 CROSS_SITE`; `same-site` too). A request without
+ * `Sec-Fetch-Site`, as the CLI's is, is not refused by it.
+ */
+function refuseUnlessSameOriginJson(req: http.IncomingMessage): void {
+  const mediaType = (req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+  if (mediaType !== 'application/json') {
+    throw new RequestError(415, 'UNSUPPORTED_MEDIA_TYPE', 'The answer must be sent as JSON (Content-Type: application/json).');
+  }
+  const site = req.headers['sec-fetch-site'];
+  if (site !== undefined && site !== 'same-origin') {
+    throw new RequestError(
+      403,
+      'CROSS_SITE',
+      `The answer is taken only from this Tower's own page: the browser marked this request as from elsewhere (Sec-Fetch-Site: ${site}).`,
+    );
+  }
+}
+
+/**
+ * Which way an answer came (Spec 2388): `cloud` when the request bears the tunnel's mark, whatever
+ * its body says; `page` when its body says `via: 'page'`; `command` otherwise. Any other `via` is
+ * refused. Used only for the record, never to admit or refuse an answer.
+ */
+function answerVia(req: http.IncomingMessage, body: Record<string, unknown>): PeerCoordinatorVia {
+  if (body.via !== undefined && body.via !== 'page') {
+    throw new RequestError(400, 'INVALID_PARAMS', "'via' may only be \"page\".");
+  }
+  if (isOverTunnel(req)) return 'cloud';
+  return body.via === 'page' ? 'page' : 'command';
 }
 
 function requireHuman(approved: boolean | undefined, act: string, command: string): void {
@@ -707,8 +750,10 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
 
   /**
    * A person's answer to the coordinator question (Spec 2125 sections 4 and 5), at
-   * `afx tower connect` or with `afx peer coordinator allow|deny`. It names the registration it
-   * was given under, and is refused unless Tower holds that one now.
+   * `afx tower connect`, with `afx peer coordinator allow|deny`, or on the Attention tab of the
+   * Tower page, through Codev Cloud's address too (Spec 2388). It names the registration it was
+   * given under, and is refused unless Tower holds that one now. Only a body declared JSON is read,
+   * and never one a browser marks as from another site; the answer is recorded with which way it came.
    *
    * - `allow` is a human's act. It is refused when the latest listing names no coordinator or
    *   names this Tower (fetched again within the call budget when the cache says so). In one
@@ -721,12 +766,13 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
    *   can withdraw access but cannot silence the reminder the owner is meant to see.
    */
   async function postCoordinator(req: http.IncomingMessage): Promise<PeerCoordinatorAnswerResponse> {
-    if (isOverTunnel(req)) refuseOverTunnel("Answering for the account's coordinator");
+    refuseUnlessSameOriginJson(req);
     const body = await readObject(req);
     const answer = body.answer;
     if (answer !== 'allow' && answer !== 'deny') {
       throw new RequestError(400, 'INVALID_PARAMS', "'answer' must be \"allow\" or \"deny\".");
     }
+    const via = answerVia(req, body);
     const humanApproved = optionalBoolean(body, 'humanApproved') === true;
     if (answer === 'allow') requireHuman(humanApproved, "Allowing the account's coordinator", 'afx peer coordinator allow');
     const answeredUnder = registrationOf(body);
@@ -745,10 +791,10 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
         "The answer was given under a Codev Cloud registration this Tower does not hold now: nothing was changed.",
       );
     }
-    return answer === 'allow' ? allowCoordinator(held) : denyCoordinator(held, humanApproved);
+    return answer === 'allow' ? allowCoordinator(held, via) : denyCoordinator(held, humanApproved, via);
   }
 
-  async function allowCoordinator(answeredUnder: string): Promise<PeerCoordinatorAnswerResponse> {
+  async function allowCoordinator(answeredUnder: string, via: PeerCoordinatorVia): Promise<PeerCoordinatorAnswerResponse> {
     const registration = await coordinatorRegistration();
     if (registration !== answeredUnder) {
       throw new RequestError(409, 'REGISTRATION_CHANGED', "This Tower's Codev Cloud registration changed while the answer was taken: nothing was changed.");
@@ -758,11 +804,11 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
     const { written, switchChanged, withdrawn } = db.transaction(() => {
       const change = setSwitch(db, 'on', now);
       const written = writeGrants(db, listGrants(db, ROLE_GRANTS), COORDINATOR_BUNDLE, registration, now);
-      writeCoordinatorAnswer(db, 'allow', registration, now, 'command');
+      writeCoordinatorAnswer(db, 'allow', registration, now, via);
       const withdrawn = withdrawRemoteMail(db, deps.world(), registration, now);
       return { written, switchChanged: change.changed, withdrawn };
     })();
-    deps.log('INFO', "Peer: a person allowed the account's coordinator");
+    deps.log('INFO', `Peer: a person allowed the account's coordinator (${answerViaWords(via)})`);
     if (switchChanged) deps.log('INFO', 'Peer: remote messaging turned on');
     const changes = changesOf(written, COORDINATOR_WORDS);
     logWithdrawn(withdrawn);
@@ -780,20 +826,20 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
     };
   }
 
-  function denyCoordinator(registration: string, humanApproved: boolean): PeerCoordinatorAnswerResponse {
+  function denyCoordinator(registration: string, humanApproved: boolean, via: PeerCoordinatorVia): PeerCoordinatorAnswerResponse {
     const db = deps.db();
     const now = deps.now();
     const chosen = listGrants(db, ROLE_GRANTS);
     const removed = viewsOf(chosen);
     const withdrawn = db.transaction(() => {
       for (const grant of chosen) removeGrant(db, grant);
-      if (humanApproved) writeCoordinatorAnswer(db, 'deny', registration, now, 'command');
+      if (humanApproved) writeCoordinatorAnswer(db, 'deny', registration, now, via);
       return withdrawRemoteMail(db, deps.world(), registration, now);
     })();
     deps.log(
       'INFO',
       humanApproved
-        ? `Peer: a person said no to the account's coordinator; ${removed.length} grant(s) removed`
+        ? `Peer: a person said no to the account's coordinator (${answerViaWords(via)}); ${removed.length} grant(s) removed`
         : `Peer: the account's coordinator's ${removed.length} grant(s) removed; no answer recorded`,
     );
     logWithdrawn(withdrawn);
@@ -823,7 +869,10 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
     };
   }
 
-  /** The record, newest first, with the marks set now: every peer's, or one peer's. */
+  /**
+   * The record, newest first, with the marks set now: every peer's, or one peer's. The answers to the
+   * coordinator question are in the unfiltered log only: an answer is not about a peer.
+   */
   async function getLog(url: URL): Promise<PeerLogResponse> {
     const tower = url.searchParams.get('tower');
     const limitText = url.searchParams.get('limit');
@@ -836,12 +885,12 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
     }
     const peerTowerId = tower === null ? undefined : (await peerOf(tower, 'existing')).towerId;
     const db = deps.db();
-    const { entries, truncated, coordinatorChanges } = readLog(db, { peerTowerId, limit });
+    const { entries, truncated, coordinatorChanges, coordinatorAnswers } = readLog(db, { peerTowerId, limit });
     const nameOf = peerNamer(db);
     const marks = [...marksByPeer(db)]
       .filter(([id]) => peerTowerId === undefined || id === peerTowerId)
       .flatMap(([id, list]) => list.map((mark) => ({ ...mark, peerTowerId: id, peer: nameOf(id) ?? id })));
-    return { entries, coordinatorChanges, truncated, marks, clockSkewSince: clockSkewSince(db, deps.now()) };
+    return { entries, coordinatorChanges, coordinatorAnswers, truncated, marks, clockSkewSince: clockSkewSince(db, deps.now()) };
   }
 
   /**

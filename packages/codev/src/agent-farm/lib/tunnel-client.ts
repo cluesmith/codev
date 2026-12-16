@@ -276,6 +276,10 @@ export const TUNNEL_PROXY_HEADER = 'x-codev-tunnel-proxy';
  * refuses tunnel-borne requests uses (grants, the remote-messaging switch, inbox release,
  * workspace import, cutover, shutdown). Any value of the marker counts: for a refusal the
  * wider test is the safe one.
+ *
+ * The answer to the coordinator question is taken through the tunnel (Spec 2388) and uses this
+ * check only to record that the answer came through Codev Cloud's address. A local process can set
+ * the marker too, so it never admits anything.
  */
 export function isOverTunnel(req: Pick<http.IncomingMessage, 'headers'>): boolean {
   return req.headers[TUNNEL_PROXY_HEADER] !== undefined;

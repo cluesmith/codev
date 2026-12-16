@@ -12,6 +12,7 @@
 import type Database from 'better-sqlite3';
 import {
   PEER_MESSAGE_LIFETIME_MS,
+  type PeerCoordinatorAnswerLogView,
   type PeerCoordinatorChangeView,
   type PeerLogEntry,
   type PeerMarkView,
@@ -24,6 +25,7 @@ import { outboxHoldReason, readPeerMarks, type Outbox, type PeerMark } from './o
 import {
   countHeldOutboxBySender,
   getOutboxMany,
+  listCoordinatorAnswers,
   listCoordinatorChanges,
   listHeldOutbox,
   listRecords,
@@ -221,14 +223,21 @@ export function logEntryView(record: PeerRecordRow, nameOf: PeerNamer, sent: Rea
 
 /**
  * The record, newest first, at most `limit` rows, a peer's when `peerTowerId` is given; whether
- * older rows exist; and the changes of the account's coordinator in the window those rows cover
+ * older rows exist; the changes of the account's coordinator in the window those rows cover
  * (Spec 2125): since the oldest row shown when older ones exist, else all of them, at most `limit`,
- * and with `peerTowerId` only those that Tower was part of.
+ * and with `peerTowerId` only those that Tower was part of; and the answers a person gave to the
+ * coordinator question in the same window (Spec 2388), none with `peerTowerId`, since an answer is
+ * not about a peer.
  */
 export function readLog(
   db: Database.Database,
   options: { peerTowerId?: string; limit: number },
-): { entries: PeerLogEntry[]; truncated: boolean; coordinatorChanges: PeerCoordinatorChangeView[] } {
+): {
+  entries: PeerLogEntry[];
+  truncated: boolean;
+  coordinatorChanges: PeerCoordinatorChangeView[];
+  coordinatorAnswers: PeerCoordinatorAnswerLogView[];
+} {
   const records = listRecords(db, { peerTowerId: options.peerTowerId, limit: options.limit + 1 });
   const nameOf = peerNamer(db);
   const shown = records.slice(0, options.limit);
@@ -236,6 +245,7 @@ export function readLog(
   const sent = getOutboxMany(db, [...new Set(shown.filter(namesSentMessage).map((record) => record.messageId))]);
   const since = truncated ? shown[shown.length - 1].at : undefined;
   const changes = listCoordinatorChanges(db, { since, towerId: options.peerTowerId, limit: options.limit });
+  const answers = options.peerTowerId === undefined ? listCoordinatorAnswers(db, { since, limit: options.limit }) : [];
   return {
     entries: shown.map((record) => logEntryView(record, nameOf, sent)),
     truncated,
@@ -247,5 +257,6 @@ export function readLog(
       toTowerId: change.to?.towerId ?? null,
       source: change.source,
     })),
+    coordinatorAnswers: answers.map((a) => ({ at: a.at, answer: a.answer, via: a.via })),
   };
 }

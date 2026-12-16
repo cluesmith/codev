@@ -6,7 +6,7 @@
  * Pure: no database and no I/O, so the CLI and the Tower routes say the same thing.
  */
 
-import type { PeerCoordinatorMay } from '@cluesmith/codev-types';
+import type { PeerCoordinatorMay, PeerCoordinatorVia } from '@cluesmith/codev-types';
 
 /** The one command a person runs on a machine already connected (Spec 2125 section 4). */
 export const COORDINATOR_ALLOW_COMMAND = 'afx peer coordinator allow';
@@ -36,8 +36,26 @@ export function maySentence(may: PeerCoordinatorMay): string {
 
 /**
  * The reminder (Spec 2125 section 4), two lines: what the coordinator (named as this Tower last
- * learned it) may do here now, and the command a person runs.
+ * learned it) may do here now, and where a person answers: the Attention tab of this Tower's page
+ * (Spec 2388), or the command. The second line ends with the command, which the Peers panel shows in
+ * its code face.
  */
 export function coordinatorReminderText(name: string, may: PeerCoordinatorMay): string {
-  return `The account's coordinator (${name}) ${maySentence(may)}.\nA person at this machine allows it with: ${COORDINATOR_ALLOW_COMMAND}`;
+  return `The account's coordinator (${name}) ${maySentence(may)}.\nA person allows it on the Attention tab of this Tower's page, or with: ${COORDINATOR_ALLOW_COMMAND}`;
+}
+
+/**
+ * Which way an answer came (Spec 2388), as the words after a comma or in parentheses: "through Codev
+ * Cloud's address", "on this Tower's page at its own address", "at this machine, with the command".
+ * What a way does and does not prove is `PeerCoordinatorVia`'s.
+ */
+export function answerViaWords(via: PeerCoordinatorVia): string {
+  switch (via) {
+    case 'cloud':
+      return "through Codev Cloud's address";
+    case 'page':
+      return "on this Tower's page at its own address";
+    case 'command':
+      return 'at this machine, with the command';
+  }
 }

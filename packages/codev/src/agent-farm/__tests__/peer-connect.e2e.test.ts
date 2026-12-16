@@ -84,7 +84,7 @@ const { getTowerClient } = await import('../lib/tower-client.js');
 const HUMAN = '--a-human-explicitly-approved-this';
 const REMINDER = [
   "The account's coordinator (mbp) may not message or read this Tower.",
-  'A person at this machine allows it with: afx peer coordinator allow',
+  "A person allows it on the Attention tab of this Tower's page, or with: afx peer coordinator allow",
 ];
 const MAY_ALL = "The account's coordinator (now mbp) may message every architect here and read this Tower.";
 
@@ -256,7 +256,8 @@ describe("Spec 2125 phase 4: the coordinator question at afx tower connect", () 
     issue(true);
     const run = await connect('--reauth');
     expect(run.exitCode, printed(run)).toBe(0);
-    expect(printed(run)).toContain("A person at this machine said no to the account's coordinator (mbp) on");
+    expect(printed(run)).toContain("A person said no to the account's coordinator (mbp) on");
+    expect(printed(run)).toContain(', at this machine, with the command. A person allows it with: afx peer coordinator allow');
     expect(printed(run)).not.toContain('Allow? [y/N]');
     expect((await coordinator()).answer).toMatchObject({ answer: 'deny' });
     await waitForTunnelAs(registration().towerId);

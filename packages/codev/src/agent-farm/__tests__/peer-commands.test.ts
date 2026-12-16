@@ -53,7 +53,7 @@ import { renderTowerRemoteMessaging } from '../commands/peer-status.js';
 import { logger } from '../utils/logger.js';
 import { PEER_RUN_MARK_LENGTH } from '../peer/outbox.js';
 import { encodeMessagePayload } from '../peer/contract.js';
-import type { PeerLogResponse, PeerOutboxResponse, PeerStatusResponse } from '@cluesmith/codev-types';
+import type { PeerCoordinatorVia, PeerLogResponse, PeerOutboxResponse, PeerStatusResponse } from '@cluesmith/codev-types';
 import { resolvePeerSettings, type CodevConfig } from '../../lib/config.js';
 import type { RegisteredWorkspace } from '../utils/workspace-address.js';
 import { NO_READS } from './helpers/peer-read-fixtures.js';
@@ -1439,6 +1439,7 @@ describe('GET /api/peer/outbox and GET /api/peer/status', () => {
     expect(log).toEqual({
       entries: [],
       coordinatorChanges: [],
+      coordinatorAnswers: [],
       truncated: false,
       marks: [{ mark: 'clock-out-of-range', run: 1, since: T0 + 5, lastAt: T0 + 5, peerTowerId: MBP, peer: 'mbp' }],
       clockSkewSince: null,
@@ -1505,7 +1506,7 @@ const BUNDLE_ROWS = [
 
 const REMINDER_LINES = [
   "The account's coordinator (mbp) may not message or read this Tower.",
-  'A person at this machine allows it with: afx peer coordinator allow',
+  "A person allows it on the Attention tab of this Tower's page, or with: afx peer coordinator allow",
 ];
 
 describe("afx peer coordinator: who the account's coordinator is, and what it may do here (Spec 2125)", () => {
@@ -1605,7 +1606,7 @@ describe('afx peer coordinator allow (Spec 2125)', () => {
     expect(harness.cloud.reported).toEqual(['on']);
     expect(harness.cloud.wakes).toBe(1);
     expect(store.readCoordinatorAnswer(harness.db)).toEqual({ answer: 'allow', answeredAt: harness.clock.now, registration: FETCHED_FOR, via: 'command' });
-    expect(harness.logged).toContain("INFO Peer: a person allowed the account's coordinator");
+    expect(harness.logged).toContain("INFO Peer: a person allowed the account's coordinator (at this machine, with the command)");
     expect((await harness.raw('GET', '/api/peer/status')).body.coordinatorReminder).toBeNull();
 
     // Asked again: nothing to add, and no request made.
@@ -1781,16 +1782,8 @@ describe('afx peer coordinator deny (Spec 2125)', () => {
 });
 
 describe('POST /api/peer/coordinator (Spec 2125)', () => {
-  const tunnel = { 'x-codev-tunnel-proxy': '1' };
-
-  it('refuses either answer through the tunnel, a yes without the approval, and a malformed request', async () => {
+  it('refuses a yes without the approval, and a malformed request', async () => {
     listCoordinator(MBP);
-    for (const answer of ['allow', 'deny']) {
-      expect(await harness.raw('POST', '/api/peer/coordinator', { answer, registration: ANSWERED_UNDER, humanApproved: true }, tunnel)).toMatchObject({
-        status: 403,
-        body: { error: 'NOT_OVER_TUNNEL' },
-      });
-    }
     for (const body of [{ answer: 'allow', registration: ANSWERED_UNDER }, { answer: 'allow', registration: ANSWERED_UNDER, humanApproved: false }]) {
       expect(await harness.raw('POST', '/api/peer/coordinator', body)).toMatchObject({ status: 403, body: { error: 'HUMAN_APPROVAL_REQUIRED' } });
     }
@@ -1857,5 +1850,320 @@ describe('POST /api/peer/coordinator (Spec 2125)', () => {
     expect(denied.body).toMatchObject({ answer: 'deny', recorded: false, switchChanged: false, coordinator: { bundleWhole: false } });
     expect((denied.body.removed as unknown[]).length).toBe(3);
     expect(harness.logged).toContain("INFO Peer: the account's coordinator's 3 grant(s) removed; no answer recorded");
+  });
+});
+
+describe("POST /api/peer/coordinator through Codev Cloud's address (Spec 2388)", () => {
+  const tunnel = { 'x-codev-tunnel-proxy': '1' };
+  const allow = { answer: 'allow', registration: ANSWERED_UNDER, humanApproved: true } as const;
+  const deny = { answer: 'deny', registration: ANSWERED_UNDER, humanApproved: true } as const;
+  const post = (body: Record<string, unknown>, headers: Record<string, string> = {}) => harness.raw('POST', '/api/peer/coordinator', body, headers);
+  const answerLines = () => store.listCoordinatorAnswers(harness.db, { limit: 100 }).map((a) => [a.answer, a.via]);
+
+  /** Nothing an answer writes: no role grant, the switch off, no answer, no line of the answers' history. */
+  function expectNothingWritten(why: string): void {
+    expect(roleGrantRows(), why).toEqual([]);
+    expect(store.readRemoteMessaging(harness.db).state, why).toBe('off');
+    expect(store.readCoordinatorAnswer(harness.db), why).toBeNull();
+    expect(answerLines(), why).toEqual([]);
+  }
+
+  it('a yes through the tunnel: the switch on, the bundle bound to the registration, the answer recorded as through Codev Cloud', async () => {
+    listCoordinator(MBP);
+    const allowed = await post(allow, tunnel);
+    expect(allowed).toMatchObject({
+      status: 200,
+      body: { answer: 'allow', recorded: true, switchChanged: true, coordinator: { reminder: null, answer: { answer: 'allow', via: 'cloud' } } },
+    });
+    expect(roleGrantRows()).toEqual(BUNDLE_ROWS);
+    expect(store.readRemoteMessaging(harness.db).state).toBe('on');
+    expect(store.readCoordinatorAnswer(harness.db)).toEqual({ answer: 'allow', answeredAt: harness.clock.now, registration: FETCHED_FOR, via: 'cloud' });
+    expect(store.listCoordinatorAnswers(harness.db, { limit: 100 })).toMatchObject([
+      { answer: 'allow', via: 'cloud', registration: FETCHED_FOR, at: harness.clock.now },
+    ]);
+    expect(harness.logged).toContain("INFO Peer: a person allowed the account's coordinator (through Codev Cloud's address)");
+    expect(harness.cloud.reported).toEqual(['on']);
+  });
+
+  it('a yes through the tunnel is one transaction: its history line failing leaves no grant, the switch off and no answer', async () => {
+    listCoordinator(MBP);
+    harness.db.exec(`
+      CREATE TRIGGER fail_answer_line BEFORE INSERT ON peer_coordinator_answers
+      BEGIN SELECT RAISE(ABORT, 'injected failure'); END;
+    `);
+    expect((await post(allow, tunnel)).status).toBe(500);
+    expectNothingWritten('failed part way');
+    expect(harness.cloud.reported).toEqual([]);
+  });
+
+  it('a no through the tunnel: every grant of the role removed, and the no recorded as through Codev Cloud', async () => {
+    listCoordinator(MBP);
+    expect((await post(allow)).status).toBe(200);
+    harness.clock.now += 1_000;
+    const denied = await post(deny, tunnel);
+    expect(denied).toMatchObject({
+      status: 200,
+      body: { answer: 'deny', recorded: true, coordinator: { reminder: null, answer: { answer: 'deny', via: 'cloud' } } },
+    });
+    expect((denied.body.removed as unknown[]).length).toBe(3);
+    expect(roleGrantRows()).toEqual([]);
+    expect(store.readCoordinatorAnswer(harness.db)).toEqual({ answer: 'deny', answeredAt: harness.clock.now, registration: FETCHED_FOR, via: 'cloud' });
+    expect(answerLines()).toEqual([
+      ['deny', 'cloud'],
+      ['allow', 'command'],
+    ]);
+    expect(harness.logged).toContain("INFO Peer: a person said no to the account's coordinator (through Codev Cloud's address); 3 grant(s) removed");
+  });
+
+  it('each refusal through the tunnel answers exactly as it does locally, and writes nothing', async () => {
+    const other = { serverUrl: 'https://cloud.example', towerId: '01JSELFAGAIN000000000000AA' };
+    const unregistered = () => {
+      listCoordinator(MBP);
+      harness.cloud.registration = null;
+    };
+    const cases: Array<[string, () => void, Record<string, unknown>]> = [
+      ['no registration, a yes', unregistered, allow],
+      ['no registration, a no', unregistered, deny],
+      ['no coordinator named', () => listCoordinator(null), allow],
+      ['this Tower named', () => listCoordinator('self'), allow],
+      ['another registration named, a yes', () => listCoordinator(MBP), { ...allow, registration: other }],
+      ['another registration named, a no', () => listCoordinator(MBP), { ...deny, registration: other }],
+      [
+        'the registration changed during the fetch',
+        () => {
+          listCoordinator(MBP);
+          harness.cloud.onRefresh = () => {
+            harness.cloud.registration = REGISTERED_AGAIN;
+          };
+        },
+        allow,
+      ],
+    ];
+    const expected = ['NOT_CONNECTED', 'NOT_CONNECTED', 'NO_COORDINATOR', 'NO_COORDINATOR', 'REGISTRATION_CHANGED', 'REGISTRATION_CHANGED', 'REGISTRATION_CHANGED'];
+    for (const [i, [name, arrange, body]] of cases.entries()) {
+      const answers: Array<{ status: number; body: Record<string, unknown> }> = [];
+      for (const headers of [{}, tunnel]) {
+        harness.cloud.registration = FETCHED_FOR;
+        harness.cloud.onRefresh = null;
+        arrange();
+        answers.push(await post(body, headers));
+        expectNothingWritten(name);
+      }
+      expect(answers[1], name).toEqual(answers[0]);
+      expect(answers[1], name).toMatchObject({ status: 409, body: { error: expected[i] } });
+    }
+    expect(harness.cloud.reported).toEqual([]);
+  });
+
+  it('without the human marker, locally and through the tunnel: a yes is refused, and a no removes grants but records nothing, so the reminder stays', async () => {
+    listCoordinator(MBP);
+    for (const headers of [{}, tunnel]) {
+      for (const marker of [{}, { humanApproved: false }]) {
+        const refused = await post({ answer: 'allow', registration: ANSWERED_UNDER, via: 'page', ...marker }, headers);
+        expect(refused).toMatchObject({ status: 403, body: { error: 'HUMAN_APPROVAL_REQUIRED' } });
+        expectNothingWritten(JSON.stringify([headers, marker]));
+      }
+      store.putGrant(
+        harness.db,
+        { subject: 'coordinator', peerTowerId: null, capability: 'read', scope: null, workspacePath: null, architect: null, mode: null, registration: FETCHED_FOR },
+        harness.clock.now,
+      );
+      const denied = await post({ answer: 'deny', registration: ANSWERED_UNDER, via: 'page' }, headers);
+      expect(denied).toMatchObject({ status: 200, body: { answer: 'deny', recorded: false } });
+      expect((denied.body.removed as unknown[]).length).toBe(1);
+      expectNothingWritten(JSON.stringify(headers));
+      expect((await harness.raw('GET', '/api/peer/coordinator')).body.reminder).toBe(REMINDER_LINES.join('\n'));
+    }
+  });
+
+  it('takes only a body declared JSON, refused before the body is read; JSON with parameters, in any case, is admitted', async () => {
+    listCoordinator(MBP);
+    for (const type of ['text/plain', 'text/plain;charset=UTF-8', 'application/x-www-form-urlencoded', 'multipart/form-data; boundary=x', 'application/jsonx']) {
+      for (const headers of [{}, tunnel]) {
+        expect(await post(allow, { ...headers, 'Content-Type': type }), type).toMatchObject({ status: 415, body: { error: 'UNSUPPORTED_MEDIA_TYPE' } });
+      }
+    }
+    // Refused before the body is read: a body that is not JSON at all is still a 415, not a 400.
+    const garbled = await fetch(`http://127.0.0.1:${harness.port}/api/peer/coordinator`, {
+      method: 'POST',
+      headers: { ...tunnel, 'Content-Type': 'text/plain' },
+      body: 'answer=allow&humanApproved=true',
+    });
+    expect(garbled.status).toBe(415);
+    // No Content-Type at all.
+    const untyped = await fetch(`http://127.0.0.1:${harness.port}/api/peer/coordinator`, {
+      method: 'POST',
+      headers: tunnel,
+      body: new TextEncoder().encode(JSON.stringify(allow)),
+    });
+    expect(untyped.status).toBe(415);
+    expectNothingWritten('not JSON');
+
+    expect(await post(allow, { ...tunnel, 'Content-Type': 'application/json; charset=utf-8' })).toMatchObject({ status: 200, body: { recorded: true } });
+    expect(await post(deny, { ...tunnel, 'Content-Type': 'Application/JSON' })).toMatchObject({ status: 200, body: { recorded: true } });
+  });
+
+  it('refuses a request the browser marks as from another site, same-site included; admits same-origin and a request without the header', async () => {
+    listCoordinator(MBP);
+    for (const site of ['cross-site', 'same-site', 'none']) {
+      for (const headers of [{}, tunnel]) {
+        for (const body of [allow, deny]) {
+          expect(await post(body, { ...headers, 'Sec-Fetch-Site': site }), site).toMatchObject({ status: 403, body: { error: 'CROSS_SITE' } });
+        }
+      }
+    }
+    expectNothingWritten('cross-site');
+    expect((await post(allow, { ...tunnel, 'Sec-Fetch-Site': 'same-site' })).body.message).toBe(
+      "The answer is taken only from this Tower's own page: the browser marked this request as from elsewhere (Sec-Fetch-Site: same-site).",
+    );
+    expect(await post(allow, { ...tunnel, 'Sec-Fetch-Site': 'same-origin' })).toMatchObject({ status: 200, body: { recorded: true } });
+    // The CLI sends no such header: its answer is taken as before.
+    harness.deps.io = offTerminal();
+    expect((await run((d) => peerCoordinatorDeny(HUMAN, d))).error).toBeNull();
+    expect(answerLines()).toEqual([
+      ['deny', 'command'],
+      ['allow', 'cloud'],
+    ]);
+  });
+
+  it('records which way each answer came: the tunnel mark whatever the body says, then the page, then the command; a role grant is the command', async () => {
+    listCoordinator(MBP);
+    const ways: Array<[Record<string, unknown>, Record<string, string>, PeerCoordinatorVia]> = [
+      [{ ...allow, via: 'page' }, tunnel, 'cloud'],
+      [allow, tunnel, 'cloud'],
+      [{ ...allow, via: 'page' }, {}, 'page'],
+      [allow, {}, 'command'],
+      [{ ...deny, via: 'page' }, tunnel, 'cloud'],
+      [{ ...deny, via: 'page' }, {}, 'page'],
+      [deny, {}, 'command'],
+    ];
+    for (const [body, headers, via] of ways) {
+      harness.clock.now += 1_000;
+      const label = JSON.stringify([body, headers]);
+      expect((await post(body, headers)).status, label).toBe(200);
+      expect(store.readCoordinatorAnswer(harness.db)?.via, label).toBe(via);
+      expect((await harness.raw('GET', '/api/peer/coordinator')).body.answer, label).toEqual({ answer: body.answer, answeredAt: harness.clock.now, via });
+    }
+    expect(answerLines()).toHaveLength(ways.length);
+
+    // Any other way is refused, and nothing more is recorded.
+    for (const via of ['cloud', 'command', 'PAGE', '', 1, true, null]) {
+      for (const headers of [{}, tunnel]) {
+        expect(await post({ ...allow, via }, headers), JSON.stringify(via)).toMatchObject({ status: 400, body: { error: 'INVALID_PARAMS' } });
+      }
+    }
+    expect(answerLines()).toHaveLength(ways.length);
+
+    harness.clock.now += 1_000;
+    expect((await run((d) => peerGrant({ ...ROLE, read: true, ...HUMAN }, d))).error).toBeNull();
+    expect(store.readCoordinatorAnswer(harness.db)).toEqual({ answer: 'grant', answeredAt: harness.clock.now, registration: FETCHED_FOR, via: 'command' });
+  });
+
+  it('binds the answer to the registration it was given under: under a new registration the reminder is back', async () => {
+    listCoordinator(MBP);
+    expect((await post(allow, tunnel)).status).toBe(200);
+    expect(store.readCoordinatorAnswer(harness.db)?.registration).toBe(FETCHED_FOR);
+    expect((await harness.raw('GET', '/api/peer/coordinator')).body).toMatchObject({ answer: { answer: 'allow', via: 'cloud' }, reminder: null });
+    harness.cloud.registration = REGISTERED_AGAIN;
+    const after = (await harness.raw('GET', '/api/peer/coordinator')).body;
+    expect(after.answer).toBeNull();
+    expect(after.reminder).not.toBeNull();
+  });
+
+  it('two yeses at once through the tunnel: each answered in turn, the bundle made once, two lines of history, and no reminder after (scenario 20)', async () => {
+    listCoordinator(MBP);
+    const [first, second] = await Promise.all([post(allow, tunnel), post(allow, tunnel)]);
+    expect([first.status, second.status]).toEqual([200, 200]);
+    expect([first.body.switchChanged, second.body.switchChanged].sort()).toEqual([false, true]);
+    expect(roleGrantRows()).toEqual(BUNDLE_ROWS);
+    expect(answerLines()).toEqual([
+      ['allow', 'cloud'],
+      ['allow', 'cloud'],
+    ]);
+    expect(harness.cloud.reported).toEqual(['on']);
+    expect((await harness.raw('GET', '/api/peer/coordinator')).body.reminder).toBeNull();
+  });
+});
+
+describe('afx peer coordinator and afx peer log: which way an answer came (Spec 2388)', () => {
+  const tunnel = { 'x-codev-tunnel-proxy': '1' };
+  const allow = { answer: 'allow', registration: ANSWERED_UNDER, humanApproved: true } as const;
+  const deny = { answer: 'deny', registration: ANSWERED_UNDER, humanApproved: true } as const;
+  const answerLineOf = async () => (await run((d) => peerCoordinator({}, d))).printed.find((l) => l.startsWith('A person'));
+
+  it('afx peer coordinator ends the answer with its way, and says none for an answer recorded before Tower kept it', async () => {
+    listCoordinator(MBP);
+    await harness.raw('POST', '/api/peer/coordinator', allow, tunnel);
+    expect(await answerLineOf()).toBe(`A person allowed it at ${ISO(harness.clock.now)}, through Codev Cloud's address.`);
+    harness.db.prepare('UPDATE peer_settings SET coordinator_answer_via = NULL').run();
+    expect(await answerLineOf()).toBe(`A person allowed it at ${ISO(harness.clock.now)}.`);
+
+    harness.clock.now += 1_000;
+    await harness.raw('POST', '/api/peer/coordinator', { ...deny, via: 'page' });
+    expect(await answerLineOf()).toBe(`A person said no at ${ISO(harness.clock.now)}, on this Tower's page at its own address.`);
+    harness.clock.now += 1_000;
+    await harness.raw('POST', '/api/peer/coordinator', deny);
+    expect(await answerLineOf()).toBe(`A person said no at ${ISO(harness.clock.now)}, at this machine, with the command.`);
+    harness.clock.now += 1_000;
+    await run((d) => peerGrant({ ...ROLE, read: true, ...HUMAN }, d));
+    expect(await answerLineOf()).toBe(`A person chose what it may do (afx peer grant --coordinator) at ${ISO(harness.clock.now)}, at this machine.`);
+  });
+
+  it('GET /api/peer/log carries the answers in the window its rows cover, and none with ?tower=', async () => {
+    listCoordinator(MBP);
+    const r0 = harness.clock.now;
+    recordCall(forPeer(), 'unavailable', 'tower-offline', r0);
+    const allowedAt = (harness.clock.now += 1_000);
+    await harness.raw('POST', '/api/peer/coordinator', allow, tunnel);
+    const r1 = (harness.clock.now += 1_000);
+    recordCall(forPeer(), 'unavailable', 'tower-offline', r1);
+    const deniedAt = (harness.clock.now += 1_000);
+    await harness.raw('POST', '/api/peer/coordinator', { ...deny, via: 'page' });
+    const r2 = (harness.clock.now += 1_000);
+    recordCall(forPeer(), 'unavailable', 'tower-offline', r2);
+
+    const all = (await harness.raw('GET', '/api/peer/log')).body as unknown as PeerLogResponse;
+    expect(all.coordinatorAnswers).toEqual([
+      { at: deniedAt, answer: 'deny', via: 'page' },
+      { at: allowedAt, answer: 'allow', via: 'cloud' },
+    ]);
+    // Two rows shown of three: the window starts at the older of them, after the yes.
+    const two = (await harness.raw('GET', '/api/peer/log?limit=2')).body as unknown as PeerLogResponse;
+    expect(two.truncated).toBe(true);
+    expect(two.coordinatorAnswers).toEqual([{ at: deniedAt, answer: 'deny', via: 'page' }]);
+    const devvm = (await harness.raw('GET', '/api/peer/log?tower=devvm')).body as unknown as PeerLogResponse;
+    expect(devvm.entries).toHaveLength(3);
+    expect(devvm.coordinatorAnswers).toEqual([]);
+  });
+
+  it('afx peer log interleaves the answers with the changes and the entries, newest first, and leaves them out with --tower', async () => {
+    listCoordinator(MBP);
+    const changedAt = harness.clock.now;
+    observeCoordinator(harness.db, { holder: { towerId: MBP, slug: 'mbp' }, at: changedAt, source: 'listing' }, FETCHED_FOR);
+    const allowedAt = (harness.clock.now += 1_000);
+    await harness.raw('POST', '/api/peer/coordinator', allow, tunnel);
+    const recordedAt = (harness.clock.now += 1_000);
+    recordCall(forPeer(), 'unavailable', 'tower-offline', recordedAt);
+    const grantedAt = (harness.clock.now += 1_000);
+    await run((d) => peerGrant({ ...ROLE, readDecisions: true, ...HUMAN }, d));
+
+    const printed = (await run((d) => peerLog({}, d))).printed;
+    expect(printed).toEqual([
+      `${ISO(grantedAt)}  *    a person chose what the account's coordinator may do (afx peer grant --coordinator), at this machine`,
+      expect.stringMatching(new RegExp(`^${ISO(recordedAt)}  out  message to devvm`)),
+      `${ISO(allowedAt)}  *    a person allowed the account's coordinator, through Codev Cloud's address`,
+      `${ISO(changedAt)}  *    the account's coordinator is now mbp`,
+    ]);
+    const devvm = (await run((d) => peerLog({ tower: 'devvm' }, d))).printed;
+    expect(devvm).toHaveLength(1);
+    expect(devvm[0]).toContain('message to devvm');
+  });
+
+  it("an answer alone is something to show: the log does not say nothing is recorded", async () => {
+    listCoordinator(MBP);
+    await harness.raw('POST', '/api/peer/coordinator', allow, tunnel);
+    expect((await run((d) => peerLog({}, d))).printed).toEqual([
+      `${ISO(harness.clock.now)}  *    a person allowed the account's coordinator, through Codev Cloud's address`,
+    ]);
   });
 });

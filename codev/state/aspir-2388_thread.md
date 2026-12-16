@@ -65,3 +65,34 @@ Phase 1:
 
 The worktree had no `node_modules`: `pnpm install --frozen-lockfile --offline` (local store only,
 nothing downloaded), then the codev package's workspace dependencies built.
+
+## Implement, Phase 2: the route, its record and the CLI (16 Dec)
+
+Picked up after a context refresh at the phase boundary.
+
+`POST /api/peer/coordinator`:
+- no longer refused through the tunnel; every other tunnel refusal is untouched, and one table test
+  through Tower's real dispatch holds all nine (switch on, grant to a Tower, grant to the role, inbox
+  release, notification, machine-wide Attention history, import, cutover, shutdown);
+- refuses before reading the body: `415 UNSUPPORTED_MEDIA_TYPE` unless the media type is
+  `application/json` (any case, parameters allowed), and `403 CROSS_SITE` when `Sec-Fetch-Site` is
+  present and not `same-origin` (`same-site` and `none` included). The refusal names the header's value;
+- records the way: the tunnel's mark gives `cloud` whatever the body says, `via: 'page'` gives `page`,
+  neither gives `command`; any other `via` is `400`. Tower's log line ends with the way in parentheses.
+
+`GET /api/peer/log` carries `coordinatorAnswers` in the rows' window, and none with `?tower=`.
+`afx peer coordinator` ends the answer line with its way (nothing for an answer from before v36), and
+`afx peer log` interleaves a starred line per answer. The reminder's second line names the Attention tab.
+
+Decisions on wording, mine:
+- Tower's log line uses the same words as the CLI (`answerViaWords`): "(at this machine, with the
+  command)" and "(on this Tower's page at its own address)", where the plan said the shorter "at
+  this machine" and "on this Tower's page". One function answers the question for every surface.
+- A role grant's answer reads "at this machine" alone: its line already names the command.
+- Fixed in place: `afx tower connect`'s line about an earlier no said "A person at this machine said
+  no". That is no longer true of a no given on the page or through Codev Cloud. It now names the way
+  when Tower knows it.
+
+The wiring test needed two stubs it never used before: the notification service (the route asks for
+it before its tunnel check) and `runStartupTasksAtCutover` in the cron stub (the import route's deps
+reach it). The docs that quote the reminder wait for Phase 5, as planned.

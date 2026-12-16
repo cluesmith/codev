@@ -23,6 +23,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
+import { CUTOVER_ROUTE, IMPORT_RECORDS_ROUTE } from '@cluesmith/codev-types';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import * as store from '../peer/store.js';
 import { handleRequest, type RouteContext } from '../servers/tower-routes.js';
@@ -46,6 +47,7 @@ vi.mock('../servers/tower-cron.js', () => ({
   executeTask: vi.fn(async () => ({ result: 'success', output: 'ok' })),
   getTaskId: vi.fn((ws: string, name: string) => `${ws}:${name}`),
   loadWorkspaceTasks: vi.fn(() => []),
+  runStartupTasksAtCutover: vi.fn(),
 }));
 vi.mock('../servers/tower-instances.js', () => ({
   getInstances: vi.fn(async () => []),
@@ -94,6 +96,12 @@ vi.mock('../servers/tower-tunnel.js', () => ({
   handleTunnelEndpoint: vi.fn(),
 }));
 vi.mock('../servers/tower-websocket.js', () => ({ setupUpgradeHandler: vi.fn() }));
+// Tower's notification service is not started here. The route's tunnel refusal comes before it
+// is used, so a stand-in that sends nothing is enough (a send reaching it would fail the test).
+vi.mock('../servers/notifications.js', async (importActual) => ({
+  ...(await importActual<typeof import('../servers/notifications.js')>()),
+  notificationService: () => ({}),
+}));
 vi.mock('../servers/overview.js', () => ({
   OverviewCache: class {
     getOverview = vi.fn(async () => ({ builders: [], pendingPRs: [], backlog: [] }));
@@ -343,6 +351,58 @@ describe('the peer routes through handleRequest', () => {
       body: { error: 'REMOTE_REFUSED', refusedBy: 'this-tower', reason: 'remote-off', peer: null, detail: null },
     });
     expect((await call('POST', '/api/peer/read?read=machine')).status).toBe(405);
+  });
+
+  it("through the tunnel, still refuse every act refused there before, and admit the answer to the coordinator question (Spec 2388)", async () => {
+    const tunnel = { 'x-codev-tunnel-proxy': '1' };
+    const refused: Array<[string, string, string, unknown, Record<string, unknown>]> = [
+      ['turning remote messaging on', 'PUT', '/api/peer/switch', { state: 'on', humanApproved: true }, { error: 'NOT_OVER_TUNNEL' }],
+      ['a grant to a Tower', 'POST', '/api/peer/grants', { tower: 'devvm', all: true, humanApproved: true }, { error: 'NOT_OVER_TUNNEL' }],
+      ['a grant to the role', 'POST', '/api/peer/grants', { coordinator: true, architects: true, humanApproved: true }, { error: 'NOT_OVER_TUNNEL' }],
+      ['an inbox release', 'POST', '/api/inbox/m-1/release', { humanApproved: true }, { error: 'NOT_OVER_TUNNEL' }],
+      ['a notification', 'POST', '/api/notifications', { title: 'Look', body: 'here' }, { ok: false, code: 'not-allowed' }],
+      ['the machine-wide Attention history', 'GET', '/api/machine/attention-history', undefined, { error: 'NOT_OVER_TUNNEL' }],
+      ['a workspace import', 'POST', IMPORT_RECORDS_ROUTE, {}, { ok: false, refusals: [{ code: 'NOT_OVER_TUNNEL' }] }],
+      ['a cutover', 'POST', CUTOVER_ROUTE, {}, { ok: false, code: 'NOT_OVER_TUNNEL' }],
+      ['a shutdown', 'POST', '/api/shutdown', undefined, { error: 'shutdown is local-only' }],
+    ];
+    for (const [act, method, path, body, refusal] of refused) {
+      expect(await call(method, path, body, tunnel), act).toMatchObject({ status: 403, body: refusal });
+    }
+    expect(store.listGrants(holder.db)).toEqual([]);
+    expect(store.readRemoteMessaging(holder.db).state).toBe('off');
+
+    // The account names devvm as its coordinator: the answer is admitted, and recorded as through Codev Cloud.
+    store.writeListing(
+      holder.db,
+      {
+        relay: { protocols: [1] },
+        limits: { messagesPerTowerPerMinute: 60, messagesPerPairPerMinute: 30, queriesPerPairPerMinute: 10 },
+        towers: [{ towerId: DEVVM, slug: 'devvm', online: true, protocols: [1], remoteMessaging: 'on', roles: ['coordinator'] }],
+        selfRoles: [],
+        fetchedFor: FETCHED_FOR,
+      },
+      Date.now(),
+    );
+    const registration = { serverUrl: 'http://cloud.example', towerId: '01JSELF0000000000000000AAA' };
+    const answered = await call('POST', '/api/peer/coordinator', { answer: 'allow', registration, humanApproved: true, via: 'page' }, tunnel);
+    expect(answered).toMatchObject({ status: 200, body: { answer: 'allow', recorded: true, coordinator: { reminder: null } } });
+    expect(store.readCoordinatorAnswer(holder.db)).toMatchObject({ answer: 'allow', registration: FETCHED_FOR, via: 'cloud' });
+    expect(store.readRemoteMessaging(holder.db).state).toBe('on');
+    expect(store.listGrants(holder.db).map((g) => [g.subject, g.capability])).toEqual([
+      ['coordinator', 'mail'],
+      ['coordinator', 'read'],
+      ['coordinator', 'read-decisions'],
+    ]);
+    // A page on another site, through the same dispatch, is refused before anything is read.
+    expect(
+      await call('POST', '/api/peer/coordinator', { answer: 'deny', registration, humanApproved: true }, { ...tunnel, 'Sec-Fetch-Site': 'cross-site' }),
+    ).toMatchObject({ status: 403, body: { error: 'CROSS_SITE' } });
+    expect(await call('POST', '/api/peer/coordinator', { answer: 'deny', registration, humanApproved: true }, { ...tunnel, 'Content-Type': 'text/plain' })).toMatchObject({
+      status: 415,
+      body: { error: 'UNSUPPORTED_MEDIA_TYPE' },
+    });
+    expect(store.readCoordinatorAnswer(holder.db)?.answer).toBe('allow');
   });
 
   it('answer an unknown peer path with a coded 404, so a client can tell it from an older Tower', async () => {

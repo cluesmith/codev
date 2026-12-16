@@ -100,7 +100,7 @@ const HUMAN = '--a-human-explicitly-approved-this';
 const TO_FRONT_DOOR = 'afx://devvm/codev:architect';
 const REMINDER = [
   "The account's coordinator (mbp) may not message or read this Tower.",
-  'A person at this machine allows it with: afx peer coordinator allow',
+  "A person allows it on the Attention tab of this Tower's page, or with: afx peer coordinator allow",
 ];
 const MAY_ALL = "The account's coordinator (now mbp) may message every architect here and read this Tower.";
 const OFF_THERE = 'Refused by devvm: remote messaging is off there.';

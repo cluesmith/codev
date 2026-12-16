@@ -434,6 +434,7 @@ export {
   type PeerReadRemote,
   type PeerReadResponse,
   type PeerCoordinatorChangeView,
+  type PeerCoordinatorAnswerLogView,
   type PeerLogResponse,
   type InboxReleaseRequest,
   type InboxReleaseResponse,

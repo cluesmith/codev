@@ -184,10 +184,10 @@ describe("Spec 2125: the account's coordinator in the Peers panel", () => {
   });
 
   it('shows the reminder, line by line, and nothing when there is none', () => {
-    const reminder = "The account's coordinator (mbp) may not message or read this Tower.\nA person at this machine allows it with: afx peer coordinator allow";
+    const reminder = "The account's coordinator (mbp) may not message or read this Tower.\nA person allows it on the Attention tab of this Tower's page, or with: afx peer coordinator allow";
     const shown = render({ kind: 'ready', panel: panel({ towerName: 'ana-s-mbp', listing: listed, coordinatorReminder: reminder }) }, '');
     expect(shown).toContain(
-      'data-testid="peers-coordinator-reminder">The account&#39;s coordinator (mbp) may not message or read this Tower.<br>A person at this machine allows it with: <code>afx peer coordinator allow</code></p>',
+      'data-testid="peers-coordinator-reminder">The account&#39;s coordinator (mbp) may not message or read this Tower.<br>A person allows it on the Attention tab of this Tower&#39;s page, or with: <code>afx peer coordinator allow</code></p>',
     );
     expect(render({ kind: 'ready', panel: panel({ towerName: 'ana-s-mbp', listing: listed }) }, '')).not.toContain('peers-coordinator-reminder');
   });

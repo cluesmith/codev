@@ -16,12 +16,12 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
-import type { PeerCoordinatorChangeView, PeerLogEntry } from '@cluesmith/codev-types';
+import type { PeerCoordinatorAnswerLogView, PeerCoordinatorChangeView, PeerLogEntry } from '@cluesmith/codev-types';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { coordinatorNow, describeCoordinatorChange, observeCoordinator } from '../peer/coordinator.js';
 import * as store from '../peer/store.js';
 import { readLog } from '../peer/surfaces.js';
-import { coordinatorChangeLine, interleavedLog, logLine } from '../commands/peer.js';
+import { coordinatorAnswerLine, coordinatorChangeLine, interleavedLog, logLine } from '../commands/peer.js';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -180,6 +180,33 @@ describe('the record of changes', () => {
     expect(window.coordinatorChanges.map((c) => c.at)).toEqual([T0 + 25]);
     expect(window.entries.map((e) => e.admittedBy)).toEqual([null, null]);
   });
+
+  it("carries the answers to the coordinator question in the same window, and none for one peer's log (Spec 2388)", () => {
+    for (const at of [T0 + 10, T0 + 20, T0 + 30]) {
+      store.insertRecord(db, {
+        direction: 'inbound',
+        at,
+        kind: 'message',
+        peerTowerId: MBP,
+        peerSlug: 'mbp',
+        tunnelSession: null,
+        messageId: null,
+        fromAddress: null,
+        toAddress: null,
+        payloadSize: 10,
+        outcome: 'delivered',
+        reason: null,
+      });
+    }
+    store.writeCoordinatorAnswer(db, 'allow', REG, T0 + 5, 'command');
+    store.writeCoordinatorAnswer(db, 'deny', REG, T0 + 25, 'cloud');
+    expect(readLog(db, { limit: 10 }).coordinatorAnswers).toEqual([
+      { at: T0 + 25, answer: 'deny', via: 'cloud' },
+      { at: T0 + 5, answer: 'allow', via: 'command' },
+    ]);
+    expect(readLog(db, { limit: 2 }).coordinatorAnswers).toEqual([{ at: T0 + 25, answer: 'deny', via: 'cloud' }]);
+    expect(readLog(db, { limit: 10, peerTowerId: MBP }).coordinatorAnswers).toEqual([]);
+  });
 });
 
 describe("the coordinator answers' history (Spec 2388)", () => {
@@ -278,6 +305,7 @@ describe('afx peer log', () => {
     const lines = interleavedLog(
       [entry(T0 + 30, null), entry(T0 + 10, null)],
       [change(T0 + 40, 'mbp', 'devvm'), change(T0 + 30, 'studio', 'mbp'), change(T0 + 5, null, 'studio')],
+      [],
     );
     // mbp's statement at T0 + 30 came with the request recorded at T0 + 30: the change is below it.
     expect(lines.map((l) => (l.includes('is now') ? l.slice(l.indexOf('is now')) : 'entry'))).toEqual([
@@ -287,5 +315,45 @@ describe('afx peer log', () => {
       'entry',
       'is now studio',
     ]);
+  });
+
+  // Spec 2388: each answer to the coordinator question is a starred line of its own, with its way.
+  const answer = (at: number, a: PeerCoordinatorAnswerLogView['answer'], via: PeerCoordinatorAnswerLogView['via']): PeerCoordinatorAnswerLogView => ({
+    at,
+    answer: a,
+    via,
+  });
+
+  it("writes an answer as its own starred line, with which way it came", () => {
+    expect(coordinatorAnswerLine(answer(T0, 'allow', 'cloud'))).toBe(
+      `${new Date(T0).toISOString()}  *    a person allowed the account's coordinator, through Codev Cloud's address`,
+    );
+    expect(coordinatorAnswerLine(answer(T0, 'allow', 'page'))).toMatch(/a person allowed the account's coordinator, on this Tower's page at its own address$/);
+    expect(coordinatorAnswerLine(answer(T0, 'deny', 'command'))).toMatch(/  \*    a person said no to the account's coordinator, at this machine, with the command$/);
+    expect(coordinatorAnswerLine(answer(T0, 'deny', 'cloud'))).toMatch(/a person said no to the account's coordinator, through Codev Cloud's address$/);
+    expect(coordinatorAnswerLine(answer(T0, 'grant', 'command'))).toMatch(
+      /a person chose what the account's coordinator may do \(afx peer grant --coordinator\), at this machine$/,
+    );
+  });
+
+  it('interleaves the answers with the changes and the entries: an entry above a starred line at the same moment, an answer above a change', () => {
+    const lines = interleavedLog(
+      [entry(T0 + 30, null), entry(T0 + 10, null)],
+      [change(T0 + 30, 'studio', 'mbp'), change(T0 + 20, null, 'studio')],
+      [answer(T0 + 40, 'deny', 'page'), answer(T0 + 30, 'allow', 'cloud'), answer(T0 + 20, 'grant', 'command'), answer(T0 + 5, 'allow', 'command')],
+    );
+    const kind = (l: string) => (l.includes('is now') ? `change ${l.slice(l.indexOf('is now'))}` : l.includes('a person') ? `answer ${l.slice(l.indexOf('a person'))}` : 'entry');
+    expect(lines.map(kind)).toEqual([
+      'answer a person said no to the account\'s coordinator, on this Tower\'s page at its own address',
+      'entry',
+      'answer a person allowed the account\'s coordinator, through Codev Cloud\'s address',
+      'change is now mbp, was studio',
+      'answer a person chose what the account\'s coordinator may do (afx peer grant --coordinator), at this machine',
+      'change is now studio',
+      'entry',
+      'answer a person allowed the account\'s coordinator, at this machine, with the command',
+    ]);
+    // No answers: the lines are the entries and the changes alone, as before.
+    expect(interleavedLog([entry(T0, null)], [change(T0 - 1, null, 'mbp')], [])).toHaveLength(2);
   });
 });

@@ -19,11 +19,17 @@
  */
 
 import * as readline from 'node:readline';
-import type { PeerCoordinatorAnswerResponse, PeerCoordinatorResponse, PeerListing, PeerRegistrationView } from '@cluesmith/codev-types';
+import type {
+  PeerCoordinatorAnswerResponse,
+  PeerCoordinatorResponse,
+  PeerCoordinatorVia,
+  PeerListing,
+  PeerRegistrationView,
+} from '@cluesmith/codev-types';
 import type { PeerRouteResult, TowerClient as SdkTowerClient } from '@cluesmith/codev-sdk/tower-client';
 import { CloudClient } from '../peer/cloud-client.js';
 import { listingCoordinator, speaksOfRoles } from '../peer/contract.js';
-import { COORDINATOR_ALLOW_COMMAND } from '../peer/coordinator-words.js';
+import { COORDINATOR_ALLOW_COMMAND, answerViaWords } from '../peer/coordinator-words.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
 import { olderTowerError } from '../utils/older-tower.js';
 
@@ -159,7 +165,7 @@ export type ConnectAction =
   /** The whole yes bundle exists: say what it may do, and that the switch is off when it is. */
   | { kind: 'whole'; name: string; maySentence: string; remoteMessaging: 'on' | 'off' }
   /** A person already said no under this registration: ask nothing. */
-  | { kind: 'denied-before'; name: string; answeredAt: number }
+  | { kind: 'denied-before'; name: string; answeredAt: number; via: PeerCoordinatorVia | null }
   /** `name`: the coordinator the listing names; `partial`: what it may do already, if anything. */
   | { kind: 'ask'; name: string; partial: string | null }
   | { kind: 'allow'; name: string; partial: string | null }
@@ -194,7 +200,7 @@ export function decideAtConnect(
   const name = listing.name;
   if (options.denyCoordinator === true) return { kind: 'deny' };
   if (state.bundleWhole) return { kind: 'whole', name, maySentence: state.maySentence, remoteMessaging: state.remoteMessaging };
-  if (!optionGiven && state.answer?.answer === 'deny') return { kind: 'denied-before', name, answeredAt: state.answer.answeredAt };
+  if (!optionGiven && state.answer?.answer === 'deny') return { kind: 'denied-before', name, answeredAt: state.answer.answeredAt, via: state.answer.via ?? null };
   const somethingGranted = state.may.message !== null || state.may.read || state.may.readDecisions;
   const partial = somethingGranted ? state.maySentence : null;
   if (options.allowCoordinator === true) return { kind: 'allow', name, partial };
@@ -462,7 +468,8 @@ export async function coordinatorAtConnect(input: ConnectConsentInput, deps: Con
       return 0;
     case 'denied-before':
       out.info(
-        `A person at this machine said no to the account's coordinator (${action.name}) on ${new Date(action.answeredAt).toISOString()}. ` +
+        `A person said no to the account's coordinator (${action.name}) on ${new Date(action.answeredAt).toISOString()}` +
+          `${action.via === null ? '' : `, ${answerViaWords(action.via)}`}. ` +
           `A person allows it with: ${COORDINATOR_ALLOW_COMMAND}`,
       );
       return 0;
