@@ -18,6 +18,7 @@
 import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { claudeFormOfCodexSkill } from '../../__tests__/helpers/codex-skill-lines.js';
 
 const repoRoot = path.resolve(__dirname, '..', '..', '..', '..', '..');
 
@@ -34,12 +35,16 @@ const ARCH_INIT = copies('arch-init');
 const save = () => fs.readFileSync(ARCH_SAVE['skeleton/.claude'], 'utf-8');
 const init = () => fs.readFileSync(ARCH_INIT['skeleton/.claude'], 'utf-8');
 
-describe('AIR 1709 — both skills stay byte-identical across all four copies', () => {
+describe('AIR 1709 — both skills stay byte-identical across all four copies, but for the Codex-only lines', () => {
   it.each([
     ['arch-save', ARCH_SAVE],
     ['arch-init', ARCH_INIT],
-  ] as const)('%s', (_skill, files) => {
-    const [first, ...rest] = Object.values(files).map(f => fs.readFileSync(f, 'utf-8'));
+  ] as const)('%s', (skill, files) => {
+    // A Codex copy names a skill `$name` on its listed lines (issue #2419).
+    const [first, ...rest] = Object.entries(files).map(([label, f]) => {
+      const text = fs.readFileSync(f, 'utf-8');
+      return label.endsWith('.codex') ? claudeFormOfCodexSkill(`${skill}/SKILL.md`, text) : text;
+    });
     for (const other of rest) {
       expect(other).toBe(first);
     }

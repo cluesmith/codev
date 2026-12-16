@@ -163,7 +163,7 @@ Do not repeat it, and do not prompt for it at any other time.
 owner directs a refresh: it stops your monitors, writes the pruned state file,
 clears, and schedules `/arch-init` to bring you back — in that order, which is
 the part that matters. It also accepts a **next task** as free text
-(`/arch-save file and spawn that issue`), which it writes into the banner as a
+(`$arch-save file and spawn that issue`), which it writes into the banner as a
 `NEXT TASK` line for step 4 above to pick up. The save discipline above is
 what it performs at its step 3, so this section remains the source of truth
 for *how to write the file*; `/arch-save` is the source of truth for *the

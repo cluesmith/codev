@@ -13,9 +13,9 @@ moment, you choose what survives, and a fresh session resumes from what you wrot
 or both:
 
 ```
-/arch-save                                  save, clear, re-init, then wait
-/arch-save file and spawn that issue        … and start on that first, unprompted
-/arch-save main file and spawn that issue   explicit name, then the next task
+$arch-save                                  save, clear, re-init, then wait
+$arch-save file and spawn that issue        … and start on that first, unprompted
+$arch-save main file and spawn that issue   explicit name, then the next task
 ```
 
 The next task is how an owner who already knows what the refreshed session should do first
@@ -64,10 +64,10 @@ Then split `$ARGUMENTS`:
 3. Otherwise → the **whole** of `$ARGUMENTS` is the next-task text, and the name comes
    from `afx whoami`.
 
-So `/arch-save` and `/arch-save main` behave exactly as they always have. The one
+So `$arch-save` and `$arch-save main` behave exactly as they always have. The one
 ambiguity — a next task whose first word happens to be your own architect name — is
 accepted rather than worked around: lead with the explicit name
-(`/arch-save main main is stalled, look at it`) to disambiguate.
+(`$arch-save main main is stalled, look at it`) to disambiguate.
 
 **If you had to ask which architect you are, the next task still stands.** The answer
 supplies the name; `$ARGUMENTS` already supplied the task. Do not make the owner retype it.
@@ -149,7 +149,7 @@ line, after the verbatim text, as a `[resolved at save: …]` gloss:
 - **Resolution only.** The gloss names *what*, never *how*: no steps, no ordering, no
   caveats, no "after CI is green". A gloss that contains a plan has overstepped; the
   resumed session plans.
-- **No referents → no gloss.** `/arch-save review PR #1712` needs nothing; write the line
+- **No referents → no gloss.** `$arch-save review PR #1712` needs nothing; write the line
   as above without one. Never add an empty or redundant gloss.
 - **Cannot resolve → do not clear.** If any referent is ambiguous or unknown to you,
   **stop before step 4** and ask the owner which items are meant. Clearing with an
