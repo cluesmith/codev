@@ -31,8 +31,12 @@
  * when the sender chose to write without looking. Both looks, the key and the message are ONE hold of the
  * lock: a second interrupt's Ctrl+C straight after the first one's would make an idle Claude Code exit.
  *
- * Ctrl+C clears the box; Esc does not. So after an Esc the message goes only onto an EMPTY box: on a draft
- * left there from before the ask, its Enter would send both.
+ * Claude Code's Ctrl+C clears the box; Esc does not. So after an Esc the message goes only onto an EMPTY box: on
+ * a draft left there from before the ask, its Enter would send both. On any other app the message goes only onto
+ * an EMPTY box after the Ctrl+C too (Issue #2427): a box Tower reads holding text, with the cursor in it, was
+ * counted as there, so the message went in after whatever the Ctrl+C left on the line and its Enter sent both,
+ * or, if that Enter was taken as a newline, left both there. `--force` does not change this: it writes without
+ * looking only to an app Tower has no profile for.
  */
 
 import { isRecognisedScreen, recognisedScreenWords, type RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
@@ -203,6 +207,19 @@ function claudeBoxHoldsText(session: EnterSession, now: number): boolean {
   return reading.settled && reading.box === 'text';
 }
 
+/**
+ * Whether the input box, read to be there after an interrupt's first key, holds text the message's Enter
+ * would send with it. Claude Code's box can keep text only after an Esc, its Ctrl+C clearing it, so only then
+ * is it read. On any other app the key was a Ctrl+C, and only an empty box takes the message (Issue #2427):
+ * there, {@link insteadOfInputBox} lets a box holding text with the cursor in it count as there, which chooses
+ * the key, and this is what keeps the message off it.
+ */
+function boxHoldsTextAfterKey(session: EnterSession, profile: GateProfile, key: InterruptKey, now: number): boolean {
+  if (profile === CLAUDE_PROFILE) return key === 'esc' && claudeBoxHoldsText(session, now);
+  const view = session.gateScreen?.peek() ?? null;
+  return view !== null && classifyBuffer(view.term, view.cols, view.rows, profile).detail === 'user-text';
+}
+
 /** From the first key to the message when nothing is looked at between them. */
 const UNSEEN_MESSAGE_DELAY_MS = 100;
 
@@ -239,7 +256,7 @@ export async function writeInterrupt(
     key = first.key;
     if (!first.took) return { status: 'held', key, saw: 'no-key' };
     const noBox = stopperAfterKey(session, profile, first.inputSince, clock);
-    const inTheWay = (): NoInputBox | null => noBox() ?? (key === 'esc' && claudeBoxHoldsText(session, clock.now()) ? 'draft' : null);
+    const inTheWay = (): NoInputBox | null => noBox() ?? (boxHoldsTextAfterKey(session, profile, key, clock.now()) ? 'draft' : null);
     const after = await onceClear(inTheWay, () => writeMessage(0), clock);
     if (!after.clear) return { status: 'held', key, saw: after.saw };
     doneIn = after.value;

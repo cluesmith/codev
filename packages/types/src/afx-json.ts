@@ -57,9 +57,10 @@ export const REMOTE_HELD_ON_FAULT_CODE = REMOTE_HELD_ON_FAULT_ERROR;
 
 /**
  * Why a delivery is `unverified`: the header never appeared (`no-echo`), input raced the write
- * (`input-raced`), or the write was not serialized (`submit-wait-ceiling-expired`).
+ * (`input-raced`), the write was not serialized (`submit-wait-ceiling-expired`), or the message was
+ * not seen to leave the recipient's input line after its Enter (`not-submitted`, Issue #2427).
  */
-export const UNVERIFIED_CAUSES = ['no-echo', 'input-raced', 'submit-wait-ceiling-expired'] as const;
+export const UNVERIFIED_CAUSES = ['no-echo', 'input-raced', 'submit-wait-ceiling-expired', 'not-submitted'] as const;
 export type UnverifiedCause = (typeof UNVERIFIED_CAUSES)[number];
 
 /**
@@ -172,7 +173,7 @@ export interface SendJsonResult {
   outcome: SendJsonOutcome;
   /** With `held`, `unverified` and `refused`: the code. `null` otherwise, and when Tower gave none. */
   reason: AfxReasonCode | null;
-  /** With a `busy` hold: the render gate's code for what it saw (`user-text`, `no-composer-marker`, `dialog:account`, …). */
+  /** With a `busy` hold: the render gate's code for what it saw (`user-text`, `tower-frame`, `no-composer-marker`, `dialog:account`, …). */
   detail: string | null;
   /** The message's id, which `afx inbox show` takes; `null` when nothing was stored, or Tower did not say. */
   messageId: string | null;

@@ -106,18 +106,30 @@ export const PASTE_END = '\x1b[201~';
 export interface WriteStrategy {
   /** Wrap long frames in bracketed-paste markers (with `\n` → `\r` inside). */
   bracketedPaste: boolean;
+  /**
+   * Send SHORT frames as a bracketed paste too, never as plain typing (Issue #2427). Set for an
+   * app that turns an Enter arriving soon after fast plain typing into a newline: codex does, for
+   * 120 ms, so the short path's Enter at {@link SIMPLE_ENTER_DELAY_MS} left the message on its
+   * input line, unsubmitted (codex 0.177.4: 10 of 10 short frames). An explicit paste ends that
+   * window, and its Enter comes {@link PASTE_ENTER_DELAY_MS} after the paste.
+   */
+  bracketShortFrames?: boolean;
 }
 
 export const BRACKETED_PASTE: WriteStrategy = { bracketedPaste: true };
 export const PLAIN_CHUNKED: WriteStrategy = { bracketedPaste: false };
+/** Every frame, short ones too, as one bracketed paste (Issue #2427: codex). */
+export const BRACKET_EVERY_FRAME: WriteStrategy = { bracketedPaste: true, bracketShortFrames: true };
 
 /**
  * The write strategy for a gate profile's `app`. agy is the one modeled harness whose paste
- * handling was not measurable (unauthenticated), so it keeps the per-line shape; anything
- * else is bracketed. Unknown apps never reach the write edge (the gate holds `no-profile`).
+ * handling was not measurable (unauthenticated), so it keeps the per-line shape; codex takes every
+ * frame as a paste (Issue #2427); anything else is bracketed when long. Unknown apps never reach
+ * the write edge (the gate holds `no-profile`).
  */
 export function writeStrategyForApp(app: string | undefined): WriteStrategy {
-  return app === 'agy' ? PLAIN_CHUNKED : BRACKETED_PASTE;
+  if (app === 'agy') return PLAIN_CHUNKED;
+  return app === 'codex' ? BRACKET_EVERY_FRAME : BRACKETED_PASTE;
 }
 
 /** Does this frame take the bracketed/chunked path rather than the single short write? */
@@ -197,7 +209,8 @@ export function writeEscapeToSession(session: WritableSession): number {
  * Write a message to a PTY session (Bugfix #584, Issue #1567).
  *
  * Short frames (under {@link BRACKET_MIN_LINES} lines AND at most {@link BRACKET_MIN_BYTES}
- * bytes): a single write, then Enter after 50 ms — unchanged since #584.
+ * bytes): a single write, then Enter after 50 ms — unchanged since #584 — unless the strategy
+ * brackets short frames too ({@link WriteStrategy.bracketShortFrames}, codex: Issue #2427).
  *
  * Long frames: {@link framePieces} written {@link PASTE_CHUNK_GAP_MS} apart (bracketed by
  * default; see {@link WriteStrategy}), then Enter as its own write
@@ -215,7 +228,7 @@ export function writeMessageToSession(
   delayOffset = 0,
   strategy: WriteStrategy = BRACKETED_PASTE,
 ): number {
-  if (!isLongFrame(message)) {
+  if (!isLongFrame(message) && strategy.bracketShortFrames !== true) {
     if (delayOffset === 0) {
       session.write(message);
     } else {
