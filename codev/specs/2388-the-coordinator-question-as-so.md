@@ -4,6 +4,13 @@ Issue #2388. Protocol: ASPIR. No Baked Decisions section in the issue. The owner
 the architect, 16 Dec 2026): build the clickable question, knowing it reverses Spec 2125's refusal of
 this one answer through Codev Cloud's tunnel. That reversal is decided and is not reopened here.
 
+The architect's read of this spec's threat model (16 Dec 2026), also decided: build as specified. The
+press is as protected as today's command, a marker plus a rule agents follow; the stronger proofs
+named below (a statement the cloud signs per request, a passkey) stay out of this issue. Two additions
+from that read are part of this spec: a record of which way each answer came (Desired State, "The
+record of where an answer came from"), and the gate report's threat model leading with the two
+sentences of new exposure.
+
 ## Problem Statement
 
 Codev Cloud may name one Tower of an account as the account's coordinator (Spec 2125). Until a person
@@ -94,14 +101,23 @@ What `main` does today, read in the source for this spec.
    >
    > [ Allow hub ] [ Cancel ]
 
-   Cancel puts the question back as it was and sends nothing. Only "Allow hub" sends the yes.
-3. **Deny is one press.** It records a person's no and removes any grant the role has here.
+   "This turns remote messaging on." is said only while remote messaging is off here (the report says
+   which). Cancel puts the question back as it was and sends nothing. Only "Allow hub" sends the yes.
+   The question's own words are fixed: they say what a yes allows (the yes bundle, which is fixed),
+   not what the role may do now, which the reminder says.
+3. **Deny is one press** (the issue's choice). It records a person's no and removes any grant the role
+   has here. A no is final on the page until the Tower registers again: the question does not come
+   back, so a mistaken Deny is undone only with `afx peer coordinator allow`, at the machine or in a
+   shell through Codev Cloud's address. Deny only narrows access, which is why it has no second press.
 4. **While an answer is on its way** both buttons are disabled and the pressed one says "Allowing…" or
    "Saying no…". **On success** the question goes at once (Tower's answer stands in until the next
    read). **On a refusal** the question stays, with Tower's message under it ("Your account has no
    coordinator, as this Tower last learned it…", "This Tower's Codev Cloud registration changed…").
    **When Tower cannot be reached** the line says so and that the answer may not have been taken; the
    next read shows which.
+   **Focus and announcement:** pressing Allow… moves the focus to Cancel (the press that changes
+   nothing), Cancel returns it to Allow…, and the line under the question is announced to a screen
+   reader as it changes (a polite live region; a refusal as an alert).
 5. **The Attention count includes it.** While the question shows, the Attention label's count is one
    more than the items and requests waiting, and the Overview's Attention block lists it first, as one
    line that leads to it on the Attention tab, so the Overview never says "Nothing needs your attention"
@@ -116,24 +132,67 @@ What `main` does today, read in the source for this spec.
    > A person allows it on the Attention tab of this Tower's page, or with: afx peer coordinator allow
 
    The second line still ends with the command, so the Peers panel shows it as it does now.
+9. **The Peers panel's note through Codev Cloud** ("Turning remote messaging on and granting a peer are
+   not available through Codev Cloud: …") would contradict the Allow press on the same page. It gains
+   one sentence: "The account's coordinator question is the exception: answer it on the Attention tab."
+   It is the only change to the Tower page's own markup.
 
 ### What changes at the route
 
-`POST /api/peer/coordinator` keeps its body, its checks, its transaction and its answers, with three
-changes:
+`POST /api/peer/coordinator` keeps its checks, its transaction and its answers, with these changes:
 
 - **It is no longer refused through the tunnel.** The `NOT_OVER_TUNNEL` refusal is removed from this
   route alone.
-- **It takes only a body declared JSON**: a request whose `Content-Type` is not `application/json` is
-  refused, `415 UNSUPPORTED_MEDIA_TYPE`, before the body is read. The CLI already sends it.
-- **It refuses a request a browser marks as sent from another site**: when `Sec-Fetch-Site` is present
-  and is anything but `same-origin`, `403 CROSS_SITE`. The CLI sends no such header and is unaffected.
-- Tower's log line names where the answer came from: "Peer: a person allowed the account's coordinator
-  (through Codev Cloud)" or "(on this machine)", and likewise for a recorded no.
+- **It takes only a body declared JSON**: a request whose `Content-Type` media type is not
+  `application/json` (compared without case; parameters such as `; charset=utf-8` allowed) is refused,
+  `415 UNSUPPORTED_MEDIA_TYPE`, before the body is read. The CLI and the page already send it.
+- **It refuses a request a browser marks as not from the same origin**: when `Sec-Fetch-Site` is
+  present and is anything but `same-origin`, `403 CROSS_SITE`. `same-site` is refused on purpose. Every
+  host that can use this route is same-origin with it: Tower's own page at its address, and Tower's page
+  under Codev Cloud's path prefix. A page on another origin could not read Tower's answers anyway
+  (Tower's CORS grants no origin outside its loopback allowlist), and a pane served by a development
+  server on another localhost port cannot answer. The CLI sends no such header and is unaffected.
+- **The body may say it came from the page**: an optional `via: 'page'`. It is used only for the record
+  below, never to admit or refuse.
+- **It records which way the answer came** (next section), in the same transaction as the answer.
 
-The page sends exactly the CLI's body: `{ answer, registration, humanApproved: true }`, where
-`registration` is the one the question was shown under. Nothing else on the page sends this route, and
-the page sends `humanApproved: true` only from the press of "Allow hub" and from Deny.
+The page sends `{ answer, registration, humanApproved: true, via: 'page' }`, where `registration` is the
+one the question was shown under. Nothing else on the page sends this route, and the page sends
+`humanApproved: true` only from the press of "Allow hub" and from Deny.
+
+### The record of where an answer came from
+
+Every answer a person gives (a yes, a recorded no, and the answer a role grant records) is kept with
+**which way it came**, one of three:
+
+| `via` | Recorded when the request | Shown as |
+|---|---|---|
+| `cloud` | carries the tunnel's mark (`x-codev-tunnel-proxy`), whatever its body says | through Codev Cloud's address |
+| `page` | has no tunnel mark and its body says `via: 'page'` | on this Tower's page at its own address |
+| `command` | has neither | at this machine, with the command |
+
+- Tower keeps it with the answer, so `GET /api/peer/coordinator`'s `answer` gains `via` (`null` for an
+  answer recorded before this field), and `afx peer coordinator` prints it: "A person allowed it at
+  2026-12-16 01:10, through Codev Cloud's address."
+- Each answer is also kept as a line of its own, so `afx peer log` shows it among the coordinator's
+  changes: "2026-12-16 01:10  *   a person allowed the account's coordinator, through Codev Cloud's
+  address". `GET /api/peer/log` gains `coordinatorAnswers` (absent from an older Tower), with each
+  answer's time, answer and `via`, in the window the log's rows cover, as `coordinatorChanges` is; the
+  log filtered to one peer (`--tower`) leaves them out, since an answer is not about a peer. They are
+  kept and pruned as the coordinator's changes are.
+- Tower's log line says it too: "Peer: a person allowed the account's coordinator (through Codev
+  Cloud's address)".
+
+**What the record proves, and what it does not** (said in the docs in these words or close to them):
+
+- Every request Codev Cloud's tunnel carries in is given the tunnel's mark by Tower's own tunnel
+  client, which first removes any copy sent from the cloud's side. So an answer that came through
+  Codev Cloud's address is always recorded as `cloud`: a yes nobody at the machine gave cannot be
+  recorded as given at the machine or on the Tower's own address.
+- The reverse does not hold. A process on this machine can add the mark, or say `via: 'page'`, so an
+  answer recorded as `cloud` or `page` may have come from a process on this machine. `page` and
+  `command` are what the request said of itself.
+- No record proves a person gave the answer (Threat model).
 
 ### Where the question comes from
 
@@ -148,14 +207,18 @@ interface MachineCoordinatorQuestion {
   towerId: string;
   /** The registration the question is asked under; the answer names it back. */
   registration: PeerRegistrationView; // { serverUrl, towerId }
+  /** This Tower's switch now: the confirming words say a yes turns it on only while it is off. */
+  remoteMessaging: 'on' | 'off';
 }
 // MachineDecisionsReport
 coordinatorQuestion?: MachineCoordinatorQuestion | null;
 ```
 
 It is set exactly when `GET /api/peer/coordinator` would show the reminder, from the same function, and
-`null` otherwise. It is absent from an older Tower's read. It is never part of what a peer reads of this
-Tower (the coordinator's own `decisions` read included).
+`null` otherwise. Building it reads only what this Tower already holds (the cached listing, the grants,
+the answer) and makes no call to Codev Cloud, so it costs nothing at the Attention tab's 2-second
+cadence. It is absent from an older Tower's read. It is never part of what a peer reads of this Tower
+(the coordinator's own `decisions` read included).
 
 ### For a host that embeds the Attention panel
 
@@ -214,11 +277,16 @@ tunnel that carries `humanApproved: true` and a JSON body:
 - An answer named for a registration Tower does not hold, or one that changed while it was taken
   (`409 REGISTRATION_CHANGED`); no registration (`409 NOT_CONNECTED`); a latest listing naming no
   coordinator or this Tower (`409 NO_COORDINATOR`).
-- A request not declared JSON (`415`), or one a browser marks as sent from another site (`403
-  CROSS_SITE`). This keeps a page on another site from making the owner's signed-in browser answer
+- A request not declared JSON (`415`), or one a browser marks as not from the same origin (`403
+  CROSS_SITE`). These are aimed at a page on another site making the owner's signed-in browser answer
   through Codev Cloud's address, where Tower's own key no longer stands in the way (the tunnel stamps
-  it). A form on another site cannot send `application/json` at all; a script on another site can only
-  after the browser's preflight, which Tower answers with no permission for another site.
+  it). What they hold, exactly: a form on another site cannot send `application/json` at all, so the
+  JSON check stops it whatever else is true; a script on another site can send it only after the
+  browser's preflight, so the JSON check stops it only while that preflight is refused (Tower refuses
+  it to any origin outside its loopback allowlist; a cloud that answered preflights itself and granted
+  them would undo this). `CROSS_SITE` stops either, but only where the browser's `Sec-Fetch-Site`
+  reaches Tower; a request without the header is admitted, as the CLI's is. Neither stops a process on
+  this machine, which sends what it likes.
 - Every other act refused through the tunnel stays refused: turning remote messaging on, adding a
   grant to a Tower or to the role, releasing a held message, sending a notification, reading the
   Attention history machine-wide, importing a workspace, cutting over, shutting down, and the paths the
@@ -240,12 +308,18 @@ tunnel that carries `humanApproved: true` and a JSON body:
   no page control and no command an agent may run sends it.
 - Against the issue's bar: this is more than the Attention tab's rulings, whose route takes no marker
   at all, and exactly as much as today's flag.
-- **Finding, for the architect's read before building: the page's press cannot be told from an agent's
-  request any better than today's flag.** Doing better needs something an agent on this machine cannot
-  hold. Examples: a statement Codev Cloud signs for each request naming the signed-in person, which
-  Tower would verify with the tunnel session's secret (a change to the cloud's contract); or a press of
-  a platform authenticator (WebAuthn with user verification, enrolled per address by the owner). Both
-  are outside this issue.
+- **Finding: the page's press cannot be told from an agent's request any better than today's flag.**
+  Doing better needs something an agent on this machine cannot hold. Examples: a statement Codev Cloud
+  signs for each request naming the signed-in person, which Tower would verify with the tunnel
+  session's secret (a change to the cloud's contract); or a press of a platform authenticator (WebAuthn
+  with user verification, enrolled per address by the owner). The architect read this finding and
+  decided: build as specified, the press as protected as today's command, both stronger proofs out of
+  this issue.
+- What is new exposure, in two sentences, as the gate report leads with them: **Codev Cloud, or
+  whoever controls it, can now say yes without opening a shell. Anything driving the owner's signed-in
+  browser can press the buttons.**
+- After the fact, the record of where each answer came from shows a yes given through Codev Cloud's
+  address as such, always; it cannot show who pressed.
 
 ## Success Criteria
 
@@ -266,8 +340,14 @@ tunnel that carries `humanApproved: true` and a JSON body:
       tunnel; a test holds it.
 - [ ] Nothing on the page but the press of "Allow hub" and of Deny sends `POST api/peer/coordinator`,
       and each sends `humanApproved: true`; a test holds it.
-- [ ] A body not declared JSON is refused `415`; `Sec-Fetch-Site` other than `same-origin` is refused
-      `403 CROSS_SITE`; the CLI's requests are unaffected.
+- [ ] A body not declared JSON is refused `415` (`application/json; charset=utf-8` is JSON);
+      `Sec-Fetch-Site` other than `same-origin`, `same-site` included, is refused `403 CROSS_SITE`; the
+      CLI's requests are unaffected. A test each.
+- [ ] Each answer is kept with which way it came (`cloud`, `page`, `command`); `afx peer coordinator`
+      prints it, `afx peer log` shows a line for it, and Tower's log line names it. An answer through
+      the tunnel is always recorded as `cloud`. The docs say what the record does and does not prove.
+- [ ] Through Codev Cloud, the Peers panel's note says the coordinator question is the exception and
+      is answered on the Attention tab.
 - [ ] Every other act refused through the tunnel is still refused through it; one test lists them all.
 - [ ] The question is in this Tower's own `GET /api/machine/decisions` and never in a peer's read of it.
 - [ ] With the field absent (an older Tower) or `null`, the Attention tab shows nothing new.
@@ -286,6 +366,10 @@ tunnel that carries `humanApproved: true` and a JSON body:
 
 - **Decided (owner's ruling, via the architect):** the clickable question, answered through Codev
   Cloud's address too, reversing Spec 2125's tunnel refusal for this one answer only.
+- **Decided (the architect's read of the threat model):** the press carries the marker the CLI's flag
+  carries and is protected no better; the stronger proofs stay out. The record of which way an answer
+  came, and the JSON and cross-site checks with a test each, are in.
+- **Issue's choice:** Deny is one press; only Allow takes a confirming press.
 - **Scope (issue):** not who the coordinator is or what the bundle grants; no other peer act; no
   notification built for the question.
 - **Unchanged CLI rules for agents.** `afx peer coordinator allow|deny`, `afx tower connect`'s question
@@ -362,17 +446,16 @@ question in through `machine.update(…)`.
 
 ## Open Questions
 
-- **Critical — the architect's read of the finding** (Threat model, last item): the press is marked as
-  the flag is, no better. Building waits for that read.
-- **Important — the Overview line.** The issue names the Attention tab only. Without a line on the
-  Overview it would say "Nothing needs your attention" while the label counts the question; this spec
-  lists it there as one line. If the architect prefers the Overview untouched, the line is dropped and
-  the Overview's empty text is kept from showing while the question waits.
-- **Important — the two new refusals (`415`, `CROSS_SITE`).** They are defence against another site,
-  not against agents, and cost a few lines in one route. Kept unless the architect wants the route
-  changed by the tunnel lift alone.
-- **Nice-to-know — recording where an answer came from.** This spec puts it in Tower's log only. A
-  column on the recorded answer would need a migration and is left out.
+None block. Settled in review:
+
+- **The architect's read of the finding** (Critical when first written): given; build as specified.
+- **The Overview line** (Important): in. Without it the Overview would say "Nothing needs your
+  attention" while the Attention label counts the question.
+- **The `415` and `CROSS_SITE` refusals** (Important): in, as specified, a test each (the architect).
+- **Recording where an answer came from** (was Nice-to-know): in, on the architect's word, kept with
+  the answer and in `afx peer log`, which needs a database migration.
+- **A confirming press for Deny** (raised in review): not added; the issue gives only Allow one. The
+  consequence of a mistaken Deny is stated in Desired State and under Risks.
 
 ## Test Scenarios
 
@@ -388,13 +471,21 @@ question in through `machine.update(…)`.
 3. Without `humanApproved` (an agent's request), locally and through the tunnel: allow is `403
    HUMAN_APPROVAL_REQUIRED` and writes nothing; deny removes grants and records no answer, and the
    question is still in the next report.
-4. `Content-Type: text/plain` with a JSON-looking body: `415`, nothing written. `Sec-Fetch-Site:
-   cross-site` and `same-site`: `403 CROSS_SITE`. `same-origin` and absent: admitted.
+4. `Content-Type: text/plain` with a JSON-looking body: `415`, nothing written;
+   `application/json; charset=utf-8` admitted. `Sec-Fetch-Site: cross-site` and `same-site`: `403
+   CROSS_SITE`, nothing written. `same-origin` and absent: admitted.
 5. One table test: every other act refused through the tunnel still answers its refusal through it
    (switch on, grant to a Tower, grant to the role, inbox release, notification send, machine-wide
    Attention history, workspace import, cutover, shutdown), and the tunnel client still blocks its paths.
 6. The record and the binding: the answer stored names the registration it was given under; after a new
    registration the reminder and the question are back.
+6a. Which way: an answer with the tunnel mark is `cloud` even when its body says `via: 'page'`; one with
+   `via: 'page'` and no mark is `page`; one with neither is `command`; a role grant's answer is
+   `command`. `GET /api/peer/coordinator` and `GET /api/peer/log` carry it; an answer recorded before
+   the field reads `via: null`. The history is pruned with the coordinator's changes and the latest
+   answer survives it. The migration leaves existing answers and changes as they were.
+6b. `afx peer coordinator` prints the way ("…, through Codev Cloud's address"); `afx peer log` interleaves
+   the answers' lines with the coordinator's changes, and leaves them out with `--tower`.
 
 **The report (unit):**
 
@@ -406,15 +497,19 @@ question in through `machine.update(…)`.
 **The page (component tests, no browser):**
 
 9. The question renders with the name and the words; absent or `null` renders nothing.
-10. Allow… shows the confirming text; Cancel sends nothing; "Allow hub" sends exactly `{ answer: 'allow',
-    registration, humanApproved: true }` with JSON and the key headers to `<base>api/peer/coordinator`.
-11. Deny sends `{ answer: 'deny', registration, humanApproved: true }`.
+10. Allow… shows the confirming text (with "This turns remote messaging on." only while it is off) and
+    moves the focus to Cancel; Cancel sends nothing; "Allow hub" sends exactly `{ answer: 'allow',
+    registration, humanApproved: true, via: 'page' }` with JSON and the key headers to
+    `<base>api/peer/coordinator`.
+11. Deny sends `{ answer: 'deny', registration, humanApproved: true, via: 'page' }`.
 12. Nothing else in the panel sends that route.
 13. A refusal shows Tower's message and keeps the question; an unreachable Tower says the answer may not
     have been taken; success removes the question at once.
 14. The Attention label's count and the Overview include the question while it shows.
 15. A page whose report lacks the field (an older Tower) shows nothing; an answer refused by an older
     Tower through the tunnel (`NOT_OVER_TUNNEL`) shows that refusal.
+15a. The Peers panel through Codev Cloud says the coordinator question is the exception; at the
+    machine it says nothing new. The reminder's second line still shows the command in its code face.
 
 **The trial Tower (end to end, a stand-in cloud that names a coordinator; a scratch state folder):**
 
@@ -439,9 +534,13 @@ question in through `machine.update(…)`.
 | Codev Cloud, or whoever controls it, both names a coordinator and says yes without a person | Low | High | Accepted by the owner's ruling. It was already reachable through a shell on the same address. The log line names "through Codev Cloud"; the reminder's answer and the grants show in `afx peer coordinator` and `afx peer grants` |
 | A page on another site makes the owner's signed-in browser answer through Codev Cloud's address | Low | High | JSON-only body and the `CROSS_SITE` refusal on this route |
 | The question leaks into what a peer reads | Low | Medium | Laid over this Tower's own page read only; a test holds it |
-| The owner presses Allow by mistake on a phone | Medium | High | The confirming press restates what is granted and to whom; Deny or `afx peer coordinator deny` withdraws it |
+| The owner presses Allow by mistake on a phone | Medium | High | The confirming press restates what is granted and to whom; `afx peer coordinator deny` withdraws it |
+| The owner presses Deny by mistake on a phone | Medium | Medium | Deny only narrows access. The question does not come back under this registration; the remedy is `afx peer coordinator allow`, at the machine or in a shell through Codev Cloud's address, as stated in the docs |
+| A forged source: a process on this machine marks its answer as through Codev Cloud or the page | Low | Low | The record never hides a real tunnel answer; the docs say the other direction is what the request said of itself |
+| The migration's number collides with another branch's | Medium | Low | Take `main` before the PR; renumber if another migration landed first |
 | A stale question (the coordinator moved or was cleared) | Medium | Low | The route fetches the listing again before a yes and refuses when none is named; the grant follows the role, and the confirming words say so |
-| Conflicts with #2376 and PR #2379 in the Tower page | Medium | Low | Take `main` after they merge; the change to `tower.html` is at most the Peers panel's reminder line |
+| Conflicts with #2376 and PR #2379 in the Tower page | Medium | Low | Take `main` after they merge; the change to `tower.html` is one sentence in the Peers panel's cloud note |
+| Existing tests pin today's words (the reminder, Tower's log line, the Peers note) | High | Low | Updated with the words, in the same change |
 
 ## References
 
