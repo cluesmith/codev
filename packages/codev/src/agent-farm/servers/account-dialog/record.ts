@@ -1,9 +1,10 @@
 /**
  * The record of Tower answering Claude Code's account dialog (Spec 2320, R9).
  *
- * Nobody at Codev has seen what the dialog's "Continue, and don't ask again" does, so the first real use is
- * the proof, and this file is what it can be judged by: the screens before and after, each key and when it
- * went, and where the terminal's own log stood, so its exact bytes can be replayed. One file a terminal,
+ * Little is known of what the dialog's "Continue, and don't ask again" does: its first real use showed a second,
+ * confirming screen (Issue #2382). Each use is the proof, and this file is what it can be judged by: the screens
+ * before and after, the confirming one included, each key and when it went, and where the terminal's own log
+ * stood, so its exact bytes can be replayed. One file a terminal,
  * `account-dialog-<terminal id>.log` in the folder of the terminal logs, appended to. The name is one the
  * log sweep knows (`session-log-sweep.ts`), so it goes with the folder's retention.
  *

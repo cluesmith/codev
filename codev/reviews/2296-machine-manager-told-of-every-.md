@@ -112,10 +112,13 @@ account or permission dialog judged stuck and told; and a notification seen by a
   writes into the Machine Manager's directory at every launch (15.4 KB). On the runner the command line then
   left about 2,000 characters (main: about 5,000); from an installed package, whose role has LF where a Windows
   checkout reads CRLF, about 2,500 (main: about 5,450). Main's next change to the role (#2370, 380 bytes, in both)
-  brings these to about 1,600 and 2,100 (main: about 4,650 and 5,050). A Windows machine whose environment is
-  larger than the runner's by more than that is refused. `spec-2296-role-size.test.ts` guards the size until the shellper's config
-  leaves its command line (#1697, started beside this work; the architect is to say at release time that it must
-  be merged first).
+  brings these to about 1,600 and 2,100 (main: about 4,650 and 5,050). A Windows machine whose environment was
+  larger than the runner's by more than that was refused. `spec-2296-role-size.test.ts` guarded the size until the shellper's config
+  left its command line (#1697, started beside this work; the architect is to say at release time that it must
+  be merged first). *Since #1697 (#2385):* the environment counts against no command line, and the shellper's
+  carries no role; the role is still an argument on the agent's own line, which node-pty hands `CreateProcess`
+  on Windows, with more than 16,600 characters of room there when Claude Code is started directly, as every install
+  now is (#2389). The guard now measures that line.
 - **Review, a test of Spec 2338**: the same Windows run failed the History route test in `tower-routes.test.ts`.
   Only the test: it recorded the log under the real `normalizeWorkspacePath` while the file mocks the route's to
   the path as given, and a Windows temp folder has two spellings. In Tower both are one function. Fixed in its own
@@ -343,7 +346,8 @@ No per-phase consultation: SPIR's default since this project started (`opt_in_re
 - Routed: cold — Architecture — [From 2296] An agent's role passed on its command line counts against Windows'
   32,767-character limit twice over: on Windows the shellper's JSON config, with the agent's arguments and its
   whole environment, is itself on the shellper's command line. Growing the Machine Manager's role by 5 KB stopped
-  it starting on the Windows runner, whose environment is large, while every POSIX run passed.
+  it starting on the Windows runner, whose environment is large, while every POSIX run passed. (Since #1697 it
+  counts once, on the agent's own command line; #2385.)
   - Applies when: adding text to a role or prompt passed as an argument (`--append-system-prompt`); does not apply
     when: the harness reads its role from a file in its directory.
   - Came from: something that went wrong (caught by the on-demand Windows run before the gate).

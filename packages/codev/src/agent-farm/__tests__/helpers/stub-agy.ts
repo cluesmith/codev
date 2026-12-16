@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { writeShScript } from '../../../__tests__/helpers/warm-executables.js';
+import { readCompleteJsonl } from '../../../__tests__/helpers/complete-jsonl.js';
 
 const STUB = path.resolve(import.meta.dirname, 'stub-agy.mjs');
 
@@ -14,6 +15,8 @@ export interface StubAgyAnswer {
   stdout?: string;
   stderr?: string;
   exitCode?: number;
+  /** Wait this long before anything, its invocation line included: a stub slow to start (#2394). */
+  holdMs?: number;
 }
 
 export interface StubAgy {
@@ -36,10 +39,7 @@ export function createStubAgy(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codev
   return {
     bin,
     dir,
-    invocations: () => {
-      if (!fs.existsSync(log)) return [];
-      return fs.readFileSync(log, 'utf-8').split('\n').filter((line) => line !== '').map((line) => JSON.parse(line));
-    },
+    invocations: () => readCompleteJsonl<{ args: string[]; cwd: string }>(log),
     answer: (answer) => fs.writeFileSync(path.join(dir, 'answer.json'), JSON.stringify(answer)),
   };
 }

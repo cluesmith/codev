@@ -71,7 +71,15 @@ import xtermHeadless from '@xterm/headless';
 import type { Terminal as HeadlessTerminal } from '@xterm/headless';
 import { dialogGateDetail, firstRunGateDetail, type RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
 import { isCursorHidden } from '../../terminal/session-screen.js';
-import { panelOn, readAccountDialog, recognizeDialog, recognizeFirstRunScreen, type AccountDialogReading } from './first-run-screens.js';
+import {
+  panelOn,
+  readAccountConfirm,
+  readAccountDialog,
+  recognizeDialog,
+  recognizeFirstRunScreen,
+  type AccountConfirmReading,
+  type AccountDialogReading,
+} from './first-run-screens.js';
 
 const { Terminal } = xtermHeadless;
 
@@ -665,6 +673,11 @@ export function recognisedScreenDetail(term: HeadlessTerminal, rows: number, app
 /** The account dialog on the viewport (Spec 2320), read from the same lines as {@link recognisedScreenDetail}; null when none. */
 export function readAccountDialogOn(term: HeadlessTerminal, rows: number, app: string): AccountDialogReading | null {
   return readAccountDialog(app, screenLines(term, rows).join('\n'));
+}
+
+/** Claude Code's confirming screen after the account dialog on the viewport (Issue #2382); null when none. */
+export function readAccountConfirmOn(term: HeadlessTerminal, rows: number, app: string): AccountConfirmReading | null {
+  return readAccountConfirm(app, screenLines(term, rows).join('\n'));
 }
 
 /** How many rows, up from the bottom of the viewport, {@link describeScreenShape} describes. */

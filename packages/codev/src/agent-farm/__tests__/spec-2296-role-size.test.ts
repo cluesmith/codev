@@ -1,110 +1,244 @@
 /**
- * Spec 2296: the Machine Manager's role must fit the command line Windows allows its shellper.
+ * Spec 2296, Issues #2385 and #2389: the Machine Manager's and an architect's role must fit the command line Windows
+ * starts their agent with.
  *
- * On Windows a shellper starts as `node shellper-main.js <JSON config>` (`terminal/session-manager.ts`), and that
- * config carries the Machine Manager's arguments, its whole role among them as `--append-system-prompt <role>`,
- * and its whole environment. Windows refuses a command line longer than 32,767 characters, and the Machine Manager
- * then fails to start with `spawn ENAMETOOLONG`. A role grown to 17.5 KB did exactly that on the Windows runner,
- * where the environment is large; main's 12.5 KB role started there. So the role holds judgment, and how a
- * message reads and how `afx notify` behaves are in the afx skill, which Tower writes into the Machine Manager's
- * directory instead.
+ * Claude Code takes the role as an argument, `--append-system-prompt <role>` (`buildRoleInjection`). Since #1697 the
+ * shellper takes its launch on standard input, and its own command line holds only what identifies it; but it then
+ * starts the agent through node-pty, which on Windows joins the program and every argument into one command line for
+ * ConPTY's `CreateProcess`: at most 32,767 characters, the NUL that ends it included. The environment is not on that
+ * line (it is the process's environment block). A role past the room left there stops the Machine Manager starting on
+ * Windows while every POSIX run passes. Spec 2296 found the limit when the shellper's own line still carried the
+ * launch and its environment, and a 17.5 KB role did not start on the Windows runner: so the role holds judgment, and
+ * how a message reads and how `afx notify` behaves are in the afx skill, which Tower writes into its directory.
  *
- * This test goes when the limit does: once the shellper's config no longer travels on its command line (#1697).
+ * The line is built by the code that builds it at a launch: the arguments by `resolveMachineManagerLaunch` and
+ * `resolveArchitectLaunch`, the program by `ptyCommand` on Windows for each install of Claude Code, the line by
+ * node-pty's own `argsToCommandLine`. Every install starts a program `CreateProcess` runs directly, never `cmd.exe`,
+ * whose own limit is 8,191 characters: the native installer's `claude.exe`, the `claude.exe` named by the `claude.cmd`
+ * npm writes for Claude Code's native `bin` (#2389), and the `node.exe <entry>` of an npm shim of a script.
  */
 
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
-import { withPtyTerminalType } from '../../lib/agent-env.js';
-import { quoteWindowsArg } from '../../lib/platform/windows/command-line.js';
-import { machineManagerEnv, writeMachineManagerRole } from '../servers/machine-manager.js';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import type { ExecutableLookupOptions } from '@cluesmith/codev-sdk/node/executable';
+import { isWindows } from '../../lib/platform.js';
+import { ptyCommand } from '../../lib/pty-command.js';
+import { resolveMachineManagerLaunch, splitCommand, writeMachineManagerRole } from '../servers/machine-manager.js';
+import type { ArchitectLaunchSpec } from '../servers/architect-launch.js';
+import { resolveArchitectLaunch } from '../servers/tower-utils.js';
 import { CLAUDE_HARNESS } from '../utils/harness.js';
+import { resolveMachineManagerShell } from '../utils/config.js';
+
+/** The Windows host `ptyCommand` resolves the agent's program on, while a line is built: its files and their text. */
+const windowsHost = vi.hoisted(() => ({ files: null as Map<string, string> | null }));
+
+vi.mock('../../lib/platform.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../lib/platform.js')>();
+  return { ...real, isWindows: vi.fn(real.isWindows) };
+});
+
+vi.mock('@cluesmith/codev-sdk/node/executable', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@cluesmith/codev-sdk/node/executable')>();
+  return {
+    ...real,
+    resolveSpawnable: (command: string, args?: string[], options?: ExecutableLookupOptions) => {
+      const files = windowsHost.files;
+      if (files === null) return real.resolveSpawnable(command, args, options);
+      return real.resolveSpawnable(command, args, {
+        ...options,
+        isExecutableFile: (candidate) => files.has(candidate.toLowerCase()),
+        readText: (file) => files.get(file.toLowerCase()) ?? null,
+      });
+    },
+  };
+});
+
+/** node-pty's Windows command line: the one its ConPTY agent hands `CreateProcess`. */
+const { argsToCommandLine } = createRequire(import.meta.url)('node-pty/lib/windowsPtyAgent') as {
+  argsToCommandLine(file: string, args: string[] | string): string;
+};
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../..');
 const SKELETON = path.join(REPO_ROOT, 'codev-skeleton');
 
-/** The longest command line Windows takes, in characters (CreateProcess's lpCommandLine). */
+/** `CreateProcess`'s `lpCommandLine`: at most 32,767 characters, its terminating NUL included. */
 const WINDOWS_COMMAND_LINE_LIMIT = 32_767;
 
-/**
- * An environment a little larger than the Windows runner's, measured as the shellper's config carries it (JSON).
- * The runner's own took 13,814 characters of the command line there. A role that leaves less room than this fails
- * here, on any machine, before a Windows run finds it.
- */
-const LARGE_ENVIRONMENT_JSON = 15_000;
+/** The longest line `CreateProcess` takes, in characters, without the NUL. */
+const LONGEST_LINE = WINDOWS_COMMAND_LINE_LIMIT - 1;
 
-/**
- * The shipped role, as Tower writes it for a launch with no override, with the line endings it ships with (LF).
- * A Windows checkout with `core.autocrlf` reads the role with CRLF: one character more a line, which costs two on
- * the command line, where JSON writes each CR as `\r`, about 500 for this role. An installed package has LF, so the
- * room a Windows run prints from a checkout is less than an installed Tower has.
- */
-function shippedRole(): { content: string; file: string } {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2296-role-size-'));
-  try {
-    const role = writeMachineManagerRole(home, { homeDir: path.join(home, 'no-override'), skeletonDir: SKELETON });
-    return { ...role, content: role.content.replace(/\r\n/g, '\n') };
-  } finally {
-    fs.rmSync(home, { recursive: true, force: true });
-  }
-}
+const USER = 'C:\\Users\\runneradmin';
+const NPM_DIR = `${USER}\\AppData\\Roaming\\npm`;
+const NODE = 'C:\\Program Files\\nodejs\\node.exe';
 
-/** The shellper's command line for the Machine Manager on Windows, built as `session-manager.ts` builds it. */
-function shellperCommandLine(role: { content: string; file: string }, env: Record<string, string>): string {
-  const user = 'C:\\Users\\runneradmin';
-  const injection = CLAUDE_HARNESS.buildRoleInjection(role.content, `${user}\\.agent-farm\\machine-manager\\.machine-manager-role.md`);
-  const config = {
-    command: `${user}\\AppData\\Roaming\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe`,
-    args: [...injection.args, '--settings', `${user}\\.agent-farm\\machine-manager\\.claude\\codev-lifecycle-settings.json`],
-    cwd: `${user}\\.agent-farm\\machine-manager`,
-    env: withPtyTerminalType(env),
-    cols: 200,
-    rows: 50,
-    socketPath: '\\\\.\\pipe\\codev-shellper-runneradmin-00000000-0000-4000-8000-000000000000',
-    socketDir: `${user}\\.codev\\run`,
-    sessionId: '00000000-0000-4000-8000-000000000000',
-    deferPty: true,
-  };
+/** The `.cmd` npm writes for a package's script entry, as `resolveSpawnable` reads it. */
+function npmScriptShim(entry: string): string {
   return [
-    'C:\\Program Files\\nodejs\\node.exe',
-    `${user}\\AppData\\Roaming\\npm\\node_modules\\@cluesmith\\codev\\dist\\terminal\\shellper-main.js`,
-    JSON.stringify(config),
-  ].map(quoteWindowsArg).join(' ');
+    '@ECHO off', 'GOTO start', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b', ':start', 'SETLOCAL', 'CALL :find_dp0',
+    'IF EXIST "%dp0%\\node.exe" (', '  SET "_prog=%dp0%\\node.exe"', ') ELSE (', '  SET "_prog=node"',
+    '  SET PATHEXT=%PATHEXT:;.JS;=;%', ')', '',
+    `endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\${entry}" %*`,
+  ].join('\r\n');
 }
 
-/** A Windows environment whose JSON is `size` characters: tool paths, as a runner's are. */
-function largeEnvironment(size: number): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (let i = 0; JSON.stringify(env).length < size; i++) {
-    env[`TOOL_${String(i).padStart(4, '0')}_HOME`] = `C:\\hostedtoolcache\\windows\\tool-${i}\\1.0.0\\x64\\bin`;
+/** The `.cmd` npm writes for a package's native executable, as npm wrote it for Claude Code on the Windows runner. */
+function npmExecutableShim(entry: string): string {
+  return [
+    '@ECHO off', 'GOTO start', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b', ':start', 'SETLOCAL', 'CALL :find_dp0',
+    `"%dp0%\\${entry}"   %*`, '',
+  ].join('\r\n');
+}
+
+const NPM_CLAUDE_EXE = `${NPM_DIR}\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe`;
+
+/**
+ * The installs of Claude Code, each started by a program `CreateProcess` runs directly: the native installer's
+ * `claude.exe`; `npm install -g @anthropic-ai/claude-code`, whose `claude.cmd` names its native `bin/claude.exe`,
+ * which `ptyCommand` starts (#2389); and an npm `.cmd` shim of a script, which `ptyCommand` starts as the
+ * `node.exe <entry>` it wraps.
+ */
+const INSTALLS = [
+  {
+    name: 'the native installer (claude.exe)',
+    path: `${USER}\\.local\\bin`,
+    files: { [`${USER}\\.local\\bin\\claude.exe`]: '' },
+    program: `${USER}\\.local\\bin\\claude.exe`,
+  },
+  {
+    name: 'npm install -g (claude.cmd naming bin\\claude.exe)',
+    path: NPM_DIR,
+    files: {
+      [`${NPM_DIR}\\claude.cmd`]: npmExecutableShim('node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe'),
+      [NPM_CLAUDE_EXE]: '',
+    },
+    program: NPM_CLAUDE_EXE,
+  },
+  {
+    name: 'an npm shim of a script (node.exe <entry>)',
+    path: `${NPM_DIR};C:\\Program Files\\nodejs`,
+    files: {
+      [`${NPM_DIR}\\claude.cmd`]: npmScriptShim('node_modules\\@anthropic-ai\\claude-code\\cli.js'),
+      [`${NPM_DIR}\\node_modules\\@anthropic-ai\\claude-code\\cli.js`]: '',
+      [NODE]: '',
+    },
+    program: NODE,
+  },
+];
+
+type Install = (typeof INSTALLS)[number];
+
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2296-role-size-'));
+afterAll(() => fs.rmSync(scratch, { recursive: true, force: true }));
+
+type Role = { content: string; file: string };
+
+/**
+ * The Machine Manager's shipped role, as Tower writes it for a launch with no override, with the line endings it ships
+ * with (LF). A Windows checkout with `core.autocrlf` reads it with CRLF, one character more a line on the command line;
+ * an installed package has LF.
+ */
+function shippedMachineManagerRole(): Role {
+  const role = writeMachineManagerRole(scratch, { homeDir: path.join(scratch, 'no-override'), skeletonDir: SKELETON });
+  return { ...role, content: role.content.replace(/\r\n/g, '\n') };
+}
+
+/** The architect's shipped role, the one an architect with no override of its own launches with (LF, as above). */
+function shippedArchitectRole(): Role {
+  const file = path.join(SKELETON, 'roles', 'architect.md');
+  return { content: fs.readFileSync(file, 'utf-8').replace(/\r\n/g, '\n'), file };
+}
+
+/** An architect launched with `claude` and the Claude harness, pinned, so no config (a developer's own included) is read. */
+const ARCHITECT_LAUNCH: ArchitectLaunchSpec = {
+  record: { profile: 'default', command: ['claude'], harness: 'claude' },
+  provider: CLAUDE_HARNESS,
+  currentProvider: () => CLAUDE_HARNESS,
+};
+
+/** An architect's launch arguments as Tower builds a fresh one, with `role` as its workspace's architect role. */
+function architectLaunchArgs(role: Role): string[] {
+  const workspace = path.join(scratch, 'workspace');
+  fs.mkdirSync(path.join(workspace, 'codev', 'roles'), { recursive: true });
+  fs.writeFileSync(path.join(workspace, 'codev', 'roles', 'architect.md'), role.content);
+  return resolveArchitectLaunch({ workspacePath: workspace, name: 'main', baseArgs: [], storedSessionId: null, launch: ARCHITECT_LAUNCH }).args;
+}
+
+/** The agents Tower starts with their role on the command line, with their default command (`claude`). */
+const AGENTS = [
+  {
+    name: 'the Machine Manager',
+    shippedRole: shippedMachineManagerRole,
+    command: () => splitCommand(resolveMachineManagerShell({}).command).command,
+    launchArgs: (role: Role) =>
+      resolveMachineManagerLaunch({ shell: resolveMachineManagerShell({}), home: scratch, role, storedSessionId: null }).args,
+  },
+  {
+    name: 'an architect',
+    shippedRole: shippedArchitectRole,
+    command: () => 'claude',
+    launchArgs: architectLaunchArgs,
+  },
+];
+
+type Agent = (typeof AGENTS)[number];
+
+/**
+ * `agent`'s command line on Windows, with `role`: its launch as Tower builds it, its program as the shellper's
+ * `ptyCommand` resolves it for `install`, joined as node-pty joins it.
+ */
+function agentCommandLine(agent: Agent, role: Role, install: Install): string {
+  const args = agent.launchArgs(role);
+  expect(args).toContain(role.content);
+  windowsHost.files = new Map(Object.entries(install.files).map(([file, text]) => [file.toLowerCase(), text]));
+  vi.mocked(isWindows).mockReturnValueOnce(true);
+  try {
+    const env = { PATH: `C:\\Windows\\System32;${install.path}`, PATHEXT: '.COM;.EXE;.BAT;.CMD' };
+    const pty = ptyCommand(agent.command(), args, env);
+    // A program CreateProcess starts directly, not cmd.exe, whose own limit (8,191) no role fits.
+    expect(pty.file.toLowerCase()).toBe(install.program.toLowerCase());
+    return argsToCommandLine(pty.file, pty.args);
+  } finally {
+    windowsHost.files = null;
   }
-  return env;
 }
 
-describe("Spec 2296: the Machine Manager's role fits Windows' command line, with its environment", () => {
-  const role = shippedRole();
+/** `role` with `extra` more characters, none of which the command line escapes. */
+function grown(role: Role, extra: number): Role {
+  return { ...role, content: role.content + 'x'.repeat(extra) };
+}
 
-  it('with an environment as large as the Windows runner\'s', () => {
-    const line = shellperCommandLine(role, largeEnvironment(LARGE_ENVIRONMENT_JSON));
-    expect(line.length, `the shellper's command line is ${line.length} characters, with a ${role.content.length}-character role`)
-      .toBeLessThanOrEqual(WINDOWS_COMMAND_LINE_LIMIT);
+describe.each(AGENTS)('Spec 2296, #2385, #2389: the role fits the command line Windows starts $name with', (agent) => {
+  const role = agent.shippedRole();
+
+  describe.each(INSTALLS)('$name', (install) => {
+    it('fits as shipped', () => {
+      const line = agentCommandLine(agent, role, install);
+      // On the Windows runner this is the figure that counts; printed so a run says how much room is left.
+      console.log(`[spec-2296 role size] ${agent.name}, ${install.name}: role ${role.content.length} chars as shipped (LF); `
+        + `the agent's command line ${line.length} of ${LONGEST_LINE}; room left ${LONGEST_LINE - line.length}`);
+      expect(line.length, `the agent's command line is ${line.length} characters, with a ${role.content.length}-character role`)
+        .toBeLessThanOrEqual(LONGEST_LINE);
+    });
+
+    it('catches a role one character past the room', () => {
+      const room = LONGEST_LINE - agentCommandLine(agent, role, install).length;
+      expect(room, 'the shipped role leaves no room (see "fits as shipped")').toBeGreaterThanOrEqual(0);
+      expect(agentCommandLine(agent, grown(role, room), install).length).toBe(LONGEST_LINE);
+      expect(agentCommandLine(agent, grown(role, room + 1), install).length).toBeGreaterThan(LONGEST_LINE);
+    });
   });
+});
 
-  it("with this machine's own environment, as Tower would give it to the Machine Manager", () => {
-    const env = machineManagerEnv(process.env, 4100);
-    const line = shellperCommandLine(role, env);
-    const withNone = shellperCommandLine(role, {}).length;
-    // On the Windows runner this is the figure that counts; printed so a run says how much room is left.
-    console.log(`[spec-2296 role size] role ${role.content.length} chars as shipped (LF); command line ${line.length} of ${WINDOWS_COMMAND_LINE_LIMIT}; `
-      + `environment takes ${line.length - withNone}; room left ${WINDOWS_COMMAND_LINE_LIMIT - line.length}`);
-    expect(line.length).toBeLessThanOrEqual(WINDOWS_COMMAND_LINE_LIMIT);
-  });
+describe("Spec 2296: the Machine Manager's role", () => {
+  const [machineManager] = AGENTS;
+  const role = machineManager.shippedRole();
 
-  it('the guard catches the role that did not start on the runner', () => {
-    // 17.5 KB, as this work's role first was: over the limit with the large environment.
-    const grown = { ...role, content: role.content + 'x'.repeat(17_502 - role.content.length) };
-    expect(shellperCommandLine(grown, largeEnvironment(LARGE_ENVIRONMENT_JSON)).length).toBeGreaterThan(WINDOWS_COMMAND_LINE_LIMIT);
+  it.each(INSTALLS)("fits a 17.5 KB role, which the shellper's own command line refused before #1697 ($name)", (install) => {
+    const before1697 = { ...role, content: role.content.padEnd(17_502, 'x') };
+    expect(agentCommandLine(machineManager, before1697, install).length).toBeLessThanOrEqual(LONGEST_LINE);
   });
 });

@@ -2,6 +2,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import type { MachineManagerState } from '@cluesmith/codev-types';
 import { ConversationSettingStore } from '../conversation/useConversationSetting.js';
 import { getAuthHeaders } from '../lib/api.js';
+import type { BuildWatch } from '../lib/buildReload.js';
 import { getApiBase } from '../lib/constants.js';
 import { createAgeClock } from '../machine/ageClock.js';
 import { createExpansionMemory } from '../machine/machineExpansion.js';
@@ -61,7 +62,7 @@ export interface CodevNotificationsApi {
 
 /**
  * What the pane's script gives the page that hosts it (Spec 2041), as `window.codevMachineManagerPane`,
- * the bundle's one global: `mount` renders the left pane into an element, once: the Machine Manager's
+ * the bundle's one global: `mount` renders the Machine Manager's pane into an element, once: the Machine Manager's
  * terminal and, since Spec 2225, the machine shells', calling `onShellsPresent` with whether there is a
  * machine shell, at first and whenever that changes (the page names its phone switch's button by it);
  * `update` hands it the Machine Manager's state from the page's status poll (`/api/status`'s
@@ -70,17 +71,21 @@ export interface CodevNotificationsApi {
  *
  * Spec 2245: `towerEvent` hands the pane an event from the page's own stream, with whether that stream
  * came back after being down (`afterGap`): the conversation view's setting broadcast, or the stream's
- * `connected` frame, after which the pane reads the setting again. Any other payload is ignored; it
- * answers nothing.
+ * `connected` frame, after which the pane reads the setting again, and whose build the page's build
+ * watch compares with its own (Issue #2375). Any other payload is ignored; it answers nothing.
  *
  * Spec 2294: `showMachineManager` chooses the Machine Manager in the pane, where a machine shell may be
  * chosen, and puts the cursor in its terminal.
+ *
+ * Issue #2376: `unmount` takes the pane down where the page stops showing it; its terminal's connection and
+ * the shells' reads end with it. It is not mounted again.
  */
 export interface CodevMachineManagerPaneApi {
   mount(element: HTMLElement, onShellsPresent?: (present: boolean) => void): void;
   update(state: MachineManagerState | null): void;
   towerEvent(payload: unknown, afterGap: boolean): void;
   showMachineManager(): void;
+  unmount(): void;
   machine: CodevMachinePaneApi;
   notifications: CodevNotificationsApi;
 }
@@ -227,7 +232,8 @@ function createNotificationsApi(): CodevNotificationsApi {
   };
 }
 
-export function createMachineManagerPaneApi(): CodevMachineManagerPaneApi {
+/** `buildWatch` (Issue #2375) is the page's: the pane's entry makes it, and hands it the stream's frames. */
+export function createMachineManagerPaneApi(buildWatch?: BuildWatch): CodevMachineManagerPaneApi {
   const store = createMachineManagerStore();
   // The conversation view's setting on this page: the bundle's own store, read when the pane mounts, or
   // when a session is opened on the Attention tab of a page that shows no pane (Spec 2294).
@@ -264,9 +270,13 @@ export function createMachineManagerPaneApi(): CodevMachineManagerPaneApi {
     },
     towerEvent(payload, afterGap) {
       settingStore.onEvent(payload, { afterGap: afterGap === true });
+      buildWatch?.onEvent(payload);
     },
     showMachineManager() {
       managerRequests.ask();
+    },
+    unmount() {
+      root?.unmount();
     },
     machine: createMachinePaneApi(settingStore),
     notifications: createNotificationsApi(),

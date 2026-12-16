@@ -1206,7 +1206,7 @@ function startClaudeReview(opts: {
   env: Record<string, string>;
   onText: (text: string) => void;
 }): { child: ChildProcess; finished: Promise<ClaudeReviewRun> } {
-  // Spec 1658 (M16): an npm claude.cmd on Windows starts as `node <entry>`; unchanged on POSIX.
+  // Spec 1658 (M16): an npm claude.cmd on Windows starts as the `claude.exe` or `node <entry>` it runs; unchanged on POSIX.
   const launch = claudeLaunch(opts.bin, opts.args, opts.env);
   const child = spawn(launch.command, launch.args, {
     cwd: opts.cwd,

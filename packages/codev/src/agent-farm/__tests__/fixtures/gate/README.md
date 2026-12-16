@@ -11,6 +11,25 @@ encodes the expected verdict: `<app>-<state>.<clean|busy>.txt`.
   (idle, draft, menu, model-picker). This environment renders codex faithfully: the
   idle placeholder is SGR-**dim**, typed text is normal-intensity, so the classifier
   distinguishes them exactly as the spike measured (`codev/spikes/1265-poc`).
+- **codex1672-\*-80x24.txt** (Issue #1858) — **real rows, rebuilt into bytes**: the bottom three
+  rows of codex-cli **0.167.2** at 80x24, captured by another workspace (codex started by itself in
+  a pty, rendered with `@xterm/headless`; the same rows were held `no-region-end` under a real
+  Tower). Only the rows from the composer down were passed on, as text: the composer row, one
+  blank row, and the default status line, `  GPT-6.1-Sol default · ~/x · …`. The one path in it is
+  `~/x` (on the real screen it was 13 columns longer, which is why the idle row's hint is cut
+  where it is). What is NOT from that capture: the composer row's attributes (bold `›`, the
+  placeholder SGR-dim) are codex's own bytes from the 0.167.0 capture
+  `../machine-manager-readiness/codex-prompt.ready.txt`; the status row is written plain (its
+  colours were not passed on, and the classifier reads only its text); the rows above are blank.
+
+  | fixture | what it is | expected |
+  |---|---|---|
+  | `codex1672-idle-80x24.clean.txt` | empty composer over the status line | clean |
+  | `codex1672-draft-80x24.busy.txt` | `a draft, not sent` typed, not sent | `user-text` |
+
+  What these rows show that the codex profile did not expect before #1858: the model name in
+  **capitals** (`GPT-6.1-Sol`), and `default` where the reasoning word (`high:`) was. A
+  `-<cols>x<rows>` suffix names a fixture recorded at a size other than 110x32.
 - **claude-draft.busy.txt, claude-menu.busy.txt** — **real captures** from `claude`
   (Claude Code 2.1.212) under a PTY. Typed text renders at the default foreground /
   normal intensity, which the classifier counts as occupancy → busy. Faithful.

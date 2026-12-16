@@ -3,7 +3,9 @@
 // real dialog is ever answered by a test. Run under a command named `claude`, so Tower reads its screen
 // as Claude Code's. It moves its mark and takes Enter and Esc as the dialog does, "Exit Claude Code"
 // included: taken, it leaves. It draws again whenever its terminal's size changes. All accounts are
-// invented.
+// invented. With `after:confirm` (or STAND_IN_AFTER=confirm) the last choice leads to the confirming screen
+// Claude Code 2.1.348 draws (Issue #2382), its mark on "Go Back"; "Continue" there leads to `STAND_IN_AFTER_CONFIRM`
+// (`box` by default), "Go Back" and Esc back to the dialog.
 //
 // Its folder (`STAND_IN_DIR`, else the working directory) holds, per run:
 //   keys.jsonl   one line per input it was given: {t, data, mark, cols, shown}
@@ -19,6 +21,7 @@ const STARTED_AS = 'dana@example.org';
 let loggedInAs = process.env.STAND_IN_ACCOUNT || 'robin@example.com';
 let shown = process.env.STAND_IN_SHOWS || 'dialog';
 let after = process.env.STAND_IN_AFTER || 'box';
+const afterConfirm = process.env.STAND_IN_AFTER_CONFIRM || 'box';
 let lag = 0;
 let mark = 0;
 let typed = '';
@@ -36,9 +39,37 @@ function wrap(row) {
   return [...lines, line];
 }
 
+/** Words wrapped to the width two columns in, as Claude Code lays out a dialog's words. */
+function paragraph(text) {
+  const lines = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    if (line !== '' && 2 + line.length + 1 + word.length > out.columns) {
+      lines.push(`  ${line}`);
+      line = word;
+    } else {
+      line = line === '' ? word : `${line} ${word}`;
+    }
+  }
+  return [...lines, `  ${line}`];
+}
+
 function rows() {
   const rule = '─'.repeat(out.columns);
   if (shown === 'screen') return custom;
+  if (shown === 'confirm') {
+    return [
+      '⏺ All checks passed.', '', rule,
+      ...paragraph(`Continue this session as ${loggedInAs}?`), '',
+      ...paragraph(
+        'Continuing this conversation in a new account shares its history, including the files that Claude read, with that ' +
+        `account. You won't be asked again about sessions started as ${STARTED_AS} while you're logged in as ${loggedInAs}.`,
+      ),
+      '',
+      ...['Continue', 'Go Back'].map((words, i) => `  ${i === mark ? '❯' : ' '} ${words}`),
+      '', '', '  enter to confirm · esc to cancel',
+    ];
+  }
   if (shown === 'box') return ['⏺ All checks passed.', '', rule, `❯ ${typed}`, rule, '  ? for shortcuts'];
   if (shown === 'other') return ['⏺ Something the test does not name.', ''];
   const choices = [
@@ -69,7 +100,11 @@ function take(data) {
     if (data === '\x1b[B') mark = (mark + 1) % 4;
     else if (data === '\x1b[A') mark = (mark + 3) % 4;
     else if (data === '\x1b' || (data === '\r' && mark === 0)) process.exit(0);
-    else if (data === '\r') shown = mark === 3 ? after : 'other';
+    else if (data === '\r') [shown, mark] = mark === 3 ? [after, after === 'confirm' ? 1 : mark] : ['other', mark];
+  } else if (shown === 'confirm') {
+    if (data === '\x1b[A' || data === '\x1b[B') mark = (mark + 1) % 2;
+    else if (data === '\x1b') [shown, mark] = ['dialog', 0];
+    else if (data === '\r') [shown, mark] = mark === 0 ? [afterConfirm, 0] : ['dialog', 0];
   }
   setTimeout(draw, lag);
 }

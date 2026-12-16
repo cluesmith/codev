@@ -5,9 +5,10 @@
  * - Recorded real screens (`fixtures/machine-manager-readiness/`; how they were recorded:
  *   `codev/evidence/2041-site-manager-readiness/README.md`) go through the
  *   production reader, `readScreenReadiness`, on the same SessionScreen mirror Tower keeps: a
- *   claude ready prompt reads ready; claude's folder-trust and first-run screens and codex's
- *   sign-in screen read not ready; codex 0.167's ready prompt and its update dialog (at 110x32
- *   and at Tower's 80x24) read unreadable (`no-region-end`, #1858), never not ready.
+ *   claude ready prompt and codex 0.167's read ready (codex's since #1858 taught its profile the
+ *   capitalised status line); claude's folder-trust and first-run screens and codex's sign-in
+ *   screen read not ready; codex's update dialog (at 110x32 and at Tower's 80x24) reads
+ *   unreadable (`no-region-end`), never not ready.
  * - A session with no output yet (no mirror) reads not yet ready.
  * - The stub harness's own screens read as the e2e tests rely on.
  * - The watch: a ready prompt inside the grace period raises nothing; past it, a readable
@@ -58,7 +59,7 @@ describe('Spec 2041 — readiness read from recorded real screens', () => {
       'claude-firstrun.not-ready.txt',
       'claude-prompt.ready.txt',
       'claude-trust.not-ready.txt',
-      'codex-prompt.unreadable.txt',
+      'codex-prompt.ready.txt',
       'codex-signin.not-ready.txt',
       'codex-update-80x24.unreadable.txt',
       'codex-update.unreadable.txt',

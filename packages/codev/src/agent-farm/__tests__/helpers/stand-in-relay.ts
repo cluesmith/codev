@@ -449,6 +449,8 @@ export interface StandInCall {
  *   the default) or a plain close (`how: 'close'`), and never answers. Untaken, C closes it as
  *   the call arrives and never sees it. With `taken: true`, C forwards the call, R answers, and
  *   C closes the connection before one byte of the answer: R has acted, and S never learns it.
+ * - `hold-call` (PR #2397): C holds a message relay call to R this long before step 7, so S has the
+ *   call in flight that long whatever C answers next, an offline R's `tower-offline` included.
  *
  * The forward faults take an optional recipient (`to`), and apply only at step 10.
  */
@@ -460,7 +462,8 @@ export type StandInFault =
   | { kind: 'replay-statement'; to?: string }
   | { kind: 'answer-delay'; ms: number; to?: string }
   | { kind: 'rewrite-answer'; to?: string; rewrite: (answer: Record<string, unknown>, payload: Buffer) => Record<string, unknown> }
-  | { kind: 'drop-connection'; on?: 'reused' | 'any'; how?: 'reset' | 'close'; taken?: boolean };
+  | { kind: 'drop-connection'; on?: 'reused' | 'any'; how?: 'reset' | 'close'; taken?: boolean }
+  | { kind: 'hold-call'; ms: number; to?: string };
 
 /**
  * The cloud's relay, as a mode: `relay` states one; `null` states `relay: null` (an
@@ -1270,6 +1273,9 @@ export class StandInRelay {
     const pairCount = this.count(`pair:${kind}:${sender.towerId}>${recipient.towerId}`);
     const pairLimit = kind === 'message' ? this.limits.messagesPerPairPerMinute : this.limits.queriesPerPairPerMinute;
     if (pairCount > pairLimit) this.rateLimited(req, res, call);
+
+    const hold = kind === 'message' ? this.takeFault('hold-call', (fault) => fault.to === undefined || fault.to === recipient.towerId) : null;
+    if (hold) await new Promise((resolve) => setTimeout(resolve, hold.ms));
 
     // Step 7: a live session. C reads the session entry once and uses it for the forward.
     const session = this.isOnline(recipient.towerId);

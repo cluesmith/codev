@@ -34,6 +34,7 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { COPY_CRON_HOLD, formatCopyNotice, type WorkspaceCopyOf } from '@cluesmith/codev-types';
 import { startTower, encodeWorkspacePath, type TowerHandle } from './helpers/tower-test-utils.js';
+import { readCompleteJsonl } from '../../__tests__/helpers/complete-jsonl.js';
 import { createStubClaude, type StubClaude } from '../../__tests__/helpers/stub-claude.js';
 import { ArchiveReader, type ValidatedArchive } from '../lib/workspace-archive/reader.js';
 import { encodeClaudeProjectDir } from '../utils/claude-session-discovery.js';
@@ -97,8 +98,7 @@ function writeFile(file: string, body: string): void {
 }
 
 function readRuns(machine: Machine): StubRun[] {
-  if (!fs.existsSync(machine.runsFile)) return [];
-  return fs.readFileSync(machine.runsFile, 'utf8').split('\n').filter((l) => l.trim() !== '').map((l) => JSON.parse(l) as StubRun);
+  return readCompleteJsonl<StubRun>(machine.runsFile);
 }
 
 function query<T>(machine: Machine, sql: string, ...params: unknown[]): T[] {

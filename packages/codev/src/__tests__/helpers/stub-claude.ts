@@ -26,6 +26,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readCompleteJsonl } from './complete-jsonl.js';
 import { npmCmdShim } from './npm-cmd-shim.js';
 import { writeShScript } from './warm-executables.js';
 import { resolveGitBash } from '../../lib/platform/windows/git-bash.js';
@@ -179,9 +180,8 @@ export function createStubClaude(options: StubClaudeOptions = {}): StubClaude {
     bin,
     dir,
     invocations(mode?: StubClaudeMode): StubClaudeInvocation[] {
-      if (!fs.existsSync(log)) return [];
-      const all = fs.readFileSync(log, 'utf-8').split('\n').filter(Boolean)
-        .map((line) => JSON.parse(line) as StubClaudeInvocation);
+      // A run still writing its line is not one yet (#2396): a test polls this while it runs.
+      const all = readCompleteJsonl<StubClaudeInvocation>(log);
       return mode ? all.filter((inv) => inv.mode === mode) : all;
     },
     cleanup(): void {

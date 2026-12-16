@@ -6,8 +6,9 @@
  * - Git Bash resolves to Git for Windows, never System32, and doctor's
  *   Windows prerequisites report it and jq.
  * - `resolveSpawnable` output runs through `CreateProcess` (spawn without a
- *   shell) for an npm-style `.cmd` shim, a plain `.cmd`, and a real npm shim
- *   (`npx`), with arguments containing spaces and cmd metacharacters intact.
+ *   shell) for an npm-style `.cmd` shim of a script and of an executable, a
+ *   plain `.cmd`, and a real npm shim (`npx`), with arguments containing spaces
+ *   and cmd metacharacters intact.
  * - MSYS translation round-trips a real directory through Git Bash.
  */
 
@@ -16,12 +17,14 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { findExecutable, resolveSpawnable } from '@cluesmith/codev-sdk/node/executable';
+import { fileURLToPath } from 'node:url';
+import { CMD_COMMAND_LINE_LIMIT, findExecutable, resolveSpawnable } from '@cluesmith/codev-sdk/node/executable';
 import { resolveGitBash, isWslLauncher } from '../lib/platform/windows/git-bash.js';
 import { toMsysPath, fromMsysPath, withoutMsysPathConversion } from '../lib/platform/windows/msys-path.js';
 import { checkWindowsPrerequisites, windowsPrereqDeps } from '../commands/doctor.js';
 
 const onWindows = process.platform === 'win32';
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codev-1658-p5-'));
 
 afterAll(() => {
@@ -78,6 +81,30 @@ describe.runIf(onWindows)('Phase 5 resolvers on a real Windows host', () => {
     expect(spawnable.command.toLowerCase()).toMatch(/node\.exe$/);
     expect(result.status).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual(args);
+  });
+
+  it("an npm .cmd shim of an executable starts that executable, with the architect's role as an argument (#2389)", () => {
+    // Claude Code's npm bin is a native `bin/claude.exe`; a copy of node.exe stands in for it.
+    const binDir = path.join(workDir, 'npm-exe-bin');
+    const exe = path.join(binDir, 'node_modules', 'fake-native', 'bin', 'fake-native.exe');
+    fs.mkdirSync(path.dirname(exe), { recursive: true });
+    fs.copyFileSync(process.execPath, exe);
+    const script = path.join(workDir, 'print-args.js');
+    fs.writeFileSync(script, 'process.stdout.write(JSON.stringify(process.argv.slice(2)));\n');
+    // cmd-shim's form for a bin with no shebang, as npm wrote it for Claude Code on this runner.
+    fs.writeFileSync(
+      path.join(binDir, 'fakenative.cmd'),
+      '@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n'
+      + '"%dp0%\\node_modules\\fake-native\\bin\\fake-native.exe"   %*\r\n',
+    );
+    const role = fs.readFileSync(path.join(REPO_ROOT, 'codev-skeleton', 'roles', 'architect.md'), 'utf-8');
+    expect(role.length).toBeGreaterThan(CMD_COMMAND_LINE_LIMIT);
+    const env = { ...process.env, PATH: `${binDir};${process.env.PATH ?? ''}` };
+    const args = [script, '--append-system-prompt', role, '--version'];
+    const { spawnable, result } = runSpawnable('fakenative', args, env);
+    expect(spawnable.command.toLowerCase()).toBe(exe.toLowerCase());
+    expect(result.status).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual(args.slice(1));
   });
 
   it('a plain .cmd runs through cmd.exe /d /s /c with arguments intact', () => {

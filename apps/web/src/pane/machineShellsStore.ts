@@ -1,5 +1,5 @@
 /**
- * Spec 2225: the machine shells as the machine page's left pane knows them, and the two actions on
+ * Spec 2225: the machine shells as the machine page's Machine Manager pane knows them, and the two actions on
  * them, open and close.
  *
  * The list is read (`GET api/machine-shells`) on starting, every 5 seconds while the page is visible,

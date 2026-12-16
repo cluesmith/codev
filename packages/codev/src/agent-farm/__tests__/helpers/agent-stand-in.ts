@@ -14,6 +14,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { readCompleteJsonl } from '../../../__tests__/helpers/complete-jsonl.js';
 
 const STAND_IN = path.resolve(import.meta.dirname, 'agent-stand-in.mjs');
 
@@ -43,17 +44,12 @@ export interface AgentStandIns {
   bin(name: StandInName): string;
   /** The guarded `PATH`: the stand-ins, Node's directory, `/usr/bin:/bin`. */
   path: string;
-  /** Every run so far, oldest first. */
+  /** Every run so far, oldest first; a run still writing its line is not one yet (#2396). */
   runs(): StandInRun[];
-  /** Every line typed into a stand-in so far, oldest first. */
+  /** Every line typed into a stand-in so far, oldest first; one still being written is not one yet. */
   inputs(): StandInInput[];
   /** Have architect `name`'s running stand-in exit: `/crash` with 1, `/exit-clean` with 0. */
   command(architect: string, word: '/crash' | '/exit-clean'): void;
-}
-
-function readJsonl<T>(file: string): T[] {
-  if (!fs.existsSync(file)) return [];
-  return fs.readFileSync(file, 'utf8').split('\n').filter((line) => line !== '').map((line) => JSON.parse(line) as T);
 }
 
 /** Install the stand-ins in a new temporary directory (a real path). */
@@ -69,8 +65,8 @@ export function installAgentStandIns(): AgentStandIns {
     dir,
     bin: (name) => path.join(dir, name),
     path: [dir, path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter),
-    runs: () => readJsonl<StandInRun>(path.join(dir, 'runs.jsonl')),
-    inputs: () => readJsonl<StandInInput>(path.join(dir, 'input.jsonl')),
+    runs: () => readCompleteJsonl<StandInRun>(path.join(dir, 'runs.jsonl')),
+    inputs: () => readCompleteJsonl<StandInInput>(path.join(dir, 'input.jsonl')),
     command: (architect, word) => fs.writeFileSync(path.join(dir, `command-${architect}`), word),
   };
 }
