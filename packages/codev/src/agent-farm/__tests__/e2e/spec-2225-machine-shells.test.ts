@@ -122,6 +122,11 @@ async function typeLine(page: Page, line: string): Promise<void> {
 }
 
 /** At phone width, show the half that holds the left pane; at desktop width both halves show. */
+/** A Tower's page in two panes, `base` its root (Issue #2376: the page alone is the tabs). */
+function twoPanes(base: string): string {
+  return `${base.replace(/\/?$/, '/')}?pane=both`;
+}
+
 async function showLeftPane(page: Page): Promise<void> {
   if (!(await managerSwitch(page).isVisible())) return;
   await managerSwitch(page).click();
@@ -259,7 +264,7 @@ async function doneWhen(page: Page, run: DoneWhen): Promise<void> {
   const showsHome = (text: string) => homes.some((home) => text.includes(home));
 
   await step('no shell: no strip, the phone\'s button unchanged, + Shell the only addition', async () => {
-    await openTower(page, run.base);
+    await openTower(page, twoPanes(run.base));
     if (run.shots !== null && run.viewport.width >= 768) await showMachineViewTab(page, 'Workspaces');
     await showLeftPane(page);
     await expect(statusLine(page)).toHaveText(/^Running/, { timeout: 30_000 });
@@ -508,7 +513,7 @@ test.describe('Spec 2225 — shells on the machine, from the machine page', () =
   test('at 1280 × 800 with a long state: only the state\'s own wrapping changes', async ({ page }) => {
     test.setTimeout(120_000);
     await page.setViewportSize(DESKTOP);
-    await openTower(page, T.url);
+    await openTower(page, twoPanes(T.url));
     await showMachineViewTab(page, 'Workspaces');
     // A screen that is never ready: "Not ready (claude): it has not reached its ready prompt …".
     setMachineManagerScreen(T, 'trust');
@@ -589,7 +594,7 @@ test.describe('Spec 2225 — shells on the machine, from the machine page', () =
 
   test('five shells at 360 px: no sideways scroll, + Shell visible, the strip scrolls inside itself, a long name cut', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 780 });
-    await openTower(page, T.url);
+    await openTower(page, twoPanes(T.url));
     const opened: MachineShell[] = [];
     for (let i = 0; i < 5; i++) opened.push(await openShellByRequest(page));
     const longName = 'a-shell-whose-name-is-far-too-long-for-its-entry';
@@ -619,11 +624,11 @@ test.describe('Spec 2225 — shells on the machine, from the machine page', () =
   test('two pages on one Tower: a new shell is listed on the other; one closes what the other shows, which says it ended; a reload then shows the Machine Manager', async ({ page, browser }) => {
     test.setTimeout(120_000);
     await page.setViewportSize(DESKTOP);
-    await openTower(page, T.url);
+    await openTower(page, twoPanes(T.url));
     const otherContext = await browser.newContext({ viewport: DESKTOP });
     try {
       const other = await otherContext.newPage();
-      await openTower(other, T.url);
+      await openTower(other, twoPanes(T.url));
       await expect(statusLine(other)).toHaveText(/^Running/, { timeout: 30_000 });
 
       await newShell(page).click();
@@ -660,7 +665,7 @@ test.describe('Spec 2225 — shells on the machine, from the machine page', () =
     const off = offTower(runDirs(), Number(process.env.TOWER_TEST_PORT));
     await page.setViewportSize(DESKTOP);
     await page.addInitScript(xtermDrawsAsText);
-    await openTower(page, off.url);
+    await openTower(page, twoPanes(off.url));
     const before = (await keyedJson<{ state: string }>(page, './api/machine-manager')).json.state;
     // Earlier suites may have started it for the session; it is stopped for this test and started again after.
     const wasRunning = ['starting', 'running', 'not-ready'].includes(before);

@@ -1,5 +1,7 @@
 /**
- * Spec 2225: the machine page's left pane, the Machine Manager's terminal and the machine shells'.
+ * Spec 2225: the machine page's Machine Manager pane, the Machine Manager's terminal and the machine shells': the
+ * Machine Manager's own page (`?pane=manager`, which its row in Workspaces opens, Issue #2376), or the left pane
+ * beside the tabs (`?pane=both`).
  *
  * With no machine shell it is the Machine Manager's pane as before (Spec 2041), plus **+ Shell** in
  * its line. With one or more, a strip across the top: **Machine Manager**, each shell by name, then
@@ -7,7 +9,7 @@
  * goes with the last. Only the chosen terminal is mounted, so one not on screen sends no size and
  * takes none (Spec 2202).
  *
- * The strip is a tab list, used as the page's right-hand tabs are: the arrow keys move between its
+ * The strip is a tab list, used as the page's tabs are: the arrow keys move between its
  * entries, Home and End to the first and last, and Enter or Space chooses. The chosen entry is
  * remembered per browser (`paneChoice.ts`), and what becomes of it as the list changes is decided
  * there too. The page can ask for the Machine Manager to be chosen (`managerRequests`, Spec 2294). The page is told whether there is a machine shell (`onShellsPresent`), to name its
@@ -19,7 +21,8 @@ import type { KeyboardEvent, ReactNode } from 'react';
 import type { MachineShell } from '@cluesmith/codev-types';
 import type { ConversationSettingStore } from '../conversation/useConversationSetting.js';
 import { focusShownTerminal } from '../lib/focusTerminal.js';
-import { MachineManagerPane, machineManagerStateWord } from './MachineManagerPane.js';
+import { MachineManagerPane } from './MachineManagerPane.js';
+import { machineManagerStateWord } from './machineManagerWord.js';
 import type { MachineManagerStore } from './machineManagerStore.js';
 import { MachineShellView } from './MachineShellView.js';
 import type { MachineShellsStore } from './machineShellsStore.js';
@@ -166,7 +169,7 @@ export function MachinePane({ managerStore, settingStore, shellsStore, storage, 
     });
   };
 
-  // The strip's keys, as the page's right-hand tabs: the arrow keys move, Home and End to the ends.
+  // The strip's keys, as the page's tabs: the arrow keys move, Home and End to the ends.
   const onStripKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
     const index = tabs.indexOf(event.target as HTMLButtonElement);

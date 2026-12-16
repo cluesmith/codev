@@ -8,7 +8,7 @@
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, within, waitFor } from '@testing-library/react';
-import type { MachineAgentsReport } from '@cluesmith/codev-types';
+import type { MachineAgentsReport, MachineManagerState, MachineManagerStateName } from '@cluesmith/codev-types';
 import { encodeWorkspacePath } from '@cluesmith/codev-sdk/workspace';
 import { MachineTreeSection } from '../../src/machine/MachineTreeView.js';
 import type { MachineTreeSectionProps } from '../../src/machine/MachineTreeView.js';
@@ -352,7 +352,7 @@ describe('Spec 2045 Phase 6: the tree as rendered', () => {
   it('says when no workspace is running, pointing to the Machine Manager', () => {
     const report = agentsReport([workspace('gamma', { running: false })]);
     renderTree({ ide: report.ide, tree: buildMachineTree({ agents: report, openDecisions: new Map(), now: NOW }) }, report);
-    expect(screen.getByText(/No workspace is running\. To start one, use Add above or ask the Machine Manager on the left, or use its Start button below\./)).toBeInTheDocument();
+    expect(screen.getByText(/No workspace is running\. To start one, use Add above or ask the Machine Manager, or use its Start button below\./)).toBeInTheDocument();
     expect(rowNamed('Stopped workspaces · 1')).toBeInTheDocument();
   });
 });
@@ -574,5 +574,139 @@ describe("Issue #2061: Add in the Workspaces tab's header", () => {
     renderTree({ adoptedKey: machineRowKey.workspace('/Users/dev/beta') });
     expect(rowNamed(/^beta/)).toHaveTextContent("Adopted: Codev's files were added to it.");
     expect(rowNamed(/^alpha/)).not.toHaveTextContent('Adopted');
+  });
+});
+
+describe("Issue #2376: the Machine Manager's row, first in the tree, where the host gives it", () => {
+  const HREF = 'https://tower.example/t/tower-a/?pane=manager';
+
+  function manager(state: MachineManagerStateName): MachineManagerState {
+    const live = state === 'starting' || state === 'running' || state === 'not-ready';
+    return {
+      state,
+      harness: 'claude',
+      reason: live ? null : 'a reason',
+      readinessKnown: true,
+      address: 'manager',
+      since: '2026-12-02T00:00:00.000Z',
+      terminalId: live ? 'term-1' : null,
+    };
+  }
+
+  const managerRow = () => screen.queryAllByRole('row').find((row) => row.querySelector('.codev-machine-row--machine-manager') !== null) ?? null;
+
+  it('is the first row, above every workspace: its name and the terminal icon, each opening its page in another tab', () => {
+    renderTree({ machineManager: { state: manager('running'), href: HREF } });
+    const row = managerRow()!;
+    expect(screen.getAllByRole('row')[0]).toBe(row);
+    expect(rowTexts()[0]).toBe('Machine Manager');
+    expect(rowTexts()[1]).toMatch(/^alpha/);
+    const links = within(row).getAllByRole('link');
+    expect(links.map((link) => link.getAttribute('aria-label') ?? link.textContent)).toEqual(['Machine Manager', "Open the Machine Manager's terminal"]);
+    for (const link of links) {
+      expect(link).toHaveAttribute('href', HREF);
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener');
+    }
+  });
+
+  it('has no Start, Stop or editor icon, in any state', () => {
+    for (const state of ['running', 'stopped', 'failed', 'off'] as const) {
+      renderTree({ machineManager: { state: manager(state), href: HREF } });
+      expect(within(managerRow()!).queryAllByRole('button')).toEqual([]);
+      cleanup();
+    }
+  });
+
+  it.each([
+    ['starting', 'Machine ManagerStarting'],
+    ['not-ready', 'Machine ManagerNot ready'],
+    ['not-signed-in', 'Machine ManagerNot started'],
+    ['stopped', 'Machine ManagerStopped'],
+    ['off', 'Machine ManagerOff'],
+    ['failed', 'Machine ManagerFailed'],
+    ['running', 'Machine Manager'],
+  ] as const)('%s: says "%s", in the words its pane uses', (state, text) => {
+    renderTree({ machineManager: { state: manager(state), href: HREF } });
+    expect(managerRow()!.textContent).toBe(text);
+  });
+
+  it('before its state is read, is its name alone', () => {
+    renderTree({ machineManager: { state: null, href: HREF } });
+    expect(managerRow()!.textContent).toBe('Machine Manager');
+  });
+
+  it('absent or null, there is no row, and the texts name the Machine Manager with no link', () => {
+    const report = agentsReport([workspace('gamma', { running: false })]);
+    for (const machineManager of [undefined, null]) {
+      renderTree({ machineManager, ide: report.ide, tree: buildMachineTree({ agents: report, openDecisions: new Map(), now: NOW }) }, report);
+      expect(managerRow()).toBeNull();
+      expect(screen.queryByText('Machine Manager')).toBeNull();
+      expect(screen.getByText(/No workspace is running\./).querySelector('a')).toBeNull();
+      act(() => { fireEvent.click(screen.getByRole('button', { name: 'Add a workspace' })); });
+      expect(screen.getByText(/To clone a repository first/)).toHaveTextContent('To clone a repository first, ask the Machine Manager.');
+      expect(screen.getByText(/To clone a repository first/).querySelector('a')).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('given, the line when no workspace is running and the Add form\'s hint link to its page', () => {
+    const report = agentsReport([workspace('gamma', { running: false })]);
+    renderTree({ machineManager: { state: manager('running'), href: HREF }, ide: report.ide, tree: buildMachineTree({ agents: report, openDecisions: new Map(), now: NOW }) }, report);
+    const empty = screen.getByText(/No workspace is running\./);
+    expect(empty).toHaveTextContent('No workspace is running. To start one, use Add above or ask the Machine Manager, or use its Start button below.');
+    expect(within(empty).getByRole('link', { name: 'the Machine Manager' })).toHaveAttribute('href', HREF);
+    expect(rowTexts()).toEqual(['Machine Manager', 'Stopped workspaces · 1']);
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Add a workspace' })); });
+    const hint = screen.getByText(/To clone a repository first/);
+    expect(within(hint).getByRole('link', { name: 'the Machine Manager' })).toHaveAttribute('target', '_blank');
+    expect(within(hint).getByRole('link', { name: 'the Machine Manager' })).toHaveAttribute('href', HREF);
+  });
+
+  it('is there before the agents are read, and when their first read failed: the way to the Machine Manager', () => {
+    renderTree({ tree: null, machineManager: { state: manager('failed'), href: HREF } });
+    expect(screen.getByText("Reading the machine's agents…")).toBeInTheDocument();
+    expect(rowTexts()).toEqual(['Machine ManagerFailed']);
+    cleanup();
+    renderTree({ tree: null, problemText: "Could not read the machine's agents: Tower answered 500", firstReadFailed: true, machineManager: { state: null, href: HREF } });
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(rowTexts()).toEqual(['Machine Manager']);
+  });
+
+  describe('the filter finds it by name', () => {
+    const type = (value: string) => act(() => { fireEvent.change(screen.getByRole('searchbox'), { target: { value } }); });
+
+    it('kept by its name, alone or with the workspaces that match too, case-blind', () => {
+      renderTree({ machineManager: { state: manager('running'), href: HREF } });
+      type('  MANAGER ');
+      expect(rowTexts()).toEqual(['Machine Manager']);
+      expect(screen.queryByText(/Nothing matches/)).toBeNull();
+      type('a');
+      expect(rowTexts()[0]).toBe('Machine Manager');
+      expect(rowTexts()[1]).toMatch(/^alpha/);
+    });
+
+    it('dropped by a query that is not in its name; with nothing else matching, one line says so', () => {
+      renderTree({ machineManager: { state: manager('running'), href: HREF } });
+      type('beta');
+      expect(managerRow()).toBeNull();
+      expect(rowNamed(/^beta/)).toBeInTheDocument();
+      type('nothing-like-it');
+      expect(screen.getByText('Nothing matches “nothing-like-it”.')).toBeInTheDocument();
+      expect(screen.queryByRole('treegrid')).toBeNull();
+      type('');
+      expect(rowTexts()[0]).toBe('Machine Manager');
+    });
+  });
+
+  it('Home and the arrows reach it as any row', () => {
+    renderTree({ machineManager: { state: manager('running'), href: HREF } });
+    focusRow(rowNamed(/^alpha/));
+    press('ArrowUp');
+    expect(document.activeElement).toBe(managerRow());
+    press('ArrowDown');
+    expect(document.activeElement).toBe(rowNamed(/^alpha/));
+    press('Home');
+    expect(document.activeElement).toBe(managerRow());
   });
 });

@@ -35,7 +35,8 @@ vi.mock('../src/conversation/ConversationView.js', () => ({
   },
 }));
 
-import { MachineManagerPane, paneSocketPath, describeMachineManager, machineManagerStateWord, startLabel } from '../src/pane/MachineManagerPane.js';
+import { MachineManagerPane, paneSocketPath, describeMachineManager, startLabel } from '../src/pane/MachineManagerPane.js';
+import { machineManagerStateWord } from '../src/pane/machineManagerWord.js';
 import { createMachineManagerStore, type MachineManagerStore } from '../src/pane/machineManagerStore.js';
 import { createMachineManagerPaneApi } from '../src/pane/paneApi.js';
 import { ConversationSettingStore, type SettingDeps } from '../src/conversation/useConversationSetting.js';

@@ -128,9 +128,12 @@ function paneOf(page: Page) {
   };
 }
 
-/** Open the landing page and show the Machine Manager's pane (at phone width, by the pane switch), running. */
+/**
+ * Open the landing page in two panes (`?pane=both`, Issue #2376) and show the Machine Manager's pane (at phone
+ * width, by the pane switch), running.
+ */
 async function openPane(page: Page, width: Width): Promise<ReturnType<typeof paneOf>> {
-  await openTower(page, '/');
+  await openTower(page, '/?pane=both');
   if (width.phone) await page.getByRole('group', { name: 'Pane shown' }).getByRole('button', { name: 'Machine Manager' }).click();
   const parts = paneOf(page);
   await expect(parts.status).toHaveText(/^Running/, { timeout: START_MS });

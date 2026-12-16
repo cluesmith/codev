@@ -85,6 +85,8 @@ function machinePage(mode = 'both'): MachinePage {
     'machineTabShown()',
     'escapeHtml(str)',
     'relUrl(path)',
+    'machineManagerRow(state)',
+    'machineManagerPageUrl()',
   ].map((source) => (source.startsWith('const ') ? source : fnSource(source)));
   return new Function('mode', `
     let machineViewMounted = false;
@@ -98,6 +100,7 @@ function machinePage(mode = 'both'): MachinePage {
     let lastPeerWarnings = null;
     let streamConnected = true;
     let activeMachineTab = 'overview';
+    let machineManagerState = null;
     const machineTabs = [];
     const paneMode = () => mode;
     const tabsShown = () => true;
@@ -270,19 +273,20 @@ describe("Spec 2294: a stuck Machine Manager's Open, as the page answers it", ()
       open: (...args: unknown[]) => { calls.push(['open', ...args]); },
       codevMachineManagerPane: { showMachineManager: () => { calls.push(['pane']); } },
     };
-    new Function('window', 'paneMode', 'showNarrowPane', `${fnSource('showMachineManager()')}\nshowMachineManager();`)(
+    new Function('window', 'paneMode', 'showNarrowPane', `${fnSource('machineManagerPageUrl()')}\n${fnSource('showMachineManager()')}\nshowMachineManager();`)(
       fakeWindow, () => mode, (pane: string) => { calls.push(['narrow', pane]); },
     );
     return calls;
   }
 
-  it('shows the Machine Manager\'s pane, which a narrow page hides behind its switch, then the Machine Manager in it', () => {
+  it('with ?pane=both, shows the Machine Manager\'s pane, which a narrow page hides behind its switch, then the Machine Manager in it', () => {
     expect(runShow('both')).toEqual([['narrow', 'manager'], ['pane']]);
   });
 
-  it("with the tabs alone, opens the pane's own page beside this one, keeping the rest of the address", () => {
-    expect(runShow('tabs', 'https://tower.example/t/tower-a/?pane=tabs&x=1')).toEqual([
-      ['open', 'https://tower.example/t/tower-a/?pane=manager&x=1', '_blank', 'noopener'],
+  it("with the tabs alone, the page as served, opens the Machine Manager's page in another tab, from the page's own base (Issue #2376)", () => {
+    expect(runShow('tabs')).toEqual([['open', 'https://tower.example/t/tower-a/?pane=manager', '_blank', 'noopener']]);
+    expect(runShow('tabs', 'https://tower.example/t/tower-a/index.html?pane=tabs&workspace=x&item=main-1#top')).toEqual([
+      ['open', 'https://tower.example/t/tower-a/?pane=manager', '_blank', 'noopener'],
     ]);
   });
 });
@@ -524,6 +528,8 @@ describe('Spec 2045 R19b: the Machine view is mounted, and the hatch stands in w
       shown: true,
       tab: 'overview',
       streamConnected: true,
+      // Beside the Machine Manager's own pane (?pane=both), no row for it (Issue #2376).
+      machineManager: null,
     }]);
     expect(page.mounted()).toBe(true);
     expect(hatch().hidden).toBe(true);
@@ -925,5 +931,87 @@ describe('Issue #2193: the machine line hears why the cloud is down', () => {
     expect(cloudForMachineView({ registered: true, state: 'disconnected' }))
       .toEqual({ registered: true, state: 'disconnected', lastFailure: null, flapping: null });
     expect(cloudForMachineView(null)).toBeNull();
+  });
+});
+
+describe('Issue #2376: the tabs alone are the page, and the Machine Manager is the first row of Workspaces', () => {
+  function paneModeAt(search: string): string {
+    return new Function('window', `${constSource('PANE_MODES')}\n${fnSource('paneMode()')}\nreturn paneMode();`)({ location: { search } }) as string;
+  }
+
+  it('the page shows the tabs alone, as served and with no ?pane= or ?pane=tabs; ?pane=manager and ?pane=both stay', () => {
+    expect(document.getElementById('machine-frame')!.dataset.pane).toBe('tabs');
+    expect(paneModeAt('')).toBe('tabs');
+    expect(paneModeAt('?pane=tabs')).toBe('tabs');
+    expect(paneModeAt('?pane=left')).toBe('tabs');
+    expect(paneModeAt('?x=1&pane=manager')).toBe('manager');
+    expect(paneModeAt('?pane=both')).toBe('both');
+  });
+
+  it("the divider and the phone's switch show only with ?pane=both; the tabs alone hide the Machine Manager's column", () => {
+    const style = html.match(/<style>([\s\S]*?)<\/style>/)![1];
+    const rules = [...style.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selector: selector.trim(), body }));
+    const shown = (part: string) => rules.filter((r) => r.selector.includes(part) && /display:\s*(flex|block)/.test(r.body)).map((r) => r.selector);
+    expect(shown('.pane-switch')).toEqual(['.machine-frame[data-pane="both"] .pane-switch']);
+    const hidden = rules.filter((r) => /display:\s*none/.test(r.body)).flatMap((r) => r.selector.split(/,\s*/));
+    expect(hidden).toEqual(expect.arrayContaining([
+      '.machine-frame[data-pane="tabs"] .machine-manager-column',
+      '.machine-frame[data-pane="tabs"] .pane-divider',
+      '.machine-frame[data-pane="manager"] .pane-divider',
+    ]));
+  });
+
+  function rowAt(mode: string, href: string, state: unknown) {
+    return new Function('window', 'paneMode', `${fnSource('machineManagerPageUrl()')}\n${fnSource('machineManagerRow(state)')}\nreturn machineManagerRow;`)(
+      { location: { href } }, () => mode,
+    )(state);
+  }
+
+  it("the row: the Machine Manager's state and its page, from the page's own base, so under Codev Cloud's prefix too", () => {
+    const state = { state: 'running' };
+    expect(rowAt('tabs', 'https://cloud.example/t/tower-a/', state)).toEqual({ state, href: 'https://cloud.example/t/tower-a/?pane=manager' });
+    expect(rowAt('tabs', 'http://localhost:4100/index.html?pane=tabs#x', null)).toEqual({ state: null, href: 'http://localhost:4100/?pane=manager' });
+  });
+
+  it("no row with ?pane=both, where the Machine Manager's pane is beside the tabs", () => {
+    expect(rowAt('both', 'https://cloud.example/t/tower-a/?pane=both', { state: 'running' })).toBeNull();
+  });
+
+  it('the view is handed the row as it mounts, with the state the page last read', () => {
+    const { machine, calls } = machineDouble();
+    setPane({ mount() {}, update() {}, machine });
+    machinePage('tabs').mountMachineView();
+    expect((calls.update[0] as { machineManager: unknown }).machineManager).toEqual({
+      state: null,
+      href: new URL('./?pane=manager', window.location.href).href,
+    });
+  });
+
+  it("each status poll hands the view the row with the Machine Manager's state, then the pane and the notifications", async () => {
+    const calls: unknown[][] = [];
+    const failed = { state: 'failed', reason: 'gone' };
+    const refresh = new Function('window', 'paneMode', 'record', `
+      let ideViaTunnel = false;
+      let statusInstances = null;
+      const authFetch = async () => ({ ok: true, json: async () => ({ instances: [], machineManager: ${JSON.stringify(failed)} }) });
+      const fetchCloudStatus = async () => null;
+      const renderMachineHatch = () => {};
+      const renderCloudStatus = () => {};
+      const cloudForMachineView = () => null;
+      const updateMachineView = (patch) => record(['view', patch]);
+      const updateMachineManagerPane = (state) => record(['pane', state]);
+      const handToNotifications = (method, value) => record(['notifications', method, value]);
+      const showToast = (message) => record(['toast', message]);
+      ${fnSource('machineManagerPageUrl()')}
+      ${fnSource('machineManagerRow(state)')}
+      ${fnSource('refresh()')}
+      return refresh;
+    `)({ location: { href: 'https://cloud.example/t/tower-a/' } }, () => 'tabs', (call: unknown[]) => calls.push(call)) as () => Promise<void>;
+    await refresh();
+    expect(calls).toEqual([
+      ['view', { cloud: null, machineManager: { state: failed, href: 'https://cloud.example/t/tower-a/?pane=manager' } }],
+      ['pane', failed],
+      ['notifications', 'managerChanged', failed],
+    ]);
   });
 });

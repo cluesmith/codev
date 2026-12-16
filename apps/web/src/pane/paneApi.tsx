@@ -61,7 +61,7 @@ export interface CodevNotificationsApi {
 
 /**
  * What the pane's script gives the page that hosts it (Spec 2041), as `window.codevMachineManagerPane`,
- * the bundle's one global: `mount` renders the left pane into an element, once: the Machine Manager's
+ * the bundle's one global: `mount` renders the Machine Manager's pane into an element, once: the Machine Manager's
  * terminal and, since Spec 2225, the machine shells', calling `onShellsPresent` with whether there is a
  * machine shell, at first and whenever that changes (the page names its phone switch's button by it);
  * `update` hands it the Machine Manager's state from the page's status poll (`/api/status`'s

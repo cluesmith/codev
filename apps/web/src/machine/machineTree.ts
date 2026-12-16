@@ -39,7 +39,12 @@ export const machineRowKey = {
   builder: (path: string, id: string) => `builder:${JSON.stringify([path, id])}`,
   stoppedGroup: 'stopped',
   stoppedWorkspace: (path: string) => `stopped-ws:${JSON.stringify([path])}`,
+  /** Issue #2376: the Machine Manager's row, first in the tree when the host gives it. */
+  machineManager: 'machine-manager',
 } as const;
+
+/** Issue #2376: the Machine Manager's row's name, by which the filter finds it. */
+export const MACHINE_MANAGER_NAME = 'Machine Manager';
 
 // ---------------------------------------------------------------------------
 // States

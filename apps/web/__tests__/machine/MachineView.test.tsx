@@ -189,7 +189,33 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
     expect(order).toEqual(['codev-machine-workspaces', 'codev-machine-footer']);
     expect(within(panels.workspaces).getByRole('treegrid', { name: 'Workspaces' })).toBeInTheDocument();
     expect(within(panels.workspaces).getByRole('list', { name: 'States' })).toHaveTextContent('WorkingAskingIdleStopped');
-    expect(within(panels.workspaces).getByText('To restart or remove a workspace, ask the Machine Manager on the left.')).toBeInTheDocument();
+    expect(within(panels.workspaces).getByText('To restart or remove a workspace, ask the Machine Manager.')).toBeInTheDocument();
+    // No row given: the Machine Manager is named with no link and has no row (Issue #2376).
+    expect(panels.workspaces.querySelector('.codev-machine-footer a')).toBeNull();
+    expect(panels.workspaces.querySelector('.codev-machine-row--machine-manager')).toBeNull();
+  });
+
+  it("Issue #2376: the page's Machine Manager row reaches the tree, first, and the footer links to its page; the row goes when the page drops it", () => {
+    const reads = fakeReads({
+      agents: { data: agentsReport([workspace('alpha')]), readAt: NOW, failure: null },
+      decisions: { data: decisionsReport([]), readAt: NOW, failure: null },
+    });
+    const input = createMachineInputStore();
+    const href = 'https://tower.example/t/tower-a/?pane=manager';
+    input.update({ shown: true, tab: 'workspaces', machineManager: { state: null, href } });
+    const { panels } = renderView(reads, input);
+    const rows = () => within(panels.workspaces).getAllByRole('row').map((row) => row.textContent);
+    expect(rows()[0]).toBe('Machine Manager');
+    const footer = panels.workspaces.querySelector<HTMLElement>('.codev-machine-footer__ask')!;
+    expect(footer).toHaveTextContent('To restart or remove a workspace, ask the Machine Manager.');
+    expect(within(footer).getByRole('link', { name: 'the Machine Manager' })).toHaveAttribute('href', href);
+    act(() => {
+      input.update({ machineManager: { state: { state: 'failed', harness: 'claude', reason: 'gone', readinessKnown: true, address: 'manager', since: '2026-12-02T00:00:00.000Z', terminalId: null }, href } });
+    });
+    expect(rows()[0]).toBe('Machine ManagerFailed');
+    act(() => { input.update({ machineManager: null }); });
+    expect(rows()[0]).toMatch(/^alpha/);
+    expect(within(footer).queryByRole('link')).toBeNull();
   });
 
   it('starts its reads on mounting, tells them when Overview or Decisions is shown, and when Overview is, and stops on unmounting', () => {

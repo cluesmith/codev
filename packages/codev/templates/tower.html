@@ -39,7 +39,7 @@
       color: var(--text-primary);
       padding: 0;
       font-size: 16px;
-      /* Spec 2041: the header, then the two panes filling the rest; each pane scrolls on its own. */
+      /* Spec 2041: the header, then the panes filling the rest; each pane scrolls on its own. */
       display: flex;
       flex-direction: column;
       /* Issue #2253: the page less what the on-screen keyboard covers, which the pane script
@@ -489,10 +489,11 @@
     }
 
     /* ======================================================================
-       Two panes (Spec 2041): the Machine Manager on the left, the machine's tabs
-       (Overview, Attention, Workspaces, Machine) on the right, with a divider between them. Below 768px
-       one pane is shown at a time, behind the pane switch. ?pane=manager and
-       ?pane=tabs show one pane alone (data-pane on the frame).
+       The machine's tabs (Overview, Attention, Workspaces, Machine) across the whole width (Issue #2376):
+       the Machine Manager is the first row of Workspaces, and its page is ?pane=manager, the Machine
+       Manager and the machine's shells alone. ?pane=both shows the two panes of Spec 2041, the Machine
+       Manager on the left, with a divider between them, and below 768px one pane at a time behind the
+       pane switch (data-pane on the frame).
        ====================================================================== */
     .machine-frame {
       --machine-manager-width: 40%;
@@ -896,7 +897,7 @@
     }
   </style>
   <!-- The Machine Manager pane (Spec 2041) and the Machine view (Spec 2045, Issue #2060: the Overview, Attention and Workspaces tabs),
-       built from apps/web. Without it the left pane says how to reach the Machine Manager, and Overview shows the page's own
+       built from apps/web. Without it the Machine Manager's pane says how to reach it, and Overview shows the page's own
        list of the workspaces. -->
   <link rel="stylesheet" href="pane/machine-manager-pane.css">
   <script src="pane/machine-manager-pane.js" defer></script>
@@ -912,7 +913,7 @@
     </div>
   </header>
 
-  <div class="machine-frame" id="machine-frame" data-pane="both" data-narrow-pane="tabs">
+  <div class="machine-frame" id="machine-frame" data-pane="tabs" data-narrow-pane="tabs">
     <div class="pane-switch" role="group" aria-label="Pane shown">
       <button type="button" class="pane-switch-btn" id="pane-switch-manager" aria-pressed="false" aria-controls="machine-manager-column" onclick="showNarrowPane('manager')">Machine Manager</button>
       <button type="button" class="pane-switch-btn" id="pane-switch-tabs" aria-pressed="true" aria-controls="tabs-column" onclick="showNarrowPane('tabs')">Tabs</button>
@@ -1047,7 +1048,7 @@
 
     // Initialize
     async function init() {
-      // The two panes first (Spec 2041): nothing below may wait on them.
+      // The panes first (Spec 2041): nothing below may wait on them.
       initMachineLayout();
 
       // Abort SSE connection on page unload to free connection slots.
@@ -1201,10 +1202,11 @@
         statusInstances = data.instances || [];
         renderMachineHatch();
         renderCloudStatus(cloudStatus);
-        updateMachineView({ cloud: cloudForMachineView(cloudStatus) });
-        // After today's page is drawn, and guarded: the pane cannot take the right pane down.
-        updateMachineManagerPane(data.machineManager || null);
-        handToNotifications('managerChanged', data.machineManager || null);
+        const managerState = data.machineManager || null;
+        updateMachineView({ cloud: cloudForMachineView(cloudStatus), machineManager: machineManagerRow(managerState) });
+        // After today's page is drawn, and guarded: the pane cannot take the tabs down.
+        updateMachineManagerPane(managerState);
+        handToNotifications('managerChanged', managerState);
       } catch (err) {
         console.error('Refresh error:', err);
         showToast('Failed to refresh: ' + err.message, 'error');
@@ -1924,21 +1926,23 @@
     }
 
     // ========================================================================
-    // Two panes (Spec 2041): the Machine Manager left, the machine's tabs right
+    // The machine's tabs, and the Machine Manager's pane (Spec 2041, Issue #2376)
     // ========================================================================
     //
-    // The left pane is the Machine Manager's own script (pane/machine-manager-pane.js, built from
-    // apps/web), which defines window.codevMachineManagerPane. It reads the Machine Manager's state from
-    // this page's status poll and opens no event stream of its own. Without that script the left
-    // pane says how to reach the Machine Manager.
+    // The page is the machine's tabs, a tab bar over machine-level tabs, each one entry in MACHINE_TABS.
+    // Overview, Attention and Workspaces are the pane script's Machine view (Spec 2045, Issue #2060), one
+    // view drawn into the three panels, with the page's own escape hatch on Overview when it cannot be
+    // shown; Machine shows ./api/machine, and the Peers panel below it. The Machine Manager is the first
+    // row of Workspaces, which opens its page (?pane=manager) in another tab.
     //
-    // The right pane is a tab bar over machine-level tabs, each one entry in MACHINE_TABS. Overview,
-    // Attention and Workspaces are the same script's Machine view (Spec 2045, Issue #2060), one view drawn
-    // into the three panels, with the page's own escape hatch on Overview when it cannot be shown;
-    // Machine shows ./api/machine, and the Peers panel below it.
+    // The Machine Manager's pane is the same script (pane/machine-manager-pane.js, built from apps/web),
+    // which defines window.codevMachineManagerPane. It reads the Machine Manager's state from this page's
+    // status poll and opens no event stream of its own. Without that script the pane says how to reach
+    // the Machine Manager.
 
-    // ?pane=manager or ?pane=tabs shows that pane alone; any other value shows both.
-    const PANE_MODES = ['manager', 'tabs'];
+    // ?pane=manager shows the Machine Manager's pane alone, and ?pane=both the two panes side by side, as
+    // the page was before Issue #2376; any other value (?pane=tabs among them) shows the tabs alone.
+    const PANE_MODES = ['manager', 'both'];
 
     // Below this width one pane is shown at a time (the CSS's own breakpoint).
     const NARROW_QUERY = '(max-width: 767px)';
@@ -1953,7 +1957,7 @@
 
     function paneMode() {
       const pane = new URLSearchParams(window.location.search).get('pane');
-      return PANE_MODES.includes(pane) ? pane : 'both';
+      return PANE_MODES.includes(pane) ? pane : 'tabs';
     }
 
     function initMachineLayout() {
@@ -2074,8 +2078,8 @@
       updateMachineView({ openItem: { workspace: target.workspace, item: target.item, seq: openItemSeq } });
     }
 
-    // Bring the tabs into view: from behind the phone's switch, and beside the Machine Manager where
-    // ?pane=manager showed it alone, which then leaves the address.
+    // Bring the tabs into view: from behind the phone's switch (?pane=both), and in place of the Machine
+    // Manager where ?pane=manager showed it alone, which then leaves the address: the page is the tabs.
     function showTabsPane() {
       if (paneMode() === 'manager') {
         const url = new URL(window.location.href);
@@ -2088,7 +2092,7 @@
       showNarrowPane('tabs');
     }
 
-    // Spec 2225: the phone's switch names the left pane by what it holds: the Machine Manager, and
+    // Spec 2225: the phone's switch (?pane=both) names the left pane by what it holds: the Machine Manager, and
     // the machine shells while there is one. The pane says which, at first and whenever it changes.
     function nameManagerPaneSwitch(shellsPresent) {
       document.getElementById('pane-switch-manager').textContent = shellsPresent ? 'Manager and shells' : 'Machine Manager';
@@ -2100,7 +2104,7 @@
       try {
         window.codevMachineManagerPane.update(state);
       } catch (err) {
-        // As a pane that cannot mount: the left pane says how to reach the Machine Manager.
+        // As a pane that cannot mount: the pane says how to reach the Machine Manager.
         console.error('Machine Manager pane update failed:', err);
         machineManagerPaneMounted = false;
         showMachineManagerPaneMissing(err.message);
@@ -2119,7 +2123,7 @@
     // --- The Machine view: Overview, Attention and Workspaces (Spec 2045, Issue #2060) ----
     //
     // The Machine view is the pane script's second part (codevMachineManagerPane.machine), mounted into the
-    // three tabs' panels, also with ?pane=tabs where the Machine Manager's own pane is not attached. The
+    // three tabs' panels, also where the Machine Manager's own pane is not attached (the tabs alone). The
     // page hands it what the page already reads (the ./api/machine reading, Codev Cloud's status, the
     // Peers panel's warnings, which tab is selected and whether the tabs are shown, whether the
     // event stream is up) and a nudge per event; the view reads the machine's agents and open
@@ -2130,7 +2134,7 @@
     // update throws, Overview shows the page's own plain list instead: the running workspaces, each a
     // link to its dashboard in another tab, and the stopped ones each with Start. No tree, no
     // decisions, no icons; the Attention and Workspaces tabs say why, and that the list is on Overview.
-    // Nothing the view does can take the right pane down.
+    // Nothing the view does can take the tabs down.
 
     // The tabs the view draws, and the element each is drawn into.
     const VIEW_TABS = ['overview', 'decisions', 'workspaces'];
@@ -2214,6 +2218,7 @@
         shown: machineTabShown(),
         tab: activeMachineTab,
         streamConnected,
+        machineManager: machineManagerRow(machineManagerState),
       };
     }
 
@@ -2354,17 +2359,27 @@
       onTabsVisibilityChange();
     }
 
-    // Spec 2294: a stuck Machine Manager's Open: its pane, with the Machine Manager chosen in it. A page
-    // showing the tabs alone (?pane=tabs) has no such pane, so the pane's own page opens beside it.
+    // Spec 2294: a stuck Machine Manager's Open: its pane, with the Machine Manager chosen in it, where the
+    // page shows it (?pane=both); else its page opens in another tab, as its row in Workspaces opens it.
     function showMachineManager() {
-      if (paneMode() === 'tabs') {
-        const url = new URL(window.location.href);
-        url.searchParams.set('pane', 'manager');
-        window.open(url.toString(), '_blank', 'noopener');
+      if (paneMode() !== 'both') {
+        window.open(machineManagerPageUrl(), '_blank', 'noopener');
         return;
       }
       showNarrowPane('manager');
       window.codevMachineManagerPane.showMachineManager();
+    }
+
+    // Issue #2376: the Machine Manager's page, from this page's own base, so through Codev Cloud's address
+    // too, and with nothing else of this page's address.
+    function machineManagerPageUrl() {
+      return new URL('./?pane=manager', window.location.href).href;
+    }
+
+    // Issue #2376: the Machine Manager's row in Workspaces: its state and its page. None where the page
+    // shows the Machine Manager beside the tabs (?pane=both).
+    function machineManagerRow(state) {
+      return paneMode() === 'both' ? null : { state, href: machineManagerPageUrl() };
     }
 
     // Whether the tabs can be seen: the browser tab is visible and the tabs column is laid out

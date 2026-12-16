@@ -109,10 +109,10 @@ async function openAttention(context: BrowserContext, url = './'): Promise<Page>
   return page;
 }
 
-/** A browser that allows notifications, with a page open on the Attention tab and notifications on. */
-async function turnedOn(browser: Browser, options: Parameters<typeof newBrowser>[1] = {}): Promise<{ context: BrowserContext; page: Page }> {
+/** A browser that allows notifications, with a page (`url`) open on the Attention tab and notifications on. */
+async function turnedOn(browser: Browser, options: Parameters<typeof newBrowser>[1] = {}, url = './'): Promise<{ context: BrowserContext; page: Page }> {
   const context = await newBrowser(browser, { allowed: true, ...options });
-  const page = await openAttention(context);
+  const page = await openAttention(context, url);
   await line(page).getByRole('button', { name: TURN_ON }).click();
   await expect(line(page)).toContainText(ON);
   return { context, page };
@@ -478,7 +478,8 @@ test.describe('Spec 2296: pressing one', () => {
   });
 
   test("from the Machine Manager's pane at phone width, and from that pane alone", async ({ browser }) => {
-    const { context, page } = await turnedOn(browser, { size: PHONE });
+    // The two panes (Issue #2376), the Machine Manager's behind the phone's switch.
+    const { context, page } = await turnedOn(browser, { size: PHONE }, './?pane=both');
     await page.getByRole('button', { name: 'Machine Manager', exact: true }).click();
     await expect(panel(page)).toBeHidden();
     await about('main-5', 'It waits on the cover');
@@ -495,7 +496,9 @@ test.describe('Spec 2296: pressing one', () => {
     await press(alone);
     await isOpen(alone, 'main-4');
     expect(new URL(alone.url()).search).toBe('?x=1');
-    await expect(alone.getByRole('region', { name: 'Machine Manager' }).or(alone.locator('#machine-manager-column')).first()).toBeVisible();
+    // The page it becomes is the page as served, the tabs alone (Issue #2376).
+    await expect(alone.locator('#tabs-column')).toBeVisible();
+    await expect(alone.locator('#machine-manager-column')).toBeHidden();
   });
 
   test('a request, opened the same way', async ({ browser }) => {
