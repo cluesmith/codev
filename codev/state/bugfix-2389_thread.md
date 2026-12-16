@@ -85,3 +85,9 @@ Step 4 (the guard) waits for PR 2386 to merge: drafted against its test, three i
 npm's `claude.cmd` for `bin\claude.exe`, an npm script shim) for both the Machine Manager and an
 architect (`resolveArchitectLaunch`, fresh, the shipped `architect.md` as the workspace's role). Room
 locally: Machine Manager 16,745 / 16,693 / 16,666; architect 16,623 / 16,571 / 16,544.
+
+Step 4, after PR 2386 merged (main taken once, merge clean; main's guard was the file the draft was
+built on): the guard measures three installs for the Machine Manager and an architect. On the
+unfixed resolver the five npm `claude.exe` cases fail (`ptyCommand` gives `cmd.exe`); with the fix
+all 15 pass. `arch.md` (Notifications) and the 2296 review no longer call the `cmd.exe` path
+unmeasured: every install starts Claude Code directly.
