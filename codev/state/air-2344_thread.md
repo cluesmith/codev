@@ -51,3 +51,9 @@ CMAP (codex, claude):
   - The no-path sweep now also checks the base64url form paths take in links. Checked by taking
     `workspaceBase` out of that test: it then fails on the default hrefs.
 - Kept: `ideFor` returning null means "not known yet", with no fallback to `ide`. Documented and tested.
+
+## 2026-12-16: gate approved; merge
+
+The architect relayed the owner's approval of the `pr` gate for PR #2399 on head 08942063e, and I recorded it
+with `porch approve 2344 pr --a-human-explicitly-approved-this`. No code changed after the gate. Next:
+porch's final record, then the merge of exactly the head porch names, once `codev check pr 2399` says CLEAR.
