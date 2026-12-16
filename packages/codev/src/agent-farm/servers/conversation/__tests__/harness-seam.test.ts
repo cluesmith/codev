@@ -56,6 +56,7 @@ function toyHarness(home: string): HarnessDefinition {
     followsDerived: false,
     interruptWatch: false,
     sessionFollow: false,
+    remembersRecord: false,
     acceptRecord(path, sessionId) {
       let resolved: string;
       try {
@@ -91,7 +92,7 @@ const lines = (...values: object[]) => values.map(value => `${JSON.stringify(val
 const HEAD = { kind: 'head', version: '1.0' };
 const say = (words: string) => ({ kind: 'say', text: words });
 const pair = (q: string, a: string) => ({ kind: 'pair', q, a });
-const words = (window: RecordWindow) => window.entries.map(entry => (entry.message.content[0] as { text: string }).text);
+const words = (window: RecordWindow) => window.entries.map(entry => ('message' in entry ? (entry.message.content[0] as { text: string }).text : entry.type));
 
 let dir: string;
 let toyHome: string;
@@ -175,7 +176,7 @@ describe('the record reader, for a harness unlike Claude Code', () => {
     expect('joined' in joined).toBe(true);
     appendFileSync(path, lines(pair('more?', 'yes')));
     reader.pollNow();
-    expect(heard.map(entry => (entry.message.content[0] as { text: string }).text)).toEqual(['more?', 'yes']);
+    expect(heard.map(entry => ('message' in entry ? (entry.message.content[0] as { text: string }).text : entry.type))).toEqual(['more?', 'yes']);
     expect(reader.version).toBe('1.0');
   });
 
@@ -413,7 +414,7 @@ describe('the stream and the entries route, for a harness unlike Claude Code', (
       expect(res.status).toBe(200);
       return await res.json() as { entries: ConversationEntry[]; cursor: string; hasEarlier: boolean };
     };
-    const said = (entries: ConversationEntry[]) => entries.map(entry => (entry.message.content[0] as { text: string }).text);
+    const said = (entries: ConversationEntry[]) => entries.map(entry => ('message' in entry ? (entry.message.content[0] as { text: string }).text : entry.type));
     const latest = await page(end);
     // Two items fit: the last line, and not the pair, whose two would make three.
     expect(said(latest.entries)).toEqual(['last']);

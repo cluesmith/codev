@@ -4,12 +4,13 @@
  * route alike.
  *
  * - The session is the agent's current harness session as Tower serves it (the agent-state store,
- *   Spec 1595), else, for a harness whose launch session counts, the session it was launched with; then,
+ *   Spec 1595), else, for a harness that remembers it across Tower's restarts (Spec 2410, R5.5), the one
+ *   remembered, else, for a harness whose launch session counts, the session it was launched with; then,
  *   given `follow` and for a harness it applies to, the end of that session's chain of derived records
  *   (issue #2275: a conversation the background daemon moved).
- * - Its record is the path the reporter gave for that session when the harness's check accepts it, else,
- *   for a harness where looking is safe, the one found where resume looks, under the same check. A
- *   refused path is ignored and counted.
+ * - Its record is the path the reporter gave for that session (or, with nothing reported, the one
+ *   remembered) when the harness's check accepts it, else, for a harness where looking is safe, the one
+ *   found where resume looks, under the same check. A refused path is ignored and counted.
  */
 
 import { join } from 'node:path';
@@ -20,6 +21,28 @@ import type { ConversationAgentInfo } from './agents.js';
 import { countRejectedRecord, type ConversationCounters } from './counters.js';
 import { createClaudeHarness } from './harnesses/claude.js';
 import type { HarnessDefinition } from './harnesses/types.js';
+import type { RememberedSession } from './remembered-record.js';
+
+/** Spec 2410, R5.5: what Tower remembers of agents' last reports across its restarts. */
+export interface RememberedSessions {
+  /** The session remembered for terminal `terminalId` while its process lives, else null. */
+  recall(terminalId: string): Promise<RememberedSession | null>;
+}
+
+/**
+ * Spec 2410, R5.5: the session remembered for `agent`, when the store holds nothing for it and its
+ * harness remembers one; null otherwise.
+ */
+export async function rememberedSession(
+  agent: ConversationAgentInfo,
+  store: AgentStateStore,
+  definition: HarnessDefinition,
+  remembered: RememberedSessions | undefined,
+): Promise<RememberedSession | null> {
+  if (remembered === undefined || !definition.remembersRecord) return null;
+  if (store.get(agent.stateKey.workspacePath, agent.stateKey.agentId) !== undefined) return null;
+  return remembered.recall(agent.terminalId);
+}
 
 /** Where the conversation of `agent` in `sessionId` is now: the end of that session's chain. Never throws. */
 export type FollowSession = (agent: ConversationAgentInfo, sessionId: string) => string;
@@ -77,18 +100,21 @@ export function rememberFollow(follow: FollowSession, ttlMs: number = FOLLOW_MEM
 }
 
 /**
- * The agent's current session id: the served one, else the launch one, followed by `follow` when
- * given; null when Tower knows neither. Given the agent's harness definition, the launch session and
- * `follow` count only where it says they do. Throws when the launch session is needed and cannot be read.
+ * The agent's current session id: the served one, else the `remembered` one (`rememberedSession`), else
+ * the launch one, followed by `follow` when given; null when Tower knows none. Given the agent's harness
+ * definition, the launch session and `follow` count only where it says they do. Throws when the launch
+ * session is needed and cannot be read.
  */
 export function currentSessionId(
   agent: ConversationAgentInfo,
   store: AgentStateStore,
   follow?: FollowSession,
   definition?: HarnessDefinition,
+  remembered: RememberedSession | null = null,
 ): string | null {
   const stored = store.get(agent.stateKey.workspacePath, agent.stateKey.agentId);
-  const sessionId = stored?.sessionId ?? (definition === undefined || definition.launchSession ? agent.launchSessionId() : null);
+  const sessionId = stored?.sessionId ?? remembered?.sessionId
+    ?? (definition === undefined || definition.launchSession ? agent.launchSessionId() : null);
   if (sessionId === null || follow === undefined || definition?.followsDerived === false) return sessionId;
   return follow(agent, sessionId);
 }
@@ -106,7 +132,8 @@ export function sessionUndetermined(agent: ConversationAgentInfo, store: AgentSt
 /**
  * The resolved path of session `sessionId`'s record for `agent`, by its harness's definition, or null
  * while there is none the harness accepts (the record not written yet, or every candidate refused and
- * counted).
+ * counted). With nothing reported for the agent, the `remembered` record of that session is a candidate,
+ * judged as a reported one.
  */
 export function findRecord(
   definition: HarnessDefinition,
@@ -114,10 +141,14 @@ export function findRecord(
   sessionId: string,
   store: AgentStateStore,
   counters: ConversationCounters,
+  remembered: RememberedSession | null = null,
 ): string | null {
   const stored = store.get(agent.stateKey.workspacePath, agent.stateKey.agentId);
-  if (stored !== undefined && stored.sessionId === sessionId && stored.record !== null) {
-    const reported = definition.acceptRecord(stored.record, sessionId);
+  const record = stored !== undefined
+    ? (stored.sessionId === sessionId ? stored.record : null)
+    : (remembered?.sessionId === sessionId ? remembered.record : null);
+  if (record !== null) {
+    const reported = definition.acceptRecord(record, sessionId);
     if ('path' in reported) return reported.path;
     countRejectedRecord(counters, reported.rejected);
   }

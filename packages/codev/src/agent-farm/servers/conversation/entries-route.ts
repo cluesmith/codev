@@ -15,7 +15,7 @@
 import type http from 'node:http';
 import { CONVERSATION_WINDOW_ITEMS, type ConversationEntriesPage } from '@cluesmith/codev-types';
 import { decodeCursor } from './record-reader.js';
-import { currentSessionId, findRecord } from './session-record.js';
+import { currentSessionId, findRecord, rememberedSession } from './session-record.js';
 import { isConversationViewOn } from './setting.js';
 import { conversationHarnesses, readFailure, type ConversationDeps } from './stream.js';
 import type { TerminalLookup } from './agents.js';
@@ -89,12 +89,13 @@ export async function handleConversationEntries(
   }
 
   // Only the current session's record is paged: a cursor for any other is stale, read or not.
-  const sessionId = currentSessionId(agent, deps.store, deps.follow, definition);
+  const remembered = await rememberedSession(agent, deps.store, definition, deps.remembered);
+  const sessionId = currentSessionId(agent, deps.store, deps.follow, definition, remembered);
   if (sessionId === null || cursor.sessionId !== sessionId) {
     answer(res, 409, { error: 'CURSOR_STALE' });
     return;
   }
-  const path = findRecord(definition, agent, sessionId, deps.store, deps.counters);
+  const path = findRecord(definition, agent, sessionId, deps.store, deps.counters, remembered);
   if (path === null) {
     answer(res, 409, { error: 'CURSOR_STALE' });
     return;

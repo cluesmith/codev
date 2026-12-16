@@ -233,3 +233,22 @@ plan phase 6). A third case beside the two asked for: the mark exists now but th
 before it, so "it shows from the first prompt" would be untrue; the card says the agent was started before
 the setup and that agents started from now on show theirs. SC-PAGE-4's real half (a stand-in codex in the
 real-Tower suite) is in phase 6 too, by the architect's agreement.
+
+## 2026-12-16: phase 4 (restart memory)
+
+Migration 36 adds `conversation_record`: per terminal, the session id and record path of a Codex agent's
+latest report, and the terminal's process (its shellper's id, else its own, and the start time) as
+`terminal_sessions` held it. The plan also named "when it was written"; it is left out, because SC-REC-7
+checks that only the session, the record and the process are stored, and nothing would read it.
+
+- Written from the store's applied-report notice (as the session follow listens), for a harness whose
+  definition says `remembersRecord` (Codex only); only when what the row would hold changes, so a turn's
+  many reports write once. A report of a new session with no record yet deletes the row, so a restart shows
+  what the view showed.
+- Read by the stream at its start, and by the entries route, only when the store holds nothing for the
+  agent; the record is judged by the harness's check as a reported one is. The read checks that the
+  terminal still records that process and that the process runs with that start time, else deletes the
+  row. The delete names the whole row, so a report that replaced it meanwhile is kept.
+- The sweep runs right after Tower's terminal reconcile and deletes rows whose terminal is gone or records
+  another process. No foreign key, as the spec says.
+- Ten older migration tests list every later step; each now lists v36 too.

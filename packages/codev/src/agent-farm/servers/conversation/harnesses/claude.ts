@@ -33,6 +33,7 @@ export function createClaudeHarness(options: ClaudeHarnessOptions): HarnessDefin
     followsDerived: true,
     interruptWatch: true,
     sessionFollow: true,
+    remembersRecord: false,
     acceptRecord: (path, sessionId) => acceptReportedRecord(path, sessionId, home),
     discoverRecord: (cwd, sessionId) => discoverRecord(cwd, sessionId, home),
     // A queue operation has no uuid of its own: the line's place stands for one.

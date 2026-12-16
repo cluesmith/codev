@@ -39,6 +39,7 @@ export function createCodexHarness(options: CodexHarnessOptions): HarnessDefinit
     followsDerived: false,
     interruptWatch: false,
     sessionFollow: false,
+    remembersRecord: true,
     acceptRecord: (path, sessionId) => acceptCodexRecord(path, sessionId, home),
     readHead: readCodexHead,
     allowLine: allowCodexLine,

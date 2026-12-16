@@ -62,6 +62,11 @@ export interface HarnessDefinition {
   /** Whether the session follow of Issue #2274 writes its agents' sessions where a restart reads them. */
   readonly sessionFollow: boolean;
   /**
+   * Spec 2410, R5.5: whether Tower keeps an agent's last reported session and record across its restarts
+   * (`remembered-record.ts`), for a harness with no launch session to fall back to.
+   */
+  readonly remembersRecord: boolean;
+  /**
    * Accept `path`, as an agent's report gave it, as session `sessionId`'s record: its resolved path, or why
    * not. Reads the filesystem (it resolves links) and writes nothing.
    */

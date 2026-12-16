@@ -14,7 +14,9 @@
 
 import { readFileSync } from 'node:fs';
 import type http from 'node:http';
+import { processes } from '../../../lib/platform/processes.js';
 import type { PtySession } from '../../../terminal/pty-session.js';
+import { getGlobalDb } from '../../db/index.js';
 import { getArchitectByName, getArchitects, getMachineManagerRecord, setArchitectSessionId } from '../../state.js';
 import { SessionLineage } from '../../utils/session-lineage.js';
 import { normalizeWorkspacePath } from '../../utils/workspace-path.js';
@@ -34,6 +36,7 @@ import { RecordReaderRegistry } from './record-reader.js';
 import { conversationViewSetting } from './setting.js';
 import { LiveCards, liveExtractionOn } from './live/tracker.js';
 import { MachineManagerAgentLookup } from './machine-agent.js';
+import { RememberedRecords, RememberedRecordWriter } from './remembered-record.js';
 import { SessionFollow } from './session-follow.js';
 import { followAgentSession, rememberFollow } from './session-record.js';
 import { ConversationStreams, type ConversationDeps, type ConversationLog } from './stream.js';
@@ -57,6 +60,8 @@ let streams: ConversationStreams | null = null;
 let live: LiveCards | null = null;
 let interrupts: InterruptWatch | null = null;
 let sessionFollow: SessionFollow | null = null;
+let rememberedRecords: RememberedRecords | null = null;
+let rememberedWriter: RememberedRecordWriter | null = null;
 
 let machineLookup: MachineManagerAgentLookup<PtySession> | null = null;
 let machineDeps: ConversationDeps | null = null;
@@ -125,7 +130,44 @@ export function startConversationLive(log: ConversationLog): LiveCards {
   live ??= liveCards(agentStateStore, conversationAgents(), log);
   startMachineConversationLive(log);
   startSessionFollow(log);
+  startRememberedRecords(log);
   return live;
+}
+
+/** Spec 2410, R5.5: the table of agents' last records kept across restarts, over Tower's database. */
+function remembered(): RememberedRecords {
+  rememberedRecords ??= new RememberedRecords({ db: getGlobalDb(), startTime: pid => processes().startTime(pid) });
+  return rememberedRecords;
+}
+
+/**
+ * Spec 2410, R5.5: each applied report of an agent whose harness remembers its record (Codex) is kept
+ * where a restarted Tower reads it, whether or not the view's setting is on: a page opened after the
+ * restart shows the conversation the agent was in.
+ */
+function startRememberedRecords(log: ConversationLog): void {
+  if (rememberedWriter !== null) return;
+  rememberedWriter = new RememberedRecordWriter({
+    store: agentStateStore,
+    agents: conversationAgents(),
+    definitionOf: agent => towerHarnesses().forAgent(agent),
+    records: remembered(),
+    log,
+  });
+  rememberedWriter.start();
+}
+
+/**
+ * Spec 2410, R5.5: after Tower's terminal reconcile at start, delete each remembered record whose terminal
+ * is gone or no longer records the process it was bound to. Never throws.
+ */
+export function sweepRememberedRecords(log: ConversationLog): void {
+  try {
+    const deleted = remembered().sweep();
+    if (deleted > 0) log('INFO', `conversation: forgot ${deleted} remembered record(s) of agents whose terminal or process is gone`);
+  } catch (err) {
+    log('WARN', `conversation: remembered records not swept: ${(err as Error).message}`);
+  }
 }
 
 /**
@@ -241,6 +283,7 @@ function towerDeps(log: ConversationLog): ConversationDeps {
       counters: conversationCounters,
       log,
       live: startConversationLive(log),
+      remembered: { recall: terminalId => remembered().recall(terminalId) },
       follow: rememberFollow((agent, sessionId) => followAgentSession(
         lineage, home, agent, sessionId,
         () => getArchitects(agent.stateKey.workspacePath)
@@ -373,6 +416,7 @@ export function stopConversationView(): void {
   interrupts?.stop();
   machineInterrupts?.stop();
   sessionFollow?.stop();
+  rememberedWriter?.stop();
   deps?.registry.stopAll();
   streams = null;
   machineStreams = null;
@@ -381,6 +425,8 @@ export function stopConversationView(): void {
   interrupts = null;
   machineInterrupts = null;
   sessionFollow = null;
+  rememberedWriter = null;
+  rememberedRecords = null;
   deps = null;
   machineDeps = null;
   harnesses = null;

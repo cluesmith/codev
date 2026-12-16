@@ -60,7 +60,10 @@ import type { ConversationCounters } from './counters.js';
 import { createClaudeHarness, createCodexHarness, HarnessRegistry, type HarnessDefinition } from './harnesses/index.js';
 import type { LiveAttachment, LiveCards } from './live/tracker.js';
 import type { RecordLease, RecordListener, RecordMisfit, RecordReader, RecordReaderRegistry } from './record-reader.js';
-import { currentSessionId, findRecord, sessionUndetermined, type FollowSession } from './session-record.js';
+import type { RememberedSession } from './remembered-record.js';
+import {
+  currentSessionId, findRecord, rememberedSession, sessionUndetermined, type FollowSession, type RememberedSessions,
+} from './session-record.js';
 import { EVENT_STREAM_HEADERS } from '../event-stream-headers.js';
 import {
   CONVERSATION_VIEW_SETTING_CHANGED,
@@ -141,6 +144,8 @@ export interface ConversationDeps {
   live?: Pick<LiveCards, 'attach'>;
   /** Issue #2275: follows a session's chain of derived records; without it the session is shown as served. */
   follow?: FollowSession;
+  /** Spec 2410, R5.5: agents' last sessions remembered across Tower's restarts; without it none are. */
+  remembered?: RememberedSessions;
 }
 
 /** The definitions made for deps that name none, once per deps. */
@@ -311,6 +316,12 @@ class ConversationStream {
   /** The record path the agent's report named for the session when its record was last looked for. */
   private attachedReport: string | null = null;
 
+  /**
+   * Spec 2410, R5.5: the session remembered for the agent when the stream started with nothing reported
+   * for it (after a Tower restart); once the agent reports, its report is what counts.
+   */
+  private remembered: RememberedSession | null = null;
+
   private readonly listener: RecordListener = event => {
     if (this.sessionId === null) return;
     switch (event.type) {
@@ -354,7 +365,9 @@ class ConversationStream {
     this.res.on('error', closed);
     // The first events are sent in order, ahead of anything a refresh would send.
     await this.enqueue(async () => {
-      const sessionId = currentSessionId(this.agent, this.deps.store, this.deps.follow, this.definition);
+      // Spec 2410, R5.5: after a Tower restart, the session remembered for an agent nothing has reported for.
+      this.remembered = await rememberedSession(this.agent, this.deps.store, this.definition, this.deps.remembered);
+      const sessionId = currentSessionId(this.agent, this.deps.store, this.deps.follow, this.definition, this.remembered);
       this.sessionId = sessionId;
       const attached = await this.attachSession(sessionId, after);
       if (this.closed) return;
@@ -463,7 +476,7 @@ class ConversationStream {
       return;
     }
     this.agent = lookup.agent;
-    const sessionId = currentSessionId(this.agent, this.deps.store, this.deps.follow, this.definition);
+    const sessionId = currentSessionId(this.agent, this.deps.store, this.deps.follow, this.definition, this.remembered);
     const changed = sessionId !== this.sessionId;
     if (!changed && sessionId !== null && this.lease !== null && this.reportedRecord(sessionId) !== this.attachedReport) {
       await this.moveRecord(sessionId);
@@ -503,7 +516,7 @@ class ConversationStream {
    */
   private async moveRecord(sessionId: string): Promise<void> {
     this.attachedReport = this.reportedRecord(sessionId);
-    const path = findRecord(this.definition, this.agent, sessionId, this.deps.store, this.deps.counters);
+    const path = findRecord(this.definition, this.agent, sessionId, this.deps.store, this.deps.counters, this.remembered);
     if (path !== null && path === this.lease?.reader.path) return;
     this.dropRecord();
     this.holding = true;
@@ -546,7 +559,7 @@ class ConversationStream {
   private async attachSession(sessionId: string | null, after: string | undefined, found?: string): Promise<ConversationStreamEvent[] | null> {
     if (sessionId === null) return null;
     this.attachedReport = this.reportedRecord(sessionId);
-    const path = found ?? findRecord(this.definition, this.agent, sessionId, this.deps.store, this.deps.counters);
+    const path = found ?? findRecord(this.definition, this.agent, sessionId, this.deps.store, this.deps.counters, this.remembered);
     if (path === null) return null;
     const lease = this.deps.registry.acquire(path, sessionId, this.definition);
     this.lease = lease;

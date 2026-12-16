@@ -30,6 +30,7 @@ import {
   ATTENTION_REQUEST_DONE_SCHEMA,
   ATTENTION_REQUEST_TRACKED_SCHEMA,
   ATTENTION_THREAD_SCHEMA,
+  CONVERSATION_RECORD_SCHEMA,
   MAILBOX_COLUMNS,
   MAILBOX_INDEXES,
   NOTIFICATIONS_SCHEMA,
@@ -45,7 +46,7 @@ import {
 } from './schema.js';
 
 /** Current migration version — bump when adding new migrations. */
-export const GLOBAL_CURRENT_VERSION = 35;
+export const GLOBAL_CURRENT_VERSION = 36;
 
 /**
  * The migration that gives an architect row its launch record (Spec 2178). A Tower whose
@@ -925,6 +926,18 @@ export function runGlobalMigrations(
       db.prepare('INSERT INTO _migrations (version) VALUES (35)').run();
     })();
     log('[info] Added the Attention changes and notifications tables (Spec 2296)');
+  }
+
+  // Migration v36: a Codex agent's last reported session and record, kept across restarts (Spec 2410,
+  // R5.5). One new table from CONVERSATION_RECORD_SCHEMA, the same text GLOBAL_SCHEMA embeds; no other
+  // table is touched. One transaction: a failure leaves neither the table nor the marker.
+  const v36 = db.prepare('SELECT version FROM _migrations WHERE version = 36').get();
+  if (!v36) {
+    db.transaction(() => {
+      db.exec(CONVERSATION_RECORD_SCHEMA);
+      db.prepare('INSERT INTO _migrations (version) VALUES (36)').run();
+    })();
+    log('[info] Added the conversation_record table (Spec 2410)');
   }
 }
 

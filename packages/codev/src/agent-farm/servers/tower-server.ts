@@ -69,7 +69,7 @@ import { handleRequest, deliverCronMessage, dropSharedBuilds, stuckHeldInMemory,
 import { startAttentionComparer, stopAttentionComparer } from './attention/comparer.js';
 import { startNotifications, stopNotifications, towerNotificationDeps } from './notifications.js';
 import { startMailboxDrainer, stopMailboxDrainer, setMailboxBroadcaster } from './mailbox-wiring.js';
-import { startConversationLive, stopConversationView } from './conversation/tower.js';
+import { startConversationLive, stopConversationView, sweepRememberedRecords } from './conversation/tower.js';
 import { shutdownDelayedSends } from './delayed-send.js';
 import { initMachineManager, shutdownMachineManager, adoptMachineManagerSessions, startMachineManager } from './machine-manager.js';
 import { initMachineShells, shutdownMachineShells, adoptMachineShells } from './machine-shells.js';
@@ -937,6 +937,9 @@ async function bootSequence(): Promise<void> {
   // model causes the first client to be replaced, corrupting the session
   // and deleting the architect terminal's socket file (Bugfix #274).
   await reconcileTerminalSessions();
+
+  // Spec 2410, R5.5: the remembered records of agents whose terminal or process the reconcile did not keep.
+  sweepRememberedRecords(log);
 
   // Issue #2274: drop the reporter settings files of agents that are positively gone. Conservative:
   // a folder that cannot be checked, or rows that cannot be read, keep the file.
