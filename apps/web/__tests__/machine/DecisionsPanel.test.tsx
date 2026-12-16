@@ -980,3 +980,115 @@ describe('Spec 2269: requests on the landing page', () => {
     expect(screen.getByRole('heading', { name: 'Attention' }).parentElement).toHaveTextContent('Attention· 2 waiting');
   });
 });
+
+describe('Issue #2344: a base and the IDE per workspace, for a host that embeds these views', () => {
+  const A = 'request.0000000a';
+  const B = 'request.0000000b';
+  const ELSEWHERE = 'https://elsewhere.example/w/alpha/';
+  const report = () => decisionsReport([
+    decisionsWorkspace('alpha', [item('main-1')], { requests: requestsOf('alpha', [request(A, 'Rebuild the docs index', HOUR, true)]) }),
+    decisionsWorkspace('beta', [item('review-7')], { requests: requestsOf('beta', [request(B, 'Which port does it use?', 2 * HOUR, true)]) }),
+  ]);
+  const hrefs = () => [...document.querySelectorAll('.codev-machine-decisions a[href]')].map((a) => a.getAttribute('href') ?? '');
+  /** Rule `ref`'s item with a free answer, and give the URL it was sent to. */
+  async function ruleUrl(ref: string): Promise<string> {
+    fetchMock.mockClear();
+    expand(ref);
+    const row = rowFor(ref);
+    act(() => { fireEvent.change(within(row).getByRole('textbox'), { target: { value: 'an answer' } }); });
+    act(() => { fireEvent.click(within(row).getByRole('button', { name: 'Submit' })); });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    return (fetchMock.mock.calls[0] as [string])[0];
+  }
+
+  beforeEach(() => {
+    fetchMock.mockImplementation(async () => jsonResponse(409, { ok: false, code: 'stale', message: 'The item changed since you opened it.' }));
+  });
+
+  it("workspaceBase moves the links and the routes of that workspace, and only of it: its rows' links, its host's routes", async () => {
+    renderPanel(report());
+    const before = hrefs();
+    // Absent: every row link on the workspace's own base (the item rows and the request rows).
+    expect(before.filter((href) => href.startsWith(`./workspace/${encodeWorkspacePath(ALPHA)}/`))).toHaveLength(4);
+    expect(before.filter((href) => href.startsWith(`./workspace/${encodeWorkspacePath(BETA)}/`))).toHaveLength(4);
+    cleanup();
+
+    const workspaceBase = vi.fn((path: string) => (path === ALPHA ? ELSEWHERE : `./workspace/${encodeWorkspacePath(path)}/`));
+    renderPanel(report(), { workspaceBase });
+    const alphaBase = `./workspace/${encodeWorkspacePath(ALPHA)}/`;
+    expect(hrefs()).toEqual(before.map((href) => (href.startsWith(alphaBase) ? ELSEWHERE + href.slice(alphaBase.length) : href)));
+    expect(within(rowFor('alpha › main-1')).getByRole('link', { name: "Open main-1 in alpha's Attention tab" }))
+      .toHaveAttribute('href', `${ELSEWHERE}?tab=decisions&item=main-1`);
+    expect(screen.getByRole('link', { name: 'alpha' })).toHaveAttribute('href', `${ELSEWHERE}?tab=decisions`);
+    expect(await ruleUrl('alpha › main-1')).toBe(`${ELSEWHERE}api/decisions/rule`);
+    expect(await ruleUrl('beta › review-7')).toBe(`./workspace/${encodeWorkspacePath(BETA)}/api/decisions/rule`);
+  });
+
+  it("without workspaceBase, the row links follow baseUrl as the routes do (before #2344 they ignored it)", async () => {
+    renderPanel(report(), { baseUrl: '/t/tower-b/' });
+    const base = `/t/tower-b/workspace/${encodeWorkspacePath(ALPHA)}/`;
+    expect(within(rowFor('alpha › main-1')).getByRole('link', { name: "Open main-1 in alpha's Attention tab" }))
+      .toHaveAttribute('href', `${base}?tab=decisions&item=main-1`);
+    expect(screen.getByRole('link', { name: 'alpha' })).toHaveAttribute('href', `${base}?tab=decisions`);
+    expect(await ruleUrl('alpha › main-1')).toBe(`${base}api/decisions/rule`);
+  });
+
+  it("ideFor gives each workspace's rows its own IDE availability, over the view's one ide", () => {
+    const ideFor = vi.fn((path: string) => (path === ALPHA ? { available: false, reason: 'Not on this host.' } : null));
+    const { onOpenIde } = renderPanel(report(), { ide: { available: true, reason: null }, ideFor });
+    // alpha's item row and request row.
+    const alphaIde = screen.getAllByRole('button', { name: 'Open alpha in the Codev IDE (not available: Not on this host.)' });
+    expect(alphaIde).toHaveLength(2);
+    for (const button of alphaIde) expect(button).toBeDisabled();
+    // beta: the host knows nothing of it yet.
+    const betaIde = screen.getAllByRole('button', { name: /^Open beta in the Codev IDE/ });
+    expect(betaIde).toHaveLength(2);
+    expect(betaIde[0].closest('[title]')).toHaveAttribute('title', 'Not available: Whether the Codev IDE is available is not known yet.');
+    act(() => { fireEvent.click(betaIde[0]); });
+    expect(onOpenIde).not.toHaveBeenCalled();
+    cleanup();
+
+    const opened = renderPanel(report(), { ide: null, ideFor: (path) => (path === BETA ? { available: true, reason: null } : null) });
+    act(() => { fireEvent.click(within(rowFor('beta › review-7')).getByRole('button', { name: 'Open beta in the Codev IDE' })); });
+    expect(opened.onOpenIde).toHaveBeenCalledWith(BETA);
+  });
+
+  it("shows no workspace path anywhere: a path is only a map key and an option's value, so a host can key workspaces its own way", async () => {
+    const full = decisionsReport([
+      decisionsWorkspace('alpha', [item('main-1')], {
+        path: 'host-a:7',
+        requests: trackedOf('alpha', [request(A, 'Rebuild the docs index', HOUR, true)], [request('request.0000000c', 'Kept aside', 3 * HOUR)]),
+        stuck: [stuckTerminal('main', 4 * MIN)],
+      }),
+      decisionsWorkspace('beta', [item('review-7')], { path: 'host-b:9', requests: requestsOf('beta', [request(B, 'Which port does it use?', 2 * HOUR)]) }),
+      decisionsWorkspace('gamma', [], { path: 'host-c:3', hasFile: true, open: null, reason: 'it is locked' }),
+    ]);
+    const bases: Record<string, string> = { 'host-a:7': 'https://a.example/w/7/', 'host-b:9': 'https://b.example/w/9/', 'host-c:3': 'https://c.example/w/3/' };
+    renderPanel(full, { workspaceBase: (key) => bases[key] });
+    const section = document.querySelector<HTMLElement>('.codev-machine-decisions')!;
+    // Each kind of row, the menu, the request form's selector and the note are there.
+    expect(screen.getByRole('group', { name: 'Stuck' })).toBeInTheDocument();
+    expect(section.querySelector('.codev-machine-decisions__tracking')).not.toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Workspace' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Workspace to ask' })).toBeInTheDocument();
+    expect(section).toHaveTextContent('gamma: its Decisions file could not be read: it is locked');
+
+    const keys = Object.keys(bases);
+    const shows = (text: string) => keys.some((key) => text.includes(key) || text.includes(encodeURIComponent(key)));
+    expect(shows(section.textContent ?? '')).toBe(false);
+    for (const element of section.querySelectorAll('*')) {
+      for (const attr of element.attributes) {
+        // The two places a path may be: an option's value, and a row's key.
+        if ((element.tagName === 'OPTION' && attr.name === 'value') || attr.name === 'data-row-key') continue;
+        // Element ids carry it encoded, as anchors; nothing shows them.
+        if (['id', 'aria-controls', 'aria-labelledby', 'aria-describedby'].includes(attr.name)) continue;
+        expect(shows(attr.value) ? `${element.tagName} ${attr.name}="${attr.value}"` : null).toBeNull();
+      }
+    }
+    expect([...section.querySelectorAll('option')].filter((o) => keys.includes(o.value)).length).toBeGreaterThan(0);
+    // The keys reach the host's own bases: links and routes alike.
+    expect(within(rowFor('alpha › main-1')).getByRole('link', { name: "Open main-1 in alpha's Attention tab" }))
+      .toHaveAttribute('href', 'https://a.example/w/7/?tab=decisions&item=main-1');
+    expect(await ruleUrl('beta › review-7')).toBe('https://b.example/w/9/api/decisions/rule');
+  });
+});

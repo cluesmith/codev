@@ -518,6 +518,17 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
     expect(overview.textContent).not.toMatch(/\b0 min\b/);
   });
 
+  it("Issue #2344: Codev's own page gives the tree all three acts: Add in its header, Stop on each running row, Start on each stopped row", () => {
+    // The tree draws each only when it is given, for a host that embeds these views: a page that dropped one would lose its button.
+    const { panels } = renderView(machineReads());
+    const panel = panels.workspaces;
+    expect(within(panel).getByRole('button', { name: 'Add a workspace' })).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Stop alpha' })).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Stop beta' })).toBeInTheDocument();
+    act(() => { fireEvent.click(within(panel).getByRole('button', { name: /^Expand Stopped workspaces/ })); });
+    expect(within(panel).getByRole('button', { name: 'Start gamma' })).toBeInTheDocument();
+  });
+
   it('starts a stopped workspace through the page from the Workspaces tab, then reads the agents again', async () => {
     const reads = fakeReads({ agents: { data: agentsReport([workspace('gamma', { running: false })]), readAt: NOW, failure: null } });
     const { host, panels } = renderView(reads);

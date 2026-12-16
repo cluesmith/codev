@@ -20,6 +20,11 @@
  * (`machineManager`), first in the tree: its name, its state in the words its pane uses, and the
  * terminal icon, the name and the icon opening that page in another tab. It has no Start, Stop or
  * editor icon. The tab's texts that name the Machine Manager link to that page too.
+ *
+ * Issue #2344: a host that embeds these views may give no Start, Stop or Add (each prop optional
+ * alone, its act absent with it), may sit at another address than the Tower's own page and show
+ * workspaces whose routes do not share one base (`workspaceBase`), and may know the IDE per workspace
+ * (`ideFor`). Absent, each is as on Codev's own page, which gives all three acts.
  */
 
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -51,16 +56,23 @@ import {
   architectIdeTarget,
   builderDashboardTarget,
   builderIdeTarget,
+  dashboardBase,
   workspaceDashboardTarget,
   workspaceIdeTarget,
 } from './targets.js';
-import { IDE_NOT_KNOWN_YET, MachineManagerIcon, MachineManagerMention, NEW_TAB, OpenIcons, StateGlyph } from './MachineParts.js';
+import { ideAvailability, MachineManagerIcon, MachineManagerMention, NEW_TAB, OpenIcons, StateGlyph } from './MachineParts.js';
 
 interface RowContext {
-  ide: MachineIdeAvailability;
+  /** The IDE's availability for the workspace at `path`. */
+  ideFor: (path: string) => MachineIdeAvailability;
+  /** The base, ending in `/`, of every link to the workspace at `path`. */
+  baseFor: (path: string) => string;
   onOpenIde: (folder: string) => void;
   starts: ReadonlyMap<string, StartState>;
-  onStart: (path: string) => void;
+  /** Null when the host gives no Start. */
+  onStart: ((path: string) => void) | null;
+  /** Whether the host gives Stop. */
+  canStop: boolean;
   stops: ReadonlyMap<string, StopState>;
   /** The row of a workspace added on this visit whose directory Tower adopted. */
   adoptedKey: string | null;
@@ -117,7 +129,7 @@ function StateText({ status }: { status: MachineAgentStatus }) {
 }
 
 function BuilderItem({ ws, builder, ctx }: { ws: MachineWorkspaceNode; builder: MachineBuilderNode; ctx: RowContext }) {
-  const dashboard = builderDashboardTarget(ws, builder);
+  const dashboard = builderDashboardTarget(ws, ctx.baseFor(ws.path), builder);
   return (
     <TreeItem id={builder.key} textValue={builder.id} className="codev-machine-tree__item">
       <TreeItemContent>
@@ -126,7 +138,7 @@ function BuilderItem({ ws, builder, ctx }: { ws: MachineWorkspaceNode; builder: 
             rowKey={builder.key}
             kind="builder"
             level={level}
-            icons={<OpenIcons dashboard={dashboard} ide={builderIdeTarget(builder, ctx.ide)} onOpenIde={ctx.onOpenIde} />}
+            icons={<OpenIcons dashboard={dashboard} ide={builderIdeTarget(builder, ctx.ideFor(ws.path))} onOpenIde={ctx.onOpenIde} />}
           >
             <span className="codev-machine-chevron-space" aria-hidden="true" />
             {/* The builder's state word is its glyph's name and tooltip, not printed (R7). */}
@@ -166,7 +178,7 @@ function FinishedFoldItem({ ws, fold, ctx }: { ws: MachineWorkspaceNode; fold: M
 }
 
 function ArchitectItem({ ws, architect, ctx }: { ws: MachineWorkspaceNode; architect: MachineArchitectNode; ctx: RowContext }) {
-  const dashboard = architectDashboardTarget(ws, architect);
+  const dashboard = architectDashboardTarget(ws, ctx.baseFor(ws.path), architect);
   const label = architect.name ?? 'no architect';
   return (
     <TreeItem id={architect.key} textValue={label} className="codev-machine-tree__item">
@@ -176,7 +188,7 @@ function ArchitectItem({ ws, architect, ctx }: { ws: MachineWorkspaceNode; archi
             rowKey={architect.key}
             kind="architect"
             level={level}
-            icons={<OpenIcons dashboard={dashboard} ide={architectIdeTarget(ws, ctx.ide)} onOpenIde={ctx.onOpenIde} />}
+            icons={<OpenIcons dashboard={dashboard} ide={architectIdeTarget(ws, ctx.ideFor(ws.path))} onOpenIde={ctx.onOpenIde} />}
           >
             <Chevron hasChildItems={hasChildItems} />
             {/* Its state is printed beside it, so the glyph is not read out as well. */}
@@ -231,10 +243,10 @@ function StopConfirm({ ws, ctx }: { ws: MachineWorkspaceNode; ctx: RowContext })
 }
 
 function WorkspaceItem({ ws, ctx }: { ws: MachineWorkspaceNode; ctx: RowContext }) {
-  const dashboard = workspaceDashboardTarget(ws);
+  const dashboard = workspaceDashboardTarget(ws, ctx.baseFor(ws.path));
   const stop = ctx.stops.get(ws.path);
   const stopping = stop?.phase === 'stopping';
-  const ide = workspaceIdeTarget(ws, ctx.ide);
+  const ide = workspaceIdeTarget(ws, ctx.ideFor(ws.path));
   return (
     <TreeItem id={ws.key} textValue={ws.name} className="codev-machine-tree__item">
       <TreeItemContent>
@@ -246,7 +258,7 @@ function WorkspaceItem({ ws, ctx }: { ws: MachineWorkspaceNode; ctx: RowContext 
             title={ws.path}
             icons={(
               <span className="codev-machine-row__actions">
-                {stop?.phase !== 'asking' && (
+                {ctx.canStop && stop?.phase !== 'asking' && (
                   <Button
                     className="codev-machine-button codev-machine-stop"
                     aria-label={`Stop ${ws.name}`}
@@ -287,6 +299,7 @@ function WorkspaceItem({ ws, ctx }: { ws: MachineWorkspaceNode; ctx: RowContext 
 
 function StoppedWorkspaceItem({ ws, ctx }: { ws: MachineStoppedWorkspaceNode; ctx: RowContext }) {
   const start = ctx.starts.get(ws.path);
+  const { onStart } = ctx;
   return (
     <TreeItem id={ws.key} textValue={ws.name} className="codev-machine-tree__item">
       <TreeItemContent>
@@ -297,14 +310,16 @@ function StoppedWorkspaceItem({ ws, ctx }: { ws: MachineStoppedWorkspaceNode; ct
               <span className="codev-machine-row__name">{ws.name}</span>
               {start?.error && <span className="codev-machine-row__error" role="alert">Could not start it: {start.error}</span>}
             </div>
-            <Button
-              className="codev-machine-button"
-              aria-label={`Start ${ws.name}`}
-              isDisabled={start?.pending === true}
-              onPress={() => ctx.onStart(ws.path)}
-            >
-              {start?.pending ? 'Starting…' : 'Start'}
-            </Button>
+            {onStart && (
+              <Button
+                className="codev-machine-button"
+                aria-label={`Start ${ws.name}`}
+                isDisabled={start?.pending === true}
+                onPress={() => onStart(ws.path)}
+              >
+                {start?.pending ? 'Starting…' : 'Start'}
+              </Button>
+            )}
           </Row>
         )}
       </TreeItemContent>
@@ -431,18 +446,34 @@ export interface MachineTreeSectionProps {
   firstReadFailed: boolean;
   /** Whether to say the agents are being read while there is no tree (not while Tower is said to be unreachable). */
   showReading: boolean;
+  /** The IDE's availability for every workspace, unless `ideFor` is given; null before the agents read has said it. */
   ide: MachineIdeAvailability | null;
   memory: ExpansionMemory;
   onOpenIde: (folder: string) => void;
-  /** Start a stopped workspace; rejects with why it could not. */
-  onStartWorkspace: (path: string) => Promise<void>;
-  /** Issue #2061: add the directory at `path` as a workspace; rejects with why Tower refused it. */
-  onAddWorkspace: (path: string) => Promise<void>;
+  /**
+   * Start a stopped workspace; rejects with why it could not. Issue #2344: absent, no Start on
+   * stopped rows, for a host that embeds these views and gives none. Codev's own page gives it.
+   */
+  onStartWorkspace?: (path: string) => Promise<void>;
+  /**
+   * Issue #2061: add the directory at `path` as a workspace; rejects with why Tower refused it.
+   * Issue #2344: absent, no Add button and no Add form. Codev's own page gives it.
+   */
+  onAddWorkspace?: (path: string) => Promise<void>;
   /**
    * Issue #2061: stop the running workspace at `path`, after its row's confirmation. Resolves once a
    * read shows it stopped; rejects with the row's line when Tower refused it or the read did not.
+   * Issue #2344: absent, no Stop and no confirmation on running rows. Codev's own page gives it.
    */
-  onStopWorkspace: (path: string) => Promise<void>;
+  onStopWorkspace?: (path: string) => Promise<void>;
+  /**
+   * Issue #2344: the base (ending in `/`) of a workspace's routes and of every link to it, by its
+   * path: every dashboard link the section draws (workspace, architect, builder, the terminal icon)
+   * is built from it. Default: `./workspace/<enc>/` (`dashboardBase`).
+   */
+  workspaceBase?: (path: string) => string;
+  /** Issue #2344: the IDE's availability for the workspace at `path`. Default: `ide`, for every workspace. */
+  ideFor?: (path: string) => MachineIdeAvailability | null;
   /** The row of a workspace added on this visit whose directory Tower adopted; null for none. */
   adoptedKey?: string | null;
   /**
@@ -501,7 +532,7 @@ function errorMessage(err: unknown): string {
 
 export function MachineTreeSection({
   tree, problemText, firstReadFailed, showReading, ide, memory, onOpenIde, onStartWorkspace, onAddWorkspace, onStopWorkspace,
-  adoptedKey = null, reveal = null, machineManager = null,
+  adoptedKey = null, reveal = null, machineManager = null, workspaceBase, ideFor,
 }: MachineTreeSectionProps) {
   const headingId = useId();
   const filterId = useId();
@@ -658,16 +689,20 @@ export function MachineTreeSection({
   }, [running]);
 
   const ctx: RowContext = {
-    ide: ide ?? IDE_NOT_KNOWN_YET,
+    ideFor: (path) => ideAvailability(path, ide, ideFor),
+    baseFor: workspaceBase ?? ((path) => dashboardBase(path)),
     onOpenIde,
     starts,
-    onStart: (path) => {
-      setStart(path, { pending: true, error: null });
-      onStartWorkspace(path).then(
-        () => setStart(path, null),
-        (err: unknown) => setStart(path, { pending: false, error: errorMessage(err) }),
-      );
-    },
+    onStart: onStartWorkspace
+      ? (path) => {
+        setStart(path, { pending: true, error: null });
+        onStartWorkspace(path).then(
+          () => setStart(path, null),
+          (err: unknown) => setStart(path, { pending: false, error: errorMessage(err) }),
+        );
+      }
+      : null,
+    canStop: onStopWorkspace !== undefined,
     stops,
     adoptedKey,
     onAskStop: (ws) => setStop(ws.path, () => ({ phase: 'asking' })),
@@ -677,6 +712,7 @@ export function MachineTreeSection({
       setStop(ws.path, (current) => (current?.phase === 'asking' ? null : current ?? null));
     },
     onConfirmStop: (ws) => {
+      if (!onStopWorkspace) return;
       focusAfter.current = { key: ws.key, on: 'row' };
       setStop(ws.path, () => ({ phase: 'stopping' }));
       onStopWorkspace(ws.path).then(
@@ -713,7 +749,7 @@ export function MachineTreeSection({
         <h2 id={headingId} className="codev-machine-heading">{capitalized(MACHINE_NOUN.many)}</h2>
         {tree && <span className="codev-machine-muted">{tree.counts}</span>}
         <span className="codev-machine-spacer" />
-        {!adding && (
+        {onAddWorkspace && !adding && (
           <Button ref={addButton} className="codev-machine-button" aria-label={`Add a ${MACHINE_NOUN.one}`} onPress={() => setAdding(true)}>Add</Button>
         )}
         <label className="codev-machine-filter" htmlFor={filterId}>
@@ -730,7 +766,7 @@ export function MachineTreeSection({
           />
         </label>
       </header>
-      {adding && <AddForm onAdd={onAddWorkspace} onClose={closeAdd} managerHref={managerHref} />}
+      {onAddWorkspace && adding && <AddForm onAdd={onAddWorkspace} onClose={closeAdd} managerHref={managerHref} />}
       {problemText && (
         <p className="codev-machine-note" role={firstReadFailed ? 'alert' : 'status'}>{problemText}</p>
       )}
@@ -738,8 +774,8 @@ export function MachineTreeSection({
       {nothingMatches && <p className="codev-machine-empty" role="status">Nothing matches “{query.trim()}”.</p>}
       {nothingRunning && (
         <p className="codev-machine-empty">
-          No {MACHINE_NOUN.one} is running. To start one, use Add above or ask <MachineManagerMention href={managerHref} />
-          {shown.stopped.count > 0 ? ', or use its Start button below.' : '.'}
+          No {MACHINE_NOUN.one} is running. To start one, {onAddWorkspace ? 'use Add above or ask' : 'ask'} <MachineManagerMention href={managerHref} />
+          {shown.stopped.count > 0 && onStartWorkspace ? ', or use its Start button below.' : '.'}
         </p>
       )}
       {(managerRow !== null || workspaceRows) && (

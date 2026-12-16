@@ -1,0 +1,36 @@
+# air-2344 thread: Machine views: optional Start/Stop/Add, workspaceBase, ideFor
+
+## 2026-12-15: implement
+
+Built as the issue says, in `apps/web/src/machine/`:
+
+- **Tree (`MachineTreeView.tsx`)**: `onStartWorkspace?`, `onStopWorkspace?`, `onAddWorkspace?` are each
+  optional alone. Absent: no Start on stopped rows; no Stop and no confirmation on running rows; no Add
+  button and no Add form. The line shown when nothing runs ("To start one, use Add above or ask the Machine
+  Manager, or use its Start button below.") drops the part that points to a missing button. Its words
+  are unchanged when all three are given.
+- **One base (`targets.ts`)**: `dashboardBase(path, pageBase = './')` is the only place a workspace's
+  base is built. Every dashboard target now takes the base it is given. The tree's default is
+  `dashboardBase(path)`; the panel's is `dashboardBase(path, baseUrl)`, which replaces the old
+  `.replace(/^\.\//, baseUrl)`.
+- **Panel (`DecisionsPanel.tsx`)**: `workspaceBase?` feeds `baseFor`, which builds the hosts, the stuck
+  session's routes and every row's link (item rows, request rows, tracked rows). Hosts are now cached by
+  base rather than by path, so a workspace whose base changes gets a host on its new routes.
+  Notifications point at the Tower page's own address (`./?workspace=…&item=…`), not at a workspace
+  route, so nothing there needed to follow. The Stuck group's card has no link; its Open shows the
+  session, which already took its base from `baseFor`.
+- **IDE**: `ideFor?` in both views, through one function, `ideAvailability` (`MachineParts.tsx`).
+  Given, it replaces `ide` for every workspace; null means not known yet.
+
+Changed behaviour on purpose (named in the issue): with `baseUrl` given and no `workspaceBase`, the
+panel's row links now follow `baseUrl` as its routes always did. Codev's own page passes no `baseUrl`.
+
+Checks run:
+- All 883 existing machine tests passed unchanged before the new tests were added.
+- Byte comparison: a throwaway test rendered the tree (three IDE states, the Stop question, the Add form,
+  the empty states) and the panel (a row open, a stuck session open) with main's four source files and
+  with mine. 17 of 20 renders were identical. The other 3 are the scenario that passes `baseUrl`, and
+  differ only in row hrefs, which now follow it. The throwaway test was deleted.
+- Dropping any one of the three acts from `MachineView.tsx` fails the new test that Codev's own page gives
+  all three (tried each, then put the file back).
+- Dependencies were installed with `pnpm install --offline` (from the local store; nothing downloaded).
