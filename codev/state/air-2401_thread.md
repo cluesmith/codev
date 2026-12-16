@@ -62,3 +62,33 @@ orange stuck bar (no new colour). Done with `data-state` on the card and one rul
   described the covering session: fixed.
 - Once I started a browser run without looking at the machine's load first; since then each run waits for
   the load to be under the architect's limit.
+
+## Second dashboard run: a terminal fault in every tab, and a swipe still not understood
+
+- The second dashboard run failed three of my tests, all passing here. My earlier cause for the phone swipe
+  (Tower's notice taking the finger) was shown only on this machine: CI's symptom did not change once notices
+  took no touch, so it was not CI's cause, or not its only one. The run kept no pictures, so the test now says
+  what it can on a failed swipe (what lies under the start, whether What you missed is there, which events
+  reached the page, and whether a wheel at the same point moves the list), and the workflow keeps Playwright's
+  results when a step fails.
+- The 1440 failure reproduced here once the messages named the terminal's numbers: across the reads its own
+  scroll went to its end, with no resize, no new lines and no reconnect. The scroll controller's debug log
+  showed it: xterm 5.5 moves its buffer for a person's own scroll with its scroll event suppressed, so the
+  controller (listening only to `onScroll`) still believed the terminal was at its end, and its next fit sent
+  it there. That is in every terminal. With the architect's word, `ScrollController` also listens to the
+  scroll of xterm's viewport element; unit cases cover late events after its own scrolls, a hidden box, and
+  output while scrolled up. The browser test now scrolls the terminal up on purpose before the reads.
+- On the way, two guesses failed and were dropped by evidence: a replay after a reconnect (no socket opened),
+  and xterm's own "ignore the next scroll" flag (two wheel turns failed the same way).
+- The CI check for temporary files counted a folder the runner's systemd made for a service; it now leaves
+  those out.
+- The top of the history: `safeFit` treated a saved place of 0 as a hidden box's reset and went to the end.
+  Before removing that guard the architect asked for it to be shown that a hidden box's reset is never taken
+  for the person at the top. A new browser test does it at both widths (a workspace's architect hidden by
+  its tab or its pane, the stuck session hidden by the Machine view's tab or covered by its conversation, at
+  the end, middle and top, quickly and slowly): every place kept, so the guard went.
+- That test found a fault of mine: `holdStill` ran while its tab was hidden, recorded every box as 0, and
+  moved the list when shown. It now keeps what it held while nothing is laid out.
+- Test lessons: a wheel turn that reaches an end carries on to the list, over several frames, after the test
+  has put the list back; and Playwright scrolls a button into view before clicking it. The hide-and-show test
+  sets the terminal's place by its scrollbar and puts the card at the top before each case.
