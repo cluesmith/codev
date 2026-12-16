@@ -28,7 +28,9 @@ import type { ExecutableLookupOptions } from '@cluesmith/codev-sdk/node/executab
 import { isWindows } from '../../lib/platform.js';
 import { ptyCommand } from '../../lib/pty-command.js';
 import { resolveMachineManagerLaunch, splitCommand, writeMachineManagerRole } from '../servers/machine-manager.js';
+import type { ArchitectLaunchSpec } from '../servers/architect-launch.js';
 import { resolveArchitectLaunch } from '../servers/tower-utils.js';
+import { CLAUDE_HARNESS } from '../utils/harness.js';
 import { resolveMachineManagerShell } from '../utils/config.js';
 
 /** The Windows host `ptyCommand` resolves the agent's program on, while a line is built: its files and their text. */
@@ -150,12 +152,19 @@ function shippedArchitectRole(): Role {
   return { content: fs.readFileSync(file, 'utf-8').replace(/\r\n/g, '\n'), file };
 }
 
+/** An architect launched with `claude` and the Claude harness, pinned, so no config (a developer's own included) is read. */
+const ARCHITECT_LAUNCH: ArchitectLaunchSpec = {
+  record: { profile: 'default', command: ['claude'], harness: 'claude' },
+  provider: CLAUDE_HARNESS,
+  currentProvider: () => CLAUDE_HARNESS,
+};
+
 /** An architect's launch arguments as Tower builds a fresh one, with `role` as its workspace's architect role. */
 function architectLaunchArgs(role: Role): string[] {
   const workspace = path.join(scratch, 'workspace');
   fs.mkdirSync(path.join(workspace, 'codev', 'roles'), { recursive: true });
   fs.writeFileSync(path.join(workspace, 'codev', 'roles', 'architect.md'), role.content);
-  return resolveArchitectLaunch({ workspacePath: workspace, name: 'main', baseArgs: [], storedSessionId: null }).args;
+  return resolveArchitectLaunch({ workspacePath: workspace, name: 'main', baseArgs: [], storedSessionId: null, launch: ARCHITECT_LAUNCH }).args;
 }
 
 /** The agents Tower starts with their role on the command line, with their default command (`claude`). */

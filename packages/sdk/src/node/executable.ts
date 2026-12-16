@@ -266,6 +266,7 @@ function cmdShellForm(shimPath: string, args: string[], npmShim: boolean, opts: 
   const line = [shimPath.replace(CMD_META_CHARS, '^$1'), ...args.map((a) => quoteCmdArgument(a, doubleEscape))].join(' ');
   const command = envValue(opts, 'COMSPEC') ?? 'cmd.exe';
   const cmdArgs = ['/d', '/s', '/c', `"${line}"`];
+  // The line as spawn passes it, the program as COMSPEC names it (cmd.exe's own path has no space).
   const length = [command, ...cmdArgs].join(' ').length;
   if (length > CMD_COMMAND_LINE_LIMIT) {
     throw new Error(

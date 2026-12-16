@@ -423,6 +423,7 @@ export class SessionManager extends EventEmitter {
 
     // Issue #2389: a launch the shellper's PTY cannot start (on Windows, a `cmd.exe` line past
     // its limit) fails here with its reason, before a shellper exists to fail in its own log.
+    // The relaunch SPAWN frames below are not checked: one that fails does so in the shellper.
     ptyCommand(opts.command, opts.args, withPtyTerminalType(opts.env));
 
     // Ensure socket directory exists with 0700 permissions (it also holds the
