@@ -12,12 +12,16 @@
  */
 export const CODEX_ONLY_LINES: Readonly<Record<string, readonly string[]>> = {
   'arch-init/SKILL.md': [
+    '              packaged:  $arch-save  ─────────────────┤  stops monitors, saves, clears,',
+    '**`$arch-save` packages this whole loop**, and is the preferred path when the',
     '(`$arch-save file and spawn that issue`), which it writes into the banner as a',
   ],
   'arch-save/SKILL.md': [
+    'description: Save an architect\'s state, clear its context, and re-init automatically — the packaged save→clear→re-init refresh cycle. Use when the owner directs a context refresh, or says "$arch-save", "save and clear", "refresh your context". Runs on the owner\'s direction; an architect does not invoke it autonomously mid-task. Counterpart to /arch-init, which recovers the state this writes.',
     '$arch-save                                  save, clear, re-init, then wait',
     '$arch-save file and spawn that issue        … and start on that first, unprompted',
     '$arch-save main file and spawn that issue   explicit name, then the next task',
+    'relocated from "press `/clear`" to "invoke `$arch-save`", not removed. If the owner tells',
     'So `$arch-save` and `$arch-save main` behave exactly as they always have. The one',
     '(`$arch-save main main is stalled, look at it`) to disambiguate.',
     '- **No referents → no gloss.** `$arch-save review PR #1712` needs nothing; write the line',

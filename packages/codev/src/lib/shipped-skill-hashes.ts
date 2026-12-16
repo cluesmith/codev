@@ -360,8 +360,10 @@ export const SHIPPED_SKILL_HASHES: Record<string, readonly string[]> = {
     'bffda49b4db2b9c6908894a208ca2c5baecab45b0bc33619358699f288477ab7',
     'c7749ba814cd3a40ae54bf97c592923cf1dce93f51179d4c5cc1027a015c2f86',
     'cae927e6acd9aef279f27c1b78092bf80e223580bcfaca5696d5ff6457f82ca7',
+    'dc5ca36ec3df8e2954d9c2840c5a49a1528be1701fcf07d5fee93cce19d4e640',
   ],
   '.codex/skills/arch-save': [
+    '05a3896ce3b33323e696f0a137d9de567ef4264715b92a91b7465c8f8f793c8b',
     '0bc84e9ef2c638bf0d48e3ee0f113b6fbb21319793c25234e572fc6eaadc3db4',
     '15a915b713753bfdf31248d860aceea39d3875de453ec63d79f450045607736e',
     '1773e287ffd209eed7dfc5d0cad3346ee219d004f7b4fa510e7924c36b3ff9b2',

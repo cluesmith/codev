@@ -1,6 +1,6 @@
 ---
 name: arch-save
-description: Save an architect's state, clear its context, and re-init automatically — the packaged save→clear→re-init refresh cycle. Use when the owner directs a context refresh, or says "/arch-save", "save and clear", "refresh your context". Runs on the owner's direction; an architect does not invoke it autonomously mid-task. Counterpart to /arch-init, which recovers the state this writes.
+description: Save an architect's state, clear its context, and re-init automatically — the packaged save→clear→re-init refresh cycle. Use when the owner directs a context refresh, or says "$arch-save", "save and clear", "refresh your context". Runs on the owner's direction; an architect does not invoke it autonomously mid-task. Counterpart to /arch-init, which recovers the state this writes.
 argument-hint: "[name] [next task]   (e.g. main; or: file and spawn that issue)"
 ---
 
@@ -26,7 +26,7 @@ land and typing it again.
 
 **On the owner's direction, or when the owner runs it themselves.** Do not invoke this
 autonomously mid-task on your own judgement — the irreversible step is a human decision,
-relocated from "press `/clear`" to "invoke `/arch-save`", not removed. If the owner tells
+relocated from "press `/clear`" to "invoke `$arch-save`", not removed. If the owner tells
 you to run it, run it; if you think it is time, *suggest* it and wait.
 
 **Only at a resumable boundary** — a gate approval, a PR merge, a completed investigation,

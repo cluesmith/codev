@@ -18,7 +18,41 @@ const TREES = [
   { name: 'shipped', claude: 'codev-skeleton/.claude/skills', codex: 'codev-skeleton/.codex/skills' },
 ] as const;
 
-const read = (tree: string, file: string) => fs.readFileSync(path.join(REPO_ROOT, tree, file), 'utf-8');
+// LF-normalized: a CRLF checkout (core.autocrlf on Windows) holds the same lines.
+const read = (tree: string, file: string) =>
+  fs.readFileSync(path.join(REPO_ROOT, tree, file), 'utf-8').replace(/\r\n/g, '\n');
+
+const skillDirs = (root: string) =>
+  fs.readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+
+/** Every file under a folder, nested ones included. */
+const filesUnder = (root: string): string[] =>
+  fs.readdirSync(root, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(root, entry.name);
+    return entry.isDirectory() ? filesUnder(full) : entry.isFile() ? [full] : [];
+  });
+
+/**
+ * Lines of a Codex copy that still write a Codev skill as `/name` because they only name the
+ * skill (a title, a description, prose about it) and tell no one what to type. Any other
+ * `/name` for a skill in a Codex copy fails below. A line that tells someone what to type says
+ * `$name` and is listed in CODEX_ONLY_LINES; a line that only names the skill is listed here.
+ * `/arch-init` is left to issue #2417, which rewrites the architect init line.
+ */
+const NAMING_ONLY_LINES: Readonly<Record<string, readonly string[]>> = {
+  'arch-init/SKILL.md': [
+    '     A second re-init, or the next `/arch-save`, must not re-run it.',
+    'for *how to write the file*; `/arch-save` is the source of truth for *the',
+  ],
+  'arch-save/SKILL.md': [
+    '# /arch-save — save state, clear, and come back as yourself',
+    '  case where `/arch-save` may pause its own cycle — it is cheap, and the alternative is a',
+  ],
+  'builder-refresh/SKILL.md': [
+    'description: Refresh a builder\'s own context at a protocol boundary — save working state, verify it, clear, and re-orient. Use when porch emits a context-refresh task, or the builder is told to "refresh your context" / "run a self-refresh". A builder does not invoke this autonomously mid-task; porch chooses the moment. Counterpart to the architect\'s /arch-save.',
+    '# /builder-refresh — save, clear, and come back knowing where you are',
+  ],
+};
 
 describe('Bugfix #2419: Codex copies name a skill $name where they show what to type', () => {
   for (const tree of TREES) {
@@ -63,14 +97,35 @@ describe('Bugfix #2419: Codex copies name a skill $name where they show what to 
       }
     });
 
-    it(`${tree.name}: no Codex skill puts a $name inside a double-quoted afx send argument`, () => {
+    it(`${tree.name}: a Codex copy writes a skill as /name only on a line that just names it`, () => {
+      const root = path.join(REPO_ROOT, tree.codex);
+      const names = skillDirs(root).filter((name) => name !== 'arch-init');
+      const slashName = new RegExp(`(^|[\\s\`"'(])/(${names.join('|')})(?![\\w/-])`);
+      for (const skill of skillDirs(root)) {
+        const file = `${skill}/SKILL.md`;
+        if (!fs.existsSync(path.join(root, file))) continue;
+        for (const line of read(tree.codex, file).split('\n')) {
+          if (!slashName.test(line)) continue;
+          expect(NAMING_ONLY_LINES[file] ?? [], `${file}: say $name where it tells someone what to type, or list it as naming only: ${line}`).toContain(line);
+        }
+      }
+    });
+
+    it(`${tree.name}: every naming-only line is in its Codex copy once`, () => {
+      for (const [file, lines] of Object.entries(NAMING_ONLY_LINES)) {
+        const text = read(tree.codex, file).split('\n');
+        for (const line of lines) {
+          expect(text.filter((candidate) => candidate === line).length, `${file}: stale naming-only line: ${line}`).toBe(1);
+        }
+      }
+    });
+
+    it(`${tree.name}: no Codex skill file puts a $name inside a double-quoted afx send argument`, () => {
       // The shell expands `$name` inside double quotes, so the line would arrive empty.
       const root = path.join(REPO_ROOT, tree.codex);
-      for (const skill of fs.readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory())) {
-        const file = path.join(root, skill.name, 'SKILL.md');
-        if (!fs.existsSync(file)) continue;
+      for (const file of filesUnder(root)) {
         for (const line of fs.readFileSync(file, 'utf-8').split('\n')) {
-          expect(/\bafx send\b.*"[^"]*\$[a-z][^"]*"/.test(line), `${skill.name}: ${line}`).toBe(false);
+          expect(/\bafx send\b.*"[^"]*\$[a-z][^"]*"/.test(line), `${path.relative(root, file)}: ${line}`).toBe(false);
         }
       }
     });
