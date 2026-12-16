@@ -189,3 +189,9 @@ the question, after Allow… (the confirming words), after the yes taken, after 
 refusal. The pictures are in `codev/reviews/aspir-2388/phase4-390-*.png`. I fixed one thing they
 showed: the block's empty live regions had added space under the buttons (flex gaps), so its parts are
 now spaced by margins.
+
+Phase 4 follow-up, on the architect's read of the phone pictures (the page is right, one change):
+after Allow… the question was asked twice, the short one and then the confirming words. While
+confirming, the confirming words now stand in place of the short question. Checked by the component
+test, the file's web tests (90 passed) and the Playwright confirming case at 390 and 1440 px (no full
+suite, as the architect said). The pictures are retaken.

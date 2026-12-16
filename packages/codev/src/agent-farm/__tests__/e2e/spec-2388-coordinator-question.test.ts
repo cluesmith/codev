@@ -139,9 +139,12 @@ for (const [width, size] of [['390 px', PHONE], ['1440 px', DESKTOP]] as const) 
       await expect(words).toContainText("Allow hub, your account's coordinator, to message every architect on this Tower");
       await expect(words).toContainText(SWITCH_SENTENCE);
       await expect(words).toContainText('The permission follows the role');
+      // Asked once: the confirming words stand in place of the short question.
+      await expect(question(page).locator('.codev-machine-coordinator__question')).toHaveCount(0);
       await expect(question(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
       await question(page).getByRole('button', { name: 'Cancel' }).click();
       await expect(words).toHaveCount(0);
+      await expect(question(page).locator('.codev-machine-coordinator__question')).toHaveCount(1);
       await expect(question(page).getByRole('button', { name: 'Allow…' })).toBeFocused();
       expect(mocked.posts).toHaveLength(0);
 

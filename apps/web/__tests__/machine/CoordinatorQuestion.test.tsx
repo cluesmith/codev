@@ -26,6 +26,7 @@ import { coordinatorQuestion } from './fixtures.js';
 const BASE = '/t/ana/';
 const ENDPOINT = { base: BASE, authHeaders: getAuthHeaders };
 const SWITCH_SENTENCE = 'This turns remote messaging on.';
+const SHORT_QUESTION = 'Allow it to message every architect on this Tower and read this Tower and its Attention items?';
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -109,7 +110,7 @@ describe('Spec 2388: the coordinator question on the Attention tab', () => {
   it('names the coordinator and says what a yes allows, with Allow… and Deny', () => {
     renderQuestion();
     expect(screen.getByRole('group', { name: "Codev Cloud names hub as your account's coordinator." })).toBeTruthy();
-    expect(screen.getByText('Allow it to message every architect on this Tower and read this Tower and its Attention items?')).toBeTruthy();
+    expect(screen.getByText(SHORT_QUESTION)).toBeTruthy();
     expect(button('Allow…')).toBeTruthy();
     expect(button('Deny')).toBeTruthy();
     expect(fetchMock).not.toHaveBeenCalled();
@@ -124,6 +125,9 @@ describe('Spec 2388: the coordinator question on the Attention tab', () => {
     expect(words?.textContent).toContain(SWITCH_SENTENCE);
     expect(screen.queryByRole('button', { name: 'Allow…' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Deny' })).toBeNull();
+    // The confirming words ask it in full, in place of the short question: it is asked once.
+    expect(screen.queryByText(SHORT_QUESTION)).toBeNull();
+    expect(screen.getByRole('group', { name: "Codev Cloud names hub as your account's coordinator." })).toBeTruthy();
     expect(document.activeElement).toBe(button('Cancel'));
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -140,6 +144,7 @@ describe('Spec 2388: the coordinator question on the Attention tab', () => {
     press('Cancel');
     expect(fetchMock).not.toHaveBeenCalled();
     expect(document.querySelector('.codev-machine-coordinator__confirm-words')).toBeNull();
+    expect(screen.getByText(SHORT_QUESTION)).toBeTruthy();
     expect(document.activeElement).toBe(button('Allow…'));
     expect(button('Deny')).toBeTruthy();
   });

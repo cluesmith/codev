@@ -2,8 +2,8 @@
  * Spec 2388: the account's coordinator question, first on the Attention tab while Tower asks it.
  *
  * - **The question** names the coordinator and says what a yes allows, with Allow… and Deny.
- * - **Allow…** swaps in, under the question, the confirming words with "Allow <name>" and Cancel, and
- *   moves the focus to Cancel, the press that changes nothing. Cancel (or Escape) puts the two buttons
+ * - **Allow…** swaps in the confirming words, in place of the short question and its two buttons, with
+ *   "Allow <name>" and Cancel, and moves the focus to Cancel, the press that changes nothing. Cancel (or Escape) puts the two buttons
  *   back, the focus on Allow…, and sends nothing. Only "Allow <name>" sends the yes.
  * - **Deny** is one press: it only narrows access.
  * - **While an answer is on its way** both buttons are disabled and the pressed one says so.
@@ -104,7 +104,8 @@ export function CoordinatorQuestion({ question, endpoint, onAnswered }: Coordina
   return (
     <div className="codev-machine-coordinator" data-row-key={COORDINATOR_ROW_KEY} role="group" aria-labelledby={headingId} tabIndex={-1}>
       <p id={headingId} className="codev-machine-coordinator__heading">{coordinatorHeading(question)}</p>
-      <p className="codev-machine-coordinator__question">{COORDINATOR_QUESTION}</p>
+      {/* While confirming, the confirming words ask it in full, in place of the short question. */}
+      {!confirming && <p className="codev-machine-coordinator__question">{COORDINATOR_QUESTION}</p>}
       {confirming ? (
         <div className="codev-machine-coordinator__confirm" onKeyDown={onConfirmKey}>
           <p id={confirmWordsId} className="codev-machine-coordinator__confirm-words">
