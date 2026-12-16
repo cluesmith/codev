@@ -154,3 +154,13 @@ row's `cmd`, so a held (signed-out) architect was probed, and a refusal from a s
 would have been kept. Fixed: the held row records the chosen command; only the launch after sign-in
 probes. Header notes a timed-out Windows `.cmd` wrapper's child may outlive it. A one-line change,
 so no sixth review round.
+
+## Merge of main after #2419 (PR 2425)
+
+#2419 renamed the skills in the Codex copies to `$name`; it conflicted with this branch in the
+Codex arch-init skill (both trees) and the shipped skill hashes. Took main once, as a merge. The
+skill text keeps both: `$arch-save` from #2419, and "schedules the re-init line" / "human sends
+the re-init line" from here. arch-save merged by itself. Hashes regenerated after the merge was
+committed (the generator refuses mid-merge), folded into the merge commit. No code moved: the
+merge brings only test files and the hashes into `packages/`. Ran the skill, hash and docs test
+files one at a time.
