@@ -289,6 +289,10 @@ The panel shows the coordinator, what it may do here and why (the sentence above
 control** to turn it off for this machine. There is no new panel, and nothing goes on the Attention
 tab.
 
+- The Peers section is shown by the registration alone: it appears on connecting and stays hidden
+  on a Tower never connected. Not by the switch, as before: an untouched switch now reads on, so it
+  would show the section on every fresh Tower, with nothing in reach. A page that was quiet before
+  the upgrade stays quiet.
 - The control appears when this Tower is connected, is not itself the coordinator, and the role is
   not denied. It does not matter whether a coordinator is named yet: a no holds for one named later.
 - Its label is **Turn off for this machine**. Pressing it asks once, inline on the panel (not a
