@@ -64,3 +64,20 @@ load-bearing claims were re-checked by separate page fetches (hooks docs, `rollo
   renumbered R13.
 - Plan: 7 phases. Seam and record reading first (may be built once the plan is consulted); page and
   restart memory on the architect's word; reporter and launch after the early check.
+
+## 2026-12-16 19:31Z: architect's word on the plan
+
+- Build now: seam, record reading, the page, the restart memory (phases 1–4). Reporter and launch
+  (phases 5–6) wait for the early check.
+- D4 confirmed; the command is named `afx codex-view` (with `--off`), the architect's choice: the
+  start-up card and the help use that name (spec and plan still say `afx codex-reporter`: rename when
+  touched).
+- Migration 36 is mine (no other open branch adds a schema step); if main has one at merge, take the next.
+- Early check before the owner as main-362: `run` (README as written, step 5's model call included),
+  `mine` (owner's own Codex home, no sign-in, trust entries left), `hold`. Start nothing, not even
+  `codex --version`, before the architect passes on the word. README additions: (1) never accept an
+  update; stop and tell the architect at any unexpected screen; (2) sign-in first and alone, send the
+  link and code at once; never print, copy or read the scratch home's sign-in file; (3) before `rm -rf`,
+  check S is the full scratch path created and no check Codex runs; (4) for `mine`: CODEX_HOME unset,
+  skip step 2 and the logout, read only S/out.txt and the first line of step 5's one record file; list
+  the trust entries' names from what Codex shows, without opening its configuration file.
