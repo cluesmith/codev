@@ -51,3 +51,15 @@ architect" so it cannot read as covering the "Still yours" exception above it; "
 "a link the owner/person can open" in the decision protocol and Machine Manager, as the architect
 role and the issue do. The four affected test files pass. PR body updated with the new wording and
 the verdicts.
+
+## 2026-12-16 — gate approved, merge next
+
+`codev check pr 2421` → CLEAR on 4b335c1 (CI: Tests and CLI Integration Tests green, trial merge
+clean); the architect confirmed it and put the PR to the owner. The owner approved the `pr` gate on
+the Attention page, relayed by the architect for head 4b335c1; recorded with
+`porch approve 2416 pr --a-human-explicitly-approved-this`. Next: porch's final record, then the
+merge of exactly the head porch's merge task names, once `codev check pr` is CLEAR on it.
+
+Lesson for next time: run porch's `consult` commands exactly as handed out. Adding `--output`
+sent the reviews to scratch, so porch counted "0 of 2 reviewers"; consult's own default writes
+them where porch reads them.
