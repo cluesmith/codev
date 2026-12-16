@@ -12,7 +12,9 @@
  *
  * The line is built by the code that builds it at a launch: the arguments by `resolveMachineManagerLaunch`, the
  * program by `ptyCommand` on Windows for each install of Claude Code that `CreateProcess` starts directly, the line by
- * node-pty's own `argsToCommandLine`.
+ * node-pty's own `argsToCommandLine`. Not measured here: the `claude.cmd` npm writes for Claude Code's native binary
+ * (its `bin` is `bin/claude.exe`) is no script shim, so `ptyCommand` starts it through `cmd.exe /d /s /c`, whose own
+ * limit, 8,191 characters, is not this one.
  */
 
 import fs from 'node:fs';
@@ -128,7 +130,7 @@ function agentCommandLine(role: { content: string; file: string }, install: Inst
   windowsHost.files = new Map(Object.entries(install.files).map(([file, text]) => [file.toLowerCase(), text]));
   vi.mocked(isWindows).mockReturnValueOnce(true);
   try {
-    const env = { PATH: `C:\\Windows\\System32;${install.path}`, PATHEXT: '.COM;.EXE;.BAT;.CMD', COMSPEC: 'C:\\Windows\\System32\\cmd.exe' };
+    const env = { PATH: `C:\\Windows\\System32;${install.path}`, PATHEXT: '.COM;.EXE;.BAT;.CMD' };
     const pty = ptyCommand(splitCommand(shell.command).command, launch.args, env);
     // A program CreateProcess starts directly, not cmd.exe, whose own limit is not this one.
     expect(pty.file.toLowerCase()).toBe(install.program.toLowerCase());

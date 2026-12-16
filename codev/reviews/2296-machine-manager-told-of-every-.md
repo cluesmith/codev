@@ -117,7 +117,8 @@ account or permission dialog judged stuck and told; and a notification seen by a
   left its command line (#1697, started beside this work; the architect is to say at release time that it must
   be merged first). *Since #1697 (#2385):* the environment counts against no command line, and the shellper's
   carries no role; the role is still an argument on the agent's own line, which node-pty hands `CreateProcess`
-  on Windows, with about 16,600 characters of room there. The guard now measures that line.
+  on Windows, with more than 16,600 characters of room there when Claude Code is started directly. The guard
+  now measures that line.
 - **Review, a test of Spec 2338**: the same Windows run failed the History route test in `tower-routes.test.ts`.
   Only the test: it recorded the log under the real `normalizeWorkspacePath` while the file mocks the route's to
   the path as given, and a Windows temp folder has two spellings. In Tower both are one function. Fixed in its own

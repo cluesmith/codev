@@ -40,7 +40,7 @@ shim of a script (`node.exe <entry>`). The limit is now `< 32,767` (the NUL coun
 32,767 itself, one too many.
 
 Room on this Mac: role 15,777 characters (LF); the line 16,020 (`claude.exe`) and 16,099 (`node.exe
-<entry>`) of 32,766; about 16,700 left. Padding the shipped role file by 16,800 characters (a copy kept aside first)
+<entry>`) of 32,766: about 16,745 and 16,665 left (a character either way between runs, with the temp paths). Padding the shipped role file by 16,800 characters (a copy kept aside first)
 failed the guard (line 32,820 and 32,899); the copy was put back and `git diff` showed the file clean.
 
 Old wording brought up to date: `arch.md` (Notifications), `lessons-learned.md` (the 2296 lesson), the
@@ -52,3 +52,18 @@ Old wording brought up to date: `arch.md` (Notifications), `lessons-learned.md` 
 Architects take the same path (`tower-utils.ts` `buildRoleInjection`, role 15,958 bytes); builders
 run a Git Bash start script (`spawn-worktree.ts` `scriptFileArgv`), which finds npm's sh shim, so not
 cmd.exe. By reading; not run on Windows.
+
+## PR #2386, CMAP
+
+- codex: REQUEST_CHANGES. (1) The guard leaves out today's npm install: `claude.cmd` for
+  `bin/claude.exe` falls to `cmd.exe` (8,191), and `arch.md` stated the room for Windows generally.
+  (2) The Windows run was not yet linked.
+- claude: COMMENT. The same `cmd.exe` path, to be named in the PR body; the room figure differed between
+  `arch.md` (16,600) and the PR body (16,700); the unchecked Windows box; `COMSPEC` unused in the test.
+
+Answered: the `cmd.exe` path stays unfixed, on the architect's word; the docs and the test header now
+say the room applies when Claude Code starts directly, and name the `cmd.exe` path as not measured.
+Checked with the built sdk on a fake host: npm's shim for `bin\claude.exe` (cmd-shim's form for a
+target with no shebang) resolves to `cmd.exe /d /s /c "<shim> ^"--append-system-prompt^" …"`. One
+figure everywhere: more than 16,600. `COMSPEC` dropped. No follow-up issue filed: whether the `.cmd`
+path is an issue of its own is the architect's decision. The Windows run goes on the gate head.
