@@ -1,7 +1,7 @@
 id: '2376'
 title: tower-page-the-tabs-take-the-w
 protocol: air
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-16T00:05:48.812Z'
-updated_at: '2026-12-16T05:27:09.311Z'
+updated_at: '2026-12-16T05:27:15.659Z'
 pr_history:
   - phase: pr
     pr_number: 2387
