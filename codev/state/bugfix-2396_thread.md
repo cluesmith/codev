@@ -100,3 +100,18 @@ Fix (test code only): dismiss again while the answer is `IN_FLIGHT`, as the refu
 fail on any other answer. Count relay calls from the dismissal. Bring b back online in a `finally`.
 The case now always holds the next try 3 s and asserts at least one `IN_FLIGHT` came first. The
 file passed 3 of 3 runs, and the relay's unit test 59 of 59.
+
+## CMAP, round 2 (after the peer-surfaces fix)
+
+Codex REQUEST_CHANGES, and it was right. The held usage-route case waited for the stub itself, so
+removing the `afterEach` wait broke no test. Now the case only marks that it held the stub.
+Teardown, after its wait, reads the stub's runs before the folder goes and asserts once the cleanup
+is done that the held run was recorded. Without the teardown wait that fails (0 of 1). With it, the
+file passed 3 of 3 runs.
+
+Claude APPROVE with minor notes, all taken:
+- The Windows Machine Manager test had the same swallow-all stub-runs reader: it uses the shared
+  reader now. Typechecked; not run, since it runs only on Windows.
+- The peer-surfaces comments named #2396 for a race with no issue: they name the PR now.
+- The tunnel test drains its answered requests in `afterEach`.
+- The route comment says its reset drives the after-answer local error under test.
