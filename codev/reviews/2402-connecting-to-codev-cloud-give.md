@@ -107,6 +107,10 @@ fix in the review, with no migration.
   every change to the role with the role as subject: the two commands and the route's
   denied-revoke refusal. Connect's `--deny-coordinator` already did this. A new test was watched
   failing against the old line, then passing.
+- **PR consultation, round 1.** A second fix in place (b881f8f4b), from the Claude lane:
+  `afx peer log` reads the log, then the coordinator's sentence in a second call. A failure of that
+  second call, other than an older Tower's missing route, threw and lost the log already read. It
+  is now a warning in the sentence's place, and the log is still shown.
 
 ## Consultation Feedback
 
@@ -149,9 +153,16 @@ This project's consultation runs two lanes, Codex and Claude (`.codev/config.jso
 - **Concern**: `spec-2041-machine-scope-readers.test.ts` missing from Phase 2. → **Addressed**: added.
 - **Concern**: The JSON and `CROSS_SITE` guard is on the coordinator route only. → **N/A** here: a decision, named in the PR body.
 
-### PR Phase
+### PR Phase (Round 1)
 
-Recorded below once the PR consultation has run.
+#### Codex (REQUEST_CHANGES)
+- **Concern**: The dashboard browser suite (`dashboard-e2e.yml`) had not been dispatched or passed. → **Addressed**: it was held for the gate head on purpose (the plan and the architect put it after the consultation); dispatched on the head after this round's fixes, linked in the PR body.
+
+#### Claude (APPROVE)
+- **Concern**: `afx peer log` failed outright when its second call, for the sentence, failed after the log was read. → **Addressed** (b881f8f4b): a warning in the sentence's place, naming `afx peer coordinator`, and the log still shown; a test watched failing against the old code.
+- **Concern**: `coordinator` typed required but documented as absent from an older Tower. → **Rebutted**: the same file's convention (`mayRead`, `asCoordinator`), read defensively by every consumer; changing three alone would leave two conventions.
+- **Concern**: A revoke on the default naming only a grant under an older registration turns the default into stored rows, with access unchanged. → **Rebutted**, and pinned by a test: it follows the spec's revoke row word for word, and is an act at this machine.
+- **Concern**: `afx peer on` on a fresh Tower says it was already on. → **N/A**: what the spec asks; the docs say an untouched switch reads on.
 
 ## Lessons Learned
 
