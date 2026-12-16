@@ -1,0 +1,17 @@
+id: '2388'
+title: the-coordinator-question-as-so
+protocol: aspir
+phase: specify
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+opt_in_reviews: true
+started_at: '2026-12-16T00:55:13.480Z'
+updated_at: '2026-12-16T00:55:13.608Z'
