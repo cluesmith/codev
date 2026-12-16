@@ -1,7 +1,7 @@
 id: bugfix-2389
 title: windows-an-npm-installed-claud
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-16T01:34:30.238Z'
-updated_at: '2026-12-16T03:47:12.245Z'
+updated_at: '2026-12-16T03:47:26.754Z'
 pr_history:
   - phase: pr
     pr_number: 2393
