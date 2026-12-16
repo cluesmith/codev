@@ -5,10 +5,10 @@ phase: implement
 plan_phases:
   - id: phase_1
     title: 'The record of which way an answer came: storage'
-    status: in_progress
+    status: complete
   - id: phase_2
     title: 'The answer through Codev Cloud''s address: the route, its record and the CLI'
-    status: pending
+    status: in_progress
   - id: phase_3
     title: The question in this Tower's Attention report
     status: pending
@@ -18,15 +18,18 @@ plan_phases:
   - id: phase_5
     title: The headline path end to end, and the docs
     status: pending
-current_plan_phase: phase_1
+current_plan_phase: phase_2
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-16T00:55:13.480Z'
-updated_at: '2026-12-16T01:47:41.088Z'
+updated_at: '2026-12-16T01:47:47.481Z'
+context_refreshes:
+  - boundary: plan-phase:phase_2
+    offered_at: '2026-12-16T01:47:47.373Z'
