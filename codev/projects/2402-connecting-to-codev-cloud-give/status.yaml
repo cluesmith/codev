@@ -14,28 +14,28 @@ plan_phases:
     status: complete
   - id: cli
     title: 'CLI: connect''s one line, the coordinator commands, the displays'
-    status: in_progress
+    status: complete
   - id: panel
     title: 'Peers panel: the sentence and Turn off for this machine'
-    status: pending
+    status: in_progress
   - id: e2e
     title: End to end on two Towers and the stand-in cloud
     status: pending
   - id: docs
     title: Docs, role texts, skills, release notes, both trees
     status: pending
-current_plan_phase: cli
+current_plan_phase: panel
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-16T14:12:20.687Z'
-updated_at: '2026-12-16T18:55:36.160Z'
+updated_at: '2026-12-16T18:55:46.907Z'
 force_advanced:
   phase: plan
   iteration: 1
@@ -55,3 +55,5 @@ context_refreshes:
   - boundary: plan-phase:cli
     offered_at: '2026-12-16T18:30:30.480Z'
     acknowledged_at: '2026-12-16T18:32:35.302Z'
+  - boundary: plan-phase:panel
+    offered_at: '2026-12-16T18:55:46.722Z'
