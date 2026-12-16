@@ -42,3 +42,22 @@
 - The architect agreed on the pressed notification: the `?pane=manager` page becomes the tabs alone with
   the item open. The Machine Manager page that was open in that browser tab is replaced, and the row
   brings it back.
+
+## PR review (CMAP)
+
+- codex: APPROVE, no issues. claude: COMMENT. Its points, and what I did:
+  - Seven edited browser suites had no pass claim, and 2296's last assertion changed meaning. I ran
+    each one locally, one at a time (results below and in the PR body).
+  - A doc comment in the machine shells suite had come loose from its function: put back.
+  - `MachineManagerRow` was declared in the host-input module but is the tree's prop: moved to
+    `machineTree.ts`, beside the tree's other types, and re-exported from `machineInput.ts`. #2344 builds on it.
+  - Nits taken: the icon label is now declared before its use, and the stuck item's `pane="right"` comment
+    now says it is only `?pane=both` where the Machine Manager's pane is `left`.
+  - Not built, and put to the architect: `?pane=manager` has no way back to the tabs on the page itself.
+    The issue keeps that page as it is, and the row opens it in another tab, so the tabs stay open in theirs.
+- The seven suites, run locally one at a time on a trial Tower: machine-tab 8 passed, parity 14, first-run 2,
+  2296 notifications 26, 2245 machine conversation 16, 2253 keyboard 8. Machine shells: 6 passed, 1 failed:
+  in the 390 px journey, the last step's "Shell 1 has ended." note was not seen within 8 s. The 1-minute load
+  then was about 20. The same steps passed at 1280 px and at 390 px behind the prefix in that run, and
+  the test passed twice when re-run alone at a load near 9. My edit to that suite only opens `?pane=both`,
+  which was the page's default before. I name it as flaky rather than skip it, and told the architect.

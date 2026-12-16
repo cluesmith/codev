@@ -4,10 +4,13 @@
  * status poll and its `/api/machine` reading; the view keeps its two machine reads (`machineReads.ts`).
  */
 
-import type { MachineManagerState, MachineStatus, TunnelStatus } from '@cluesmith/codev-types';
+import type { MachineStatus, TunnelStatus } from '@cluesmith/codev-types';
 import type { MachinePeerWarnings } from './machineLine.js';
 import type { ItemAddress } from './openItem.js';
 import { isMachineStatus } from './reportShapes.js';
+import type { MachineManagerRow } from './machineTree.js';
+
+export type { MachineManagerRow };
 
 /** Tower's answer to a launch, as `POST api/launch` gives it. */
 export interface WorkspaceLaunch {
@@ -56,17 +59,6 @@ export interface MachineViewHost {
    * failure on its own schedule, so it never reaches the page's try/catch around `mount`).
    */
   showFallback(reason: string): void;
-}
-
-/**
- * Issue #2376: the Machine Manager's row, first in the Workspaces tree, as a host that shows the Machine
- * Manager on a page of its own gives it: its state, and that page, which the row opens in another tab.
- */
-export interface MachineManagerRow {
-  /** Its state as the host last read it (`/api/status`'s `machineManager`); null before the first read. */
-  state: MachineManagerState | null;
-  /** The page showing it at full size. */
-  href: string;
 }
 
 export interface MachineViewInput {

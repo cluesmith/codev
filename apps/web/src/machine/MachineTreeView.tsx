@@ -31,7 +31,6 @@ import type { MachineIdeAvailability } from '@cluesmith/codev-types';
 import { machineManagerStateWord } from '../pane/machineManagerWord.js';
 import { ADOPTED_TEXT, stopQuestion } from './machineActions.js';
 import { filterMachineTree, machineManagerMatches, normalizeMachineFilter } from './machineFilter.js';
-import type { MachineManagerRow } from './machineInput.js';
 import { capitalized, MACHINE_NOUN } from './machineNoun.js';
 import { isRememberedRowKey, machineExpandedKeys } from './machineExpansion.js';
 import type { ExpansionMemory } from './machineExpansion.js';
@@ -40,6 +39,7 @@ import type {
   MachineArchitectNode,
   MachineBuilderNode,
   MachineFinishedFold,
+  MachineManagerRow,
   MachineStoppedGroup,
   MachineStoppedWorkspaceNode,
   MachineTree as MachineTreeModel,

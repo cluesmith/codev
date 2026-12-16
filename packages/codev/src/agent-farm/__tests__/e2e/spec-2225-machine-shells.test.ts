@@ -121,12 +121,12 @@ async function typeLine(page: Page, line: string): Promise<void> {
   await page.keyboard.press('Enter');
 }
 
-/** At phone width, show the half that holds the left pane; at desktop width both halves show. */
 /** A Tower's page in two panes, `base` its root (Issue #2376: the page alone is the tabs). */
 function twoPanes(base: string): string {
   return `${base.replace(/\/?$/, '/')}?pane=both`;
 }
 
+/** At phone width, show the half that holds the left pane; at desktop width both halves show. */
 async function showLeftPane(page: Page): Promise<void> {
   if (!(await managerSwitch(page).isVisible())) return;
   await managerSwitch(page).click();

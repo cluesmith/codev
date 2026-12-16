@@ -57,6 +57,9 @@ export function OpenIcons({ dashboard, ide, onOpenIde }: {
   );
 }
 
+/** The terminal icon's name on the Machine Manager's row. */
+export const MACHINE_MANAGER_OPEN_LABEL = "Open the Machine Manager's terminal";
+
 /**
  * Issue #2376: the Machine Manager's row's one icon, the terminal, in the place every other row's is;
  * no editor icon beside it.
@@ -73,9 +76,6 @@ export function MachineManagerIcon({ href }: { href: string }) {
     </span>
   );
 }
-
-/** The terminal icon's name on the Machine Manager's row. */
-export const MACHINE_MANAGER_OPEN_LABEL = "Open the Machine Manager's terminal";
 
 /**
  * Issue #2376: "the Machine Manager" in the tab's texts: a link to its page, in another tab, where the
