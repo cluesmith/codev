@@ -55,6 +55,7 @@ function toyHarness(home: string): HarnessDefinition {
     launchSession: false,
     followsDerived: false,
     interruptWatch: false,
+    asksReported: false,
     sessionFollow: false,
     remembersRecord: false,
     acceptRecord(path, sessionId) {

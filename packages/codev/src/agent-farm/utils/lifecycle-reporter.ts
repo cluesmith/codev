@@ -355,7 +355,7 @@ export function buildLifecycleReporterSettings(scriptPath: string, env?: Record<
  * only when it differs from what is there. The mode is enforced either way, so
  * a file left with a wider mode is tightened.
  */
-function writeFileIfChanged(path: string, content: string): void {
+export function writeFileIfChanged(path: string, content: string): void {
   let current: string | null = null;
   try {
     current = readFileSync(path, 'utf8');

@@ -252,3 +252,26 @@ checks that only the session, the record and the process are stored, and nothing
 - The sweep runs right after Tower's terminal reconcile and deletes rows whose terminal is gone or records
   another process. No foreign key, as the spec says.
 - Ten older migration tests list every later step; each now lists v36 too.
+
+## 2026-12-16: phase 5 (the reporter, its trust mark and afx codex-view)
+
+Built on stand-in `codex` programs only; no real Codex was started and nothing of Codex's own home was
+read.
+
+- The script and everything around it live in a module of their own, `utils/codex-lifecycle-reporter.ts`,
+  rather than inside Claude Code's `lifecycle-reporter.ts` as the plan said: Claude Code's file only exports
+  its write-if-changed helper now, so its installed files cannot change. The script is installed beside
+  Claude Code's in the hooks folder.
+- The trust mark is written on `SessionStart` and `SessionEnd` whatever the identity (the command's own run
+  is no agent's), keyed by the resolved Codex home, through a temporary file and a rename, keeping the other
+  homes' entries. The hash in `CODEV_CODEX_DECLARATIONS` must look like one, or no mark is written.
+- `afx codex-view` ignores Ctrl+C while Codex has the terminal, so quitting Codex never ends the command
+  before it reads the mark. It counts only a mark written for these declarations after it started Codex.
+  `--off` deletes this Codex home's entry, and the file with the last one.
+- R4.7: a definition flag `asksReported` (Claude Code's true, Codex's false) for `askReported`, and the
+  session follow now asks the definition's `sessionFollow` before anything else, so a Codex agent's reports
+  write nothing and log nothing there. The interrupt watch was already gated by its flag; a test now shows
+  Tower's watch finds no target for a Codex terminal beside a Claude Code one.
+- Checked by hand, outside the test runner: `afx codex-view --help`, `--off`, and a whole run with a
+  stand-in on a PATH that holds no real Codex (eight declarations and `--no-daemon`, the mark written,
+  exit 0), all on scratch folders.

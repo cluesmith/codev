@@ -38,6 +38,7 @@ export function createCodexHarness(options: CodexHarnessOptions): HarnessDefinit
     launchSession: false,
     followsDerived: false,
     interruptWatch: false,
+    asksReported: false,
     sessionFollow: false,
     remembersRecord: true,
     acceptRecord: (path, sessionId) => acceptCodexRecord(path, sessionId, home),

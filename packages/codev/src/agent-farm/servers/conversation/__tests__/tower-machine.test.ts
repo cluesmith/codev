@@ -46,7 +46,7 @@ vi.mock('../../tower-terminals.js', () => ({
   logTerminal: vi.fn(),
 }));
 
-const { interruptWritten, startConversationLive, stopConversationView } = await import('../tower.js');
+const { askReported, interruptWritten, startConversationLive, stopConversationView } = await import('../tower.js');
 
 const WS = '/test/workspace';
 
@@ -122,6 +122,43 @@ describe('interrupt routing (Spec 2245)', () => {
     interruptWritten('term-arch');
     stopConversationView();
     expect(watches.map(watch => watch.stopped)).toEqual([true, true]);
+  });
+});
+
+describe('a Codex agent (Spec 2410, R4.7)', () => {
+  const SESSION = '019b2410-0000-7000-8000-0000000000d1';
+  let at = Date.now();
+
+  beforeEach(() => {
+    // A second architect, on Codex, beside the Claude Code one (the directory remembers each terminal's harness).
+    workspaceTerminals.set(WS, { architects: new Map([['main', 'term-arch'], ['cx', 'term-cx']]), builders: new Map(), shells: new Map(), fileTabs: new Map() });
+    sessionsById.set('term-cx', { id: 'term-cx', command: 'codex', launchArgs: [], cwd: WS });
+  });
+
+  /** Architect `name` reports a permission ask, as Claude Code's or Codex's reporter would. */
+  function asks(name: string): void {
+    at += 1;
+    agentStateStore.apply(normalizeWorkspacePath(WS), name, {
+      agent: { kind: 'architect', workspacePath: WS, name },
+      sessionId: SESSION,
+      event: 'needs-input',
+      needsInput: { kind: 'permission', tool: 'shell' },
+      at,
+    });
+  }
+
+  it('its reported ask never counts for afx interrupt; Claude Code\'s does', () => {
+    asks('main');
+    asks('cx');
+    expect(askReported('term-arch')).toBe(true);
+    expect(askReported('term-cx')).toBe(false);
+  });
+
+  it('the interrupt watch finds no Codex agent to act on; it finds the Claude Code one', () => {
+    interruptWritten('term-cx');
+    const watch = watchOn(agentStateStore)!;
+    expect(watch.deps.targetOf('term-cx')).toBeNull();
+    expect(watch.deps.targetOf('term-arch')).toMatchObject({ agentId: 'main' });
   });
 });
 

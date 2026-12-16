@@ -59,6 +59,11 @@ export interface HarnessDefinition {
   readonly followsDerived: boolean;
   /** Whether Tower's interrupt watch (Spec 2141 R7.5) acts on its agents. */
   readonly interruptWatch: boolean;
+  /**
+   * Whether an ask its agents report counts for `afx interrupt` (Issue #2300, `askReported`). Spec 2410,
+   * R4.7: Claude Code's only.
+   */
+  readonly asksReported: boolean;
   /** Whether the session follow of Issue #2274 writes its agents' sessions where a restart reads them. */
   readonly sessionFollow: boolean;
   /**

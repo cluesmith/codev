@@ -174,6 +174,26 @@ describe('handleAgentLifecycle: validation', () => {
     });
   });
 
+  it.each([
+    ['builder', { kind: 'builder', worktreePath: WORKTREE }, 'builder-spir-1595'],
+    ['architect', { kind: 'architect', workspacePath: WS, name: 'main' }, 'main'],
+  ])('Spec 2410 (SC-REP-3): a Codex %s\'s reports, as its reporter sends them, set the served state', async (_kind, agent, agentId) => {
+    resolve.mockReturnValue({ workspacePath: WS, agentId });
+    const record = '/home/x/.codex/sessions/2026/12/16/rollout-2026-12-16T10-00-00-019b2410.jsonl';
+    const codex = (overrides: Record<string, unknown>) => post(report({ agent, sessionId: '019b2410-0000-7000-8000-000000000001', record, ...overrides }));
+    const state = () => store.get(WS, agentId);
+    expect((await codex({ event: 'session-started', at: NOW - 500 })).status).toBe(204);
+    expect((await codex({ event: 'turn-started', at: NOW - 400 })).status).toBe(204);
+    expect(resolve).toHaveBeenCalledWith(agent);
+    expect(state()).toMatchObject({ activity: 'working', sessionId: '019b2410-0000-7000-8000-000000000001', record });
+    expect((await codex({ event: 'tool-activity', at: NOW - 300 })).status).toBe(204);
+    expect((await codex({ event: 'needs-input', needsInput: { kind: 'permission', tool: 'shell', summary: 'Remove the build folder' }, at: NOW - 200 })).status).toBe(204);
+    expect(state()).toMatchObject({ activity: 'needs-input', needsInput: { kind: 'permission', tool: 'shell', summary: 'Remove the build folder' } });
+    // Codex's Interrupt hook reports an ended turn.
+    expect((await codex({ event: 'turn-ended', at: NOW - 100 })).status).toBe(204);
+    expect(state()).toMatchObject({ activity: 'idle', record });
+  });
+
   it('Issue #2336: an ended turn with a background subagent at work stays idle through its tool calls', async () => {
     await post(report({ event: 'turn-ended', backgroundWork: true, at: NOW - 300 }));
     expect((await post(report({ event: 'tool-activity', subagent: true, at: NOW - 200 }))).status).toBe(204);

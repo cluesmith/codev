@@ -32,6 +32,7 @@ export function createClaudeHarness(options: ClaudeHarnessOptions): HarnessDefin
     launchSession: true,
     followsDerived: true,
     interruptWatch: true,
+    asksReported: true,
     sessionFollow: true,
     remembersRecord: false,
     acceptRecord: (path, sessionId) => acceptReportedRecord(path, sessionId, home),

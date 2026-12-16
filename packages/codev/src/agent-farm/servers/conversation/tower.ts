@@ -183,9 +183,10 @@ function startSessionFollow(log: ConversationLog): void {
     architectSessionId: (workspacePath, name) => getArchitectByName(workspacePath, name)?.sessionId ?? null,
     setArchitectSessionId,
     readFile: path => readFileSync(path, 'utf8'),
+    follows: agent => towerHarnesses().forAgent(agent)?.sessionFollow === true,
     resumable: (agent, sessionId) => {
       const definition = towerHarnesses().forAgent(agent);
-      if (definition === null || !definition.sessionFollow || definition.discoverRecord === undefined) return false;
+      if (definition === null || definition.discoverRecord === undefined) return false;
       return 'path' in definition.discoverRecord(agent.cwd, sessionId);
     },
     skipResume: () => process.env['CODEV_SKIP_RESUME'] === '1',
@@ -244,13 +245,15 @@ export function interruptWritten(terminalId: string, at?: number): void {
 /**
  * Whether the agent of `terminalId` has itself reported, through its harness's hooks, that it waits on a
  * permission or a question, and nothing since (Issue #2300). A report that does not say on what is one:
- * Claude Code's own notice of a permission. False for a terminal that is no agent's, and for an agent that
- * has reported nothing.
+ * Claude Code's own notice of a permission. False for a terminal that is no agent's, for an agent that
+ * has reported nothing, and for one whose harness's asks do not count (Spec 2410, R4.7: Codex's).
  */
 export function askReported(terminalId: string): boolean {
   const machine = isMachineManagerLive(terminalId);
   const agent = (machine ? machineConversationAgent() : conversationAgents()).agentOfTerminal(terminalId);
-  if (agent === null) return false;
+  // Only a harness that says its asks do not count is left out: an agent whose harness is not identified
+  // keeps the answer it always had.
+  if (agent === null || towerHarnesses().byHarness(agent.harness)?.asksReported === false) return false;
   const store = machine ? machineManagerAgentState().store : agentStateStore;
   const stored = store.get(agent.stateKey.workspacePath, agent.stateKey.agentId);
   return stored?.activity === 'needs-input' && ['permission', 'question'].includes(stored.needsInput?.kind ?? 'permission');
