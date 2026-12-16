@@ -1,0 +1,79 @@
+{
+  "summary": {
+    "issue": 2427,
+    "scenario": "turn-end",
+    "write": "tower",
+    "codexVersion": "codex-cli 0.177.4",
+    "trialsRun": 5,
+    "trialsAsked": 5,
+    "leftLineAfterEnter": 5,
+    "cameBackOntoLine": 0,
+    "onLineAtEnd": 0,
+    "warningsShown": 0,
+    "personKeysBeyondTurnStart": [],
+    "stopped": null,
+    "strays": 0
+  },
+  "results": [
+    {
+      "n": 1,
+      "frameBytes": 550,
+      "shortFrame": false,
+      "leftAfterEnter": true,
+      "cameBack": false,
+      "onLineAtEnd": false,
+      "turnRunningAtWrite": true,
+      "writeOffsetMs": 0,
+      "warningShown": false,
+      "personKeys": []
+    },
+    {
+      "n": 2,
+      "frameBytes": 550,
+      "shortFrame": false,
+      "leftAfterEnter": true,
+      "cameBack": false,
+      "onLineAtEnd": false,
+      "turnRunningAtWrite": false,
+      "writeOffsetMs": 150,
+      "warningShown": false,
+      "personKeys": []
+    },
+    {
+      "n": 3,
+      "frameBytes": 550,
+      "shortFrame": false,
+      "leftAfterEnter": true,
+      "cameBack": false,
+      "onLineAtEnd": false,
+      "turnRunningAtWrite": false,
+      "writeOffsetMs": 300,
+      "warningShown": false,
+      "personKeys": []
+    },
+    {
+      "n": 4,
+      "frameBytes": 550,
+      "shortFrame": false,
+      "leftAfterEnter": true,
+      "cameBack": false,
+      "onLineAtEnd": false,
+      "turnRunningAtWrite": false,
+      "writeOffsetMs": 450,
+      "warningShown": false,
+      "personKeys": []
+    },
+    {
+      "n": 5,
+      "frameBytes": 550,
+      "shortFrame": false,
+      "leftAfterEnter": true,
+      "cameBack": false,
+      "onLineAtEnd": false,
+      "turnRunningAtWrite": false,
+      "writeOffsetMs": 600,
+      "warningShown": false,
+      "personKeys": []
+    }
+  ]
+}

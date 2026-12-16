@@ -28,6 +28,7 @@ import {
   PASTE_ENTER_DELAY_MS,
   BRACKET_MIN_BYTES,
   BRACKETED_PASTE,
+  BRACKET_EVERY_FRAME,
   PLAIN_CHUNKED,
 } from '../servers/message-write.js';
 import { formatArchitectToBuilderMessage } from '../utils/message-format.js';
@@ -201,7 +202,8 @@ describe('Issue #1567 — the write edge never hands the PTY more than its input
 
   it('strategy by app: the measured harnesses are bracketed, agy opts out', () => {
     expect(writeStrategyForApp('claude')).toBe(BRACKETED_PASTE);
-    expect(writeStrategyForApp('codex')).toBe(BRACKETED_PASTE);
+    // Issue #2427: codex takes every frame as a paste, short ones too.
+    expect(writeStrategyForApp('codex')).toBe(BRACKET_EVERY_FRAME);
     expect(writeStrategyForApp('agy')).toBe(PLAIN_CHUNKED);
     expect(writeStrategyForApp(undefined)).toBe(BRACKETED_PASTE);
   });

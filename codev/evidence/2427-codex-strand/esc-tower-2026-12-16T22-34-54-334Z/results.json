@@ -1,0 +1,91 @@
+{
+  "summary": {
+    "issue": 2427,
+    "scenario": "esc",
+    "write": "tower",
+    "codexVersion": "codex-cli 0.177.4",
+    "trialsRun": 5,
+    "trialsAsked": 5,
+    "leftLineAfterEnter": 5,
+    "cameBackOntoLine": 0,
+    "onLineAtEnd": 0,
+    "warningsShown": 5,
+    "personKeysBeyondTurnStart": [
+      "Esc (the scenario: interrupt the turn)"
+    ],
+    "stopped": null,
+    "strays": 0
+  },
+  "results": [
+    {
+      "n": 1,
+      "frameBytes": 545,
+      "shortFrame": false,
+      "leftAfterEnter": true,
+      "cameBack": false,
+      "onLineAtEnd": false,
+      "turnRunningAtWrite": true,
+      "writeOffsetMs": null,
+      "warningShown": true,
+      "personKeys": [
+        "Esc (the scenario: interrupt the turn)"
+      ]
+    },
+    {
+      "n": 2,
+      "frameBytes": 545,
+      "shortFrame": false,
+      "leftAfterEnter": true,
+      "cameBack": false,
+      "onLineAtEnd": false,
+      "turnRunningAtWrite": true,
+      "writeOffsetMs": null,
+      "warningShown": true,
+      "personKeys": [
+        "Esc (the scenario: interrupt the turn)"
+      ]
+    },
+    {
+      "n": 3,
+      "frameBytes": 545,
+      "shortFrame": false,
+      "leftAfterEnter": true,
+      "cameBack": false,
+      "onLineAtEnd": false,
+      "turnRunningAtWrite": true,
+      "writeOffsetMs": null,
+      "warningShown": true,
+      "personKeys": [
+        "Esc (the scenario: interrupt the turn)"
+      ]
+    },
+    {
+      "n": 4,
+      "frameBytes": 545,
+      "shortFrame": false,
+      "leftAfterEnter": true,
+      "cameBack": false,
+      "onLineAtEnd": false,
+      "turnRunningAtWrite": true,
+      "writeOffsetMs": null,
+      "warningShown": true,
+      "personKeys": [
+        "Esc (the scenario: interrupt the turn)"
+      ]
+    },
+    {
+      "n": 5,
+      "frameBytes": 545,
+      "shortFrame": false,
+      "leftAfterEnter": true,
+      "cameBack": false,
+      "onLineAtEnd": false,
+      "turnRunningAtWrite": true,
+      "writeOffsetMs": null,
+      "warningShown": true,
+      "personKeys": [
+        "Esc (the scenario: interrupt the turn)"
+      ]
+    }
+  ]
+}

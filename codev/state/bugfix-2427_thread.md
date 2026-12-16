@@ -1,0 +1,101 @@
+# bugfix-2427 thread
+
+Issue #2427: a message to a Codex agent left unsubmitted on its input line, reported `delivered`,
+and every later message held `busy:user-text` behind it.
+
+## Investigate
+
+**Both of the issue's explanations are allowed by the code.**
+
+1. *The Enter never took effect.* A write is `written` once every byte, the Enter included, went
+   into the session (`submitMessagePaced`). The only check after it (`watchEchoOnScreen`) passes
+   when the frame's first line appears more often in the screen copy (scrollback included) than
+   before the write. The header is on the input line as soon as it is typed or pasted, before the
+   Enter, so a frame whose Enter did nothing reads `delivered`, `verified: true`. Nothing after the
+   Enter looks at the input line.
+
+   One concrete way, from codex's public source (main, about 0.180; 0.177.4 not seen): fast typing
+   that is not a bracketed paste counts as a paste, and an Enter within 120 ms of it
+   (`PASTE_ENTER_SUPPRESS_WINDOW`) goes in as a newline. Tower writes a short frame (at most 256
+   bytes and under 4 lines) as plain text, then the Enter 50 ms later. Unproven for 0.177.4.
+
+2. *Queued, then put back.* In the same source, Enter during a running turn is sent as a pending
+   steer; an interrupted turn puts pending messages back on the input line, joined by newlines,
+   and submits nothing. The line then starts with the earliest of them, which is the reported
+   screen ("not the last of them").
+
+The second agent's history rules out (1) for its stranded message: Tower delivered a later message
+to it, and the gate delivers only onto an input line it reads as empty, so the text came back
+afterwards. The first agent fits either.
+
+What would tell them apart: each agent's terminal log around the delivery and around the first
+`user-text` hold (not mine to read: another workspace's screens); Tower's `[inbox] delivered` line
+against the first `user-text` verdict; a real codex 0.177.4 run (two scenarios, about 10 minutes),
+which the architect has put to the owner. Nothing launched.
+
+## Decisions (architect, 2026-12-16)
+
+- Ownership: I add an after-Enter check beside the existing echo check. `message-write.ts`'s
+  chunking, `echoNeedle`, `countEchoOnScreen` and the body check belong to bugfix-2424. If the real
+  codex check confirms the 120 ms rule, the short-frame branch for Codex is mine, after telling
+  bugfix-2424 the lines.
+- Stranded frame: option A. Tower names it and sends no key; the owner notice goes at once.
+  Option D (Tower presses Enter when the line holds only its own frames) is not built.
+- The new unverified cause goes in the `--json` reason codes (`afx-json.ts`), the afx skill's
+  table in both trees, and every place unverified is put into words. A not-submitted message is
+  never sent again (#1584).
+- The naming matches only Tower's own header shape plus a message it delivered to that agent,
+  never a loose prefix.
+- Every frame to Codex is a bracketed paste (`BRACKET_EVERY_FRAME`), accepted once the real run
+  showed the 120 ms rule. bugfix-2424 was told the three changed lines before any push, and said
+  they fit its version. Order: 2424 goes to its gate first; I take main once after it merges.
+- The interrupt path gets the same rule as delivery: after Codex's Ctrl+C the message goes only onto
+  an empty box, else it is held and the sender told why. `--force` keeps its one meaning (an app
+  with no profile) and changes nothing here.
+- A person's typed text may be compared in Tower's memory and go nowhere else. It goes nowhere else
+  today; a test now holds that.
+
+## Real Codex (owner's go, 2026-12-16)
+
+codex-cli 0.177.4. Counts in `codev/evidence/2427-codex-strand/README.md`.
+
+- **Confirmed:** the plain short write left the frame on the line 10 of 10 times. As a paste, it
+  was submitted 10 of 10, with no person's key.
+- An Esc mid-turn and a turn ending as the frame arrived put nothing back (0 of 5 each).
+- **Incident.** The first full run was not confined. It had my environment, a PATH with `afx`,
+  the approval-bypass flag copied from the #1664 harness, and trial frames that were real
+  Tower frames asking for a reply. Codex ran `afx send architect "OK"` ten times under my
+  identity, and nothing else. The architect stopped it; all ten reached them. The harness now
+  checks its own confinement before every start and refuses otherwise: an allow-listed
+  environment, a PATH of node and codex only, no repository above the folder, read-only and
+  never-approve, and frames that are not messages. The confined runs ran no command.
+
+## The second field case: unexplained
+
+From code, stand-ins and replays of the captures (no more real Codex):
+
+- no gate verdict lets a write go onto a line holding a frame;
+- about 4,000 cut points with a frame in the box all read `user-text`;
+- the one clean reading was inside a torn redraw, where the stability and recheck rules forbid a
+  write.
+
+The two Codex-side candidates are untested: a pending steer put back at a turn's end, and a rejected
+steer restored with its text. The PR says "unexplained" and what the fix does if it recurs.
+
+## Fix and tests
+
+- `confirmSubmitted` after the echo check gives `not-submitted` when the frame does not leave the
+  line. `framesLeftOnLine` names a line that starts with a frame Tower delivered to that agent
+  `tower-frame`, and flags the stranded row.
+- `tower-frame` holds are reported at once, to architects too.
+- Stand-ins under a real pty, through the production ports: 6 tests. With the four changed delivery
+  files swapped back to their pre-fix versions, all 6 fail. With only the interrupt file swapped
+  back, exactly the two "box keeps its text" tests fail.
+- Unit tests: 20. Targeted run: 18 files, 561 tests. The 3 failures were assertions of the old
+  behaviour and were updated; those files then passed 207 of 207.
+- The privacy test is proven to catch a leak: logging the box text on purpose fails it.
+- Pictures (phone first) are in `codev/reviews/bugfix-2427/`. Correction found there: the
+  tower-frame words began "No person typed it", with nothing for "it" to refer to on the Stuck card
+  or in the headless notice. Reworded to stand alone.
+- The whole suite waits for the architect's slot (2424, then aspir-2410, then me). `porch done`
+  runs it, so it waits too.
