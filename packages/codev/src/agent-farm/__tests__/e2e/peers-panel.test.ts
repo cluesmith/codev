@@ -125,7 +125,7 @@ async function showPanel(page: Page, body?: PeerPanelResponse | { status: number
 }
 
 test.describe('Spec 1967: the Peers panel on Tower home', () => {
-  test('a fresh Tower, unmocked: no cloud registration and the switch off, so the section is absent', async ({ page }, testInfo) => {
+  test('a fresh Tower, unmocked: no cloud registration, so the section is absent though its untouched switch reads on', async ({ page }, testInfo) => {
     const panelAnswered = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/peer/panel');
     await page.goto(`${TOWER_URL}/`);
     await panelAnswered;
@@ -138,7 +138,8 @@ test.describe('Spec 1967: the Peers panel on Tower home', () => {
     });
     expect(answer.status).toBe(200);
     expect(answer.body).toMatchObject({
-      remoteMessaging: 'off',
+      // Spec 2402: nobody touched the switch, so it reads on.
+      remoteMessaging: 'on',
       towerName: null,
       tunnel: 'down',
       relay: { state: 'unknown' },

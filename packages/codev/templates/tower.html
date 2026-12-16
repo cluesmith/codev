@@ -1692,10 +1692,11 @@
       }
     }
 
-    // A Tower never registered with Codev Cloud, with remote messaging off, has no peers to
-    // show and nothing in reach: the section stays hidden until it is connected or switched on.
+    // A Tower never registered with Codev Cloud has no peers to show and nothing in reach: the
+    // section stays hidden until it is connected. Not by the switch: a switch nobody touched reads
+    // on (Spec 2402), so it would show the section on every fresh Tower.
     function peersPanelShown(panel) {
-      return panel.towerName !== null || panel.remoteMessaging === 'on';
+      return panel.towerName !== null;
     }
 
     function renderPeers(state) {

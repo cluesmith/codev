@@ -130,22 +130,22 @@ function render(state: PanelState, before: string): string {
 }
 
 describe('Spec 1967: when the Peers section is shown', () => {
-  it('is hidden on a Tower with no Codev Cloud registration while remote messaging is off', () => {
-    const unregisteredOff = panel({});
-    expect(peersPanelShown(unregisteredOff)).toBe(false);
-    // A section shown by an earlier answer goes away too.
-    expect(render({ kind: 'ready', panel: unregisteredOff }, '<section data-testid="peers-panel"></section>')).toBe('');
+  it('is hidden on a Tower with no Codev Cloud registration, whatever the switch reads', () => {
+    // Spec 2402: a fresh Tower's untouched switch reads on, so the switch cannot be what shows it.
+    for (const remoteMessaging of ['off', 'on'] as const) {
+      const unregistered = panel({ remoteMessaging });
+      expect(peersPanelShown(unregistered)).toBe(false);
+      // A section shown by an earlier answer goes away too.
+      expect(render({ kind: 'ready', panel: unregistered }, '<section data-testid="peers-panel"></section>')).toBe('');
+    }
   });
 
-  it('is shown on a registered Tower with the switch off, and on an unregistered one with it on', () => {
-    const registeredOff = panel({ towerName: 'ana-s-mbp', listing: { fresh: true, refreshedAt: 1, problem: null, retryAfterSec: null } });
-    const unregisteredOn = panel({ remoteMessaging: 'on' });
-    expect(peersPanelShown(registeredOff)).toBe(true);
-    expect(peersPanelShown(unregisteredOn)).toBe(true);
-    expect(render({ kind: 'ready', panel: registeredOff }, '')).toContain('data-testid="peers-panel"');
-    const shownOn = render({ kind: 'ready', panel: unregisteredOn }, '');
-    expect(shownOn).toContain('data-testid="peers-panel"');
-    expect(shownOn).toContain('This Tower is not connected to Codev Cloud');
+  it('is shown on a registered Tower, whatever the switch reads', () => {
+    for (const remoteMessaging of ['off', 'on'] as const) {
+      const registered = panel({ remoteMessaging, towerName: 'ana-s-mbp', listing: { fresh: true, refreshedAt: 1, problem: null, retryAfterSec: null } });
+      expect(peersPanelShown(registered)).toBe(true);
+      expect(render({ kind: 'ready', panel: registered }, '')).toContain('data-testid="peers-panel"');
+    }
   });
 });
 
