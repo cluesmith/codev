@@ -75,6 +75,11 @@ export function App() {
   const [activeArchitectName, setActiveArchitectName] = useState<string | null>(
     () => readActiveArchitect(),
   );
+  // Issue #2409: the left pane stays on the architect it shows. One that appears later does not take it,
+  // even the one picked on an earlier visit that was not there when the page opened.
+  const architectShown = (tabs.find(t => t.type === 'architect' && t.architectName === activeArchitectName)
+    ?? tabs.find(t => t.type === 'architect'))?.architectName;
+  if (architectShown !== undefined && architectShown !== activeArchitectName) setActiveArchitectName(architectShown);
 
   // Spec 786 Phase 4: confirmation-modal state for the remove-architect flow.
   // ArchitectTabStrip's close button fires `onRequestRemove(name)`; App.tsx
@@ -85,10 +90,10 @@ export function App() {
   const [removeArchitectError, setRemoveArchitectError] = useState<string | null>(null);
 
   // Spec 761: when activeTabId (driven by useTabs) lands on an architect —
-  // via deep link (?tab=architect:<name>) or the post-load auto-switch for
-  // a newly-added architect — sync that into the independent left-pane
-  // state so the left pane reflects the selection. (Strip clicks set
-  // activeArchitectName directly without touching activeTabId.)
+  // via deep link (?tab=architect:<name>), the fallback when the active tab
+  // goes away, or a press on a phone — sync that into the independent
+  // left-pane state so the left pane reflects the selection. (Strip clicks
+  // set activeArchitectName directly without touching activeTabId.)
   useEffect(() => {
     if (activeTab?.type === 'architect' && activeTab.architectName) {
       setActiveArchitectName(activeTab.architectName);
@@ -106,12 +111,14 @@ export function App() {
 
   // Spec 2294: a stuck terminal's Open on the Attention tab shows that agent's tab. On a wide screen an
   // architect's tab is its own pane, beside this one, which keeps showing Attention: the cursor goes to its
-  // terminal, as it may have been on screen all along. A tab this page has
-  // not heard of yet is read for, and a new tab is selected as it arrives (useTabs).
+  // terminal, as it may have been on screen all along. A tab this page has not heard of yet is read for
+  // and opened when it arrives (Issue #2409): that one tab, forgotten if the person goes elsewhere first.
   // The handler is one function for the life of the page, as the Decisions view needs of its host.
-  const openSessionRef = useRef<(terminal: StuckTerminal) => void>(() => {});
-  openSessionRef.current = ({ tabId }) => {
+  const [awaitedTabId, setAwaitedTabId] = useState<string | null>(null);
+  const openSessionRef = useRef<(tabId: string | null) => void>(() => {});
+  openSessionRef.current = (tabId) => {
     const tab = tabs.find(t => t.id === tabId);
+    setAwaitedTabId(tab ? null : tabId);
     if (!tab) {
       void refresh();
     } else if (tab.type === 'architect' && tab.architectName && !isMobile) {
@@ -123,7 +130,12 @@ export function App() {
       selectTab(tab.id);
     }
   };
-  const openSession = useCallback((terminal: StuckTerminal) => openSessionRef.current(terminal), []);
+  const openSession = useCallback((terminal: StuckTerminal) => openSessionRef.current(terminal.tabId), []);
+  const tabIds = tabs.map(t => t.id).join(',');
+  useEffect(() => {
+    if (awaitedTabId !== null && tabs.some(t => t.id === awaitedTabId)) openSessionRef.current(awaitedTabId);
+  }, [tabIds, awaitedTabId]);
+  useEffect(() => setAwaitedTabId(null), [activeTabId, activeArchitectName]);
 
   // Bugfix #205: Track which terminal tabs have been visited at least once.
   // Terminals are only mounted on first visit, then kept alive (hidden via CSS)
@@ -416,9 +428,11 @@ export function App() {
 
   // Spec 761:
   //   - N == 0: existing empty-state.
-  //   - N == 1: existing bare Terminal render (DOM-snapshot-identical).
-  //   - N > 1: tab strip + persistent terminals via renderPersistentTerminals,
-  //     so switching tabs flips visibility instead of unmounting WebSockets.
+  //   - N >= 1: persistent terminals via renderPersistentTerminals, so switching
+  //     tabs flips visibility instead of unmounting WebSockets; a tab strip
+  //     above them when N > 1. Issue #2409: one tree for both, so the first
+  //     architect's terminal (and its keyboard focus) survives a second
+  //     architect being added.
   //
   // The "active architect" for the left pane is tracked in `activeArchitectName`
   // (independent of `activeTabId`), so flipping a builder/work tab on the
@@ -427,39 +441,30 @@ export function App() {
   let leftPane: ReactNode;
   if (architectTabs.length === 0) {
     leftPane = <div className="no-architect">No architect terminal</div>;
-  } else if (architectTabs.length === 1) {
-    const wsPath = getTerminalWsPath(architectTab!);
-    leftPane = wsPath
-      ? renderAgentOrTerminal(architectTab!, wsPath, 'left', collapsedPane !== 'left', architectToolbarExtra)
-      : <div className="no-architect">No architect terminal</div>;
   } else {
-    // Resolve which architect is active on the left pane. Prefer the
-    // persisted name (if it matches an existing architect), else fall back
-    // to architects[0].
-    const activeArchTab =
-      architectTabs.find(t => t.architectName === activeArchitectName)
-      ?? architectTabs[0];
-    const activeArchitectTabId = activeArchTab?.id ?? '';
+    const activeArchitectTabId = (architectTabs.find(t => t.architectName === activeArchitectName) ?? architectTab).id;
     leftPane = (
       <div className="architect-pane">
-        <ArchitectTabStrip
-          tabs={architectTabs}
-          activeTabId={activeArchitectTabId}
-          onSelectTab={(id) => {
-            const picked = architectTabs.find(t => t.id === id);
-            if (picked?.architectName) {
-              setActiveArchitectName(picked.architectName);
-              writeActiveArchitect(picked.architectName);
-            }
-          }}
-          onRequestRemove={(name) => {
-            // Spec 786 Phase 4: open the confirmation modal. The modal
-            // shows in-flight builders count (informational, non-blocking
-            // per OQ-A). User can Confirm (calls the API) or Cancel.
-            setPendingRemoveArchitect(name);
-            setRemoveArchitectError(null);
-          }}
-        />
+        {architectTabs.length > 1 && (
+          <ArchitectTabStrip
+            tabs={architectTabs}
+            activeTabId={activeArchitectTabId}
+            onSelectTab={(id) => {
+              const picked = architectTabs.find(t => t.id === id);
+              if (picked?.architectName) {
+                setActiveArchitectName(picked.architectName);
+                writeActiveArchitect(picked.architectName);
+              }
+            }}
+            onRequestRemove={(name) => {
+              // Spec 786 Phase 4: open the confirmation modal. The modal
+              // shows in-flight builders count (informational, non-blocking
+              // per OQ-A). User can Confirm (calls the API) or Cancel.
+              setPendingRemoveArchitect(name);
+              setRemoveArchitectError(null);
+            }}
+          />
+        )}
         <div className="architect-pane-body">
           {renderPersistentTerminals(architectTabs, activeArchitectTabId, 'left', collapsedPane !== 'left', architectToolbarExtra)}
         </div>
