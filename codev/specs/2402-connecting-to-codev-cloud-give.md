@@ -1,0 +1,544 @@
+# Specification: Connecting to Codev Cloud gives the account's coordinator its access, with no question
+
+<!--
+SPEC vs PLAN BOUNDARY:
+This spec defines WHAT and WHY. The plan defines HOW and WHEN.
+Keep implementation phases, file paths, code, and "first we will… then we will…"
+out of the spec — those belong in codev/plans/<id>-*.md.
+-->
+
+Issue: #2402. It changes Spec 2125 (the account's coordinator, mail accepted at connect, reads
+between Towers), which is merged on `main` and in no release yet. Where this spec is silent, Spec
+2125 governs; "2125 section N" means that spec's section.
+
+Examples name the account's coordinator `alpha` and the machine being connected `beta`.
+
+## Problem Statement
+
+Spec 2125 made the account's coordinator wait for a person at each machine. The coordinator is the
+one Tower of an account that Codev Cloud names as the home of the agent looking after all the
+owner's machines. Under 2125, connecting a Tower asks a question, and until a person at that machine
+answers yes, the coordinator can neither message nor read it. Off a terminal, connect refuses and
+exits non-zero. A Tower connected before 2125 shows a reminder until a person runs a command on it.
+
+The owner's direction (issue #2402, first paragraph) is that **connecting is the yes**. The person
+who connects a Tower has already chosen the account, and only that account's signed-in owner can
+name its coordinator. The question has a catch: the agent meant to look after the owner's machines
+can do nothing on a machine until the owner has gone to that machine. This replaces two decisions of
+Spec 2125, "consent stays on the machine" and "nothing turns itself on at upgrade", and the
+two-button question of #2388 (PR #2400, which will not merge).
+
+Who is affected: an owner with several Towers on one Codev Cloud account and one coordinating
+agent. Every Tower that connects, or is already connected, changes behaviour. No released Tower
+does, since Spec 2125 is in no release.
+
+## Current State
+
+What exists on `main`, read in the source for this spec.
+
+- **The switch.** `remote_messaging` (0 or 1) and `remote_messaging_changed_at` live in the one
+  `peer_settings` row. A missing row, or 0, reads as off. `remote_messaging_changed_at` is null
+  until a person (or, for off, anyone) changes the switch. So 0 with a null time means nobody ever
+  touched it, and 0 with a time means it was turned off. Turning on needs
+  `--a-human-explicitly-approved-this` and is refused through Codev Cloud's tunnel. Turning off
+  needs nothing. Asking for the state the switch is already in writes nothing. Every reader goes
+  through one function: the receiver, discovery, the sender, the outbox, the switch stated in the
+  tunnel's `auth`, the routes and the displays.
+- **The role's grants.** `peer_grants` rows whose subject is `coordinator`, each bound to the
+  registration it was made under (`listingScope`: Codev Cloud's server URL and this Tower's id). A
+  yes writes the **yes bundle** (`COORDINATOR_BUNDLE`): `mail` to `every-architect` in `deliver`,
+  `read`, `read-decisions`. `afx peer grant --coordinator …` writes any role grant. `afx peer revoke
+  --coordinator …` removes some. A request is admitted when its verified statement is `sameOwner`
+  and names the sender in `fromTowerRoles`, and a stored role grant under the current registration
+  covers it (2125 section 2, check 3). One function decides which grants are considered, and the
+  receiver, discovery, reads and held-mail delivery all use it.
+- **The answer.** `peer_settings.coordinator_answer` (`allow`, `deny` or `grant`), its time, and
+  the registration it was given under. A no is recorded only when a person gives it (at a terminal,
+  or with the flag). An agent running `afx peer coordinator deny` removes the role's grants and
+  records nothing.
+- **Connect** reads the peer listing with the new key, waits up to 10 seconds for the running Tower
+  to take up the new registration, then follows 2125 section 5's table: it asks the question at a
+  terminal; off one it refuses and exits 1 unless `--allow-coordinator
+  --a-human-explicitly-approved-this` or `--deny-coordinator` was given.
+- **The reminder** ("The account's coordinator (alpha) may not message or read this Tower. A person
+  at this machine allows it with: afx peer coordinator allow") appears in `afx tower status`,
+  `afx peer list`, `afx peer coordinator`, `codev doctor` and the Peers panel, until a person
+  answers under the current registration.
+- **The Peers panel** (on the Tower page's Machine tab) is read-only. It marks the coordinator, says
+  what it may do here, and shows the reminder.
+- **The route.** `POST /api/peer/coordinator` (`allow` or `deny`) is refused through the tunnel
+  entirely. It reads any body, whatever its declared media type.
+- **Role texts, templates, skills and the command reference** say the coordinator question is a
+  person's alone, in both trees and in the byte-identical twins.
+
+## Desired State
+
+### The rule
+
+**What the account's coordinator may do on this Tower** is decided by one rule, in one place, that
+every admission and every display reads. Under the registration this Tower holds now:
+
+| Case, first that applies | What the role may do here | Why, as displays say it |
+|---|---|---|
+| This Tower holds no registration | nothing | not connected |
+| A no is recorded under this registration | nothing | `turned off at this machine on <time>` |
+| Role grants are stored under this registration | exactly those grants: never widened | `as set at this machine on <time>` |
+| A yes (`allow`) is recorded under this registration and nothing is stored | the yes bundle | `as set at this machine on <time>` |
+| Otherwise | the yes bundle | `by connecting to Codev Cloud` |
+
+- `<time>` is when the answer was recorded. For stored grants without a recorded answer, it is when
+  they were last written. It is printed in the format the peer commands already use for times.
+- The bundle given by the last two rows is **not stored**. Nothing is written at connect, at
+  upgrade, or when the role moves, so there is no half-written state.
+- The rule decides **which grants count**. Everything else about a request is unchanged and comes
+  before the rule:
+  - each request is admitted only on its own verified statement: `sameOwner`, and `coordinator` in
+    `fromTowerRoles`, never on the remembered holder;
+  - the switch is checked first, then `sameOwner`, then the grants (2125 section 2);
+  - for mail, hold wins across every grant that covers it.
+- Held mail that arrived from the coordinator is re-checked at delivery by the same rule (2125's
+  withdrawal rule). A no, or a revoke that narrows the role, moves such rows to held for release in
+  the same transaction. A message a person released stays released.
+
+**A no is to the role, not to a Tower.** It holds when the role moves to another Tower, and when the
+role is taken away and given again. It is bound to the registration (Codev Cloud's server and this
+Tower's id). So it holds across restarts, upgrades and `--reauth`, which keeps both. A new
+registration (another account, another server, or a new Tower id) is a new connect: it starts from
+the bundle again, and connect says so.
+
+### The switch
+
+A switch nobody ever touched reads **on**; it is not "turned off".
+
+| Stored | Reads |
+|---|---|
+| `remote_messaging` 1 | on |
+| `remote_messaging` 0, `remote_messaging_changed_at` set | off: turned off, and off always wins |
+| `remote_messaging` 0 with no time, or no `peer_settings` row | on |
+
+- Every reader of the switch reads this rule, through the one function they all use today. That
+  includes the switch stated in the tunnel's `auth`, so Codev Cloud learns the switch is on at the
+  next connect with nothing written.
+- **Turning off always records.** `afx peer off` (and `PUT /api/peer/switch` with `off`) on a
+  switch nobody touched writes 0 with the time, withdraws held remote mail, and reports `off` to
+  Codev Cloud, as a change from on. Turning on a switch that already reads on changes nothing and
+  writes nothing.
+- The switch belongs to the Tower, not to a registration: a switch turned off stays off when the
+  Tower connects again, under any registration.
+- Turning messaging on this way gives no other Tower anything a person did not grant it. Grants to
+  ordinary Towers are unchanged: a person gives each one. A Tower grant a person made while the switch
+  was off counts from then on, as it would after `afx peer on`.
+- With the switch on, this Tower also sends (one switch covers both directions, as today). The
+  receiving Tower still decides what it accepts.
+
+### Connecting
+
+`afx tower connect`, in every form (browser, `--headless`, re-registration, `--reauth`), asks
+nothing about the coordinator and exits 0 once the connection is made, at a terminal or off one.
+After the key is written and Tower is signalled, it prints **one line** about the coordinator. As
+today, it reads the peer listing with the new key to name the coordinator. It asks the running
+Tower, under the registration just written (the existing 10-second take-up wait), what the rule
+gives and how the switch reads.
+
+| Situation, first that applies | The line |
+|---|---|
+| The listing names this Tower | `This Tower is your account's coordinator.` |
+| The switch reads off | `Remote messaging is off on this Tower, so the account's coordinator (alpha) is refused like every other Tower. A person turns it on with: afx peer on --a-human-explicitly-approved-this` |
+| A no is recorded under this registration (a `--reauth` after a no) | `The account's coordinator (alpha) may not message or read this Tower: turned off at this machine on <time>. A person at this machine turns it back on with: afx peer coordinator allow --a-human-explicitly-approved-this` |
+| A coordinator is named | `The account's coordinator (alpha) <may sentence>. To turn it off for this machine: afx peer coordinator deny` |
+| None is named (the listing names none, does not speak of roles, or the cloud has no relay) | `Your account has no coordinator yet. One named later <may sentence>. To turn it off for this machine: afx peer coordinator deny` |
+| The listing cannot be read | `Could not learn whether your account has a coordinator (<why>). Whichever Tower it names <may sentence>. To turn it off for this machine: afx peer coordinator deny` |
+| Tower is not running, is older than this version, or did not take up the registration in time | `Tower is not running here, so what the account's coordinator may do here is not known yet. Once it runs, see: afx peer coordinator. To turn it off for this machine: afx peer coordinator deny` (the second clause reads "Tower here is older than this command: restart it" for an older Tower, "Tower has not taken up the new registration" when it did not) |
+
+- In the "switch reads off" row, the coordinator's name in parentheses is dropped when none is
+  named.
+- `<may sentence>` is the existing sentence built from what the rule gives:
+  - for the bundle, `may message every architect here and read this Tower`;
+  - for grants a person set, what they allow, for example `may read this Tower; may not message it
+    or read decisions`.
+- With grants set at this machine, the line adds `, as set at this machine` after the sentence.
+- **`--deny-coordinator`** at connect is kept. It turns the coordinator off under the registration
+  just written: one call to the running Tower, naming that registration, after take-up.
+  - It needs the running Tower, so it is refused **before sign-in** when Tower is not running here:
+    `Tower is not running here, so the no could not be recorded. Start Tower, then connect again
+    with --deny-coordinator.`
+  - If the call fails after the connection is made (Tower stopped, did not take up the registration,
+    refused, or is older), connect says the coordinator was **not** turned off, names
+    `afx peer coordinator deny`, and exits 1. The connection stands.
+- **`--allow-coordinator` is removed.** Undoing a no is `afx peer coordinator allow`, at the machine,
+  by a person. Since Spec 2125 is in no release, no released script passes the option.
+- Nothing else connect did changes: sign-in, the key, `cloud-config.json`, signalling Tower and the
+  existing lines.
+
+### Turning it off, and back on
+
+| Command | What it does | Who |
+|---|---|---|
+| `afx peer coordinator` | Who the coordinator is (as this Tower last learned it), what it may do here and why, and how the switch reads. No call to Codev Cloud | Anyone |
+| `afx peer coordinator deny` | Records a no under this registration, removes every stored role grant (under any registration), and withdraws held mail they admitted. No confirmation and no flag: it only takes access away, and an unrecorded no would undo itself under a default of yes | Anyone, agents included |
+| `afx peer coordinator allow --a-human-explicitly-approved-this` | Records a yes under this registration, which clears a no. If role grants are stored under this registration, it adds whatever of the bundle is missing and removes nothing. It does **not** turn the switch on: off always wins, and `afx peer on` is its own act | A person: refused without the flag, and refused through the tunnel |
+| `afx peer grant --coordinator … --a-human-explicitly-approved-this` | Gives the role what it names. If no role grant is stored under this registration and no no is recorded, the bundle is stored first, in the same transaction, so granting more never takes the bundle away. Records `grant`, which clears a no | A person, as today |
+| `afx peer revoke --coordinator …` | Takes from the role what it names. If no role grant is stored under this registration, the bundle is stored first, in the same transaction, and the named grants removed from it, so a narrowing holds instead of falling back to the bundle. If nothing is left, or nothing was named, it is a no and is recorded as one. Otherwise it records `grant` | Anyone, as today: it only takes access away |
+
+- Every command above needs a registration (a no or a choice is bound to one). With none:
+  `This Tower is not connected to Codev Cloud: there is no account's coordinator to change here.`
+- `allow` and `grant --coordinator` no longer require the latest listing to name a coordinator.
+  The bundle already belongs to a coordinator named later, so a choice made before one is named is
+  as meaningful as the default.
+- `deny` and `allow` print what the coordinator may do now, with why, in the words of the display
+  table below. `deny` also gives the undo command. Both say when the switch reads off. `deny` also
+  says how many released messages from the coordinator still wait (unchanged).
+
+### What every display says
+
+One sentence, from the rule: `<subject> <may sentence>: <why>.` Then, unless the role is off, the
+turn-off command. When it is off, the undo command instead.
+
+- `<subject>`:
+  - `The account's coordinator (now alpha)` when the listing names one;
+  - `Your account has no coordinator yet. One named later` when it names none;
+  - `This Tower is your account's coordinator.` stands alone when it is this Tower.
+- `<why>`: `by connecting to Codev Cloud`, `as set at this machine on <time>`, or `turned off at
+  this machine on <time>`.
+- The turn-off command: `To turn it off for this machine: afx peer coordinator deny`.
+- The undo command: `A person at this machine turns it back on with: afx peer coordinator allow
+  --a-human-explicitly-approved-this`.
+- When the switch reads off, it adds the existing note: `Remote messaging is off on this Tower:
+  nothing arrives until a person turns it on with: afx peer on --a-human-explicitly-approved-this`.
+
+Where it appears:
+
+| Surface | Change |
+|---|---|
+| `afx peer coordinator` | The sentence, the commands and the switch note. The "whether a person has answered" line and the reminder go |
+| `afx peer grants` | The sentence first, when connected and not itself the coordinator. Then the stored grants, as today: a stored role grant made under an earlier registration still shows as matching nothing, saying why. The bundle given by default is not listed as stored grants: the sentence says it |
+| `afx peer list` | The coordinator's row says what it may do as coordinator, with why. The reminder goes |
+| `afx peer log` | The sentence first, when connected and not itself the coordinator. Its rows record messages and reads exactly as today, the role's admissions marked `as the account's coordinator` |
+| `afx tower status`, `codev doctor` | The reminder goes. Nothing replaces it |
+| The Peers panel | Below |
+
+### The Peers panel
+
+The panel shows the coordinator, what it may do here and why (the sentence above), and **one
+control** to turn it off for this machine. There is no new panel, and nothing goes on the Attention
+tab.
+
+- The control appears when this Tower is connected, is not itself the coordinator, and the role is
+  not off. It does not matter whether a coordinator is named yet: a no holds for one named later.
+- Its label is **Turn off for this machine**. Pressing it asks once, inline on the panel (not a
+  browser dialog):
+
+  > Turn off the account's coordinator on this Tower? It will not be able to message or read this
+  > Tower. A person at this machine turns it back on with: afx peer coordinator allow
+  > --a-human-explicitly-approved-this
+  >
+  > [Turn off] [Cancel]
+
+- **Turn off** sends `deny`, naming the registration the panel was drawn under, so a page left open
+  across a re-registration changes nothing. The panel then shows the off sentence and the undo
+  command, with no control.
+- It works **through Codev Cloud's address as well as locally**, since it only takes access away.
+  Turning it back on stays at the machine: no control in the page does it.
+- A refusal is shown on the panel in the route's words. `REGISTRATION_CHANGED` asks the person to
+  reload the panel.
+- The reminder goes from the panel.
+
+### The route
+
+`POST /api/peer/coordinator`, body `{ "answer": "allow" | "deny", "registration": { "serverUrl",
+"towerId" }, "humanApproved"?: true }`:
+
+- **Before its body is read**, a request is refused:
+  - when its declared media type is not `application/json`: `415 UNSUPPORTED_MEDIA_TYPE`;
+  - when the browser marks it as not from the same origin (`Sec-Fetch-Site` present and not
+    `same-origin`): `403 CROSS_SITE`.
+  A request with no `Sec-Fetch-Site`, as the CLI's is, is not refused by the second check. This is
+  the reviewed pattern on the #2388 branch, written afresh on `main`. It refuses an answer that
+  another website makes the owner's browser send through Codev Cloud's address, where the cloud's
+  session authenticates the browser.
+- `deny` is accepted locally and **through the tunnel**, with or without `humanApproved`, and
+  always records the no.
+- `allow` needs `humanApproved: true` and is refused through the tunnel (`403 NOT_OVER_TUNNEL`), as
+  today.
+- `registration` must be the one Tower holds now, else `409 REGISTRATION_CHANGED`. With none held:
+  `409 NOT_CONNECTED`. Both are unchanged.
+- The response: `{ answer, changes, removed, releasedWaiting, coordinator }`. Three fields go:
+  - `recorded` (a deny always records now);
+  - `switchChanged` and `cloudReport` (allow no longer touches the switch).
+- `afx peer on`, `afx peer grant` (`--coordinator` included) and `allow` stay refused through the
+  tunnel. `afx peer off` and `revoke` are accepted there, as today.
+
+### Contracts that change
+
+All of these are in `codev-types` and read by the CLI, the SDK's Tower client and the panel.
+
+- `PeerCoordinatorResponse` (`GET /api/peer/coordinator`):
+  - `bundleWhole`, `answer` and `reminder` go;
+  - `access` is added: `{ "why": "not-connected" | "off" | "this-machine" | "connecting", "since":
+    <epoch ms> | null }`, the rule's case and its time;
+  - `may` and `maySentence` are now computed from the rule (they were computed from stored grants).
+- `PeerTowersResponse` (`afx peer list --json`, and the panel) and `PeerStatusResponse` (`afx
+  status`, `afx tower status`, `codev doctor`): `coordinatorReminder` goes. The panel's response
+  gains `coordinator` (the `PeerCoordinatorResponse` above), which gives the panel the sentence, the
+  registration to send back, and whether to show the control.
+- `PeerGrantsResponse` (`afx peer grants --json`) gains `coordinator`, the same object.
+- `PeerCoordinatorAnswerResponse`: as under "The route".
+- `afx tower connect`: `--allow-coordinator` goes. `--deny-coordinator` stays, with the
+  before-sign-in check above.
+- No table, column or migration is added. The rule reads what already exists:
+  - `remote_messaging` and `remote_messaging_changed_at`;
+  - `coordinator_answer`, `coordinator_answered_at` and `coordinator_answer_scope`;
+  - the role's rows in `peer_grants`.
+
+### Rows a person made under Spec 2125
+
+They keep their meaning under the rule. A person's earlier partial grant counts as their choice and
+is not widened.
+
+| On a Tower running a `main` build with Spec 2125 | After this version |
+|---|---|
+| A person said yes: answer `allow`, the bundle stored | The bundle: `as set at this machine` |
+| A person said yes, then revoked part (revoke was not an answer under 2125) | Exactly what is stored: not widened |
+| A person gave part with `grant --coordinator`: answer `grant` | Exactly what is stored: not widened |
+| A person said no: answer `deny`, nothing stored | Nothing: off holds |
+| A person said yes, then revoked everything | The bundle, `as set at this machine`. Under 2125 the reminder came back in this case, because a revoke was not an answer; under this version its yes stands |
+| Nobody answered; the switch was never touched | The bundle, `by connecting to Codev Cloud`; the switch reads on |
+| A person turned the switch off | Off: refused like every other Tower |
+| Role grants stored under an earlier registration only | They match nothing (as under 2125); the bundle, `by connecting to Codev Cloud` |
+
+### Role texts, templates, skills and the command reference
+
+"The coordinator question is a person's" goes from every role text, template, skill copy and
+command reference, in both trees and in the byte-identical twins. It is replaced by what is true
+now:
+
+> Connecting a Tower to Codev Cloud lets the account's coordinator message every architect on it
+> and read it. Anyone may turn that off for one machine with `afx peer coordinator deny`. Turning
+> it back on (`afx peer coordinator allow`) is a person's decision: don't run it on your own
+> initiative.
+
+The command reference and the `afx` skill also state the risk plainly, in these words:
+
+> Whoever can sign in to your Codev Cloud account, or runs the service, chooses the account's
+> coordinator, and so reaches every architect on every connected Tower. The signed-in session can
+> already open each connected Tower's page.
+
+## Success Criteria
+
+End to end, on two scratch Towers and the stand-in cloud (the existing two-Tower harness), each
+with its own state and shellper directories and its own port:
+
+- [ ] **Fresh connect, off a terminal.** `beta` starts with no registration and an empty database.
+      It connects with stdin and stdout not terminals, and exits 0, printing the one line naming
+      `alpha` and `may message every architect here and read this Tower`. With no other step,
+      `alpha`'s message to `afx://beta/<workspace>:architect` is **delivered**, and its `machine`,
+      `agents` and `decisions` reads are answered.
+- [ ] **Connected before this version, untouched.** `beta` runs on a database as a Tower connected
+      before this version left it: connected, nothing granted to the role, and the switch either
+      never touched or turned on by a person (as Codev 4.0.0 leaves it). After the upgrade, with no
+      command run on it, `alpha`'s message is delivered and its reads answered, in both cases.
+- [ ] **A recorded no survives the upgrade.** The same, with a no recorded under that
+      registration: refused `no-grant` after the upgrade.
+- [ ] **Messaging turned off survives the upgrade.** The same, with the switch turned off (0 with
+      a time): refused `remote-off` after the upgrade.
+- [ ] **Deny, restart, `--reauth`, allow.**
+  - After `afx peer coordinator deny`, run off a terminal with no flag, the message and the reads
+    are refused.
+  - They are still refused after `beta` restarts.
+  - They are still refused after `afx tower connect --reauth`, whose line says turned off.
+  - After `afx peer coordinator allow --a-human-explicitly-approved-this`, the coordinator is
+    answered again.
+- [ ] **The role moves.** The stand-in gives the role to a third Tower `gamma`. `gamma`'s message is
+      delivered with nothing done on `beta`, and `alpha`'s is refused `no-grant`. A no recorded
+      before the move refuses `gamma` too.
+- [ ] **Never admitted by the default:**
+  - an ordinary Tower of the same account (no role in its statement): refused `no-grant`;
+  - a Tower of another owner's account whose statement names it as that account's coordinator:
+    refused `no-grant`.
+- [ ] **The Peers panel**, phone width first, then desktop:
+  - it shows the sentence and **Turn off for this machine**;
+  - Cancel changes nothing;
+  - Turn off asks once, then shows the off sentence and the undo command, and the coordinator's
+    next message is refused;
+  - the same works through the stand-in's tunnel address;
+  - a request with `Sec-Fetch-Site: cross-site` is refused `403 CROSS_SITE`, and a form-encoded
+    body `415`, both leaving the role unchanged.
+- [ ] **Narrowing holds.**
+  - `afx peer revoke --coordinator --read-decisions` on a Tower with the default stops the
+    `decisions` read and keeps the message and the other reads, across a restart.
+  - `afx peer revoke --coordinator --read` and then `--read-decisions` leaves nothing; it is
+    recorded as a no.
+- [ ] **No question anywhere.**
+  - Neither connect nor any command asks a question about the coordinator.
+  - The reminder appears on no surface.
+  - `--allow-coordinator` is rejected as an unknown option.
+- [ ] **Wording.** Every role text, template, skill copy and command reference in both trees says
+      what is true now, as above, and no file outside specs, plans, reviews and threads says the
+      coordinator question is a person's. The twins stay byte-identical.
+- [ ] The build passes. The unit suite passes, with the new tests below, and so do the dashboard
+      browser suite and the Peers panel's Playwright tests.
+
+## Constraints
+
+- **The owner's direction is fixed** (issue #2402): connecting is the yes, with no question and no
+  option, the same at a terminal and off one, exit 0. The issue has no "Baked Decisions" section;
+  its first paragraph and its "What stays" list are treated as fixed here.
+- **Unchanged from Spec 2125 (the issue's "What stays"):**
+  - admission only on the request's own verified statement (`sameOwner`, the role in
+    `fromTowerRoles`), never on the remembered holder;
+  - never the coordinator of another owner's account, never a builder, a shell or the Machine
+    Manager;
+  - mail through the mailbox, the render gate and the per-agent then per-terminal locks;
+  - grants to ordinary Towers given by a person;
+  - `afx peer on`, `grant`, `allow` refused through the tunnel;
+  - `afx peer log` recording as today.
+- **No migration.** The rule reads columns and rows that already exist. The #2388 branch is not
+  merged, built on or touched. Its `CROSS_SITE` and media-type checks are re-implemented on `main`.
+- **Both trees.** Framework text changes in `codev/` and `codev-skeleton/`, and in the
+  byte-identical twins (`CLAUDE.md`/`AGENTS.md` at the root and in both templates folders; the
+  `afx` skill under `.claude/` and `.codex/` in both trees).
+- **Public text** says "the account's coordinator" and names no service-side product, script or
+  machine.
+- **The protocol version stays 1.** Nothing on the wire changes. The cloud contract (2125's C-1 to
+  C-10) is unchanged.
+- **Out of scope:** `DecisionsPanel.tsx` and `StuckSession.tsx` (another builder's), and the
+  way-recorded log and unreadable-config note of PR #2400.
+
+## Assumptions
+
+- The service side has confirmed (relayed by the architect, 2026-12-16): the role is set only in
+  the owner's signed-in session, never by a key, at most one per account (2125's C-1 and C-2).
+- Spec 2125 is in no release. The only Towers with 2125-era rows run `main` builds, and the table
+  above covers every shape those rows take.
+- The two-Tower harness and the stand-in relay can move the role between Towers, add a Tower of
+  another owner, and rewrite a database as a pre-2125 release left it. Each of these is done by
+  `peer-coordinator-walkthrough.e2e.test.ts` or the helpers it uses; the plan confirms each one.
+- The SDK's Tower client already sends its bodies as `application/json`. The plan confirms it,
+  since the new check refuses anything else.
+
+## Solution Approaches
+
+### Approach 1: A rule over what is stored (recommended)
+
+The role's access is computed, on every request and every display, from the registration, the
+recorded answer and the stored role rows, by the table under "The rule". Nothing is written at
+connect, at upgrade or when the role moves. A person's narrowing or widening stores the bundle
+first (same transaction) and changes it, so the stored rows, not the default, then decide.
+
+- **Pros:** one function to test; no migration; no half-written state; an upgrade changes behaviour
+  by reading, so a downgrade reads the old way again; a no and an off are the stored facts they
+  already are; 2125-era rows keep their meaning.
+- **Cons:** the bundle given by default has no rows, so the grants list shows it as a sentence, not
+  as rows. A narrowing must store the bundle before removing from it, or it would fall back to the
+  default.
+- **Risk:** low. The admission change is in the one function that decides which grants count.
+
+### Approach 2: Write the bundle at connect and at upgrade
+
+Connect stores the bundle and turns the switch on. A migration (or a step at Tower start) does the
+same for every connected Tower without a no or an off.
+
+- **Pros:** the grants list shows real rows; admission code is untouched.
+- **Cons:** a migration numbered around an unmerged branch, which the architect asked not to do.
+  Writes at connect that can be half-done if Tower is not running or the call fails. Connect must
+  write, so it can fail after the connection succeeded. A downgrade keeps the rows. And "never
+  widened" needs a migration that tells a person's partial grant from a missing one.
+- **Risk:** medium. More paths write trust.
+
+### Approach 3: Treat the role like a Tower grant made by the cloud
+
+Codev Cloud's statement alone admits the coordinator, with no grant model on the Tower, and a
+per-Tower deny list.
+
+- **Cons:** drops the capabilities model (the separate `read-decisions`) and the hold mode that
+  2125's partial grants use, and leaves 2125-era rows meaningless.
+- Rejected.
+
+**Recommended: Approach 1.**
+
+## Open Questions
+
+- **Critical:** none. The issue and the architect's messages settle everything the acceptance
+  criteria depend on.
+- **Important (settled here, and sent to the architect):**
+  - the exact words for what the coordinator may do, for why, and for the turn-off and undo
+    commands;
+  - `--allow-coordinator` removed;
+  - `allow` does not turn the switch on;
+  - a revoke that leaves nothing is a no.
+- **Nice to know:** a future `afx peer log` line for each no and yes (it would need a table). Today
+  the time of the answer is shown in the sentence, and Tower's own log records each.
+
+## Test Scenarios
+
+**Guard tests, written first and run against a deliberately wrong rule** (admit every same-owner
+Tower by default; read the switch as on whatever its stored time; drop the registration from the
+no) to see each fail:
+
+1. An ordinary same-owner Tower, statement without the role, is refused `no-grant`: as mail,
+   discovery, each of the three reads, and held mail at delivery.
+2. A statement with the role but `sameOwner: false` is refused `no-grant`, the same four ways.
+3. A no recorded under the current registration refuses the role on every path, and keeps refusing
+   when the role moves to another Tower and when it is taken away and given again.
+4. A no stays after Tower restarts on the same database, after a database written as a 2125-era
+   Tower left it, and after a re-registration that keeps the server and Tower id.
+5. A switch at 0 with a time reads off after a restart and after the upgrade; at 0 with no time, or
+   with no row, it reads on.
+6. `afx peer off` on a switch nobody touched writes 0 with the time, withdraws held remote mail,
+   and reports `off`.
+
+**The rule, unit by unit:**
+
+7. Each row of the rule's table, including no registration, and each 2125-era row shape.
+8. A partial set of stored grants is never widened: not by the default, not by the role moving.
+9. `grant --coordinator --all` with the default stores the bundle and adds the grant.
+   `revoke --coordinator --read-decisions` with the default stores the bundle without it.
+   Revoking the rest records a no. `revoke --coordinator` with nothing named records a no.
+10. `allow` clears a no and does not touch the switch. With stored partial grants, it adds the
+    missing bundle grants and removes nothing. Without the flag, or through the tunnel, it is
+    refused.
+11. `deny` without the flag records the no; through the tunnel it is accepted. With no
+    registration, `deny`, `allow`, `grant --coordinator` and `revoke --coordinator` are refused
+    `NOT_CONNECTED`.
+12. The route refuses a body declared other than JSON (`415`) and `Sec-Fetch-Site` other than
+    `same-origin` (`403 CROSS_SITE`), before reading the body; with no `Sec-Fetch-Site` it is
+    accepted.
+13. Held mail from the coordinator is delivered under the default and moved to held for release by
+    a no and by a narrowing that no longer covers it. A released message stays released.
+
+**Connect:**
+
+14. Each row of the connect table prints its line and exits 0. This includes off a terminal, an
+    unreadable listing, Tower not running, an older Tower and no take-up.
+15. `--deny-coordinator`:
+    - refused before sign-in when Tower is not running;
+    - records the no when Tower is running;
+    - exits 1, saying it was not turned off, when the call fails after the connection.
+16. `--allow-coordinator` is an unknown option.
+
+**Displays:** the sentence, the commands and the switch note on `afx peer coordinator`,
+`afx peer grants`, `afx peer list`, `afx peer log` and the panel; no reminder on any surface,
+`codev doctor` and `afx tower status` included.
+
+**End to end:** the success criteria above, on the two-Tower harness. The panel is checked in
+Playwright at phone width and at desktop width, with screenshots saved in the review folder.
+
+## Risks and Mitigation
+
+| Risk | Probability | Impact | Mitigation |
+|------|-------------|--------|------------|
+| The default admits an ordinary Tower or another owner's coordinator | Low | High | The rule only adds the role's grants when the verified statement names the role and `sameOwner` is true, both checked before it. Guard tests 1 and 2 cover every path, first against a wrong rule |
+| A no or an off stops holding after an upgrade, a restart or `--reauth` | Low | High | Both are stored facts the rule reads; nothing rewrites them. Guard tests 3 to 6 and the end-to-end criteria |
+| A narrowing falls back to the default | Medium | Medium | Narrowing stores the bundle first in the same transaction; a narrowing to nothing is a no. Tests 8 and 9 |
+| A never-touched switch reading on surprises an owner | Medium | Low | Connect's line says it. Nothing reaches an architect without a grant or the role; `afx peer off` turns it off and holds |
+| Another website makes the owner's browser turn the coordinator off through Codev Cloud's address | Low | Low (it only takes access away, and a person undoes it) | The JSON and `CROSS_SITE` checks before the body is read. Test 12 |
+| Whoever controls the Codev Cloud account, or the service, reaches every architect on every connected Tower | Inherent | High | Stated plainly in the docs. The signed-in session can already open each connected Tower's page. Any one machine can turn it off with `afx peer coordinator deny` |
+| Stale words survive in one of the many doc copies | Medium | Low | A repo-wide grep across both trees and the twins before the PR, and a test that the twins are identical |
+
+## References
+
+- Issue #2402 and the architect's messages of 2026-12-16
+- Spec 2125, `codev/specs/2125-messaging-between-towers-accep.md`, sections 2 to 5, and its review
+- Spec 1967 (the Tower half of messaging between Towers) and Spec 1940 (its design)
+- Issue #2388 and PR #2400: the `CROSS_SITE` and media-type checks only
+- `codev/resources/arch.md`, Agent Farm Internals (the inbox and the render gate)
