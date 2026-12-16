@@ -701,6 +701,10 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
       return;
     }
     const { item, scroller } = row;
+    // Hidden (its tab not shown), nothing is laid out and every box measures 0: what was held stays held,
+    // and the list is found where it was when shown again.
+    const box = item.getBoundingClientRect();
+    if (box.width === 0 && box.height === 0) return;
     let top = contentTop(item, scroller);
     const before = held.current?.id === openedId(open) ? held.current : null;
     if (before !== null && Math.abs(top - before.top) >= 1) {

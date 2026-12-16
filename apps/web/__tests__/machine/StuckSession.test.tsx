@@ -496,6 +496,30 @@ describe('a new read never disturbs it (rule 2)', () => {
     expect(panel.scrollTop).toBe(380);
   });
 
+  it('a hidden list holds what it held: shown again, it is where it was, with nothing made up for', async () => {
+    const { panel, update } = renderPanel();
+    const above = 600;
+    let hidden = false;
+    const item = itemOf(ALPHA_KEY);
+    vi.spyOn(panel, 'getBoundingClientRect').mockImplementation(() => (hidden ? new DOMRect(0, 0, 0, 0) : new DOMRect(0, 100, 390, 700)));
+    vi.spyOn(item, 'getBoundingClientRect').mockImplementation(() => (hidden ? new DOMRect(0, 0, 0, 0) : new DOMRect(0, 100 + above - panel.scrollTop, 390, 500)));
+    await open();
+    panel.scrollTop = 590;
+    update(before());
+    // Its tab is hidden (display:none): every box measures 0 and the panel reads as not scrolled.
+    hidden = true;
+    panel.scrollTop = 0;
+    resized();
+    update(before());
+    expect(panel.scrollTop).toBe(0);
+    // Shown again, the browser gives the panel its scroll back: nothing is made up for.
+    hidden = false;
+    panel.scrollTop = 590;
+    resized();
+    expect(panel.scrollTop).toBe(590);
+    expect(item.getBoundingClientRect().top).toBe(110);
+  });
+
   it("the list's drafts and open rows are untouched by opening and folding", async () => {
     renderPanel(decisionsReport([
       decisionsWorkspace('alpha', [item('main-1'), item('main-2')], { stuck: [stuckTerminal('main', 4 * MIN)] }),
