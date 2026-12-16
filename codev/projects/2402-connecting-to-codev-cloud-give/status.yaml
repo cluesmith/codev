@@ -5,10 +5,10 @@ phase: implement
 plan_phases:
   - id: guards
     title: Guard tests for what must never happen
-    status: in_progress
+    status: complete
   - id: rule
     title: 'The rule: the role''s grants and the switch, read in one place'
-    status: pending
+    status: in_progress
   - id: routes
     title: 'Routes and contracts: a no for anyone, allow at the machine, the sentence'
     status: pending
@@ -24,18 +24,18 @@ plan_phases:
   - id: docs
     title: Docs, role texts, skills, release notes, both trees
     status: pending
-current_plan_phase: guards
+current_plan_phase: rule
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-16T14:12:20.687Z'
-updated_at: '2026-12-16T17:48:39.370Z'
+updated_at: '2026-12-16T17:48:48.107Z'
 force_advanced:
   phase: plan
   iteration: 1
@@ -46,3 +46,5 @@ context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-16T14:40:27.615Z'
     acknowledged_at: '2026-12-16T14:41:27.514Z'
+  - boundary: plan-phase:rule
+    offered_at: '2026-12-16T17:48:48.019Z'
