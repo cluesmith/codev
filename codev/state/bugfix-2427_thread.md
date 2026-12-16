@@ -99,3 +99,9 @@ steer restored with its text. The PR says "unexplained" and what the fix does if
   or in the headless notice. Reworded to stand alone.
 - The whole suite waits for the architect's slot (2424, then aspir-2410, then me). `porch done`
   runs it, so it waits too.
+- The after-Enter check on agy, which no real run measured: on agy's recorded screens just after a
+  submit (`agy-turn-echo`, `agy15-turn-echo`), the box reads empty or holds agy's own hint
+  ("Accept-edits mode…"). Neither contains the frame, so the check reads them as submitted. The
+  check looks for the frame's own text, not for an empty box, so a hint or a ghost suggestion
+  cannot make a submitted message read not-submitted.
+- `npm run build` passes on the two commits.
