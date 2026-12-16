@@ -209,3 +209,39 @@ Left alone: `docs/releases/UNRELEASED.md`. Its "Upgrading" line still says a per
 runs `afx peer coordinator allow`. The release notes are the architect's own changelog workflow, on
 its own branch, so I named it to the architect instead of editing it here.
 Tests that read these docs: 23 files, 563 passed.
+Later the "Upgrading" line was edited here after all (one sentence: a person answers on the
+Attention tab of that Tower's page, also through Codev Cloud, or with `afx peer coordinator allow`).
+
+## Implement, Phase 5: the headline path end to end (16 Dec)
+
+New `spec-2388-coordinator-question.e2e.test.ts`, on demand only (`vitest.e2e.config.ts`). Two
+scratch Towers (a `atlas-studio` holds the coordinator role, b `garden-tower`), the stand-in relay
+with designation on, a prefix stand-in in front of b with the tunnel's mark, and Chromium from the
+`playwright` library. Nothing is mocked between the page and Tower. The five steps:
+1. b's own report asks the question at 390 and 1440 px; Allow… puts the confirming words in place
+   of the short question; a's `machine` read of b is refused.
+2. Two pages on b: "Allow atlas-studio" on one takes the question from it at once and from the other
+   at its next read; b's switch is on, the role is granted, one POST went through the prefix (200),
+   and a's read of b answers.
+3. `afx peer coordinator` on b says the yes came "through Codev Cloud's address"; `afx peer log` has
+   the line.
+4. b registers again (new Tower id): the question is back; no person has answered under the new
+   registration.
+5. Deny: the no is recorded through Codev Cloud's address, the role's grants are gone, the tab says
+   nothing needs attention, and a's read of b is refused naming `afx peer coordinator allow`.
+
+Run once after the build: the first run failed on my own selector ("Nothing needs your attention."
+is on both the Overview and the Attention section, so a page-wide text match found two). Scoped it
+to the Attention section; the rerun passed, 5 of 5, about 22 s of tests. The harness's stop report
+was empty (no processes, shellpers, paths, relay). Nothing is left running from my folder.
+
+Pictures of that real run (made-up names), phone first: `codev/reviews/aspir-2388/phase5-390-1-question.png`,
+`phase5-390-2-confirming.png`, `phase5-1440-1-question.png`, `phase5-1440-2-confirming.png`. I looked
+at all four: the question with Allow… and Deny, then the long confirming words with "Allow
+atlas-studio" and Cancel, the short question gone. Deviation, mine: they sit beside Phase 4's
+pictures in `codev/reviews/aspir-2388/` rather than the plan's `codev/reviews/2388-…/`, so every
+picture for this project is in one folder.
+
+Acceptance greps: the four `afx` skill copies are identical; the root `CLAUDE.md` and `AGENTS.md`
+are byte-identical (the templates' pair differs only in its title line, as on main); no doc, skill or
+role text still says the question is answered only at the machine.
