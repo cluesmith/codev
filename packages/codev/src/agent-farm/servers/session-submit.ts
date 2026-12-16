@@ -104,7 +104,8 @@
  * aborted it anyway, and the row simply re-delivers on the next clean pass.
  *
  * Operators block — bounded by {@link OPERATOR_SUBMIT_WAIT_CEILING_MS}, because a paced
- * write runs `(lines−1)×10+80` ms and a body is capped only by `parseJsonBody`'s 1 MiB.
+ * write holds the lock until its last write has really been made: planned at
+ * `(pieces−1)×5+80` ms (about 0.6 s for a 48 KiB body), longer on a held-up event loop.
  *
  * The ceiling may only ever bypass a DELIVERY write, never another operator (codex review of
  * PR #1492). Operator-vs-operator was ALWAYS fully serialized before #1365 — `submitToSession`
@@ -250,11 +251,13 @@ const CEILING_EXPIRED = Symbol('ceiling-expired');
  * How long an OPERATOR submission (`--interrupt`, `--escape`, the delayed `^C`) waits for an
  * in-flight submission before proceeding unserialized (Issue #1365).
  *
- * Needed because a paced write's duration is `(lines−1)×10+80` ms and a request body is capped
- * only by `parseJsonBody`'s 1 MiB, so a 48 KB `--file` of short lines is ~8 minutes on the wire.
- * Blocking `--interrupt` — the human's escape hatch for a wedged agent — behind that would be a
- * worse regression than the interleaving this lock closes. Two seconds comfortably covers every
- * realistic message while keeping the escape hatch responsive.
+ * Needed because a paced write holds the lock until its last write has really been made: planned
+ * at `(pieces−1)×5+80` ms (about 0.6 s for a 48 KiB body, 99 pieces), and on a held-up event loop
+ * each 5 ms gap waits for the loop, so it ends later (Issue #2424: 2.1–2.3 s for 48 KiB with
+ * Tower stopped 60 ms of every 80). Blocking `--interrupt` — the human's escape hatch for a
+ * wedged agent — behind that without a bound would be a worse regression than the interleaving
+ * this lock closes. Two seconds covers every message on a loop that is on time while keeping
+ * the escape hatch responsive.
  *
  * It applies ONLY against a delivery write; behind another operator the wait stays unbounded
  * (see {@link SubmitOptions.waitCeilingMs}). And when it does expire, the caller must SAY so —
