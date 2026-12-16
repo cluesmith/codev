@@ -500,7 +500,35 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
         expect(other, 'the Tower writes its build into the page').not.toBe(served);
         await route.fulfill({ response, body: other });
       });
+      // What changes something while it runs, as the page's build watch counts it: for the report below.
+      await page.addInitScript(() => {
+        const inFlight = new Set<string>();
+        (window as { __testInFlight?: Set<string> }).__testInFlight = inFlight;
+        const original = window.fetch.bind(window);
+        window.fetch = (input, init) => {
+          const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
+          if (method === 'GET' || method === 'HEAD') return original(input, init);
+          const name = `${method} ${String(input instanceof Request ? input.url : input)}`;
+          inFlight.add(name);
+          const answer = original(input, init);
+          answer.then(() => inFlight.delete(name), () => inFlight.delete(name));
+          return answer;
+        };
+      });
+      // The stream's first frame comes once the page is drawn, as when Tower comes back on another build while
+      // the page is open. A frame that comes before the pane's script has run is not heard (see the PR).
+      let drawn!: () => void;
+      const pageDrawn = new Promise<void>((resolve) => { drawn = resolve; });
+      let held = false;
+      await page.route((u) => u.pathname === '/api/events', async (route) => {
+        if (held) return route.fallback();
+        held = true;
+        await pageDrawn;
+        await route.fallback();
+      });
       await openTower(page, url);
+      await expect(page.locator(url === '/' ? '#machine-view .codev-machine' : '#machine-manager-pane .codev-mm-pane').first()).toBeAttached({ timeout: 15_000 });
+      drawn();
       expect(await page.evaluate(() => (window as { __CODEV_BUILD__?: string }).__CODEV_BUILD__)).toBe('0000000000000000');
 
       // Hidden, the page may reload at once (otherwise after 30 s with no key, tap or scroll).
@@ -509,7 +537,30 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
         Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
         document.dispatchEvent(new Event('visibilitychange'));
       });
-      await reloaded;
+      try {
+        await reloaded;
+      } catch (err) {
+        // Say what held the reload, as the watch reads the page (apps/web/src/lib/buildReload.ts).
+        const held = await page.evaluate(() => {
+          const shown = (el: Element) => el.getClientRects().length > 0;
+          const dialogs = Array.from(document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]'))
+            .filter(shown).map((el) => el.outerHTML.slice(0, 200));
+          const boxes = Array.from(document.querySelectorAll<HTMLElement>('textarea, input, [contenteditable]:not([contenteditable="false"])'))
+            .filter((box) => {
+              if (box.classList.contains('xterm-helper-textarea')) return false;
+              const dialog = box.closest('dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]');
+              if (dialog !== null && !shown(dialog)) return false;
+              if (box instanceof HTMLTextAreaElement) return box.value !== '';
+              if (box instanceof HTMLInputElement) return !['button', 'checkbox', 'color', 'hidden', 'image', 'radio', 'range', 'reset', 'submit', 'file'].includes(box.type) && box.value !== '';
+              return (box.textContent ?? '') !== '';
+            }).map((box) => box.outerHTML.slice(0, 200));
+          const marked = Array.from(document.querySelectorAll('[data-codev-unsent], .xterm .composition-view.active')).map((el) => el.outerHTML.slice(0, 200));
+          const session = Object.fromEntries(Object.keys(sessionStorage).map((key) => [key, sessionStorage.getItem(key)]));
+          const inFlight = Array.from((window as { __testInFlight?: Set<string> }).__testInFlight ?? []);
+          return { dialogs, boxes, marked, session, inFlight, hidden: document.visibilityState };
+        });
+        throw new Error(`${(err as Error).message}\nWhat the page held: ${JSON.stringify(held, null, 1)}`);
+      }
       await page.waitForLoadState();
       await expect.poll(() => page.evaluate(() => (window as { __CODEV_BUILD__?: string }).__CODEV_BUILD__)).toMatch(/^[0-9a-f]{16}$/);
       expect(await page.evaluate(() => (window as { __CODEV_BUILD__?: string }).__CODEV_BUILD__)).not.toBe('0000000000000000');

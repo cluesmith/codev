@@ -91,3 +91,19 @@
   build, then the page is marked hidden so it may reload at once. The reloaded page has the Tower's build,
   the same address, and the same page: the tabs alone with the Machine Manager first in Workspaces, or the
   Machine Manager's page with its terminal attached.
+
+## The reload case in CI
+
+- The first dashboard run on the merged head failed my new case once: in CI the reload never came.
+  Nothing on the page held it. The page subscribes to its stream inline, while still parsing; the deferred
+  pane script mounts at DOMContentLoaded; and a `connected` frame that arrives before anything is mounted
+  is dropped (`handToPane`). So the build watch never heard the Tower's build. Reproduced locally by holding
+  the pane script back 3 s: no dialog, no text, no request in flight, the page hidden, `sessionStorage` empty.
+- A person meets it only when the first frame is the one that differs (the page's shell older than the
+  Tower when the stream first connects), and only with the bundle running late. The ordinary update is
+  heard: the stream comes back after the page is drawn. This is in #2379's path, not changed by mine.
+  The architect decides whether to fix it here (about five lines in tower.html).
+- The case now holds the page's first stream request until the page is drawn. It passes as written and
+  with the bundle 3 s late. When the case fails, it now reports what the page held.
+- Test 24 failed on the group's retries 1 to 3, not on its own: it ends by stopping the off Tower, so a retry
+  of the serial group finds that Tower "Stopped", not "Off". My change does not touch what it reads.
