@@ -960,8 +960,8 @@
 
   <!-- Cloud Connect Dialog -->
   <div class="dialog-overlay" id="connect-dialog" style="display: none;">
-    <div class="dialog-box">
-      <h3>Connect to Codev Cloud</h3>
+    <div class="dialog-box" role="dialog" aria-modal="true" aria-labelledby="connect-dialog-title">
+      <h3 id="connect-dialog-title">Connect to Codev Cloud</h3>
       <div class="dialog-field">
         <label for="connect-device-name">Device Name</label>
         <input type="text" id="connect-device-name" placeholder="my-tower" />
@@ -1164,7 +1164,8 @@
         // change may have been missed meanwhile; null is the page's first connection.
         const afterGap = streamConnected === false;
         setStreamConnected(true);
-        handToPane({ type: 'connected' }, afterGap);
+        // Issue #2375: with the build Tower runs, which the pane compares with the page's own.
+        handToPane({ type: 'connected', build: data.build }, afterGap);
         handToNotifications('towerEvent', { type: 'connected' });
         return;
       }
