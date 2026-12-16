@@ -10,8 +10,8 @@
  * - Nothing closes or reopens by itself. A cause that ends, or a session that ends or is replaced, is
  *   said in the header, and the person goes back when they choose.
  * - Going back takes the terminal down, and with it this page's hold on the agent's terminal size.
- * - Its image paste uploads to the page's own route, not the workspace's, so it is off, as in the
- *   Machine Manager's pane.
+ * - A pasted or attached image uploads to the page's own route (Tower's, at the root: Issue #2395), the
+ *   same handler as the workspace's, into the same folder.
  */
 
 import { useEffect, useId, useRef, useState } from 'react';
@@ -102,7 +102,6 @@ export function StuckSession({ opened, row, base, settingStore, active, onBack }
           setting={setting}
           workspaceBase={base}
           wsPath={paneSocketPath(new URL(base, window.location.href).pathname, opened.terminalId)}
-          allowImagePaste={false}
           autoFocus={finePointer}
           onPermanentClose={() => setGone(true)}
         />
