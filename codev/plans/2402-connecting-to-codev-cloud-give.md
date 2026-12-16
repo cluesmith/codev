@@ -26,6 +26,11 @@ Order: the guard tests come first, as the architect asked, and are watched faili
 deliberately wrong rule. Then the rule, the routes, the CLI, the panel, end to end, and the docs.
 Each phase is one commit. The build and the unit suite pass at each.
 
+The phases ship together, in one PR, and are not separately shippable. After Phase 2 alone, an
+agent's `afx peer coordinator deny` removes stored grants but records no answer (today's
+`denyCoordinator` records only with `humanApproved`), so the rule gives the bundle straight back.
+Phase 3 makes every deny record.
+
 **Suite slot.** Porch's implement check runs the whole unit suite (`npm test -- --exclude='**/e2e/**'`)
 at each `porch done`. Before each `porch done`, ask the architect for the suite slot (air-2401 shares
 it), and check that the 1-minute load is under 30. End-to-end and Playwright runs are on demand,
@@ -113,18 +118,26 @@ function that every admission path reads. The switch reads on when nobody ever t
 
 #### Files to Create / Modify
 
-- `packages/codev/src/agent-farm/peer/consent.ts`:
-  - `coordinatorAccess(db, registration)` returns `{ grants, why, since }`, where:
+- Create `packages/codev/src/agent-farm/peer/coordinator-access.ts`, the rule's one home. It
+  imports only `store.ts` and `codev-types`, so `grants.ts` and `consent.ts` can both import it
+  without a cycle (`consent.ts` already imports `grants.ts`).
+  - `COORDINATOR_BUNDLE` and `ROLE_GRANTS` move here from `consent.ts`, which re-exports them for
+    the routes until Phase 3.
+  - `coordinatorAccess(db, registration)` returns `{ grants, why, since }`:
     - `grants` holds the stored role grants under this registration, or the bundle as unstored
       `PeerGrant` values bound to this registration;
     - `why` is `not-connected | denied | this-machine | connecting`;
     - `since` follows the spec's definition.
-  - `coordinatorMay` reads it.
-  - The reminder's conditions and `isBundleWhole` go.
+  - `roleHasDefault(db, registration)`: no answer and nothing stored under it. Phase 3's grant and
+    revoke read it.
 - `packages/codev/src/agent-farm/peer/grants.ts`: `grantsFor(db, considered)` returns the sending
   Tower's stored grants plus, when `considered.coordinatorUnder` is set,
   `coordinatorAccess(db, coordinatorUnder).grants`. `grantSubjectsOf` keeps its one remaining use
   (route writes) or goes.
+- `packages/codev/src/agent-farm/peer/consent.ts`: `coordinatorMay` reads `coordinatorAccess`.
+  `coordinatorView` **keeps its response shape in this phase**. `bundleWhole`, `answer` and
+  `reminder` are still computed as today, so the routes, CLI and panel build and their tests run
+  unchanged. Phase 3 changes the contract.
 - `packages/codev/src/agent-farm/peer/receiver.ts`: `decide` and `remoteMailAllowed` call
   `grantsFor`.
 - `packages/codev/src/agent-farm/peer/discovery.ts`: `answerQuery` calls `grantsFor`.
@@ -140,7 +153,10 @@ function that every admission path reads. The switch reads on when nobody ever t
   Found by running the unit suite: `peer-receiver.test.ts`, `peer-discovery.test.ts`,
   `peer-reads.test.ts`, `peer-coordinator.test.ts`, `peer-inbox.test.ts`, `peer-pipeline.test.ts`,
   `peer-outbox.test.ts`, `peer-sender.test.ts`, `peer-grants.test.ts`,
-  `peer-storage-migration.test.ts`, `spec-2041-peer-seam.test.ts` and any other the run names. Each
+  `peer-storage-migration.test.ts`, `spec-2041-peer-seam.test.ts`,
+  `spec-2041-machine-scope-readers.test.ts` (it writes `peer_settings` directly), and any other
+  the run names. One example is `peer-reads.test.ts`, which asserts that `remote_messaging: 0`
+  means off. Each
   is changed to state the switch it means (turned off with a time, or untouched) rather than
   relying on the old default.
 
@@ -157,7 +173,12 @@ function that every admission path reads. The switch reads on when nobody ever t
     removing every role grant (nothing);
   - the bundle never stored by reading;
   - held mail delivered under the default and withdrawn when a no is written;
-  - the switch table, and `setSwitch` on an untouched switch.
+  - the switch table, and `setSwitch` on an untouched switch;
+  - **nothing written by reading**: after admitting the coordinator by default, answering a
+    discovery query and a read, observing a role move, and opening a 4.0.0-shaped database, the
+    test reads `peer_grants`, `peer_settings.coordinator_answer*` and
+    `peer_settings.remote_messaging*` directly. No role row, no answer, and the switch columns are
+    exactly as they were.
 
 #### Acceptance Criteria
 
@@ -194,11 +215,16 @@ the JSON and cross-site checks, and one composed sentence for every display.
 - `packages/types/src/afx-json.ts`: `PeerListJson` (it omits and re-declares `coordinatorReminder`
   today) gains `coordinator` instead.
 - `packages/codev/src/agent-farm/peer/coordinator-words.ts`: the spec's exact words and one
-  `coordinatorSentence(…)` that composes subject, may sentence, why, command and switch note.
+  pure `coordinatorSentence({ subject, maySentence, why, since, remoteMessaging, includeConnectingWhy })`.
+  It composes subject, may sentence, why, command and switch note. Tower calls it with the cached
+  listing's subject and `includeConnectingWhy: true`. Connect calls it with the fresh listing's
+  subject and `false`, from the running Tower's `access.why`, `access.since`, `maySentence` and
+  `remoteMessaging`, so the two cannot drift. `<time>` is `new Date(ms).toISOString()`, the format
+  `peer.ts`'s `at()` prints.
   Constants: the turn-off command, the undo command, the switch note, the still-refused line, the
   confirmation. `coordinatorReminderText` goes.
 - `packages/codev/src/agent-farm/peer/consent.ts`: `coordinatorView` returns `access` and
-  `sentence`.
+  `sentence`; `isBundleWhole`, the reminder's conditions and the re-exports of the bundle go.
 - `packages/codev/src/agent-farm/servers/peer-routes.ts`:
   - `refuseUnlessSameOriginJson` (written afresh from the #2388 pattern: media type without
     parameters, case-insensitive; `Sec-Fetch-Site` present and not `same-origin` refused) runs on
@@ -210,8 +236,11 @@ the JSON and cross-site checks, and one composed sentence for every display.
     the role has the default, and records `grant`.
   - `postRevoke` for the role:
     - with a no recorded, refused `NOT_FOUND` with the denied sentence and nothing written;
-    - otherwise, stores the bundle first while the role has the default, then removes what is
-      named;
+    - otherwise, the grants it chooses from are what the role has now: the stored role grants, or,
+      while the role has the default, the bundle as if stored. Today's `chosen.length === 0` →
+      `404 NOT_FOUND` check (`peer-routes.ts`) moves to read that set, so `revoke --coordinator
+      --read-decisions` on the default is not refused before the bundle is stored;
+    - it stores the bundle first while the role has the default, then removes what is named;
     - nothing left, or nothing named, records a no and removes what is stored;
     - else records `grant`;
     - all in one transaction with the withdrawal.
@@ -240,6 +269,9 @@ the JSON and cross-site checks, and one composed sentence for every display.
   - `NOT_CONNECTED` for every role write without a registration;
   - `access` and `sentence` for every rule row and with the switch off.
 - [ ] Words tests (`coordinator-words`): every exact string in the spec, byte for byte.
+- [ ] The PR body says the JSON and `CROSS_SITE` checks guard only `POST /api/peer/coordinator`,
+      as the spec scopes them. `PUT /api/peer/switch` with `off` and `POST /api/peer/grants/revoke`
+      were already accepted through the tunnel and stay as they are: a decision, not an oversight.
 
 #### Acceptance Criteria
 
@@ -267,8 +299,12 @@ confirms at a terminal. Every display prints Tower's sentence.
   - `coordinatorAtConnect` follows the spec's order:
     1. self;
     2. Tower cannot say, with `<reason>`;
-    3. the composed sentence, with the connect-time subject from the fresh listing and the why
-       `by connecting` left out.
+    3. the composed sentence (`coordinatorSentence`), with the connect-time subject from the fresh
+       listing and the why `by connecting` left out.
+  - Steps 2 and 3 apply to **every listing outcome except `self`**: `named`, `none`, `not-said`,
+    `no-relay` and `unreadable`. Today's `decideAtConnect` returns before checking the running
+    Tower for the last four. That short-circuit goes, so the running Tower is asked, with the
+    take-up wait, in those cases too.
   - It exits 0, or 1 only for a `--deny-coordinator` that could not be carried out.
   - A Tower whose coordinator response lacks `access` (a 2125-era build) is "older".
   - The file's header comment says what is true now.
@@ -284,8 +320,10 @@ confirms at a terminal. Every display prints Tower's sentence.
   - `allow` confirms at a terminal with the spec's words, needs the flag off one, and prints the
     still-refused line when the switch reads off;
   - `deny` asks nothing and needs no flag;
-  - `afx peer grants`, `afx peer list` and `afx peer log` print the sentence (log and grants when
-    connected and not self);
+  - `afx peer grants` and `afx peer log` print the sentence first (when connected and not self);
+  - `afx peer list` keeps the coordinator's row, as the spec's display table says: the row's
+    second line becomes `* the account's coordinator: <may sentence>: <why>`, built from the
+    `coordinator` the list's response now carries. The reminder line goes;
   - the reminder lines (`reminderLines`) go.
 - `packages/codev/src/agent-farm/commands/peer-status.ts`: `afx tower status` prints `sentence` in
   place of the reminder.
@@ -353,7 +391,11 @@ locally and through Codev Cloud's address, asking once inline.
     - the sentence and the control;
     - Cancel changes nothing;
     - Turn off asks once, then shows the denied sentence and the undo command with no control;
-    - the same through the tunnel address the suite already serves;
+    - the panel drawn as through Codev Cloud (`viaTunnel: true`), with its requests carrying the
+      mark the tunnel client stamps (`x-codev-tunnel-proxy`, added by Playwright's request
+      routing): the control is shown and Turn off is accepted. The peers harness
+      (`playwright.peers.config.ts`) starts one local Tower and no tunnel, so a real tunnel is
+      exercised in Phase 6, not here;
     - screenshots saved in `codev/reviews/2402-connecting-to-codev-cloud-give/`.
 
 #### Deliverables
@@ -362,7 +404,7 @@ locally and through Codev Cloud's address, asking once inline.
 
 #### Acceptance Criteria
 
-- [ ] The Playwright peers suite passes at both widths, locally and through the tunnel.
+- [ ] The Playwright peers suite passes at both widths, locally and as through the tunnel.
 - [ ] Build and unit suite pass.
 - [ ] The dashboard browser suite is dispatched once on the gate head
       (`gh workflow run dashboard-e2e.yml --ref builder/aspir-2402`), and the run is named in the PR.
@@ -407,6 +449,18 @@ loopback, the CLI's own commands, delivery through the real render gate.
   7. **Narrowing holds**: `revoke --coordinator --read-decisions` across a restart; revoking the
      rest records a no.
   8. **After an upgrade**: `afx tower status` shows the sentence.
+  9. **The turn-off through a real tunnel**: `relay.tunnelRequest(beta, …)` sends
+     `POST /api/peer/coordinator` down `beta`'s live tunnel, as the cloud's `/t/` proxy does, and
+     Tower's tunnel client stamps its mark:
+     - `deny` as JSON with `Sec-Fetch-Site: same-origin` is accepted, and the coordinator's next
+       message is refused;
+     - `cross-site` gives `403 CROSS_SITE`, a form body gives `415`, and `allow` gives
+       `403 NOT_OVER_TUNNEL`, each leaving the role as it was.
+  10. **Nothing written by connect, upgrade or a role move**: after path 1, after path 2 (the
+      untouched-switch run), and after a role move made while `beta` still has the default (before
+      any deny or allow), the test opens `beta`'s `global.db` read-only. It checks there is no role
+      grant, no coordinator answer, and a switch with no `remote_messaging_changed_at`. After a turned-off switch and a new
+      registration (a fresh connect under a new Tower id), the switch is still off with its time.
 - `peer-coordinator.e2e.test.ts` and `peer-connect.e2e.test.ts`: changed where they assert the
   question, the reminder or the off default.
 
@@ -465,8 +519,11 @@ over the repo, outside specs, plans, reviews, projects and state:
 - [ ] The texts above, with the spec's role-text paragraph and risk paragraph in their words.
 - [ ] A check that the twins are byte-identical (`cmp`), and `governance-sweep.test.ts` passes
       (root `CLAUDE.md`/`AGENTS.md` byte-identical, the skill identical across the two trees).
-- [ ] A repo-wide grep shows no file outside specs, plans, reviews, projects and state saying the
-      coordinator question is a person's, or naming `--allow-coordinator`.
+- [ ] A repo-wide grep shows no tracked file outside specs, plans, reviews, projects and state
+      saying the coordinator question is a person's, or naming `--allow-coordinator`. The grep
+      uses `git grep`, so untracked spawn files (`.builder-role.md`, `.builder-prompt.txt`) are not
+      read; those are regenerated at spawn. `--deny-coordinator` stays where it is documented
+      on purpose (the command reference, the skill, the release notes).
 
 #### Acceptance Criteria
 
