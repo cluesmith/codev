@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { writeAttentionChangesConfig } from './attention-changes-config.js';
+import { readCompleteJsonl } from '../../../__tests__/helpers/complete-jsonl.js';
 import {
   createIsolatedAgentFarmDir,
   endMachineManagerShellper,
@@ -208,15 +209,9 @@ export class TestTower {
   }
 }
 
+/** The stub's runs, oldest first; a run still writing its line is not one yet (#2396). */
 export function readRuns(home: string): StubRun[] {
-  try {
-    return fs.readFileSync(path.join(home, 'stub-runs.jsonl'), 'utf8')
-      .split('\n')
-      .filter((line) => line.trim() !== '')
-      .map((line) => JSON.parse(line) as StubRun);
-  } catch {
-    return [];
-  }
+  return readCompleteJsonl<StubRun>(path.join(home, 'stub-runs.jsonl'));
 }
 
 export async function waitUntil(check: () => boolean | Promise<boolean>, timeoutMs: number, what: string): Promise<void> {
