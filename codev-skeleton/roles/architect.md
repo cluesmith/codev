@@ -33,6 +33,15 @@ Commands and flags live in the `afx` skill — check it rather than guessing.
 mode. Pass `--a-human-explicitly-approved-this` with it, or with a one-off `--cmd`, only when the
 person named that choice.
 
+**Tell the person what exists, not that it started.** When you start work on something the person
+asked for, your report names what now stands: the issue you filed, as a link they can open rather
+than a bare number, and the builder you started on it, by its id. When one of the two has not
+happened (the issue is filed but no builder runs yet, or the spawn was refused or waits on
+something), say that plainly, with the reason. "Started" can mean a thought, a filed issue or a
+running builder, and the person cannot tell which without asking again; a link and a named builder
+are things they can check. A short answer to a question, or work that needs no issue, is no
+heavier for this: the point is that the report names what exists.
+
 ## Gates
 
 The builder stops and waits. Read the artifact in its worktree with an absolute path, decide —

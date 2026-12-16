@@ -9,13 +9,24 @@
  * `[data-tab-id="<id>"]`; its terminal's socket path is `/ws/terminal/<terminalId>`.
  *
  * As the dashboard does, the page follows the on-screen keyboard (Issue #2253): it ends above it.
+ *
+ * With `codev.fixture.settingReadOnly` set in the page's storage, the panes' setting comes from a store
+ * made without a write (Issue #2404), as a host that may read it and not change it gives one, kept
+ * current by the same event stream.
  */
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../../src/index.css';
 import { AgentPane } from '../../src/components/AgentPane.js';
 import { Terminal } from '../../src/components/Terminal.js';
-import { useConversationSetting, type ConversationSetting } from '../../src/conversation/useConversationSetting.js';
+import { fetchConversationSetting } from '../../src/conversation/api.js';
+import {
+  ConversationSettingStore,
+  useConversationSetting,
+  useConversationSettingFrom,
+  type ConversationSetting,
+} from '../../src/conversation/useConversationSetting.js';
+import { useSSE, type SSEFrameInfo } from '../../src/hooks/useSSE.js';
 import { followVisibleArea } from '../../src/lib/visibleArea.js';
 import { installFakePty } from './fake-pty-socket.js';
 
@@ -73,8 +84,19 @@ function Pane({ pane, setting }: { pane: 'left' | 'right'; setting: Conversation
   );
 }
 
-function FixturePanes() {
-  const setting = useConversationSetting();
+function ChangeablePanes() {
+  return <FixturePanes setting={useConversationSetting()} />;
+}
+
+const readOnlyStore = new ConversationSettingStore({ read: fetchConversationSetting });
+
+function ReadOnlyPanes() {
+  const setting = useConversationSettingFrom(readOnlyStore);
+  useSSE(useCallback((payload?: unknown, info?: SSEFrameInfo) => readOnlyStore.onEvent(payload, info), []));
+  return <FixturePanes setting={setting} />;
+}
+
+function FixturePanes({ setting }: { setting: ConversationSetting }) {
   return (
     <main style={{ display: 'flex', height: 'calc(100% - var(--keyboard-inset, 0px))' }}>
       <Pane pane="left" setting={setting} />
@@ -83,4 +105,5 @@ function FixturePanes() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<FixturePanes />);
+const readOnly = window.localStorage.getItem('codev.fixture.settingReadOnly') === '1';
+createRoot(document.getElementById('root')!).render(readOnly ? <ReadOnlyPanes /> : <ChangeablePanes />);

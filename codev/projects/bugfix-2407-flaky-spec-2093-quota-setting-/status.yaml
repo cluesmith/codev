@@ -1,0 +1,23 @@
+id: bugfix-2407
+title: flaky-spec-2093-quota-setting-
+protocol: bugfix
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-16T18:46:37.325Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-16T19:09:03.301Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-16T18:15:10.577Z'
+updated_at: '2026-12-16T19:09:18.720Z'
+pr_ready_for_human: false
+pr_history:
+  - phase: pr
+    pr_number: 2412
+    branch: builder/bugfix-2407
+    created_at: '2026-12-16T18:46:42.284Z'

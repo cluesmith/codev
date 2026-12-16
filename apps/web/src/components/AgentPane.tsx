@@ -144,7 +144,8 @@ export function AgentPane({
   }, [setMode, tryAgain]);
 
   const claude = harness === 'claude';
-  const control = claude && setting.status !== 'loading';
+  // Off and not to be changed here (no `set`, Issue #2404), the setting gives the tab no control.
+  const control = claude && setting.status !== 'loading' && (setting.set !== undefined || setting.value !== 'off');
   const offered = claude && setting.value === 'on' && handedBack === null;
   // One link per terminal: a new terminal (a session that came back under a new id) gets a new one.
   // Kept in state, not a memo: the line channel is keyed on this object, so a new one would drop a line
