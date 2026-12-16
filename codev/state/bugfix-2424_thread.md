@@ -51,8 +51,10 @@ pieces lost" was corrected there. No real Claude Code was needed.
   writes. Nothing else sets a timer per write.
 
 Regression file `bugfix-2424-paced-write-order.test.ts` (real timers, busy-wait to hold the loop
-up): 7 tests; with the pre-fix scheduling put back, 5 fail (two order tests, the Enter settle, a
-dropped write ending the frame, a throwing write releasing the lock); all pass with the fix.
+up): 8 tests; with the pre-fix scheduling put back, 6 fail (two order tests, the Enter settle, a
+dropped write ending the frame, a throwing write releasing the lock, an interrupt's dropped
+write ending it at once); all pass with the fix. The 8th was added in the fix phase, for the
+phase's "every new error path has a named test".
 
 Process slip: my first report to the architect went out from the main root; later ones from my
 worktree.
