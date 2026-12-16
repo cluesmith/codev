@@ -6,6 +6,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
+import { writeNodeScript } from '../../__tests__/helpers/warm-executables.js';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { runTestResets } from '../../lib/test-env.js';
@@ -86,15 +87,14 @@ posix('probing a program (stand-in codex programs)', () => {
   function standIn(name: string, opts: { features?: string; help?: string; featuresExit?: number; sleepMs?: number }): string {
     const file = path.join(dir, name);
     const runs = path.join(dir, `${name}.runs`);
-    fs.writeFileSync(file, `#!/usr/bin/env node
-require('fs').appendFileSync(${JSON.stringify(runs)}, process.argv.slice(2).join(' ') + '\\n');
+    writeNodeScript(file, `require('fs').appendFileSync(${JSON.stringify(runs)}, process.argv.slice(2).join(' ') + '\\n');
 const args = process.argv.slice(2);
 setTimeout(() => {
   if (args[0] === 'features') { process.stdout.write(${JSON.stringify(opts.features ?? FEATURES_BOTH)}); process.exit(${opts.featuresExit ?? 0}); }
   if (args[0] === '--help') { process.stdout.write(${JSON.stringify(opts.help ?? HELP_WITH)}); process.exit(0); }
   process.exit(2);
 }, ${opts.sleepMs ?? 0});
-`, { mode: 0o755 });
+`);
     return file;
   }
   const runsOf = (name: string): string[] => fs.readFileSync(path.join(dir, `${name}.runs`), 'utf8').trim().split('\n').sort();

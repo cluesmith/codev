@@ -8,6 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
+import { writeNodeScript } from '../../__tests__/helpers/warm-executables.js';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { runTestResets } from '../../lib/test-env.js';
@@ -84,12 +85,11 @@ posix('Codex (stand-in codex programs)', () => {
   /** A stand-in `codex` answering the probe as given; every other run prints its argv, NUL-separated. */
   function standIn(name: string, features: string, help: string): string {
     const file = path.join(dir, name);
-    fs.writeFileSync(file, `#!/usr/bin/env node
-const args = process.argv.slice(2);
+    writeNodeScript(file, `const args = process.argv.slice(2);
 if (args[0] === 'features') { process.stdout.write(${JSON.stringify(features)}); process.exit(0); }
 if (args[0] === '--help') { process.stdout.write(${JSON.stringify(help)}); process.exit(0); }
 process.stdout.write(args.join('\\0'));
-`, { mode: 0o755 });
+`);
     return file;
   }
 
@@ -170,7 +170,7 @@ process.stdout.write(args.join('\\0'));
   it('the probe is only asked for a harness that needs it, and once for callers at once', async () => {
     const program = standIn('codex-once', FEATURES.both, HELP.flag);
     const counted = path.join(dir, 'runs');
-    fs.writeFileSync(program, fs.readFileSync(program, 'utf8').replace("const args", `require('fs').appendFileSync(${JSON.stringify(counted)}, 'x');\nconst args`));
+    fs.writeFileSync(`${program}.cjs`, fs.readFileSync(`${program}.cjs`, 'utf8').replace("const args", `require('fs').appendFileSync(${JSON.stringify(counted)}, 'x');\nconst args`));
     await readyReporterProbe(CLAUDE_HARNESS, program);
     expect(fs.existsSync(counted)).toBe(false);
     await Promise.all([readyReporterProbe(CODEX_HARNESS, program), readyReporterProbe(CODEX_HARNESS, program), probeCodex(program)]);

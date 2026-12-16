@@ -8,6 +8,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import path from 'node:path';
 import fs from 'node:fs';
+import { writeNodeScript } from '../../__tests__/helpers/warm-executables.js';
 import { tmpdir } from 'node:os';
 
 // We need to import the functions under test
@@ -1543,11 +1544,10 @@ posixOnly('a Codex architect\'s reporter (Spec 2410)', () => {
     process.env.CODEX_HOME = codexHome;
     const bin = fs.mkdtempSync(path.join(tmpdir(), 'lri-codex-bin-'));
     program = path.join(bin, 'codex');
-    fs.writeFileSync(program, `#!/usr/bin/env node
-const a = process.argv.slice(2);
+    writeNodeScript(program, `const a = process.argv.slice(2);
 if (a[0] === 'features') process.stdout.write('hooks stable true\\ndaemon_auto_start stable true\\n');
 if (a[0] === '--help') process.stdout.write('      --no-daemon   no shared server\\n');
-`, { mode: 0o755 });
+`);
     fs.mkdirSync(path.join(workspace, '.codev'), { recursive: true });
     fs.writeFileSync(path.join(workspace, '.codev', 'config.json'), JSON.stringify({ shell: { architect: program } }));
     probeCodexFeaturesInThisTest();

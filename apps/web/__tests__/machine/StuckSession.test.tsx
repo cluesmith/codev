@@ -168,8 +168,9 @@ describe('opening a stuck session', () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
-  it('offers no conversation view for an agent that is not Claude Code', async () => {
-    renderPanel(alpha([stuckTerminal('main', MIN, { harness: 'codex' })]));
+  it('offers no conversation view for an agent on a harness the view does not read', async () => {
+    // Spec 2410: Codex's is read now; `agy`'s is not.
+    renderPanel(alpha([stuckTerminal('main', MIN, { harness: 'agy' })]));
     open();
     await act(async () => {});
     expect(screen.getByTestId('terminal')).toBeInTheDocument();

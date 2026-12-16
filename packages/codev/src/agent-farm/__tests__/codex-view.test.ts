@@ -8,6 +8,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
+import { writeNodeScript } from '../../__tests__/helpers/warm-executables.js';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { runTestResets } from '../../lib/test-env.js';
@@ -36,8 +37,7 @@ posix('afx codex-view (stand-in codex programs)', () => {
    */
   function standIn(name: string, opts: { trusts: boolean; features?: string; help?: string }): string {
     const file = path.join(dir, name);
-    fs.writeFileSync(file, `#!/usr/bin/env node
-const fs = require('fs');
+    writeNodeScript(file, `const fs = require('fs');
 const args = process.argv.slice(2);
 if (args[0] === 'features') { process.stdout.write(${JSON.stringify(opts.features ?? FEATURES)}); process.exit(0); }
 if (args[0] === '--help') { process.stdout.write(${JSON.stringify(opts.help ?? HELP)}); process.exit(0); }
@@ -55,7 +55,7 @@ if (${opts.trusts}) {
     input: JSON.stringify({ session_id: 's-1', transcript_path: '/x.jsonl', cwd: process.cwd(), hook_event_name: 'SessionEnd', reason: 'exit' }),
   });
 }
-`, { mode: 0o755 });
+`);
     return file;
   }
   const ranWith = (name: string) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.run`), 'utf8')) as {
