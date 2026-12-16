@@ -91,3 +91,27 @@ built on): the guard measures three installs for the Machine Manager and an arch
 unfixed resolver the five npm `claude.exe` cases fail (`ptyCommand` gives `cmd.exe`); with the fix
 all 15 pass. `arch.md` (Notifications) and the 2296 review no longer call the `cmd.exe` path
 unmeasured: every install starts Claude Code directly.
+
+## PR #2393, CMAP
+
+(The first codex and claude runs died fetching the PR, a GitHub TLS timeout; both were run again.)
+
+- codex: REQUEST_CHANGES. (1) The executable-shim pattern matched its line anywhere in a `.cmd`, so a
+  hand-written wrapper with setup before `"%dp0%\tool.exe" %*` would have been started directly, its
+  setup skipped. Fixed: only cmd-shim's two whole templates are taken; a test adds a `SET` line to
+  each form and gets `cmd.exe` (it fails on the loose pattern). (2) The Windows suites run on the gate
+  head: run below. Re-review: REQUEST_CHANGES on (2) only.
+- claude: APPROVE, notes. Taken: the architect guard case read the developer's global config through
+  `getArchitectHarness`; it now passes the Claude harness as its launch. Comments: the relaunch SPAWN
+  frames are not pre-checked (a relaunch that fails does so in the shellper), and the `cmd.exe` length
+  is measured with the program as `COMSPEC` names it. Not taken: the VS Code wrappers'
+  "never a throw" note in `cli-process.ts` is about their own not-found case; they start `afx`/`codev`,
+  npm script shims started as `node <entry>` with short arguments, so the new throw cannot reach them.
+
+Local, on the head with the CMAP fixes: sdk 675 of 675; codev build green; codev suite one failure,
+`spec-2093-usage-route.test.ts` › "readers first made without a log … write to Tower's log once the
+read gives it": `ENOTEMPTY` from the `afterEach` `fs.rmSync(dir)`, something still writing into the
+test's scratch folder as it is removed. Untouched by this PR, green in both earlier full runs here and
+3 of 3 alone: flaky, left running, named in the PR and to the architect.
+
+Windows suites on the gate head: this commit's head, dispatched once, linked in the PR.
