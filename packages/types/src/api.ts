@@ -1780,10 +1780,11 @@ export interface PeerTowersResponse {
 }
 
 /**
- * `GET /api/peer/panel`: what the read-only Peers panel on Tower's home page shows (Spec 1967,
- * Decision 9): the towers, grants and marks of `GET /api/peer/towers`, and whether this request
- * came through Codev Cloud. Turning remote messaging on and adding a grant are refused through
- * the cloud, so there the panel says they are done at this Tower's own machine.
+ * `GET /api/peer/panel`: what the Peers panel on Tower's home page shows (Spec 1967, Decision 9):
+ * the towers, grants and marks of `GET /api/peer/towers`, the account's coordinator, and whether
+ * this request came through Codev Cloud. Turning remote messaging on and adding a grant are refused
+ * through the cloud, so there the panel says they are done at this Tower's own machine. Its one
+ * control, turning the account's coordinator off for this machine (Spec 2402), works there too.
  */
 export interface PeerPanelResponse extends PeerTowersResponse {
   /** This request came through Codev Cloud's tunnel, by the test the refusals use. */

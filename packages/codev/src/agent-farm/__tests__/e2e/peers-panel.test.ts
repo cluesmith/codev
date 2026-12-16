@@ -1,6 +1,8 @@
 /**
- * Spec 1967, plan phase 12: the read-only Peers panel on Tower's home page, in a real browser.
+ * Spec 1967, plan phase 12: the Peers panel on Tower's home page, in a real browser.
  * Spec 2045 (R14) moved it to the home page's Machine tab, below the machine's figures.
+ * Spec 2402 gave it the account's coordinator's sentence and its one control, Turn off for this
+ * machine, asked once inline.
  *
  * Runs only through `playwright.peers.config.ts`, on a fresh throwaway Tower with directories of
  * its own (never port 4100, never reused). The marked states come from route-mocking the panel's
@@ -16,11 +18,27 @@
  * on and granting are done at the machine, with no control on the panel; why a list is not a
  * fresh one; that names from the route are text, never markup; and a route failure said as one.
  *
+ * Spec 2402, at phone width first, then desktop: the sentence and the control; Cancel sends
+ * nothing; Turn off asks once, sends one deny under the registration the panel was drawn with, and
+ * shows the off sentence and the undo command with no control; the same drawn as through Codev
+ * Cloud. The throwaway Tower holds no Codev Cloud registration, so an accepted no is Tower's answer
+ * route-mocked; unmocked, the real route takes the page's request, locally and with the tunnel's
+ * mark, as far as the registration, and its refusal is shown in its words. A real tunnel is the
+ * end-to-end phase's (peer-coordinator-walkthrough).
+ *
  * Run: TOWER_TEST_PORT=14102 npx playwright test --config playwright.peers.config.ts
  */
 
-import { test, expect, type Page } from '@playwright/test';
-import type { PeerGrantView, PeerListedTowerView, PeerMarkView, PeerPanelResponse } from '@cluesmith/codev-types';
+import path from 'node:path';
+import { test, expect, type Page, type Request } from '@playwright/test';
+import type {
+  PeerCoordinatorAnswerResponse,
+  PeerCoordinatorResponse,
+  PeerGrantView,
+  PeerListedTowerView,
+  PeerMarkView,
+  PeerPanelResponse,
+} from '@cluesmith/codev-types';
 
 const TOWER_URL = `http://localhost:${process.env.TOWER_TEST_PORT}`;
 const LISTED_AT = Date.UTC(2026, 10, 27, 9, 30, 0);
@@ -65,6 +83,19 @@ function tower(name: string, over: Partial<PeerListedTowerView> = {}): PeerListe
   };
 }
 
+/** The coordinator as a Tower with no registration gives it: no sentence, nothing shown. */
+const UNREGISTERED: PeerCoordinatorResponse = {
+  coordinator: { state: 'not-said' },
+  listedAt: null,
+  registration: null,
+  towerName: null,
+  remoteMessaging: 'off',
+  access: { why: 'not-connected', since: null },
+  may: { message: null, read: false, readDecisions: false },
+  maySentence: 'may not message or read this Tower',
+  sentence: null,
+};
+
 function panel(over: Partial<PeerPanelResponse> = {}): PeerPanelResponse {
   return {
     remoteMessaging: 'on',
@@ -74,7 +105,7 @@ function panel(over: Partial<PeerPanelResponse> = {}): PeerPanelResponse {
     listing: { fresh: true, refreshedAt: LISTED_AT, problem: null, retryAfterSec: null },
     towers: [],
     clockSkewSince: null,
-    coordinatorReminder: null,
+    coordinator: UNREGISTERED,
     viaTunnel: false,
     ...over,
   };
@@ -114,9 +145,10 @@ test.describe('Spec 1967: the Peers panel on Tower home', () => {
       listing: { fresh: false, refreshedAt: null, problem: 'not-connected' },
       towers: [],
       clockSkewSince: null,
-      coordinatorReminder: null,
+      coordinator: { registration: null, access: { why: 'not-connected', since: null }, sentence: null },
       viaTunnel: false,
     });
+    expect(Object.keys(answer.body)).not.toContain('coordinatorReminder');
 
     // The page rendered that answer: the home page is up, and the Peers section is not on it (nor on
     // the Machine tab, where it would be).
@@ -145,7 +177,8 @@ test.describe('Spec 1967: the Peers panel on Tower home', () => {
       'May message this Tower: codev:architect:local (deliver), codev:architect:main (hold for release)',
     );
     await expect(row.getByTestId('peer-mark')).toHaveCount(0);
-    // Read-only here too, not only through the cloud: no control of any kind.
+    // No control for the switch or a grant here either, not only through the cloud (the
+    // coordinator's one control needs a registration: its tests are below).
     await expect(page.getByTestId('peers-panel').locator('button, input, select, textarea, a[href]')).toHaveCount(0);
   });
 
@@ -184,7 +217,7 @@ test.describe('Spec 1967: the Peers panel on Tower home', () => {
     await page.getByTestId('peers-panel').screenshot({ path: testInfo.outputPath('peers-panel-several.png') });
   });
 
-  test('through Codev Cloud: turning on and granting are done at the machine, and the panel has no control', async ({ page }, testInfo) => {
+  test('through Codev Cloud: turning on and granting are done at the machine, and the panel offers neither', async ({ page }, testInfo) => {
     await showPanel(page, panel({ remoteMessaging: 'off', viaTunnel: true, towers: [tower('devvm')] }));
 
     const note = page.getByTestId('peers-via-cloud');
@@ -267,47 +300,196 @@ test.describe('Spec 1967: the Peers panel on Tower home', () => {
   });
 });
 
-test.describe("Spec 2125: the account's coordinator in the Peers panel", () => {
-  const REMINDER =
-    "The account's coordinator (mbp) may not message or read this Tower.\nA person at this machine allows it with: afx peer coordinator allow";
+test.describe("Spec 2402: the account's coordinator's sentence and Turn off for this machine", () => {
+  const SHOTS = path.resolve(import.meta.dirname, '../../../../../../codev/reviews/2402-connecting-to-codev-cloud-give');
+  const REGISTRATION = { serverUrl: 'https://cloud.example', towerId: '01JANASMBP0000000000000000' };
+  const SENTENCE =
+    "The account's coordinator (now mbp) may message every architect here and read this Tower: by connecting to Codev Cloud. " +
+    'To turn it off for this machine: afx peer coordinator deny';
+  const OFF_AT = Date.UTC(2026, 11, 16, 18, 30, 0);
+  const DENIED_SENTENCE =
+    `The account's coordinator (now mbp) may not message or read this Tower: turned off at this machine on ${new Date(OFF_AT).toISOString()}. ` +
+    'A person at this machine turns it back on with: afx peer coordinator allow';
+  const QUESTION =
+    "Turn off the account's coordinator on this Tower? It will not be able to message or read this Tower. A person at this machine turns it back on with: afx peer coordinator allow";
 
-  test('the coordinator row is marked and says what it may do here; the reminder is shown', async ({ page }, testInfo) => {
-    await showPanel(page, panel({
-      remoteMessaging: 'off',
-      coordinatorReminder: REMINDER,
-      towers: [
-        tower('devvm', { mayMessage: [grant('codev:architect:local')], mayRead: [{ ...grant('machine and agents'), capability: 'read', scope: null, mode: null }] }),
-        tower('mbp', { coordinator: true, asCoordinator: 'may not message or read this Tower' }),
-      ],
-    }));
+  function connected(over: Partial<PeerCoordinatorResponse> = {}): PeerCoordinatorResponse {
+    return {
+      coordinator: { state: 'named', towerId: '01JMBP00000000000000000000', name: 'mbp' },
+      listedAt: LISTED_AT,
+      registration: REGISTRATION,
+      towerName: 'ana-s-mbp',
+      remoteMessaging: 'on',
+      access: { why: 'connecting', since: null },
+      may: { message: 'every architect here', read: true, readDecisions: false },
+      maySentence: 'may message every architect here and read this Tower',
+      sentence: SENTENCE,
+      ...over,
+    };
+  }
+  const DENIED = connected({
+    access: { why: 'denied', since: OFF_AT },
+    may: { message: null, read: false, readDecisions: false },
+    maySentence: 'may not message or read this Tower',
+    sentence: DENIED_SENTENCE,
+  });
+  const rows = (asCoordinator: string) => [
+    tower('devvm', { mayMessage: [grant('codev:architect:local')] }),
+    tower('mbp', { coordinator: true, asCoordinator }),
+  ];
+  const before = (over: Partial<PeerPanelResponse> = {}) =>
+    panel({ coordinator: connected(), towers: rows('may message every architect here and read this Tower'), ...over });
+  const after = (over: Partial<PeerPanelResponse> = {}) =>
+    panel({ coordinator: DENIED, towers: rows('may not message or read this Tower'), ...over });
 
-    const reminder = page.getByTestId('peers-coordinator-reminder');
-    await expect(reminder).toBeVisible();
-    await expect(reminder).toContainText("The account's coordinator (mbp) may not message or read this Tower.");
-    await expect(reminder).toContainText('A person at this machine allows it with: afx peer coordinator allow');
+  /**
+   * The panel as `before` until a no is answered, then as `after`; each no answered as Tower
+   * answers one. Returns the requests the page sent.
+   */
+  async function denyAnswered(page: Page, drawn: PeerPanelResponse, then: PeerPanelResponse): Promise<Request[]> {
+    const sent: Request[] = [];
+    await page.route('**/api/peer/panel', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(sent.length === 0 ? drawn : then) }),
+    );
+    await page.route('**/api/peer/coordinator', (route) => {
+      sent.push(route.request());
+      const answer: PeerCoordinatorAnswerResponse = { answer: 'deny', changes: [], removed: [], releasedWaiting: 0, coordinator: DENIED };
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answer) });
+    });
+    return sent;
+  }
 
-    const mbp = page.locator('[data-testid="peer-row"][data-peer="mbp"]');
-    await expect(mbp.getByTestId('peer-coordinator')).toHaveText("the account's coordinator");
-    await expect(mbp.getByTestId('peer-as-coordinator')).toHaveText("As the account's coordinator: may not message or read this Tower");
-    const devvm = page.locator('[data-testid="peer-row"][data-peer="devvm"]');
-    await expect(devvm.getByTestId('peer-coordinator')).toHaveCount(0);
-    await expect(devvm.getByTestId('peer-may-read')).toHaveText('May read here: machine and agents');
-    await expect(page.getByTestId('peers-panel')).toContainText('afx peer coordinator');
-
-    for (const width of [1280, 390]) {
+  for (const width of [390, 1280]) {
+    test(`at ${width}px: the sentence, the coordinator's row, and Turn off for this machine`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
-      await expect(reminder).toBeVisible();
-      await page.getByTestId('peers-panel').screenshot({ path: testInfo.outputPath(`peers-panel-coordinator-${width}.png`) });
-    }
+      await showPanel(page, before());
+      const section = page.getByTestId('peers-coordinator');
+      await expect(page.getByTestId('peers-coordinator-sentence')).toHaveText(SENTENCE);
+      await expect(page.getByTestId('peers-coordinator-sentence').locator('code')).toHaveText('afx peer coordinator deny');
+      await expect(section.getByRole('button', { name: 'Turn off for this machine' })).toBeVisible();
+      await expect(page.getByTestId('peers-coordinator-reminder')).toHaveCount(0);
+      const mbp = page.locator('[data-testid="peer-row"][data-peer="mbp"]');
+      await expect(mbp.getByTestId('peer-as-coordinator')).toHaveText("As the account's coordinator: may message every architect here and read this Tower");
+      // The one control on the panel.
+      await expect(page.getByTestId('peers-panel').locator('button, input, select, textarea, a[href]')).toHaveCount(1);
+      await page.getByTestId('peers-panel').screenshot({ path: path.join(SHOTS, `peers-panel-coordinator-${width}.png`) });
+    });
+  }
+
+  test('Cancel closes the question and sends nothing', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 900 });
+    const sent = await denyAnswered(page, before(), after());
+    await showPanel(page);
+    await page.getByRole('button', { name: 'Turn off for this machine' }).click();
+    await expect(page.getByTestId('peers-coordinator-confirm')).toContainText(QUESTION);
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByTestId('peers-coordinator-confirm')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Turn off for this machine' })).toBeVisible();
+    await expect(page.getByTestId('peers-coordinator-sentence')).toHaveText(SENTENCE);
+    expect(sent).toEqual([]);
   });
 
-  test('after a yes: what it may do now, and no reminder', async ({ page }) => {
-    await showPanel(page, panel({
-      towers: [tower('mbp', { coordinator: true, asCoordinator: 'may message every architect here and read this Tower' })],
-    }));
-    await expect(page.getByTestId('peer-as-coordinator')).toHaveText(
-      "As the account's coordinator: may message every architect here and read this Tower",
+  for (const width of [390, 1280]) {
+    test(`at ${width}px: Turn off asks once, sends one deny under the registration drawn with, then shows the off sentence and no control`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      const dialogs: string[] = [];
+      page.on('dialog', (dialog) => {
+        dialogs.push(dialog.message());
+        void dialog.dismiss();
+      });
+      const sent = await denyAnswered(page, before(), after());
+      await showPanel(page);
+      await page.getByRole('button', { name: 'Turn off for this machine' }).click();
+      const question = page.getByTestId('peers-coordinator-confirm');
+      await expect(question).toContainText(QUESTION);
+      await expect(question.locator('code')).toHaveText('afx peer coordinator allow');
+      await page.getByTestId('peers-panel').screenshot({ path: path.join(SHOTS, `peers-panel-turn-off-asked-${width}.png`) });
+
+      await question.getByRole('button', { name: 'Turn off', exact: true }).click();
+      await expect(page.getByTestId('peers-coordinator-sentence')).toHaveText(DENIED_SENTENCE);
+      await expect(page.getByTestId('peers-coordinator-sentence').locator('code')).toHaveText('afx peer coordinator allow');
+      await expect(page.getByTestId('peers-coordinator-confirm')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Turn off for this machine' })).toHaveCount(0);
+      // The panel asked again after the no: the row says what the role may do now.
+      await expect(page.locator('[data-testid="peer-row"][data-peer="mbp"]').getByTestId('peer-as-coordinator')).toHaveText(
+        "As the account's coordinator: may not message or read this Tower",
+      );
+
+      expect(sent).toHaveLength(1);
+      expect(sent[0].method()).toBe('POST');
+      expect(sent[0].headers()['content-type']).toBe('application/json');
+      expect(sent[0].postDataJSON()).toEqual({ answer: 'deny', registration: REGISTRATION });
+      expect(dialogs).toEqual([]);
+      await page.getByTestId('peers-panel').screenshot({ path: path.join(SHOTS, `peers-panel-turned-off-${width}.png`) });
+    });
+  }
+
+  test('drawn as through Codev Cloud: the control is offered there too, and Turn off is answered', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 900 });
+    const sent = await denyAnswered(page, before({ viaTunnel: true, remoteMessaging: 'off' }), after({ viaTunnel: true, remoteMessaging: 'off' }));
+    await showPanel(page);
+    await expect(page.getByTestId('peers-via-cloud')).toBeVisible();
+    await page.getByRole('button', { name: 'Turn off for this machine' }).click();
+    await page.getByTestId('peers-coordinator-confirm').getByRole('button', { name: 'Turn off', exact: true }).click();
+    await expect(page.getByTestId('peers-coordinator-sentence')).toHaveText(DENIED_SENTENCE);
+    await expect(page.getByRole('button', { name: 'Turn off for this machine' })).toHaveCount(0);
+    expect(sent).toHaveLength(1);
+    await page.getByTestId('peers-panel').screenshot({ path: path.join(SHOTS, 'peers-panel-turned-off-via-cloud-390.png') });
+  });
+
+  for (const viaTunnel of [false, true]) {
+    test(`unmocked route${viaTunnel ? ', with the tunnel\'s mark' : ''}: takes the page's request, and its refusal is shown in its words`, async ({ page }) => {
+      await page.route('**/api/peer/panel', (route) =>
+        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(before({ viaTunnel })) }),
+      );
+      if (viaTunnel) {
+        // The mark the tunnel client stamps on what comes through Codev Cloud, on the browser's own request.
+        await page.route('**/api/peer/coordinator', async (route) =>
+          route.continue({ headers: { ...(await route.request().allHeaders()), 'x-codev-tunnel-proxy': '1' } }),
+        );
+      }
+      const answered = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/peer/coordinator');
+      await showPanel(page);
+      await page.getByRole('button', { name: 'Turn off for this machine' }).click();
+      await page.getByTestId('peers-coordinator-confirm').getByRole('button', { name: 'Turn off', exact: true }).click();
+      const refusal = page.getByTestId('peers-coordinator-refusal');
+      await expect(refusal).toHaveText("This Tower is not connected to Codev Cloud: there is no account's coordinator to change here.");
+      // Past the media type, the same-origin check and the tunnel's mark: refused only for want of a registration.
+      const response = await answered;
+      expect(response.request().method()).toBe('POST');
+      expect(response.status()).toBe(409);
+      expect(await response.json()).toEqual({
+        error: 'NOT_CONNECTED',
+        message: "This Tower is not connected to Codev Cloud: there is no account's coordinator to change here.",
+      });
+      await expect(page.getByRole('button', { name: 'Turn off for this machine' })).toBeVisible();
+    });
+  }
+
+  test('a registration changed since the panel was drawn: the route\'s words, and a reload asked for', async ({ page }) => {
+    await page.route('**/api/peer/panel', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(before()) }));
+    await page.route('**/api/peer/coordinator', (route) =>
+      route.fulfill({
+        status: 409,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'REGISTRATION_CHANGED', message: 'The answer was given under a Codev Cloud registration this Tower does not hold now: nothing was changed.' }),
+      }),
     );
-    await expect(page.getByTestId('peers-coordinator-reminder')).toHaveCount(0);
+    await showPanel(page);
+    await page.getByRole('button', { name: 'Turn off for this machine' }).click();
+    await page.getByTestId('peers-coordinator-confirm').getByRole('button', { name: 'Turn off', exact: true }).click();
+    await expect(page.getByTestId('peers-coordinator-refusal')).toHaveText(
+      "The answer was given under a Codev Cloud registration this Tower does not hold now: nothing was changed. Reload the page to see the account's coordinator as it is now.",
+    );
+  });
+
+  test('no control on the coordinator itself, nor once turned off', async ({ page }) => {
+    await showPanel(page, panel({ coordinator: connected({ coordinator: { state: 'self' }, sentence: "This Tower is your account's coordinator." }) }));
+    await expect(page.getByTestId('peers-coordinator-sentence')).toHaveText("This Tower is your account's coordinator.");
+    await expect(page.getByRole('button', { name: 'Turn off for this machine' })).toHaveCount(0);
+    await page.unrouteAll();
+    await showPanel(page, after());
+    await expect(page.getByTestId('peers-coordinator-sentence')).toHaveText(DENIED_SENTENCE);
+    await expect(page.getByRole('button', { name: 'Turn off for this machine' })).toHaveCount(0);
   });
 });

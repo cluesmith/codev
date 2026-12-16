@@ -184,3 +184,25 @@
   `spec-2402-words` (9), `afx-json-2263` (60), `peer-routes-wiring` (9), `doctor` (54),
   `machine-commands` (21). `codev doctor` had nothing left to change (phase 3 took its check).
 - For phase 6: the e2e files still pass `{ io }` to `towerRegister`, which connect no longer reads.
+
+## Phase 5: panel (2026-12-16, in progress)
+
+- Phase 4's porch done passed (build ✓, unit suite ✓); the architect read 67b925082: nothing to change.
+- The panel: the reminder block went; `peersCoordinatorSection` shows Tower's `coordinator.sentence`
+  (its commands in code) and **Turn off for this machine** while connected, not self and not
+  denied, through Codev Cloud too. It asks once inline with the spec's words (Turn off / Cancel),
+  no browser dialog; Turn off posts `{ answer: 'deny', registration }` as JSON through `authFetch`
+  under the registration the panel was drawn with, redraws from the answer, drops any panel answer
+  requested before the no (generation bump) and asks for the panel again so the rows agree. A
+  refusal is shown in the route's words; `REGISTRATION_CHANGED` adds a reload ask; no answer, or
+  an answer in an unknown form, says to reload to see whether it was turned off (never called a
+  failure or a success). The control's state survives the 30-second redraw and resets when the
+  panel is drawn under another registration. A Tower older than the sentence shows nothing.
+- Deviation from the plan, for the Playwright suite: the peers harness's throwaway Tower holds no
+  Codev Cloud registration, so an accepted Turn off there is Tower's answer route-mocked. Unmocked,
+  the real route takes the browser's own request (locally, and with the tunnel's mark added to it)
+  as far as the registration and refuses `NOT_CONNECTED`, which the panel shows in its words. A
+  real accepted no, through a real tunnel, is phase 6's.
+- Tests: `peer-panel-template.test.ts` (19, passing alone). `e2e/peers-panel.test.ts` rewritten
+  for Spec 2402 (phone width first, then desktop; screenshots to
+  `codev/reviews/2402-connecting-to-codev-cloud-give/`), not yet run.
