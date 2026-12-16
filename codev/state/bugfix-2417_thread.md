@@ -104,3 +104,18 @@ named `codex` is probed alone, as the issue gives it; any other program (a wrapp
 its words up to its first option (`./start-agent.sh codex -c … features list`). The answer is kept
 per probed words. Tests: a stand-in wrapper that starts Codex only on `codex`, as an architect
 default and as a builder shell line.
+
+Claude, round 2 (on 99872e746): APPROVE, with points:
+- Evidence. Spec 2041's readiness evidence (Codex 0.167.0) did not prove the key: the question
+  showed 2 of 2 with it and without, after 3 of 3 not shown that morning. Spec 2410 R12a (0.177.4)
+  saw it removed. Cited both in the module header and the PR. No real Codex was run here (the
+  architect's rule); Spec 2410's R13 sees it on a real agent. Told the architect.
+- Re-asking with no pause after a no-answer (each crash relaunch can pay 5 s): not changed. The
+  architect asked for a no-answer not to be kept; a 60 s pause is the architect's call, and I
+  offered it.
+- The `cmd` column shows the key (the words run); the record keeps the command as written. The PR
+  wording is now exact about which is which.
+- `afx architect` had no test: two cases added to af-architect.test.ts (key after the command,
+  ahead of extra args; none for Claude).
+- A program path with a space is probed by its first part: documented, not changed.
+Without the fix: 12 of the regression test's 22 fail, and the Codex case in af-architect.

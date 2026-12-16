@@ -6,7 +6,14 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { CLAUDE_HARNESS } from '../utils/harness.js';
+import { CLAUDE_HARNESS, CODEX_HARNESS, type HarnessProvider } from '../utils/harness.js';
+
+// Issue #2417: which architect command and harness this test runs (Claude unless it says).
+const shell = vi.hoisted(() => ({ architect: 'claude', harness: null as HarnessProvider | null }));
+
+// Issue #2417: the probe's answer, without running a Codex (spawn is mocked here).
+const updateCheckArgs = vi.hoisted(() => vi.fn((): string[] => ['-c', 'check_for_update_on_startup=false']));
+vi.mock('../utils/codex-update-check.js', () => ({ codexUpdateCheckArgs: updateCheckArgs }));
 
 // Mock child_process.spawn
 const mockSpawn = vi.fn();
@@ -29,11 +36,11 @@ vi.mock('../utils/index.js', () => ({
     bundledRolesDir: '/test/workspace/codev/roles',
   }),
   getResolvedCommands: () => ({
-    architect: 'claude',
+    architect: shell.architect,
     builder: 'claude',
     shell: 'bash',
   }),
-  getArchitectHarness: () => CLAUDE_HARNESS,
+  getArchitectHarness: () => shell.harness ?? CLAUDE_HARNESS,
 }));
 
 // architect() now delegates role injection to buildArchitectArgs (tower-utils),
@@ -54,6 +61,43 @@ vi.mock('../utils/roles.js', () => ({
 describe('afx architect command', () => {
   afterEach(() => {
     vi.clearAllMocks();
+    shell.architect = 'claude';
+    shell.harness = null;
+  });
+
+  it('Issue #2417: a Codex architect carries the update key after its command, ahead of the extra args', async () => {
+    const mockProcess = {
+      on: vi.fn((event: string, callback: (...args: unknown[]) => void) => {
+        if (event === 'close') setTimeout(() => callback(0), 0);
+        return mockProcess;
+      }),
+    };
+    mockSpawn.mockReturnValue(mockProcess);
+    shell.architect = 'codex --model m1';
+    shell.harness = CODEX_HARNESS;
+
+    const { architect } = await import('../commands/architect.js');
+    await architect({ args: ['--search'] });
+
+    expect(updateCheckArgs).toHaveBeenCalledWith(['codex', '--model', 'm1', '--search'], 'codex --model m1 --search');
+    const [program, args] = mockSpawn.mock.calls[0] as [string, string[]];
+    expect(program).toBe('codex');
+    expect(args.slice(0, 5)).toEqual(['--model', 'm1', '-c', 'check_for_update_on_startup=false', '--search']);
+  });
+
+  it('Issue #2417: a Claude architect is never given it', async () => {
+    const mockProcess = {
+      on: vi.fn((event: string, callback: (...args: unknown[]) => void) => {
+        if (event === 'close') setTimeout(() => callback(0), 0);
+        return mockProcess;
+      }),
+    };
+    mockSpawn.mockReturnValue(mockProcess);
+
+    const { architect } = await import('../commands/architect.js');
+    await architect();
+
+    expect(updateCheckArgs).not.toHaveBeenCalled();
   });
 
   it('should spawn claude with architect role in current terminal', async () => {

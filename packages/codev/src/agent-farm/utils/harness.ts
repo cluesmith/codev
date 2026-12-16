@@ -433,7 +433,8 @@ export function getBuiltinHarness(name: string): HarnessProvider | undefined {
 /**
  * Issue #2417: the words a launch on `harness` adds right after `command` (argv, or a shell line,
  * whose program is its first word after any `NAME=value` assignments), or none when the harness has
- * none to add.
+ * none to add. A shell line is split on white space, as the launch paths split it: a program path
+ * with a space in it is probed by its first part, which does not start, so it gets no key.
  */
 export function harnessLaunchArgs(harness: HarnessProvider, command: readonly string[] | string): string[] {
   if (!harness.launchArgs) return [];

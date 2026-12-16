@@ -24,6 +24,12 @@
  * (`FreshLaunch.next`) are. Inside Tower, the first Codex launch after a Tower start (and each one
  * while the probe gets no answer) can pause Tower for up to the deadline, once per program.
  *
+ * The evidence: Spec 2410's early check (R12a, on Codex 0.177.4) saw the key take away both the
+ * question and the update banner. An earlier A/B on Codex 0.167.0 (Spec 2041's readiness evidence)
+ * did not prove it: the question showed 2 of 2 with the key and without, where the same command had
+ * shown none 3 of 3 that morning. Spec 2410's R13 sees it on a real agent. Where the key does
+ * nothing, a launch is what it was before.
+ *
  * The cost: Codex agents Codev starts no longer offer Codex's update; a person's own Codex does.
  */
 
