@@ -23,6 +23,7 @@
 import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { claudeFormOfCodexSkill } from '../../__tests__/helpers/codex-skill-lines.js';
 
 const repoRoot = path.resolve(__dirname, '..', '..', '..', '..', '..');
 
@@ -38,8 +39,12 @@ describe('Spec 1307 — /arch-save ships in all four trees', () => {
     expect(fs.existsSync(file)).toBe(true);
   });
 
-  it('is byte-identical across all four copies (drift guard)', () => {
-    const [first, ...rest] = Object.values(COPIES).map(f => fs.readFileSync(f, 'utf-8'));
+  it('is byte-identical across all four copies, but for the Codex-only lines (drift guard)', () => {
+    // A Codex copy names a skill `$name` on its listed lines (issue #2419).
+    const [first, ...rest] = Object.entries(COPIES).map(([label, f]) => {
+      const text = fs.readFileSync(f, 'utf-8');
+      return label.endsWith('.codex') ? claudeFormOfCodexSkill('arch-save/SKILL.md', text) : text;
+    });
     for (const other of rest) {
       expect(other).toBe(first);
     }

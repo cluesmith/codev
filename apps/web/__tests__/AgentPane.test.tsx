@@ -251,6 +251,27 @@ describe('the setting on, the tab not flipped (#2226)', () => {
     expect(screen.queryByTestId('conversation-view')).toBeNull();
     expect(icon()).toHaveAttribute('title', SHOW_CONVERSATION);
   });
+
+  it('the panel dismissed by a press elsewhere, closing the pane leaves the focus where the person went (#2404)', () => {
+    const page = (shown: boolean) => (
+      <>
+        <input aria-label="Before" />
+        <input aria-label="Elsewhere" />
+        {shown && pane()}
+      </>
+    );
+    const { rerender } = render(page(true));
+    const before = screen.getByRole('textbox', { name: 'Before' });
+    const elsewhere = screen.getByRole('textbox', { name: 'Elsewhere' });
+    before.focus();
+    openPanel();
+    expect(screen.getByRole('group', { name: 'Conversation view' })).toBeInTheDocument();
+    fireEvent.pointerDown(elsewhere);
+    elsewhere.focus();
+    expect(screen.queryByRole('group', { name: 'Conversation view' })).toBeNull();
+    rerender(page(false));
+    expect(elsewhere).toHaveFocus();
+  });
 });
 
 describe('the setting on, the tab flipped (R2.4–R2.6)', () => {

@@ -162,3 +162,34 @@ describe('turning it on and off', () => {
     expect(store.snapshot()).toMatchObject({ value: 'off', writing: false, error: 'Turning the conversation view on: Tower kept it off' });
   });
 });
+
+describe('a store made without a write (Issue #2404)', () => {
+  const readOnly = (read: SettingDeps['read']) => {
+    const deps = { read: vi.fn(read) };
+    return { store: new ConversationSettingStore(deps), deps };
+  };
+
+  it('is read-only, and reads, reads again and takes the broadcast as any store does', async () => {
+    const { store, deps } = readOnly(async () => 'off');
+    expect(store.changeable).toBe(false);
+    expect(storeWith(async () => 'off').store.changeable).toBe(true);
+    store.start();
+    await vi.waitFor(() => expect(store.snapshot()).toMatchObject({ value: 'off', status: 'ready' }));
+    store.onEvent(settingEvent('on'), undefined);
+    expect(store.snapshot()).toMatchObject({ value: 'on', status: 'ready', error: null });
+    store.onEvent({ type: 'connected', id: 'c2' }, { afterGap: true });
+    await vi.waitFor(() => expect(deps.read).toHaveBeenCalledTimes(2));
+  });
+
+  it('set fails loudly, and is never taken for a Tower that refused: the state is left as it was', async () => {
+    const { store } = readOnly(async () => 'off');
+    store.start();
+    await vi.waitFor(() => expect(store.snapshot().value).toBe('off'));
+    const before = store.snapshot();
+    const listener = vi.fn();
+    store.subscribe(listener);
+    await expect(store.set('on')).rejects.toThrow('The conversation view setting is read-only here');
+    expect(store.snapshot()).toBe(before);
+    expect(listener).not.toHaveBeenCalled();
+  });
+});

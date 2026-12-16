@@ -326,7 +326,7 @@ describe('App multi-architect dashboard (Spec 761)', () => {
       expect(selected()).toBe('analytics');
     });
 
-    it('a second architect is added while the owner is in a shell: it is shown on the left, the shell stays on the right', () => {
+    it('a second architect is added while the owner is in a shell: main stays on the left, the shell on the right (Issue #2409)', () => {
       show(['main'], [shell]);
       const { rerender } = render(<App />);
       fireEvent.click(screen.getByRole('button', { name: 'Shell 1' }));
@@ -334,7 +334,8 @@ describe('App multi-architect dashboard (Spec 761)', () => {
       show(['main', 'sibling'], [shell]);
       rerender(<App />);
 
-      expect(screen.getByTestId('terminal-/ws/terminal/term-sibling').closest('.terminal-tab-pane')).not.toHaveStyle({ display: 'none' });
+      expect(screen.getByTestId('terminal-/ws/terminal/term-main').closest('.terminal-tab-pane')).not.toHaveStyle({ display: 'none' });
+      expect(screen.getByTestId('terminal-/ws/terminal/term-sibling').closest('.terminal-tab-pane')).toHaveStyle({ display: 'none' });
       expect(screen.getByTestId('terminal-/ws/terminal/term-shell').closest('.terminal-tab-pane')).not.toHaveStyle({ display: 'none' });
       expect(selected()).toBe('shell-1');
     });
