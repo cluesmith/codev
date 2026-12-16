@@ -188,3 +188,9 @@ table's `live` capability, so a Codex agent gets no live cards. Things worth kno
 Single files run: the three new Codex test files (39), stream, golden, seam, Spec 2093 quota tests (146),
 the whole conversation server directory and its neighbours (1530), the page's item, card and message tests
 (87); codev, web and web-test type-checks clean. Whole suites still wait for the architect's slot.
+
+## 2026-12-16 20:37Z: R13 gains the skills check
+
+The architect's addition: in the real-session check, `/skills` (or `$`) in a real Codex agent should list
+Codev's skills with repo scope (issue #2419's builder read in Codex 0.178.0's source that a project's
+`.codex/skills` is still read; R13 sees it once). Added to R13.5.

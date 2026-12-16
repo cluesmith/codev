@@ -722,6 +722,9 @@ taken out of it, before the merge. What would be run and read, exactly:
    folder-trust dialog ("Trust this folder?", "Trust and continue" marked) in a folder Codex has not been
    told to trust, drawn after an ordinary-looking composer; and a line starting with a skill's slash name
    (such as `/arch-init`) left unsent in Codex's box, since Codex does not run skills as slash commands.
+   And, the architect's addition (2026-12-16): typing `/skills` (or `$`) in a real Codex agent lists
+   Codev's skills with repo scope, seeing once what issue #2419's builder read in Codex's source (0.178.0),
+   that a project's `.codex/skills` is still read.
 6. **Optional, for the sending issue (R1.2)**, in the same session if the owner agrees, to spare a second
    one: how Codex's input box takes Enter, a paste, a line typed mid-turn, and Esc.
 
