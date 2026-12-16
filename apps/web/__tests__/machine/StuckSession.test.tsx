@@ -137,6 +137,16 @@ describe('opening a stuck session', () => {
     expect(lastTerminal().wsPath).toBe(`${prefix}/workspace/${encodeWorkspacePath(ALPHA)}/ws/terminal/term-main`);
   });
 
+  it("is on the workspace's base: under the panel's baseUrl, or where the host's workspaceBase puts it (Issue #2344)", () => {
+    renderPanel(before(), { baseUrl: '/t/tower-b/' });
+    open();
+    expect(lastTerminal().wsPath).toBe(`/t/tower-b/workspace/${encodeWorkspacePath(ALPHA)}/ws/terminal/term-main`);
+    cleanup();
+    renderPanel(before(), { workspaceBase: (path) => (path === ALPHA ? '/elsewhere/w/alpha/' : BASE) });
+    open();
+    expect(lastTerminal().wsPath).toBe('/elsewhere/w/alpha/ws/terminal/term-main');
+  });
+
   it('starts on the terminal whatever was last chosen for that agent, the conversation one press away; what is chosen here is not remembered', async () => {
     const key = `codev.conversationView.v1.tab:|${encodeWorkspacePath(ALPHA)}|architect`;
     window.localStorage.setItem(key, 'conversation');

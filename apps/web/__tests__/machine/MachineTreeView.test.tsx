@@ -14,6 +14,7 @@ import { MachineTreeSection } from '../../src/machine/MachineTreeView.js';
 import type { MachineTreeSectionProps } from '../../src/machine/MachineTreeView.js';
 import { buildMachineTree, machineRowKey } from '../../src/machine/machineTree.js';
 import { createExpansionMemory, MACHINE_EXPANSION_STORAGE_KEY } from '../../src/machine/machineExpansion.js';
+import { dashboardBase } from '../../src/machine/targets.js';
 import type { ExpansionStorage } from '../../src/machine/machineExpansion.js';
 import { agentsReport, ago, architect, builder, DAY, MIN, NOW, served, workspace } from './fixtures.js';
 
@@ -708,5 +709,104 @@ describe("Issue #2376: the Machine Manager's row, first in the tree, where the h
     expect(document.activeElement).toBe(rowNamed(/^alpha/));
     press('Home');
     expect(document.activeElement).toBe(managerRow());
+  });
+});
+
+describe('Issue #2344: for a host that embeds these views', () => {
+  const ALPHA = '/Users/dev/alpha';
+  const BETA = '/Users/dev/beta';
+  const ELSEWHERE = 'https://elsewhere.example/w/alpha/';
+  const buttonNames = () => screen.queryAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent ?? '');
+  const openStopped = () => act(() => { fireEvent.click(within(rowNamed('Stopped workspaces')).getByRole('button')); });
+  const hrefs = () => [...document.querySelectorAll('.codev-machine-tree a[href]')].map((a) => a.getAttribute('href') ?? '');
+  /** Only gamma, stopped: the line that says no workspace is running. */
+  function noneRunning(overrides: Partial<MachineTreeSectionProps>) {
+    const report = agentsReport([workspace('gamma', { running: false })]);
+    renderTree({ ...overrides, ide: report.ide, tree: buildMachineTree({ agents: report, openDecisions: new Map(), now: NOW }) }, report);
+    return screen.getByText(/No workspace is running\./);
+  }
+
+  describe('Start, Stop and Add are each optional alone', () => {
+    it('without onStartWorkspace, a stopped row has no Start, and the line does not point to one; Stop and Add stay', () => {
+      renderTree({ onStartWorkspace: undefined });
+      openStopped();
+      expect(within(rowNamed(/^gamma/)).queryByRole('button')).toBeNull();
+      expect(buttonNames().filter((n) => /^Start/.test(n))).toEqual([]);
+      expect(buttonNames().filter((n) => /^Stop /.test(n))).toEqual(['Stop alpha', 'Stop beta']);
+      expect(screen.getByRole('button', { name: 'Add a workspace' })).toBeInTheDocument();
+      cleanup();
+      expect(noneRunning({ onStartWorkspace: undefined })).toHaveTextContent('No workspace is running. To start one, use Add above or ask the Machine Manager.');
+    });
+
+    it('without onStopWorkspace, a running row has no Stop and asks nothing, keeping its icons; Start and Add stay', () => {
+      renderTree({ onStopWorkspace: undefined });
+      openStopped();
+      expect(buttonNames().filter((n) => /^Stop/.test(n))).toEqual([]);
+      expect(document.querySelector('.codev-machine-stop')).toBeNull();
+      expect(within(rowNamed(/^alpha/)).getByRole('link', { name: "Open alpha's dashboard" })).toBeInTheDocument();
+      expect(within(rowNamed(/^alpha/)).getByRole('button', { name: 'Open alpha in the Codev IDE' })).toBeInTheDocument();
+      expect(buttonNames().filter((n) => /^Start/.test(n)).sort()).toEqual(['Start delta', 'Start gamma']);
+      expect(screen.getByRole('button', { name: 'Add a workspace' })).toBeInTheDocument();
+    });
+
+    it('without onAddWorkspace, no Add button and no Add form, and the line does not point to Add; Start and Stop stay', () => {
+      renderTree({ onAddWorkspace: undefined });
+      openStopped();
+      expect(screen.queryByRole('button', { name: 'Add a workspace' })).toBeNull();
+      expect(screen.queryByRole('form', { name: 'Add a workspace' })).toBeNull();
+      expect(buttonNames().filter((n) => /^Stop /.test(n))).toEqual(['Stop alpha', 'Stop beta']);
+      expect(buttonNames().filter((n) => /^Start/.test(n)).sort()).toEqual(['Start delta', 'Start gamma']);
+      cleanup();
+      expect(noneRunning({ onAddWorkspace: undefined })).toHaveTextContent('No workspace is running. To start one, ask the Machine Manager, or use its Start button below.');
+    });
+
+    it('with none of the three, the tree only shows: no act anywhere, and the line names the Machine Manager alone', () => {
+      renderTree({ onStartWorkspace: undefined, onStopWorkspace: undefined, onAddWorkspace: undefined });
+      openStopped();
+      expect(buttonNames().filter((n) => /^(Start|Stop|Add)/.test(n))).toEqual([]);
+      cleanup();
+      expect(noneRunning({ onStartWorkspace: undefined, onStopWorkspace: undefined, onAddWorkspace: undefined }))
+        .toHaveTextContent('No workspace is running. To start one, ask the Machine Manager.');
+    });
+  });
+
+  it('workspaceBase moves every dashboard link of that workspace, and only of it: its name, architects, builders and terminal icons', () => {
+    renderTree();
+    const before = hrefs();
+    // Absent, every link is on the workspace's default base.
+    expect(before.every((href) => href.startsWith(dashboardBase(ALPHA)) || href.startsWith(dashboardBase(BETA)))).toBe(true);
+    expect(before.filter((href) => href.startsWith(dashboardBase(BETA)))).toHaveLength(2);
+    cleanup();
+
+    const workspaceBase = vi.fn((path: string) => (path === ALPHA ? ELSEWHERE : dashboardBase(path)));
+    renderTree({ workspaceBase });
+    const moved = before.map((href) => (href.startsWith(dashboardBase(ALPHA)) ? ELSEWHERE + href.slice(dashboardBase(ALPHA).length) : href));
+    expect(hrefs()).toEqual(moved);
+    expect(within(rowNamed(/^alpha/)).getByRole('link', { name: "Open alpha's dashboard" })).toHaveAttribute('href', ELSEWHERE);
+    expect(screen.getByRole('link', { name: "Open aspir-2045's terminal in the dashboard" })).toHaveAttribute('href', `${ELSEWHERE}?tab=builder-aspir-2045`);
+    expect(screen.getByRole('link', { name: 'aspir-2045' })).toHaveAttribute('href', `${ELSEWHERE}?tab=builder-aspir-2045`);
+    expect(within(rowNamed(/^beta/)).getByRole('link', { name: "Open beta's dashboard" })).toHaveAttribute('href', dashboardBase(BETA));
+    expect(new Set(workspaceBase.mock.calls.map(([path]) => path))).toEqual(new Set([ALPHA, BETA]));
+  });
+
+  it("ideFor gives each workspace its own IDE availability, its architects and builders following it, over the view's one ide", () => {
+    const ideFor = vi.fn((path: string) => (path === ALPHA ? { available: false, reason: 'Not on this host.' } : null));
+    const { onOpenIde } = renderTree({ ide: { available: true, reason: null }, ideFor });
+    const off = (target: string) => `${target} (not available: Not on this host.)`;
+    expect(within(rowNamed(/^alpha/)).getByRole('button', { name: off('Open alpha in the Codev IDE') })).toBeDisabled();
+    expect(screen.getAllByRole('button', { name: off('Open alpha in the Codev IDE') })).toHaveLength(3);
+    expect(screen.getByRole('button', { name: off("Open aspir-2045's worktree in the Codev IDE") })).toBeDisabled();
+    // beta: the host knows nothing of it yet.
+    const beta = within(rowNamed(/^beta/)).getByRole('button', { name: /^Open beta in the Codev IDE/ });
+    expect(beta).toBeDisabled();
+    expect(beta.closest('[title]')).toHaveAttribute('title', 'Not available: Whether the Codev IDE is available is not known yet.');
+    act(() => { fireEvent.click(beta); });
+    expect(onOpenIde).not.toHaveBeenCalled();
+    cleanup();
+
+    // A workspace the host says has it opens there.
+    const opened = renderTree({ ide: null, ideFor: (path) => (path === BETA ? { available: true, reason: null } : null) });
+    act(() => { fireEvent.click(within(rowNamed(/^beta/)).getByRole('button', { name: 'Open beta in the Codev IDE' })); });
+    expect(opened.onOpenIde).toHaveBeenCalledWith(BETA);
   });
 });

@@ -11,15 +11,17 @@
  *   URI form of the path): the workspace for a workspace, architect or Decisions row, the builder's
  *   worktree for a builder row. Disabled, with the reason, when the IDE server is not available.
  *
- * Every dashboard URL is relative (`./workspace/<enc>/`), so it holds under Codev Cloud's
- * `/t/<tower>/` prefix. Each target carries its accessible name, which is also its tooltip.
+ * Every dashboard URL is built on the workspace's base, which a view takes from `dashboardBase`
+ * unless a host that embeds these views gives its own (`workspaceBase`, Issue #2344). The default is
+ * relative (`./workspace/<enc>/`), so it holds under Codev Cloud's `/t/<tower>/` prefix. Each target
+ * carries its accessible name, which is also its tooltip.
  */
 
 import { encodeWorkspacePath } from '@cluesmith/codev-sdk/workspace';
 import type { MachineIdeAvailability } from '@cluesmith/codev-types';
 
 export interface DashboardTarget {
-  /** Relative to the Tower page. */
+  /** On the workspace's base: relative to the Tower page by default. */
   href: string;
   /** The icon's accessible name and tooltip. */
   label: string;
@@ -40,45 +42,51 @@ interface WorkspaceRef {
   name: string;
 }
 
-/** The workspace's dashboard, relative to the Tower page. */
-export function dashboardBase(workspacePath: string): string {
-  return `./workspace/${encodeWorkspacePath(workspacePath)}/`;
+/**
+ * The default base of a workspace's routes and of every link to it, ending in `/`: its dashboard,
+ * under `pageBase`, the Tower page's base for workspace routes (ending in `/`; `./` by default).
+ * The one place it is built: both views' default `workspaceBase` is this.
+ */
+export function dashboardBase(workspacePath: string, pageBase = './'): string {
+  return `${pageBase}workspace/${encodeWorkspacePath(workspacePath)}/`;
 }
 
 function withQuery(base: string, params: Record<string, string>): string {
   return `${base}?${new URLSearchParams(params).toString()}`;
 }
 
-export function workspaceDashboardTarget(ws: WorkspaceRef): DashboardTarget {
-  return { href: dashboardBase(ws.path), label: `Open ${ws.name}'s dashboard` };
+/** `base` is the workspace's base (`workspaceBase`), ending in `/`. */
+export function workspaceDashboardTarget(ws: { name: string }, base: string): DashboardTarget {
+  return { href: base, label: `Open ${ws.name}'s dashboard` };
 }
 
 /**
  * An agent's terminal in its workspace's dashboard; the workspace's dashboard alone when it has no
  * live terminal (no tab, not running, exited). `agentName` is the architect's name or the builder's id.
  */
-function agentDashboardTarget(ws: WorkspaceRef, agentName: string | null, tabId: string | null, hasTerminal: boolean): DashboardTarget {
-  if (agentName === null || tabId === null || !hasTerminal) return workspaceDashboardTarget(ws);
-  return { href: withQuery(dashboardBase(ws.path), { tab: tabId }), label: `Open ${agentName}'s terminal in the dashboard` };
+function agentDashboardTarget(ws: { name: string }, base: string, agentName: string | null, tabId: string | null, hasTerminal: boolean): DashboardTarget {
+  if (agentName === null || tabId === null || !hasTerminal) return workspaceDashboardTarget(ws, base);
+  return { href: withQuery(base, { tab: tabId }), label: `Open ${agentName}'s terminal in the dashboard` };
 }
 
 export function architectDashboardTarget(
-  ws: WorkspaceRef,
+  ws: { name: string },
+  base: string,
   architect: { name: string | null; tabId: string | null; hasTerminal: boolean },
 ): DashboardTarget {
-  return agentDashboardTarget(ws, architect.name, architect.tabId, architect.hasTerminal);
+  return agentDashboardTarget(ws, base, architect.name, architect.tabId, architect.hasTerminal);
 }
 
 export function builderDashboardTarget(
-  ws: WorkspaceRef,
+  ws: { name: string },
+  base: string,
   builder: { id: string; tabId: string | null; hasTerminal: boolean },
 ): DashboardTarget {
-  return agentDashboardTarget(ws, builder.id, builder.tabId, builder.hasTerminal);
+  return agentDashboardTarget(ws, base, builder.id, builder.tabId, builder.hasTerminal);
 }
 
 /** The Attention tab, scrolled to the item (R10); the tab alone for an item with no id. Its id stays `decisions`. */
-export function decisionDashboardTarget(row: { workspacePath: string; workspaceName: string; itemId: string }): DashboardTarget {
-  const base = dashboardBase(row.workspacePath);
+export function decisionDashboardTarget(row: { workspaceName: string; itemId: string }, base: string): DashboardTarget {
   if (row.itemId === '') {
     return { href: withQuery(base, { tab: 'decisions' }), label: `Open ${row.workspaceName}'s Attention tab` };
   }
