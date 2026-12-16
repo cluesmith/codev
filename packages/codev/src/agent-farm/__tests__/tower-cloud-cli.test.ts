@@ -342,7 +342,7 @@ describe('tower cloud CLI flows (Phase 5)', () => {
       expect(tower.requests).toEqual([{ answer: 'deny', registration: REGISTERED }]);
       expect(logger.success).toHaveBeenCalledWith(
         "The account's coordinator (mbp) may not message or read this Tower: turned off at this machine on " +
-          `${new Date(1).toISOString()}. A person at this machine turns it back on with: afx peer coordinator allow`,
+          '1970-01-01 00:00 UTC. A person at this machine turns it back on with: afx peer coordinator allow',
       );
     });
 

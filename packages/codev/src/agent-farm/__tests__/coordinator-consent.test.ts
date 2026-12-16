@@ -48,7 +48,7 @@ const REGISTRATION = { serverUrl: 'https://cloud.example', towerId: 'T-SELF' };
 const MBP = 'T-MBP';
 const NAMED: ListingAtConnect = { kind: 'named', towerId: MBP, name: 'mbp' };
 const WHOLE = { message: 'every architect here', read: true, readDecisions: true };
-const AT = '1970-01-01T00:00:00.042Z';
+const AT = '1970-01-01 00:00 UTC';
 
 /** The running Tower's answer: by default, a fresh connect (the bundle by connecting, the switch untouched). */
 function state(over: Partial<PeerCoordinatorResponse> = {}): PeerCoordinatorResponse {

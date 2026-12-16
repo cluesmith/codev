@@ -17,6 +17,7 @@ import {
   STILL_REFUSED_LINE,
   SWITCH_OFF_NOTE,
   coordinatorSentence,
+  coordinatorTimeText,
   maySentence,
   namedSubject,
   towerCannotSayLine,
@@ -24,7 +25,7 @@ import {
 } from '../peer/coordinator-words.js';
 
 const T = Date.UTC(2026, 11, 16, 9, 30, 0, 0);
-const TIME = '2026-12-16T09:30:00.000Z';
+const TIME = '2026-12-16 09:30 UTC';
 const BUNDLE_MAY = 'may message every architect here and read this Tower';
 const NOTHING_MAY = 'may not message or read this Tower';
 
@@ -78,6 +79,14 @@ describe('the exact words (Spec 2402)', () => {
     expect(maySentence({ message: 'every architect here', read: true, readDecisions: true })).toBe(BUNDLE_MAY);
     expect(maySentence({ message: null, read: true, readDecisions: false })).toBe('may read this Tower; may not message it or read decisions');
     expect(maySentence({ message: null, read: false, readDecisions: false })).toBe(NOTHING_MAY);
+  });
+});
+
+describe('coordinatorTimeText: a time as a person reads it', () => {
+  it('says the date and the minute in UTC, dropping seconds and milliseconds', () => {
+    expect(coordinatorTimeText(Date.UTC(2026, 11, 16, 18, 30, 0, 0))).toBe('2026-12-16 18:30 UTC');
+    expect(coordinatorTimeText(Date.UTC(2026, 11, 16, 18, 30, 59, 999))).toBe('2026-12-16 18:30 UTC');
+    expect(coordinatorTimeText(Date.UTC(2026, 0, 2, 3, 4, 5))).toBe('2026-01-02 03:04 UTC');
   });
 });
 

@@ -120,9 +120,14 @@ export function maySentence(may: PeerCoordinatorMay): string {
   return cannot.length === 0 ? `may ${can.join(' and ')}` : `may ${can.join(' and ')}; may not ${cannot.join(' or ')}`;
 }
 
-/** A time in the sentence, as the peer commands print times. */
-function timeText(ms: number): string {
-  return new Date(ms).toISOString();
+/**
+ * A time in the sentence, as a person reads it: the date and the minute, in UTC
+ * (`2026-12-16 18:30 UTC`). The sentence is read by people in the CLI, `afx tower status` and the
+ * Peers panel alike, so it is said one way everywhere; the log keeps ISO 8601.
+ */
+export function coordinatorTimeText(ms: number): string {
+  const iso = new Date(ms).toISOString();
+  return `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
 }
 
 /** The why, as the sentence says it; `null` for `connecting` when it is left out (at connect). */
@@ -131,9 +136,9 @@ function whyText(why: Exclude<PeerCoordinatorAccessWhy, 'not-connected'>, since:
     case 'connecting':
       return includeConnectingWhy ? 'by connecting to Codev Cloud' : null;
     case 'this-machine':
-      return since === null ? 'as set at this machine' : `as set at this machine on ${timeText(since)}`;
+      return since === null ? 'as set at this machine' : `as set at this machine on ${coordinatorTimeText(since)}`;
     case 'denied':
-      return since === null ? 'turned off at this machine' : `turned off at this machine on ${timeText(since)}`;
+      return since === null ? 'turned off at this machine' : `turned off at this machine on ${coordinatorTimeText(since)}`;
   }
 }
 

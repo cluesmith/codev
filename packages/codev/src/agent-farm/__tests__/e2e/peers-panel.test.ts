@@ -309,7 +309,7 @@ test.describe("Spec 2402: the account's coordinator's sentence and Turn off for 
     'To turn it off for this machine: afx peer coordinator deny';
   const OFF_AT = Date.UTC(2026, 11, 16, 18, 30, 0);
   const DENIED_SENTENCE =
-    `The account's coordinator (now mbp) may not message or read this Tower: turned off at this machine on ${new Date(OFF_AT).toISOString()}. ` +
+    `The account's coordinator (now mbp) may not message or read this Tower: turned off at this machine on 2026-12-16 18:30 UTC. ` +
     'A person at this machine turns it back on with: afx peer coordinator allow';
   const QUESTION =
     "Turn off the account's coordinator on this Tower? It will not be able to message or read this Tower. A person at this machine turns it back on with: afx peer coordinator allow";

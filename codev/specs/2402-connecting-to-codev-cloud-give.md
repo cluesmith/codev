@@ -90,7 +90,8 @@ every admission and every display reads. Under the registration this Tower holds
 | Otherwise: no answer recorded and nothing stored under this registration | the yes bundle, **not stored** | `by connecting to Codev Cloud` |
 
 - `<time>` is when the answer was recorded. For stored grants without a recorded answer, it is when
-  they were last written. It is printed in the format the peer commands already use for times.
+  they were last written. It is printed as a person reads it, the date and the minute in UTC:
+  `2026-12-16 18:30 UTC`. (`afx peer log` keeps ISO 8601.)
 - The bundle is given only while this registration has no answer and no stored role grant. As soon
   as a choice is made at this machine, what is stored decides, and nothing falls back to the
   bundle. A grant that stops existing does not bring it back: a workspace removed, or a revoke of

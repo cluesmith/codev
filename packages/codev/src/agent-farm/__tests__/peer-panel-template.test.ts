@@ -272,7 +272,7 @@ const REGISTRATION = { serverUrl: 'https://cloud.example', towerId: '01JSELF0000
 const TURN_OFF = 'To turn it off for this machine: afx peer coordinator deny';
 const DEFAULT_SENTENCE = `The account's coordinator (now mbp) may message every architect here and read this Tower: by connecting to Codev Cloud. ${TURN_OFF}`;
 const DENIED_SENTENCE =
-  "The account's coordinator (now mbp) may not message or read this Tower: turned off at this machine on 2026-12-16T18:00:00.000Z. " +
+  "The account's coordinator (now mbp) may not message or read this Tower: turned off at this machine on 2026-12-16 18:00 UTC. " +
   'A person at this machine turns it back on with: afx peer coordinator allow';
 
 /** The coordinator as a connected Tower gives it while nobody answered. */
@@ -381,7 +381,7 @@ describe("Spec 2402: the account's coordinator's sentence and Turn off for this 
     expect(sent[0].init.method).toBe('POST');
     expect(sent[0].init.headers).toEqual({ 'Content-Type': 'application/json' });
     expect(JSON.parse(String(sent[0].init.body))).toEqual({ answer: 'deny', registration: REGISTRATION });
-    expect(shown.html()).toContain('turned off at this machine on 2026-12-16T18:00:00.000Z. A person at this machine turns it back on with: <code>afx peer coordinator allow</code>');
+    expect(shown.html()).toContain('turned off at this machine on 2026-12-16 18:00 UTC. A person at this machine turns it back on with: <code>afx peer coordinator allow</code>');
     expect(shown.html()).not.toContain(CONTROL);
     expect(shown.html()).not.toContain('peers-coordinator-confirm');
     expect(shown.generation()).toBe(before + 1);

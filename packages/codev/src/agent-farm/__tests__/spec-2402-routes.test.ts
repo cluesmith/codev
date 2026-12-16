@@ -36,7 +36,6 @@ const OLDER = listingScope({ serverUrl: SERVER, towerId: '01JBETAOLD000000000000
 const CODEV = '/work/codev';
 const LIMITS = { messagesPerTowerPerMinute: 60, messagesPerPairPerMinute: 30, queriesPerPairPerMinute: 10 };
 const TUNNEL = { 'x-codev-tunnel-proxy': '1' };
-const iso = (ms: number) => new Date(ms).toISOString();
 
 const BUNDLE_MAY = 'may message every architect here and read this Tower';
 const BUNDLE_ROWS = [
@@ -195,7 +194,7 @@ describe('POST /api/peer/coordinator: deny is anyone\'s, and always recorded', (
         access: { why: 'denied', since: T0 + 10 },
         maySentence: 'may not message or read this Tower',
         sentence:
-          `The account's coordinator (now alpha) may not message or read this Tower: turned off at this machine on ${iso(T0 + 10)}. ` +
+          `The account's coordinator (now alpha) may not message or read this Tower: turned off at this machine on 2026-12-16 09:00 UTC. ` +
           'A person at this machine turns it back on with: afx peer coordinator allow',
       });
       // A no leaves the switch as it was.
@@ -430,7 +429,7 @@ describe('revoke --coordinator', () => {
         body: {
           error: 'NOT_FOUND',
           message:
-            `The account's coordinator (now alpha) may not message or read this Tower: turned off at this machine on ${iso(T0)}. ` +
+            `The account's coordinator (now alpha) may not message or read this Tower: turned off at this machine on 2026-12-16 09:00 UTC. ` +
             'A person at this machine turns it back on with: afx peer coordinator allow',
         },
       });
@@ -510,7 +509,7 @@ describe('access and sentence, row by row', () => {
     expect(await get()).toMatchObject({
       access: { why: 'denied', since: T0 - 30 },
       sentence:
-        `The account's coordinator (now alpha) may not message or read this Tower: turned off at this machine on ${iso(T0 - 30)}. ` +
+        `The account's coordinator (now alpha) may not message or read this Tower: turned off at this machine on 2026-12-16 08:59 UTC. ` +
         'A person at this machine turns it back on with: afx peer coordinator allow',
     });
   });
@@ -520,7 +519,7 @@ describe('access and sentence, row by row', () => {
     store.writeCoordinatorAnswer(db, 'grant', REGISTRATION, T0 - 40);
     expect(await get()).toMatchObject({
       access: { why: 'this-machine', since: T0 - 40 },
-      sentence: `The account's coordinator (now alpha) may read this Tower; may not message it or read decisions: as set at this machine on ${iso(T0 - 40)}. To turn it off for this machine: afx peer coordinator deny`,
+      sentence: `The account's coordinator (now alpha) may read this Tower; may not message it or read decisions: as set at this machine on 2026-12-16 08:59 UTC. To turn it off for this machine: afx peer coordinator deny`,
     });
   });
 
@@ -534,7 +533,7 @@ describe('access and sentence, row by row', () => {
     store.writeCoordinatorAnswer(db, 'allow', REGISTRATION, T0 - 40);
     expect(await get()).toMatchObject({
       access: { why: 'this-machine', since: T0 - 40 },
-      sentence: `The account's coordinator (now alpha) may not message or read this Tower: as set at this machine on ${iso(T0 - 40)}. To turn it off for this machine: afx peer coordinator deny`,
+      sentence: `The account's coordinator (now alpha) may not message or read this Tower: as set at this machine on 2026-12-16 08:59 UTC. To turn it off for this machine: afx peer coordinator deny`,
     });
   });
 
@@ -547,7 +546,7 @@ describe('access and sentence, row by row', () => {
     });
     store.writeCoordinatorAnswer(db, 'deny', REGISTRATION, T0 - 5);
     expect((await get()).sentence).toBe(
-      `The account's coordinator (now alpha) may not message or read this Tower: turned off at this machine on ${iso(T0 - 5)}. ` +
+      `The account's coordinator (now alpha) may not message or read this Tower: turned off at this machine on 2026-12-16 08:59 UTC. ` +
         `A person at this machine turns it back on with: afx peer coordinator allow. ${SWITCH_OFF_NOTE}`,
     );
   });
@@ -571,7 +570,7 @@ describe('access and sentence, row by row', () => {
     listCoordinator('self');
     store.writeCoordinatorAnswer(db, 'deny', REGISTRATION, T0 - 5);
     expect((await raw('POST', '/api/peer/grants/revoke', { coordinator: true })).body.message).toBe(
-      `The account's coordinator may not message or read this Tower: turned off at this machine on ${iso(T0 - 5)}. ` +
+      `The account's coordinator may not message or read this Tower: turned off at this machine on 2026-12-16 08:59 UTC. ` +
         'A person at this machine turns it back on with: afx peer coordinator allow',
     );
   });

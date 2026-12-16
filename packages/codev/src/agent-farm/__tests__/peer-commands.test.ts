@@ -711,7 +711,7 @@ describe("afx peer grant --coordinator: the account's coordinator as a subject (
     // A choice made under the new registration too, so the grant below stores only what it names.
     chosenHere(REGISTERED_AGAIN);
     expect((await run((d) => peerGrants({}, d))).printed).toEqual([
-      `The account's coordinator (now mbp) may not message or read this Tower: as set at this machine on ${ISO(T0)}. ` +
+      `The account's coordinator (now mbp) may not message or read this Tower: as set at this machine on 2026-11-01 12:00 UTC. ` +
         'To turn it off for this machine: afx peer coordinator deny. ' +
         'Remote messaging is off on this Tower: nothing arrives until a person turns it on with: afx peer on --a-human-explicitly-approved-this',
       'Remote messaging: off — no grant applies until a human turns it on with: afx peer on',
@@ -936,7 +936,7 @@ describe('afx peer revoke with a subject and capabilities (Spec 2125)', () => {
     // Spec 2402: nothing named records a no, and a revoke after a no is refused with the denied sentence.
     expect(store.readCoordinatorAnswer(harness.db)?.answer).toBe('deny');
     expect((await run((d) => peerRevoke({ ...ROLE }, d))).error).toBe(
-      "The account's coordinator (now mbp) may not message or read this Tower: turned off at this machine on 2026-11-01T12:01:00.000Z. " +
+      "The account's coordinator (now mbp) may not message or read this Tower: turned off at this machine on 2026-11-01 12:01 UTC. " +
         'A person at this machine turns it back on with: afx peer coordinator allow. ' +
         'Remote messaging is off on this Tower: nothing arrives until a person turns it on with: afx peer on --a-human-explicitly-approved-this (NOT_FOUND)',
     );
@@ -1527,7 +1527,7 @@ const SWITCH_OFF_NOTE =
 const TURN_OFF = 'To turn it off for this machine: afx peer coordinator deny';
 const UNDO = 'A person at this machine turns it back on with: afx peer coordinator allow';
 /** The harness's clock, as the sentence gives a choice made here. */
-const NOW_TEXT = new Date(T0 + 60_000).toISOString();
+const NOW_TEXT = '2026-11-01 12:01 UTC';
 /** The sentence while nobody answered, the listing naming mbp and the switch never touched. */
 const DEFAULT_SENTENCE = `The account's coordinator (now mbp) ${DEFAULT_MAY}: by connecting to Codev Cloud. ${TURN_OFF}. ${SWITCH_OFF_NOTE}`;
 
