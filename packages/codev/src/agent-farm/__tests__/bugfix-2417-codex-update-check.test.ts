@@ -49,7 +49,7 @@ vi.mock('../lib/tower-client.js', async (importOriginal) => {
   return { ...actual, getTowerClient: () => ({ createTerminal }) };
 });
 
-const { codexTakesUpdateCheckKey, probeCodexInThisTest } = await import('../utils/codex-update-check.js');
+const { codexTakesUpdateCheckKey, probeCodexInThisTest, probeWordsOf } = await import('../utils/codex-update-check.js');
 const { CODEX_HARNESS, harnessLaunchArgs } = await import('../utils/harness.js');
 const { logger } = await import('../utils/logger.js');
 const { architectLaunchFor } = await import('../servers/architect-launch.js');
@@ -69,7 +69,7 @@ type Config = import('../types.js').Config;
 const KEY = ['-c', 'check_for_update_on_startup=false'];
 const KEY_TEXT = KEY.join(' ');
 
-type Behaviour = 'takes' | 'refuses' | 'hangs';
+type Behaviour = 'takes' | 'refuses' | 'hangs' | 'wrapper';
 
 let root: string;
 let workspace: string;
@@ -79,26 +79,30 @@ const log = vi.fn();
 /**
  * A stand-in `codex` in its own folder, run by the probe for real: it writes each run's arguments
  * to `runs.log` beside it, then takes the key (exit 0 only for exactly the probe's words), refuses
- * it (exit 1, as a refused `-c` key does), or hangs past the probe's deadline. Returns the program
- * as a command names it (on Windows the npm `.cmd` shim npm writes is found for it).
+ * it (exit 1, as a refused `-c` key does), or hangs past the probe's deadline. A `wrapper` is a
+ * script named `start-agent` that starts Codex only when its first word is `codex` (Issue #2083's
+ * `./start-agent.sh codex`), and else exits 2. Returns the program as a command names it (on
+ * Windows the npm `.cmd` shim npm writes is found for it).
  */
 function makeCodex(name: string, behaviour: Behaviour): string {
   const dir = path.join(root, name);
   fs.mkdirSync(dir, { recursive: true });
-  const program = path.join(dir, 'codex');
+  const base = behaviour === 'wrapper' ? 'start-agent' : 'codex';
+  const program = path.join(dir, base);
   const source = [
     "const fs = require('node:fs');",
     'const args = process.argv.slice(2);',
     `fs.appendFileSync(${JSON.stringify(path.join(dir, 'runs.log'))}, JSON.stringify(args) + '\\n');`,
     `const behaviour = ${JSON.stringify(behaviour)};`,
+    "if (behaviour === 'wrapper' && args.shift() !== 'codex') process.exit(2);",
     "if (behaviour === 'hangs') setTimeout(() => process.exit(0), 2000);",
     "else if (behaviour === 'refuses') { process.stderr.write('Error: unknown configuration key\\n'); process.exit(1); }",
     `else process.exit(args.join(' ') === ${JSON.stringify(`${KEY_TEXT} features list`)} ? 0 : 2);`,
     '',
   ].join('\n');
   if (process.platform === 'win32') {
-    fs.writeFileSync(path.join(dir, 'codex.cjs'), source);
-    fs.writeFileSync(path.join(dir, 'codex.cmd'), npmCmdShim('codex.cjs'));
+    fs.writeFileSync(path.join(dir, `${base}.cjs`), source);
+    fs.writeFileSync(path.join(dir, `${base}.cmd`), npmCmdShim(`${base}.cjs`));
   } else {
     writeNodeScript(program, source);
   }
@@ -170,16 +174,16 @@ afterEach(() => {
 describe('the probe: whether this Codex takes the key', () => {
   it('a Codex that takes it says yes, and is asked once in a process', () => {
     const codex = makeCodex('takes', 'takes');
-    expect(codexTakesUpdateCheckKey(codex)).toBe(true);
-    expect(codexTakesUpdateCheckKey(codex)).toBe(true);
+    expect(codexTakesUpdateCheckKey([codex])).toBe(true);
+    expect(codexTakesUpdateCheckKey([codex])).toBe(true);
     expect(runsOf(codex)).toEqual([[...KEY, 'features', 'list']]);
   });
 
   it('a Codex that refuses it says no, one line says so, and that answer is kept too', () => {
     const info = vi.spyOn(logger, 'info').mockImplementation(() => {});
     const codex = makeCodex('refuses', 'refuses');
-    expect(codexTakesUpdateCheckKey(codex)).toBe(false);
-    expect(codexTakesUpdateCheckKey(codex)).toBe(false);
+    expect(codexTakesUpdateCheckKey([codex])).toBe(false);
+    expect(codexTakesUpdateCheckKey([codex])).toBe(false);
     expect(runsOf(codex)).toHaveLength(1);
     expect(info).toHaveBeenCalledWith(expect.stringMatching(/refused -c check_for_update_on_startup=false \(exit 1\)/));
     expect(info.mock.calls.filter(([line]) => String(line).includes(codex))).toHaveLength(1);
@@ -190,13 +194,13 @@ describe('the probe: whether this Codex takes the key', () => {
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
     probeCodexInThisTest({ timeoutMs: 300 });
     const codex = makeCodex('slow', 'hangs');
-    expect(codexTakesUpdateCheckKey(codex)).toBe(false);
+    expect(codexTakesUpdateCheckKey([codex])).toBe(false);
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/did not answer \(no answer in 300 ms\).*the next launch asks again/));
     // The machine is less loaded now, and this Codex answers in time: the next launch has the key,
     // which it could not if the timeout had been kept as a no.
     probeCodexInThisTest();
     makeCodex('slow', 'takes');
-    expect(codexTakesUpdateCheckKey(codex)).toBe(true);
+    expect(codexTakesUpdateCheckKey([codex])).toBe(true);
     expect(runsOf(codex).at(-1)).toEqual([...KEY, 'features', 'list']);
     warn.mockRestore();
   });
@@ -204,8 +208,8 @@ describe('the probe: whether this Codex takes the key', () => {
   it('a program that cannot start is no, and is asked again', () => {
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
     const missing = path.join(root, 'not-installed', 'codex');
-    expect(codexTakesUpdateCheckKey(missing)).toBe(false);
-    expect(codexTakesUpdateCheckKey(missing)).toBe(false);
+    expect(codexTakesUpdateCheckKey([missing])).toBe(false);
+    expect(codexTakesUpdateCheckKey([missing])).toBe(false);
     expect(warn).toHaveBeenCalledTimes(2);
     warn.mockRestore();
   });
@@ -216,10 +220,17 @@ describe('the probe: whether this Codex takes the key', () => {
     expect(runsOf(codex)).toHaveLength(1);
   });
 
+  it('Codex itself is probed alone; a wrapper with the words that start Codex, up to its first option', () => {
+    expect(probeWordsOf(['/opt/bin/codex', '--model', 'm1'])).toEqual(['/opt/bin/codex']);
+    expect(probeWordsOf(['C:\\tools\\codex.cmd', 'resume'])).toEqual(['C:\\tools\\codex.cmd']);
+    expect(probeWordsOf(['./start-agent.sh', 'codex', '--yolo'])).toEqual(['./start-agent.sh', 'codex']);
+    expect(probeWordsOf(['node', '/opt/codex.js', '-m', 'x'])).toEqual(['node', '/opt/codex.js']);
+  });
+
   it('under a test runner, a test that has not asked probes nothing', () => {
     runTestResets();
     const codex = makeCodex('takes', 'takes');
-    expect(codexTakesUpdateCheckKey(codex)).toBe(false);
+    expect(codexTakesUpdateCheckKey([codex])).toBe(false);
     expect(runsOf(codex)).toEqual([]);
   });
 });
@@ -271,6 +282,16 @@ describe('an architect (architectLaunchFor: every start, rerun and restart)', ()
     recordArchitect('design', { profile: 'one-off', command: [codex, '--model', 'm1'], harness: 'codex' });
     const launch = architectLaunchFor(workspace, 'design', { mode: 'start', log });
     expect(launch.argv).toEqual([codex, '--model', 'm1', ...KEY]);
+    // Codex itself is probed as the issue gives it, without the command's options.
+    expect(runsOf(codex)).toEqual([[...KEY, 'features', 'list']]);
+  });
+
+  it('a wrapper that starts Codex (`start-agent codex`, harness named codex) carries it, probed with its `codex` word', () => {
+    const wrapper = makeCodex('wrapper', 'wrapper');
+    writeConfig({ shell: { architect: `${wrapper} codex`, architectHarness: 'codex' } });
+    const launch = architectLaunchFor(workspace, 'main', { mode: 'start', log, row: null });
+    expect(launch.argv).toEqual([wrapper, 'codex', ...KEY]);
+    expect(runsOf(wrapper)).toEqual([['codex', ...KEY, 'features', 'list']]);
   });
 
   it('a command that already sets the key, either way, keeps its own and Codex is not asked', () => {
@@ -330,6 +351,17 @@ describe("a builder's launch script and its relaunch loop", () => {
     expect(lines.length).toBeGreaterThan(0);
     for (const line of lines) expect(line).toContain(`--yolo ${KEY_TEXT} `);
     expect(createTerminal).toHaveBeenCalledOnce();
+  });
+
+  it('a wrapper shell line (`start-agent codex --yolo`) carries it, probed with its `codex` word', () => {
+    const wrapper = makeCodex('wrapper', 'wrapper');
+    fs.mkdirSync(worktree());
+    const launch = builderLaunchOf({ profile: 'default', command: `${wrapper} codex --yolo`, harness: 'codex' }, CODEX_HARNESS);
+    const script = buildWorktreeLaunchScript(worktree(), launch.scriptCommand, null, workspace, launch);
+    const lines = launchLines(script, wrapper);
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) expect(line).toContain(`${wrapper} codex --yolo ${KEY_TEXT}`);
+    expect(runsOf(wrapper)).toEqual([['codex', ...KEY, 'features', 'list']]);
   });
 
   it('a profile that sets the key keeps its own; a Codex that refuses it gets the script it had before', () => {

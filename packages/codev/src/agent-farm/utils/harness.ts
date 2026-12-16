@@ -211,11 +211,12 @@ export interface HarnessProvider {
 
   /**
    * Optional (Issue #2417): words every launch of this harness adds right after its command's own,
-   * ahead of role, session, reporter and prompt arguments. `program` is the command's program, which
-   * the provider may probe; `commandText` is the whole command as written, so nothing it already sets
-   * is added. Callers go through {@link harnessLaunchArgs}. Only Codex has one today.
+   * ahead of role, session, reporter and prompt arguments. `command` is the command's words, its
+   * program first, which the provider may probe; `commandText` is the whole command as written, so
+   * nothing it already sets is added. Callers go through {@link harnessLaunchArgs}. Only Codex has
+   * one today.
    */
-  launchArgs?(program: string, commandText: string): string[];
+  launchArgs?(command: readonly string[], commandText: string): string[];
 }
 
 /** Custom harness definition from .codev/config.json */
@@ -437,9 +438,9 @@ export function getBuiltinHarness(name: string): HarnessProvider | undefined {
 export function harnessLaunchArgs(harness: HarnessProvider, command: readonly string[] | string): string[] {
   if (!harness.launchArgs) return [];
   const words = typeof command === 'string' ? command.trim().split(/\s+/) : command;
-  const program = typeof command === 'string' ? words.find((word) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) : words[0];
-  if (!program) return [];
-  return harness.launchArgs(program, words.join(' '));
+  const start = typeof command === 'string' ? words.findIndex((word) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) : 0;
+  if (start < 0 || !words[start]) return [];
+  return harness.launchArgs(words.slice(start), words.join(' '));
 }
 
 // =============================================================================

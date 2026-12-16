@@ -96,3 +96,11 @@ PR #2423. CMAP: codex APPROVE (no issues); claude APPROVE with four points, all 
   getter, built when a launch reads it.
 - A builder shell line starting `NAME=value codex …` probed `NAME=value` (a start error, logged on
   every launch, no key): `harnessLaunchArgs` now takes the first word after the assignments.
+
+Review round 2 (on 99872e746): codex REQUEST_CHANGES. A wrapper that starts Codex
+(`shell.architect: "./start-agent.sh codex"` with `architectHarness: codex`, supported since #2083)
+was probed as `./start-agent.sh -c … features list`, without the word it needs. Taken: a program
+named `codex` is probed alone, as the issue gives it; any other program (a wrapper) is probed with
+its words up to its first option (`./start-agent.sh codex -c … features list`). The answer is kept
+per probed words. Tests: a stand-in wrapper that starts Codex only on `codex`, as an architect
+default and as a builder shell line.

@@ -11,6 +11,9 @@
  *   anything, so the key is added only when a probe shows the program takes it:
  *   `<program> -c check_for_update_on_startup=false features list` exiting 0 within a short
  *   deadline. A program that refuses it, fails, or times out starts exactly as it did before.
+ *   A program not named `codex` is a wrapper that starts Codex (Issue #2083's
+ *   `./start-agent.sh codex`): its probe carries the words before its first option, which the
+ *   wrapper may need, as the launch does.
  * - the command already sets the key, either way: a person's own choice in a profile wins.
  *
  * Only a definite answer is kept: exit 0 is yes, a non-zero exit is no, each for the life of the
@@ -37,7 +40,7 @@ export const CODEX_UPDATE_CHECK_OFF: readonly string[] = ['-c', `${CODEX_UPDATE_
 /** How long the probe may run before it counts as failed. */
 const PROBE_TIMEOUT_MS = 5000;
 
-/** Each program's definite answer, kept for the life of this process. */
+/** Each probed command's definite answer, kept for the life of this process. */
 const takesKey = new Map<string, boolean>();
 let probeTimeoutMs = PROBE_TIMEOUT_MS;
 /** Under a test runner nothing is probed unless the test asks: no real Codex runs in a test. */
@@ -59,26 +62,47 @@ export function probeCodexInThisTest(opts: { timeoutMs?: number } = {}): void {
 }
 
 /**
- * Whether `program` takes {@link CODEX_UPDATE_CHECK_OFF}: it ran `features list` with the key and
- * exited 0 within the deadline. A non-zero exit (a refusal) is no, and one log line says so. Both
- * are kept for the life of the process. A timeout, a signal or a program that cannot start is no for
- * this launch only: it is not kept, one log line says so, and the next launch asks again.
+ * The words of `command` its probe runs, ahead of the key and `features list`: Codex itself (a
+ * program named `codex`) alone, as the issue gives the probe; any other program, a wrapper that
+ * starts Codex, with the words after it up to its first option, which the wrapper may need to start
+ * it (`./start-agent.sh codex`).
  */
-export function codexTakesUpdateCheckKey(program: string): boolean {
-  if (!probing) return false;
-  const known = takesKey.get(program);
+export function probeWordsOf(command: readonly string[]): string[] {
+  const [program, ...rest] = command;
+  if (!program) return [];
+  const name = program.split(/[\\/]/).pop() ?? program;
+  if (/^codex(\.(cmd|exe|ps1))?$/i.test(name)) return [program];
+  const words = [program];
+  for (const word of rest) {
+    if (word.startsWith('-')) break;
+    words.push(word);
+  }
+  return words;
+}
+
+/**
+ * Whether the Codex `probeWords` start takes {@link CODEX_UPDATE_CHECK_OFF}: they ran `features
+ * list` with the key and exited 0 within the deadline. A non-zero exit (a refusal) is no, and one
+ * log line says so. Both are kept for the life of the process. A timeout, a signal or a program that
+ * cannot start is no for this launch only: it is not kept, one log line says so, and the next launch
+ * asks again.
+ */
+export function codexTakesUpdateCheckKey(probeWords: readonly string[]): boolean {
+  if (!probing || probeWords.length === 0) return false;
+  const known = takesKey.get(probeWords.join('\0'));
   if (known !== undefined) return known;
+  const shown = probeWords.join(' ');
   let why: string;
   try {
-    const result = commandLaunch().spawnSync(program, [...CODEX_UPDATE_CHECK_OFF, 'features', 'list'], {
+    const result = commandLaunch().spawnSync(probeWords[0], [...probeWords.slice(1), ...CODEX_UPDATE_CHECK_OFF, 'features', 'list'], {
       encoding: 'utf-8',
       stdio: 'ignore',
       timeout: probeTimeoutMs,
     });
     if (result.error === undefined && result.signal === null && typeof result.status === 'number') {
       const takes = result.status === 0;
-      takesKey.set(program, takes);
-      if (!takes) logger.info(`Codex at ${program} refused ${CODEX_UPDATE_CHECK_OFF.join(' ')} (exit ${result.status}): its agents launch without it, and may stop at Codex's update question.`);
+      takesKey.set(probeWords.join('\0'), takes);
+      if (!takes) logger.info(`Codex at ${shown} refused ${CODEX_UPDATE_CHECK_OFF.join(' ')} (exit ${result.status}): its agents launch without it, and may stop at Codex's update question.`);
       return takes;
     }
     why = result.error
@@ -87,16 +111,16 @@ export function codexTakesUpdateCheckKey(program: string): boolean {
   } catch (err) {
     why = err instanceof Error ? err.message : String(err);
   }
-  logger.warn(`Codex update-check probe of ${program} did not answer (${why}): launching without ${CODEX_UPDATE_CHECK_OFF.join(' ')}; the next launch asks again.`);
+  logger.warn(`Codex update-check probe of ${shown} did not answer (${why}): launching without ${CODEX_UPDATE_CHECK_OFF.join(' ')}; the next launch asks again.`);
   return false;
 }
 
 /**
- * The words a launch of Codex `program` adds after its command, `commandText` (the whole command,
- * as written): {@link CODEX_UPDATE_CHECK_OFF}, or none when the command already names the key or
- * the program does not take it.
+ * The words a launch of Codex `command` (its words, the program first) adds after it, `commandText`
+ * being the whole command as written: {@link CODEX_UPDATE_CHECK_OFF}, or none when the command
+ * already names the key or the Codex it starts does not take it.
  */
-export function codexUpdateCheckArgs(program: string, commandText: string): string[] {
+export function codexUpdateCheckArgs(command: readonly string[], commandText: string): string[] {
   if (commandText.includes(CODEX_UPDATE_CHECK_KEY)) return [];
-  return codexTakesUpdateCheckKey(program) ? [...CODEX_UPDATE_CHECK_OFF] : [];
+  return codexTakesUpdateCheckKey(probeWordsOf(command)) ? [...CODEX_UPDATE_CHECK_OFF] : [];
 }
