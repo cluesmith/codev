@@ -63,7 +63,7 @@ import {
   STILL_REFUSED_LINE,
   SWITCH_OFF_NOTE,
   coordinatorWhy,
-  displaySentence,
+  roleChangeSentence,
   sentenceFirst,
 } from '../peer/coordinator-words.js';
 import { askLine, carryOutDeny, isYes, processConsentIO, type ConsentIO } from './coordinator-consent.js';
@@ -465,7 +465,7 @@ export async function peerCoordinatorAllow(options: PeerCoordinatorAnswerOptions
   );
   const now = answer.coordinator;
   // The switch is said in the still-refused line, so the sentence leaves its note out.
-  deps.out.success(displaySentence(now.coordinator, now.access, now.may, 'on') ?? COORDINATOR_NOT_CONNECTED);
+  deps.out.success(roleChangeSentence(now, 'on') ?? COORDINATOR_NOT_CONNECTED);
   if (now.remoteMessaging === 'off') deps.out.info(STILL_REFUSED_LINE);
 }
 
@@ -478,7 +478,7 @@ export async function peerCoordinatorDeny(options: PeerPortOption, deps: PeerDep
   const state = await connectedCoordinator(deps);
   const outcome = await carryOutDeny(
     { client: deps.client, out: deps.out, registration: state.registration },
-    (coordinator) => coordinator.sentence ?? COORDINATOR_NOT_CONNECTED,
+    (coordinator) => roleChangeSentence(coordinator) ?? COORDINATOR_NOT_CONNECTED,
   );
   if (!outcome.ok) throw new Error(outcome.message);
 }

@@ -1806,6 +1806,23 @@ describe('afx peer coordinator deny: anyone turns it off for this machine (Spec 
     expect(store.readCoordinatorAnswer(harness.db)).toMatchObject({ answer: 'deny', registration: REGISTERED_AGAIN });
   });
 
+  it('on the Tower that holds the role itself: the no is recorded, and said with the role as subject', async () => {
+    listCoordinator('self');
+    const denied = await run((d) => peerCoordinatorDeny({}, d));
+    expect(denied.printed).toEqual([
+      `[ok] The account's coordinator may not message or read this Tower: turned off at this machine on ${NOW_TEXT}. ${UNDO}. ${SWITCH_OFF_NOTE}`,
+    ]);
+    expect(store.readCoordinatorAnswer(harness.db)).toMatchObject({ answer: 'deny', registration: FETCHED_FOR });
+    // Its display still says only that it is the coordinator.
+    expect((await run((d) => peerCoordinator({}, d))).printed).toEqual([SELF_SENTENCE]);
+    // Turned back on there, it says so the same way.
+    harness.deps.io = offTerminal();
+    expect((await run((d) => peerCoordinatorAllow(HUMAN, d))).printed).toEqual([
+      `[ok] The account's coordinator ${DEFAULT_MAY}: as set at this machine on ${NOW_TEXT}. ${TURN_OFF}`,
+      `[info] ${STILL_REFUSED_LINE}`,
+    ]);
+  });
+
   it('not connected: refused, nothing recorded', async () => {
     listCoordinator(MBP);
     harness.cloud.registration = null;

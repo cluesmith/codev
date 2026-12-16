@@ -183,8 +183,7 @@ export function coordinatorSentence(input: CoordinatorSentenceInput): string {
 /**
  * The line a display prints, from the subject this Tower last learned and the rule's case:
  * {@link SELF_SENTENCE} when this Tower holds the role, `null` when it holds no registration. Tower
- * composes `sentence` with it; `afx peer coordinator allow` composes it with the switch read as on,
- * since it says the switch is off in its own line.
+ * composes `sentence` with it. A change to the role is answered with {@link roleChangeSentence}.
  */
 export function displaySentence(
   coordinator: PeerCoordinatorNamed,
@@ -199,6 +198,35 @@ export function displaySentence(
     maySentence: maySentence(may),
     why: access.why,
     since: access.since,
+    remoteMessaging,
+    includeConnectingWhy: true,
+  });
+}
+
+/**
+ * The sentence a change to the role is answered with (`afx peer coordinator deny` and `allow`, and a
+ * revoke refused while the role is denied): Tower's own sentence, and on the Tower that holds the
+ * role itself, whose display says only {@link SELF_SENTENCE}, the same words with
+ * {@link ROLE_SUBJECT} as subject, so the answer still says what the role may do here now. A no
+ * recorded there holds once the role moves. `remoteMessaging` is the switch as the sentence says
+ * it (`allow` reads it as on, since it says the switch is off in its own line). `null` while this
+ * Tower holds no registration.
+ */
+export function roleChangeSentence(
+  state: PeerCoordinatorResponse,
+  remoteMessaging: 'on' | 'off' = state.remoteMessaging,
+): string | null {
+  if (state.access.why === 'not-connected') return null;
+  return coordinatorSentence({
+    subject:
+      state.coordinator.state === 'self'
+        ? ROLE_SUBJECT
+        : state.coordinator.state === 'named'
+          ? namedSubject(state.coordinator.name, 'display')
+          : NO_COORDINATOR_YET_SUBJECT,
+    maySentence: state.maySentence,
+    why: state.access.why,
+    since: state.access.since,
     remoteMessaging,
     includeConnectingWhy: true,
   });
