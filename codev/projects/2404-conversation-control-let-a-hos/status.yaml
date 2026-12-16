@@ -1,7 +1,7 @@
 id: '2404'
 title: conversation-control-let-a-hos
 protocol: air
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-16T14:39:42.694Z'
-updated_at: '2026-12-16T19:08:46.391Z'
+updated_at: '2026-12-16T19:09:01.696Z'
 pr_ready_for_human: false
 pr_history:
   - phase: pr
