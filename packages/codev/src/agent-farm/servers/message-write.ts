@@ -291,7 +291,9 @@ export function writeMessageToSession(
     const enterTime = delayOffset + SIMPLE_ENTER_DELAY_MS;
     const steps: PacedStep[] = [{ at: delayOffset, data: message }];
     if (!noEnter) steps.push({ at: enterTime, data: '\r' });
-    // The short frame's duration is reported with or without its Enter, as it always was.
+    // The short frame's duration is reported with or without its Enter, as it always was. Its
+    // lock is held only until its writes are made, so a `noEnter` one no longer holds it 50 ms
+    // past its only write.
     return { ...writeInOrder(session, steps), plannedMs: enterTime };
   }
 

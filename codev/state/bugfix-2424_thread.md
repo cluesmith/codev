@@ -80,3 +80,14 @@ pieces) corrected, in `arch.md` and in `session-submit.ts`.
 bugfix-2427 will change the short-frame branch for Codex (always bracketed, probably); the
 choice is the one `if (!isLongFrame(message))` in `writeMessageToSession`, ahead of the chain,
 and I told the architect so.
+
+## PR #2428
+
+Whole unit suite passed in porch's fix check (on the architect's go). Windows workflow dispatched
+on the branch. Reviews, round 1: codex APPROVE (no issues); claude APPROVE with four
+non-blocking notes. Taken, as comments only: `trySubmitToSession` now says it arms no ceiling
+and does not pass `bytesGo` (a ceiling there would need it, or degraded writes go uncounted); the
+ceiling's "covers every message" now says `/api/send`'s 48 KiB cap; the short-frame branch says
+a `noEnter` frame no longer holds the lock 50 ms past its only write. Left to the architect:
+timer lateness now adds up along the chain (669 ms against 570 planned at 48 KiB), and the
+degraded-interrupt path a badly stalled Tower can now reach, both named in the PR.

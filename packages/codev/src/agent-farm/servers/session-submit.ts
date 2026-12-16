@@ -256,8 +256,8 @@ const CEILING_EXPIRED = Symbol('ceiling-expired');
  * each 5 ms gap waits for the loop, so it ends later (Issue #2424: 2.1–2.3 s for 48 KiB with
  * Tower stopped 60 ms of every 80). Blocking `--interrupt` — the human's escape hatch for a
  * wedged agent — behind that without a bound would be a worse regression than the interleaving
- * this lock closes. Two seconds covers every message on a loop that is on time while keeping
- * the escape hatch responsive.
+ * this lock closes. Two seconds covers a message at `/api/send`'s 48 KiB cap (about 0.7 s
+ * measured) on a loop that is on time, while keeping the escape hatch responsive.
  *
  * It applies ONLY against a delivery write; behind another operator the wait stays unbounded
  * (see {@link SubmitOptions.waitCeilingMs}). And when it does expire, the caller must SAY so —
@@ -599,6 +599,11 @@ export function holdSessionToRead<T>(
  *     `MailboxDrainer.tick` walks agents SEQUENTIALLY — one agent parked on a
  *     terminal lock would stall every other agent's delivery, plus that tick's
  *     escalation, owner-notice and prune passes.
+ *
+ * It arms no wait ceiling, so a delivery never bypasses the lock and its write is not
+ * given `bytesGo`. A paced write returns a promise, which {@link submitToSession} never
+ * counts as a bypass by itself (Issue #2424); arming a ceiling here would mean passing
+ * `bytesGo` to the write, or its degraded writes would go uncounted.
  *
  * @returns `true` when the write ran (and completed), `false` when the session was
  *          contended and nothing was written.
