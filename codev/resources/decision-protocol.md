@@ -573,7 +573,9 @@ Answer it in plain words: afx attention answer request.3f9a2c1b 1 --file <file>
   (3c): `afx attention answer request.3f9a2c1b 1 --file answer.md`. The answer shows under the
   owner's words in the request's thread. Write it as an item is written (section 2): plain words,
   saying who checked what. Requests go to `main`, but any architect of the workspace may answer,
-  and the thread names who did.
+  and the thread names who did. An answer that reports work started for the request names what
+  exists, as your role says: the issue, as a link, and the builder started on it, or plainly why
+  one of them has not happened.
 - **To ask the owner something back, ask it inside the answer.** A later answer to the same
   question replaces the earlier one (3c), so a second answer is not the place for a question.
 - **The owner's reply** is the next number, and arrives headed

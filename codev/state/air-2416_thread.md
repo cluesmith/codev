@@ -1,0 +1,32 @@
+# air-2416 thread
+
+## 2026-12-16 — implement
+
+Issue #2416: when an architect starts work on a person's ask, its report names what exists (the
+issue as a link, the builder started on it, or plainly why one of the two has not happened), with
+the reason in the prompt. Prompt change only.
+
+Where the passage went:
+- `roles/architect.md`, both trees, in Spawning, as a bold-led paragraph after the profile one.
+  The twins stay byte-identical.
+- `resources/decision-protocol.md`, both trees, 3f "Answer it": a request from the Attention page
+  is the other place an architect is told how to write a plain report to the person, so one
+  sentence there agrees with the role.
+- `codev-skeleton/roles/machine-manager.md` (skeleton only; our instance has none by design, a test
+  pins that), in "Workspace work goes to its architect": which architect has it, then the issue
+  link and the builder once that architect answers; ask the architect when its answer leaves them
+  out.
+
+Checked: no test pins the role files' twins by hash or byte (`update.test.ts` uses mocked hashes;
+`templates.test.ts` only pins that `roles/architect.md` is updatable, not user data). The Windows
+command-line room for both roles is pinned by `spec-2296-role-size.test.ts`; the passages add a few
+hundred characters to each.
+
+Test: `packages/codev/src/__tests__/air-2416-started-report.test.ts` pins the passage in each place,
+that both architect twins carry the same paragraph, and that it holds no number and no
+"never"/"always".
+
+Architect rules for this run: single test files any time; a whole-suite run (porch's `tests` check
+at `porch done`) waits for the architect's "go".
+
+Worktree had no `node_modules`; ran `pnpm install --offline --frozen-lockfile`.
