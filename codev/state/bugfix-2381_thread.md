@@ -104,3 +104,9 @@ the canvas global setup repeats `openFixture`'s heading selector (the reviewer j
 After those edits: both type checks pass, artifact-canvas browser suite 59 passed, web global setup
 passes against a cold web dev server. No page code changed, so the dashboard browser suite was not
 dispatched; no platform code, so no Windows run.
+
+## Gate and merge (2026-12-16)
+
+CI: all 11 checks green on the gate head. The owner approved the `pr` gate (relayed by the architect,
+00:36 UTC); approval recorded with `porch approve`. Merging the head porch's merge task names, once
+`codev check pr` reports CLEAR on it.
