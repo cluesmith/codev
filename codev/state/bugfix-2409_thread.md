@@ -60,3 +60,31 @@ terminal, created a builder with `afx spawn --task`, kept typing; on a desktop a
 architect with `afx workspace add-architect`. Phone (390) and desktop (1440): the selected tab and
 the left pane's architect stayed, focus stayed in the same terminal, the lines typed after arrived
 there. Screenshots in `codev/reviews/bugfix-2409/`. Trial Tower and its terminals stopped afterwards.
+
+## Tabs that go away and come back (2026-12-16, the architect's check)
+
+The architect asked: with the switch gone, does a person whose tab goes away for a moment stay on the
+fallback when it returns? Tried on a trial Tower with a phone page and a desktop page open, recording
+each page's tabs and selection every 50 ms:
+
+- Tower restart: no. The page keeps its last state while Tower is down, and the restarted Tower answers
+  only after reconnecting its terminals, listing every agent. Both pages stayed (on `web`, on a builder).
+  (A workspace under /tmp is not reconnected on restart; the trial workspace has to live elsewhere.)
+- A builder's or an architect's process ending: its tab stays; both pages stayed.
+- `afx spawn --resume`: builder rows are upserted under the same id and removed only by cleanup or a
+  workspace stop, so the tab never goes away.
+- Workspace stop, then start: yes. Every agent tab goes, the page falls back to Work, `main` returns on
+  start, others when re-added or resumed. The old switch brought the person back to theirs; the new
+  code left them on Work. And the left pane's pin wrote `main` over the picked `web`.
+
+Fix, as the architect set it: the tab the person was on, and the left pane's architect, are shown again
+when they return, unless the person pressed or typed somewhere in the meantime (keys landing on the
+page's body, as after their terminal was hidden, do not count). `usePersonActs` is the one listener
+for that. The left pane's pin now applies to the first state only (the earlier-visit case).
+Tests for both halves, each failing with its half taken out.
+
+Browser check on the trial Tower, on the commit carrying this: round 1, nobody touches anything: phone
+back on `web`, desktop's left pane back on `web`, right pane still on Analytics. Round 2, the person
+presses in the Work view (phone) / types in `main` (desktop) once `main` is back: they stay there when
+`web` returns. Screenshots 4 and 5 in `codev/reviews/bugfix-2409/`. Trial Tower stopped, the
+experiment workspace removed.
