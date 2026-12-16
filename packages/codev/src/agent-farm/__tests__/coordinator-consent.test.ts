@@ -35,7 +35,7 @@ import {
 import Database from 'better-sqlite3';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { namedCoordinator } from '../peer/consent.js';
-import { COORDINATOR_MAY_NOTHING, coordinatorReminderText, maySentence } from '../peer/coordinator-words.js';
+import { COORDINATOR_MAY_NOTHING, STILL_REFUSED_LINE, maySentence } from '../peer/coordinator-words.js';
 import { readListing, writeListing } from '../peer/store.js';
 import { StandInRelay, type StandInAccount, type StandInTower } from './helpers/stand-in-relay.js';
 
@@ -50,11 +50,11 @@ function state(over: Partial<PeerCoordinatorResponse> = {}): PeerCoordinatorResp
     registration: REGISTRATION,
     towerName: 'ana-s-mbp',
     remoteMessaging: 'off',
+    // Spec 2402: a choice made here that left the role nothing, so connect still has a question.
+    access: { why: 'this-machine', since: 1 },
     may: COORDINATOR_MAY_NOTHING,
     maySentence: maySentence(COORDINATOR_MAY_NOTHING),
-    bundleWhole: false,
-    answer: null,
-    reminder: null,
+    sentence: null,
     ...over,
   };
 }
@@ -101,28 +101,30 @@ describe("section 5's table, row by row (decideAtConnect)", () => {
 
   it('--deny-coordinator is carried out, even over the whole bundle', () => {
     expect(decideAtConnect(NAMED, ready(), { denyCoordinator: true }, true)).toEqual({ kind: 'deny' });
-    expect(decideAtConnect(NAMED, ready({ bundleWhole: true, may: WHOLE }), { denyCoordinator: true }, false)).toEqual({ kind: 'deny' });
+    expect(decideAtConnect(NAMED, ready({ may: WHOLE }), { denyCoordinator: true }, false)).toEqual({ kind: 'deny' });
   });
 
-  it('the whole bundle already here: says what it may do, asks nothing, whatever the options', () => {
-    const whole = ready({ bundleWhole: true, may: WHOLE, maySentence: maySentence(WHOLE), remoteMessaging: 'off' });
-    for (const [options, interactive] of [[{}, true], [{}, false], [{ allowCoordinator: true }, false]] as const) {
-      expect(decideAtConnect(NAMED, whole, options, interactive)).toEqual({
-        kind: 'whole',
-        name: 'mbp',
-        maySentence: 'may message every architect here and read this Tower',
-        remoteMessaging: 'off',
-      });
+  it('the whole bundle already here, stored or by connecting: says what it may do, asks nothing, whatever the options', () => {
+    for (const access of [{ why: 'this-machine', since: 1 }, { why: 'connecting', since: null }] as const) {
+      const whole = ready({ access, may: WHOLE, maySentence: maySentence(WHOLE), remoteMessaging: 'off' });
+      for (const [options, interactive] of [[{}, true], [{}, false], [{ allowCoordinator: true }, false]] as const) {
+        expect(decideAtConnect(NAMED, whole, options, interactive), access.why).toEqual({
+          kind: 'whole',
+          name: 'mbp',
+          maySentence: 'may message every architect here and read this Tower',
+          remoteMessaging: 'off',
+        });
+      }
     }
   });
 
   it("a person's no under this registration is not asked again, unless an option is given", () => {
-    const denied = ready({ answer: { answer: 'deny', answeredAt: 42 } });
+    const denied = ready({ access: { why: 'denied', since: 42 } });
     expect(decideAtConnect(NAMED, denied, {}, true)).toEqual({ kind: 'denied-before', name: 'mbp', answeredAt: 42 });
     expect(decideAtConnect(NAMED, denied, {}, false)).toEqual({ kind: 'denied-before', name: 'mbp', answeredAt: 42 });
     expect(decideAtConnect(NAMED, denied, { allowCoordinator: true }, false)).toEqual({ kind: 'allow', name: 'mbp', partial: null });
     // A yes recorded earlier is no reason to skip the question: the bundle is not whole now.
-    expect(decideAtConnect(NAMED, ready({ answer: { answer: 'allow', answeredAt: 42 } }), {}, true)).toEqual({ kind: 'ask', name: 'mbp', partial: null });
+    expect(decideAtConnect(NAMED, ready({ access: { why: 'this-machine', since: 42 } }), {}, true)).toEqual({ kind: 'ask', name: 'mbp', partial: null });
   });
 
   it('--allow-coordinator: allowed, naming what part of the bundle was already here', () => {
@@ -167,10 +169,7 @@ describe('the words', () => {
     }
   });
 
-  it("the reminder and the line after a yes, in the spec's words", () => {
-    expect(coordinatorReminderText('mbp', COORDINATOR_MAY_NOTHING)).toBe(
-      "The account's coordinator (mbp) may not message or read this Tower.\nA person at this machine allows it with: afx peer coordinator allow",
-    );
+  it("the line after a yes, in the spec's words", () => {
     expect(mayNowLine('mbp', maySentence(WHOLE))).toBe("The account's coordinator (now mbp) may message every architect here and read this Tower.");
     expect(mayNowLine(null, maySentence(COORDINATOR_MAY_NOTHING))).toBe("The account's coordinator may not message or read this Tower.");
   });
@@ -179,8 +178,9 @@ describe('the words', () => {
     const text = questionLines('mbp').join('\n');
     expect(text).toContain("Your Codev Cloud account has a coordinator: the Tower 'mbp'.");
     expect(text).toContain('Builders, shells and the Machine Manager cannot be messaged.');
-    expect(text).toContain('This turns remote messaging on for this Tower.');
-    expect(text).toContain('whichever Tower your\naccount names as its coordinator, now or later.');
+    // Spec 2402: a yes no longer turns remote messaging on.
+    expect(text).not.toContain('remote messaging on');
+    expect(text).toContain('whichever Tower your account names as its coordinator, now or later.');
     expect(QUESTION_PROMPT).toBe('Allow? [y/N] ');
   });
 });
@@ -397,7 +397,13 @@ describe('asking at a terminal (askLine)', () => {
 
 describe('afx tower connect, the coordinator part (coordinatorAtConnect)', () => {
   type Said = Array<[string, string]>;
-  function harness(opts: { listing: ListingAtConnect; tower?: PeerCoordinatorResponse | 'not-running'; interactive?: boolean; answer?: 'fail' }) {
+  function harness(opts: {
+    listing: ListingAtConnect;
+    tower?: PeerCoordinatorResponse | 'not-running';
+    interactive?: boolean;
+    answer?: 'fail';
+    switchAfter?: 'on' | 'off';
+  }) {
     const said: Said = [];
     const out = {
       success: (m: string) => void said.push(['success', m]),
@@ -421,17 +427,17 @@ describe('afx tower connect, the coordinator part (coordinatorAtConnect)', () =>
       answerPeerCoordinator: async (request) => {
         requests.push(request);
         if (opts.answer === 'fail') return { ok: false, status: 409, error: "This Tower's Codev Cloud registration changed" };
-        const after = request.answer === 'allow' ? state({ bundleWhole: true, may: WHOLE, maySentence: maySentence(WHOLE), remoteMessaging: 'on' }) : state();
+        const after =
+          request.answer === 'allow'
+            ? state({ may: WHOLE, maySentence: maySentence(WHOLE), remoteMessaging: opts.switchAfter ?? 'on' })
+            : state({ access: { why: 'denied', since: 1 } });
         const result: PeerCoordinatorAnswerResponse = {
           answer: request.answer,
-          recorded: request.answer === 'allow' || request.humanApproved === true,
           changes: [],
           removed: [],
-          switchChanged: request.answer === 'allow',
-          cloudReport: null,
           releasedWaiting: 0,
           coordinator: after,
-        } as unknown as PeerCoordinatorAnswerResponse;
+        };
         return { ok: true, status: 200, result };
       },
     };
@@ -456,7 +462,17 @@ describe('afx tower connect, the coordinator part (coordinatorAtConnect)', () =>
     expect(await exit).toBe(0);
     expect(h.said.filter(([k]) => k === 'line').map(([, m]) => m)).toEqual(questionLines('mbp'));
     expect(h.requests).toEqual([{ answer: 'allow', registration: REGISTRATION, humanApproved: true }]);
-    expect(h.said).toContainEqual(['success', "Remote messaging is on. The account's coordinator (now mbp) may message every architect here and read this Tower."]);
+    expect(h.said).toContainEqual(['success', "The account's coordinator (now mbp) may message every architect here and read this Tower."]);
+    expect(h.said.map(([, m]) => m)).not.toContain(STILL_REFUSED_LINE);
+  });
+
+  it('a yes leaves the switch alone: with it off, the access is said to be still refused', async () => {
+    const h = harness({ listing: NAMED, tower: state(), interactive: false, switchAfter: 'off' });
+    expect(await h.run({ allowCoordinator: true })).toBe(0);
+    expect(h.said.slice(-2)).toEqual([
+      ['success', "The account's coordinator (now mbp) may message every architect here and read this Tower."],
+      ['info', STILL_REFUSED_LINE],
+    ]);
   });
 
   it('Enter at the terminal is a no, recorded; the connection stands', async () => {
@@ -513,7 +529,7 @@ describe('afx tower connect, the coordinator part (coordinatorAtConnect)', () =>
   });
 
   it('the whole bundle with the switch off: what it may do, and that nothing arrives until the switch is on', async () => {
-    const h = harness({ listing: NAMED, tower: state({ bundleWhole: true, may: WHOLE, maySentence: maySentence(WHOLE) }), interactive: false });
+    const h = harness({ listing: NAMED, tower: state({ may: WHOLE, maySentence: maySentence(WHOLE) }), interactive: false });
     expect(await h.run()).toBe(0);
     expect(h.said).toEqual([
       ['info', "The account's coordinator (now mbp) may message every architect here and read this Tower."],

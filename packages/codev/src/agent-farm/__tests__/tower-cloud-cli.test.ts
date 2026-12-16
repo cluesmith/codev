@@ -283,11 +283,11 @@ describe('tower cloud CLI flows (Phase 5)', () => {
                 registration: { serverUrl: 'https://cloud.example', towerId: 'tower-mock-id' },
                 towerName: 'my-test-tower',
                 remoteMessaging: 'off',
+                // A choice made here left the role nothing, so connect still has something to ask.
+                access: { why: 'this-machine', since: 1 },
                 may: { message: null, read: false, readDecisions: false },
                 maySentence: 'may not message or read this Tower',
-                bundleWhole: false,
-                answer: null,
-                reminder: null,
+                sentence: null,
               },
             }),
             answerPeerCoordinator: async (request) => {

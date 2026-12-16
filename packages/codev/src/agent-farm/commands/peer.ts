@@ -306,11 +306,6 @@ export function towerLines(towers: readonly PeerListedTowerView[]): string[][] {
   });
 }
 
-/** The reminder's lines (Spec 2125 section 4), or none when it is not shown or Tower is older. */
-export function reminderLines(reminder: string | null | undefined): string[] {
-  return reminder === null || reminder === undefined ? [] : reminder.split('\n');
-}
-
 function relayNote(relay: PeerCloudRelay): string | null {
   if (relay.state !== 'none') return null;
   switch (relay.why) {
@@ -380,7 +375,6 @@ export async function peerList(options: PeerPortOption & PeerJsonOption, deps: P
   }
   notes.push(clockNote(answer.clockSkewSince));
   for (const note of notes) if (note !== null) deps.out.info(note);
-  for (const line of reminderLines(answer.coordinatorReminder)) deps.out.warn(line);
 }
 
 // ===========================================================================
@@ -409,38 +403,18 @@ function whoLine(state: PeerCoordinatorResponse): string {
   }
 }
 
-/** Whether, and how, a person answered under the registration Tower holds now. */
-function answerLine(state: PeerCoordinatorResponse): string {
-  const answer = state.answer;
-  if (answer === null) return 'No person has answered for the account\'s coordinator under this registration.';
-  const when = at(answer.answeredAt);
-  switch (answer.answer) {
-    case 'allow':
-      return `A person allowed it at ${when}.`;
-    case 'deny':
-      return `A person said no at ${when}.`;
-    case 'grant':
-      return `A person chose what it may do (afx peer grant --coordinator) at ${when}.`;
-  }
-}
-
 /** Is any of the role's grants in force here now? */
 function mayAnything(state: PeerCoordinatorResponse): boolean {
   return state.may.message !== null || state.may.read || state.may.readDecisions;
 }
 
-/**
- * The lines `afx peer coordinator` prints: who the coordinator is, what it may do here now,
- * whether a person has answered, and the reminder while it shows.
- */
+/** The lines `afx peer coordinator` prints: who the coordinator is, and what it may do here now. */
 export function coordinatorLines(state: PeerCoordinatorResponse): string[] {
   if (state.registration === null) return [NOT_CONNECTED];
   const lines = [whoLine(state)];
   const named = state.coordinator.state === 'named' ? state.coordinator.name : null;
   if (named !== null || mayAnything(state)) lines.push(mayNowLine(named, state.maySentence));
   if (mayAnything(state) && state.remoteMessaging === 'off') lines.push(REMOTE_OFF_NOTE);
-  lines.push(answerLine(state));
-  lines.push(...reminderLines(state.reminder));
   return lines;
 }
 
@@ -483,10 +457,6 @@ export async function peerCoordinatorAllow(options: PeerCoordinatorAnswerOptions
   if (named.state === 'self') throw new Error("This Tower is your account's coordinator: there is no other coordinator to allow.");
   if (named.state !== 'named') {
     throw new Error(`${whoLine(state).replace(/\.$/, '')}: nothing was granted.`);
-  }
-  if (state.bundleWhole && state.remoteMessaging === 'on') {
-    deps.out.success(`${mayNowLine(named.name, state.maySentence)} Nothing to add.`);
-    return;
   }
   if (mayAnything(state)) deps.out.info(mayNowLine(named.name, state.maySentence));
   if (humanApproved) {
@@ -865,7 +835,7 @@ export function peerListJson(answer: PeerTowersResponse): PeerListJson {
   return {
     ...answer,
     clockSkewSince: answer.clockSkewSince ?? null,
-    coordinatorReminder: answer.coordinatorReminder ?? null,
+    coordinator: answer.coordinator ?? null,
     towers: answer.towers.map((tower) => ({
       ...tower,
       mayRead: tower.mayRead ?? null,

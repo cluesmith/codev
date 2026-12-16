@@ -1532,6 +1532,12 @@ export type PeerGrantSubjectView =
 export interface PeerGrantsResponse {
   remoteMessaging: 'on' | 'off';
   grants: PeerGrantView[];
+  /**
+   * The account's coordinator here, as `GET /api/peer/coordinator` gives it (Spec 2402): what the
+   * rule gives it and why, and the sentence `afx peer grants` prints first. The bundle the role has
+   * by default is not in `grants`, which are stored grants only. Absent from an older Tower.
+   */
+  coordinator: PeerCoordinatorResponse;
 }
 
 /** A peer as a grant route resolved it. */
@@ -1767,10 +1773,10 @@ export interface PeerTowersResponse {
    */
   clockSkewSince: number | null;
   /**
-   * The coordinator reminder (Spec 2125 section 4), as `GET /api/peer/coordinator` gives it; `null`
-   * when it is not shown. Absent from an older Tower.
+   * The account's coordinator here, as `GET /api/peer/coordinator` gives it (Spec 2402): what the
+   * rule gives it and why, and the sentence the displays print. Absent from an older Tower.
    */
-  coordinatorReminder: string | null;
+  coordinator: PeerCoordinatorResponse;
 }
 
 /**
@@ -1797,14 +1803,14 @@ export interface PeerStatusResponse {
   /** My other Towers in this Tower's last peer list: how many, how many were online then, and when it was fetched. */
   peers: { listed: number; online: number; listedAt: number | null };
   /**
-   * The coordinator reminder (Spec 2125 section 4), from what this Tower knows; `null` when it is
-   * not shown. Absent from an older Tower.
+   * The account's coordinator here, from what this Tower knows, as `GET /api/peer/coordinator`
+   * gives it (Spec 2402): `afx tower status` prints its sentence. Absent from an older Tower.
    */
-  coordinatorReminder: string | null;
+  coordinator: PeerCoordinatorResponse;
 }
 
 // ---------------------------------------------------------------------------
-// The account's coordinator on this Tower (Spec 2125 sections 4 and 5)
+// The account's coordinator on this Tower (Spec 2125 sections 4 and 5, Spec 2402)
 // ---------------------------------------------------------------------------
 
 /**
@@ -1827,8 +1833,9 @@ export interface PeerRegistrationView {
 }
 
 /**
- * What the account's coordinator may do on this Tower now, from the role grants made under the
- * registration Tower holds (grants that match nothing now do not count).
+ * What the account's coordinator may do on this Tower now, from the role grants the rule gives it
+ * under the registration Tower holds (Spec 2402): the bundle by default, else what is stored
+ * (grants that match nothing now do not count).
  */
 export interface PeerCoordinatorMay {
   /** Whom it may message, as a person reads it (`every architect here`, `codev:architect`); `null` when nobody. */
@@ -1839,11 +1846,27 @@ export interface PeerCoordinatorMay {
   readDecisions: boolean;
 }
 
-/** A person's answer to the coordinator question, under the registration Tower holds now. */
-export interface PeerCoordinatorAnswerView {
-  /** `allow` (a yes), `deny` (a no) or `grant` (a person chose what the role may do with `afx peer grant --coordinator`). */
-  answer: 'allow' | 'deny' | 'grant';
-  answeredAt: number;
+/**
+ * Which row of the rule applies to the account's coordinator here (Spec 2402, "The rule"), first
+ * that applies: `not-connected` (this Tower holds no registration), `denied` (a no is recorded
+ * under it), `this-machine` (another answer is recorded under it, or a role grant is stored under
+ * it: exactly what is stored), `connecting` (neither: the bundle, not stored).
+ */
+export type PeerCoordinatorAccessWhy = 'not-connected' | 'denied' | 'this-machine' | 'connecting';
+
+/** The rule's case for the account's coordinator here, and since when. */
+export interface PeerCoordinatorAccess {
+  /**
+   * `denied` is a recorded no for the role. It says nothing of the remote-messaging switch, which
+   * `remoteMessaging` reports.
+   */
+  why: PeerCoordinatorAccessWhy;
+  /**
+   * Epoch ms: the recorded answer's time when one is recorded under this registration; with stored
+   * grants and no answer, the latest time one of them was written. `null` for `not-connected` and
+   * `connecting`.
+   */
+  since: number | null;
 }
 
 /** `GET /api/peer/coordinator`: the account's coordinator here, from what this Tower knows (no cloud call). */
@@ -1855,22 +1878,30 @@ export interface PeerCoordinatorResponse {
   registration: PeerRegistrationView | null;
   towerName: string | null;
   remoteMessaging: 'on' | 'off';
+  /** Which row of the rule applies, and since when (Spec 2402). */
+  access: PeerCoordinatorAccess;
+  /** What the rule gives the role here. */
   may: PeerCoordinatorMay;
   /** {@link may} as a sentence that follows the role's words: "may read this Tower; may not message it or read decisions". */
   maySentence: string;
-  /** Whether the whole yes bundle exists under the registration Tower holds: nothing a yes would add. */
-  bundleWhole: boolean;
-  /** The answer a person gave under the registration Tower holds now; `null` when none. */
-  answer: PeerCoordinatorAnswerView | null;
-  /** The reminder's words, while it is shown; `null` otherwise. */
-  reminder: string | null;
+  /**
+   * The line every display prints (Spec 2402, "What every display says"): who, what the role may
+   * do here and why, then the command that turns it off for this machine (or, when it is denied,
+   * the one that turns it back on), and the switch note when remote messaging is off. Tower
+   * composes it from the shared words, so the CLI, `afx tower status` and the Peers panel print the
+   * same text. `This Tower is your account's coordinator.` when it is; `null` when this Tower holds
+   * no registration.
+   */
+  sentence: string | null;
 }
 
 /**
- * Body of `POST /api/peer/coordinator`. `allow` needs `humanApproved`. `deny` records the answer
- * only with it; without it, it removes the role's grants and records nothing. `registration` is
- * the one the answer was given under: Tower refuses it (`REGISTRATION_CHANGED`) unless it holds
- * that registration now.
+ * Body of `POST /api/peer/coordinator` (Spec 2402, "The route"), declared `application/json`: any
+ * other media type is refused `415 UNSUPPORTED_MEDIA_TYPE`, and a browser request not from the same
+ * origin `403 CROSS_SITE`, before the body is read. `deny` is accepted from anyone, locally and
+ * through Codev Cloud's tunnel, and always records the no. `allow` needs `humanApproved` and is
+ * refused through the tunnel. `registration` is the one the answer was given under: Tower refuses
+ * it (`REGISTRATION_CHANGED`) unless it holds that registration now.
  */
 export interface PeerCoordinatorRequest {
   answer: 'allow' | 'deny';
@@ -1878,18 +1909,13 @@ export interface PeerCoordinatorRequest {
   humanApproved?: boolean;
 }
 
-/** What `POST /api/peer/coordinator` did. */
+/** What `POST /api/peer/coordinator` did. Either answer is recorded; neither touches the switch. */
 export interface PeerCoordinatorAnswerResponse {
   answer: 'allow' | 'deny';
-  /** Whether the answer was recorded as a person's; a `deny` without `humanApproved` is not. */
-  recorded: boolean;
   /** `allow`: the yes bundle's grants and what each did. Empty for `deny`. */
   changes: PeerGrantChange[];
   /** `deny`: the role's grants removed. Empty for `allow`. */
   removed: PeerGrantView[];
-  /** `allow`: whether it turned remote messaging on, and what Codev Cloud was told of it. */
-  switchChanged: boolean;
-  cloudReport: PeerSwitchReport | null;
   /** `deny`: released messages from the account's coordinator that still wait to be delivered. */
   releasedWaiting: number;
   /** The coordinator here, as `GET /api/peer/coordinator` reports it after the answer. */

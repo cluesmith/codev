@@ -87,3 +87,56 @@
   there now expect what the rule gives by default, beside the reminder and the question that phases
   3 and 4 remove.
 - Not yet: the whole unit suite (the architect's slot); single files only, all passing.
+
+## 2026-12-16: Spec words owed to the architect
+
+- The spec now names two gaps the rule cannot see (commit 60ebdaf95): `afx peer off` under 4.0.0
+  on a switch nobody had touched wrote nothing, so after the upgrade that switch reads on (remedy:
+  run `afx peer off` once more; the release notes will say it); and on `main` builds only, a 2125
+  deny that recorded nothing (an agent's, or one without the flag) leaves nothing for the rule to
+  hold (remedy: `afx peer coordinator deny` once more; not in the release notes, since 2125 is in
+  no release).
+
+## 2026-12-16: Implement, phase 3 (routes)
+
+- Types: `PeerCoordinatorResponse` gains `access` (`why`, `since`) and `sentence`, loses
+  `bundleWhole`, `answer` and `reminder`; `PeerCoordinatorAnswerView` went with `answer`. The
+  status, list (and so panel) and grants responses carry `coordinator`; `coordinatorReminder`
+  went. `PeerCoordinatorAnswerResponse` lost `recorded`, `switchChanged` and `cloudReport`.
+  `PeerListJson` carries `coordinator` (null from an older Tower). `CoordinatorAccessWhy` moved to
+  codev-types as `PeerCoordinatorAccessWhy`.
+- `coordinator-words.ts` holds every exact string the spec gives (commands, switch note,
+  still-refused line, the confirmation, the refusals, connect's cannot-say line and subjects) and
+  `coordinatorSentence`. `coordinatorReminderText` went. Tower composes `sentence` in
+  `consent.ts` from the cached listing's subject; connect (phase 4) will call the same function.
+- Routes: `POST /api/peer/coordinator` refuses a body not declared `application/json` (415) and a
+  browser request not from the same origin (403 `CROSS_SITE`) before the body is read, answered
+  through `refuseOversizedBody` so the client gets it while still sending. Written afresh; the
+  #2388 branch was not read. `deny` is accepted from anyone and through the tunnel and always
+  records. `allow` needs `humanApproved`, is refused through the tunnel, stores the bundle and
+  never touches the switch. No role write needs the listing to name a coordinator any more, so
+  none fetches it; each refuses `NOT_CONNECTED` without a registration, in the spec's words.
+  Grant on the default stores the bundle first (reported changes are only what the grant named:
+  the stored bundle changes nothing the role may do). Revoke on the default stores the bundle
+  first, removes what is named; nothing left under this registration, or nothing named, records a
+  no and removes every stored role grant; after a no it is refused `NOT_FOUND` with the denied
+  sentence and writes nothing. On the Tower holding the role itself the refusal names the role,
+  since its display says only that it is the coordinator.
+- The phase boundary with phase 4: CLI reads of removed fields got only the change that compiles
+  and says nothing false. `afx peer coordinator` and `afx peer list` lost the reminder (and the
+  answer line) with nothing yet in its place; `afx tower status` lost the reminder; `codev doctor`
+  lost its coordinator check entirely, which is phase 4's whole change there. Connect's question
+  stays until phase 4, but it no longer says a yes turns messaging on, a yes no longer prints
+  "Remote messaging is on", and with the switch off it prints the still-refused line. A deny's
+  output always says the no is recorded.
+- Tests: `spec-2402-words.test.ts` (9, every string byte for byte), `spec-2402-routes.test.ts`
+  (40, the route over HTTP: deny four ways, allow, 415 and `CROSS_SITE` with the database
+  unchanged, grant and revoke on the default, revoke after a no, `NOT_CONNECTED` for all four role
+  writes, `access`/`sentence` row by row). The plan named `peer-coordinator.test.ts` for these, but
+  it holds no route tests; the route tests lived in `peer-commands.test.ts`, which I updated where
+  the old route behaviour was asserted. Updated as well: `coordinator-consent`, `tower-cloud-cli`,
+  `peer-routes-wiring`, `afx-json-2263`, `doctor`. Single files only, all passing.
+- Not yet updated, by plan: `peer-connect.e2e.test.ts` imports `checkCoordinatorReminder`, which
+  is gone, and the walkthrough asserts the question; both are phase 6's (excluded from the unit
+  suite). The panel template still reads `coordinatorReminder`, which is now absent, so it shows
+  nothing there; phase 5 replaces it.

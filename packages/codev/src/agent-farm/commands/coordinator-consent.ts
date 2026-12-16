@@ -23,7 +23,7 @@ import type { PeerCoordinatorAnswerResponse, PeerCoordinatorResponse, PeerListin
 import type { PeerRouteResult, TowerClient as SdkTowerClient } from '@cluesmith/codev-sdk/tower-client';
 import { CloudClient } from '../peer/cloud-client.js';
 import { listingCoordinator, speaksOfRoles } from '../peer/contract.js';
-import { COORDINATOR_ALLOW_COMMAND } from '../peer/coordinator-words.js';
+import { COORDINATOR_ALLOW_COMMAND, STILL_REFUSED_LINE } from '../peer/coordinator-words.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
 import { olderTowerError } from '../utils/older-tower.js';
 
@@ -81,8 +81,7 @@ export function questionLines(name: string): string[] {
     "  - read the questions waiting for your ruling in each workspace's decisions file, and their rulings",
     'Builders, shells and the Machine Manager cannot be messaged. The reads return only the above:',
     'never terminal contents, transcripts, messages, or any other file contents.',
-    'This turns remote messaging on for this Tower. The permission belongs to whichever Tower your',
-    'account names as its coordinator, now or later.',
+    'The permission belongs to whichever Tower your account names as its coordinator, now or later.',
   ];
 }
 
@@ -193,13 +192,24 @@ export function decideAtConnect(
   const state = tower.state;
   const name = listing.name;
   if (options.denyCoordinator === true) return { kind: 'deny' };
-  if (state.bundleWhole) return { kind: 'whole', name, maySentence: state.maySentence, remoteMessaging: state.remoteMessaging };
-  if (!optionGiven && state.answer?.answer === 'deny') return { kind: 'denied-before', name, answeredAt: state.answer.answeredAt };
+  if (hasWholeBundle(state)) return { kind: 'whole', name, maySentence: state.maySentence, remoteMessaging: state.remoteMessaging };
+  if (!optionGiven && state.access.why === 'denied' && state.access.since !== null) {
+    return { kind: 'denied-before', name, answeredAt: state.access.since };
+  }
   const somethingGranted = state.may.message !== null || state.may.read || state.may.readDecisions;
   const partial = somethingGranted ? state.maySentence : null;
   if (options.allowCoordinator === true) return { kind: 'allow', name, partial };
   if (interactive) return { kind: 'ask', name, partial };
   return { kind: 'refuse', name, partial };
+}
+
+/**
+ * Does the role have everything a yes gives: the bundle by connecting (Spec 2402), or all of it
+ * stored? Nothing would be added by asking.
+ */
+function hasWholeBundle(state: PeerCoordinatorResponse): boolean {
+  if (state.access.why === 'connecting') return true;
+  return state.access.why === 'this-machine' && state.may.message === 'every architect here' && state.may.read && state.may.readDecisions;
 }
 
 // ===========================================================================
@@ -360,13 +370,15 @@ export async function carryOutAllow(context: AnswerContext): Promise<AnswerOutco
   }
   const answer = outcome.result;
   const named = answer.coordinator.coordinator.state === 'named' ? answer.coordinator.coordinator.name : null;
-  context.out.success(`Remote messaging is on. ${mayNowLine(named, answer.coordinator.maySentence)}`);
+  context.out.success(mayNowLine(named, answer.coordinator.maySentence));
+  // A yes leaves the switch alone (Spec 2402): off always wins.
+  if (answer.coordinator.remoteMessaging === 'off') context.out.info(STILL_REFUSED_LINE);
   return { ok: true, answer };
 }
 
 /**
- * Carry out a no: one call that removes the role's grants here and, when a person gave it,
- * records it. On a failure nothing is recorded, and the command to run is named.
+ * Carry out a no: one call that removes the role's grants here and records it (Spec 2402: every
+ * no is recorded). On a failure nothing is recorded, and the command to run is named.
  */
 export async function carryOutDeny(context: AnswerContext, humanApproved: boolean): Promise<AnswerOutcome> {
   const outcome = await context.client.answerPeerCoordinator({ answer: 'deny', registration: context.registration, humanApproved });
@@ -379,15 +391,7 @@ export async function carryOutDeny(context: AnswerContext, humanApproved: boolea
   const answer = outcome.result;
   const removed = answer.removed.length;
   const removedText = removed === 0 ? '' : ` ${removed === 1 ? 'Its one grant here was' : `Its ${removed} grants here were`} removed.`;
-  if (answer.recorded) {
-    context.out.success(`Nothing is granted to the account's coordinator, and your no is recorded.${removedText}`);
-  } else {
-    context.out.success(`The account's coordinator may not message or read this Tower.${removedText}`);
-    context.out.info(
-      `No answer was recorded, so the reminder stays until a person answers: at a terminal, afx peer coordinator deny; ` +
-        `elsewhere, afx peer coordinator deny ${HUMAN_APPROVAL_FLAG}`,
-    );
-  }
+  context.out.success(`Nothing is granted to the account's coordinator, and your no is recorded.${removedText}`);
   if (answer.releasedWaiting > 0) {
     const what = answer.releasedWaiting === 1 ? 'One message' : `${answer.releasedWaiting} messages`;
     context.out.info(

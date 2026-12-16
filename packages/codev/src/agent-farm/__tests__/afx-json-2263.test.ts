@@ -24,6 +24,7 @@ import {
   UNVERIFIED_CAUSES,
   type HeldMailReason,
   type PeerAnswerReason,
+  type PeerCoordinatorResponse,
   type PeerGrantView,
   type PeerListedTowerView,
   type PeerOutboxMessage,
@@ -413,6 +414,20 @@ function listedTower(overrides: Partial<PeerListedTowerView> = {}): PeerListedTo
   };
 }
 
+/** The account's coordinator as Tower gives it with the list (Spec 2402). */
+const COORDINATOR: PeerCoordinatorResponse = {
+  coordinator: { state: 'named', towerId: '01JMBP000000000000000000AA', name: 'mbp' },
+  listedAt: T0,
+  registration: { serverUrl: 'https://cloud.example', towerId: '01JSELF0000000000000000AAA' },
+  towerName: 'laptop',
+  remoteMessaging: 'on',
+  access: { why: 'connecting', since: null },
+  may: { message: 'every architect here', read: true, readDecisions: true },
+  maySentence: 'may message every architect here and read this Tower',
+  sentence:
+    "The account's coordinator (now mbp) may message every architect here and read this Tower: by connecting to Codev Cloud. To turn it off for this machine: afx peer coordinator deny",
+};
+
 function towers(overrides: Partial<PeerTowersResponse> = {}, tower = listedTower()): PeerTowersResponse {
   return {
     remoteMessaging: 'on',
@@ -422,7 +437,7 @@ function towers(overrides: Partial<PeerTowersResponse> = {}, tower = listedTower
     listing: { fresh: true, refreshedAt: T0, problem: null, retryAfterSec: null },
     towers: [tower],
     clockSkewSince: null,
-    coordinatorReminder: null,
+    coordinator: COORDINATOR,
     ...overrides,
   };
 }
@@ -437,8 +452,9 @@ describe('afx peer list --json', () => {
   it("prints Tower's answer, each Tower with its grants and their scope, and whether its architects can be reached", async () => {
     const json = await list(towers());
     expect(Object.keys(json).sort()).toEqual(
-      ['remoteMessaging', 'towerName', 'tunnel', 'relay', 'listing', 'towers', 'clockSkewSince', 'coordinatorReminder'].sort(),
+      ['remoteMessaging', 'towerName', 'tunnel', 'relay', 'listing', 'towers', 'clockSkewSince', 'coordinator'].sort(),
     );
+    expect(json.coordinator).toEqual(COORDINATOR);
     const [tower] = json.towers as Record<string, unknown>[];
     expect(Object.keys(tower).sort()).toEqual(
       ['towerId', 'name', 'online', 'protocols', 'remoteMessaging', 'mayMessage', 'mayRead', 'coordinator', 'asCoordinator', 'marks', 'architects'].sort(),
@@ -472,10 +488,10 @@ describe('afx peer list --json', () => {
   it('gives a field an older Tower leaves out as null, never a guess', async () => {
     const older = { ...towers(), towers: [{ ...listedTower() }] } as Record<string, unknown> & PeerTowersResponse;
     delete (older as Partial<PeerTowersResponse>).clockSkewSince;
-    delete (older as Partial<PeerTowersResponse>).coordinatorReminder;
+    delete (older as Partial<PeerTowersResponse>).coordinator;
     for (const field of ['mayRead', 'coordinator', 'asCoordinator', 'marks'] as const) delete (older.towers[0] as Partial<PeerListedTowerView>)[field];
     const json = await list(older);
-    expect(json).toMatchObject({ clockSkewSince: null, coordinatorReminder: null });
+    expect(json).toMatchObject({ clockSkewSince: null, coordinator: null });
     expect((json.towers as unknown[])[0]).toMatchObject({ mayRead: null, coordinator: null, asCoordinator: null, marks: null });
   });
 

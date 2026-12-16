@@ -1,45 +1,30 @@
 /**
- * The account's coordinator on this Tower as a person sees it and answers for it (Spec 2125
- * sections 4 and 5): who the latest listing names, what the role may do here now (Spec 2402: by
- * the rule in `coordinator-access.ts`), whether a person has answered under the registration
- * Tower holds, and the reminder shown until one has.
+ * The account's coordinator on this Tower as a person sees it (Spec 2125 section 4, Spec 2402):
+ * who the latest listing names, what the role may do here now and why, by the rule in
+ * `coordinator-access.ts`, and the one sentence every display prints.
  *
  * Everything here reads what this Tower already knows: the cached listing, the grants and the
- * recorded answer. No call is made to Codev Cloud, so `afx tower status` and `codev doctor` can
- * show the reminder without one. Authorization never reads the listing: a request is admitted on
+ * recorded answer. No call is made to Codev Cloud, so `afx tower status` and the Peers panel can
+ * show the sentence without one. Authorization never reads the listing: a request is admitted on
  * its own verified statement (`grants.ts`).
  */
 
 import type Database from 'better-sqlite3';
-import type { PeerCoordinatorAnswerView, PeerCoordinatorMay, PeerCoordinatorNamed, PeerCoordinatorResponse } from '@cluesmith/codev-types';
-import { COORDINATOR_MAY_NOTHING, coordinatorReminderText, maySentence } from './coordinator-words.js';
-import { COORDINATOR_BUNDLE, coordinatorAccess, ROLE_GRANTS, type BundleGrant } from './coordinator-access.js';
+import type { PeerCoordinatorMay, PeerCoordinatorNamed, PeerCoordinatorResponse } from '@cluesmith/codev-types';
+import {
+  COORDINATOR_MAY_NOTHING,
+  NO_COORDINATOR_YET_SUBJECT,
+  SELF_SENTENCE,
+  coordinatorSentence,
+  maySentence,
+  namedSubject,
+} from './coordinator-words.js';
+import { coordinatorAccess, type CoordinatorAccess } from './coordinator-access.js';
 import { speaksOfRoles } from './contract.js';
 import { describeGrant, type GrantWorld } from './grants.js';
 import { parseListingScope } from './peer-list.js';
-import {
-  cachedCoordinator,
-  listGrants,
-  readCoordinatorAnswer,
-  readListing,
-  type CachedListing,
-  type PeerGrant,
-} from './store.js';
+import { cachedCoordinator, readListing, type CachedListing, type PeerGrant } from './store.js';
 import { readSwitch } from './switch.js';
-
-/** The bundle and the role's subjects live with the rule; re-exported for the routes. */
-export { COORDINATOR_BUNDLE, ROLE_GRANTS, type BundleGrant };
-
-/** Is `grant` the bundle grant `wanted`, by key, mode and registration? */
-function isBundleGrant(grant: PeerGrant, wanted: BundleGrant, registration: string): boolean {
-  return (
-    grant.subject === 'coordinator' &&
-    grant.capability === wanted.key.capability &&
-    grant.scope === wanted.key.scope &&
-    grant.mode === wanted.mode &&
-    grant.registration === registration
-  );
-}
 
 /**
  * Who the cached listing names as the account's coordinator. A listing that does not speak of
@@ -86,25 +71,32 @@ export function coordinatorMay(roleGrants: readonly PeerGrant[], world: GrantWor
   };
 }
 
-/** Does the whole yes bundle exist under `registration`: nothing a yes would add? */
-export function isBundleWhole(roleGrants: readonly PeerGrant[], registration: string | null): boolean {
-  if (registration === null) return false;
-  return COORDINATOR_BUNDLE.every((wanted) => roleGrants.some((g) => isBundleGrant(g, wanted, registration)));
-}
-
-/** The answer a person gave under `registration`; `null` when none was, or it was given under another. */
-export function answerUnder(db: Database.Database, registration: string | null): PeerCoordinatorAnswerView | null {
-  if (registration === null) return null;
-  const answer = readCoordinatorAnswer(db);
-  if (answer === null || answer.registration !== registration) return null;
-  return { answer: answer.answer, answeredAt: answer.answeredAt };
+/**
+ * The line every display prints (Spec 2402, "What every display says"), from the cached listing's
+ * subject and the rule's case; `null` when this Tower holds no registration.
+ */
+function displaySentence(
+  coordinator: PeerCoordinatorNamed,
+  access: CoordinatorAccess,
+  may: PeerCoordinatorMay,
+  remoteMessaging: 'on' | 'off',
+): string | null {
+  if (access.why === 'not-connected') return null;
+  if (coordinator.state === 'self') return SELF_SENTENCE;
+  return coordinatorSentence({
+    subject: coordinator.state === 'named' ? namedSubject(coordinator.name, 'display') : NO_COORDINATOR_YET_SUBJECT,
+    maySentence: maySentence(may),
+    why: access.why,
+    since: access.since,
+    remoteMessaging,
+    includeConnectingWhy: true,
+  });
 }
 
 /**
- * The account's coordinator on this Tower now (`GET /api/peer/coordinator`). The reminder shows
- * while this Tower is connected, its latest listing names a coordinator other than itself, and no
- * person has answered under the registration it holds (Spec 2125 section 4): it depends on the
- * answer, not on which grants exist.
+ * The account's coordinator on this Tower now (`GET /api/peer/coordinator`, and `coordinator` in
+ * the list, status and grants responses): who the cached listing names, what the rule gives the
+ * role under the registration Tower holds and why, and the sentence.
  */
 export function coordinatorView(
   db: Database.Database,
@@ -114,21 +106,18 @@ export function coordinatorView(
 ): PeerCoordinatorResponse {
   const listing = readListing(db);
   const coordinator = namedCoordinator(listing);
-  const roleGrants = listGrants(db, ROLE_GRANTS);
-  const may = coordinatorMay(coordinatorAccess(db, registration).grants, world, registration);
-  const answer = answerUnder(db, registration);
-  const reminder =
-    registration !== null && coordinator.state === 'named' && answer === null ? coordinatorReminderText(coordinator.name, may) : null;
+  const access = coordinatorAccess(db, registration);
+  const may = coordinatorMay(access.grants, world, registration);
+  const remoteMessaging = readSwitch(db).state;
   return {
     coordinator,
     listedAt: listing.refreshedAt,
     registration: registration === null ? null : parseListingScope(registration),
     towerName,
-    remoteMessaging: readSwitch(db).state,
+    remoteMessaging,
+    access: { why: access.why, since: access.since },
     may,
     maySentence: maySentence(may),
-    bundleWhole: isBundleWhole(roleGrants, registration),
-    answer,
-    reminder,
+    sentence: displaySentence(coordinator, access, may, remoteMessaging),
   };
 }

@@ -16,8 +16,8 @@
  *   GET  /api/peer/status         remote messaging at a glance, from what this Tower knows (no cloud call)
  *   GET  /api/peer/outbox         mail from a workspace waiting here for a peer ?workspace=<path>
  *   GET  /api/peer/log            the record of cross-Tower attempts [?tower=<tower-ref>][&limit=<n>]
- *   GET  /api/peer/coordinator    the account's coordinator here: who, what it may do, the answer, the reminder (no cloud call)
- *   POST /api/peer/coordinator    a person's answer to the coordinator question (a yes is a human's act)
+ *   GET  /api/peer/coordinator    the account's coordinator here: who, what it may do and why, the sentence (no cloud call)
+ *   POST /api/peer/coordinator    turn the account's coordinator off here (anyone), or back on (a person, at this machine)
  *   GET  /api/peer/read           one read ?read=machine|agents|decisions[&tower=<tower-ref>][&workspace=<name>]: this Tower's, or another's asked of it (Spec 2125)
  *
  * Turning the switch on and adding a grant widen who may put text into an agent's prompt, or
@@ -27,13 +27,22 @@
  * control that makes them. Turning the switch off and removing grants only narrow access,
  * and need neither.
  *
- * A grant's subject is a peer Tower or the account's coordinator role (Spec 2125). A role grant
- * is made only while the latest listing names a coordinator other than this Tower, is bound to
- * the registration Tower holds, and records that a person answered the coordinator question.
- * The answer to that question (`afx tower connect`, `afx peer coordinator allow|deny`) names the
- * registration it was given under, and is refused unless Tower holds that one now: an answer is
- * never bound to an earlier registration. A yes turns the switch on and makes the yes bundle in
- * one transaction.
+ * A grant's subject is a peer Tower or the account's coordinator role (Spec 2125). What the role
+ * may do here is the rule's (Spec 2402, `peer/coordinator-access.ts`): by connecting, the yes
+ * bundle, unstored, until a choice is made at this machine; then exactly what is stored. Every
+ * change to the role is bound to the registration Tower holds, and refused without one:
+ *
+ * - a no (`deny`, `afx peer coordinator deny`) is anyone's, through Codev Cloud's tunnel too, and
+ *   always recorded: under a default of yes, an unrecorded no would undo itself;
+ * - a yes (`allow`) is a person's, at this machine. It stores what is missing of the bundle and
+ *   leaves the switch alone: off always wins, and turning it on is its own act;
+ * - a grant or a revoke made while the role has the default stores the bundle first, in the same
+ *   transaction, so it widens or narrows what the role has, never falls back to it; a revoke that
+ *   leaves nothing records a no, and a revoke never clears one.
+ *
+ * An answer names the registration it was given under, and is refused unless Tower holds that one
+ * now: it is never bound to an earlier registration. No change to the role needs the listing to
+ * name a coordinator: the bundle already belongs to one named later.
  *
  * Everything the handlers read is injected ({@link PeerRouteDeps}), so the tests drive the
  * real handlers over HTTP against a temporary database.
@@ -86,7 +95,9 @@ import {
 import { HUMAN_APPROVAL_FLAG, readSwitch, setSwitch } from '../peer/switch.js';
 import { withdrawRemoteMail } from '../peer/receiver.js';
 import { coordinatorNow } from '../peer/coordinator.js';
-import { COORDINATOR_BUNDLE, ROLE_GRANTS, coordinatorView } from '../peer/consent.js';
+import { coordinatorView } from '../peer/consent.js';
+import { COORDINATOR_BUNDLE, ROLE_GRANTS, coordinatorAccess, roleHasDefault, unstoredBundle } from '../peer/coordinator-access.js';
+import { ALLOW_IS_A_PERSONS, COORDINATOR_NOT_CONNECTED, coordinatorSentence } from '../peer/coordinator-words.js';
 import { listingScope, type PeerListRefresh } from '../peer/peer-list.js';
 import type { PeerReadAskResult, PeerShowResult } from '../peer/sender.js';
 import type { Outbox } from '../peer/outbox.js';
@@ -95,7 +106,6 @@ import { clockSkewSince } from '../peer/records.js';
 import { heldOutboxForWorkspace, marksByPeer, outboxMessageView, peerNamer, queueHeads, readLog } from '../peer/surfaces.js';
 import { countReleasedWaiting, countReleasedWaitingFromCoordinator } from '../db/mailbox.js';
 import {
-  cachedCoordinator,
   listGrants,
   listTowerNames,
   putGrant,
@@ -169,6 +179,33 @@ class RequestError extends Error {
     message: string,
   ) {
     super(message);
+  }
+}
+
+/**
+ * A refusal made before the request's body is read, answered as an oversized body is
+ * (`refuseOversizedBody`), so the client receives it while it may still be sending.
+ */
+class RefusedBeforeBody extends RequestError {}
+
+/**
+ * `POST /api/peer/coordinator`'s checks before its body is read (Spec 2402, "The route"): a
+ * request whose declared media type is not `application/json` (compared case-insensitively and
+ * without its parameters) is refused `415 UNSUPPORTED_MEDIA_TYPE`, and one the browser marks as
+ * not from the same origin (`Sec-Fetch-Site` present and not `same-origin`) `403 CROSS_SITE`. A
+ * request with no `Sec-Fetch-Site`, as the CLI's, passes the second. Together they refuse an
+ * answer that another website makes the owner's browser send through Codev Cloud's address, where
+ * the cloud's session authenticates the browser.
+ */
+function refuseUnlessSameOriginJson(req: http.IncomingMessage): void {
+  const declared = req.headers['content-type'];
+  const mediaType = typeof declared === 'string' ? declared.split(';')[0].trim().toLowerCase() : '';
+  if (mediaType !== 'application/json') {
+    throw new RefusedBeforeBody(415, 'UNSUPPORTED_MEDIA_TYPE', "An answer about the account's coordinator is sent as application/json.");
+  }
+  const site = req.headers['sec-fetch-site'];
+  if (site !== undefined && site !== 'same-origin') {
+    throw new RefusedBeforeBody(403, 'CROSS_SITE', "An answer about the account's coordinator is taken only from this Tower's own page or the CLI.");
   }
 }
 
@@ -316,11 +353,6 @@ function registrationOf(body: Record<string, unknown>): string {
 /** A subject's words at the start of a sentence: a Tower's name as it is, the role's capitalised. */
 function sentenceStart(who: string): string {
   return who === COORDINATOR_WORDS ? "The account's coordinator" : who;
-}
-
-/** When the cached listing was fetched, for a refusal that depends on it. */
-function refreshedText(refreshedAt: number | null): string {
-  return refreshedAt === null ? 'it has not listed its peers yet' : `its peer list from ${new Date(refreshedAt).toISOString()}`;
 }
 
 export function createPeerRouteHandler(deps: PeerRouteDeps): (
@@ -476,37 +508,13 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
   }
 
   /**
-   * The registration a role grant is bound to, refused unless this Tower holds one and its latest
-   * listing names a coordinator other than itself (Spec 2125 section 7): no role grant is made for
-   * a holder nobody has seen. The listing is fetched again (within the call budget) whatever the
-   * cache names, for `grant --coordinator` and a yes alike: the role may have been given, moved or
-   * cleared since the cached listing, and either is refused unless the latest names another Tower.
+   * The registration every change to the role is bound to (Spec 2402): a no, a yes, a grant and a
+   * revoke. Refused without one. The listing need not name a coordinator: the bundle already
+   * belongs to one named later, so a choice made before one is named means as much as the default.
    */
-  async function coordinatorRegistration(): Promise<string> {
+  function roleRegistration(): string {
     const registration = deps.cloud().registration();
-    if (registration === null) {
-      throw new RequestError(
-        409,
-        'NOT_CONNECTED',
-        "This Tower holds no Codev Cloud registration, which a grant to the account's coordinator is bound to. Connect it with: afx tower connect",
-      );
-    }
-    await deps.cloud().refreshListing();
-    const coordinator = cachedCoordinator(readListing(deps.db()));
-    if (coordinator === 'self') {
-      throw new RequestError(409, 'NO_COORDINATOR', "This Tower is your account's coordinator: there is no other coordinator to grant.");
-    }
-    if (coordinator === null) {
-      throw new RequestError(
-        409,
-        'NO_COORDINATOR',
-        `Your account has no coordinator, as this Tower last learned it (${refreshedText(readListing(deps.db()).refreshedAt)}): nothing was granted.`,
-      );
-    }
-    // A registration replaced during the refresh is not the one the grant would be bound to.
-    if (deps.cloud().registration() !== registration) {
-      throw new RequestError(409, 'REGISTRATION_CHANGED', "This Tower's Codev Cloud registration changed while the grant was made. Grant again.");
-    }
+    if (registration === null) throw new RequestError(409, 'NOT_CONNECTED', COORDINATOR_NOT_CONNECTED);
     return registration;
   }
 
@@ -546,7 +554,7 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
       if (!resolved.ok) throw new RequestError(targetsRefusalStatus(resolved.code), resolved.code, resolved.message);
       targets = resolved.targets ?? [];
     }
-    const registration = subject.kind === 'coordinator' ? await coordinatorRegistration() : null;
+    const registration = subject.kind === 'coordinator' ? roleRegistration() : null;
     const peerTowerId = subject.kind === 'tower' ? subject.towerId : null;
     const wanted: WantedGrant[] = [
       ...targets.map((t) => ({ key: { subject: subject.kind, peerTowerId, capability: 'mail' as const, ...t }, mode })),
@@ -558,16 +566,22 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
 
     const db = deps.db();
     const now = deps.now();
-    // A hold grant now covering held mail withdraws it (hold wins), in the same transaction; a role
-    // grant records that a person answered the coordinator question, in it too.
-    const { written, withdrawn } = db.transaction(() => {
+    // A hold grant now covering held mail withdraws it (hold wins), in the same transaction. For
+    // the role: while it has the default, the bundle is stored first, so granting more never takes
+    // the bundle away; then `grant` is recorded, which clears a no.
+    const { written, bundleStored, withdrawn } = db.transaction(() => {
+      const bundleStored =
+        registration !== null && roleHasDefault(db, registration)
+          ? writeGrants(db, listGrants(db, ROLE_GRANTS), COORDINATOR_BUNDLE, registration, now).length
+          : 0;
       const written = writeGrants(db, listGrants(db, subjectsOf(subject)), wanted, registration, now);
       if (registration !== null) writeCoordinatorAnswer(db, 'grant', registration, now);
       // A role grant is checked against every peer's held mail, not one: whichever Tower held the
       // role when a message arrived, a hold grant to the role now covers it.
       const withdrawn = withdrawRemoteMail(db, deps.world(), deps.cloud().registration(), now, peerTowerId ?? undefined);
-      return { written, withdrawn };
+      return { written, bundleStored, withdrawn };
     })();
+    if (bundleStored > 0) deps.log('INFO', `Peer: the account's coordinator's default stored as ${bundleStored} grant(s) before the grant`);
     const changes = changesOf(written, tower?.name ?? COORDINATOR_WORDS);
     logWithdrawn(withdrawn);
     return { subject: view, tower, changes, remoteMessaging: readSwitch(db).state };
@@ -585,54 +599,105 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
       if (!resolved.ok) throw new RequestError(targetsRefusalStatus(resolved.code), resolved.code, resolved.message);
       targets = resolved.targets;
     }
-    const db = deps.db();
-    const existing = listGrants(db, subjectsOf(subject));
     // Nothing named: every grant of the subject. Otherwise the mail grants to the recipients named
     // and the read capabilities named, and nothing else.
-    const chosen = !mailNamed && reads.length === 0
-      ? existing
-      : existing.filter(
-          (g) =>
-            (g.capability !== 'mail' && reads.includes(g.capability)) ||
-            (targets !== null && targets.some((t) => grantHasTarget(g, t))),
-        );
-    const who = tower?.name ?? COORDINATOR_WORDS;
-    if (chosen.length === 0) {
-      const listCommand = tower === null ? 'afx peer grants' : `afx peer grants ${tower.name}`;
-      throw new RequestError(
-        404,
-        'NOT_FOUND',
-        existing.length === 0
-          ? `${sentenceStart(who)} has no grant on this Tower.`
-          : `${sentenceStart(who)} has no such grant on this Tower. Its grants: ${listCommand}`,
-      );
-    }
+    const named = mailNamed || reads.length > 0;
+    const chooses = (g: PeerGrant): boolean =>
+      !named || (g.capability !== 'mail' && reads.includes(g.capability)) || (targets !== null && targets.some((t) => grantHasTarget(g, t)));
+    // No Tower named: the subject is the role.
+    if (tower === null) return revokeFromRole(view, chooses, named);
+
+    const db = deps.db();
+    const existing = listGrants(db, subjectsOf(subject));
+    const chosen = existing.filter(chooses);
+    if (chosen.length === 0) throw noSuchGrant(tower.name, existing.length === 0, tower);
     const removed = viewsOf(chosen);
     // Held mail the remaining grants no longer admit is withdrawn, in the same transaction.
-    const peerTowerId = subject.kind === 'tower' ? subject.towerId : undefined;
     const withdrawn = db.transaction(() => {
       for (const grant of chosen) removeGrant(db, grant);
-      return withdrawRemoteMail(db, deps.world(), deps.cloud().registration(), deps.now(), peerTowerId);
+      return withdrawRemoteMail(db, deps.world(), deps.cloud().registration(), deps.now(), tower.towerId);
     })();
+    logRemoved(removed, tower.name);
+    logWithdrawn(withdrawn);
+    return { subject: view, tower, removed, releasedWaiting: countReleasedWaiting(db, tower.towerId) };
+  }
+
+  /** The refusal of a revoke that names nothing the subject has. */
+  function noSuchGrant(who: string, hasNone: boolean, tower: { name: string } | null): RequestError {
+    const listCommand = tower === null ? 'afx peer grants' : `afx peer grants ${tower.name}`;
+    return new RequestError(
+      404,
+      'NOT_FOUND',
+      hasNone ? `${sentenceStart(who)} has no grant on this Tower.` : `${sentenceStart(who)} has no such grant on this Tower. Its grants: ${listCommand}`,
+    );
+  }
+
+  function logRemoved(removed: readonly PeerGrantView[], who: string): void {
     for (const v of removed) {
       deps.log('INFO', `Peer: grant removed for ${who}: ${v.capability === 'mail' ? v.recipient : `read ${v.recipient}`}`);
     }
+  }
+
+  /**
+   * A revoke from the role (Spec 2402, "Turning it off, and back on"). It takes what it names from
+   * what the role has now: the stored role grants, or, while the role has the default, the bundle
+   * as if stored, which is then stored first so the narrowing holds. Nothing left under this
+   * registration, or nothing named, records a no and removes every stored role grant; otherwise it
+   * records `grant`. With a no recorded it is refused, and nothing is stored, removed or recorded:
+   * a revoke never clears a no. All of it, and the withdrawal of held mail no longer admitted, in
+   * one transaction.
+   */
+  function revokeFromRole(view: PeerGrantSubjectView, chooses: (g: PeerGrant) => boolean, named: boolean): PeerRevokeResponse {
+    const registration = roleRegistration();
+    const db = deps.db();
+    const access = coordinatorAccess(db, registration);
+    if (access.why === 'denied') throw new RequestError(404, 'NOT_FOUND', deniedSentence());
+    const hasDefault = access.why === 'connecting';
+    const stored = listGrants(db, ROLE_GRANTS);
+    const has = hasDefault ? [...unstoredBundle(registration), ...stored] : stored;
+    if (!has.some(chooses)) throw noSuchGrant(COORDINATOR_WORDS, has.length === 0, null);
+    const now = deps.now();
+    const { removed, denied, withdrawn } = db.transaction(() => {
+      if (hasDefault) writeGrants(db, stored, COORDINATOR_BUNDLE, registration, now);
+      const chosen = listGrants(db, ROLE_GRANTS).filter(chooses);
+      for (const grant of chosen) removeGrant(db, grant);
+      const left = listGrants(db, ROLE_GRANTS);
+      const denied = !named || !left.some((g) => g.registration === registration);
+      if (denied) for (const grant of left) removeGrant(db, grant);
+      writeCoordinatorAnswer(db, denied ? 'deny' : 'grant', registration, now);
+      const removed = denied ? [...chosen, ...left] : chosen;
+      return { removed, denied, withdrawn: withdrawRemoteMail(db, deps.world(), registration, now) };
+    })();
+    const views = viewsOf(removed);
+    logRemoved(views, COORDINATOR_WORDS);
+    if (denied) deps.log('INFO', "Peer: the account's coordinator was turned off here: nothing left after the revoke");
     logWithdrawn(withdrawn);
-    return {
-      subject: view,
-      tower,
-      removed,
-      // For the role: released mail that arrived from the coordinator (the roles its row recorded),
-      // vouched under the registration Tower holds now.
-      releasedWaiting: tower === null ? countReleasedWaitingFromCoordinator(db, deps.cloud().registration()) : countReleasedWaiting(db, tower.towerId),
-    };
+    return { subject: view, tower: null, removed: views, releasedWaiting: countReleasedWaitingFromCoordinator(db, registration) };
+  }
+
+  /**
+   * The sentence a refusal gives while the role is denied here: the display's, and on the Tower
+   * that holds the role itself (whose display says only that), the same words with the role as
+   * its subject.
+   */
+  function deniedSentence(): string {
+    const state = currentCoordinator();
+    if (state.coordinator.state !== 'self' && state.sentence !== null) return state.sentence;
+    return coordinatorSentence({
+      subject: sentenceStart(COORDINATOR_WORDS),
+      maySentence: state.maySentence,
+      why: 'denied',
+      since: state.access.since,
+      remoteMessaging: state.remoteMessaging,
+      includeConnectingWhy: true,
+    });
   }
 
   async function getGrants(url: URL): Promise<PeerGrantsResponse> {
     const tower = url.searchParams.get('tower');
     const peerTowerId = tower === null ? undefined : (await peerOf(tower, 'existing')).towerId;
     const db = deps.db();
-    return { remoteMessaging: readSwitch(db).state, grants: viewsOf(listGrants(db, peerTowerId)) };
+    return { remoteMessaging: readSwitch(db).state, grants: viewsOf(listGrants(db, peerTowerId)), coordinator: currentCoordinator() };
   }
 
   /** My other Towers, and what each may message here. Works whatever the switch says. */
@@ -669,7 +734,7 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
         marks: marks.get(t.towerId) ?? [],
       })),
       clockSkewSince: clockSkewSince(db, deps.now()),
-      coordinatorReminder: coordinator.reminder,
+      coordinator,
     };
   }
 
@@ -696,7 +761,7 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
         online: listing.towers.filter((t) => t.online).length,
         listedAt: listing.refreshedAt,
       },
-      coordinatorReminder: currentCoordinator().reminder,
+      coordinator: currentCoordinator(),
     };
   }
 
@@ -706,38 +771,32 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
   }
 
   /**
-   * A person's answer to the coordinator question (Spec 2125 sections 4 and 5), at
-   * `afx tower connect` or with `afx peer coordinator allow|deny`. It names the registration it
-   * was given under, and is refused unless Tower holds that one now.
+   * `POST /api/peer/coordinator` (Spec 2402, "The route"), after {@link refuseUnlessSameOriginJson}.
+   * The answer names the registration it was given under, and is refused unless Tower holds that
+   * one now.
    *
-   * - `allow` is a human's act. It is refused when the latest listing names no coordinator or
-   *   names this Tower (fetched again within the call budget when the cache says so). In one
-   *   transaction it turns the switch on, adds what is missing of the yes bundle under this
-   *   registration (rebinding a bundle grant made under an earlier one, and making a bundle mail
-   *   grant held for release a delivered one), removes nothing, and records the answer. Other
-   *   role grants are left as they are: a yes allows what the question said, and no more.
-   * - `deny` removes every grant of the role, under any registration, and withdraws what they
-   *   admitted. It records the answer only when a person gave it (`humanApproved`), so an agent
-   *   can withdraw access but cannot silence the reminder the owner is meant to see.
+   * - `deny` is anyone's, locally and through Codev Cloud's tunnel, with or without
+   *   `humanApproved`: it only takes access away. It removes every grant of the role, under any
+   *   registration, withdraws the held mail they admitted, and always records the no.
+   * - `allow` is a person's (`humanApproved`), and refused through the tunnel. In one transaction
+   *   it adds what is missing of the yes bundle under this registration (rebinding a bundle grant
+   *   made under an earlier one, and making a bundle mail grant held for release a delivered one),
+   *   removes nothing, and records the yes, which clears a no. It does not touch the switch.
    */
   async function postCoordinator(req: http.IncomingMessage): Promise<PeerCoordinatorAnswerResponse> {
-    if (isOverTunnel(req)) refuseOverTunnel("Answering for the account's coordinator");
     const body = await readObject(req);
     const answer = body.answer;
     if (answer !== 'allow' && answer !== 'deny') {
       throw new RequestError(400, 'INVALID_PARAMS', "'answer' must be \"allow\" or \"deny\".");
     }
     const humanApproved = optionalBoolean(body, 'humanApproved') === true;
-    if (answer === 'allow') requireHuman(humanApproved, "Allowing the account's coordinator", 'afx peer coordinator allow');
+    if (answer === 'allow') {
+      if (isOverTunnel(req)) refuseOverTunnel("Turning the account's coordinator back on");
+      if (!humanApproved) throw new RequestError(403, 'HUMAN_APPROVAL_REQUIRED', ALLOW_IS_A_PERSONS);
+    }
     const answeredUnder = registrationOf(body);
     const held = deps.cloud().registration();
-    if (held === null) {
-      throw new RequestError(
-        409,
-        'NOT_CONNECTED',
-        "This Tower holds no Codev Cloud registration, which an answer about the account's coordinator is bound to. Connect it with: afx tower connect",
-      );
-    }
+    if (held === null) throw new RequestError(409, 'NOT_CONNECTED', COORDINATOR_NOT_CONNECTED);
     if (held !== answeredUnder) {
       throw new RequestError(
         409,
@@ -745,65 +804,39 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
         "The answer was given under a Codev Cloud registration this Tower does not hold now: nothing was changed.",
       );
     }
-    return answer === 'allow' ? allowCoordinator(held) : denyCoordinator(held, humanApproved);
+    return answer === 'allow' ? allowCoordinator(held) : denyCoordinator(held);
   }
 
-  async function allowCoordinator(answeredUnder: string): Promise<PeerCoordinatorAnswerResponse> {
-    const registration = await coordinatorRegistration();
-    if (registration !== answeredUnder) {
-      throw new RequestError(409, 'REGISTRATION_CHANGED', "This Tower's Codev Cloud registration changed while the answer was taken: nothing was changed.");
-    }
+  function allowCoordinator(registration: string): PeerCoordinatorAnswerResponse {
     const db = deps.db();
     const now = deps.now();
-    const { written, switchChanged, withdrawn } = db.transaction(() => {
-      const change = setSwitch(db, 'on', now);
+    const { written, withdrawn } = db.transaction(() => {
       const written = writeGrants(db, listGrants(db, ROLE_GRANTS), COORDINATOR_BUNDLE, registration, now);
       writeCoordinatorAnswer(db, 'allow', registration, now);
-      const withdrawn = withdrawRemoteMail(db, deps.world(), registration, now);
-      return { written, switchChanged: change.changed, withdrawn };
+      return { written, withdrawn: withdrawRemoteMail(db, deps.world(), registration, now) };
     })();
     deps.log('INFO', "Peer: a person allowed the account's coordinator");
-    if (switchChanged) deps.log('INFO', 'Peer: remote messaging turned on');
     const changes = changesOf(written, COORDINATOR_WORDS);
     logWithdrawn(withdrawn);
-    const cloudReport = switchChanged ? reportSwitch('on') : null;
-    if (switchChanged) deps.cloud().wakeOutbox();
-    return {
-      answer: 'allow',
-      recorded: true,
-      changes,
-      removed: [],
-      switchChanged,
-      cloudReport,
-      releasedWaiting: 0,
-      coordinator: currentCoordinator(),
-    };
+    return { answer: 'allow', changes, removed: [], releasedWaiting: 0, coordinator: currentCoordinator() };
   }
 
-  function denyCoordinator(registration: string, humanApproved: boolean): PeerCoordinatorAnswerResponse {
+  function denyCoordinator(registration: string): PeerCoordinatorAnswerResponse {
     const db = deps.db();
     const now = deps.now();
     const chosen = listGrants(db, ROLE_GRANTS);
     const removed = viewsOf(chosen);
     const withdrawn = db.transaction(() => {
       for (const grant of chosen) removeGrant(db, grant);
-      if (humanApproved) writeCoordinatorAnswer(db, 'deny', registration, now);
+      writeCoordinatorAnswer(db, 'deny', registration, now);
       return withdrawRemoteMail(db, deps.world(), registration, now);
     })();
-    deps.log(
-      'INFO',
-      humanApproved
-        ? `Peer: a person said no to the account's coordinator; ${removed.length} grant(s) removed`
-        : `Peer: the account's coordinator's ${removed.length} grant(s) removed; no answer recorded`,
-    );
+    deps.log('INFO', `Peer: the account's coordinator was turned off here; ${removed.length} grant(s) removed`);
     logWithdrawn(withdrawn);
     return {
       answer: 'deny',
-      recorded: humanApproved,
       changes: [],
       removed,
-      switchChanged: false,
-      cloudReport: null,
       releasedWaiting: countReleasedWaitingFromCoordinator(db, registration),
       coordinator: currentCoordinator(),
     };
@@ -978,14 +1011,17 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
           break;
         case 'coordinator':
           if (method === 'GET') {
-            // `?refresh=1`: fetch the listing again first, within the call budget, as the CLI does
-            // before it asks the question, so the question names the Tower holding the role now.
+            // `?refresh=1`: fetch the listing again first, within the call budget, for a caller that
+            // names the Tower holding the role now.
             if (url.searchParams.get('refresh') === '1' && deps.cloud().registration() !== null) {
               await deps.cloud().refreshListing();
             }
             return sendJson(res, 200, currentCoordinator());
           }
-          if (method === 'POST') return sendJson(res, 200, await postCoordinator(req));
+          if (method === 'POST') {
+            refuseUnlessSameOriginJson(req);
+            return sendJson(res, 200, await postCoordinator(req));
+          }
           break;
         default:
           return sendJson(res, 404, { error: 'NOT_FOUND', message: `No peer route ${url.pathname}` });
@@ -994,6 +1030,9 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
     } catch (err) {
       if (err instanceof BodyTooLargeError) {
         return refuseOversizedBody(req, res, { error: 'BODY_TOO_LARGE', message: `A request body here is at most ${err.limit} bytes.` });
+      }
+      if (err instanceof RefusedBeforeBody) {
+        return refuseOversizedBody(req, res, { error: err.code, message: printable(err.message) }, err.status);
       }
       if (err instanceof RequestError) return sendJson(res, err.status, { error: err.code, message: printable(err.message) });
       deps.log('ERROR', `Peer route ${method} ${url.pathname} failed: ${(err as Error).message}`);

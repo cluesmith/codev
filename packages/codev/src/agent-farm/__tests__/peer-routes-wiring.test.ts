@@ -259,7 +259,13 @@ describe('the peer routes through handleRequest', () => {
             },
           ],
           clockSkewSince: null,
-          coordinatorReminder: null,
+          // Spec 2402: connected, the listing does not speak of roles, and nobody chose: the bundle.
+          coordinator: expect.objectContaining({
+            coordinator: { state: 'not-said' },
+            access: { why: 'connecting', since: null },
+            sentence:
+              'Your account has no coordinator yet. One named later may message every architect here and read this Tower: by connecting to Codev Cloud. To turn it off for this machine: afx peer coordinator deny',
+          }),
         },
       });
       // The switch report goes nowhere either: the tunnel is down. Turning off a switch nobody
@@ -309,16 +315,20 @@ describe('the peer routes through handleRequest', () => {
     );
     const answer = await call('POST', '/api/peer/grants', { coordinator: true, architects: true, readDecisions: true, humanApproved: true });
     expect(answer).toMatchObject({ status: 200, body: { subject: { kind: 'coordinator' }, tower: null } });
+    // Spec 2402: the role had the default, so the bundle was stored first, then what was named.
     expect(store.listGrants(holder.db).map((g) => [g.subject, g.capability, g.registration])).toEqual([
       ['coordinator', 'mail', FETCHED_FOR],
+      ['coordinator', 'read', FETCHED_FOR],
       ['coordinator', 'read-decisions', FETCHED_FOR],
     ]);
     expect(store.readCoordinatorAnswer(holder.db)).toMatchObject({ answer: 'grant', registration: FETCHED_FOR });
     const listed = await call('GET', '/api/peer/grants');
     expect(listed.body.grants).toMatchObject([
       { subject: 'coordinator', capability: 'mail', recipient: 'every architect', matchesNothing: null },
+      { subject: 'coordinator', capability: 'read', matchesNothing: null },
       { subject: 'coordinator', capability: 'read-decisions', recipient: 'decisions', matchesNothing: null },
     ]);
+    expect(listed.body.coordinator).toMatchObject({ access: { why: 'this-machine' }, coordinator: { state: 'named', name: 'devvm' } });
     // A role grant names no Tower in the list's "may message".
     expect((await call('GET', '/api/peer/towers')).body.towers).toMatchObject([{ towerId: DEVVM, mayMessage: [] }]);
   });

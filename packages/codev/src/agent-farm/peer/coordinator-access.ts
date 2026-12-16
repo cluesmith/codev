@@ -26,10 +26,8 @@
  */
 
 import type Database from 'better-sqlite3';
+import type { PeerCoordinatorAccessWhy } from '@cluesmith/codev-types';
 import { listGrants, readCoordinatorAnswer, type PeerGrant, type PeerGrantKey, type PeerGrantMode, type PeerGrantSubjects } from './store.js';
-
-/** Which row of the rule applies, as the displays say why. */
-export type CoordinatorAccessWhy = 'not-connected' | 'denied' | 'this-machine' | 'connecting';
 
 /** The role's grants, as {@link listGrants} selects them. */
 export const ROLE_GRANTS: PeerGrantSubjects = { towerId: null, coordinator: true };
@@ -61,7 +59,7 @@ export interface CoordinatorAccess {
    */
   grants: PeerGrant[];
   /** Which row of the rule applied. */
-  why: CoordinatorAccessWhy;
+  why: PeerCoordinatorAccessWhy;
   /**
    * When the choice was made here: the recorded answer's time, or, with stored grants and no
    * answer, the latest time one of them was written. `null` for `not-connected` and `connecting`.
@@ -73,7 +71,7 @@ export interface CoordinatorAccess {
  * The bundle as grants bound to `registration`, for the matcher. Never written: its times are 0,
  * which no stored grant has, and nothing displays them.
  */
-function unstoredBundle(registration: string): PeerGrant[] {
+export function unstoredBundle(registration: string): PeerGrant[] {
   return COORDINATOR_BUNDLE.map(({ key, mode }) => ({ ...key, mode, registration, createdAt: 0, updatedAt: 0 }));
 }
 
