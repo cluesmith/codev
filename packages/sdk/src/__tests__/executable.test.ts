@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { findAllExecutables, findExecutable, isExecutableOnPath, resolveSpawnable } from '../node/executable.js';
+import { CMD_COMMAND_LINE_LIMIT, findAllExecutables, findExecutable, isExecutableOnPath, resolveSpawnable } from '../node/executable.js';
 
 /**
  * Spec 1658 Phase 5: the shared PATH/PATHEXT lookup and the shim resolver.
@@ -38,6 +38,25 @@ const NPM_SHIM = [
   ')',
   'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@cluesmith\\codev\\bin\\afx.js" %*',
 ].join('\r\n');
+
+const CLAUDE_EXE = `${NPM_DIR}\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe`;
+
+/** The `.cmd` npm writes for a bin with no shebang (Claude Code's `bin/claude.exe`), as written on the Windows runner (#2389). */
+const NPM_EXE_SHIM = [
+  '@ECHO off',
+  'GOTO start',
+  ':find_dp0',
+  'SET dp0=%~dp0',
+  'EXIT /b',
+  ':start',
+  'SETLOCAL',
+  'CALL :find_dp0',
+  '"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"   %*',
+  '',
+].join('\r\n');
+
+/** The same shim as older cmd-shim wrote it, with `%~dp0`. */
+const OLD_NPM_EXE_SHIM = '@"%~dp0\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"   %*\r\n';
 
 const WIN_ENV = {
   PATH: `C:\\Windows\\System32;${NPM_DIR};C:\\Program Files\\nodejs`,
@@ -149,6 +168,32 @@ describe('resolveSpawnable', () => {
     expect(resolveSpawnable('afx', [], host).command).toBe(`${NPM_DIR}\\node.exe`);
   });
 
+  it.each([
+    ['%dp0%', NPM_EXE_SHIM],
+    ['%~dp0', OLD_NPM_EXE_SHIM],
+  ])('starts the executable an npm .cmd shim runs (%s), with no cmd.exe (#2389)', (_spelling, shim) => {
+    const host = fakeWindows({ [`${NPM_DIR}\\claude.cmd`]: shim, [CLAUDE_EXE]: '' }, WIN_ENV);
+    const role = 'r'.repeat(16_000);
+    expect(resolveSpawnable('claude', ['--append-system-prompt', role], host)).toEqual({
+      command: CLAUDE_EXE,
+      args: ['--append-system-prompt', role],
+      windowsVerbatimArguments: false,
+    });
+  });
+
+  it("uses the cmd.exe form when an npm shim's executable is missing, with double escaping", () => {
+    const host = fakeWindows({ [`${NPM_DIR}\\claude.cmd`]: NPM_EXE_SHIM }, WIN_ENV);
+    const spawnable = resolveSpawnable('claude', ['a&b'], host);
+    expect(spawnable.command).toBe('C:\\Windows\\System32\\cmd.exe');
+    expect(spawnable.args[3]).toBe(`"${NPM_DIR}\\claude.CMD ^^^"a^^^&b^^^""`);
+  });
+
+  it('does not take an executable named mid-line in a .cmd for an npm shim', () => {
+    const shim = '@echo off\r\n"%dp0%\\tool.exe" --fixed %*\r\n';
+    const host = fakeWindows({ 'C:\\tools\\tool.cmd': shim, 'C:\\tools\\tool.exe': '' }, { ...WIN_ENV, PATH: 'C:\\tools' });
+    expect(resolveSpawnable('tool.cmd', ['x'], host).command).toBe('C:\\Windows\\System32\\cmd.exe');
+  });
+
   it('falls back to cmd.exe /d /s /c for a non-npm .cmd', () => {
     const host = fakeWindows({ 'C:\\tools\\build.cmd': '@echo %*' }, { ...WIN_ENV, PATH: 'C:\\tools' });
     const spawnable = resolveSpawnable('build', ['a b', 'x&y'], host);
@@ -169,6 +214,21 @@ describe('resolveSpawnable', () => {
     const host = fakeWindows({ 'C:\\tools\\run.bat': '' }, { ...WIN_ENV, PATH: 'C:\\tools' });
     const spawnable = resolveSpawnable('run', ['say "hi"', 'C:\\dir\\'], host);
     expect(spawnable.args[3]).toBe('"C:\\tools\\run.BAT ^"say^ \\^"hi\\^"^" ^"C:\\dir\\\\^""');
+  });
+
+  it("throws, naming the program, the length and the limit, when the cmd.exe line is past cmd.exe's limit (#2389)", () => {
+    const host = fakeWindows({ 'C:\\tools\\agent.cmd': '@echo %*' }, { ...WIN_ENV, PATH: 'C:\\tools' });
+    const fits = (arg: string) => {
+      const spawnable = resolveSpawnable('agent', [arg], host);
+      return [spawnable.command, ...spawnable.args].join(' ').length;
+    };
+    const room = CMD_COMMAND_LINE_LIMIT - fits('');
+    expect(fits('x'.repeat(room))).toBe(CMD_COMMAND_LINE_LIMIT);
+    const over = 'x'.repeat(room + 1);
+    expect(() => resolveSpawnable('agent', [over], host)).toThrow(
+      `C:\\tools\\agent.CMD cannot start: it runs through cmd.exe, and its command line would be ${CMD_COMMAND_LINE_LIMIT + 1} characters, `
+      + `past cmd.exe's limit of ${CMD_COMMAND_LINE_LIMIT}`,
+    );
   });
 
   it('leaves an unresolvable command unchanged so the spawn reports ENOENT', () => {
