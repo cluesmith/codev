@@ -92,3 +92,8 @@ given back by a -3 px margin, so nothing moves; the ring is whole
 that build. Left as is: `allowImagePaste` kept as a tested terminal option that no page passes; the
 box's notices and notes do not shrink in a very short view (tens of pixels, never the 600 px the strip
 reached), named in the gate message as not checked.
+
+The Attention view's conversation box, the brief's third form of Tower's page: an image attached there
+now goes to Tower's root route under Codev Cloud's prefix and is taken (`spec-2294-stuck.test.ts`, the
+account dialog test, at 390 and 1440: 2 of 2 pass). Its conversation is read at the workspace's base,
+but its box uploads relative to the page, so the root route is what it needed.

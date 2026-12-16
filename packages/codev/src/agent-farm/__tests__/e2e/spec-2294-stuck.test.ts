@@ -30,7 +30,9 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import path from 'node:path';
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { assistant, prompt, resetFixtures, text } from '../../../../../../apps/web/__tests__/conversation/fixtures.js';
+import { chooseFiles } from '../../../../../../apps/web/playwright/conversation/device.js';
 import { DESKTOP, PHONE, type Viewport } from '../../../../../../apps/web/playwright/conversation/driver.js';
+import { CIRCLE } from '../../../../../../apps/web/playwright/conversation/imageFiles.js';
 import { standInFiles, type StandInCommand, type StandInState } from './claude-stand-in.js';
 import { standInCommand } from './conversation-input-driver.js';
 import { expectClean, mark, siteFor } from './conversation-suite.js';
@@ -293,6 +295,20 @@ for (const viewport of [PHONE, DESKTOP]) {
         await expect(session.agentPane).toHaveAttribute('data-mode', 'conversation');
         await expect(session.conversation.getByText('It fails because the fixture is stale.')).toBeVisible();
         await shot(attention, viewport, 'session-conversation');
+        // Issue #2395: its box uploads to the page's own route, Tower's at the root (here under Codev Cloud's
+        // prefix, never a workspace's), and the image is taken. Removed again: nothing is sent here.
+        const uploads: string[] = [];
+        attention.on('response', (response) => {
+          const { pathname } = new URL(response.url());
+          if (pathname.endsWith('/api/paste-image')) uploads.push(`${response.status()} ${pathname}`);
+        });
+        await chooseFiles(attention, session.conversation.getByRole('button', { name: 'Attach an image' }), [CIRCLE], viewport.touch);
+        const attached = session.conversation.getByRole('list', { name: 'Attached images' }).getByRole('listitem');
+        await expect(attached.first()).toHaveAttribute('data-state', 'ready');
+        expect(uploads).toHaveLength(1);
+        expect(uploads[0]).toMatch(/^200 \/t\/[^/]+\/api\/paste-image$/);
+        await session.conversation.getByRole('button', { name: /^Remove/ }).click();
+        await expect(attached).toHaveCount(0);
         await session.control.click();
         await expect(session.agentPane).toHaveAttribute('data-mode', 'terminal');
 
