@@ -36,6 +36,7 @@ import {
   waitForEndpoint,
 } from './shellper-endpoint.js';
 import { isWindows } from '../lib/platform.js';
+import { ptyCommand } from '../lib/pty-command.js';
 import { processes } from '../lib/platform/processes.js';
 import { shellperTransport } from '../lib/platform/shellper-transport.js';
 import { PID_REUSE_TOLERANCE_MS } from './pid-reuse.js';
@@ -419,6 +420,10 @@ export class SessionManager extends EventEmitter {
   async createSession(opts: CreateSessionOptions): Promise<IShellperClient> {
     const socketPath = shellperTransport().resolveEndpoint(this.config.socketDir, opts.sessionId);
     this.log(`Creating session ${opts.sessionId}: command=${opts.command}, socket=${socketPath}`);
+
+    // Issue #2389: a launch the shellper's PTY cannot start (on Windows, a `cmd.exe` line past
+    // its limit) fails here with its reason, before a shellper exists to fail in its own log.
+    ptyCommand(opts.command, opts.args, withPtyTerminalType(opts.env));
 
     // Ensure socket directory exists with 0700 permissions (it also holds the
     // shellper logs on Windows)
