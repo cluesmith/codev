@@ -177,4 +177,31 @@ describe('Issue #2424: a long message is written in order, whatever the event lo
     expect(await outcome).toEqual({ status: 'written' });
     expect(writes).toEqual(['\x03', ...expected(frame('I'))]);
   });
+
+  it("an interrupt whose message the terminal stops taking: it ends there, at once, and says dropped", async () => {
+    const writes: string[] = [];
+    const session: EnterSession = {
+      gateScreen: undefined,
+      lastInputAt: 0,
+      inputSeq: 0,
+      // The Ctrl+C and the first two pieces are taken; the third is dropped (the socket died).
+      write: (data) => {
+        writes.push(data);
+        return writes.length <= 3;
+      },
+    } as unknown as EnterSession;
+    const clock: BoxClock = { now: () => Date.now(), sleep };
+    const started = performance.now();
+    const outcome = await writeInterrupt(
+      session,
+      null,
+      { firstKey: () => session.write('\x03'), askReported: () => true, message: frame('I'), noEnter: false, withoutLooking: true },
+      clock,
+    );
+    expect(outcome).toEqual({ status: 'held', key: 'ctrl-c', saw: 'dropped' });
+    expect(writes).toEqual(['\x03', ...framePieces(frame('I'), BRACKETED_PASTE).slice(0, 3)]);
+    // Not the planned whole: 100 ms to the message, then three pieces 5 ms apart, no Enter's 80 ms.
+    const plannedWhole = 100 + (framePieces(frame('I'), BRACKETED_PASTE).length - 1) * 5 + 80;
+    expect(performance.now() - started).toBeLessThan(plannedWhole);
+  });
 });
