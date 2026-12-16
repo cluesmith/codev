@@ -579,8 +579,10 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 0;
-  padding: 0;
+  /* Room inside its scroll edge for a focus ring (2 px, offset 1), taken back by the margin: laid out as
+     before, and Try again's ring at its edge is whole. */
+  margin: -3px;
+  padding: 3px;
   list-style: none;
   min-height: 0;
   overflow-y: auto;

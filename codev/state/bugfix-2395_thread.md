@@ -81,3 +81,14 @@ Pictures: `codev/reviews/bugfix-2395/` (before- and after-, 390 first; one at 36
 Also run: the whole Machine Manager conversation suite (27 of 27), the workspace conversation's image
 scenarios on a real Tower (23 passed, the 6 stub-only skipped: unchanged), the codev unit suite
 (18878 passed, 0 failed), the web unit suite and type check.
+
+## PR (2026-12-15)
+
+PR 2398. CMAP: codex APPROVE, claude APPROVE, no blocking issue. One point taken from the claude
+review: making the strip a scroll container clipped the focus ring of Try again at its left and bottom
+edge (seen on the trial Tower: the ring cut on two sides). Fixed with 3 px of padding inside the strip
+given back by a -3 px margin, so nothing moves; the ring is whole
+(`codev/reviews/bugfix-2395/after-390-try-again-focused.png`), and the 11 browser tests pass again on
+that build. Left as is: `allowImagePaste` kept as a tested terminal option that no page passes; the
+box's notices and notes do not shrink in a very short view (tens of pixels, never the 600 px the strip
+reached), named in the gate message as not checked.
