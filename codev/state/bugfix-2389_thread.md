@@ -115,3 +115,18 @@ test's scratch folder as it is removed. Untouched by this PR, green in both earl
 3 of 3 alone: flaky, left running, named in the PR and to the architect.
 
 Windows suites on the gate head: this commit's head, dispatched once, linked in the PR.
+
+## Gate and merge
+
+Windows suites on the gate head `a1d3d578d`: run 49707221451, every job green (probes x64 and ARM64,
+unit, CLI, install verification); the new tests ran there, and the guard's room on the runner was at
+least 16,513 characters (an architect, npm script shim). All PR checks green.
+
+Porch's `pr` gate record reads "0 of 2 reviewers ran; no review on file": I wrote both reviews with
+`--output` to a scratch folder, so porch found none, and a requested gate is not recounted. The files
+were then put where porch reads them; the architect read them and ruled no fresh round. Lesson for next
+time: in a builder, run porch's `consult` commands as given, without `--output`.
+
+The owner approved PR #2393 at 03:46 UTC on 2026-12-16 (head `d688eb028`), relayed by the architect;
+`porch approve` recorded it. The merge follows porch's final record, on the head that carries it.
+The scratch branch `builder/bugfix-2389-repro` stays (deleting a branch is the owner's).
