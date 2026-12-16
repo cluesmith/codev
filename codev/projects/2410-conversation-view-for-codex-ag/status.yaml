@@ -5,10 +5,10 @@ phase: implement
 plan_phases:
   - id: seam
     title: The harness seam, with Claude Code through it unchanged
-    status: in_progress
+    status: complete
   - id: reading
     title: Reading Codex's record
-    status: pending
+    status: in_progress
   - id: page
     title: The Codex tab's view
     status: pending
@@ -24,18 +24,18 @@ plan_phases:
   - id: check
     title: Format check, docs and the real-session check
     status: pending
-current_plan_phase: seam
+current_plan_phase: reading
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-16T18:19:01.338Z'
-updated_at: '2026-12-16T22:01:54.476Z'
+updated_at: '2026-12-16T22:03:18.827Z'
 force_advanced:
   phase: plan
   iteration: 1
@@ -46,3 +46,5 @@ context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-16T19:30:09.908Z'
     acknowledged_at: '2026-12-16T19:39:20.158Z'
+  - boundary: plan-phase:reading
+    offered_at: '2026-12-16T22:03:18.714Z'
