@@ -1,7 +1,7 @@
 id: bugfix-1858
 title: render-gate-holds-all-mail-to-
 protocol: bugfix
-phase: investigate
+phase: fix
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-16T02:03:25.071Z'
-updated_at: '2026-12-16T02:03:25.265Z'
+updated_at: '2026-12-16T02:07:51.756Z'
