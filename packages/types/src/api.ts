@@ -1839,11 +1839,22 @@ export interface PeerCoordinatorMay {
   readDecisions: boolean;
 }
 
+/**
+ * Which way an answer to the coordinator question came (Spec 2388), from the request Tower took it
+ * from: `cloud` when it bore the tunnel's mark, whatever its body said; `page` when it bore no mark and
+ * its body said `via: 'page'`; `command` otherwise, and for a role grant's answer. A real answer
+ * through Codev Cloud's address is always `cloud`. The reverse does not hold: a process on this
+ * machine can add the mark or say `page`. No value proves that a person answered.
+ */
+export type PeerCoordinatorVia = 'command' | 'page' | 'cloud';
+
 /** A person's answer to the coordinator question, under the registration Tower holds now. */
 export interface PeerCoordinatorAnswerView {
   /** `allow` (a yes), `deny` (a no) or `grant` (a person chose what the role may do with `afx peer grant --coordinator`). */
   answer: 'allow' | 'deny' | 'grant';
   answeredAt: number;
+  /** Which way it came (Spec 2388); `null` for an answer recorded before Tower kept it. Absent from an older Tower. */
+  via?: PeerCoordinatorVia | null;
 }
 
 /** `GET /api/peer/coordinator`: the account's coordinator here, from what this Tower knows (no cloud call). */
@@ -1876,6 +1887,11 @@ export interface PeerCoordinatorRequest {
   answer: 'allow' | 'deny';
   registration: PeerRegistrationView;
   humanApproved?: boolean;
+  /**
+   * Spec 2388: `page` when the Tower page's Attention tab sends it. Used only for the record of which
+   * way the answer came (`PeerCoordinatorVia`), never to admit or refuse it.
+   */
+  via?: 'page';
 }
 
 /** What `POST /api/peer/coordinator` did. */

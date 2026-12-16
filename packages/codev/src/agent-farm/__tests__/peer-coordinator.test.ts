@@ -182,6 +182,58 @@ describe('the record of changes', () => {
   });
 });
 
+describe("the coordinator answers' history (Spec 2388)", () => {
+  const answers = () => store.listCoordinatorAnswers(db, { limit: 100 }).map(({ at, answer, via, registration }) => ({ at, answer, via, registration }));
+
+  it('keeps each answer with its way, the newest standing; each way reads back', () => {
+    store.writeCoordinatorAnswer(db, 'allow', REG, T0, 'command');
+    store.writeCoordinatorAnswer(db, 'deny', REG, T0 + 1, 'page');
+    store.writeCoordinatorAnswer(db, 'allow', OTHER_REG, T0 + 2, 'cloud');
+    store.writeCoordinatorAnswer(db, 'grant', OTHER_REG, T0 + 3, 'command');
+    expect(answers()).toEqual([
+      { at: T0 + 3, answer: 'grant', via: 'command', registration: OTHER_REG },
+      { at: T0 + 2, answer: 'allow', via: 'cloud', registration: OTHER_REG },
+      { at: T0 + 1, answer: 'deny', via: 'page', registration: REG },
+      { at: T0, answer: 'allow', via: 'command', registration: REG },
+    ]);
+    expect(store.readCoordinatorAnswer(db)).toEqual({ answer: 'grant', answeredAt: T0 + 3, registration: OTHER_REG, via: 'command' });
+  });
+
+  it('refuses a way outside the three, writing neither the answer nor its line', () => {
+    expect(() => store.writeCoordinatorAnswer(db, 'allow', REG, T0, 'agent' as store.CoordinatorAnswerRow['via'])).toThrow(/coordinator answer way/);
+    expect(store.readCoordinatorAnswer(db)).toBeNull();
+    expect(answers()).toEqual([]);
+  });
+
+  it('writes the answer and its line together: a failed line leaves the standing answer as it was', () => {
+    store.writeCoordinatorAnswer(db, 'allow', REG, T0, 'command');
+    db.exec(`CREATE TRIGGER refuse_line BEFORE INSERT ON peer_coordinator_answers BEGIN SELECT RAISE(ABORT, 'refused'); END`);
+    expect(() => store.writeCoordinatorAnswer(db, 'deny', REG, T0 + 1, 'cloud')).toThrow(/refused/);
+    expect(store.readCoordinatorAnswer(db)).toEqual({ answer: 'allow', answeredAt: T0, registration: REG, via: 'command' });
+  });
+
+  it('reads an answer recorded before the way was kept as not known', () => {
+    store.writeCoordinatorAnswer(db, 'allow', REG, T0, 'command');
+    db.prepare('UPDATE peer_settings SET coordinator_answer_via = NULL').run();
+    expect(store.readCoordinatorAnswer(db)).toMatchObject({ answer: 'allow', via: null });
+    db.prepare("UPDATE peer_settings SET coordinator_answer_via = 'agent'").run();
+    expect(() => store.readCoordinatorAnswer(db)).toThrow(/coordinator answer way/);
+  });
+
+  it('lists the answers since a time, at most a limit', () => {
+    for (const at of [T0, T0 + 5, T0 + 9]) store.writeCoordinatorAnswer(db, 'allow', REG, at, 'page');
+    expect(store.listCoordinatorAnswers(db, { since: T0 + 5, limit: 10 }).map((a) => a.at)).toEqual([T0 + 9, T0 + 5]);
+    expect(store.listCoordinatorAnswers(db, { limit: 1 }).map((a) => a.at)).toEqual([T0 + 9]);
+  });
+
+  it('is pruned with the record, and the answer that stands is kept', () => {
+    store.writeCoordinatorAnswer(db, 'allow', REG, T0, 'cloud');
+    expect(store.prunePeerStorage(db, 30, T0 + 31 * DAY)).toMatchObject({ coordinatorAnswers: 1 });
+    expect(answers()).toEqual([]);
+    expect(store.readCoordinatorAnswer(db)).toEqual({ answer: 'allow', answeredAt: T0, registration: REG, via: 'cloud' });
+  });
+});
+
 describe('afx peer log', () => {
   const entry = (at: number, admittedBy: PeerLogEntry['admittedBy']): PeerLogEntry => ({
     direction: 'inbound',

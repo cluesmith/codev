@@ -26,6 +26,9 @@ const V34_TABLES = ['attention_item', 'attention_item_ruling', 'attention_item_t
 /** And v35 (Spec 2296) last, adding five tables of its own. */
 const V35_LOG = '[info] Added the Attention changes and notifications tables (Spec 2296)';
 const V35_TABLES = ['attention_changes', 'attention_seen', 'notification_shows', 'notification_targets', 'notifications'];
+/** And v36 (Spec 2388) after it, adding the coordinator answers' history. */
+const V36_LOG = "[info] Added the coordinator answers' record (Spec 2388)";
+const V36_TABLES = ['peer_coordinator_answers'];
 
 let dir: string;
 let db: Database.Database;
@@ -63,8 +66,8 @@ afterEach(() => {
 });
 
 describe('Spec 2209 — migration v30 (attention_thread)', () => {
-  it('is not the newest step: v31 (Spec 2225), v32 (Spec 2269), v33 (Spec 2299), v34 (Spec 2303) and v35 (Spec 2296) follow it', () => {
-    expect(GLOBAL_CURRENT_VERSION).toBe(35);
+  it('is not the newest step: v31 (Spec 2225), v32 (Spec 2269), v33 (Spec 2299), v34 (Spec 2303), v35 (Spec 2296) and v36 (Spec 2388) follow it', () => {
+    expect(GLOBAL_CURRENT_VERSION).toBe(36);
   });
 
   it('walks a v29 database to v30: it adds the table empty and touches no other', () => {
@@ -72,9 +75,9 @@ describe('Spec 2209 — migration v30 (attention_thread)', () => {
     const before = tableNames();
     migrate();
 
-    expect(logs).toEqual([V30_LOG, V31_LOG, V32_LOG, V33_LOG, V34_LOG, V35_LOG]);
+    expect(logs).toEqual([V30_LOG, V31_LOG, V32_LOG, V33_LOG, V34_LOG, V35_LOG, V36_LOG]);
     expect(db.prepare('SELECT COUNT(*) AS n FROM _migrations WHERE version = 30').get()).toEqual({ n: 1 });
-    expect(tableNames()).toEqual([...before, 'attention_request_done', 'attention_request_tracked', 'attention_thread', ...V34_TABLES, ...V35_TABLES].sort());
+    expect(tableNames()).toEqual([...before, 'attention_request_done', 'attention_request_tracked', 'attention_thread', ...V34_TABLES, ...V35_TABLES, ...V36_TABLES].sort());
     expect(db.prepare('SELECT * FROM attention_thread').all()).toEqual([]);
     expect(db.prepare('SELECT workspace_path, name FROM known_workspaces').all()).toEqual([{ workspace_path: '/w/one', name: 'one' }]);
   });

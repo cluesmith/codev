@@ -683,7 +683,7 @@ describe("afx peer grant --coordinator: the account's coordinator as a subject (
       ['coordinator', null, 'read', null, null, FETCHED_FOR],
       ['coordinator', null, 'read-decisions', null, null, FETCHED_FOR],
     ]);
-    expect(store.readCoordinatorAnswer(harness.db)).toEqual({ answer: 'grant', answeredAt: harness.clock.now, registration: FETCHED_FOR });
+    expect(store.readCoordinatorAnswer(harness.db)).toEqual({ answer: 'grant', answeredAt: harness.clock.now, registration: FETCHED_FOR, via: 'command' });
     expect(harness.logged).toContain("INFO Peer: grant added for the account's coordinator: every architect (deliver)");
     expect(harness.logged).toContain("INFO Peer: grant added for the account's coordinator: read decisions");
     // The same grant again: unchanged, and said so.
@@ -1604,7 +1604,7 @@ describe('afx peer coordinator allow (Spec 2125)', () => {
     expect(store.readRemoteMessaging(harness.db).state).toBe('on');
     expect(harness.cloud.reported).toEqual(['on']);
     expect(harness.cloud.wakes).toBe(1);
-    expect(store.readCoordinatorAnswer(harness.db)).toEqual({ answer: 'allow', answeredAt: harness.clock.now, registration: FETCHED_FOR });
+    expect(store.readCoordinatorAnswer(harness.db)).toEqual({ answer: 'allow', answeredAt: harness.clock.now, registration: FETCHED_FOR, via: 'command' });
     expect(harness.logged).toContain("INFO Peer: a person allowed the account's coordinator");
     expect((await harness.raw('GET', '/api/peer/status')).body.coordinatorReminder).toBeNull();
 

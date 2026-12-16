@@ -25,6 +25,7 @@ import {
   PEER_QUERY_WHATS,
   PEER_READ_CAPABILITIES,
   type PeerCloudLimits,
+  type PeerCoordinatorVia,
   type PeerHeldReason,
   type PeerListedSwitchState,
   type PeerListingTower,
@@ -178,6 +179,7 @@ interface DbPeerSettings {
   coordinator_answer: string | null;
   coordinator_answered_at: number | null;
   coordinator_answer_scope: string | null;
+  coordinator_answer_via: string | null;
 }
 
 function readSettingsRow(db: Database.Database): DbPeerSettings | null {
@@ -259,11 +261,15 @@ export const PEER_COORDINATOR_ANSWERS = ['allow', 'deny', 'grant'] as const;
  */
 export type PeerCoordinatorAnswer = (typeof PEER_COORDINATOR_ANSWERS)[number];
 
+export const PEER_COORDINATOR_VIAS = ['command', 'page', 'cloud'] as const satisfies readonly PeerCoordinatorVia[];
+
 export interface CoordinatorAnswerRecord {
   answer: PeerCoordinatorAnswer;
   answeredAt: number;
   /** The registration the answer was given under (`listingScope`): it stands only while Tower holds it. */
   registration: string;
+  /** Which way it came (Spec 2388); `null` for an answer recorded before migration v36. */
+  via: PeerCoordinatorVia | null;
 }
 
 /** The last answer a person gave, under whichever registration; `null` if none was ever given. */
@@ -274,21 +280,69 @@ export function readCoordinatorAnswer(db: Database.Database): CoordinatorAnswerR
     answer: oneOf(row.coordinator_answer, PEER_COORDINATOR_ANSWERS, 'coordinator answer'),
     answeredAt: epochMs(row.coordinator_answered_at, 'coordinator answer time'),
     registration: nonEmpty(row.coordinator_answer_scope, 'coordinator answer registration'),
+    via: row.coordinator_answer_via === null ? null : oneOf(row.coordinator_answer_via, PEER_COORDINATOR_VIAS, 'coordinator answer way'),
   };
 }
 
-/** Record a person's answer, with its time and the registration it was given under. Replaces any earlier one. */
-export function writeCoordinatorAnswer(db: Database.Database, answer: PeerCoordinatorAnswer, registration: string, now: number): void {
-  db.prepare(
-    `INSERT INTO peer_settings (id, coordinator_answer, coordinator_answered_at, coordinator_answer_scope) VALUES (1, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET coordinator_answer = excluded.coordinator_answer,
-                                   coordinator_answered_at = excluded.coordinator_answered_at,
-                                   coordinator_answer_scope = excluded.coordinator_answer_scope`,
-  ).run(
+/**
+ * Record a person's answer, with its time, the registration it was given under and which way it came:
+ * it replaces any earlier one as the answer that stands, and adds a line to the answers' history
+ * (Spec 2388). Callers run it inside their own transaction, with what the answer changed.
+ */
+export function writeCoordinatorAnswer(
+  db: Database.Database,
+  answer: PeerCoordinatorAnswer,
+  registration: string,
+  now: number,
+  via: PeerCoordinatorVia,
+): void {
+  const values = [
     oneOf(answer, PEER_COORDINATOR_ANSWERS, 'coordinator answer'),
     epochMs(now, 'now'),
     nonEmpty(registration, 'coordinator answer registration'),
-  );
+    oneOf(via, PEER_COORDINATOR_VIAS, 'coordinator answer way'),
+  ] as const;
+  db.transaction(() => {
+    db.prepare(
+      `INSERT INTO peer_settings (id, coordinator_answer, coordinator_answered_at, coordinator_answer_scope, coordinator_answer_via) VALUES (1, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET coordinator_answer = excluded.coordinator_answer,
+                                     coordinator_answered_at = excluded.coordinator_answered_at,
+                                     coordinator_answer_scope = excluded.coordinator_answer_scope,
+                                     coordinator_answer_via = excluded.coordinator_answer_via`,
+    ).run(...values);
+    db.prepare('INSERT INTO peer_coordinator_answers (answer, at, registration, via) VALUES (?, ?, ?, ?)').run(...values);
+  })();
+}
+
+/** One line of the answers' history (Spec 2388). */
+export interface CoordinatorAnswerRow {
+  id: number;
+  at: number;
+  answer: PeerCoordinatorAnswer;
+  via: PeerCoordinatorVia;
+  registration: string;
+}
+
+interface DbCoordinatorAnswer {
+  id: number;
+  at: number;
+  answer: string;
+  via: string;
+  registration: string;
+}
+
+/** The answers' history, newest first: those at or after `since` when it is given, at most `limit`. */
+export function listCoordinatorAnswers(db: Database.Database, options: { since?: number; limit: number }): CoordinatorAnswerRow[] {
+  const rows = db
+    .prepare('SELECT * FROM peer_coordinator_answers WHERE at >= @since ORDER BY at DESC, id DESC LIMIT @limit')
+    .all({ since: options.since ?? 0, limit: nonNegativeInt(options.limit, 'limit') }) as DbCoordinatorAnswer[];
+  return rows.map((r) => ({
+    id: r.id,
+    at: r.at,
+    answer: oneOf(r.answer, PEER_COORDINATOR_ANSWERS, 'coordinator answer'),
+    via: oneOf(r.via, PEER_COORDINATOR_VIAS, 'coordinator answer way'),
+    registration: nonEmpty(r.registration, 'coordinator answer registration'),
+  }));
 }
 
 // ===========================================================================
@@ -1438,13 +1492,16 @@ export interface PeerPruneResult {
   accepted: number;
   /** Recorded changes of the account's coordinator (Spec 2125), pruned with the record. */
   coordinatorChanges: number;
+  /** Lines of the coordinator answers' history (Spec 2388), pruned with the record; the answer that stands is kept. */
+  coordinatorAnswers: number;
 }
 
 /**
  * Remove what the peer tables no longer need to keep. The retention asked for is raised to
  * {@link PEER_MIN_RETENTION_DAYS}, since a Tower keeps its record for at least 30 days.
  * Removes record rows, ordinary and aggregate, last touched before the retention; resolved
- * outbox rows resolved before it; recorded coordinator changes observed before it; and
+ * outbox rows resolved before it; recorded coordinator changes observed before it; the coordinator
+ * answers' history given before it (the answer that stands, in `peer_settings`, is kept); and
  * accepted-once rows past their own expiry, which does not depend on the retention. A held
  * outbox row is never removed.
  */
@@ -1463,5 +1520,6 @@ export function prunePeerStorage(db: Database.Database, retentionDays: number, n
       .run(cutoff).changes,
     accepted: db.prepare('DELETE FROM peer_accepted WHERE expires_at < ?').run(at).changes,
     coordinatorChanges: db.prepare('DELETE FROM peer_coordinator_changes WHERE at < ?').run(cutoff).changes,
+    coordinatorAnswers: db.prepare('DELETE FROM peer_coordinator_answers WHERE at < ?').run(cutoff).changes,
   }))();
 }

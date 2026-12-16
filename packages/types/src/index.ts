@@ -420,6 +420,7 @@ export {
   type PeerCoordinatorNamed,
   type PeerRegistrationView,
   type PeerCoordinatorMay,
+  type PeerCoordinatorVia,
   type PeerCoordinatorAnswerView,
   type PeerCoordinatorResponse,
   type PeerCoordinatorRequest,

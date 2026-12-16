@@ -26,6 +26,9 @@ const V34_TABLES = ['attention_item', 'attention_item_ruling', 'attention_item_t
 /** And v35 (Spec 2296) last, adding five tables of its own. */
 const V35_LOG = '[info] Added the Attention changes and notifications tables (Spec 2296)';
 const V35_TABLES = ['attention_changes', 'attention_seen', 'notification_shows', 'notification_targets', 'notifications'];
+/** And v36 (Spec 2388) after it, adding the coordinator answers' history. */
+const V36_LOG = "[info] Added the coordinator answers' record (Spec 2388)";
+const V36_TABLES = ['peer_coordinator_answers'];
 
 let dir: string;
 let db: Database.Database;
@@ -64,8 +67,8 @@ afterEach(() => {
 });
 
 describe('Spec 2136 — migration v28 (owner_settings)', () => {
-  it('is not the newest step: v29 (Spec 2178), v30 (Spec 2209), v31 (Spec 2225), v32 (Spec 2269), v33 (Spec 2299), v34 (Spec 2303) and v35 (Spec 2296) follow it', () => {
-    expect(GLOBAL_CURRENT_VERSION).toBe(35);
+  it('is not the newest step: v29 (Spec 2178), v30 (Spec 2209), v31 (Spec 2225), v32 (Spec 2269), v33 (Spec 2299), v34 (Spec 2303), v35 (Spec 2296) and v36 (Spec 2388) follow it', () => {
+    expect(GLOBAL_CURRENT_VERSION).toBe(36);
   });
 
   it('walks a v27 database through v28: it adds the table empty, and no step touches what was there', () => {
@@ -73,9 +76,9 @@ describe('Spec 2136 — migration v28 (owner_settings)', () => {
     const before = tableNames();
     migrate();
 
-    expect(logs).toEqual([V28_LOG, V29_LOG, V30_LOG, V31_LOG, V32_LOG, V33_LOG, V34_LOG, V35_LOG]);
-    expect(markers()).toEqual(Array.from({ length: 35 }, (_, i) => i + 1));
-    expect(tableNames()).toEqual([...before, 'owner_settings', 'attention_thread', 'attention_request_done', 'attention_request_tracked', ...V34_TABLES, ...V35_TABLES].sort());
+    expect(logs).toEqual([V28_LOG, V29_LOG, V30_LOG, V31_LOG, V32_LOG, V33_LOG, V34_LOG, V35_LOG, V36_LOG]);
+    expect(markers()).toEqual(Array.from({ length: 36 }, (_, i) => i + 1));
+    expect(tableNames()).toEqual([...before, 'owner_settings', 'attention_thread', 'attention_request_done', 'attention_request_tracked', ...V34_TABLES, ...V35_TABLES, ...V36_TABLES].sort());
     expect(db.prepare('SELECT workspace_path, name FROM known_workspaces').all()).toEqual([{ workspace_path: '/w/one', name: 'one' }]);
     expect(db.prepare('SELECT * FROM owner_settings').all()).toEqual([]);
     const insert = db.prepare('INSERT INTO owner_settings (key, value, updated_at) VALUES (?, ?, ?)');
@@ -85,12 +88,12 @@ describe('Spec 2136 — migration v28 (owner_settings)', () => {
     expect(() => insert.run('other', 'x', null)).toThrow(/NOT NULL/);
   });
 
-  it('walks a v26 database through the steps in order: v27 (Spec 2125), v28, v29 (Spec 2178), v30 (Spec 2209), v31 (Spec 2225), v32 (Spec 2269), v33 (Spec 2299), v34 (Spec 2303), then v35 (Spec 2296)', () => {
+  it('walks a v26 database through the steps in order: v27 (Spec 2125), v28, v29 (Spec 2178), v30 (Spec 2209), v31 (Spec 2225), v32 (Spec 2269), v33 (Spec 2299), v34 (Spec 2303), v35 (Spec 2296), then v36 (Spec 2388)', () => {
     buildAt(26);
     migrate();
 
-    expect(logs).toEqual([V27_LOG, V28_LOG, V29_LOG, V30_LOG, V31_LOG, V32_LOG, V33_LOG, V34_LOG, V35_LOG]);
-    expect(markers()).toEqual(Array.from({ length: 35 }, (_, i) => i + 1));
+    expect(logs).toEqual([V27_LOG, V28_LOG, V29_LOG, V30_LOG, V31_LOG, V32_LOG, V33_LOG, V34_LOG, V35_LOG, V36_LOG]);
+    expect(markers()).toEqual(Array.from({ length: 36 }, (_, i) => i + 1));
     expect(tableNames()).toContain('peer_coordinator_changes');
     expect(tableNames()).toContain('owner_settings');
     expect(db.prepare('SELECT * FROM owner_settings').all()).toEqual([]);

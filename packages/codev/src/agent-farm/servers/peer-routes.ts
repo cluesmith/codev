@@ -562,7 +562,7 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
     // grant records that a person answered the coordinator question, in it too.
     const { written, withdrawn } = db.transaction(() => {
       const written = writeGrants(db, listGrants(db, subjectsOf(subject)), wanted, registration, now);
-      if (registration !== null) writeCoordinatorAnswer(db, 'grant', registration, now);
+      if (registration !== null) writeCoordinatorAnswer(db, 'grant', registration, now, 'command');
       // A role grant is checked against every peer's held mail, not one: whichever Tower held the
       // role when a message arrived, a hold grant to the role now covers it.
       const withdrawn = withdrawRemoteMail(db, deps.world(), deps.cloud().registration(), now, peerTowerId ?? undefined);
@@ -758,7 +758,7 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
     const { written, switchChanged, withdrawn } = db.transaction(() => {
       const change = setSwitch(db, 'on', now);
       const written = writeGrants(db, listGrants(db, ROLE_GRANTS), COORDINATOR_BUNDLE, registration, now);
-      writeCoordinatorAnswer(db, 'allow', registration, now);
+      writeCoordinatorAnswer(db, 'allow', registration, now, 'command');
       const withdrawn = withdrawRemoteMail(db, deps.world(), registration, now);
       return { written, switchChanged: change.changed, withdrawn };
     })();
@@ -787,7 +787,7 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
     const removed = viewsOf(chosen);
     const withdrawn = db.transaction(() => {
       for (const grant of chosen) removeGrant(db, grant);
-      if (humanApproved) writeCoordinatorAnswer(db, 'deny', registration, now);
+      if (humanApproved) writeCoordinatorAnswer(db, 'deny', registration, now, 'command');
       return withdrawRemoteMail(db, deps.world(), registration, now);
     })();
     deps.log(

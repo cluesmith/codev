@@ -17,6 +17,9 @@ import { GLOBAL_CURRENT_VERSION, runGlobalMigrations } from '../db/migrations.js
 const STEP = 35;
 const STEP_LOG = '[info] Added the Attention changes and notifications tables (Spec 2296)';
 const TABLES = ['attention_changes', 'attention_seen', 'notification_shows', 'notification_targets', 'notifications'];
+/** v36 (Spec 2388) runs after it, adding a table of its own, which this test leaves aside. */
+const NEXT_LOGS = ["[info] Added the coordinator answers' record (Spec 2388)"];
+const NEXT_TABLES = ['peer_coordinator_answers'];
 
 let dir: string;
 let db: Database.Database;
@@ -60,8 +63,8 @@ afterEach(() => {
 });
 
 describe('Spec 2296 — migration v35 (Attention changes and notifications)', () => {
-  it('is the newest step', () => {
-    expect(GLOBAL_CURRENT_VERSION).toBe(STEP);
+  it('is not the newest step: v36 (Spec 2388) follows it', () => {
+    expect(GLOBAL_CURRENT_VERSION).toBe(STEP + NEXT_LOGS.length);
   });
 
   it('walks a v34 database to v35: it adds the five tables empty and touches no other', () => {
@@ -69,9 +72,9 @@ describe('Spec 2296 — migration v35 (Attention changes and notifications)', ()
     const before = tableNames();
     migrate();
 
-    expect(logs).toEqual([STEP_LOG]);
-    expect(markers()).toEqual(Array.from({ length: STEP }, (_, i) => i + 1));
-    expect(tableNames()).toEqual([...before, ...TABLES].sort());
+    expect(logs).toEqual([STEP_LOG, ...NEXT_LOGS]);
+    expect(markers()).toEqual(Array.from({ length: STEP + NEXT_LOGS.length }, (_, i) => i + 1));
+    expect(tableNames()).toEqual([...before, ...TABLES, ...NEXT_TABLES].sort());
     for (const table of TABLES) expect(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get(), table).toEqual({ n: 0 });
     expect(db.prepare('SELECT workspace_path, name FROM known_workspaces').all()).toEqual([{ workspace_path: '/w/one', name: 'one' }]);
     expect(db.prepare('SELECT workspace_path, item_id FROM attention_item').all()).toEqual([{ workspace_path: '/w/one', item_id: 'main-1' }]);

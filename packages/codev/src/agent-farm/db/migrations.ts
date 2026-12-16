@@ -35,6 +35,7 @@ import {
   NOTIFICATIONS_SCHEMA,
   OWNER_INPUT_BLOCKS_SCHEMA,
   OWNER_SETTINGS_SCHEMA,
+  PEER_COORDINATOR_ANSWERS_SCHEMA,
   PEER_COORDINATOR_CHANGES_SCHEMA,
   PEER_GRANTS_COLUMNS,
   PEER_SCHEMA,
@@ -45,7 +46,7 @@ import {
 } from './schema.js';
 
 /** Current migration version — bump when adding new migrations. */
-export const GLOBAL_CURRENT_VERSION = 35;
+export const GLOBAL_CURRENT_VERSION = 36;
 
 /**
  * The migration that gives an architect row its launch record (Spec 2178). A Tower whose
@@ -925,6 +926,26 @@ export function runGlobalMigrations(
       db.prepare('INSERT INTO _migrations (version) VALUES (35)').run();
     })();
     log('[info] Added the Attention changes and notifications tables (Spec 2296)');
+  }
+
+  // Migration v36: which way a person's answer about the account's coordinator came, and the history
+  // of those answers (Spec 2388). One nullable column on `peer_settings`, NULL for an answer recorded
+  // before it (the way is not known), gated on PRAGMA table_info as v27's are; a database with no
+  // `peer_settings` (a partial one, such as the per-migration test harness builds) gets no column. One
+  // new table from PEER_COORDINATOR_ANSWERS_SCHEMA, the same text PEER_SCHEMA embeds, empty: no answer
+  // before it is copied, since its way is not known. One transaction: a failure leaves neither the
+  // column, the table nor the marker.
+  const v36 = db.prepare('SELECT version FROM _migrations WHERE version = 36').get();
+  if (!v36) {
+    db.transaction(() => {
+      const settingsColumns = (db.prepare('SELECT name FROM pragma_table_info(?)').all('peer_settings') as Array<{ name: string }>).map((c) => c.name);
+      if (settingsColumns.length > 0 && !settingsColumns.includes('coordinator_answer_via')) {
+        db.exec('ALTER TABLE peer_settings ADD COLUMN coordinator_answer_via TEXT');
+      }
+      db.exec(PEER_COORDINATOR_ANSWERS_SCHEMA);
+      db.prepare('INSERT INTO _migrations (version) VALUES (36)').run();
+    })();
+    log("[info] Added the coordinator answers' record (Spec 2388)");
   }
 }
 

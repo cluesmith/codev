@@ -116,7 +116,7 @@ export function answerUnder(db: Database.Database, registration: string | null):
   if (registration === null) return null;
   const answer = readCoordinatorAnswer(db);
   if (answer === null || answer.registration !== registration) return null;
-  return { answer: answer.answer, answeredAt: answer.answeredAt };
+  return { answer: answer.answer, answeredAt: answer.answeredAt, via: answer.via };
 }
 
 /**

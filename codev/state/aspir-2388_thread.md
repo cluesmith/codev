@@ -46,3 +46,22 @@ Plan: five phases, one commit each.
 5. The trial-Tower path end to end with pictures, and the docs in both trees.
 
 Phase 4 waits on `main` taking PR #2387 and PR #2379; both still open as of the plan.
+
+## Implement, Phase 1: storage (16 Dec)
+
+The plan's reviewed version reached the branch inside porch's phase-transition commit:
+- `git add` refused the git-ignored review transcripts, so my own commit never ran;
+- porch then committed the files I had staged with `status.yaml`.
+
+Content is all there; only the commit message is porch's.
+
+Phase 1:
+- migration v36 adds `peer_settings.coordinator_answer_via` (NULL for an answer from before) and the
+  `peer_coordinator_answers` history, in one transaction;
+- the store writes the standing answer and its history line together, and refuses a way outside
+  `command`/`page`/`cloud`;
+- the history is pruned with the record, and the standing answer is kept;
+- the route still records `command` everywhere; Phase 2 derives the real way.
+
+The worktree had no `node_modules`: `pnpm install --frozen-lockfile --offline` (local store only,
+nothing downloaded), then the codev package's workspace dependencies built.

@@ -151,6 +151,24 @@ CREATE INDEX IF NOT EXISTS idx_peer_coordinator_changes_at ON peer_coordinator_c
 `;
 
 /**
+ * Spec 2388: each answer a person gave about the account's coordinator, and which way it came, as
+ * `afx peer log` shows it. `peer_settings` keeps the latest answer, which stands; this keeps the
+ * history, pruned with the record. Shared by PEER_SCHEMA and migration v36. `answer`: 'allow' |
+ * 'deny' | 'grant'. `via`: 'command' (the request bore no mark), 'page' (the page said so, without
+ * the tunnel's mark) or 'cloud' (the tunnel's mark). `registration` is the one it was given under.
+ */
+export const PEER_COORDINATOR_ANSWERS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS peer_coordinator_answers (
+  id INTEGER PRIMARY KEY,
+  at INTEGER NOT NULL,
+  answer TEXT NOT NULL,                          -- 'allow' | 'deny' | 'grant'
+  via TEXT NOT NULL,                             -- 'command' | 'page' | 'cloud'
+  registration TEXT NOT NULL                     -- '<server URL> <tower id>' it was given under
+);
+CREATE INDEX IF NOT EXISTS idx_peer_coordinator_answers_at ON peer_coordinator_answers(at);
+`;
+
+/**
  * Tower-to-Tower messaging tables (Spec 1967, migration v21; Spec 2125, migration v27). A fresh
  * install (GLOBAL_SCHEMA) and migration v21 create them from this one text and cannot diverge;
  * v27 adds what Spec 2125 stores to a database v21 created earlier. Only `peer/store.ts` writes
@@ -158,7 +176,7 @@ CREATE INDEX IF NOT EXISTS idx_peer_coordinator_changes_at ON peer_coordinator_c
  * v18's reason: SQLite cannot alter a CHECK, so a value added later (stage 3) would need a table
  * rebuild. `peer/store.ts` enforces every value set (reasons by their shape) and refuses a row it
  * does not recognise. Columns added after v21 come last in their tables, in the order v27 adds
- * them.
+ * them, then v36's.
  */
 export const PEER_SCHEMA = `
 -- The receiving Tower's switch, one row. No row means off: a fresh install and an
@@ -182,7 +200,9 @@ CREATE TABLE IF NOT EXISTS peer_settings (
   coordinator_answer TEXT,                       -- a person's answer: 'allow' | 'deny' | 'grant'
   coordinator_answered_at INTEGER,
   coordinator_answer_scope TEXT,                 -- the registration the answer was given under
-  read_cursor_key BLOB                           -- 32 random bytes that sign read cursors, made on first use
+  read_cursor_key BLOB,                          -- 32 random bytes that sign read cursors, made on first use
+  -- Spec 2388 (migration v36):
+  coordinator_answer_via TEXT                    -- which way the answer came: 'command' | 'page' | 'cloud'; NULL before v36
 );
 
 -- Who may do what here (default deny: no row, nothing). See PEER_GRANTS_COLUMNS.
@@ -296,7 +316,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_peer_records_aggregate
   ON peer_records(aggregate_key) WHERE aggregate_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_peer_records_last_at ON peer_records(last_at);
 CREATE INDEX IF NOT EXISTS idx_peer_records_peer ON peer_records(peer_tower_id, first_at);
-${PEER_COORDINATOR_CHANGES_SCHEMA}`;
+${PEER_COORDINATOR_CHANGES_SCHEMA}
+${PEER_COORDINATOR_ANSWERS_SCHEMA}`;
 
 /**
  * Spec 2041: the columns of `terminal_sessions` and `mailbox`, shared by GLOBAL_SCHEMA and
