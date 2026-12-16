@@ -264,5 +264,11 @@
   switch off, which is reported), `two-towers-harness`, `cross-workspace-addressing` (a person turns
   it off before the refused send) and `peer-walkthrough` (step 1 reads on; steps 2 and 3 "was
   already on"). Each passes alone.
+- The whole tower e2e suite once, on the architect's slot (porch e2e excluded, as CI runs it): 70 of
+  71 files passed, 471 of 481 tests passed (8 skipped as written). The two failures were in
+  `peer-surfaces.e2e`. `afx peer log` now prints the coordinator's sentence first (the spec's surfaces
+  table), and that test read the not-verifying mark at line 0. It fails before waiting for its held
+  message to be accepted, so the flood test after it queued behind that message and counted no
+  refusals. It now expects the sentence, then the mark; the file passes alone, 7 of 7.
 - For phase 7: `resources/commands/agent-farm.md` (~line 1744, "it starts off, on a fresh
   install…") and the `afx` skill (~line 363, "starts off") say the switch starts off, in both trees.
