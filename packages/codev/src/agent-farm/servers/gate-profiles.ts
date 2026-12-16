@@ -40,23 +40,27 @@ const COMPOSER_MARKER = /^[❯›]/;
  *
  * codex's status line is matched by what it starts with, indented at least two columns.
  * Each alternative, and the real screens it was seen on:
- *   - the model name, case-blind: `gpt-5.6-sol max · ~/…` (codex-cli 0.146, `fixtures/gate/codex-*`),
+ *   - the model name, case-blind, with the hyphen every recorded name has:
+ *     `gpt-5.6-sol max · ~/…` (codex-cli 0.146, `fixtures/gate/codex-*`),
  *     `GPT-6-Astra medium · …` (0.167.0, `fixtures/machine-manager-readiness/codex-prompt.ready.txt`)
  *     and `GPT-6.1-Sol default · ~/x · …` (0.167.2, captured by another workspace,
  *     `fixtures/gate/codex1672-*`). Issue #1858 (reported on codex-cli 0.162.1): the name is now in
  *     capitals and the word after it is `medium` or `default`, so the old lowercase-only `gpt`
  *     matched no status line and every message to codex held `no-region-end`.
  *   - `high:`: a reasoning word leading the line, as the spike-1265 classifier had it. No screen
- *     recorded in this repo starts with it; kept so this change narrows nothing.
+ *     recorded in this repo starts with it; kept as the spike had it.
  *   - `~/`: the working directory leading the line, as it does when `tui.status_line` names
  *     `current-dir` first (seen on 0.167.2 by the same workspace).
- * Only the model alternative is case-blind: capitals were seen there and nowhere else.
+ * Only the model alternative is case-blind: capitals were seen there and nowhere else. It wants
+ * `gpt-`, not bare `gpt`, so an indented word such as `GPT is` in a draft does not end the region;
+ * a model named without the hyphen would hold (`no-region-end`), the safe direction.
  *
  * What a match costs: the first such row below the marker ends the region, and a person's draft
  * lives in that region. Were codex to draw a draft's later lines indented two columns (not
- * recorded), a draft whose FIRST line is empty and whose next line starts with `gpt` (any case
- * now, lowercase before #1858), `high:` or `~/` would end the region on its own text and read
- * clean. That is why no alternative here may be looser than a real status line requires.
+ * recorded), a draft whose FIRST line is empty and whose next line starts with `gpt-` (any case
+ * now; before #1858 a lowercase `gpt` of any kind), `high:` or `~/` would end the region on its
+ * own text and read clean. That is why no alternative here may be looser than a real status
+ * line requires.
  *
  * Load-bearing since the Spec 1313 render-gate hardening: when NONE of these matches
  * below the marker, the gate now HOLDS (`no-region-end`) rather than scanning to the
@@ -70,7 +74,7 @@ const COMPOSER_MARKER = /^[❯›]/;
  */
 /** The composer's rule, the first of {@link REGION_END_PATTERNS}; the live card's contract names it (Spec 2136). */
 export const COMPOSER_RULE_PATTERN = /^[─━╌┄]{5,}/;
-const REGION_END_PATTERNS = [COMPOSER_RULE_PATTERN, /^\s{2,}gpt/i, /^\s{2,}(high:|~\/)/];
+const REGION_END_PATTERNS = [COMPOSER_RULE_PATTERN, /^\s{2,}gpt-/i, /^\s{2,}(high:|~\/)/];
 
 /**
  * claude's composer marker: the `❯`/`›` family, OR the bare ASCII `>` claude draws in its place

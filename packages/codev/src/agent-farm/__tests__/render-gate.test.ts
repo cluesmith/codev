@@ -147,13 +147,14 @@ describe('render-gate — real captured fixtures (Spec 1313)', () => {
   }
 
   it('a draft moves the fingerprint for every profile that captured one', async () => {
-    const drafts = fixtures.filter((f) => f.includes('-draft.busy.'));
+    // A `-<cols>x<rows>` size suffix may sit between the state and the verdict (#1858).
+    const drafts = fixtures.filter((f) => /-draft(?:-\d+x\d+)?\.busy\./.test(f));
     // Without this the loop below is vacuous if the fixture naming ever drifts, and a test that
     // asserts nothing passes loudest.
     expect(drafts.length).toBeGreaterThanOrEqual(3); // claude, codex, agy
     for (const name of drafts) {
       const profile = profileForFixture(name);
-      const idle = fixtures.find((f) => f.startsWith(name.split('-')[0]) && f.includes('-idle.clean.'));
+      const idle = fixtures.find((f) => f.startsWith(`${name.split('-')[0]}-`) && /-idle(?:-\d+x\d+)?\.clean\./.test(f));
       expect(idle).toBeDefined();
       const fp = async (fixture: string): Promise<string | null> => {
         const snapshot = fixtureSnapshot(fixture);
@@ -339,11 +340,14 @@ describe('render-gate — real captured fixtures (Spec 1313)', () => {
       expect(await classifyScreen(snapshotFromRaw(raw, 80, 24), CODEX_PROFILE)).toEqual({ clean: true, detail: 'empty' });
     });
 
-    it('only the model name is case-blind: an indented `HIGH:` row bounds nothing', async () => {
-      // `high:` came from the spike classifier and was never seen in capitals; widening it with
-      // the model would admit text no real status line has shown (the false-clean direction).
-      const raw = `${BOLD}›${RESET} ${DIM}Ask Codex to do anything${RESET}\r\n  HIGH: on`;
-      expect(await classifyScreen(snapshotFromRaw(raw), CODEX_PROFILE)).toMatchObject({ clean: false, detail: 'no-region-end' });
+    it('no looser than a real status line: an indented `HIGH:` row, or the word `GPT`, bounds nothing', async () => {
+      // `high:` came from the spike classifier and was never seen in capitals, and every recorded
+      // model name is `gpt-…`. Either widening would admit text no real status line has shown,
+      // which in a draft is the false-clean direction.
+      for (const row of ['  HIGH: on', '  GPT is the model I mean']) {
+        const raw = `${BOLD}›${RESET} ${DIM}Ask Codex to do anything${RESET}\r\n${row}`;
+        expect(await classifyScreen(snapshotFromRaw(raw), CODEX_PROFILE)).toMatchObject({ clean: false, detail: 'no-region-end' });
+      }
     });
   });
 

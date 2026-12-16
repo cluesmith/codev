@@ -99,7 +99,7 @@ through Tower (`POST /api/terminals/:id/resize`), and Tower resizes its mirror w
 ## Cold start, and the grace period
 
 Time from launching a new harness process to the first clean prompt (claude) or the first painted
-composer (codex, whose prompt never classifies clean while #1858 is open), three runs each. Every
+composer (codex, whose prompt did not classify clean until #1858), three runs each. Every
 run is a fresh process (for codex, in a fresh directory); the machine's file caches were warm, as
 they are for any start after the first since boot:
 
