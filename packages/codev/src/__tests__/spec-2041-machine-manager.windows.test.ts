@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { TOWER_KEY_HEADER } from '@cluesmith/codev-types';
 import { trackedPids } from './helpers/tracked-pids.js';
-import { readCompleteJsonl } from '../agent-farm/__tests__/helpers/complete-jsonl.js';
+import { readCompleteJsonl } from './helpers/complete-jsonl.js';
 
 const onWindows = process.platform === 'win32';
 const afx = fileURLToPath(new URL('../../bin/afx.js', import.meta.url));

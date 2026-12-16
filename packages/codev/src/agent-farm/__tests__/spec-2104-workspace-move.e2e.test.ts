@@ -34,7 +34,7 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { COPY_CRON_HOLD, formatCopyNotice, type WorkspaceCopyOf } from '@cluesmith/codev-types';
 import { startTower, encodeWorkspacePath, type TowerHandle } from './helpers/tower-test-utils.js';
-import { readCompleteJsonl } from './helpers/complete-jsonl.js';
+import { readCompleteJsonl } from '../../__tests__/helpers/complete-jsonl.js';
 import { createStubClaude, type StubClaude } from '../../__tests__/helpers/stub-claude.js';
 import { ArchiveReader, type ValidatedArchive } from '../lib/workspace-archive/reader.js';
 import { encodeClaudeProjectDir } from '../utils/claude-session-discovery.js';

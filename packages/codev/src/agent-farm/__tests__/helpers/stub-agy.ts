@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { writeShScript } from '../../../__tests__/helpers/warm-executables.js';
-import { readCompleteJsonl } from './complete-jsonl.js';
+import { readCompleteJsonl } from '../../../__tests__/helpers/complete-jsonl.js';
 
 const STUB = path.resolve(import.meta.dirname, 'stub-agy.mjs');
 

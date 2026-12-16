@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 import { conversationTowers, prepareConversationTower, type ConversationTower } from './conversation-towers.js';
 import type { PeersDirs } from './peers-isolation.js';
 import { writeAttentionChangesConfig } from '../helpers/attention-changes-config.js';
-import { readCompleteJsonl } from '../helpers/complete-jsonl.js';
+import { readCompleteJsonl } from '../../../__tests__/helpers/complete-jsonl.js';
 import { machineManagerHome } from '../../utils/machine-manager-home.js';
 import { encodeClaudeProjectDir } from '../../utils/claude-session-discovery.js';
 

@@ -12,7 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { writeAttentionChangesConfig } from './attention-changes-config.js';
-import { readCompleteJsonl } from './complete-jsonl.js';
+import { readCompleteJsonl } from '../../../__tests__/helpers/complete-jsonl.js';
 import {
   createIsolatedAgentFarmDir,
   endMachineManagerShellper,

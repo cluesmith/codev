@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readCompleteJsonl } from './helpers/complete-jsonl.js';
+import { readCompleteJsonl } from '../../__tests__/helpers/complete-jsonl.js';
 import { claudeNamedStub, TestTower } from './helpers/machine-manager-test-tower.js';
 
 const STAND_IN = path.join(path.dirname(fileURLToPath(import.meta.url)), 'helpers', 'account-dialog-stand-in.mjs');

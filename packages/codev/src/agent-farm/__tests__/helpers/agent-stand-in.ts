@@ -14,7 +14,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readCompleteJsonl } from './complete-jsonl.js';
+import { readCompleteJsonl } from '../../../__tests__/helpers/complete-jsonl.js';
 
 const STAND_IN = path.resolve(import.meta.dirname, 'agent-stand-in.mjs');
 

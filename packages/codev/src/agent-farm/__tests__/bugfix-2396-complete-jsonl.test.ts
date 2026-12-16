@@ -11,9 +11,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readCompleteJsonl } from './helpers/complete-jsonl.js';
+import { readCompleteJsonl } from '../../__tests__/helpers/complete-jsonl.js';
 import { installAgentStandIns } from './helpers/agent-stand-in.js';
 import { createStubAgy } from './helpers/stub-agy.js';
+import { createStubClaude } from '../../__tests__/helpers/stub-claude.js';
 import { readRuns } from './helpers/machine-manager-test-tower.js';
 
 let dir: string;
@@ -67,6 +68,16 @@ describe('the helpers that read a log another process appends to (#2396)', () =>
     const stub = createStubAgy(path.join(dir, 'agy'));
     fs.writeFileSync(path.join(stub.dir, 'invocations.jsonl'), line(first) + halfOf(second));
     expect(stub.invocations()).toEqual([first]);
+  });
+
+  it("the stub claude's invocations", () => {
+    const stub = createStubClaude();
+    try {
+      fs.writeFileSync(path.join(stub.dir, 'invocations.jsonl'), line(first) + halfOf(second));
+      expect(stub.invocations()).toEqual([first]);
+    } finally {
+      stub.cleanup();
+    }
   });
 
   it("the stub Machine Manager's runs: half a line no longer hides the whole log", () => {
