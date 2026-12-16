@@ -19,9 +19,10 @@ import {
   coordinatorNotTakenText,
   registrationKey,
   shownCoordinatorQuestion,
+  withoutAnsweredQuestion,
 } from '../../src/machine/coordinatorQuestionWords.js';
 import { getAuthHeaders } from '../../src/lib/api.js';
-import { coordinatorQuestion } from './fixtures.js';
+import { coordinatorQuestion, decisionsReport } from './fixtures.js';
 
 const BASE = '/t/ana/';
 const ENDPOINT = { base: BASE, authHeaders: getAuthHeaders };
@@ -97,6 +98,20 @@ describe('Spec 2388: the coordinator question, as words', () => {
     expect(shownCoordinatorQuestion(again, answeredUnder)).toBe(again);
     expect(shownCoordinatorQuestion(null, answeredUnder)).toBeNull();
     expect(shownCoordinatorQuestion(undefined, null)).toBeNull();
+  });
+
+  it('takes the answered question out of a report, and gives the report itself back when nothing is taken out', () => {
+    const question = coordinatorQuestion();
+    const answeredUnder = registrationKey(question.registration);
+    const report = decisionsReport([], { coordinatorQuestion: question });
+    expect(withoutAnsweredQuestion(report, null)).toBe(report);
+    expect(withoutAnsweredQuestion(report, answeredUnder)).toEqual({ ...report, coordinatorQuestion: null });
+    const again = decisionsReport([], { coordinatorQuestion: coordinatorQuestion({ registration: { serverUrl: 'https://cloud.example', towerId: '01JSELFNEW00000000000000AA' } }) });
+    expect(withoutAnsweredQuestion(again, answeredUnder)).toBe(again);
+    const none = decisionsReport([], { coordinatorQuestion: null });
+    expect(withoutAnsweredQuestion(none, answeredUnder)).toBe(none);
+    const older = decisionsReport([]);
+    expect(withoutAnsweredQuestion(older, answeredUnder)).toBe(older);
   });
 
   it('says an answer may not have been taken, after the reason', () => {

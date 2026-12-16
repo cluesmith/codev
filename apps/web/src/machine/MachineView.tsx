@@ -38,6 +38,7 @@ import { MACHINE_NOUN } from './machineNoun.js';
 import { readProblem, readProblemText } from './machineReads.js';
 import type { MachineReads } from './machineReads.js';
 import { buildMachineTree, machineRowKey } from './machineTree.js';
+import { registrationKey, withoutAnsweredQuestion } from './coordinatorQuestionWords.js';
 import { findOpenItem, type ItemAddress } from './openItem.js';
 import { MachineTreeSection } from './MachineTreeView.js';
 import { formatReadTime, MachineManagerMention, SectionBoundary, StateGlyph } from './MachineParts.js';
@@ -119,6 +120,17 @@ export function MachineView({ host, input, reads, clock, expansion, panels, conv
   const agentsNow = Math.max(tick, state.agents.readAt ?? 0);
   const decisionsNow = Math.max(tick, state.decisions.readAt ?? 0);
 
+  // Spec 2388: the registration (`registrationKey`) whose coordinator question was answered on this page.
+  // Every part of the view draws from the report without that question while a read still asks under it,
+  // so the Attention panel, the Overview and the label lose it together at the answer, and a read from
+  // before the answer, or a failed read after it, brings it back to none of them. A new registration's
+  // question shows.
+  const [answeredUnder, setAnsweredUnder] = useState<string | null>(null);
+  const decisions = useMemo(() => {
+    const data = state.decisions.data === null ? null : withoutAnsweredQuestion(state.decisions.data, answeredUnder);
+    return data === state.decisions.data ? state.decisions : { ...state.decisions, data };
+  }, [state.decisions, answeredUnder]);
+
   // #2250: the decisions read is the 2 s one only while Overview or Attention is shown (R4); elsewhere
   // its last answer can be up to 15 s old (Spec 2294). `/api/machine`, which the page reads on every tab,
   // carries each running workspace's count too. While one of those two tabs is shown and the decisions
@@ -128,20 +140,20 @@ export function MachineView({ host, input, reads, clock, expansion, panels, conv
   if (whenShown.shown !== decisionsShown) setWhenShown({ shown: decisionsShown, readAt: state.decisions.readAt });
   const answeredWhileShown = decisionsShown && state.decisions.failure === null && state.decisions.readAt !== whenShown.readAt;
   const machineReadAt = page.reading === null ? null : Date.parse(page.reading.readAt);
-  const countsFromDecisions = state.decisions.data !== null
+  const countsFromDecisions = decisions.data !== null
     && (answeredWhileShown || machineReadAt === null || (state.decisions.readAt ?? 0) >= machineReadAt);
 
   // Each decisions read (every 2 s while shown) is a new object; the counts it gives are kept while
   // they are the same, so the tree is not rebuilt for a read that changed nothing.
   const freshCounts = useMemo(
-    () => openDecisionCounts(countsFromDecisions ? state.decisions.data : null, page.reading?.machine ?? null),
-    [countsFromDecisions, state.decisions.data, page.reading],
+    () => openDecisionCounts(countsFromDecisions ? decisions.data : null, page.reading?.machine ?? null),
+    [countsFromDecisions, decisions.data, page.reading],
   );
   const counts = useKeptCounts(freshCounts);
   // Issue #2295: the requests being answered, from the same read, kept in the same way.
   const freshResponding = useMemo(
-    () => respondingCounts(countsFromDecisions ? state.decisions.data : null, page.reading?.machine ?? null),
-    [countsFromDecisions, state.decisions.data, page.reading],
+    () => respondingCounts(countsFromDecisions ? decisions.data : null, page.reading?.machine ?? null),
+    [countsFromDecisions, decisions.data, page.reading],
   );
   const respondingByPath = useKeptCounts(freshResponding);
   const tree = useMemo(
@@ -153,8 +165,8 @@ export function MachineView({ host, input, reads, clock, expansion, panels, conv
   // (deliberately: one list, from the read). A ruling shows in them on the read it starts (`onRuled`
   // below), a moment later.
   const decisionsList = useMemo(
-    () => (state.decisions.data === null ? null : buildDecisionsList(state.decisions.data, decisionsNow)),
-    [state.decisions.data, decisionsNow],
+    () => (decisions.data === null ? null : buildDecisionsList(decisions.data, decisionsNow)),
+    [decisions.data, decisionsNow],
   );
 
   // The Attention tab's label carries what is waiting there: the list's number while the decisions read
@@ -164,7 +176,7 @@ export function MachineView({ host, input, reads, clock, expansion, panels, conv
   const labelCount = (inList: (list: MachineDecisionsList) => number, byPath: ReadonlyMap<string, number>, besides = 0) =>
     countsFromDecisions ? (decisionsList === null ? 0 : inList(decisionsList)) : [...byPath.values()].reduce((sum, n) => sum + n, besides);
   const tabCounts = machineTabCounts(
-    labelCount(decisionsWaiting, counts, coordinatorQuestionCount(state.decisions.data?.coordinatorQuestion)),
+    labelCount(decisionsWaiting, counts, coordinatorQuestionCount(decisions.data?.coordinatorQuestion)),
     decisionsList?.stuck.length ?? 0,
     labelCount(respondingRequestCount, respondingByPath),
   );
@@ -299,11 +311,12 @@ export function MachineView({ host, input, reads, clock, expansion, panels, conv
           <div className="codev-machine-body">
             <SectionBoundary name="Attention list">
               <DecisionsPanel
-                snapshot={state.decisions}
+                snapshot={decisions}
                 now={decisionsNow}
                 ide={ide}
                 onOpenIde={(folder) => host.openIde(folder)}
                 onRuled={() => reads.decisionsChanged()}
+                onCoordinatorAnswered={(question) => setAnsweredUnder(registrationKey(question.registration))}
                 onShowMachineManager={() => host.showMachineManager()}
                 conversationSetting={conversationSetting}
                 active={page.shown && page.tab === 'decisions'}

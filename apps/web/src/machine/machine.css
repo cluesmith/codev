@@ -694,6 +694,16 @@
   background: var(--machine-bg-card);
 }
 
+/* Ringed while the Overview's line has put the focus on it (`data-linked`); a click inside shows nothing. */
+.codev-machine .codev-machine-coordinator:focus {
+  outline: none;
+}
+
+.codev-machine .codev-machine-coordinator[data-linked]:focus {
+  outline: 2px solid var(--machine-accent);
+  outline-offset: 2px;
+}
+
 .codev-machine .codev-machine-coordinator p {
   margin: 0;
   color: var(--machine-fg);

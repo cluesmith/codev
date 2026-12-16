@@ -97,12 +97,16 @@ Cloud's address is recorded as such.
   `codev/reviews/2388-…/`, so every picture for this project is in one folder.
 - **Phase 5.** `docs/releases/UNRELEASED.md`'s "Upgrading" line was edited here (one sentence). It had
   first been left to the architect's changelog workflow.
+- **Review.** On the PR review, the registration answered on the page moved from the Attention panel to
+  the Machine view, which lays it over the one report every part draws from. The plan had put it in the
+  panel (Phase 4, "the block stays hidden while the report's question names the registration just
+  answered"), which left the Overview and the label behind.
 
 ## Consultation Feedback
 
 Consultation is configured for two reviewers in this repository (`porch.consultation.models`: codex,
 claude). Gemini is not configured, so no Gemini lane ran. ASPIR runs no review per plan phase. The PR
-round follows this document; its results go into the rebuttal file porch names.
+rounds' full answers are in `codev/projects/2388-*/2388-review-iter*-rebuttals.md`.
 
 ### Specify Phase (Round 1)
 
@@ -169,6 +173,32 @@ round follows this document; its results go into the rebuttal file porch names.
 - **Concern**: Smaller notes (the endpoint type, the row key's place, the source test's breadth, the
   timing, Deny's log line order). → **Addressed**, all taken.
 
+### PR Review (Round 1)
+
+#### Codex (REQUEST_CHANGES)
+- **Concern**: After a successful answer the panel hid the question at once, but the Overview line and
+  the Attention label kept it until a later read succeeded. If that read failed they stayed stale, and
+  the Overview line led to a hidden question. → **Addressed**: `MachineView` now keeps the registration
+  answered on this page, and lays `withoutAnsweredQuestion` over the decisions snapshot once. The
+  Overview, the label and the panel draw from that one report. A new `MachineView` test goes through a
+  successful POST, a stale read, a failed read and a new registration. It fails with the Overview put
+  back on the raw report.
+
+#### Claude (APPROVE, with comments)
+- **Concern**: A corrupt `cloud-config.json` now fails the Attention read (500). → **Rebutted**: kept
+  deliberately (no fallback that would show "no question" when it could not be read). It is in
+  Deviations, was told to the architect, and is named at the gate as reversible.
+- **Concern**: The label counted the question for one read after the panel hid it. → **Addressed**
+  together with Codex's concern.
+- **Concern**: `CROSS_SITE` refuses `same-site`, so a Codev Cloud page on another subdomain than the
+  tunnel path would be refused. → **N/A** here (the spec refuses `same-site` on purpose); added to
+  Follow-up Items for the cloud side to confirm.
+- **Concern**: `PEERS_SUITE`'s comment did not name the new suite. → **Addressed**.
+- **Concern**: The release notes could give the feature its own bullet. → **N/A**: the architect's
+  changelog call, named at the gate.
+- **Concern**: The question block, focused from the Overview's line, showed no focus ring. →
+  **Addressed**: ringed while it holds that focus (`data-linked`), as a stuck terminal's card is.
+
 ## Lessons Learned
 
 ### What Went Well
@@ -183,6 +213,9 @@ round follows this document; its results go into the rebuttal file porch names.
   the grants, and to the coordinator's read answering.
 - Pictures at phone width sent to the architect mid-build caught the doubled question while confirming,
   before the PR.
+
+The PR review caught one thing the tests had not: state about the question kept in one part of the view
+(the panel) while two other parts (the Overview, the label) drew from the raw report.
 
 ### Challenges Encountered
 
@@ -275,6 +308,9 @@ round follows this document; its results go into the rebuttal file porch names.
   was built, as the issue says.
 - **The real Codev Cloud** was not part of any test (the stand-in only). Whether its proxy passes
   `Sec-Fetch-Site` is the cloud's; the JSON check holds either way, as the spec says. Codev Cloud's own
-  page mounting the Machine view gets the question with no new props; it was not run here.
+  page mounting the Machine view gets the question with no new props; it was not run here. Before
+  relying on that host, the cloud side should confirm that its page is same-origin with the path it
+  posts to. A page on another subdomain would be `same-site`, and the route refuses `same-site` on
+  purpose.
 - **PR #2399** (Machine views' optional Start/Stop/Add) also changes `DecisionsPanel.tsx` and
   `MachineView.test.tsx`; whichever merges second takes the other.

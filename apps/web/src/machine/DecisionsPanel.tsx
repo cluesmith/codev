@@ -44,7 +44,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import ChevronRight from 'lucide-react/icons/chevron-right';
-import type { DecisionRequests, DecisionsDocument, MachineDecisionsReport, MachineDecisionsWorkspace, MachineIdeAvailability } from '@cluesmith/codev-types';
+import type { DecisionRequests, DecisionsDocument, MachineCoordinatorQuestion, MachineDecisionsReport, MachineDecisionsWorkspace, MachineIdeAvailability } from '@cluesmith/codev-types';
 import {
   DECISIONS_FILE_PROBLEM_TEXT,
   DecisionCard,
@@ -67,7 +67,7 @@ import { getAuthHeaders } from '../lib/api.js';
 import type { DecisionsEndpoint } from '../lib/api.js';
 import { createDecisionsHost } from '../lib/decisionsHost.js';
 import { CoordinatorQuestion } from './CoordinatorQuestion.js';
-import { registrationKey, shownCoordinatorQuestion } from './coordinatorQuestionWords.js';
+import { registrationKey } from './coordinatorQuestionWords.js';
 import {
   COORDINATOR_ROW_KEY,
   buildDecisionsList,
@@ -98,6 +98,13 @@ export interface DecisionsPanelProps {
   onOpenIde: (folder: string) => void;
   /** A ruling was written: read the decisions again at once. */
   onRuled: () => void;
+  /**
+   * Spec 2388: the coordinator question was answered here. The host takes it out of every read it draws
+   * from while the read still asks under that registration (`withoutAnsweredQuestion`), so it goes from
+   * this panel, the Overview and the label at once, and a read from before the answer brings it back to
+   * none of them. The panel then asks for a read (`onRuled`).
+   */
+  onCoordinatorAnswered: (question: MachineCoordinatorQuestion) => void;
   /** Spec 2294: show the Machine Manager's pane: the Open of its stuck terminal. */
   onShowMachineManager: () => void;
   /** Spec 2294: the conversation view's setting on this page, for a session opened here. */
@@ -156,13 +163,6 @@ function patchedReport(report: MachineDecisionsReport, patch: Omit<ReportPatch, 
 }
 
 const NO_PATCH: Omit<ReportPatch, 'report'> = { docs: new Map(), requests: new Map() };
-
-/** Spec 2388: the report without the coordinator question while it is asked under the registration just answered here. */
-function withoutAnsweredQuestion(report: MachineDecisionsReport, answeredUnder: string | null): MachineDecisionsReport {
-  if (report.coordinatorQuestion === undefined || report.coordinatorQuestion === null) return report;
-  const shown = shownCoordinatorQuestion(report.coordinatorQuestion, answeredUnder);
-  return shown === report.coordinatorQuestion ? report : { ...report, coordinatorQuestion: shown };
-}
 
 /** The list, each row with whether its card carries the item's anchor. */
 type PanelList = Omit<MachineDecisionsList, 'rows' | 'groups'> & {
@@ -483,7 +483,7 @@ function NoteLine({ note }: { note: MachineDecisionsNote }) {
   );
 }
 
-export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowMachineManager, conversationSetting, active, showReadProblem, baseUrl = './', reveal = null, notFound = null }: DecisionsPanelProps) {
+export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onCoordinatorAnswered, onShowMachineManager, conversationSetting, active, showReadProblem, baseUrl = './', reveal = null, notFound = null }: DecisionsPanelProps) {
   const headingId = useId();
   const menuId = useId();
   const sectionRef = useRef<HTMLElement>(null);
@@ -492,11 +492,9 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
   // After a ruling, the returned document for that workspace, and after a request action its returned
   // requests (Spec 2269), until the next read replaces the report.
   const [patch, setPatch] = useState<ReportPatch | null>(null);
-  // Spec 2388: the registration (`registrationKey`) whose coordinator question was answered on this page.
-  const [answeredUnder, setAnsweredUnder] = useState<string | null>(null);
   const effective = useMemo(
-    () => (report === null ? null : withoutAnsweredQuestion(patchedReport(report, patch?.report === report ? patch : NO_PATCH), answeredUnder)),
-    [report, patch, answeredUnder],
+    () => (report === null ? null : patchedReport(report, patch?.report === report ? patch : NO_PATCH)),
+    [report, patch],
   );
   const list = useMemo(() => (effective === null ? null : buildDecisionsList(effective, now)), [effective, now]);
   const view = useMemo(() => (list === null ? null : panelList(list)), [list]);
@@ -569,7 +567,10 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
     const { activeElement, body } = document;
     if (revealed.focusIfFree && activeElement !== null && activeElement !== body) return;
     // Spec 2388: the coordinator question takes the focus itself; its first press is Allow…, which only asks again.
+    // It is ringed while it holds that focus, as a stuck terminal's card is: a script's focus is not reliably visible.
     if (revealed.key === COORDINATOR_ROW_KEY) {
+      row.setAttribute('data-linked', '');
+      row.addEventListener('blur', () => row.removeAttribute('data-linked'), { once: true });
       row.focus({ preventScroll: true });
       return;
     }
@@ -675,8 +676,11 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
   }, []);
   // Spec 2388: the coordinator question is answered at Tower's own routes, under the page's base, with the pane's key.
   const towerEndpoint = useMemo<DecisionsEndpoint>(() => ({ base: baseUrl, authHeaders: getAuthHeaders }), [baseUrl]);
-  const onCoordinatorAnswered = useCallback((question: NonNullable<MachineDecisionsReport['coordinatorQuestion']>) => {
-    setAnsweredUnder(registrationKey(question.registration));
+  const onCoordinatorAnsweredRef = useRef(onCoordinatorAnswered);
+  onCoordinatorAnsweredRef.current = onCoordinatorAnswered;
+  const answered = useCallback((question: MachineCoordinatorQuestion) => {
+    // The host stops asking under that registration everywhere it draws the report, this panel included.
+    onCoordinatorAnsweredRef.current(question);
     // The block is gone: the focus stays in the section rather than on nothing.
     sectionRef.current?.focus({ preventScroll: true });
     onRuledRef.current();
@@ -751,7 +755,7 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
           key={`${registrationKey(shown.coordinator.registration)} ${shown.coordinator.towerId}`}
           question={shown.coordinator}
           endpoint={towerEndpoint}
-          onAnswered={onCoordinatorAnswered}
+          onAnswered={answered}
         />
       )}
       {targets && <LandingRequestForm targets={targets} send={sendRequest} />}

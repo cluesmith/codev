@@ -267,3 +267,15 @@ Picked up after a context refresh at the boundary.
   peer act taken through the tunnel, with the JSON and cross-site checks. The page's question and the
   record of which way an answer came get their own entries, plus a line for migration v36 and the
   decisions route's row (which had stopped mid-sentence).
+
+PR #2400 opened; porch's PR review, round 1 (codex, claude):
+- Codex asked for one change, and it was right: after a successful answer the panel hid the question,
+  but the Overview line and the Attention label kept it until a later read succeeded (forever, if that
+  read failed). The answered registration now lives in `MachineView`, laid over the one report every
+  part draws from. A new view test holds it through a stale read and a failed read, and fails with the
+  fix taken out.
+- Claude approved, with comments. The focus ring on the block when the Overview lands on it, and the
+  Peers suite's comment, are fixed. The corrupt cloud config failing the Attention read is kept as
+  decided and named at the gate. The `same-site` question for a cloud page on another subdomain is a
+  follow-up for the cloud side.
+- The web files touched pass: 5 files, 282 tests.

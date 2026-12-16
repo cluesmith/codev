@@ -12,7 +12,7 @@
  *   reached and the answer may not have been taken.
  */
 
-import type { MachineCoordinatorQuestion, PeerCoordinatorRequest, PeerRegistrationView } from '@cluesmith/codev-types';
+import type { MachineCoordinatorQuestion, MachineDecisionsReport, PeerCoordinatorRequest, PeerRegistrationView } from '@cluesmith/codev-types';
 
 /** The answer the page sends: always a person's, always from the page. */
 export type CoordinatorAnswerBody = PeerCoordinatorRequest & { humanApproved: true; via: 'page' };
@@ -81,6 +81,17 @@ export function shownCoordinatorQuestion(
 ): MachineCoordinatorQuestion | null {
   if (question === null || question === undefined) return null;
   return answeredUnder !== null && registrationKey(question.registration) === answeredUnder ? null : question;
+}
+
+/**
+ * The report without its coordinator question while that is asked under the registration just answered on
+ * this page; the report itself when nothing is taken out. The Machine view lays this over every read it
+ * draws from, so the Overview, the Attention label and the panel agree from the answer on.
+ */
+export function withoutAnsweredQuestion(report: MachineDecisionsReport, answeredUnder: string | null): MachineDecisionsReport {
+  if (report.coordinatorQuestion === undefined || report.coordinatorQuestion === null) return report;
+  const shown = shownCoordinatorQuestion(report.coordinatorQuestion, answeredUnder);
+  return shown === report.coordinatorQuestion ? report : { ...report, coordinatorQuestion: shown };
 }
 
 /** The line when the answer's fate is not known: Tower was not reached, or answered with something else. */

@@ -322,6 +322,44 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
       expect(within(overview).getByRole('link', { name: 'Attention · 1 waiting' })).toBeInTheDocument();
     });
 
+    it("answered on the Attention tab, it leaves the panel, the label and the Overview together; a read from before the answer, or a failed read after it, brings it back to none of them; a new registration's question shows", async () => {
+      const deny = { answer: 'deny', recorded: true, changes: [], removed: [], switchChanged: false, cloudReport: null, releasedWaiting: 0, coordinator: {} };
+      const fetchMock = vi.fn(async () => new Response(JSON.stringify(deny), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      vi.stubGlobal('fetch', fetchMock);
+      const reads = fakeReads({ agents, decisions: { data: asked(), readAt: NOW, failure: null } });
+      const { host, overview, panels } = renderView(reads);
+      const question = () => panels.decisions.querySelector('.codev-machine-coordinator');
+      const overviewLine = () => within(overview).queryByRole('link', { name: /^hub/ });
+      const gone = () => {
+        expect(question()).toBeNull();
+        expect(overviewLine()).toBeNull();
+        expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '1', stuck: null, responding: null });
+        expect(within(overview).getByRole('link', { name: 'Attention · 1 waiting' })).toBeInTheDocument();
+      };
+      expect(question()).not.toBeNull();
+      expect(overviewLine()).not.toBeNull();
+
+      act(() => { fireEvent.click(within(panels.decisions).getByRole('button', { name: 'Deny' })); });
+      await waitFor(() => expect(question()).toBeNull());
+      gone();
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['./api/peer/coordinator']);
+      expect(reads.decisionsChanged).toHaveBeenCalled();
+
+      // A read made before the answer landed, still asking under the registration just answered.
+      act(() => { reads.set({ decisions: { data: asked(), readAt: NOW + 1000, failure: null } }); });
+      gone();
+      // The read after it fails: the store keeps the last report, which still asked.
+      act(() => { reads.set({ decisions: { ...reads.getState().decisions, failure: { kind: 'unreachable', reason: 'Tower did not answer', at: NOW + 3000 } } }); });
+      gone();
+
+      // Tower registered again: a new registration has no answer, and asks everywhere again.
+      const again = coordinatorQuestion({ registration: { serverUrl: 'https://cloud.example', towerId: '01JSELFNEW00000000000000AA' } });
+      act(() => { reads.set({ decisions: { data: decisionsReport([decisionsWorkspace('alpha', [item('main-1')])], { coordinatorQuestion: again }), readAt: NOW + 5000, failure: null } }); });
+      expect(question()).not.toBeNull();
+      expect(overviewLine()).not.toBeNull();
+      expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '2', stuck: null, responding: null });
+    });
+
     it('its line on the Overview switches to Attention with the question in view and focused', () => {
       const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
       const { host, overview, panels } = renderView(fakeReads({ agents, decisions: { data: asked(), readAt: NOW, failure: null } }));

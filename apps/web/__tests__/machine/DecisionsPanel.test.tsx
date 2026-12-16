@@ -47,6 +47,7 @@ function snapshot(report: MachineDecisionsReport | null, failure: ReadSnapshot<M
 function renderPanel(report: MachineDecisionsReport | null, overrides: Partial<DecisionsPanelProps> = {}) {
   const onOpenIde = vi.fn();
   const onRuled = vi.fn();
+  const onCoordinatorAnswered = vi.fn();
   const onShowMachineManager = vi.fn();
   const props: DecisionsPanelProps = {
     snapshot: snapshot(report),
@@ -54,6 +55,7 @@ function renderPanel(report: MachineDecisionsReport | null, overrides: Partial<D
     ide: { available: true, reason: null },
     onOpenIde,
     onRuled,
+    onCoordinatorAnswered,
     onShowMachineManager,
     conversationSetting: new ConversationSettingStore({ read: () => new Promise(() => {}), write: async (value) => value }),
     active: true,
@@ -61,7 +63,7 @@ function renderPanel(report: MachineDecisionsReport | null, overrides: Partial<D
     ...overrides,
   };
   const view = render(<DecisionsPanel {...props} />);
-  return { ...view, props, onOpenIde, onRuled, onShowMachineManager };
+  return { ...view, props, onOpenIde, onRuled, onCoordinatorAnswered, onShowMachineManager };
 }
 
 function rows(): HTMLElement[] {
@@ -1026,40 +1028,33 @@ describe('Spec 2388: the coordinator question on the landing page', () => {
     expect(screen.getByText('Nothing needs your attention.')).toBeInTheDocument();
   });
 
-  it("answered here, it goes at once, the section keeps the focus and the list reads again; a read from before the answer does not bring it back; a new registration's question shows", async () => {
+  it('answered here, it tells the host which question was answered, keeps the focus in the section and reads again', async () => {
     fetchMock.mockImplementation(async () => answeredDeny());
-    const { rerender, props, onRuled } = renderPanel(withQuestion());
+    const { onRuled, onCoordinatorAnswered } = renderPanel(withQuestion());
     act(() => { fireEvent.click(within(block()!).getByRole('button', { name: 'Deny' })); });
-    await waitFor(() => expect(block()).toBeNull());
+    await waitFor(() => expect(onCoordinatorAnswered).toHaveBeenCalledTimes(1));
+    // The host takes it out of the report it hands every part of the view (MachineView's tests hold that).
+    expect(onCoordinatorAnswered).toHaveBeenCalledWith(QUESTION);
     expect(onRuled).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Attention' }));
-    expect(header()).toHaveTextContent('Attention· 1 waiting');
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['./api/peer/coordinator']);
-    // A read made before the answer landed, still asking under the registration just answered.
-    rerender(<DecisionsPanel {...props} snapshot={snapshot(withQuestion())} />);
-    expect(block()).toBeNull();
-    expect(header()).toHaveTextContent('Attention· 1 waiting');
-    // Tower registered again: a new registration has no answer, and asks again.
-    const again = coordinatorQuestion({ registration: { serverUrl: 'https://cloud.example', towerId: '01JSELFNEW00000000000000AA' } });
-    rerender(<DecisionsPanel {...props} snapshot={snapshot(withQuestion(again))} />);
-    expect(block()).not.toBeNull();
-    expect(within(block()!).getByRole('button', { name: 'Deny' })).toBeEnabled();
   });
 
   it("posts under the page's base, as the view's other posts do", async () => {
     fetchMock.mockImplementation(async () => answeredDeny());
-    renderPanel(withQuestion(), { baseUrl: '/t/ana/' });
+    const { onCoordinatorAnswered } = renderPanel(withQuestion(), { baseUrl: '/t/ana/' });
     act(() => { fireEvent.click(within(block()!).getByRole('button', { name: 'Deny' })); });
-    await waitFor(() => expect(block()).toBeNull());
+    await waitFor(() => expect(onCoordinatorAnswered).toHaveBeenCalledTimes(1));
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/t/ana/api/peer/coordinator']);
   });
 
   it('a refusal keeps it, counted, with Tower\'s message', async () => {
     fetchMock.mockImplementation(async () => jsonResponse(409, { error: 'NOT_CONNECTED', message: 'This Tower holds no Codev Cloud registration.' }));
-    const { onRuled } = renderPanel(withQuestion());
+    const { onRuled, onCoordinatorAnswered } = renderPanel(withQuestion());
     act(() => { fireEvent.click(within(block()!).getByRole('button', { name: 'Deny' })); });
     await waitFor(() => expect(within(block()!).getByRole('alert')).toHaveTextContent('This Tower holds no Codev Cloud registration.'));
     expect(onRuled).not.toHaveBeenCalled();
+    expect(onCoordinatorAnswered).not.toHaveBeenCalled();
     expect(header()).toHaveTextContent('Attention· 2 waiting');
   });
 
@@ -1084,5 +1079,9 @@ describe('Spec 2388: the coordinator question on the landing page', () => {
     rerender(<DecisionsPanel {...props} reveal={{ key: COORDINATOR_ROW_KEY, seq: 1 }} />);
     expect(menu().value).toBe('');
     expect(document.activeElement).toBe(block());
+    // Ringed while it holds the focus, as a stuck terminal's card is.
+    expect(block()).toHaveAttribute('data-linked');
+    act(() => { (document.activeElement as HTMLElement).blur(); });
+    expect(block()).not.toHaveAttribute('data-linked');
   });
 });
