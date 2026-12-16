@@ -30,6 +30,17 @@ encodes the expected verdict: `<app>-<state>.<clean|busy>.txt`.
   What these rows show that the codex profile did not expect before #1858: the model name in
   **capitals** (`GPT-6.1-Sol`), and `default` where the reasoning word (`high:`) was. A
   `-<cols>x<rows>` suffix names a fixture recorded at a size other than 110x32.
+- **codex1774-update-120x40.busy.txt** (Spec 2410) — **real rows, rebuilt into bytes**: Codex's
+  start-up update question, the first screen of codex-cli **0.177.4** at 120x40 when a newer release
+  waits (seen in Spec 2410's early check, before any other screen). Its rows are the captured text,
+  at their rows: the title, the release-notes line, the three choices with `› 1. Update now (runs
+  \`npm install -g @openai/codex\`)` marked, and `enter continue · esc skip`. Only text was captured:
+  the marked row's attributes (bold, palette 6) are borrowed from the real `codex-picker` capture's
+  marked row, the two hint rows are written SGR-dim, the rest plain; the cursor's state was not
+  captured (written hidden; shown, the verdict is the same). Enter here would run a global install, so
+  a message must never be typed into it: it must be held. It is, as `no-region-end` (the marked `›`
+  row is taken for the composer marker, and nothing under it closes a composer), which
+  `spec-2410-codex-update-gate.test.ts` pins.
 - **claude-draft.busy.txt, claude-menu.busy.txt** — **real captures** from `claude`
   (Claude Code 2.1.212) under a PTY. Typed text renders at the default foreground /
   normal intensity, which the classifier counts as occupancy → busy. Faithful.

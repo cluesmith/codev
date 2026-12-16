@@ -81,3 +81,36 @@ load-bearing claims were re-checked by separate page fetches (hooks docs, `rollo
   check S is the full scratch path created and no check Codex runs; (4) for `mine`: CODEX_HOME unset,
   skip step 2 and the logout, read only S/out.txt and the first line of step 5's one record file; list
   the trust entries' names from what Codex shows, without opening its configuration file.
+
+## 2026-12-16 19:51–20:00Z: the early check (R12), on the owner's word `mine`
+
+Four launches of the owner's own Codex (0.177.4), in a private terminal multiplexer, in a scratch folder
+outside git, each with the two declarations Codev would use (`SessionStart` async, `SessionEnd` sync,
+timeout 3) given by `-c`, and `--no-daemon`. Nothing of Codev ran. One short prompt (launch D).
+- Read-only first: `--no-daemon` is in `codex --help`; `features list` has `hooks` and `daemon_auto_start`
+  both stable and on.
+- Hooks given by `-c` are honoured: both ran.
+- An untrusted hook stops Codex at start-up: "Hooks need review / 2 hooks are new or changed", still waiting
+  30 s later, no hook run. Two was exactly ours, so "Trust all and continue" trusted ours alone.
+- A trusted `SessionEnd` runs at quit with no turn, in the very launch the trust was given.
+- Trust lasts between launches: the next three launches showed no review screen.
+- Under `--no-daemon` a hook runs with the launching process's environment: two launches at once in one
+  folder each reported their own tag and their own session id.
+- `SessionStart` fires at the first turn, not at launch (only the launch with a prompt reported one,
+  `source: startup`); its `transcript_path` names `sessions/YYYY/MM/DD/rollout-…-<session id>.jsonl`.
+  `SessionEnd`'s `transcript_path` is a string even with no turn. The record's first line: `session_meta`,
+  `payload.id` = the session id, `cli_version` present, `history_mode: "paginated"` (so this Codex writes
+  paginated records), about 28 KB. Hook inputs: `SessionStart` has session_id, transcript_path, cwd,
+  hook_event_name, model, permission_mode, source; `SessionEnd` the first four and reason.
+- Nothing of the hooks showed on Codex's screen. No folder-trust question in a folder outside git.
+- **Not expected: an update question before everything else** ("Update available · 0.177.4 → 0.178.0",
+  "Update now" marked, Enter runs a global npm install). Esc skipped it (by Codex's source, Esc/Skip writes
+  nothing; "Skip until next version" writes a dismissed version). `-c check_for_update_on_startup=false`
+  (in Codex's `-c` list) took it and the update banner away for the later launches. With an update
+  waiting, every Codex agent Codev starts without a prompt (an architect, a Machine Manager) stops there
+  today; a builder, started with its task as the prompt, likely not (from source, not seen). The delivery
+  gate holds mail to it, by the screen's shape (`no-region-end`), not by knowing it. Spec R12a has the
+  finding, a fixture and test, and proposal D5 (the `-c` key on every Codex launch); nothing built
+  without the architect's answer.
+- R4 needs no change: every assumption it rests on held. Left: two trust entries for the check's own
+  declarations, one short conversation, Codex's own per-run state. The scratch folder is deleted.

@@ -9,7 +9,7 @@ reader consume, with Claude Code moved behind it unchanged; Codex's record read 
 shows (`event_msg` items by history mode, and call/output `response_item`s in legacy records); the record
 found only from the agent's own reports, from a Codex reporter given per launch by `-c` hook declarations
 under `--no-daemon`, declared only once Codex has been seen to run them (the trust mark, asked for with
-`afx codex-reporter`); a Codex agent's last record remembered across Tower restarts while its terminal's
+`afx codex-view`); a Codex agent's last record remembered across Tower restarts while its terminal's
 process lives.
 
 **Order, as the architect set it.** The seam comes first and record reading second; neither depends on
@@ -35,7 +35,7 @@ whole-suite run is asked of the architect first, one line, then waits for "go".
     {"id": "reading", "title": "Reading Codex's record"},
     {"id": "page", "title": "The Codex tab's view"},
     {"id": "memory", "title": "A Codex agent's record kept across Tower restarts"},
-    {"id": "reporter", "title": "Codex's reporter, its trust mark and afx codex-reporter"},
+    {"id": "reporter", "title": "Codex's reporter, its trust mark and afx codex-view"},
     {"id": "launch", "title": "Codex agents launched with the reporter"},
     {"id": "check", "title": "Format check, docs and the real-session check"}
   ]
@@ -293,7 +293,7 @@ process, and uses it after a restart only while that process is the same.
 Unit tests against a temporary database; a stream test where the store is empty and the row exists,
 standing for a Tower just restarted.
 
-### Phase 5: Codex's reporter, its trust mark and afx codex-reporter
+### Phase 5: Codex's reporter, its trust mark and afx codex-view
 
 **Dependencies**: Phase 2, and the early check (spec R12) run on the owner's word with its findings in the
 thread and R4 brought into line with them.
@@ -315,7 +315,7 @@ The Codex reporter script (spec R4.1–R4.3, R4.8), its trust mark (R4.6), the d
   each with a 5 s limit, parsed (the `hooks` and `daemon_auto_start` rows; `--no-daemon` listed), cached
   per process; and its test, `packages/codev/src/agent-farm/__tests__/codex-probe.test.ts` (fixture
   outputs; a stand-in `codex` for timeouts and failures).
-- **Create** `packages/codev/src/agent-farm/commands/codex-reporter.ts` and register `afx codex-reporter`
+- **Create** `packages/codev/src/agent-farm/commands/codex-view.ts` and register `afx codex-view`
   (with `--off`) in `packages/codev/src/agent-farm/cli.ts`: the probe, Codex run in the foreground with
   the terminal inherited, then the mark read and the result said.
 - **Modify** `servers/conversation/tower.ts` and `servers/conversation/session-follow.ts`: `askReported`
@@ -323,12 +323,12 @@ The Codex reporter script (spec R4.1–R4.3, R4.8), its trust mark (R4.6), the d
   (R4.7).
 - **Create** `packages/codev/src/__tests__/codex-lifecycle-reporter.test.ts` (the script run by Node with
   fixture stdin against a local HTTP stub, as `packages/codev/src/__tests__/lifecycle-reporter.test.ts`
-  does for Claude Code's) and `packages/codev/src/agent-farm/__tests__/codex-reporter.test.ts` (a stand-in
+  does for Claude Code's) and `packages/codev/src/agent-farm/__tests__/codex-view.test.ts` (a stand-in
   `codex`).
 
 #### Deliverables
 
-- [ ] The script, the mark, the declarations; `afx codex-reporter`; the Claude-only effects made explicit.
+- [ ] The script, the mark, the declarations; `afx codex-view`; the Claude-only effects made explicit.
 
 #### Acceptance Criteria
 
@@ -407,7 +407,7 @@ The format check (spec R9.3), the docs, and spec R13 on the owner's word.
   definition, the reporter, the remembered record and its table); `codev/resources/commands/agent-farm.md`
   and `codev-skeleton/resources/commands/agent-farm.md`, the afx skill in `.claude/skills/afx/SKILL.md`,
   `codev-skeleton/.claude/skills/afx/SKILL.md`, `.codex/skills/afx/SKILL.md` and
-  `codev-skeleton/.codex/skills/afx/SKILL.md` (`afx codex-reporter`); a repository-wide grep for
+  `codev-skeleton/.codex/skills/afx/SKILL.md` (`afx codex-view`); a repository-wide grep for
   `not-claude-code`, "Claude Code only" and the conversation view across `codev/` and `codev-skeleton/`.
 - **Modify** `harnesses/codex/contract-versions.ts` with the version R13 passes.
 - **Possible work R13 may call for**, each fixed in this PR before the merge (spec R13): a rule that ends a
