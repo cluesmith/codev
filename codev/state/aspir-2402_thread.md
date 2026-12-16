@@ -17,3 +17,20 @@
   running.
 - The panel's control (Turn off for this machine) works through the cloud address; the route gains
   the JSON and CROSS_SITE checks from the 2388 branch, re-written on main (that branch untouched).
+
+## 2026-12-16: Spec reviewed, plan written
+
+- Spec review: Codex COMMENT, Claude REQUEST_CHANGES. Claude found a real hole: a revoke after a
+  deny stored the bundle and cleared the no. Closed (a revoke with a no recorded changes nothing).
+  The connect table now has a real order (self, Tower cannot say, then the composed sentence).
+- The architect sent five changes during the round, all taken:
+  - the stricter rule: any answer or stored grant means exactly what is stored, nothing stored is
+    nothing;
+  - released 4.0.0 Towers do change on upgrade, and the release notes must say both changes;
+  - the undo is the short `afx peer coordinator allow`, confirmed at a terminal;
+  - allow with messaging off says it is still refused;
+  - after an upgrade, `afx tower status` and the panel carry the sentence.
+- The stand-in states another owner's coordinator only through `forward`: relay calls between
+  accounts are refused at its step 5. The spec's Assumptions now say so.
+- Plan: seven phases. Guard tests first, then the rule, routes, CLI, panel, e2e, docs. Plan review
+  running.
