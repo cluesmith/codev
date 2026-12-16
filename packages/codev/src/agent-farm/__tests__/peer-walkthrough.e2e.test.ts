@@ -4,7 +4,8 @@
  *
  * Two built Towers on the stand-in relay over loopback, on one account: `mbp` (Tower a) and
  * `devvm` (Tower b). Both are registered and their tunnels are up; neither has sent a
- * cross-Tower message, and both start with remote messaging off, as a fresh install does.
+ * cross-Tower message, and both start with the switch as a fresh install has it: never touched,
+ * so it reads on (Spec 2402), and steps 2 and 3 change nothing.
  * Each has a workspace `codev`; its architect `main` runs on mbp and `local` on devvm. (A
  * workspace's first architect is always `main`, so devvm's `codev` has a `main` too; nothing
  * here sends to it.)
@@ -205,11 +206,11 @@ describe('Spec 1967 phase 13: the stage 2 walkthrough, from nothing to a reply',
   // -------------------------------------------------------------------------
 
   it('steps 1 to 9, as written: the same commands, in that order, with those results', async () => {
-    // Step 1, mbp: the listing works while the switch is off.
+    // Step 1, mbp: the listing works; the switch, never touched, reads on (Spec 2402).
     const step1 = await afx(a, mainOnMbp(), 'peer', 'list');
     expect(step1.exitCode, JSON.stringify(step1)).toBeNull();
     expect(step1.stdout).toEqual([
-      'Remote messaging: off — a human turns it on with: afx peer on',
+      'Remote messaging: on',
       'devvm  you  online  may message this Tower: nothing',
     ]);
     expect(step1.stderr).toEqual([]);
@@ -217,12 +218,12 @@ describe('Spec 1967 phase 13: the stage 2 walkthrough, from nothing to a reply',
     // Step 2, mbp.
     const step2 = await afx(a, mainOnMbp(), 'peer', 'on', HUMAN);
     expect(step2.exitCode, JSON.stringify(step2)).toBeNull();
-    expect(step2.stdout).toEqual(['[ok] Remote messaging is on for mbp. No Tower may message it yet. Allow one with: afx peer grant <tower> …']);
+    expect(step2.stdout).toEqual(['[ok] Remote messaging was already on for mbp. No Tower may message it yet. Allow one with: afx peer grant <tower> …']);
 
     // Step 3, devvm: the same, for devvm.
     const step3 = await afx(b, localOnDevvm(), 'peer', 'on', HUMAN);
     expect(step3.exitCode, JSON.stringify(step3)).toBeNull();
-    expect(step3.stdout).toEqual(['[ok] Remote messaging is on for devvm. No Tower may message it yet. Allow one with: afx peer grant <tower> …']);
+    expect(step3.stdout).toEqual(['[ok] Remote messaging was already on for devvm. No Tower may message it yet. Allow one with: afx peer grant <tower> …']);
 
     // Step 4, devvm.
     const step4 = await afx(b, localOnDevvm(), 'peer', 'grant', 'mbp', 'codev:architect:local', HUMAN);
