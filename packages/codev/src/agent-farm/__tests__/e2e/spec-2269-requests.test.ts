@@ -223,12 +223,11 @@ test.describe('Spec 2269: requests to a workspace\'s main', () => {
         expect(mainRuns(ws)).toBe(runs + 1);
         await expectReceived(`REQUEST ${id} #1 from the owner`);
         // Issue #2349: main has its message before the dashboard's next poll shows main's terminal, so wait for
-        // the terminal. A phone shows it in place of Attention, and the owner goes back; a desktop shows it in
-        // the left pane, and Attention stays where it was.
+        // the terminal. Issue #2409: main started again takes no view: a phone has its tab back in the strip, a
+        // desktop its terminal back in the left pane, and Attention stays where it was, with nothing pressed.
         const attention = page.getByRole('tab', { name: /Attention/ });
         if (viewport === PHONE) {
-          await expect(page.getByRole('tab', { name: 'Architect', exact: true })).toHaveAttribute('aria-selected', 'true', { timeout: 15_000 });
-          await attention.click();
+          await expect(page.getByRole('tab', { name: 'Architect', exact: true })).toBeVisible({ timeout: 15_000 });
         } else {
           await expect(page.getByText('No architect terminal')).toHaveCount(0, { timeout: 15_000 });
         }
