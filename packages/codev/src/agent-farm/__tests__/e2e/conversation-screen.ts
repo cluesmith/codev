@@ -279,6 +279,22 @@ export class ClaudeScreen {
     await this.dialog(rows, cursor);
   }
 
+  /**
+   * Issue #2401: a full screen, as a real agent's usually is: the screen and its scrollback cleared, then
+   * `lines` of earlier output, and under them the bottom region, or `dialog` in its place, in the last rows.
+   */
+  async full(lines: string[], status: StatusFacts | null, dialog?: Parameters<ClaudeScreen['dialog']>): Promise<void> {
+    await this.write('\x1b[?25l\x1b[H\x1b[2J\x1b[3J');
+    this.regionRows = 0;
+    this.caretUp = 0;
+    if (dialog === undefined) {
+      await this.frame(lines, status);
+      return;
+    }
+    await this.write(lines.map(line => `${line}\r\n`).join(''));
+    await this.dialog(...dialog);
+  }
+
   /** The bottom region redrawn and the frame never finished: the cursor stays hidden (detail 8). */
   async unfinished(status: StatusFacts | null): Promise<void> {
     const rows = region(status, await this.cols(), this.box, this.queued);

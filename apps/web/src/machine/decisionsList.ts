@@ -310,12 +310,27 @@ function stuckRow(terminal: StuckTerminal, ws: Pick<MachineDecisionsWorkspace, '
   };
 }
 
+/** Spec 2294: the Stuck group's order, oldest first. Issue #2401: a session open under its card keeps its place by it. */
+export function compareStuckRows(a: Pick<MachineStuckRow, 'terminal' | 'name' | 'key'>, b: Pick<MachineStuckRow, 'terminal' | 'name' | 'key'>): number {
+  return Date.parse(a.terminal.since) - Date.parse(b.terminal.since) || compareText(a.name, b.name) || compareText(a.key, b.key);
+}
+
+/**
+ * Issue #2401: `rows`, in the Stuck group's order, with `kept` in its place among them, in place of any row
+ * of its key: an open session's row stays where it was when opened, whatever the list says of it now.
+ */
+export function withStuckRow(rows: readonly MachineStuckRow[], kept: MachineStuckRow): MachineStuckRow[] {
+  const others = rows.filter((row) => row.key !== kept.key);
+  const at = others.findIndex((row) => compareStuckRows(kept, row) < 0);
+  return at === -1 ? [...others, kept] : [...others.slice(0, at), kept, ...others.slice(at)];
+}
+
 /** Spec 2294: the report's stuck terminals, oldest first; none from a Tower that sends none. */
 function stuckRows(report: MachineDecisionsReport, now: number): MachineStuckRow[] {
   return [
     ...(report.machineManagerStuck ? [stuckRow(report.machineManagerStuck, null, now)] : []),
     ...report.workspaces.flatMap((ws) => (ws.stuck ?? []).map((terminal) => stuckRow(terminal, ws, now))),
-  ].sort((a, b) => Date.parse(a.terminal.since) - Date.parse(b.terminal.since) || compareText(a.name, b.name) || compareText(a.key, b.key));
+  ].sort(compareStuckRows);
 }
 
 function workspaceNotes(ws: MachineDecisionsWorkspace): MachineDecisionsNote[] {

@@ -55,6 +55,17 @@ describe('uploadPasteImage and the paste limit', () => {
     expect(path).toBe('/scratch/codev-paste/paste-1.png');
   });
 
+  it("goes to the page's own route, or, given a workspace's base, to that workspace's route (Issue #2401)", async () => {
+    const fetchMock = towerStoring();
+
+    await uploadPasteImage(new Blob(['png'], { type: 'image/png' }));
+    await uploadPasteImage(new Blob(['png'], { type: 'image/png' }), undefined, '/t/other/workspace/abc/');
+
+    expect(String(fetchMock.mock.calls[0][0])).not.toContain('/t/other/');
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/api\/paste-image$/);
+    expect(String(fetchMock.mock.calls[1][0])).toBe('/t/other/workspace/abc/api/paste-image');
+  });
+
   it('the terminal notice names the size and the limit for an over-limit image, and stays generic otherwise', () => {
     expect(pasteImageFailureNotice(new PasteImageTooLargeError(12 * MiB))).toContain('[Image too large: 12.0 MB, and the limit is 10 MB]');
     expect(pasteImageFailureNotice(new Error('Image upload failed: 500'))).toContain('[Image upload failed]');

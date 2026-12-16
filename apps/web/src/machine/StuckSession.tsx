@@ -1,25 +1,30 @@
 /**
- * Spec 2294: the live session of one stuck terminal, shown in the Attention tab in place of its list,
- * so the person answers what stops it without leaving the page. A header, with the way back, whose
- * session it is and why it is stuck, stands above the session, which fills the rest of the tab.
+ * Spec 2294, Issue #2401: the live session of one stuck terminal, unfolded on the Attention tab under its
+ * card, so the person answers what stops it without leaving the list. The card says whose it is and why it
+ * is stuck, and its Open reads Close while the session is open; under it is the session alone.
  *
  * - The session is the one the workspace's own page shows, through the same component (`AgentPane`) and
  *   that workspace's own routes, so Tower allows here what it allows there. Its terminal shows first,
  *   whatever was last chosen for that agent: every cause is on the terminal's screen, and the
  *   conversation view, one press away for a Claude Code agent, cannot answer a dialog.
- * - Nothing closes or reopens by itself. A cause that ends, or a session that ends or is replaced, is
- *   said in the header, and the person goes back when they choose.
- * - Going back takes the terminal down, and with it this page's hold on the agent's terminal size.
- * - A pasted or attached image uploads to the page's own route (Tower's, at the root: Issue #2395), the
- *   same handler as the workspace's, into the same folder.
+ * - Nothing closes or reopens by itself. A cause that ends, or a session that ends or is replaced, is said
+ *   on the card (`sessionWords`), and the person folds it when they choose.
+ * - Folding takes the terminal down, and with it this page's hold on the agent's terminal size.
+ * - A pasted or attached image uploads to the workspace's own route (Issue #2401), the same handler as on
+ *   the workspace's page, into the same folder.
+ * - Its height is a share of what the person sees of the list (`sessionHeight`), so the list's edge shows
+ *   under it and the page can be scrolled by touch beside the terminal. It follows the visible area as the
+ *   on-screen keyboard comes and goes, and the terminal's grid keeps its size through that.
+ * - The terminal's code loads at the first Open (`agentPaneLoader.ts`): a line stands in its place
+ *   meanwhile, and says so if it cannot be loaded, with the one thing that helps then, Reload the page.
  */
 
-import { useEffect, useId, useRef, useState } from 'react';
-import ArrowLeft from 'lucide-react/icons/arrow-left';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { StuckTerminal } from '@cluesmith/codev-types';
-import { AgentPane } from '../components/AgentPane.js';
 import { useConversationSettingFrom, type ConversationSettingStore } from '../conversation/useConversationSetting.js';
-import { paneSocketPath } from '../pane/MachineManagerPane.js';
+import { currentKeyboardInset, KEYBOARD_INSET, seenHeight } from '../lib/visibleArea.js';
+import { paneSocketPath } from '../pane/paneSocketPath.js';
+import { loadAgentPane, loadedAgentPane, reloadPage, type AgentPaneComponent } from './agentPaneLoader.js';
 import type { MachineStuckRow } from './decisionsList.js';
 
 /** The session being shown: its row as it was when the person opened it, and its terminal then. */
@@ -40,13 +45,13 @@ export function sessionOf(row: MachineStuckRow): OpenedSession | null {
 export type SessionState = 'stuck' | 'cleared' | 'ended' | 'replaced';
 
 /**
- * What the header says of the session: why it is stuck, in the words the list has now; or that it no
+ * What the card says of an open session: why it is stuck, in the words the list has now; or that it no
  * longer is; or that the session is not the agent's any more. `row` is the agent's row in the latest
  * list, null when it has none; `gone`, that Tower told the terminal it knows its session no more.
  */
 export function sessionWords(opened: Pick<OpenedSession, 'terminalId'>, row: MachineStuckRow | null, gone: boolean): { state: SessionState; text: string } {
   if (row !== null && row.terminal.terminalId !== null && row.terminal.terminalId !== opened.terminalId) {
-    return { state: 'replaced', text: 'Another session has taken the place of this one. Go back to open it.' };
+    return { state: 'replaced', text: 'Another session has taken the place of this one. Close it to open the new one.' };
   }
   if (row !== null && row.terminal.terminalId === null) return { state: 'ended', text: 'This session has ended.' };
   if (gone) return { state: 'ended', text: 'This session has ended, or another has taken its place.' };
@@ -54,44 +59,101 @@ export function sessionWords(opened: Pick<OpenedSession, 'terminalId'>, row: Mac
   return { state: 'stuck', text: row.terminal.why };
 }
 
+/** Whether the pointer is fine (a mouse), against a finger. */
+export function finePointer(): boolean {
+  return window.matchMedia?.('(pointer: fine)').matches === true;
+}
+
+/** The share of what the person sees of the list that an open session takes. */
+export const SESSION_SHARE = 0.5;
+
+/** An open session's height, for `seen` px of the list in view. */
+export function sessionHeight(seen: number): number {
+  return Math.max(0, Math.round(seen * SESSION_SHARE));
+}
+
+/**
+ * Keep `element` at its share of what is seen of the list, as the page and the keyboard change it. The
+ * keyboard shortens it, and the terminal's grid is kept at the height it has with no keyboard: its box
+ * stays as much taller than its window as the keyboard took (`--keyboard-inset`, which `terminal.css`
+ * reads), so the agent is never resized by the keyboard. With the cursor in it, a session the visible area
+ * changed under is brought back into view. Returns what stops it.
+ */
+function followSeenHeight(element: HTMLElement): () => void {
+  let height = -1;
+  const measure = () => {
+    // Not laid out (its tab hidden): it keeps what it had.
+    if (element.getClientRects().length === 0) return;
+    const seen = seenHeight(element);
+    const next = sessionHeight(seen);
+    element.style.setProperty(KEYBOARD_INSET, `${sessionHeight(seen + currentKeyboardInset()) - next}px`);
+    if (next === height) return;
+    const first = height === -1;
+    height = next;
+    element.style.height = `${next}px`;
+    if (!first && element.contains(document.activeElement)) element.scrollIntoView({ block: 'nearest' });
+  };
+  measure();
+  const observer = new ResizeObserver(measure);
+  for (let around = element.parentElement; around !== null; around = around.parentElement) {
+    if (/^(auto|scroll)$/.test(getComputedStyle(around).overflowY)) observer.observe(around);
+  }
+  const viewport = window.visualViewport;
+  viewport?.addEventListener('resize', measure);
+  window.addEventListener('resize', measure);
+  return () => {
+    observer.disconnect();
+    viewport?.removeEventListener('resize', measure);
+    window.removeEventListener('resize', measure);
+  };
+}
+
 export interface StuckSessionProps {
   opened: OpenedSession;
-  /** The agent's row in the latest list, or null. */
-  row: MachineStuckRow | null;
+  /** Its element's id, which the card's Close names as what it controls. */
+  id: string;
   /** The workspace's address, relative to the page and ending in `/`. */
   base: string;
-  /** The conversation view's setting, the page's one store. */
+  /** The conversation view's setting for the workspace. */
   settingStore: ConversationSettingStore;
   /** Whether the tab is in view. */
   active: boolean;
-  onBack: () => void;
+  /** Tower told the terminal it knows its session no more. */
+  onGone: () => void;
 }
 
-export function StuckSession({ opened, row, base, settingStore, active, onBack }: StuckSessionProps) {
-  const nameId = useId();
+export function StuckSession({ opened, id, base, settingStore, active, onGone }: StuckSessionProps) {
   const setting = useConversationSettingFrom(settingStore);
-  const [gone, setGone] = useState(false);
-  const back = useRef<HTMLButtonElement>(null);
+  const element = useRef<HTMLElement>(null);
   // The terminal takes the cursor, ready to be answered. Without a fine pointer it does not, as that
-  // would raise the on-screen keyboard over the screen the person is about to read: the way back does.
-  const [finePointer] = useState(() => window.matchMedia?.('(pointer: fine)').matches === true);
+  // would raise the on-screen keyboard over the screen the person is about to read: Close does.
+  const [autoFocus] = useState(finePointer);
+  const [pane, setPane] = useState<{ AgentPane: AgentPaneComponent } | 'loading' | 'failed'>(() => {
+    const loaded = loadedAgentPane();
+    return loaded === null ? 'loading' : { AgentPane: loaded };
+  });
   useEffect(() => {
-    if (!finePointer) back.current?.focus({ preventScroll: true });
-  }, [finePointer]);
+    if (pane !== 'loading') return;
+    let mounted = true;
+    loadAgentPane().then(
+      (AgentPane) => { if (mounted) setPane({ AgentPane }); },
+      () => { if (mounted) setPane('failed'); },
+    );
+    return () => { mounted = false; };
+  }, [pane]);
+  useLayoutEffect(() => followSeenHeight(element.current!), []);
 
-  const { state, text } = sessionWords(opened, row, gone);
   return (
-    <section className="codev-machine-session" aria-labelledby={nameId}>
-      <header className="codev-machine-session__header">
-        <button ref={back} type="button" className="codev-machine-session__back" aria-label="Back to the list" onClick={onBack}>
-          <ArrowLeft aria-hidden="true" focusable="false" size={16} />
-          Back
-        </button>
-        <h2 id={nameId} className="codev-machine-session__name">{opened.name}</h2>
-        <p className="codev-machine-session__why" role="status" data-state={state} title={text}>{text}</p>
-      </header>
-      <div className="codev-machine-session__body">
-        <AgentPane
+    <section ref={element} id={id} className="codev-machine-session" aria-label={opened.name}>
+      {pane === 'loading' && <p className="codev-machine-session__line" role="status">Loading the terminal…</p>}
+      {pane === 'failed' && (
+        <div className="codev-machine-session__line" role="alert">
+          <p>The terminal could not be loaded. Reloading the page loses what is typed in this list and not yet sent.</p>
+          <button type="button" className="codev-machine-button" onClick={reloadPage}>Reload the page</button>
+        </div>
+      )}
+      {typeof pane === 'object' && (
+        <pane.AgentPane
           // Its tab on the workspace's page, whose draft and typing history on this device it shares.
           tabId={opened.terminal.tabId ?? opened.terminal.id}
           terminalId={opened.terminalId}
@@ -102,10 +164,10 @@ export function StuckSession({ opened, row, base, settingStore, active, onBack }
           setting={setting}
           workspaceBase={base}
           wsPath={paneSocketPath(new URL(base, window.location.href).pathname, opened.terminalId)}
-          autoFocus={finePointer}
-          onPermanentClose={() => setGone(true)}
+          autoFocus={autoFocus}
+          onPermanentClose={onGone}
         />
-      </div>
+      )}
     </section>
   );
 }

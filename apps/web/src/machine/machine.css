@@ -581,95 +581,62 @@
   list-style: none;
 }
 
-/* Spec 2294: a stuck agent's session in place of the list: it fills the tab's panel, which the page
-   positions, under a header that holds still. */
+/* Issue #2401: a card brought to the top of the view (its session opened, or a press elsewhere) keeps a
+   little of the list above it. */
+.codev-machine .codev-machine-decisions__stuck > li {
+  scroll-margin-top: 10px;
+}
+
+/* Issue #2401: a stuck agent's session, unfolded under its card. Its height, a share of what is seen of
+   the list, is set as the visible area changes (StuckSession.tsx). */
 .codev-machine .codev-machine-decisions:focus {
   outline: none;
 }
 
+/* While a session is open the list holds it still itself (DecisionsPanel.tsx): the browser's own
+   anchoring would move the page a second time. */
+.codev-machine .codev-machine-decisions[data-session-open] {
+  overflow-anchor: none;
+}
+
 .codev-machine .codev-machine-session {
-  position: absolute;
-  inset: 0;
-  isolation: isolate;
-  display: flex;
-  flex-direction: column;
+  position: relative;
+  margin-top: 6px;
+  overflow: hidden;
+  border: 1px solid var(--machine-border);
+  border-radius: 6px;
   background: var(--machine-bg);
 }
 
-.codev-machine .codev-machine-session__header {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--machine-border);
-}
-
-.codev-machine .codev-machine-session__back {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px 4px 6px;
-  border: 1px solid var(--machine-border-field);
-  border-radius: 6px;
-  background: var(--machine-bg-tertiary);
-  color: var(--machine-fg);
-  font: inherit;
-  cursor: pointer;
-}
-
-.codev-machine .codev-machine-session__back:hover {
-  background: var(--machine-bg-hover);
-}
-
-.codev-machine .codev-machine-session__back:focus-visible {
-  outline: 2px solid var(--machine-accent);
-  outline-offset: 1px;
-}
-
-@media (pointer: coarse) {
-  .codev-machine .codev-machine-session__back {
-    min-height: 44px;
-    padding-inline: 10px 14px;
-  }
-}
-
-.codev-machine .codev-machine-session__name {
-  flex: 1 1 0;
-  min-width: 0;
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-/* Why it is stuck can hold a whole command: three lines of it here, and all of it on the screen below. */
-.codev-machine .codev-machine-session__why {
-  display: -webkit-box;
-  flex: 1 1 100%;
-  margin: 0;
-  overflow: hidden;
-  color: var(--machine-attention);
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-}
-
-.codev-machine .codev-machine-session__why[data-state='cleared'] {
-  color: var(--machine-working);
-}
-
-.codev-machine .codev-machine-session__body {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-}
-
-.codev-machine .codev-machine-session__body > .agent-pane {
+.codev-machine .codev-machine-session > .agent-pane {
   position: absolute;
   inset: 0;
+}
+
+/* The line in the terminal's place while its code loads, or that says it could not. */
+.codev-machine .codev-machine-session__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0;
+  padding: 12px;
+}
+
+.codev-machine .codev-machine-session__line p {
+  margin: 0;
+}
+
+/*
+ * Issue #2401: an open session's card no longer stuck, or whose session ended, loses what marks it stuck,
+ * its border all round as other cards'; one no longer stuck says so in green.
+ */
+.codev-machine .decisions-stuck-card:is([data-state='cleared'], [data-state='ended']) {
+  border-left: 1px solid var(--codev-wv-border, #333333);
+}
+
+.codev-machine .decisions-stuck-why[data-state='cleared'] {
+  color: var(--machine-working);
 }
 
 /* Spec 2269: the request form under the heading, the workspace to ask chosen inside its label; or the
