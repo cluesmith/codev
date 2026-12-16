@@ -16,7 +16,8 @@ process lives.
 Codex running. The page and the restart memory follow; they do not depend on it either, and are built
 only on the architect's word (asked when phase 2 is done). The reporter and the launch change come after
 the early check (spec R12) has run on the owner's word and its findings are in the thread. The format
-check, the docs and the real-session check (spec R13) close it. All seven phases are commits in one PR.
+check, the docs and the real-session check (spec R13) close it. All seven phases are commits in one PR;
+phase 1 is two commits (the golden frame test on the unchanged code first, then the refactor).
 
 **What every phase keeps.** No test, script or CI job launches Codex or reads a real Codex home: every
 Codex input is a fixture written from the public format, and a stand-in `codex` (a test script on a
@@ -57,11 +58,16 @@ Claude Code's definition holding exactly today's behaviour, so that a second har
 
 All under `packages/codev/src/agent-farm/servers/conversation/` unless named otherwise.
 
-- **Create** `harnesses/types.ts`: the definition's interface: `id`; the agent kinds it serves; `home(env)`;
-  `acceptRecord(path, sessionId, home)`; optional `discoverRecord(cwd, sessionId, home)` and launch-session
-  use (Claude Code only); optional `readHead(firstLine)`; `allowLine(raw, place, head)` returning the
-  existing `AllowResult`; `versionOf(...)` and `isVerified(version)`; and the flags the shared code reads
-  (interrupt watch, session follow, ask handling, live card, input).
+- **Create** `harnesses/types.ts`: the definition's interface: `id` and display name; the agent kinds it
+  serves; `home(env)`; `acceptRecord(path, sessionId, home)` returning a path or a rejection reason;
+  optional `discoverRecord(cwd, sessionId, home)` and launch-session use (Claude Code only); optional
+  `readHead(firstLine)`; `allowLine(raw, place, head)`, a pure function of one line and the head (no state
+  across lines: pairing is the page's, spec R6.4); `versionOf(...)` and `isVerified(version)`; and only
+  the server-side flags (interrupt watch, session follow, ask handling). The page-facing capabilities
+  (`input`, `asks`, `live`) are read from the types package's harness table (spec R2.3), never held twice.
+  The closed unions become harness-supplied: `RecordRejection` (`record-location.ts:26`), `DropReason`
+  and `AllowResult`'s drop member (`allowlist.ts:39`, `:53`) become a shared result type whose reason is
+  a string each definition names, with Claude Code's existing reason strings unchanged.
 - **Create** `harnesses/claude.ts`: Claude Code's definition, wrapping today's functions unchanged
   (`record-location.ts`'s `claudeHome`, `acceptReportedRecord`, `discoverRecord`; `allowlist.ts`'s
   `allowEntry`; `claude-contract-versions.ts`; how today's code takes the version).
@@ -72,13 +78,20 @@ All under `packages/codev/src/agent-farm/servers/conversation/` unless named oth
   `ConversationDeps` (a new `harnesses` field; `claudeHome` becomes the definition's home).
 - **Modify** `entries-route.ts` (the check at line 67 and `findSessionRecord` at line 94),
   `session-record.ts` (`findSessionRecord` and `followAgentSession` take the definition),
-  `record-reader.ts` (the reader and `RecordReaderRegistry` take the definition's line reader and
-  acceptance instead of `allowEntry` and `claudeHome`; the head line read once per file identity, within
-  the line limit, for a definition that has `readHead`).
+  `record-reader.ts`: the one `RecordReaderRegistry` (shared by the workspace and machine scopes,
+  `tower.ts:277–287`) is no longer built with a `claudeHome`; the definition is passed per
+  `acquire(path, sessionId, definition)` and held by each `RecordReader`, so one registry keyed by path
+  serves every harness; `allowEntry` (line 627) becomes the definition's `allowLine`; the head line is
+  read from offset 0 once per file identity, within the line limit, for a definition with `readHead`, a
+  first line not yet complete being waited for like an empty record (a new read direction: today's reads
+  go back from the end or on from a cursor); `RecordNotContainedError`'s message (line 122) and the
+  misfit log and its once-per-key set (line 853) name the definition's harness. `counters.ts` (line 21,
+  `countRejectedRecord` at line 42) and the drop counts (`record-reader.ts:200`) key on the shared reason
+  strings.
 - **Modify** `tower.ts`: builds the registry with Claude Code's definition and passes it in; the interrupt
   watch (line 158) and the session follow's wiring (line 140) read the definition's flags.
-- **Create** `packages/types/src/harnesses.ts` (exported from the package's index): the page's harness
-  table (spec R2.3), holding Claude Code's row only in this phase.
+- **Create** `packages/types/src/harnesses.ts` (exported from the package's index): the harness table
+  (spec R2.3) the page and Tower both read, holding Claude Code's row only in this phase.
 - **Modify** `apps/web/src/components/AgentPane.tsx`: `const claude = harness === 'claude'` (line 146)
   becomes a lookup in the table, and the line channel follows the row's `input`. With only Claude Code
   in the table, nothing changes on any tab.
@@ -99,7 +112,10 @@ All under `packages/codev/src/agent-farm/servers/conversation/` unless named oth
 #### Acceptance Criteria
 
 - [ ] SC-SEAM-1: no existing test file changes in this phase (`git diff --stat` on `__tests__` folders and
-      `apps/web/__tests__` shows only added files); every existing conversation test passes.
+      `apps/web/__tests__` shows only added files); every existing conversation test passes, the counters'
+      and drop reasons' tests included.
+- [ ] One registry serves two definitions at once (a test acquiring a Claude Code record and the
+      test-only harness's record from one registry).
 - [ ] SC-SEAM-2: `harness-seam.test.ts` passes with no change outside the test.
 - [ ] SC-SEAM-3: `claude-frames-golden.test.ts` passes byte for byte after the refactor.
 - [ ] SC-SEAM-4: the Codex Machine Manager's refusal and the machine route's tests in `stream.test.ts`
@@ -129,13 +145,17 @@ control for Codex (its row comes in phase 3).
 
 - **Create** `packages/codev/src/agent-farm/utils/codex-home.ts`: `codexHome(env, home)`, moved out of
   `servers/quota/usage-home.ts` (line 137: `CODEX_HOME` when set, else `~/.codex`), which then imports it,
-  so Spec 2093's readers and the view resolve one home.
+  so Spec 2093's readers and the view resolve one home. (`commands/consult/windows/codex-sandbox.ts:107`
+  resolves it a third way, with a trim; it is outside this spec and left as it is.)
 - **Create** under `servers/conversation/harnesses/codex/`: `definition.ts` (kinds architect and builder;
   no discovery; no launch session; flags: no interrupt watch, no session follow, no ask handling, no live
   card, no input), `location.ts` (R5.2's acceptance, both name forms, links resolved, refusals counted
   by reason), `head.ts` (R6.2), `allowlist.ts` (R6.1, R6.3–R6.8: the required fields per line and item
-  kind, the legacy tool names, pairing and duplicate outputs, ids, cuts through `allowlist.ts`'s
-  `cutUtf8`), `contract-versions.ts` (Codex's passed versions, empty).
+  kind, the legacy tool names, calls and outputs as separate entries carrying the call's id for the
+  page's pairing, ids by byte offset, cuts through `allowlist.ts`'s `cutUtf8`), `contract-versions.ts`
+  (Codex's passed versions, empty). Codex's entries use the existing model's shapes (a call as an
+  assistant entry's tool-use block named `codex.…`, an output as a user entry's tool-result block), so
+  the page's existing pairing (`apps/web/src/conversation/model/items.ts`, `collectResults`) pairs them.
 - **Modify** `harnesses/index.ts` and `tower.ts` (register Codex's definition), `session-record.ts`
   (Codex: the stored report's session and record only).
 - **Modify** `packages/types/src/conversation.ts`: the `system` entry's `interrupted` subtype (R8.2), sent
@@ -159,7 +179,9 @@ control for Codex (its row comes in phase 3).
 #### Acceptance Criteria
 
 - [ ] SC-REC-1 (`codex-location.test.ts`, with real links in a temporary folder).
-- [ ] SC-REC-2 and SC-REC-3 (`codex-allowlist.test.ts`; SC-REC-2's key walk over every entry).
+- [ ] SC-REC-2 and SC-REC-3's server half (`codex-allowlist.test.ts`; SC-REC-2's key walk over every
+      entry); a window boundary between a legacy call and its output gives both entries, each in its own
+      window; an incomplete first line gives an empty record, not a misfit.
 - [ ] SC-REC-4, SC-REC-5 and SC-REC-6 (`codex-stream.test.ts`, reports applied to a store in the test).
 - [ ] SC-SEAM-4 still: a Codex Machine Manager refused; the golden test still passes.
 - [ ] Spec 2093's Codex readers' tests pass unchanged with the moved home function.
@@ -208,6 +230,11 @@ waiting card and start-up card with Codex's words, the interrupt marker.
 - [ ] SC-PAGE-1 to SC-PAGE-5 (`codex-tab.test.tsx`, `codex.scenarios.ts`; `channel.scenarios.ts` unchanged and
       passing shows the Codex tab sends no frame of the box).
 - [ ] SC-PAGE-3's other half: every Claude Code card and banner test passes unchanged.
+- [ ] SC-REC-3's page half (`apps/web/__tests__/conversation/codex-tab.test.tsx` on the page model): a legacy
+      call and its output pair once "Show earlier" brings the call; an orphan output draws nothing; a
+      second output replaces the first.
+- [ ] Spec R11's other half for the Codex states: the log region, keyboard order, accessible names, and AA
+      contrast in both themes (the existing accessibility checks in `checks.ts` run on `codex.scenarios.ts`).
 - [ ] Web app build passes.
 
 #### Test Plan
@@ -237,10 +264,13 @@ process, and uses it after a restart only while that process is the same.
   `servers/shellper-husk-sweep.ts`); delete when the process does not match.
 - **Modify** where reports are accepted (`servers/agent-state/route.ts`, or the store's applied-report
   notice) to call the write for Codex agents only; `session-record.ts` to fall back to the remembered row
-  when the store has no session for a Codex agent; and every place a `terminal_sessions` row is deleted
-  (`servers/tower-terminals.ts`; `machine-shells.ts`, `machine-manager.ts` and
-  `db/canonicalize-workspace-paths.ts` checked, though no Codex workspace agent's row is deleted there)
-  to delete the terminal's row too.
+  when the store has no session for a Codex agent; and Tower's start, after its terminal reconcile
+  (`servers/tower-terminals.ts`), to sweep rows whose terminal has no `terminal_sessions` row. No foreign
+  key with `ON DELETE CASCADE`: the reconcile deletes and re-inserts each terminal's row under the same id
+  (`tower-terminals.ts:1093`, and again at line 1494), and `saveTerminalSession` writes with `INSERT OR
+  REPLACE` (line 419), so a cascade would wipe the remembered record at every restart, the one moment it
+  exists for. Stale rows are instead removed when found (at use, by the process check) and by the sweep,
+  which leaves the eleven delete sites untouched.
 - **Create** `packages/codev/src/agent-farm/__tests__/spec-2410-migration-v36.test.ts` (fresh and upgrade,
   in the shape of `spec-2225-migration-v31.test.ts`) and
   `servers/conversation/__tests__/remembered-record.test.ts`.
@@ -252,7 +282,9 @@ process, and uses it after a restart only while that process is the same.
 #### Acceptance Criteria
 
 - [ ] SC-REC-7, with the process table injected (the same process; a gone process; an id reused by a
-      process started at another time); the table's columns checked; a Claude Code report writing nothing.
+      process started at another time); the table's columns checked; a Claude Code report writing nothing;
+      a terminal row deleted and re-inserted under its id (as the reconcile does) keeping the remembered
+      record; the sweep deleting a row whose terminal is gone.
 - [ ] A grep shows nothing but the conversation view reads the table.
 - [ ] The migration tests pass for a fresh database and for one at migration 35.
 
@@ -279,10 +311,13 @@ The Codex reporter script (spec R4.1–R4.3, R4.8), its trust mark (R4.6), the d
   trust mark written on `SessionStart` and `SessionEnd` (a temporary file and a rename; the other homes'
   entries kept); the declarations builder (the `-c` arguments of R4.4, their script fragment, and the hash
   passed as `CODEV_CODEX_DECLARATIONS`); reading the mark.
+- **Create** `packages/codev/src/agent-farm/utils/codex-probe.ts`: `codex features list` and `codex --help`,
+  each with a 5 s limit, parsed (the `hooks` and `daemon_auto_start` rows; `--no-daemon` listed), cached
+  per process; and its test, `packages/codev/src/agent-farm/__tests__/codex-probe.test.ts` (fixture
+  outputs; a stand-in `codex` for timeouts and failures).
 - **Create** `packages/codev/src/agent-farm/commands/codex-reporter.ts` and register `afx codex-reporter`
-  (with `--off`) in `packages/codev/src/agent-farm/cli.ts`: the probe of phase 6's module (built here,
-  used by both), Codex run in the foreground with inherited terminal, then the mark read and the result
-  said.
+  (with `--off`) in `packages/codev/src/agent-farm/cli.ts`: the probe, Codex run in the foreground with
+  the terminal inherited, then the mark read and the result said.
 - **Modify** `servers/conversation/tower.ts` and `servers/conversation/session-follow.ts`: `askReported`
   and the session follow act for Claude Code's definition only, by its flags, not by where a record lies
   (R4.7).
@@ -298,8 +333,11 @@ The Codex reporter script (spec R4.1–R4.3, R4.8), its trust mark (R4.6), the d
 #### Acceptance Criteria
 
 - [ ] SC-REP-1 and SC-REP-4.
-- [ ] SC-REP-3's last part: for a Codex agent `askReported` is false and the session follow writes nothing
-      (tested through `SessionFollow` with a Codex agent's reports).
+- [ ] SC-REP-3 in full, as integration tests: a Codex architect's and builder's reports, posted to the
+      lifecycle route (`servers/agent-state/__tests__/route.test.ts`), set the served state the overview
+      and `afx status` read (working, needs-input with its tool, idle); for them `askReported` is false and
+      the interrupt watch never arms (`interrupt-watch.test.ts`); the session follow writes neither the
+      architect's `session_id` nor a builder's `.builder-session-id` (`session-follow.test.ts`).
 - [ ] Claude Code's reporter tests (`lifecycle-reporter.test.ts`, `lifecycle-reporter.windows.test.ts`)
       pass unchanged, and its installed files are unchanged.
 
@@ -319,10 +357,8 @@ mark allow (spec R4.4, R4.5), and is today's command otherwise.
 
 #### Files to Create / Modify
 
-- **Create** `packages/codev/src/agent-farm/utils/codex-probe.ts`: `codex features list` and `codex --help`,
-  each with a 5 s limit, parsed (the `hooks` and `daemon_auto_start` rows; `--no-daemon` listed), cached
-  per process. Tower warms it at start without blocking and a launch before it is ready is today's;
-  `afx spawn` waits for it, within the limit.
+- **Use** phase 5's `utils/codex-probe.ts`: Tower warms it at start without blocking, and a launch before
+  it is ready is today's; `afx spawn` waits for it, within the limit.
 - **Modify** `packages/codev/src/agent-farm/utils/harness.ts`: Codex's provider gains a reporter capability
   of its own shape (declarations, not a settings file), beside Claude Code's unchanged
   `buildLifecycleReporterInjection`; `resolveLifecycleReporterInjection` in `lifecycle-reporter.ts` routes
@@ -330,10 +366,14 @@ mark allow (spec R4.4, R4.5), and is today's command otherwise.
 - **Modify** the call sites: `commands/spawn-worktree.ts` (line 1129: the builder's launch script and its
   relaunch loop), `servers/tower-utils.ts` (line 259: an architect's start and restart);
   `servers/machine-manager.ts` (line 744) checked to stay as it is.
-- **Create** `packages/codev/src/agent-farm/__tests__/codex-probe.test.ts`; **modify** the harness and
-  launch tests (`agent-farm/__tests__/harness.test.ts`, `harness-integration.test.ts`,
-  `spawn-worktree.test.ts`, `tower-utils.test.ts`) with SC-REP-2's matrix; Claude Code's assertions in
-  them stay as they are.
+- **Modify** the harness and launch tests (`agent-farm/__tests__/harness.test.ts`,
+  `harness-integration.test.ts`, `spawn-worktree.test.ts`, `tower-utils.test.ts`) with SC-REP-2's matrix;
+  Claude Code's assertions in them stay as they are. **The quoting is what is compared**: R4.4's
+  declarations are TOML inline tables full of `"`, `=`, `{` and `[`, spliced into the builder's generated
+  shell script (`spawn-worktree.ts:1131`) and passed as argv elements for an architect
+  (`tower-utils.ts:247`); the tests check that both forms give Codex byte-identical values, on POSIX
+  shells and on Git Bash (the Windows workflow), by running the script fragment through the shell and
+  comparing the argv a stand-in `codex` receives.
 
 #### Deliverables
 
@@ -370,6 +410,9 @@ The format check (spec R9.3), the docs, and spec R13 on the owner's word.
   `codev-skeleton/.codex/skills/afx/SKILL.md` (`afx codex-reporter`); a repository-wide grep for
   `not-claude-code`, "Claude Code only" and the conversation view across `codev/` and `codev-skeleton/`.
 - **Modify** `harnesses/codex/contract-versions.ts` with the version R13 passes.
+- **Possible work R13 may call for**, each fixed in this PR before the merge (spec R13): a rule that ends a
+  needs-input after a declined approval if no report does (R4.8); R5.3 amended if `transcript_path` does
+  not name the new file after an edit of an earlier message; any relied-on item of R9.1 that fails.
 - **Create** R13's report and screenshots in `codev/reviews/2410-conversation-view-for-codex-ag/`.
 
 #### Deliverables
@@ -394,6 +437,7 @@ Codex home, and nothing of it is left running afterwards.
 | The refactor changes a Claude Code frame | Medium | Regression for most users | The golden test is committed before the refactor; no existing test file changes in phase 1 |
 | The early check finds Codex behaves otherwise | Medium | R4 changes | Phases 5–6 wait for it; phases 1–4 do not depend on it |
 | Migration 36 is taken by another branch first | Medium | A clash on merge | Renumbered on rebase; the fresh and upgrade tests catch a mismatch |
+| A future rebuild migration of `terminal_sessions` | Low | Remembered records lost once | They are a cache: the next report restores each; no foreign key ties them to the rebuilt table |
 | The probe slows a launch | Low | A slow architect start | Tower warms it without blocking; a launch before it is ready is today's |
 | Page tests in R2.4's list change more than the Codex assertions | Low | Hidden behaviour change | Each changed test's diff limited to the Codex lines; reviewed in the PR |
 

@@ -424,7 +424,11 @@ needs-input or idle.
    time, or its own process's when it has no shellper). After a restart, when the stream finds no reported
    session for a Codex agent, it uses the remembered one only while that terminal's process is the same
    process (the id is running and its start time matches, as Issue #2221's checks match it); otherwise the
-   row is deleted and unused. The next report replaces the row; the terminal's removal deletes it. Nothing
+   row is deleted and unused. The next report replaces the row. A row whose terminal no longer has a row in
+   `terminal_sessions`, or whose process does not match, is deleted when found: at use, and in one sweep
+   after Tower's reconcile at start. (Not by a cascading key: Tower deletes and re-inserts each terminal's
+   row, under the same id, at every restart, which would wipe the remembered record exactly when it is
+   needed.) Nothing
    reads the table but the conversation view: it is apart from the architect's `session_id` and the
    builder's `.builder-session-id`, so no resume, relaunch or session follow sees a Codex session. The
    served state stays unknown ("State not known yet") until the agent's next report.
@@ -444,7 +448,8 @@ misfit (R9.2); everything else named is optional and simply left out when absent
 2. **The head.** The first line must be `session_meta` whose `payload.id` (required, string) equals the
    session id. Tower reads from it `payload.history_mode` (`"legacy"`, `"paginated"`, or absent meaning
    legacy; any other value is a misfit) and the version, `payload.cli_version` when a string, else
-   "unknown". The head is read once per file identity and its history mode applies to every line.
+   "unknown". The head is read once per file identity and its history mode applies to every line. A first
+   line not yet complete (Codex writes item by item) is waited for, as an empty record is: never a misfit.
 3. **Paginated records** pass only `event_msg` lines with `payload.type` `"item_completed"` and
    `payload.item` (required, object, with `type` a string), by `item.type`:
 
@@ -478,8 +483,13 @@ misfit (R9.2); everything else named is optional and simply left out when absent
    A call named `shell`, `exec_command` or `local_shell` is a **command** (its command from the
    arguments' `command`, a string or an array of strings); `apply_patch` is a **patch** (its input text);
    `update_plan` is a **plan**; any other is **a tool by name** with its arguments. A name not on this list
-   falls to the generic card; nothing breaks. An output with no matching call, or a second output for the
-   same `call_id`, is skipped and counted; a call with no output is drawn without a result. Every other
+   falls to the generic card; nothing breaks. **Pairing is the page's**, exactly as for Claude Code's tool
+   calls and results: Tower passes each call and each output as its own entry, the output carrying its
+   `call_id`, and keeps no state across lines (it reads windows backwards, so an output often comes before
+   its call). The page attaches an output to its call by `call_id` over every entry it holds, "Show
+   earlier" included; an output whose call the page does not hold draws nothing, a call with no output is
+   drawn without a result, and for a second output of one call the later is attached, as the page does
+   for Claude Code today. Every other
    `event_msg` type in a legacy record (`patch_apply_end`, `mcp_tool_call_end`, `web_search_end`, and the
    rest) and every `item_completed` are skipped and counted. No `response_item` message of any role
    passes, in either mode: that is where injected context is.
@@ -492,11 +502,10 @@ misfit (R9.2); everything else named is optional and simply left out when absent
 7. **Cuts, logs and who can read** are 2136 R4.3, R4.6 and R4.7: a tool input string is cut at 64 KiB,
    output text at 16 KiB, each cut marked with the bytes left out; Tower never logs conversation text;
    every route is behind Tower's key.
-8. **Ids.** An entry's `uuid` is `codex:<item id>` where Codex gives the item an id, else
-   `codex:<byte offset of its line>`. A step that becomes two entries (a call and its result) gives them
-   `…:call` and `…:result`; a legacy call and its output take the call's `call_id`
-   (`codex:<call id>:call`, `codex:<call id>:result`), so the page pairs them as it pairs Claude Code's.
-   The page never draws two items with one id (2136 R3.5).
+8. **Ids.** An entry's `uuid` is `codex:<byte offset of its line>`, unique within a file whatever Codex's
+   own ids are; a line that becomes two entries (a paginated `CommandExecution`, `McpToolCall` or
+   `FileChange`: the call and its result) gives them `…:call` and `…:result`. Pairing goes by the call's
+   id inside the entries (R6.4), never by `uuid`. The page never draws two items with one id (2136 R3.5).
 9. **The entries are the page's existing model** (the shared types package), with one addition (R8.2).
    Codex's tool steps carry names of their own, all beginning `codex.` (`codex.command`,
    `codex.file-change`, `codex.patch`, `codex.mcp`, `codex.web-search`, `codex.plan`, `codex.tool`), so none
@@ -693,9 +702,11 @@ taken out of it, before the merge. What would be run and read, exactly:
       its result, the compaction divider, the interrupt marker, the ids of R6.8; no `response_item`
       message passes; no field outside R6 appears (checked by walking every entry's keys).
 - [ ] SC-REC-3: Unknown line types, unknown `event_msg` types (in each mode) and unknown item kinds are
-      skipped and counted while the rest is drawn; a legacy output with no call, or a second output for a
-      call, is skipped; a head that does not fit and a passed line lacking a required field each send
-      `misfit` with Codex's version.
+      skipped and counted while the rest is drawn; a head that does not fit and a passed line lacking a
+      required field each send `misfit` with Codex's version; an incomplete first line is waited for. On
+      the page, a legacy call and its output pair across a window boundary once "Show earlier" brings the
+      call; an output whose call is not held draws nothing; a second output for a call replaces the
+      first.
 - [ ] SC-REC-4: A report naming a new session moves the stream to it with a `session` event within 2 s; a
       report naming a new record for the same session gives `reset` and a new window; a record that
       shrinks or is replaced gives `reset`; reconnecting by cursor loses and repeats nothing.
@@ -707,7 +718,9 @@ taken out of it, before the merge. What would be run and read, exactly:
 - [ ] SC-REC-7: After a Tower restart, a Codex agent whose terminal's process is the one its row recorded
       is streamed from the remembered session and record; one whose process is gone or whose id now
       belongs to a process started at another time gets `session { recordFound: false }` and its row is
-      deleted; the next report replaces the row; removing the terminal deletes it. Only the session id,
+      deleted; the next report replaces the row; a row whose terminal is gone is deleted by the sweep after
+      reconcile; a terminal row deleted and re-inserted under the same id (as Tower's reconcile does) keeps
+      its remembered record. Only the session id,
       record path and process identity are stored (checked on the table's columns). Claude Code agents
       write nothing to the table, and no resume or session-follow path reads it.
 
