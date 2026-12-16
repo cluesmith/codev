@@ -428,6 +428,34 @@ async function terminalQuiet(frames: readonly string[], quietMs = 750): Promise<
   }, { intervals: [quietMs], timeout: 15_000 }).toBe(true);
 }
 
+/**
+ * The box, Send and Stop are inside the view, clamped to a viewport `height` tall; its text, the placeholder or
+ * what is typed, all shows.
+ */
+async function expectBoxWhole(parts: ReturnType<typeof paneOf>, height: number, state: string): Promise<void> {
+  const view = (await parts.view.boundingBox())!;
+  const top = Math.max(view.y, 0);
+  const bottom = Math.min(view.y + view.height, height);
+  for (const [name, part] of [['the box', parts.box], ['Send', parts.send], ['Stop', parts.stop]] as const) {
+    const box = (await part.boundingBox())!;
+    expect(box.y, `${state}: ${name}'s top`).toBeGreaterThanOrEqual(top - 0.5);
+    expect(box.y + box.height, `${state}: ${name}'s foot`).toBeLessThanOrEqual(bottom + 0.5);
+  }
+  const text = await parts.box.evaluate((element: HTMLTextAreaElement) => {
+    const style = getComputedStyle(element);
+    const context = document.createElement('canvas').getContext('2d')!;
+    context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    return {
+      room: element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+      placeholder: context.measureText(element.placeholder).width,
+      typed: element.value,
+      scrolled: element.scrollHeight - element.clientHeight,
+    };
+  });
+  if (text.typed === '') expect(text.placeholder, `${state}: the placeholder's width, whole`).toBeLessThanOrEqual(text.room);
+  expect(text.scrolled, `${state}: every row of the box's text shows`).toBeLessThanOrEqual(1);
+}
+
 /** How many of the Machine Manager's replies in its record are `text`. */
 function recordedReplies(text: string): number {
   return machineManagerRecord(TOWER).filter(entry => entry.type === 'assistant' && entry.text === text).length;
@@ -494,15 +522,28 @@ for (const width of [PHONE, DESKTOP]) {
 test.describe('Issue #2395: the root route from Tower\'s page in its other forms, phone 390×844', () => {
   test.use({ viewport: { width: PHONE.width, height: PHONE.height }, hasTouch: true, isMobile: true });
 
-  test('?pane=manager uploads to the root route', async ({ page }) => {
+  test('?pane=manager, a phone\'s way to the Machine Manager (Issue #2376), uploads to the root route; with a failed image too the box stays whole', async ({ page }) => {
     const uploads = recordUploads(page);
     await page.goto('/?pane=manager');
     const parts = paneOf(page);
     await expect(parts.status).toHaveText(/^Running/, { timeout: START_MS });
     await showConversation(parts);
     await attachByButton(page, parts, [TRIANGLE], true);
-    await expect(attachedImages(parts).first()).toHaveAttribute('data-state', 'ready');
+    const images = attachedImages(parts);
+    await expect(images.first()).toHaveAttribute('data-state', 'ready');
     expect(uploads).toEqual(['200 /api/paste-image']);
+
+    // A second image refused, as the missing route refused every one: the test's own answer.
+    await page.route('**/api/paste-image', route => route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not found' }));
+    await attachByButton(page, parts, [SQUARE], true);
+    await expect(images.nth(1)).toHaveAttribute('data-state', 'failed');
+    await expect(images.nth(1).getByRole('button', { name: /^Try again/ })).toBeVisible();
+    for (const [name, height] of [['keyboard-down', PHONE.height], ['keyboard-up', 364]] as const) {
+      await page.setViewportSize({ width: PHONE.width, height });
+      await screenshot(page, `after-390-pane-manager-${name}-one-failed`);
+      keepEvidence(`after-390-pane-manager-${name}-one-failed`);
+      await expectBoxWhole(parts, height, `?pane=manager, ${name}, one uploaded and one failed`);
+    }
   });
 
   test('through Codev Cloud\'s prefix, marked as the tunnel marks what it carries, the upload is taken', async ({ page }) => {
@@ -576,30 +617,7 @@ for (const width of BOX_PHONES) {
       await showConversation(parts);
       const images = attachedImages(parts);
 
-      /** The box, Send and Stop are inside the view; its text, the placeholder or what is typed, all shows. */
-      const expectWhole = async (state: string): Promise<void> => {
-        const view = (await parts.view.boundingBox())!;
-        const top = Math.max(view.y, 0);
-        const bottom = Math.min(view.y + view.height, width.height);
-        for (const [name, part] of [['the box', parts.box], ['Send', parts.send], ['Stop', parts.stop]] as const) {
-          const box = (await part.boundingBox())!;
-          expect(box.y, `${state}: ${name}'s top`).toBeGreaterThanOrEqual(top - 0.5);
-          expect(box.y + box.height, `${state}: ${name}'s foot`).toBeLessThanOrEqual(bottom + 0.5);
-        }
-        const text = await parts.box.evaluate((element: HTMLTextAreaElement) => {
-          const style = getComputedStyle(element);
-          const context = document.createElement('canvas').getContext('2d')!;
-          context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-          return {
-            room: element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
-            placeholder: context.measureText(element.placeholder).width,
-            typed: element.value,
-            scrolled: element.scrollHeight - element.clientHeight,
-          };
-        });
-        if (text.typed === '') expect(text.placeholder, `${state}: the placeholder's width, whole`).toBeLessThanOrEqual(text.room);
-        expect(text.scrolled, `${state}: every row of the box's text shows`).toBeLessThanOrEqual(1);
-      };
+      const expectWhole = (state: string): Promise<void> => expectBoxWhole(parts, width.height, state);
       const shot = async (name: string): Promise<void> => {
         await screenshot(page, `after-${label}-${name}`);
         keepEvidence(`after-${label}-${name}`);

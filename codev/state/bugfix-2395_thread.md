@@ -97,3 +97,13 @@ The Attention view's conversation box, the brief's third form of Tower's page: a
 now goes to Tower's root route under Codev Cloud's prefix and is taken (`spec-2294-stuck.test.ts`, the
 account dialog test, at 390 and 1440: 2 of 2 pass). Its conversation is read at the workspace's base,
 but its box uploads relative to the page, so the root route is what it needed.
+
+## Main merged after PR 2387 (2026-12-16)
+
+On the architect's word, main merged once, after PR 2387 (the Tower page's tabs, the Machine Manager on
+`?pane=manager`). One conflict, in the suite's `openPane`: main opens `?pane=both`, this branch had added
+a base for the prefix test; kept both (`${base}?pane=both`). The `?pane=manager` test, now a phone's way to
+the Machine Manager, also takes a failed image and checks the box whole at 390 px with the keyboard down
+and up (`after-390-pane-manager-*.png`); the box check moved to the suite's top level to serve both. On the
+merged build: the 11 #2395 cases pass, and the Attention view test 2 of 2. The dashboard run on c177e4c
+was cancelled, its head superseded.
