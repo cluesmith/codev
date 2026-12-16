@@ -1229,9 +1229,12 @@ or a synced framework's):
 }
 ```
 
-**What that choice does after it is taken has not been observed by Codev**: whether it holds for the
-session or for good, and which account the session then uses. The dialog's line names a pair of
-accounts, which suggests that it is remembered for that pair, but that is only a reading of its words.
+**What the choice does.** Claude Code 2.1.348 asks to confirm it on a second screen, "Continue this
+session as …?", which says the conversation's history, the files Claude read included, is shared with
+the account logged in, and that sessions started under the first account are not asked about again
+while you are logged in as the second. "Go Back" is selected there; Tower takes "Continue". Codev has
+not observed more than that: how long the choice holds, and which account the session then uses, are
+only a reading of those words.
 
 - `choose` takes those words and no others. Tower never takes "Exit Claude Code", "Change login" or
   "Copy to … and continue". `accounts` holds names as the dialog shows them after "Logged in as"; letter
@@ -1241,18 +1244,23 @@ accounts, which suggests that it is remembered for that pair, but that is only a
   Codev knows, its mark is still on "Exit Claude Code", and nobody has used the terminal for 5 seconds. An
   `afx attach` in use keeps Tower away for up to 10 minutes after its last key. Tower moves the mark one
   choice at a time, reads the screen after each key, and presses Enter only when it has just read the mark
-  on that choice.
+  on that choice. On the confirming screen its Enter brings up, Tower does the same: it moves the mark
+  up to "Continue", reads it there, and only then presses Enter. It does so only when nothing else has
+  been put into the terminal since its own Enter and the screen names the dialog's two accounts, word
+  for word; anything else there, or a third screen after it, is left to you. A terminal found at the
+  confirming screen, which Tower's own Enter did not bring up, is left to you too, and Tower's log says
+  so.
 - The list goes by the name the dialog shows. If one address is used both for a subscription and for a
   pay-per-use account, Tower cannot tell them apart: do not list it.
 - In a terminal too narrow to show the whole choice on one line (a phone's), Tower makes the terminal
-  168 columns wide for about a second and then gives it its own width back. Someone watching sees the wide
-  drawing wrapped meanwhile. This works from 41 columns; below that the dialog is left to you.
-- Each dialog is answered once. One that comes back within 10 minutes is left to you, and after an answer
-  that did not close the dialog Tower answers no other terminal until you change the setting, or remove it
-  and put it back.
+  168 columns wide for about a second, through the confirming screen, and then gives it its own width
+  back. Someone watching sees the wide drawing wrapped meanwhile. This works from 41 columns; below that the dialog is left to you.
+- Each dialog is answered once, its confirming screen included. One that comes back within 10 minutes is
+  left to you, and after an answer that did not close the dialog (one left at the confirming screen
+  included) Tower answers no other terminal until you change the setting, or remove it and put it back.
 - A short notice on Tower's page says what came of it, and Tower's log has a line for each answer and for
   each dialog left, with the reason. The record of each answer, with the accounts, every key and the
-  screens before and after, is `~/.agent-farm/logs/account-dialog-<terminal id>.log`, readable by you only
+  screens before and after, the confirming screen included, is `~/.agent-farm/logs/account-dialog-<terminal id>.log`, readable by you only
   and deleted with the other logs there.
 
 Agents still cannot answer this dialog: `afx interrupt` and `afx send --interrupt` are refused at it as
