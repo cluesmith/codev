@@ -53,3 +53,9 @@ How it is built:
   outside the pane), now pass.
 - The earlier dashboard run had already finished (passed), so nothing to cancel; a new one runs on the
   new head.
+
+## 2026-12-16: approved, merge next
+
+- Dashboard run on the gate head passed. The owner approved PR #2406 on that head (relayed by the
+  architect); I recorded the gate with porch. Next: porch's final record, then the merge once
+  `codev check pr` reports CLEAR on the head porch names.
