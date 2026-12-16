@@ -13,8 +13,8 @@
  * mounted while the setting is on, so it keeps its scroll position.
  *
  * Every agent tab renders through this component, whatever its harness, so the terminal is never
- * remounted when Tower's identification of it arrives or changes; only a `claude` tab gets the
- * Conversation control, the one icon that flips the tab (Issue #2226). It lies over both views, in one
+ * remounted when Tower's identification of it arrives or changes; only the tab of a harness the view
+ * reads (the types package's table, Spec 2410 R2) gets the Conversation control, the one icon that flips the tab (Issue #2226). It lies over both views, in one
  * place, at the right end of the terminal's own controls. The Machine Manager's pane on Tower's landing
  * page renders its terminal through it too, as the tab `machine-manager` (Spec 2245). So does a stuck
  * agent's session opened there (Spec 2294), which is another workspace's than the page's: it is given
@@ -24,12 +24,14 @@
  * terminal's top saying why, and "Try the conversation view again" (R10.6).
  *
  * The view's box sends on the terminal's own connection (Spec 2141, R13.7): while the view is mounted,
- * the terminal lends its connection to one link per terminal, which the view's line channel uses. Lent
+ * for a harness whose view takes input, the terminal lends its connection to one link per terminal,
+ * which the view's line channel uses. Lent
  * or taken back, the terminal is neither remounted nor reconnected. A tab that was never turned to its
  * conversation lends nothing: its terminal gets what a bare one gets.
  */
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { conversationHarness } from '@cluesmith/codev-types';
 import { MisfitBanner } from '../conversation/cards/MisfitBanner.js';
 import type { HandedBack, MisfitDetail } from '../conversation/ConversationView.js';
 import { readTabMode, workspacePlace, writeTabMode, type TabMode } from '../conversation/storage.js';
@@ -143,9 +145,12 @@ export function AgentPane({
     setMode(next);
   }, [setMode, tryAgain]);
 
-  const claude = harness === 'claude';
-  const control = claude && setting.status !== 'loading';
-  const offered = claude && setting.value === 'on' && handedBack === null;
+  // The harness's row in the types package's table: null for one the view does not read.
+  const row = conversationHarness(harness);
+  const readable = row !== null;
+  const input = row?.capabilities.input === true;
+  const control = readable && setting.status !== 'loading';
+  const offered = readable && setting.value === 'on' && handedBack === null;
   // One link per terminal: a new terminal (a session that came back under a new id) gets a new one.
   // Kept in state, not a memo: the line channel is keyed on this object, so a new one would drop a line
   // in flight, and React may discard a memo whenever it likes. A new id replaces it during render.
@@ -164,7 +169,7 @@ export function AgentPane({
   // identified. A tab whose harness Tower names only later (an agent just started) sizes its terminal
   // once when it mounts, as before; an unknown harness is not held, or a terminal Tower never identifies
   // would never be sized.
-  const sizeless = conversation || (claude && setting.status === 'loading' && mode === 'conversation' && handedBack === null);
+  const sizeless = conversation || (readable && setting.status === 'loading' && mode === 'conversation' && handedBack === null);
   // Loaded the first time it is shown; unmounted when the view is no longer offered.
   const [wanted, setWanted] = useState(false);
   useEffect(() => {
@@ -187,13 +192,13 @@ export function AgentPane({
           persistent={persistent}
           toolbarExtra={toolbarExtra}
           onPermanentClose={onPermanentClose}
-          link={viewMounted ? link : undefined}
+          link={viewMounted && input ? link : undefined}
           // Only when set, so an agent tab's terminal gets exactly the props it gets without it.
           {...(allowImagePaste === undefined ? {} : { allowImagePaste })}
           {...(autoFocus === undefined ? {} : { autoFocus })}
         />
       </div>
-      {claude && bannerShown && handedBack === 'misfit' && (
+      {readable && bannerShown && handedBack === 'misfit' && (
         <MisfitBanner misfit={misfit} onTryAgain={tryAgain} onDismiss={() => setBannerShown(false)} />
       )}
       {viewMounted && (
@@ -207,7 +212,7 @@ export function AgentPane({
               terminalShown={active && !conversation}
               onSwitch={switchTo}
               onHandedBack={onHandedBack}
-              link={link}
+              link={input ? link : undefined}
               workspaceBase={workspaceBase}
             />
           </Suspense>

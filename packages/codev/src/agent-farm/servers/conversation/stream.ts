@@ -1,13 +1,15 @@
 /**
- * The conversation stream (Spec 2136, R3, R13.1): `GET api/conversation/{terminalId}/stream`.
+ * The conversation stream (Spec 2136, R3, R13.1): `GET api/conversation/{terminalId}/stream`, for an
+ * agent on any harness the view reads, by that harness's definition (Spec 2410, R2).
  *
  * Server-sent events, each `data` one `ConversationStreamEvent`:
  *
  * - With the setting off: `hello { supported: false, reason: 'setting-off' }`, and the response
- *   ends, with nothing else done (R2.7). A terminal that is no agent's, or whose agent is not
- *   Claude Code: `hello` with that reason, and the end. A terminal that is not this workspace's: 404.
- * - Otherwise `hello` (the agent, and the Claude Code version its record names and whether the
- *   release contract check has passed it), `session`, then the latest window as an initial
+ *   ends, with nothing else done (R2.7). A terminal that is no agent's, or whose agent is on a harness
+ *   or of a kind no definition reads: `hello` with that reason (`not-an-agent`, `not-claude-code`), and
+ *   the end. A terminal that is not this workspace's: 404.
+ * - Otherwise `hello` (the agent, and the harness version its record names and whether the harness's
+ *   format check has passed it), `session`, then the latest window as an initial
  *   `entries` (or `session { recordFound: false }` while there is no record, looked for every
  *   second, R3.9), then entries as the record grows, `state` at connect and on every change of the
  *   agent's stored activity, and `ping` every 15 s.
@@ -53,9 +55,10 @@ import {
 import type { ConversationAgentInfo, TerminalLookup } from './agents.js';
 import { isClaudeVersionVerified } from './claude-contract-versions.js';
 import type { ConversationCounters } from './counters.js';
+import { createClaudeHarness, HarnessRegistry, type HarnessDefinition } from './harnesses/index.js';
 import type { LiveAttachment, LiveCards } from './live/tracker.js';
 import type { RecordLease, RecordListener, RecordMisfit, RecordReader, RecordReaderRegistry } from './record-reader.js';
-import { currentSessionId, findSessionRecord, sessionUndetermined, type FollowSession } from './session-record.js';
+import { currentSessionId, findRecord, sessionUndetermined, type FollowSession } from './session-record.js';
 import { EVENT_STREAM_HEADERS } from '../event-stream-headers.js';
 import {
   CONVERSATION_VIEW_SETTING_CHANGED,
@@ -113,11 +116,16 @@ export interface ConversationDeps {
   agents: { lookup(workspacePath: string, terminalId: string): TerminalLookup };
   store: AgentStateStore;
   registry: RecordReaderRegistry;
-  /** Claude Code's own directory (`claudeHome()`), where every record read must be. */
-  claudeHome: string;
+  /**
+   * The harness definitions agents' conversations are read by (Spec 2410, R2). Absent, Claude Code's
+   * alone, for `claudeHome` and `isVerified` (`conversationHarnesses`).
+   */
+  harnesses?: HarnessRegistry;
+  /** Claude Code's own directory (`claudeHome()`), where every record read must be: only without `harnesses`. */
+  claudeHome?: string;
   counters: ConversationCounters;
   log: ConversationLog;
-  /** Whether the release contract check has passed a Claude Code version. */
+  /** Whether the release contract check has passed a Claude Code version: only without `harnesses`. */
   isVerified?: (version: string | undefined) => boolean;
   pingMs?: number;
   sessionCheckMs?: number;
@@ -129,6 +137,27 @@ export interface ConversationDeps {
   live?: Pick<LiveCards, 'attach'>;
   /** Issue #2275: follows a session's chain of derived records; without it the session is shown as served. */
   follow?: FollowSession;
+}
+
+/** The definitions made for deps that name none, once per deps. */
+const claudeOnly = new WeakMap<ConversationDeps, HarnessRegistry>();
+
+/**
+ * The harness definitions `deps` reads conversations by: its own, or for deps that name none (made before
+ * the seam), Claude Code's alone for its `claudeHome` and `isVerified`. Throws when deps name neither.
+ */
+export function conversationHarnesses(deps: ConversationDeps): HarnessRegistry {
+  if (deps.harnesses !== undefined) return deps.harnesses;
+  let made = claudeOnly.get(deps);
+  if (made === undefined) {
+    if (deps.claudeHome === undefined) throw new Error('the conversation view was given neither harness definitions nor Claude Code\'s directory');
+    made = new HarnessRegistry([createClaudeHarness({
+      home: deps.claudeHome,
+      isVerified: version => (deps.isVerified ?? isClaudeVersionVerified)(version),
+    })]);
+    claudeOnly.set(deps, made);
+  }
+  return made;
 }
 
 function answerJson(res: http.ServerResponse, status: number, body: object, headers: Record<string, string> = {}): void {
@@ -216,7 +245,8 @@ export class ConversationStreams {
       return;
     }
     const agent = lookup.agent;
-    if (agent.harness !== 'claude') {
+    const definition = conversationHarnesses(this.deps).forAgent(agent);
+    if (definition === null) {
       writeEventStreamHead(res);
       res.end(eventFrame(unsupportedHello('not-claude-code', { kind: agent.kind, id: agent.id })));
       return;
@@ -226,7 +256,7 @@ export class ConversationStreams {
       return;
     }
     const after = url.searchParams.get('after') ?? undefined;
-    const stream = new ConversationStream(this.deps, workspacePath, agent, res, () => this.open.delete(stream));
+    const stream = new ConversationStream(this.deps, workspacePath, agent, definition, res, () => this.open.delete(stream));
     this.open.add(stream);
     this.deps.counters.streamsOpened += 1;
     await stream.start(after);
@@ -245,7 +275,7 @@ export class ConversationStreams {
 class ConversationStream {
   private closed = false;
   private helloSent = false;
-  /** The Claude Code version last told to the page, kept for a misfit after the reader forgot it. */
+  /** The harness version last told to the page, kept for a misfit after the reader forgot it. */
   private knownVersion: string | undefined;
   private sessionId: string | null = null;
   /** Issue #2252: whether the last `session` sent said Tower cannot tell the agent's session. */
@@ -300,6 +330,8 @@ class ConversationStream {
     private readonly deps: ConversationDeps,
     private readonly workspacePath: string,
     private agent: ConversationAgentInfo,
+    /** The definition the agent's conversation is read by: its harness's. */
+    private readonly definition: HarnessDefinition,
     private readonly res: http.ServerResponse,
     private readonly onClosed: () => void,
   ) {}
@@ -311,7 +343,7 @@ class ConversationStream {
     this.res.on('error', closed);
     // The first events are sent in order, ahead of anything a refresh would send.
     await this.enqueue(async () => {
-      const sessionId = currentSessionId(this.agent, this.deps.store, this.deps.follow);
+      const sessionId = currentSessionId(this.agent, this.deps.store, this.deps.follow, this.definition);
       this.sessionId = sessionId;
       const attached = await this.attachSession(sessionId, after);
       if (this.closed) return;
@@ -381,7 +413,7 @@ class ConversationStream {
   }
 
   private verified(version: string | undefined): boolean {
-    return (this.deps.isVerified ?? isClaudeVersionVerified)(version);
+    return this.definition.isVerified(version);
   }
 
   /** Run `step` after every step queued before it; a step that fails ends the stream, saying why. */
@@ -408,17 +440,17 @@ class ConversationStream {
 
   /**
    * Follow the agent: a changed session is announced with its window (R3.2); a record not found
-   * before is looked for again (R3.9). A terminal that is no longer this Claude Code agent's ends it.
+   * before is looked for again (R3.9). A terminal that is no longer this agent's, on this harness, ends it.
    */
   private async refresh(): Promise<void> {
     const lookup = this.deps.agents.lookup(this.workspacePath, this.agent.terminalId);
     if (!lookup.found || lookup.agent === null || lookup.agent.kind !== this.agent.kind
-      || lookup.agent.id !== this.agent.id || lookup.agent.harness !== 'claude') {
+      || lookup.agent.id !== this.agent.id || conversationHarnesses(this.deps).forAgent(lookup.agent)?.id !== this.definition.id) {
       this.end();
       return;
     }
     this.agent = lookup.agent;
-    const sessionId = currentSessionId(this.agent, this.deps.store, this.deps.follow);
+    const sessionId = currentSessionId(this.agent, this.deps.store, this.deps.follow, this.definition);
     const changed = sessionId !== this.sessionId;
     // Issue #2252: still without a record, the session may have become known, or stopped being.
     const undeterminedChanged = this.lease === null && sessionUndetermined(this.agent, this.deps.store) !== this.undetermined;
@@ -466,9 +498,9 @@ class ConversationStream {
    */
   private async attachSession(sessionId: string | null, after: string | undefined): Promise<ConversationStreamEvent[] | null> {
     if (sessionId === null) return null;
-    const path = findSessionRecord(this.agent, sessionId, this.deps.store, this.deps.claudeHome, this.deps.counters);
+    const path = findRecord(this.definition, this.agent, sessionId, this.deps.store, this.deps.counters);
     if (path === null) return null;
-    const lease = this.deps.registry.acquire(path, sessionId);
+    const lease = this.deps.registry.acquire(path, sessionId, this.definition);
     this.lease = lease;
     try {
       const events: ConversationStreamEvent[] = [];

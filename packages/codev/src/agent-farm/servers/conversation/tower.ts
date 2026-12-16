@@ -1,14 +1,15 @@
 /**
  * The conversation view's parts wired to Tower's own registries (Spec 2136): the agent directory
- * over Tower's terminals, the record readers under Claude Code's directory as Tower's environment
- * names it, and the streams. Made on first use, so a Tower whose setting stays off builds nothing
+ * over Tower's terminals, the harness definitions (Spec 2410, R2) for the homes Tower's environment
+ * names, the record readers, and the streams. Made on first use, so a Tower whose setting stays off builds nothing
  * beyond the directory `/api/state` never asks while the setting is off.
  *
  * The Machine Manager's conversation (Spec 2245) is its own case: it belongs to no workspace, so it
  * has its own lookup (`machine-agent.ts`), its own store (the machine-scope one), and its own streams,
  * live cards and interrupt watch over them, served by the root route pair alone. The workspace pieces
  * never find it, and the machine pieces find nothing else. Only the record readers, the counters, the
- * setting and Claude Code's directory are shared: they are keyed by record path and hold no agent.
+ * setting and the harness definitions are shared: they are keyed by record path or harness and hold no
+ * agent.
  */
 
 import { readFileSync } from 'node:fs';
@@ -26,7 +27,8 @@ import { getTerminalManager, getWorkspaceTerminals, logTerminal } from '../tower
 import { ConversationAgentDirectory, type ConversationAgentInfo } from './agents.js';
 import { conversationCounters } from './counters.js';
 import { handleConversationEntries } from './entries-route.js';
-import { claudeHome, discoverRecord } from './record-location.js';
+import { createClaudeHarness, HarnessRegistry } from './harnesses/index.js';
+import { claudeHome } from './record-location.js';
 import { RecordReaderRegistry } from './record-reader.js';
 import { conversationViewSetting } from './setting.js';
 import { LiveCards, liveExtractionOn } from './live/tracker.js';
@@ -48,6 +50,7 @@ export const MACHINE_CONVERSATION_STREAM_CAP = 16;
 export type TerminalScope = { kind: 'workspace' } | { kind: 'machine' };
 
 let directory: ConversationAgentDirectory<PtySession> | null = null;
+let harnesses: HarnessRegistry | null = null;
 let deps: ConversationDeps | null = null;
 let streams: ConversationStreams | null = null;
 let live: LiveCards | null = null;
@@ -137,7 +140,11 @@ function startSessionFollow(log: ConversationLog): void {
     architectSessionId: (workspacePath, name) => getArchitectByName(workspacePath, name)?.sessionId ?? null,
     setArchitectSessionId,
     readFile: path => readFileSync(path, 'utf8'),
-    resumable: (agent, sessionId) => 'path' in discoverRecord(agent.cwd, sessionId, claudeHome(process.env)),
+    resumable: (agent, sessionId) => {
+      const definition = towerHarnesses().forAgent(agent);
+      if (definition === null || !definition.sessionFollow || definition.discoverRecord === undefined) return false;
+      return 'path' in definition.discoverRecord(agent.cwd, sessionId);
+    },
     skipResume: () => process.env['CODEV_SKIP_RESUME'] === '1',
     log,
   });
@@ -155,7 +162,7 @@ function watchOver(store: AgentStateStore, agentOf: (terminalId: string) => Conv
     store,
     targetOf: terminalId => {
       const agent = agentOf(terminalId);
-      if (agent === null || agent.harness !== 'claude') return null;
+      if (agent === null || towerHarnesses().forAgent(agent)?.interruptWatch !== true) return null;
       const session = getTerminalManager().getSession(terminalId);
       if (session === undefined) return null;
       return { workspacePath: agent.stateKey.workspacePath, agentId: agent.stateKey.agentId, session };
@@ -206,9 +213,18 @@ export function askReported(terminalId: string): boolean {
   return stored?.activity === 'needs-input' && ['permission', 'question'].includes(stored.needsInput?.kind ?? 'permission');
 }
 
+/**
+ * The harness definitions the view reads by (Spec 2410, R2), each for its home as Tower's environment
+ * names it, made on first use: Claude Code's.
+ */
+function towerHarnesses(): HarnessRegistry {
+  harnesses ??= new HarnessRegistry([createClaudeHarness({ home: claudeHome(process.env) })]);
+  return harnesses;
+}
+
 function towerDeps(log: ConversationLog): ConversationDeps {
   if (deps === null) {
-    const home = claudeHome(process.env);
+    const home = towerHarnesses().byHarness('claude')!.home;
     const lineage = new SessionLineage();
     // Each fork a view's chain stopped at is logged once, not at every session check.
     const forksLogged = new Set<string>();
@@ -217,7 +233,7 @@ function towerDeps(log: ConversationLog): ConversationDeps {
       agents: conversationAgents(),
       store: agentStateStore,
       registry: new RecordReaderRegistry({ log, claudeHome: home, counters: conversationCounters }),
-      claudeHome: home,
+      harnesses: towerHarnesses(),
       counters: conversationCounters,
       log,
       live: startConversationLive(log),
@@ -279,7 +295,7 @@ function machineConversationDeps(log: ConversationLog): ConversationDeps {
       agents: machineConversationAgent(),
       store: machineManagerAgentState().store,
       registry: shared.registry,
-      claudeHome: shared.claudeHome,
+      harnesses: shared.harnesses,
       counters: shared.counters,
       log,
       streamCap: MACHINE_CONVERSATION_STREAM_CAP,
@@ -363,6 +379,7 @@ export function stopConversationView(): void {
   sessionFollow = null;
   deps = null;
   machineDeps = null;
+  harnesses = null;
   // What it remembered of the Machine Manager's harness and launch session goes with it.
   machineLookup = null;
 }

@@ -273,6 +273,23 @@ export class ConversationItemCounter {
     return this.step(entry, false);
   }
 
+  /**
+   * A counter that goes on from where this one is, apart from it: what several entries would add
+   * together (each counted after the one before), without adding them here (Spec 2410: one record line
+   * that gives more than one entry).
+   */
+  clone(): ConversationItemCounter {
+    const copy = new ConversationItemCounter(this.direction);
+    for (const key of this.joined) copy.joined.add(key);
+    copy.total = this.total;
+    copy.queued = [...this.queued];
+    copy.dequeuesAhead = this.dequeuesAhead;
+    for (const [key, count] of this.removesAhead) copy.removesAhead.set(key, count);
+    copy.popAllAhead = this.popAllAhead;
+    for (const [key, count] of this.unpaired) copy.unpaired.set(key, count);
+    return copy;
+  }
+
   /** Add `entry`, returning the items it added (negative when, read forward, it takes queued lines away). */
   add(entry: ConversationEntry): number {
     const added = this.step(entry, true);

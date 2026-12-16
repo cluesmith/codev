@@ -163,6 +163,13 @@ export {
 } from './conversation.js';
 
 export {
+  CONVERSATION_HARNESSES,
+  conversationHarness,
+  type ConversationHarness,
+  type ConversationHarnessCapabilities,
+} from './harnesses.js';
+
+export {
   VSCODE_USER_SENDER,
   DECISIONS_TAB_SENDER,
   ATTENTION_CHANGES_SENDER,

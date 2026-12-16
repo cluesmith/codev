@@ -122,3 +122,37 @@ when the probe shows Codex takes it, independent of the hooks, built in phase 6.
 the release notes, and R13 sees the question gone on a real agent and Codex still starting when the stand-in
 probe refuses the key. The gate's words for Codex's screens are issue #2415, after this merge, on my fixture.
 Spec (D5, R12a, R13.5) and plan (phases 6 and 7) say so.
+
+## 2026-12-16 ~20:10Z: phase 1 (seam), built
+
+Golden frames committed first on the unchanged code (SC-SEAM-3), steady over four runs once two races in my
+own test were fixed (a record written in place could be read half-written; the shrink case now truncates the
+same file). Then the seam: `harnesses/` (types, Claude Code's definition wrapping today's functions, a registry
+by harness and kind), the types package's table with Claude Code's row, the reader taking a definition per
+`acquire` (one registry for every harness, keyed by path), the stream, the entries route and the session lookup
+through the definition, Tower building the registry, and the page reading the table (line channel by `input`).
+The golden passes byte for byte after it; no existing test file changed.
+
+Decisions and deviations, small:
+- Old callers keep working: `ConversationDeps.claudeHome` without `harnesses` still means "Claude Code alone"
+  (the existing tests build deps that way); `findSessionRecord` stays as a wrapper; `acquire` without a
+  definition is Claude Code's when the registry has a Claude home.
+- `allowlist.ts` and `record-location.ts` keep their closed unions as Claude Code's own; the shared types and
+  the counters take plain strings.
+- `followAgentSession` stays Claude Code's (no other harness writes derived records); the definition's
+  `followsDerived` decides whether it is called. The "ask handling" flag the plan names is not added: nothing
+  server-side differs by harness there yet (`askReported` reads the store), so it waits for the phase that
+  needs it.
+- A line that gives several entries is counted on a copy of the item counter (new `clone()` in the types
+  package): peeking each against one counter would miscount entries that depend on each other.
+- Test-only toy harness in `harness-seam.test.ts`: head line, a two-entry line never split between windows or
+  pages, drops by its own reasons, head misfit, a first line not yet whole, its own record place in errors,
+  one registry serving it and Claude Code.
+- Setup note for anyone in a fresh worktree: `bugfix-2252-machine-manager-conversation.test.ts` fails 19 of 23
+  until the codev package is built once (`npm run build` in `packages/codev`): the Machine Manager's restart
+  options need the bundled afx skill, which only the build copies in. Same 19 on the base code; not flaky,
+  and all 23 pass after the build.
+- Checked, single files: the conversation tests (13 files), the tower routes, #2252, #2290, #2300, unseen
+  attach, the Machine Manager role, conversation screen, websocket line, foreign session, line channel; the
+  web app's AgentPane, agent-pane-off, ConversationControl, MachineManagerPane, fullscreen. The codev build
+  (its type check) and the web app's type check pass. The whole suites wait for the architect's "go".
