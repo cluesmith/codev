@@ -85,9 +85,12 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — tower.quotaCalls', 
     fs.rmSync(root, { recursive: true, force: true });
   });
 
+  /** Every reader's attempt now going, ended. */
+  const settle = () => Promise.all([claude.settled(), agy.settled(), codex.settled()]);
+
   async function ask(): Promise<MachineHarnessQuota[]> {
     readers.ask();
-    await Promise.all([claude.settled(), agy.settled(), codex.settled()]);
+    await settle();
     return readers.ask();
   }
 
@@ -147,12 +150,13 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — tower.quotaCalls', 
     setting = () => false;
     expect(entry(readers.ask(), 'claude').state).toBe('off');
     release!(new Response(USAGE, { status: 200 }));
-    await claude.settled();
+    await settle(); // the first ask started all three readers, the agy run and the Codex pass too
 
     // On again within the floor: no new call, and the dropped answer was never kept.
     setting = () => true;
     const quota = readers.ask();
     expect(entry(quota, 'claude')).toMatchObject({ state: 'reading', accounts: [] });
+    await settle();
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 });
