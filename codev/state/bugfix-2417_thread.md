@@ -133,3 +133,17 @@ Round 3 (on ab2a3b172): codex APPROVE (no issues), claude APPROVE (none blocking
 refusal log line names the probe's exit, not the key (a Codex without `features list` exits
 non-zero too); the sign-in gate names the program from the launch record, so a held architect is
 not probed. Noted in the PR: the probe runs a user's wrapper for real.
+
+Round 4 (on 4d8d4157d): codex REQUEST_CHANGES, two real points, both taken:
+- The probe ran in Tower's folder: a relative wrapper (`./start-agent.sh codex`) resolved there,
+  and its kept answer was shared across workspaces. Now every funnel passes the launch's folder
+  (workspace, worktree, Machine Manager home); the probe runs there, a relative program is resolved
+  there and kept per resolved path. A test has two workspaces' wrappers, one taking the key and one
+  refusing it, each answered for itself.
+- A shell line's leading `NAME=value` were dropped from the probe (`PATH=… codex` could probe
+  another Codex). Now such a line gets no key and no probe: it cannot be probed faithfully without
+  running it through a shell.
+Claude round 4: APPROVE, nothing blocking. Taken: a timed-out probe is killed with SIGKILL, since a
+child that ignores SIGTERM would hold Tower's thread past the deadline (the stand-in now ignores
+SIGTERM; without SIGKILL the probe blocked 10.1 s and the test fails). The header says a wrapper is
+run for real. Not taken: bounding a kept refusal (the architect's rule keeps a non-zero exit as no).

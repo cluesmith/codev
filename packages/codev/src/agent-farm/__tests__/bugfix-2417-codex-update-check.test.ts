@@ -69,7 +69,7 @@ type Config = import('../types.js').Config;
 const KEY = ['-c', 'check_for_update_on_startup=false'];
 const KEY_TEXT = KEY.join(' ');
 
-type Behaviour = 'takes' | 'refuses' | 'hangs' | 'wrapper';
+type Behaviour = 'takes' | 'refuses' | 'hangs';
 
 let root: string;
 let workspace: string;
@@ -79,23 +79,24 @@ const log = vi.fn();
 /**
  * A stand-in `codex` in its own folder, run by the probe for real: it writes each run's arguments
  * to `runs.log` beside it, then takes the key (exit 0 only for exactly the probe's words), refuses
- * it (exit 1, as a refused `-c` key does), or hangs past the probe's deadline. A `wrapper` is a
- * script named `start-agent` that starts Codex only when its first word is `codex` (Issue #2083's
- * `./start-agent.sh codex`), and else exits 2. Returns the program as a command names it (on
- * Windows the npm `.cmd` shim npm writes is found for it).
+ * it (exit 1, as a refused `-c` key does), or hangs past the probe's deadline, ignoring SIGTERM. With `wrapper`, it
+ * is a script named `start-agent` that starts that Codex only when its first word is `codex` (Issue
+ * #2083's `./start-agent.sh codex`), and else exits 2. Returns the program as a command names it
+ * (on Windows the npm `.cmd` shim npm writes is found for it).
  */
-function makeCodex(name: string, behaviour: Behaviour): string {
+function makeCodex(name: string, behaviour: Behaviour, opts: { wrapper?: boolean } = {}): string {
   const dir = path.join(root, name);
   fs.mkdirSync(dir, { recursive: true });
-  const base = behaviour === 'wrapper' ? 'start-agent' : 'codex';
+  const base = opts.wrapper ? 'start-agent' : 'codex';
   const program = path.join(dir, base);
   const source = [
     "const fs = require('node:fs');",
     'const args = process.argv.slice(2);',
     `fs.appendFileSync(${JSON.stringify(path.join(dir, 'runs.log'))}, JSON.stringify(args) + '\\n');`,
     `const behaviour = ${JSON.stringify(behaviour)};`,
-    "if (behaviour === 'wrapper' && args.shift() !== 'codex') process.exit(2);",
-    "if (behaviour === 'hangs') setTimeout(() => process.exit(0), 2000);",
+    `if (${JSON.stringify(Boolean(opts.wrapper))} && args.shift() !== 'codex') process.exit(2);`,
+    // A hang that ignores SIGTERM, as a stuck wrapper might: only SIGKILL ends it before 10 s.
+    "if (behaviour === 'hangs') { process.on('SIGTERM', () => {}); setTimeout(() => process.exit(0), 10000); }",
     "else if (behaviour === 'refuses') { process.stderr.write('Error: unknown configuration key\\n'); process.exit(1); }",
     `else process.exit(args.join(' ') === ${JSON.stringify(`${KEY_TEXT} features list`)} ? 0 : 2);`,
     '',
@@ -116,9 +117,9 @@ function runsOf(program: string): string[][] {
   return fs.readFileSync(file, 'utf-8').trim().split('\n').map((line) => JSON.parse(line) as string[]);
 }
 
-function writeConfig(config: Record<string, unknown>): void {
-  fs.mkdirSync(path.join(workspace, '.codev'), { recursive: true });
-  fs.writeFileSync(path.join(workspace, '.codev', 'config.json'), JSON.stringify(config));
+function writeConfig(config: Record<string, unknown>, ws: string = workspace): void {
+  fs.mkdirSync(path.join(ws, '.codev'), { recursive: true });
+  fs.writeFileSync(path.join(ws, '.codev', 'config.json'), JSON.stringify(config));
 }
 
 /** An architect row recording `launch`, as a start leaves it. */
@@ -203,7 +204,10 @@ describe('the probe: whether this Codex takes the key', () => {
       const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
       probeCodexInThisTest({ timeoutMs: 300 });
       const codex = makeCodex('slow', 'hangs');
+      const started = performance.now();
       expect(codexTakesUpdateCheckKey([codex])).toBe(false);
+      // Killed at the deadline although it ignores SIGTERM: far sooner than its own 10 s.
+      expect(performance.now() - started).toBeLessThan(5000);
       expect(warn).toHaveBeenCalledWith(expect.stringMatching(/did not answer \(no answer in 300 ms\).*for 60 s, and the next one after that asks again/));
 
       // The machine is less loaded now, and this Codex would answer in time.
@@ -248,10 +252,15 @@ describe('the probe: whether this Codex takes the key', () => {
     });
   });
 
-  it('a shell line that sets variables first probes its program, not the first assignment', () => {
+  it('a shell line that sets variables first gets no key and probes nothing: a probe without them might ask another Codex', () => {
     const codex = makeCodex('takes', 'takes');
-    expect(harnessLaunchArgs(CODEX_HARNESS, `CODEX_HOME=/somewhere ${codex} --yolo`)).toEqual(KEY);
-    expect(runsOf(codex)).toHaveLength(1);
+    expect(harnessLaunchArgs(CODEX_HARNESS, `PATH=/elsewhere:$PATH ${codex} --yolo`, root)).toEqual([]);
+    expect(runsOf(codex)).toEqual([]);
+    expect(harnessLaunchArgs(CODEX_HARNESS, `${codex} --yolo`, root)).toEqual(KEY);
+  });
+
+  it('a relative program with no folder to resolve it in is no, unprobed', () => {
+    expect(codexTakesUpdateCheckKey(['./start-agent', 'codex'])).toBe(false);
   });
 
   it('Codex itself is probed alone; a wrapper with the words that start Codex, up to its first option', () => {
@@ -321,11 +330,25 @@ describe('an architect (architectLaunchFor: every start, rerun and restart)', ()
   });
 
   it('a wrapper that starts Codex (`start-agent codex`, harness named codex) carries it, probed with its `codex` word', () => {
-    const wrapper = makeCodex('wrapper', 'wrapper');
+    const wrapper = makeCodex('wrapper', 'takes', { wrapper: true });
     writeConfig({ shell: { architect: `${wrapper} codex`, architectHarness: 'codex' } });
     const launch = architectLaunchFor(workspace, 'main', { mode: 'start', log, row: null });
     expect(launch.argv).toEqual([wrapper, 'codex', ...KEY]);
     expect(runsOf(wrapper)).toEqual([['codex', ...KEY, 'features', 'list']]);
+  });
+
+  it('a relative wrapper (`./start-agent codex`) is probed in its own workspace: one there that takes the key gets it, another that refuses does not', () => {
+    vi.spyOn(logger, 'info').mockImplementation(() => {});
+    const takes = makeCodex('ws', 'takes', { wrapper: true }); // in this test's workspace
+    fs.mkdirSync(path.join(root, 'ws2', 'codev'), { recursive: true });
+    const other = workspaceKey(fs.realpathSync(path.join(root, 'ws2')));
+    const refuses = makeCodex('ws2', 'refuses', { wrapper: true });
+    for (const ws of [workspace, other]) writeConfig({ shell: { architect: './start-agent codex', architectHarness: 'codex' } }, ws);
+    expect(architectLaunchFor(workspace, 'main', { mode: 'start', log, row: null }).argv).toEqual(['./start-agent', 'codex', ...KEY]);
+    expect(architectLaunchFor(other, 'main', { mode: 'start', log, row: null }).argv).toEqual(['./start-agent', 'codex']);
+    expect(runsOf(takes)).toEqual([['codex', ...KEY, 'features', 'list']]);
+    expect(runsOf(refuses)).toEqual([['codex', ...KEY, 'features', 'list']]);
+    vi.mocked(logger.info).mockRestore();
   });
 
   it('a command that already sets the key, either way, keeps its own and Codex is not asked', () => {
@@ -387,14 +410,13 @@ describe("a builder's launch script and its relaunch loop", () => {
     expect(createTerminal).toHaveBeenCalledOnce();
   });
 
-  it('a wrapper shell line (`start-agent codex --yolo`) carries it, probed with its `codex` word', () => {
-    const wrapper = makeCodex('wrapper', 'wrapper');
-    fs.mkdirSync(worktree());
-    const launch = builderLaunchOf({ profile: 'default', command: `${wrapper} codex --yolo`, harness: 'codex' }, CODEX_HARNESS);
+  it('a relative wrapper shell line (`./start-agent codex --yolo`) is probed in the worktree, with its `codex` word, and carries it', () => {
+    const wrapper = makeCodex('worktree', 'takes', { wrapper: true }); // the worktree's own wrapper
+    const launch = builderLaunchOf({ profile: 'default', command: './start-agent codex --yolo', harness: 'codex' }, CODEX_HARNESS);
     const script = buildWorktreeLaunchScript(worktree(), launch.scriptCommand, null, workspace, launch);
-    const lines = launchLines(script, wrapper);
+    const lines = launchLines(script, './start-agent');
     expect(lines.length).toBeGreaterThan(0);
-    for (const line of lines) expect(line).toContain(`${wrapper} codex --yolo ${KEY_TEXT}`);
+    for (const line of lines) expect(line).toContain(`./start-agent codex --yolo ${KEY_TEXT}`);
     expect(runsOf(wrapper)).toEqual([['codex', ...KEY, 'features', 'list']]);
   });
 
@@ -434,6 +456,14 @@ describe("the Machine Manager's launch", () => {
     expect(keyCount(restart.args)).toBe(1);
     const rerun = restart.freshLaunch!.next();
     expect(rerun && 'args' in rerun ? keyCount(rerun.args) : rerun).toBe(1);
+  });
+
+  it('a relative wrapper is probed in its home', () => {
+    const home = path.join(root, 'mm-home');
+    const wrapper = makeCodex('mm-home', 'takes', { wrapper: true });
+    const start = resolveMachineManagerLaunch({ shell: shellFor('./start-agent codex'), home, role: { content: 'ROLE', file: path.join(home, 'role.md') }, storedSessionId: null });
+    expect(start.args.slice(0, 3)).toEqual(['codex', ...KEY]);
+    expect(runsOf(wrapper)).toEqual([['codex', ...KEY, 'features', 'list']]);
   });
 
   it('a Codex that refuses the key starts as before', () => {

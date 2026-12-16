@@ -1118,10 +1118,10 @@ function envExportBlock(env: Record<string, string>): string {
  * is, so the first launch and every relaunch of the loop carry them. The program is read from the
  * record's words when it has them: a profile's script command quotes them.
  */
-function withLaunchArgs(harness: HarnessProvider, baseCmd: string, builderLaunch?: BuilderLaunch): string {
+function withLaunchArgs(harness: HarnessProvider, baseCmd: string, worktreePath: string, builderLaunch?: BuilderLaunch): string {
   const scriptCommand = builderLaunch?.scriptCommand ?? baseCmd;
   const recorded = builderLaunch?.record.command;
-  const words = harnessLaunchArgs(harness, Array.isArray(recorded) ? recorded : scriptCommand);
+  const words = harnessLaunchArgs(harness, Array.isArray(recorded) ? recorded : scriptCommand, worktreePath);
   return words.length === 0 ? scriptCommand : `${scriptCommand} ${words.map(shellWord).join(' ')}`;
 }
 
@@ -1255,7 +1255,7 @@ export async function startBuilderSession(
   }
 
   const harness = builderLaunch?.provider ?? getBuilderHarness(config.workspaceRoot);
-  const reporter = withLifecycleReporter(harness, withLaunchArgs(harness, baseCmd, builderLaunch), worktreePath);
+  const reporter = withLifecycleReporter(harness, withLaunchArgs(harness, baseCmd, worktreePath, builderLaunch), worktreePath);
   const launchCmd = reporter.command;
   let roleEnv: Record<string, string> = {};
   let roleFragment = '';
@@ -1370,7 +1370,7 @@ export function buildWorktreeLaunchScript(
   builderLaunch?: BuilderLaunch,
 ): string {
   const harness = builderLaunch?.provider ?? getBuilderHarness(workspaceRoot);
-  const reporter = withLifecycleReporter(harness, withLaunchArgs(harness, baseCmd, builderLaunch), worktreePath);
+  const reporter = withLifecycleReporter(harness, withLaunchArgs(harness, baseCmd, worktreePath, builderLaunch), worktreePath);
   const launchCmd = reporter.command;
   let roleEnv: Record<string, string> = {};
   let command = launchCmd;

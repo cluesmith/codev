@@ -32,7 +32,7 @@ export async function architect(options: ArchitectOptions = {}): Promise<void> {
   // launch words follow the command, as on every Tower launch.
   const harness = getArchitectHarness(config.workspaceRoot);
   const extraArgs = options.args || [];
-  const launchArgs = harnessLaunchArgs(harness, [...cmdParts, ...extraArgs]);
+  const launchArgs = harnessLaunchArgs(harness, [...cmdParts, ...extraArgs], config.workspaceRoot);
   const baseArgs = [...cmdParts.slice(1), ...launchArgs, ...extraArgs];
   const { args: allArgs, env } = buildArchitectArgs(baseArgs, config.workspaceRoot, harness);
 

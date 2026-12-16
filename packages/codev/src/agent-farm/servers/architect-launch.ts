@@ -105,9 +105,9 @@ function argvOf(command: string[] | string): string[] {
  * #2417), which every later form (the clean-exit rerun, the crash relaunch, the restart re-baked at a
  * reconnect) carries too, being built on these. The record keeps the command as it was written.
  */
-function launchArgv(provider: HarnessProvider, command: string[] | string): string[] {
+function launchArgv(provider: HarnessProvider, command: string[] | string, cwd: string): string[] {
   const argv = argvOf(command);
-  return [...argv, ...harnessLaunchArgs(provider, argv)];
+  return [...argv, ...harnessLaunchArgs(provider, argv, cwd)];
 }
 
 /**
@@ -196,7 +196,7 @@ export function architectLaunchFor(
       currentProvider: () => recordedProvider(running, loadConfig(workspacePath).harness, who, rechoose),
     },
     get argv() {
-      argv ??= launchArgv(provider, running.command);
+      argv ??= launchArgv(provider, running.command, workspacePath);
       return argv;
     },
     store: readFailed && !opts.choice ? null : record,

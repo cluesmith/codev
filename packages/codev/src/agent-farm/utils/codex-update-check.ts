@@ -13,7 +13,10 @@
  *   deadline. A program that refuses it, fails, or times out starts exactly as it did before.
  *   A program not named `codex` is a wrapper that starts Codex (Issue #2083's
  *   `./start-agent.sh codex`): its probe carries the words before its first option, which the
- *   wrapper may need, as the launch does.
+ *   wrapper may need, as the launch does. The probe runs in the launch's own folder, where a
+ *   relative program resolves; its answer is kept for the program it resolved to. A wrapper is
+ *   run for real by the probe: one that ignores its arguments starts whatever it starts, with no
+ *   terminal, until the deadline.
  * - the command already sets the key, either way: a person's own choice in a profile wins.
  *
  * Only a definite answer is kept: exit 0 is yes, a non-zero exit is no, each for the life of the
@@ -35,6 +38,7 @@
  * The cost: Codex agents Codev starts no longer offer Codex's update; a person's own Codex does.
  */
 
+import path from 'node:path';
 import { commandLaunch } from '../../lib/platform/command-launch.js';
 import { isUnderTestRunner, registerTestReset } from '../../lib/test-env.js';
 import { logger } from './logger.js';
@@ -94,27 +98,40 @@ export function probeWordsOf(command: readonly string[]): string[] {
   return words;
 }
 
+/** Whether `program` names a path relative to a folder (`./start-agent.sh`, `bin/codex`), not one found on PATH. */
+function isRelativePath(program: string): boolean {
+  return /[\\/]/.test(program) && !path.isAbsolute(program) && !path.win32.isAbsolute(program);
+}
+
 /**
- * Whether the Codex `probeWords` start takes {@link CODEX_UPDATE_CHECK_OFF}: they ran `features
- * list` with the key and exited 0 within the deadline. A non-zero exit is no, and one log line says
- * so. Both are kept for the life of the process. A timeout, a signal or a program that cannot start
- * is no, never kept as a refusal: one log line says so, launches in the next
- * {@link NO_ANSWER_PAUSE_MS} are not probed, and the first after it asks again.
+ * Whether the Codex `probeWords` start, run in `cwd` (the launch's folder), takes
+ * {@link CODEX_UPDATE_CHECK_OFF}: they ran `features list` with the key and exited 0 within the
+ * deadline. A non-zero exit is no, and one log line says so. Both are kept for the life of the
+ * process, for the program as it resolved: a relative one in its folder. A timeout, a signal or a
+ * program that cannot start is no, never kept as a refusal: one log line says so, launches in the
+ * next {@link NO_ANSWER_PAUSE_MS} are not probed, and the first after it asks again. A relative
+ * program with no folder to resolve it in is no, unprobed.
  */
-export function codexTakesUpdateCheckKey(probeWords: readonly string[]): boolean {
+export function codexTakesUpdateCheckKey(probeWords: readonly string[], cwd?: string): boolean {
   if (!probing || probeWords.length === 0) return false;
-  const key = probeWords.join('\0');
+  const relative = isRelativePath(probeWords[0]);
+  if (relative && cwd === undefined) return false;
+  const words = relative ? [path.resolve(cwd!, probeWords[0]), ...probeWords.slice(1)] : [...probeWords];
+  const key = words.join('\0');
   const known = takesKey.get(key);
   if (known !== undefined) return known;
   const pausedUntil = askAgainAt.get(key);
   if (pausedUntil !== undefined && Date.now() < pausedUntil) return false;
-  const shown = probeWords.join(' ');
+  const shown = words.join(' ');
   let why: string;
   try {
-    const result = commandLaunch().spawnSync(probeWords[0], [...probeWords.slice(1), ...CODEX_UPDATE_CHECK_OFF, 'features', 'list'], {
+    const result = commandLaunch().spawnSync(words[0], [...words.slice(1), ...CODEX_UPDATE_CHECK_OFF, 'features', 'list'], {
+      cwd,
       encoding: 'utf-8',
       stdio: 'ignore',
       timeout: probeTimeoutMs,
+      // Past the deadline, a child that ignores SIGTERM would hold Tower's thread: kill it outright.
+      killSignal: 'SIGKILL',
     });
     if (result.error === undefined && result.signal === null && typeof result.status === 'number') {
       const takes = result.status === 0;
@@ -135,11 +152,11 @@ export function codexTakesUpdateCheckKey(probeWords: readonly string[]): boolean
 }
 
 /**
- * The words a launch of Codex `command` (its words, the program first) adds after it, `commandText`
- * being the whole command as written: {@link CODEX_UPDATE_CHECK_OFF}, or none when the command
- * already names the key or the Codex it starts does not take it.
+ * The words a launch of Codex `command` (its words, the program first) in folder `cwd` adds after
+ * it, `commandText` being the whole command as written: {@link CODEX_UPDATE_CHECK_OFF}, or none when
+ * the command already names the key or the Codex it starts does not take it.
  */
-export function codexUpdateCheckArgs(command: readonly string[], commandText: string): string[] {
+export function codexUpdateCheckArgs(command: readonly string[], commandText: string, cwd: string): string[] {
   if (commandText.includes(CODEX_UPDATE_CHECK_KEY)) return [];
-  return codexTakesUpdateCheckKey(probeWordsOf(command)) ? [...CODEX_UPDATE_CHECK_OFF] : [];
+  return codexTakesUpdateCheckKey(probeWordsOf(command), cwd) ? [...CODEX_UPDATE_CHECK_OFF] : [];
 }

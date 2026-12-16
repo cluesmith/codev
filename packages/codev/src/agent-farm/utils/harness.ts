@@ -212,11 +212,11 @@ export interface HarnessProvider {
   /**
    * Optional (Issue #2417): words every launch of this harness adds right after its command's own,
    * ahead of role, session, reporter and prompt arguments. `command` is the command's words, its
-   * program first, which the provider may probe; `commandText` is the whole command as written, so
-   * nothing it already sets is added. Callers go through {@link harnessLaunchArgs}. Only Codex has
-   * one today.
+   * program first, which the provider may probe in `cwd`, the folder the launch runs in;
+   * `commandText` is the whole command as written, so nothing it already sets is added. Callers go
+   * through {@link harnessLaunchArgs}. Only Codex has one today.
    */
-  launchArgs?(command: readonly string[], commandText: string): string[];
+  launchArgs?(command: readonly string[], commandText: string, cwd: string): string[];
 }
 
 /** Custom harness definition from .codev/config.json */
@@ -431,17 +431,19 @@ export function getBuiltinHarness(name: string): HarnessProvider | undefined {
 }
 
 /**
- * Issue #2417: the words a launch on `harness` adds right after `command` (argv, or a shell line,
- * whose program is its first word after any `NAME=value` assignments), or none when the harness has
- * none to add. A shell line is split on white space, as the launch paths split it: a program path
- * with a space in it is probed by its first part, which does not start, so it gets no key.
+ * Issue #2417: the words a launch on `harness`, run in folder `cwd`, adds right after `command`
+ * (argv, or a shell line whose program is its first word), or none when the harness has none to
+ * add. A shell line is split on white space, as the launch paths split it: a program path with a
+ * space in it is probed by its first part, which does not start, so it gets no key. A shell line
+ * that sets variables first (`PATH=… codex`) gets none, unprobed: a probe without them might ask
+ * another Codex than the one the line starts.
  */
-export function harnessLaunchArgs(harness: HarnessProvider, command: readonly string[] | string): string[] {
+export function harnessLaunchArgs(harness: HarnessProvider, command: readonly string[] | string, cwd: string): string[] {
   if (!harness.launchArgs) return [];
   const words = typeof command === 'string' ? command.trim().split(/\s+/) : command;
-  const start = typeof command === 'string' ? words.findIndex((word) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) : 0;
-  if (start < 0 || !words[start]) return [];
-  return harness.launchArgs(words.slice(start), words.join(' '));
+  if (!words[0]) return [];
+  if (typeof command === 'string' && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0])) return [];
+  return harness.launchArgs(words, words.join(' '), cwd);
 }
 
 // =============================================================================

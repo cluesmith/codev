@@ -79,7 +79,7 @@ describe('afx architect command', () => {
     const { architect } = await import('../commands/architect.js');
     await architect({ args: ['--search'] });
 
-    expect(updateCheckArgs).toHaveBeenCalledWith(['codex', '--model', 'm1', '--search'], 'codex --model m1 --search');
+    expect(updateCheckArgs).toHaveBeenCalledWith(['codex', '--model', 'm1', '--search'], 'codex --model m1 --search', '/test/workspace');
     const [program, args] = mockSpawn.mock.calls[0] as [string, string[]];
     expect(program).toBe('codex');
     expect(args.slice(0, 5)).toEqual(['--model', 'm1', '-c', 'check_for_update_on_startup=false', '--search']);
