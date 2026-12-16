@@ -40,3 +40,14 @@ build ✓, full unit suite ✓. Told the architect the slot is free.
 PR body quotes the three passages as added. CMAP skipped: about 30 lines of prompt text the
 architect already read, and the issue settles what they say; offered to run it if wanted. No page
 touched, so no dashboard browser run.
+
+## 2026-12-16 — CMAP at the architect's word
+
+The architect asked for the consultation the protocol names: skipping it was not mine to choose.
+Ran both lanes in the background. codex APPROVE (no issues); claude APPROVE with three minor
+findings, each checked against the files and fixed: the decision-protocol test now bounds 3f by
+`### 3g.`; the Machine Manager paragraph opens "When you report back on work you passed to an
+architect" so it cannot read as covering the "Still yours" exception above it; "as a link" now says
+"a link the owner/person can open" in the decision protocol and Machine Manager, as the architect
+role and the issue do. The four affected test files pass. PR body updated with the new wording and
+the verdicts.

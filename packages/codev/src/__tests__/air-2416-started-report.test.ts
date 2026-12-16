@@ -66,22 +66,26 @@ describe('Issue #2416: the decision protocol, answering a request (both trees)',
 
   it.each(PROTOCOLS)('%s asks an answer that reports work started to name what exists', (rel) => {
     const text = read(rel);
-    const section = text.slice(text.indexOf('### 3f. Requests from the owner'));
-    expect(section).toContain(
+    const start = text.indexOf('### 3f. Requests from the owner');
+    expect(start).toBeGreaterThanOrEqual(0);
+    const end = text.indexOf('### 3g.', start);
+    expect(end).toBeGreaterThan(start);
+    expect(text.slice(start, end)).toContain(
       'An answer that reports work started for the request names what exists, as your role says: the issue, '
-      + 'as a link, and the builder started on it, or plainly why one of them has not happened.',
+      + 'as a link the owner can open, and the builder started on it, or plainly why one of them has not happened.',
     );
   });
 });
 
 describe("Issue #2416: the Machine Manager's role", () => {
   const MACHINE_MANAGER = 'codev-skeleton/roles/machine-manager.md';
-  const LEAD = 'When you report back, name what exists, not that the work is under way';
+  const LEAD = 'When you report back on work you passed to an architect, name what exists';
 
   it('names the architect that has the ask, then its issue link and builder', () => {
     const passage = paragraph(MACHINE_MANAGER, LEAD);
     expect(passage).toContain("which architect has the person's words");
-    expect(passage).toContain('once it answers, the issue it filed, as a link, and the builder it started on it');
+    expect(passage).toContain('not that the work is under way');
+    expect(passage).toContain('once it answers, the issue it filed, as a link the person can open, and the builder it started on it');
     expect(passage).toContain("when one of the two has not happened, that plainly, with the architect's reason");
     expect(passage).toContain('the person cannot tell which without asking again');
     expect(passage).toContain("When the architect's answer leaves them out, ask it for them.");
@@ -100,7 +104,7 @@ describe("Issue #2416: the Machine Manager's role", () => {
 describe('Issue #2416: the guidance is judgment, not a limit', () => {
   it.each([
     ...ARCHITECT_ROLES.map((rel) => [rel, ARCHITECT_LEAD]),
-    ['codev-skeleton/roles/machine-manager.md', 'When you report back, name what exists'],
+    ['codev-skeleton/roles/machine-manager.md', 'When you report back on work you passed to an architect'],
   ])('%s: no number, no "never" or "always"', (rel, lead) => {
     const passage = paragraph(rel, lead);
     expect(passage).not.toMatch(/\d/);
