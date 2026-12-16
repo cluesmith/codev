@@ -43,7 +43,7 @@ describe('writeMessageToSession (Bugfix #584)', () => {
     const session = makeSession();
     const msg = 'line1\nline2\nline3';
 
-    const endTime = writeMessageToSession(session, msg, false);
+    const endTime = writeMessageToSession(session, msg, false).plannedMs;
 
     // Message written in one shot
     expect(session.writeCalls).toEqual([msg]);
@@ -58,7 +58,7 @@ describe('writeMessageToSession (Bugfix #584)', () => {
     const session = makeSession();
     const msg = 'line1\nline2\nline3\nline4';
 
-    const endTime = writeMessageToSession(session, msg, false);
+    const endTime = writeMessageToSession(session, msg, false).plannedMs;
 
     // The whole body goes out as ONE bracketed piece (it is well under the chunk size)…
     expect(session.writeCalls).toEqual([pasted(msg)]);
@@ -74,7 +74,7 @@ describe('writeMessageToSession (Bugfix #584)', () => {
 
   it('respects noEnter=true for short messages', () => {
     const session = makeSession();
-    const endTime = writeMessageToSession(session, 'short', true);
+    const endTime = writeMessageToSession(session, 'short', true).plannedMs;
 
     vi.advanceTimersByTime(200);
     expect(session.writeCalls).toEqual(['short']);
@@ -85,7 +85,7 @@ describe('writeMessageToSession (Bugfix #584)', () => {
     const session = makeSession();
     const msg = 'l1\nl2\nl3\nl4\nl5';
 
-    const endTime = writeMessageToSession(session, msg, true);
+    const endTime = writeMessageToSession(session, msg, true).plannedMs;
     vi.advanceTimersByTime(500);
 
     // The paste went out, but no \r
@@ -98,7 +98,7 @@ describe('writeMessageToSession (Bugfix #584)', () => {
     // Realistic formatted message: header + 2 content lines + footer = 4 lines
     const msg = '### [ARCHITECT INSTRUCTION | 2026-04-04T00:00:00.000Z] ###\nDo this thing\nAnd that thing\n###############################';
 
-    const endTime = writeMessageToSession(session, msg, false);
+    const endTime = writeMessageToSession(session, msg, false).plannedMs;
 
     // The header opens the paste, immediately
     expect(session.writeCalls[0]).toBe(pasted(msg));
@@ -112,7 +112,7 @@ describe('writeMessageToSession (Bugfix #584)', () => {
 
   it('single-line message written in one shot without pacing', () => {
     const session = makeSession();
-    const endTime = writeMessageToSession(session, 'hello', false);
+    const endTime = writeMessageToSession(session, 'hello', false).plannedMs;
 
     expect(session.writeCalls).toEqual(['hello']);
     vi.advanceTimersByTime(50);
@@ -123,7 +123,7 @@ describe('writeMessageToSession (Bugfix #584)', () => {
   describe('delayOffset serialization (prevents interleaving)', () => {
     it('short message with delayOffset defers the initial write', () => {
       const session = makeSession();
-      const endTime = writeMessageToSession(session, 'hello', false, 100);
+      const endTime = writeMessageToSession(session, 'hello', false, 100).plannedMs;
 
       // Nothing written yet
       expect(session.writeCalls).toEqual([]);
@@ -141,7 +141,7 @@ describe('writeMessageToSession (Bugfix #584)', () => {
     it('multi-line message with delayOffset defers the paste', () => {
       const session = makeSession();
       const msg = 'a\nb\nc\nd';
-      const endTime = writeMessageToSession(session, msg, false, 200);
+      const endTime = writeMessageToSession(session, msg, false, 200).plannedMs;
 
       // Nothing written before offset
       expect(session.writeCalls).toEqual([]);
@@ -162,8 +162,8 @@ describe('writeMessageToSession (Bugfix #584)', () => {
       const msg2 = 'B1\nB2\nB3\nB4';
 
       // Simulate what SendBuffer.flush does: chain offsets
-      const end1 = writeMessageToSession(session, msg1, false, 0);
-      const end2 = writeMessageToSession(session, msg2, false, end1);
+      const end1 = writeMessageToSession(session, msg1, false, 0).plannedMs;
+      const end2 = writeMessageToSession(session, msg2, false, end1).plannedMs;
 
       // Advance through all timers
       vi.advanceTimersByTime(end2 + 100);

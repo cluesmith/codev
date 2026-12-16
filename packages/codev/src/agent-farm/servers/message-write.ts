@@ -194,19 +194,91 @@ export function writeEscapeToSession(session: WritableSession): number {
 }
 
 /**
- * Write a message to a PTY session (Bugfix #584, Issue #1567).
+ * A message write in progress (Issue #2424): what {@link writeMessageToSession} returns.
+ */
+export interface PacedWrite {
+  /**
+   * ms from the call until the last write is due, on an event loop that runs on time: the pre-#2424
+   * return value, kept for what it describes. It is a plan, not a promise. A loop that is held up
+   * (garbage collection, a synchronous write, a busy machine) runs every write later than planned,
+   * so nothing that must follow the last write may wait this long instead of {@link done}.
+   */
+  plannedMs: number;
+  /**
+   * Settles once the write has finished: `true` when the session took every write (the Enter
+   * included, unless `noEnter`), `false` as soon as it drops one. A dropped write ends the frame
+   * there: the rest is not written to a session that is no longer taking bytes. Rejects if a write
+   * throws, with nothing written after it. It always settles, so a caller holding the terminal's
+   * lock until it does can never hold it forever.
+   */
+  done: Promise<boolean>;
+}
+
+/** One write of a frame and when it is due: `at` ms after the call, on a loop that runs on time. */
+interface PacedStep {
+  at: number;
+  data: string;
+}
+
+/**
+ * Write `steps` IN ORDER (Issue #2424), each step scheduled by the one before it, the planned gap
+ * after that one was written.
+ *
+ * Before #2424 every piece of a long frame had a timer of its own, all set at the start
+ * (`setTimeout(write piece i, i × 5 ms)`), and the Enter another. Node keeps one timer list per
+ * distinct delay, and a loop that wakes late runs a due list whole before the next, the lists
+ * ordered by their OLDEST timer. So once the loop was held up, piece k+1 ran before piece k whenever
+ * its list held an older timer: another delivery's piece, or anyone's timeout of the same delay.
+ * The receiving program got a whole 500-byte piece out of place, read where it should have been as
+ * a piece missing with the text either side joined, and where it landed as stray text (the field
+ * specimen: pieces 0, 1, 4, 2, 3, 5 … 14). Chained, a held-up loop delays the rest of the frame but
+ * cannot reorder it, and no gap is ever shorter than planned, the settle before the Enter included.
+ * The step due at 0 is written before this returns, as it always was.
+ */
+function writeInOrder(session: WritableSession, steps: readonly PacedStep[]): PacedWrite {
+  const plannedMs = steps.length === 0 ? 0 : steps[steps.length - 1].at;
+  const done = new Promise<boolean>((resolve, reject) => {
+    const run = (i: number): void => {
+      let took: boolean;
+      try {
+        took = session.write(steps[i].data);
+      } catch (err) {
+        reject(err);
+        return;
+      }
+      if (!took) {
+        resolve(false);
+        return;
+      }
+      if (i + 1 === steps.length) {
+        resolve(true);
+        return;
+      }
+      setTimeout(() => run(i + 1), steps[i + 1].at - steps[i].at);
+    };
+    if (steps.length === 0) resolve(true);
+    else if (steps[0].at === 0) run(0);
+    else setTimeout(() => run(0), steps[0].at);
+  });
+  return { plannedMs, done };
+}
+
+/**
+ * Write a message to a PTY session (Bugfix #584, Issue #1567, Issue #2424).
  *
  * Short frames (under {@link BRACKET_MIN_LINES} lines AND at most {@link BRACKET_MIN_BYTES}
- * bytes): a single write, then Enter after 50 ms — unchanged since #584.
+ * bytes): a single write, then Enter 50 ms later — unchanged since #584.
  *
  * Long frames: {@link framePieces} written {@link PASTE_CHUNK_GAP_MS} apart (bracketed by
  * default; see {@link WriteStrategy}), then Enter as its own write
  * {@link PASTE_ENTER_DELAY_MS} after the last piece. The Enter is always outside the paste
  * bracket, so a TUI that collapses the paste into a placard still submits it.
  *
- * @param delayOffset  ms offset for all scheduled writes (used to serialize
- *                     multiple messages to the same session without interleaving)
- * @returns            ms timestamp (from call time) when all writes complete
+ * Every write goes out in order, whatever the event loop does ({@link writeInOrder}). A caller
+ * that must not act until the last write has been made (the terminal's submission lock above all)
+ * waits for {@link PacedWrite.done}.
+ *
+ * @param delayOffset  ms before the first write
  */
 export function writeMessageToSession(
   session: WritableSession,
@@ -214,36 +286,19 @@ export function writeMessageToSession(
   noEnter: boolean,
   delayOffset = 0,
   strategy: WriteStrategy = BRACKETED_PASTE,
-): number {
+): PacedWrite {
   if (!isLongFrame(message)) {
-    if (delayOffset === 0) {
-      session.write(message);
-    } else {
-      setTimeout(() => session.write(message), delayOffset);
-    }
     const enterTime = delayOffset + SIMPLE_ENTER_DELAY_MS;
-    if (!noEnter) {
-      setTimeout(() => session.write('\r'), enterTime);
-    }
-    return enterTime;
+    const steps: PacedStep[] = [{ at: delayOffset, data: message }];
+    if (!noEnter) steps.push({ at: enterTime, data: '\r' });
+    // The short frame's duration is reported with or without its Enter, as it always was.
+    return { ...writeInOrder(session, steps), plannedMs: enterTime };
   }
 
-  const pieces = framePieces(message, strategy);
   const gap = strategy.bracketedPaste ? PASTE_CHUNK_GAP_MS : INTER_LINE_DELAY_MS;
-  for (let i = 0; i < pieces.length; i++) {
-    const at = delayOffset + i * gap;
-    if (at === 0) {
-      session.write(pieces[i]);
-    } else {
-      setTimeout(() => session.write(pieces[i]), at);
-    }
-  }
-
-  const lastPieceTime = delayOffset + (pieces.length - 1) * gap;
-  if (noEnter) return lastPieceTime;
-  const enterTime = lastPieceTime + PASTE_ENTER_DELAY_MS;
-  setTimeout(() => session.write('\r'), enterTime);
-  return enterTime;
+  const steps: PacedStep[] = framePieces(message, strategy).map((data, i) => ({ at: delayOffset + i * gap, data }));
+  if (!noEnter) steps.push({ at: steps[steps.length - 1].at + PASTE_ENTER_DELAY_MS, data: '\r' });
+  return writeInOrder(session, steps);
 }
 
 /**
@@ -307,11 +362,13 @@ export type PacedSubmitResult<A> =
  *   - **Contention is declined, not queued** (see {@link trySubmitToSession}). The gated
  *     delivery path must never block, because the drainer walks agents sequentially.
  *
- * The completion semantics callers depend on are unchanged from the pre-#1365
- * `writeMessagePaced`: the returned promise resolves only after the trailing Enter has
- * been written. `writeMessageToSession` registers the Enter's `setTimeout` before
- * `submitToSession` schedules its own equal-offset sleep, so the Enter still executes
- * first — which is what makes the per-agent serializer's completion-chaining real.
+ * The returned promise resolves only after the last write (the trailing Enter, unless `noEnter`)
+ * has been made, and the terminal's lock is held until then: the lock waits for the write's own
+ * {@link PacedWrite.done}, not for its planned duration (Issue #2424). On a held-up event loop
+ * the writes run late, so a lock released after the planned time could let the next submission
+ * write between our last piece and our Enter. That completion is what makes the per-agent
+ * serializer's chaining real. A write the session drops ends the frame and settles the write
+ * at once, so a session that dies mid-write releases the lock as `dropped`.
  */
 export async function submitMessagePaced<A>(
   session: PacedWriteSession,
@@ -363,7 +420,8 @@ export async function submitMessagePaced<A>(
         abort = precheck();
         if (abort !== null) return 0; // refused in-lock: not one byte goes out
         inputSeqBefore = session.inputSeq;
-        return writeMessageToSession(tracked, message, noEnter, 0, strategy);
+        // Held until the last write has really been made (Issue #2424), not for a planned time.
+        return writeMessageToSession(tracked, message, noEnter, 0, strategy).done.then(() => 0);
       },
       clock,
     );

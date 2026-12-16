@@ -33,7 +33,9 @@
  * finish (including its Enter), so concurrent `/api/send` requests to the same
  * terminal cannot interleave in the composer. `await submitToSession(...)` means
  * *submitted*, not *scheduled* — which is what every caller already assumed it
- * meant.
+ * meant. A paced message write holds the lock until its last write has really been
+ * made (`PacedWrite.done`), not for its planned duration, which a held-up event loop
+ * overruns (Issue #2424).
  *
  * Deliberately keyed by session id rather than holding a session object: Tower
  * re-fetches sessions by id, and a lock that outlived its session would pin a
@@ -382,11 +384,12 @@ export type LockedWrite = (bytesGo: () => void) => number | Promise<number>;
  *
  * @param sessionId  terminal/session id — the lock's granularity
  * @param write      performs the write; returns ms from now until the final
- *                   keystroke (the Enter) has been written. This is exactly what
- *                   `writeMessageToSession` / `writeEscapeToSession` already
- *                   return, so callers pass them through unchanged.
- *                   A write that looks at the screen around its keys returns a
- *                   promise of that instead; the lock is held until it settles
+ *                   keystroke has been written (`writeEscapeToSession`'s 0), or a
+ *                   promise of that, and the lock is held until it settles. A paced
+ *                   message write returns its `done` (then 0): its writes run in
+ *                   order but later than planned on a held-up loop, so its planned
+ *                   duration is no measure of when it ends (Issue #2424). A write
+ *                   that looks at the screen around its keys returns a promise too
  *                   (Issue #2300). It may write nothing in the end, so it calls
  *                   `bytesGo` itself, in the step that writes its first byte.
  * @param clock      injectable sleeper; real timers by default
@@ -599,7 +602,7 @@ export function holdSessionToRead<T>(
  */
 export async function trySubmitToSession(
   sessionId: string,
-  write: () => number,
+  write: () => number | Promise<number>,
   clock: SubmitClock = realClock,
 ): Promise<boolean> {
   if (isSubmissionInFlight(sessionId)) return false;
