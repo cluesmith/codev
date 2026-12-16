@@ -114,3 +114,11 @@ timeout 3) given by `-c`, and `--no-daemon`. Nothing of Codev ran. One short pro
   without the architect's answer.
 - R4 needs no change: every assumption it rests on held. Left: two trust entries for the check's own
   declarations, one short conversation, Codex's own per-run state. The scratch folder is deleted.
+
+## 2026-12-16 20:05Z: D5 decided
+
+The architect's word on R12a: yes, every Codex launch by Codev carries `-c check_for_update_on_startup=false`
+when the probe shows Codex takes it, independent of the hooks, built in phase 6. Additions: one plain line in
+the release notes, and R13 sees the question gone on a real agent and Codex still starting when the stand-in
+probe refuses the key. The gate's words for Codex's screens are issue #2415, after this merge, on my fixture.
+Spec (D5, R12a, R13.5) and plan (phases 6 and 7) say so.

@@ -353,7 +353,10 @@ trusted, not trusted, missing, too old, and a probe timing out.
 #### Objective
 
 Every Codex launch path carries the declarations and `--no-daemon` exactly when the probe and the trust
-mark allow (spec R4.4, R4.5), and is today's command otherwise.
+mark allow (spec R4.4, R4.5), and is today's command otherwise. Independently of those, every Codex launch
+by Codev carries `-c check_for_update_on_startup=false` when the probe shows Codex takes it (spec R12a, D5):
+the probe runs `codex -c check_for_update_on_startup=false features list` with R4.5's others, once per
+process, within their limit.
 
 #### Files to Create / Modify
 
@@ -378,10 +381,15 @@ mark allow (spec R4.4, R4.5), and is today's command otherwise.
 #### Deliverables
 
 - [ ] The probe; Codex's reporter capability; every launch path; tests.
+- [ ] The update key (D5) on every Codex launch path when the probe allows, with or without the hooks;
+  `docs/releases/UNRELEASED.md`: "Codex agents Codev starts no longer offer Codex's update; your own Codex
+  still does."
 
 #### Acceptance Criteria
 
 - [ ] SC-REP-2, over the whole matrix, with `--no-daemon` never without the hooks.
+- [ ] The update key on every Codex launch whose probe took it, hooks or not, and on none whose probe
+  refused it (a stand-in `codex` refusing the key: today's command).
 - [ ] Every existing Claude Code, OpenCode and custom harness launch test passes unchanged.
 - [ ] The Windows workflow dispatched on the branch for the launch code, and linked in the PR.
 
@@ -411,7 +419,8 @@ The format check (spec R9.3), the docs, and spec R13 on the owner's word.
   `not-claude-code`, "Claude Code only" and the conversation view across `codev/` and `codev-skeleton/`.
 - **Modify** `harnesses/codex/contract-versions.ts` with the version R13 passes.
 - **Possible work R13 may call for**, each fixed in this PR before the merge (spec R13): a rule that ends a
-  needs-input after a declined approval if no report does (R4.8); R5.3 amended if `transcript_path` does
+  needs-input after a declined approval if no report does (R4.8); the update key (D5) dropped or fixed if a
+  real agent still meets the update question, or if a refused key stops Codex; R5.3 amended if `transcript_path` does
   not name the new file after an edit of an earlier message; any relied-on item of R9.1 that fails.
 - **Create** R13's report and screenshots in `codev/reviews/2410-conversation-view-for-codex-ag/`.
 

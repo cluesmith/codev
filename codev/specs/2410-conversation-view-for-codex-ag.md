@@ -665,7 +665,8 @@ Codex's profile that would let it through fails there. The hold is right; its wo
 notices name Claude Code's first-run screens and dialogs (`first-run-screens.ts`) but no Codex screen, so
 this one reads like any busy terminal, with nothing saying that Codex asks whether to update.
 
-**Proposal (D5, the architect's to decide; nothing is built before the answer).**
+**Decided (D5, the architect's word, 2026-12-16): item 1 as proposed, with two additions; item 2 is issue
+#2415, after this merge, on this fixture.**
 1. Every Codex agent launch carries `-c check_for_update_on_startup=false` (a key in Codex's `-c` list; in
    the early check it took both the question and the update banner away): an architect's start and restart,
    a builder's launch script and its relaunch loop, and the Machine Manager's launch. Like every argument
@@ -673,11 +674,14 @@ this one reads like any busy terminal, with nothing saying that Codex asks wheth
    check_for_update_on_startup=false features list` succeeding (a refused `-c` key stops Codex before the
    subcommand runs), run with R4.5's probes, once per process, 5 s. Independent of the hooks and the trust
    mark. Cost: Codex agents Codev starts never offer an update; the person's own Codex runs still do, and
-   `codex update` is unchanged. Built in phase 6 with the other launch arguments.
+   `codex update` is unchanged. Built in phase 6 with the other launch arguments. The release notes say it
+   in one plain line: Codex agents Codev starts no longer offer Codex's update; the person's own Codex still
+   does. R13 sees on a real agent that the question is gone, and that Codex still starts, as today, when the
+   stand-in probe refuses the key.
 2. The gate recognizes the screen by its own lines (Codex's update question, and its "Hooks need review"),
    as it recognizes Claude Code's first-run screens: held for that reason rather than by its shape, and
    named in every notice ("waiting for your answer in its terminal: Codex asks whether to update; Esc
-   skips"). A separate small issue (Tower's gate words), not this project.
+   skips"). Issue #2415 (Tower's gate words), not this project.
 
 ### R13. The check against a real session: before the merge
 
@@ -710,7 +714,9 @@ taken out of it, before the merge. What would be run and read, exactly:
    fires for a command approval with `async`, and the dialog stays in the terminal; after a declined
    approval a report ends the needs-input (R4.8); the reporter leaves no line in Codex's screen; with the
    trust mark, no agent stops at Codex's review screen, and without it an agent's launch is today's; after
-   a restart of the scratch Tower an idle Codex agent's view shows its last conversation (R5.5).
+   a restart of the scratch Tower an idle Codex agent's view shows its last conversation (R5.5); no Codex
+   agent stops at Codex's update question (R12a, D5), and with the stand-in probe refusing the key, Codex
+   still starts, as today.
 6. **Optional, for the sending issue (R1.2)**, in the same session if the owner agrees, to spare a second
    one: how Codex's input box takes Enter, a paste, a line typed mid-turn, and Esc.
 
@@ -918,15 +924,18 @@ cards anyway.
   then stop at Codex's review until someone answers it); reading Codex's trust table and recomputing its
   hash (reads the person's Codex configuration, relies on an internal hash).
 
+- **D5. Every Codex launch by Codev carries `-c check_for_update_on_startup=false`** (R12a; the architect's
+  word): only when the probe shows Codex takes it, independent of the hooks and the trust mark, built in
+  phase 6; said in the release notes; seen by R13. Not taken: Esc typed by Codev (it would type into a
+  screen it does not know); leaving it (every Codex agent started without a prompt waits on a person while
+  an update is out).
+
 ### Critical (blocks progress)
 - None blocks the plan, the seam or record reading. The early check (R12) blocks the reporter and the
   launch change; the real-session check (R13) blocks the merge (SC-R13).
 
 ### Important (shapes design)
-- **D5, open, the architect's: does every Codex launch carry `-c check_for_update_on_startup=false`?**
-  (R12a.) Proposed yes, probed like R4.5's arguments, built in phase 6 with them; nothing is built before
-  the answer. With an update out, every Codex agent Codev starts with no prompt stops at Codex's update
-  question until a person answers it in its terminal.
+- None open.
 
 ### Nice-to-know
 - Whether to show Codex's reasoning summaries, which its own terminal shows (this spec passes thinking
