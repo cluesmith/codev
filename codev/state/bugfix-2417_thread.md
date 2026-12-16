@@ -147,3 +147,10 @@ Claude round 4: APPROVE, nothing blocking. Taken: a timed-out probe is killed wi
 child that ignores SIGTERM would hold Tower's thread past the deadline (the stand-in now ignores
 SIGTERM; without SIGKILL the probe blocked 10.1 s and the test fails). The header says a wrapper is
 run for real. Not taken: bounding a kept refusal (the architect's rule keeps a non-zero exit as no).
+
+Round 5 (on 3e1332487): codex APPROVE (no issues), claude APPROVE. Claude found the PR's "the
+sign-in gate avoids probing" inaccurate: `recordHeldChoice` still read `launch.argv` for the held
+row's `cmd`, so a held (signed-out) architect was probed, and a refusal from a signed-out Codex
+would have been kept. Fixed: the held row records the chosen command; only the launch after sign-in
+probes. Header notes a timed-out Windows `.cmd` wrapper's child may outlive it. A one-line change,
+so no sixth review round.

@@ -16,7 +16,8 @@
  *   wrapper may need, as the launch does. The probe runs in the launch's own folder, where a
  *   relative program resolves; its answer is kept for the program it resolved to. A wrapper is
  *   run for real by the probe: one that ignores its arguments starts whatever it starts, with no
- *   terminal, until the deadline.
+ *   terminal, until the deadline. On Windows a timed-out `.cmd` wrapper (not an npm shim, which
+ *   runs node directly) is ended, but a program it started may outlive it.
  * - the command already sets the key, either way: a person's own choice in a profile wins.
  *
  * Only a definite answer is kept: exit 0 is yes, a non-zero exit is no, each for the life of the

@@ -55,7 +55,7 @@ import {
 } from '../utils/architect-name.js';
 import { RetiredHarnessError } from '../utils/harness.js';
 import type { IdentifiedHarness } from '../utils/config.js';
-import { heldBeforeFirstStart, LaunchHarnessGoneError, type ChosenLaunch } from '../utils/launch-profiles.js';
+import { commandText, heldBeforeFirstStart, LaunchHarnessGoneError, type ChosenLaunch } from '../utils/launch-profiles.js';
 import {
   architectLaunchFor,
   ArchitectLaunchRefusedError,
@@ -604,7 +604,9 @@ function recordHeldChoice(workspacePath: string, resolvedPath: string, name: str
       && siblingRegistrationIsLive(workspacePath, row.sessionId, { launch: launch.spec });
     setArchitectByName(resolvedPath, name, {
       name,
-      cmd: launch.argv.join(' '),
+      // The command as chosen, not `launch.argv`: building that probes Codex (Issue #2417), and a held
+      // start launches nothing.
+      cmd: commandText(launch.spec.record.command),
       startedAt: row?.startedAt ?? new Date().toISOString(),
       ...(keepsConversation ? { sessionId: row.sessionId } : {}),
       ...(launch.store ? { launch: launch.store } : {}),
