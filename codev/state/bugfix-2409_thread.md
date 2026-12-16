@@ -37,3 +37,26 @@ Plan for the fix:
 
 Regression test: `apps/web/__tests__/App.new-agent-tab.test.tsx`, written from the person's actions
 (type in a terminal, an agent appears, type again).
+
+## Fix (2026-12-16)
+
+- `useTabs.ts`: the new-tab switch now only for `file` and `shell` tabs. Side effect, intended: the
+  Attention and Team tabs appearing after load no longer take the page either.
+- `App.tsx`: the Attention tab's Open on an agent the page has not heard of remembers that one tab and
+  runs the same Open when it arrives (so a desktop architect still goes to the left pane, uncollapsed,
+  with the cursor in it); dropped when the active tab or the left pane's architect changes first.
+- `App.tsx` left pane: one tree for one or more architects (strip only at 2+). Verified separately: with
+  only the useTabs half, the one-architect test still fails (terminal remounted, focus lost). A solo
+  architect without a terminal now says "No terminal session", as each one in a strip already did.
+- `App.tsx`: the left pane pins to the architect it shows, so one remembered from an earlier visit
+  does not take the pane when it reappears.
+- Regression tests fail on the old code (8) and pass with the fix. Four older tests changed with the
+  behaviour (Issue #2349's added-architect case, #2357's ordinary-layout case, Spec 786's two
+  fallback tests now select the sibling by hand).
+
+Browser check on a trial Tower (own port, scratch state and socket dirs, Machine Manager off, empty
+usage home; stand-in agents that echo what they receive, no real harness): typed in the architect's
+terminal, created a builder with `afx spawn --task`, kept typing; on a desktop also added an
+architect with `afx workspace add-architect`. Phone (390) and desktop (1440): the selected tab and
+the left pane's architect stayed, focus stayed in the same terminal, the lines typed after arrived
+there. Screenshots in `codev/reviews/bugfix-2409/`. Trial Tower and its terminals stopped afterwards.
