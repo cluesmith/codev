@@ -222,3 +222,47 @@
   `peers-panel-turned-off-{390,1280}`, `peers-panel-turned-off-via-cloud-390`.
 - Not changed: the off sentence's time is printed as ISO 8601, as the peer CLI prints every time
   today; the sentence is one string Tower composes for the CLI, `afx tower status` and the panel.
+
+## Phase 6: e2e (2026-12-16)
+
+- After the refresh, porch handed phase 6. First the architect's two asks, taken with it:
+  - **The sentence's time** reads `2026-12-16 18:30 UTC` (the date and the minute, in UTC) in the
+    CLI, `afx tower status` and the panel; `afx peer log` keeps ISO 8601. The spec line says so now.
+    A unit test pins the format; every test that expected the ISO form was changed (8b5208d7f).
+  - **Panel keyboard focus**: opening the question puts the focus on Cancel; Cancel puts it back on
+    Turn off for this machine; the 30-second redraw keeps it on the same control and takes none it
+    did not hold (focus outside the panel stays there). One more case, the same fault: a refused
+    Turn off left the focus nowhere (the button was disabled while it was sent), so it now goes back
+    to Turn off for this machine. Four Playwright tests; run against the template before the fix,
+    all four fail (`toBeFocused`: inactive), and pass after (e1e89b905).
+  - Seeing the retaken pictures showed the new date breaking at its hyphen at 390 px ("2026-" /
+    "12-16"); the panel keeps the time on one line (a `nowrap` span, text unchanged). Peers panel
+    suite 23/23 alone on a scratch Tower; all seven pictures retaken and checked (c31e8cef5).
+- **The walkthrough**, rewritten for Spec 2402 (`peer-coordinator-walkthrough.e2e.test.ts`, alpha
+  and beta, gamma/studio/omega as stand-in records), eight paths in an order that keeps the default
+  for 1 to 5: fresh connect off a terminal (exit 0, the line, delivered and three reads answered,
+  nothing written); the 4.0.0 upgrade with the switch on by a person and never touched (delivered
+  and answered, nothing written, `afx tower status` shows the sentence); the role moving at the
+  default (gamma delivered, alpha refused, nothing written); never by default (an ordinary Tower,
+  another owner's coordinator); the turn-off through a real tunnel (`CROSS_SITE`, `415`,
+  `NOT_OVER_TUNNEL` each leaving the default, then a same-origin JSON deny accepted and the
+  coordinator refused); the no across a restart and a turned-off switch across a 4.0.0 database,
+  then a new registration that keeps the switch off with its time; an agent's deny across a move,
+  the role taken away and given again, a restart and `--reauth`, then allow refused off a terminal
+  and answered after a confirmed `y`, then a revoke of everything after that yes giving nothing; and
+  narrowing on a new registration (`--read-decisions` across a restart, then the rest, recorded as a
+  no). 8/8 alone. Two facts the first runs taught, both as the spec says, so the tests now say them:
+  a remote-off refusal records no `query_what` (the switch is checked before the payload is read);
+  and a no stays stored under the registration it was given under, binding nothing after a new one.
+- `peer-connect.e2e` rewritten (no question; the sentence and no reminder on every surface after
+  the upgrade; `--allow-coordinator` unknown; `--deny-coordinator`, then `--reauth` keeping the no;
+  a new Tower id back to the default; Tower not running: deny refused before sign-in, the cannot-say
+  line, then the default once Tower runs): 6/6. `peer-coordinator.e2e`: one line changed (on the
+  default the grant stores the bundle first, so `--architects` "already may"): 5/5.
+- Beyond the plan's list, since CI runs every `*.e2e.test.ts`: four older files assumed a fresh
+  Tower's switch reads off. `peer-entry-point` (auth states on; its reconnect test now turns the
+  switch off, which is reported), `two-towers-harness`, `cross-workspace-addressing` (a person turns
+  it off before the refused send) and `peer-walkthrough` (step 1 reads on; steps 2 and 3 "was
+  already on"). Each passes alone.
+- For phase 7: `resources/commands/agent-farm.md` (~line 1744, "it starts off, on a fresh
+  install…") and the `afx` skill (~line 363, "starts off") say the switch starts off, in both trees.
