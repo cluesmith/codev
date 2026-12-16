@@ -34,6 +34,11 @@
  * - **Tracking** (Spec 2299): the requests the owner set aside, of every running workspace, in a
  *   collapsed group at the end. Their rows are open in it, so opening the group shows each request; one
  *   can be folded. The menu narrows it, and no count takes it in.
+ * - **The coordinator question** (Spec 2388) comes first, above the request form, while this Tower asks
+ *   it (`CoordinatorQuestion`), and is counted with what waits. It belongs to no workspace, so it shows
+ *   only with every workspace's. Once answered here it is hidden at once, and stays hidden while a read
+ *   still asks it under the registration just answered (one from before the answer); under another
+ *   registration it is a new question.
  */
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -59,8 +64,12 @@ import {
 import type { DecisionsViewHost, SendRequest } from '@cluesmith/codev-workspace-views';
 import type { ConversationSettingStore } from '../conversation/useConversationSetting.js';
 import { getAuthHeaders } from '../lib/api.js';
+import type { DecisionsEndpoint } from '../lib/api.js';
 import { createDecisionsHost } from '../lib/decisionsHost.js';
+import { CoordinatorQuestion } from './CoordinatorQuestion.js';
+import { registrationKey, shownCoordinatorQuestion } from './coordinatorQuestionWords.js';
 import {
+  COORDINATOR_ROW_KEY,
   buildDecisionsList,
   decisionRef,
   decisionsMenu,
@@ -148,6 +157,13 @@ function patchedReport(report: MachineDecisionsReport, patch: Omit<ReportPatch, 
 
 const NO_PATCH: Omit<ReportPatch, 'report'> = { docs: new Map(), requests: new Map() };
 
+/** Spec 2388: the report without the coordinator question while it is asked under the registration just answered here. */
+function withoutAnsweredQuestion(report: MachineDecisionsReport, answeredUnder: string | null): MachineDecisionsReport {
+  if (report.coordinatorQuestion === undefined || report.coordinatorQuestion === null) return report;
+  const shown = shownCoordinatorQuestion(report.coordinatorQuestion, answeredUnder);
+  return shown === report.coordinatorQuestion ? report : { ...report, coordinatorQuestion: shown };
+}
+
 /** The list, each row with whether its card carries the item's anchor. */
 type PanelList = Omit<MachineDecisionsList, 'rows' | 'groups'> & {
   rows: PanelRow[];
@@ -168,6 +184,7 @@ function panelList(list: MachineDecisionsList): PanelList {
     requests: list.requests,
     tracked: list.tracked,
     stuck: list.stuck,
+    coordinator: list.coordinator,
     rows: list.rows.map(panelRow),
     groups: list.groups.map((group) => ({ ...group, items: group.items.map(panelRow) })),
   };
@@ -475,9 +492,11 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
   // After a ruling, the returned document for that workspace, and after a request action its returned
   // requests (Spec 2269), until the next read replaces the report.
   const [patch, setPatch] = useState<ReportPatch | null>(null);
+  // Spec 2388: the registration (`registrationKey`) whose coordinator question was answered on this page.
+  const [answeredUnder, setAnsweredUnder] = useState<string | null>(null);
   const effective = useMemo(
-    () => (report === null ? null : patchedReport(report, patch?.report === report ? patch : NO_PATCH)),
-    [report, patch],
+    () => (report === null ? null : withoutAnsweredQuestion(patchedReport(report, patch?.report === report ? patch : NO_PATCH), answeredUnder)),
+    [report, patch, answeredUnder],
   );
   const list = useMemo(() => (effective === null ? null : buildDecisionsList(effective, now)), [effective, now]);
   const view = useMemo(() => (list === null ? null : panelList(list)), [list]);
@@ -526,9 +545,10 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
     setExpanded((prev) => new Set(prev ?? []).add(reveal.key));
     // Spec 2299: a tracked request's row is open unless it was folded.
     setFolded((prev) => (prev.has(reveal.key) ? new Set([...prev].filter((key) => key !== reveal.key)) : prev));
-    // The menu gives way to a row it hid.
+    // The menu gives way to a row it hid, and to the coordinator question, which is in no workspace.
     const target = [...(view?.rows ?? []), ...(view?.requests ?? []), ...(view?.tracked ?? []), ...(view?.stuck ?? [])].find((row) => row.key === reveal.key);
     if (target !== undefined && chosen !== null && target.workspacePath !== chosen) setChosen(null);
+    if (reveal.key === COORDINATOR_ROW_KEY && chosen !== null) setChosen(null);
   }
   // Spec 2296: a press for an item with no row shows the list too, whose top says why.
   const [saidNotFound, setSaidNotFound] = useState<string | null>(null);
@@ -548,6 +568,11 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
     row.scrollIntoView({ block: 'start' });
     const { activeElement, body } = document;
     if (revealed.focusIfFree && activeElement !== null && activeElement !== body) return;
+    // Spec 2388: the coordinator question takes the focus itself; its first press is Allow…, which only asks again.
+    if (revealed.key === COORDINATOR_ROW_KEY) {
+      row.focus({ preventScroll: true });
+      return;
+    }
     const control = row.querySelector<HTMLElement>('.codev-machine-chevron');
     if (control !== null) {
       control.focus({ preventScroll: true });
@@ -648,6 +673,15 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
     }
     return callback;
   }, []);
+  // Spec 2388: the coordinator question is answered at Tower's own routes, under the page's base, with the pane's key.
+  const towerEndpoint = useMemo<DecisionsEndpoint>(() => ({ base: baseUrl, authHeaders: getAuthHeaders }), [baseUrl]);
+  const onCoordinatorAnswered = useCallback((question: NonNullable<MachineDecisionsReport['coordinatorQuestion']>) => {
+    setAnsweredUnder(registrationKey(question.registration));
+    // The block is gone: the focus stays in the section rather than on nothing.
+    sectionRef.current?.focus({ preventScroll: true });
+    onRuledRef.current();
+  }, []);
+
   // Spec 2269: the form's request goes to the chosen workspace's main through that workspace's host.
   const sendRequest = useCallback<SendRequest>(async (path, body) => {
     const host = hostFor(path);
@@ -711,6 +745,15 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
       <div aria-live="polite">
         {notFound !== null && <p ref={notFoundRef} className="codev-machine-note">{notFound}</p>}
       </div>
+      {/* Spec 2388: above everything else on the tab; another registration or coordinator is a new block, never a half-confirmed one. */}
+      {shown?.coordinator && (
+        <CoordinatorQuestion
+          key={`${registrationKey(shown.coordinator.registration)} ${shown.coordinator.towerId}`}
+          question={shown.coordinator}
+          endpoint={towerEndpoint}
+          onAnswered={onCoordinatorAnswered}
+        />
+      )}
       {targets && <LandingRequestForm targets={targets} send={sendRequest} />}
       {menu.length > 0 && counts && (
         <div className="codev-machine-decisions__menu">
@@ -737,7 +780,7 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
       {view === null && problem === null && showReadProblem && <p className="codev-machine-note">Reading what waits on you…</p>}
       {byName.map(([path]) => <div key={path} className="codev-machine-decisions__held" ref={refFor(`held:${path}`)} />)}
       {view && view.notes.map((note) => <NoteLine key={note.key} note={note} />)}
-      {view && view.rows.length === 0 && view.requests.length === 0 && view.stuck.length === 0 && holding.size === 0 && (
+      {view && view.rows.length === 0 && view.requests.length === 0 && view.stuck.length === 0 && view.coordinator === null && holding.size === 0 && (
         <p className="codev-machine-empty">Nothing needs your attention.</p>
       )}
       {/* Spec 2294: above everything that waits: an agent is stopped until someone acts. */}

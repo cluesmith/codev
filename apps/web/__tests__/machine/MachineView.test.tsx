@@ -29,7 +29,7 @@ import type { AgeClock } from '../../src/machine/ageClock.js';
 import { createExpansionMemory } from '../../src/machine/machineExpansion.js';
 import { ConversationSettingStore } from '../../src/conversation/useConversationSetting.js';
 import { createMachineManagerPaneApi } from '../../src/pane/paneApi.js';
-import { agentsReport, ago, architect, builder, DAY, decisionsReport, decisionsWorkspace, HOUR, item, MIN, NOW, request, requestsOf, served, stuckManager, stuckTerminal, workspace } from './fixtures.js';
+import { agentsReport, ago, architect, builder, coordinatorQuestion, DAY, decisionsReport, decisionsWorkspace, HOUR, item, MIN, NOW, request, requestsOf, served, stuckManager, stuckTerminal, workspace } from './fixtures.js';
 
 /** A `MachineReads` whose state the test sets. */
 function fakeReads(initial: Partial<MachineReadsState> = {}) {
@@ -305,6 +305,32 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
     expect(within(overview).getByRole('link', { name: 'Attention · 2 waiting' })).toBeInTheDocument();
     expect(panels.workspaces).toHaveTextContent(/2 waiting on you/);
     expect(panels.workspaces).not.toHaveTextContent('responding');
+  });
+
+  describe('the coordinator question (Spec 2388)', () => {
+    const agents = { data: agentsReport([workspace('alpha')]), readAt: NOW, failure: null };
+    const asked = () => decisionsReport([decisionsWorkspace('alpha', [item('main-1')])], { coordinatorQuestion: coordinatorQuestion() });
+
+    it('is counted in the Attention label and the Overview heading, listed first there, and leaves both once answered', () => {
+      const reads = fakeReads({ agents, decisions: { data: asked(), readAt: NOW, failure: null } });
+      const { host, overview } = renderView(reads);
+      expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '2', stuck: null, responding: null });
+      const block = within(overview).getByRole('link', { name: 'Attention · 2 waiting' }).closest('section')!;
+      expect(within(block).getAllByRole('listitem')[0]).toHaveTextContent("hubAllow your account's coordinator to message and read this Tower?Coordinator");
+      act(() => { reads.set({ decisions: { data: decisionsReport([decisionsWorkspace('alpha', [item('main-1')])], { coordinatorQuestion: null }), readAt: NOW + 1000, failure: null } }); });
+      expect(host.showTabCounts).toHaveBeenLastCalledWith({ decisions: '1', stuck: null, responding: null });
+      expect(within(overview).getByRole('link', { name: 'Attention · 1 waiting' })).toBeInTheDocument();
+    });
+
+    it('its line on the Overview switches to Attention with the question in view and focused', () => {
+      const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+      const { host, overview, panels } = renderView(fakeReads({ agents, decisions: { data: asked(), readAt: NOW, failure: null } }));
+      act(() => { fireEvent.click(within(overview).getByRole('link', { name: /^hub/ })); });
+      expect(host.selectTab).toHaveBeenLastCalledWith('decisions');
+      const question = within(panels.decisions).getByRole('group', { name: "Codev Cloud names hub as your account's coordinator." });
+      expect(document.activeElement).toBe(question);
+      expect(scroll.mock.contexts).toContain(question);
+    });
   });
 
   describe('stuck terminals (Spec 2294)', () => {
@@ -852,6 +878,25 @@ describe('#2250: off Overview and Attention, the Attention label and the chips f
     expect(label(host)).toBeNull();
     act(() => { input.update({ reading: reading({ alpha: 1 }, NOW + 500) }); });
     expect(label(host)).toBeNull();
+  });
+
+  it('the coordinator question, which /api/machine does not carry, is added to its sum from the last decisions read (Spec 2388)', () => {
+    const reads = fakeReads({
+      agents: { data: agentsReport([workspace('alpha')]), readAt: NOW, failure: null },
+      decisions: { data: decisionsReport([decisionsWorkspace('alpha', [item('main-1')])], { coordinatorQuestion: coordinatorQuestion() }), readAt: EARLIER, failure: null },
+    });
+    const input = createMachineInputStore();
+    input.update({ reading: reading({ alpha: 1 }, EARLIER - 1000), shown: true, tab: 'overview' });
+    const { host } = renderView(reads, input);
+    expect(label(host)).toBe('2');
+    act(() => { input.update({ tab: 'workspaces' }); });
+    act(() => { input.update({ reading: reading({ alpha: 3 }, NOW) }); });
+    expect(label(host)).toBe('4');
+    // Answered: the decisions read that follows asks it no more.
+    act(() => { reads.set({ decisions: { data: decisionsReport([decisionsWorkspace('alpha', [item('main-1')])], { coordinatorQuestion: null }), readAt: NOW + 5_000, failure: null } }); });
+    expect(label(host)).toBe('1');
+    act(() => { input.update({ reading: reading({ alpha: 3 }, NOW + 10_000) }); });
+    expect(label(host)).toBe('3');
   });
 
   it('a decisions read that fails after answering keeps no hold on the label: a newer /api/machine reading gives it', () => {

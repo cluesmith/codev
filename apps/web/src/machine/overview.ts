@@ -7,7 +7,8 @@
  *   one line each, the stuck terminals first, oldest first, then the items in the list's order
  *   (by kind, then oldest first; Spec 2209), each with its kind, and "and N more". Spec 2269: after the
  *   items, the requests waiting on the owner, oldest first, counted with them; a request still with
- *   its architect is not listed here.
+ *   its architect is not listed here. Spec 2388: the coordinator question, while it is asked, before
+ *   them all, counted with them, so the block is never empty while it waits.
  * - **Workspaces** (Spec 2093 R3): "Workspaces · N running", never a stopped count; then the table: one
  *   row per running workspace in the tree's order (by name), each with its chips, its Agents cell, its
  *   Tokens cell and its Your time cell; then each stopped workspace with tokens or time in the window, by
@@ -23,7 +24,8 @@
 import type { DecisionKind, MachineTokenSource, MachineUsageReport, MachineUsageRow, TimeReporting } from '@cluesmith/codev-types';
 import { attentionCounts, respondingText, stuckText } from '@cluesmith/codev-workspace-views';
 import type { MachineDecisionsList } from './decisionsList.js';
-import { decisionRef, listCounts } from './decisionsList.js';
+import { COORDINATOR_ROW_KEY, decisionRef, listCounts } from './decisionsList.js';
+import { COORDINATOR_LINE_TITLE } from './coordinatorQuestionWords.js';
 import { capitalized, MACHINE_NOUN } from './machineNoun.js';
 import { compareWorkspaces } from './machineOrder.js';
 import { ABSENT_READ_REASON, readProblem, readProblemText } from './machineReads.js';
@@ -47,12 +49,15 @@ export interface OverviewNote {
 
 export interface OverviewDecisionLine {
   key: string;
-  /** "alpha › main-14"; a request's workspace, "alpha" (Spec 2269); a stuck terminal's agent, "alpha › main" (Spec 2294). */
+  /** "alpha › main-14"; a request's workspace, "alpha" (Spec 2269); a stuck terminal's agent, "alpha › main" (Spec 2294); the coordinator's name (Spec 2388). */
   ref: string;
   title: string;
   age: string | null;
-  /** Spec 2209: the item's kind (`decisionKindOf`), as the list's row and its group name it; `request` for a request (Spec 2269); `stuck` for a stuck terminal (Spec 2294). */
-  kind: DecisionKind | 'unknown' | 'request' | 'stuck';
+  /**
+   * Spec 2209: the item's kind (`decisionKindOf`), as the list's row and its group name it; `request` for a request (Spec 2269);
+   * `stuck` for a stuck terminal (Spec 2294); `coordinator` for the coordinator question (Spec 2388).
+   */
+  kind: DecisionKind | 'unknown' | 'request' | 'stuck' | 'coordinator';
 }
 
 export interface OverviewDecisions {
@@ -360,6 +365,7 @@ function readNote(hasData: boolean, problem: ReadProblem | null, subject: string
 
 export function overviewDecisions(list: MachineDecisionsList | null, problem: ReadProblem | null, formatTime: (epochMs: number) => string): OverviewDecisions {
   const lines: OverviewDecisionLine[] = [
+    ...(list?.coordinator ? [{ key: COORDINATOR_ROW_KEY, ref: list.coordinator.name, title: COORDINATOR_LINE_TITLE, age: null, kind: 'coordinator' as const }] : []),
     ...(list?.stuck ?? []).map((row) => ({ key: row.key, ref: row.name, title: row.terminal.why, age: row.age, kind: 'stuck' as const })),
     ...(list?.rows ?? []).map((row) => ({ key: row.key, ref: decisionRef(row), title: row.item.question, age: row.age, kind: row.kind })),
     ...(list?.requests ?? []).filter((row) => row.waitingOn === 'owner')

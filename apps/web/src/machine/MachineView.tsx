@@ -23,7 +23,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { createPortal } from 'react-dom';
 import type { MachineDecisionsReport } from '@cluesmith/codev-types';
 import type { ConversationSettingStore } from '../conversation/useConversationSetting.js';
-import { buildDecisionsList, decisionsWaiting, openDecisionCounts, respondingCounts, respondingRequestCount, sameDecisionCounts } from './decisionsList.js';
+import { buildDecisionsList, coordinatorQuestionCount, decisionsWaiting, openDecisionCounts, respondingCounts, respondingRequestCount, sameDecisionCounts } from './decisionsList.js';
 import type { MachineDecisionsList } from './decisionsList.js';
 import { DecisionsPanel } from './DecisionsPanel.js';
 import { OverviewView } from './OverviewView.js';
@@ -159,11 +159,12 @@ export function MachineView({ host, input, reads, clock, expansion, panels, conv
 
   // The Attention tab's label carries what is waiting there: the list's number while the decisions read
   // gives the counts, else the sum of the workspaces' counts from `/api/machine` (#2250). Only the
-  // decisions read tells what is stuck (Spec 2294), so that number is always its last answer's.
-  const labelCount = (inList: (list: MachineDecisionsList) => number, byPath: ReadonlyMap<string, number>) =>
-    countsFromDecisions ? (decisionsList === null ? 0 : inList(decisionsList)) : [...byPath.values()].reduce((sum, n) => sum + n, 0);
+  // decisions read tells what is stuck (Spec 2294), so that number is always its last answer's; so is
+  // whether the coordinator question is asked (Spec 2388), which `/api/machine` does not carry: the sum adds it.
+  const labelCount = (inList: (list: MachineDecisionsList) => number, byPath: ReadonlyMap<string, number>, besides = 0) =>
+    countsFromDecisions ? (decisionsList === null ? 0 : inList(decisionsList)) : [...byPath.values()].reduce((sum, n) => sum + n, besides);
   const tabCounts = machineTabCounts(
-    labelCount(decisionsWaiting, counts),
+    labelCount(decisionsWaiting, counts, coordinatorQuestionCount(state.decisions.data?.coordinatorQuestion)),
     decisionsList?.stuck.length ?? 0,
     labelCount(respondingRequestCount, respondingByPath),
   );

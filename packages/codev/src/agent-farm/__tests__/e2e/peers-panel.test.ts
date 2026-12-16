@@ -190,6 +190,8 @@ test.describe('Spec 1967: the Peers panel on Tower home', () => {
     const note = page.getByTestId('peers-via-cloud');
     await expect(note).toContainText('Turning remote messaging on and granting a peer are not available through Codev Cloud');
     await expect(note).toContainText("at this Tower's own machine");
+    // Spec 2388: the one answer that is not done at the machine.
+    await expect(note).toContainText("The account's coordinator question is the exception: answer it on the Attention tab.");
     // Through the cloud the switch line offers no command it would refuse; the note says where.
     await expect(page.getByTestId('peers-switch')).toHaveText('Remote messaging: off');
     const panelEl = page.getByTestId('peers-panel');

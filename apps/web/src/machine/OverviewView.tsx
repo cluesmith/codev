@@ -14,6 +14,7 @@ import type { MouseEvent, ReactNode } from 'react';
 import type { MachineUsageReport } from '@cluesmith/codev-types';
 import { decisionKindName } from '@cluesmith/codev-workspace-views';
 import type { MachineDecisionsList } from './decisionsList.js';
+import { COORDINATOR_KIND_NAME } from './coordinatorQuestionWords.js';
 import { harnessesView } from './harnesses.js';
 import type { HarnessesFormat, QuotaWindowView } from './harnesses.js';
 import { LoadChart } from './LoadChart.js';
@@ -97,6 +98,7 @@ function Line({ tab, onFollow, children }: { tab: OverviewTab; onFollow: () => v
 function lineKindName(kind: OverviewDecisionLine['kind']): string {
   if (kind === 'request') return 'Request';
   if (kind === 'stuck') return 'Stuck';
+  if (kind === 'coordinator') return COORDINATOR_KIND_NAME;
   return decisionKindName(kind);
 }
 

@@ -4,8 +4,10 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
+  COORDINATOR_ROW_KEY,
   architectOfItemId,
   buildDecisionsList,
+  coordinatorQuestionCount,
   decisionAsked,
   decisionPending,
   decisionRecommendation,
@@ -25,7 +27,7 @@ import {
 } from '../../src/machine/decisionsList.js';
 import type { MachineStatus, MachineWorkspace } from '@cluesmith/codev-types';
 import { pendingWord } from '@cluesmith/codev-workspace-views';
-import { HOUR, MIN, NOW, ago, answerEntry, askedEntry, decisionsReport, decisionsWorkspace, item, option, request, requestsOf, stuckManager, stuckTerminal, trackedOf } from './fixtures.js';
+import { HOUR, MIN, NOW, ago, answerEntry, askedEntry, coordinatorQuestion, decisionsReport, decisionsWorkspace, item, option, request, requestsOf, stuckManager, stuckTerminal, trackedOf } from './fixtures.js';
 
 const stamped = (id: string, msAgo: number, extra = {}) => item(id, { stamp: { raw: 'r', instant: ago(msAgo) }, ...extra });
 const unstamped = (id: string) => item(id, { stamp: null });
@@ -51,7 +53,7 @@ describe('membership', () => {
       decisionsWorkspace('codev', []),
       decisionsWorkspace('bare', [], { hasFile: false, open: null }),
     ]), NOW);
-    expect(list).toEqual({ rows: [], groups: [], notes: [], requests: [], tracked: [], stuck: [] });
+    expect(list).toEqual({ rows: [], groups: [], notes: [], requests: [], tracked: [], stuck: [], coordinator: null });
   });
 });
 
@@ -597,5 +599,42 @@ describe('requests (Spec 2269)', () => {
     it('are absent from a Tower that sends no requests', () => {
       expect(requestTargets(decisionsReport([decisionsWorkspace('codev', [])]))).toBeNull();
     });
+  });
+});
+
+describe('the coordinator question (Spec 2388)', () => {
+  const question = coordinatorQuestion();
+  const report = (extra = {}) => decisionsReport([
+    decisionsWorkspace('alpha', [item('main-1')]),
+    decisionsWorkspace('beta', [item('main-2')]),
+  ], extra);
+
+  it('is taken from the report, and is none when the report says none or a Tower older than it sends nothing', () => {
+    expect(buildDecisionsList(report({ coordinatorQuestion: question }), NOW).coordinator).toBe(question);
+    expect(buildDecisionsList(report({ coordinatorQuestion: null }), NOW).coordinator).toBeNull();
+    expect(buildDecisionsList(report(), NOW).coordinator).toBeNull();
+  });
+
+  it('is one more thing waiting on the owner, in the count and in the headings\' counts', () => {
+    const list = buildDecisionsList(report({ coordinatorQuestion: question }), NOW);
+    expect(decisionsWaiting(list)).toBe(3);
+    expect(listCounts(list)).toEqual({ waiting: 3, stuck: 0, responding: 0 });
+    expect(decisionsWaiting(buildDecisionsList(report(), NOW))).toBe(2);
+    expect(coordinatorQuestionCount(question)).toBe(1);
+    expect(coordinatorQuestionCount(null)).toBe(0);
+    expect(coordinatorQuestionCount(undefined)).toBe(0);
+  });
+
+  it('belongs to no workspace: kept for every workspace, left out of one, and in no workspace\'s menu count', () => {
+    const list = buildDecisionsList(report({ coordinatorQuestion: question }), NOW);
+    expect(narrowDecisionsList(list, null).coordinator).toBe(question);
+    expect(narrowDecisionsList(list, '/Users/dev/alpha').coordinator).toBeNull();
+    expect(decisionsMenu(list).map((ws) => [ws.name, ws.waiting])).toEqual([['alpha', 1], ['beta', 1]]);
+  });
+
+  it('opens no row of its own accord and has a key of its own', () => {
+    const list = buildDecisionsList(decisionsReport([], { coordinatorQuestion: question }), NOW);
+    expect(initialDecisionExpansion(list)).toEqual(new Set());
+    expect(COORDINATOR_ROW_KEY).toBe('coordinator');
   });
 });

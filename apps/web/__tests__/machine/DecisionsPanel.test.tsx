@@ -16,7 +16,8 @@ import { DecisionsPanel } from '../../src/machine/DecisionsPanel.js';
 import type { DecisionsPanelProps } from '../../src/machine/DecisionsPanel.js';
 import type { ReadSnapshot } from '../../src/machine/machineReads.js';
 import { ConversationSettingStore } from '../../src/conversation/useConversationSetting.js';
-import { ago, answerEntry, askedEntry, decisionsReport, decisionsWorkspace, HOUR, item, MIN, NOW, option, request, requestsOf, stuckManager, stuckTerminal, trackedOf } from './fixtures.js';
+import { ago, answerEntry, askedEntry, coordinatorQuestion, decisionsReport, decisionsWorkspace, HOUR, item, MIN, NOW, option, request, requestsOf, stuckManager, stuckTerminal, trackedOf } from './fixtures.js';
+import { COORDINATOR_ROW_KEY } from '../../src/machine/decisionsList.js';
 
 // A session opened from the Stuck group holds a terminal (xterm), which needs a canvas jsdom lacks: StuckSession.test.tsx.
 vi.mock('../../src/components/Terminal.js', () => ({ Terminal: () => null }));
@@ -978,5 +979,110 @@ describe('Spec 2269: requests on the landing page', () => {
     rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [item('main-1')], { requests: requestsOf('alpha', [answered]) })]))} />);
     expect(within(requestRow('Rebuild the docs index')).getByText('answered')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Attention' }).parentElement).toHaveTextContent('Attention· 2 waiting');
+  });
+});
+
+describe('Spec 2388: the coordinator question on the landing page', () => {
+  const QUESTION = coordinatorQuestion();
+  const block = () => document.querySelector<HTMLElement>('.codev-machine-coordinator');
+  const header = () => screen.getByRole('heading', { name: 'Attention', level: 2 }).parentElement;
+  const menu = () => screen.getByRole('combobox', { name: 'Workspace' }) as HTMLSelectElement;
+  const answeredDeny = () => jsonResponse(200, { answer: 'deny', recorded: true, changes: [], removed: [], switchChanged: false, cloudReport: null, releasedWaiting: 0, coordinator: {} });
+  /** `absent`: from a Tower older than the question, which sends no field. */
+  const withQuestion = (question: typeof QUESTION | null | 'absent' = QUESTION) => decisionsReport(
+    [decisionsWorkspace('alpha', [item('main-1')], { requests: requestsOf('alpha', []) })],
+    question === 'absent' ? {} : { coordinatorQuestion: question },
+  );
+
+  it('comes first, above the request form, and is counted with what waits', () => {
+    renderPanel(withQuestion());
+    const shown = block();
+    expect(shown).not.toBeNull();
+    expect(shown).toHaveTextContent("Codev Cloud names hub as your account's coordinator.");
+    const form = document.querySelector('.codev-machine-decisions__form');
+    expect(form).not.toBeNull();
+    expect(shown!.compareDocumentPosition(form!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const firstGroup = document.querySelector('.codev-machine-decisions__group');
+    expect(shown!.compareDocumentPosition(firstGroup!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(header()).toHaveTextContent('Attention· 2 waiting');
+  });
+
+  it('shows nothing new when the report has no question, or a Tower older than the question sends none', () => {
+    renderPanel(withQuestion(null));
+    expect(block()).toBeNull();
+    expect(header()).toHaveTextContent('Attention· 1 waiting');
+    cleanup();
+    renderPanel(withQuestion('absent'));
+    expect(block()).toBeNull();
+    expect(header()).toHaveTextContent('Attention· 1 waiting');
+  });
+
+  it('never says nothing needs attention while it shows', () => {
+    const { rerender, props } = renderPanel(decisionsReport([], { coordinatorQuestion: QUESTION }));
+    expect(block()).not.toBeNull();
+    expect(screen.queryByText('Nothing needs your attention.')).toBeNull();
+    expect(header()).toHaveTextContent('Attention· 1 waiting');
+    rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([], { coordinatorQuestion: null }))} />);
+    expect(screen.getByText('Nothing needs your attention.')).toBeInTheDocument();
+  });
+
+  it("answered here, it goes at once, the section keeps the focus and the list reads again; a read from before the answer does not bring it back; a new registration's question shows", async () => {
+    fetchMock.mockImplementation(async () => answeredDeny());
+    const { rerender, props, onRuled } = renderPanel(withQuestion());
+    act(() => { fireEvent.click(within(block()!).getByRole('button', { name: 'Deny' })); });
+    await waitFor(() => expect(block()).toBeNull());
+    expect(onRuled).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Attention' }));
+    expect(header()).toHaveTextContent('Attention· 1 waiting');
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['./api/peer/coordinator']);
+    // A read made before the answer landed, still asking under the registration just answered.
+    rerender(<DecisionsPanel {...props} snapshot={snapshot(withQuestion())} />);
+    expect(block()).toBeNull();
+    expect(header()).toHaveTextContent('Attention· 1 waiting');
+    // Tower registered again: a new registration has no answer, and asks again.
+    const again = coordinatorQuestion({ registration: { serverUrl: 'https://cloud.example', towerId: '01JSELFNEW00000000000000AA' } });
+    rerender(<DecisionsPanel {...props} snapshot={snapshot(withQuestion(again))} />);
+    expect(block()).not.toBeNull();
+    expect(within(block()!).getByRole('button', { name: 'Deny' })).toBeEnabled();
+  });
+
+  it("posts under the page's base, as the view's other posts do", async () => {
+    fetchMock.mockImplementation(async () => answeredDeny());
+    renderPanel(withQuestion(), { baseUrl: '/t/ana/' });
+    act(() => { fireEvent.click(within(block()!).getByRole('button', { name: 'Deny' })); });
+    await waitFor(() => expect(block()).toBeNull());
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/t/ana/api/peer/coordinator']);
+  });
+
+  it('a refusal keeps it, counted, with Tower\'s message', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(409, { error: 'NOT_CONNECTED', message: 'This Tower holds no Codev Cloud registration.' }));
+    const { onRuled } = renderPanel(withQuestion());
+    act(() => { fireEvent.click(within(block()!).getByRole('button', { name: 'Deny' })); });
+    await waitFor(() => expect(within(block()!).getByRole('alert')).toHaveTextContent('This Tower holds no Codev Cloud registration.'));
+    expect(onRuled).not.toHaveBeenCalled();
+    expect(header()).toHaveTextContent('Attention· 2 waiting');
+  });
+
+  it('the menu narrowed to one workspace hides it, and every workspace shows it again', () => {
+    renderPanel(decisionsReport([
+      decisionsWorkspace('alpha', [item('main-1')]),
+      decisionsWorkspace('beta', [item('main-2')]),
+    ], { coordinatorQuestion: QUESTION }));
+    expect([...menu().options].map((o) => o.textContent)).toEqual(['All workspaces (3)', 'alpha (1)', 'beta (1)']);
+    act(() => { fireEvent.change(menu(), { target: { value: ALPHA } }); });
+    expect(block()).toBeNull();
+    act(() => { fireEvent.change(menu(), { target: { value: '' } }); });
+    expect(block()).not.toBeNull();
+  });
+
+  it("the Overview's line lands on it: the menu gives way, and it takes the focus", () => {
+    const { rerender, props } = renderPanel(decisionsReport([
+      decisionsWorkspace('alpha', [item('main-1')]),
+      decisionsWorkspace('beta', [item('main-2')]),
+    ], { coordinatorQuestion: QUESTION }));
+    act(() => { fireEvent.change(menu(), { target: { value: BETA } }); });
+    rerender(<DecisionsPanel {...props} reveal={{ key: COORDINATOR_ROW_KEY, seq: 1 }} />);
+    expect(menu().value).toBe('');
+    expect(document.activeElement).toBe(block());
   });
 });

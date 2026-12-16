@@ -121,6 +121,8 @@ import type {
   OverviewData,
   HeldMessage,
   PeerOutboxResponse,
+  PeerCoordinatorAnswerResponse,
+  PeerCoordinatorRequest,
   DashboardState,
   DecisionHistoryCard,
   DecisionHistoryTopic,
@@ -373,6 +375,32 @@ export async function fetchDecisionsHistoryTopic(
     return { kind: 'topic', topic: body.topic as unknown as DecisionHistoryCard };
   }
   return refusalOrError(reply);
+}
+
+/** Spec 2388: what came of a person's answer to the account's coordinator question. */
+export type CoordinatorAnswerResult =
+  | { kind: 'answered'; answer: PeerCoordinatorAnswerResponse }
+  | { kind: 'refused'; code: string; message: string }
+  /** Tower was not reached, or answered with something that is neither: the answer may not have been taken. */
+  | { kind: 'error'; message: string };
+
+/**
+ * Spec 2388: post a person's answer to the account's coordinator question to Tower's
+ * `api/peer/coordinator`, under the same base and with the same key headers as the Machine view's
+ * other posts. The page's one sender of that route, called only from the question's own block. Tower
+ * refuses as `{ error, message }`. Never thrown.
+ */
+export async function postCoordinatorAnswer(endpoint: DecisionsEndpoint, body: PeerCoordinatorRequest): Promise<CoordinatorAnswerResult> {
+  const reply = await callDecisions(endpoint, 'api/peer/coordinator', postInit(endpoint, body));
+  if (reply.kind === 'error') return reply;
+  const answer = reply.body;
+  if (reply.status === 200 && isRecord(answer) && (answer.answer === 'allow' || answer.answer === 'deny') && typeof answer.recorded === 'boolean') {
+    return { kind: 'answered', answer: answer as unknown as PeerCoordinatorAnswerResponse };
+  }
+  if (isRecord(answer) && typeof answer.error === 'string' && typeof answer.message === 'string') {
+    return { kind: 'refused', code: answer.error, message: answer.message };
+  }
+  return { kind: 'error', message: unexpectedReply(reply.status) };
 }
 
 export async function fetchOverview(): Promise<OverviewData> {

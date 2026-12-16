@@ -24,6 +24,8 @@
  *   `requests`, in the same order. They count nowhere and open no row of their own accord.
  * - **Stuck terminals** (Spec 2294): each workspace's, with a Decisions file or without, and the Machine
  *   Manager's, which belongs to no workspace. Oldest first, in a list of their own, counted apart too.
+ * - **The coordinator question** (Spec 2388): while this Tower asks it, one more thing waiting on the
+ *   owner. It belongs to no workspace, so a list narrowed to one workspace leaves it out.
  */
 
 import type {
@@ -34,6 +36,7 @@ import type {
   DecisionRequests,
   DecisionsDocument,
   DecisionsFileProblem,
+  MachineCoordinatorQuestion,
   MachineDecisionsReport,
   MachineDecisionsWorkspace,
   MachineStatus,
@@ -129,7 +132,12 @@ export interface MachineDecisionsList {
   tracked: MachineRequestRow[];
   /** Spec 2294: every running workspace's stuck terminals and the Machine Manager's, oldest first. */
   stuck: MachineStuckRow[];
+  /** Spec 2388: the account's coordinator question while this Tower asks it; null otherwise, and from a Tower that sends none. */
+  coordinator: MachineCoordinatorQuestion | null;
 }
+
+/** Spec 2388: the coordinator question's place in the list, for the Overview's line that leads to it. */
+export const COORDINATOR_ROW_KEY = 'coordinator';
 
 /** Spec 2269: how many of the list's requests wait on the owner. */
 export function waitingRequestCount(list: Pick<MachineDecisionsList, 'requests'>): number {
@@ -141,13 +149,21 @@ export function respondingRequestCount(list: Pick<MachineDecisionsList, 'request
   return list.requests.filter((row) => isResponding(row)).length;
 }
 
-/** Spec 2269: everything in the list waiting on the owner: its items, and its requests whose last word is the architect's. */
-export function decisionsWaiting(list: Pick<MachineDecisionsList, 'rows' | 'requests'>): number {
-  return list.rows.length + waitingRequestCount(list);
+/**
+ * Spec 2269: everything in the list waiting on the owner: its items, its requests whose last word is the
+ * architect's, and (Spec 2388) the coordinator question while it is asked.
+ */
+export function decisionsWaiting(list: Pick<MachineDecisionsList, 'rows' | 'requests' | 'coordinator'>): number {
+  return list.rows.length + waitingRequestCount(list) + coordinatorQuestionCount(list.coordinator);
+}
+
+/** Spec 2388: the coordinator question's share of what waits on the owner: one while it is asked. */
+export function coordinatorQuestionCount(question: MachineCoordinatorQuestion | null | undefined): number {
+  return question === null || question === undefined ? 0 : 1;
 }
 
 /** Issue #2295: what the list counts, for the words its headings say it in (`attentionCounts`). */
-export function listCounts(list: Pick<MachineDecisionsList, 'rows' | 'requests' | 'stuck'>): AttentionCounts {
+export function listCounts(list: Pick<MachineDecisionsList, 'rows' | 'requests' | 'stuck' | 'coordinator'>): AttentionCounts {
   return { waiting: decisionsWaiting(list), stuck: list.stuck.length, responding: respondingRequestCount(list) };
 }
 
@@ -343,6 +359,7 @@ export function buildDecisionsList(report: MachineDecisionsReport, now: number):
     requests: requestRows('open'),
     tracked: requestRows('tracked'),
     stuck: stuckRows(report, now),
+    coordinator: report.coordinatorQuestion ?? null,
   };
 }
 
@@ -386,8 +403,9 @@ export function decisionsMenu(list: Pick<MachineDecisionsList, 'rows' | 'request
 /**
  * The list as the menu narrows it: the chosen workspace's rows and requests, tracked ones too, and its
  * stuck terminals alone, each group with what is left in it, an emptied group left out. `null` chooses
- * every workspace, and alone shows the Machine Manager's stuck terminal. The notes are not narrowed: each
- * says a file could not be read, which a menu must not hide.
+ * every workspace, and alone shows the Machine Manager's stuck terminal and (Spec 2388) the coordinator
+ * question, which belong to no workspace. The notes are not narrowed: each says a file could not be read,
+ * which a menu must not hide.
  */
 export function narrowDecisionsList(list: MachineDecisionsList, workspacePath: string | null): MachineDecisionsList {
   if (workspacePath === null) return list;
@@ -401,6 +419,7 @@ export function narrowDecisionsList(list: MachineDecisionsList, workspacePath: s
     requests: list.requests.filter((row) => row.workspacePath === workspacePath),
     tracked: list.tracked.filter((row) => row.workspacePath === workspacePath),
     stuck: list.stuck.filter((row) => row.workspacePath === workspacePath),
+    coordinator: null,
   };
 }
 

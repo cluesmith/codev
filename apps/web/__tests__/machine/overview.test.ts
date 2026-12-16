@@ -6,7 +6,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import type { MachineUsage, MachineUsageReport } from '@cluesmith/codev-types';
-import { buildDecisionsList } from '../../src/machine/decisionsList.js';
+import { buildDecisionsList, COORDINATOR_ROW_KEY } from '../../src/machine/decisionsList.js';
 import {
   agentsCellText,
   formatMinutes,
@@ -29,6 +29,7 @@ import {
   ago,
   architect,
   builder,
+  coordinatorQuestion,
   DAY,
   decisionsReport,
   decisionsWorkspace,
@@ -150,6 +151,25 @@ describe('Issue #2060: the Overview, Attention block', () => {
     ]);
     expect(block.lines.slice(0, 3).map((line) => line.key)).toEqual(list.stuck.map((row) => row.key));
     expect(block.empty).toBe(false);
+  });
+
+  it('puts the coordinator question first, named by its coordinator, counted with what waits (Spec 2388)', () => {
+    const list = buildDecisionsList(decisionsReport([
+      decisionsWorkspace('alpha', [item('main-1')], { stuck: [stuckTerminal('main', 4 * MIN)] }),
+    ], { coordinatorQuestion: coordinatorQuestion() }), NOW);
+    const block = overviewDecisions(list, null, time);
+    expect(block.heading).toBe('Attention · 2 waiting · 1 stuck');
+    expect(block.lines.map(({ key, ref, title, age, kind }) => [key, ref, title, age, kind])).toEqual([
+      [COORDINATOR_ROW_KEY, 'hub', "Allow your account's coordinator to message and read this Tower?", null, 'coordinator'],
+      [list.stuck[0].key, 'alpha › main', 'main is at a sign-in screen.', '4 min', 'stuck'],
+      [list.rows[0].key, 'alpha › main-1', 'Question main-1?', '1 h', 'decision'],
+    ]);
+  });
+
+  it('the coordinator question alone is not "nothing" (Spec 2388)', () => {
+    const list = buildDecisionsList(decisionsReport([], { coordinatorQuestion: coordinatorQuestion() }), NOW);
+    expect(overviewDecisions(list, null, time)).toMatchObject({ heading: 'Attention · 1 waiting', empty: false, more: null });
+    expect(overviewDecisions(buildDecisionsList(decisionsReport([], { coordinatorQuestion: null }), NOW), null, time)).toMatchObject({ heading: 'Attention', empty: true });
   });
 
   it('a stuck terminal alone is not "nothing"', () => {

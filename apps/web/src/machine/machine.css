@@ -683,6 +683,71 @@
   margin: 0;
 }
 
+/* Spec 2388: the account's coordinator question, first under the heading: its words, then its buttons
+   on a line of their own, wrapping at a phone's width; the line under them says why an answer did not
+   stand. Its parts are spaced by their own margins, so its live regions take no room while empty. */
+.codev-machine .codev-machine-coordinator {
+  margin: 0 12px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--machine-border-decisions);
+  border-radius: 6px;
+  background: var(--machine-bg-card);
+}
+
+.codev-machine .codev-machine-coordinator p {
+  margin: 0;
+  color: var(--machine-fg);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.codev-machine .codev-machine-coordinator .codev-machine-coordinator__heading {
+  font-weight: 600;
+}
+
+.codev-machine .codev-machine-coordinator .codev-machine-coordinator__question,
+.codev-machine .codev-machine-coordinator .codev-machine-coordinator__confirm,
+.codev-machine .codev-machine-coordinator .codev-machine-coordinator__buttons,
+.codev-machine .codev-machine-coordinator .codev-machine-coordinator__line {
+  margin-top: 8px;
+}
+
+.codev-machine .codev-machine-coordinator__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.codev-machine .codev-machine-coordinator__buttons > .codev-machine-button {
+  max-width: 100%;
+  padding: 5px 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.codev-machine .codev-machine-coordinator__buttons > .codev-machine-button:hover:not(:disabled) {
+  background: var(--machine-bg-hover);
+}
+
+.codev-machine .codev-machine-coordinator__buttons > .codev-machine-button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.codev-machine .codev-machine-coordinator .codev-machine-coordinator__line {
+  color: var(--machine-fg-secondary);
+}
+
+.codev-machine .codev-machine-coordinator .codev-machine-coordinator__line[data-refused] {
+  color: var(--machine-error);
+}
+
+@media (pointer: coarse) {
+  .codev-machine .codev-machine-coordinator__buttons > .codev-machine-button {
+    min-height: 44px;
+  }
+}
+
 /* The selector sits in a label written in small capitals: it keeps the workspace's name as written,
    and a long name is cut rather than pushing the page sideways. */
 .codev-machine .codev-machine-decisions__target {
@@ -1311,6 +1376,11 @@
 
   .codev-machine .codev-machine-decisions__form {
     padding: 0 8px 10px;
+  }
+
+  .codev-machine .codev-machine-coordinator {
+    margin: 0 8px 10px;
+    padding: 10px;
   }
 
   .codev-machine .codev-machine-decisions__about {

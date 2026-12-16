@@ -99,6 +99,7 @@ export const PEERS_SUITE = [
   '**/spec-2178-profile-labels.test.ts',
   '**/bugfix-2315-forge-error.test.ts',
   '**/bugfix-2361-pr-not-listed.test.ts',
+  '**/spec-2388-coordinator-question.test.ts',
 ];
 
 /**

@@ -1566,7 +1566,7 @@
         ? 'Remote messaging: <strong>on</strong>'
         : `Remote messaging: <strong>off</strong>${panel.viaTunnel ? '' : ' — a human turns it on at this machine with: <code>afx peer on</code>'}`;
       const viaCloudNote = panel.viaTunnel
-        ? `<p class="peers-note" data-testid="peers-via-cloud">Turning remote messaging on and granting a peer are not available through Codev Cloud: they widen who may write into an agent's prompt, so a human does them at this Tower's own machine (<code>afx peer on</code>, <code>afx peer grant</code>).</p>`
+        ? `<p class="peers-note" data-testid="peers-via-cloud">Turning remote messaging on and granting a peer are not available through Codev Cloud: they widen who may write into an agent's prompt, so a human does them at this Tower's own machine (<code>afx peer on</code>, <code>afx peer grant</code>). The account's coordinator question is the exception: answer it on the Attention tab.</p>`
         : '';
 
       const notes = [];

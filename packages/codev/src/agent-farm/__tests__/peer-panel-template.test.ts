@@ -12,6 +12,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { PeerPanelResponse } from '@cluesmith/codev-types';
+import { COORDINATOR_MAY_NOTHING, coordinatorReminderText } from '../peer/coordinator-words.js';
 
 const towerHtmlPath = path.resolve(import.meta.dirname, '../../../templates/tower.html');
 const html = fs.readFileSync(towerHtmlPath, 'utf-8');
@@ -208,5 +209,36 @@ describe("Spec 2125: the account's coordinator in the Peers panel", () => {
     );
     expect(shown).not.toContain('<img');
     expect(shown).toContain('&lt;img src=x onerror=alert(1)&gt;');
+  });
+});
+
+describe("Spec 2388: the Peers panel's note through Codev Cloud names the coordinator question's exception", () => {
+  const registered = (over: Partial<PeerPanelResponse>) => panel({
+    towerName: 'ana-s-mbp',
+    tunnel: 'up',
+    listing: { fresh: true, refreshedAt: 1, problem: null, retryAfterSec: null },
+    ...over,
+  });
+  const EXCEPTION = "The account's coordinator question is the exception: answer it on the Attention tab.";
+
+  it('through Codev Cloud, the note that turning on and granting are done at the machine says the question is answered on the Attention tab', () => {
+    const shown = render({ kind: 'ready', panel: registered({ viaTunnel: true }) }, '');
+    const note = shown.match(/<p class="peers-note" data-testid="peers-via-cloud">([\s\S]*?)<\/p>/);
+    expect(note).not.toBeNull();
+    expect(note![1]).toContain('Turning remote messaging on and granting a peer are not available through Codev Cloud');
+    expect(note![1].endsWith(EXCEPTION)).toBe(true);
+  });
+
+  it('at the machine, nothing new', () => {
+    const shown = render({ kind: 'ready', panel: registered({ viaTunnel: false }) }, '');
+    expect(shown).not.toContain('peers-via-cloud');
+    expect(shown).not.toContain('Attention tab');
+  });
+
+  it("the reminder's second line still ends in the command, shown in its code face, and names the Attention tab", () => {
+    // Tower's own words, as `GET /api/peer/panel` carries them.
+    const reminder = coordinatorReminderText('hub', COORDINATOR_MAY_NOTHING);
+    const shown = render({ kind: 'ready', panel: registered({ coordinatorReminder: reminder }) }, '');
+    expect(shown).toContain("A person allows it on the Attention tab of this Tower&#39;s page, or with: <code>afx peer coordinator allow</code>");
   });
 });

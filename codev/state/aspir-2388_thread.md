@@ -138,3 +138,54 @@ a 413. Its file passes 3 of 3 runs alone, and this change touches no tunnel code
 loaded (the suite took 818 s, against 611 s for Phase 2). The architect
 filed it as issue #2392: it goes under Flaky Tests in the review and the PR, and the test stays as it is.
 porch did not advance. The architect gave the rerun a go for when the 1-minute load is under 15.
+
+## Implement, Phase 4: the question on the Attention tab (16 Dec)
+
+Picked up after a context refresh at the phase boundary. Waited for PR #2387 (issue 2376) to merge, as
+ordered; merged `origin/main` after it (clean, no conflicts; migration v36 is still free on main).
+
+What the page does now:
+- The question is a block first in the Attention section, above the request form: the coordinator's
+  name, what a yes allows, Allow… and Deny. Allow… swaps in the confirming words (the switch sentence
+  only while remote messaging is off) with "Allow <name>" and Cancel. The focus goes to Cancel; Cancel
+  or Escape puts the buttons back with the focus on Allow….
+- While an answer is on its way both buttons are disabled and the pressed one says "Allowing…" or
+  "Saying no…". A refusal is Tower's own message as an alert, and the focus returns to the pressed
+  answer's button. A transport failure, or an answer that is neither Tower's success nor its refusal,
+  says politely that the answer may not have been taken.
+- On success the block goes at once, the section keeps the focus, and the Attention read runs again. A
+  read already in flight that still asks under the registration just answered does not bring it back.
+  A new registration's question shows.
+- The post: `postCoordinatorAnswer` in `lib/api.ts`, under the panel's base with the pane's key. A
+  source test holds that the route is named only there, that the post is called only from the block,
+  and that `humanApproved` is written only in the body's one builder.
+- Counted with what waits: the header, the menu's "All", the tab label (from the list, or added to
+  `/api/machine`'s sum on the #2250 fallback), and a first Overview line (kind "Coordinator") that
+  lands on the block. The workspace menu narrowed to one workspace hides it.
+- The Peers note through Codev Cloud gains: "The account's coordinator question is the exception:
+  answer it on the Attention tab."
+
+Deviations from the plan, mine:
+- The pure module is `coordinatorQuestionWords.ts`, not `coordinatorQuestion.ts`. The plan's two names
+  differ only in case from `CoordinatorQuestion.tsx`, which collides on macOS and Windows file systems.
+- A no that Tower takes but does not record as a person's (`recorded: false`) keeps the question and
+  says so, rather than counting as a success. The page always sends the marker, so this should not
+  happen; the result is checked instead of assumed.
+- The block is keyed by registration and coordinator, so a coordinator that moves mid-confirmation
+  shows a fresh question, never "Allow <old name>" over new words.
+
+Playwright (`spec-2388-coordinator-question.test.ts`, in the Peers suite; 8 cases at 390 and 1440 px,
+through the prefix stand-in with the tunnel's mark). One post goes unmocked to the throwaway Tower's
+real route: it gets past the tunnel, the JSON check and the cross-site check to the real
+`NOT_CONNECTED` refusal, and that is the line the page shows. Playwright's request record does not show
+the browser's `Sec-Fetch-Site`, so the test does not assert its value; the 409 shows Tower admitted
+the request.
+
+Runs, on the architect's go: the Peers suite (65 passed, after fixing my own teardown race, a decisions
+read still in flight at context close); the web suite (130 files, 2618 passed, 1 skipped).
+
+Looked at the page myself at 390 px, plain and `?pane=both`, through the stand-in, with made-up names:
+the question, after Allow… (the confirming words), after the yes taken, after Deny, and Tower's
+refusal. The pictures are in `codev/reviews/aspir-2388/phase4-390-*.png`. I fixed one thing they
+showed: the block's empty live regions had added space under the buttons (flex gaps), so its parts are
+now spaced by margins.
