@@ -1714,7 +1714,7 @@ export class TowerClient {
        *
        * Tower-side rather than a sleeping client because the caller may be the
        * session being written to: `/arch-save` sends its own `/clear` and then a
-       * delayed `/arch-init`, and the process issuing them does not survive the
+       * delayed re-init, and the process issuing them does not survive the
        * clear. Spec 1313 round 3: the row is PERSISTED at request time with a
        * `not_before` due time, so the delay is durable across a Tower restart and
        * the pending send is listable/cancellable via `afx inbox`.

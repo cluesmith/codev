@@ -1611,7 +1611,7 @@ afx send [builder] [message] [options]
 Tower holds the message and delivers it after the stated delay, so the sending process is
 free to exit in the meantime. That is the point: a session can schedule a message to
 *itself* for after something that destroys it — which is what `/arch-save` uses to send
-`/arch-init` after a `/clear`.
+the re-init line after a `/clear`.
 
 - **Authorised at request time, delivered later.** Target resolution and the
   builder-spoofing check run when the command is issued, exactly as for an immediate send.
@@ -1643,7 +1643,7 @@ free to exit in the meantime. That is the point: a session can schedule a messag
 
 ```bash
 # Deliver in 15 seconds; this shell can exit immediately
-afx send architect:main --delay 15 --raw '/arch-init main'
+afx send architect:main --delay 15 --raw 'You are architect main in this workspace. Use your arch-init skill with the name main: read codev/state/main.md and follow it.'
 ```
 
 **Description:**

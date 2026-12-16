@@ -7,7 +7,8 @@
  */
 
 import { spawn } from 'node:child_process';
-import { getConfig, getResolvedCommands } from '../utils/index.js';
+import { getArchitectHarness, getConfig, getResolvedCommands } from '../utils/index.js';
+import { harnessLaunchArgs } from '../utils/harness.js';
 import { buildArchitectArgs } from '../servers/tower-utils.js';
 import { sanitizeAgentEnv } from '../../lib/agent-env.js';
 
@@ -27,9 +28,13 @@ export async function architect(options: ArchitectOptions = {}): Promise<void> {
   const cmd = cmdParts[0];
 
   // Inject the architect role via the shared launch helper, so the no-Tower
-  // path matches every Tower launch path (Issue #929).
-  const baseArgs = [...cmdParts.slice(1), ...(options.args || [])];
-  const { args: allArgs, env } = buildArchitectArgs(baseArgs, config.workspaceRoot);
+  // path matches every Tower launch path (Issue #929). Issue #2417: the harness's
+  // launch words follow the command, as on every Tower launch.
+  const harness = getArchitectHarness(config.workspaceRoot);
+  const extraArgs = options.args || [];
+  const launchArgs = harnessLaunchArgs(harness, [...cmdParts, ...extraArgs]);
+  const baseArgs = [...cmdParts.slice(1), ...launchArgs, ...extraArgs];
+  const { args: allArgs, env } = buildArchitectArgs(baseArgs, config.workspaceRoot, harness);
 
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, allArgs, {

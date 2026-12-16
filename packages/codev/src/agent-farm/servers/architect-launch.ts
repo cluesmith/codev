@@ -20,7 +20,7 @@ import { configLayerFiles, loadConfig } from '../../lib/config.js';
 import { getArchitectByName, getArchitects } from '../state.js';
 import type { ArchitectState } from '../types.js';
 import { DEFAULT_ARCHITECT_NAME } from '../utils/architect-name.js';
-import type { HarnessProvider } from '../utils/harness.js';
+import { harnessLaunchArgs, type HarnessProvider } from '../utils/harness.js';
 import {
   commandText,
   defaultLaunchRecord,
@@ -95,6 +95,16 @@ export class ArchitectLaunchRefusedError extends Error {
 /** How a recorded command is run: an array as written, a `default` text split on whitespace as Tower always has. */
 function argvOf(command: string[] | string): string[] {
   return Array.isArray(command) ? [...command] : command.split(/\s+/);
+}
+
+/**
+ * The words an architect launch runs: the recorded command, then its harness's launch words (Issue
+ * #2417), which every later form (the clean-exit rerun, the crash relaunch, the restart re-baked at a
+ * reconnect) carries too, being built on these. The record keeps the command as it was written.
+ */
+function launchArgv(provider: HarnessProvider, command: string[] | string): string[] {
+  const argv = argvOf(command);
+  return [...argv, ...harnessLaunchArgs(provider, argv)];
 }
 
 /**
@@ -181,7 +191,7 @@ export function architectLaunchFor(
       provider,
       currentProvider: () => recordedProvider(running, loadConfig(workspacePath).harness, who, rechoose),
     },
-    argv: argvOf(running.command),
+    argv: launchArgv(provider, running.command),
     store: readFailed && !opts.choice ? null : record,
     ...(row !== null && stored === undefined && !opts.choice
       ? { notice: `${who} had no launch record (it was started before profiles, or on another machine): it starts on the workspace default, ${describeLaunch(record)}, and keeps it from now on.` }
