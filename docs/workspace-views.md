@@ -143,7 +143,11 @@ markup, and a page that shows them elsewhere must not either. One host member, o
 
 A host without it shows the items with no Open, and a document with no `stuck` shows no group.
 `StuckCard` is exported for a page that lists several workspaces' items: give it a `name` that says which
-workspace ("alpha › main").
+workspace ("alpha › main"). Such a page may show the session under its card (the Machine view does): the
+optional `session` (type `StuckCardSession`) then turns Open into Close, with `aria-expanded` and
+`aria-controls` naming the element the page shows the session in. While open, `said` stands for why it
+is stuck once it no longer is (`cleared`), its session ended (`ended`) or another took its place
+(`replaced`); the card then carries that state as `data-state`. Without `session` the card is as before.
 
 **Content policy.** A workspace image reaches the view as a `Blob` from `host.image()`, and the view
 shows it through a `blob:` URL, or a `data:` URL for an SVG. A page with a Content-Security-Policy

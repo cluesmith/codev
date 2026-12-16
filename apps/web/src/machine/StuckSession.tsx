@@ -86,6 +86,9 @@ function followSeenHeight(element: HTMLElement): () => void {
     if (element.getClientRects().length === 0) return;
     const seen = seenHeight(element);
     const next = sessionHeight(seen);
+    // What is seen with the keyboard down: what is seen now and what the keyboard covers. Exact when the
+    // list's panel reaches the page's foot, as on Tower's page (the browser test holds the grid's height);
+    // a panel ending above the keyboard sees less than that, and its grid is resized a little.
     element.style.setProperty(KEYBOARD_INSET, `${sessionHeight(seen + currentKeyboardInset()) - next}px`);
     if (next === height) return;
     const first = height === -1;
