@@ -1,0 +1,14 @@
+id: '2416'
+title: architect-role-a-report-that-w
+protocol: air
+phase: implement
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-16T20:21:28.981Z'
+updated_at: '2026-12-16T20:21:29.393Z'
