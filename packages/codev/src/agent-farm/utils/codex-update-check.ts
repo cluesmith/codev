@@ -17,12 +17,14 @@
  * - the command already sets the key, either way: a person's own choice in a profile wins.
  *
  * Only a definite answer is kept: exit 0 is yes, a non-zero exit is no, each for the life of the
- * process. A probe that times out, is killed by a signal or cannot start is not kept, so the next
- * launch asks again: on a loaded machine one slow probe does not leave every later Codex stuck.
+ * process. A probe that times out, is killed by a signal or cannot start is never kept as a refusal:
+ * that command's launches go without the key, unprobed, for {@link NO_ANSWER_PAUSE_MS}, and the next
+ * one after it asks again. So one slow probe on a loaded machine does not leave every later Codex
+ * without the key, and a relaunch loop does not pay the deadline on every pass while it struggles.
  *
  * The probe is synchronous, because every launch funnel and the session manager's relaunch
- * (`FreshLaunch.next`) are. Inside Tower, the first Codex launch after a Tower start (and each one
- * while the probe gets no answer) can pause Tower for up to the deadline, once per program.
+ * (`FreshLaunch.next`) are. Inside Tower, the worst case is a block of up to the deadline once per
+ * Codex command after a Tower start and, while its probe gets no answer, at most once per pause.
  *
  * The evidence: Spec 2410's early check (R12a, on Codex 0.177.4) saw the key take away both the
  * question and the update banner. An earlier A/B on Codex 0.167.0 (Spec 2041's readiness evidence)
@@ -46,14 +48,20 @@ export const CODEX_UPDATE_CHECK_OFF: readonly string[] = ['-c', `${CODEX_UPDATE_
 /** How long the probe may run before it counts as failed. */
 const PROBE_TIMEOUT_MS = 5000;
 
+/** After a probe that got no answer, how long that command's launches go without the key, unprobed. */
+export const NO_ANSWER_PAUSE_MS = 60_000;
+
 /** Each probed command's definite answer, kept for the life of this process. */
 const takesKey = new Map<string, boolean>();
+/** Each probed command that got no answer, and when its launches may ask again. */
+const askAgainAt = new Map<string, number>();
 let probeTimeoutMs = PROBE_TIMEOUT_MS;
 /** Under a test runner nothing is probed unless the test asks: no real Codex runs in a test. */
 let probing = !isUnderTestRunner();
 
 registerTestReset(() => {
   takesKey.clear();
+  askAgainAt.clear();
   probeTimeoutMs = PROBE_TIMEOUT_MS;
   probing = false;
 });
@@ -88,15 +96,18 @@ export function probeWordsOf(command: readonly string[]): string[] {
 
 /**
  * Whether the Codex `probeWords` start takes {@link CODEX_UPDATE_CHECK_OFF}: they ran `features
- * list` with the key and exited 0 within the deadline. A non-zero exit (a refusal) is no, and one
- * log line says so. Both are kept for the life of the process. A timeout, a signal or a program that
- * cannot start is no for this launch only: it is not kept, one log line says so, and the next launch
- * asks again.
+ * list` with the key and exited 0 within the deadline. A non-zero exit is no, and one log line says
+ * so. Both are kept for the life of the process. A timeout, a signal or a program that cannot start
+ * is no, never kept as a refusal: one log line says so, launches in the next
+ * {@link NO_ANSWER_PAUSE_MS} are not probed, and the first after it asks again.
  */
 export function codexTakesUpdateCheckKey(probeWords: readonly string[]): boolean {
   if (!probing || probeWords.length === 0) return false;
-  const known = takesKey.get(probeWords.join('\0'));
+  const key = probeWords.join('\0');
+  const known = takesKey.get(key);
   if (known !== undefined) return known;
+  const pausedUntil = askAgainAt.get(key);
+  if (pausedUntil !== undefined && Date.now() < pausedUntil) return false;
   const shown = probeWords.join(' ');
   let why: string;
   try {
@@ -107,8 +118,9 @@ export function codexTakesUpdateCheckKey(probeWords: readonly string[]): boolean
     });
     if (result.error === undefined && result.signal === null && typeof result.status === 'number') {
       const takes = result.status === 0;
-      takesKey.set(probeWords.join('\0'), takes);
-      if (!takes) logger.info(`Codex at ${shown} refused ${CODEX_UPDATE_CHECK_OFF.join(' ')} (exit ${result.status}): its agents launch without it, and may stop at Codex's update question.`);
+      takesKey.set(key, takes);
+      askAgainAt.delete(key);
+      if (!takes) logger.info(`Codex at ${shown} exited ${result.status} on its update-check probe (${CODEX_UPDATE_CHECK_OFF.join(' ')} features list): its agents launch without the key, and may stop at Codex's update question.`);
       return takes;
     }
     why = result.error
@@ -117,7 +129,8 @@ export function codexTakesUpdateCheckKey(probeWords: readonly string[]): boolean
   } catch (err) {
     why = err instanceof Error ? err.message : String(err);
   }
-  logger.warn(`Codex update-check probe of ${shown} did not answer (${why}): launching without ${CODEX_UPDATE_CHECK_OFF.join(' ')}; the next launch asks again.`);
+  askAgainAt.set(key, Date.now() + NO_ANSWER_PAUSE_MS);
+  logger.warn(`Codex update-check probe of ${shown} did not answer (${why}): its launches go without ${CODEX_UPDATE_CHECK_OFF.join(' ')} for ${NO_ANSWER_PAUSE_MS / 1000} s, and the next one after that asks again.`);
   return false;
 }
 

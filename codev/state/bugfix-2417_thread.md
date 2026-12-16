@@ -119,3 +119,17 @@ Claude, round 2 (on 99872e746): APPROVE, with points:
   ahead of extra args; none for Claude).
 - A program path with a space is probed by its first part: documented, not changed.
 Without the fix: 12 of the regression test's 22 fail, and the Codex case in af-architect.
+
+Architect on round 2's points: (1) the PR and gate text must not say the question is gone: the
+launches carry the key, it removed the question in the one real check (0.177.4), an earlier one
+(0.167.0) did not prove it, and where it does nothing a launch is as today. (2) Take the pause: a
+no-answer is still never kept as a refusal, but that command's launches go without the key,
+unprobed, for 60 s, then the next asks again (Tower stopped answering for 3 minutes under load
+today, exactly when probes time out and a relaunch loop would pay 5 s a pass). Done, with tests on
+a fake clock (only Date faked). Worst case: Tower blocks up to 5 s once per Codex command after a
+Tower start and, while a probe gets no answer, at most once a minute per command.
+
+Round 3 (on ab2a3b172): codex APPROVE (no issues), claude APPROVE (none blocking). Also taken: the
+refusal log line names the probe's exit, not the key (a Codex without `features list` exits
+non-zero too); the sign-in gate names the program from the launch record, so a held architect is
+not probed. Noted in the PR: the probe runs a user's wrapper for real.

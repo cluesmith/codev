@@ -561,10 +561,12 @@ const ARCHITECT_HARNESS_SETTING = "`shell.architectHarness` in the workspace's .
 /**
  * Spec 2104 S1 (#2102), Spec 2178 (R5): an architect's harness as far as Codev can identify it, for
  * the sign-in gate: its own launch's recorded harness (null when its command names none), and the
- * command's first word for the words that say so.
+ * command's first word for the words that say so, read from the record so that an architect the
+ * gate holds is not probed for its launch words (Issue #2417).
  */
 function architectHarnessForGate(launch: ArchitectLaunch): IdentifiedHarness {
-  return { harness: launch.spec.record.harness, command: launch.argv[0] ?? '' };
+  const command = launch.spec.record.command;
+  return { harness: launch.spec.record.harness, command: (Array.isArray(command) ? command[0] : command.split(/\s+/)[0]) ?? '' };
 }
 
 /** Whether `err` is a launch that cannot run (Spec 2178, #1338): a start refuses with its message. */

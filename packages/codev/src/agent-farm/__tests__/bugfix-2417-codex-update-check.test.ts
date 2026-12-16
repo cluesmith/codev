@@ -49,7 +49,7 @@ vi.mock('../lib/tower-client.js', async (importOriginal) => {
   return { ...actual, getTowerClient: () => ({ createTerminal }) };
 });
 
-const { codexTakesUpdateCheckKey, probeCodexInThisTest, probeWordsOf } = await import('../utils/codex-update-check.js');
+const { codexTakesUpdateCheckKey, NO_ANSWER_PAUSE_MS, probeCodexInThisTest, probeWordsOf } = await import('../utils/codex-update-check.js');
 const { CODEX_HARNESS, harnessLaunchArgs } = await import('../utils/harness.js');
 const { logger } = await import('../utils/logger.js');
 const { architectLaunchFor } = await import('../servers/architect-launch.js');
@@ -185,33 +185,67 @@ describe('the probe: whether this Codex takes the key', () => {
     expect(codexTakesUpdateCheckKey([codex])).toBe(false);
     expect(codexTakesUpdateCheckKey([codex])).toBe(false);
     expect(runsOf(codex)).toHaveLength(1);
-    expect(info).toHaveBeenCalledWith(expect.stringMatching(/refused -c check_for_update_on_startup=false \(exit 1\)/));
+    expect(info).toHaveBeenCalledWith(expect.stringMatching(/exited 1 on its update-check probe \(-c check_for_update_on_startup=false features list\)/));
     expect(info.mock.calls.filter(([line]) => String(line).includes(codex))).toHaveLength(1);
     info.mockRestore();
   });
 
-  it('a probe past its deadline is no for this launch only: one line says so, and the next launch asks again', () => {
-    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
-    probeCodexInThisTest({ timeoutMs: 300 });
-    const codex = makeCodex('slow', 'hangs');
-    expect(codexTakesUpdateCheckKey([codex])).toBe(false);
-    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/did not answer \(no answer in 300 ms\).*the next launch asks again/));
-    // The machine is less loaded now, and this Codex answers in time: the next launch has the key,
-    // which it could not if the timeout had been kept as a no.
-    probeCodexInThisTest();
-    makeCodex('slow', 'takes');
-    expect(codexTakesUpdateCheckKey([codex])).toBe(true);
-    expect(runsOf(codex).at(-1)).toEqual([...KEY, 'features', 'list']);
-    warn.mockRestore();
-  });
+  describe('a probe that gets no answer (on a fake clock: only Date is faked, the stand-in runs for real)', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-12-16T21:00:00Z'));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
 
-  it('a program that cannot start is no, and is asked again', () => {
-    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
-    const missing = path.join(root, 'not-installed', 'codex');
-    expect(codexTakesUpdateCheckKey([missing])).toBe(false);
-    expect(codexTakesUpdateCheckKey([missing])).toBe(false);
-    expect(warn).toHaveBeenCalledTimes(2);
-    warn.mockRestore();
+    it('past its deadline: no key, one line says so; launches in the pause are not probed; the first after it asks again', () => {
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+      probeCodexInThisTest({ timeoutMs: 300 });
+      const codex = makeCodex('slow', 'hangs');
+      expect(codexTakesUpdateCheckKey([codex])).toBe(false);
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/did not answer \(no answer in 300 ms\).*for 60 s, and the next one after that asks again/));
+
+      // The machine is less loaded now, and this Codex would answer in time.
+      probeCodexInThisTest();
+      makeCodex('slow', 'takes');
+      const runsBefore = runsOf(codex).length;
+      // Within the pause: no key, as before this issue, and Codex is not asked.
+      vi.setSystemTime(Date.now() + NO_ANSWER_PAUSE_MS - 1000);
+      expect(codexTakesUpdateCheckKey([codex])).toBe(false);
+      expect(runsOf(codex)).toHaveLength(runsBefore);
+      // After it: asked again, and the yes is kept, which it could not be if the no-answer had been
+      // kept as a refusal.
+      vi.setSystemTime(Date.now() + 2000);
+      expect(codexTakesUpdateCheckKey([codex])).toBe(true);
+      expect(runsOf(codex)).toEqual([...runsOf(codex).slice(0, runsBefore), [...KEY, 'features', 'list']]);
+      vi.setSystemTime(Date.now() + 10 * NO_ANSWER_PAUSE_MS);
+      expect(codexTakesUpdateCheckKey([codex])).toBe(true);
+      expect(runsOf(codex)).toHaveLength(runsBefore + 1);
+      expect(warn).toHaveBeenCalledOnce();
+      warn.mockRestore();
+    });
+
+    it('a program that cannot start: no key, not asked again in the pause, asked again after it', () => {
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+      const missing = path.join(root, 'not-installed', 'codex');
+      expect(codexTakesUpdateCheckKey([missing])).toBe(false);
+      expect(codexTakesUpdateCheckKey([missing])).toBe(false);
+      expect(warn).toHaveBeenCalledTimes(1);
+      vi.setSystemTime(Date.now() + NO_ANSWER_PAUSE_MS + 1);
+      expect(codexTakesUpdateCheckKey([missing])).toBe(false);
+      expect(warn).toHaveBeenCalledTimes(2);
+      warn.mockRestore();
+    });
+
+    it('the pause is per command: another Codex is still asked', () => {
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+      probeCodexInThisTest({ timeoutMs: 300 });
+      expect(codexTakesUpdateCheckKey([makeCodex('slow', 'hangs')])).toBe(false);
+      probeCodexInThisTest();
+      expect(codexTakesUpdateCheckKey([makeCodex('other', 'takes')])).toBe(true);
+      warn.mockRestore();
+    });
   });
 
   it('a shell line that sets variables first probes its program, not the first assignment', () => {
