@@ -1,0 +1,78 @@
+# bugfix-2417 thread
+
+Issue #2417: a new Codex architect does not come up. Two parts, one PR: Codex's start-up update
+question, and `/arch-init <name>` left unsent in Codex's box.
+
+## 2026-12-16: investigate
+
+**Part 1, the update question.** Codev never passes anything about Codex's update check, so a
+Codex started with no prompt (architect, relaunch, Machine Manager) opens on "Update available …"
+and waits for a key whenever a newer release is out. The finding and the screen are R12a of Spec
+2410 (read from origin/builder/aspir-2410; its fixture and test stay with that project). The
+launch funnels that need the key, all synchronous:
+
+- Architect under Tower: `architectLaunchFor` (servers/architect-launch.ts) is the one resolver
+  behind every start, add, recreate and restart re-bake; every later form (clean-exit rerun, crash
+  relaunch) is built from its `argv`. For Codex (no `session`) every path ends in
+  `buildArchitectArgs`.
+- Architect without Tower: `afx architect` (commands/architect.ts).
+- Builder: `startBuilderSession` and `buildWorktreeLaunchScript` (spawn-worktree.ts) build every
+  loop form on the base command, as the lifecycle reporter already does (`withLifecycleReporter`).
+  Every caller passes the builder's launch record.
+- Machine Manager: every launch takes its base args from `splitCommand(shell.command)`
+  (`resolveMachineManagerLaunch`, `resumeLaunch`, `freshLaunchFor`).
+- Profiles and one-offs reach the same funnels with their provider, so "harness is codex" means the
+  built-in `CODEX_HARNESS` provider.
+
+Plan: an optional `launchArgs` on the harness provider; Codex's adds
+`-c check_for_update_on_startup=false` only when a probe (`<program> -c
+check_for_update_on_startup=false features list`, 5 s, once per program per process, run through
+`commandLaunch().spawnSync` so Windows `.cmd` shims work) succeeds, and never when the command
+already names the key. Applied at each funnel above.
+
+**Part 2, `/arch-init`.** Codex's public docs (developers.openai.com/codex/skills, now served
+from learn.chatgpt.com/docs/build-skills): a skill is named in a message with `$name` or picked
+with `/skills`; skills are not slash commands; "the model can select a skill when its `name`
+matches your task". The docs list `.agents/skills` (repo) and `~/.agents/skills` (user), not the
+`.codex/skills` Codev installs: reported to the architect, not fixed here. Lines that prescribe
+`/arch-init <name>`: the `afx` skill's "Recreating a dead architect", `arch-save` (the scheduled
+re-init and the by-hand recovery), `arch-init`'s own save loop, and `agent-farm.md`, in both trees
+and both harness copies (byte-identical). The architect role names no such line; no code sends it
+(one sdk comment mentions it). Fix: the known-good plain words, harness-neutral, no `$` (a shell's
+double quotes would expand it).
+
+**`afx send`'s answer in that case.** Today: `delivered`. Tower marks the row delivered once the
+write, Enter included, completes (mailbox-delivery.ts, "point of no return"); the echo check then
+finds `archinitmain` newly on screen (in the composer), so it is even `verified`. The next message
+is held `busy:user-text`, because the line now holds that text. Tower could see it (the gate's
+classifier reads `user-text` in Codex's composer), but telling it after the Enter means a post-Enter
+composer read in the delivery path, a new `unverified` cause through types, sdk, CLI and JSON, and
+measuring per app that a queued mid-turn Enter clears the composer (else a false "not submitted").
+That is a larger change to the gate: told the architect, not built here.
+
+## 2026-12-16: fix
+
+Architect's word on the investigation: the `delivered` answer is issue #2418 and the skill folder is
+#2419, both not mine. #2419's builder found from Codex's source that Codex does read
+`.codex/skills` and names a skill `$arch-init`; it owns the Codex copies' other `/name` wording.
+Mine is the init line alone, as plain words that carry their own instruction.
+
+Built:
+- `utils/codex-update-check.ts`: the probe (5 s, once per program per process, through
+  `commandLaunch().spawnSync`). Under a test runner nothing is probed unless the test asks, so no
+  real Codex runs in a test (existing suites launch bare `codex` commands).
+- `HarnessProvider.launchArgs` plus `harnessLaunchArgs()`, Codex only, applied at
+  `architectLaunchFor`'s argv, `afx architect`, the builder script's base command (both
+  builders), and the Machine Manager's `launchBaseArgs`.
+- The plain-words line in the afx, arch-save and arch-init skills (both trees, both harness
+  copies) and agent-farm.md. No `$` or backticks, since a double-quoted shell line would expand
+  them. Skill hashes regenerated.
+
+Surprise: in a fresh worktree, 6 related suites failed with "Skeleton directory not found" until
+`npm run build` in packages/codev made `packages/codev/skeleton`. They are environmental, not this
+change; all 17 related files pass after the build. The regression test fails 8 of 17 with the pre-fix
+funnels and skills put back (the 9 passing are the probe and the "absent" cases, which hold either
+way).
+
+Release-note line (for the architect's UNRELEASED.md, which is edited off-branch): Codex agents
+Codev starts no longer offer Codex's update; a person's own Codex still does.
