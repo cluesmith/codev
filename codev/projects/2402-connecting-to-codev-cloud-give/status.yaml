@@ -1,34 +1,47 @@
 id: '2402'
 title: connecting-to-codev-cloud-give
 protocol: aspir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: guards
+    title: Guard tests for what must never happen
+    status: in_progress
+  - id: rule
+    title: 'The rule: the role''s grants and the switch, read in one place'
+    status: pending
+  - id: routes
+    title: 'Routes and contracts: a no for anyone, allow at the machine, the sentence'
+    status: pending
+  - id: cli
+    title: 'CLI: connect''s one line, the coordinator commands, the displays'
+    status: pending
+  - id: panel
+    title: 'Peers panel: the sentence and Turn off for this machine'
+    status: pending
+  - id: e2e
+    title: End to end on two Towers and the stand-in cloud
+    status: pending
+  - id: docs
+    title: Docs, role texts, skills, release notes, both trees
+    status: pending
+current_plan_phase: guards
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
-history:
-  - iteration: 1
-    build_output: ''
-    reviews:
-      - model: codex
-        verdict: REQUEST_CHANGES
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/aspir-2402/codev/projects/2402-connecting-to-codev-cloud-give/2402-plan-iter1-codex.txt
-      - model: claude
-        verdict: APPROVE
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/aspir-2402/codev/projects/2402-connecting-to-codev-cloud-give/2402-plan-iter1-claude.txt
+build_complete: false
+history: []
 opt_in_reviews: true
 started_at: '2026-12-16T14:12:20.687Z'
-updated_at: '2026-12-16T14:40:25.236Z'
+updated_at: '2026-12-16T14:40:27.707Z'
 force_advanced:
   phase: plan
   iteration: 1
   max_iterations: 1
   rebuttal_file: 2402-plan-iter1-rebuttals.md
   at: '2026-12-16T14:40:25.147Z'
+context_refreshes:
+  - boundary: enter:implement
+    offered_at: '2026-12-16T14:40:27.615Z'
