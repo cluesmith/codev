@@ -684,14 +684,23 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
   // A scroll that does not move the item in the content is the person's (or this one's), and is kept. The
   // browser's own anchoring is off meanwhile (machine.css), so the two never both move it.
   const held = useRef<{ id: string; top: number; scroll: number } | null>(null);
+  // Its row's element and scroll container, kept: it runs on every scroll, and the row stays the same
+  // element while open.
+  const heldRow = useRef<{ item: HTMLElement; scroller: HTMLElement } | null>(null);
   const holdStill = useCallback(() => {
     const open = shownSession.current;
-    const item = open === null ? null : rowElement(open.key);
-    if (open === null || item === null) {
+    let row = heldRow.current;
+    if (open === null) row = null;
+    else if (row === null || !row.item.isConnected || row.item.dataset.rowKey !== open.key) {
+      const item = rowElement(open.key);
+      row = item === null ? null : { item, scroller: scrollContainerOf(item) };
+    }
+    heldRow.current = row;
+    if (open === null || row === null) {
       held.current = null;
       return;
     }
-    const scroller = scrollContainerOf(item);
+    const { item, scroller } = row;
     let top = contentTop(item, scroller);
     const before = held.current?.id === openedId(open) ? held.current : null;
     if (before !== null && Math.abs(top - before.top) >= 1) {

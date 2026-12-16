@@ -256,6 +256,14 @@
       display: flex;
       flex-direction: column;
       gap: 8px;
+      /* Issue #2401: a notice has no control, and lies over the foot of the page where a finger goes to
+         scroll the list or press what is under it: it takes no touch or click. What you missed (Spec 2296),
+         which has controls, takes them. */
+      pointer-events: none;
+    }
+
+    #page-notifications-waited {
+      pointer-events: auto;
     }
 
     .toast {
