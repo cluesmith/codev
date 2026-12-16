@@ -323,3 +323,11 @@ read.
 - The web suite had two older tests that used a Codex agent as the one with no conversation view
   (fullscreen `view=conversation`, and a stuck session's Open). Since phase 3 Codex's is read; they use
   `agy` now, the harness whose view is not read, as phase 3's AgentPane tests do.
+
+## 2026-12-16: a change from the plan for phase 7 (R13.4)
+
+- R13.4's check against a real session reads "a scratch Tower's log of the reports it received". Tower
+  only logs a lifecycle report that it could not apply, so that log did not exist. Phase 7 adds one line
+  per report received, behind `CODEV_DEBUG`: the agent, session id, event, time, record path and the
+  kind of input it waits for. Never the summary or tool text. The format check prints full session ids,
+  because the prefixes of two ids made within the same minute collide.
