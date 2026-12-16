@@ -62,6 +62,15 @@ describe('shared path spellings', () => {
     expect([...PEER_READ_NAMES]).toEqual(['machine', 'agents', 'decisions']);
   });
 
+  it('Issue #2395: the machine\'s image upload is not under the entry point, and no read of another Tower names it', () => {
+    // It takes files onto this machine: another Tower, which reaches it only through the entry point,
+    // cannot address it, and a path under the entry point is the entry point's, never proxied.
+    expect(isUnderPeerEntryPath('/api/paste-image')).toBe(false);
+    expect(isUnderPeerEntryPath('/__tower/peer/api/paste-image')).toBe(true);
+    expect(judgeTowerPath('/__tower/peer/api/paste-image')).toBe('refuse');
+    expect([...PEER_READ_NAMES]).not.toContain('paste-image');
+  });
+
   it('takes at its entry point every path section 9 puts at or under /__tower/peer', () => {
     const passed = table.cases.filter((c) => c.underPeer && !isUnderPeerEntryPath(c.path)).map((c) => c.path);
     expect(passed).toEqual([]);

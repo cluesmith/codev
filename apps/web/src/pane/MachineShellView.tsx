@@ -106,7 +106,6 @@ export function MachineShellView({ shell, autoFocus, onClose, onSessionGone }: M
         <Terminal
           key={shell.id}
           wsPath={paneSocketPath(window.location.pathname, shell.id)}
-          allowImagePaste={false}
           autoFocus={autoFocus}
           onPermanentClose={onSessionGone}
         />

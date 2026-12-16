@@ -1,8 +1,8 @@
 /**
- * Spec 2041: `Terminal`'s `allowImagePaste={false}`, which the Machine Manager pane passes. Pasting
- * an image then uploads nothing, by the keyboard shortcut or by a native paste event, and text
- * paste works as before. With the prop omitted, image paste is unchanged: the existing tests in
- * Terminal.clipboard.test.tsx cover that, unmodified.
+ * Spec 2041: `Terminal`'s `allowImagePaste={false}` (no page passes it since Issue #2395 gave Tower's
+ * own page its upload route). Pasting an image then uploads nothing, by the keyboard shortcut or by a
+ * native paste event, and text paste works as before. With the prop omitted, image paste is
+ * unchanged: the existing tests in Terminal.clipboard.test.tsx cover that, unmodified.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup } from '@testing-library/react';

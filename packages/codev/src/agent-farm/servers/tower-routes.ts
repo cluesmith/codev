@@ -471,6 +471,11 @@ const ROUTES: Record<string, RouteEntry> = {
   // the workspace shell route does. Not one of another Tower's reads.
   'GET /api/machine-shells':  (_req, res, _url, ctx) => handleMachineShellList(res, ctx),
   'POST /api/machine-shells': (_req, res, _url, ctx) => handleMachineShellOpen(res, ctx),
+  // Issue #2395: the image upload of Tower's own page (the Machine Manager's conversation and terminal,
+  // machine shells, the Attention view), the workspace route's own handler. Behind the key like every
+  // non-public route, and not tunnel-blocked: through Codev Cloud it works, as the workspace route does.
+  // Another Tower reaches this machine only at the peer entry point, never here.
+  'POST /api/paste-image': (req, res, _url, ctx) => handlePasteImageUpload(req, res, ctx.log),
   // Issue #2126: the same routes under their names before 4.0.1, refused as renamed.
   ...Object.fromEntries(RETIRED_MACHINE_ROUTES.map(([retired, current]): [string, RouteEntry] => [
     retired,
@@ -4455,6 +4460,58 @@ function serveDashboardIndex(dashboardPath: string, res: http.ServerResponse): b
 // Workspace-scoped route handler
 // ============================================================================
 
+/**
+ * `POST /api/paste-image`, under a workspace's base and at the root (Issue #2395: Tower's own page, where
+ * the Machine Manager's conversation and terminal, machine shells and the Attention view upload). One
+ * handler, so both answer alike: only PNG, JPEG, GIF and WebP, at most `PASTE_IMAGE_MAX_BYTES`, kept
+ * owner-only in Tower's own state folder for a day (Spec 2337 R1); the path is the answer. Nothing about
+ * it is a workspace's.
+ */
+function handlePasteImageUpload(req: http.IncomingMessage, res: http.ServerResponse, log: RouteContext['log']): void {
+  // One limit for Tower, the SDK and the page, which refuse an over-limit image before sending (#2161).
+  const MAX_IMAGE_SIZE = PASTE_IMAGE_MAX_BYTES;
+  let size = 0;
+  const chunks: Buffer[] = [];
+  let aborted = false;
+
+  req.on('data', (chunk: Buffer) => {
+    size += chunk.length;
+    if (size > MAX_IMAGE_SIZE) {
+      aborted = true;
+      refuseOversizedBody(req, res, { error: `Image too large (max ${PASTE_IMAGE_MAX_MB} MB)` });
+      return;
+    }
+    chunks.push(chunk);
+  });
+
+  req.on('end', () => {
+    if (aborted) return;
+    try {
+      const written = writePasteImage(Buffer.concat(chunks));
+      if (!written.ok) {
+        if (written.status === 500) log('ERROR', `paste-image: ${written.error}`);
+        res.writeHead(written.status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: written.error }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ path: written.path }));
+    } catch (err) {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: (err as Error).message }));
+      }
+    }
+  });
+
+  req.on('error', (err) => {
+    if (!res.headersSent) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: err.message }));
+    }
+  });
+}
+
 /** The decisions routes under a workspace's base, by method and path, and what each asks for. */
 const DECISIONS_ROUTES: Readonly<Record<string, DecisionsRouteKind | undefined>> = {
   'GET decisions': 'read',
@@ -4740,52 +4797,10 @@ async function handleWorkspaceRoutes(
       return handleWorkspaceAnnotate(req, res, ctx, url, workspacePath, annotateMatch);
     }
 
-    // POST /api/paste-image - Upload a pasted or attached image (Issue #252; Spec 2337 R1: only PNG, JPEG,
-    // GIF and WebP, kept owner-only in Tower's own state folder, a day).
+    // POST /api/paste-image - Upload a pasted or attached image (Issue #252). The machine's route at the
+    // root is the same handler (Issue #2395).
     if (req.method === 'POST' && apiPath === 'paste-image') {
-      // One limit for Tower, the SDK and the page, which refuse an over-limit image before sending (#2161).
-      const MAX_IMAGE_SIZE = PASTE_IMAGE_MAX_BYTES;
-      let size = 0;
-      const chunks: Buffer[] = [];
-      let aborted = false;
-
-      req.on('data', (chunk: Buffer) => {
-        size += chunk.length;
-        if (size > MAX_IMAGE_SIZE) {
-          aborted = true;
-          refuseOversizedBody(req, res, { error: `Image too large (max ${PASTE_IMAGE_MAX_MB} MB)` });
-          return;
-        }
-        chunks.push(chunk);
-      });
-
-      req.on('end', () => {
-        if (aborted) return;
-        try {
-          const written = writePasteImage(Buffer.concat(chunks));
-          if (!written.ok) {
-            if (written.status === 500) ctx.log('ERROR', `paste-image: ${written.error}`);
-            res.writeHead(written.status, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ error: written.error }));
-            return;
-          }
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ path: written.path }));
-        } catch (err) {
-          if (!res.headersSent) {
-            res.writeHead(500, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ error: (err as Error).message }));
-          }
-        }
-      });
-
-      req.on('error', (err) => {
-        if (!res.headersSent) {
-          res.writeHead(500, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: err.message }));
-        }
-      });
-      return;
+      return handlePasteImageUpload(req, res, ctx.log);
     }
 
     // GET /api/overview - Work view overview data (Spec 0126 Phase 4)

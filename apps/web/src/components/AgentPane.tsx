@@ -56,7 +56,7 @@ export interface AgentPaneProps {
   persistent?: boolean;
   toolbarExtra?: ReactNode;
   onPermanentClose?: () => void;
-  /** The terminal's image paste, passed on only when set (the Machine Manager's pane sets false, Spec 2245). */
+  /** The terminal's image paste, passed on only when set. */
   allowImagePaste?: boolean;
   /**
    * Spec 2294: the agent's workspace (`./workspace/<enc>/`), for a page that is not that workspace's own.

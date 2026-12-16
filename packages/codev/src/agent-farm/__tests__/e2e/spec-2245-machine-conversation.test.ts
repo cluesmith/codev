@@ -27,7 +27,11 @@ import { MACHINE_CONVERSATION_RUN_ROOT } from './machine-conversation-teardown.j
 import { machineConversationTower, machineManagerRecord, recordedPrompts, type MachineConversationTower } from './machine-conversation-tower.js';
 import { lineAndKey, siteFor } from './conversation-suite.js';
 import { TowerCalls, Workspace, type ConversationSite } from './conversation-tower-driver.js';
-import { openTower, screenshot } from './machine-manager-page.js';
+import { openTower, recordSockets, screenshot } from './machine-manager-page.js';
+import { startPrefixStandIn } from './prefix-stand-in.js';
+import { chooseFiles, pasteFiles } from '../../../../../../apps/web/playwright/conversation/device.js';
+import type { InputFile } from '../../../../../../apps/web/playwright/conversation/driver.js';
+import { CIRCLE, SQUARE, STRIPES, TRIANGLE } from '../../../../../../apps/web/playwright/conversation/imageFiles.js';
 
 interface Width {
   name: string;
@@ -130,10 +134,10 @@ function paneOf(page: Page) {
 
 /**
  * Open the landing page in two panes (`?pane=both`, Issue #2376) and show the Machine Manager's pane (at phone
- * width, by the pane switch), running.
+ * width, by the pane switch), running. `base` is where Tower's page is: its root, or a prefix (Issue #2395).
  */
-async function openPane(page: Page, width: Width): Promise<ReturnType<typeof paneOf>> {
-  await openTower(page, '/?pane=both');
+async function openPane(page: Page, width: Width, base = '/'): Promise<ReturnType<typeof paneOf>> {
+  await openTower(page, `${base}?pane=both`);
   if (width.phone) await page.getByRole('group', { name: 'Pane shown' }).getByRole('button', { name: 'Machine Manager' }).click();
   const parts = paneOf(page);
   await expect(parts.status).toHaveText(/^Running/, { timeout: START_MS });
@@ -359,6 +363,323 @@ function keepEvidence(name: string): void {
   if (dir === undefined || dir === '') return;
   mkdirSync(dir, { recursive: true });
   copyFileSync(test.info().outputPath(`${name}.png`), path.join(dir, `${name}.png`));
+}
+
+// Issue #2395: images on Tower's own page. Its upload is page-relative, so it goes to Tower's root route,
+// which did not exist (every attach answered 404); and a box taller than its view, with failed images in
+// its strip, lost its typed line below the view's foot.
+
+/** Every answer to an image upload the page makes from now on, as `<status> <path>`. */
+function recordUploads(page: Page): string[] {
+  const seen: string[] = [];
+  page.on('response', response => {
+    const { pathname } = new URL(response.url());
+    if (pathname.endsWith('/api/paste-image')) seen.push(`${response.status()} ${pathname}`);
+  });
+  return seen;
+}
+
+/** The text of every data frame the page sends on its terminal sockets from now on: what it types or pastes. */
+function recordTerminalInput(page: Page): string[] {
+  const sent: string[] = [];
+  page.on('websocket', socket => {
+    socket.on('framesent', ({ payload }) => {
+      if (typeof payload !== 'string' && payload[0] === 0x01) sent.push(payload.subarray(1).toString('utf8'));
+    });
+  });
+  return sent;
+}
+
+/** The images in the box, above its text. */
+function attachedImages(parts: ReturnType<typeof paneOf>): Locator {
+  return parts.view.getByRole('list', { name: 'Attached images' }).getByRole('listitem');
+}
+
+/** Attach `files` by the box's button, as a person does: on a phone, a tap. */
+async function attachByButton(page: Page, parts: ReturnType<typeof paneOf>, files: readonly InputFile[], touch: boolean): Promise<void> {
+  await chooseFiles(page, parts.view.getByRole('button', { name: 'Attach an image' }), files, touch);
+}
+
+/** Where Tower keeps the images it takes: its own state folder's `paste-images`. */
+function keptImages(): string {
+  return path.join(TOWER.dirs.agentFarm, 'paste-images');
+}
+
+/** The stand-in's reply to a prompt that carried these images: their sizes, read from the files Tower kept. */
+function sizesReply(files: readonly InputFile[]): string {
+  return `Images with this prompt, by size: ${files.map(file => `${file.buffer.length} bytes`).join(', ')}.`;
+}
+
+/** How many prompts in the Machine Manager's record carried `file`, as a file in Tower's own folder. */
+function recordedCopies(file: InputFile): number {
+  return recordedPrompts(TOWER)
+    .flatMap(text => [...text.matchAll(/\[Image: source: ([^\]]+)\]/g)].map(match => match[1]))
+    .filter(kept => path.dirname(kept) === keptImages() && existsSync(kept) && readFileSync(kept).equals(file.buffer))
+    .length;
+}
+
+/** Wait until a terminal has drawn nothing new for a while: its screen, replayed on connect, is in. */
+async function terminalQuiet(frames: readonly string[], quietMs = 750): Promise<void> {
+  let last = -1;
+  await expect.poll(() => {
+    const quiet = frames.length === last;
+    last = frames.length;
+    return quiet;
+  }, { intervals: [quietMs], timeout: 15_000 }).toBe(true);
+}
+
+/**
+ * The box, Send and Stop are inside the view, clamped to a viewport `height` tall; its text, the placeholder or
+ * what is typed, all shows.
+ */
+async function expectBoxWhole(parts: ReturnType<typeof paneOf>, height: number, state: string): Promise<void> {
+  const view = (await parts.view.boundingBox())!;
+  const top = Math.max(view.y, 0);
+  const bottom = Math.min(view.y + view.height, height);
+  for (const [name, part] of [['the box', parts.box], ['Send', parts.send], ['Stop', parts.stop]] as const) {
+    const box = (await part.boundingBox())!;
+    expect(box.y, `${state}: ${name}'s top`).toBeGreaterThanOrEqual(top - 0.5);
+    expect(box.y + box.height, `${state}: ${name}'s foot`).toBeLessThanOrEqual(bottom + 0.5);
+  }
+  const text = await parts.box.evaluate((element: HTMLTextAreaElement) => {
+    const style = getComputedStyle(element);
+    const context = document.createElement('canvas').getContext('2d')!;
+    context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    return {
+      room: element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+      placeholder: context.measureText(element.placeholder).width,
+      typed: element.value,
+      scrolled: element.scrollHeight - element.clientHeight,
+    };
+  });
+  if (text.typed === '') expect(text.placeholder, `${state}: the placeholder's width, whole`).toBeLessThanOrEqual(text.room);
+  expect(text.scrolled, `${state}: every row of the box's text shows`).toBeLessThanOrEqual(1);
+}
+
+/** How many of the Machine Manager's replies in its record are `text`. */
+function recordedReplies(text: string): number {
+  return machineManagerRecord(TOWER).filter(entry => entry.type === 'assistant' && entry.text === text).length;
+}
+
+for (const width of [PHONE, DESKTOP]) {
+  test.describe(`Issue #2395: images in the Machine Manager's pane, ${width.name}`, () => {
+    test.use({ viewport: { width: width.width, height: width.height }, hasTouch: width.phone, isMobile: width.phone });
+
+    test('an image attached in the box is uploaded to Tower\'s root route, sent, and reaches the Machine Manager', async ({ page }) => {
+      const uploads = recordUploads(page);
+      const frames = recordControlFrames(page);
+      const parts = await openPane(page, width);
+      await showConversation(parts);
+      // A picture of each width's own, so its size tells this run's reply from another's.
+      const file = width.phone ? CIRCLE : SQUARE;
+      const copies = recordedCopies(file);
+      const replies = recordedReplies(sizesReply([file]));
+      await attachByButton(page, parts, [file], width.phone);
+      await expect(attachedImages(parts)).toHaveCount(1);
+      await expect(attachedImages(parts).first()).toHaveAttribute('data-state', 'ready');
+      expect(uploads).toEqual(['200 /api/paste-image']);
+
+      const prompt = 'What came with this prompt?';
+      await parts.box.fill(prompt);
+      await parts.send.click();
+      await expect.poll(() => answerTo(frames, 'line', frame => frame.payload.text === prompt)).toBe('written');
+      // Its record names the file, in Tower's own folder, with the picture's bytes; and the Machine Manager
+      // read it: its reply names that picture's size, and shows in the view.
+      await expect.poll(() => recordedCopies(file), 'the picture sent, as Tower kept it').toBe(copies + 1);
+      await expect.poll(() => recordedReplies(sizesReply([file]))).toBe(replies + 1);
+      await expect(exactly(parts.view, sizesReply([file]))).toBeVisible();
+      await expect(attachedImages(parts)).toHaveCount(0);
+      await screenshot(page, `image-sent-${width.phone ? 'phone' : 'desktop'}`);
+      keepEvidence(`image-sent-${width.phone ? 'phone' : 'desktop'}`);
+    });
+
+    test('an image pasted in the Machine Manager\'s terminal is uploaded to the root route and reaches it', async ({ page }) => {
+      const uploads = recordUploads(page);
+      const sockets = recordSockets(page);
+      const parts = await openPane(page, width);
+      await expect(parts.agentPane).toHaveAttribute('data-mode', 'terminal');
+      const file = width.phone ? STRIPES : TRIANGLE;
+      const copies = recordedCopies(file);
+      const replies = recordedReplies(sizesReply([file]));
+      // What the terminal draws once its screen, replayed on connect, is in: that may show earlier images.
+      await terminalQuiet(sockets.frames);
+      const from = sockets.frames.length;
+      await pasteFiles(parts.pane.locator('.xterm-helper-textarea'), [file]);
+      await expect.poll(() => uploads).toEqual(['200 /api/paste-image']);
+      // The terminal pasted the kept file's path, and Claude Code (the stand-in) attached it: its
+      // placeholder, numbered for the session, took the path's place.
+      await expect.poll(() => sockets.frames.slice(from).join('')).toMatch(/\[Image #\d+\]/);
+      const prompt = 'What came with this terminal prompt?';
+      if (width.phone) await page.keyboard.insertText(prompt);
+      else await page.keyboard.type(prompt);
+      await page.keyboard.press('Enter');
+      await expect.poll(() => recordedCopies(file), 'the picture pasted, as Tower kept it').toBe(copies + 1);
+      await expect.poll(() => recordedReplies(sizesReply([file]))).toBe(replies + 1);
+    });
+  });
+}
+
+test.describe('Issue #2395: the root route from Tower\'s page in its other forms, phone 390×844', () => {
+  test.use({ viewport: { width: PHONE.width, height: PHONE.height }, hasTouch: true, isMobile: true });
+
+  test('?pane=manager, a phone\'s way to the Machine Manager (Issue #2376), uploads to the root route; with a failed image too the box stays whole', async ({ page }) => {
+    const uploads = recordUploads(page);
+    await page.goto('/?pane=manager');
+    const parts = paneOf(page);
+    await expect(parts.status).toHaveText(/^Running/, { timeout: START_MS });
+    await showConversation(parts);
+    await attachByButton(page, parts, [TRIANGLE], true);
+    const images = attachedImages(parts);
+    await expect(images.first()).toHaveAttribute('data-state', 'ready');
+    expect(uploads).toEqual(['200 /api/paste-image']);
+
+    // A second image refused, as the missing route refused every one: the test's own answer.
+    await page.route('**/api/paste-image', route => route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not found' }));
+    await attachByButton(page, parts, [SQUARE], true);
+    await expect(images.nth(1)).toHaveAttribute('data-state', 'failed');
+    await expect(images.nth(1).getByRole('button', { name: /^Try again/ })).toBeVisible();
+    for (const [name, height] of [['keyboard-down', PHONE.height], ['keyboard-up', 364]] as const) {
+      await page.setViewportSize({ width: PHONE.width, height });
+      await screenshot(page, `after-390-pane-manager-${name}-one-failed`);
+      keepEvidence(`after-390-pane-manager-${name}-one-failed`);
+      await expectBoxWhole(parts, height, `?pane=manager, ${name}, one uploaded and one failed`);
+    }
+  });
+
+  test('through Codev Cloud\'s prefix, marked as the tunnel marks what it carries, the upload is taken', async ({ page }) => {
+    const standIn = await startPrefixStandIn({ towerPort: TOWER.port, tower: 'cloud', tunnelMarker: true });
+    try {
+      const uploads = recordUploads(page);
+      const parts = await openPane(page, PHONE, standIn.base);
+      await showConversation(parts);
+      await attachByButton(page, parts, [SQUARE], true);
+      await expect(attachedImages(parts).first()).toHaveAttribute('data-state', 'ready');
+      expect(uploads).toEqual(['200 /t/cloud/api/paste-image']);
+      expect(standIn.requests.filter(request => request.path.endsWith('/api/paste-image'))).toEqual([
+        { method: 'POST', path: '/t/cloud/api/paste-image', status: 200 },
+      ]);
+    } finally {
+      await standIn.close();
+    }
+  });
+
+  test('a machine shell\'s terminal uploads a pasted image to the root route and pastes the kept file\'s path', async ({ page }) => {
+    const uploads = recordUploads(page);
+    const typed = recordTerminalInput(page);
+    const parts = await openPane(page, PHONE);
+    const strip = parts.pane.getByRole('tablist', { name: 'Terminals' });
+    try {
+      await parts.pane.getByRole('button', { name: '+ Shell', exact: true }).click();
+      await expect(strip.getByRole('tab', { name: 'Shell 1', exact: true })).toHaveAttribute('aria-selected', 'true');
+      await expect(parts.pane.locator('.xterm-screen')).toBeVisible();
+      await pasteFiles(parts.pane.locator('.xterm-helper-textarea'), [CIRCLE]);
+      await expect.poll(() => uploads).toEqual(['200 /api/paste-image']);
+      await expect.poll(() => typed.join('')).toContain(`${keptImages()}${path.sep}paste-`);
+    } finally {
+      const { shells } = await CALLS.json<{ shells: Array<{ id: string }> }>('GET', '/api/machine-shells');
+      for (const shell of shells) await CALLS.json('DELETE', `/api/machine-shells/${encodeURIComponent(shell.id)}`);
+    }
+    await expect(strip).toHaveCount(0);
+  });
+});
+
+/**
+ * Issue #2395: at phone width the box keeps its typed line and Send whole, inside the view, whatever its
+ * images are doing, with the keyboard down and up (a page shown in a third of the phone's height, as
+ * with Chrome's bars and the keyboard); and the placeholder, whole, fits its width. Too little height
+ * for the strip too: the strip scrolls, and each image's Try again can be scrolled to and pressed.
+ */
+const BOX_PHONES: Width[] = [
+  { name: 'phone 390×844, keyboard down', width: 390, height: 844, phone: true },
+  { name: 'phone 390×364, keyboard up', width: 390, height: 364, phone: true },
+  { name: 'phone 360×800, keyboard down', width: 360, height: 800, phone: true },
+  { name: 'phone 360×340, keyboard up', width: 360, height: 340, phone: true },
+];
+
+for (const width of BOX_PHONES) {
+  test.describe(`Issue #2395: the box with images, ${width.name}`, () => {
+    test.use({ viewport: { width: width.width, height: width.height }, hasTouch: true, isMobile: true });
+
+    test('uploading, uploaded and failed, one image and four: the typed line and Send stay whole in the view', async ({ page }) => {
+      const label = `${width.width}-${width.height < 500 ? 'keyboard-up' : 'keyboard-down'}`;
+      // Uploads held while `held` is pending; once `failing`, answered as the missing route was.
+      let release = (): void => {};
+      let held = new Promise<void>(go => { release = go; });
+      let failing = false;
+      let attempts = 0;
+      await page.route('**/api/paste-image', async route => {
+        attempts += 1;
+        if (failing) return route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not found' });
+        await held;
+        return route.continue();
+      });
+      const parts = await openPane(page, width);
+      await showConversation(parts);
+      const images = attachedImages(parts);
+
+      const expectWhole = (state: string): Promise<void> => expectBoxWhole(parts, width.height, state);
+      const shot = async (name: string): Promise<void> => {
+        await screenshot(page, `after-${label}-${name}`);
+        keepEvidence(`after-${label}-${name}`);
+      };
+
+      // Failed first: these answers are the test's own, as the missing route's were, whatever this Tower has.
+      failing = true;
+      await attachByButton(page, parts, [SQUARE], true);
+      await expect(images.first()).toHaveAttribute('data-state', 'failed');
+      await expect(images.first()).toContainText('Not uploaded: Tower answered 404');
+      await shot('one-failed');
+      await expectWhole('one failed');
+      await attachByButton(page, parts, [TRIANGLE, CIRCLE, STRIPES], true);
+      for (let i = 0; i < 4; i++) await expect(images.nth(i)).toHaveAttribute('data-state', 'failed');
+      await shot('four-failed');
+      await expectWhole('four failed');
+      // A line of one row at 360 px in any font: a longer one grows the box, which in a short view is held to
+      // a third of it and scrolls (Issue #2253).
+      await parts.box.fill('Is it red?');
+      await shot('four-failed-typed');
+      await expectWhole('four failed, a line typed');
+
+      // Every image's Try again can be scrolled to in the strip, and pressed.
+      const strip = parts.view.getByRole('list', { name: 'Attached images' });
+      for (let i = 0; i < 4; i++) {
+        const tryAgain = parts.view.getByRole('button', { name: `Try again: image ${i + 1} of 4`, exact: true });
+        await tryAgain.scrollIntoViewIfNeeded();
+        const button = (await tryAgain.boundingBox())!;
+        const within = (await strip.boundingBox())!;
+        expect(button.y, `Try again ${i + 1}: inside the strip`).toBeGreaterThanOrEqual(within.y - 0.5);
+        expect(button.y + button.height, `Try again ${i + 1}: inside the strip`).toBeLessThanOrEqual(within.y + within.height + 0.5);
+        const before = attempts;
+        await tryAgain.tap();
+        await expect.poll(() => attempts, `Try again ${i + 1} uploads again`).toBe(before + 1);
+        await expect(images.nth(i)).toHaveAttribute('data-state', 'failed');
+      }
+      await expectWhole('four failed, after Try again');
+
+      // Then uploading and uploaded, through to Tower's root route.
+      for (let count = 4; count > 0; count--) await parts.view.getByRole('button', { name: `Remove image ${count} of ${count}`, exact: true }).tap();
+      await expect(images).toHaveCount(0);
+      await parts.box.fill('');
+      failing = false;
+      await attachByButton(page, parts, [SQUARE], true);
+      await expect(images.first()).toHaveAttribute('data-state', 'uploading');
+      await expectWhole('one uploading');
+      release();
+      await expect(images.first()).toHaveAttribute('data-state', 'ready');
+      await expectWhole('one uploaded');
+
+      held = new Promise<void>(go => { release = go; });
+      await attachByButton(page, parts, [TRIANGLE, CIRCLE, STRIPES], true);
+      await expect(images).toHaveCount(4);
+      await expect(images.nth(3)).toHaveAttribute('data-state', 'uploading');
+      await shot('four-uploading');
+      await expectWhole('four, three uploading');
+      release();
+      for (let i = 0; i < 4; i++) await expect(images.nth(i)).toHaveAttribute('data-state', 'ready');
+      await shot('four-uploaded');
+      await expectWhole('four uploaded');
+    });
+  });
 }
 
 for (const width of [DESKTOP, PHONE]) {

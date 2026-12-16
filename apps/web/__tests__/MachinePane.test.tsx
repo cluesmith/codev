@@ -312,7 +312,8 @@ describe('Spec 2225 — + Shell', () => {
     const props = terminalProps.at(-1)!;
     expect(props.wsPath).toBe('/ws/terminal/id-1');
     expect(props.autoFocus).toBe(true);
-    expect(props.allowImagePaste).toBe(false);
+    // Issue #2395: image paste at the terminal's default, on, to Tower's root route.
+    expect(props).not.toHaveProperty('allowImagePaste');
     expect(screen.getByRole('heading', { name: 'Shell 1' })).toBeTruthy();
     expect(buttonNames()).toContain('Close');
   });

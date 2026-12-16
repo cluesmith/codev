@@ -992,7 +992,7 @@ Clients may ignore unknown event types — older clients silently drop `builder-
 | `GET` | `/workspace/:enc/api/statistics` | Aggregated statistics (GitHub, builders, consultation) (Spec 456) |
 | `GET` | `/workspace/:enc/api/conversation/:terminalId/stream` | The conversation view's stream of an agent's session (Spec 2136): SSE, below |
 | `GET` | `/workspace/:enc/api/conversation/:terminalId/entries?before=&limit=` | "Show earlier": the entries before a cursor (Spec 2136) |
-| `POST` | `/workspace/:enc/api/paste-image` | An image's bytes, for the terminal view's paste, VS Code's and the conversation view's attachments (Issue #252, Spec 2337): PNG, JPEG, GIF or WebP by their first bytes (else 415), at most `PASTE_IMAGE_MAX_BYTES` (else 413); answers `{ path }` alone. Kept in `<AGENT_FARM_DIR>/paste-images` (`servers/paste-images.ts`) |
+| `POST` | `/workspace/:enc/api/paste-image` | An image's bytes, for the terminal view's paste, VS Code's and the conversation view's attachments (Issue #252, Spec 2337): PNG, JPEG, GIF or WebP by their first bytes (else 415), at most `PASTE_IMAGE_MAX_BYTES` (else 413); answers `{ path }` alone. Kept in `<AGENT_FARM_DIR>/paste-images` (`servers/paste-images.ts`). The same handler answers `POST /api/paste-image` at Tower's root, for Tower's own page (the Machine Manager's conversation and terminal, machine shells, the Attention view; Issue #2395): behind the key, not tunnel-blocked, and not under the peer entry point |
 | `WS` | `/workspace/:enc/ws/terminal/:id` | WebSocket terminal connection |
 
 **Note**: `:enc` is the workspace path encoded as Base64URL (RFC 4648). Example: `/Users/me/project` → `L1VzZXJzL21lL3Byb2plY3Q`

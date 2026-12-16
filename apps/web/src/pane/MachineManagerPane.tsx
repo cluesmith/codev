@@ -213,7 +213,6 @@ export function MachineManagerPane({ store, settingStore, shellButton, notes, ho
             active
             setting={setting}
             wsPath={paneSocketPath(window.location.pathname, terminalId)}
-            allowImagePaste={false}
             onPermanentClose={() => { void reread(); }}
           />
         )) : (
