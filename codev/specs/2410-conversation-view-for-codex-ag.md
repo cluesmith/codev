@@ -8,7 +8,7 @@ This spec defines WHAT and WHY. The plan defines HOW and WHEN.
 Issue #2410, the owner's request. It builds on Spec 2136 (the conversation view, Claude Code first;
 its R15 sets the check a second harness needs), Spec 2141 (typing and answering from the page),
 Spec 1595 (the lifecycle reporter and agent state) and Spec 2093 (which already reads Codex's
-session files for token counts). Requirement numbers below are this spec's (R1…R12); "2136 R5" and
+session files for token counts). Requirement numbers below are this spec's (R1…R13); "2136 R5" and
 the like name another spec's.
 
 ## Problem Statement
@@ -59,7 +59,7 @@ Read on 2026-12-16 from Codex's public source (`openai/codex`, `main` at commit 
 release `rust-v0.178.0`, 2026-12-15) and documentation (`learn.chatgpt.com/docs`: hooks, app-server,
 CLI and configuration references). Nothing was cloned, downloaded or launched, and nothing on this
 machine under `~/.codex` was read. Where a finding is read from code rather than documentation, or
-inferred, it says so; the real-session check (R12) confirms what can only be confirmed by running
+inferred, it says so; the real-session check (R13) confirms what can only be confirmed by running
 Codex.
 
 **(1) A record of the conversation: holds.**
@@ -174,6 +174,24 @@ Codex.
 - **Measured before, by Spec 1595** (live, on Codex 0.162.1, recorded in that spec and in issue #1796):
   hooks supplied per launch with `-c hooks.<Event>=[…]` fire, an environment variable set at launch
   reaches the hook process, and an untrusted hook is skipped silently.
+- **An untrusted hook stops Codex at start-up.** Whenever any hook Codex finds is new or changed
+  (`Untrusted` or `Modified`), the terminal program, before its main screen, shows "Hooks need review"
+  with three choices (Review hooks; Trust all and continue; Continue without trusting (hooks won't
+  run)) and waits for a key, every start, until the hook is trusted
+  (`codex-rs/tui/src/startup_hooks_review.rs`, `review_is_needed`; called from `codex-rs/tui/src/
+  lib.rs` after sign-in). Only `--dangerously-bypass-hook-trust` skips it. So hooks declared before the
+  person has trusted them would stop every Codex agent Codev starts unattended, and hold every message
+  to it.
+- **Trust is kept per declaration**, in the user's Codex configuration, under a key made of the
+  declaring layer and the hook's place (for `-c`: `<session-flags>/config.toml:<event>:<group>:<handler>`)
+  with a hash of the declaration (event, matcher and handler, not the file a command runs)
+  (`codex-rs/hooks/src/engine/discovery.rs`, `hook_key` in `codex-rs/hooks/src/lib.rs`). The same
+  declaration at the same place is trusted for every launch; a changed one is `Modified` and asks again.
+- **When the hooks fire:** `SessionStart` when the session's first turn starts, not when the program
+  opens (`run_pending_session_start_hooks`, `codex-rs/core/src/hook_runtime.rs`), so an agent reports
+  nothing until its first prompt (a builder at once, since its task is its first turn; an architect when
+  first typed to); `SessionEnd` when the session shuts down, with or without a turn
+  (`run_session_end_hooks`).
 - **Codex's screen stays quiet for such a hook** (`codex-rs/tui/src/history_cell/hook_cell.rs`): a hook
   that finishes in under 300 ms is never drawn; a slower one shows only as "Running hook" in the
   activity line while it runs; a hook that succeeds with no output leaves nothing in the transcript.
@@ -212,12 +230,12 @@ needs-input or idle.
 ### R1. Scope and delivery: reading now, sending next
 
 1. **This project builds reading**: the seam (R2); Codex's reporter for turn state and the record's
-   location (R4); finding and reading Codex's record (R5, R6); the view on Codex tabs with asks and
+   location, and the one command that asks for it (R4); finding and reading Codex's record (R5, R6); the view on Codex tabs with asks and
    typing in the terminal (R7, R8); the fit check and format check (R9); the prefix and the phone
    (R10, R11). It is useful alone: a person can read every Codex agent as a conversation.
 2. **Sending from the page is the next issue, proposed here** (filed by the architect): the input
    box, Stop, Press Enter and drafts for Codex agents, built on the same seam after Codex's input box
-   has been measured on a running Codex (R12 lists the measurements). Until then a Codex tab has no
+   has been measured on a running Codex (R13 lists the measurements). Until then a Codex tab has no
    box (R7.4).
 3. **Not in this project:** answering Codex's asks from the page (R15 (2) does not hold as needed); a
    live card built from Codex's screen (needs Codex's screen measured); a Codex sub-agent's own
@@ -308,14 +326,19 @@ needs-input or idle.
    | `Interrupt` | `turn-ended` | |
 
    Every report carries `sessionId` = the hook's `session_id`, and `record` = its `transcript_path`
-   when a non-empty string. `SessionEnd` and every other hook report nothing.
+   when a non-empty string. `SessionEnd` reports nothing to Tower; on it, and on `SessionStart`, the
+   reporter writes the trust mark (R4.6). Every other hook reports nothing.
 3. **Identity** comes only from the launch environment, as for Claude Code's reporter: a builder
    (`CODEV_BUILDER_WORKTREE`) or an architect (`CODEV_ARCHITECT_WORKSPACE` with
    `CODEV_ARCHITECT_NAME`). With neither set it sends nothing.
 4. **How Codex is given it, per launch.** For each event of R4.2, one `-c` override
    `hooks.<Event>=[{ hooks = [{ type = "command", command = "<the reporter's command>", async = true,
-   timeout = 3 }] }]`, with no matcher (every tool), and `--no-daemon` (R4.5). Nothing is written to the
-   person's Codex home, to a repository, or to a worktree for it. Why `--no-daemon`: with the shared
+   timeout = 3 }] }]`, with no matcher (every tool); for `SessionEnd` the same without `async`, so Codex
+   waits (at most 3 s) for the mark to be written as it shuts down; and `--no-daemon`. The declarations
+   are byte-identical for every agent and kept so between Codev releases (Codex hashes the declaration,
+   not the script it runs, so the script can change without asking for trust again). The launch also sets
+   `CODEV_CODEX_DECLARATIONS` to a hash of the declarations' text, for the mark (R4.6). Nothing is written
+   to the person's Codex home, to a repository, or to a worktree for it. Why `--no-daemon`: with the shared
    server the hooks run in the server's process with the server's environment, where no agent's
    identity is; without it they run in the agent's own process with the environment Codev gave it, so
    two agents in one directory each report as themselves. Every launch path gets the same arguments: an
@@ -323,21 +346,41 @@ needs-input or idle.
 5. **Only for a Codex that supports both, learned by probing.** Whoever writes a Codex launch (Tower
    for an architect, `afx spawn` for a builder's launch script) runs, once per process, `codex features
    list` and `codex --help`, each with no sign-in and no model call, each given 5 s:
-   - the hooks are declared only when `features list` has a `hooks` row that is `true`;
-   - `--no-daemon` is added whenever `--help` lists it;
-   - when `features list` has a `daemon_auto_start` row that is `true` and `--help` does not list
-     `--no-daemon`, nothing is added (the hooks could not know their agent);
+   - the hooks are declared only when `features list` has a `hooks` row that is `true`, **and** the
+     trust mark names these declarations and this Codex home (R4.6);
+   - `--no-daemon` is added only together with the hooks, when `--help` lists it (decision D1);
+   - when the hooks would be declared but `--help` does not list `--no-daemon`, they are declared only if
+     `features list` has no `daemon_auto_start` row that is `true` (a Codex with no shared server runs
+     hooks in the agent's own process); otherwise nothing is added (the hooks could not know their agent);
    - a probe that fails, times out, or prints nothing recognisable adds nothing.
 
-   Without the reporter the launch is exactly today's: an unknown `-c` key would stop Codex from
-   starting, so no argument is ever passed that the probe has not shown Codex takes. A Codex upgraded
-   while Tower runs is probed again at Tower's next start.
-6. **Trust.** Codex runs a hook given this way only after the person has trusted it in Codex's
-   `/hooks`. The declarations are byte-identical for every agent on the machine (the same reporter
-   command, no per-agent text), so one trust covers every Codex agent until a Codev release changes
-   them, when Codex asks again. Until trusted, Codex skips them: the agent works exactly as today and
-   its view says how to trust them (R7.6). Codev never passes `--dangerously-bypass-hook-trust` and
-   never writes Codex's trust state (decision D2).
+   Otherwise the launch is exactly today's, with no Codex flag added: an unknown `-c` key would stop
+   Codex from starting, so no argument is ever passed that the probe has not shown Codex takes. A Codex
+   upgraded while Tower runs is probed again at Tower's next start; the trust mark is read at each
+   launch.
+6. **Trust, asked for once, before any agent gets the hooks.** Codex stops at start-up while a hook is
+   untrusted (the check above), so Codev never declares its hooks to an agent until it has seen Codex run
+   them on this machine:
+   - **The person asks, once, with `afx codex-reporter`**, run in a terminal of theirs. It probes Codex
+     (R4.5), then runs Codex in the foreground in the current folder with exactly the agents'
+     declarations and `--no-daemon`, and no prompt. Codex shows its own "Hooks need review"; the person
+     trusts Codev's hooks there (or reviews them in Codex's `/hooks` browser), then quits Codex. No model
+     call is needed. When Codex shuts down it runs the trusted `SessionEnd` hook, and the reporter writes
+     the mark. The command then says either "Codex runs Codev's reporter: Codex agents started from now
+     on show their conversation" or "Codex did not run Codev's reporter, so nothing changes", and exits.
+   - **The trust mark** is Codev's own file in its hooks folder, never Codex's: for each Codex home, the
+     hash of the declarations Codex ran and when. Only the reporter writes it, and only from a hook Codex
+     actually ran (on `SessionStart` and `SessionEnd`, from `CODEV_CODEX_DECLARATIONS` and the Codex home
+     in its environment), so the mark is proof that Codex trusts exactly those declarations.
+     `afx codex-reporter --off` deletes it.
+   - **Launches read the mark** (R4.5): no mark for the current declarations and Codex home, no hooks and
+     no `--no-daemon`, so the launch is exactly today's and Codex shows no review on Codev's account.
+     With the mark, Codev's hooks are trusted and Codex counts none of them as needing review. When a
+     Codev release changes the declarations, their hash changes, so launches go back to today's until the
+     person runs `afx codex-reporter` again; the start-up card says how.
+   - Codev never passes `--dangerously-bypass-hook-trust`, never writes Codex's trust state, and never
+     reads Codex's configuration (decision D2). This is the smallest way I found for the person to ask
+     (decision D4): it adds no setting to Codev's settings, only the record of that one act.
 7. **Effects beyond the view, stated.** As for Claude Code, the reporter runs whether the view's
    setting is on or off: once trusted, a Codex agent's row on the overview and in `afx status` shows
    the state Codex reports instead of liveness alone. What does **not** change for Codex agents:
@@ -346,15 +389,16 @@ needs-input or idle.
    architect's row or a builder's `.builder-session-id`; a Codex agent's session lives in Tower's memory
    only. Message delivery to Codex is unchanged.
 8. **A declined approval.** After the person declines, Codex either goes on with the turn (its next
-   `PreToolUse`, `PostToolUse` or `Stop` ends the needs-input) or is interrupted (`Interrupt`). R12
+   `PreToolUse`, `PostToolUse` or `Stop` ends the needs-input) or is interrupted (`Interrupt`). R13
    confirms that one of these always follows; if it finds a case where none does, a rule that ends the
    needs-input is added in this project before it merges.
 
 ### R5. Finding a Codex agent's record
 
-1. **The session** is the one the agent's latest report names (the store, Spec 1595). There is no
-   fallback: Codex has no launch session in Codev, and no record is looked for by directory (the
-   check above). An agent that has not reported has no session for the view.
+1. **The session** is the one the agent's latest report names (the store, Spec 1595), or after a Tower
+   restart the one remembered for it (R5.5). There is no other source: Codex has no launch session in
+   Codev, and no record is looked for by directory (the check above). An agent that has not reported has
+   no session for the view; a Codex agent first reports at its first turn (the check above).
 2. **The record** is the latest `record` reported for that session, accepted only when, after
    resolving every symbolic link, it is a regular file named
    `rollout-<anything>-<session id>.jsonl` or `rollout-<anything>-<session id>_<id>.jsonl`, directly
@@ -371,9 +415,19 @@ needs-input or idle.
 4. **Before there is a record** (no report yet, or a report with no record path because Codex has not
    written the file yet): the stream says so (`session { recordFound: false }`) and the page shows the
    start-up card (R7.6).
-5. **After a Tower restart** the store is empty (reported state is never written to disk, Spec 1595),
-   so a Codex agent's view shows the start-up card until the agent's next report, at its next prompt or
-   tool step. This is stated in the card.
+5. **After a Tower restart: the last record, remembered while the agent's process lives** (the
+   architect's decision; it narrows Spec 1595's rule that reported state lives in Tower's memory only, for
+   these two values and for Codex agents only). For each accepted report from a Codex agent that names a
+   record, Tower writes the session id and the record path, and nothing else (no turn state, no text), to
+   a new table in `global.db` (a schema change: migration 36 adds one table), keyed by the agent's terminal
+   and recording that terminal's process as `terminal_sessions` records it (its shellper's id and start
+   time, or its own process's when it has no shellper). After a restart, when the stream finds no reported
+   session for a Codex agent, it uses the remembered one only while that terminal's process is the same
+   process (the id is running and its start time matches, as Issue #2221's checks match it); otherwise the
+   row is deleted and unused. The next report replaces the row; the terminal's removal deletes it. Nothing
+   reads the table but the conversation view: it is apart from the architect's `session_id` and the
+   builder's `.builder-session-id`, so no resume, relaunch or session follow sees a Codex session. The
+   served state stays unknown ("State not known yet") until the agent's next report.
 6. **Issue #2274's check** (a report whose session is positively not the named agent's is refused)
    stays Claude Code's. A Codex report's record lies outside Claude Code's projects folder, so that
    check does not judge it, exactly as today.
@@ -466,10 +520,9 @@ misfit (R9.2); everything else named is optional and simply left out when absent
    its existing words, the program's name changed: "Codex is asking in the terminal", the tool, the
    summary when there is one, and **Open terminal**; it goes when the state leaves needs-input.
 6. **The start-up card** for Codex, while there is no record, one text for every cause: "No
-   conversation yet. If Codex is asking something as it starts (trusting this folder, signing in,
-   reviewing hooks), answer it in the terminal. The conversation shows here once you have trusted
-   Codev's reporter in Codex's /hooks; after a Tower restart, from Codex's next prompt or tool step. A
-   Codex too old to have hooks shows none: update it and restart the agent." with **Open terminal**.
+   conversation yet. If Codex is asking something in the terminal, answer it there. The conversation
+   shows here from Codex's first prompt, for agents started after Codev's reporter was set up for Codex:
+   run afx codex-reporter once in a terminal and trust it in Codex." with **Open terminal**.
 7. **No live card.** While Codex works the state line shows it; an answer appears when Codex records
    it, which for a long answer is when it is complete.
 8. **The words name the harness.** Wherever the view names the agent's program (the start-up card, the
@@ -497,7 +550,8 @@ misfit (R9.2); everything else named is optional and simply left out when absent
 1. **Relied on, and not documented as stable:** the record's location and names; the line envelope;
    the head (`id`, `history_mode`, `cli_version`); the lines, kinds and fields of R6; the shell, patch
    and plan tools' names in legacy records; hooks given by `-c` (the keys of R4.4 in Codex's `-c` list),
-   honoured, and run under `--no-daemon` with the launch environment; `codex features list`'s rows and
+   honoured, and run under `--no-daemon` with the launch environment; trust kept per declaration, a
+   trusted hook raising no review, and `SessionEnd` run at shutdown; `codex features list`'s rows and
    `--no-daemon` in `codex --help`. **Documented:** the hook events and their input, `async`, trust,
    `--no-daemon`.
 2. **The runtime fit check** (2136 R11.2, for Codex): an unknown line type, `event_msg` type or item kind
@@ -508,9 +562,9 @@ misfit (R9.2); everything else named is optional and simply left out when absent
    view again". Tower logs it once per version and reason, without text.
 3. **The format check**: a script in the repository that checks a given Codex record and a capture of the
    reporter's posts against every item of R9.1, and reports pass or fail per item with Codex's version.
-   Its tests run on fixtures; on a real session it runs as part of R12. Never run in CI against Codex.
+   Its tests run on fixtures; on a real session it runs as part of R13. Never run in CI against Codex.
 4. **Versions.** Codex's passed versions are kept in the repository, apart from Claude Code's, and start
-   empty: a version R12 passes is added. Until then the view's menu says "Not yet checked against Codex
+   empty: a version R13 passes is added. Until then the view's menu says "Not yet checked against Codex
    <version>". The view works on any version that passes the runtime fit check.
 
 ### R10. Through Codev Cloud's path prefix
@@ -525,10 +579,43 @@ As 2136 R14, for the Codex tab's view, its "takes typing in its terminal" line, 
 start-up card: a log region, keyboard order, accessible names, AA contrast in both themes, and at
 390×844 with touch no sideways scrolling and controls at least 44 px high.
 
-### R12. The check against a real session: before the merge
+### R12. The early check: before the reporter and the launch change are built
+
+The design rests on four things read from Codex's code and not yet seen running: hooks given by `-c` are
+honoured; trust given in Codex's screen lasts between launches; under `--no-daemon` a hook runs with the
+launching process's environment, so two agents in one folder each report as themselves; and an untrusted
+hook stops Codex at start-up, as read, while a trusted `SessionEnd` hook runs when Codex quits with no turn
+(R4.6). A small check of just these runs before the reporter and the launch change are built (the seam,
+record reading and the page do not depend on it). Nothing runs without the architect's word, passed on
+from the owner. It uses no Codev Tower and no Codev code:
+
+1. **Read only:** `codex --version`, `codex --help` (is `--no-daemon` listed) and `codex features list`
+   (the `hooks` and `daemon_auto_start` rows). No sign-in, no model call.
+2. **A scratch folder** holding a scratch Codex home (`CODEX_HOME`) and a work folder. The owner signs in
+   once in the first launch's screen (Codex's device sign-in, from any device). The alternative, the owner's
+   own Codex home, needs no sign-in but leaves the check's trust entries in the owner's Codex configuration.
+3. **Two hooks given by `-c`**, shaped as Codev's would be: `SessionStart` (with `async = true`) and
+   `SessionEnd` (without), each running a one-line shell command that appends a tag from the launch
+   environment and the hook's input (session id, record path, folder, event name; no conversation text)
+   to a file in the scratch folder.
+4. **Launch A** (`--no-daemon`, the work folder, tag A), driven in a private terminal multiplexer and its
+   screen captured: expected, Codex's "Hooks need review", still waiting half a minute later; then "Trust
+   all and continue"; then quit. Read: whether `SessionEnd` ran in this same launch.
+5. **Launches B and C at once**, the same command and folder, tags B and C: expected, no review screen;
+   then quit both. Read: one `SessionEnd` line tagged B and one tagged C, with different session ids.
+6. **Optional, only if the owner allows one model call:** one short prompt in launch B before quitting,
+   to see `SessionStart` with its record path, and that one record file's first line (`cli_version`,
+   `history_mode`).
+7. **Afterwards nothing is left:** the scratch home signed out, the multiplexer ended, no Codex process of
+   the check running, the scratch folder deleted. It takes about ten minutes, most of it the sign-in.
+
+What it finds is written in the thread and, where it differs from what was read, changes R4 before the
+reporter is built.
+
+### R13. The check against a real session: before the merge
 
 Nothing here runs without the architect's word, which the architect asks of the owner when the rest is
-ready. **It is a condition of merging**: the PR merges only with R12 passed on its head (the report in the
+ready. **It is a condition of merging**: the PR merges only with R13 passed on its head (the report in the
 review folder, the version added to Codex's passed list), or with the owner's explicit word to merge
 without it, recorded in the review. A failed item is fixed in this PR, or the part that relies on it is
 taken out of it, before the merge. What would be run and read, exactly:
@@ -536,10 +623,11 @@ taken out of it, before the merge. What would be run and read, exactly:
 1. **A scratch Tower** (its own `CODEV_AGENT_FARM_DIR` and `SHELLPER_SOCKET_DIR` in a scratch folder, its
    own port, no IDE), with the setting on. Preferably a **scratch Codex home** too (`CODEX_HOME` in a
    scratch folder, signed in for this run by the owner), so nothing of the owner's own Codex sessions is
-   touched; else the owner's Codex home, reading only the files named in R12.4.
+   touched; else the owner's Codex home, reading only the files named in R13.4.
 2. **Codex builders and architects** spawned there on the PR's head, the model fixed on the command line
-   (`--model`), never by `/model`. The owner (or I, on the owner's word) trusts Codev's reporter once in
-   `/hooks`.
+   (`--model`), never by `/model`. Before any agent starts, the owner (or I, on the owner's word) runs
+   `afx codex-reporter` against the scratch Tower and trusts Codev's hooks in Codex's screen; one agent is
+   started before that too, to see it launched exactly as today.
 3. **A scripted handful of turns**: a prompt with a plain answer; a command needing approval (approved
    once, declined once); a file edit; `/compact`; an edit of an earlier message (Esc Esc); `/new`; a
    second builder in a second scratch worktree at the same time; a second architect in the same folder
@@ -553,7 +641,9 @@ taken out of it, before the merge. What would be run and read, exactly:
    agent's process with its environment; `transcript_path` names the new file after an edit of an earlier
    message; `cli_version` is in the head; which history mode the owner's Codex writes; `PermissionRequest`
    fires for a command approval with `async`, and the dialog stays in the terminal; after a declined
-   approval a report ends the needs-input (R4.8); the reporter leaves no line in Codex's screen.
+   approval a report ends the needs-input (R4.8); the reporter leaves no line in Codex's screen; with the
+   trust mark, no agent stops at Codex's review screen, and without it an agent's launch is today's; after
+   a restart of the scratch Tower an idle Codex agent's view shows its last conversation (R5.5).
 6. **Optional, for the sending issue (R1.2)**, in the same session if the owner agrees, to spare a second
    one: how Codex's input box takes Enter, a paste, a line typed mid-turn, and Esc.
 
@@ -579,10 +669,20 @@ taken out of it, before the merge. What would be run and read, exactly:
       relaunch) carries R4.4's arguments exactly when R4.5's probe allows each, and is exactly today's
       command otherwise; tested with fixture outputs of `features list` and `--help` for: both present;
       hooks without a shared server or flag; hooks with a shared server but no flag; no hooks; a probe
-      that fails or times out. The declarations are byte-identical for every agent.
+      that fails or times out; each with and without a trust mark for the current declarations and Codex
+      home (and with one for other declarations or another home). `--no-daemon` never appears without
+      the hooks. The declarations are byte-identical for every agent.
 - [ ] SC-REP-3: A Codex agent's reports set its served state (working, needs-input with the tool, idle),
       seen on the overview; for it `askReported` stays false, the interrupt watch never arms, and the
       session follow writes nothing to an architect's row or a builder's `.builder-session-id`.
+- [ ] SC-REP-4: Fed `SessionStart` and `SessionEnd` input with `CODEV_CODEX_DECLARATIONS` set, the reporter
+      writes the trust mark for that hash and Codex home (atomically, leaving other homes' entries), and
+      writes none without it. `afx codex-reporter`, run against a stand-in `codex` program (a test
+      script, never Codex), launches it with exactly the agents' declarations and `--no-daemon` and no
+      prompt, and reports success exactly when the mark for those declarations appears; `--off` deletes
+      the mark.
+- [ ] SC-EARLY: The early check (R12) has run on the owner's word, its findings are in the thread, and
+      R4 agrees with them, before the reporter and the launch change are committed.
 
 **Finding and reading the record**
 - [ ] SC-REC-1: A reported record is accepted only inside `<Codex home>/sessions/YYYY/MM/DD/` with the
@@ -601,9 +701,15 @@ taken out of it, before the merge. What would be run and read, exactly:
       shrinks or is replaced gives `reset`; reconnecting by cursor loses and repeats nothing.
 - [ ] SC-REC-5: Two Codex agents in one directory, each reporting its own session, each get only their own
       record, including when their reports interleave.
-- [ ] SC-REC-6: An agent with no report, a report with no record, and a Tower just restarted each give
-      `session { recordFound: false }`; an unreadable record gives `misfit { reason: 'record-unreadable' }`
-      and the end of the stream.
+- [ ] SC-REC-6: An agent with no report and a report with no record each give `session { recordFound:
+      false }`; an unreadable record gives `misfit { reason: 'record-unreadable' }` and the end of the
+      stream.
+- [ ] SC-REC-7: After a Tower restart, a Codex agent whose terminal's process is the one its row recorded
+      is streamed from the remembered session and record; one whose process is gone or whose id now
+      belongs to a process started at another time gets `session { recordFound: false }` and its row is
+      deleted; the next report replaces the row; removing the terminal deletes it. Only the session id,
+      record path and process identity are stored (checked on the table's columns). Claude Code agents
+      write nothing to the table, and no resume or session-follow path reads it.
 
 **The page**
 - [ ] SC-PAGE-1: A Codex tab shows the control; turned on, it shows the conversation from a fixture
@@ -624,7 +730,7 @@ taken out of it, before the merge. What would be run and read, exactly:
 - [ ] SC-LIM-1: No test, script or CI job launches Codex or reads a real Codex home; every Codex input is
       a fixture written from the public format.
 - [ ] SC-LIM-2: The format check script passes its fixtures and reports per item.
-- [ ] SC-R12: R12 has passed on the PR's head (its report in the review folder, the version in Codex's
+- [ ] SC-R13: R13 has passed on the PR's head (its report in the review folder, the version in Codex's
       passed list), or the owner's word to merge without it is recorded in the review.
 
 ## Constraints
@@ -635,16 +741,18 @@ taken out of it, before the merge. What would be run and read, exactly:
   `CODEV_AGENT_FARM_DIR`, `SHELLPER_SOCKET_DIR`, port, and no IDE); no downloads; whole-suite runs one at a
   time, asked for first; public text names no person, quotes no conversation, and carries no machine
   names, paths or session ids.
-- **No new setting**; the setting's meaning unchanged (R3.3).
+- **No new setting**; the setting's meaning unchanged (R3.3). The trust mark (R4.6) records one act of
+  the person's and is not a setting.
 - **Claude Code unchanged** (R2.4), on the wire and in behaviour.
 - **Server and client isolation** (#1189): shared shapes, the harness table included, live in the types
   package; Tower and the page import only it.
-- **Reported state stays in Tower's memory** (Spec 1595); nothing of a Codex agent's session is written to
-  disk.
+- **Reported state stays in Tower's memory** (Spec 1595), with one exception by the architect's decision:
+  a Codex agent's last session id and record path, bound to its terminal's process (R5.5).
 - **The allowlist principle** (2136 R4) for everything that leaves Tower.
 - **Codex's home is read-only to Codev**; nothing is installed into it or into a repository.
-- **No argument Codex might refuse**: an unknown `-c` key stops Codex starting, so arguments are added only
-  as R4.5's probe allows.
+- **No argument Codex might refuse, and no review screen on Codev's account**: an unknown `-c` key stops
+  Codex starting and an untrusted hook stops it at a review screen, so arguments are added only as R4.5's
+  probe and R4.6's trust mark allow.
 - **Windows:** the reporter's command names the script with forward slashes, as Claude Code's does
   (#1658), and is run by Node with no shell features. A PR touching launch code dispatches the Windows
   workflow.
@@ -652,13 +760,16 @@ taken out of it, before the merge. What would be run and read, exactly:
 ## Assumptions
 
 - Codex's behaviour is as its source showed at commit `93fa3c4` (release 0.178.0); the owner's Codex may be
-  older or newer, which R4.5, R9 and R12 cover.
+  older or newer, which R4.5, R9 and R13 cover.
+- A trusted `SessionEnd` hook runs when Codex quits with no turn, including in the launch where the person
+  has just trusted it (read from code for the first part, inferred for the second; R12 confirms, and if it
+  runs only from the next launch `afx codex-reporter` starts Codex a second time to see it).
 - Hooks declared by `-c` fire and see the launch environment (measured on 0.162.1 by Spec 1595); they are
-  trusted like any other non-managed hook, and their trust persists between launches (read from code; R12
+  trusted like any other non-managed hook, and their trust persists between launches (read from code; R13
   confirms on the owner's version).
 - Under `--no-daemon` the hooks run in the agent's own process with the environment Codev gave it (read
-  from code; R12 confirms).
-- After an edit of an earlier message, the next hook's `transcript_path` names the new file (inferred; R12
+  from code; R13 confirms).
+- After an edit of an earlier message, the next hook's `transcript_path` names the new file (inferred; R13
   confirms). If it does not, the view keeps showing the earlier file until the next new session, and R5.3
   is amended before the merge.
 - The head carries `cli_version` (from a source summary, not seen verbatim). If it does not, the version is
@@ -676,10 +787,11 @@ taken out of it, before the merge. What would be run and read, exactly:
 process reports its session and record path from its hooks, with the identity Codev gave it in its
 environment. It also gives turn state, and tells Tower that an approval waits. Pros: documented events;
 per-process, so two agents in one directory never cross; one source for the record, the session, turn
-state and asks, as for Claude Code. Cons: the person must trust the hooks once; it changes every Codex
+state and asks, as for Claude Code. Cons: the person asks for them once (`afx codex-reporter`) and trusts
+them in Codex's screen; it changes every Codex
 agent's launch (`--no-daemon`: Codex's phone pairing and `codex queue` do not reach these agents); hooks by
 `-c` and their trust are read from code, not documented, and Codex calls its `-c` key list frozen. Risk:
-medium, bounded by R4.5 and R12.
+medium, bounded by R4.5 and R13.
 
 **Approach B: find the record by directory and start time.** The newest rollout whose `session_meta.cwd` is
 the agent's directory, begun after its terminal started. Pros: no launch change, nothing to trust. Cons:
@@ -718,16 +830,23 @@ cards anyway.
 ## Open Questions
 
 ### Decided here (the builder's decisions; the architect reads the spec before building and may overrule)
-- **D1. `--no-daemon` for every Codex agent that has it** (R4.4, R4.5): without it no hook can say which
-  agent it serves. The cost: Codex's phone pairing and `codex queue` do not reach Codev's Codex agents.
-- **D2. Trust is the person's, once, in `/hooks`** (R4.6). Not taken: Codev passing the trust itself through
+- **D1. `--no-daemon` for every Codex agent that gets the hooks, and only for those** (R4.4, R4.5; the
+  architect confirmed, adding "only together with the hooks"): without it no hook can say which agent it
+  serves. The cost: Codex's phone pairing and `codex queue` do not reach those agents. The architect tells
+  the owner, who may overrule.
+- **D2. Trust is the person's, once, in Codex's own screen** (R4.6; the architect confirmed). Not taken: Codev passing the trust itself through
   a `-c hooks.state` override (in Codex's `-c` list, undocumented, and Codev trusting its own hook on the
   person's behalf), and `--dangerously-bypass-hook-trust` (it runs every enabled hook untrusted, not only
   Codev's).
-- **D3. Reading now, sending next** (R1): sending from the page is its own issue, after R12.6's measurements.
+- **D3. Reading now, sending next** (R1; the architect confirmed and files the sending issue).
+- **D4. How the person asks for the hooks: `afx codex-reporter`, once** (R4.6). Not taken: declaring the
+  hooks when the view's setting is turned on (every unattended Codex agent would then stop at Codex's
+  review until someone answers it); reading Codex's trust table and recomputing its hash (reads the
+  person's Codex configuration, relies on an internal hash). The command's name is open.
 
 ### Critical (blocks progress)
-- None blocks the plan or building on fixtures. R12 blocks the merge (SC-R12).
+- None blocks the plan, the seam or record reading. The early check (R12) blocks the reporter and the
+  launch change; the real-session check (R13) blocks the merge (SC-R13).
 
 ### Important (shapes design)
 - None open beyond D1–D3.
@@ -754,8 +873,12 @@ cards anyway.
    fixture files; the stream follows as R5.3.
 8. **Two agents in one directory:** interleaved reports from two architects in one folder; each stream
    holds only its own record's entries.
-9. **No reporter:** an agent that never reports (untrusted hooks, or launched before this version), and a
-   Tower restart; the start-up card. Each probe outcome of SC-REP-2, and the launch it gives.
+9. **No reporter:** an agent that never reports (no trust mark, or launched before this version); the
+   start-up card. Each probe and mark outcome of SC-REP-2, and the launch it gives.
+9a. **Tower restart:** an idle Codex agent, its process still running, shows its last conversation; one
+   whose process was replaced shows the start-up card.
+9b. **Asking for the hooks:** `afx codex-reporter` against a stand-in `codex`: trusted (the stand-in runs
+   the `SessionEnd` declaration it was given), not trusted (it does not), and Codex missing or too old.
 10. **Reporter robustness:** Tower down, slow, refusing; malformed stdin; missing identity; the reporter
     exits 0 silently.
 11. **Asks:** a `needs-input` report; the state line and waiting card; a `tool-activity` or `turn-ended`
@@ -769,15 +892,18 @@ cards anyway.
 | Risk | Probability | Impact | Mitigation |
 |------|-------------|--------|------------|
 | Codex changes its record format | High over time | The view misreads or stops | Allowlist, runtime fit check (unknown skipped, misfit hands over to the terminal), format check per version, versions noted in the menu |
-| Hooks given by `-c` are refused, ignored, or lose their trust | Medium | No reports, so no view; a refused key would stop Codex starting | R4.5's probe adds nothing Codex has not shown it takes; R12 before the merge; the start-up card says what is missing |
+| Hooks given by `-c` are refused, ignored, or lose their trust | Medium | No reports, so no view; a refused key would stop Codex starting | R4.5's probe adds nothing Codex has not shown it takes; R13 before the merge; the start-up card says what is missing |
 | Codex drops `-c` for hooks (its key list is marked frozen) | Medium over time | No reports on a later Codex | The probe and the format check per version catch it; the agent keeps working as today |
-| `async` not honoured on `PermissionRequest` | Low | The approval dialog waits for the reporter | The script finishes in under a second and the timeout is 3 s; it never decides, so the normal dialog follows; R12 confirms |
-| A declined approval leaves needs-input standing | Low–medium | A stale waiting card | R4.8: R12 checks; a clearing rule is added before the merge if needed |
+| `async` not honoured on `PermissionRequest` | Low | The approval dialog waits for the reporter | The script finishes in under a second and the timeout is 3 s; it never decides, so the normal dialog follows; R13 confirms |
+| A declined approval leaves needs-input standing | Low–medium | A stale waiting card | R4.8: R13 checks; a clearing rule is added before the merge if needed |
 | `--no-daemon` changes something the owner relies on | Low–medium | Phone pairing or `codex queue` lost for Codev agents | D1, stated to the architect before building |
 | A Codex agent's reports change something outside the view | Low | Overview state changes for Codex | Stated (R4.7); `afx interrupt`, the interrupt watch and the session follow kept Claude Code's only |
-| Tower restart leaves Codex views empty until the next report | Certain after a restart | Brief blank view | Said in the start-up card (R5.5, R7.6) |
+| Tower restart leaves Codex views empty until the next report | Certain after a restart | Blank view on the phone | The last record remembered while the agent's process lives (R5.5) |
+| Untrusted hooks stop unattended agents at Codex's review screen | Certain if declared untrusted | Builders stall, messages held | Hooks declared only with the trust mark, which only a hook Codex ran can write (R4.6); the early check (R12) confirms the screen and the mark |
+| The person later revokes trust in Codex | Low | Agents stop at the review screen again | `afx codex-reporter --off`; R13 shows the screen's words so the start-up card can name it |
+| A Codev release changes the declarations | Low | Launches go back to today's until asked again | Declarations kept stable; the script can change without a new trust; the card says how to ask again |
 | A refactor behind the seam changes Claude Code | Medium | Regression for most users | Claude Code's tests unchanged (SC-SEAM-1) and a frame comparison (SC-SEAM-3) |
-| The owner's Codex writes legacy records | Medium | Only one mode exercised | Both modes read and tested on fixtures; R12 shows which |
+| The owner's Codex writes legacy records | Medium | Only one mode exercised | Both modes read and tested on fixtures; R13 shows which |
 
 ## References
 
