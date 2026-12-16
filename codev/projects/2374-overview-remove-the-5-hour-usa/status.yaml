@@ -1,0 +1,23 @@
+id: '2374'
+title: overview-remove-the-5-hour-usa
+protocol: air
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-15T20:07:09.136Z'
+    reviewers: '0 of 2 reviewers ran; codex skipped: no review on file; claude skipped: no review on file'
+    approved_at: '2026-12-15T21:52:53.072Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-15T19:41:11.253Z'
+updated_at: '2026-12-15T21:53:02.339Z'
+pr_ready_for_human: false
+pr_history:
+  - phase: pr
+    pr_number: 2378
+    branch: builder/air-2374
+    created_at: '2026-12-15T20:07:14.687Z'

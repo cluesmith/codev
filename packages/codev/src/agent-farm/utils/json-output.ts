@@ -11,9 +11,9 @@ export function printJson(value: unknown): void {
   process.stdout.write(`${JSON.stringify(value)}\n`);
 }
 
-/** A command that cannot answer: its words on stderr, `{ "error": … }` on stdout, and exit 1. */
-export function printJsonError(message: string): void {
+/** A command that cannot answer: its words on stderr, `{ "error": …, ...more }` on stdout, and exit 1. */
+export function printJsonError(message: string, more: Record<string, unknown> = {}): void {
   process.stderr.write(`${message}\n`);
-  printJson({ error: message });
+  printJson({ error: message, ...more });
   process.exitCode = 1;
 }

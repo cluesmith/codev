@@ -46,13 +46,14 @@ import { isSameWorkspace, printableAddressName, validateProposedName, workspaceA
 import { DEFAULT_ARCHITECT_NAME } from '../utils/architect-name.js';
 import { chosenLaunchOf, type ChosenLaunch } from '../utils/launch-profiles.js';
 import { DEFAULT_COLS, defaultSessionOptions } from '../../terminal/index.js';
-import type { SSEClient } from './tower-types.js';
+import type { SSEClient, WorkspaceTerminals } from './tower-types.js';
 import { isMachineShellSession, isWorkspaceSession } from './tower-types.js';
 import { parseJsonBody, BodyTooLargeError, refuseOversizedBody, isRequestAllowed, isAllowedOrigin, isAllowedHost, getExpectedKey, escapeHtml, decideForwardAuthorization, ideForwardSetCookie, PANE_ROUTE_PREFIX, PANE_FILES } from '../utils/server-utils.js';
 import {
   TOWER_KEY_HEADER,
   LEGACY_WEB_KEY_HEADER,
   VSCODE_USER_SENDER,
+  ATTENTION_CHANGES_SENDER,
   DECISIONS_TAB_SENDER,
   DECISIONS_API,
   TOWER_LIVENESS_ROUTE,
@@ -63,7 +64,7 @@ import {
   PASTE_IMAGE_MAX_BYTES,
   PASTE_IMAGE_MAX_MB,
 } from '@cluesmith/codev-types';
-import type { RemoteSendAnswer, RemoteSendRefusal, SessionProcessNotEnded } from '@cluesmith/codev-types';
+import type { RemoteSendAnswer, RemoteSendRefusal, SessionProcessNotEnded, StuckTerminal } from '@cluesmith/codev-types';
 import type { MachineShellRefusal, MachineShellRefusalCode, MachineShellResponse, MachineShellsResponse } from '@cluesmith/codev-types';
 import { isWindows } from '../../lib/platform.js';
 import { workspaceKey } from '../utils/workspace-path.js';
@@ -133,6 +134,8 @@ import { addressBook } from './tower-address-book.js';
 import { handleCommandRoute, COMMAND_ROUTE } from './command-relay.js';
 import { handleCanvasRoute, CANVAS_ROUTE_PREFIX } from './canvas-relay.js';
 import { createPeerRouteHandler, PEER_ROUTE_PREFIX, type PeerRouteDeps } from './peer-routes.js';
+import { handleNotificationReport, handleNotificationsStatus, handleNotificationsTake, handleNotificationTarget, handleNotifyPerson } from './notification-routes.js';
+import { notificationService } from './notifications.js';
 import type { PeerReadSources } from '../peer/reads.js';
 import { peerCloudRouteDeps, peerOutbox, peerSender } from '../peer/cloud-wiring.js';
 import { outboxMessageBody, outboxMessageView, peerNamer } from '../peer/surfaces.js';
@@ -317,6 +320,17 @@ const machineAgentsRead = new SharedMachineAgentsRead(towerMachineAgentsSources(
 /** What the Stuck items are judged from (Spec 2294). */
 const stuckSources = towerStuckSources(overviewCache);
 
+/**
+ * Spec 2296: the Stuck items of these workspaces, one list each, for a reader with no page (the Attention
+ * comparison and the notifications). The page's judgment, over the terminals Tower holds in memory: never a
+ * read that could reconnect a session. The Machine Manager's own record is not among them.
+ */
+export async function stuckHeldInMemory(workspacePaths: readonly string[]): Promise<StuckTerminal[][]> {
+  const held = async (workspaceRoot: string): Promise<WorkspaceTerminals> =>
+    getWorkspaceTerminals().get(workspaceRoot) ?? { architects: new Map(), builders: new Map(), shells: new Map(), fileTabs: new Map() };
+  return (await stuckInWorkspaces({ ...stuckSources, terminals: held }, workspacePaths)).stuck;
+}
+
 /** Issue #2274: which lifecycle reports name a session that is not the named agent's. */
 const foreignSessions = new ForeignSessions({
   claudeHome: () => claudeHome(process.env),
@@ -474,6 +488,10 @@ const ROUTES: Record<string, RouteEntry> = {
   'POST /api/overview/refresh': (_req, res, _url, ctx) => handleOverviewRefresh(res, ctx),
   'GET /api/events':      (req, res, _url, ctx) => handleSSEEvents(req, res, ctx),
   'POST /api/notify':     (req, res, _url, ctx) => handleNotify(req, res, ctx),
+  // Spec 2296: notifications to the person. The two routes that carry an id are in handleRequest.
+  'GET /api/notifications':       (_req, res) => handleNotificationsStatus(res, notificationService()),
+  'POST /api/notifications':      (req, res) => handleNotifyPerson(req, res, notificationService()),
+  'POST /api/notifications/take': (req, res) => handleNotificationsTake(req, res, notificationService()),
   // Spec 1595: write-only lifecycle ingestion; key-authenticated like every non-public route.
   'POST /api/agent-lifecycle': (req, res, _url, ctx) => handleAgentLifecycle(req, res, {
     store: agentStateStore,
@@ -815,6 +833,17 @@ export async function handleRequest(
     const machineShellMatch = url.pathname.match(/^\/api\/machine-shells\/([^/]+)$/);
     if (machineShellMatch && req.method === 'DELETE') {
       return await handleMachineShellClose(res, ctx, machineShellMatch[1]);
+    }
+
+    // Spec 2296: PUT /api/notifications/targets/:browser turns a browser's notifications on or off, and
+    // POST /api/notifications/:id/report says what became of one in a browser.
+    const notificationTargetMatch = url.pathname.match(/^\/api\/notifications\/targets\/([^/]+)$/);
+    if (notificationTargetMatch && req.method === 'PUT') {
+      return await handleNotificationTarget(req, res, notificationService(), notificationTargetMatch[1]);
+    }
+    const notificationReportMatch = url.pathname.match(/^\/api\/notifications\/([^/]+)\/report$/);
+    if (notificationReportMatch && req.method === 'POST') {
+      return await handleNotificationReport(req, res, notificationService(), notificationReportMatch[1]);
     }
 
     // Cron task routes: /api/cron/tasks/:name/* (Spec 399)
@@ -2751,11 +2780,11 @@ function liveTargetIdentity(result: ResolveResult | MachineManagerResolveResult)
 const UNKNOWN_SENDER_WORKSPACE = 'unknown';
 
 /**
- * Senders that are not agents: Tower's own cron and the two UIs that relay the owner's
- * word. None has an address to reply to, so each keeps its own frame whatever workspace the
- * recipient is in.
+ * Senders that are not agents: Tower's own cron and message of Attention changes (Spec 2296), and
+ * the two UIs that relay the owner's word. None has an address to reply to, so each keeps its own
+ * frame whatever workspace the recipient is in.
  */
-const NON_AGENT_SENDERS: ReadonlySet<string> = new Set([CRON_SENDER, VSCODE_USER_SENDER, DECISIONS_TAB_SENDER]);
+const NON_AGENT_SENDERS: ReadonlySet<string> = new Set([CRON_SENDER, ATTENTION_CHANGES_SENDER, VSCODE_USER_SENDER, DECISIONS_TAB_SENDER]);
 
 /**
  * Who a frame is from (Spec 1940). `workspace` is REQUIRED by the type so that no path can

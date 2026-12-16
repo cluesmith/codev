@@ -327,6 +327,18 @@ ${message}
 ${FOOTER}  ${MACHINE_MANAGER_REPLY_HINT}`;
 }
 
+/**
+ * Format Tower's message to the Machine Manager about what changed on the Attention page (Spec 2296). The
+ * header says it is Tower's own, so it is never read as an agent's or the person's, and the footer has no
+ * reply line: no one is there to answer.
+ */
+export function formatAttentionChangesMessage(toAgent: string, message: string): string {
+  const timestamp = new Date().toISOString();
+  return `### [TOWER, changes on the Attention page${recipient(toAgent)} | ${timestamp}] ###
+${message}
+${FOOTER}`;
+}
+
 // ============================================================================
 // Frames for a message from another workspace (Spec 1940, Decision 7, case 2)
 // ============================================================================

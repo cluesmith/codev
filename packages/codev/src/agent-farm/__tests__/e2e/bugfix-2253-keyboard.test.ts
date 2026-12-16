@@ -30,7 +30,7 @@ import { test, expect } from './tower-auth.js';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
-import type { Locator, Page } from '@playwright/test';
+import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { closeWorkspaceShells, startShell } from './workspace-shells.js';
 import { TOWER_URL, viewers } from './terminal-windows.js';
 import { towerAuthHeaders } from './tower-key.js';
@@ -301,9 +301,11 @@ async function boxesStayInSight(page: Page, card: Locator, name: string): Promis
   await keyboard(page, 0);
 }
 
-test('the Attention tab, both pages: the Ask and comment boxes and their buttons stay above the keyboard', async ({ page, request }) => {
-  test.setTimeout(120_000);
-  // Listed, so the landing page's Attention tab shows it; with a stub architect, so there is someone to ask.
+/**
+ * A workspace with the three items and a stub `main`, started: listed, so the landing page's Attention tab
+ * shows it; with an architect, so there is someone to ask. The caller stops it.
+ */
+async function startAttentionWorkspace(request: APIRequestContext): Promise<string> {
   const root = folderIn(join(homedir(), '.agent-farm', 'test-workspaces'), 'keyboard-e2e-attention-');
   mkdirSync(dirname(join(root, 'codev/state/pending-decisions.md')), { recursive: true });
   writeFileSync(join(root, 'codev/state/pending-decisions.md'), DECISIONS);
@@ -311,6 +313,12 @@ test('the Attention tab, both pages: the Ask and comment boxes and their buttons
   writeFileSync(join(root, '.codev/config.json'), JSON.stringify({ shell: { architect: `${process.execPath} ${STUB_ARCHITECT}` } }));
   const launched = await request.post(`${TOWER_URL}/api/launch`, { data: { workspacePath: root } });
   expect(await launched.json()).toMatchObject({ success: true });
+  return root;
+}
+
+test('the Attention tab, both pages: the Ask and comment boxes and their buttons stay above the keyboard', async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const root = await startAttentionWorkspace(request);
   try {
     await page.goto(workspaceUrl(root));
     const tab = page.getByRole('tab', { name: /Attention/ });
@@ -333,4 +341,223 @@ test('the Attention tab, both pages: the Ask and comment boxes and their buttons
   } finally {
     await request.post(`${TOWER_URL}/api/stop`, { data: { workspacePath: root } });
   }
+});
+
+/**
+ * Issue #2365: the boxes that grow as the owner types (the request's, an item's question's, a reply's),
+ * typed into with the keyboard already up. Each screen is a phone and what its keyboard covers; what
+ * counts is what is left, the visible height. The Tower page's header, pane switch and tabs stand above
+ * its list (about 190 px; about 230 where its tabs take two lines, at 360 px with a count beside
+ * Attention), so there the line being typed and Send show together from about 290 px of visible height
+ * up; the workspace page's from 260 (360x560, a 300 px keyboard).
+ */
+const SCREENS = [
+  { name: '390', viewport: { width: 390, height: 660 }, covered: KEYBOARD }, // the issue's
+  { name: '412', viewport: { width: 412, height: 780 }, covered: 360 }, // an ordinary phone, a taller keyboard
+  { name: '390x600', viewport: { width: 390, height: 600 }, covered: KEYBOARD }, // 300 px visible: near the Tower page's limit
+] as const;
+const SMALLEST = { name: '360x560', viewport: { width: 360, height: 560 }, covered: KEYBOARD } as const;
+
+/** Enough words that every box reaches its limit and then scrolls inside itself. */
+const LONG_TEXT = Array.from({ length: 20 }, (_, i) => `Sentence ${i + 1} of what the owner types here.`).join(' ');
+const REQUEST_TITLE = 'Summarise the open release blockers';
+
+interface Grown {
+  /** What the person sees around the box, and around Send: the visual viewport, cut by every box that clips them. */
+  seenBox: Box;
+  seenSend: Box;
+  /** The box's inside, where its text shows; the line being typed, its last; Send. */
+  inside: Box;
+  line: Box;
+  send: Box;
+  height: number;
+  /** One line of text in the box, with its padding and borders: the shortest it may be. */
+  oneLine: number;
+  scrolls: boolean;
+}
+
+/** The box being typed in, its caret at the text's end, and its Send, as {@link Grown} says. */
+async function measure(box: Locator, send: Locator): Promise<Grown> {
+  const button = await send.elementHandle();
+  return box.evaluate((field: HTMLTextAreaElement, button) => {
+    const seen = (element: Element): { top: number; bottom: number } => {
+      const viewport = window.visualViewport!;
+      let top = viewport.offsetTop;
+      let bottom = viewport.offsetTop + viewport.height;
+      for (let around = element.parentElement; around !== null; around = around.parentElement) {
+        if (getComputedStyle(around).overflowY === 'visible') continue;
+        const rect = around.getBoundingClientRect();
+        top = Math.max(top, rect.top + around.clientTop);
+        bottom = Math.min(bottom, rect.top + around.clientTop + around.clientHeight);
+      }
+      return { top, bottom };
+    };
+    const style = getComputedStyle(field);
+    const rect = field.getBoundingClientRect();
+    const inside = { top: rect.top + field.clientTop, bottom: rect.top + field.clientTop + field.clientHeight };
+    const lineHeight = style.lineHeight === 'normal' ? 1.2 * parseFloat(style.fontSize) : parseFloat(style.lineHeight);
+    const lineBottom = inside.top - field.scrollTop + field.scrollHeight - parseFloat(style.paddingBottom);
+    const send = button!.getBoundingClientRect();
+    // An empty copy of the box, one row tall, beside it and unseen: the box's own styles, untouched.
+    const oneRow = (): number => {
+      const probe = field.cloneNode(false) as HTMLTextAreaElement;
+      probe.removeAttribute('id');
+      probe.removeAttribute('style');
+      probe.rows = 1;
+      Object.assign(probe.style, { position: 'absolute', visibility: 'hidden' });
+      field.parentElement!.appendChild(probe);
+      const height = probe.offsetHeight;
+      probe.remove();
+      return height;
+    };
+    return {
+      seenBox: seen(field),
+      seenSend: seen(button!),
+      inside,
+      line: { top: lineBottom - lineHeight, bottom: lineBottom },
+      send: { top: send.top, bottom: send.bottom },
+      height: rect.height,
+      oneLine: oneRow(),
+      scrolls: field.scrollHeight > field.clientHeight + 1,
+    };
+  }, button);
+}
+
+const within = (inner: Box, outer: Box): boolean => inner.top >= outer.top - 0.5 && inner.bottom <= outer.bottom + 0.5;
+
+/** What the person cannot see that they must: none, or which, where. */
+function cut(grown: Grown, sendShows: boolean): string[] {
+  const wrong: string[] = [];
+  if (!within(grown.line, grown.inside) || !within(grown.line, grown.seenBox)) {
+    wrong.push(`the line being typed ${JSON.stringify(grown.line)}, in a box showing ${JSON.stringify(grown.inside)}, of ${JSON.stringify(grown.seenBox)} seen`);
+  }
+  if (sendShows && !within(grown.send, grown.seenSend)) wrong.push(`Send ${JSON.stringify(grown.send)}, of ${JSON.stringify(grown.seenSend)} seen`);
+  return wrong;
+}
+
+/**
+ * Tap the box; the keyboard comes up; then type, a word at a time. After each word the line being typed
+ * shows, and so (`sendShows`) does the whole of Send; the box is never shorter than one line, and from
+ * the first word on it never gets shorter (empty, it is as tall as its hint, which a wider font wraps to
+ * two lines: `useFitHeight`). At the end it scrolls inside itself. Where Send need not show, it is reached
+ * by scrolling the list. Then the box is emptied and the keyboard goes.
+ */
+async function typeWithKeyboardUp(page: Page, box: Locator, send: Locator, covered: number, name: string, sendShows: boolean): Promise<void> {
+  await keyboard(page, 0);
+  await box.tap();
+  await keyboard(page, covered);
+  await expect.poll(async () => cut(await measure(box, send), sendShows), { message: `${name}, empty` }).toEqual([]);
+  let height = 0;
+  for (const word of LONG_TEXT.split(' ')) {
+    await page.keyboard.insertText(`${word} `);
+    await expect.poll(async () => cut(await measure(box, send), sendShows), { message: `${name}, after "${word}"`, timeout: 2_000 }).toEqual([]);
+    const grown = await measure(box, send);
+    expect(grown.height, `${name}: the box after "${word}" against one line`).toBeGreaterThanOrEqual(grown.oneLine - 0.5);
+    expect(grown.height, `${name}: the box after "${word}" against before it`).toBeGreaterThanOrEqual(height - 0.5);
+    height = grown.height;
+  }
+  expect((await measure(box, send)).scrolls, `${name}: the box scrolls inside itself`).toBe(true);
+  if (!sendShows) {
+    // The person scrolls the list that holds Send until it shows.
+    await send.evaluate((button) => {
+      let list = button.parentElement;
+      while (list !== null && !/^(auto|scroll)$/.test(getComputedStyle(list).overflowY)) list = list.parentElement;
+      const viewport = window.visualViewport!;
+      list!.scrollTop += button.getBoundingClientRect().bottom - Math.min(viewport.offsetTop + viewport.height, list!.getBoundingClientRect().bottom - list!.clientTop);
+    });
+    // As much of Send shows as the list has room for: all of it, or the whole list where Send is the taller.
+    const grown = await measure(box, send);
+    const shown = Math.min(grown.send.bottom, grown.seenSend.bottom) - Math.max(grown.send.top, grown.seenSend.top);
+    const room = Math.min(grown.send.bottom - grown.send.top, grown.seenSend.bottom - grown.seenSend.top);
+    expect(shown, `${name}: Send, reached by scrolling the list: ${JSON.stringify(grown)}`).toBeGreaterThanOrEqual(room - 0.5);
+  }
+  await shot(page, `${name}-typed`);
+  await box.fill('');
+  await keyboard(page, 0);
+}
+
+type Which = 'request' | 'question' | 'reply';
+
+/** The page, loaded afresh at its Attention tab, and the box of `which` with its Send. */
+async function openBox(page: Page, root: string, where: 'dashboard' | 'landing', which: Which): Promise<{ box: Locator; send: Locator }> {
+  if (where === 'dashboard') {
+    await page.goto(workspaceUrl(root));
+    await page.getByRole('tab', { name: /Attention/ }).click();
+    if (which === 'request') {
+      const form = page.locator('form.decisions-request');
+      return { box: form.getByRole('textbox'), send: form.getByRole('button', { name: 'Send', exact: true }) };
+    }
+    const card = which === 'question'
+      ? page.getByRole('article', { name: QUESTIONS[2], exact: true })
+      : page.getByRole('article', { name: REQUEST_TITLE, exact: true });
+    return { box: card.getByRole('textbox', { name: /^Ask / }), send: card.getByRole('button', { name: which === 'question' ? 'Ask' : 'Send', exact: true }) };
+  }
+  await page.goto(`${TOWER_URL}/`);
+  await page.getByRole('tab', { name: /^Attention\b/ }).click();
+  const panel = page.locator('#machine-tab-panel-decisions');
+  if (which === 'request') {
+    const form = panel.locator('form.decisions-request');
+    return { box: form.getByRole('textbox'), send: form.getByRole('button', { name: 'Send', exact: true }) };
+  }
+  if (which === 'question') {
+    const ref = `${basename(root)} › web-6`;
+    const row = panel.locator('li.codev-machine-decision').filter({ has: page.locator('.codev-machine-decision__ref', { hasText: ref }) });
+    await row.getByRole('button', { name: `Show ${ref}` }).click();
+    const card = row.getByRole('article', { name: QUESTIONS[2], exact: true });
+    return { box: card.getByRole('textbox', { name: /^Ask / }), send: card.getByRole('button', { name: 'Ask', exact: true }) };
+  }
+  const row = panel.locator('li.codev-machine-request').filter({ has: page.locator('.codev-machine-decision__question', { hasText: REQUEST_TITLE }) });
+  const chevron = row.locator('.codev-machine-chevron');
+  await expect(chevron).toBeVisible({ timeout: 15_000 });
+  // A lone request's row may open itself.
+  await expect(async () => {
+    if ((await chevron.getAttribute('aria-expanded')) !== 'true') await chevron.click();
+    await expect(chevron).toHaveAttribute('aria-expanded', 'true', { timeout: 1_000 });
+  }).toPass({ timeout: 10_000 });
+  const card = row.getByRole('article', { name: REQUEST_TITLE, exact: true });
+  return { box: card.getByRole('textbox', { name: /^Ask / }), send: card.getByRole('button', { name: 'Send', exact: true }) };
+}
+
+/** A workspace as {@link startAttentionWorkspace} starts one, with one open request to `main`. */
+async function withRequest(request: APIRequestContext, body: (root: string) => Promise<void>): Promise<void> {
+  const root = await startAttentionWorkspace(request);
+  try {
+    const sent = await request.post(`${workspaceUrl(root)}api/decisions/requests`, { data: { text: REQUEST_TITLE, requestId: 'keyboard-e2e-request' } });
+    expect(sent.ok(), await sent.text()).toBe(true);
+    await body(root);
+  } finally {
+    await request.post(`${TOWER_URL}/api/stop`, { data: { workspacePath: root } });
+  }
+}
+
+const BOXES: Which[] = ['request', 'question', 'reply'];
+
+for (const screen of SCREENS) {
+  test(`Issue #2365, ${screen.viewport.width}x${screen.viewport.height} less ${screen.covered}: typing with the keyboard up, the line being typed and Send stay in sight`, async ({ page, request }) => {
+    test.setTimeout(240_000);
+    await page.setViewportSize(screen.viewport);
+    await withRequest(request, async (root) => {
+      for (const where of ['landing', 'dashboard'] as const) {
+        for (const which of BOXES) {
+          const { box, send } = await openBox(page, root, where, which);
+          await expect(box).toBeVisible({ timeout: 15_000 });
+          await typeWithKeyboardUp(page, box, send, screen.covered, `${where}-${which}-${screen.name}`, true);
+        }
+      }
+    });
+  });
+}
+
+test(`Issue #2365, ${SMALLEST.viewport.width}x${SMALLEST.viewport.height} less ${SMALLEST.covered}: the workspace page shows both; the Tower page the line, Send a scroll away`, async ({ page, request }) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize(SMALLEST.viewport);
+  await withRequest(request, async (root) => {
+    for (const where of ['dashboard', 'landing'] as const) {
+      for (const which of BOXES) {
+        const { box, send } = await openBox(page, root, where, which);
+        await expect(box).toBeVisible({ timeout: 15_000 });
+        await typeWithKeyboardUp(page, box, send, SMALLEST.covered, `${where}-${which}-${SMALLEST.name}`, where === 'dashboard');
+      }
+    }
+  });
 });

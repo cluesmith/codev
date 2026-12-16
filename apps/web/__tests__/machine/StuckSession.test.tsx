@@ -291,6 +291,15 @@ describe('going back to the list', () => {
     expect(terminal.unmounts).toHaveLength(1);
   });
 
+  it('a notification that leads to an item gone shows the list too, whose line says so (Spec 2296)', () => {
+    const { update } = renderPanel();
+    open();
+    update(before(), { notFound: 'main-9 is no longer open.' });
+    expect(session()).toBeNull();
+    expect(list()).toBeVisible();
+    expect(within(list()).getByText('main-9 is no longer open.')).toBeVisible();
+  });
+
   it('two agents, one after the other: each session is its own', async () => {
     renderPanel();
     open();

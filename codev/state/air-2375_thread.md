@@ -55,3 +55,16 @@ so the terminal is proven by its effect.
   tab shown). Left: counting a return to the page as activity (it would only move the reload 30 s
   later, into the reading), and hoisting `buildId(runningBuild)` (one hash per connection).
 - Browser check re-run on the final code: 21/21 again. Its leftovers ended, scratch removed.
+
+## 2026-12-16, main merged after Notify (PR 2372)
+
+- Merged main once. Two conflicts, both resolved keeping both sides: `paneApi.tsx` keeps Notify's
+  notifications part and the factory takes the page's build watch; `tower.html`'s `connected`
+  handler hands the build to the pane and the frame to the notifications, and `notification-waiting`
+  goes to the notifications as on main.
+- Checked Notify's parts against the rule: no box, no dialog (its line is `role="status"`, its
+  message a labelled section), and its requests are short POST/PUT capped at 10 s, so they can delay
+  a reload by a moment but never hold it off.
+- On the merged code: touched tests pass (apps/web 7 files incl. the pane and notifications tests,
+  codev page-build + tower-page + Notify's notifications test, workspace-views ruling); the browser
+  check on the merged build, 21/21. Its leftovers ended, scratch removed.

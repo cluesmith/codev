@@ -139,6 +139,29 @@ and no sign-in: run that first, so that a real run never stops on the script its
 further key, at a usage or limit, account, sign-in or update notice anywhere on Claude Code's screen
 (`scripts/lib/screen-notices.mts`): a real run spends the person's own usage, under their own account.
 
+### The Tower page's notifications (Spec 2296)
+
+`e2e/spec-2296-notifications.test.ts` runs in **full Chromium** (`channel: 'chromium'`), through a config
+of its own: the headless shell the other suites use reports every notification permission as `denied`,
+also when it is granted, while full Chromium shows a real notification and fires its `show` and `close`
+events. Its Tower (`e2e/notifications-tower.ts`) has a stand-in Machine Manager named `claude`, drawn at
+a ready prompt, so the inbox's gate delivers it the messages of changes; a test makes it run the built
+`afx` (`afx:<JSON array>` in its `stub-command` file), as the real one would. Each test clears the
+notification limit and the browsers in that Tower's database first. The page's `Notification` is
+wrapped only to record what was made; a press is a `click` event sent to the real one.
+
+```bash
+# From packages/codev, after a build; not 4100. CI's dashboard-e2e.yml installs full Chromium's system
+# libraries (playwright install-deps chromium) in a step of their own just before it.
+TOWER_TEST_PORT=14108 npx playwright test --config playwright.notifications.config.ts
+# The whole path alone: a rule, a request answered, the Machine Manager's afx notify, the press
+TOWER_TEST_PORT=14108 npx playwright test --config playwright.notifications.config.ts -g 'the whole path'
+```
+
+The Machine Manager's side without a browser is `spec-2296-manager-told.e2e.test.ts` (vitest e2e: a
+trial Tower, a workspace's file edited by hand, the held message, its delivery, `afx notify` from the
+stand-in's terminal; POSIX only for the parts that need the gate).
+
 ## Tower/Agent Farm Regression Prevention
 
 **CRITICAL PRINCIPLE**: Never claim a fix works without actually testing it.

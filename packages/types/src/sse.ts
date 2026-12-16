@@ -9,6 +9,7 @@ export type SSEEventType =
   | 'mailbox-escalation'
   | 'conversation-view-setting'
   | 'machine-manager-not-ready'
+  | 'notification-waiting'
   | 'connected'
   | 'heartbeat';
 

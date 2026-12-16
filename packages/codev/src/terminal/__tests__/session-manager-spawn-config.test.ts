@@ -1,7 +1,11 @@
 /**
- * Spec 1658 Phase 2: what `SessionManager.createSession` hands a shellper.
+ * Spec 1658 Phase 2 and #1697: what `SessionManager.createSession` hands a shellper.
  *
- * POSIX: the argv JSON is exactly the pre-1658 shape and no secret exists.
+ * #1697: the launch (command, args, cwd, env, size) goes over standard input;
+ * the argv JSON holds only what identifies the process: the socket path, cwd,
+ * the identity variables and the session flag (the allowlist), nothing else of
+ * args or env.
+ * POSIX: no secret exists.
  * Windows (seam forced): the endpoint is a named pipe, the argv JSON adds the
  * socket dir (the orphan sweep's scope marker) and session id, and the
  * per-session secret travels in the environment, never in argv.
@@ -21,6 +25,9 @@ import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
 interface SpawnCall {
   args: string[];
   env: Record<string, string>;
+  stdio: unknown[];
+  /** What was written to the child's standard input, once it was closed. */
+  stdin: Promise<string>;
 }
 
 const spawnCalls: SpawnCall[] = [];
@@ -33,9 +40,13 @@ vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
   return {
     ...actual,
-    spawn: vi.fn((_cmd: string, args: string[], opts: { env: Record<string, string> }) => {
-      spawnCalls.push({ args, env: opts.env });
-      const child = new EventEmitter() as EventEmitter & { stdout: PassThrough; kill: () => void; unref: () => void };
+    spawn: vi.fn((_cmd: string, args: string[], opts: { env: Record<string, string>; stdio: unknown[] }) => {
+      const child = new EventEmitter() as EventEmitter & { stdin: PassThrough; stdout: PassThrough; kill: () => void; unref: () => void };
+      child.stdin = new PassThrough();
+      const written: Buffer[] = [];
+      child.stdin.on('data', (chunk: Buffer) => written.push(chunk));
+      const stdin = new Promise<string>((resolve) => child.stdin.on('end', () => resolve(Buffer.concat(written).toString('utf8'))));
+      spawnCalls.push({ args, env: opts.env, stdio: opts.stdio, stdin });
       child.stdout = new PassThrough();
       child.kill = () => {};
       child.unref = () => {};
@@ -54,11 +65,11 @@ const { SHELLPER_SECRET_ENV, isPipeEndpoint } = await import('../shellper-endpoi
 
 let socketDir: string;
 
-function createOpts(env: Record<string, string> = { TERM: 'xterm-256color' }) {
+function createOpts(env: Record<string, string> = { TERM: 'xterm-256color' }, args: string[] = ['-l']) {
   return {
     sessionId: 'sess-1658',
     command: '/bin/bash',
-    args: ['-l'],
+    args,
     cwd: '/tmp',
     env,
     cols: 80,
@@ -68,12 +79,21 @@ function createOpts(env: Record<string, string> = { TERM: 'xterm-256color' }) {
 
 async function captureLaunch(
   childEnv?: Record<string, string>,
-): Promise<{ config: Record<string, unknown>; argvJson: string; env: Record<string, string> }> {
+  childArgs?: string[],
+): Promise<{ config: Record<string, unknown>; argvJson: string; env: Record<string, string>; launch: Record<string, unknown>; stdinText: string }> {
   const manager = new SessionManager({ socketDir, shellperScript: '/nonexistent.js', nodeExecutable: process.execPath });
-  await expect(manager.createSession(createOpts(childEnv))).rejects.toThrow('Invalid shellper info JSON');
+  await expect(manager.createSession(createOpts(childEnv, childArgs))).rejects.toThrow('Invalid shellper info JSON');
   expect(spawnCalls).toHaveLength(1);
+  expect(spawnCalls[0].stdio[0]).toBe('pipe');
   const argvJson = spawnCalls[0].args[1];
-  return { config: JSON.parse(argvJson) as Record<string, unknown>, argvJson, env: spawnCalls[0].env };
+  const stdinText = await spawnCalls[0].stdin;
+  return {
+    config: JSON.parse(argvJson) as Record<string, unknown>,
+    argvJson,
+    env: spawnCalls[0].env,
+    launch: JSON.parse(stdinText) as Record<string, unknown>,
+    stdinText,
+  };
 }
 
 beforeEach(() => {
@@ -87,17 +107,45 @@ afterEach(() => {
 });
 
 describe('SessionManager.createSession launch config', () => {
-  it('POSIX: argv JSON is the unchanged shape, and no secret is minted', async () => {
+  it('POSIX: argv JSON is the socket path and cwd, the launch is on standard input, and no secret is minted', async () => {
     forceHostPlatform('linux');
-    const { config, env } = await captureLaunch();
-    expect(Object.keys(config)).toEqual(['command', 'args', 'cwd', 'env', 'cols', 'rows', 'socketPath']);
-    expect(config.socketPath).toBe(path.join(socketDir, 'shellper-sess-1658.sock'));
+    const { config, env, launch } = await captureLaunch();
+    expect(config).toEqual({ cwd: '/tmp', socketPath: path.join(socketDir, 'shellper-sess-1658.sock') });
+    expect(launch).toEqual({ command: '/bin/bash', args: ['-l'], cwd: '/tmp', env: { TERM: 'xterm-256color' }, cols: 80, rows: 24 });
     expect(env[SHELLPER_SECRET_ENV]).toBeUndefined();
   });
 
+  // #1697: the regression. Every variable and argument was in every shellper's command line.
+  for (const platform of ['linux', 'win32'] as const) {
+    it(`${platform}: no marker variable or argument reaches argv; the allowlist does, and standard input holds the whole launch`, async () => {
+      forceHostPlatform(platform);
+      const childEnv = {
+        MARKER_VAR_1697: 'marker-value-1697',
+        CODEV_ARCHITECT_NAME: 'main',
+        CODEV_MACHINE_MANAGER: '1',
+        CODEV_SITE_MANAGER: '1',
+        TERM: 'xterm-256color',
+      };
+      const childArgs = ['--model', 'opus', 'MARKER_ARG_1697', '--resume', 'sess-a', '--fork-session', '--session-id', 'sess-b'];
+      const { config, argvJson, launch } = await captureLaunch(childEnv, childArgs);
+
+      expect(argvJson).not.toContain('marker-value-1697');
+      expect(argvJson).not.toContain('MARKER_ARG_1697');
+      expect(argvJson).not.toContain('opus');
+      expect(argvJson).not.toContain('xterm-256color');
+      expect(config.cwd).toBe('/tmp');
+      expect(config.env).toEqual({ CODEV_ARCHITECT_NAME: 'main', CODEV_MACHINE_MANAGER: '1', CODEV_SITE_MANAGER: '1' });
+      expect(config.args).toEqual(['--resume', 'sess-a', '--session-id', 'sess-b']);
+      expect(config).not.toHaveProperty('command');
+      expect(config).not.toHaveProperty('cols');
+
+      expect(launch).toEqual({ command: '/bin/bash', args: childArgs, cwd: '/tmp', env: childEnv, cols: 80, rows: 24 });
+    });
+  }
+
   it('Windows: pipe endpoint, scope marker in argv, secret only in the environment', async () => {
     forceHostPlatform('win32');
-    const { config, argvJson, env } = await captureLaunch();
+    const { config, argvJson, env, launch, stdinText } = await captureLaunch();
 
     expect(isPipeEndpoint(config.socketPath as string)).toBe(true);
     expect(config.socketDir).toBe(socketDir);
@@ -109,7 +157,9 @@ describe('SessionManager.createSession launch config', () => {
     // in the env the shellper hands its PTY child.
     expect(argvJson).not.toContain(secret);
     expect(argvJson).not.toContain(SHELLPER_SECRET_ENV);
-    expect((config.env as Record<string, string>)[SHELLPER_SECRET_ENV]).toBeUndefined();
+    expect(stdinText).not.toContain(secret);
+    expect(launch.env).not.toHaveProperty(SHELLPER_SECRET_ENV);
+    expect(config.deferPty).toBe(true);
   });
 
   it('Windows: every session gets its own secret', async () => {
@@ -128,15 +178,15 @@ describe("SessionManager.createSession: the PTY child's TERM (Issue #1920)", () 
   for (const platform of ['win32', 'linux'] as const) {
     it(`${platform}: an env with no TERM gets xterm-256color for the child`, async () => {
       forceHostPlatform(platform);
-      const { config } = await captureLaunch({ KEEP: '1' });
-      expect(config.env).toEqual({ KEEP: '1', TERM: 'xterm-256color' });
+      const { launch } = await captureLaunch({ KEEP: '1' });
+      expect(launch.env).toEqual({ KEEP: '1', TERM: 'xterm-256color' });
     });
   }
 
   it("an inherited TERM that names another terminal (mintty's xterm) is replaced", async () => {
     forceHostPlatform('win32');
-    const { config } = await captureLaunch({ TERM: 'xterm' });
-    expect((config.env as Record<string, string>).TERM).toBe('xterm-256color');
+    const { launch } = await captureLaunch({ TERM: 'xterm' });
+    expect((launch.env as Record<string, string>).TERM).toBe('xterm-256color');
   });
 });
 

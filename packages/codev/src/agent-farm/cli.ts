@@ -217,19 +217,24 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     });
 
   // Spec 2041: remove a stopped workspace — its directory, then Tower's records. Dry run unless --yes.
+  // Issue #2362: --records-only forgets an entry at a protected place and touches nothing on disk.
   workspaceCmd
     .command('remove <workspace>')
     .description("Remove a stopped workspace's directory and Tower's records of it; <workspace> is its name, as `afx workspace list` prints it, or its directory. Without --yes, only report what would be deleted and what blocks it")
     .option('--yes', 'Delete; every check runs again first')
     .option('--force', 'Remove even with unsaved work (uncommitted, untracked, stashed or unpushed); never overrides the other refusals')
+    .option('--records-only', "Only forget Tower's records of an entry at a protected place (the home directory, a filesystem root, the agent-farm directory, the Machine Manager's home); touches nothing on disk")
+    .option('--a-human-explicitly-approved-this', 'A person is forgetting it (needed with --records-only --yes)')
     .option('-p, --port <port>', TOWER_PORT_HELP)
-    .action(async (workspace: string, options: { yes?: boolean; force?: boolean; port?: string }) => {
+    .action(async (workspace: string, options: { yes?: boolean; force?: boolean; recordsOnly?: boolean; aHumanExplicitlyApprovedThis?: boolean; port?: string }) => {
       const { workspaceRemove } = await import('./commands/workspace-remove.js');
       try {
         await workspaceRemove({
           workspace,
           yes: options.yes === true,
           force: options.force === true,
+          recordsOnly: options.recordsOnly === true,
+          humanApproved: options.aHumanExplicitlyApprovedThis === true,
           port: portOption(options.port),
         });
       } catch (error) {
@@ -422,6 +427,21 @@ export async function runAgentFarm(args: string[]): Promise<void> {
         logger.error(error instanceof Error ? error.message : String(error));
         process.exit(1);
       }
+    });
+
+  // Spec 2296: the Machine Manager's way to reach the person.
+  program
+    .command('notify [text]')
+    .description('Notify the person, on the Tower pages they have open (for the Machine Manager, and the person from a plain shell)')
+    .option('--item <code>', 'The Attention item it is about, by its code; pressing the notification opens it')
+    .option('--file <path>', 'Read the text from a file (it never passes through a shell)')
+    .option('--status', 'Show the browsers with notifications on, what became of the last notifications, and how many more may be sent')
+    .option('--json', "Print one JSON object: Tower's answer, or { \"error\": ... }")
+    // Words without quotes would be sent as the first one alone.
+    .allowExcessArguments(false)
+    .action(async (text: string | undefined, options: { item?: string; file?: string; status?: boolean; json?: boolean }) => {
+      const { notify } = await import('./commands/notify.js');
+      await notify({ ...options, text });
     });
 
   // Spec 2178: what this workspace can start a builder or an architect on.

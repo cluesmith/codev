@@ -62,7 +62,7 @@ See [codev.md](codev.md) for full documentation.
 | `afx workspace start` | Start the workspace |
 | `afx workspace stop` | Stop all agent farm processes |
 | `afx workspace setup` | Clone a repository and launch it as a workspace |
-| `afx workspace remove` | Remove a stopped workspace's directory and Tower's records of it (dry run unless `--yes`) |
+| `afx workspace remove` | Remove a stopped workspace's directory and Tower's records of it (dry run unless `--yes`); `--records-only` forgets an entry at a protected place, touching nothing on disk (a person's act) |
 | `afx workspace export` | Write one archive of a workspace, its Tower records and its agents' conversations, to move it to another machine |
 | `afx workspace import` | Put an exported workspace on this machine at the same path; it is a copy until cutover (`--dry-run` writes nothing) |
 | `afx workspace cutover` | Make an imported copy the live workspace on this Tower (Codev never touches the original) |
@@ -70,6 +70,7 @@ See [codev.md](codev.md) for full documentation.
 | `afx status` | Show status of all agents |
 | `afx machine` | How the machine stands: load, memory, disk, workspaces, harnesses |
 | `afx manager` | The Machine Manager, the machine's own agent: status, attach, start, stop, restart |
+| `afx notify` | Notify the owner on the Tower pages they have open; the Machine Manager's, by the owner's rules |
 | `afx cleanup` | Remove a finished builder's worktree and local branch, or keep them and name every reason |
 | `afx hold` / `afx unhold` | Record, or lift, that a builder worktree is in use, so cleanup keeps it |
 | `afx send` | Send instructions to a builder (`--message-file`, opt-in `--exit-code`, safe `--retry`) |

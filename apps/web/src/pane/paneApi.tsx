@@ -16,6 +16,11 @@ import { MachinePane } from './MachinePane.js';
 import { createMachineManagerStore } from './machineManagerStore.js';
 import { createManagerRequests } from './managerRequests.js';
 import { createMachineShellsStore } from './machineShellsStore.js';
+import { browserName } from './notifications/browserName.js';
+import { readItemAddress } from './notifications/itemAddress.js';
+import { NotifyLine } from './notifications/NotifyLine.js';
+import { createPageNotifications, type NotificationApi, type PageNotifications, type PageNotificationsDeps } from './notifications/pageNotifications.js';
+import { WaitedMessage } from './notifications/WaitedMessage.js';
 
 /**
  * Spec 2045, Issue #2060: the Machine view, mounted by the Tower page into its Overview, Decisions and
@@ -32,6 +37,29 @@ export interface CodevMachinePaneApi {
   unmount(): void;
 }
 
+/** What the notifications do through the page. */
+export type NotificationsHost = Pick<PageNotificationsDeps, 'open' | 'hasTabs'>;
+
+/** Where the page has them drawn: their line (the foot of the Attention tab), and their own message (the page's corner). */
+export interface NotificationsMountElements {
+  line: HTMLElement;
+  message: HTMLElement;
+}
+
+/**
+ * Spec 2296: the notifications this browser shows while the page is open in it. `mount` draws their line and
+ * their message into the page's elements and starts asking Tower for what waits, whether or not the line can
+ * be seen; then it opens the item the page's address names, if any, and takes that out of the address.
+ * Mount the Machine view first. `towerEvent` hands over an event from the page's one stream, its `connected`
+ * and `notification-waiting` (any other is ignored); `managerChanged` the Machine Manager's state from each
+ * status poll.
+ */
+export interface CodevNotificationsApi {
+  mount(elements: NotificationsMountElements, host: NotificationsHost): void;
+  towerEvent(payload: unknown): void;
+  managerChanged(state: MachineManagerState | null): void;
+}
+
 /**
  * What the pane's script gives the page that hosts it (Spec 2041), as `window.codevMachineManagerPane`,
  * the bundle's one global: `mount` renders the left pane into an element, once: the Machine Manager's
@@ -39,7 +67,7 @@ export interface CodevMachinePaneApi {
  * machine shell, at first and whenever that changes (the page names its phone switch's button by it);
  * `update` hands it the Machine Manager's state from the page's status poll (`/api/status`'s
  * `machineManager`), before or after mounting; `machine` is the Machine view (Spec 2045; its three tabs
- * since #2060).
+ * since #2060); `notifications` is this browser's notifications (Spec 2296).
  *
  * Spec 2245: `towerEvent` hands the pane an event from the page's own stream, with whether that stream
  * came back after being down (`afterGap`): the conversation view's setting broadcast, or the stream's
@@ -55,6 +83,7 @@ export interface CodevMachineManagerPaneApi {
   towerEvent(payload: unknown, afterGap: boolean): void;
   showMachineManager(): void;
   machine: CodevMachinePaneApi;
+  notifications: CodevNotificationsApi;
 }
 
 /** The page's panels for the view's three tabs. */
@@ -143,6 +172,62 @@ function createMachinePaneApi(settingStore: ConversationSettingStore): CodevMach
   };
 }
 
+const pageVisibility = {
+  visible: () => document.visibilityState === 'visible',
+  subscribe(listener: () => void) {
+    document.addEventListener('visibilitychange', listener);
+    return () => document.removeEventListener('visibilitychange', listener);
+  },
+};
+
+/** 32 hex digits. `crypto.randomUUID` is missing from a page that is not secure. */
+function randomId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function createNotificationsApi(): CodevNotificationsApi {
+  let notifications: PageNotifications | null = null;
+  return {
+    mount(elements, host) {
+      if (notifications !== null) throw new Error('The notifications are already mounted');
+      for (const name of ['line', 'message'] as const) {
+        if (!(elements?.[name] instanceof HTMLElement)) throw new TypeError(`The notifications need an element for their ${name}`);
+      }
+      for (const name of ['open', 'hasTabs'] as const) {
+        if (typeof host?.[name] !== 'function') throw new TypeError(`The notifications' host lacks ${name}`);
+      }
+      notifications = createPageNotifications({
+        secure: window.isSecureContext,
+        notificationApi: () => (window as { Notification?: NotificationApi }).Notification ?? null,
+        name: browserName(navigator),
+        userAgent: navigator.userAgent,
+        storage: browserStorage(),
+        newId: randomId,
+        fetch: (url, init) => window.fetch(url, init),
+        authHeaders: getAuthHeaders,
+        baseUrl: getApiBase(),
+        pagePath: new URL(getApiBase(), window.location.href).pathname,
+        visibility: pageVisibility,
+        hasTabs: () => host.hasTabs(),
+        open: (target) => host.open(target),
+      });
+      createRoot(elements.line).render(<NotifyLine notifications={notifications} />);
+      createRoot(elements.message).render(<WaitedMessage notifications={notifications} />);
+      notifications.start();
+      const address = readItemAddress(window.location.href);
+      if (address === null) return;
+      window.history.replaceState(window.history.state, '', address.href);
+      if (address.item !== null) host.open({ to: 'item', ...address.item });
+    },
+    towerEvent(payload) {
+      notifications?.towerEvent(payload);
+    },
+    managerChanged(state) {
+      notifications?.managerChanged(state);
+    },
+  };
+}
+
 /** `buildWatch` (Issue #2375) is the page's: the pane's entry makes it, and hands it the stream's frames. */
 export function createMachineManagerPaneApi(buildWatch?: BuildWatch): CodevMachineManagerPaneApi {
   const store = createMachineManagerStore();
@@ -161,11 +246,8 @@ export function createMachineManagerPaneApi(buildWatch?: BuildWatch): CodevMachi
         fetch: (url, init) => window.fetch(url, init),
         authHeaders: getAuthHeaders,
         baseUrl: getApiBase(),
-        isVisible: () => document.visibilityState === 'visible',
-        onVisibilityChange: (listener) => {
-          document.addEventListener('visibilitychange', listener);
-          return () => document.removeEventListener('visibilitychange', listener);
-        },
+        isVisible: pageVisibility.visible,
+        onVisibilityChange: pageVisibility.subscribe,
       });
       root = createRoot(element);
       root.render(
@@ -190,5 +272,6 @@ export function createMachineManagerPaneApi(buildWatch?: BuildWatch): CodevMachi
       managerRequests.ask();
     },
     machine: createMachinePaneApi(settingStore),
+    notifications: createNotificationsApi(),
   };
 }

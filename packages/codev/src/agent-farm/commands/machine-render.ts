@@ -9,6 +9,7 @@
  */
 
 import type {
+  DecisionRequest,
   MachineLoad,
   MachineManagerStateName,
   MachineRequestCounts,
@@ -16,11 +17,15 @@ import type {
   PeerAgentsBuilder,
   PeerAgentsRead,
   PeerAgentState,
+  PeerDecisionItem,
   PeerDecisionsRead,
+  PeerDecisionsWorkspace,
   PeerReadRemote,
+  StuckTerminal,
 } from '@cluesmith/codev-types';
 import { describePeerNeedsInput, formatAge } from '@cluesmith/codev-sdk/builder-helpers';
 import { formatBytes } from '../../lib/migration-backup-audit.js';
+import { requestTitle } from '../servers/attention/snapshot.js';
 import { describeMachineManagerState } from './manager.js';
 
 /**
@@ -89,7 +94,7 @@ function orReason(value: string | null, reason: string | null | undefined): stri
 }
 
 /** "3m ago", "just now", or the time itself when its age cannot be told. */
-function ago(iso: string): string {
+export function ago(iso: string): string {
   const age = formatAge(iso);
   return age === null ? iso : age === 'just now' ? age : `${age} ago`;
 }
@@ -282,25 +287,70 @@ export function renderMachineAgents(read: PeerAgentsRead): string[] {
 }
 
 /**
- * The `decisions` read as lines for a person: each workspace's open items, its question and its
- * ruling, under how many wait on the owner (Spec 2209: the count every other place gives). Pure.
+ * The `decisions` read, with what this Tower's own adds (Spec 2296): the owner's open requests, tracked ones
+ * included, and the code that names each item and request in a message to the Machine Manager. Another
+ * Tower's read has neither.
  */
-export function renderMachineDecisions(read: PeerDecisionsRead): string[] {
+export interface AttentionRead extends Omit<PeerDecisionsRead, 'workspaces'> {
+  workspaces: AttentionWorkspace[];
+}
+
+export interface AttentionWorkspace extends Omit<PeerDecisionsWorkspace, 'items'> {
+  items: Array<PeerDecisionItem & { code?: string }> | null;
+  /**
+   * Null when they could not be read, since the workspace stopped meanwhile. `setAside`: one in the Tracking list
+   * (Spec 2299), which waits on nobody until it is answered again.
+   */
+  requests?: Array<DecisionRequest & { code: string; setAside: boolean }> | null;
+  /** Its Stuck items (Spec 2294), with their codes; absent where Tower does not read them. Never the Machine Manager's own. */
+  stuck?: Array<StuckTerminal & { code: string }>;
+}
+
+const coded = (code: string | undefined, text: string): string => (code === undefined ? text : `[${code}] ${text}`);
+
+/** Whom a request waits on, and who answered it last. */
+function requestState(request: DecisionRequest & { setAside: boolean }): string {
+  if (request.setAside) return 'set aside until it is answered again';
+  if (request.waitingOn === 'owner') {
+    const by = request.qa.filter((entry) => entry.kind === 'answer').at(-1)?.name;
+    return `answered${by === undefined ? '' : ` by ${by}`}, waiting for your word`;
+  }
+  const to = request.qa.filter((entry) => entry.kind === 'asked').at(-1)?.to;
+  return `waiting for ${to === undefined ? 'an' : `${to}'s`} answer`;
+}
+
+/**
+ * The `decisions` read as lines for a person: each workspace's open items, its question and its
+ * ruling, and on this Tower its requests, under how many wait on the owner (Spec 2209: the count every
+ * other place gives). Pure.
+ */
+export function renderMachineDecisions(read: AttentionRead): string[] {
   const lines: string[] = ['Attention'];
   if (read.workspaces.length === 0) lines.push('  no workspaces');
   for (const w of read.workspaces) {
-    if (w.items === null) {
-      const why = w.hasFile === false ? 'no Decisions file' : 'its Decisions file could not be read';
-      lines.push(`  ${w.name}: ${w.path} (${why})`);
-      continue;
-    }
-    const waiting = w.items.filter((item) => item.currentRuling === '').length;
-    lines.push(`  ${w.name}: ${w.path} (${waiting === 0 ? 'nothing waiting' : `${waiting} waiting`})`);
-    for (const item of w.items) {
-      lines.push(`    ${item.id}: ${item.question}`);
+    const requests = w.requests ?? [];
+    const waiting =
+      (w.items ?? []).filter((item) => item.currentRuling === '').length
+      + requests.filter((request) => !request.setAside && request.waitingOn === 'owner').length;
+    const notes = [
+      ...(w.items === null ? [w.hasFile === false ? 'no Decisions file' : 'its Decisions file could not be read'] : []),
+      // With no items to count, what waits is said only when a request does.
+      ...(waiting > 0 ? [`${waiting} waiting`] : w.items === null ? [] : ['nothing waiting']),
+    ];
+    lines.push(`  ${w.name}: ${w.path} (${notes.join(', ')})`);
+    for (const item of w.items ?? []) {
+      lines.push(`    ${coded(item.code, `${item.id}: ${item.question}`)}`);
       const asked = item.askedAt === null ? '' : `, asked ${ago(item.askedAt)}`;
       lines.push(`      ${item.currentRuling === '' ? 'waiting for your word' : `your word: ${item.currentRuling}`}${asked}`);
     }
+    for (const request of requests) {
+      const tracked = request.trackedAt === undefined ? '' : ' (tracked)';
+      lines.push(`    ${coded(request.code, `your request${tracked}: ${requestTitle(request)}`)}`, `      ${requestState(request)}`);
+    }
+    for (const terminal of w.stuck ?? []) {
+      lines.push(`    ${coded(terminal.code, `${terminal.kind} ${terminal.agent} became stuck ${ago(terminal.since)}`)}`, `      ${terminal.why}`);
+    }
+    if (w.requests === null) lines.push('    its requests could not be read: it stopped meanwhile');
   }
   return lines;
 }

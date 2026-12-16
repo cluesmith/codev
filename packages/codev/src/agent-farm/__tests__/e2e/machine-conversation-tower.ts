@@ -27,6 +27,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { conversationTowers, prepareConversationTower, type ConversationTower } from './conversation-towers.js';
 import type { PeersDirs } from './peers-isolation.js';
+import { writeAttentionChangesConfig } from '../helpers/attention-changes-config.js';
 import { machineManagerHome } from '../../utils/machine-manager-home.js';
 import { encodeClaudeProjectDir } from '../../utils/claude-session-discovery.js';
 
@@ -74,6 +75,8 @@ export function prepareMachineConversationTower(tower: MachineConversationTower)
     throw new Error(`Tower splits the Machine Manager's command on whitespace, so its path may contain none: ${tower.machineManagerCommand}`);
   }
   prepareConversationTower(tower);
+  // Spec 2296: no message of Attention changes in the Machine Manager's conversation.
+  writeAttentionChangesConfig(tower.dirs.home, false);
   const tsx = createRequire(import.meta.url).resolve('tsx/cli');
   fs.mkdirSync(path.dirname(tower.machineManagerCommand), { recursive: true });
   fs.writeFileSync(tower.machineManagerCommand, [

@@ -7,7 +7,8 @@
  *   - an architect's tab is drawn as in the other layouts: its terminal, and the Conversation control
  *     that flips it to its conversation and back;
  *   - `view=conversation` opens it on its conversation and writes nothing this browser remembers; with
- *     the setting off it opens on its terminal, and says nothing;
+ *     the setting off it opens on its terminal, and says nothing, and (Issue #2371) on its conversation
+ *     once the setting is turned on, with no reload;
  *   - a shell is a bare terminal, with `view=conversation` as without;
  *   - only the tab's own terminal is connected, once: nothing is mounted before the tab is selected;
  *   - Issue #2357: reloaded, even on a slow first load, it draws the same tab again, its terminal
@@ -157,6 +158,35 @@ for (const viewport of [PHONE, DESKTOP]) {
           await expect.poll(() => driver.terminalScreen('architect')).toContain('the setting off');
           await picture(driver, 'b-view-conversation-setting-off');
         }
+      });
+    });
+
+    test('Issue #2371: view=conversation opened with the setting off shows the conversation once the setting is turned on, with no reload', async ({ browser }) => {
+      await run(browser, viewport, async driver => {
+        resetFixtures();
+        await driver.setSetting('off');
+        // The page's event stream, which carries the setting's change: Tower holds a client before it
+        // answers, so once answered, the change reaches the page.
+        let listening = false;
+        driver.page.on('response', response => {
+          if (new URL(response.url()).pathname.endsWith('/api/events') && response.ok()) listening = true;
+        });
+        await driver.openFullscreen([ARCHITECT, SHELL], 'architect', '&view=conversation', HERE);
+        const page = driver.page.locator('.fullscreen-terminal');
+        await expect(page.locator('.agent-pane')).toBeVisible();
+        await expectTerminal(page);
+        await expect(page.locator('.cv-view')).toHaveCount(0);
+        await expect.poll(() => listening, 'the page\'s event stream answered').toBe(true);
+        // Lost on a reload.
+        await driver.page.evaluate(() => { (window as unknown as { sameLoad?: boolean }).sameLoad = true; });
+
+        await driver.setSetting('on');
+        await expectConversation(page);
+        await expect(page.getByText(SAID)).toBeVisible();
+        await expect(conversationControl(page)).toHaveAttribute('aria-pressed', 'true');
+        expect(await driver.page.evaluate(() => (window as unknown as { sameLoad?: boolean }).sameLoad), 'the same load').toBe(true);
+        expect(await remembered(driver)).toEqual([]);
+        await expectOnlyConnected(driver, 'architect', ['shell']);
       });
     });
 

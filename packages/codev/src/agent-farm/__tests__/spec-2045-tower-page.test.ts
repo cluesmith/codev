@@ -6,7 +6,8 @@
  *
  * - the tabs are Overview, Decisions, Workspaces and Machine, and a tab remembered as `home` or `site`
  *   reads as Overview (R18, #2060); the Decisions and Workspaces labels carry what the view says;
- * - an `overview-changed` event refreshes the Machine view and pops no toast or notification (R15);
+ * - an `overview-changed` event refreshes the Machine view and pops no toast or notification (R15), and no
+ *   event at all pops a browser notification or asks for permission to (Spec 2296);
  * - the escape hatch (R19b) on Overview when the pane's script is missing, offers no Machine view, or
  *   its mount, an update or a nudge throws; what it lists; and what Decisions and Workspaces then say;
  * - the page says "workspace" (Spec 2093 R2, the owner's ruling): the tab, the Machine tab, the hatch;
@@ -289,7 +290,8 @@ describe("Spec 2294: a stuck Machine Manager's Open, as the page answers it", ()
 describe('Spec 2045 R15: the event stream', () => {
   /**
    * The page's `handleTowerEvent`, with its own `setStreamConnected` assigning the page's
-   * `streamConnected` (from `streamConnected` before the event), and `handToPane` a spy (Spec 2245).
+   * `streamConnected` (from `streamConnected` before the event), and `handToPane` (Spec 2245) and
+   * `handToNotifications` (Spec 2296) spies.
    */
   function runEvent(data: Record<string, unknown>, streamConnected: boolean | null = null) {
     const seen = {
@@ -299,6 +301,7 @@ describe('Spec 2045 R15: the event stream', () => {
       nudges: 0,
       connected: [] as boolean[],
       handed: [] as Array<[unknown, boolean]>,
+      toNotifications: [] as Array<[string, unknown]>,
     };
     class FakeNotification {
       static permission = 'granted';
@@ -307,7 +310,7 @@ describe('Spec 2045 R15: the event stream', () => {
     }
     const fakeWindow = { Notification: FakeNotification };
     const handle = new Function(
-      'window', 'Notification', 'showToast', 'refresh', 'nudgeMachineView', 'updateMachineView', 'handToPane', 'setTimeout', 'initialStreamConnected',
+      'window', 'Notification', 'showToast', 'refresh', 'nudgeMachineView', 'updateMachineView', 'handToPane', 'handToNotifications', 'setTimeout', 'initialStreamConnected',
       `let streamConnected = initialStreamConnected;\n${fnSource('setStreamConnected(connected)')}\n${fnSource('handleTowerEvent(data)')}\nreturn handleTowerEvent;`,
     )(
       fakeWindow,
@@ -317,6 +320,7 @@ describe('Spec 2045 R15: the event stream', () => {
       () => { seen.nudges++; },
       (patch: { streamConnected: boolean }) => seen.connected.push(patch.streamConnected),
       (payload: unknown, afterGap: boolean) => seen.handed.push([payload, afterGap]),
+      (method: string, value: unknown) => seen.toNotifications.push([method, value]),
       () => 0,
       streamConnected,
     ) as (d: Record<string, unknown>) => void;
@@ -332,12 +336,30 @@ describe('Spec 2045 R15: the event stream', () => {
     expect(seen.refreshes).toBe(0);
   });
 
-  it('any other event still toasts and notifies as before, and also refreshes the Machine view', () => {
+  it('any other event still toasts as before, and also refreshes the Machine view; it shows no browser notification (Spec 2296)', () => {
     const seen = runEvent({ type: 'info', title: 'Builder spawned', body: 'aspir-2045', id: 2 });
     expect(seen.toasts).toEqual(['Builder spawned: aspir-2045']);
-    expect(seen.notifications).toEqual(['Builder spawned']);
+    expect(seen.notifications).toEqual([]);
     expect(seen.refreshes).toBe(1);
     expect(seen.nudges).toBe(1);
+    expect(seen.toNotifications).toEqual([]);
+  });
+
+  it("Spec 2296: that a notification waits is handed to the page's notifications, and nothing else is done", () => {
+    const data = { type: 'notification-waiting', title: 'The Machine Manager has a notification', body: 'reload this page', id: 4 };
+    const seen = runEvent(data);
+    expect(seen.toNotifications).toEqual([['towerEvent', data]]);
+    expect(seen).toMatchObject({ toasts: [], notifications: [], handed: [], refreshes: 0, nudges: 0 });
+  });
+
+  it('Spec 2296: so is each connection of the stream, after which what waited meanwhile is asked for', () => {
+    expect(runEvent({ type: 'connected', id: 'c1' }).toNotifications).toEqual([['towerEvent', { type: 'connected' }]]);
+    expect(runEvent({ type: 'connected', id: 'c2' }, false).toNotifications).toEqual([['towerEvent', { type: 'connected' }]]);
+  });
+
+  it('Spec 2296: the page itself never touches the browser\'s notifications or asks permission for them', () => {
+    expect(script).not.toMatch(/\bNotification\b(?!s)/);
+    expect(script).not.toContain('requestPermission');
   });
 
   it("the stream's own hello marks it connected, and is not an event to show", () => {
@@ -420,6 +442,68 @@ describe("Spec 2245: handToPane, the page's guarded hand-off to the pane", () =>
     expect(errors).toHaveLength(1);
     expect(errors[0][0]).toBe('Machine Manager pane event failed:');
     expect((errors[0][1] as Error).message).toBe('pane broke');
+  });
+});
+
+describe("Spec 2296: the page's hold on this browser's notifications", () => {
+  const openFromNotification = vi.fn();
+  function notificationsPage(pane: PaneGlobal | undefined, mode = 'both') {
+    setPane(pane);
+    const errors: unknown[][] = [];
+    const page = new Function(
+      'window', 'document', 'console', 'openFromNotification', 'paneMode',
+      `let notificationsMounted = false;\n${fnSource('mountNotifications()')}\n${fnSource('handToNotifications(method, value)')}\nreturn { mountNotifications, handToNotifications };`,
+    )(window, document, { error: (...args: unknown[]) => errors.push(args) }, openFromNotification, () => mode) as { mountNotifications(): void; handToNotifications(method: string, value: unknown): void };
+    return { ...page, errors };
+  }
+  const double = () => ({ mount: vi.fn(), towerEvent: vi.fn(), managerChanged: vi.fn() });
+
+  it('mounts their line at the foot of the Attention tab, their message at the corner, and then hands over what it is told to', () => {
+    loadBody();
+    const notifications = double();
+    const page = notificationsPage({ notifications });
+    page.handToNotifications('towerEvent', { type: 'connected' });
+    expect(notifications.towerEvent).not.toHaveBeenCalled();
+    page.mountNotifications();
+    type Mounted = [{ line: HTMLElement; message: HTMLElement }, { open: unknown; hasTabs(): boolean }];
+    const [[elements, host]] = notifications.mount.mock.calls as [Mounted];
+    const panel = document.getElementById('machine-tab-panel-decisions')!;
+    expect(panel.lastElementChild).toBe(elements.line);
+    expect(elements.message.parentElement!.id).toBe('toast-container');
+    expect(host.open).toBe(openFromNotification);
+    expect(host.hasTabs()).toBe(true);
+    page.handToNotifications('towerEvent', { type: 'connected' });
+    expect(notifications.towerEvent).toHaveBeenCalledWith({ type: 'connected' });
+    page.handToNotifications('managerChanged', null);
+    expect(notifications.managerChanged).toHaveBeenCalledWith(null);
+    expect(page.errors).toEqual([]);
+
+    const alone = double();
+    notificationsPage({ notifications: alone }, 'manager').mountNotifications();
+    expect((alone.mount.mock.calls[0] as Mounted)[1].hasTabs()).toBe(false);
+  });
+
+  it('a script that is missing or older, or that throws, takes nothing of the page down', () => {
+    loadBody();
+    for (const pane of [undefined, { mount() {} }]) {
+      const page = notificationsPage(pane);
+      page.mountNotifications();
+      page.handToNotifications('towerEvent', { type: 'connected' });
+      expect(page.errors).toEqual([]);
+    }
+    const notifications = double();
+    const page = notificationsPage({ notifications });
+    page.mountNotifications();
+    notifications.towerEvent.mockImplementation(() => { throw new Error('broke'); });
+    page.handToNotifications('towerEvent', { type: 'connected' });
+    expect(page.errors).toHaveLength(1);
+    notifications.mount.mockImplementation(() => { throw new Error('broke'); });
+    const other = notificationsPage({ notifications });
+    other.mountNotifications();
+    notifications.managerChanged.mockClear();
+    other.handToNotifications('managerChanged', null);
+    expect(notifications.managerChanged).not.toHaveBeenCalled();
+    expect(other.errors).toHaveLength(1);
   });
 });
 

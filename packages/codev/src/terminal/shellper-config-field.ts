@@ -6,10 +6,10 @@
 
 /**
  * Extract and JSON-decode a `"key":"value"` string field from text holding a
- * shellper's JSON config. Regex rather than JSON.parse of the whole blob: the
- * config embeds the full process env, so a partial or unusual line must
- * degrade to "field absent" (null) rather than throw. An empty value also
- * reads as absent.
+ * shellper's JSON config. Regex rather than JSON.parse of the whole blob: a
+ * shellper started before #1697 carries the full process env there, so a
+ * partial or unusual line must degrade to "field absent" (null) rather than
+ * throw. An empty value also reads as absent.
  */
 export function readJsonStringField(text: string, key: string): string | null {
   const match = text.match(new RegExp(`"${key}"\\s*:\\s*("(?:[^"\\\\]|\\\\.)*")`));

@@ -45,6 +45,7 @@ import { listProcessCensus } from '../agent-farm/servers/process-census.js';
 import { WINDOWS_CENSUS_TIMEOUT_MS } from '../lib/platform/windows/process-census.js';
 import { isShellperInScope, isUnreadShellperInScope, shellperConfigOf, shellperSocketPath } from './shellper-cmdline.js';
 import { readJsonStringField } from './shellper-config-field.js';
+import { shellperCommandLineConfig, writeShellperLaunch, type ShellperIdentity, type ShellperLaunch } from './shellper-launch.js';
 import { isDeliberateExit, type ExitMessage } from './shellper-protocol.js';
 import { DEFER_PTY_DEADLINE_MS } from './shellper-process.js';
 
@@ -440,11 +441,10 @@ export class SessionManager extends EventEmitter {
       shellperEnv[SHELLPER_SECRET_ENV] = secret;
     }
 
-    // Build config for shellper-main.js. On Windows the pipe name does not
-    // contain the socket directory, so it is carried as its own field to keep the
-    // Tower-instance scope marker in the shellper's command line; POSIX argv is
-    // unchanged.
-    const shellperConfigFields: Record<string, unknown> = {
+    // #1697: what the shellper acts on goes over its standard input, never its
+    // command line, which every `ps` shows: the argument list and environment can
+    // hold secrets, and on Windows they made the line too long to start.
+    const launch: ShellperLaunch = {
       command: opts.command,
       args: opts.args,
       cwd: opts.cwd,
@@ -454,15 +454,20 @@ export class SessionManager extends EventEmitter {
       env: withPtyTerminalType(opts.env),
       cols: opts.cols,
       rows: opts.rows,
-      socketPath,
     };
+    // The command line carries only what identifies the process to readers of the
+    // process table (`shellperCommandLineConfig`'s allowlist); the shellper acts on
+    // none of its copies of the launch. On Windows the pipe name does not contain
+    // the socket directory, so it is carried as its own field, the Tower-instance
+    // scope marker.
+    const identity: ShellperIdentity = { socketPath };
     if (secret !== null) {
-      shellperConfigFields.socketDir = this.config.socketDir;
-      shellperConfigFields.sessionId = opts.sessionId;
+      identity.socketDir = this.config.socketDir;
+      identity.sessionId = opts.sessionId;
       // Phase 3b: the PTY waits for our HELLO, so the job is in place first.
-      shellperConfigFields.deferPty = true;
+      identity.deferPty = true;
     }
-    const shellperConfig = JSON.stringify(shellperConfigFields);
+    const shellperConfig = shellperCommandLineConfig(identity, launch);
     let stderrFd: number | null = null;
     try {
       stderrFd = fs.openSync(stderrLogPath, 'a');
@@ -479,7 +484,11 @@ export class SessionManager extends EventEmitter {
       // Spec 1658: no console window for the detached shellper (ignored on POSIX).
       windowsHide: true,
       env: shellperEnv,
-      stdio: ['ignore', 'pipe', stderrFd ?? 'ignore'],
+      stdio: ['pipe', 'pipe', stderrFd ?? 'ignore'],
+    });
+    // A shellper that ends before reading its launch fails below, by its exit.
+    writeShellperLaunch(child.stdin, launch, (err) => {
+      this.log(`Session ${opts.sessionId}: the launch could not be written to the shellper: ${err.message}`);
     });
 
     // Close our copy of the stderr log FD — child has its own after fork
