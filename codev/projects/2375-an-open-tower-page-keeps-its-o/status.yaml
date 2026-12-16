@@ -1,7 +1,7 @@
 id: '2375'
 title: an-open-tower-page-keeps-its-o
 protocol: air
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-15T19:42:42.241Z'
-updated_at: '2026-12-16T01:31:17.618Z'
+updated_at: '2026-12-16T01:31:22.076Z'
 pr_history:
   - phase: pr
     pr_number: 2379
