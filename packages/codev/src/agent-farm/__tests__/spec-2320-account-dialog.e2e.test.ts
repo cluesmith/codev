@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readCompleteJsonl } from './helpers/complete-jsonl.js';
 import { claudeNamedStub, TestTower } from './helpers/machine-manager-test-tower.js';
 
 const STAND_IN = path.join(path.dirname(fileURLToPath(import.meta.url)), 'helpers', 'account-dialog-stand-in.mjs');
@@ -60,13 +61,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2320 — Tower answers the a
       command: claude, args: [], cwd: dir, cols: options.cols ?? 120, rows: 40, label: name,
       env: { ...process.env, STAND_IN_DIR: dir, ...options.env },
     });
-    const keys = (): Key[] => {
-      try {
-        return fs.readFileSync(path.join(dir, 'keys.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as Key);
-      } catch {
-        return [];
-      }
-    };
+    const keys = (): Key[] => readCompleteJsonl<Key>(path.join(dir, 'keys.jsonl'));
     return {
       id,
       keys,
@@ -191,7 +186,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2320 — Tower answers the a
 
   it('a message waits at the Machine Manager\'s dialog and is delivered once Tower has answered it', async () => {
     const dir = path.join(root, 'manager');
-    const keys = () => (fs.existsSync(path.join(dir, 'keys.jsonl')) ? fs.readFileSync(path.join(dir, 'keys.jsonl'), 'utf8') : '');
+    const keys = (): Key[] => readCompleteJsonl<Key>(path.join(dir, 'keys.jsonl'));
     set(null);
     fs.writeFileSync(path.join(dir, 'command'), 'dialog');
     await tower.waitUntil(() => !fs.existsSync(path.join(dir, 'command')), 5_000, 'the dialog');
@@ -199,11 +194,11 @@ describe.skipIf(process.platform === 'win32')('Spec 2320 — Tower answers the a
     const sent = await request<{ ok: boolean }>('POST', '/api/send', { to: 'manager', message: 'spec 2320 says hello', from: 'a-test' });
     expect(sent.ok).toBe(true);
     await pause(SEVERAL_CHECKS_MS);
-    expect(keys()).toBe('');
+    expect(keys()).toEqual([]);
 
     set([LISTED]);
-    await tower.waitUntil(() => keys().includes('spec 2320 says hello'), 60_000, 'the message');
-    const got = keys().trim().split('\n').map((line) => JSON.parse(line) as Key);
+    await tower.waitUntil(() => keys().some((key) => key.data.includes('spec 2320 says hello')), 60_000, 'the message');
+    const got = keys();
     expect(got.slice(0, 4).map((key) => key.data)).toEqual(FOUR);
     // Nothing of the message went into the dialog: all of it came while the input box was up.
     expect(got.slice(4).every((key) => key.shown === 'box')).toBe(true);

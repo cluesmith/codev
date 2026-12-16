@@ -28,6 +28,7 @@ import { fileURLToPath } from 'node:url';
 import { conversationTowers, prepareConversationTower, type ConversationTower } from './conversation-towers.js';
 import type { PeersDirs } from './peers-isolation.js';
 import { writeAttentionChangesConfig } from '../helpers/attention-changes-config.js';
+import { readCompleteJsonl } from '../helpers/complete-jsonl.js';
 import { machineManagerHome } from '../../utils/machine-manager-home.js';
 import { encodeClaudeProjectDir } from '../../utils/claude-session-discovery.js';
 
@@ -112,15 +113,14 @@ function entryText(entry: RecordEntry): string {
 
 /**
  * Every entry of the Machine Manager's session records, in file order (a `/clear` would start a second
- * record). A record directory not made yet holds none.
+ * record). A record directory not made yet holds none, and an entry still being written is not one yet
+ * (#2396).
  */
 export function machineManagerRecord(tower: MachineConversationTower): Array<{ type: string; role: string; text: string }> {
   if (!fs.existsSync(tower.recordDir)) return [];
   const entries: Array<{ type: string; role: string; text: string }> = [];
   for (const file of fs.readdirSync(tower.recordDir).filter(name => name.endsWith('.jsonl')).sort()) {
-    for (const line of fs.readFileSync(path.join(tower.recordDir, file), 'utf-8').split('\n')) {
-      if (line.trim() === '') continue;
-      const entry = JSON.parse(line) as RecordEntry;
+    for (const entry of readCompleteJsonl<RecordEntry>(path.join(tower.recordDir, file))) {
       entries.push({ type: entry.type ?? '', role: entry.message?.role ?? '', text: entryText(entry) });
     }
   }
