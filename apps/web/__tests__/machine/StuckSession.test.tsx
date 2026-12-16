@@ -336,6 +336,20 @@ describe('the person folds it, nothing else does (rule 1)', () => {
     expect(terminal.unmounts).toEqual([]);
   });
 
+  it('opened afresh after Tower knew it no more, it says why it is stuck until its terminal is told again', async () => {
+    const { update } = renderPanel();
+    await open();
+    act(() => { (lastTerminal().onPermanentClose as () => void)(); });
+    expect(says()).toBe('This session has ended, or another has taken its place.');
+    await close();
+    // Still listed with the same terminal (a read not yet caught up): opened again, nothing ended yet.
+    update(alpha([stuckTerminal('main', 4 * MIN)]));
+    await open();
+    expect(says()).toBe(stuckTerminal('main', 4 * MIN).why);
+    act(() => { (lastTerminal().onPermanentClose as () => void)(); });
+    expect(says()).toBe('This session has ended, or another has taken its place.');
+  });
+
   it('a failed read keeps the words of the last good one', async () => {
     const report = before();
     const { update } = renderPanel(report);

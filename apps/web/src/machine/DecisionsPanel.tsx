@@ -652,9 +652,12 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
   const rowElement = (key: string) => [...sectionRef.current?.querySelectorAll<HTMLElement>('[data-row-key]') ?? []]
     .find((element) => element.dataset.rowKey === key) ?? null;
   // Issue #2401: one session open at a time: opening another folds the first.
+  // Opened afresh, a session Tower knew no more before is asked about again by its terminal.
   const openSession = (row: MachineStuckRow) => {
     const opened = sessionOf(row);
-    if (opened !== null) setSession(opened);
+    if (opened === null) return;
+    setGone(null);
+    setSession(opened);
   };
   // Opened, its card's top comes to the top of the view, the session under it, and without a fine pointer
   // the focus goes to Close. With everything above it scrolled past, whatever goes from above it later can

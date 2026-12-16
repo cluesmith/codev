@@ -627,6 +627,17 @@
   margin: 0;
 }
 
+/* Its Reload the page is a native button: hovered as React Aria's are, and a finger's size on a touch screen. */
+.codev-machine .codev-machine-session__line .codev-machine-button:hover {
+  background: var(--machine-bg-hover);
+}
+
+@media (pointer: coarse) {
+  .codev-machine .codev-machine-session__line .codev-machine-button {
+    min-height: 44px;
+  }
+}
+
 /*
  * Issue #2401: an open session's card no longer stuck, or whose session ended, loses what marks it stuck,
  * its border all round as other cards'; one no longer stuck says so in green.
