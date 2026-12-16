@@ -11,10 +11,10 @@ plan_phases:
     status: complete
   - id: page
     title: The Codex tab's view
-    status: in_progress
+    status: complete
   - id: memory
     title: A Codex agent's record kept across Tower restarts
-    status: pending
+    status: in_progress
   - id: reporter
     title: Codex's reporter, its trust mark and afx codex-reporter
     status: pending
@@ -24,18 +24,18 @@ plan_phases:
   - id: check
     title: Format check, docs and the real-session check
     status: pending
-current_plan_phase: page
+current_plan_phase: memory
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-16T18:19:01.338Z'
-updated_at: '2026-12-16T22:38:27.836Z'
+updated_at: '2026-12-16T22:38:38.048Z'
 force_advanced:
   phase: plan
   iteration: 1
@@ -52,3 +52,5 @@ context_refreshes:
   - boundary: plan-phase:page
     offered_at: '2026-12-16T22:26:19.929Z'
     acknowledged_at: '2026-12-16T22:27:42.499Z'
+  - boundary: plan-phase:memory
+    offered_at: '2026-12-16T22:38:37.944Z'
