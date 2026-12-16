@@ -1,5 +1,5 @@
 /**
- * Spec 2225: which terminal the left pane shows, and what becomes of that choice as the machine shells'
+ * Spec 2225: which terminal the Machine Manager's pane shows, and what becomes of that choice as the machine shells'
  * list changes: remembered, gone before the first read, gone later, closed here.
  */
 import { describe, it, expect } from 'vitest';

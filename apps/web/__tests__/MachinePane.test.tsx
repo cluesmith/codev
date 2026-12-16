@@ -1,5 +1,5 @@
 /**
- * Spec 2225: the machine page's left pane with machine shells. No shell: the Machine Manager's pane as
+ * Spec 2225: the Machine Manager's pane with machine shells. No shell: the Machine Manager's pane as
  * before plus + Shell in its line. The strip with the first shell, gone with the last; its order, its
  * marks and its keys; opening, closing and their refusals; a shell that ends while chosen, here or
  * elsewhere; an unreachable shell; the Machine Manager off or failed; the read's failures; the

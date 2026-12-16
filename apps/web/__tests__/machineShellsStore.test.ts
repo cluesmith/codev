@@ -1,5 +1,5 @@
 /**
- * Spec 2225: the machine shells' list as the left pane reads it, and the pane's two actions. The
+ * Spec 2225: the machine shells' list as the Machine Manager's pane reads it, and the pane's two actions. The
  * reading rules (at start, every 5 s while visible, at once on becoming visible, after an action, on
  * request: the terminal's "gone"), one read at a time, `STARTING_UP`, failures that keep the last list,
  * and a late answer that must not undo a change made here.

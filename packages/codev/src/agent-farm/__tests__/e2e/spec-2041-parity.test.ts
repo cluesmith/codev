@@ -123,7 +123,7 @@ for (const via of VIAS) {
       await expect(page.getByText('Recent Workspaces')).toHaveCount(0);
       await expect(page.getByText('Launch New Workspace')).toHaveCount(0);
       // Where they went, said on the page.
-      await expect(page.getByText('To restart or remove a workspace, ask the Machine Manager on the left.')).toBeVisible();
+      await expect(page.getByText('To restart or remove a workspace, ask the Machine Manager.')).toBeVisible();
     });
 
     test("New Shell's route still answers: a shell posted to the workspace's shell route opens full screen", async ({ page, context }) => {
@@ -231,7 +231,8 @@ test.describe("Spec 2041 — test 25: Tower's URLs work as before", () => {
       // What this entry's page opens and receives, not what the one before it did.
       const urlsBefore = sockets.urls.length;
       const framesBefore = sockets.frames.length;
-      await openTower(page, entry);
+      // The two panes (Issue #2376): the page alone is the tabs.
+      await openTower(page, `${entry}?pane=both`);
       await showMachineViewTab(page, 'Workspaces');
       await expect(workspaceRow(page, 'parity-alpha')).toBeVisible({ timeout: 15_000 });
       await expect(page.locator('.codev-mm-pane__status')).toHaveText(LIVE, { timeout: 30_000 });

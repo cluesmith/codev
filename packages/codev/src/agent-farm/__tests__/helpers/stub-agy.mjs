@@ -8,13 +8,21 @@
  * Each run appends `{ args, cwd }` to `<state dir>/invocations.jsonl`, so a test can tell whether it
  * ran at all. It answers with `<state dir>/answer.json` (`{ stdout, stderr, exitCode }`) when there is
  * one, else with `agy usage --json`'s recorded shape and made-up figures, its reset times a few hours
- * and a few days from now.
+ * and a few days from now. An answer's `holdMs` holds the run that long before anything, its
+ * invocation line included, as a stub slow to start on a loaded machine (#2394).
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
 
 const [stateDir, ...args] = process.argv.slice(2);
+let named = {};
+try {
+  named = JSON.parse(fs.readFileSync(path.join(stateDir, 'answer.json'), 'utf-8'));
+} catch {
+  // No answer named: the recorded shape.
+}
+if (named.holdMs > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, named.holdMs);
 fs.appendFileSync(path.join(stateDir, 'invocations.jsonl'), `${JSON.stringify({ args, cwd: process.cwd() })}\n`);
 
 const HOUR = 60 * 60 * 1000;
@@ -43,12 +51,7 @@ const usage = {
   },
 };
 
-let answer = { stdout: `${JSON.stringify(usage)}\n`, stderr: '', exitCode: 0 };
-try {
-  answer = { ...answer, ...JSON.parse(fs.readFileSync(path.join(stateDir, 'answer.json'), 'utf-8')) };
-} catch {
-  // No answer named: the recorded shape.
-}
+const answer = { stdout: `${JSON.stringify(usage)}\n`, stderr: '', exitCode: 0, ...named };
 process.stdout.write(answer.stdout);
 process.stderr.write(answer.stderr);
 process.exitCode = answer.exitCode;

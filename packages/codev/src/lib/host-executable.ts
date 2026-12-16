@@ -16,7 +16,7 @@ export interface Launch {
 
 /**
  * `command` in a form the host can spawn without a shell. On Windows a `.cmd`
- * shim becomes the `node <entry>` it wraps, or a `cmd.exe /d /s /c` line; on
+ * shim becomes the `node <entry>` or `.exe` it wraps, or a `cmd.exe /d /s /c` line; on
  * POSIX the input comes back unchanged.
  */
 export function spawnableOnHost(command: string, args: string[] = [], env: NodeJS.ProcessEnv = process.env): SpawnableCommand {

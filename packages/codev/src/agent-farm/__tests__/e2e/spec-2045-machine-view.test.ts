@@ -909,7 +909,8 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
   });
 
   test("Stop is only on running workspaces' rows and acts only after its confirmation; nothing offers Restart; the Machine Manager pane offers Start only while the Machine Manager is not running (R15, R16, #2061)", async ({ page }) => {
-    await openTower(page);
+    // The two panes (Issue #2376): the Machine Manager's pane beside the tree.
+    await openTower(page, '/?pane=both');
     await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
     await expect(paneControls(page)).toHaveCount(0);
     // Every row open, so every control the tree has is on the page.
@@ -960,7 +961,9 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
     // Workspaces: by name (Issue #2138), so shop-api's open decision and docs-site's asking architect
     // do not move them ahead; open where something needs or does work. Architects: main, then by name
     // (`ide`, not running, included). Builders: asking, gate, working, idle, exited.
+    // The Machine Manager first (Issue #2376), then the workspaces.
     expect(await rowNames(page)).toEqual([
+      'Machine Manager',
       'codev', 'main', 'aspir-2045', 'air-2044', 'bugfix-2039', '2 finished builders',
       'ide', 'pir-1980', 'review', 'aspir-1990', 'aspir-2033',
       'docs-site', 'main',
@@ -992,7 +995,7 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
 
     // The footer: the legend, and where workspace actions are asked for.
     await expect(page.getByRole('list', { name: 'States' })).toHaveText(/Working.*Asking.*Idle.*Stopped/);
-    await expect(page.getByText('To restart or remove a workspace, ask the Machine Manager on the left.')).toBeVisible();
+    await expect(page.getByText('To restart or remove a workspace, ask the Machine Manager.')).toBeVisible();
     await expect(page.getByRole('searchbox')).toHaveAttribute('placeholder', 'workspace, agent or issue');
 
     // The Decisions list: oldest first, credited recommendations.
@@ -1007,9 +1010,11 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
     await showMachineViewTab(page, 'Workspaces');
     await expect(treeRow(page, 'codev')).toBeVisible({ timeout: 15_000 });
 
-    // From the filter, Tab enters the tree at its first row.
+    // From the filter, Tab enters the tree at its first row, the Machine Manager's (Issue #2376).
     await page.getByRole('searchbox').focus();
     await page.keyboard.press('Tab');
+    expect(await focusedRow(page)).toBe('Machine Manager');
+    await page.keyboard.press('ArrowDown');
     expect(await focusedRow(page)).toBe('codev');
     await page.keyboard.press('ArrowDown');
     expect(await focusedRow(page)).toBe('main');
@@ -1039,6 +1044,8 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
     await page.keyboard.press('ArrowDown');
     expect(await focusedRow(page)).toBe('blog');
     await page.keyboard.press('Home');
+    expect(await focusedRow(page)).toBe('Machine Manager');
+    await page.keyboard.press('ArrowDown');
     expect(await focusedRow(page)).toBe('codev');
 
     // Tab enters the row's own links and buttons; focus is visible there.
@@ -1087,7 +1094,7 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
       if (air === 'asking') {
         await expect(treeRow(page, 'air-2044')).toContainText('at a permission prompt: Bash npm test');
         // An asking builder sorts first under its architect.
-        expect((await rowNames(page)).slice(2, 4)).toEqual(['air-2044', 'aspir-2045']);
+        expect((await rowNames(page)).slice(3, 5)).toEqual(['air-2044', 'aspir-2045']);
       }
       expect(await focusedRow(page)).toBe('review');
       expect(await workspaces.evaluate((el) => el.scrollTop)).toBe(scrollTop);
@@ -1620,7 +1627,8 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
       }));
       await route.fulfill({ response, json: machine });
     });
-    await openTower(page);
+    // The two panes (Issue #2376): the phone's switch shows only with them.
+    await openTower(page, '/?pane=both');
     await expect(machineViewTab(page, 'Attention')).toHaveText('Attention 3', { timeout: 15_000 });
 
     await showMachineViewTab(page, 'Workspaces');

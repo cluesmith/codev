@@ -34,6 +34,19 @@ import { NODE_CARRIES_EARLY_ANSWERS } from './helpers/node-limits.js';
 
 const PASTE_LIMIT = 64 * 1024;
 
+/** Local requests to `/answer-then-reset-during-upload` that have answered and wait for their reset. */
+const answeredAwaitingReset: http.IncomingMessage[] = [];
+
+/**
+ * The far side has a whole answer: reset the local requests waiting for that (#2392). On a timer
+ * instead, a loaded machine can run the reset before the tunnel client has read the answer: the
+ * next upload write then fails (EPIPE), Node's client drops the socket with the answer unread in
+ * it, and the tunnel client truly has no answer to relay.
+ */
+function resetAnswered(): void {
+  for (const req of answeredAwaitingReset.splice(0)) req.destroy();
+}
+
 let relay: StandInRelay;
 let tower: StandInTower;
 let local: http.Server;
@@ -70,11 +83,16 @@ beforeAll(async () => {
         return;
       case '/answer-then-reset-during-upload': {
         // The whole answer is sent, then the socket is reset while the upload goes on: the
-        // tunnel's local request fails after the answer was relayed.
+        // tunnel's local request fails after the answer was relayed, the path these cases are
+        // for (the 413 alone would arrive without the reset). The reset waits for the far side
+        // to have the answer (resetAnswered). Held 60 ms after the answer, as a loaded machine
+        // holds it, a reset on a timer would come before the tunnel client reads the answer.
         req.once('data', () => {
           res.writeHead(413, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: 'too large' }));
-          setTimeout(() => req.destroy(), 30);
+          answeredAwaitingReset.push(req);
+          const heldUntil = Date.now() + 60;
+          while (Date.now() < heldUntil) { /* held, as a loaded machine holds it */ }
         });
         return;
       }
@@ -168,7 +186,10 @@ beforeEach(async () => {
   expect(await waitFor(async () => client.getState() === 'connected' && relay.session(tower.towerId) !== null, 5_000, 5)).toBe(true);
 });
 
-afterEach(() => client.disconnect());
+afterEach(() => {
+  resetAnswered();
+  client.disconnect();
+});
 
 interface Outcome {
   status: number | null;
@@ -194,7 +215,10 @@ function downTunnel(
     stream.setEncoding('utf8');
     stream.on('response', (h) => { status = Number(h[':status']); });
     stream.on('data', (chunk: string) => { text += chunk; });
-    stream.on('end', () => finish({ status, body: text, ended: 'end' }));
+    stream.on('end', () => {
+      resetAnswered();
+      finish({ status, body: text, ended: 'end' });
+    });
     stream.on('close', () => finish({ status, body: text, ended: 'reset', rstCode: stream.rstCode }));
     stream.on('error', () => {});
     if (resetAfterMs !== undefined) setTimeout(() => stream.close(http2.constants.NGHTTP2_INTERNAL_ERROR), resetAfterMs);
@@ -405,7 +429,10 @@ describe('TunnelClient: a local request that ends before the upload does never l
       stream.setEncoding('utf8');
       stream.on('response', (h) => { status = Number(h[':status']); });
       stream.on('data', (chunk: string) => { body += chunk; });
-      stream.on('end', () => { answered = true; });
+      stream.on('end', () => {
+        answered = true;
+        resetAnswered();
+      });
       stream.on('error', () => {});
       stream.on('close', () => { clearTimeout(timer); resolve({ status, body, answered, rstCode: stream.rstCode }); });
       if (!upload) { stream.end(); return; }

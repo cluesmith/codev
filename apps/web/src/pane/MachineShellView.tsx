@@ -1,5 +1,5 @@
 /**
- * Spec 2225: a machine shell in the machine page's left pane, while it is the chosen entry: its line
+ * Spec 2225: a machine shell in the machine page's Machine Manager pane, while it is the chosen entry: its line
  * under the strip, and its terminal below.
  *
  * | The shell is | Its line and control                  | Below it      |

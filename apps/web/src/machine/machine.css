@@ -203,6 +203,12 @@
   display: inline-flex;
 }
 
+/* Issue #2376: the Machine Manager's row has no editor icon; its terminal icon keeps its column. */
+.codev-machine .codev-machine-icon-space {
+  flex: none;
+  width: 32px;
+}
+
 .codev-machine .codev-machine-icon {
   display: inline-flex;
   align-items: center;

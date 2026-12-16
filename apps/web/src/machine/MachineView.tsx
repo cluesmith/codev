@@ -3,9 +3,9 @@
  * root's own element) holds the critical lines of the others: the machine, the open decisions, the
  * workspaces (Spec 2093 R0). Decisions holds the Decisions list (R2–R4); Workspaces the tree with
  * its filter, Add and each running workspace's Stop (R5–R8d, Issue #2061), and the footer with the
- * state legend and where the other workspace actions are asked for (R17). Both are
- * drawn into the page's own panels for those tabs, through portals, so the three share one set of
- * reads and one clock.
+ * state legend and where the other workspace actions are asked for (R17), and, where the page gives it,
+ * the Machine Manager's row (Issue #2376). Both are drawn into the page's own panels for those tabs,
+ * through portals, so the three share one set of reads and one clock.
  *
  * The page hands it the machine reading, the cloud status, the peer warnings, which tab is selected,
  * whether the tabs are shown and whether its event stream is up (`MachineInputStore`); the view owns its
@@ -40,9 +40,10 @@ import type { MachineReads } from './machineReads.js';
 import { buildMachineTree, machineRowKey } from './machineTree.js';
 import { findOpenItem, type ItemAddress } from './openItem.js';
 import { MachineTreeSection } from './MachineTreeView.js';
-import { formatReadTime, SectionBoundary, StateGlyph } from './MachineParts.js';
+import { formatReadTime, MachineManagerMention, SectionBoundary, StateGlyph } from './MachineParts.js';
 
-function Legend() {
+/** Issue #2376: `managerHref` is the Machine Manager's page, which the footer links to; null for none. */
+function Legend({ managerHref }: { managerHref: string | null }) {
   return (
     <footer className="codev-machine-footer">
       <ul className="codev-machine-legend" aria-label="States">
@@ -51,7 +52,7 @@ function Legend() {
         <li><StateGlyph glyph="idle" label={null} />Idle</li>
         <li><StateGlyph glyph="stopped" label={null} />Stopped</li>
       </ul>
-      <p className="codev-machine-footer__ask">To restart or remove a {MACHINE_NOUN.one}, ask the Machine Manager on the left.</p>
+      <p className="codev-machine-footer__ask">To restart or remove a {MACHINE_NOUN.one}, ask <MachineManagerMention href={managerHref} />.</p>
     </footer>
   );
 }
@@ -332,9 +333,10 @@ export function MachineView({ host, input, reads, clock, expansion, panels, conv
                 onStopWorkspace={stopWorkspace}
                 adoptedKey={added?.adopted ? added.key : null}
                 reveal={landing?.tab === 'workspaces' ? landing : null}
+                machineManager={page.machineManager}
               />
             </SectionBoundary>
-            <Legend />
+            <Legend managerHref={page.machineManager?.href ?? null} />
           </div>
         </div>,
         panels.workspaces,

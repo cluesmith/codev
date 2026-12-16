@@ -7,11 +7,12 @@
  * - A finished builder that matches is shown unfolded: its fold opens, holding the matches only.
  * - The stopped group keeps the stopped workspaces that match, and opens when any does.
  * - Labels and counts are left as they are: they describe the workspaces, not the filter.
+ * - Issue #2376: the Machine Manager's row, where the host gives one, is kept when its name matches.
  *
  * Pure: the component keeps the remembered expansion apart, so clearing the box restores it.
  */
 
-import { machineRowKey } from './machineTree.js';
+import { MACHINE_MANAGER_NAME, machineRowKey } from './machineTree.js';
 import type { MachineArchitectNode, MachineBuilderNode, MachineTree, MachineWorkspaceNode } from './machineTree.js';
 
 export interface MachineFilterResult {
@@ -85,6 +86,11 @@ function pruneWorkspace(ws: MachineWorkspaceNode, query: string, expand: Set<str
   if (matches > Number(selfMatches)) expand.add(ws.key);
   if (!selfMatches && architects.length === 0) return null;
   return { node: { ...ws, architects }, matches };
+}
+
+/** Issue #2376: the Machine Manager's row is found by its name; a blank query shows it. */
+export function machineManagerMatches(rawQuery: string): boolean {
+  return contains(MACHINE_MANAGER_NAME, normalizeMachineFilter(rawQuery));
 }
 
 /** The filtered tree; null for a blank query (the whole tree, with the remembered expansion). */

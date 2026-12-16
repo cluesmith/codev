@@ -48,7 +48,8 @@ test.describe('Spec 2104 F1 — the Machine Manager header names its first-run s
   test('360 px: the folder-trust question is named, with the way to answer it, in full', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 });
     installOffTowerStub(OFF, 'folder-trust');
-    await openTower(page, OFF.url);
+    // The two panes (Issue #2376), behind the phone's switch at this width.
+    await openTower(page, `${OFF.url}/?pane=both`);
     // Off by its machine config: started for this session, as a person's Start does.
     expect(await machineManagerAction(page, 'start')).toBe(200);
     try {
@@ -144,7 +145,8 @@ test.describe('Issue #2252 — a held conversation: the header names the holder 
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 1280, height: 800 });
     installOffTowerStub(OFF, 'ready');
-    await openTower(page, OFF.url);
+    // The two panes (Issue #2376), so the phone's switch is there at 360 px.
+    await openTower(page, `${OFF.url}/?pane=both`);
     expect(await machineManagerAction(page, 'start')).toBe(200);
     try {
       await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });

@@ -1,7 +1,8 @@
 /**
- * The Machine Manager pane (Spec 2041, R5): the left pane of Tower's landing page. It shows the
- * Machine Manager's state, and its terminal while it has one, so a folder-trust or sign-in prompt is
- * answered right there.
+ * The Machine Manager pane (Spec 2041, R5): on Tower's landing page, its own page (`?pane=manager`,
+ * which its row in Workspaces opens, Issue #2376), or the left pane beside the tabs (`?pane=both`). It
+ * shows the Machine Manager's state, and its terminal while it has one, so a folder-trust or sign-in
+ * prompt is answered right there.
  *
  * Its one control is Start, offered only while the Machine Manager is not running (Spec 2045 R16,
  * amending Spec 2041's Stop and Restart): there is then no agent to ask. Stopping or restarting a
@@ -75,30 +76,6 @@ export function describeMachineManager(state: MachineManagerState | null): strin
       return sentence(`Off: ${state.reason}`);
     case 'failed':
       return sentence(`Failed${harness}: ${state.reason}`);
-  }
-}
-
-/**
- * Spec 2225: the Machine Manager's state in a word or two, the words its own line begins with, for
- * its entry in the strip while a machine shell is chosen. None while it is running, or before its
- * state has been read.
- */
-export function machineManagerStateWord(state: MachineManagerState | null): string | null {
-  switch (state?.state) {
-    case 'starting':
-      return 'Starting';
-    case 'not-ready':
-      return 'Not ready';
-    case 'not-signed-in':
-      return 'Not started';
-    case 'stopped':
-      return 'Stopped';
-    case 'off':
-      return 'Off';
-    case 'failed':
-      return 'Failed';
-    default:
-      return null;
   }
 }
 

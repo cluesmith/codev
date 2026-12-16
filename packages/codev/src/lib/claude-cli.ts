@@ -167,8 +167,8 @@ export function resolveClaudeBin(env: NodeJS.ProcessEnv = process.env): string {
 
 /**
  * `bin args` in the form the host starts without a shell (Spec 1658, M16): unchanged on POSIX and
- * for a native `claude.exe`; an npm `claude.cmd` becomes the `node <entry>` it wraps. Every claude
- * launch goes through here, the pinned binary included.
+ * for a native `claude.exe`; an npm `claude.cmd` becomes the `claude.exe` or `node <entry>` it
+ * wraps. Every claude launch goes through here, the pinned binary included.
  */
 export function claudeLaunch(
   bin: string,

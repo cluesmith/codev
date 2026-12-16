@@ -11,6 +11,9 @@
  * Start, offered only while the Machine Manager is not running (R16), so a stop or restart here goes
  * through the route `afx manager` uses; and without the pane's script, or with one that throws, the
  * Overview shows the escape hatch (R19b).
+ *
+ * Issue #2376: the page alone is the tabs across the whole width, with the Machine Manager the first row of
+ * Workspaces; the two panes are `?pane=both`, which every test here that uses the left pane opens.
  */
 
 import { test, expect, type Page } from '@playwright/test';
@@ -43,6 +46,8 @@ let MADE: Workspaces | undefined;
 let WORKSPACES: string[] = [];
 let OFF: OffTower;
 const NARROW = { width: 390, height: 844 };
+/** The two panes (Issue #2376): the page alone is the tabs. */
+const BOTH = '/?pane=both';
 /** The pane's script, bare or at its hashed URL (Spec 2045 R19c): a glob would not match the query. */
 const PANE_SCRIPT_URL = /\/pane\/machine-manager-pane\.js(\?|$)/;
 
@@ -87,7 +92,7 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
   test('test 19: the Machine Manager left and the tabs right; the divider drags and is remembered; one event stream; two browser tabs share the terminal', async ({ page, context }) => {
     const requests = recordRequests(page);
     const sockets = recordSockets(page);
-    await openTower(page);
+    await openTower(page, BOTH);
 
     // Left: the Machine Manager's pane and its terminal.
     await expect(managerColumn(page).locator('.codev-mm-pane')).toBeVisible();
@@ -135,7 +140,7 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
     expect(terminalId).not.toBeNull();
     const other = await context.newPage();
     const otherSockets = recordSockets(other);
-    await openTower(other);
+    await openTower(other, BOTH);
     await expect(paneStatus(other)).toHaveText(LIVE, { timeout: 30_000 });
     const socketPath = `/ws/terminal/${terminalId}`;
     await expect.poll(() => sockets.urls.filter((u) => new URL(u).pathname === socketPath).length).toBeGreaterThan(0);
@@ -210,7 +215,7 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
   });
 
   test('test 22: keyboard and assistive technology — tabs, divider, pane switch, and the announced state', async ({ page }) => {
-    await openTower(page);
+    await openTower(page, BOTH);
     const overview = machineViewTab(page, 'Overview');
     const decisions = machineViewTab(page, 'Attention');
     const workspaces = machineViewTab(page, 'Workspaces');
@@ -299,7 +304,7 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
 
   test('test 23: a narrow window shows one pane at a time, with a switch', async ({ page }) => {
     await page.setViewportSize(NARROW);
-    await openTower(page);
+    await openTower(page, BOTH);
     const toManager = paneSwitch(page).getByRole('button', { name: 'Machine Manager' });
     const toTabs = paneSwitch(page).getByRole('button', { name: 'Tabs' });
 
@@ -330,7 +335,7 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
   test('test 24: the left pane shows each state of the Machine Manager, and the right pane works in every one', async ({ page }) => {
     // The main Tower: live, with no control (R16). Restarted through the route, as `afx manager
     // restart` does: the pane's terminal follows the new session.
-    await openTower(page);
+    await openTower(page, BOTH);
     const pane = page.getByRole('region', { name: 'Machine Manager' });
     await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
     await expect(paneControls(page)).toHaveCount(0);
@@ -355,7 +360,7 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
 
     // The second Tower: off by its machine config.
     const offPage = await page.context().newPage();
-    await openTower(offPage, OFF.url);
+    await openTower(offPage, `${OFF.url}${BOTH}`);
     const offPane = offPage.getByRole('region', { name: 'Machine Manager' });
     await expect(paneStatus(offPage)).toHaveText(/^Off: turned off in ~\/\.codev\/config\.json \(machineManager\.enabled: false\)/);
     await expect(paneControls(offPage)).toHaveText(['Start for this session']);
@@ -387,7 +392,58 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
     await offPage.close();
   });
 
-  test('test 24a: ?pane=manager and ?pane=tabs show one pane alone; any other value shows both', async ({ page }) => {
+  test("Issue #2376: the Machine Manager is the first row of Workspaces, at 390 px and 1440 px; its name and its icon open its page in another tab, where it works as in its pane", async ({ page, context }) => {
+    for (const size of [NARROW, { width: 1440, height: 900 }]) {
+      await page.setViewportSize(size);
+      await openTower(page);
+      const home = page.url();
+      // The tabs alone, across the whole width: no Machine Manager column, no divider, no switch.
+      await expect(tabsColumn(page)).toBeVisible();
+      await expect(managerColumn(page)).toBeHidden();
+      await expect(divider(page)).toBeHidden();
+      await expect(paneSwitch(page)).toBeHidden();
+      await screenshot(page, `issue-2376-${size.width}-overview`);
+      await showMachineViewTab(page, 'Workspaces');
+      await expect(workspaceRow(page, 'two-pane-alpha')).toBeVisible({ timeout: 15_000 });
+
+      // First, above every workspace: its name and the terminal icon, both to its page; no button.
+      const row = machineTree(page).getByRole('row').first();
+      await expect(row).toHaveAttribute('aria-label', 'Machine Manager');
+      await expect(row.getByRole('button')).toHaveCount(0);
+      const page2376 = new URL('/?pane=manager', home).href;
+      const name = row.getByRole('link', { name: 'Machine Manager', exact: true });
+      const icon = row.getByRole('link', { name: "Open the Machine Manager's terminal", exact: true });
+      for (const link of [name, icon]) {
+        await expect(link).toHaveAttribute('href', page2376);
+        await expect(link).toHaveAttribute('target', '_blank');
+      }
+      // The footer names it without a place, and links to the same page.
+      await expect(page.locator('.codev-machine-footer__ask')).toHaveText('To restart or remove a workspace, ask the Machine Manager.');
+      await expect(page.locator('.codev-machine-footer__ask').getByRole('link')).toHaveAttribute('href', page2376);
+      // The filter finds it by name.
+      await page.getByRole('searchbox').fill('manager');
+      await expect(machineTree(page).getByRole('row')).toHaveCount(1);
+      await page.getByRole('searchbox').fill('');
+      await expect(workspaceRow(page, 'two-pane-alpha')).toBeVisible();
+      await screenshot(page, `issue-2376-${size.width}-workspaces`);
+
+      const [opened] = await Promise.all([context.waitForEvent('page'), (size === NARROW ? name : icon).click()]);
+      await opened.waitForLoadState();
+      // A page opened from this one starts at the context's size: shown at the width it was opened from.
+      await opened.setViewportSize(size);
+      expect(opened.url()).toBe(page2376);
+      await expect(managerColumn(opened)).toBeVisible();
+      await expect(paneStatus(opened)).toHaveText(LIVE, { timeout: 30_000 });
+      await expect(managerColumn(opened).locator('.terminal-container')).toBeVisible();
+      await expect(tabsColumn(opened)).toBeHidden();
+      await expect(paneSwitch(opened)).toBeHidden();
+      await screenshot(opened, `issue-2376-${size.width}-manager-page`);
+      await opened.close();
+      expect(page.url()).toBe(home);
+    }
+  });
+
+  test('test 24a, Issue #2376: the page is the tabs alone, as ?pane=tabs and any other value; ?pane=manager the pane alone; ?pane=both the two', async ({ page }) => {
     const sockets = recordSockets(page);
 
     await openTower(page, '/?pane=manager');
@@ -400,31 +456,167 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
     await expect(paneSwitch(page)).toBeHidden();
     await expect(managerColumn(page)).toBeVisible();
 
-    await page.setViewportSize({ width: 1280, height: 800 });
     const terminalSockets = () => sockets.urls.filter((u) => new URL(u).pathname.startsWith('/ws/terminal/')).length;
-    const opened = terminalSockets();
-    await openTower(page, '/?pane=tabs');
-    await expect(tabsColumn(page)).toBeVisible();
-    await showMachineViewTab(page, 'Workspaces');
-    await expect(workspaceRow(page, 'two-pane-alpha')).toBeVisible({ timeout: 15_000 });
-    await expect(managerColumn(page)).toBeHidden();
-    await expect(divider(page)).toBeHidden();
-    // Shown alone, the tabs do not attach to the Machine Manager's terminal.
-    expect(terminalSockets()).toBe(opened);
-    await page.setViewportSize(NARROW);
-    await expect(paneSwitch(page)).toBeHidden();
-    await expect(tabsColumn(page)).toBeVisible();
+    for (const url of ['/', '/?pane=tabs', '/?pane=everything']) {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      const opened = terminalSockets();
+      await openTower(page, url);
+      await expect(tabsColumn(page)).toBeVisible();
+      await showMachineViewTab(page, 'Workspaces');
+      await expect(workspaceRow(page, 'two-pane-alpha')).toBeVisible({ timeout: 15_000 });
+      await expect(managerColumn(page)).toBeHidden();
+      await expect(divider(page)).toBeHidden();
+      // The tabs take the whole width.
+      const frame = (await page.locator('#machine-frame').boundingBox())!;
+      expect((await tabsColumn(page).boundingBox())!.width).toBe(frame.width);
+      // Shown alone, the tabs do not attach to the Machine Manager's terminal.
+      expect(terminalSockets()).toBe(opened);
+      await page.setViewportSize(NARROW);
+      await expect(paneSwitch(page)).toBeHidden();
+      await expect(tabsColumn(page)).toBeVisible();
+    }
 
     await page.setViewportSize({ width: 1280, height: 800 });
-    await openTower(page, '/?pane=everything');
+    await openTower(page, BOTH);
     await expect(managerColumn(page)).toBeVisible();
     await expect(tabsColumn(page)).toBeVisible();
     await expect(divider(page)).toBeVisible();
+    await page.setViewportSize(NARROW);
+    await expect(paneSwitch(page)).toBeVisible();
+  });
+
+  test("Issue #2376 with #2375: a page loaded from another build loads itself again as the page it was, also when the stream's first frame comes before the pane's script has run", async ({ context }) => {
+    // `before`: the stream's 'connected' frame is heard before the deferred pane script arrives, so before any
+    // pane mounts (a slow bundle, as on a phone through Codev Cloud): the page hands it on as they mount.
+    // `after`: the frame comes once the page is drawn, as when Tower comes back on another build.
+    const CASES = [
+      { url: '/', first: 'before' },
+      { url: '/?pane=manager', first: 'before' },
+      { url: '/?pane=both', first: 'before' },
+      { url: '/', first: 'after' },
+      { url: '/?pane=manager', first: 'after' },
+    ] as const;
+    for (const { url, first } of CASES) {
+      // A tab of its own each: a page reloads once per build value, remembered for the tab.
+      const page = await context.newPage();
+      // The first load says it came from another build than the Tower runs; the reloaded one is as served.
+      let rewritten = false;
+      await page.route((u) => u.pathname === '/', async (route) => {
+        if (route.request().resourceType() !== 'document' || rewritten) return route.fallback();
+        rewritten = true;
+        const response = await route.fetch();
+        const served = await response.text();
+        const other = served.replace(/window\.__CODEV_BUILD__ = "[0-9a-f]+";/, 'window.__CODEV_BUILD__ = "0000000000000000";');
+        expect(other, 'the Tower writes its build into the page').not.toBe(served);
+        await route.fulfill({ response, body: other });
+      });
+      // What changes something while it runs, as the page's build watch counts it: for the report below.
+      await page.addInitScript(() => {
+        const inFlight = new Set<string>();
+        (window as { __testInFlight?: Set<string> }).__testInFlight = inFlight;
+        const original = window.fetch.bind(window);
+        window.fetch = (input, init) => {
+          const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
+          if (method === 'GET' || method === 'HEAD') return original(input, init);
+          const name = `${method} ${String(input instanceof Request ? input.url : input)}`;
+          inFlight.add(name);
+          const answer = original(input, init);
+          answer.then(() => inFlight.delete(name), () => inFlight.delete(name));
+          return answer;
+        };
+      });
+      let drawn!: () => void;
+      const pageDrawn = new Promise<void>((resolve) => { drawn = resolve; });
+      if (first === 'before') {
+        // The page logs the frame in the same step that hands it on: the pane's script comes only after it.
+        let heard!: () => void;
+        const frameHeard = new Promise<void>((resolve) => { heard = resolve; });
+        page.on('console', (message) => { if (message.text().startsWith('SSE connected:')) heard(); });
+        let late = false;
+        await page.route(PANE_SCRIPT_URL, async (route) => {
+          if (late) return route.fallback();
+          late = true;
+          await frameHeard;
+          await route.fallback();
+        });
+        drawn();
+      } else {
+        let held = false;
+        await page.route((u) => u.pathname === '/api/events', async (route) => {
+          if (held) return route.fallback();
+          held = true;
+          await pageDrawn;
+          await route.fallback();
+        });
+      }
+      await openTower(page, url);
+      await expect(page.locator(url === '/' ? '#machine-view .codev-machine' : '#machine-manager-pane .codev-mm-pane').first()).toBeAttached({ timeout: 15_000 });
+      drawn();
+      expect(await page.evaluate(() => (window as { __CODEV_BUILD__?: string }).__CODEV_BUILD__)).toBe('0000000000000000');
+
+      // Hidden, the page may reload at once (otherwise after 30 s with no key, tap or scroll).
+      const reloaded = page.waitForEvent('framenavigated', { predicate: (frame) => frame === page.mainFrame(), timeout: 30_000 });
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      try {
+        await reloaded;
+      } catch (err) {
+        // Say what held the reload, as the watch reads the page (apps/web/src/lib/buildReload.ts).
+        const held = await page.evaluate(() => {
+          const shown = (el: Element) => el.getClientRects().length > 0;
+          const dialogs = Array.from(document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]'))
+            .filter(shown).map((el) => el.outerHTML.slice(0, 200));
+          const boxes = Array.from(document.querySelectorAll<HTMLElement>('textarea, input, [contenteditable]:not([contenteditable="false"])'))
+            .filter((box) => {
+              if (box.classList.contains('xterm-helper-textarea')) return false;
+              const dialog = box.closest('dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]');
+              if (dialog !== null && !shown(dialog)) return false;
+              if (box instanceof HTMLTextAreaElement) return box.value !== '';
+              if (box instanceof HTMLInputElement) return !['button', 'checkbox', 'color', 'hidden', 'image', 'radio', 'range', 'reset', 'submit', 'file'].includes(box.type) && box.value !== '';
+              return (box.textContent ?? '') !== '';
+            }).map((box) => box.outerHTML.slice(0, 200));
+          const marked = Array.from(document.querySelectorAll('[data-codev-unsent], .xterm .composition-view.active')).map((el) => el.outerHTML.slice(0, 200));
+          const session = Object.fromEntries(Object.keys(sessionStorage).map((key) => [key, sessionStorage.getItem(key)]));
+          const inFlight = Array.from((window as { __testInFlight?: Set<string> }).__testInFlight ?? []);
+          return { dialogs, boxes, marked, session, inFlight, hidden: document.visibilityState };
+        });
+        throw new Error(`${(err as Error).message}\nWhat the page held: ${JSON.stringify(held, null, 1)}`);
+      }
+      await page.waitForLoadState();
+      await expect.poll(() => page.evaluate(() => (window as { __CODEV_BUILD__?: string }).__CODEV_BUILD__)).toMatch(/^[0-9a-f]{16}$/);
+      expect(await page.evaluate(() => (window as { __CODEV_BUILD__?: string }).__CODEV_BUILD__)).not.toBe('0000000000000000');
+      expect(page.url()).toBe(new URL(url, page.url()).href);
+
+      if (url === '/') {
+        // Back as the tabs alone, with the Machine Manager the first row of Workspaces.
+        await expect(page.locator('#machine-frame')).toHaveAttribute('data-pane', 'tabs');
+        await expect(tabsColumn(page)).toBeVisible();
+        await expect(managerColumn(page)).toBeHidden();
+        await showMachineViewTab(page, 'Workspaces');
+        await expect(machineTree(page).getByRole('row').first()).toHaveAttribute('aria-label', 'Machine Manager', { timeout: 15_000 });
+      } else if (url === BOTH) {
+        // Back as the two panes.
+        await expect(page.locator('#machine-frame')).toHaveAttribute('data-pane', 'both');
+        await expect(managerColumn(page)).toBeVisible();
+        await expect(tabsColumn(page)).toBeVisible();
+        await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
+      } else {
+        // Back as the Machine Manager's page, its terminal attached again.
+        await expect(page.locator('#machine-frame')).toHaveAttribute('data-pane', 'manager');
+        await expect(managerColumn(page)).toBeVisible();
+        await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
+        await expect(managerColumn(page).locator('.terminal-container')).toBeVisible();
+        await expect(tabsColumn(page)).toBeHidden();
+      }
+      await page.close();
+    }
   });
 
   test("without the pane's script the left pane says how to reach the Machine Manager, and the Overview shows the escape hatch (R19b)", async ({ page, context }) => {
     await page.route(PANE_SCRIPT_URL, (route) => route.fulfill({ status: 404, body: 'not found' }));
-    await openTower(page);
+    await openTower(page, BOTH);
     const missing = page.locator('#machine-manager-missing');
     await expect(missing).toBeVisible();
     await expect(missing).toContainText('not built into this Tower');
@@ -454,7 +646,7 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
       body: 'window.codevMachineManagerPane = { mount() {}, update() { throw new Error("test: update failed"); }, '
         + 'machine: { mount() {}, update() { throw new Error("test: machine update failed"); }, nudge() {} } };',
     }));
-    await openTower(page);
+    await openTower(page, BOTH);
     const missing = page.locator('#machine-manager-missing');
     await expect(missing).toBeVisible();
     await expect(missing).toContainText('test: update failed');

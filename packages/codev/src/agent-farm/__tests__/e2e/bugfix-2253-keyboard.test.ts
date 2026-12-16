@@ -241,7 +241,8 @@ test('dashboard: under a copy\'s banner the terminal\'s bottom is in sight, keyb
 test('landing page: a machine shell keeps its cursor line above the keyboard, never resized', async ({ page }) => {
   test.setTimeout(120_000);
   await page.addInitScript(xtermDrawsAsText);
-  await page.goto(`${TOWER_URL}/`);
+  // The two panes (Issue #2376), the Machine Manager's behind the phone's switch.
+  await page.goto(`${TOWER_URL}/?pane=both`);
   await page.locator('#pane-switch-manager').click();
   const pane = page.locator('#machine-manager-column .codev-mm-pane');
   await expect(pane).toBeVisible({ timeout: 15_000 });

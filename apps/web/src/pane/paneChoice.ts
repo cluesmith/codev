@@ -1,5 +1,5 @@
 /**
- * Spec 2225: which terminal the machine page's left pane shows (the Machine Manager's or a machine
+ * Spec 2225: which terminal the machine page's Machine Manager pane shows (the Machine Manager's or a machine
  * shell's), and what becomes of that choice as the list of machine shells changes. Pure, so every
  * case is a unit test; the pane keeps the value and the browser remembers its key.
  *

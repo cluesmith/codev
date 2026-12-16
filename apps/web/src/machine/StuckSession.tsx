@@ -96,7 +96,7 @@ export function StuckSession({ opened, row, base, settingStore, active, onBack }
           tabId={opened.terminal.tabId ?? opened.terminal.id}
           terminalId={opened.terminalId}
           harness={opened.terminal.harness}
-          // The Machine Manager's pane holds the page's other conversation stream, as `left`.
+          // With ?pane=both the Machine Manager's pane holds the page's other conversation stream, as `left`.
           pane="right"
           active={active}
           setting={setting}

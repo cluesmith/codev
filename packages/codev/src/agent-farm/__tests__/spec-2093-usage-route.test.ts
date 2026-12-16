@@ -144,9 +144,12 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — what the usage read
   let endpoint: http.Server;
   let endpointUrl: string;
   let requests: Array<{ method: string; url: string; bearer: boolean }>;
+  /** Set by a case that holds the stub agy: teardown checks its run ended and was recorded first. */
+  let heldStubRun: boolean;
 
   beforeEach(async () => {
     savedEnv = Object.fromEntries(SAVED.map((k) => [k, process.env[k]]));
+    heldStubRun = false;
     dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codev-2093-route-')));
     stub = createStubAgy(path.join(dir, 'agy'));
     requests = [];
@@ -164,13 +167,27 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — what the usage read
   });
 
   afterEach(async () => {
+    await startedRunEnded();
+    // Read before the folder goes, checked once the cleanup is done.
+    const heldRuns = heldStubRun ? stub.invocations().length : null;
     for (const k of SAVED) {
       if (savedEnv[k] === undefined) delete process.env[k];
       else process.env[k] = savedEnv[k];
     }
     await new Promise<void>((resolve) => endpoint.close(() => resolve()));
     fs.rmSync(dir, { recursive: true, force: true });
+    if (heldRuns !== null) expect(heldRuns, 'the held stub agy ran and wrote before its folder went').toBe(1);
   });
+
+  /**
+   * Wait for the Gemini reader's run of the stub agy, if a usage read with a fixture home started
+   * one: the stub writes into `dir`, so `dir` cannot go before it ends (#2394). These are the
+   * readers the route used: the same paths, and the per-test reset comes before the next case.
+   */
+  async function startedRunEnded(): Promise<void> {
+    const usageHome = resolveUsageHome();
+    if (usageHome.kind !== 'off') await towerQuotaReaders(usageHome.paths).agy.settled();
+  }
 
   /** A fixture home: a made-up Claude credential and account, a Codex rollout and a signed-in agy verdict. */
   function fixtureHome(): string {
@@ -241,6 +258,10 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — what the usage read
 
   it("readers first made without a log (the harness check, at Tower's start) write to Tower's log once the read gives it", async () => {
     const home = fixtureHome();
+    // The read also starts the stub agy. Held, as a loaded machine holds it, it writes after this
+    // case ends: teardown must wait for it (#2394).
+    stub.answer({ holdMs: 300 });
+    heldStubRun = true;
     // A lapsed credential: the Claude reader makes no call and logs that it skipped one.
     fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), JSON.stringify({
       claudeAiOauth: { accessToken: 'made-up-token', expiresAt: Date.now() - 60_000, subscriptionType: 'max', accountUuid: 'acct-1' },

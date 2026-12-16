@@ -15,6 +15,11 @@
  * Issue #2061: the header's Add opens a form in place for a directory to launch; each running
  * workspace's row has a Stop, which asks in the row first and is settled by what the next agents
  * read shows (`MachineView.tsx`). Restart and Remove stay with the Machine Manager.
+ *
+ * Issue #2376: a host that shows the Machine Manager on a page of its own gives its row
+ * (`machineManager`), first in the tree: its name, its state in the words its pane uses, and the
+ * terminal icon, the name and the icon opening that page in another tab. It has no Start, Stop or
+ * editor icon. The tab's texts that name the Machine Manager link to that page too.
  */
 
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -23,8 +28,9 @@ import { Button, Link, Tree, TreeItem, TreeItemContent } from 'react-aria-compon
 import type { Key } from 'react-aria-components';
 import ChevronRight from 'lucide-react/icons/chevron-right';
 import type { MachineIdeAvailability } from '@cluesmith/codev-types';
+import { machineManagerStateWord } from '../pane/machineManagerWord.js';
 import { ADOPTED_TEXT, stopQuestion } from './machineActions.js';
-import { filterMachineTree, normalizeMachineFilter } from './machineFilter.js';
+import { filterMachineTree, machineManagerMatches, normalizeMachineFilter } from './machineFilter.js';
 import { capitalized, MACHINE_NOUN } from './machineNoun.js';
 import { isRememberedRowKey, machineExpandedKeys } from './machineExpansion.js';
 import type { ExpansionMemory } from './machineExpansion.js';
@@ -33,12 +39,13 @@ import type {
   MachineArchitectNode,
   MachineBuilderNode,
   MachineFinishedFold,
+  MachineManagerRow,
   MachineStoppedGroup,
   MachineStoppedWorkspaceNode,
   MachineTree as MachineTreeModel,
   MachineWorkspaceNode,
 } from './machineTree.js';
-import { machineRowPlace } from './machineTree.js';
+import { MACHINE_MANAGER_NAME, machineRowKey, machineRowPlace } from './machineTree.js';
 import {
   architectDashboardTarget,
   architectIdeTarget,
@@ -47,7 +54,7 @@ import {
   workspaceDashboardTarget,
   workspaceIdeTarget,
 } from './targets.js';
-import { IDE_NOT_KNOWN_YET, NEW_TAB, OpenIcons, StateGlyph } from './MachineParts.js';
+import { IDE_NOT_KNOWN_YET, MachineManagerIcon, MachineManagerMention, NEW_TAB, OpenIcons, StateGlyph } from './MachineParts.js';
 
 interface RowContext {
   ide: MachineIdeAvailability;
@@ -305,6 +312,26 @@ function StoppedWorkspaceItem({ ws, ctx }: { ws: MachineStoppedWorkspaceNode; ct
   );
 }
 
+/** Issue #2376: the Machine Manager's row: its name and state, and its page by the name or the icon. */
+function MachineManagerItem({ row }: { row: MachineManagerRow }) {
+  const word = machineManagerStateWord(row.state);
+  return (
+    <TreeItem id={machineRowKey.machineManager} textValue={MACHINE_MANAGER_NAME} className="codev-machine-tree__item">
+      <TreeItemContent>
+        {({ level }) => (
+          <Row rowKey={machineRowKey.machineManager} kind="machine-manager" level={level} icons={<MachineManagerIcon href={row.href} />}>
+            <span className="codev-machine-chevron-space" aria-hidden="true" />
+            <div className="codev-machine-row__main">
+              <Link className="codev-machine-row__name codev-machine-row__name--workspace" href={row.href} {...NEW_TAB}>{MACHINE_MANAGER_NAME}</Link>
+              {word !== null && <span className="codev-machine-muted">{word}</span>}
+            </div>
+          </Row>
+        )}
+      </TreeItemContent>
+    </TreeItem>
+  );
+}
+
 function StoppedGroupItem({ group, ctx }: { group: MachineStoppedGroup; ctx: RowContext }) {
   return (
     <TreeItem id={group.key} textValue={group.label} className="codev-machine-tree__item">
@@ -326,7 +353,12 @@ function StoppedGroupItem({ group, ctx }: { group: MachineStoppedGroup; ctx: Row
  * refusal keeps the form and the path and says, in the view's words, why; Escape or Cancel closes it
  * (not while adding).
  */
-function AddForm({ onAdd, onClose }: { onAdd: (path: string) => Promise<void>; onClose: () => void }) {
+function AddForm({ onAdd, onClose, managerHref }: {
+  onAdd: (path: string) => Promise<void>;
+  onClose: () => void;
+  /** Issue #2376: the Machine Manager's page, which the hint links to; null for none. */
+  managerHref: string | null;
+}) {
   const fieldId = useId();
   const adoptId = useId();
   const cloneId = useId();
@@ -384,7 +416,7 @@ function AddForm({ onAdd, onClose }: { onAdd: (path: string) => Promise<void>; o
         <Button className="codev-machine-button" isDisabled={pending} onPress={onClose}>Cancel</Button>
       </div>
       <p id={adoptId} className="codev-machine-add__hint">A directory without codev/ is adopted: Codev's files are added to it.</p>
-      <p id={cloneId} className="codev-machine-add__hint">To clone a repository first, ask the Machine Manager.</p>
+      <p id={cloneId} className="codev-machine-add__hint">To clone a repository first, ask <MachineManagerMention href={managerHref} />.</p>
       {error && <p id={errorId} className="codev-machine-row__error" role="alert">{error}</p>}
     </form>
   );
@@ -421,6 +453,12 @@ export interface MachineTreeSectionProps {
    * settles later) it takes the focus only if the person has not moved it on meanwhile.
    */
   reveal?: { key: string; seq: number; focusIfFree?: boolean } | null;
+  /**
+   * Issue #2376: the Machine Manager's row, first in the tree, from a host that shows the Machine
+   * Manager on a page of its own: its state and that page. Absent or null, there is no row, and the
+   * texts name the Machine Manager without a link.
+   */
+  machineManager?: MachineManagerRow | null;
 }
 
 /** A visit from the Overview: the rows it opens on top of the rest, until the person leaves the tab. */
@@ -463,7 +501,7 @@ function errorMessage(err: unknown): string {
 
 export function MachineTreeSection({
   tree, problemText, firstReadFailed, showReading, ide, memory, onOpenIde, onStartWorkspace, onAddWorkspace, onStopWorkspace,
-  adoptedKey = null, reveal = null,
+  adoptedKey = null, reveal = null, machineManager = null,
 }: MachineTreeSectionProps) {
   const headingId = useId();
   const filterId = useId();
@@ -662,8 +700,12 @@ export function MachineTreeSection({
     addButton.current?.focus();
   }, [adding]);
 
-  const nothingMatches = filtered !== null && filtered.matches === 0;
+  // Issue #2376: the Machine Manager's row is shown whatever the agents read says, so it is the way to it.
+  const managerRow = machineManager !== null && machineManagerMatches(query) ? machineManager : null;
+  const nothingMatches = filtered !== null && filtered.matches === 0 && managerRow === null;
   const nothingRunning = shown !== null && !filtered && shown.running.length === 0;
+  const workspaceRows = shown !== null && (shown.running.length > 0 || shown.stopped.workspaces.length > 0);
+  const managerHref = machineManager?.href ?? null;
 
   return (
     <section className="codev-machine-workspaces" aria-labelledby={headingId} ref={sectionRef}>
@@ -688,7 +730,7 @@ export function MachineTreeSection({
           />
         </label>
       </header>
-      {adding && <AddForm onAdd={onAddWorkspace} onClose={closeAdd} />}
+      {adding && <AddForm onAdd={onAddWorkspace} onClose={closeAdd} managerHref={managerHref} />}
       {problemText && (
         <p className="codev-machine-note" role={firstReadFailed ? 'alert' : 'status'}>{problemText}</p>
       )}
@@ -696,11 +738,11 @@ export function MachineTreeSection({
       {nothingMatches && <p className="codev-machine-empty" role="status">Nothing matches “{query.trim()}”.</p>}
       {nothingRunning && (
         <p className="codev-machine-empty">
-          No {MACHINE_NOUN.one} is running. To start one, use Add above or ask the Machine Manager on the left
+          No {MACHINE_NOUN.one} is running. To start one, use Add above or ask <MachineManagerMention href={managerHref} />
           {shown.stopped.count > 0 ? ', or use its Start button below.' : '.'}
         </p>
       )}
-      {shown !== null && !nothingMatches && (shown.running.length > 0 || shown.stopped.workspaces.length > 0) && (
+      {(managerRow !== null || workspaceRows) && (
         <Tree
           aria-labelledby={headingId}
           className="codev-machine-tree"
@@ -709,8 +751,9 @@ export function MachineTreeSection({
           expandedKeys={expanded}
           onExpandedChange={onExpandedChange}
         >
-          {shown.running.map((ws) => <WorkspaceItem key={ws.key} ws={ws} ctx={ctx} />)}
-          {shown.stopped.workspaces.length > 0 && <StoppedGroupItem group={shown.stopped} ctx={ctx} />}
+          {managerRow !== null && <MachineManagerItem row={managerRow} />}
+          {shown?.running.map((ws) => <WorkspaceItem key={ws.key} ws={ws} ctx={ctx} />)}
+          {shown !== null && shown.stopped.workspaces.length > 0 && <StoppedGroupItem group={shown.stopped} ctx={ctx} />}
         </Tree>
       )}
     </section>
