@@ -17,25 +17,25 @@ plan_phases:
     status: complete
   - id: reporter
     title: Codex's reporter, its trust mark and afx codex-reporter
-    status: in_progress
+    status: complete
   - id: launch
     title: Codex agents launched with the reporter
-    status: pending
+    status: in_progress
   - id: check
     title: Format check, docs and the real-session check
     status: pending
-current_plan_phase: reporter
+current_plan_phase: launch
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-16T18:19:01.338Z'
-updated_at: '2026-12-16T23:24:10.277Z'
+updated_at: '2026-12-16T23:24:16.356Z'
 force_advanced:
   phase: plan
   iteration: 1
@@ -58,3 +58,5 @@ context_refreshes:
   - boundary: plan-phase:reporter
     offered_at: '2026-12-16T23:14:23.038Z'
     acknowledged_at: '2026-12-16T23:15:33.452Z'
+  - boundary: plan-phase:launch
+    offered_at: '2026-12-16T23:24:16.251Z'
