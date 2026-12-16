@@ -67,3 +67,17 @@ Checked with the built sdk on a fake host: npm's shim for `bin\claude.exe` (cmd-
 target with no shebang) resolves to `cmd.exe /d /s /c "<shim> ^"--append-system-prompt^" …"`. One
 figure everywhere: more than 16,600. `COMSPEC` dropped. No follow-up issue filed: whether the `.cmd`
 path is an issue of its own is the architect's decision. The Windows run goes on the gate head.
+
+## Windows run, gate, merge
+
+Windows run 49685576996 on head 34e7b1e24 (`suites=true`, filter `spec-2296-role-size`). The targeted
+job passed with 16,714 characters of room (`claude.exe`) and 16,635 (`node.exe <entry>`), so the
+docs' "more than 16,600" holds on Windows. Unit tests attempt 1 failed on one test this change does not
+touch: `machine-agents.test.ts`, the Spec 2045 budget test, which hit the 30 s timeout at 47.7 s (the
+file took 60.8 s; 10.8 s and 18.5 s on the two previous Windows runs). I re-ran only that job in the
+same run: attempt 2 passed everything, and the file took 19.0 s. It is named under Flaky Tests in the
+PR and was reported to the architect.
+
+The `pr` gate was requested on head 0b9985427, which differs from 34e7b1e24 only by porch's status.yaml
+commits. The owner approved PR #2386 on that head, relayed by the architect; the `.cmd` path went to the
+architect with its lines and exposure, for their decision.
