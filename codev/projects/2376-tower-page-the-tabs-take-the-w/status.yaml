@@ -1,0 +1,14 @@
+id: '2376'
+title: tower-page-the-tabs-take-the-w
+protocol: air
+phase: implement
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-16T00:05:48.812Z'
+updated_at: '2026-12-16T00:05:48.964Z'
