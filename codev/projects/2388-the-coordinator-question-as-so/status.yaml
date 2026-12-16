@@ -14,22 +14,22 @@ plan_phases:
     status: complete
   - id: phase_4
     title: The question on the Attention tab
-    status: in_progress
+    status: complete
   - id: phase_5
     title: The headline path end to end, and the docs
-    status: pending
-current_plan_phase: phase_4
+    status: in_progress
+current_plan_phase: phase_5
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-16T00:55:13.480Z'
-updated_at: '2026-12-16T05:51:26.502Z'
+updated_at: '2026-12-16T05:51:36.911Z'
 context_refreshes:
   - boundary: plan-phase:phase_2
     offered_at: '2026-12-16T01:47:47.373Z'
@@ -40,3 +40,5 @@ context_refreshes:
   - boundary: plan-phase:phase_4
     offered_at: '2026-12-16T02:55:16.423Z'
     acknowledged_at: '2026-12-16T02:56:20.733Z'
+  - boundary: plan-phase:phase_5
+    offered_at: '2026-12-16T05:51:36.821Z'
