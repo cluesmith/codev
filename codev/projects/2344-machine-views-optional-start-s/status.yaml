@@ -1,7 +1,7 @@
 id: '2344'
 title: machine-views-optional-start-s
 protocol: air
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-16T05:29:01.417Z'
-updated_at: '2026-12-16T09:45:02.017Z'
+updated_at: '2026-12-16T09:45:21.116Z'
 pr_ready_for_human: false
 pr_history:
   - phase: pr
