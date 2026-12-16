@@ -40,6 +40,8 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — tower.quotaCalls', 
   let agy: AgyQuotaReader;
   let codex: CodexQuotaReader;
   let readers: QuotaReaders;
+  /** agy runs started and not yet ended. */
+  let agyRunsGoing: number;
 
   beforeEach(() => {
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codev-2093-setting-')));
@@ -71,18 +73,30 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — tower.quotaCalls', 
     claude = new ClaudeUsageReader({
       now: () => now, readCredential, readAccountFile, fetch: fetchSpy, usageUrl: { url: 'http://127.0.0.1:9/usage' }, userAgent: 'codev-tower/test',
     });
+    agyRunsGoing = 0;
+    const runUsage = runAgyUsage(root);
     agy = new AgyQuotaReader({
       now: () => now,
       agyBin: () => stub.bin,
       cachedVerdict: (bin) => readAgyAuthVerdict(cacheDir, bin),
-      runUsage: runAgyUsage(root),
+      runUsage: (bin) => {
+        agyRunsGoing++;
+        return runUsage(bin).finally(() => { agyRunsGoing--; });
+      },
     });
     codex = new CodexQuotaReader({ now: () => now, codexHome: path.join(root, 'home', '.codex') });
     readers = new QuotaReaders({ quotaCalls, claude, codex, agy });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    // An agy run still going writes the stub's log under `root` while it is removed: ENOTEMPTY
+    // (#2407). Each test waits for what it started; this names one that did not, after waiting for
+    // it so the removal is safe. Not Claude: its fetch is a spy a failed test may never answer, and
+    // it writes nothing here.
+    const outlived = agyRunsGoing;
+    await Promise.all([agy.settled(), codex.settled()]);
     fs.rmSync(root, { recursive: true, force: true });
+    expect(outlived, 'an agy run the test started was still going when it ended').toBe(0);
   });
 
   /** Every reader's attempt now going, ended. */
@@ -142,6 +156,9 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — tower.quotaCalls', 
   });
 
   it('a call in flight when it turns off: its answer is dropped', async () => {
+    // A stub slow to start, as on a loaded machine: the run the first ask starts outlives its
+    // Claude call, and the test must still wait for it (#2407).
+    stub.answer({ holdMs: 300 });
     let release: ((response: Response) => void) | null = null;
     respond = () => new Promise((resolve) => { release = resolve; });
     readers.ask();
@@ -152,11 +169,13 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — tower.quotaCalls', 
     release!(new Response(USAGE, { status: 200 }));
     await settle(); // the first ask started all three readers, the agy run and the Codex pass too
 
-    // On again within the floor: no new call, and the dropped answer was never kept.
+    // On again within the floor: no new call or run, and the dropped answers were never kept.
     setting = () => true;
     const quota = readers.ask();
     expect(entry(quota, 'claude')).toMatchObject({ state: 'reading', accounts: [] });
+    expect(entry(quota, 'gemini')).toMatchObject({ state: 'reading', accounts: [] });
     await settle();
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(stub.invocations()).toHaveLength(1);
   });
 });
