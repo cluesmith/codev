@@ -7,6 +7,7 @@ import { useTabs, type Tab } from '../hooks/useTabs.js';
 import { useMediaQuery } from '../hooks/useMediaQuery.js';
 import { useOverview } from '../hooks/useOverview.js';
 import { useBuildReload } from '../hooks/useBuildReload.js';
+import { usePersonActs } from '../hooks/usePersonActs.js';
 import { MOBILE_BREAKPOINT } from '../lib/constants.js';
 import { getTerminalWsPath, createFileTab, fetchInbox, fetchWaitingForPeer, removeArchitect as removeArchitectApi } from '../lib/api.js';
 import { readActiveArchitect, writeActiveArchitect } from '../lib/architectPersistence.js';
@@ -75,11 +76,19 @@ export function App() {
   const [activeArchitectName, setActiveArchitectName] = useState<string | null>(
     () => readActiveArchitect(),
   );
-  // Issue #2409: the left pane stays on the architect it shows. One that appears later does not take it,
-  // even the one picked on an earlier visit that was not there when the page opened.
-  const architectShown = (tabs.find(t => t.type === 'architect' && t.architectName === activeArchitectName)
-    ?? tabs.find(t => t.type === 'architect'))?.architectName;
-  if (architectShown !== undefined && architectShown !== activeArchitectName) setActiveArchitectName(architectShown);
+  // Issue #2409: the left pane stays on the architect it shows. The one picked on an earlier visit, not
+  // there when the page opened, does not take it when it appears later. One that goes away while shown
+  // (its workspace stopped, say) is shown again when it comes back, unless the person pressed or typed
+  // somewhere in the meantime: then the architect standing in for it is theirs.
+  const architectNames = tabs.flatMap(t => (t.type === 'architect' && t.architectName ? [t.architectName] : []));
+  const [architectsSeen, setArchitectsSeen] = useState(false);
+  if (!architectsSeen && architectNames.length > 0) {
+    setArchitectsSeen(true);
+    if (!architectNames.includes(activeArchitectName ?? '')) setActiveArchitectName(architectNames[0]);
+  }
+  usePersonActs(() => {
+    if (architectsSeen && !architectNames.includes(activeArchitectName ?? '')) setActiveArchitectName(architectNames[0] ?? null);
+  });
 
   // Spec 786 Phase 4: confirmation-modal state for the remove-architect flow.
   // ArchitectTabStrip's close button fires `onRequestRemove(name)`; App.tsx

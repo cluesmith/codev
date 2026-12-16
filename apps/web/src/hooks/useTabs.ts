@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import { launchLabel, type LaunchLabel } from '@cluesmith/codev-sdk/builder-helpers';
 import type { DashboardState, ArchitectState } from '../lib/api.js';
 import type { OverviewAttention } from '@cluesmith/codev-types';
+import { usePersonActs } from './usePersonActs.js';
 
 export interface Tab {
   id: string;
@@ -206,6 +207,10 @@ export function useTabs(state: DashboardState | null, attention?: OverviewAttent
   const fullscreen = fullscreenLink !== null;
   const [activeTabId, setActiveTabId] = useState<string>('work');
   const knownTabIds = useRef<Set<string> | null>(null);
+  // Issue #2409: the tab the person was on when it went away (its workspace stopped, say), selected
+  // again when it comes back, unless they pressed or typed somewhere in the meantime.
+  const awayTabId = useRef<string | null>(null);
+  usePersonActs(() => { awayTabId.current = null; });
   const urlTabHandled = useRef(false);
   // Spec 1819: the Decisions tab appears once the workspace reports its decisions
   // file, then stays for the page session — so a file that disappears while the tab
@@ -278,7 +283,11 @@ export function useTabs(state: DashboardState | null, attention?: OverviewAttent
     // (`tabs[0]`) is order-dependent and points at the first architect, which
     // is *usually* main but isn't guaranteed during deploy-window state shape
     // transitions. The explicit `'architect'` fallback is robust.
-    if (!currentIds.has(activeTabId)) {
+    if (awayTabId.current !== null && currentIds.has(awayTabId.current)) {
+      setActiveTabId(awayTabId.current);
+      awayTabId.current = null;
+    } else if (!currentIds.has(activeTabId)) {
+      awayTabId.current ??= activeTabId;
       const mainTab = tabs.find(t => t.id === 'architect');
       if (mainTab) {
         setActiveTabId('architect');
@@ -291,6 +300,7 @@ export function useTabs(state: DashboardState | null, attention?: OverviewAttent
   }, [tabs.map(t => t.id).join(','), state !== null, activeTabId, fullscreen]);
 
   const selectTab = useCallback((id: string) => {
+    awayTabId.current = null;
     setActiveTabId(id);
   }, []);
 
