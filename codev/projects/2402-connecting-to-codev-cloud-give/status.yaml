@@ -17,25 +17,25 @@ plan_phases:
     status: complete
   - id: panel
     title: 'Peers panel: the sentence and Turn off for this machine'
-    status: in_progress
+    status: complete
   - id: e2e
     title: End to end on two Towers and the stand-in cloud
-    status: pending
+    status: in_progress
   - id: docs
     title: Docs, role texts, skills, release notes, both trees
     status: pending
-current_plan_phase: panel
+current_plan_phase: e2e
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-16T14:12:20.687Z'
-updated_at: '2026-12-16T19:22:27.283Z'
+updated_at: '2026-12-16T19:22:39.204Z'
 force_advanced:
   phase: plan
   iteration: 1
@@ -58,3 +58,5 @@ context_refreshes:
   - boundary: plan-phase:panel
     offered_at: '2026-12-16T18:55:46.722Z'
     acknowledged_at: '2026-12-16T18:57:45.611Z'
+  - boundary: plan-phase:e2e
+    offered_at: '2026-12-16T19:22:39.107Z'
