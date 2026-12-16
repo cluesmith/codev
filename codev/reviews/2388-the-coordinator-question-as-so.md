@@ -73,10 +73,17 @@ Cloud's address is recorded as such.
 - **Phase 2.** The route test through Tower's real dispatch lives in `peer-routes-wiring.test.ts`, as
   planned. It needed two stubs it had not used before: the notification service and
   `runStartupTasksAtCutover`.
-- **Phase 3.** A cloud config file Tower cannot read now fails the decisions read (500, naming the file
-  and why) rather than showing no question. The cost: with a broken `cloud-config.json`, the Attention
-  tab and `afx attention` fail until the file is fixed. This was told to the architect at the time and
-  is easy to reverse.
+- **Phase 3, changed after the PR review.** Phase 3 made a cloud config file Tower cannot read fail the
+  decisions read (500, naming the file and why) rather than show no question. The architect decided
+  against that at the gate: the owner's items must not go away because another file cannot be read. Now
+  the cloud config is read first, alone. When it cannot be read, the read keeps every item, carries no
+  question, and `coordinatorQuestionUnknown` names the file and the reason. The Attention tab shows that
+  as the first of its notes, and `afx machine attention` prints it. Any other failure while the question
+  is built still fails the read. A route test reads a real corrupt file with an open item.
+- **After the gate.** PR #2399 (Machine views' optional Start/Stop/Add) merged first, and main was
+  merged into this branch once, keeping both sides of `DecisionsPanel.tsx`. The question posts under the
+  page's base, never a workspace's base (`workspaceBase`), since it belongs to no workspace; a panel
+  test holds that.
 - **Phase 3.** The plan's risk row promised one timing by hand of the question's cost on the 2-second
   read, written in the thread. It was missed in Phase 3 and done in Review: about 80 µs per build on a
   scratch in-memory database (two config reads, 20 workspaces). The design stands.
@@ -188,17 +195,18 @@ rounds' full answers are in `codev/projects/2388-*/2388-review-iter*-rebuttals.m
   back on the raw report.
 
 #### Claude (APPROVE, with comments)
-- **Concern**: A corrupt `cloud-config.json` now fails the Attention read (500). → **Rebutted**: kept
-  deliberately (no fallback that would show "no question" when it could not be read). It is in
-  Deviations, was told to the architect, and is named at the gate as reversible.
+- **Concern**: A corrupt `cloud-config.json` now fails the Attention read (500). → **Rebutted** in
+  round 1 (no fallback that would show "no question" when it could not be read), then **Addressed** on
+  the architect's decision at the gate: neither a 500 nor a silent "no question". The read keeps every
+  item and says why the question could not be told (see Deviations, Phase 3).
 - **Concern**: The label counted the question for one read after the panel hid it. → **Addressed**
   together with Codex's concern.
 - **Concern**: `CROSS_SITE` refuses `same-site`, so a Codev Cloud page on another subdomain than the
   tunnel path would be refused. → **N/A** here (the spec refuses `same-site` on purpose); added to
   Follow-up Items for the cloud side to confirm.
 - **Concern**: `PEERS_SUITE`'s comment did not name the new suite. → **Addressed**.
-- **Concern**: The release notes could give the feature its own bullet. → **N/A**: the architect's
-  changelog call, named at the gate.
+- **Concern**: The release notes could give the feature its own bullet. → **Addressed** on the
+  architect's call at the gate: one bullet of its own beside the coordinator lines.
 - **Concern**: The question block, focused from the Overview's line, showed no focus ring. →
   **Addressed**: ringed while it holds that focus (`data-linked`), as a stuck terminal's card is.
 
@@ -210,7 +218,7 @@ rounds' full answers are in `codev/projects/2388-*/2388-review-iter*-rebuttals.m
 #### Claude (APPROVE)
 - No blocking concerns. Advisory, for the architect: if the corrupt-config 500 is revisited, a third
   option is to report the failure as a note in the decisions report, which is neither a 500 nor a
-  silent "no question". → **N/A** here: named at the gate with the decision it belongs to.
+  silent "no question". → **Addressed**: the architect chose that option at the gate.
 - Notes on `answeredUnder` never clearing for the page's life, the order of `via`'s `400` before the
   marker check, and the `415` before the body is read. Each was confirmed deliberate. → **N/A**: no change.
 
@@ -341,5 +349,3 @@ The PR review caught one thing the tests had not: state about the question kept 
   relying on that host, the cloud side should confirm that its page is same-origin with the path it
   posts to. A page on another subdomain would be `same-site`, and the route refuses `same-site` on
   purpose.
-- **PR #2399** (Machine views' optional Start/Stop/Add) also changes `DecisionsPanel.tsx` and
-  `MachineView.test.tsx`; whichever merges second takes the other.

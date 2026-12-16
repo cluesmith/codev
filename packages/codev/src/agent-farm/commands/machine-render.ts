@@ -10,6 +10,7 @@
 
 import type {
   DecisionRequest,
+  MachineCoordinatorQuestionUnknown,
   MachineLoad,
   MachineManagerStateName,
   MachineRequestCounts,
@@ -293,6 +294,11 @@ export function renderMachineAgents(read: PeerAgentsRead): string[] {
  */
 export interface AttentionRead extends Omit<PeerDecisionsRead, 'workspaces'> {
   workspaces: AttentionWorkspace[];
+  /**
+   * Spec 2388: on this Tower's own read, why it could not tell whether the account's coordinator
+   * question is asked (its cloud config could not be read); absent otherwise.
+   */
+  coordinatorQuestionUnknown?: MachineCoordinatorQuestionUnknown;
 }
 
 export interface AttentionWorkspace extends Omit<PeerDecisionsWorkspace, 'items'> {
@@ -326,6 +332,8 @@ function requestState(request: DecisionRequest & { setAside: boolean }): string 
  */
 export function renderMachineDecisions(read: AttentionRead): string[] {
   const lines: string[] = ['Attention'];
+  const unknown = read.coordinatorQuestionUnknown;
+  if (unknown !== undefined) lines.push(`  coordinator question: not known, since ${unknown.file} could not be read: ${unknown.reason}`);
   if (read.workspaces.length === 0) lines.push('  no workspaces');
   for (const w of read.workspaces) {
     const requests = w.requests ?? [];

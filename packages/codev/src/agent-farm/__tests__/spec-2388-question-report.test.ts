@@ -177,9 +177,15 @@ function plainReport(): MachineDecisionsReport {
 describe('the question laid over the report (withCoordinatorQuestion)', () => {
   it('adds the question, or null, and changes nothing else', () => {
     const report = plainReport();
-    expect(withCoordinatorQuestion(report, ASKED)).toEqual({ ...report, coordinatorQuestion: ASKED });
-    expect(withCoordinatorQuestion(report, null)).toEqual({ ...report, coordinatorQuestion: null });
+    expect(withCoordinatorQuestion(report, { question: ASKED, unknown: null })).toEqual({ ...report, coordinatorQuestion: ASKED, coordinatorQuestionUnknown: null });
+    expect(withCoordinatorQuestion(report, { question: null, unknown: null })).toEqual({ ...report, coordinatorQuestion: null, coordinatorQuestionUnknown: null });
     expect(report).not.toHaveProperty('coordinatorQuestion');
+  });
+
+  it('when the question could not be told, says why and keeps every item', () => {
+    const report = plainReport();
+    const unknown = { file: '/home/ana/.agent-farm/cloud-config.json', reason: 'it contains invalid JSON' };
+    expect(withCoordinatorQuestion(report, { question: null, unknown })).toEqual({ ...report, coordinatorQuestion: null, coordinatorQuestionUnknown: unknown });
   });
 });
 
@@ -193,7 +199,7 @@ describe("a peer's decisions read of this Tower (scenario 8)", () => {
       agents: async () => {
         throw new Error('not read');
       },
-      decisions: async () => (asked.push('decisions'), withCoordinatorQuestion(plainReport(), ASKED)),
+      decisions: async () => (asked.push('decisions'), withCoordinatorQuestion(plainReport(), { question: ASKED, unknown: null })),
       workspaceNamed: () => null,
     };
     const read = await buildRead(sources, 'decisions', null);

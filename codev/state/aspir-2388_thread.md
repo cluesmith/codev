@@ -290,3 +290,27 @@ CI on the PR found two faults of mine that the local runs did not:
   The plan had called the file "on demand only". It is now skipped where the `playwright` library's
   Chromium is not installed. Checked with an empty browsers folder: 1 file skipped, 5 tests skipped.
   Installing Chromium in that job instead, so the real path runs in CI, is the architect's call.
+
+## After the gate (16 Dec): main merged, the unreadable cloud config, the release note
+
+The architect held the owner's item for one push, so the owner approves the head that merges:
+- **Main merged once**, after PR #2399 (and PR #2398 under it). Two conflicts, both in
+  `DecisionsPanel`: its header comment and its props, plus one in its test file. Both sides kept. The
+  coordinator question still posts under the page's base (`baseUrl`), never a workspace's base
+  (`workspaceBase`, new in #2399), since it belongs to no workspace. A new panel test holds that with a
+  host's `workspaceBase` given.
+- **A cloud config Tower cannot read** no longer fails the Attention read (the architect's decision on
+  the point I had kept). The route reads the config first, alone. When that throws, the read keeps every
+  item, carries no question, and `coordinatorQuestionUnknown` gives the file and the reader's reason.
+  Only that read is caught: anything else failing while the question is built still fails the route, and
+  a test holds that too. The tab shows it as the first of its notes, never narrowed away and counted
+  nowhere. `afx machine attention` prints it as its first line. `afx attention tracked`, which reads the
+  same route, now succeeds and prints nothing about the question, since it lists only tracked requests.
+  The test the architect asked for reads a real corrupt file with the real reader, with an open item.
+  Cost: one more read of the small config file per Attention read.
+- **Release notes**: one bullet of its own beside the coordinator lines.
+- No Chromium in CI's Tower Integration job (the architect's call); the e2e stays on demand.
+- Runs before the push (the suite slot was mine): the web suite, 130 files (2638 passed, 1 skipped); the
+  codev unit suite, 794 files passed and 18 skipped (18959 tests passed); the build; and the Peers
+  Playwright suite on a throwaway Tower, 65 of 65, the coordinator-question cases included. Type checks
+  clean: `apps/web`'s `pnpm check-types` and the codev package's `tsc`.

@@ -146,6 +146,27 @@ describe('Spec 2296 — afx machine attention on this Tower', () => {
     expect(printed).toEqual([]);
   });
 
+  it('says why the coordinator question could not be told, first, and every item still prints; --json has it (Spec 2388)', async () => {
+    const unknown = { file: '/home/ana/.agent-farm/cloud-config.json', reason: 'it contains invalid JSON' };
+    report.coordinatorQuestion = null;
+    report.coordinatorQuestionUnknown = unknown;
+    expect(await machineDecisions({})).toBe(0);
+    expect(printed.slice(0, 3)).toEqual([
+      'Attention',
+      '  coordinator question: not known, since /home/ana/.agent-farm/cloud-config.json could not be read: it contains invalid JSON',
+      '  a: /w/a (no Decisions file)',
+    ]);
+    expect(printed).toContain(`    [${code('z-1')}] z-1: Ship it?`);
+    printed.length = 0;
+    await machineDecisions({ json: true });
+    expect((JSON.parse(printed.join('\n')) as any).coordinatorQuestionUnknown).toEqual(unknown);
+    // None when Tower could tell.
+    report.coordinatorQuestionUnknown = null;
+    printed.length = 0;
+    await machineDecisions({});
+    expect(printed.join('\n')).not.toContain('coordinator question');
+  });
+
   it('another Tower is asked for its read alone', async () => {
     await machineDecisions({ tower: 'devvm' });
     expect(tower.getMachineDecisions).not.toHaveBeenCalled();

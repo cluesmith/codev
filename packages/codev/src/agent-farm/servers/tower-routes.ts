@@ -20,7 +20,7 @@ import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
 import { homedir, networkInterfaces } from 'node:os';
 import { decodeWorkspacePath } from '../lib/tower-client.js';
-import { readCloudConfig } from '../lib/cloud-config.js';
+import { getCloudConfigPath, readCloudConfig } from '../lib/cloud-config.js';
 import { fileURLToPath } from 'node:url';
 import { version } from '../../version.js';
 import { buildId, describeCommit, notLiveNotice, runningBuild } from '../../lib/build-info.js';
@@ -273,6 +273,7 @@ import {
   towerThreadReader,
   towerWorkspaceAttention,
   withCoordinatorQuestion,
+  type CoordinatorQuestionRead,
   withMachineStuck,
   withMachineThreads,
 } from './machine-decisions.js';
@@ -2162,15 +2163,31 @@ async function handleMachineStatus(res: http.ServerResponse, ctx: RouteContext):
  * `GET /api/machine/decisions` (Spec 2045): each running workspace's Decisions file, the shared
  * `MachineDecisionsReport`, with the questions and answers on its items (Spec 2209). A file that
  * has not changed since the last read is only stat'ed. The account's coordinator question (Spec 2388)
- * is laid over it from what this Tower already holds, with no call to Codev Cloud. A peer's read is
- * built from `towerPeerReadSources`, never from this route, so carries none of these overlays.
+ * is laid over it from what this Tower already holds, with no call to Codev Cloud, or why it could
+ * not be told. A peer's read is built from `towerPeerReadSources`, never from this route, so carries
+ * none of these overlays.
  */
 async function handleMachineDecisions(res: http.ServerResponse, ctx: RouteContext): Promise<void> {
   const threaded = withMachineThreads(await readMachineDecisions(towerMachineDecisionsSources()), towerThreadReader);
   const stuck = await withMachineStuck(threaded, (workspacePaths) => stuckInWorkspaces(stuckSources, workspacePaths));
-  const report = withCoordinatorQuestion(stuck, coordinatorQuestion(currentCoordinatorView(peerRouteDeps(ctx))));
+  const report = withCoordinatorQuestion(stuck, coordinatorQuestionRead(ctx));
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(report));
+}
+
+/**
+ * Spec 2388: the coordinator question for this Tower's own Attention read. The cloud config is read
+ * first, alone: when it cannot be read, whether the question stands cannot be told, and the read
+ * names the file and the reason instead of failing with it, so the owner's other items stay. Only
+ * that read is caught; any other failure fails the route as before.
+ */
+function coordinatorQuestionRead(ctx: RouteContext): CoordinatorQuestionRead {
+  try {
+    readCloudConfig();
+  } catch (err) {
+    return { question: null, unknown: { file: getCloudConfigPath(), reason: err instanceof Error ? err.message : String(err) } };
+  }
+  return { question: coordinatorQuestion(currentCoordinatorView(peerRouteDeps(ctx))), unknown: null };
 }
 
 /**

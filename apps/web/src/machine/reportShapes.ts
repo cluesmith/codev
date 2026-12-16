@@ -178,6 +178,8 @@ const isDecisionsReport = shape({
   machineManagerStuck: optional(nullOr(isStuckTerminal)),
   // Absent from a Tower older than the question on the Attention tab.
   coordinatorQuestion: optional(nullOr(isCoordinatorQuestion)),
+  // Spec 2388: why the question could not be told; absent from a Tower older than that.
+  coordinatorQuestionUnknown: optional(nullOr(shape({ file: isString, reason: isString }))),
 });
 
 /**

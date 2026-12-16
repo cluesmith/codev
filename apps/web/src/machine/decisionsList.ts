@@ -25,7 +25,8 @@
  * - **Stuck terminals** (Spec 2294): each workspace's, with a Decisions file or without, and the Machine
  *   Manager's, which belongs to no workspace. Oldest first, in a list of their own, counted apart too.
  * - **The coordinator question** (Spec 2388): while this Tower asks it, one more thing waiting on the
- *   owner. It belongs to no workspace, so a list narrowed to one workspace leaves it out.
+ *   owner. It belongs to no workspace, so a list narrowed to one workspace leaves it out. When Tower
+ *   could not tell whether it is asked, a note says why, first among the notes, and counts nothing.
  */
 
 import type {
@@ -37,6 +38,7 @@ import type {
   DecisionsDocument,
   DecisionsFileProblem,
   MachineCoordinatorQuestion,
+  MachineCoordinatorQuestionUnknown,
   MachineDecisionsReport,
   MachineDecisionsWorkspace,
   MachineStatus,
@@ -117,14 +119,16 @@ export interface MachineStuckRow {
 
 export type MachineDecisionsNote =
   | { key: string; kind: 'file-problem'; workspacePath: string; workspaceName: string; problem: DecisionsFileProblem }
-  | { key: string; kind: 'unreadable'; workspacePath: string; workspaceName: string; reason: string };
+  | { key: string; kind: 'unreadable'; workspacePath: string; workspaceName: string; reason: string }
+  /** Spec 2388: whether the coordinator question is asked could not be told: the file, and why. It belongs to no workspace. */
+  | ({ key: string; kind: 'coordinator-unknown' } & MachineCoordinatorQuestionUnknown);
 
 export interface MachineDecisionsList {
   /** Every item waiting on the owner, in the list's order: `groups`' rows, one group after another. */
   rows: MachineDecisionRow[];
   /** The rows by kind (Spec 2209), in the groups' order; an empty group is left out. */
   groups: DecisionKindGroup<MachineDecisionRow>[];
-  /** One muted line each, by workspace name. */
+  /** One muted line each: first whether the coordinator question could not be told (Spec 2388), then by workspace name. */
   notes: MachineDecisionsNote[];
   /** Spec 2269: every running workspace's open requests, oldest first, waiting on the owner or not. */
   requests: MachineRequestRow[];
@@ -334,6 +338,12 @@ function stuckRows(report: MachineDecisionsReport, now: number): MachineStuckRow
   ].sort((a, b) => Date.parse(a.terminal.since) - Date.parse(b.terminal.since) || compareText(a.name, b.name) || compareText(a.key, b.key));
 }
 
+/** Spec 2388: a line when the report says the coordinator question could not be told; none from a Tower that sends no such field. */
+function coordinatorNotes(report: MachineDecisionsReport): MachineDecisionsNote[] {
+  const unknown = report.coordinatorQuestionUnknown;
+  return unknown ? [{ key: 'coordinator-unknown', kind: 'coordinator-unknown', file: unknown.file, reason: unknown.reason }] : [];
+}
+
 function workspaceNotes(ws: MachineDecisionsWorkspace): MachineDecisionsNote[] {
   const base = { workspacePath: ws.path, workspaceName: ws.name };
   if (ws.reason !== null) {
@@ -355,7 +365,7 @@ export function buildDecisionsList(report: MachineDecisionsReport, now: number):
   return {
     rows: groups.flatMap((group) => group.items),
     groups,
-    notes: byName.flatMap(workspaceNotes),
+    notes: [...coordinatorNotes(report), ...byName.flatMap(workspaceNotes)],
     requests: requestRows('open'),
     tracked: requestRows('tracked'),
     stuck: stuckRows(report, now),

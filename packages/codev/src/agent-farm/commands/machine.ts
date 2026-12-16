@@ -69,8 +69,11 @@ async function withRequestsAndCodes(read: PeerDecisionsRead, port: number | unde
   const result = await getTowerClient(port).getMachineDecisions();
   if (!result.ok) throw towerFailureError(result, 'has no /api/machine/decisions');
   const own = new Map(result.report.workspaces.map((w) => [w.path, w]));
+  const unknown = result.report.coordinatorQuestionUnknown;
   return {
     ...read,
+    // Spec 2388: why this Tower could not tell whether the coordinator question is asked.
+    ...(unknown ? { coordinatorQuestionUnknown: unknown } : {}),
     workspaces: read.workspaces.map((w) => {
       const running = own.get(w.path);
       if (running !== undefined && running.requests === undefined) throw towerFailureError({ error: '', unknownRoute: true }, 'does not read the requests');

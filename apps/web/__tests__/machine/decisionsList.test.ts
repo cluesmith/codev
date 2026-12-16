@@ -637,4 +637,21 @@ describe('the coordinator question (Spec 2388)', () => {
     expect(initialDecisionExpansion(list)).toEqual(new Set());
     expect(COORDINATOR_ROW_KEY).toBe('coordinator');
   });
+
+  it('when Tower could not tell it, a note first names the file and why; every item stays, and the note counts nothing and is never narrowed away', () => {
+    const unknown = { file: '/home/ana/.agent-farm/cloud-config.json', reason: 'it contains invalid JSON' };
+    const list = buildDecisionsList(decisionsReport([
+      decisionsWorkspace('alpha', [item('main-1')]),
+      decisionsWorkspace('beta', [], { hasFile: true, open: null, reason: 'it is locked' }),
+    ], { coordinatorQuestion: null, coordinatorQuestionUnknown: unknown }), NOW);
+    expect(list.rows.map((r) => r.item.id)).toEqual(['main-1']);
+    expect(list.coordinator).toBeNull();
+    expect(list.notes.map((note) => note.kind)).toEqual(['coordinator-unknown', 'unreadable']);
+    expect(list.notes[0]).toEqual({ key: 'coordinator-unknown', kind: 'coordinator-unknown', ...unknown });
+    expect(listCounts(list)).toEqual({ waiting: 1, stuck: 0, responding: 0 });
+    expect(narrowDecisionsList(list, '/Users/dev/alpha').notes).toEqual(list.notes);
+    // None when the report says none, or a Tower older than it sends nothing.
+    expect(buildDecisionsList(report({ coordinatorQuestionUnknown: null }), NOW).notes).toEqual([]);
+    expect(buildDecisionsList(report(), NOW).notes).toEqual([]);
+  });
 });

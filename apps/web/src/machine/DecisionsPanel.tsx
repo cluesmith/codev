@@ -39,6 +39,8 @@
  *   only with every workspace's. Once answered here it is hidden at once, and stays hidden while a read
  *   still asks it under the registration just answered (one from before the answer); under another
  *   registration it is a new question.
+ *   When Tower could not tell whether it is asked (its cloud config could not be read), a note names
+ *   the file and why, first among the read's notes, and every item still shows.
  * - **Where a workspace is** (Issue #2344): one base per workspace (`workspaceBase`, by default under
  *   `baseUrl`) carries its routes (its host, a stuck session's) and every link to it, and the IDE's
  *   availability can be given per workspace (`ideFor`), for a host that embeds these views. The panel
@@ -493,6 +495,15 @@ function scrolledAround(element: HTMLElement | null): { scroller: HTMLElement; t
 }
 
 function NoteLine({ note }: { note: MachineDecisionsNote }) {
+  // Spec 2388: Tower could not tell whether the coordinator question is asked; the file, and why.
+  if (note.kind === 'coordinator-unknown') {
+    return (
+      <p className="codev-machine-note" role="note">
+        <span className="codev-machine-note__scope">Coordinator question:</span>{' '}
+        not known, since {note.file} could not be read: {note.reason}
+      </p>
+    );
+  }
   return (
     <p className="codev-machine-note" role="note">
       <span className="codev-machine-note__scope">{note.workspaceName}:</span>{' '}

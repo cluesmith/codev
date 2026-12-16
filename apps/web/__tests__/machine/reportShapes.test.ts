@@ -140,6 +140,14 @@ describe('the decisions read', () => {
     expect(isMachineDecisionsReport(older)).toBe(true);
   });
 
+  it('accepts a read that says why the question could not be told, with none, and from a Tower that sends no such field (Spec 2388)', () => {
+    const unknown = { file: '/home/ana/.agent-farm/cloud-config.json', reason: 'it contains invalid JSON' };
+    expect(isMachineDecisionsReport({ ...fullDecisions(), coordinatorQuestion: null, coordinatorQuestionUnknown: unknown })).toBe(true);
+    expect(isMachineDecisionsReport({ ...fullDecisions(), coordinatorQuestionUnknown: null })).toBe(true);
+    expect(isMachineDecisionsReport({ ...fullDecisions(), coordinatorQuestionUnknown: { file: unknown.file } })).toBe(false);
+    expect(isMachineDecisionsReport({ ...fullDecisions(), coordinatorQuestionUnknown: 'unreadable' })).toBe(false);
+  });
+
   it.each([
     ['no answer', null, null],
     ['a coordinator question that is no record', ['coordinatorQuestion'], 'hub'],

@@ -147,9 +147,25 @@ export interface MachineDecisionsReport {
    * Tower is named and no person has answered under the registration Tower holds), else null. Set
    * exactly when `GET /api/peer/coordinator` shows the reminder, from what this Tower already holds:
    * no call to Codev Cloud. Laid over this Tower's own read for its page; absent from another Tower's
-   * read and from an older Tower.
+   * read and from an older Tower. Also null when whether it stands could not be told: then
+   * `coordinatorQuestionUnknown` says why.
    */
   coordinatorQuestion?: MachineCoordinatorQuestion | null;
+  /**
+   * Spec 2388: why whether the coordinator question stands could not be told (this Tower's cloud
+   * config could not be read), else null. The rest of the read is whole: a file the question is
+   * built from never takes the owner's other items away. Laid over this Tower's own read with the
+   * question; absent from another Tower's read and from an older Tower.
+   */
+  coordinatorQuestionUnknown?: MachineCoordinatorQuestionUnknown | null;
+}
+
+/** Spec 2388: the file the coordinator question could not be told from, and why. */
+export interface MachineCoordinatorQuestionUnknown {
+  /** The file's path on this Tower's machine. */
+  file: string;
+  /** Why it could not be read, in the reader's words. */
+  reason: string;
 }
 
 /** Spec 2388: the coordinator question, as the Attention tab asks it. */

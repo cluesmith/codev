@@ -15,6 +15,7 @@
 import {
   DECISIONS_API,
   type MachineCoordinatorQuestion,
+  type MachineCoordinatorQuestionUnknown,
   type MachineDecisionsOpen,
   type MachineDecisionsReport,
   type MachineRequestCounts,
@@ -96,14 +97,20 @@ export async function withMachineStuck(
 }
 
 /**
- * The decisions read with the account's coordinator question (Spec 2388): `question` while it stands,
- * else null. This Tower's own read for its page only; a peer's read never carries it.
+ * Spec 2388: what this Tower could tell of the account's coordinator question: the question while it
+ * stands, else null; or, when that could not be told, why (`unknown`), and no question.
  */
-export function withCoordinatorQuestion(
-  report: MachineDecisionsReport,
-  question: MachineCoordinatorQuestion | null,
-): MachineDecisionsReport {
-  return { ...report, coordinatorQuestion: question };
+export type CoordinatorQuestionRead =
+  | { question: MachineCoordinatorQuestion | null; unknown: null }
+  | { question: null; unknown: MachineCoordinatorQuestionUnknown };
+
+/**
+ * The decisions read with the account's coordinator question (Spec 2388), or with why it could not
+ * be told; every item stays either way. This Tower's own read for its page only; a peer's read never
+ * carries it.
+ */
+export function withCoordinatorQuestion(report: MachineDecisionsReport, read: CoordinatorQuestionRead): MachineDecisionsReport {
+  return { ...report, coordinatorQuestion: read.question, coordinatorQuestionUnknown: read.unknown };
 }
 
 /** A decisions source answers each workspace asked about, in order; anything else is a bug, never a silent gap. */

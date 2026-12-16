@@ -1057,6 +1057,22 @@ describe('Spec 2388: the coordinator question on the landing page', () => {
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/t/ana/api/peer/coordinator']);
   });
 
+  it('when Tower could not tell it, every item shows, a line names the file and why, and no question is asked or counted', () => {
+    const unknown = { file: '/home/ana/.agent-farm/cloud-config.json', reason: 'it contains invalid JSON' };
+    renderPanel(decisionsReport([
+      decisionsWorkspace('alpha', [item('main-1')]),
+      decisionsWorkspace('beta', [item('main-2')]),
+    ], { coordinatorQuestion: null, coordinatorQuestionUnknown: unknown }));
+    expect(block()).toBeNull();
+    expect(rows()).toHaveLength(2);
+    expect(header()).toHaveTextContent('Attention· 2 waiting');
+    const line = screen.getByRole('note');
+    expect(line).toHaveTextContent('Coordinator question: not known, since /home/ana/.agent-farm/cloud-config.json could not be read: it contains invalid JSON');
+    // A file this Tower could not read: the menu never hides it.
+    act(() => { fireEvent.change(menu(), { target: { value: ALPHA } }); });
+    expect(screen.getByRole('note')).toBe(line);
+  });
+
   it('a refusal keeps it, counted, with Tower\'s message', async () => {
     fetchMock.mockImplementation(async () => jsonResponse(409, { error: 'NOT_CONNECTED', message: 'This Tower holds no Codev Cloud registration.' }));
     const { onRuled, onCoordinatorAnswered } = renderPanel(withQuestion());

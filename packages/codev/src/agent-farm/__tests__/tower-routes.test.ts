@@ -125,8 +125,10 @@ const { mockGetInstances, mockGetTerminalManager, mockGetSession,
   sendDbHolder: { db: null as unknown as import('better-sqlite3').Database },
 }));
 
-vi.mock('../lib/cloud-config.js', () => ({
+vi.mock('../lib/cloud-config.js', async (importOriginal) => ({
   readCloudConfig: (...args: unknown[]) => mockReadCloudConfig(...args),
+  // Spec 2388: the file an unreadable config is named by, in the test's own Agent Farm directory.
+  getCloudConfigPath: (await importOriginal<typeof import('../lib/cloud-config.js')>()).getCloudConfigPath,
 }));
 
 vi.mock('../../lib/config.js', async (importOriginal) => {
@@ -984,10 +986,11 @@ describe('tower-routes', () => {
       expect(headers()['Content-Type']).toBe('application/json');
       const report = JSON.parse(body()) as MachineDecisionsReport;
       // Spec 2294: a page's own read also says which terminals are stuck: none here. Spec 2388: and the
-      // coordinator question, none without a registration.
-      expect(Object.keys(report).sort()).toEqual(['coordinatorQuestion', 'decisionsApi', 'generatedAt', 'machineManagerStuck', 'workspaces']);
+      // coordinator question, none without a registration, which could be told.
+      expect(Object.keys(report).sort()).toEqual(['coordinatorQuestion', 'coordinatorQuestionUnknown', 'decisionsApi', 'generatedAt', 'machineManagerStuck', 'workspaces']);
       expect(report.machineManagerStuck).toBeNull();
       expect(report.coordinatorQuestion).toBeNull();
+      expect(report.coordinatorQuestionUnknown).toBeNull();
       expect(report.workspaces[0].stuck).toEqual([]);
       expect(report.decisionsApi).toBe(DECISIONS_API);
       expect(report.workspaces.map((w) => w.name)).toEqual(['main-ws']);
@@ -997,17 +1000,39 @@ describe('tower-routes', () => {
       expect(report.workspaces[0].open!.items.map((i) => i.id)).toEqual(['main-ws-1']);
     });
 
-    it('fails, naming why, when the cloud config cannot be read: the question is never shown as none (Spec 2388)', async () => {
+    it("keeps every item when the cloud config cannot be read, and names the file and why the question could not be told (Spec 2388)", async () => {
       mockGetInstances.mockResolvedValue([decisionsWorkspace('main-ws', true)]);
-      mockReadCloudConfig.mockImplementation(() => { throw new Error('Cloud config at /x/cloud-config.json contains invalid JSON.'); });
+      // A real corrupt file, read by the real reader, in this run's own Agent Farm directory.
+      const actual = await vi.importActual<typeof import('../lib/cloud-config.js')>('../lib/cloud-config.js');
+      const configPath = actual.getCloudConfigPath();
+      fs.mkdirSync(path.dirname(configPath), { recursive: true });
+      fs.writeFileSync(configPath, '{"tower_id": "01J');
+      onTestFinished(() => fs.rmSync(configPath, { force: true }));
+      mockReadCloudConfig.mockImplementation(actual.readCloudConfig);
 
       const { res, statusCode, body } = makeRes();
       const ctx = makeCtx();
       await handleRequest(makeReq('GET', '/api/machine/decisions'), res, ctx);
 
+      expect(statusCode()).toBe(200);
+      const report = JSON.parse(body()) as MachineDecisionsReport;
+      expect(report.workspaces.map((w) => w.name)).toEqual(['main-ws']);
+      expect(report.workspaces[0].open!.items.map((i) => i.id)).toEqual(['main-ws-1']);
+      expect(report.coordinatorQuestion).toBeNull();
+      expect(report.coordinatorQuestionUnknown).toEqual({ file: configPath, reason: expect.stringContaining('contains invalid JSON') });
+      expect(ctx.log).not.toHaveBeenCalledWith('ERROR', expect.anything());
+    });
+
+    it('fails as before when anything but the cloud config fails while the question is built (Spec 2388)', async () => {
+      mockGetInstances.mockResolvedValue([decisionsWorkspace('main-ws', true)]);
+      // The config reads once alone, then again while the view is built: only the first is caught.
+      mockReadCloudConfig.mockReturnValueOnce(null).mockImplementationOnce(() => { throw new Error('the second read failed'); });
+
+      const { res, statusCode, body } = makeRes();
+      await handleRequest(makeReq('GET', '/api/machine/decisions'), res, makeCtx());
+
       expect(statusCode()).toBe(500);
-      expect(JSON.parse(body())).toEqual({ error: 'Cloud config at /x/cloud-config.json contains invalid JSON.' });
-      expect(ctx.log).toHaveBeenCalledWith('ERROR', expect.stringContaining('contains invalid JSON'));
+      expect(JSON.parse(body())).toEqual({ error: 'the second read failed' });
     });
 
     it('is behind the key, like /api/machine', async () => {
