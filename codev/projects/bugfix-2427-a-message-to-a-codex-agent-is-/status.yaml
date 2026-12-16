@@ -1,0 +1,14 @@
+id: bugfix-2427
+title: a-message-to-a-codex-agent-is-
+protocol: bugfix
+phase: investigate
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-16T22:06:42.623Z'
+updated_at: '2026-12-16T22:06:42.745Z'
