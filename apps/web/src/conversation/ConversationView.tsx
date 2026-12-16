@@ -367,7 +367,7 @@ function FeedView({ feed, snapshot, shown, terminalShown, onSwitch, channel, lin
   // Anything the list draws: entries, a live card's text or state, a card appearing or going.
   // The page's own sent lines are content too: a reader at the bottom follows them (D3).
   const sentKey = own.drawn.map(line => line.key).join(',');
-  const contentRevision = `${snapshot.entriesRevision}:${liveKey(snapshot.live)}:${startup ? (snapshot.sessionUndetermined ? 'n' : 's') : ''}:${waiting === null ? '' : 'w'}:${sentKey}`;
+  const contentRevision = `${snapshot.entriesRevision}:${liveKey(snapshot.live)}:${startup ? (snapshot.sessionUndetermined ? 'n' : `s${snapshot.reporter ?? ''}`) : ''}:${waiting === null ? '' : 'w'}:${sentKey}`;
 
   // `data-newest` (the newest entry the page holds) and `data-record-found` are what a browser suite on
   // a real Tower reads to know the page has what the record holds (Spec 2136, phase 9).
@@ -416,6 +416,7 @@ function FeedView({ feed, snapshot, shown, terminalShown, onSwitch, channel, lin
               live={snapshot.live}
               startup={startup}
               sessionNotFound={snapshot.sessionUndetermined}
+              reporter={snapshot.reporter}
               waiting={waiting}
               newSession={snapshot.newSession}
               prefs={prefs}

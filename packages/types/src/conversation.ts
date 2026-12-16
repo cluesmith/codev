@@ -462,9 +462,20 @@ export interface ConversationSessionEvent {
    * conversation was not found for this session, rather than not begun. Absent otherwise.
    */
   undetermined?: true;
+  /**
+   * Spec 2410 (R7.6): for a Codex agent while its record is not found, which start-up case holds.
+   * Absent for every other harness, and once the record is found.
+   */
+  reporter?: ConversationReporterCase;
   verified?: boolean;
   version?: string;
 }
+
+/**
+ * Spec 2410 (R7.6): whether a Codex agent was launched with Codev's reporter (`launched`), and if not,
+ * whether the reporter has been set up since it started (`set-up-since`) or is not set up (`not-set-up`).
+ */
+export type ConversationReporterCase = 'launched' | 'not-set-up' | 'set-up-since';
 
 /**
  * Entries, oldest first. `cursor` is the position after the last entry, where a reconnect resumes

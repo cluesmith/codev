@@ -20,7 +20,7 @@
  *
  * The scenarios' fixture driver controls it through `__stub/`:
  *
- * - `PUT __stub/conversation/<id>` `{ entries, sessionId?, recordFound?, undetermined?, version?, verified? }`: a
+ * - `PUT __stub/conversation/<id>` `{ entries, sessionId?, recordFound?, undetermined?, reporter?, version?, verified? }`: a
  *   conversation whose record holds these; `recordFound: false`, a session whose record is not there yet (R3.9);
  *   `version` and `verified`, what `hello` says of the program's version (Claude Code's 2.1.340, checked, by
  *   default; Spec 2410: a Codex agent's, not yet checked);
@@ -54,6 +54,7 @@ import {
   type ConversationEntriesPage,
   type ConversationEntry,
   type ConversationLiveEvent,
+  type ConversationReporterCase,
   type ConversationStateEvent,
   type ConversationStreamEvent,
   type ConversationViewSettingValue,
@@ -70,6 +71,8 @@ interface StubConversation {
   recordFound: boolean;
   /** Issue #2252: Tower cannot tell which conversation the agent is in; sent while the record is not found. */
   undetermined: boolean;
+  /** Spec 2410 (R7.6): a Codex agent's start-up case, sent while the record is not found; null: none. */
+  reporter: ConversationReporterCase | null;
   state: ConversationStateEvent | null;
   /** The open live cards' last events, in the order they began. */
   live: Map<string, ConversationLiveEvent>;
@@ -247,6 +250,7 @@ function openStream(tower: StubTower, conversation: StubConversation, id: string
   send(res, {
     type: 'session', sessionId: conversation.sessionId, recordFound: conversation.recordFound,
     ...(conversation.undetermined && !conversation.recordFound ? { undetermined: true as const } : {}),
+    ...(conversation.reporter !== null && !conversation.recordFound ? { reporter: conversation.reporter } : {}),
   });
   if (conversation.recordFound) sendWindow(res, conversation, after);
   // As Tower: the frozen cards, every open card after the window, then the state (`stream.ts`'s start).
@@ -422,6 +426,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
       sessionId?: string;
       recordFound?: boolean;
       undetermined?: boolean;
+      reporter?: ConversationReporterCase;
       version?: string;
       verified?: boolean;
       events?: ConversationStreamEvent[];
@@ -437,6 +442,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
         downUntil: 0,
         recordFound: body.recordFound ?? true,
         undetermined: body.undetermined === true,
+        reporter: body.reporter ?? null,
         state: null,
         live: new Map(),
         frozen: [],

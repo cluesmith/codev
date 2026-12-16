@@ -296,3 +296,30 @@ read.
 - A Codex architect only launches through `buildArchitectArgs` (its provider has no sessions), so the
   program is passed there: a start from config or from its record, and the clean-exit rerun. `afx
   architect` without Tower strips the agent's identity and has no Tower to report to, so it stays as it is.
+
+## 2026-12-16: phase 6, part 2 (the start-up card's three cases; SC-PAGE-4 on a real Tower)
+
+- `session` gains an optional `reporter` (`launched`, `not-set-up`, `set-up-since`), sent only for a Codex
+  agent while its record is not found; spec R8.3 now names it. Tower decides it per agent: an architect
+  whose launch arguments hold the declarations, or a builder whose launch script exports their hash, was
+  launched with the reporter; otherwise the trust mark for the current declarations and Tower's Codex
+  home says whether it was set up since.
+- The page says only that case's text (R7.6, word for word); a Codex card has no Open terminal of its own,
+  so the screen has one, the line's. Claude Code's card keeps its button and text. A frame with no case
+  (no Tower serving Codex sends none) gets the text that asks for the setup.
+- The real-Tower suite (nightly): its driver now launches an `agy` stand-in for the shared view
+  scenario's `builder-agy` tab (it launched the `claude` one, which Tower would read as Claude Code), and
+  SC1.4 expects a Codex builder's control. SC-PAGE-4's real half: a Codex builder on a scratch Tower behind
+  the prefix stand-in shows the not-set-up case, then the conversation of a rollout record written under
+  the scratch HOME's `.codex` and reported as its reporter would, with nothing outside the prefix and no
+  policy violation. The scratch Towers blank `CODEX_HOME`, as they blank `CLAUDE_CONFIG_DIR`.
+
+## 2026-12-16: phase 1's porch done
+
+- The first run of the codev suite failed one test: bugfix #2277's rule that no unit test writes a new
+  executable file (macOS checks each new one before its first run, one at a time for the machine). The
+  Codex stand-ins of phases 5 and 6 did; they now go through `writeNodeScript`, as the rule asks. The
+  second run passed, and porch recorded the build.
+- The web suite had two older tests that used a Codex agent as the one with no conversation view
+  (fullscreen `view=conversation`, and a stuck session's Open). Since phase 3 Codex's is read; they use
+  `agy` now, the harness whose view is not read, as phase 3's AgentPane tests do.

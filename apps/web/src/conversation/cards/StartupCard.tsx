@@ -8,6 +8,7 @@
  */
 
 import { useContext } from 'react';
+import type { ConversationReporterCase } from '@cluesmith/codev-types';
 import { OpenTerminalButton } from '../OpenTerminal.js';
 import { CLAUDE_STARTUP_TEXT, ProgramContext } from '../program.js';
 
@@ -17,17 +18,17 @@ export const STARTUP_TEXT = CLAUDE_STARTUP_TEXT;
 export const SESSION_NOT_FOUND_TEXT =
   'Conversation not found for this session. The terminal shows what it is doing.';
 
-export function StartupCard({ notFound = false }: { notFound?: boolean }) {
-  const { startup } = useContext(ProgramContext);
+export function StartupCard({ notFound = false, reporter = null }: { notFound?: boolean; reporter?: ConversationReporterCase | null }) {
+  const { startup, startupOpensTerminal } = useContext(ProgramContext);
   return notFound ? (
     <article className="cv-item cv-look-quiet cv-card" aria-label="Conversation not found" data-kind="session-not-found" data-item-id="startup">
       <p className="cv-card-text">{SESSION_NOT_FOUND_TEXT}</p>
-      <OpenTerminalButton />
+      {startupOpensTerminal && <OpenTerminalButton />}
     </article>
   ) : (
     <article className="cv-item cv-look-quiet cv-card" aria-label="No conversation yet" data-kind="startup" data-item-id="startup">
-      <p className="cv-card-text">{startup}</p>
-      <OpenTerminalButton />
+      <p className="cv-card-text">{startup(reporter)}</p>
+      {startupOpensTerminal && <OpenTerminalButton />}
     </article>
   );
 }

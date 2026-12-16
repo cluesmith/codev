@@ -558,7 +558,10 @@ misfit (R9.2); everything else named is optional and simply left out when absent
 2. **One addition to the entry model**: a `system` entry of subtype `interrupted` (no other field but
    the shared ones), drawn as "Interrupted", as the page draws Claude Code's interrupt today. It is sent
    only for a harness other than Claude Code; Claude Code's interrupt stays as it is recorded.
-3. **The harness table** (R2.3) is the other addition to the types package.
+3. **The harness table** (R2.3) is the other addition to the types package. Beside it, `session` gains
+   an optional `reporter` for a Codex agent whose record is not found: `launched`, `not-set-up` or
+   `set-up-since`, the start-up case of R7.6. It is absent for every other harness and once the record
+   is found, so a Claude Code tab's frames are unchanged.
 4. **The input channel** (Spec 2141's frames) refuses lines, keys and drafts for a Codex terminal, as
    it does today; the page opens no line channel for a harness whose `input` is false.
 5. **The reporter's route** is unchanged: Codex's reports use its existing fields and limits.

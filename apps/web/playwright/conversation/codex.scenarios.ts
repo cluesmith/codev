@@ -7,7 +7,8 @@
 
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Locator, type Page } from '@playwright/test';
-import type { ConversationEntry } from '@cluesmith/codev-types';
+import type { ConversationEntry, ConversationReporterCase } from '@cluesmith/codev-types';
+import { CODEX_STARTUP_TEXTS } from '../../src/conversation/program.js';
 import { control, expectNoSidewaysScroll, openOptions, rowsOf, toggleOf } from './checks.js';
 import { DESKTOP, PHONE, type Place, type Viewport } from './driver.js';
 import type { FixtureDriver, FixturePaneDriver } from './fixture-driver.js';
@@ -157,11 +158,14 @@ const asking: CodexScenario = {
     await driver.setState({ activity: 'working', since: Date.now(), turnStart: Date.now() - 3_000, needsInput: null });
     await expect(card(page, 'ask')).toHaveCount(0);
 
-    await driver.openAs('codex', [], { recordFound: false });
-    await expect(card(page, 'startup')).toContainText("No conversation yet. If Codex is asking something in the terminal, answer it there.");
-    await expect(card(page, 'startup')).toContainText('run afx codex-view once in a terminal and trust it in Codex.');
-    await expect(card(page, 'startup').getByRole('button', { name: 'Open terminal' })).toBeVisible();
-    await expect(typingLine(page)).toBeVisible();
+    // R7.6: the start-up card says only its case's text, and the screen has one Open terminal, the line's.
+    for (const [reporter, text] of Object.entries(CODEX_STARTUP_TEXTS) as Array<[ConversationReporterCase, string]>) {
+      await driver.openAs('codex', [], { recordFound: false, reporter });
+      await expect(card(page, 'startup').locator('.cv-card-text')).toHaveText(text);
+      await expect(card(page, 'startup').getByRole('button', { name: 'Open terminal' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Open terminal' })).toHaveCount(1);
+      await expect(typingLine(page).getByRole('button', { name: 'Open terminal' })).toBeVisible();
+    }
   },
 };
 
@@ -182,7 +186,7 @@ const accessible: CodexScenario = {
     await typingLine(page).getByRole('button', { name: 'Open terminal' }).focus();
     await expect(typingLine(page).getByRole('button', { name: 'Open terminal' })).toBeFocused();
 
-    await driver.openAs('codex', [], { recordFound: false });
+    await driver.openAs('codex', [], { recordFound: false, reporter: 'not-set-up' });
     await expect(card(page, 'startup')).toBeVisible();
     await expectNoSeriousAxeViolations(page);
   },

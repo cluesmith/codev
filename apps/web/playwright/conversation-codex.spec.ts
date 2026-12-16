@@ -58,7 +58,8 @@ for (const viewport of [PHONE, DESKTOP]) {
       await expect(driver.page.locator('.cv-list > article[data-kind="ask"]')).toBeVisible();
       await driver.page.locator('.cv-list > article[data-kind="ask"]').scrollIntoViewIfNeeded();
       await shot('waiting');
-      await driver.openAs('codex', [], { recordFound: false });
+      // The case every agent shows before the reporter is set up (R7.6).
+      await driver.openAs('codex', [], { recordFound: false, reporter: 'not-set-up' });
       await shot('startup');
     } finally {
       await driver.close();

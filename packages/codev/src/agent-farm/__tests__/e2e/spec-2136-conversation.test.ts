@@ -17,6 +17,7 @@ import { expect, test, type Browser, type Locator } from '@playwright/test';
 import { assistant, everyKindSession, prompt, resetFixtures, text, toolUse } from '../../../../../../apps/web/__tests__/conversation/fixtures.js';
 import { DESKTOP, PHONE, type Place, type Scenario, type Viewport } from '../../../../../../apps/web/playwright/conversation/driver.js';
 import { expectConversation, expectTerminal, viewScenarios, type PaneScenario } from '../../../../../../apps/web/playwright/conversation/view.scenarios.js';
+import { CODEX_STARTUP_TEXTS } from '../../../../../../apps/web/src/conversation/program.js';
 import { itemsScenarios } from '../../../../../../apps/web/playwright/conversation/items.scenarios.js';
 import { liveScenarios } from '../../../../../../apps/web/playwright/conversation/live.scenarios.js';
 import { cardPaneScenarios, cardScenarios } from '../../../../../../apps/web/playwright/conversation/cards.scenarios.js';
@@ -136,7 +137,7 @@ function conversationControl(tab: Locator): Locator {
 }
 
 test.describe('the real-Tower criteria', () => {
-  test('SC1.4: the view on a Claude Code architect, a second architect and a builder once each is flipped; none on a shell or a codex agent', async ({ browser }) => {
+  test('SC1.4: the view on a Claude Code architect, a second architect and a builder once each is flipped; a Codex builder has its control (Spec 2410); none on a shell or an agent the view does not read', async ({ browser }) => {
     await runPane(browser, MAIN, {
       name: 'SC1.4',
       async run(driver) {
@@ -147,6 +148,7 @@ test.describe('the real-Tower criteria', () => {
           { id: 'second', harness: 'claude', pane: 'left', entries: [prompt('The second architect is asked')], flipped: true },
           { id: 'builder-claude', harness: 'claude', pane: 'right', entries: [prompt('The builder is asked')], flipped: true },
           { id: 'builder-codex', harness: 'codex', pane: 'right' },
+          { id: 'builder-agy', harness: 'agy', pane: 'right' },
           { id: 'shell', harness: null, kind: 'shell', pane: 'right' },
         ], HERE);
         const claude: Array<[string, string]> = [
@@ -159,13 +161,47 @@ test.describe('the real-Tower criteria', () => {
           await expectConversation(driver.tab(id));
           await expect(driver.tab(id).getByText(said)).toBeVisible();
         }
-        for (const id of ['builder-codex', 'shell']) {
+        await driver.showTab('builder-codex');
+        await expect(conversationControl(driver.tab('builder-codex'))).toHaveCount(1);
+        for (const id of ['builder-agy', 'shell']) {
           await driver.showTab(id);
           await expect(driver.tab(id).locator('.cv-view, .agent-pane-terminal-covered')).toHaveCount(0);
           await expect(conversationControl(driver.tab(id))).toHaveCount(0);
         }
       },
     }, DESKTOP);
+  });
+
+  test('SC-PAGE-4 (Spec 2410): a Codex builder\'s view through the prefix: the start-up case its Tower gives, then its conversation as its record grows; one Open terminal; nothing outside the prefix, no policy violation', async ({ browser }) => {
+    resetFixtures();
+    const from = mark(MAIN);
+    const driver = await TowerPaneDriver.create(browser, DESKTOP, MAIN);
+    try {
+      await driver.setSetting('on');
+      await driver.openPage([
+        { id: 'architect', harness: 'claude', pane: 'left', entries: [prompt('The architect is asked')] },
+        { id: 'builder-codex', harness: 'codex', pane: 'right', flipped: true },
+      ], HERE);
+      await driver.showTab('builder-codex');
+      const tab = driver.tab('builder-codex');
+      await expectConversation(tab);
+      // No reporter set up on this scratch machine, and none on this agent's launch: R7.6's second case.
+      await expect(tab.locator('[data-kind="startup"] .cv-card-text')).toHaveText(CODEX_STARTUP_TEXTS['not-set-up']);
+      await expect(tab.getByRole('button', { name: 'Open terminal' })).toHaveCount(1);
+      await expect(tab.locator('.cv-terminal-typing')).toContainText('Codex takes typing in its terminal.');
+
+      await driver.codexSession('builder-codex', [
+        { type: 'UserMessage', text: 'A Codex builder is asked' },
+        { type: 'AgentMessage', text: 'Codex answers through the prefix' },
+      ]);
+      await expect(tab.getByText('A Codex builder is asked')).toBeVisible();
+      await expect(tab.getByText('Codex answers through the prefix')).toBeVisible();
+      await expect(tab.locator('[data-kind="startup"]')).toHaveCount(0);
+      await expect(tab.locator('textarea')).toHaveCount(0);
+      await expectClean(MAIN, from, driver.contexts);
+    } finally {
+      await driver.closeAll();
+    }
   });
 
   test('SC1.8: a 50 MB record: its latest 300 items drawn within 2 s of turning the view on, at most 1 MB sent from then to the first paint, the view\'s code included', async ({ browser }) => {

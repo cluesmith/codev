@@ -14,6 +14,8 @@
 
 import { readFileSync } from 'node:fs';
 import type http from 'node:http';
+import { join } from 'node:path';
+import type { ConversationReporterCase } from '@cluesmith/codev-types';
 import { processes } from '../../../lib/platform/processes.js';
 import type { PtySession } from '../../../terminal/pty-session.js';
 import { getGlobalDb } from '../../db/index.js';
@@ -30,6 +32,10 @@ import { ConversationAgentDirectory, type ConversationAgentInfo } from './agents
 import { conversationCounters } from './counters.js';
 import { handleConversationEntries } from './entries-route.js';
 import { codexHome } from '../../utils/codex-home.js';
+import {
+  CODEX_DECLARATIONS_ENV, CODEX_REPORTER_SCRIPT_NAME, codexDeclarationsHash, codexHookDeclarations, codexMarkHome, codexTrusts,
+} from '../../utils/codex-lifecycle-reporter.js';
+import { lifecycleReporterDir } from '../../utils/lifecycle-reporter.js';
 import { createClaudeHarness, createCodexHarness, HarnessRegistry } from './harnesses/index.js';
 import { claudeHome } from './record-location.js';
 import { RecordReaderRegistry } from './record-reader.js';
@@ -287,6 +293,7 @@ function towerDeps(log: ConversationLog): ConversationDeps {
       log,
       live: startConversationLive(log),
       remembered: { recall: terminalId => remembered().recall(terminalId) },
+      reporterCase: agent => codexReporterCase(agent),
       follow: rememberFollow((agent, sessionId) => followAgentSession(
         lineage, home, agent, sessionId,
         () => getArchitects(agent.stateKey.workspacePath)
@@ -303,6 +310,34 @@ function towerDeps(log: ConversationLog): ConversationDeps {
     };
   }
   return deps;
+}
+
+/**
+ * Spec 2410 (R7.6): a Codex agent's start-up case. `launched` when its launch carried Codev's reporter
+ * (an architect's arguments hold the declarations; a builder's launch script exports their hash), else
+ * `set-up-since` when the trust mark for the current declarations and this Codex home is there now, else
+ * `not-set-up`. Undefined for every other harness.
+ */
+export function codexReporterCase(
+  agent: ConversationAgentInfo,
+  readFile: (path: string) => string = path => readFileSync(path, 'utf8'),
+  env: NodeJS.ProcessEnv = process.env,
+): ConversationReporterCase | undefined {
+  if (agent.harness !== 'codex') return undefined;
+  if (launchedWithReporter(agent, readFile)) return 'launched';
+  const hash = codexDeclarationsHash(codexHookDeclarations(join(lifecycleReporterDir(), CODEX_REPORTER_SCRIPT_NAME)));
+  return codexTrusts(hash, codexMarkHome(env)) ? 'set-up-since' : 'not-set-up';
+}
+
+function launchedWithReporter(agent: ConversationAgentInfo, readFile: (path: string) => string): boolean {
+  if (agent.kind === 'builder') {
+    try {
+      return readFile(join(agent.cwd, '.builder-start.sh')).includes(`export ${CODEX_DECLARATIONS_ENV}=`);
+    } catch {
+      return false;
+    }
+  }
+  return (getTerminalManager().getSession(agent.terminalId)?.launchArgs ?? []).some(arg => arg.startsWith('hooks.'));
 }
 
 /** `GET api/conversation/{terminalId}/stream` under a workspace's base. */

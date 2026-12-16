@@ -6,11 +6,11 @@
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { conversationHarness, type ConversationEntry } from '@cluesmith/codev-types';
+import { conversationHarness, type ConversationEntry, type ConversationReporterCase } from '@cluesmith/codev-types';
 import { MisfitBanner } from '../../src/conversation/cards/MisfitBanner.js';
 import ConversationView from '../../src/conversation/ConversationView.js';
 import { buildConversation } from '../../src/conversation/model/items.js';
-import { CLAUDE_STARTUP_TEXT, CODEX_STARTUP_TEXT, PROGRAM_WORDS, programWords } from '../../src/conversation/program.js';
+import { CLAUDE_STARTUP_TEXT, CODEX_STARTUP_TEXTS, PROGRAM_WORDS, programWords } from '../../src/conversation/program.js';
 import { writeAlsoShow, writeFoldPosition } from '../../src/conversation/storage.js';
 import { ConversationFeed } from '../../src/conversation/streams.js';
 
@@ -54,14 +54,14 @@ const SESSION: ConversationEntry[] = [
   assistant('codex:13', 14, [text('All green now.')]),
 ];
 
-function newFeed(entries: ConversationEntry[] | null, version = '0.178.0'): ConversationFeed {
+function newFeed(entries: ConversationEntry[] | null, version = '0.178.0', reporter?: ConversationReporterCase): ConversationFeed {
   const created = new ConversationFeed('t1', {
     now: () => Date.now(),
     fetchEarlier: async () => ({ kind: 'page', page: { entries: earlier, cursor: 'e', hasEarlier: false } }),
   });
   created.handle({ type: 'hello', protocol: 1, supported: true, verified: false, agent: { kind: 'architect', id: 'main' } });
   if (entries === null) {
-    created.handle({ type: 'session', sessionId: 's1', recordFound: false });
+    created.handle({ type: 'session', sessionId: 's1', recordFound: false, ...(reporter === undefined ? {} : { reporter }) });
   } else {
     created.handle({ type: 'session', sessionId: 's1', recordFound: true, verified: false, version });
     created.handle({ type: 'entries', sessionId: 's1', entries, cursor: 'c', initial: true, hasEarlier: earlier.length > 0, earliest: 'e0' });
@@ -212,13 +212,25 @@ describe('a Codex agent asking, and starting (SC-PAGE-2)', () => {
     expect(row('ask')).toBeUndefined();
   });
 
-  it("with no record, the start-up card in Codex's words, with Open terminal", () => {
-    feed = newFeed(null);
+  it.each([
+    ['launched', "No conversation yet. If Codex is asking something in the terminal, answer it there. The conversation shows here from Codex's first prompt."],
+    ['not-set-up', "If Codex is asking something in the terminal, answer it there. Codev's reporter is not set up for Codex, so this agent's conversation does not show here. Run afx codex-view once in a terminal and trust it in Codex. Agents started after that show their conversation."],
+    ['set-up-since', "If Codex is asking something in the terminal, answer it there. This agent was started before Codev's reporter was set up, so its conversation does not show here. Agents started from now on show theirs."],
+  ] as const)('with no record, case %s: the start-up card says only its own text, and the screen has one Open terminal (R7.6)', (reporter, text) => {
+    feed = newFeed(null, undefined, reporter);
     mount();
     const card = row('startup');
-    expect(card.textContent).toContain(CODEX_STARTUP_TEXT);
-    expect(CODEX_STARTUP_TEXT).toContain('run afx codex-view once in a terminal and trust it in Codex');
-    expect(within(card).getByRole('button', { name: 'Open terminal' })).toBeTruthy();
+    expect(card.textContent).toBe(text);
+    expect(CODEX_STARTUP_TEXTS[reporter]).toBe(text);
+    expect(within(card).queryByRole('button', { name: 'Open terminal' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Open terminal' })).toHaveLength(1);
+    expect(within(document.querySelector('.cv-terminal-typing') as HTMLElement).getByRole('button', { name: 'Open terminal' })).toBeTruthy();
+  });
+
+  it('with no case named, the card asks for the setup', () => {
+    feed = newFeed(null);
+    mount();
+    expect(row('startup').textContent).toBe(CODEX_STARTUP_TEXTS['not-set-up']);
   });
 });
 
@@ -237,6 +249,8 @@ describe('the words name the harness; a Claude Code tab is unchanged (SC-PAGE-3)
     feed = newFeed(null, '2.1.340');
     mount('claude');
     expect(row('startup').textContent).toContain(CLAUDE_STARTUP_TEXT);
+    // Claude Code's card keeps its own Open terminal: it has no line in place of a box.
+    expect(within(row('startup')).getByRole('button', { name: 'Open terminal' })).toBeTruthy();
     expect(document.querySelector('.cv-terminal-typing')).toBeNull();
     cleanup();
 

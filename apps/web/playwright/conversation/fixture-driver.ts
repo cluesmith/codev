@@ -5,7 +5,7 @@
  */
 
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
-import type { ConversationEntry, ConversationStreamEvent } from '@cluesmith/codev-types';
+import type { ConversationEntry, ConversationReporterCase, ConversationStreamEvent } from '@cluesmith/codev-types';
 import {
   rememberFlipped,
   type AgentState,
@@ -99,12 +99,19 @@ export class FixtureDriver implements ConversationDriver {
    * Spec 2410: the view of an agent on `harness` (Codex), whose record holds `entries` (none found, with
    * `recordFound: false`) and names `version`, not yet checked.
    */
-  async openAs(harness: 'codex', entries: readonly ConversationEntry[], options: { recordFound?: boolean; version?: string } = {}): Promise<void> {
+  async openAs(
+    harness: 'codex',
+    entries: readonly ConversationEntry[],
+    options: { recordFound?: boolean; version?: string; reporter?: ConversationReporterCase } = {},
+  ): Promise<void> {
     this.id = `c${unique()}`;
     this.newest = entries.at(-1)?.uuid ?? null;
     this.cards = [];
     const recordFound = options.recordFound ?? true;
-    await stub(this.page, 'PUT', `__stub/conversation/${this.id}`, { entries, recordFound, version: options.version ?? '0.178.0', verified: false });
+    await stub(this.page, 'PUT', `__stub/conversation/${this.id}`, {
+      entries, recordFound, version: options.version ?? '0.178.0', verified: false,
+      ...(options.reporter === undefined ? {} : { reporter: options.reporter }),
+    });
     await this.page.goto(`${BASE}conversation.html?id=${encodeURIComponent(this.id)}&harness=${harness}`);
     if (recordFound) await this.waitForNewest();
     else await this.page.waitForFunction(() => document.body.dataset.cvRecordFound === 'false');

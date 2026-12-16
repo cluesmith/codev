@@ -57,6 +57,8 @@ let clock: number;
 let opened: AbortController[];
 /** Spec 2410, R5.5: the remembered records, over the test's database, and the process table they check. */
 let remembered: RememberedRecords;
+/** What Tower's start-up case answers (Spec 2410, R7.6); none by default. */
+let reporterCaseFor: NonNullable<ConversationDeps['reporterCase']> = () => undefined;
 let running: Map<number, number>;
 
 const terminals: Record<string, WorkspaceTerminals> = {};
@@ -131,6 +133,7 @@ beforeEach(async () => {
     pingMs: 60_000,
     sessionCheckMs: 50,
     remembered: { recall: terminalId => remembered.recall(terminalId) },
+    reporterCase: agent => reporterCaseFor(agent),
   };
   streams = new ConversationStreams(deps);
   server = http.createServer((req, res) => {
@@ -266,6 +269,25 @@ describe('a Codex agent with no record (SC-REC-6)', () => {
     } finally {
       chmodSync(path, 0o644);
     }
+  });
+});
+
+describe('the start-up case (Spec 2410, R7.6)', () => {
+  afterEach(() => { reporterCaseFor = () => undefined; });
+
+  it('a session with no record names the case Tower gives for the agent; once its record is found, none', async () => {
+    const asked: string[] = [];
+    reporterCaseFor = agent => { asked.push(`${agent.kind}:${agent.harness}`); return 'set-up-since'; };
+    const stream = await openStream('t-a');
+    await stream.next();
+    expect(await stream.next()).toEqual({ type: 'session', sessionId: null, recordFound: false, reporter: 'set-up-since' });
+    expect(asked).toEqual(['architect:codex']);
+
+    writeRecord(recordPath(S1), lines(head(S1), said(2, 'found')));
+    report('cx-a', S1, 'session-started', recordPath(S1));
+    const found = await stream.until(event => event.type === 'session', 2000);
+    expect(found).toMatchObject({ sessionId: S1, recordFound: true });
+    expect(found).not.toHaveProperty('reporter');
   });
 });
 

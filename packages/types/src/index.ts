@@ -151,6 +151,7 @@ export {
   type ConversationAgent,
   type ConversationHelloEvent,
   type ConversationSessionEvent,
+  type ConversationReporterCase,
   type ConversationEntriesEvent,
   type ConversationResetEvent,
   type ConversationStateEvent,

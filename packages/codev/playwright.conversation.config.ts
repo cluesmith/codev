@@ -51,6 +51,8 @@ function towerServer(tower: ConversationTower, extra: Record<string, string>) {
       HOME: tower.dirs.home,
       // Claude Code's directory is the scratch HOME's, whatever the environment running the suite names.
       CLAUDE_CONFIG_DIR: '',
+      // And Codex's (Spec 2410): its records are read under the scratch HOME's `.codex`.
+      CODEX_HOME: '',
       // The key is the one in the Tower's own state directory, never an override from the caller.
       CODEV_TOWER_KEY: '',
       CODEV_TOWER_MACHINE_MANAGER: 'off',

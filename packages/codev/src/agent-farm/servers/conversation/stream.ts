@@ -42,6 +42,7 @@ import {
   type ConversationAgent,
   type ConversationEntry,
   type ConversationHelloEvent,
+  type ConversationReporterCase,
   type ConversationStreamEvent,
   type ConversationUnsupportedReason,
 } from '@cluesmith/codev-types';
@@ -146,6 +147,11 @@ export interface ConversationDeps {
   follow?: FollowSession;
   /** Spec 2410, R5.5: agents' last sessions remembered across Tower's restarts; without it none are. */
   remembered?: RememberedSessions;
+  /**
+   * Spec 2410, R7.6: which start-up case holds for an agent while its record is not found; undefined for
+   * a harness the cases are not for (every one but Codex). Without it, `session` carries none.
+   */
+  reporterCase?(agent: ConversationAgentInfo): ConversationReporterCase | undefined;
 }
 
 /** The definitions made for deps that name none, once per deps. */
@@ -539,11 +545,13 @@ class ConversationStream {
     const version = attached === null ? undefined : this.lease?.reader.version ?? this.knownVersion;
     if (version !== undefined) this.knownVersion = version;
     this.undetermined = attached === null && sessionUndetermined(this.agent, this.deps.store);
+    const reporter = attached === null ? this.deps.reporterCase?.(this.agent) : undefined;
     this.write({
       type: 'session',
       sessionId,
       recordFound: attached !== null,
       ...(this.undetermined ? { undetermined: true } : {}),
+      ...(reporter === undefined ? {} : { reporter }),
       ...(attached === null ? {} : { verified: this.verified(version) }),
       ...(version === undefined ? {} : { version }),
     });
