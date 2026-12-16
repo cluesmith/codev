@@ -37,7 +37,7 @@ build_complete: true
 history: []
 opt_in_reviews: true
 started_at: '2026-12-16T14:12:20.687Z'
-updated_at: '2026-12-16T21:14:46.328Z'
+updated_at: '2026-12-16T21:14:52.857Z'
 force_advanced:
   phase: plan
   iteration: 1
@@ -70,3 +70,8 @@ context_refreshes:
     offered_at: '2026-12-16T20:59:44.091Z'
     acknowledged_at: '2026-12-16T21:00:30.998Z'
 pr_ready_for_human: true
+pr_history:
+  - phase: review
+    pr_number: 2422
+    branch: builder/aspir-2402
+    created_at: '2026-12-16T21:14:52.526Z'
