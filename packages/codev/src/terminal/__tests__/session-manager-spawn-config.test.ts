@@ -32,6 +32,25 @@ interface SpawnCall {
 
 const spawnCalls: SpawnCall[] = [];
 
+/** Issue #2389: the Windows files `resolveSpawnable` sees while set (lowercased path → text); the real host when null. */
+const windowsHost = vi.hoisted(() => ({ files: null as Map<string, string> | null }));
+
+vi.mock('@cluesmith/codev-sdk/node/executable', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@cluesmith/codev-sdk/node/executable')>();
+  return {
+    ...real,
+    resolveSpawnable: (...[command, args, options]: Parameters<typeof real.resolveSpawnable>) => {
+      const files = windowsHost.files;
+      if (files === null) return real.resolveSpawnable(command, args, options);
+      return real.resolveSpawnable(command, args, {
+        ...options,
+        isExecutableFile: (candidate) => files.has(candidate.toLowerCase()),
+        readText: (file) => files.get(file.toLowerCase()) ?? null,
+      });
+    },
+  };
+});
+
 // What the fake shellper writes to stdout: chunks written in order, then EOF.
 const defaultStdout = ['not json'];
 let stdoutChunks: string[] = defaultStdout;
@@ -187,6 +206,24 @@ describe("SessionManager.createSession: the PTY child's TERM (Issue #1920)", () 
     forceHostPlatform('win32');
     const { launch } = await captureLaunch({ TERM: 'xterm' });
     expect((launch.env as Record<string, string>).TERM).toBe('xterm-256color');
+  });
+});
+
+describe('SessionManager.createSession: a launch cmd.exe cannot take (Issue #2389)', () => {
+  it('Windows: rejects naming the program, the length and the limit, and starts no shellper', async () => {
+    forceHostPlatform('win32');
+    windowsHost.files = new Map([['c:\\tools\\agent.cmd', '@echo %*']]);
+    try {
+      const manager = new SessionManager({ socketDir, shellperScript: '/nonexistent.js', nodeExecutable: process.execPath });
+      const role = 'r'.repeat(16_000);
+      const opts = { ...createOpts({ PATH: 'C:\\tools', PATHEXT: '.EXE;.CMD' }, ['--append-system-prompt', role]), command: 'agent' };
+      await expect(manager.createSession(opts)).rejects.toThrow(
+        /^C:\\tools\\agent\.CMD cannot start: it runs through cmd\.exe, and its command line would be \d+ characters, past cmd\.exe's limit of 8191$/,
+      );
+      expect(spawnCalls).toHaveLength(0);
+    } finally {
+      windowsHost.files = null;
+    }
   });
 });
 
