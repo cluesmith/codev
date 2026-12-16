@@ -300,3 +300,22 @@
   where it is documented (command reference, skill, release notes).
 - `cmp`: root `CLAUDE.md` = `AGENTS.md`; the skill identical in all four copies; both roles, both
   templates and the templates cheatsheet identical across the trees.
+
+## Review (2026-12-16)
+
+- Re-read the whole diff against the spec after the refresh. One defect of this branch's own,
+  fixed in place (0cbaeb466): on the Tower holding the role itself, `afx peer coordinator deny` and
+  `allow` printed only "This Tower is your account's coordinator.", saying nothing of the no or
+  yes just recorded. `roleChangeSentence` (words module) now answers every change to the role with
+  the role as subject: both commands and the route's denied-revoke refusal (connect's
+  `--deny-coordinator` already did). New test watched failing against the old line, then passing;
+  `peer-commands`, `spec-2402-routes`, `spec-2402-words`, `coordinator-consent`: 178 of 178;
+  `tsc --noEmit` clean.
+- Nothing puts an item on the Attention tab: checked by reading the diff (no Attention code
+  touched); no test asserts it, and the review says so.
+- No Windows dispatch: the diff touches no process spawning, shells, paths, terminals, shellper,
+  Tower lifecycle or install scripts.
+- Lessons routed cold (five, `[From 2402]`, in Security, Architecture and Testing); no hot-tier
+  change (both hot files at cap; the behaviour is in the always-on root CLAUDE.md/AGENTS.md).
+- Flaky, left running: `a call in flight when it turns off: its answer is dropped`
+  (`spec-2093-quota-setting.test.ts`, afterEach `rmSync` ENOTEMPTY). Named in the review and PR.
