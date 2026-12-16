@@ -274,6 +274,8 @@ export function useTabs(state: DashboardState | null, attention?: OverviewAttent
     }
     for (const tab of tabs) {
       if (!knownTabIds.current.has(tab.id) && (tab.type === 'file' || tab.type === 'shell')) {
+        // Where the person is now, as if pressed: a tab that went away does not take them from it.
+        awayTabId.current = null;
         setActiveTabId(tab.id);
       }
     }

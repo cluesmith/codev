@@ -77,7 +77,7 @@ export function App() {
     () => readActiveArchitect(),
   );
   // Issue #2409: the left pane stays on the architect it shows. The one picked on an earlier visit, not
-  // there when the page opened, does not take it when it appears later. One that goes away while shown
+  // there when the page first lists its architects, does not take it when it appears later. One that goes away while shown
   // (its workspace stopped, say) is shown again when it comes back, unless the person pressed or typed
   // somewhere in the meantime: then the architect standing in for it is theirs.
   const architectNames = tabs.flatMap(t => (t.type === 'architect' && t.architectName ? [t.architectName] : []));
@@ -376,8 +376,8 @@ export function App() {
 
   // Desktop: architect terminal(s) on left, tabbed content on right.
   // Spec 761: multiple architects render as a tab strip inside the left
-  // pane. When N == 1 the strip is omitted and the bare Terminal renders
-  // exactly as before (DOM-snapshot-identical to pre-761).
+  // pane. When N == 1 the strip is omitted (Issue #2409: in the same tree,
+  // so the terminal is not remounted when a second architect is added).
   const architectTabs = tabs.filter(t => t.type === 'architect');
   const architectTab = architectTabs[0];
 

@@ -249,6 +249,27 @@ describe('useTabs — architect tabs (Spec 761)', () => {
     expect(result.current.activeTabId).toBe('F1');
   });
 
+  it('Issue #2409: a shell opened while the tab the person was on is away is where they stay when it returns', () => {
+    const builder = { id: 'spir-8', name: 'spir-8', port: 0, pid: 0, status: 'implementing', phase: '', worktree: '', branch: '', type: 'spec', terminalId: 'term-spir-8' };
+    let stateRef = makeState({ architects: [archEntry('main')], builders: [builder] });
+    const { result, rerender } = renderHook(() => useTabs(stateRef));
+    act(() => {
+      result.current.selectTab('spir-8');
+    });
+
+    stateRef = makeState({ architects: [archEntry('main')] });
+    rerender();
+    expect(result.current.activeTabId).toBe('architect');
+
+    stateRef = makeState({ architects: [archEntry('main')], utils: [{ id: 'U1', name: 'Shell 1', port: 0, pid: 1, terminalId: 'term-u1' }] });
+    rerender();
+    expect(result.current.activeTabId).toBe('U1');
+
+    stateRef = makeState({ architects: [archEntry('main')], builders: [builder], utils: [{ id: 'U1', name: 'Shell 1', port: 0, pid: 1, terminalId: 'term-u1' }] });
+    rerender();
+    expect(result.current.activeTabId).toBe('U1');
+  });
+
   // Spec 786 Phase 4: when the active tab disappears (sibling removed),
   // useTabs falls back to 'architect' (main's bare id per Spec 761).
   it('Spec 786: falls back active tab to "architect" when active sibling is removed', () => {
