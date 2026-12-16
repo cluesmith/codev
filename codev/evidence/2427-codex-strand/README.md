@@ -40,8 +40,10 @@ for or against either Codex-side explanation, both untested:
 
 What rules out Tower writing onto a line that already held a frame: every write needs a clean
 verdict in the same pass, and a clean verdict needs every cell after the marker to be empty, dim or
-the marker. Replaying the field captures through the gate's own screen copy in 16 to 24 byte cuts
-gave about 4,000 readings with a frame in the box. All of them read `user-text`, and none read
+the marker. The byte captures of these real-codex runs (kept outside the repository; not the field
+agents' screens, which were not read) were replayed through the gate's own screen copy in 16 to 24
+byte cuts: 10 short frames left on the line, and 10 frames in the box mid-turn and as a turn ended.
+That gave about 4,000 readings with a frame in the box. All of them read `user-text`, and none read
 clean. The one clean reading came inside a single torn redraw of about 128 bytes, while a submitted
 frame was moving into the transcript. A write cannot happen there: the composer must also hold
 still between two passes, and the in-lock recheck must match.

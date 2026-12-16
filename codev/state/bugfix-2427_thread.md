@@ -72,7 +72,8 @@ codex-cli 0.177.4. Counts in `codev/evidence/2427-codex-strand/README.md`.
 
 ## The second field case: unexplained
 
-From code, stand-ins and replays of the captures (no more real Codex):
+From code, stand-ins and replays of this check's own 0.177.4 byte captures (not the field agents'
+screens, which I never read; no more real Codex):
 
 - no gate verdict lets a write go onto a line holding a frame;
 - about 4,000 cut points with a frame in the box all read `user-text`;
