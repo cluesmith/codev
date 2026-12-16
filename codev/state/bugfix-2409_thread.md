@@ -88,3 +88,22 @@ back on `web`, desktop's left pane back on `web`, right pane still on Analytics.
 presses in the Work view (phone) / types in `main` (desktop) once `main` is back: they stay there when
 `web` returns. Screenshots 4 and 5 in `codev/reviews/bugfix-2409/`. Trial Tower stopped, the
 experiment workspace removed.
+
+## PR #2413
+
+Porch's checks (build, packages/codev tests) and the full apps/web suite (130 files, 2,600 passed,
+1 skipped) passed in the suite slot.
+
+CMAP, first round: claude APPROVE, with one point taken: a file or shell tab shown while the person's
+tab is away now counts as where they are, as a press would (clicks inside the file viewer's frame are
+not seen by the page), so the returning tab does not take them from it. Test added; it fails without
+the line. Two comments brought up to date. codex REQUEST_CHANGES only for the missing dashboard run.
+
+Dashboard browser suite, first run (on the CMAP commit): the decisions step failed on one test, Spec
+2269's held request on a phone. It waited for main's Architect tab to be selected by itself when main
+started again, then pressed Attention to go back: the very jump this issue stops. Run here on its own
+port and scratch folders: 84 passed, that one failed. The architect agreed the test changes, not the
+page: it now waits for main's tab back in the strip, with Attention still selected and nothing pressed
+(the desktop half already waited on the left pane alone). No other browser test waits for a switch.
+Every other step of that run passed. Fresh run on the test change: every step passed, no retries.
+codex, second round: APPROVE.
