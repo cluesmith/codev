@@ -1,7 +1,7 @@
 id: bugfix-2396
 title: flaky-the-agent-stand-in-s-log
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-16T03:58:10.770Z'
-updated_at: '2026-12-16T05:27:06.603Z'
+updated_at: '2026-12-16T05:27:11.845Z'
 pr_ready_for_human: false
 pr_history:
   - phase: pr
