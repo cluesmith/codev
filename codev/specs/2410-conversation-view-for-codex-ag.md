@@ -528,10 +528,22 @@ misfit (R9.2); everything else named is optional and simply left out when absent
 5. **An approval waiting.** While the reported state is needs-input, the waiting card (2136 R9.9) with
    its existing words, the program's name changed: "Codex is asking in the terminal", the tool, the
    summary when there is one, and **Open terminal**; it goes when the state leaves needs-input.
-6. **The start-up card** for Codex, while there is no record, one text for every cause: "No
-   conversation yet. If Codex is asking something in the terminal, answer it there. The conversation
-   shows here from Codex's first prompt, for agents started after Codev's reporter was set up for Codex:
-   run afx codex-view once in a terminal and trust it in Codex." with **Open terminal**.
+6. **The start-up card** for Codex, while there is no record, says only what applies to this agent, in
+   short sentences (the architect's decision, 2026-12-16), and always "If Codex is asking something in
+   the terminal, answer it there." Tower tells the page which case it is, from whether this agent was
+   launched with Codev's reporter and, if not, whether the trust mark (R4.6) is there now:
+   - launched with the reporter: "No conversation yet. If Codex is asking something in the terminal,
+     answer it there. The conversation shows here from Codex's first prompt."
+   - launched without it, no mark: "If Codex is asking something in the terminal, answer it there.
+     Codev's reporter is not set up for Codex, so this agent's conversation does not show here. Run afx
+     codex-view once in a terminal and trust it in Codex. Agents started after that show their
+     conversation."
+   - launched without it, the mark there now (the agent was started before it was made): "If Codex is
+     asking something in the terminal, answer it there. This agent was started before Codev's reporter
+     was set up, so its conversation does not show here. Agents started from now on show theirs."
+
+   The card has no **Open terminal** of its own: the line in place of the box (R7.4) has it, and the
+   button is not repeated on the screen.
 7. **No live card.** While Codex works the state line shows it; an answer appears when Codex records
    it, which for a long answer is when it is complete.
 8. **The words name the harness.** Wherever the view names the agent's program (the start-up card, the

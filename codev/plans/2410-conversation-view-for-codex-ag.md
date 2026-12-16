@@ -368,6 +368,16 @@ arguments beside it without disturbing it.
 - **Modify** the call sites: `commands/spawn-worktree.ts` (line 1129: the builder's launch script and its
   relaunch loop), `servers/tower-utils.ts` (line 259: an architect's start and restart);
   `servers/machine-manager.ts` (line 744) checked to stay as it is.
+- **Modify** the start-up card (spec R7.6, the architect's decision of 2026-12-16; phase 3 built the
+  single text, which stands until this phase): Tower tells the page, with `session { recordFound: false }`,
+  which of R7.6's three cases holds for the agent (launched with the reporter; without it and no mark;
+  without it and the mark there now), from what this phase's launch recorded for the agent's terminal and
+  the mark; the page says only that case's text, and a Codex tab's card drops its own **Open terminal**
+  (the line under the conversation has it). The two start-up screenshots retaken, phone first.
+- **Create** SC-PAGE-4's real half (the architect's agreement, 2026-12-16): a stand-in `codex` in the
+  real-Tower suite (`agent-farm/__tests__/e2e/conversation-suite.ts`, as its stand-in `claude`), so a
+  scratch Tower runs a Codex agent behind Codev Cloud's prefix stand-in and content policy, and the
+  Codex tab's view is checked there.
 - **Modify** the harness and launch tests (`agent-farm/__tests__/harness.test.ts`,
   `harness-integration.test.ts`, `spawn-worktree.test.ts`, `tower-utils.test.ts`) with SC-REP-2's matrix;
   Claude Code's assertions in them stay as they are. **The quoting is what is compared**: R4.4's
@@ -380,12 +390,16 @@ arguments beside it without disturbing it.
 #### Deliverables
 
 - [ ] The probe; Codex's reporter capability; every launch path; tests.
+- [ ] The start-up card's three cases and its single Open terminal; SC-PAGE-4's real half.
 
 #### Acceptance Criteria
 
 - [ ] SC-REP-2, over the whole matrix, with `--no-daemon` never without the hooks; #2417's update key, once
   in main, still on every Codex launch it puts it on.
 - [ ] Every existing Claude Code, OpenCode and custom harness launch test passes unchanged.
+- [ ] Each of R7.6's three cases shows its own text and no other; one Open terminal on a Codex tab's
+  screen while the start-up card shows; Claude Code's start-up card unchanged.
+- [ ] SC-PAGE-4 against a real scratch Tower with a stand-in Codex agent.
 - [ ] The Windows workflow dispatched on the branch for the launch code, and linked in the PR.
 
 #### Test Plan

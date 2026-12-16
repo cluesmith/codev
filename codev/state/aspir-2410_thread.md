@@ -223,3 +223,13 @@ Decisions a reader should know:
   Manager pane) and the browser scenarios in Chromium (Codex's, and the existing view and channel ones,
   whose Codex tab is now an agy tab) pass; screenshots at phone width, then desktop, are in
   `codev/reviews/2410-conversation-view-for-codex-ag/`.
+
+## 2026-12-16: the start-up card, decided for phase 6
+
+The architect read the phone pictures: one Open terminal on the screen (the line under the conversation
+keeps it, the card drops its own), and the card says only what applies. That needs to know whether this
+agent was launched with the reporter, which Tower learns in phase 6, so the change is there (spec R7.6,
+plan phase 6). A third case beside the two asked for: the mark exists now but this agent was started
+before it, so "it shows from the first prompt" would be untrue; the card says the agent was started before
+the setup and that agents started from now on show theirs. SC-PAGE-4's real half (a stand-in codex in the
+real-Tower suite) is in phase 6 too, by the architect's agreement.
