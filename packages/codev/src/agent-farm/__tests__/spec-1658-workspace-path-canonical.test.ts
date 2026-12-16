@@ -576,6 +576,52 @@ describe('canonicalizeWorkspacePathRows (boot, Windows)', () => {
     ]);
   });
 
+  describe("what Tower compared of a workspace's Attention list (Spec 2296)", () => {
+    const seen = (workspace: string, kind: string, id: string, title = id) =>
+      db.prepare("INSERT INTO attention_seen (workspace_path, kind, item_id, title, state) VALUES (?, ?, ?, ?, '{}')").run(workspace, kind, id, title);
+
+    it('moves when only the moving spelling has it', () => {
+      seen(LOWER, 'workspace', '');
+      seen(LOWER, 'item', 'main-1');
+      const report = canonicalizeWorkspacePathRows(db, opts);
+      expect(report.dropped).toEqual([]);
+      expect(rows('SELECT workspace_path, kind, item_id FROM attention_seen ORDER BY kind')).toEqual([
+        { workspace_path: UPPER, kind: 'item', item_id: 'main-1' },
+        { workspace_path: UPPER, kind: 'workspace', item_id: '' },
+      ]);
+    });
+
+    it("keeps the canonical spelling's whole, never a mixture, when both have one", () => {
+      seen(UPPER, 'workspace', '');
+      seen(UPPER, 'item', 'main-1', 'canonical');
+      seen(LOWER, 'workspace', '');
+      seen(LOWER, 'item', 'main-1', 'moving');
+      seen(LOWER, 'item', 'main-2');
+      const report = canonicalizeWorkspacePathRows(db, opts);
+      expect(report.dropped).toEqual([{ table: 'attention_seen', key: LOWER }]);
+      expect(rows('SELECT workspace_path, item_id, title FROM attention_seen ORDER BY kind')).toEqual([
+        { workspace_path: UPPER, item_id: 'main-1', title: 'canonical' },
+        { workspace_path: UPPER, item_id: '', title: '' },
+      ]);
+    });
+
+    it('every change and notification moves, and a notification about no item stays', () => {
+      const change = db.prepare("INSERT INTO attention_changes (at, workspace_path, kind, item_id, what, title) VALUES (1, ?, 'item', 'main-1', 'filed', 't')");
+      change.run(UPPER);
+      change.run(LOWER);
+      const notification = db.prepare("INSERT INTO notifications (id, at, sender, workspace_path, item_id, title, text) VALUES (?, 1, 'manager', ?, ?, 't', 'x')");
+      notification.run('n1', LOWER, 'main-1');
+      notification.run('n2', null, null);
+      const report = canonicalizeWorkspacePathRows(db, opts);
+      expect(report.dropped).toEqual([]);
+      expect(rows('SELECT workspace_path FROM attention_changes')).toEqual([{ workspace_path: UPPER }, { workspace_path: UPPER }]);
+      expect(rows('SELECT id, workspace_path FROM notifications ORDER BY id')).toEqual([
+        { id: 'n1', workspace_path: UPPER },
+        { id: 'n2', workspace_path: null },
+      ]);
+    });
+  });
+
   it('rewrites builder worktree paths to their canonical spelling', () => {
     addBuilder(UPPER, 'builder-air-142', 'c:\\repos\\app\\.builders\\air-142');
     const report = canonicalizeWorkspacePathRows(db, opts);

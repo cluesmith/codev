@@ -52,6 +52,12 @@ function seedWorkspace(db: Database.Database, workspacePath: string): void {
   if (!request.recorded) throw new Error('unreachable');
   recordRequestTracked(db, { workspacePath, id: request.id }, () => {}, T0);
   recordRequestDone(db, workspacePath, request.id, T0);
+  // Spec 2296: what was last compared of its Attention list, an untold change, and a notification about an
+  // item of it, with what one browser made of it.
+  db.prepare("INSERT INTO attention_seen (workspace_path, kind, item_id, title, state) VALUES (?, 'workspace', '', '', '{}')").run(workspacePath);
+  db.prepare("INSERT INTO attention_changes (at, workspace_path, kind, item_id, what, title) VALUES (?, ?, 'item', 'main-1', 'filed', 'Ship?')").run(T0, workspacePath);
+  db.prepare("INSERT INTO notifications (id, at, sender, workspace_path, item_id, title, text) VALUES (?, ?, 'manager', ?, 'main-1', 'alpha', 'Ship?')").run(`n-${workspacePath}`, T0, workspacePath);
+  db.prepare("INSERT INTO notification_shows (notification_id, browser, name, channel, state, at) VALUES (?, 'b-1', 'Chrome on Mac', 'browser-tab', 'shown', ?)").run(`n-${workspacePath}`, T0);
   // Spec 2104: an imported workspace's record goes with the others.
   insertWorkspaceImport(db, {
     workspacePath,
@@ -146,6 +152,7 @@ function count(db: Database.Database, table: string, workspacePath: string): num
 
 const RECORD_TABLES = [
   'known_workspaces', 'architect', 'builders', 'file_tabs', 'cron_tasks', 'workspace_imports', 'attention_thread', 'attention_request_done', 'attention_request_tracked',
+  'attention_seen', 'attention_changes', 'notifications',
 ];
 
 function expectUntouched(db: Database.Database, workspacePath: string): void {
@@ -265,6 +272,9 @@ describe('Spec 2041 — the purge route, once the directory is gone and nothing 
           cronTasks: 1,
           importRecords: 1,
           trackRecords: 1,
+          attentionSeen: 1,
+          attentionChanges: 1,
+          notifications: 1,
           attentionKept: KEPT,
           peerGrants: 1,
           heldMailDismissed: 2,
@@ -273,6 +283,7 @@ describe('Spec 2041 — the purge route, once the directory is gone and nothing 
       },
     });
     for (const table of RECORD_TABLES) expect(count(db, table, WS), table).toBe(0);
+    expect(db.prepare('SELECT notification_id FROM notification_shows').all()).toEqual([{ notification_id: `n-${OTHER}` }]);
     expect(listGrants(db).map((g) => g.workspacePath)).toEqual([null, OTHER]);
 
     // Held mail is dismissed, never delivered; it and the delivered history stay as history.

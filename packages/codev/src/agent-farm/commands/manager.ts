@@ -11,6 +11,7 @@ import { formatAge } from '@cluesmith/codev-sdk/builder-helpers';
 import chalk from 'chalk';
 import { getTowerClient } from '../lib/tower-client.js';
 import { logger } from '../utils/logger.js';
+import { towerFailureError } from '../utils/older-tower.js';
 import { getGlobalDb } from '../db/index.js';
 import { attachTargetForSession, attachTerminal, attachViewerId, releaseThroughTower, resizeThroughTower, type AttachableSessionRow } from './attach.js';
 
@@ -69,23 +70,13 @@ export function renderMachineManagerUnderTower(mm: MachineManagerState): void {
   if (mm.signInNotChecked) logger.info(`    ${mm.signInNotChecked}`);
 }
 
-/** Why Tower could not be asked, worded for a person. */
-function towerFailure(result: { error: string; unknownRoute?: true; unanswered?: true }): Error {
-  if (result.unknownRoute) {
-    return new Error(
-      'this Tower is older: its Codev has no /api/machine-manager (4.0.0 named it /api/site-manager; ' +
-        'earlier versions have no Machine Manager). Update it, then restart Tower',
-    );
-  }
-  if (result.unanswered) {
-    return new Error(`Tower did not answer (${result.error}); is it running? Start it with \`afx tower start\``);
-  }
-  return new Error(`Tower refused: ${result.error}`);
-}
+/** What a Tower that has no Machine Manager route lacks. */
+const NO_MACHINE_MANAGER_ROUTE =
+  'has no /api/machine-manager (4.0.0 named it /api/site-manager; earlier versions have no Machine Manager)';
 
 async function readState(options: ManagerOptions): Promise<MachineManagerState> {
   const result = await getTowerClient(options.port).getMachineManager();
-  if (!result.ok) throw towerFailure(result);
+  if (!result.ok) throw towerFailureError(result, NO_MACHINE_MANAGER_ROUTE);
   return result.machineManager;
 }
 
@@ -113,7 +104,7 @@ export async function managerStatus(options: ManagerOptions & { json?: boolean }
 export async function managerControl(action: MachineManagerAction, options: ManagerControlOptions = {}): Promise<void> {
   const newConversation = options.newConversation === true && action !== 'stop';
   const result = await getTowerClient(options.port).machineManagerAction(action, newConversation ? { newConversation } : {});
-  if (!result.ok) throw towerFailure(result);
+  if (!result.ok) throw towerFailureError(result, NO_MACHINE_MANAGER_ROUTE);
   const { changed, machineManager: mm } = result.result;
   const live = isLiveState(mm.state);
   const described = describeMachineManagerState(mm);
@@ -196,7 +187,7 @@ export async function managerAttach(options: ManagerOptions = {}): Promise<void>
     ({ terminalId, row } = recordedMachineManagerSession());
     logger.warn("Tower is not running, so this terminal attaches to the Machine Manager's recorded session directly");
   } else {
-    throw towerFailure(result);
+    throw towerFailureError(result, NO_MACHINE_MANAGER_ROUTE);
   }
   const target = attachTargetForSession(row);
   if (!target) {

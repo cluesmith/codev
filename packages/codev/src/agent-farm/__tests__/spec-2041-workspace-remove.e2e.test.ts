@@ -182,6 +182,9 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — afx workspace remov
       cronTasks: 1,
       importRecords: 0,
       trackRecords: 0,
+      attentionSeen: 0,
+      attentionChanges: 0,
+      notifications: 0,
       peerGrants: 1,
       heldMailDismissed: 1,
       // Nothing it sent was waiting to leave (architect's ruling of 2 Dec: such mail is cancelled).

@@ -15,6 +15,9 @@ import { GLOBAL_CURRENT_VERSION, runGlobalMigrations } from '../db/migrations.js
 const STEP = 34;
 const STEP_LOG = '[info] Added the Attention log tables (Spec 2303)';
 const TABLES = ['attention_item', 'attention_item_ruling', 'attention_item_text', 'attention_removed_workspace'];
+/** v35 (Spec 2296) runs after it, adding five tables of its own, which this test leaves aside. */
+const NEXT_LOG = '[info] Added the Attention changes and notifications tables (Spec 2296)';
+const NEXT_TABLES = ['attention_changes', 'attention_seen', 'notification_shows', 'notification_targets', 'notifications'];
 
 let dir: string;
 let db: Database.Database;
@@ -60,8 +63,8 @@ afterEach(() => {
 });
 
 describe('Spec 2303 — migration v34 (the kept log of Attention items)', () => {
-  it('is the newest step', () => {
-    expect(GLOBAL_CURRENT_VERSION).toBe(STEP);
+  it('is not the newest step: v35 (Spec 2296) follows it', () => {
+    expect(GLOBAL_CURRENT_VERSION).toBe(STEP + 1);
   });
 
   it('walks a v33 database to v34: it adds the tables empty and changes no row', () => {
@@ -71,9 +74,9 @@ describe('Spec 2303 — migration v34 (the kept log of Attention items)', () => 
     const held = rows();
     migrate();
 
-    expect(logs).toEqual([STEP_LOG]);
+    expect(logs).toEqual([STEP_LOG, NEXT_LOG]);
     expect(db.prepare('SELECT COUNT(*) AS n FROM _migrations WHERE version = 34').get()).toEqual({ n: 1 });
-    expect(tableNames()).toEqual([...before, ...TABLES].sort());
+    expect(tableNames()).toEqual([...before, ...TABLES, ...NEXT_TABLES].sort());
     for (const table of TABLES) expect(db.prepare(`SELECT * FROM ${table}`).all()).toEqual([]);
     expect(rows()).toEqual(held);
   });

@@ -1015,7 +1015,7 @@ filled one by one from Tower's own records:
 |---|---|---|
 | `afx machine --tower <tower>` | The machine report's figures: Codev version, load and CPUs, memory and RSS by workspace, volumes, each workspace with its architects and builders (never shells), harnesses installed and signed in, the Machine Manager's state | `read` |
 | `afx machine agents` | Each workspace's architects (name, state) and builders (id, issue, protocol, phase, progress, the gate it waits at and since when, its spawner, its PR number). The builders waiting at a gate are listed first, under "Waiting at a gate". Next, under "Needs a person", come the agents at `needs-input`, with what each waits on: a recognised dialog's words, that Tower finds no input box in its terminal, or its kind. These words are written by the reader from identifiers. No screen text crosses, and `--json` adds them as `needsInput.words` | `read` |
-| `afx machine attention` | Each workspace's Attention items, with how many wait on the owner: id, title, the owner's word (empty while waiting) and when it was asked. No kinds and no questions or answers: what another Tower sends is unchanged | `read-decisions` |
+| `afx machine attention` | Each workspace's Attention items, with how many wait on the owner: id, title, the owner's word (empty while waiting) and when it was asked. No kinds and no questions or answers: what another Tower sends is unchanged. On this Tower, without `--tower`, also the owner's open requests with their questions and answers, tracked ones marked so, the stuck terminals with why, and each one's code | `read-decisions` |
 
 Never read, by any of them: terminal contents, transcripts, message bodies, file contents other
 than an item's title and word, issue and plan titles, and any reason or error text Tower
@@ -1023,7 +1023,9 @@ wrote. Every value is bounded (a path to 1 024 bytes, a name to 256, a question 
 points), and a workspace whose path is longer is counted in `unlisted` instead of listed.
 
 - Without `--tower` the reads are this Tower's own, from the same projection it answers a peer
-  from: `afx machine agents` and `afx machine attention` print what another Tower would receive.
+  from: `afx machine agents` prints what another Tower would receive, and so does
+  `afx machine attention`, apart from the codes, the owner's requests and the stuck terminals, which no
+  other Tower is sent.
   `afx machine --json` is unchanged (the full report); `afx machine --workspace <name>` prints the
   narrowed machine read in the read's shape.
 - `--tower <tower>` names one of your Towers as `afx peer show` takes it; this Tower's own name
@@ -1190,6 +1192,24 @@ removing a directory, stopping Tower or upgrading Codev. Its role prompt is
   from the package fails the launch with the reason.
 - Tower starts it when Tower starts, unless `machineManager.enabled` is `false`; Tower restarts it
   when it exits, and reconnects it, conversation and all, after a Tower restart.
+- Tower tells it of every change on the Attention tab of every running workspace (Spec 2296): an
+  item filed, edited, ruled or closed, a question asked or answered, a request sent, answered or
+  ended, a decisions file that cannot be read, and a workspace looked at for the first time ("12
+  open, 3 wait on the person"). Tower compares each running workspace's list every 5 seconds, with
+  no page open. The changes go as one inbox message from `af-attention`, headed
+  `### [TOWER, changes on the Attention page → manager | <time>] ###`, whose first line begins
+  `ATTENTION:`. It names each item with its code (below) and what happened to it, says how many items
+  wait on the owner, and quotes the owner's notification rules: `notification-rules.md` in its
+  directory, which it writes in the owner's words. While that message waits for a clear prompt,
+  Tower replaces it with one that also names what changed since, so one waits at a time, and
+  messages are at least a minute apart. A change counts as told once its message is delivered;
+  none is lost while the Machine Manager is stopped or busy, or while Tower is down.
+- `machineManager.attentionChanges: false` in `~/.codev/config.json` turns those messages off, and
+  nothing is compared; turned on again, the first comparison tells what differs. They follow the
+  Machine Manager's state, not `machineManager.enabled`: one started by hand is told.
+- An item's **code** is the first 8 hex digits of a SHA-256 over the workspace's path and the
+  item's id: one word to any shell, the same in every message, after a rename and after a restart.
+  `afx machine attention` prints it in brackets beside each item and request.
 - Before Codev 4.0.1 these settings were `siteManager.*`, `shell.siteManager` and
   `shell.siteManagerHarness`. The old names are not read: Tower refuses to start while
   `~/.codev/config.json` has one, naming it and its new name, and `codev doctor` reports it. A role
@@ -1216,6 +1236,56 @@ to 10 s for it to let go, then fails, naming the process and keeping the convers
 process and start again, or start with `--new-conversation`, which records a new conversation in
 its place (the one before stays on disk and is not resumed). A start that cannot read the process
 table in that time fails the same way, keeping the conversation, rather than resume it blind.
+
+---
+
+### afx notify
+
+Notify the owner, on the Tower pages they have open (Spec 2296).
+
+```bash
+afx notify [--item <code>] [--json] "<text>"
+afx notify [--item <code>] [--json] --file <path>
+afx notify --status [--json]
+```
+
+**Description:**
+
+The Machine Manager runs it when a change it was told of matches a rule the owner gave it, and the
+owner may run it from a plain shell. It is refused in an architect's or a builder's terminal: what
+the owner must see goes on the Attention page, and the Machine Manager is told of it.
+
+| Option | Does |
+|---|---|
+| `--item <code>` | The Attention item or request it is about, by its code; pressing the notification opens it. A code no open item has is refused, naming any workspace whose decisions file cannot be read; one two open items share is refused, naming both |
+| `--file <path>` | Reads the text from a file, so it never passes through a shell |
+| `--status` | The browsers with notifications on, the last notifications and what became of each, and how many more may be sent |
+| `--json` | Prints Tower's answer as one JSON object; a refusal as `{ "error", "code", "retryAt" }` |
+
+- **Where it shows.** As the browser's own notification from the machine's landing page, open in
+  a tab, in each browser the owner turned on: the landing page's Attention tab, "Turn on
+  notifications in this browser". It shows once in each browser, from one of its tabs, also from a
+  tab behind others. Pressing it brings that tab forward with the item open on the Attention tab.
+  It does not reach a phone, whose browser stops a page it is not showing. A workspace dashboard
+  and the Codev IDE show none.
+- **When no page is open**, it waits, for up to 24 hours, and shows once when a page opens. A
+  browser that cannot notify, or has them off, shows what waited inside the page, at its corner.
+- **What it prints.** `Shown on: <browser>, …`, with `(in the page only)` after a browser that
+  showed it only inside the page; or that it waits, and when no browser has notifications on,
+  where to turn them on. Exit 0 once Tower has recorded it, shown or waiting: a waiting one need
+  not be sent again. When Tower took the request and did not answer, it says the notification may
+  or may not have been sent, and `--status` lists it if it was.
+- **Refusals** exit 1 with the reason: no text and no item, a text over 300 characters once put on
+  one line, words given without quotes, an item that is no longer open, and the limit: 10 in any 10
+  minutes and 100 in any 24 hours, kept across a Tower restart. The refusal says when the next may
+  be sent. A refused notification is not recorded.
+- **The record.** Tower keeps each notification for 30 days: who sent it, the item, the words, and
+  what each browser did with it (given, shown, failed, pressed, closed). `--status` prints it.
+  Tower's log names the sender and the item, never the words.
+- **When the Machine Manager is not listening.** With a change untold for 15 minutes, and a rule
+  written or the rules unreadable, Tower sends one notification of its own: "The Machine Manager is
+  not listening, so you are not being notified of changes. Open this page to see why." Not again
+  until a message has been delivered to the Machine Manager.
 
 ---
 
@@ -2644,6 +2714,8 @@ When a workspace has a pending-decisions file, the dashboard shows an **Attentio
 **Tracking.** Beside Done, the owner can press Track (Spec 2299): the request leaves the open list, and every count of what waits on them, for a collapsed Tracking group under it, and the machine's Machine Manager is sent one line through its inbox to follow what comes of it. The request stays open: its card in the group keeps its thread, the reply box and Done, and `main` answers it as before. An answer brings it back to the open list, marked Tracked. Done on a request that was ever tracked sends the Machine Manager a line to stop. [`afx attention tracked`](#afx-attention-tracked) prints every tracked request on the machine with its thread, and [`afx attention track`](#afx-attention-track) tracks one from a terminal.
 
 **Stuck terminals.** Above everything else, a Stuck group lists each terminal that cannot go on without a person (Spec 2294): an agent at a screen Tower recognises (such as Claude Code's account dialog, or folder trust), one that shows no input box while a message waits for it, one that reported a permission prompt or a question, and one whose messages have been held past the time Tower reports. Each says which agent, for how long, why, what to do there and, for a recognised screen, what its choices do, with **Open**. Open shows that agent's session: on the workspace's own page its tab; on the machine's landing page the live session in place of the list, its terminal first, with Back to the list as it was. An item appears and goes by itself, within seconds of its cause, and nothing about it is in the decisions file. How many there are is said wherever the waiting count is ("2 waiting · 1 stuck · 1 responding", each only when it is not zero). The tab itself still needs a decisions file; the landing page lists the stuck terminals of every running workspace, with a file or without one. Two things make no item. Tower looks for an input box only while a message waits for that agent, so a terminal left at an open panel with none waiting is not listed. And Tower remembers reported prompts in memory only, so after a Tower restart an agent still at a permission prompt is not listed until it reports again or a message for it is held; a recognised screen is read off the terminal and is listed either way.
+
+**Notifications.** On the machine's landing page, the Attention tab ends with a line, "Notifications in this browser", which says whether this browser shows the owner's notifications ([`afx notify`](#afx-notify)) and offers **Turn on notifications in this browser**. The browser asks for permission on that press only, never when the page loads. Once on, it says "Notifications show in this browser while this page is open in a tab."; otherwise it says why not: the browser blocks them for this page, cannot show any from a page, or the page is neither https nor on the computer Tower runs on. It also says when the Machine Manager is not listening, is off, or is not told of changes. Tower keeps which browsers are on, by a random id each browser keeps; a browser not seen for 30 days leaves the list. Tower's other events (a builder started, a message held too long, whatever a script sends to `POST /api/notify`) show only as the page's short message, never as a browser notification: before Spec 2296 every open Tower page showed each one as both.
 
 The file's format and the process around it are in [`decision-protocol.md`](../decision-protocol.md): one hub architect, `main`, is the only agent that edits the file, other architects send it their items, and the hub relays each word. The tab reads exactly the item format that document describes.
 

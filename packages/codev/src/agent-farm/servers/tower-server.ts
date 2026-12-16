@@ -65,7 +65,9 @@ import {
 import {
   setupUpgradeHandler,
 } from './tower-websocket.js';
-import { handleRequest, deliverCronMessage, dropSharedBuilds, towerPeerReadSources } from './tower-routes.js';
+import { handleRequest, deliverCronMessage, dropSharedBuilds, stuckHeldInMemory, towerPeerReadSources } from './tower-routes.js';
+import { startAttentionComparer, stopAttentionComparer } from './attention/comparer.js';
+import { startNotifications, stopNotifications, towerNotificationDeps } from './notifications.js';
 import { startMailboxDrainer, stopMailboxDrainer, setMailboxBroadcaster } from './mailbox-wiring.js';
 import { startConversationLive, stopConversationView } from './conversation/tower.js';
 import { shutdownDelayedSends } from './delayed-send.js';
@@ -278,6 +280,11 @@ async function gracefulShutdown(signal: string): Promise<void> {
   // 4c. Stop the mailbox backstop drainer (Spec 1313) — no force-flush; held
   // rows persist in SQLite and redeliver on a clean gate after restart.
   stopMailboxDrainer();
+
+  // 4d. Spec 2296: stop comparing the Attention lists. What was last compared is in global.db.
+  stopAttentionComparer();
+  // And answer the notifications still waiting for a browser. What waits is in global.db too.
+  stopNotifications();
 
   // 5. Stop cron scheduler (Spec 399)
   shutdownCron();
@@ -1052,6 +1059,9 @@ async function bootSequence(): Promise<void> {
     port,
   });
 
+  // Spec 2296: notifications to the person, before the gate opens, so that their routes always have it.
+  startNotifications(towerNotificationDeps({ announce: broadcastNotification, log, stuck: stuckHeldInMemory }));
+
   // Issue #1261: dependency wiring is complete — open the gate. Everything
   // below is maintenance or background service startup: it must not gate the
   // API, and none of it is a prerequisite for a correct response.
@@ -1088,6 +1098,10 @@ async function bootSequence(): Promise<void> {
   // starts (the husk grace alone would not cover a grace of 0). Never awaited: a Machine Manager
   // that cannot start never delays or fails Tower's start.
   startMachineManager().catch((err) => log('ERROR', `Machine Manager start failed: ${(err as Error).message}`));
+
+  // Spec 2296: notice what changes on the Attention page, for the Machine Manager to be told. After the
+  // startup reconcile, which has found the running workspaces again: before it, none would be compared.
+  startAttentionComparer(log, stuckHeldInMemory);
 
   // Issue #1668: reconcile the IDE server across a Tower restart — adopt a live
   // one (no orphan) or respawn a recorded-but-dead one. Post-readiness and

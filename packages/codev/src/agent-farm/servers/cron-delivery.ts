@@ -11,8 +11,8 @@
  *
  * Two cron-specific twists on top of the shared path:
  *  - **Supersede key = task name** (Baked Decision 6): a newer run of a task replaces
- *    its own older *held* row instead of queueing a backlog. Supersede keys are
- *    cron-only in this project — no non-cron send ever supplies one.
+ *    its own older *held* row instead of queueing a backlog. Besides cron, only Tower's own
+ *    messages supply a supersede key: held-mail notices and the Attention changes (Spec 2296).
  *  - **Honest run outcome**: the caller logs the real fate (`delivered` / `held` /
  *    `superseded`) rather than an unconditional "delivered".
  *

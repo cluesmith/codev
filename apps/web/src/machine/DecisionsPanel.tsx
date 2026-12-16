@@ -100,10 +100,12 @@ export interface DecisionsPanelProps {
   /** The Tower page's base for workspace routes, ending in `/`; default `./`. */
   baseUrl?: string;
   /**
-   * Issue #2060: a row the Overview sent the person to: it opens, comes into view and takes the
-   * focus, once for each `seq`.
+   * Issue #2060: a row the Overview, or a notification (Spec 2296), sent the person to: it opens, comes into
+   * view and takes the focus, once for each `seq`; with `focusIfFree`, only a focus that is nowhere.
    */
-  reveal?: { key: string; seq: number } | null;
+  reveal?: { key: string; seq: number; focusIfFree?: boolean } | null;
+  /** Spec 2296: why the item a notification led to has no row here; null when nothing is to be said. */
+  notFound?: string | null;
 }
 
 /** A row with what its card needs beyond the list's model. */
@@ -464,7 +466,7 @@ function NoteLine({ note }: { note: MachineDecisionsNote }) {
   );
 }
 
-export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowMachineManager, conversationSetting, active, showReadProblem, baseUrl = './', reveal = null }: DecisionsPanelProps) {
+export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowMachineManager, conversationSetting, active, showReadProblem, baseUrl = './', reveal = null, notFound = null }: DecisionsPanelProps) {
   const headingId = useId();
   const menuId = useId();
   const sectionRef = useRef<HTMLElement>(null);
@@ -511,8 +513,10 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
   // on an empty list opens; after that, what the person opens.
   const [expanded, setExpanded] = useState<ReadonlySet<string> | null>(null);
   if (expanded === null && view !== null && view.rows.length + view.requests.length > 0) setExpanded(initialDecisionExpansion(view));
+  // Spec 2299: a tracked request's row is open in its group unless it was folded.
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
   // A row the Overview sent the person to opens, beside what is open already.
-  const [revealed, setRevealed] = useState<{ key: string; seq: number } | null>(null);
+  const [revealed, setRevealed] = useState<DecisionsPanelProps['reveal']>(null);
   // Spec 2294: the session opened from the Stuck group, in place of the list; a reload forgets it.
   const [session, setSession] = useState<OpenedSession | null>(null);
   if (reveal !== null && reveal.seq !== revealed?.seq) {
@@ -520,17 +524,30 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
     // The person chose a row of the list: the list is shown.
     setSession(null);
     setExpanded((prev) => new Set(prev ?? []).add(reveal.key));
+    // Spec 2299: a tracked request's row is open unless it was folded.
+    setFolded((prev) => (prev.has(reveal.key) ? new Set([...prev].filter((key) => key !== reveal.key)) : prev));
     // The menu gives way to a row it hid.
-    const target = [...(view?.rows ?? []), ...(view?.requests ?? []), ...(view?.stuck ?? [])].find((row) => row.key === reveal.key);
+    const target = [...(view?.rows ?? []), ...(view?.requests ?? []), ...(view?.tracked ?? []), ...(view?.stuck ?? [])].find((row) => row.key === reveal.key);
     if (target !== undefined && chosen !== null && target.workspacePath !== chosen) setChosen(null);
   }
+  // Spec 2296: a press for an item with no row shows the list too, whose top says why.
+  const [saidNotFound, setSaidNotFound] = useState<string | null>(null);
+  if (notFound !== saidNotFound) {
+    setSaidNotFound(notFound);
+    if (notFound !== null) setSession(null);
+  }
   useEffect(() => {
-    if (revealed === null) return;
+    if (!revealed) return;
     const row = [...sectionRef.current?.querySelectorAll<HTMLElement>('[data-row-key]') ?? []]
       .find((element) => element.dataset.rowKey === revealed.key);
     // An item ruled or gone since the Overview listed it: the tab alone is shown.
     if (!row) return;
+    // Spec 2299: the Tracking group is shut until opened; a row in it that the person is sent to opens it.
+    const group = row.closest('details');
+    if (group !== null && !group.open) group.open = true;
     row.scrollIntoView({ block: 'start' });
+    const { activeElement, body } = document;
+    if (revealed.focusIfFree && activeElement !== null && activeElement !== body) return;
     const control = row.querySelector<HTMLElement>('.codev-machine-chevron');
     if (control !== null) {
       control.focus({ preventScroll: true });
@@ -543,6 +560,11 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
     card.addEventListener('blur', () => card.removeAttribute('data-linked'), { once: true });
     card.focus({ preventScroll: true });
   }, [revealed]);
+  // The line is at the list's top, which the person may have scrolled away from. It does not take the focus.
+  const notFoundRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (notFound !== null) notFoundRef.current?.scrollIntoView({ block: 'center' });
+  }, [notFound]);
   // The list as the person left it for a session: where it was scrolled to, and the row they opened.
   const left = useRef<{ key: string; scrolled: ReturnType<typeof scrolledAround> } | null>(null);
   const openSession = (row: MachineStuckRow) => {
@@ -568,8 +590,6 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
     return next;
   };
   const toggle = (key: string) => setExpanded((prev) => toggled(prev, key));
-  // Spec 2299: a tracked request's row is open in its group unless it was folded.
-  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
   // One the owner is at work in opens in the list too when an answer brings it back, so a reply being typed goes on there.
   const onTrackedFocus = useCallback((row: MachineRequestRow) => {
     setExpanded((prev) => new Set(prev ?? []).add(requestRowKey('open', row.workspacePath, row.request.id)));
@@ -688,6 +708,9 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
         {countsText && <span className="codev-machine-decisions__count">· {countsText}</span>}
         <span className="codev-machine-muted codev-machine-decisions__about">by kind, oldest first</span>
       </header>
+      <div aria-live="polite">
+        {notFound !== null && <p ref={notFoundRef} className="codev-machine-note">{notFound}</p>}
+      </div>
       {targets && <LandingRequestForm targets={targets} send={sendRequest} />}
       {menu.length > 0 && counts && (
         <div className="codev-machine-decisions__menu">

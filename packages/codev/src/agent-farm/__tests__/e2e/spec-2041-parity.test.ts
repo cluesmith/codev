@@ -184,8 +184,8 @@ for (const via of VIAS) {
       await stopWorkspaces(page, [GAMMA]);
     });
 
-    test('an event on the event stream shows a toast and a browser notification', async ({ page }) => {
-      // The browser's notifications, recorded: granted, as a person who allowed them has it.
+    test('an event on the event stream shows a toast, and no browser notification (Spec 2296)', async ({ page }) => {
+      // The browser's notifications, recorded: granted, as a person who allowed them before has it.
       await page.addInitScript(() => {
         const shown: Array<Record<string, unknown>> = [];
         (window as unknown as { __notifications: typeof shown }).__notifications = shown;
@@ -207,11 +207,8 @@ for (const via of VIAS) {
 
       await expect(toast(page, `Parity check: ${marker}`)).toBeVisible();
       const notifications = () => page.evaluate(() => (window as unknown as { __notifications: Array<Record<string, unknown>> }).__notifications);
-      await expect.poll(async () => (await notifications()).filter((n) => n.body === marker)).toHaveLength(1);
-      const [shown] = (await notifications()).filter((n) => n.body === marker);
-      expect(shown.title).toBe('Parity check');
-      // Nothing it would fetch from outside the page's own place.
-      expect(shown.icon).toBeUndefined();
+      // The event's every effect is in one handler, so by the time of the toast one would have been made.
+      expect(await notifications()).toEqual([]);
 
       // Spec 2045 R15: an overview-changed event (every agent's state change) refreshes the Machine
       // view, and shows neither a toast nor a notification.
@@ -222,7 +219,7 @@ for (const via of VIAS) {
       expect(changed.json.success).toBe(true);
       await expect.poll(agentsReads, { timeout: 10_000 }).toBeGreaterThan(readsBefore);
       await expect(toast(page, quiet)).toHaveCount(0);
-      expect((await notifications()).filter((n) => n.body === quiet)).toEqual([]);
+      expect(await notifications()).toEqual([]);
     });
   });
 }

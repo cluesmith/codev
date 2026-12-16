@@ -165,6 +165,7 @@ export {
 export {
   VSCODE_USER_SENDER,
   DECISIONS_TAB_SENDER,
+  ATTENTION_CHANGES_SENDER,
   type AgentAddress,
   type WorkspaceAgentAddress,
   type AddressLocation,
@@ -539,6 +540,31 @@ export {
   PASTE_IMAGE_MAX_MB,
   pasteImageTooLargeMessage,
 } from './paste-image.js';
+
+export {
+  MAX_NOTIFICATION_TEXT,
+  NOTIFICATION_LIMITS,
+  NOTIFICATION_WAITING_EVENT,
+  type NotificationSender,
+  type NotificationChannel,
+  type NotificationShowState,
+  type NotifyRequest,
+  type NotifyResponse,
+  type NotificationShownOn,
+  type NotificationTarget,
+  type RecentNotification,
+  type NotificationsResponse,
+  type NotificationTargetRequest,
+  type NotificationTargetResponse,
+  type NotificationTakeRequest,
+  type TakenNotification,
+  type NotificationsManagerState,
+  type NotificationTakeResponse,
+  type NotificationReportRequest,
+  type NotificationReportResponse,
+  type NotificationRefusalCode,
+  type NotificationRefusal,
+} from './notifications.js';
 
 export {
   SEND_REFUSAL_CODES,

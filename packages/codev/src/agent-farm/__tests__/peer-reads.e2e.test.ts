@@ -75,6 +75,22 @@ const { runAgentFarm } = await import('../cli.js');
 
 const BUILDER = 'builder-spir-1940';
 
+/**
+ * A `decisions` read of this Tower as another Tower's read of it shows it: on its own Tower it adds the owner's
+ * requests, the stuck terminals and each item's code (Spec 2296), and a read of another Tower keeps Spec 2125's
+ * fields, unchanged. These three are left out by name, so that any other difference still fails.
+ */
+function asReadFromAnotherTower(read: Record<string, unknown>): Record<string, unknown> {
+  const workspaces = read.workspaces as Array<Record<string, unknown> & { items: Array<Record<string, unknown>> | null }>;
+  return {
+    ...read,
+    workspaces: workspaces.map(({ requests: _requests, stuck: _stuck, ...workspace }) => ({
+      ...workspace,
+      items: workspace.items?.map(({ code: _code, ...item }) => item) ?? null,
+    })),
+  };
+}
+
 interface ReadAnswer {
   v: number;
   outcome: string;
@@ -433,7 +449,8 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
         expect(local.exitCode, local.stderr.join('\n')).toBeNull();
         const { remote: about, ...remoteRead } = JSON.parse(remote.stdout.join('\n')) as Record<string, unknown>;
         expect(about).toEqual({ tower: 'devvm', readAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/), pages: 1, complete: true });
-        const localRead = JSON.parse(local.stdout.join('\n')) as Record<string, unknown>;
+        const ownRead = JSON.parse(local.stdout.join('\n')) as Record<string, unknown>;
+        const localRead = read === 'decisions' ? asReadFromAnotherTower(ownRead) : ownRead;
         expect({ ...remoteRead, generatedAt: null }, read).toEqual({ ...localRead, generatedAt: null });
         if (read === 'agents') {
           // devvm's agents are there to compare: its architects and its builder.
@@ -659,7 +676,7 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
       expect(remote.exitCode, remote.stderr.join('\n')).toBeNull();
       const local = await asDevvm('decisions', '--workspace', 'codev', '--json');
       const { remote: about, ...remoteRead } = JSON.parse(remote.stdout.join('\n')) as Record<string, unknown> & { remote: { pages: number } };
-      expect({ ...remoteRead, generatedAt: null }).toEqual({ ...(JSON.parse(local.stdout.join('\n')) as object), generatedAt: null });
+      expect({ ...remoteRead, generatedAt: null }).toEqual({ ...asReadFromAnotherTower(JSON.parse(local.stdout.join('\n')) as Record<string, unknown>), generatedAt: null });
       const items = (remoteRead.workspaces as Array<{ items: Array<{ question: string }> }>)[0].items;
       expect(items).toHaveLength(40);
       expect(items.every((item) => item.question.startsWith('v2 '))).toBe(true);

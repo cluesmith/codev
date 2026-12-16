@@ -6,6 +6,7 @@
 
 import type { MachineStatus, TunnelStatus } from '@cluesmith/codev-types';
 import type { MachinePeerWarnings } from './machineLine.js';
+import type { ItemAddress } from './openItem.js';
 import { isMachineStatus } from './reportShapes.js';
 
 /** Tower's answer to a launch, as `POST api/launch` gives it. */
@@ -76,6 +77,11 @@ export interface MachineViewInput {
    * latest machine read reaching nothing, the view says once that Tower cannot be reached (R13a).
    */
   streamConnected: boolean | null;
+  /**
+   * Spec 2296: the item a notification led to, which the view opens once for each `seq`; null before the
+   * first. The page selects the Attention tab before it hands this over.
+   */
+  openItem: (ItemAddress & { seq: number }) | null;
 }
 
 export const INITIAL_MACHINE_INPUT: MachineViewInput = {
@@ -86,6 +92,7 @@ export const INITIAL_MACHINE_INPUT: MachineViewInput = {
   shown: false,
   tab: 'overview',
   streamConnected: null,
+  openItem: null,
 };
 
 export interface MachineInputStore {

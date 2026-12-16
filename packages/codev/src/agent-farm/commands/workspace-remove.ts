@@ -1120,7 +1120,10 @@ function logPurged(p: PurgeCounts): void {
     + `${p.importRecords ? `, import record ${p.importRecords}` : ''}`
     + `${p.threadEntries ? `, questions and answers ${p.threadEntries}` : ''}`
     + `${p.requestsEnded ? `, ended requests ${p.requestsEnded}` : ''}`
-    + `${p.trackRecords ? `, Track records ${p.trackRecords}` : ''}; held messages dismissed ${p.heldMailDismissed}.`,
+    + `${p.trackRecords ? `, Track records ${p.trackRecords}` : ''}`
+    + `${p.attentionSeen ? `, Attention items last compared ${p.attentionSeen}` : ''}`
+    + `${p.attentionChanges ? `, Attention changes ${p.attentionChanges}` : ''}`
+    + `${p.notifications ? `, notifications ${p.notifications}` : ''}; held messages dismissed ${p.heldMailDismissed}.`,
   );
   if (p.attentionKept !== undefined) logger.info(formatAttentionKept(p.attentionKept));
   if (p.cancelled !== undefined) {

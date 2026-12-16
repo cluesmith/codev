@@ -37,6 +37,7 @@ import { MACHINE_MANAGER_RUN_ROOT } from './src/agent-farm/__tests__/e2e/machine
 import { OFF_TOWER_GRACE_MS, offTower, prepareOffTower } from './src/agent-farm/__tests__/e2e/machine-manager-off-tower.js';
 import { prepareUsageTower, USAGE_STUB_SERVER, usageTower, usageTowerEnv, writeSignedInClaudeStub } from './src/agent-farm/__tests__/e2e/machine-manager-usage-tower.js';
 import { emptyUsageHome } from './src/agent-farm/__tests__/e2e/usage-home-env.js';
+import { writeAttentionChangesConfig } from './src/agent-farm/__tests__/helpers/attention-changes-config.js';
 
 const LIVE_TOWER_PORT = 4100;
 
@@ -56,6 +57,8 @@ for (const part of [process.execPath, STUB, ARCHITECT_STUB]) {
 
 const { dirs, created } = peersDirs(process.env, MACHINE_MANAGER_RUN_ROOT);
 for (const dir of Object.values(dirs)) checkPeersDir(dir, liveDirs(), MACHINE_MANAGER_RUN_ROOT);
+// Spec 2296: no message of Attention changes among what the main Tower's Machine Manager receives.
+if (created) writeAttentionChangesConfig(dirs.home, false);
 const off = offTower(dirs, Number(port));
 if (created) prepareOffTower(off);
 // Spec 2093: the third Tower, whose usage read finds made-up quota, and the stub it calls.

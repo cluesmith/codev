@@ -6,7 +6,7 @@
  */
 
 import type { Builder, ArchitectState, UtilTerminal, Annotation, BuilderType, WorkspaceImportRecord } from '../types.js';
-import type { ImportedFrom, PeerWireSenderAddress, SourceTower } from '@cluesmith/codev-types';
+import type { ImportedFrom, NotificationChannel, NotificationSender, NotificationShowState, PeerWireSenderAddress, SourceTower } from '@cluesmith/codev-types';
 import type { RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
 import { storedLaunchOf } from '../utils/launch-profiles.js';
 
@@ -206,6 +206,93 @@ export interface DbAttentionThread {
   request_id: string | null;
   /** The inbox message a question was sent as; null for an answer. */
   message_id: string | null;
+}
+
+/** Spec 2296: what an `attention_seen` or `attention_changes` row is about. `workspace` is the list itself. */
+export type AttentionKind = 'item' | 'request' | 'stuck' | 'workspace';
+
+/**
+ * Spec 2296: what happened to an Attention item (`filed` to `closed`), a request (`sent`, `answered`,
+ * `replied`, `tracked` (Spec 2299's Track pressed), `ended`), a Stuck item (Spec 2294: `appeared`, `cause`
+ * for another cause since the same start or an earlier one, `cleared`), a workspace's Decisions file
+ * (`unreadable`, `readable`), or that a workspace's list was compared for the first time (`first`).
+ */
+export type AttentionWhat =
+  | 'filed' | 'edited' | 'asked' | 'answered' | 'ruled' | 'closed'
+  | 'sent' | 'replied' | 'tracked' | 'ended'
+  | 'appeared' | 'cause' | 'cleared'
+  | 'unreadable' | 'readable'
+  | 'first';
+
+/** Database row type for the attention_seen table (Spec 2296). See ATTENTION_CHANGES_SCHEMA. */
+export interface DbAttentionSeen {
+  workspace_path: string;
+  kind: AttentionKind;
+  /** '' for the workspace's own row. */
+  item_id: string;
+  title: string;
+  /** JSON, written and read by `servers/attention/compare.ts`. */
+  state: string;
+}
+
+/** Database row type for the attention_changes table (Spec 2296). See ATTENTION_CHANGES_SCHEMA. */
+export interface DbAttentionChange {
+  id: number;
+  /** Epoch ms: when Tower found it. */
+  at: number;
+  workspace_path: string;
+  kind: AttentionKind;
+  item_id: string;
+  /** What an item asks of the owner; null for anything but an item. */
+  item_kind: string | null;
+  what: AttentionWhat;
+  /**
+   * A ruling's word, who answered, why a file cannot be read, or a first comparison's counts as JSON; on
+   * `ended`, `tracked` when the request was tracked until then (Spec 2299); a Stuck item's start, and why
+   * when it appeared or its cause changed, as JSON (`StuckDetail`).
+   */
+  detail: string | null;
+  title: string;
+  /** The last inbox message that named it. */
+  message_id: string | null;
+  /** Epoch ms: when a message naming it was seen delivered or dismissed; null while it is untold. */
+  told_at: number | null;
+}
+
+/** Database row type for the notifications table (Spec 2296). See NOTIFICATIONS_SCHEMA. Times are epoch ms. */
+export interface DbNotification {
+  id: string;
+  at: number;
+  sender: NotificationSender;
+  /** The item it is about, with its workspace; both null for one about no item. */
+  workspace_path: string | null;
+  item_id: string | null;
+  title: string;
+  text: string;
+  /** When Tower's own one stopped being true. */
+  ended_at: number | null;
+}
+
+/** Database row type for the notification_targets table (Spec 2296): a browser with notifications on. */
+export interface DbNotificationTarget {
+  browser: string;
+  name: string;
+  channel: NotificationChannel;
+  added_at: number;
+  last_seen_at: number;
+}
+
+/** Database row type for the notification_shows table (Spec 2296): one notification in one browser. */
+export interface DbNotificationShow {
+  notification_id: string;
+  browser: string;
+  name: string;
+  channel: NotificationChannel;
+  state: NotificationShowState;
+  /** When it came to this state. */
+  at: number;
+  /** Why the browser could not show it itself; kept once the page has shown it instead. */
+  reason: string | null;
 }
 
 /**

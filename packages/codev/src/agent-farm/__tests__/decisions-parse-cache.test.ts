@@ -5,7 +5,8 @@
  *   watched, and neither runs on a second read.
  * - A change of modification time, size or inode parses again; with inode 0, time and size alone.
  * - A file holding a time-only stamp is parsed on every read, and its instants follow the clock
- *   across midnight.
+ *   across midnight; a reader that uses no instant (Spec 2296) is given the parse already made.
+ * - An unchanged workspace config is not read again when the configured path's memo runs out.
  * - No file, an unreadable file or directory, an invalid or escaping configured path, file-level
  *   and item problems, ruled items, and entries dropped for workspaces no longer known.
  */
@@ -16,7 +17,7 @@ import { promises as fsp } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DecisionsParseCache, type DecisionsParseCacheDeps } from '../servers/decisions/parse-cache.js';
-import { DEFAULT_DECISIONS_FILE, writeFileAtomic } from '../servers/decisions/file.js';
+import { CONFIGURED_PATH_MEMO_MS, DEFAULT_DECISIONS_FILE, configuredDecisionsPath, writeFileAtomic } from '../servers/decisions/file.js';
 import { parseDecisions, toDecisionsDocument } from '../servers/decisions/parse.js';
 
 // LF, as decisions-routes reads it; CRLF behaviour is the parser's, tested in decisions-parse.
@@ -172,6 +173,72 @@ describe('Spec 2045 — the Decisions parse cache', () => {
     vi.setSystemTime(new Date('2026-10-20T08:00:00.000Z'));
     expect((await cache.read(root)).open!.items[0].qa[0]).toMatchObject({ instant: '2026-10-21T01:30:00.000Z', timeOnly: true });
     expect(deps.parse).toHaveBeenCalledTimes(2);
+  });
+
+  it('a reader that uses no instant reuses the parse of an unchanged file with a time-only stamp (Spec 2296)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-19T18:00:00.000Z'));
+    const root = workspace('a', file(item('main-3', '', 'main-3 · 6:30 pm · Ship it?')));
+    const { deps, cache } = watched();
+
+    const [first] = await cache.readMany([root], [root], { anyDay: true });
+    vi.setSystemTime(new Date('2026-10-20T08:00:00.000Z')); // past midnight
+    const [second] = await cache.readMany([root], [root], { anyDay: true });
+    expect(second.open).toBe(first.open);
+    expect([deps.readFile.mock.calls.length, deps.parse.mock.calls.length]).toEqual([1, 1]);
+
+    // The page's read of the same file is still that day's, and the next one may reuse it.
+    const page = await cache.read(root);
+    expect(page.open!.items[0].stamp?.instant).toBe('2026-10-21T01:30:00.000Z');
+    expect((await cache.readMany([root], [root], { anyDay: true }))[0].open).toBe(page.open);
+    expect(deps.parse).toHaveBeenCalledTimes(2);
+
+    // An edit is read by either.
+    fs.writeFileSync(path.join(root, DEFAULT_DECISIONS_FILE), file(item('main-4', '', 'main-4 · 6:30 pm · Ship it now?')));
+    expect((await cache.readMany([root], [root], { anyDay: true }))[0].open!.items[0].id).toBe('main-4');
+  });
+
+  describe('the configured path, once its memo has run out', () => {
+    const later = (): void => void vi.setSystemTime(Date.now() + CONFIGURED_PATH_MEMO_MS + 1);
+
+    it('is kept while the config files are unchanged, and read again when one changes, appears or goes (Spec 2296)', () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const root = workspace('a');
+      const config = path.join(root, '.codev', 'config.json');
+      const writeAt = (decisionsFile: string, seconds: number): void => {
+        writeConfig(root, { dashboard: { decisionsFile } });
+        fs.utimesSync(config, seconds, seconds);
+      };
+
+      writeAt('a.md', 1_000_000);
+      expect(configuredDecisionsPath(root, { fresh: false })).toBe('a.md');
+      // Other words under the same date and size show whether the file was read again: it was not.
+      writeAt('b.md', 1_000_000);
+      later();
+      expect(configuredDecisionsPath(root, { fresh: false })).toBe('a.md');
+      expect(configuredDecisionsPath(root, { fresh: true })).toBe('b.md');
+
+      writeAt('c.md', 1_000_001);
+      later();
+      expect(configuredDecisionsPath(root, { fresh: false })).toBe('c.md');
+      fs.writeFileSync(path.join(root, '.codev', 'config.local.json'), JSON.stringify({ dashboard: { decisionsFile: 'mine.md' } }));
+      later();
+      expect(configuredDecisionsPath(root, { fresh: false })).toBe('mine.md');
+      fs.rmSync(path.join(root, '.codev', 'config.local.json'));
+      later();
+      expect(configuredDecisionsPath(root, { fresh: false })).toBe('c.md');
+    });
+
+    it('a config error is looked into again, since its cause can be outside the config files', () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const root = workspace('a');
+      writeConfig(root, { dashboard: { decisionsFile: 7 } });
+      expect(() => configuredDecisionsPath(root, { fresh: false })).toThrow(/must be a non-empty string/);
+      writeConfig(root, { dashboard: { decisionsFile: 'a.md' } });
+      expect(() => configuredDecisionsPath(root, { fresh: false })).toThrow(/must be a non-empty string/); // within the memo
+      later();
+      expect(configuredDecisionsPath(root, { fresh: false })).toBe('a.md');
+    });
   });
 
   it('no file: none, at the configured path, and nothing read', async () => {

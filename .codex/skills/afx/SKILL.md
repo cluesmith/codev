@@ -634,9 +634,12 @@ afx machine attention [--tower <tower>]   # What waits on the owner in each work
 ```
 
 Each takes `--workspace <name>` and `--json`. A read carries a fixed set of fields: names, states,
-phases, gates, numbers and times, and for Attention items the title and the word. Never terminal
-contents, transcripts, message bodies or other file contents. With `--tower`, `--json` adds
-`remote: { tower, readAt, pages, complete }`; a long read arrives in pages, joined. Without
+phases, gates, numbers and times, and for Attention items the title and the word. On this Tower
+`afx machine attention` also prints the owner's requests, tracked ones marked so, the stuck terminals
+with why, and the code of each in brackets, the code `afx notify --item` takes (JSON: `code` on each,
+`requests`, with `setAside` on one in the Tracking list, and `stuck`). Never terminal contents, transcripts, message bodies or
+other file contents. With `--tower`, `--json` adds `remote: { tower, readAt, pages, complete }`; a
+long read arrives in pages, joined. Without
 `--tower`, `afx machine --json` is unchanged, and `afx machine --workspace <name>` gives the read's
 shape. A refusal exits 1 and says why: a missing grant names the command to run on the other Tower
 (`On devvm: afx peer grant mbp --read`, or `On devvm: afx peer coordinator allow`); a read that
@@ -666,6 +669,52 @@ folder-trust question, a sign-in): `afx manager attach` and answer it.
 A start resumes its recorded conversation. If another process holds that conversation, the start
 waits up to 10 s and then fails, naming the process: end it, or start with `--new-conversation`
 (the conversation before stays on disk and is not resumed).
+
+Tower tells the Machine Manager of every change on the Attention tab of every running workspace:
+one message, headed as Tower's changes on the Attention page, whose first line begins `ATTENTION:`.
+Each changed item has a line: its code in brackets, its workspace, and what happened in a few words
+(filed, edited, ruled, closed, a question asked or answered, a request sent, answered, replied to,
+tracked or ended). Stuck items come first, each as `stuck since <time>`, the terminal and why;
+`cleared` means it went on. The Machine Manager's own terminal is never one. Every line about a
+request the owner tracks says `tracked`, and `ended, no longer tracked` once they press Done. A line
+with no code is about a whole workspace, such as a Decisions file that cannot be read: notify about
+it without `--item`, naming the workspace. Under the lines come how many items wait on the owner and
+the owner's notification rules, quoted from `notification-rules.md` in its directory, or that there
+are none, or that they cannot be read. The Machine Manager writes that file: the owner's own words,
+one rule to a line, each with the date they gave it, such as
+`- Notify me whenever any attention request comes in. (14 December 2026)`. While it is busy or
+stopped, that one message waits and is kept up to date.
+`machineManager.attentionChanges: false` in `~/.codev/config.json` turns these messages off.
+
+While the Machine Manager is stopped or at a dialog, no rule is applied. So when a change has waited
+15 minutes untold, and a rule exists, or the rules cannot be read, or the change is to a tracked
+request, Tower sends one notification of its own, saying that the Machine Manager is not listening.
+No second follows until a message has been delivered to it.
+
+## afx notify
+
+Notify the owner, on the Tower pages they have open. The Machine Manager runs it, when a change
+matches a rule the owner gave it, and so may the owner from a plain shell; it is refused in an
+architect's or a builder's terminal. Put what the owner must see on the Attention page instead: the
+Machine Manager is told of it.
+
+```bash
+afx notify --item <code> "<text>"   # About one Attention item or request, by its code; pressing it opens the item
+afx notify "<text>"                 # About no one item
+afx notify --file <path>            # The text from a file, which never passes through a shell
+afx notify --status                 # The browsers with notifications on, the last notifications, how many more may be sent
+```
+
+It shows as the browser's own notification from a Tower page open in a tab, once in each browser
+the owner turned on (the Attention tab, "Turn on notifications in this browser"); not on a phone.
+With no page open it waits, for up to 24 hours, and shows when one opens; a browser that cannot
+notify shows it inside the page. It prints where it was shown, or that it waits: a waiting one is
+recorded, so do not send it again. It is refused, exit 1 with the reason, for a text over 300
+characters once put on one line, an item no longer open, a code two open items share, and past the
+limit of 10 in any 10 minutes and 100 in any 24 hours (it says when the next may be sent). `--json`
+prints Tower's answer, or `{ "error", "code", "retryAt" }`. A code is the same in every message,
+after a rename and after a restart. When no browser has notifications on, it says so and where to
+turn them on: the Attention tab of the Tower page, "Turn on notifications in this browser".
 
 ## afx tower
 

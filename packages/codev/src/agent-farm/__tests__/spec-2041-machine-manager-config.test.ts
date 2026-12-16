@@ -137,6 +137,9 @@ describe('machine config only', () => {
     expect(() => loadMachineConfig()).toThrow(/machineManager\.enabled/);
     writeMachineConfig({ machineManager: { workspacesDir: 3 } });
     expect(() => loadMachineConfig()).toThrow(/machineManager\.workspacesDir/);
+    // Spec 2296: whether Tower tells it what changes on the Attention page.
+    writeMachineConfig({ machineManager: { attentionChanges: 'no' } });
+    expect(() => loadMachineConfig()).toThrow(/machineManager\.attentionChanges in ~\/\.codev\/config\.json must be true or false, got "no"/);
     writeMachineConfig({ shell: { machineManager: 7 } });
     expect(() => loadMachineConfig()).toThrow(/shell\.machineManager/);
   });
