@@ -11,10 +11,10 @@ plan_phases:
     status: complete
   - id: routes
     title: 'Routes and contracts: a no for anyone, allow at the machine, the sentence'
-    status: in_progress
+    status: complete
   - id: cli
     title: 'CLI: connect''s one line, the coordinator commands, the displays'
-    status: pending
+    status: in_progress
   - id: panel
     title: 'Peers panel: the sentence and Turn off for this machine'
     status: pending
@@ -24,18 +24,18 @@ plan_phases:
   - id: docs
     title: Docs, role texts, skills, release notes, both trees
     status: pending
-current_plan_phase: routes
+current_plan_phase: cli
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-16T14:12:20.687Z'
-updated_at: '2026-12-16T18:30:05.052Z'
+updated_at: '2026-12-16T18:30:30.580Z'
 force_advanced:
   phase: plan
   iteration: 1
@@ -52,3 +52,5 @@ context_refreshes:
   - boundary: plan-phase:routes
     offered_at: '2026-12-16T17:57:41.742Z'
     acknowledged_at: '2026-12-16T17:59:18.526Z'
+  - boundary: plan-phase:cli
+    offered_at: '2026-12-16T18:30:30.480Z'
