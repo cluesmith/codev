@@ -164,6 +164,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — what the usage read
   });
 
   afterEach(async () => {
+    await startedRunEnded();
     for (const k of SAVED) {
       if (savedEnv[k] === undefined) delete process.env[k];
       else process.env[k] = savedEnv[k];
@@ -171,6 +172,16 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — what the usage read
     await new Promise<void>((resolve) => endpoint.close(() => resolve()));
     fs.rmSync(dir, { recursive: true, force: true });
   });
+
+  /**
+   * Wait for the Gemini reader's run of the stub agy, if a usage read with a fixture home started
+   * one: the stub writes into `dir`, so `dir` cannot go before it ends (#2394). These are the
+   * readers the route used: the same paths, and the per-test reset comes before the next case.
+   */
+  async function startedRunEnded(): Promise<void> {
+    const usageHome = resolveUsageHome();
+    if (usageHome.kind !== 'off') await towerQuotaReaders(usageHome.paths).agy.settled();
+  }
 
   /** A fixture home: a made-up Claude credential and account, a Codex rollout and a signed-in agy verdict. */
   function fixtureHome(): string {
@@ -241,6 +252,8 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — what the usage read
 
   it("readers first made without a log (the harness check, at Tower's start) write to Tower's log once the read gives it", async () => {
     const home = fixtureHome();
+    // The read also starts the stub agy. Held, as a loaded machine holds it, it writes after the waits below (#2394).
+    stub.answer({ holdMs: 300 });
     // A lapsed credential: the Claude reader makes no call and logs that it skipped one.
     fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), JSON.stringify({
       claudeAiOauth: { accessToken: 'made-up-token', expiresAt: Date.now() - 60_000, subscriptionType: 'max', accountUuid: 'acct-1' },
@@ -255,6 +268,8 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — what the usage read
       expect(vi.mocked(ctx.log).mock.calls.some(([level, message]) => level === 'INFO' && String(message).startsWith('Claude usage read skipped'))).toBe(true);
     }, { timeout: 5_000, interval: 50 });
     expect(requests).toEqual([]);
+    await startedRunEnded();
+    expect(stub.invocations()).toHaveLength(1);
   });
 
   it("with a fixture home, Tower's session-token reader reads its records, and the read serves them", async () => {

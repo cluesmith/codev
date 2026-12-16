@@ -15,6 +15,8 @@ export interface StubAgyAnswer {
   stdout?: string;
   stderr?: string;
   exitCode?: number;
+  /** Wait this long before anything, its invocation line included: a stub slow to start (#2394). */
+  holdMs?: number;
 }
 
 export interface StubAgy {
