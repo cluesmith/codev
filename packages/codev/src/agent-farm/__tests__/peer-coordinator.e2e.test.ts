@@ -7,8 +7,10 @@
  * exists only as a record in the stand-in: it never runs, but the stand-in can state it as the
  * sender, which is all a move of the role needs to be seen at b.
  *
- * - b grants the role (`afx peer grant --coordinator --architects`), and mail stated as from the
- *   coordinator is accepted for an architect, with the role kept on its row;
+ * - b grants the role (`afx peer grant --coordinator --architects`). Under Spec 2402 the role
+ *   already has every architect by connecting, so the grant stores that bundle first and adds
+ *   nothing; mail stated as from the coordinator is accepted for an architect, with the role kept
+ *   on its row;
  * - the same mail stated with `[]`, with no roles, or from another owner is refused `no-grant`,
  *   storing nothing; the one from the Tower b last saw holding the role says why;
  * - the role moves to studio: mail from mbp is refused, mail from studio admitted, and
@@ -106,8 +108,9 @@ describe("Spec 2125 phase 3: the account's coordinator at a real receiving Tower
     expect((await b.json('PUT', '/api/peer/switch', { state: 'on', humanApproved: true })).status).toBe(200);
     const granted = await afx('peer', 'grant', '--coordinator', '--architects', HUMAN);
     expect(granted.exitCode, granted.stderr.join('\n')).toBeNull();
-    // b has seen mbp holding the role in that listing, and names it.
-    expect(granted.stdout[0]).toBe("[ok] The account's coordinator (now mbp) may message every architect on this Tower. Messages are delivered directly.");
+    // b has seen mbp holding the role in that listing, and names it. Spec 2402: the role had every
+    // architect by connecting; the grant stored that bundle first, so this names nothing new.
+    expect(granted.stdout[0]).toBe("[ok] The account's coordinator (now mbp) already may message every architect on this Tower. Messages are delivered directly.");
 
     studio = towers.relay.addTower({ account: towers.owner, slug: 'studio' });
   }, 180_000);
