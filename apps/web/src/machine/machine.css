@@ -587,8 +587,6 @@
   scroll-margin-top: 10px;
 }
 
-/* Issue #2401: a stuck agent's session, unfolded under its card. Its height, a share of what is seen of
-   the list, is set as the visible area changes (StuckSession.tsx). */
 .codev-machine .codev-machine-decisions:focus {
   outline: none;
 }
@@ -599,6 +597,8 @@
   overflow-anchor: none;
 }
 
+/* Issue #2401: a stuck agent's session, unfolded under its card. Its height, a share of what is seen of
+   the list, is set as the visible area changes (StuckSession.tsx). */
 .codev-machine .codev-machine-session {
   position: relative;
   margin-top: 6px;
