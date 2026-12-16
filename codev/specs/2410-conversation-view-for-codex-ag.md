@@ -163,6 +163,14 @@ Codex.
 - From `hooks.json` files (system, `$CODEX_HOME`, a trusted project's `.codex/`) or `[hooks]` tables
   in each configuration layer. Codex's hook discovery walks every configuration layer, including the
   one the command line's `-c key=value` overrides make (read from code, not documented).
+- `-c` takes only keys from a fixed list, checked segment by segment, and **an unknown key stops
+  Codex before it starts** ("unknown configuration field … for -c/--config"). The list
+  (`codex-rs/utils/cli/src/legacy_fields.rs`, marked frozen: "Do not regenerate with new config
+  fields") holds `hooks`, each event name under it, `hooks` and `matcher` under an event, and
+  `type`, `command`, `async`, `timeout` and others under a handler; also `hooks.state` and
+  `model_instructions_file` (which Codev passes today).
+- `codex features list` prints, with no sign-in and no model call, one row per feature: its key,
+  its stage and whether it is on for this user (`true`/`false`), from the effective configuration.
 - "Non-managed hooks must be reviewed and trusted before they run." Trust is given with `/hooks`
   in the program and recorded "against the hook's current hash", the hash being taken over the
   hook's event, matcher and handler; a new or changed hook is skipped until trusted. Managed hooks
@@ -213,32 +221,53 @@ needs-input or idle.
 
 1. **One definition per harness** carries everything that differs between harnesses, and only that:
    - its id (`claude`, `codex`) and the name the page shows ("Claude Code", "Codex");
+   - the agent kinds it serves (Claude Code: architect, builder and the Machine Manager; Codex:
+     architect and builder only);
    - where its records live (its home directory, from Tower's environment) and the check a record
      path must pass to be read;
    - how the agent's current session and its record are found (from the agent's reports; from its
      launch session or the directory, only where that is safe);
-   - reading a record: what the record's first line tells (the history mode, the version), and
-     turning each line into the entries the page draws, or a drop, or a misfit (its allowlist);
+   - reading a record: what the record's first line tells (the head: the history mode, the version),
+     and turning each line into the entries the page draws, or a drop, or a misfit (its allowlist);
    - what the page may do for its agents (its capabilities, R2.3): take lines and keys, take
-     images and drafts, answer asks, show a live card, arm the interrupt watch;
+     images and drafts, answer asks, show a live card; and whether Tower's interrupt watch, the
+     session follow of Issue #2274 and `afx interrupt`'s ask handling act for it;
    - its contract: the versions its format check has passed, and that check (R9).
 2. **Everything else is shared, once**: reading a record file (windows, "Show earlier", cursors,
-   the tail, file identity, replacement, line limits), the streams and routes, the setting, the
-   agent directory, the store of reported state, and in the page the items, folding, message
-   parsing, cards, state line and control. A harness is added by writing its definition, its
-   reporter and the cards for its tools; no stream, route or reader is copied. A test proves this
-   with a third, test-only harness defined in the test alone (SC-SEAM-2).
-3. **Capabilities reach the page in `hello`.** For a harness other than Claude Code, `hello` adds
-   `harness` (its id) and `capabilities`; for Claude Code `hello` carries neither and means what it
-   means today (R8.1). A page that receives no `capabilities` treats the
-   agent as Claude Code.
+   the tail, file identity, replacement, line limits, and reading the head line once per file
+   identity, bounded like any line), the streams and routes, the setting, the agent directory, the
+   store of reported state, and in the page the items, folding, message parsing, cards, state line
+   and control. A harness is added by writing its definition, its reporter, its row in the page's
+   harness table (R2.3) and the cards for its tools; no stream, route or reader is copied. A test
+   proves the server half with a third, test-only harness defined in the test alone (SC-SEAM-2).
+3. **Where the page learns what a harness may do: one table in the shared types package**, keyed
+   by harness id: its name and its capabilities `{ input: boolean, asks: 'page' | 'terminal', live:
+   boolean }`. Claude Code's row is `{ input: true, asks: 'page', live: true }`, Codex's `{ input:
+   false, asks: 'terminal', live: false }`. The page reads the tab's harness as `/api/state` serves
+   it today and looks it up at its first render, before any stream opens: a harness in the table gets
+   the control, the view's sizing rule (2136 R2.6), the misfit banner and, when `input` is true, the
+   line channel; a harness not in it gets the terminal exactly as today. Tower reads the same table
+   for its definitions' capabilities. Nothing about capabilities is added to `hello`.
 4. **Claude Code goes through the same seam and behaves exactly as now.** Its record, allowlist,
-   live card, input, asks, interrupt watch, routes and frames are unchanged, byte for byte on the
-   wire. Every existing test of Claude Code's behaviour stays as it is and passes. One existing test
-   changes, because its subject changes: the stream test asserting that a Codex builder is refused
-   (`reason: 'not-claude-code'`) now asserts that it is offered. The `not-claude-code` reason keeps
-   its name on the wire (an older page knows it) and now means "a harness the view does not read"
-   (OpenCode, Gemini, a custom command, an unidentified one).
+   live card, input, asks, interrupt watch, session follow, routes and frames are unchanged, byte for
+   byte on the wire. **No existing test of Claude Code's behaviour changes.** The existing tests that
+   change are exactly those asserting that a Codex **architect or builder** is refused the view, each
+   now asserting what this spec gives it:
+   - the stream's `hello` for a Codex builder (`not-claude-code`) and the entries route's `404
+     NOT_CLAUDE_CODE` for it (`servers/conversation/__tests__/stream.test.ts`);
+   - a Codex tab has no control, is not held unsized while the setting loads, and is lent nothing
+     (`apps/web/__tests__/AgentPane.test.tsx`);
+   - with the setting off, the page shows two controls and the Codex pane has a bare terminal's props
+     and no button (`apps/web/__tests__/App.agent-pane-off.test.tsx`);
+   - the browser scenarios that a Codex tab shows no control and is sized as a shell
+     (`apps/web/playwright/conversation/view.scenarios.ts`).
+
+   Tests that must **not** change: a Codex Machine Manager refused with `not-claude-code`, and every
+   terminal refused by the machine's root route (`stream.test.ts`); a Codex terminal's lines and keys
+   rejected by the input channel (`input/__tests__/line-channel.test.ts`); a Codex tab's connection
+   carrying no frame of the box (`playwright/conversation/channel.scenarios.ts`); the agent directory's
+   identification of a Codex agent (`agents.test.ts`). The `not-claude-code` reason keeps its name on the
+   wire (an older page knows it) and now means "a harness or agent kind the view does not read".
 
 ### R3. Where the view appears
 
@@ -249,55 +278,70 @@ needs-input or idle.
    device (2136 R2.5), the same switching without loss (2136 R2.6).
 3. **The setting and its meaning stay as they are**: one per person, held by Tower, off by default;
    no new setting. With it off, Codex tabs behave as today apart from the "Turn on" offer in the
-   control, which every view-capable tab shows.
+   control, which every tab of a harness in the table shows (as Claude Code tabs do today).
+4. **A Codex Machine Manager keeps its terminal**: the Codex definition serves no Machine Manager,
+   its stream answers `not-claude-code` as today, and the Tower page's pane is unchanged.
 
 ### R4. Codex's reporter: turn state and the record's location
 
 1. **A Codex lifecycle reporter**, installed beside Claude Code's under its own names in Codev's
    hooks directory, dependency-free, speaking the same harness-neutral vocabulary to the same route
-   (`POST /api/agent-lifecycle`), with the same failure rules as Claude Code's (Spec 1595): every hook
-   asynchronous, nothing written to standard output, no decision ever made, one request with a
-   sub-second deadline, always exit 0, the local key read at hook time, nothing secret in its files.
+   (`POST /api/agent-lifecycle`), with the same failure rules as Claude Code's (Spec 1595): nothing
+   written to standard output, no decision ever made, one request with a sub-second deadline, always
+   exit 0, the local key read at hook time, nothing secret in its files.
 2. **What it reports:**
 
    | Codex hook | Reported event | Detail |
    |---|---|---|
-   | `SessionStart` | `session-started` | the session id |
+   | `SessionStart` | `session-started` | |
    | `UserPromptSubmit` | `turn-started` | |
    | `PreToolUse`, `PostToolUse` | `tool-activity` | |
-   | `PermissionRequest` | `needs-input` | `kind: 'permission'`, `tool` = the tool's name, `summary` = the approval's description when Codex gives one, cut to the route's limit |
+   | `PermissionRequest` | `needs-input` | `kind: 'permission'`, `tool` = `tool_name`, `summary` = `tool_input.description` when a string, each cut to the route's limits |
    | `Stop` | `turn-ended` | |
    | `Interrupt` | `turn-ended` | |
 
-   Every report carries `record` = the hook's `transcript_path` when it is a non-empty string.
-   `SessionEnd` and every other hook report nothing.
+   Every report carries `sessionId` = the hook's `session_id`, and `record` = its `transcript_path`
+   when a non-empty string. `SessionEnd` and every other hook report nothing.
 3. **Identity** comes only from the launch environment, as for Claude Code's reporter: a builder
    (`CODEV_BUILDER_WORKTREE`) or an architect (`CODEV_ARCHITECT_WORKSPACE` with
    `CODEV_ARCHITECT_NAME`). With neither set it sends nothing.
-4. **How Codex is given it, per launch:** the hooks are declared through Codex's command-line
-   configuration overrides (`-c`), and every Codex architect and builder is launched with
-   `--no-daemon`. Nothing is written to the person's Codex home, to a repository, or to a worktree
-   for it. Why `--no-daemon`: with the shared server the hooks run in the server's process with the
-   server's environment, where no agent's identity is; without it they run in the agent's own
-   process with the environment Codev gave it, so two agents in one directory each report as
-   themselves. Every launch path gets it: an architect's start and restart, a builder's launch
-   script and its relaunch loop.
-5. **Only for a Codex that has both.** Whoever writes a Codex launch (Tower for an architect, `afx
-   spawn` for a builder's launch script) learns from `codex --help`, once per process and with no
-   model call or sign-in, whether the installed Codex lists `--no-daemon`. A Codex that does not list
-   it, or whose help cannot be read, is launched exactly as today, and its view says that this Codex
-   shows the start-up card (R7.6).
+4. **How Codex is given it, per launch.** For each event of R4.2, one `-c` override
+   `hooks.<Event>=[{ hooks = [{ type = "command", command = "<the reporter's command>", async = true,
+   timeout = 3 }] }]`, with no matcher (every tool), and `--no-daemon` (R4.5). Nothing is written to the
+   person's Codex home, to a repository, or to a worktree for it. Why `--no-daemon`: with the shared
+   server the hooks run in the server's process with the server's environment, where no agent's
+   identity is; without it they run in the agent's own process with the environment Codev gave it, so
+   two agents in one directory each report as themselves. Every launch path gets the same arguments: an
+   architect's start and restart, a builder's launch script and its relaunch loop.
+5. **Only for a Codex that supports both, learned by probing.** Whoever writes a Codex launch (Tower
+   for an architect, `afx spawn` for a builder's launch script) runs, once per process, `codex features
+   list` and `codex --help`, each with no sign-in and no model call, each given 5 s:
+   - the hooks are declared only when `features list` has a `hooks` row that is `true`;
+   - `--no-daemon` is added whenever `--help` lists it;
+   - when `features list` has a `daemon_auto_start` row that is `true` and `--help` does not list
+     `--no-daemon`, nothing is added (the hooks could not know their agent);
+   - a probe that fails, times out, or prints nothing recognisable adds nothing.
+
+   Without the reporter the launch is exactly today's: an unknown `-c` key would stop Codex from
+   starting, so no argument is ever passed that the probe has not shown Codex takes. A Codex upgraded
+   while Tower runs is probed again at Tower's next start.
 6. **Trust.** Codex runs a hook given this way only after the person has trusted it in Codex's
-   `/hooks`. The declarations are the same for every agent on the machine (the same script path, no
-   per-agent text), so one trust covers every Codex agent until a Codev release changes them, when
-   Codex asks again. Until trusted, Codex skips them: the agent works exactly as today and its view
-   says how to trust them (R7.6). Codev never passes `--dangerously-bypass-hook-trust` and never
-   writes Codex's trust state (open question Q2).
+   `/hooks`. The declarations are byte-identical for every agent on the machine (the same reporter
+   command, no per-agent text), so one trust covers every Codex agent until a Codev release changes
+   them, when Codex asks again. Until trusted, Codex skips them: the agent works exactly as today and
+   its view says how to trust them (R7.6). Codev never passes `--dangerously-bypass-hook-trust` and
+   never writes Codex's trust state (decision D2).
 7. **Effects beyond the view, stated.** As for Claude Code, the reporter runs whether the view's
    setting is on or off: once trusted, a Codex agent's row on the overview and in `afx status` shows
    the state Codex reports instead of liveness alone. What does **not** change for Codex agents:
-   `afx interrupt`'s handling of a reported ask, and Tower's interrupt watch (Spec 2141 R7.5), stay
-   Claude Code's only; message delivery to Codex is unchanged.
+   `afx interrupt`'s handling of a reported ask (`askReported` stays false), Tower's interrupt watch
+   (Spec 2141 R7.5), and the session follow of Issue #2274, which never writes a Codex session to an
+   architect's row or a builder's `.builder-session-id`; a Codex agent's session lives in Tower's memory
+   only. Message delivery to Codex is unchanged.
+8. **A declined approval.** After the person declines, Codex either goes on with the turn (its next
+   `PreToolUse`, `PostToolUse` or `Stop` ends the needs-input) or is interrupted (`Interrupt`). R12
+   confirms that one of these always follows; if it finds a case where none does, a rule that ends the
+   needs-input is added in this project before it merges.
 
 ### R5. Finding a Codex agent's record
 
@@ -307,75 +351,95 @@ needs-input or idle.
 2. **The record** is the latest `record` reported for that session, accepted only when, after
    resolving every symbolic link, it is a regular file named
    `rollout-<anything>-<session id>.jsonl` or `rollout-<anything>-<session id>_<id>.jsonl`, directly
-   inside `<Codex home>/sessions/<4 digits>/<2 digits>/<2 digits>/`, where `<Codex home>` is
-   `CODEX_HOME` in Tower's environment when set, else `~/.codex`, itself resolved. Anything else
-   (outside that tree, archived, compressed `.jsonl.zst`, another session's name) is ignored and
-   counted by reason. Tower never writes, moves or deletes anything in Codex's home.
+   inside `<Codex home>/sessions/<4 digits>/<2 digits>/<2 digits>/`, where `<Codex home>` is resolved
+   exactly as Spec 2093's Codex readers resolve it (`CODEX_HOME` in Tower's environment when set, else
+   `~/.codex`; one shared function), itself resolved. Anything else (outside that tree, archived,
+   compressed `.jsonl.zst`, another session's name) is ignored and counted by reason. Tower never writes,
+   moves or deletes anything in Codex's home.
 3. **Following.** A report naming another session (a new conversation, a resume, a fork): Tower
-   follows within 2 s and the page draws the "New session" divider (2136 R3.2). A report naming a
-   different record for the same session (after an edit of an earlier message): Tower reads the new
-   file, sends `reset` and a new window (2136 R3.5). A file that shrinks or is replaced: as 2136
-   R3.5.
-4. **Before there is a record** (no report yet, or a report with no record path because Codex has
-   not written the file yet): the stream says so (`session { recordFound: false }`) and the page
-   shows the start-up card (R7.6).
-5. **After a Tower restart** the store is empty (reported state is never written to disk, Spec
-   1595), so a Codex agent's view shows the start-up card until the agent's next report, at its next
-   prompt or tool step. This is stated in the card.
-6. **A report about another folder's session.** Issue #2274's check (a report whose session is
-   positively not the named agent's is refused) is per harness. Claude Code's is unchanged. For Codex,
-   a report is foreign when its record exists, is accepted by R5.2, and its first line's
-   `session_meta.cwd`, resolved, is not the agent's own directory, resolved; a record not yet written
-   or unreadable is not judged and the report is applied. This catches a report from a process that
-   ran with another agent's identity; it cannot tell apart two agents in one directory, which R4.3
-   and R4.4 keep apart.
+   follows within 2 s (the stream's session check runs every second) and the page draws the "New
+   session" divider (2136 R3.2). A report naming a different record for the same session (after an edit
+   of an earlier message): Tower reads the new file, sends `reset` and a new window (2136 R3.5). A file
+   that shrinks or is replaced: as 2136 R3.5.
+4. **Before there is a record** (no report yet, or a report with no record path because Codex has not
+   written the file yet): the stream says so (`session { recordFound: false }`) and the page shows the
+   start-up card (R7.6).
+5. **After a Tower restart** the store is empty (reported state is never written to disk, Spec 1595),
+   so a Codex agent's view shows the start-up card until the agent's next report, at its next prompt or
+   tool step. This is stated in the card.
+6. **Issue #2274's check** (a report whose session is positively not the named agent's is refused)
+   stays Claude Code's. A Codex report's record lies outside Claude Code's projects folder, so that
+   check does not judge it, exactly as today.
 
 ### R6. Reading Codex's record: what leaves Tower
 
 The same principle as 2136 R4: an allowlist, never a filter; every entry the page gets is built
-afresh from named fields.
+afresh from named fields. "Required" below means: missing or of another type makes the line a
+misfit (R9.2); everything else named is optional and simply left out when absent or of another type.
 
-1. **The first line** must be `session_meta` with `payload.id` equal to the session id. Tower reads
-   from it the history mode (`legacy` when absent) and the version (`payload.cli_version` when a
-   string). A first line that is not that is a misfit (R9.2).
-2. **Paginated records** pass only `event_msg` lines of type `item_completed`, by item kind:
+1. **Every line** is a JSON object with `type` (string) and `payload` (object); a line whose `type`
+   names a kind that passes (below) also requires `timestamp` (string). A line of any other type is
+   skipped and counted, with or without a `timestamp`.
+2. **The head.** The first line must be `session_meta` whose `payload.id` (required, string) equals the
+   session id. Tower reads from it `payload.history_mode` (`"legacy"`, `"paginated"`, or absent meaning
+   legacy; any other value is a misfit) and the version, `payload.cli_version` when a string, else
+   "unknown". The head is read once per file identity and its history mode applies to every line.
+3. **Paginated records** pass only `event_msg` lines with `payload.type` `"item_completed"` and
+   `payload.item` (required, object, with `type` a string), by `item.type`:
 
-   | Item | Passes as |
-   |---|---|
-   | `UserMessage` | the person's message: its text parts; an image part as a placeholder |
-   | `AgentMessage` | Codex's answer: its text parts (commentary and final alike) |
-   | `Reasoning` | a thinking block with no text |
-   | `CommandExecution` | a tool step, **command**: the command, its status and exit code, its output |
-   | `FileChange` | a tool step, **file change**: per path, added, deleted or updated, with its diff |
-   | `McpToolCall` | a tool step, **MCP call**: server, tool, arguments, status, result text, error message |
-   | `WebSearch` | a tool step, **web search**: the query |
-   | `Plan` | a tool step, **plan**: its text |
-   | `ContextCompaction` | the compaction divider |
+   | `item.type` | Required | Passes as |
+   |---|---|---|
+   | `UserMessage` | `id`, `content` (array) | the person's message: each part `{ type: "text", text }` as text; `{ type: "image" }` and `{ type: "local_image" }` as an image placeholder; other parts skipped |
+   | `AgentMessage` | `id`, `content` (array) | Codex's answer: each part `{ type: "Text", text }` as text (commentary and final alike) |
+   | `Reasoning` | `id` | a thinking block with no text |
+   | `CommandExecution` | `id`, `command` (array of strings), `status` (string) | **command**: the command (joined with spaces), status, `exit_code` and `aggregated_output` when present |
+   | `FileChange` | `id`, `changes` (object) | **file change**: per path, `add`, `delete` or `update` (from each change's `type`) and `unified_diff` for an update; `status` when present |
+   | `McpToolCall` | `id`, `server`, `tool`, `status` (strings) | **MCP call**: server, tool, `arguments`, status, the text parts of `result.content`, `error.message` |
+   | `WebSearch` | `id`, `query` | **web search**: the query |
+   | `Plan` | `id`, `text` | **plan**: its text |
+   | `ContextCompaction` | `id` | the compaction divider |
 
-   Every other item kind is skipped and counted.
-3. **Legacy records** pass `event_msg` `user_message` (the person's message, its images as
-   placeholders), `agent_message` (Codex's answer), `agent_reasoning` (a thinking block with no text)
-   and `context_compacted` (the compaction divider); and, for tool steps, `response_item` function,
-   custom-tool and shell calls with their outputs, paired by call id: a command for Codex's shell
-   tools, a patch for its patch tool, a plan for its plan tool, any other by name and arguments.
-   No `response_item` message of any role passes, in either mode: that is where injected context is.
-4. **Both modes:** `turn_aborted` with reason `interrupted` passes as the interrupt marker, drawn as
-   Claude Code's is ("Interrupted"). Every other line type (`session_meta` after its reading,
-   `turn_context`, `token_count`, `compacted`, `token_usage_record`, settings, goals, anything new)
-   is skipped and counted.
-5. **Never passed:** the working directory, git details, the model, base instructions, account ids,
+   Every other `item.type` is skipped and counted, as is every other `event_msg` type in a paginated
+   record (apart from R6.5's).
+4. **Legacy records** pass these lines:
+
+   | Line | Required | Passes as |
+   |---|---|---|
+   | `event_msg` `user_message` | `message` (string) | the person's message; each of `images` and `local_images` as an image placeholder |
+   | `event_msg` `agent_message` | `message` (string) | Codex's answer |
+   | `event_msg` `agent_reasoning` | | a thinking block with no text |
+   | `event_msg` `context_compacted` | | the compaction divider |
+   | `response_item` `function_call` | `name`, `arguments` (strings), `call_id` | a tool step (below); `arguments` parsed as JSON, kept as its text when it does not parse |
+   | `response_item` `custom_tool_call` | `name`, `input` (strings), `call_id` | a tool step (below) |
+   | `response_item` `local_shell_call` | `action` (object) | **command** from `action.command` |
+   | `response_item` `function_call_output`, `custom_tool_call_output` | `call_id`, `output` | the step's result: `output` as text when a string, the text parts when an array of content items |
+
+   A call named `shell`, `exec_command` or `local_shell` is a **command** (its command from the
+   arguments' `command`, a string or an array of strings); `apply_patch` is a **patch** (its input text);
+   `update_plan` is a **plan**; any other is **a tool by name** with its arguments. A name not on this list
+   falls to the generic card; nothing breaks. An output with no matching call, or a second output for the
+   same `call_id`, is skipped and counted; a call with no output is drawn without a result. Every other
+   `event_msg` type in a legacy record (`patch_apply_end`, `mcp_tool_call_end`, `web_search_end`, and the
+   rest) and every `item_completed` are skipped and counted. No `response_item` message of any role
+   passes, in either mode: that is where injected context is.
+5. **Both modes:** `event_msg` `turn_aborted` with `payload.reason` `"interrupted"` passes as the
+   interrupt marker (R8.2). Every other line type (`turn_context`, `token_count`, `compacted`,
+   `token_usage_record`, settings, goals, anything new) is skipped and counted.
+6. **Never passed:** the working directory, git details, the model, base instructions, account ids,
    token usage and rate limits, approval policy, environment context, `AGENTS.md` text, a compaction's
-   summary, reasoning text, image data, and any field not named here.
-6. **Cuts, logs and who can read** are 2136 R4.3, R4.6 and R4.7: a tool input string is cut at 64 KiB,
-   output text at 16 KiB, each cut marked with the bytes left out; Tower never logs conversation
-   text; every route is behind Tower's key.
-7. **Ids.** Each entry's `uuid` is the item's own id where Codex gives one, else made from the line's
-   byte offset, so the page never draws two items with one id. A step Codex records whole (a command
-   with its output) becomes a call and its result, as the page pairs them for Claude Code.
-8. **The entries are the page's existing model** (the shared types package). Codex's tool steps carry
-   names of their own, all beginning `codex.` (`codex.command`, `codex.file-change`, `codex.patch`,
-   `codex.mcp`, `codex.web-search`, `codex.plan`, `codex.tool`), so none can be taken for a Claude
-   Code tool.
+   summary, reasoning text, image data or paths, `text_elements`, and any field not named here.
+7. **Cuts, logs and who can read** are 2136 R4.3, R4.6 and R4.7: a tool input string is cut at 64 KiB,
+   output text at 16 KiB, each cut marked with the bytes left out; Tower never logs conversation text;
+   every route is behind Tower's key.
+8. **Ids.** An entry's `uuid` is `codex:<item id>` where Codex gives the item an id, else
+   `codex:<byte offset of its line>`. A step that becomes two entries (a call and its result) gives them
+   `…:call` and `…:result`; a legacy call and its output take the call's `call_id`
+   (`codex:<call id>:call`, `codex:<call id>:result`), so the page pairs them as it pairs Claude Code's.
+   The page never draws two items with one id (2136 R3.5).
+9. **The entries are the page's existing model** (the shared types package), with one addition (R8.2).
+   Codex's tool steps carry names of their own, all beginning `codex.` (`codex.command`,
+   `codex.file-change`, `codex.patch`, `codex.mcp`, `codex.web-search`, `codex.plan`, `codex.tool`), so none
+   can be taken for a Claude Code tool.
 
 ### R7. What the page shows for a Codex agent
 
@@ -385,63 +449,62 @@ afresh from named fields.
    Collapse all, Hide messages, long sessions, "Show earlier".
 2. **Tool cards:** a command as the command card draws one (the command, then its output, its exit
    code when not zero); a file change as one diff per file; a patch as its text, monospaced; a web
-   search as the web card; a plan as text; an MCP call and anything else by the generic card.
-3. **The state line** (2136 R7.1) from the reported state: the teamwork word and elapsed time while
-   Codex works, "Needs you: permission for <tool>", "Idle", and "State not known yet" before any
-   report.
+   search as the web card; a plan as text; an MCP call and any other tool by the generic card.
+3. **The state line** (2136 R7.1) from the reported state, with its existing words: the teamwork word
+   and elapsed time while Codex works, "Needs you: permission for <tool>", "Idle", and "State not known
+   yet" before any report.
 4. **No input box.** In its place, one line: "Codex takes typing in its terminal." with **Open
-   terminal**. No Stop button, no Esc-to-stop.
-5. **An approval waiting.** While the reported state is needs-input, the waiting card (2136 R9.9):
-   "Codex is waiting for your answer in the terminal: permission for <tool>." with **Open terminal**;
-   it goes when the state leaves needs-input.
-6. **The start-up card** for Codex, while there is no record, one text for every cause (Tower does not
-   tell them apart): "No conversation yet. If Codex is asking something as it starts (trusting this
-   folder, signing in, reviewing hooks), answer it in the terminal. The conversation shows here once
-   you have trusted Codev's reporter in Codex's /hooks; after a Tower restart, from Codex's next prompt
-   or tool step. A Codex too old to have hooks shows none: update it and restart the agent." with
-   **Open terminal**.
+   terminal**. No Stop button, no Esc-to-stop, no line channel opened.
+5. **An approval waiting.** While the reported state is needs-input, the waiting card (2136 R9.9) with
+   its existing words, the program's name changed: "Codex is asking in the terminal", the tool, the
+   summary when there is one, and **Open terminal**; it goes when the state leaves needs-input.
+6. **The start-up card** for Codex, while there is no record, one text for every cause: "No
+   conversation yet. If Codex is asking something as it starts (trusting this folder, signing in,
+   reviewing hooks), answer it in the terminal. The conversation shows here once you have trusted
+   Codev's reporter in Codex's /hooks; after a Tower restart, from Codex's next prompt or tool step. A
+   Codex too old to have hooks shows none: update it and restart the agent." with **Open terminal**.
 7. **No live card.** While Codex works the state line shows it; an answer appears when Codex records
    it, which for a long answer is when it is complete.
-8. **The words name the harness.** Wherever the view names the agent's program (the start-up card,
-   the misfit banner, the waiting card, the "not checked against" note), a Codex tab says "Codex" and
-   its version; a Claude Code tab's words are unchanged.
+8. **The words name the harness.** Wherever the view names the agent's program (the start-up card, the
+   misfit banner, the waiting card, the "not checked against" note), a Codex tab says "Codex" and its
+   version where it gives one; a Claude Code tab's words are unchanged.
 
 ### R8. The wire contract
 
-1. **`hello`** gains two optional fields, sent only for a harness other than Claude Code:
-   `harness: 'codex'` and `capabilities: { input: boolean, asks: 'page' | 'terminal', live: boolean }`.
-   For Codex: `{ input: false, asks: 'terminal', live: false }`. Absent means Claude Code with its
-   present abilities. `version` is the version the record names (R6.1); `verified` says whether
-   Codex's format check has passed it (R9.4).
-2. **The input channel** (Spec 2141's frames) refuses lines, keys and drafts for a Codex terminal, as
-   it does today, and its `input-ready` is unchanged; the page does not send them, by `capabilities`.
-3. **The reporter's route** is unchanged: Codex's reports use its existing fields and limits.
-4. **Mixed versions.** An older page with a newer Tower: Codex tabs show no control, as today. A
-   newer page with an older Tower: the stream answers `not-claude-code` and the tab hands itself back
-   to its terminal, as for any harness the view does not read.
+1. **The stream's frames keep their shapes**, and `CONVERSATION_PROTOCOL` stays 1. For a Codex agent,
+   `hello.version` is the version its record names (R6.2) and `hello.verified` whether Codex's format
+   check has passed it (R9.4); `hello` gains no field.
+2. **One addition to the entry model**: a `system` entry of subtype `interrupted` (no other field but
+   the shared ones), drawn as "Interrupted", as the page draws Claude Code's interrupt today. It is sent
+   only for a harness other than Claude Code; Claude Code's interrupt stays as it is recorded.
+3. **The harness table** (R2.3) is the other addition to the types package.
+4. **The input channel** (Spec 2141's frames) refuses lines, keys and drafts for a Codex terminal, as
+   it does today; the page opens no line channel for a harness whose `input` is false.
+5. **The reporter's route** is unchanged: Codex's reports use its existing fields and limits.
+6. **Mixed versions.** An older page with a newer Tower: Codex tabs show no control, as today. A newer
+   page with an older Tower: the stream answers `not-claude-code` and the tab hands itself back to its
+   terminal, as for any harness the view does not read.
 
 ### R9. Codex's format: what is relied on, the checks, who is told
 
 1. **Relied on, and not documented as stable:** the record's location and names; the line envelope;
-   `session_meta` (`id`, `history_mode`, `cli_version`); the persisted item and event kinds of R6 and
-   their fields; the shell, patch and plan tools' names in legacy records; hooks reporting
-   `session_id` and `transcript_path`, given by `-c`, run under `--no-daemon` with the launch
-   environment; `--no-daemon` listed in `codex --help`. **Documented:** the hook events and their input,
-   `async`, trust, `--no-daemon`.
-2. **The runtime fit check** (2136 R11.2, for Codex): an unknown line type or item kind is skipped and
-   counted; a line or item the view relies on that does not fit (a first line that is not a fitting
-   `session_meta`, an unknown history mode, an item of a passed kind without its required fields, a
-   line without its `timestamp`) sends `misfit`, and the page switches that tab to its terminal with
-   "The conversation view can't read this session: Codex <version> writes something it doesn't
-   recognise. Showing the terminal." and "Try the conversation view again". Tower logs it once per
-   version and reason, without text.
-3. **The format check**: a script in the repository that checks a given Codex record and a capture of
-   the reporter's posts against every item of R9.1 and reports pass or fail per item with Codex's
-   version. Its tests run on fixtures; on a real session it runs as part of R12. Not run in CI against
-   Codex.
-4. **Versions.** Codex's passed versions are kept in the repository, apart from Claude Code's, and
-   start empty: until the real-session check passes one, the view's menu says "Not yet checked against
-   Codex <version>". The view works on any version that passes the runtime fit check.
+   the head (`id`, `history_mode`, `cli_version`); the lines, kinds and fields of R6; the shell, patch
+   and plan tools' names in legacy records; hooks given by `-c` (the keys of R4.4 in Codex's `-c` list),
+   honoured, and run under `--no-daemon` with the launch environment; `codex features list`'s rows and
+   `--no-daemon` in `codex --help`. **Documented:** the hook events and their input, `async`, trust,
+   `--no-daemon`.
+2. **The runtime fit check** (2136 R11.2, for Codex): an unknown line type, `event_msg` type or item kind
+   is skipped and counted; a line R6 passes that lacks a required field, or a head that does not fit
+   (not `session_meta`, another session's id, an unknown history mode), sends `misfit`, and the page
+   switches that tab to its terminal with "The conversation view can't read this session: Codex
+   <version> writes something it doesn't recognise. Showing the terminal." and "Try the conversation
+   view again". Tower logs it once per version and reason, without text.
+3. **The format check**: a script in the repository that checks a given Codex record and a capture of the
+   reporter's posts against every item of R9.1, and reports pass or fail per item with Codex's version.
+   Its tests run on fixtures; on a real session it runs as part of R12. Never run in CI against Codex.
+4. **Versions.** Codex's passed versions are kept in the repository, apart from Claude Code's, and start
+   empty: a version R12 passes is added. Until then the view's menu says "Not yet checked against Codex
+   <version>". The view works on any version that passes the runtime fit check.
 
 ### R10. Through Codev Cloud's path prefix
 
@@ -451,87 +514,97 @@ prefix stand-in with zero requests outside the prefix and zero policy violations
 
 ### R11. Accessibility and the phone
 
-As 2136 R14, for the Codex tab's view, its "takes typing in its terminal" line, its waiting card and
-its start-up card: a log region, keyboard order, accessible names, AA contrast in both themes, and at
+As 2136 R14, for the Codex tab's view, its "takes typing in its terminal" line, its waiting card and its
+start-up card: a log region, keyboard order, accessible names, AA contrast in both themes, and at
 390×844 with touch no sideways scrolling and controls at least 44 px high.
 
-### R12. The check against a real session (asked for separately)
+### R12. The check against a real session: before the merge
 
-Nothing here runs without the architect's word, which the architect asks of the owner. What would be
-run and read, exactly:
+Nothing here runs without the architect's word, which the architect asks of the owner when the rest is
+ready. **It is a condition of merging**: the PR merges only with R12 passed on its head (the report in the
+review folder, the version added to Codex's passed list), or with the owner's explicit word to merge
+without it, recorded in the review. A failed item is fixed in this PR, or the part that relies on it is
+taken out of it, before the merge. What would be run and read, exactly:
 
 1. **A scratch Tower** (its own `CODEV_AGENT_FARM_DIR` and `SHELLPER_SOCKET_DIR` in a scratch folder, its
    own port, no IDE), with the setting on. Preferably a **scratch Codex home** too (`CODEX_HOME` in a
-   scratch folder, signed in for this run by the owner), so nothing of the owner's own Codex sessions
-   is touched; else the owner's Codex home, reading only the files named below.
-2. **One Codex builder** spawned there on the PR's head, the model fixed on its command line
+   scratch folder, signed in for this run by the owner), so nothing of the owner's own Codex sessions is
+   touched; else the owner's Codex home, reading only the files named in R12.4.
+2. **Codex builders and architects** spawned there on the PR's head, the model fixed on the command line
    (`--model`), never by `/model`. The owner (or I, on the owner's word) trusts Codev's reporter once in
    `/hooks`.
 3. **A scripted handful of turns**: a prompt with a plain answer; a command needing approval (approved
    once, declined once); a file edit; `/compact`; an edit of an earlier message (Esc Esc); `/new`; a
-   second builder in a second scratch worktree at the same time, and a second architect in the same
-   folder as a first, both on Codex.
+   second builder in a second scratch worktree at the same time; a second architect in the same folder
+   as a first, both on Codex; an agent relaunched after its Codex exits.
 4. **What is read**: the scratch Tower's log of reports received (event, session id, record path; no
-   text), and the record files those reports name, and no other file in the Codex home; the format
-   check (R9.3) is run on them; screenshots of the view at phone width, then desktop.
-5. **What it confirms**: everything R9.1 relies on, and the inferred points of the check above (hooks
-   given by `-c` are honoured and keep their trust between launches; under `--no-daemon` they run in the
-   agent's process with its environment; `transcript_path` names the new file after an edit of an
-   earlier message; `cli_version` is in `session_meta`; which history mode the owner's Codex writes;
-   `PermissionRequest` fires for a command approval and the dialog stays in the terminal); and, for the
-   sending issue (R1.2), measurements of Codex's input box: how Enter, a paste, a line typed mid-turn
-   and Esc behave.
+   text); `codex features list` and `codex --help`; the record files those reports name, and no other
+   file in the Codex home; the format check (R9.3) is run on them; screenshots of the view at phone width,
+   then desktop.
+5. **What it confirms**: every item of R9.1, and the inferred points of the check above: hooks given by
+   `-c` are accepted, honoured, and keep their trust between launches; under `--no-daemon` they run in the
+   agent's process with its environment; `transcript_path` names the new file after an edit of an earlier
+   message; `cli_version` is in the head; which history mode the owner's Codex writes; `PermissionRequest`
+   fires for a command approval with `async`, and the dialog stays in the terminal; after a declined
+   approval a report ends the needs-input (R4.8).
+6. **Optional, for the sending issue (R1.2)**, in the same session if the owner agrees, to spare a second
+   one: how Codex's input box takes Enter, a paste, a line typed mid-turn, and Esc.
 
 ## Success Criteria
 
 **The seam and Claude Code**
-- [ ] SC-SEAM-1: Every existing test of Claude Code's conversation view, input, live card, asks and
-      interrupt watch passes unchanged; the one stream test that asserted a Codex builder was refused
-      now asserts it is offered, and is the only existing test changed.
-- [ ] SC-SEAM-2: A test defines a third harness in the test file alone (its record home, check, line
-      reader and capabilities) and gets its conversation streamed and paged by the shared stream and
-      routes, with no change outside the test.
-- [ ] SC-SEAM-3: Claude Code's `hello`, `session`, `entries` and every other frame are byte-identical
-      to today's for the same record (a recorded comparison).
+- [ ] SC-SEAM-1: Every existing test of Claude Code's behaviour passes unchanged; the existing tests that
+      change are exactly R2.4's list, each now asserting that a Codex architect or builder is offered
+      the view; the tests R2.4 names as unchanging pass unchanged.
+- [ ] SC-SEAM-2: A test defines a third harness in the test file alone (its record home, check, head and
+      line reader, agent kinds and capabilities) and gets its conversation streamed and paged by the
+      shared stream and routes, with no change outside the test.
+- [ ] SC-SEAM-3: Claude Code's `hello`, `session`, `entries` and every other frame are byte-identical to
+      today's for the same records (a comparison recorded before the change and checked after).
+- [ ] SC-SEAM-4: A Codex Machine Manager is refused with `not-claude-code`, and its pane is unchanged.
 
 **The reporter**
 - [ ] SC-REP-1: Fed each Codex hook's documented input as fixture stdin, the reporter script posts the
-      event of R4.2 with the identity from its environment and `record` from `transcript_path`; with no
-      identity it posts nothing; it never writes to stdout and exits 0 when Tower is down, slow or
-      refusing.
+      event of R4.2 with the identity from its environment, `sessionId` from `session_id` and `record`
+      from `transcript_path`; with no identity it posts nothing; it never writes to stdout and exits 0
+      when Tower is down, slow or refusing, and on malformed input.
 - [ ] SC-REP-2: Every Codex launch path (an architect's start and restart, a builder's script and its
-      relaunch) carries `--no-daemon` and the hook declarations when `codex --help` lists `--no-daemon`,
-      and is exactly today's command when it does not; the declarations are byte-identical for every
-      agent and contain no per-agent text.
+      relaunch) carries R4.4's arguments exactly when R4.5's probe allows each, and is exactly today's
+      command otherwise; tested with fixture outputs of `features list` and `--help` for: both present;
+      hooks without a shared server or flag; hooks with a shared server but no flag; no hooks; a probe
+      that fails or times out. The declarations are byte-identical for every agent.
 - [ ] SC-REP-3: A Codex agent's reports set its served state (working, needs-input with the tool, idle),
-      seen on the overview; `askReported` and the interrupt watch stay false and idle for it.
+      seen on the overview; for it `askReported` stays false, the interrupt watch never arms, and the
+      session follow writes nothing to an architect's row or a builder's `.builder-session-id`.
 
 **Finding and reading the record**
 - [ ] SC-REC-1: A reported record is accepted only inside `<Codex home>/sessions/YYYY/MM/DD/` with the
       session's id in its name (both name forms); a path outside, a link leading outside, an archived or
       compressed file and another session's name are each refused and counted by reason.
-- [ ] SC-REC-2: From fixture records written from the public format, in both history modes, the
-      entries match R6 exactly: the person's messages, answers, thinking without text, each tool step
-      kind, the compaction divider, the interrupt marker; no `response_item` message passes; no field
-      outside R6 appears (checked by walking every entry's keys).
-- [ ] SC-REC-3: Unknown line types and item kinds are skipped and counted, and the rest is drawn; a
-      record whose first line is not a fitting `session_meta`, or whose passed item lacks a required
-      field, sends `misfit` with Codex's version.
-- [ ] SC-REC-4: A report naming a new session moves the stream to it with a `session` event within 2 s;
-      a report naming a new record for the same session gives `reset` and a new window; a record that
+- [ ] SC-REC-2: From fixture records written from the public format, in both history modes, the entries
+      match R6 exactly: the person's messages, answers, thinking without text, each tool step kind with
+      its result, the compaction divider, the interrupt marker, the ids of R6.8; no `response_item`
+      message passes; no field outside R6 appears (checked by walking every entry's keys).
+- [ ] SC-REC-3: Unknown line types, unknown `event_msg` types (in each mode) and unknown item kinds are
+      skipped and counted while the rest is drawn; a legacy output with no call, or a second output for a
+      call, is skipped; a head that does not fit and a passed line lacking a required field each send
+      `misfit` with Codex's version.
+- [ ] SC-REC-4: A report naming a new session moves the stream to it with a `session` event within 2 s; a
+      report naming a new record for the same session gives `reset` and a new window; a record that
       shrinks or is replaced gives `reset`; reconnecting by cursor loses and repeats nothing.
-- [ ] SC-REC-5: Two Codex agents in one directory, each reporting its own session, each get only their
-      own record, including when their reports interleave.
+- [ ] SC-REC-5: Two Codex agents in one directory, each reporting its own session, each get only their own
+      record, including when their reports interleave.
 - [ ] SC-REC-6: An agent with no report, a report with no record, and a Tower just restarted each give
       `session { recordFound: false }`; an unreadable record gives `misfit { reason: 'record-unreadable' }`
       and the end of the stream.
 
 **The page**
 - [ ] SC-PAGE-1: A Codex tab shows the control; turned on, it shows the conversation from a fixture
-      stream: messages, answers, each tool card of R7.2, the state line, "Codex takes typing in its
-      terminal." with Open terminal and no box; Hide messages, Expand all and Collapse all work.
-- [ ] SC-PAGE-2: needs-input shows the waiting card naming the tool, and it goes when the state
-      changes; the start-up card shows while there is no record.
+      stream: messages, answers, each tool card of R7.2, the interrupt marker, the state line, "Codex
+      takes typing in its terminal." with Open terminal, and no box; its connection sends no frame of the
+      box; Hide messages, Expand all and Collapse all work.
+- [ ] SC-PAGE-2: needs-input shows the waiting card naming the tool, and it goes when the state changes;
+      the start-up card shows while there is no record.
 - [ ] SC-PAGE-3: The misfit banner, waiting card and start-up card say "Codex" on a Codex tab, and a
       Claude Code tab's words are unchanged.
 - [ ] SC-PAGE-4: Through the prefix stand-in, a Codex tab makes no request outside the prefix and
@@ -540,71 +613,76 @@ run and read, exactly:
       least 44 px high; screenshots at phone width, then desktop, are saved with the review.
 - [ ] SC-PAGE-6: The dashboard browser suite is dispatched once on the gate head and passes.
 
-**Limits kept**
-- [ ] SC-LIM-1: No test, script or CI job launches Codex or reads a real Codex home; every Codex input
-      is a fixture written from the public format.
+**Limits kept, and the real session**
+- [ ] SC-LIM-1: No test, script or CI job launches Codex or reads a real Codex home; every Codex input is
+      a fixture written from the public format.
 - [ ] SC-LIM-2: The format check script passes its fixtures and reports per item.
+- [ ] SC-R12: R12 has passed on the PR's head (its report in the review folder, the version in Codex's
+      passed list), or the owner's word to merge without it is recorded in the review.
 
 ## Constraints
 
 - **The architect's limits for this work:** Codex's public source and documentation read on the web
-  only; no real Codex launched and no real Codex home read without the architect's word; tests and CI
-  on fixtures, with no model and no sign-in; never the live Tower on port 4100 (a trial Tower needs its
-  own `CODEV_AGENT_FARM_DIR`, `SHELLPER_SOCKET_DIR`, port, and no IDE); no downloads; whole-suite runs one
-  at a time, asked for first; public text names no person, quotes no conversation, and carries no
-  machine names, paths or session ids.
+  only; no real Codex launched and no real Codex home read without the architect's word; tests and CI on
+  fixtures, with no model and no sign-in; never the live Tower on port 4100 (a trial Tower needs its own
+  `CODEV_AGENT_FARM_DIR`, `SHELLPER_SOCKET_DIR`, port, and no IDE); no downloads; whole-suite runs one at a
+  time, asked for first; public text names no person, quotes no conversation, and carries no machine
+  names, paths or session ids.
 - **No new setting**; the setting's meaning unchanged (R3.3).
 - **Claude Code unchanged** (R2.4), on the wire and in behaviour.
-- **Server and client isolation** (#1189): shared shapes live in the types package; Tower and the page
-  import only it.
-- **Reported state stays in Tower's memory** (Spec 1595); nothing of it is written to disk.
+- **Server and client isolation** (#1189): shared shapes, the harness table included, live in the types
+  package; Tower and the page import only it.
+- **Reported state stays in Tower's memory** (Spec 1595); nothing of a Codex agent's session is written to
+  disk.
 - **The allowlist principle** (2136 R4) for everything that leaves Tower.
 - **Codex's home is read-only to Codev**; nothing is installed into it or into a repository.
-- **Windows:** the hook declarations name the reporter with forward slashes, as Claude Code's do
-  (#1658); the reporter is run by Node with no shell features. A PR touching launch code dispatches
-  the Windows workflow.
-- **Codex versions:** the reporter needs a Codex with hooks and `--no-daemon` (R4.5); older Codex keeps
-  working as today.
+- **No argument Codex might refuse**: an unknown `-c` key stops Codex starting, so arguments are added only
+  as R4.5's probe allows.
+- **Windows:** the reporter's command names the script with forward slashes, as Claude Code's does
+  (#1658), and is run by Node with no shell features. A PR touching launch code dispatches the Windows
+  workflow.
 
 ## Assumptions
 
-- Codex's behaviour is as its source showed at commit `93fa3c4` (release 0.178.0); the owner's Codex
-  may be older or newer, which R4.5, R9 and R12 cover.
-- Hooks declared by `-c` are loaded and trusted like any other non-managed hook, and their trust
-  persists between launches (read from code; R12 confirms).
+- Codex's behaviour is as its source showed at commit `93fa3c4` (release 0.178.0); the owner's Codex may be
+  older or newer, which R4.5, R9 and R12 cover.
+- Hooks declared by `-c` are loaded and trusted like any other non-managed hook, and their trust persists
+  between launches (read from code; R12 confirms).
 - Under `--no-daemon` the hooks run in the agent's own process with the environment Codev gave it (read
   from code; R12 confirms).
-- After an edit of an earlier message, the next hook's `transcript_path` names the new file (inferred;
-  R12 confirms). If it does not, the view keeps showing the earlier file until the next new session,
-  and R5.3 is amended after the check.
-- `session_meta` carries `cli_version` (from a source summary, not seen verbatim). If it does not, the
-  version is "unknown" and every Codex session reads as not yet checked.
-- The page's existing entry model and pairing of a call with its result hold Codex's tool steps without
-  new shapes.
+- After an edit of an earlier message, the next hook's `transcript_path` names the new file (inferred; R12
+  confirms). If it does not, the view keeps showing the earlier file until the next new session, and R5.3
+  is amended before the merge.
+- The head carries `cli_version` (from a source summary, not seen verbatim). If it does not, the version is
+  "unknown" and every Codex session reads as not yet checked.
+- The legacy tools' names (`shell`, `exec_command`, `apply_patch`, `update_plan`) were not seen verbatim; the
+  plan reads them from Codex's tool definitions, and a name that differs only changes which card is drawn.
+- The page's existing entry model and pairing of a call with its result hold Codex's tool steps, with the
+  one addition of R8.2.
 
 ## Solution Approaches
 
 ### Tying an agent to its record
 
-**Approach A (recommended): Codex's own hooks, under `--no-daemon`, through a Codev reporter.**
-Each Codex process reports its session and record path from its hooks, with the identity Codev gave it
-in its environment. It also gives turn state, and tells Tower that an approval waits. Pros: documented
-events; per-process, so two agents in one directory never cross; one source for the record, the
-session, turn state and asks, as for Claude Code. Cons: the person must trust the hooks once; it
-changes every Codex agent's launch (`--no-daemon`: Codex's phone pairing and `codex queue` do not reach
-these agents); hooks by `-c` and their trust are read from code, not documented. Risk: medium, bounded
-by R4.5 and R12.
+**Approach A (chosen): Codex's own hooks, under `--no-daemon`, through a Codev reporter.** Each Codex
+process reports its session and record path from its hooks, with the identity Codev gave it in its
+environment. It also gives turn state, and tells Tower that an approval waits. Pros: documented events;
+per-process, so two agents in one directory never cross; one source for the record, the session, turn
+state and asks, as for Claude Code. Cons: the person must trust the hooks once; it changes every Codex
+agent's launch (`--no-daemon`: Codex's phone pairing and `codex queue` do not reach these agents); hooks by
+`-c` and their trust are read from code, not documented, and Codex calls its `-c` key list frozen. Risk:
+medium, bounded by R4.5 and R12.
 
-**Approach B: find the record by directory and start time.** The newest rollout whose `session_meta.cwd`
-is the agent's directory, begun after its terminal started. Pros: no launch change, nothing to trust.
-Cons: cannot tell two agents in one directory apart, nor a Codex the person runs by hand in the same
-folder; resume appends to an older file; no turn state beyond the record's turn events, no approval
-signal. It cannot meet "never show each other's conversation". Rejected.
+**Approach B: find the record by directory and start time.** The newest rollout whose `session_meta.cwd` is
+the agent's directory, begun after its terminal started. Pros: no launch change, nothing to trust. Cons:
+cannot tell two agents in one directory apart, nor a Codex the person runs by hand in the same folder;
+resume appends to an older file; no turn state beyond the record's turn events, no approval signal. It
+cannot meet "never show each other's conversation". Rejected.
 
 **Approach C: Codex's `notify` program**, given by `-c notify=[…]` with the agent's identity in its
-arguments. Pros: no trust step. Cons: fires only when a turn completes, so nothing is known until the
-first turn ends, no turn start, no approval signal, and whether a shared server runs it per client is
-unknown. Rejected as the primary; not kept as a fallback, to keep one source.
+arguments. Pros: no trust step. Cons: fires only when a turn completes, so nothing is known until the first
+turn ends, no turn start, no approval signal, and whether a shared server runs it per client is unknown.
+Rejected as the primary; not kept as a fallback, to keep one source.
 
 **Approach D: a Codex app-server per agent**, with the terminal program attached to it. Pros: the full
 protocol, approvals included, which could one day give (2). Cons: changes how every Codex agent runs far
@@ -612,10 +690,10 @@ more deeply, undocumented for this use, much larger. Not now.
 
 ### Reading the record
 
-**Approach 1 (recommended): what Codex itself shows**, from `event_msg` lines (by history mode), and
-in legacy records the call and output `response_item`s for tool steps. The person's message is its own
-kind, so injected context never passes by construction; it matches how Codex's own app-server rebuilds a
-thread. Cons: two paths, one per history mode.
+**Approach 1 (chosen): what Codex itself shows**, from `event_msg` lines (by history mode), and in legacy
+records the call and output `response_item`s for tool steps. The person's message is its own kind, so
+injected context never passes by construction; it matches how Codex's own app-server rebuilds a thread.
+Cons: two paths, one per history mode.
 
 **Approach 2: the model's history**, from `response_item` lines alone, the same in both modes. Cons:
 injected context is in the same kind as the person's messages and would have to be recognised by its
@@ -623,24 +701,28 @@ markers, which fails open when Codex adds a new kind. Rejected.
 
 ### The seam
 
-**Recommended: one definition per harness, consumed by the shared code** (R2). The alternative, a
-parallel Codex stream, route and reader, is what the issue rules out.
+**Chosen: one definition per harness, consumed by the shared code, and one table the page reads** (R2).
+The alternative, a parallel Codex stream, route and reader, is what the issue rules out. For the page's
+gate, a per-tab flag served by Tower was weighed against the shared table: the table is known at the
+page's first render with no new field on `/api/state`, and is where the page needs a harness's name and
+cards anyway.
 
 ## Open Questions
 
-### Critical (blocks progress)
-- None blocks writing the plan or building on fixtures. Before the view is offered to anyone, R12 must
-  run; the architect asks the owner for it when the rest is ready.
-
-### Important (shapes design): for the architect
-- **Q1. `--no-daemon` for every Codex agent** (R4.4). Recommended yes: without it no hook can say which
+### Decided here (the builder's decisions; the architect reads the spec before building and may overrule)
+- **D1. `--no-daemon` for every Codex agent that has it** (R4.4, R4.5): without it no hook can say which
   agent it serves. The cost: Codex's phone pairing and `codex queue` do not reach Codev's Codex agents.
-- **Q2. Trust.** Recommended: the person trusts Codev's reporter once in `/hooks` (R4.6). Two other ways
-  exist and are not taken: Codev also passes the trust itself through a `-c` override of Codex's hook
-  trust state (read from code, undocumented, and it would be Codev trusting its own hook on the person's
-  behalf); or `--dangerously-bypass-hook-trust` (it runs every enabled hook untrusted, not only Codev's).
-- **Q3. Reading now, sending next** (R1). Recommended: sending from the page is its own issue, after R12's
-  input measurements.
+- **D2. Trust is the person's, once, in `/hooks`** (R4.6). Not taken: Codev passing the trust itself through
+  a `-c hooks.state` override (in Codex's `-c` list, undocumented, and Codev trusting its own hook on the
+  person's behalf), and `--dangerously-bypass-hook-trust` (it runs every enabled hook untrusted, not only
+  Codev's).
+- **D3. Reading now, sending next** (R1): sending from the page is its own issue, after R12.6's measurements.
+
+### Critical (blocks progress)
+- None blocks the plan or building on fixtures. R12 blocks the merge (SC-R12).
+
+### Important (shapes design)
+- None open beyond D1–D3.
 
 ### Nice-to-know
 - Whether to show Codex's reasoning summaries, which its own terminal shows (this spec passes thinking
@@ -652,25 +734,26 @@ parallel Codex stream, route and reader, is what the issue rules out.
 1. **Happy path, paginated:** a fixture record with a prompt, commentary, a command with output, a file
    change, an MCP call, a web search, a plan and a final answer; the page draws each as R7.
 2. **Happy path, legacy:** the same conversation in a legacy record; the same items are drawn.
-3. **Injected context:** a legacy and a paginated record whose `response_item`s carry environment
-   context and `AGENTS.md` text in user and developer roles; none of it reaches the page.
-4. **Unknown kinds:** a record with an unknown line type and an unknown item kind between known ones;
-   the known ones are drawn, the counts rise, no misfit.
-5. **Misfit:** a first line that is not `session_meta`; a `UserMessage` without content; an unknown
-   history mode; each sends `misfit` and the tab shows the banner and its terminal.
+3. **Injected context:** a legacy and a paginated record whose `response_item`s carry environment context
+   and `AGENTS.md` text in user and developer roles; none of it reaches the page.
+4. **Unknown kinds:** a record with an unknown line type, an unknown `event_msg` type and an unknown item
+   kind between known ones, in each mode; the known ones are drawn, the counts rise, no misfit.
+5. **Misfit:** a first line that is not `session_meta`; a head with another session's id; an unknown
+   history mode; a `UserMessage` without content; a `function_call` without `call_id`; each sends `misfit`
+   and the tab shows the banner and its terminal.
 6. **Location refusals:** each refusal of R5.2, counted.
-7. **Session changes:** `/new`, resume, fork and an edit of an earlier message, as report sequences
-   with fixture files; the stream follows as R5.3.
+7. **Session changes:** `/new`, resume, fork and an edit of an earlier message, as report sequences with
+   fixture files; the stream follows as R5.3.
 8. **Two agents in one directory:** interleaved reports from two architects in one folder; each stream
    holds only its own record's entries.
-9. **No reporter:** an agent that never reports (untrusted hooks, or launched before this version), and
-   a Tower restart; the start-up card. A Codex without `--no-daemon`: the launch unchanged and the
-   start-up card.
+9. **No reporter:** an agent that never reports (untrusted hooks, or launched before this version), and a
+   Tower restart; the start-up card. Each probe outcome of SC-REP-2, and the launch it gives.
 10. **Reporter robustness:** Tower down, slow, refusing; malformed stdin; missing identity; the reporter
     exits 0 silently.
 11. **Asks:** a `needs-input` report; the state line and waiting card; a `tool-activity` or `turn-ended`
     clears them.
-12. **Claude Code unchanged:** the existing suites, and a recorded comparison of frames.
+12. **Claude Code unchanged:** the existing suites, and a recorded comparison of frames; a Codex Machine
+    Manager still refused.
 13. **Prefix and phone:** a Codex tab through the prefix stand-in; at 390×844.
 
 ## Risks and Mitigation
@@ -678,24 +761,28 @@ parallel Codex stream, route and reader, is what the issue rules out.
 | Risk | Probability | Impact | Mitigation |
 |------|-------------|--------|------------|
 | Codex changes its record format | High over time | The view misreads or stops | Allowlist, runtime fit check (unknown skipped, misfit hands over to the terminal), format check per version, versions noted in the menu |
-| Hooks given by `-c` are not honoured, or their trust does not persist | Medium | No reports, so no view | R12 before release; the start-up card says what is missing; the agent itself unaffected |
-| `--no-daemon` changes something the owner relies on | Low–medium | Phone pairing or `codex queue` lost for Codev agents | Q1 to the architect before building |
-| An older Codex rejects the new arguments | Medium | Every Codex agent fails to start | R4.5: arguments added only when `codex --help` lists `--no-daemon`; launch otherwise unchanged |
-| A Codex agent's reports change something outside the view | Low | Overview state changes for Codex | Stated (R4.7); `afx interrupt` and the interrupt watch kept Claude Code's only |
+| Hooks given by `-c` are refused, ignored, or lose their trust | Medium | No reports, so no view; a refused key would stop Codex starting | R4.5's probe adds nothing Codex has not shown it takes; R12 before the merge; the start-up card says what is missing |
+| Codex drops `-c` for hooks (its key list is marked frozen) | Medium over time | No reports on a later Codex | The probe and the format check per version catch it; the agent keeps working as today |
+| `async` not honoured on `PermissionRequest` | Low | The approval dialog waits for the reporter | The script finishes in under a second and the timeout is 3 s; it never decides, so the normal dialog follows; R12 confirms |
+| A declined approval leaves needs-input standing | Low–medium | A stale waiting card | R4.8: R12 checks; a clearing rule is added before the merge if needed |
+| `--no-daemon` changes something the owner relies on | Low–medium | Phone pairing or `codex queue` lost for Codev agents | D1, stated to the architect before building |
+| A Codex agent's reports change something outside the view | Low | Overview state changes for Codex | Stated (R4.7); `afx interrupt`, the interrupt watch and the session follow kept Claude Code's only |
 | Tower restart leaves Codex views empty until the next report | Certain after a restart | Brief blank view | Said in the start-up card (R5.5, R7.6) |
-| A refactor behind the seam changes Claude Code | Medium | Regression for most users | Existing tests unchanged (SC-SEAM-1) and a frame comparison (SC-SEAM-3) |
-| The owner's Codex writes legacy records | Medium | Only one mode exercised | Both modes read and tested on fixtures |
+| A refactor behind the seam changes Claude Code | Medium | Regression for most users | Claude Code's tests unchanged (SC-SEAM-1) and a frame comparison (SC-SEAM-3) |
+| The owner's Codex writes legacy records | Medium | Only one mode exercised | Both modes read and tested on fixtures; R12 shows which |
 
 ## References
 
 - Issue #2410; Spec 2136 (`codev/specs/2136-a-conversation-view-for-agent-.md`), R11 and R15; Spec 2141
   (`codev/specs/2141-conversation-view-step-2-type-.md`); Spec 1595 (the lifecycle reporter); Spec 2093
   (`codev/specs/2093-tower-page-an-informative-over.md`, Codex's rollouts read for tokens); Issue #2083
-  (harness identification); Issue #2274 (reports naming another session).
+  (harness identification); Issue #2274 (reports naming another session, the session follow).
 - Codex source, `github.com/openai/codex` at `93fa3c4`: `codex-rs/rollout/src/policy.rs` (what is
   persisted), `codex-rs/history/src/lib.rs` and `rollout_payload.rs` (the line), `codex-rs/protocol/src/
-  items.rs` and `protocol.rs` (items, events, history mode), `codex-rs/rollout/src/recorder.rs` (writing),
-  `codex-rs/hooks/src/` (hook discovery, trust, `notify`), `codex-rs/tui/src/cli.rs` (`--no-daemon`),
-  `codex-rs/features/src/lib.rs` (`daemon_auto_start`, `hooks`, `steer`).
+  items.rs`, `protocol.rs`, `models.rs` and `user_input.rs` (items, events, response items, history mode),
+  `codex-rs/rollout/src/recorder.rs` (writing), `codex-rs/hooks/src/` (hook discovery, trust, `notify`),
+  `codex-rs/utils/cli/src/config_override.rs` and `legacy_fields.rs` (what `-c` takes), `codex-rs/cli/src/
+  main.rs` (`features list`), `codex-rs/tui/src/cli.rs` (`--no-daemon`), `codex-rs/features/src/lib.rs`
+  (`daemon_auto_start`, `hooks`, `steer`).
 - Codex documentation: `learn.chatgpt.com/docs/hooks`, `learn.chatgpt.com/docs/app-server.md`, the CLI and
   configuration references.

@@ -29,7 +29,7 @@ propose reading first, sending second.
 ## Specify — the R15 check (2026-12-16)
 Read on the web from `openai/codex` main (commit 93fa3c4, release 0.178.0) and learn.chatgpt.com docs;
 nothing launched, downloaded, or read under `~/.codex`. A research sub-agent swept the source; the
-load-bearing claims were re-read directly (hooks docs, `rollout/src/policy.rs`, history line types,
+load-bearing claims were re-checked by separate page fetches (hooks docs, `rollout/src/policy.rs`, history line types,
 `tui/src/cli.rs`, features, hook discovery and trust).
 - (1) record: holds. Two history modes (legacy / paginated, paginated the default for new threads);
   the person's prompt is its own event, injected context lives in `response_item` messages.
