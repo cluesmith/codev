@@ -331,3 +331,16 @@ read.
   per report received, behind `CODEV_DEBUG`: the agent, session id, event, time, record path and the
   kind of input it waits for. Never the summary or tool text. The format check prints full session ids,
   because the prefixes of two ids made within the same minute collide.
+
+## 2026-12-16: phase 7 written ahead; phases 2 to 5 recorded
+
+- Phase 7's code and docs are committed ahead of its porch turn: the record-format check (a module, a
+  script that runs it over a record, and its test), the received-report line under `CODEV_DEBUG` with its
+  tests, and the docs (arch-critical's state line for `conversation_record`, arch.md's Codex section and
+  the pattern exception it is, agent-farm.md in both trees, the four afx skill copies, the testing guide).
+  Not yet done: R13 against a real session, and the contract-versions update, both on the owner's word.
+- Phase 4's first porch done failed one test, `skill-refresh.test.ts`: the afx skill had changed and the
+  shipped skill hashes had not. They are regenerated (`pnpm generate-skill-hashes` in packages/codev);
+  any further skill edit needs the same. The second run passed.
+- Porch has recorded phases 2 (reading), 3 (page), 4 (memory) and 5 (reporter), each on the architect's
+  go; no flaky test seen. Phase 6 (launch) waits for the architect's next go.
