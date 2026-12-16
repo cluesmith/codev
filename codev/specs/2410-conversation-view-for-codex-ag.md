@@ -665,8 +665,10 @@ Codex's profile that would let it through fails there. The hold is right; its wo
 notices name Claude Code's first-run screens and dialogs (`first-run-screens.ts`) but no Codex screen, so
 this one reads like any busy terminal, with nothing saying that Codex asks whether to update.
 
-**Decided (D5, the architect's word, 2026-12-16): item 1 as proposed, with two additions; item 2 is issue
-#2415, after this merge, on this fixture.**
+**Decided (D5, the architect's word, 2026-12-16): item 1 as proposed, with two additions, and then (20:23Z)
+moved out of this project: it ships sooner as its own fix, issue #2417, because the update question stopped
+newly created Codex architects in two workspaces that day. This project takes it from main once merged and
+does not build it. Item 2 is issue #2415, after this merge, on this fixture.**
 1. Every Codex agent launch carries `-c check_for_update_on_startup=false` (a key in Codex's `-c` list; in
    the early check it took both the question and the update banner away): an architect's start and restart,
    a builder's launch script and its relaunch loop, and the Machine Manager's launch. Like every argument
@@ -674,7 +676,7 @@ this one reads like any busy terminal, with nothing saying that Codex asks wheth
    check_for_update_on_startup=false features list` succeeding (a refused `-c` key stops Codex before the
    subcommand runs), run with R4.5's probes, once per process, 5 s. Independent of the hooks and the trust
    mark. Cost: Codex agents Codev starts never offer an update; the person's own Codex runs still do, and
-   `codex update` is unchanged. Built in phase 6 with the other launch arguments. The release notes say it
+   `codex update` is unchanged. Built by issue #2417 (not here). The release notes say it
    in one plain line: Codex agents Codev starts no longer offer Codex's update; the person's own Codex still
    does. R13 sees on a real agent that the question is gone, and that Codex still starts, as today, when the
    stand-in probe refuses the key.
@@ -715,8 +717,11 @@ taken out of it, before the merge. What would be run and read, exactly:
    approval a report ends the needs-input (R4.8); the reporter leaves no line in Codex's screen; with the
    trust mark, no agent stops at Codex's review screen, and without it an agent's launch is today's; after
    a restart of the scratch Tower an idle Codex agent's view shows its last conversation (R5.5); no Codex
-   agent stops at Codex's update question (R12a, D5), and with the stand-in probe refusing the key, Codex
-   still starts, as today.
+   agent stops at Codex's update question (R12a, D5, with issue #2417 in main). Two more start-up screens
+   learned on 2026-12-16 (issues #2415, #2417; not this project's to fix) are noted when met: Codex's
+   folder-trust dialog ("Trust this folder?", "Trust and continue" marked) in a folder Codex has not been
+   told to trust, drawn after an ordinary-looking composer; and a line starting with a skill's slash name
+   (such as `/arch-init`) left unsent in Codex's box, since Codex does not run skills as slash commands.
 6. **Optional, for the sending issue (R1.2)**, in the same session if the owner agrees, to spare a second
    one: how Codex's input box takes Enter, a paste, a line typed mid-turn, and Esc.
 
@@ -925,8 +930,8 @@ cards anyway.
   hash (reads the person's Codex configuration, relies on an internal hash).
 
 - **D5. Every Codex launch by Codev carries `-c check_for_update_on_startup=false`** (R12a; the architect's
-  word): only when the probe shows Codex takes it, independent of the hooks and the trust mark, built in
-  phase 6; said in the release notes; seen by R13. Not taken: Esc typed by Codev (it would type into a
+  word): only when the probe shows Codex takes it, independent of the hooks and the trust mark; said in the
+  release notes; seen by R13. Built by issue #2417, not this project (the architect's word, 20:23Z). Not taken: Esc typed by Codev (it would type into a
   screen it does not know); leaving it (every Codex agent started without a prompt waits on a person while
   an update is out).
 

@@ -156,3 +156,12 @@ Decisions and deviations, small:
   attach, the Machine Manager role, conversation screen, websocket line, foreign session, line channel; the
   web app's AgentPane, agent-pane-off, ConversationControl, MachineManagerPane, fullscreen. The codev build
   (its type check) and the web app's type check pass. The whole suites wait for the architect's "go".
+
+## 2026-12-16 20:23Z: D5 moved out
+
+The architect's word: the update question stopped newly created Codex architects in two workspaces today, so
+D5 ships sooner as its own fix, issue #2417; I take it from main when merged and do not build it. Learned
+today, for R13 and the start-up card (issues #2415, #2417, not mine to fix): Codex's folder-trust dialog
+("Trust this folder?", "Trust and continue" marked) stops an agent in a folder Codex has not been told to
+trust, drawn after an ordinary composer; and a line starting with `/arch-init` stays unsent in Codex's box
+(Codex does not run skills as slash commands). Spec (R12a, R13.5, D5) and plan (phases 6, 7) say so.
