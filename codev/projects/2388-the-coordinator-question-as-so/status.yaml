@@ -1,7 +1,7 @@
 id: '2388'
 title: the-coordinator-question-as-so
 protocol: aspir
-phase: specify
+phase: plan
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -10,8 +10,8 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-16T00:55:13.480Z'
-updated_at: '2026-12-16T01:04:08.814Z'
+updated_at: '2026-12-16T01:11:34.761Z'
