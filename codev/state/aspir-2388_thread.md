@@ -245,3 +245,8 @@ picture for this project is in one folder.
 Acceptance greps: the four `afx` skill copies are identical; the root `CLAUDE.md` and `AGENTS.md`
 are byte-identical (the templates' pair differs only in its title line, as on main); no doc, skill or
 role text still says the question is answered only at the machine.
+
+porch done's unit suite (on the architect's go) failed 3 tests in 2 files, my own miss: the Phase 5
+edits changed the `afx` skill and the root-doc templates, and I had not regenerated the shipped
+history (`pnpm --filter @cluesmith/codev generate-skill-hashes`). Regenerated (one new version each
+for the skill and for the templates' `CLAUDE.md`/`AGENTS.md`); the two files pass, 45 of 45.
