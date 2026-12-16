@@ -54,7 +54,7 @@ export interface MachineManagerState {
   /**
    * Whether Tower can tell a ready prompt from any other screen for this harness: false for a
    * harness the render gate has no screen profile for (opencode today), and for one whose
-   * screen its classifier cannot read (codex while #1858 is open). Its state then reads
+   * screen its classifier cannot read (as codex's was until #1858). Its state then reads
    * "running (readiness not known)" with the reason, rather than a guess either way.
    */
   readinessKnown: boolean;

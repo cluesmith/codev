@@ -23,7 +23,7 @@ production `readScreenReadiness` and expects `<reading>`.
 | `claude-trust.not-ready.txt` | claude in a fresh untrusted directory: its folder-trust dialog | `no-composer-marker` | not ready |
 | `claude-firstrun.not-ready.txt` | claude with an empty `HOME`: its first-run theme picker, before sign-in | `no-composer-marker` | not ready |
 | `codex-signin.not-ready.txt` | codex with an empty `CODEX_HOME`: its sign-in screen | `no-composer-marker` | not ready |
-| `codex-prompt.unreadable.txt` | codex in a fresh directory, `-c check_for_update_on_startup=false`: its ready prompt | `no-region-end` | unreadable |
+| `codex-prompt.ready.txt` | codex in a fresh directory, `-c check_for_update_on_startup=false`: its ready prompt | clean (`no-region-end` until #1858) | ready (unreadable until #1858) |
 | `codex-update.unreadable.txt` | codex in a fresh directory, update check on: its "Update available" dialog | `no-region-end` | unreadable |
 | `codex-update-80x24.unreadable.txt` | the same dialog at 80x24, the size Tower starts sessions at | `no-region-end` | unreadable |
 
@@ -32,7 +32,9 @@ ruling in phase 4): the Site Manager is reported running, readiness not known, w
 classifier gave, and no notification is raised. codex 0.167's ready prompt is such a screen: its
 status line (`GPT-6-Astra medium · <cwd>`) matches none of codex's region-end patterns, so the
 classifier finds the composer but not where it ends. That drift is #1858, its own BUGFIX; until it
-lands a codex Site Manager reads *running (readiness not known)*, and mail to it is held.
+landed a codex Site Manager read *running (readiness not known)*, and mail to it was held. #1858
+made the codex profile's model-name match case-blind; this capture now reads clean, and its
+fixture was renamed from `codex-prompt.unreadable.txt` to `codex-prompt.ready.txt`.
 
 codex's "Update available" dialog also classifies `no-region-end`, so a codex launch that stops on
 it reads unknown too, rather than not ready.

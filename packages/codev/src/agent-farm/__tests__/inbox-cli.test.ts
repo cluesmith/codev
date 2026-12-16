@@ -393,7 +393,8 @@ describe('inboxShow', () => {
     ['user-text', /human is at the line/],
     ['recent-input', /interrupt\/escape write/],
     ['composer-redraw', /rendered region moved/],
-    ['no-region-end', /will not clear on its own; open the agent's terminal once/],
+    // Issue #1858: it also names the cause no redraw fixes, an app update that changed the line under its input box.
+    ['no-region-end', /an app update that changed the line under its input box, which only a Codev update .* will not clear on its own; open the agent's terminal once/],
     ['no-composer-marker', /if a panel or dialog is open .*delivery resumes by itself\. Anything else .* will not clear on its own; open the agent's terminal once/],
   ])('explains the %s gate detail', async (detail, expected) => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
