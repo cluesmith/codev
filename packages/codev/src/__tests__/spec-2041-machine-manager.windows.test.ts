@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { TOWER_KEY_HEADER } from '@cluesmith/codev-types';
 import { trackedPids } from './helpers/tracked-pids.js';
+import { readCompleteJsonl } from '../agent-farm/__tests__/helpers/complete-jsonl.js';
 
 const onWindows = process.platform === 'win32';
 const afx = fileURLToPath(new URL('../../bin/afx.js', import.meta.url));
@@ -147,15 +148,9 @@ function machineManagerRows(tower: IsolatedTower): Row[] {
   }
 }
 
+/** The stub's runs; a run still writing its line is not one yet (#2396). */
 function runs(home: string): Array<{ pid: number; args: string[]; cwd: string; machineManager: string | null }> {
-  try {
-    return fs.readFileSync(path.join(home, 'stub-runs.jsonl'), 'utf8')
-      .split(/\r?\n/)
-      .filter((line) => line.trim() !== '')
-      .map((line) => JSON.parse(line));
-  } catch {
-    return [];
-  }
+  return readCompleteJsonl(path.join(home, 'stub-runs.jsonl'));
 }
 
 function terminalIds(tower: IsolatedTower): Promise<string[]> {

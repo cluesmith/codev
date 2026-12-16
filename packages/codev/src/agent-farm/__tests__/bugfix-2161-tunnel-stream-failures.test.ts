@@ -83,8 +83,9 @@ beforeAll(async () => {
         return;
       case '/answer-then-reset-during-upload': {
         // The whole answer is sent, then the socket is reset while the upload goes on: the
-        // tunnel's local request fails after the answer was relayed. The reset waits for the far
-        // side to have the answer (resetAnswered). Held 60 ms after the answer, as a loaded machine
+        // tunnel's local request fails after the answer was relayed, the path these cases are
+        // for (the 413 alone would arrive without the reset). The reset waits for the far side
+        // to have the answer (resetAnswered). Held 60 ms after the answer, as a loaded machine
         // holds it, a reset on a timer would come before the tunnel client reads the answer.
         req.once('data', () => {
           res.writeHead(413, { 'Content-Type': 'application/json' });
@@ -185,7 +186,10 @@ beforeEach(async () => {
   expect(await waitFor(async () => client.getState() === 'connected' && relay.session(tower.towerId) !== null, 5_000, 5)).toBe(true);
 });
 
-afterEach(() => client.disconnect());
+afterEach(() => {
+  resetAnswered();
+  client.disconnect();
+});
 
 interface Outcome {
   status: number | null;

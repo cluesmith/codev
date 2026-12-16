@@ -129,7 +129,7 @@ describe('Spec 1967 phase 11: the inbox, status and record surfaces on two Tower
 
   /**
    * `afx inbox dismiss` on a, run again while it answers IN_FLIGHT, as that refusal says to: a try
-   * of the message is in flight, and its answer decides it (#2396). Gives the last run, and how
+   * of the message is in flight, and its answer decides it (PR #2397). Gives the last run, and how
    * many IN_FLIGHT refusals came before it.
    */
   const dismissOnA = async (id: string): Promise<{ run: CliRun; inFlight: number }> => {
@@ -307,7 +307,7 @@ describe('Spec 1967 phase 11: the inbox, status and record surfaces on two Tower
   it('afx inbox dismiss stops a message waiting for a peer: it never reaches the peer once it is back, and the queue moves on', async () => {
     try {
       // a retries the message while b is offline, so a dismissal can come while a try is in
-      // flight. Here one always is: the relay holds the next try (#2396).
+      // flight. Here one always is: the relay holds the next try (PR #2397).
       const callsBefore = relayCallsFor(ids.forPeer);
       towers.relay.injectFault({ kind: 'hold-call', ms: 3_000, to: b.towerId }, 1);
       expect(await waitFor(async () => relayCallsFor(ids.forPeer) > callsBefore, 10_000, 20)).toBe(true);

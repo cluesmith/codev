@@ -449,7 +449,7 @@ export interface StandInCall {
  *   the default) or a plain close (`how: 'close'`), and never answers. Untaken, C closes it as
  *   the call arrives and never sees it. With `taken: true`, C forwards the call, R answers, and
  *   C closes the connection before one byte of the answer: R has acted, and S never learns it.
- * - `hold-call` (#2396): C holds a message relay call to R this long before step 7, so S has the
+ * - `hold-call` (PR #2397): C holds a message relay call to R this long before step 7, so S has the
  *   call in flight that long whatever C answers next, an offline R's `tower-offline` included.
  *
  * The forward faults take an optional recipient (`to`), and apply only at step 10.
