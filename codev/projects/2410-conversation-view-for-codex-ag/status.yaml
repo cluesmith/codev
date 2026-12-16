@@ -1,7 +1,7 @@
 id: '2410'
 title: conversation-view-for-codex-ag
 protocol: aspir
-phase: specify
+phase: plan
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -10,8 +10,8 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-16T18:19:01.338Z'
-updated_at: '2026-12-16T18:55:35.480Z'
+updated_at: '2026-12-16T19:10:23.107Z'
