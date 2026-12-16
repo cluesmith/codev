@@ -30,3 +30,13 @@ Architect rules for this run: single test files any time; a whole-suite run (por
 at `porch done`) waits for the architect's "go".
 
 Worktree had no `node_modules`; ran `pnpm install --offline --frozen-lockfile`.
+
+## 2026-12-16 — implement done, PR
+
+Architect read the passage in both roles ("gives the reason and stays light"). Whole-suite slot:
+waited for the architect's go, then for the 5-minute load to drop under 30, then `porch done`:
+build ✓, full unit suite ✓. Told the architect the slot is free.
+
+PR body quotes the three passages as added. CMAP skipped: about 30 lines of prompt text the
+architect already read, and the issue settles what they say; offered to run it if wanted. No page
+touched, so no dashboard browser run.
