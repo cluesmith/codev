@@ -77,3 +77,25 @@ Tests: one helper (`__tests__/helpers/codex-skill-lines.ts`) lists the Codex-onl
 maps a Codex copy back to its Claude form. Every claude-vs-codex identity test that covers a
 changed skill uses it: skill-parity, spec-1280 four-tree, spec-1307, air-1709 and the spec-1470
 parity test. New regression test: `bugfix-2419-codex-skill-names.test.ts`.
+
+## 2026-12-16 — Fix checks, PR, review round 1
+
+The fix checks ran on the architect's go: build passed (61s), and the whole suite passed (819s).
+PR #2425 is open.
+
+CMAP iteration 1: codex REQUEST_CHANGES, claude APPROVE.
+- Codex: three more lines present `/arch-save` as the way to invoke it. These are arch-save's
+  "invoke `/arch-save`", and arch-init's loop diagram ("packaged: /arch-save") and "is the
+  preferred path". The regression test also missed instructional uses that do not start a line.
+  Accepted. Those three now say `$arch-save`, and so does arch-save's description trigger ("or
+  says ..."), which claude flagged as the notable mixed form.
+- New guard in the regression test: any `/name` for a Codev skill in a Codex copy must sit on a
+  listed naming-only line, or it fails. `/arch-init` is excluded, since #2417 owns it. The list
+  has six lines: two titles, builder-refresh's description ("Counterpart to the architect's
+  /arch-save"), and three prose lines. The guard fails on the round-1 text, as it should.
+- Claude: the quoting guard read only each top-level SKILL.md. It now walks every file under
+  the Codex trees. Claude's other notes (the /arch-init send stays broken until #2417;
+  skill-creator's `/skill-test` is correctly left alone) need no change.
+- Checked #2417's branch first. It rewrites the init line the same way in both providers' copies,
+  next to arch-init's diagram line 112, so whichever PR merges second may resolve one small
+  conflict there. The architect has said the second to merge takes main.
