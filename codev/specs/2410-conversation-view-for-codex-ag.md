@@ -171,6 +171,13 @@ Codex.
   `model_instructions_file` (which Codev passes today).
 - `codex features list` prints, with no sign-in and no model call, one row per feature: its key,
   its stage and whether it is on for this user (`true`/`false`), from the effective configuration.
+- **Measured before, by Spec 1595** (live, on Codex 0.162.1, recorded in that spec and in issue #1796):
+  hooks supplied per launch with `-c hooks.<Event>=[…]` fire, an environment variable set at launch
+  reaches the hook process, and an untrusted hook is skipped silently.
+- **Codex's screen stays quiet for such a hook** (`codex-rs/tui/src/history_cell/hook_cell.rs`): a hook
+  that finishes in under 300 ms is never drawn; a slower one shows only as "Running hook" in the
+  activity line while it runs; a hook that succeeds with no output leaves nothing in the transcript.
+  (Issue #1796 asked for this check after `codex exec` printed a line per hook.)
 - "Non-managed hooks must be reviewed and trusted before they run." Trust is given with `/hooks`
   in the program and recorded "against the hook's current hash", the hash being taken over the
   hook's event, matcher and handler; a new or changed hook is skipped until trusted. Managed hooks
@@ -546,7 +553,7 @@ taken out of it, before the merge. What would be run and read, exactly:
    agent's process with its environment; `transcript_path` names the new file after an edit of an earlier
    message; `cli_version` is in the head; which history mode the owner's Codex writes; `PermissionRequest`
    fires for a command approval with `async`, and the dialog stays in the terminal; after a declined
-   approval a report ends the needs-input (R4.8).
+   approval a report ends the needs-input (R4.8); the reporter leaves no line in Codex's screen.
 6. **Optional, for the sending issue (R1.2)**, in the same session if the owner agrees, to spare a second
    one: how Codex's input box takes Enter, a paste, a line typed mid-turn, and Esc.
 
@@ -646,8 +653,9 @@ taken out of it, before the merge. What would be run and read, exactly:
 
 - Codex's behaviour is as its source showed at commit `93fa3c4` (release 0.178.0); the owner's Codex may be
   older or newer, which R4.5, R9 and R12 cover.
-- Hooks declared by `-c` are loaded and trusted like any other non-managed hook, and their trust persists
-  between launches (read from code; R12 confirms).
+- Hooks declared by `-c` fire and see the launch environment (measured on 0.162.1 by Spec 1595); they are
+  trusted like any other non-managed hook, and their trust persists between launches (read from code; R12
+  confirms on the owner's version).
 - Under `--no-daemon` the hooks run in the agent's own process with the environment Codev gave it (read
   from code; R12 confirms).
 - After an edit of an earlier message, the next hook's `transcript_path` names the new file (inferred; R12
@@ -773,7 +781,8 @@ cards anyway.
 
 ## References
 
-- Issue #2410; Spec 2136 (`codev/specs/2136-a-conversation-view-for-agent-.md`), R11 and R15; Spec 2141
+- Issue #2410; issue #1796 (the Codex reporter, carried by this project: R4 is its scope, its trust and
+  screen-noise questions answered above and in D2); Spec 2136 (`codev/specs/2136-a-conversation-view-for-agent-.md`), R11 and R15; Spec 2141
   (`codev/specs/2141-conversation-view-step-2-type-.md`); Spec 1595 (the lifecycle reporter); Spec 2093
   (`codev/specs/2093-tower-page-an-informative-over.md`, Codex's rollouts read for tokens); Issue #2083
   (harness identification); Issue #2274 (reports naming another session, the session follow).
