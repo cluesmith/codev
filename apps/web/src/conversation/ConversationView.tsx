@@ -20,6 +20,10 @@
  * keyboard (`lib/visibleArea.ts`, Issue #2253), so the box does too.
  * The box's history and draft are kept per tab on the device (`input/history.ts`); "View options" holds
  * the two clear actions and says what is never kept (R8.4), so the header gains no control (D2).
+ *
+ * Spec 2410: the view names its tab's program (`program.ts`, R7.8). For a harness whose agents take
+ * typing only in their terminal (the table's `input` false: Codex), there is no box, no Stop and no line
+ * channel; in the box's place one line says so, with Open terminal (R7.4).
  */
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -50,6 +54,8 @@ import { useNow } from './useNow.js';
 import { conversationStreams, type ConversationFeed, type FeedSnapshot, type PaneId } from './streams.js';
 import { workspacePlace, type TabMode } from './storage.js';
 import { useConversationPrefs } from './usePrefs.js';
+import { OpenTerminalContext, TerminalNote } from './OpenTerminal.js';
+import { ProgramContext, programWords, type ProgramWords } from './program.js';
 import './conversation.css';
 
 /** Why the view gave the tab back to its terminal. */
@@ -80,6 +86,8 @@ export interface ConversationViewProps {
   link?: TerminalLink;
   /** The agent's workspace, relative to a page that is not its own (Spec 2294): the conversation is read there. */
   workspaceBase?: string;
+  /** The tab's harness, by the types package's table (Spec 2410); absent, the view is Claude Code's. */
+  harness?: string;
 }
 
 const NO_FEED = (): (() => void) => () => {};
@@ -105,13 +113,19 @@ function streamWords(snapshot: FeedSnapshot, now: number): string {
   }
 }
 
-/** The menu's note about Claude Code's version (R11.5), or null when there is nothing to say. */
-export function versionNote(snapshot: Pick<FeedSnapshot, 'version' | 'verified'>): string | null {
+/** The menu's note about the program's version (R11.5; Spec 2410, R9.4), or null when there is nothing to say. */
+export function versionNote(snapshot: Pick<FeedSnapshot, 'version' | 'verified'>, program = 'Claude Code'): string | null {
   if (snapshot.verified || snapshot.version === null) return null;
-  return `Not yet checked against Claude Code ${snapshot.version}`;
+  return `Not yet checked against ${program} ${snapshot.version}`;
 }
 
-export default function ConversationView({ terminalId, tabId, pane, shown, terminalShown, onSwitch, onHandedBack, link, workspaceBase }: ConversationViewProps) {
+/** R7.4: in the box's place, for a harness that takes typing only in its terminal. */
+export function terminalTypingText(program: string): string {
+  return `${program} takes typing in its terminal.`;
+}
+
+export default function ConversationView({ terminalId, tabId, pane, shown, terminalShown, onSwitch, onHandedBack, link, workspaceBase, harness }: ConversationViewProps) {
+  const words = useMemo(() => programWords(harness), [harness]);
   const streams = conversationStreams();
   const [feed, setFeed] = useState<ConversationFeed | null>(null);
   const lines = useLineChannel(link);
@@ -142,17 +156,20 @@ export default function ConversationView({ terminalId, tabId, pane, shown, termi
 
   if (feed === null || snapshot === null) return <div className="cv-view" />;
   return (
-    <FeedView
-      key={feed.terminalId}
-      feed={feed}
-      snapshot={snapshot}
-      shown={shown}
-      terminalShown={terminalShown}
-      onSwitch={onSwitch}
-      channel={lines.channel}
-      lines={lines.snapshot}
-      history={history}
-    />
+    <ProgramContext.Provider value={words}>
+      <FeedView
+        key={feed.terminalId}
+        feed={feed}
+        snapshot={snapshot}
+        shown={shown}
+        terminalShown={terminalShown}
+        onSwitch={onSwitch}
+        channel={lines.channel}
+        lines={lines.snapshot}
+        history={history}
+        program={words}
+      />
+    </ProgramContext.Provider>
   );
 }
 
@@ -326,9 +343,10 @@ interface FeedViewProps {
   channel: LineChannel | null;
   lines: LineChannelSnapshot | null;
   history: TypingHistory;
+  program: ProgramWords;
 }
 
-function FeedView({ feed, snapshot, shown, terminalShown, onSwitch, channel, lines, history }: FeedViewProps) {
+function FeedView({ feed, snapshot, shown, terminalShown, onSwitch, channel, lines, history, program }: FeedViewProps) {
   const prefs = useConversationPrefs();
   const model = useMemo(() => buildConversation(snapshot.entries), [snapshot.entries]);
   const own = useSentLines(channel, lines, snapshot, model);
@@ -341,7 +359,7 @@ function FeedView({ feed, snapshot, shown, terminalShown, onSwitch, channel, lin
   const menuId = useId();
   const now = useNow(snapshot.status === 'reconnecting');
   const words = streamWords(snapshot, now);
-  const note = versionNote(snapshot);
+  const note = versionNote(snapshot, program.harness.name);
   const announcement = useReplyComplete(snapshot.swapped.revision);
   const state = snapshot.agentState;
   const waiting = state?.activity === 'needs-input' ? state.needsInput ?? {} : null;
@@ -415,6 +433,7 @@ function FeedView({ feed, snapshot, shown, terminalShown, onSwitch, channel, lin
         )}
       </div>
       <StateLine state={state} agentId={snapshot.agent?.id ?? null} />
+      {!program.harness.capabilities.input && <TerminalTyping program={program.harness.name} openTerminal={openTerminal} />}
       {channel !== null && lines !== null && (
         <InputBox
           ref={box}
@@ -431,6 +450,17 @@ function FeedView({ feed, snapshot, shown, terminalShown, onSwitch, channel, lin
       )}
       <div className="cv-sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
     </div>
+  );
+}
+
+/** R7.4's line, with Open terminal (given here: it lies outside the list, which gives the others theirs). */
+function TerminalTyping({ program, openTerminal }: { program: string; openTerminal(): void }) {
+  return (
+    <OpenTerminalContext.Provider value={openTerminal}>
+      <div className="cv-terminal-typing">
+        <TerminalNote text={terminalTypingText(program)} className="cv-quiet-line" />
+      </div>
+    </OpenTerminalContext.Provider>
   );
 }
 

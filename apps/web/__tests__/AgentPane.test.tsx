@@ -155,8 +155,9 @@ describe('the setting off (R2.1, SC1.1)', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Turning the conversation view on: Tower answered 500');
   });
 
-  it('a tab of another harness, or one Tower has not named, has no control at all', () => {
-    const { rerender } = render(pane({ harness: 'codex' }));
+  it('a tab of a harness the view does not read, or one Tower has not named, has no control at all', () => {
+    // Spec 2410: Codex is read now (`codex-tab.test.tsx`); a harness outside the table still has none.
+    const { rerender } = render(pane({ harness: 'agy' }));
     expect(screen.queryByRole('button', { name: 'Conversation view' })).toBeNull();
     rerender(pane({ harness: null }));
     expect(screen.queryByRole('button', { name: 'Conversation view' })).toBeNull();
@@ -190,8 +191,12 @@ describe('the setting off (R2.1, SC1.1)', () => {
     }
     window.localStorage.setItem(KEY, 'conversation');
 
-    render(pane({ harness: 'codex', setting: setting({ value: null, status: 'loading' }) }));
+    render(pane({ harness: 'agy', setting: setting({ value: null, status: 'loading' }) }));
     expect(screen.getByTestId('terminal').dataset.covered).toBe('false');
+    cleanup();
+    // Spec 2410: a Codex tab is one the view reads, so it is held as a Claude Code tab is.
+    render(pane({ harness: 'codex', setting: setting({ value: null, status: 'loading' }) }));
+    expect(screen.getByTestId('terminal').dataset.covered).toBe('true');
   });
 
   it('a setting that could not be read says so, with Try again, and is never taken as off', () => {

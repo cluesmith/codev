@@ -31,6 +31,8 @@ export interface ConversationHarness {
 /** Every harness the view reads, by id. */
 export const CONVERSATION_HARNESSES: Readonly<Record<string, Readonly<ConversationHarness>>> = Object.freeze({
   claude: Object.freeze({ id: 'claude', name: 'Claude Code', capabilities: Object.freeze({ input: true, asks: 'page', live: true }) }),
+  // Spec 2410: read only. Codex takes typing, and its approvals, in its terminal; it has no live card.
+  codex: Object.freeze({ id: 'codex', name: 'Codex', capabilities: Object.freeze({ input: false, asks: 'terminal', live: false }) }),
 });
 
 /** The row of harness `id`, or null for a harness the view does not read (and for none). */

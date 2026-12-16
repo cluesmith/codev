@@ -87,12 +87,17 @@ export interface Scenario {
 export interface PaneTab {
   /** The tab's id, which is also its name in the tab list. */
   id: string;
-  /** The harness Tower names for the agent; a shell has none. */
-  harness: 'claude' | 'codex' | null;
+  /** The harness Tower names for the agent; a shell has none. `agy`: one the view does not read. */
+  harness: 'claude' | 'codex' | 'agy' | null;
   kind?: 'agent' | 'shell';
   pane: 'left' | 'right';
-  /** What a Claude Code agent's record holds. */
+  /** What a Claude Code or Codex agent's record holds. */
   entries?: readonly ConversationEntry[];
+  /** Spec 2410: the agent's session has no record yet (its start-up card). */
+  recordFound?: boolean;
+  /** Spec 2410: the program's version its record names, and whether it was checked (Claude Code's: 2.1.340, checked). */
+  version?: string;
+  verified?: boolean;
   /** This device's person flipped the tab to its conversation before the page opened. */
   flipped?: boolean;
 }

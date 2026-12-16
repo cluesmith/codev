@@ -6,6 +6,7 @@
  * one line that opens on a click.
  */
 
+import { codexToolDetail, codexToolLabel } from './codexTools.js';
 import { primaryArgument, type ConversationItem, type ConversationRow, type PromptPart } from './items.js';
 import { firstLine, receivedMessageLine, verdictText } from './messages.js';
 
@@ -165,6 +166,9 @@ export function closedLine(item: ConversationItem): ClosedLine | null {
       };
     }
     case 'tool': {
+      // Spec 2410: a Codex step by its own words.
+      const codex = codexToolLabel(item.name);
+      if (codex !== null) return { label: codex, detail: firstLine(codexToolDetail(item.name, item.input)), error };
       const description = bashDescription(item);
       return description === null
         ? { label: item.name, detail: firstLine(primaryArgument(item.name, item.input)), error }

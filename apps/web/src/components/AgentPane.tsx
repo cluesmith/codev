@@ -198,10 +198,10 @@ export function AgentPane({
           {...(autoFocus === undefined ? {} : { autoFocus })}
         />
       </div>
-      {readable && bannerShown && handedBack === 'misfit' && (
-        <MisfitBanner misfit={misfit} onTryAgain={tryAgain} onDismiss={() => setBannerShown(false)} />
+      {row !== null && bannerShown && handedBack === 'misfit' && (
+        <MisfitBanner misfit={misfit} program={row.name} onTryAgain={tryAgain} onDismiss={() => setBannerShown(false)} />
       )}
-      {viewMounted && (
+      {viewMounted && row !== null && (
         <div className={`agent-pane-view${conversation ? '' : ' agent-pane-view-hidden'}`} inert={!conversation}>
           <Suspense fallback={<div className="agent-pane-loading" role="status">Loading the conversation…</div>}>
             <ConversationView
@@ -214,6 +214,7 @@ export function AgentPane({
               onHandedBack={onHandedBack}
               link={input ? link : undefined}
               workspaceBase={workspaceBase}
+              harness={row.id}
             />
           </Suspense>
         </div>

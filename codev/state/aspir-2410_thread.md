@@ -194,3 +194,32 @@ the whole conversation server directory and its neighbours (1530), the page's it
 The architect's addition: in the real-session check, `/skills` (or `$`) in a real Codex agent should list
 Codev's skills with repo scope (issue #2419's builder read in Codex 0.178.0's source that a project's
 `.codex/skills` is still read; R13 sees it once). Added to R13.5.
+
+## 2026-12-16: phase 3 (the Codex tab's view)
+
+Codex's row is in the types table (`input: false, asks: 'terminal', live: false`). The page's words for
+the program live in `apps/web/src/conversation/program.ts`, one set per row (name, reply label, thinking
+note, start-up text), given to the cards through a context; a view not told its harness keeps Claude Code's
+words, so every existing test and caller is unchanged. Codex's steps get their own labels ("Command", "File
+change", ...) on the closed line, not the `codex.` names, and cards in `tools/Codex.tsx`; a file change's
+unified diff is drawn line by line (`render/diff.ts`, `unifiedDiffLines`).
+
+Decisions a reader should know:
+- The Machine Manager pane on Tower's page passes the view only a harness whose definition serves the
+  Machine Manager (Claude Code's), so a Codex Machine Manager's pane is as it was (R3.4). The page has no
+  per-kind list in the table, so this is a small set in `MachineManagerPane.tsx`, beside the one place it
+  matters.
+- Existing tests that took Codex as "a harness the view does not read" now use `agy` for that, and assert
+  Codex's new behaviour beside it (`AgentPane.test.tsx`, `App.agent-pane-off.test.tsx`,
+  `view.scenarios.ts`), as R2.4 lists.
+- The browser scenarios run against the stub Tower (single view and dashboard tabs). Their check that the
+  conversation's requests stay under the page's place is the fixture's half of SC-PAGE-4; the real half
+  (Codev Cloud's prefix stand-in, content policy) needs a scratch Tower with a Codex agent, which the
+  real-Tower suite cannot make yet: that comes with the launch phase's stand-in `codex`.
+- The screenshots showed one wrong sentence: an opened compaction said "The summary is not in the record
+  yet.", which on a Codex tab is never true (R6.6: the summary never leaves Tower). The compaction note is
+  now one of the program's words: Codex's says its summary is not shown here.
+- Checks: the page's unit tests (the conversation folder, AgentPane, the setting-off app, the Machine
+  Manager pane) and the browser scenarios in Chromium (Codex's, and the existing view and channel ones,
+  whose Codex tab is now an agy tab) pass; screenshots at phone width, then desktop, are in
+  `codev/reviews/2410-conversation-view-for-codex-ag/`.

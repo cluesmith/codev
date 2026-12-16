@@ -9,6 +9,9 @@
  * of the view is in the page. The one addition by design: a Claude Code tab carries the Conversation
  * control, over its terminal (R2.4, with the setting off as well as on). The terminal's size and resize
  * count are the browser scenario's (`view.scenarios.ts`).
+ *
+ * Spec 2410: a Codex tab is one the view reads, so it is drawn as a Claude Code tab is (the control; the
+ * view when flipped) but with no line channel; the tab left untouched is a harness the view does not read.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -19,6 +22,7 @@ interface TerminalProps {
   persistent?: boolean;
   toolbarExtra?: unknown;
   onPermanentClose?: unknown;
+  link?: unknown;
 }
 
 const hoisted = vi.hoisted(() => {
@@ -51,7 +55,8 @@ function dashboardState(harness: boolean) {
     architects: [{ name: 'main', port: 4201, pid: 1234, terminalId: 'arch-1', ...(harness ? { harness: 'claude' } : {}) }],
     builders: [
       { id: 'B1', name: 'builder-spir-1', port: 0, pid: 0, status: 'running', phase: '', worktree: '', branch: '', type: 'spec', terminalId: 'term-b1', ...(harness ? { harness: 'claude' } : {}) },
-      { id: 'B2', name: 'builder-air-2', port: 0, pid: 0, status: 'running', phase: '', worktree: '', branch: '', type: 'spec', terminalId: 'term-b2', ...(harness ? { harness: 'codex' } : {}) },
+      { id: 'B2', name: 'builder-air-2', port: 0, pid: 0, status: 'running', phase: '', worktree: '', branch: '', type: 'spec', terminalId: 'term-b2', ...(harness ? { harness: 'agy' } : {}) },
+      { id: 'B3', name: 'builder-air-3', port: 0, pid: 0, status: 'running', phase: '', worktree: '', branch: '', type: 'spec', terminalId: 'term-b3', ...(harness ? { harness: 'codex' } : {}) },
     ],
     utils: [{ id: 'U1', name: 'shell', port: 0, pid: 0, terminalId: 'term-u1' }],
     annotations: [],
@@ -125,9 +130,11 @@ const { writeTabMode } = await import('../src/conversation/storage.js');
 
 const ARCHITECT = '/ws/terminal/arch-1';
 const CLAUDE_BUILDER = '/ws/terminal/term-b1';
-const CODEX_BUILDER = '/ws/terminal/term-b2';
+/** A harness the view does not read. */
+const OTHER_BUILDER = '/ws/terminal/term-b2';
+const CODEX_BUILDER = '/ws/terminal/term-b3';
 const SHELL = '/ws/terminal/term-u1';
-const ALL = [ARCHITECT, CLAUDE_BUILDER, CODEX_BUILDER, SHELL];
+const ALL = [ARCHITECT, CLAUDE_BUILDER, OTHER_BUILDER, CODEX_BUILDER, SHELL];
 
 function propsOf(wsPath: string): TerminalProps {
   const props = hoisted.latest.get(wsPath) as TerminalProps | undefined;
@@ -159,7 +166,7 @@ function expectNoView(): void {
 
 async function openEveryTab(): Promise<void> {
   render(<App />);
-  for (const tab of ['B1', 'B2', 'U1']) fireEvent.click(screen.getByTestId(`tab-${tab}`));
+  for (const tab of ['B1', 'B2', 'B3', 'U1']) fireEvent.click(screen.getByTestId(`tab-${tab}`));
   await waitFor(() => {
     for (const path of ALL) expect(screen.getByTestId(`terminal-${path}`)).toBeTruthy();
   });
@@ -180,9 +187,11 @@ describe('off means today for the agent terminals', () => {
     await openEveryTab();
     // Tower's identification arrives in a later state.
     act(() => stateStore.set(dashboardState(true)));
-    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Conversation view', hidden: true })).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Conversation view', hidden: true })).toHaveLength(3));
 
     for (const path of ALL) expect(hoisted.mounts.get(path), path).toBe(1);
+    expectSamePropsAsBare(OTHER_BUILDER);
+    // A Codex tab carries the control too (Spec 2410, R3.3), outside its terminal, whose props are bare.
     expectSamePropsAsBare(CODEX_BUILDER);
     // A Claude Code tab carries the control (R2.4, with the setting off as well), outside its terminal.
     expectSamePropsAsBare(ARCHITECT, { before: ['toolbarExtra'] });
@@ -200,13 +209,14 @@ describe('off means today for the agent terminals', () => {
     for (const path of ALL) expect(hoisted.mounts.get(path), path).toBe(1);
     expectSamePropsAsBare(ARCHITECT, { before: ['toolbarExtra'] });
     expectSamePropsAsBare(CLAUDE_BUILDER);
+    expectSamePropsAsBare(OTHER_BUILDER);
     expectSamePropsAsBare(CODEX_BUILDER);
     expectNoView();
     expect(hoisted.viewLoads.count).toBe(0);
   });
 
-  it('with the setting on: a non-Claude tab\'s terminal is untouched while the Claude Code tabs flipped get the view', async () => {
-    for (const tab of ['architect', 'B1', 'B2']) writeTabMode('', '', tab, 'conversation');
+  it('with the setting on: a tab the view does not read is untouched while the Claude Code and Codex tabs flipped get the view', async () => {
+    for (const tab of ['architect', 'B1', 'B2', 'B3']) writeTabMode('', '', tab, 'conversation');
     stateStore.set(dashboardState(true));
     settingStore.set('on');
     await openEveryTab();
@@ -214,10 +224,14 @@ describe('off means today for the agent terminals', () => {
     expect(screen.getByTestId('view-arch-1')).toBeTruthy();
 
     for (const path of ALL) expect(hoisted.mounts.get(path), path).toBe(1);
-    expectSamePropsAsBare(CODEX_BUILDER);
-    const codexPane = screen.getByTestId(`terminal-${CODEX_BUILDER}`).closest('.agent-pane')!;
-    expect(codexPane.querySelector('.cv-view, .agent-pane-view, .agent-pane-terminal-covered, [inert]')).toBeNull();
-    expect(codexPane.querySelector('button')).toBeNull();
+    expectSamePropsAsBare(OTHER_BUILDER);
+    const otherPane = screen.getByTestId(`terminal-${OTHER_BUILDER}`).closest('.agent-pane')!;
+    expect(otherPane.querySelector('.cv-view, .agent-pane-view, .agent-pane-terminal-covered, [inert]')).toBeNull();
+    expect(otherPane.querySelector('button')).toBeNull();
+    // Spec 2410: the Codex tab flipped shows its view over a terminal that sizes nothing, lending no link.
+    expect(screen.getByTestId('view-term-b3')).toBeTruthy();
+    expectSamePropsAsBare(CODEX_BUILDER, { before: ['covered'] });
+    expect(propsOf(CODEX_BUILDER).link).toBeUndefined();
     const shellPane = screen.getByTestId(`terminal-${SHELL}`).closest('.terminal-tab-pane')!;
     expect(shellPane.querySelector('.agent-pane, .cv-view')).toBeNull();
 

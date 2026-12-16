@@ -10,6 +10,8 @@
  * `body[data-cv-handed-back]` is why the view gave the tab back, if it did.
  *
  * As the dashboard does, the page follows the on-screen keyboard (Issue #2253): it ends above it.
+ *
+ * Spec 2410: `?harness=` names the agent's harness (Claude Code's view when absent).
  */
 import { useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -22,6 +24,7 @@ import type { ConversationSetting } from '../../src/conversation/useConversation
 import { followVisibleArea } from '../../src/lib/visibleArea.js';
 
 const id = new URLSearchParams(window.location.search).get('id') ?? '';
+const harness = new URLSearchParams(window.location.search).get('harness') ?? undefined;
 
 function onSwitch(mode: TabMode): void {
   if (mode !== 'terminal') return;
@@ -65,6 +68,7 @@ function FixtureView() {
         terminalShown={false}
         onSwitch={onSwitch}
         onHandedBack={onHandedBack}
+        harness={harness}
       />
     </main>
   );

@@ -5,20 +5,22 @@
  * that says so, at the end of the conversation's polite log, so it is announced as it appears (R14.1).
  */
 
+import { useContext } from 'react';
 import type { ConversationStateEvent } from '@cluesmith/codev-types';
 import { OpenTerminalButton } from '../OpenTerminal.js';
+import { ProgramContext } from '../program.js';
 
 export type NeedsInput = NonNullable<ConversationStateEvent['needsInput']>;
 
-/** The card's words before its tool and summary. */
-export function waitingLead(needs: NeedsInput): string {
-  if (needs.kind === 'question') return 'Claude Code is asking a question in the terminal';
-  if (needs.tool === undefined && needs.summary === undefined) return 'Claude Code is waiting for you in the terminal';
-  return 'Claude Code is asking in the terminal';
+/** The card's words before its tool and summary, naming the tab's program (Spec 2410, R7.5, R7.8). */
+export function waitingLead(needs: NeedsInput, program = 'Claude Code'): string {
+  if (needs.kind === 'question') return `${program} is asking a question in the terminal`;
+  if (needs.tool === undefined && needs.summary === undefined) return `${program} is waiting for you in the terminal`;
+  return `${program} is asking in the terminal`;
 }
 
 export function WaitingCard({ needs }: { needs: NeedsInput }) {
-  const lead = waitingLead(needs);
+  const lead = waitingLead(needs, useContext(ProgramContext).harness.name);
   const detail = [needs.tool, needs.summary].filter((part): part is string => part !== undefined && part !== '');
   return (
     <article className="cv-item cv-look-ask cv-card" aria-label={lead} data-kind="ask" data-item-id="waiting">

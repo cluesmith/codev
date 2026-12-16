@@ -462,6 +462,26 @@
   color: var(--conversation-ask-text);
 }
 
+/* --- Spec 2410, R7.2: a Codex plan's steps --- */
+
+.cv-plan-steps {
+  margin: 0;
+  padding-left: 1.5em;
+}
+
+.cv-plan-status {
+  color: var(--text-secondary);
+}
+
+/* --- Spec 2410, R7.4: in the box's place, for a harness that takes typing only in its terminal --- */
+
+.cv-terminal-typing {
+  flex: none;
+  padding: 6px 12px;
+  border-top: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+}
+
 /* --- The box (Spec 2141, R8.1; D1: Send and Stop never move, appear or resize) --- */
 
 .cv-input {

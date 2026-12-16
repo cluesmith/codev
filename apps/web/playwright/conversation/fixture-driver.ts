@@ -95,6 +95,21 @@ export class FixtureDriver implements ConversationDriver {
     await this.waitForNewest();
   }
 
+  /**
+   * Spec 2410: the view of an agent on `harness` (Codex), whose record holds `entries` (none found, with
+   * `recordFound: false`) and names `version`, not yet checked.
+   */
+  async openAs(harness: 'codex', entries: readonly ConversationEntry[], options: { recordFound?: boolean; version?: string } = {}): Promise<void> {
+    this.id = `c${unique()}`;
+    this.newest = entries.at(-1)?.uuid ?? null;
+    this.cards = [];
+    const recordFound = options.recordFound ?? true;
+    await stub(this.page, 'PUT', `__stub/conversation/${this.id}`, { entries, recordFound, version: options.version ?? '0.178.0', verified: false });
+    await this.page.goto(`${BASE}conversation.html?id=${encodeURIComponent(this.id)}&harness=${harness}`);
+    if (recordFound) await this.waitForNewest();
+    else await this.page.waitForFunction(() => document.body.dataset.cvRecordFound === 'false');
+  }
+
   async openBeforeRecord(options: { undetermined?: boolean } = {}): Promise<void> {
     this.id = `c${unique()}`;
     this.newest = null;
@@ -254,7 +269,13 @@ export class FixturePaneDriver implements PaneDriver {
   async openPage(tabs: readonly PaneTab[], place?: Place): Promise<void> {
     this.tabs = tabs.map(tab => ({ ...tab, terminalId: this.terminalIdOf(tab.id) }));
     for (const tab of this.tabs) {
-      if (tab.harness === 'claude') await stub(this.page, 'PUT', `__stub/conversation/${tab.terminalId}`, { entries: tab.entries ?? [] });
+      if (tab.harness !== 'claude' && tab.harness !== 'codex') continue;
+      await stub(this.page, 'PUT', `__stub/conversation/${tab.terminalId}`, {
+        entries: tab.entries ?? [],
+        ...(tab.recordFound === undefined ? {} : { recordFound: tab.recordFound }),
+        ...(tab.version === undefined ? {} : { version: tab.version }),
+        ...(tab.verified === undefined ? {} : { verified: tab.verified }),
+      });
     }
     const flipped = this.tabs.filter(tab => tab.flipped === true).map(tab => tab.id);
     await rememberFlipped(this.context, `${ORIGIN}${this.pageAt(place ?? this.place)}`, flipped);
@@ -289,6 +310,11 @@ export class FixturePaneDriver implements PaneDriver {
     await stub(this.page, 'POST', `__stub/conversation/${this.terminalOf(id)}/events`, {
       events: [{ type: 'entries', sessionId: '', entries, initial: false, cursor: '', hasEarlier: false }],
     });
+  }
+
+  /** Spec 2410: events sent on a tab's stream as Tower would (its state, a misfit with its program's version). */
+  async pushEvents(id: string, events: readonly ConversationStreamEvent[]): Promise<void> {
+    await stub(this.page, 'POST', `__stub/conversation/${this.terminalOf(id)}/events`, { events });
   }
 
   async appendMisfit(id: string): Promise<void> {

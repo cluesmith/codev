@@ -3,18 +3,22 @@
  * replies as markdown, an API error, "Thought for N s", and its tool calls, each with the agent look.
  */
 
+import { useContext } from 'react';
 import { bashDescription, closedLine, closedLineText, thoughtLabel } from '../model/defaults.js';
 import type { TextItem, ThoughtItem, ToolItem } from '../model/items.js';
 import { primaryArgument } from '../model/items.js';
+import { codexToolLabel } from '../model/codexTools.js';
 import { Foldable } from '../Foldable.js';
 import { markdownLineText } from '../markdown.js';
 import { Markdown } from '../MarkdownText.js';
+import { ProgramContext } from '../program.js';
 import { ToolBody } from '../tools/index.js';
 import { ClosedLineView, Frame } from './Frame.js';
 import { SentMessageView } from './Message.js';
 
 /** A reply: open by default; closed (under Collapse all, or by itself) to its first line. */
 export function TextView({ item }: { item: TextItem }) {
+  const { replyLabel } = useContext(ProgramContext);
   if (item.kind === 'api-error') {
     return (
       <Frame id={item.id} kind={item.kind} timestamp={item.timestamp} look="error" label="API error">
@@ -24,7 +28,7 @@ export function TextView({ item }: { item: TextItem }) {
   }
   const line = closedLine(item);
   return (
-    <Frame id={item.id} kind={item.kind} timestamp={item.timestamp} look="agent" label="Claude">
+    <Frame id={item.id} kind={item.kind} timestamp={item.timestamp} look="agent" label={replyLabel}>
       <Foldable
         item={item}
         summary={<span className="cv-line-label">{markdownLineText(line?.label ?? '')}</span>}
@@ -38,11 +42,12 @@ export function TextView({ item }: { item: TextItem }) {
 }
 
 export function ThoughtView({ item }: { item: ThoughtItem }) {
+  const { thoughtNote } = useContext(ProgramContext);
   const label = thoughtLabel(item.durationMs);
   return (
     <Frame id={item.id} kind={item.kind} timestamp={item.timestamp} look="agent" label={label}>
       <Foldable item={item} summary={<span className="cv-line-label">{label}</span>}>
-        {() => <p className="cv-note">Claude Code records no thinking text, only how long it took.</p>}
+        {() => <p className="cv-note">{thoughtNote}</p>}
       </Foldable>
     </Frame>
   );
@@ -59,6 +64,8 @@ function toolName(item: ToolItem): string {
     case 'plan':
       return 'Plan';
     default: {
+      const codex = codexToolLabel(item.name);
+      if (codex !== null) return `Tool call: ${codex}`;
       // A Bash call with a description is named as its heading reads: "Bash: <description>" (Issue #2335).
       const line = bashDescription(item) === null ? null : closedLine(item);
       return line === null ? `Tool call: ${item.name}` : closedLineText(line);

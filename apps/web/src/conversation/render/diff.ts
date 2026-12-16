@@ -79,3 +79,19 @@ const MARK: Record<DiffOp, string> = { same: ' ', removed: '-', added: '+' };
 export function diffLineText(line: DiffLine): string {
   return `${MARK[line.op]} ${line.text}`;
 }
+
+/**
+ * A unified diff's text as its lines (Spec 2410, R7.2: Codex records a file's change as one): a line
+ * beginning `+` is added, `-` removed, a space kept, each without its mark; anything else (a hunk's
+ * `@@` line, `\ No newline at end of file`) is drawn whole, as a kept line.
+ */
+export function unifiedDiffLines(text: string): DiffLine[] {
+  if (text === '') return [];
+  const lines = (text.endsWith('\n') ? text.slice(0, -1) : text).split('\n');
+  return lines.map((line): DiffLine => {
+    if (line.startsWith('+') && !line.startsWith('+++ ')) return { op: 'added', text: line.slice(1) };
+    if (line.startsWith('-') && !line.startsWith('--- ')) return { op: 'removed', text: line.slice(1) };
+    if (line.startsWith(' ')) return { op: 'same', text: line.slice(1) };
+    return { op: 'same', text: line };
+  });
+}

@@ -96,6 +96,17 @@ export function startLabel(state: MachineManagerState | null): string | null {
 }
 
 /** What the body says when there is no terminal to show. */
+/**
+ * The harness the pane's view is told of: one whose conversation Tower reads for the Machine Manager. Only
+ * Claude Code's definition serves it; a Codex Machine Manager keeps its terminal and its pane is as it was
+ * before Spec 2410 (R3.4), as is one of any harness the view does not read.
+ */
+const MACHINE_MANAGER_VIEW_HARNESSES: ReadonlySet<string> = new Set(['claude']);
+
+export function machineManagerViewHarness(harness: string | null | undefined): string | null {
+  return harness !== null && harness !== undefined && MACHINE_MANAGER_VIEW_HARNESSES.has(harness) ? harness : null;
+}
+
 function idleText(state: MachineManagerState | null): string {
   if (state === null) return '';
   if (state.state === 'starting' || state.state === 'running' || state.state === 'not-ready') return 'Waiting for its terminal…';
@@ -207,7 +218,7 @@ export function MachineManagerPane({ store, settingStore, shellButton, notes, ho
             key={terminalId}
             tabId="machine-manager"
             terminalId={terminalId}
-            harness={state?.harness ?? null}
+            harness={machineManagerViewHarness(state?.harness)}
             // The pane bundle holds this one feed: the pane id names a slot and nothing more.
             pane="left"
             active
