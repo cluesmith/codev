@@ -1,7 +1,7 @@
 id: '2388'
 title: the-coordinator-question-as-so
 protocol: aspir
-phase: implement
+phase: review
 plan_phases:
   - id: phase_1
     title: 'The record of which way an answer came: storage'
@@ -17,19 +17,19 @@ plan_phases:
     status: complete
   - id: phase_5
     title: The headline path end to end, and the docs
-    status: in_progress
-current_plan_phase: phase_5
+    status: complete
+current_plan_phase: null
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-16T00:55:13.480Z'
-updated_at: '2026-12-16T06:22:56.204Z'
+updated_at: '2026-12-16T06:23:06.236Z'
 context_refreshes:
   - boundary: plan-phase:phase_2
     offered_at: '2026-12-16T01:47:47.373Z'
@@ -43,3 +43,5 @@ context_refreshes:
   - boundary: plan-phase:phase_5
     offered_at: '2026-12-16T05:51:36.821Z'
     acknowledged_at: '2026-12-16T05:52:51.237Z'
+  - boundary: enter:review
+    offered_at: '2026-12-16T06:23:06.141Z'
