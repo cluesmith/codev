@@ -293,7 +293,8 @@ describe('Codex reporter: the trust mark (SC-REP-4)', () => {
 
   it('with CODEX_HOME unset, the home is ~/.codex', async () => {
     const stub = await startStub('accept');
-    const environment = env(stub.port, { [CODEX_DECLARATIONS_ENV]: HASH });
+    // The home directory as Node finds it, as Codex does: HOME, and on Windows USERPROFILE.
+    const environment = env(stub.port, { [CODEX_DECLARATIONS_ENV]: HASH, USERPROFILE: base });
     delete environment.CODEX_HOME;
     await runReporter(hook('SessionEnd'), environment);
     expect(Object.keys(mark().homes)).toEqual([path.join(base, '.codex')]);

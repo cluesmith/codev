@@ -55,10 +55,20 @@ describe('harnesses other than Codex (unchanged)', () => {
 });
 
 describe('Codex\'s launch script fragment, parsed by the shell (POSIX shells, and Git Bash on Windows)', () => {
-  /** The words `shell` parses out of `fragment`, NUL-separated so any character survives. */
+  /**
+   * The words `shell` parses out of `fragment`, NUL-separated so any character survives. The shell reads
+   * it from a script file, as a builder's launch script is read: on Windows a `-c` argument is parsed
+   * again by Git Bash's runtime on its way in, which a launch script never is.
+   */
   function words(shell: string, fragment: string): string[] {
-    const out = execFileSync(shell, ['-c', `for w in ${fragment}; do printf '%s\\0' "$w"; done`], { encoding: 'utf8' });
-    return out.split('\0').slice(0, -1);
+    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'reporter-fragment-'));
+    try {
+      const script = path.join(scratch, 'words.sh');
+      fs.writeFileSync(script, `for w in ${fragment}; do printf '%s\\0' "$w"; done\n`);
+      return execFileSync(shell, [script], { encoding: 'utf8' }).split('\0').slice(0, -1);
+    } finally {
+      fs.rmSync(scratch, { recursive: true, force: true });
+    }
   }
 
   it('gives back each declaration byte for byte, for script paths with spaces, quotes and Windows drive letters', () => {
