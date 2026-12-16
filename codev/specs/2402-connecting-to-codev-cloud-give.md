@@ -278,6 +278,9 @@ sees first, without connecting again:
     (`afx peer coordinator deny`);
   - a remote-messaging switch nobody touched now reads on, so a Tower grant a person made before
     ever turning messaging on starts to count (`afx peer off`).
+  - `afx peer off` run under 4.0.0 on a switch nobody had touched wrote nothing (the switch already
+    read off), so that person's choice has no record and the switch now reads on too. Running
+    `afx peer off` once after the upgrade records it.
 - Nothing goes on the Attention tab, and no reminder appears anywhere else.
 
 ### The Peers panel
@@ -382,6 +385,7 @@ is not widened.
 | Nobody answered; the switch was never touched | The bundle, `by connecting to Codev Cloud`; the switch reads on |
 | A person turned the switch off | Off: refused like every other Tower |
 | Role grants stored under an earlier registration only | They match nothing (as under 2125); the bundle, `by connecting to Codev Cloud` |
+| An agent ran `deny`, or a person ran it off a terminal without the flag: grants removed, no answer recorded (2125 recorded a no only with the flag) | The bundle, `by connecting to Codev Cloud`: nothing was recorded for the rule to read. Running `afx peer coordinator deny` once more records the no, since every deny records now. `main` builds only: this is in no release, so the release notes do not carry it |
 
 ### Role texts, templates, skills and the command reference
 
@@ -641,9 +645,9 @@ Playwright at phone width and at desktop width, with screenshots saved in the re
 | Risk | Probability | Impact | Mitigation |
 |------|-------------|--------|------------|
 | The default admits an ordinary Tower or another owner's coordinator | Low | High | The rule only adds the role's grants when the verified statement names the role and `sameOwner` is true, both checked before it. Guard tests 1 and 2 cover every path, first against a wrong rule |
-| A no or an off stops holding after an upgrade, a restart or `--reauth` | Low | High | Both are stored facts the rule reads; nothing rewrites them. Guard tests 3 to 6 and the end-to-end criteria |
+| A no or an off stops holding after an upgrade, a restart or `--reauth` | Low | High | Both are stored facts the rule reads; nothing rewrites them. Guard tests 3 to 6 and the end-to-end criteria. Not covered, `main` builds only: a 2125 deny that recorded nothing (an agent's, or one without the flag) has nothing to hold; "Rows a person made under Spec 2125" names it and its remedy, `afx peer coordinator deny` once more |
 | A choice made at this machine falls back to the bundle, or a narrowing takes more than it names | Medium | Medium | Once an answer is recorded or a grant stored, what is stored decides and nothing stored means nothing; a narrowing stores the bundle first in the same transaction; a narrowing to nothing is a no. Tests 8 and 9 |
-| An upgraded 4.0.0 Tower changes without a word: the coordinator's default, and an untouched switch reading on, so a Tower grant made before messaging was ever on starts to count | Medium | Medium | The release notes' upgrade part names both, each with the command that turns it off; `afx tower status` and the Peers panel carry the sentence; connect's line says it. Nothing reaches an architect without a grant a person made or the role; `afx peer off` turns the switch off and it holds. The switch also gates sending: with it on, an agent here may message or query the owner's other Towers with no act at this machine, where `afx peer on` was needed before. Each receiving Tower still refuses what no grant or role covers |
+| An upgraded 4.0.0 Tower changes without a word: the coordinator's default, and an untouched switch reading on, so a Tower grant made before messaging was ever on starts to count. A person who ran `afx peer off` under 4.0.0 on an untouched switch left no record (4.0.0 wrote nothing when the switch already read off), so their switch reads on as well | Medium | Medium | The release notes' upgrade part names both, each with the command that turns it off, and tells whoever ran `afx peer off` under 4.0.0 to run it once more, which now records; `afx tower status` and the Peers panel carry the sentence; connect's line says it. Nothing reaches an architect without a grant a person made or the role; `afx peer off` turns the switch off and it holds. The switch also gates sending: with it on, an agent here may message or query the owner's other Towers with no act at this machine, where `afx peer on` was needed before. Each receiving Tower still refuses what no grant or role covers |
 | Another website makes the owner's browser turn the coordinator off through Codev Cloud's address | Low | Low (it only takes access away, and a person undoes it) | The JSON and `CROSS_SITE` checks before the body is read. Test 12 |
 | Whoever controls the Codev Cloud account, or the service, reaches every architect on every connected Tower | Inherent | High | Stated plainly in the docs. The signed-in session can already open each connected Tower's page. Any one machine can turn it off with `afx peer coordinator deny` |
 | Stale words survive in one of the many doc copies | Medium | Low | A repo-wide grep across both trees and the twins before the PR, and a test that the twins are identical |
