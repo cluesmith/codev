@@ -208,7 +208,7 @@ describe('#1586 tunnel-borne request authentication', () => {
         setTimeout(() => reject(new Error('CONNECT timeout')), 5000);
       });
 
-      // The key travels in the subprotocol offer, which is what `isWebSocketAllowed`
+      // The key travels in the subprotocol offer, which is what `decideWebSocketAuthorization`
       // reads — it must survive the H2 CONNECT → localhost upgrade verbatim.
       expect(seen['sec-websocket-protocol']).toBe(`codev-key.${TEST_KEY}`);
       expect(seen.host).toMatch(/^localhost:\d+$/);
