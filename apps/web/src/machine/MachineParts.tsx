@@ -22,6 +22,18 @@ export const IDE_NOT_KNOWN_YET: MachineIdeAvailability = {
   reason: 'Whether the Codev IDE is available is not known yet.',
 };
 
+/**
+ * Issue #2344: a workspace's IDE availability, for both views: what a host that embeds them says for
+ * it (`ideFor`) where it gives that, else the view's one `ide`; not known yet while that is null.
+ */
+export function ideAvailability(
+  path: string,
+  ide: MachineIdeAvailability | null,
+  ideFor: ((path: string) => MachineIdeAvailability | null) | undefined,
+): MachineIdeAvailability {
+  return (ideFor ? ideFor(path) : ide) ?? IDE_NOT_KNOWN_YET;
+}
+
 /** Every link on the panel opens another tab, never this one (R9), and leaves it no opener. */
 export const NEW_TAB = { target: '_blank', rel: 'noopener' } as const;
 

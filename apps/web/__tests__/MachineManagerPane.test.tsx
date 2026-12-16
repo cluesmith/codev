@@ -136,10 +136,11 @@ describe("Spec 2041 — each state's view and controls", () => {
     expect(buttonNames()).toEqual([]);
   });
 
-  it("the terminal it shows uploads no pasted image, and needs no file opener", () => {
+  it("the terminal it shows uploads a pasted image as any terminal does (Issue #2395), and needs no file opener", () => {
     renderPane(machineManager('running'));
     const props = terminalProps.at(-1)!;
-    expect(props.allowImagePaste).toBe(false);
+    // Not passed: the terminal's default, image paste on, to Tower's root route.
+    expect(props).not.toHaveProperty('allowImagePaste');
     expect(props.onFileOpen).toBeUndefined();
   });
 
@@ -433,7 +434,8 @@ describe('Spec 2245 — the conversation view on the Machine Manager pane', () =
     expect(viewProps.at(-1)).toMatchObject({ terminalId: 'term-1', tabId: 'machine-manager', pane: 'left', shown: true });
     // The terminal stays mounted under the view, with the pane's own props.
     expect(screen.getByTestId('terminal')).toBeTruthy();
-    expect(terminalProps.at(-1)).toMatchObject({ wsPath: '/ws/terminal/term-1', allowImagePaste: false });
+    expect(terminalProps.at(-1)).toMatchObject({ wsPath: '/ws/terminal/term-1' });
+    expect(terminalProps.at(-1)).not.toHaveProperty('allowImagePaste');
     // Remembered on this device under the tab key machine-manager (SC10).
     expect(window.localStorage.getItem('codev.conversationView.v1.tab:||machine-manager')).toBe('conversation');
 
@@ -470,7 +472,7 @@ describe('Spec 2245 — the conversation view on the Machine Manager pane', () =
     await act(async () => {});
     expect(screen.queryByRole('button', { name: 'Conversation view' })).toBeNull();
     expect(screen.getByTestId('terminal')).toBeTruthy();
-    expect(terminalProps.at(-1)).toMatchObject({ allowImagePaste: false });
+    expect(terminalProps.at(-1)).not.toHaveProperty('allowImagePaste');
   });
 
   it('with no terminal, the body is the idle text alone (SC12)', async () => {

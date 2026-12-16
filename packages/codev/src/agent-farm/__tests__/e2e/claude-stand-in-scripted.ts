@@ -238,6 +238,9 @@ class ScriptedClaude {
     // Spec 2245: `CODEV_MACHINE_MANAGER` too, so a run as the Machine Manager shows its reports named it.
     const identity = ['CODEV_ARCHITECT_WORKSPACE', 'CODEV_ARCHITECT_NAME', 'CODEV_MACHINE_MANAGER', 'CODEV_TOWER_PORT', 'CODEV_AGENT_FARM_DIR'].map(name => `${name}=${process.env[name] === undefined ? 'unset' : 'set'}`);
     this.note(`start: hooks for ${[...this.hooks.keys()].join(', ') || 'no event'}; ${identity.join(' ')}`);
+    // Bracketed paste, asked of its terminal as Claude Code asks it: a paste in the terminal view (an
+    // image's path, Issue #2395) then arrives marked, and is taken as a paste.
+    process.stdout.write('\x1b[?2004h');
     this.draw(() => this.screen.rows(this.header(), null));
     await this.hook('SessionStart', { source: 'startup' });
   }

@@ -120,7 +120,9 @@ describe('opening a stuck session', () => {
     expect(list()).not.toBeVisible();
     expect(says()).toBe(WHY);
     expect(terminal.mounts).toEqual([`/workspace/${encodeWorkspacePath(ALPHA)}/ws/terminal/term-main`]);
-    expect(lastTerminal()).toMatchObject({ allowImagePaste: false, autoFocus: true });
+    expect(lastTerminal()).toMatchObject({ autoFocus: true });
+    // Issue #2395: image paste at the terminal's default, on, as on the workspace's own page.
+    expect(lastTerminal()).not.toHaveProperty('allowImagePaste');
     // Nothing else was opened or taken down.
     expect(terminal.unmounts).toEqual([]);
   });
@@ -134,6 +136,16 @@ describe('opening a stuck session', () => {
     renderPanel();
     open();
     expect(lastTerminal().wsPath).toBe(`${prefix}/workspace/${encodeWorkspacePath(ALPHA)}/ws/terminal/term-main`);
+  });
+
+  it("is on the workspace's base: under the panel's baseUrl, or where the host's workspaceBase puts it (Issue #2344)", () => {
+    renderPanel(before(), { baseUrl: '/t/tower-b/' });
+    open();
+    expect(lastTerminal().wsPath).toBe(`/t/tower-b/workspace/${encodeWorkspacePath(ALPHA)}/ws/terminal/term-main`);
+    cleanup();
+    renderPanel(before(), { workspaceBase: (path) => (path === ALPHA ? '/elsewhere/w/alpha/' : BASE) });
+    open();
+    expect(lastTerminal().wsPath).toBe('/elsewhere/w/alpha/ws/terminal/term-main');
   });
 
   it('starts on the terminal whatever was last chosen for that agent, the conversation one press away; what is chosen here is not remembered', async () => {

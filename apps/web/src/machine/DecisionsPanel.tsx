@@ -39,6 +39,11 @@
  *   only with every workspace's. Once answered here it is hidden at once, and stays hidden while a read
  *   still asks it under the registration just answered (one from before the answer); under another
  *   registration it is a new question.
+ * - **Where a workspace is** (Issue #2344): one base per workspace (`workspaceBase`, by default under
+ *   `baseUrl`) carries its routes (its host, a stuck session's) and every link to it, and the IDE's
+ *   availability can be given per workspace (`ideFor`), for a host that embeds these views. The panel
+ *   shows no workspace path anywhere: a path is only a map key and an option's value, so such a host
+ *   can key workspaces its own way.
  */
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -87,13 +92,13 @@ import type { ReadSnapshot } from './machineReads.js';
 import { sessionOf, StuckSession } from './StuckSession.js';
 import type { OpenedSession } from './StuckSession.js';
 import { dashboardBase, decisionDashboardTarget, decisionIdeTarget } from './targets.js';
-import { formatReadTime, IDE_NOT_KNOWN_YET, NEW_TAB, OpenIcons } from './MachineParts.js';
+import { formatReadTime, ideAvailability, NEW_TAB, OpenIcons } from './MachineParts.js';
 
 export interface DecisionsPanelProps {
   snapshot: ReadSnapshot<MachineDecisionsReport>;
   /** The time ages are worded against (epoch ms). */
   now: number;
-  /** From the agents read; null before it has answered. */
+  /** From the agents read, for every workspace unless `ideFor` is given; null before it has answered. */
   ide: MachineIdeAvailability | null;
   onOpenIde: (folder: string) => void;
   /** A ruling was written: read the decisions again at once. */
@@ -115,6 +120,15 @@ export interface DecisionsPanelProps {
   showReadProblem: boolean;
   /** The Tower page's base for workspace routes, ending in `/`; default `./`. */
   baseUrl?: string;
+  /**
+   * Issue #2344: the base (ending in `/`) of a workspace's routes and of every link to it, by its
+   * path: its host and a stuck session's routes, and each row's link. Default:
+   * `baseUrl + 'workspace/' + encodeWorkspacePath(path) + '/'` (`dashboardBase`). A stuck session's
+   * terminal socket takes only the base's path, on this page's own origin.
+   */
+  workspaceBase?: (path: string) => string;
+  /** Issue #2344: the IDE's availability for the workspace at `path`. Default: `ide`, for every workspace. */
+  ideFor?: (path: string) => MachineIdeAvailability | null;
   /**
    * Issue #2060: a row the Overview, or a notification (Spec 2296), sent the person to: it opens, comes into
    * view and takes the focus, once for each `seq`; with `focusIfFree`, only a focus that is nowhere.
@@ -295,11 +309,14 @@ function WorkspaceRulingScope({ path, name, workspace, host, rows, requestRows, 
   );
 }
 
-function DecisionRowView({ row, expanded, onToggle, bodyRef, ide, onOpenIde }: {
+function DecisionRowView({ row, expanded, onToggle, bodyRef, base, ide, onOpenIde }: {
   row: PanelRow;
   expanded: boolean;
   onToggle: () => void;
   bodyRef: (element: HTMLElement | null) => void;
+  /** Its workspace's base. */
+  base: string;
+  /** Its workspace's IDE availability. */
   ide: MachineIdeAvailability;
   onOpenIde: (folder: string) => void;
 }) {
@@ -307,7 +324,7 @@ function DecisionRowView({ row, expanded, onToggle, bodyRef, ide, onOpenIde }: {
   const ref = decisionRef(row);
   // An open row shows its questions themselves.
   const asked = expanded ? null : row.asked;
-  const dashboard = decisionDashboardTarget({ workspacePath: row.workspacePath, workspaceName: row.workspaceName, itemId: row.item.id });
+  const dashboard = decisionDashboardTarget({ workspaceName: row.workspaceName, itemId: row.item.id }, base);
   return (
     <li className="codev-machine-decision" data-row-key={row.key} data-expanded={expanded ? 'true' : undefined}>
       <div className="codev-machine-decision__row">
@@ -352,18 +369,21 @@ function DecisionRowView({ row, expanded, onToggle, bodyRef, ide, onOpenIde }: {
  * beside it that main is responding, Issue #2295).
  * It opens in place to the request's card.
  */
-function RequestRowView({ row, expanded, onToggle, bodyRef, ide, onOpenIde }: {
+function RequestRowView({ row, expanded, onToggle, bodyRef, base, ide, onOpenIde }: {
   row: MachineRequestRow;
   expanded: boolean;
   onToggle: () => void;
   bodyRef: (element: HTMLElement | null) => void;
+  /** Its workspace's base. */
+  base: string;
+  /** Its workspace's IDE availability. */
   ide: MachineIdeAvailability;
   onOpenIde: (folder: string) => void;
 }) {
   const bodyId = useId();
   // An open row shows its thread itself.
   const state = expanded ? null : row.state;
-  const dashboard = decisionDashboardTarget({ workspacePath: row.workspacePath, workspaceName: row.workspaceName, itemId: '' });
+  const dashboard = decisionDashboardTarget({ workspaceName: row.workspaceName, itemId: '' }, base);
   return (
     <li className="codev-machine-decision codev-machine-request" data-row-key={row.key} data-expanded={expanded ? 'true' : undefined}>
       <div className="codev-machine-decision__row">
@@ -483,7 +503,7 @@ function NoteLine({ note }: { note: MachineDecisionsNote }) {
   );
 }
 
-export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onCoordinatorAnswered, onShowMachineManager, conversationSetting, active, showReadProblem, baseUrl = './', reveal = null, notFound = null }: DecisionsPanelProps) {
+export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onCoordinatorAnswered, onShowMachineManager, conversationSetting, active, showReadProblem, baseUrl = './', workspaceBase, ideFor, reveal = null, notFound = null }: DecisionsPanelProps) {
   const headingId = useId();
   const menuId = useId();
   const sectionRef = useRef<HTMLElement>(null);
@@ -621,14 +641,16 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onCoord
     setExpanded((prev) => new Set(prev ?? []).add(requestRowKey('open', row.workspacePath, row.request.id)));
   }, []);
 
-  // One host per workspace, kept: the card keys its effects on its host.
-  const baseFor = useCallback((path: string) => dashboardBase(path).replace(/^\.\//, baseUrl), [baseUrl]);
+  // One host per workspace, kept: the card keys its effects on its host. Kept by its base, so a
+  // workspace whose base changes gets a host on its new routes.
+  const baseFor = useCallback((path: string) => (workspaceBase ? workspaceBase(path) : dashboardBase(path, baseUrl)), [workspaceBase, baseUrl]);
   const hosts = useRef(new Map<string, DecisionsViewHost>());
   const hostFor = useCallback((path: string) => {
-    let host = hosts.current.get(path);
+    const base = baseFor(path);
+    let host = hosts.current.get(base);
     if (!host) {
-      host = createDecisionsHost(baseFor(path), getAuthHeaders);
-      hosts.current.set(path, host);
+      host = createDecisionsHost(base, getAuthHeaders);
+      hosts.current.set(base, host);
     }
     return host;
   }, [baseFor]);
@@ -701,7 +723,7 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onCoord
 
   const { slots, refFor } = useSlots();
   const problem = readProblem(snapshot);
-  const shownIde = ide ?? IDE_NOT_KNOWN_YET;
+  const ideOf = (path: string) => ideAvailability(path, ide, ideFor);
   const byName = [...known.entries()].sort(([pathA, a], [pathB, b]) => a.localeCompare(b) || pathA.localeCompare(pathB));
   const workspaces = new Map((effective?.workspaces ?? []).map((ws) => [ws.path, ws]));
   /** Spec 2269: some of the requests as a group of their own, with how many; nothing for none. */
@@ -719,7 +741,8 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onCoord
             expanded={open.has(row.key)}
             onToggle={() => toggle(row.key)}
             bodyRef={refFor(row.key)}
-            ide={shownIde}
+            base={baseFor(row.workspacePath)}
+            ide={ideOf(row.workspacePath)}
             onOpenIde={onOpenIde}
           />
         ))}
@@ -805,7 +828,8 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onCoord
                 expanded={open.has(row.key)}
                 onToggle={() => toggle(row.key)}
                 bodyRef={refFor(row.key)}
-                ide={shownIde}
+                base={baseFor(row.workspacePath)}
+                ide={ideOf(row.workspacePath)}
                 onOpenIde={onOpenIde}
               />
             ))}
@@ -826,7 +850,8 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onCoord
                 expanded={!folded.has(row.key)}
                 onToggle={() => setFolded((prev) => toggled(prev, row.key))}
                 bodyRef={refFor(row.key)}
-                ide={shownIde}
+                base={baseFor(row.workspacePath)}
+                ide={ideOf(row.workspacePath)}
                 onOpenIde={onOpenIde}
               />
             ))}

@@ -476,6 +476,11 @@
      line and header, which can be scrolled to. */
   position: sticky;
   bottom: 0;
+  /* Issue #2395: never taller than the view, or sticky cannot hold it and its foot, the typed line with
+     Send, runs out of sight (a phone with its keyboard up and failed images in the strip). The strip is
+     what gives way, and scrolls (`.cv-attachments`). */
+  box-sizing: border-box;
+  max-height: 100cqh;
 }
 
 .cv-input-row {
@@ -568,14 +573,19 @@
 /*
  * The box's images (Spec 2337 R3.6, R6.2): above the text, in the order attached, each at most 64 px on
  * its long side, with Remove beside it and its state under it. They wrap onto a second row on a phone.
+ * With too little height for them and the typed line, they shrink and scroll, never the line (#2395).
  */
 .cv-attachments {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 0;
-  padding: 0;
+  /* Room inside its scroll edge for a focus ring (2 px, offset 1), taken back by the margin: laid out as
+     before, and Try again's ring at its edge is whole. */
+  margin: -3px;
+  padding: 3px;
   list-style: none;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .cv-attachment {
