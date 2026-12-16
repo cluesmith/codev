@@ -16,6 +16,9 @@
  *
  * Spec 2045: the workspace is a row of the Workspaces tab's tree (Issue #2060), its links are the row's icons, and the
  * pane's one control is Start (R16), so the pane's test stops the Machine Manager through the route.
+ *
+ * Issue #2376: the page alone is the tabs; the pane is on the Machine Manager's page (`?pane=manager`), which
+ * its row in Workspaces opens under the prefix, and beside the tabs with `?pane=both`, which test 26 opens.
  */
 
 import { chromium, expect, test, type Page } from '@playwright/test';
@@ -23,6 +26,7 @@ import { CLIENT_CLOSED_REQUEST, DATA_FONT_PATTERNS, startPrefixStandIn, type Pre
 import {
   LIVE,
   expandRow,
+  screenshot,
   launchWorkspaces,
   makeWorkspaces,
   openTower,
@@ -128,7 +132,8 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
       // What this entry's page opens and receives, not what the one before it did.
       const urlsBefore = sockets.urls.length;
       const framesBefore = sockets.frames.length;
-      await openTower(page, `${STAND_IN.base}${entry}`);
+      // Both panes (Issue #2376), so the pane's requests are made with the tabs'.
+      await openTower(page, `${STAND_IN.base}${entry}?pane=both`);
       await showMachineViewTab(page, 'Workspaces');
       await expect(workspaceRow(page, 'proxy-alpha')).toBeVisible({ timeout: 15_000 });
 
@@ -174,10 +179,10 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
     expect(answers.pageErrors).toEqual([]);
   });
 
-  test("test 26: the left pane's control works through the prefix: Start posts under it, and the terminal follows the new session", async ({ page }) => {
+  test("test 26: the Machine Manager's page's control works through the prefix: Start posts under it, and the terminal follows the new session", async ({ page }) => {
     await recordViolations(page);
     const sockets = recordSockets(page);
-    await openTower(page, STAND_IN.base);
+    await openTower(page, `${STAND_IN.base}?pane=manager`);
     const pane = page.getByRole('region', { name: 'Machine Manager' });
     await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
     const before = await machineManagerTerminalId(page);
@@ -198,6 +203,39 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
     await expect.poll(() => sockets.urls, { timeout: 15_000 }).toContain(`${socketBase}ws/terminal/${after}?kind=dashboard`);
 
     expect(sockets.urls.filter((url) => !underPrefix(url))).toEqual([]);
+    expect(STAND_IN.refused).toEqual([]);
+    expect(await violations(page)).toEqual([]);
+  });
+
+  test("Issue #2376: under the prefix, at 390 px and 1440 px, the page is the tabs alone, and the Machine Manager's row opens its page under the prefix, its terminal connecting through it", async ({ page, context }) => {
+    await recordViolations(page);
+    for (const size of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+      await page.setViewportSize(size);
+      await openTower(page, `${STAND_IN.base}index.html`);
+      await expect(page.locator('#tabs-column')).toBeVisible();
+      await expect(page.locator('#machine-manager-column')).toBeHidden();
+      await showMachineViewTab(page, 'Workspaces');
+      await expect(workspaceRow(page, 'proxy-alpha')).toBeVisible({ timeout: 15_000 });
+      const row = machineTree(page).getByRole('row').first();
+      await expect(row).toHaveAttribute('aria-label', 'Machine Manager');
+      // From the page's own base: the prefix, never index.html, and nothing else of the address.
+      const managerPage = `${STAND_IN.base}?pane=manager`;
+      const name = row.getByRole('link', { name: 'Machine Manager', exact: true });
+      await expect(name).toHaveAttribute('href', managerPage);
+      await screenshot(page, `issue-2376-prefix-${size.width}-workspaces`);
+
+      const [opened] = await Promise.all([context.waitForEvent('page'), name.click()]);
+      const sockets = recordSockets(opened);
+      await opened.waitForLoadState();
+      await opened.setViewportSize(size);
+      expect(opened.url()).toBe(managerPage);
+      await expect(paneStatus(opened)).toHaveText(LIVE, { timeout: 30_000 });
+      const terminalId = await machineManagerTerminalId(opened);
+      const socketBase = STAND_IN.base.replace(/^http:/, 'ws:');
+      await expect.poll(() => sockets.urls, { timeout: 15_000 }).toContain(`${socketBase}ws/terminal/${terminalId}?kind=dashboard`);
+      await screenshot(opened, `issue-2376-prefix-${size.width}-manager-page`);
+      await opened.close();
+    }
     expect(STAND_IN.refused).toEqual([]);
     expect(await violations(page)).toEqual([]);
   });

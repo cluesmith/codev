@@ -1,0 +1,24 @@
+id: '2376'
+title: tower-page-the-tabs-take-the-w
+protocol: air
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-16T01:12:01.182Z'
+    reviewers: '0 of 2 reviewers ran; codex skipped: no review on file; claude skipped: no review on file'
+    pr: 2387
+    approved_at: '2026-12-16T05:27:09.200Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-16T00:05:48.812Z'
+updated_at: '2026-12-16T05:27:15.659Z'
+pr_history:
+  - phase: pr
+    pr_number: 2387
+    branch: builder/air-2376
+    created_at: '2026-12-16T01:11:56.780Z'
+pr_ready_for_human: false

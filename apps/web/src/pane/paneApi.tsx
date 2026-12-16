@@ -62,7 +62,7 @@ export interface CodevNotificationsApi {
 
 /**
  * What the pane's script gives the page that hosts it (Spec 2041), as `window.codevMachineManagerPane`,
- * the bundle's one global: `mount` renders the left pane into an element, once: the Machine Manager's
+ * the bundle's one global: `mount` renders the Machine Manager's pane into an element, once: the Machine Manager's
  * terminal and, since Spec 2225, the machine shells', calling `onShellsPresent` with whether there is a
  * machine shell, at first and whenever that changes (the page names its phone switch's button by it);
  * `update` hands it the Machine Manager's state from the page's status poll (`/api/status`'s
@@ -76,12 +76,16 @@ export interface CodevNotificationsApi {
  *
  * Spec 2294: `showMachineManager` chooses the Machine Manager in the pane, where a machine shell may be
  * chosen, and puts the cursor in its terminal.
+ *
+ * Issue #2376: `unmount` takes the pane down where the page stops showing it; its terminal's connection and
+ * the shells' reads end with it. It is not mounted again.
  */
 export interface CodevMachineManagerPaneApi {
   mount(element: HTMLElement, onShellsPresent?: (present: boolean) => void): void;
   update(state: MachineManagerState | null): void;
   towerEvent(payload: unknown, afterGap: boolean): void;
   showMachineManager(): void;
+  unmount(): void;
   machine: CodevMachinePaneApi;
   notifications: CodevNotificationsApi;
 }
@@ -270,6 +274,9 @@ export function createMachineManagerPaneApi(buildWatch?: BuildWatch): CodevMachi
     },
     showMachineManager() {
       managerRequests.ask();
+    },
+    unmount() {
+      root?.unmount();
     },
     machine: createMachinePaneApi(settingStore),
     notifications: createNotificationsApi(),

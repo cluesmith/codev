@@ -277,7 +277,8 @@ test.describe('Spec 2041 — the machine tabs', () => {
   test("the Machine view's tabs and Machine read the machine at once when shown, then every 10 s; not while the browser tab or the tabs are hidden", async ({ page }) => {
     await page.clock.install();
     const requests = recordRequests(page);
-    await openTower(page);
+    // The two panes (Issue #2376): at phone width their switch can hide the tabs.
+    await openTower(page, '/?pane=both');
 
     // Overview, shown first: read at once, then every 10 s.
     await expect.poll(() => machineReads(requests)).toBe(1);

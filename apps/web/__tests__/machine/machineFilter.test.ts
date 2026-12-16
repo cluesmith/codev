@@ -3,7 +3,7 @@
  * issue title or number; a match keeps its ancestors and opens them.
  */
 import { describe, it, expect } from 'vitest';
-import { builderMatches, filterMachineTree } from '../../src/machine/machineFilter.js';
+import { builderMatches, filterMachineTree, machineManagerMatches } from '../../src/machine/machineFilter.js';
 import { buildMachineTree, machineRowKey } from '../../src/machine/machineTree.js';
 import type { MachineTree } from '../../src/machine/machineTree.js';
 import { machineExpandedKeys } from '../../src/machine/machineExpansion.js';
@@ -101,5 +101,15 @@ describe('the filter', () => {
     const filtered = filterMachineTree(tree, 'aspir-2045')!;
     expect(machineExpandedKeys(filtered.tree, remembered, filtered.expand).has(machineRowKey.workspace(CODEV))).toBe(true);
     expect(machineExpandedKeys(tree, remembered).has(machineRowKey.workspace(CODEV))).toBe(false);
+  });
+});
+
+describe("Issue #2376: the Machine Manager's row and the filter", () => {
+  it('is found by its name, case-blind, trimmed; a blank query keeps it', () => {
+    for (const query of ['', '   ', 'machine', 'MANAGER', ' Machine Manager ', 'ne man']) expect(machineManagerMatches(query), query).toBe(true);
+  });
+
+  it('is dropped by a query its name does not hold', () => {
+    for (const query of ['alpha', 'managers', 'machine-manager', 'shell']) expect(machineManagerMatches(query), query).toBe(false);
   });
 });

@@ -8,6 +8,9 @@ import type { MachineStatus, TunnelStatus } from '@cluesmith/codev-types';
 import type { MachinePeerWarnings } from './machineLine.js';
 import type { ItemAddress } from './openItem.js';
 import { isMachineStatus } from './reportShapes.js';
+import type { MachineManagerRow } from './machineTree.js';
+
+export type { MachineManagerRow };
 
 /** Tower's answer to a launch, as `POST api/launch` gives it. */
 export interface WorkspaceLaunch {
@@ -45,7 +48,10 @@ export interface MachineViewHost {
    * nothing. Called whenever one changes.
    */
   showTabCounts(counts: { decisions: string | null; stuck: string | null; responding: string | null }): void;
-  /** Spec 2294: show the Machine Manager's pane, with its terminal: a stuck Machine Manager's Open. */
+  /**
+   * Spec 2294: show the Machine Manager, with its terminal: a stuck Machine Manager's Open. Where the page
+   * gives its row (Issue #2376), the page its row opens.
+   */
   showMachineManager(): void;
   /**
    * The view could not be drawn and is gone (R19b): the page shows its own fallback, the escape
@@ -82,6 +88,11 @@ export interface MachineViewInput {
    * first. The page selects the Attention tab before it hands this over.
    */
   openItem: (ItemAddress & { seq: number }) | null;
+  /**
+   * Issue #2376: the Machine Manager's row in the Workspaces tree, and where the tab's texts that name it
+   * link to; null for none, while the page shows the Machine Manager beside the tabs.
+   */
+  machineManager: MachineManagerRow | null;
 }
 
 export const INITIAL_MACHINE_INPUT: MachineViewInput = {
@@ -93,6 +104,7 @@ export const INITIAL_MACHINE_INPUT: MachineViewInput = {
   tab: 'overview',
   streamConnected: null,
   openItem: null,
+  machineManager: null,
 };
 
 export interface MachineInputStore {

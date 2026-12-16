@@ -8,7 +8,7 @@
  * `formatAgeWords`, so this page, the dashboard and the VS Code sidebar never disagree.
  */
 
-import type { MachineAgentsReport, MachineAgentsWorkspace, MachineArchitectRow, MachineBuilderRow } from '@cluesmith/codev-types';
+import type { MachineAgentsReport, MachineAgentsWorkspace, MachineArchitectRow, MachineBuilderRow, MachineManagerState } from '@cluesmith/codev-types';
 import {
   BACKGROUND_WORK_WORDS,
   describeNeedsInput,
@@ -39,7 +39,23 @@ export const machineRowKey = {
   builder: (path: string, id: string) => `builder:${JSON.stringify([path, id])}`,
   stoppedGroup: 'stopped',
   stoppedWorkspace: (path: string) => `stopped-ws:${JSON.stringify([path])}`,
+  /** Issue #2376: the Machine Manager's row, first in the tree when the host gives it. */
+  machineManager: 'machine-manager',
 } as const;
+
+/** Issue #2376: the Machine Manager's row's name, by which the filter finds it. */
+export const MACHINE_MANAGER_NAME = 'Machine Manager';
+
+/**
+ * Issue #2376: the Machine Manager's row, first in the Workspaces tree, as a host that shows the Machine
+ * Manager on a page of its own gives it: its state, and that page, which the row opens in another tab.
+ */
+export interface MachineManagerRow {
+  /** Its state as the host last read it (`/api/status`'s `machineManager`); null before the first read. */
+  state: MachineManagerState | null;
+  /** The page showing it at full size. */
+  href: string;
+}
 
 // ---------------------------------------------------------------------------
 // States
