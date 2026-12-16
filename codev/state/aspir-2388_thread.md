@@ -131,3 +131,10 @@ Tests:
 The tower-routes harness had returned `undefined` for the cloud config by default, which
 `readCloudConfig` never does, and one test's throwing stub leaked into the tests after it. Its
 `beforeEach` now sets the real "never registered" answer, `null`.
+
+Phase 3's `porch done`: build passed; the unit suite had 1 failure of 18,982. "A local reset after a
+whole answer, fast, 40 MiB" (`bugfix-2161-tunnel-stream-failures.test.ts`) got a 502 where it expected
+a 413. Its file passes 3 of 3 runs alone, and this change touches no tunnel code. The machine was
+loaded (the suite took 818 s, against 611 s for Phase 2). The architect
+filed it as issue #2392: it goes under Flaky Tests in the review and the PR, and the test stays as it is.
+porch did not advance. The architect gave the rerun a go for when the 1-minute load is under 15.
