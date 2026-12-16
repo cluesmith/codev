@@ -115,3 +115,22 @@ Claude APPROVE with minor notes, all taken:
 - The peer-surfaces comments named #2396 for a race with no issue: they name the PR now.
 - The tunnel test drains its answered requests in `afterEach`.
 - The route comment says its reset drives the after-answer local error under test.
+
+## CMAP, round 3
+
+Codex REQUEST_CHANGES, right again: the stub claude's `invocations()` parsed every line of a log
+its running process appends to, and `claude-cli-lane.test.ts` polls it while that process lives.
+It uses the shared reader now, and the regression test has its half-line case. With the old reader
+that case fails with the CI error (`Unterminated string … position 2697`).
+
+So this wouldn't take a fourth round, I swept every line-by-line JSON reader under the test trees.
+The rest read fixtures (conpty captures, claude stream fixtures, allowlist queues), a finished
+process's stdout (test-isolation, consult-readonly-review), or a log after its writer has exited
+(codex-isolation after `await runCodexConsultation`, spec-2178-command-words, ide-extensions).
+
+The shared reader moved to `src/__tests__/helpers/`: the stub claude lives there, and the other
+helpers can reach it as easily. Typecheck clean; 16 unit files that use the reader or the stub
+claude, 464 tests, pass.
+
+(A slip, fixed before pushing: `git add` aborted on the moved file's old path, so the first commit
+held only the move. I added the remaining files to that unpushed commit.)
