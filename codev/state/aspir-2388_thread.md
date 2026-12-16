@@ -25,3 +25,24 @@ existing route with the tunnel refusal lifted for it alone, plus two small guard
 site (JSON-only body, `Sec-Fetch-Site` must be `same-origin` when present).
 
 Sequencing: #2376 (PR #2387) and PR #2379 are still open; implementation takes main after they merge.
+
+## Plan (16 Dec)
+
+The architect read the threat model: build as specified. Their decision is that the press is as
+protected as today's command (a marker plus a rule agents follow), and stronger proofs stay out.
+They added two things, both now in the spec:
+- a record of which way each answer came (`command`, `page`, `cloud`), kept with the answer and
+  printed in `afx peer coordinator` and `afx peer log`;
+- the gate report leads with the two new exposures.
+
+The spec's review (codex, claude) asked for changes; all were taken (rebuttal file in the project folder).
+
+Plan: five phases, one commit each.
+1. Storage: migration v36, the `via` column and the answers' history.
+2. The route: tunnel opened for this answer only, the JSON and cross-site checks, the record, and
+   the CLI lines.
+3. The report: `coordinatorQuestion` on this Tower's own Attention read.
+4. The page: the question, the confirming press, the count, the Overview line, the Peers note.
+5. The trial-Tower path end to end with pictures, and the docs in both trees.
+
+Phase 4 waits on `main` taking PR #2387 and PR #2379; both still open as of the plan.
