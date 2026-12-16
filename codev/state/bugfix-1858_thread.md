@@ -62,3 +62,18 @@ inbox line, tests.
   second alarm for the same hold would be noise.
 - Regression: 6 tests fail on the old pattern (0.167.2 idle and draft, 0.167.0 ready prompt in both
   the gate and readiness suites, the fingerprint loop) and pass with the fix.
+
+## 2026-12-15 — PR #2391
+
+- Porch checks on the fix head: build passed, the full `packages/codev` suite passed.
+- One review pass. codex: COMMENT (a stale "while #1858 is open" line in the Spec 2041 evidence
+  README). claude: APPROVE, with the same line plus two optional points. Took all three: the
+  sentence is in the past tense; the model alternative now wants `gpt-` (every recorded name has
+  the hyphen, so an indented `GPT is` in a draft no longer ends the region; pinned by a test that
+  fails on bare `gpt`); the "a draft moves the fingerprint" loop admits a size suffix, so the
+  0.167.2 pair is in it. The 24 test files that use the gate profiles pass after the change.
+- Not re-reviewed: the follow-ups are the reviewers' own suggestions and narrow the pattern.
+- No page touched and no platform code: no dashboard suite, no Windows workflow dispatched.
+- Slip, recorded: one test run started at the repo root with an empty file list (zsh does not
+  word-split `$files`), so vitest ran every package without its config and its UI failures mean
+  nothing. The correct run is the one above.
