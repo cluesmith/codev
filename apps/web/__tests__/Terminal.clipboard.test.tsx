@@ -194,7 +194,7 @@ describe('Terminal clipboard handling (Issue #203, #252)', () => {
         expect(clipboardRead).toHaveBeenCalled();
       });
       await vi.waitFor(() => {
-        expect(mockUploadPasteImage).toHaveBeenCalledWith(mockBlob);
+        expect(mockUploadPasteImage).toHaveBeenCalledWith(mockBlob, undefined, undefined); // no signal; no base: the page's own route (Issue #2401)
       });
       await vi.waitFor(() => {
         expect(mockPaste).toHaveBeenCalledWith('/tmp/codev-paste/paste-123.png');
@@ -257,7 +257,7 @@ describe('Terminal clipboard handling (Issue #203, #252)', () => {
       handler(makeKeyEvent('v', { metaKey: true }));
 
       await vi.waitFor(() => {
-        expect(mockUploadPasteImage).toHaveBeenCalledWith(mockBlob);
+        expect(mockUploadPasteImage).toHaveBeenCalledWith(mockBlob, undefined, undefined); // no signal; no base: the page's own route (Issue #2401)
       });
       await vi.waitFor(() => {
         expect(mockWrite).toHaveBeenCalledWith(expect.stringContaining('[Image upload failed]'));
@@ -329,7 +329,7 @@ describe('Terminal clipboard handling (Issue #203, #252)', () => {
       container!.dispatchEvent(pasteEvent);
 
       await vi.waitFor(() => {
-        expect(mockUploadPasteImage).toHaveBeenCalledWith(mockFile);
+        expect(mockUploadPasteImage).toHaveBeenCalledWith(mockFile, undefined, undefined); // no signal; no base: the page's own route (Issue #2401)
       });
       await vi.waitFor(() => {
         expect(mockPaste).toHaveBeenCalledWith('/tmp/codev-paste/paste-789.png');
