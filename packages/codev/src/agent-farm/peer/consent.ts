@@ -11,15 +11,8 @@
 
 import type Database from 'better-sqlite3';
 import type { PeerCoordinatorMay, PeerCoordinatorNamed, PeerCoordinatorResponse } from '@cluesmith/codev-types';
-import {
-  COORDINATOR_MAY_NOTHING,
-  NO_COORDINATOR_YET_SUBJECT,
-  SELF_SENTENCE,
-  coordinatorSentence,
-  maySentence,
-  namedSubject,
-} from './coordinator-words.js';
-import { coordinatorAccess, type CoordinatorAccess } from './coordinator-access.js';
+import { COORDINATOR_MAY_NOTHING, displaySentence, maySentence } from './coordinator-words.js';
+import { coordinatorAccess } from './coordinator-access.js';
 import { speaksOfRoles } from './contract.js';
 import { describeGrant, type GrantWorld } from './grants.js';
 import { parseListingScope } from './peer-list.js';
@@ -69,28 +62,6 @@ export function coordinatorMay(roleGrants: readonly PeerGrant[], world: GrantWor
     read: applying.some((g) => g.capability === 'read'),
     readDecisions: applying.some((g) => g.capability === 'read-decisions'),
   };
-}
-
-/**
- * The line every display prints (Spec 2402, "What every display says"), from the cached listing's
- * subject and the rule's case; `null` when this Tower holds no registration.
- */
-function displaySentence(
-  coordinator: PeerCoordinatorNamed,
-  access: CoordinatorAccess,
-  may: PeerCoordinatorMay,
-  remoteMessaging: 'on' | 'off',
-): string | null {
-  if (access.why === 'not-connected') return null;
-  if (coordinator.state === 'self') return SELF_SENTENCE;
-  return coordinatorSentence({
-    subject: coordinator.state === 'named' ? namedSubject(coordinator.name, 'display') : NO_COORDINATOR_YET_SUBJECT,
-    maySentence: maySentence(may),
-    why: access.why,
-    since: access.since,
-    remoteMessaging,
-    includeConnectingWhy: true,
-  });
 }
 
 /**

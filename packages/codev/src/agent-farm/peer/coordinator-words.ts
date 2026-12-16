@@ -7,7 +7,13 @@
  * Pure: no database and no I/O, so the CLI and the Tower routes say the same thing.
  */
 
-import type { PeerCoordinatorAccessWhy, PeerCoordinatorMay } from '@cluesmith/codev-types';
+import type {
+  PeerCoordinatorAccess,
+  PeerCoordinatorAccessWhy,
+  PeerCoordinatorMay,
+  PeerCoordinatorNamed,
+  PeerCoordinatorResponse,
+} from '@cluesmith/codev-types';
 
 /** The command that turns the role off for this machine: anyone may run it, agents included. */
 export const COORDINATOR_DENY_COMMAND = 'afx peer coordinator deny';
@@ -51,6 +57,12 @@ export const DENY_NEEDS_TOWER =
 
 /** The line every display prints when this Tower holds the role itself. */
 export const SELF_SENTENCE = "This Tower is your account's coordinator.";
+
+/**
+ * The role itself as a subject, naming no Tower: where the Tower holding it is this one, and the
+ * sentence must still say what the role may do here (a no recorded on the coordinator itself).
+ */
+export const ROLE_SUBJECT = "The account's coordinator";
 
 /** The subject of the sentence when the listing names no coordinator (or does not speak of roles). */
 export const NO_COORDINATOR_YET_SUBJECT = 'Your account has no coordinator yet. One named later';
@@ -125,6 +137,11 @@ function whyText(why: Exclude<PeerCoordinatorAccessWhy, 'not-connected'>, since:
   }
 }
 
+/** The why as displays say it (`by connecting to Codev Cloud` included); `null` while not connected. */
+export function coordinatorWhy(access: PeerCoordinatorAccess): string | null {
+  return access.why === 'not-connected' ? null : whyText(access.why, access.since, true);
+}
+
 export interface CoordinatorSentenceInput {
   /** Who, from the listing: {@link namedSubject}, {@link NO_COORDINATOR_YET_SUBJECT} or {@link unreadableSubject}. */
   subject: string;
@@ -156,4 +173,37 @@ export function coordinatorSentence(input: CoordinatorSentenceInput): string {
   ];
   if (input.remoteMessaging === 'off') parts.push(SWITCH_OFF_NOTE);
   return parts.join('. ');
+}
+
+/**
+ * The line a display prints, from the subject this Tower last learned and the rule's case:
+ * {@link SELF_SENTENCE} when this Tower holds the role, `null` when it holds no registration. Tower
+ * composes `sentence` with it; `afx peer coordinator allow` composes it with the switch read as on,
+ * since it says the switch is off in its own line.
+ */
+export function displaySentence(
+  coordinator: PeerCoordinatorNamed,
+  access: PeerCoordinatorAccess,
+  may: PeerCoordinatorMay,
+  remoteMessaging: 'on' | 'off',
+): string | null {
+  if (access.why === 'not-connected') return null;
+  if (coordinator.state === 'self') return SELF_SENTENCE;
+  return coordinatorSentence({
+    subject: coordinator.state === 'named' ? namedSubject(coordinator.name, 'display') : NO_COORDINATOR_YET_SUBJECT,
+    maySentence: maySentence(may),
+    why: access.why,
+    since: access.since,
+    remoteMessaging,
+    includeConnectingWhy: true,
+  });
+}
+
+/**
+ * The sentence a display prints first (`afx peer grants`, `afx peer log`, `afx tower status`): only
+ * when this Tower is connected and is not itself the coordinator. `null` from a Tower older than it.
+ */
+export function sentenceFirst(coordinator: PeerCoordinatorResponse | null | undefined): string | null {
+  if (coordinator === null || coordinator === undefined || coordinator.coordinator.state === 'self') return null;
+  return coordinator.sentence ?? null;
 }

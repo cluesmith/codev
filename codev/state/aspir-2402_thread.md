@@ -140,3 +140,47 @@
   is gone, and the walkthrough asserts the question; both are phase 6's (excluded from the unit
   suite). The panel template still reads `coordinatorReminder`, which is now absent, so it shows
   nothing there; phase 5 replaces it.
+
+## Phase 4: cli (2026-12-16)
+
+- Connect asks nothing. `coordinatorAtConnect` now has no terminal at all (the `io` dependency
+  went from its deps, so no case can ask), prints one line in the spec's order (self, then Tower
+  cannot say with its reason, then the sentence with the connect-time subject and without "by
+  connecting") and exits 0. The running Tower is asked, with the take-up wait, for every listing
+  outcome but `self`, the old short-circuit for `none`/`not-said`/`no-relay`/`unreadable` gone. A
+  coordinator answer without `access` is a Tower older than this command.
+- `--deny-coordinator` is checked before sign-in: no Tower answering here is refused with the
+  spec's words, and a 404 (older Tower) counts as running, so it is refused after the connect with
+  exit 1 and the not-turned-off message. With the listing naming this Tower, the no is still
+  carried out and said under the role's own subject (`ROLE_SUBJECT`), like the route's denied
+  sentence on the coordinator itself.
+- `--allow-coordinator` and connect's `--a-human-explicitly-approved-this` are gone (unknown
+  options now). A decision of mine: `afx peer coordinator deny` keeps
+  `--a-human-explicitly-approved-this` hidden and ignored, so a habit from Spec 2125's docs still
+  turns the role off instead of failing as an unknown option.
+- `afx peer coordinator`: who, then Tower's sentence; on the coordinator itself the self line
+  alone. A Tower whose response lacks `access` is refused as older. `allow` confirms at a terminal
+  with the spec's question (y/yes go on, anything else and end of input print `Nothing was
+  changed.`), needs the flag off one, prints the sentence with the switch left out and then the
+  still-refused line when the switch reads off. `deny` asks nothing, needs no flag, prints Tower's
+  sentence (undo command included), how many grants went and released mail still waiting. Neither
+  fetches the listing any more.
+- Displays: `afx peer grants`, `afx peer log` and `afx tower status` print the sentence first
+  when connected and not the coordinator (`sentenceFirst`, in the words module, shared by status
+  and peer). `afx peer log` makes a second GET for it rather than changing the log contract; a
+  Tower without the route shows the log without it. `afx peer list`'s coordinator row adds the
+  why. With nothing stored, the no-grants line no longer says "no Tower may message this Tower"
+  while the role may: it says the coordinator may, as said above. The grant command's switch note
+  is the spec's rewording. The sender's read-refusal hint for a sender holding the role is now
+  `afx peer coordinator`, which shows why. `displaySentence` moved from `consent.ts` to the words
+  module so `allow` can compose it.
+- Tests (single files, all passing): `coordinator-consent` (27, rewritten), `tower-cloud-cli` (27:
+  deny refused before sign-in, recorded, exit 1 on a failed call; one line and exit 0),
+  `air-2108-connect-options` (6: the two removed options rejected as unknown),
+  `bugfix-2193-connect-retry-cli` (9), `peer-sender` (108), `peer-commands` (100: the coordinator
+  section rewritten; grants and log tests now expect the sentence first),
+  `air-2108-headless-connect` (34: connect now asks the running Tower after an unreadable listing
+  too, on the mocked unused port). Run again unchanged and passing: `spec-2402-routes` (40),
+  `spec-2402-words` (9), `afx-json-2263` (60), `peer-routes-wiring` (9), `doctor` (54),
+  `machine-commands` (21). `codev doctor` had nothing left to change (phase 3 took its check).
+- For phase 6: the e2e files still pass `{ io }` to `towerRegister`, which connect no longer reads.

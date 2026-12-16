@@ -97,7 +97,7 @@ import { withdrawRemoteMail } from '../peer/receiver.js';
 import { coordinatorNow } from '../peer/coordinator.js';
 import { coordinatorView } from '../peer/consent.js';
 import { COORDINATOR_BUNDLE, ROLE_GRANTS, coordinatorAccess, roleHasDefault, unstoredBundle } from '../peer/coordinator-access.js';
-import { ALLOW_IS_A_PERSONS, COORDINATOR_NOT_CONNECTED, coordinatorSentence } from '../peer/coordinator-words.js';
+import { ALLOW_IS_A_PERSONS, COORDINATOR_NOT_CONNECTED, ROLE_SUBJECT, coordinatorSentence } from '../peer/coordinator-words.js';
 import { listingScope, type PeerListRefresh } from '../peer/peer-list.js';
 import type { PeerReadAskResult, PeerShowResult } from '../peer/sender.js';
 import type { Outbox } from '../peer/outbox.js';
@@ -684,7 +684,7 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
     const state = currentCoordinator();
     if (state.coordinator.state !== 'self' && state.sentence !== null) return state.sentence;
     return coordinatorSentence({
-      subject: sentenceStart(COORDINATOR_WORDS),
+      subject: ROLE_SUBJECT,
       maySentence: state.maySentence,
       why: 'denied',
       since: state.access.since,

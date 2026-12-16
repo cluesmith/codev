@@ -44,7 +44,7 @@ import {
   subjectFromWords,
   type PeerDeps,
 } from '../commands/peer.js';
-import { questionLines, type ConsentIO } from '../commands/coordinator-consent.js';
+import type { ConsentIO } from '../commands/coordinator-consent.js';
 import * as mailbox from '../db/mailbox.js';
 import * as receiver from '../peer/receiver.js';
 import { observeCoordinator } from '../peer/coordinator.js';
@@ -245,6 +245,28 @@ async function run(command: (deps: PeerDeps) => Promise<void>): Promise<{ printe
   }
 }
 
+/**
+ * The sentence `afx peer grants` and `afx peer log` say first (Spec 2402), in this harness until a
+ * test lists a coordinator: its first listing does not speak of roles, so the subject is one named
+ * later, with the bundle by connecting; the switch note while the switch reads off.
+ */
+function harnessSentence(remoteMessaging: 'on' | 'off' = 'off'): string {
+  const sentence =
+    'Your account has no coordinator yet. One named later may message every architect here and read this Tower: by connecting to Codev Cloud. ' +
+    'To turn it off for this machine: afx peer coordinator deny';
+  return remoteMessaging === 'on'
+    ? sentence
+    : `${sentence}. Remote messaging is off on this Tower: nothing arrives until a person turns it on with: afx peer on --a-human-explicitly-approved-this`;
+}
+
+/** What `afx peer log` prints after the sentence it says first, checked to be there. */
+async function logLines(options: { tower?: string; limit?: number } = {}): Promise<string[]> {
+  const shown = await run((d) => peerLog(options, d));
+  expect(shown.error).toBeNull();
+  expect(shown.printed[0]).toBe(harnessSentence());
+  return shown.printed.slice(1);
+}
+
 describe('a fresh install', () => {
   it('reads on, since nobody touched the switch (Spec 2402), holds no grant, and says how to add one', async () => {
     harness.db.prepare('UPDATE peer_settings SET remote_messaging = 0, remote_messaging_changed_at = NULL WHERE id = 1').run();
@@ -253,8 +275,9 @@ describe('a fresh install', () => {
     expect(shown).toEqual({
       error: null,
       printed: [
+        harnessSentence('on'),
         'Remote messaging: on',
-        'No grants: no Tower may message this Tower. Allow one with: afx peer grant <tower> <recipients>',
+        "No grants stored: no Tower may message this Tower but the account's coordinator, as said above. Allow one with: afx peer grant <tower> <recipients>",
       ],
     });
   });
@@ -262,7 +285,7 @@ describe('a fresh install', () => {
   it('was turned off by a person in the tests below: off, and says how to turn it on', async () => {
     expect(store.readRemoteMessaging(harness.db)).toEqual({ state: 'off', changedAt: T0 });
     const shown = await run((d) => peerGrants({}, d));
-    expect(shown.printed[0]).toBe('Remote messaging: off — no grant applies until a human turns it on with: afx peer on');
+    expect(shown.printed.slice(0, 2)).toEqual([harnessSentence(), 'Remote messaging: off — no grant applies until a human turns it on with: afx peer on']);
   });
 });
 
@@ -377,6 +400,7 @@ describe('afx peer grant', () => {
       { peerTowerId: MBP, scope: 'architect', workspacePath: CODEV, architect: 'local', mode: 'deliver' },
     ]);
     expect((await run((d) => peerGrants({}, d))).printed).toEqual([
+      harnessSentence('on'),
       'Remote messaging: on',
       'TOWER  MAY MESSAGE            MODE',
       'mbp    codev:architect:local  deliver',
@@ -387,7 +411,7 @@ describe('afx peer grant', () => {
     const granted = await run((d) => peerGrant({ tower: 'devvm', workspace: 'codev', hold: true, ...HUMAN }, d));
     expect(granted.printed[0]).toBe('[ok] devvm (your Tower) may message every architect in codev on this Tower. Messages are held for release.');
     expect(granted.printed[1]).toBe(
-      '[info] Remote messaging is off on this Tower: nothing arrives until a human turns it on with: afx peer on',
+      '[info] Remote messaging is off on this Tower: nothing arrives until a person turns it on with: afx peer on --a-human-explicitly-approved-this',
     );
     expect(store.listGrants(harness.db)).toMatchObject([{ peerTowerId: DEVVM, scope: 'architects', mode: 'hold' }]);
     expect((await run((d) => peerGrants({ tower: 'devvm' }, d))).printed).toContain(
@@ -500,7 +524,7 @@ describe('afx peer grants', () => {
 
   it('lists one Tower by name, and says when it has none', async () => {
     await run((d) => peerGrant({ tower: 'devvm', all: true, ...HUMAN }, d));
-    expect((await run((d) => peerGrants({ tower: 'mbp' }, d))).printed[1]).toBe(
+    expect((await run((d) => peerGrants({ tower: 'mbp' }, d))).printed[2]).toBe(
       'No grants for mbp: it may not message this Tower. Allow it with: afx peer grant mbp <recipients>',
     );
   });
@@ -644,7 +668,7 @@ describe("afx peer grant --coordinator: the account's coordinator as a subject (
       printed: [
         "[ok] The account's coordinator may message every architect on this Tower. Messages are delivered directly.",
         "[ok] The account's coordinator may read machine and agents, decisions on this Tower.",
-        '[info] Remote messaging is off on this Tower: nothing arrives until a human turns it on with: afx peer on',
+        '[info] Remote messaging is off on this Tower: nothing arrives until a person turns it on with: afx peer on --a-human-explicitly-approved-this',
       ],
     });
     expect(store.listGrants(harness.db).map((g) => [g.subject, g.peerTowerId, g.capability, g.scope, g.mode, g.registration])).toEqual([
@@ -687,6 +711,9 @@ describe("afx peer grant --coordinator: the account's coordinator as a subject (
     // A choice made under the new registration too, so the grant below stores only what it names.
     chosenHere(REGISTERED_AGAIN);
     expect((await run((d) => peerGrants({}, d))).printed).toEqual([
+      `The account's coordinator (now mbp) may not message or read this Tower: as set at this machine on ${ISO(T0)}. ` +
+        'To turn it off for this machine: afx peer coordinator deny. ' +
+        'Remote messaging is off on this Tower: nothing arrives until a person turns it on with: afx peer on --a-human-explicitly-approved-this',
       'Remote messaging: off — no grant applies until a human turns it on with: afx peer on',
       'TOWER                      MAY MESSAGE      MODE',
       "the account's coordinator  every architect  deliver  matches nothing: made under an earlier registration of this Tower",
@@ -1210,6 +1237,7 @@ describe('afx peer log', () => {
     expect(shown).toEqual({
       error: null,
       printed: [
+        harnessSentence(),
         `${ISO(floodStart)}  in   request from mbp  refused (rate-limited)  ×40 until ${ISO(floodStart + 3900)}`,
         `${ISO(harness.clock.now - 30_000)}  out  message to devvm  codev:architect:main → afx://devvm/codev:architect:local  delivered  id ${row.messageId}  ${row.payload.length} B  message now: accepted`,
       ],
@@ -1223,7 +1251,7 @@ describe('afx peer log', () => {
     const row = forPeer();
     recordCall(row, 'delivered', null);
     store.recordOutboxAttempt(harness.db, row.messageId, { outcome: 'unavailable', reason: 'registration-changed', nextAttemptAt: harness.clock.now + 5_000 }, harness.clock.now);
-    const [line] = (await run((d) => peerLog({}, d))).printed;
+    const [line] = await logLines();
     expect(line).toContain('  delivered  id ');
     expect(line.endsWith('message now: held (registration-changed)')).toBe(true);
   });
@@ -1231,12 +1259,12 @@ describe('afx peer log', () => {
   it("shows one peer's attempts with --peer, by its current or a former name, and refuses a Tower it does not know", async () => {
     recordCall(forPeer(), 'unavailable', 'tower-offline');
     store.countAggregate(harness.db, { direction: 'inbound', at: harness.clock.now, sender: { peerTowerId: MBP }, outcome: 'refused', reason: 'rate-limited' });
-    const devvm = (await run((d) => peerLog({ tower: 'devvm' }, d))).printed;
+    const devvm = await logLines({ tower: 'devvm' });
     expect(devvm).toHaveLength(1);
     expect(devvm[0]).toContain('message to devvm');
     expect(devvm[0]).toContain('unavailable (tower-offline)');
     expect((await run((d) => peerLog({ tower: 'nowhere' }, d))).error).toContain("No Tower named 'nowhere'");
-    expect((await run((d) => peerLog({ tower: 'mbp' }, d))).printed).toEqual([
+    expect(await logLines({ tower: 'mbp' })).toEqual([
       `${ISO(harness.clock.now)}  in   request from mbp  refused (rate-limited)  ×1 until ${ISO(harness.clock.now)}`,
     ]);
   });
@@ -1255,7 +1283,7 @@ describe('afx peer log', () => {
     });
     inbound(now - 2_000, { queryWhat: 'addresses', answerSize: 90, admittedBy: 'tower' });
     store.countAggregate(harness.db, { direction: 'inbound', at: now - 1_000, sender: { peerTowerId: MBP }, outcome: 'refused', reason: 'rate-limited', queryWhat: 'machine', admittedBy: 'tower' });
-    expect((await run((d) => peerLog({ tower: 'mbp' }, d))).printed).toEqual([
+    expect(await logLines({ tower: 'mbp' })).toEqual([
       `${ISO(now - 1_000)}  in   query machine from mbp  refused (rate-limited)  ×1 until ${ISO(now - 1_000)}`,
       `${ISO(now - 2_000)}  in   query from mbp  answered  40 B  answer 90 B`,
       `${ISO(now - 3_000)}  in   message from mbp  codev:architect:main → codev:architect:local  held (busy)  id m-1  40 B`,
@@ -1273,9 +1301,9 @@ describe('afx peer log', () => {
   });
 
   it('says when nothing is recorded, shows the newest rows up to the limit, and refuses a limit out of range', async () => {
-    expect((await run((d) => peerLog({}, d))).printed).toEqual(['No cross-Tower attempts recorded.']);
+    expect(await logLines()).toEqual(['No cross-Tower attempts recorded.']);
     for (let i = 0; i < 3; i++) recordCall(forPeer(), 'unavailable', 'tower-offline', harness.clock.now + i);
-    const limited = (await run((d) => peerLog({ limit: 2 }, d))).printed;
+    const limited = await logLines({ limit: 2 });
     expect(limited).toHaveLength(3);
     expect(limited[0].startsWith(ISO(harness.clock.now + 2))).toBe(true);
     expect(limited[2]).toBe('[info] Older attempts are not shown. Show more with: afx peer log --limit <count>');
@@ -1288,16 +1316,16 @@ describe('afx peer log', () => {
   it('shows the marks set now first, and drops them when they clear', async () => {
     for (let i = 0; i < PEER_RUN_MARK_LENGTH; i++) store.notePeerAnswer(harness.db, DEVVM, 'not-verified', T0 + i);
     store.notePeerAnswer(harness.db, MBP, 'clock-skew', T0 + 10);
-    const marked = (await run((d) => peerLog({}, d))).printed;
+    const marked = await logLines();
     expect(marked).toEqual([
       `! devvm: not verifying: its last ${PEER_RUN_MARK_LENGTH} messages from here were not verified there, since ${ISO(T0)}. The two Towers may disagree about the contract; this Tower keeps retrying at the capped interval.`,
       `! mbp: clock out of range: it refused a message from here as clock-skew at ${ISO(T0 + 10)}. Its clock may be wrong (Codev Cloud's clock is the reference); this Tower keeps retrying.`,
       'No cross-Tower attempts recorded.',
     ]);
-    expect((await run((d) => peerLog({ tower: 'mbp' }, d))).printed[0]).toMatch(/^! mbp: clock out of range/);
+    expect((await logLines({ tower: 'mbp' }))[0]).toMatch(/^! mbp: clock out of range/);
     store.notePeerAnswer(harness.db, DEVVM, null, T0 + 20);
     store.notePeerAnswer(harness.db, MBP, null, T0 + 20);
-    expect((await run((d) => peerLog({}, d))).printed).toEqual(['No cross-Tower attempts recorded.']);
+    expect(await logLines()).toEqual(['No cross-Tower attempts recorded.']);
   });
 });
 
@@ -1336,7 +1364,7 @@ describe('afx peer list: the marks (G10, G12, G15)', () => {
     });
     const note = `[info] This Tower's clock may be out of range: it refused a request from another Tower as clock-skew at ${ISO(at)}, and Codev Cloud's clock is the reference. Check this machine's clock.`;
     expect((await run((d) => peerList({}, d))).printed.at(-1)).toBe(note);
-    expect((await run((d) => peerLog({}, d))).printed[0]).toBe(`! ${note.slice('[info] '.length)}`);
+    expect((await logLines())[0]).toBe(`! ${note.slice('[info] '.length)}`);
     harness.clock.now = at + 10 * 60_000 + 1;
     expect((await run((d) => peerList({}, d))).printed).not.toContain(note);
   });
@@ -1461,20 +1489,21 @@ describe('afx tower status: remote messaging', () => {
 });
 
 // ===========================================================================
-// Spec 2125, phase 4: afx peer coordinator [allow | deny], the reminder, and the answer route
+// Spec 2125 phase 4, Spec 2402: afx peer coordinator [allow | deny], the displays, and the answer route
 // ===========================================================================
 
 /** The registration the harness holds, as an answer names it. */
 const ANSWERED_UNDER = { serverUrl: 'https://cloud.example', towerId: '01JSELF0000000000000000AAA' };
 
-/** A terminal with `typed` waiting at it (`null`: end of input), or no terminal at all. */
-function terminal(typed: string | null): ConsentIO {
+/** A terminal with `typed` waiting at it (`null`: end of input); `written()` is what was asked at it. */
+function terminal(typed: string | null): ConsentIO & { written: () => string } {
   const input = new PassThrough();
   const output = new PassThrough();
-  output.resume();
+  let written = '';
+  output.on('data', (chunk) => (written += String(chunk)));
   if (typed === null) input.end();
   else input.write(typed);
-  return { input, output, isInteractive: () => true };
+  return { input, output, isInteractive: () => true, written: () => written };
 }
 function offTerminal(): ConsentIO {
   return { input: new PassThrough(), output: new PassThrough(), isInteractive: () => false };
@@ -1493,31 +1522,32 @@ const BUNDLE_ROWS = [
 
 /** What the rule gives the role while nobody answered (Spec 2402): the bundle, by connecting. */
 const DEFAULT_MAY = 'may message every architect here and read this Tower';
-const SWITCH_OFF_NOTE = 'Remote messaging is off on this Tower: nothing arrives until a human turns it on with: afx peer on';
-/** The line `allow` prints first when the role may already do something here. */
-const mayNow = (name: string) => `[info] The account's coordinator (now ${name}) ${DEFAULT_MAY}.`;
+const SWITCH_OFF_NOTE =
+  'Remote messaging is off on this Tower: nothing arrives until a person turns it on with: afx peer on --a-human-explicitly-approved-this';
+const TURN_OFF = 'To turn it off for this machine: afx peer coordinator deny';
+const UNDO = 'A person at this machine turns it back on with: afx peer coordinator allow';
+/** The harness's clock, as the sentence gives a choice made here. */
+const NOW_TEXT = new Date(T0 + 60_000).toISOString();
+/** The sentence while nobody answered, the listing naming mbp and the switch never touched. */
+const DEFAULT_SENTENCE = `The account's coordinator (now mbp) ${DEFAULT_MAY}: by connecting to Codev Cloud. ${TURN_OFF}. ${SWITCH_OFF_NOTE}`;
 
-describe("afx peer coordinator: who the account's coordinator is, and what it may do here (Spec 2125)", () => {
-  it('a named coordinator nobody has chosen for: what it may do, with no reminder and no answer line (Spec 2402)', async () => {
+describe("afx peer coordinator: who the account's coordinator is, and what it may do here and why (Spec 2125, Spec 2402)", () => {
+  it('a named coordinator nobody has chosen for: who, then the sentence; no reminder and no answer line', async () => {
     listCoordinator(MBP);
     expect((await run((d) => peerCoordinator({}, d))).printed).toEqual([
       "The account's coordinator: mbp (from this Tower's peer list at 2026-11-01T12:00:00.001Z).",
-      `The account's coordinator (now mbp) ${DEFAULT_MAY}.`,
-      SWITCH_OFF_NOTE,
+      DEFAULT_SENTENCE,
     ]);
   });
 
-  it('this Tower as the coordinator, no coordinator, a cloud that does not say, and not connected', async () => {
+  it('this Tower as the coordinator stands alone; no coordinator, a cloud that does not say, and not connected', async () => {
     listCoordinator('self');
-    expect((await run((d) => peerCoordinator({}, d))).printed).toEqual([
-      "This Tower is your account's coordinator.",
-      `The account's coordinator ${DEFAULT_MAY}.`,
-      SWITCH_OFF_NOTE,
-    ]);
+    expect((await run((d) => peerCoordinator({}, d))).printed).toEqual([SELF_SENTENCE]);
     listCoordinator(null);
-    expect((await run((d) => peerCoordinator({}, d))).printed[0]).toBe(
+    expect((await run((d) => peerCoordinator({}, d))).printed).toEqual([
       "Your account has no coordinator (from this Tower's peer list at 2026-11-01T12:00:00.001Z).",
-    );
+      `Your account has no coordinator yet. One named later ${DEFAULT_MAY}: by connecting to Codev Cloud. ${TURN_OFF}. ${SWITCH_OFF_NOTE}`,
+    ]);
     // The harness's first listing carries no roles at all: a cloud from before coordinators.
     store.writeListing(harness.db, { relay: { protocols: [1] }, limits: LIMITS, towers: [tower(MBP, 'mbp')], fetchedFor: FETCHED_FOR }, T0 + 3);
     expect((await run((d) => peerCoordinator({}, d))).printed[0]).toBe(
@@ -1529,7 +1559,24 @@ describe("afx peer coordinator: who the account's coordinator is, and what it ma
     ]);
   });
 
-  it('no reminder in afx tower status, the status and list routes, or afx peer list; the coordinator row stays (Spec 2402)', async () => {
+  it('a Tower older than the rule is refused as older, not shown as allowed or refused', async () => {
+    listCoordinator(MBP);
+    const real = harness.deps.client;
+    harness.deps.client = {
+      ...real,
+      getPeerCoordinator: async () => {
+        const outcome = await real.getPeerCoordinator();
+        if (!outcome.ok) return outcome;
+        const { access: _a, sentence: _s, ...before } = outcome.result;
+        return { ok: true, result: before as unknown as typeof outcome.result };
+      },
+    };
+    const shown = await run((d) => peerCoordinator({}, d));
+    expect(shown.printed).toEqual([]);
+    expect(shown.error).toContain("cannot say what the account's coordinator may do here");
+  });
+
+  it('no reminder anywhere: afx tower status says the sentence, afx peer list keeps the row with why (Spec 2402)', async () => {
     listCoordinator(MBP);
     const status = (await harness.raw('GET', '/api/peer/status')).body;
     expect(Object.keys(status)).not.toContain('coordinatorReminder');
@@ -1542,20 +1589,50 @@ describe("afx peer coordinator: who the account's coordinator is, and what it ma
     ]);
 
     const listed = await run((d) => peerList({}, d));
-    expect(listed.printed).toEqual(expect.arrayContaining([`  * the account's coordinator: ${DEFAULT_MAY}`]));
+    expect(listed.printed).toEqual(expect.arrayContaining([`  * the account's coordinator: ${DEFAULT_MAY}: by connecting to Codev Cloud`]));
     expect(listed.printed.filter((l) => l.startsWith('[warn]'))).toEqual([]);
 
-    const warned: string[] = [];
+    const said: string[] = [];
     vi.spyOn(logger, 'header').mockImplementation(() => {});
     vi.spyOn(logger, 'kv').mockImplementation(() => {});
     vi.spyOn(logger, 'blank').mockImplementation(() => {});
-    vi.spyOn(logger, 'warn').mockImplementation((m: string) => void warned.push(m));
+    vi.spyOn(logger, 'warn').mockImplementation((m: string) => void said.push(`[warn] ${m}`));
+    vi.spyOn(logger, 'info').mockImplementation((m: string) => void said.push(`[info] ${m}`));
     try {
+      await renderTowerRemoteMessaging(harness.client);
+      listCoordinator('self');
       await renderTowerRemoteMessaging(harness.client);
     } finally {
       vi.restoreAllMocks();
     }
-    expect(warned).toEqual([]);
+    // On the coordinator itself, nothing: the sentence is for a Tower the role reaches.
+    expect(said).toEqual([`[info] ${DEFAULT_SENTENCE}`]);
+  });
+
+  it('afx peer grants and afx peer log say the sentence first; not on the coordinator itself, nor while not connected', async () => {
+    listCoordinator(MBP);
+    const grants = await run((d) => peerGrants({}, d));
+    expect(grants.printed).toEqual([
+      DEFAULT_SENTENCE,
+      'Remote messaging: off — no grant applies until a human turns it on with: afx peer on',
+      `No grants stored: no Tower may message this Tower but the account's coordinator, as said above. Allow one with: afx peer grant <tower> <recipients>`,
+    ]);
+    expect((await run((d) => peerGrants({ tower: 'mbp' }, d))).printed.at(-1)).toBe(
+      "No grants for mbp: it may message this Tower only as the account's coordinator, as said above. Allow it more with: afx peer grant mbp <recipients>",
+    );
+    expect((await run((d) => peerGrants({ tower: 'devvm' }, d))).printed.at(-1)).toBe(
+      'No grants for devvm: it may not message this Tower. Allow it with: afx peer grant devvm <recipients>',
+    );
+    expect((await run((d) => peerLog({}, d))).printed[0]).toBe(DEFAULT_SENTENCE);
+
+    listCoordinator('self');
+    expect((await run((d) => peerGrants({}, d))).printed[0]).toBe('Remote messaging: off — no grant applies until a human turns it on with: afx peer on');
+    expect((await run((d) => peerLog({}, d))).printed).not.toContain(SELF_SENTENCE);
+
+    // A no: the role may message nowhere, so no grant line says it may.
+    listCoordinator(MBP);
+    await run((d) => peerCoordinatorDeny({}, d));
+    expect((await run((d) => peerGrants({}, d))).printed.at(-1)).toBe(`No grants: no Tower may message this Tower. Allow one with: afx peer grant <tower> <recipients>`);
   });
 
   it('the status route: no sentence while not connected, the self sentence on the coordinator itself', async () => {
@@ -1567,30 +1644,31 @@ describe("afx peer coordinator: who the account's coordinator is, and what it ma
   });
 });
 
-describe('afx peer coordinator allow (Spec 2125)', () => {
+describe('afx peer coordinator allow: a person turns it back on (Spec 2402)', () => {
+  /** The line allow says once the role is allowed here: the sentence, the switch left to its own line. */
+  const allowedLine = (subject = "The account's coordinator (now mbp)") =>
+    `[ok] ${subject} ${DEFAULT_MAY}: as set at this machine on ${NOW_TEXT}. ${TURN_OFF}`;
+
   it('off a terminal without the flag: refused before Tower is asked, and nothing changes', async () => {
     listCoordinator(MBP);
     harness.deps.io = offTerminal();
     const refused = await run((d) => peerCoordinatorAllow({}, d));
     expect(refused.error).toBe(
-      "Allowing the account's coordinator is a human's decision. At a terminal a person runs: afx peer coordinator allow. " +
-        'Elsewhere a human runs: afx peer coordinator allow --a-human-explicitly-approved-this',
+      "Turning the account's coordinator back on is a person's decision. A person runs it at a terminal: afx peer coordinator allow (off a terminal, with --a-human-explicitly-approved-this)",
     );
     expect(roleGrantRows()).toEqual([]);
-    expect(store.readRemoteMessaging(harness.db).state).toBe('off');
+    expect(store.readCoordinatorAnswer(harness.db)).toBeNull();
   });
 
-  it('with the flag: the question printed, the bundle bound to this registration, the answer recorded, the switch left off (Spec 2402)', async () => {
+  it('with the flag: the bundle bound to this registration, the yes recorded, the switch left off and said so', async () => {
     listCoordinator(MBP);
     harness.deps.io = offTerminal();
     const allowed = await run((d) => peerCoordinatorAllow(HUMAN, d));
     expect(allowed.error).toBeNull();
-    expect(allowed.printed).toEqual([
-      mayNow('mbp'),
-      ...questionLines('mbp'),
-      "[ok] The account's coordinator (now mbp) may message every architect here and read this Tower.",
-      `[info] ${STILL_REFUSED_LINE}`,
-    ]);
+    expect(allowed.printed).toEqual([allowedLine(), `[info] ${STILL_REFUSED_LINE}`]);
+    expect(STILL_REFUSED_LINE).toBe(
+      "Remote messaging is off on this Tower, so the account's coordinator is still refused. A person turns it on with: afx peer on --a-human-explicitly-approved-this",
+    );
     expect(roleGrantRows()).toEqual(BUNDLE_ROWS);
     expect(store.readRemoteMessaging(harness.db).state).toBe('off');
     expect(harness.cloud.reported).toEqual([]);
@@ -1604,113 +1682,81 @@ describe('afx peer coordinator allow (Spec 2125)', () => {
     expect(harness.cloud.reported).toEqual([]);
   });
 
-  it('at a terminal: y allows; Enter, no and end of input change nothing, and say how a no is recorded', async () => {
-    for (const typed of ['\n', 'no\n', null]) {
+  it('at a terminal: asks once; y and YES go on; Enter, other text and end of input say Nothing was changed', async () => {
+    for (const typed of ['\n', 'no\n', 'sure\n', null]) {
       listCoordinator(MBP);
-      harness.deps.io = terminal(typed);
+      const at = terminal(typed);
+      harness.deps.io = at;
       const declined = await run((d) => peerCoordinatorAllow({}, d));
-      expect(declined.printed.slice(0, 1 + questionLines('mbp').length), JSON.stringify(typed)).toEqual([mayNow('mbp'), ...questionLines('mbp')]);
-      expect(declined.printed.at(-1)).toBe('[info] Nothing was changed. A person who means no records it with: afx peer coordinator deny');
+      expect(at.written(), JSON.stringify(typed)).toContain(
+        "Turn the account's coordinator back on here? It may then message every architect here and read this Tower. [y/N]",
+      );
+      expect(declined.printed, JSON.stringify(typed)).toEqual(['[info] Nothing was changed.']);
+      expect(declined.error).toBeNull();
       expect(roleGrantRows()).toEqual([]);
       expect(store.readCoordinatorAnswer(harness.db)).toBeNull();
     }
-    harness.deps.io = terminal('y\n');
-    expect((await run((d) => peerCoordinatorAllow({}, d))).error).toBeNull();
+    for (const typed of ['y\n', 'YES\n']) {
+      harness.deps.io = terminal(typed);
+      expect((await run((d) => peerCoordinatorAllow({}, d))).printed[0], typed).toBe(allowedLine());
+      expect(roleGrantRows()).toEqual(BUNDLE_ROWS);
+    }
+  });
+
+  it('after a no: allowed again, the no cleared', async () => {
+    listCoordinator(MBP);
+    await run((d) => peerCoordinatorDeny({}, d));
+    expect(store.readCoordinatorAnswer(harness.db)?.answer).toBe('deny');
+    harness.deps.io = offTerminal();
+    expect((await run((d) => peerCoordinatorAllow(HUMAN, d))).printed[0]).toBe(allowedLine());
+    expect(store.readCoordinatorAnswer(harness.db)?.answer).toBe('allow');
     expect(roleGrantRows()).toEqual(BUNDLE_ROWS);
   });
 
-  it('adds only what is missing, says what was already here, and leaves other role grants as they are', async () => {
+  it('adds only what is missing, and leaves other role grants as they are', async () => {
     listCoordinator(MBP);
     chosenHere();
     await run((d) => peerGrant({ ...ROLE, read: true, ...HUMAN }, d));
     await run((d) => peerGrant({ ...ROLE, addresses: ['codev:architect:local'], hold: true, ...HUMAN }, d));
     harness.deps.io = offTerminal();
-    const allowed = await run((d) => peerCoordinatorAllow(HUMAN, d));
-    expect(allowed.printed[0]).toBe(
-      "[info] The account's coordinator (now mbp) may message codev:architect:local (held for release) and read this Tower; may not read decisions.",
-    );
+    expect((await run((d) => peerCoordinatorAllow(HUMAN, d))).error).toBeNull();
     expect(roleGrantRows()).toEqual(
       expect.arrayContaining([...BUNDLE_ROWS, ['mail', 'architect', 'hold', FETCHED_FOR]]),
     );
     expect(roleGrantRows()).toHaveLength(4);
   });
 
-  it('leaves a switch a person turned off as it is, and says the coordinator is still refused (Spec 2402)', async () => {
+  it('with the switch on, no still-refused line', async () => {
     listCoordinator(MBP);
-    await run((d) => peerGrant({ ...ROLE, architects: true, read: true, readDecisions: true, ...HUMAN }, d));
-    expect(store.readRemoteMessaging(harness.db).state).toBe('off');
+    setSwitch(harness.db, 'on', T0);
     harness.deps.io = offTerminal();
-    expect((await run((d) => peerCoordinatorAllow(HUMAN, d))).printed.slice(-2)).toEqual([
-      "[ok] The account's coordinator (now mbp) may message every architect here and read this Tower.",
-      `[info] ${STILL_REFUSED_LINE}`,
-    ]);
-    expect(store.readRemoteMessaging(harness.db).state).toBe('off');
-    expect(harness.cloud.reported).toEqual([]);
+    expect((await run((d) => peerCoordinatorAllow(HUMAN, d))).printed).toEqual([allowedLine()]);
   });
 
-  it('refuses when the listing names no other coordinator, after fetching it once more', async () => {
+  it('needs no coordinator named, and fetches nothing: the bundle belongs to one named later', async () => {
     harness.deps.io = offTerminal();
-    listCoordinator(null);
-    expect((await run((d) => peerCoordinatorAllow(HUMAN, d))).error).toBe(
-      "Your account has no coordinator (from this Tower's peer list at 2026-11-01T12:00:00.001Z): nothing was granted.",
-    );
-    expect(harness.cloud.refreshes).toBeGreaterThanOrEqual(1);
-    listCoordinator('self');
-    expect((await run((d) => peerCoordinatorAllow(HUMAN, d))).error).toBe(
-      "This Tower is your account's coordinator: there is no other coordinator to allow.",
-    );
-    // Given since the cached listing: found on the fetch, and allowed.
-    listCoordinator(null);
-    harness.cloud.refreshProblem = null;
-    harness.cloud.onRefresh = () => listCoordinator(MBP, T0 + 2);
-    expect((await run((d) => peerCoordinatorAllow(HUMAN, d))).error).toBeNull();
-    expect(roleGrantRows()).toEqual(BUNDLE_ROWS);
-    expect(roleGrantRows()).toHaveLength(3);
-    expect(store.listGrants(harness.db, { towerId: MBP, coordinator: false })).toEqual([]);
-  });
-
-  it('fetches the listing again even when the cache names a coordinator, and refuses when the latest names none or this Tower', async () => {
-    harness.deps.io = offTerminal();
-    harness.cloud.refreshProblem = null;
-    for (const [latest, refusal] of [
-      [null, "Your account has no coordinator (from this Tower's peer list at 2026-11-01T12:00:00.002Z): nothing was granted."],
-      ['self', "This Tower is your account's coordinator: there is no other coordinator to allow."],
-    ] as const) {
-      listCoordinator(MBP);
-      harness.cloud.onRefresh = () => listCoordinator(latest, T0 + 2);
-      const before = harness.cloud.refreshes;
-      expect((await run((d) => peerCoordinatorAllow(HUMAN, d))).error, String(latest)).toBe(refusal);
-      expect(harness.cloud.refreshes - before).toBeGreaterThanOrEqual(1);
-      expect(roleGrantRows()).toEqual([]);
-      expect(store.readRemoteMessaging(harness.db).state).toBe('off');
-      expect(store.readCoordinatorAnswer(harness.db)).toBeNull();
-    }
-
-    // Spec 2402: the route itself needs no coordinator named, and fetches nothing: the bundle
-    // belongs to one named later.
     listCoordinator(null);
     const before = harness.cloud.refreshes;
-    const posted = await harness.raw('POST', '/api/peer/coordinator', { answer: 'allow', registration: ANSWERED_UNDER, humanApproved: true });
-    expect(posted.status).toBe(200);
+    const allowed = await run((d) => peerCoordinatorAllow(HUMAN, d));
+    expect(allowed.error).toBeNull();
+    expect(allowed.printed[0]).toBe(allowedLine('Your account has no coordinator yet. One named later'));
     expect(harness.cloud.refreshes).toBe(before);
     expect(roleGrantRows()).toEqual(BUNDLE_ROWS);
     expect(harness.cloud.reported).toEqual([]);
   });
 
-  it('the question names the coordinator the latest listing names, not the cached one', async () => {
+  it('not connected: refused, nothing changes', async () => {
     listCoordinator(MBP);
-    harness.cloud.refreshProblem = null;
-    harness.cloud.onRefresh = () => listCoordinator(DEVVM, T0 + 2);
+    harness.cloud.registration = null;
     harness.deps.io = offTerminal();
-    const allowed = await run((d) => peerCoordinatorAllow(HUMAN, d));
-    expect(allowed.error).toBeNull();
-    expect(allowed.printed.slice(0, 1 + questionLines('devvm').length)).toEqual([mayNow('devvm'), ...questionLines('devvm')]);
-    expect(store.listGrants(harness.db, { towerId: DEVVM, coordinator: false })).toEqual([]);
-    expect(roleGrantRows()).toEqual(BUNDLE_ROWS);
+    expect((await run((d) => peerCoordinatorAllow(HUMAN, d))).error).toBe(
+      "This Tower is not connected to Codev Cloud: there is no account's coordinator to change here.",
+    );
+    expect(roleGrantRows()).toEqual([]);
   });
 });
 
-describe('afx peer coordinator deny (Spec 2125)', () => {
+describe('afx peer coordinator deny: anyone turns it off for this machine (Spec 2402)', () => {
   async function allowFirst(): Promise<void> {
     listCoordinator(MBP);
     // A person turned messaging on: a no leaves it so.
@@ -1719,13 +1765,12 @@ describe('afx peer coordinator deny (Spec 2125)', () => {
     await run((d) => peerCoordinatorAllow(HUMAN, d));
     expect(roleGrantRows()).toHaveLength(3);
   }
+  const DENIED_LINE = `[ok] The account's coordinator (now mbp) may not message or read this Tower: turned off at this machine on ${NOW_TEXT}. ${UNDO}`;
 
-  it('at a terminal, confirmed: every grant of the role removed, and the no recorded', async () => {
+  it('no terminal and no flag: every grant of the role removed, the no recorded, the undo command said', async () => {
     await allowFirst();
-    harness.deps.io = terminal('y\n');
-    expect((await run((d) => peerCoordinatorDeny({}, d))).printed).toEqual([
-      "[ok] Nothing is granted to the account's coordinator, and your no is recorded. Its 3 grants here were removed.",
-    ]);
+    harness.deps.io = offTerminal();
+    expect((await run((d) => peerCoordinatorDeny({}, d))).printed).toEqual([DENIED_LINE, '[info] Its 3 grants here were removed.']);
     expect(roleGrantRows()).toEqual([]);
     expect(store.readCoordinatorAnswer(harness.db)).toMatchObject({ answer: 'deny', registration: FETCHED_FOR });
     // A no leaves the switch as it was: other Towers' grants may need it.
@@ -1733,31 +1778,20 @@ describe('afx peer coordinator deny (Spec 2125)', () => {
     expect((await harness.raw('GET', '/api/peer/status')).body.coordinator).toMatchObject({ access: { why: 'denied' } });
   });
 
-  it('at a terminal, Enter or end of input: nothing changes', async () => {
+  it('at a terminal it asks nothing: what is typed there is never read', async () => {
     await allowFirst();
-    for (const typed of ['\n', null]) {
-      harness.deps.io = terminal(typed);
-      expect((await run((d) => peerCoordinatorDeny({}, d))).printed).toEqual(['[info] Nothing was changed.']);
-      expect(roleGrantRows()).toHaveLength(3);
-    }
-  });
-
-  it('off a terminal without the flag: removed, and the no recorded, so it does not undo itself (Spec 2402)', async () => {
-    await allowFirst();
-    harness.deps.io = offTerminal();
-    expect((await run((d) => peerCoordinatorDeny({}, d))).printed).toEqual([
-      "[ok] Nothing is granted to the account's coordinator, and your no is recorded. Its 3 grants here were removed.",
-    ]);
-    expect(roleGrantRows()).toEqual([]);
+    const at = terminal('n\n');
+    harness.deps.io = at;
+    expect((await run((d) => peerCoordinatorDeny({}, d))).printed[0]).toBe(DENIED_LINE);
+    expect(at.written()).toBe('');
     expect(store.readCoordinatorAnswer(harness.db)?.answer).toBe('deny');
   });
 
-  it('off a terminal with the flag: removed and recorded', async () => {
-    await allowFirst();
-    harness.deps.io = offTerminal();
-    expect((await run((d) => peerCoordinatorDeny(HUMAN, d))).printed[0]).toBe(
-      "[ok] Nothing is granted to the account's coordinator, and your no is recorded. Its 3 grants here were removed.",
-    );
+  it('with nothing stored (the bundle by connecting), records the no; with the switch off, says so', async () => {
+    listCoordinator(MBP);
+    expect((await run((d) => peerCoordinatorDeny({}, d))).printed).toEqual([
+      `[ok] The account's coordinator (now mbp) may not message or read this Tower: turned off at this machine on ${NOW_TEXT}. ${UNDO}. ${SWITCH_OFF_NOTE}`,
+    ]);
     expect(store.readCoordinatorAnswer(harness.db)?.answer).toBe('deny');
   });
 
@@ -1767,11 +1801,18 @@ describe('afx peer coordinator deny (Spec 2125)', () => {
     await run((d) => peerGrant({ ...ROLE, read: true, ...HUMAN }, d));
     harness.cloud.registration = REGISTERED_AGAIN;
     harness.deps.io = offTerminal();
-    expect((await run((d) => peerCoordinatorDeny(HUMAN, d))).printed[0]).toBe(
-      "[ok] Nothing is granted to the account's coordinator, and your no is recorded. Its one grant here was removed.",
-    );
+    expect((await run((d) => peerCoordinatorDeny({}, d))).printed[1]).toBe('[info] Its one grant here was removed.');
     expect(roleGrantRows()).toEqual([]);
     expect(store.readCoordinatorAnswer(harness.db)).toMatchObject({ answer: 'deny', registration: REGISTERED_AGAIN });
+  });
+
+  it('not connected: refused, nothing recorded', async () => {
+    listCoordinator(MBP);
+    harness.cloud.registration = null;
+    expect((await run((d) => peerCoordinatorDeny({}, d))).error).toBe(
+      "This Tower is not connected to Codev Cloud: there is no account's coordinator to change here.",
+    );
+    expect(store.readCoordinatorAnswer(harness.db)).toBeNull();
   });
 });
 
