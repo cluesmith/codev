@@ -21,6 +21,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Browser, BrowserContext, Locator, Page, WebSocket } from '@playwright/test';
+import Database from 'better-sqlite3';
 import type { ConversationEntry, TerminalViewersReport } from '@cluesmith/codev-types';
 import {
   rememberFlipped,
@@ -1113,6 +1114,17 @@ export class TowerPaneDriver implements PaneDriver {
       })),
     ];
     writeFileSync(record, lines.map(line => `${JSON.stringify(line)}\n`).join(''));
+    // Tower knows a builder by its row in `builders`, which `afx spawn` writes; this one's terminal came by
+    // `POST /api/terminals`, so its row is written here, as spawn would have, before its first report.
+    const dbFile = path.join(this.world.calls.site.agentFarm, 'global.db');
+    if (!existsSync(dbFile)) throw new Error(`no global.db in the scratch Tower's ${this.world.calls.site.agentFarm} (under NODE_ENV=test it opens test.db: run Playwright without it)`);
+    const db = new Database(dbFile);
+    try {
+      db.prepare('INSERT OR IGNORE INTO builders (workspace_path, id, name, worktree, branch) VALUES (?, ?, ?, ?, ?)')
+        .run(workspace.path, tab.id, tab.id, cwd, `builder/${tab.id}`);
+    } finally {
+      db.close();
+    }
     await session.report('session-started', { record });
     return session.sessionId;
   }

@@ -197,7 +197,8 @@ test.describe('the real-Tower criteria', () => {
       await expect(tab.getByText('A Codex builder is asked')).toBeVisible();
       await expect(tab.getByText('Codex answers through the prefix')).toBeVisible();
       await expect(tab.locator('[data-kind="startup"]')).toHaveCount(0);
-      await expect(tab.locator('textarea')).toHaveCount(0);
+      // The view's box is not there (the terminal's own hidden input, xterm's, stays in the tab).
+      await expect(tab.locator('.cv-input')).toHaveCount(0);
       await expectClean(MAIN, from, driver.contexts);
     } finally {
       await driver.closeAll();
