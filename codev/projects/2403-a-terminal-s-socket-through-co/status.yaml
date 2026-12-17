@@ -11,4 +11,9 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-16T14:37:34.340Z'
-updated_at: '2026-12-17T08:28:06.269Z'
+updated_at: '2026-12-17T11:15:20.919Z'
+pr_history:
+  - phase: pr
+    pr_number: 2433
+    branch: builder/air-2403
+    created_at: '2026-12-17T11:15:20.827Z'
