@@ -183,6 +183,17 @@ const card = (scope: Locator, question: string) => scope.getByRole('article', { 
 const comment = (scope: Locator) => scope.getByRole('textbox', { name: 'Optional note', exact: true });
 /** A card's questions and answers, one per entry (Spec 2209). */
 const threadEntries = (scope: Locator) => scope.getByRole('list', { name: 'Questions and answers' }).getByRole('listitem');
+/**
+ * Issue #2431: a card's question box. On a card that takes a word it is behind `Ask its architect`, which
+ * is pressed here unless the box already shows.
+ */
+async function openAskBox(itemCard: Locator, name = 'Ask main'): Promise<Locator> {
+  const toggle = itemCard.getByRole('button', { name: 'Ask its architect', exact: true });
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+  const box = itemCard.getByRole('textbox', { name, exact: true });
+  await expect(box).toBeVisible();
+  return box;
+}
 const hatch = (page: Page) => page.locator('#machine-hatch');
 /** One of the Overview's blocks, by the start of its heading ("Attention · 3 waiting", "Workspaces · …", "Machine"). */
 const overviewBlock = (page: Page, heading: 'Attention' | 'Harnesses' | 'Workspaces' | 'Machine') => panel(page, 'overview').getByRole('region', { name: new RegExp(`^${heading}\\b`) });
@@ -1683,7 +1694,7 @@ test.describe('Spec 2209 — asking from the Tower page, on a real Tower', () =>
       await comment(itemCard).fill(draft);
 
       for (const question of ['Could it hide a sign-out?', 'What does it cost?']) {
-        await itemCard.getByRole('textbox', { name: 'Ask main' }).fill(question);
+        await (await openAskBox(itemCard)).fill(question);
         await itemCard.getByRole('button', { name: 'Ask', exact: true }).click();
         await expect(threadEntries(itemCard).filter({ hasText: question })).toBeVisible();
       }
@@ -1911,7 +1922,7 @@ test.describe('Spec 2209 — screenshots of items asked about, from fixed report
       await showMachineViewTab(page, 'Attention');
       const row = decisionRow(page, 'codev › web-4');
       await row.getByRole('button', { name: 'Show codev › web-4' }).click();
-      await row.getByRole('textbox', { name: 'Ask web' }).fill('And on a phone?');
+      await (await openAskBox(row, 'Ask web')).fill('And on a phone?');
       await shoot(page, `tower-page-${width}-item.png`);
       await row.getByRole('list', { name: 'Questions and answers' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
       await shoot(page, `tower-page-${width}-questions.png`);
@@ -2068,7 +2079,7 @@ test.describe("Spec 2045 — under Codev Cloud's content policy", () => {
     await showMachineViewTab(page, 'Attention');
     const itemCard = card(decisionRow(page, 'view-alpha › main-23'), 'Ask through the cloud?');
     await expect(itemCard).toBeVisible({ timeout: 15_000 });
-    await itemCard.getByRole('textbox', { name: 'Ask main' }).fill('Does this reach you?');
+    await (await openAskBox(itemCard)).fill('Does this reach you?');
     const [asked] = await Promise.all([
       page.waitForRequest((r) => r.url() === `${STAND_IN.base}workspace/${b64url(ALPHA)}/api/decisions/ask` && r.method() === 'POST'),
       itemCard.getByRole('button', { name: 'Ask', exact: true }).click(),

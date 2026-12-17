@@ -126,6 +126,8 @@ describe('asking (Spec 2209)', () => {
     });
     app.show();
     const card = await screen.findByRole('article', { name: MERGE.question });
+    // Issue #2431: on a card that takes a word, the box is behind `Ask its architect`.
+    fireEvent.click(within(card).getByRole('button', { name: 'Ask its architect' }));
     fireEvent.change(within(card).getByRole('textbox', { name: 'Ask main' }), { target: { value: 'Why now?' } });
     fireEvent.click(within(card).getByRole('button', { name: 'Ask' }));
     expect(app.posted.at(-1)).toEqual({ type: 'decisions/ask', requestId: 1, request: { id: 'main-12', question: 'Why now?', requestId: expect.any(String) } });
@@ -172,6 +174,7 @@ describe('ruling', () => {
     const asked = { kind: 'asked' as const, number: 1, time: 't', instant: new Date().toISOString(), markdown: 'What about the fleet?', to: 'main', answered: false, delivery: 'delivered' as const };
     const typeQuestion = async () => {
       const card = await screen.findByRole('article', { name: MERGE.question });
+      fireEvent.click(within(card).getByRole('button', { name: 'Ask its architect' }));
       fireEvent.change(within(card).getByRole('textbox', { name: 'Ask main' }), { target: { value: 'What about the fleet?' } });
     };
     const sent = (app: ReturnType<typeof mount>) => app.posted.filter(m => m.type !== 'decisions/read');

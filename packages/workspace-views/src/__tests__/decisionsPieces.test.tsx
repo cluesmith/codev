@@ -156,6 +156,7 @@ describe('a DecisionCard in another tree', () => {
     const shop = { ...fakeDecisionsHost(), ask: vi.fn<NonNullable<DecisionsViewHost['ask']>>() };
     render(<><Workspace name="codev" host={codev} initial={openSection('v1', shown)} /><Workspace name="shop" host={shop} initial={openSection('v1', shown)} /></>);
     const box = (scope: string) => within(card(scope, 'Q?')).getByRole('textbox', { name: 'Ask main' });
+    for (const scope of ['codev', 'shop']) fireEvent.click(within(card(scope, 'Q?')).getByRole('button', { name: 'Ask its architect' }));
     fireEvent.change(box('codev'), { target: { value: 'Why?' } });
     fireEvent.change(box('shop'), { target: { value: 'How?' } });
     await act(async () => { fireEvent.click(within(card('codev', 'Q?')).getByRole('button', { name: 'Ask' })); });
@@ -221,6 +222,7 @@ describe('the four kinds (Spec 2209)', () => {
     const line = within(itemCard).queryAllByText('Do not type a password or key here.');
     expect(line).toHaveLength(kind === 'task' ? 1 : 0);
     if (kind === 'task') {
+      fireEvent.click(within(itemCard).getByRole('button', { name: 'Ask its architect' }));
       const ask = within(itemCard).getByRole('textbox', { name: 'Ask main' });
       expect(line[0]!.compareDocumentPosition(ask) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
@@ -527,5 +529,227 @@ describe('Issue #2431: notKnownOutcome, what a document says of a ruling whose o
     ['in a stopped workspace', null, 'workspace-stopped' as const, 'workspace-stopped'],
   ])('gives the reason to hold it when the item is %s', (_case, doc, gone, reason) => {
     expect(notKnownOutcome(doc, gone, 'main-1', sent('approve', ''))).toBe(reason);
+  });
+});
+
+describe('Issue #2431: a card that takes a word, as a keyboard and a screen reader find it', () => {
+  const askingHost = () => ({ ...fakeDecisionsHost(), ask: vi.fn<NonNullable<DecisionsViewHost['ask']>>() });
+  const show = (item: DecisionItem, host: DecisionsViewHost = askingHost()) => {
+    render(<Workspace name="codev" host={host} initial={openSection('v1', item)} />);
+    return card('codev', item.question);
+  };
+  const merge = (overrides: Partial<DecisionItem> = {}) => makeItem('main-1', 'Merge it?', {
+    bodyMarkdown: 'The body.',
+    questionTo: 'main',
+    options: [
+      { word: 'approve', description: 'merge it', recommended: true },
+      { word: 'rework', description: 'send it back', recommended: false },
+      { word: 'hold', description: '', recommended: false },
+    ],
+    ...overrides,
+  });
+  const follows = (earlier: Element, later: Element) => Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  it('names each word by the word and its Recommended tag, and describes it by its meaning', () => {
+    const itemCard = show(merge());
+    const approve = within(itemCard).getByRole('radio', { name: 'approve Recommended' });
+    expect(approve).toHaveAccessibleDescription('merge it');
+    expect(within(itemCard).getByRole('radio', { name: 'rework' })).toHaveAccessibleDescription('send it back');
+    expect(within(itemCard).getByRole('radio', { name: 'hold' })).toHaveAccessibleDescription('');
+  });
+
+  it('draws a word as separate parts a host may lay out: the radio, the word, its tag, its meaning', () => {
+    const itemCard = show(merge());
+    const parts = (word: string) => [...within(itemCard).getByRole('radio', { name: new RegExp(`^${word}`) }).closest('label')!.children]
+      .map(part => part.tagName === 'INPUT' ? 'radio' : `${part.className}: ${part.textContent}`);
+    expect(parts('approve')).toEqual(['radio', 'decisions-option-word: approve', 'decisions-badge: Recommended', 'decisions-option-desc: merge it']);
+    expect(parts('rework')).toEqual(['radio', 'decisions-option-word: rework', 'decisions-option-desc: send it back']);
+    expect(parts('hold')).toEqual(['radio', 'decisions-option-word: hold']);
+  });
+
+  it('keeps the item\'s body and its form apart, neither inside the other', () => {
+    const itemCard = show(merge());
+    const body = itemCard.querySelector('.decisions-card-body')!;
+    const form = itemCard.querySelector('.decisions-form')!;
+    expect(body.contains(form) || form.contains(body)).toBe(false);
+    expect(follows(body, form)).toBe(true);
+  });
+
+  it('groups the words under their legend, read-only only while the ruling is out', async () => {
+    const host = askingHost();
+    let answer!: (result: Awaited<ReturnType<DecisionsViewHost['rule']>>) => void;
+    host.rule.mockReturnValueOnce(new Promise(resolve => { answer = resolve; }));
+    const itemCard = show(merge(), host);
+    const group = within(itemCard).getByRole('radiogroup', { name: 'Your word' });
+    expect(group).not.toHaveAttribute('aria-readonly');
+    await act(async () => { fireEvent.click(sendButton(itemCard)); });
+    expect(group).toHaveAttribute('aria-readonly', 'true');
+    await act(async () => { answer({ kind: 'refused', code: 'item-changed', message: 'The item changed; read it again.' }); });
+    expect(group).not.toHaveAttribute('aria-readonly');
+  });
+
+  it('is in tab order: the words, Clear choice, the note, the send button, Ask its architect', () => {
+    const itemCard = show(merge());
+    const order = [
+      within(itemCard).getByRole('radio', { name: 'approve Recommended' }),
+      within(itemCard).getByRole('button', { name: 'Clear choice' }),
+      comment(itemCard),
+      sendButton(itemCard),
+      within(itemCard).getByRole('button', { name: 'Ask its architect' }),
+    ];
+    for (let i = 1; i < order.length; i += 1) expect(follows(order[i - 1]!, order[i]!)).toBe(true);
+    // The words are one stop: one name for the group, one radio checked to land on.
+    expect(new Set(within(itemCard).getAllByRole<HTMLInputElement>('radio').map(radio => radio.name)).size).toBe(1);
+    for (const control of order) expect(control).not.toHaveAttribute('tabindex');
+  });
+});
+
+/** A Machine row's card: the store stays while the row closes and the card unmounts. */
+const NO_DOCUMENT = () => {};
+function ClosingRow({ host, item }: { host: DecisionsViewHost; item: DecisionItem }) {
+  const [doc] = useState<RulingDocument>(() => openSection('v1', item));
+  const [open, setOpen] = useState(true);
+  const { ruling, handlers } = useRulingState(doc, null, host, NO_DOCUMENT);
+  return (
+    <DecisionsHostProvider host={host}>
+      <button type="button" onClick={() => setOpen(shown => !shown)}>{open ? 'Close the row' : 'Open the row'}</button>
+      {open && <DecisionCard item={item} ruling={ruling} handlers={handlers} />}
+    </DecisionsHostProvider>
+  );
+}
+
+describe('Issue #2431: Ask its architect', () => {
+  const follows = (earlier: Element, later: Element) => Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const askingHost = () => ({ ...fakeDecisionsHost(), ask: vi.fn<NonNullable<DecisionsViewHost['ask']>>() });
+  const show = (item: DecisionItem, host: DecisionsViewHost = askingHost()) => {
+    render(<Workspace name="codev" host={host} initial={openSection('v1', item)} />);
+    return card('codev', item.question);
+  };
+  const merge = (overrides: Partial<DecisionItem> = {}) => makeItem('main-1', 'Merge it?', { questionTo: 'main', ...overrides });
+  const toggle = (itemCard: HTMLElement) => within(itemCard).getByRole('button', { name: 'Ask its architect' });
+  const box = (itemCard: HTMLElement) => within(itemCard).queryByRole<HTMLTextAreaElement>('textbox', { name: 'Ask main' });
+
+  it('shows the question box under the buttons and moves the focus into it; a press on an empty box hides it again', () => {
+    const itemCard = show(merge());
+    expect(toggle(itemCard)).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle(itemCard)).not.toHaveAttribute('aria-controls');
+    expect(box(itemCard)).toBeNull();
+
+    fireEvent.click(toggle(itemCard));
+    expect(toggle(itemCard)).toHaveAttribute('aria-expanded', 'true');
+    expect(box(itemCard)).toHaveFocus();
+    const controlled = document.getElementById(toggle(itemCard).getAttribute('aria-controls')!)!;
+    expect(controlled).toContainElement(box(itemCard));
+    expect(sendButton(itemCard).compareDocumentPosition(box(itemCard)!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(toggle(itemCard));
+    expect(toggle(itemCard)).toHaveAttribute('aria-expanded', 'false');
+    expect(box(itemCard)).toBeNull();
+  });
+
+  it('keeps a box that holds text shown: a press moves the focus back into it and hides nothing', () => {
+    const itemCard = show(merge());
+    fireEvent.click(toggle(itemCard));
+    fireEvent.change(box(itemCard)!, { target: { value: 'Why now?' } });
+    sendButton(itemCard).focus();
+    fireEvent.click(toggle(itemCard));
+    expect(box(itemCard)).toHaveValue('Why now?');
+    expect(box(itemCard)).toHaveFocus();
+    expect(toggle(itemCard)).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('shows a box that holds text by itself when the card is drawn again, without taking the focus', () => {
+    const item = merge();
+    render(<ClosingRow host={askingHost()} item={item} />);
+    const itemCard = () => screen.getByRole('article', { name: item.question });
+    fireEvent.click(toggle(itemCard()));
+    fireEvent.change(box(itemCard())!, { target: { value: 'Why now?' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Close the row' }));
+    expect(screen.queryByRole('article')).toBeNull();
+    const row = screen.getByRole('button', { name: 'Open the row' });
+    row.focus();
+    fireEvent.click(row);
+    expect(box(itemCard())).toHaveValue('Why now?');
+    expect(box(itemCard())).not.toHaveFocus();
+    expect(toggle(itemCard())).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('comes back closed when its box was empty', () => {
+    const item = merge();
+    render(<ClosingRow host={askingHost()} item={item} />);
+    const itemCard = () => screen.getByRole('article', { name: item.question });
+    fireEvent.click(toggle(itemCard()));
+    fireEvent.click(screen.getByRole('button', { name: 'Close the row' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open the row' }));
+    expect(box(itemCard())).toBeNull();
+    expect(toggle(itemCard())).toHaveAttribute('aria-expanded', 'false');
+  });
+
+
+  it('keeps a box it showed by itself open once the owner has been in it, so it never vanishes from under the focus when its question goes', async () => {
+    const host = askingHost();
+    const item = merge();
+    host.ask.mockResolvedValueOnce({ kind: 'document', document: fullDocument('v2', item) });
+    render(<ClosingRow host={host} item={item} />);
+    const itemCard = () => screen.getByRole('article', { name: item.question });
+    fireEvent.click(toggle(itemCard()));
+    fireEvent.change(box(itemCard())!, { target: { value: 'Why now?' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Close the row' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open the row' }));
+    // Shown by itself, for its text; the owner goes into it and asks.
+    act(() => { box(itemCard())!.focus(); });
+    await act(async () => { fireEvent.click(within(itemCard()).getByRole('button', { name: 'Ask' })); });
+    expect(host.ask).toHaveBeenCalledOnce();
+    expect(box(itemCard())).toHaveValue('');
+    expect(toggle(itemCard())).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  describe('drawn from a store holding the question', () => {
+    const EMPTY = { drafts: new Map(), held: [], submitting: new Set<string>(), notKnown: new Map(), questions: new Map(), asking: new Set<string>(), sendingHeld: new Set<number>(), sentWithRuling: [], replies: new Map(), replying: new Set<string>(), ending: new Set<string>(), tracking: new Set<string>(), endRefusals: new Map(), nextHeldKey: 0 };
+    const handlers = { onEdit: vi.fn(), onSubmit: vi.fn(), onReadAgain: vi.fn(), onShowHeld: vi.fn(), question: { onEdit: vi.fn(), onAsk: vi.fn() } };
+    const drawn = (ruling: Partial<typeof EMPTY>) => {
+      render(
+        <DecisionsHostProvider host={fakeDecisionsHost()}>
+          <DecisionCard item={merge()} ruling={{ ...EMPTY, ...ruling }} handlers={handlers} />
+        </DecisionsHostProvider>,
+      );
+      return screen.getByRole('article', { name: 'Merge it?' });
+    };
+
+    it.each([
+      ['holds text', { questions: new Map([['main-1', { title: 'Merge it?', text: 'Why?' }]]) }],
+      ['has a question in flight', { asking: new Set(['main-1']), questions: new Map([['main-1', { title: 'Merge it?', text: '' }]]) }],
+      ['carries a refusal', { questions: new Map([['main-1', { title: 'Merge it?', text: '', refusal: 'Tower refused it.' }]]) }],
+    ])('shows the box by itself while it %s, and a press does not hide it', (_case, ruling) => {
+      const itemCard = drawn(ruling);
+      expect(box(itemCard)).toBeInTheDocument();
+      expect(toggle(itemCard)).toHaveAttribute('aria-expanded', 'true');
+      fireEvent.click(toggle(itemCard));
+      expect(box(itemCard)).toBeInTheDocument();
+      expect(box(itemCard)).toHaveFocus();
+    });
+  });
+
+  it('gives way, under the buttons, to the reason where nobody can be asked about the item', () => {
+    const itemCard = show(merge({ questionTo: null }));
+    expect(within(itemCard).queryByRole('button', { name: 'Ask its architect' })).toBeNull();
+    const reason = within(itemCard).getByText('main is not an architect in this workspace, so there is nobody to ask.');
+    expect(sendButton(itemCard).compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it.each([
+    ['from a Tower that takes no questions', merge({ questionTo: undefined }), askingHost()],
+    ['on a page that sends none', merge(), fakeDecisionsHost()],
+  ])('is not there %s, and neither is the reason', (_case, item, host) => {
+    const itemCard = show(item, host);
+    expect(within(itemCard).queryByRole('button', { name: 'Ask its architect' })).toBeNull();
+    expect(itemCard.querySelector('.decisions-ask-none, .decisions-ask')).toBeNull();
+  });
+
+  it('is not there on a card that takes no word: its box shows as it always has, above where the words would be', () => {
+    const itemCard = show(merge({ kind: 'later' as DecisionItem['kind'], kindWritten: 'later', writable: false }));
+    expect(within(itemCard).queryByRole('button', { name: 'Ask its architect' })).toBeNull();
+    expect(box(itemCard)).toBeInTheDocument();
+    expect(follows(box(itemCard)!, within(itemCard).getByRole('list', { name: 'Options' }))).toBe(true);
   });
 });

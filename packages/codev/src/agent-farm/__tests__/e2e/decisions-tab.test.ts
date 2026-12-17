@@ -194,6 +194,18 @@ function comment(scope: Locator): Locator {
 }
 
 /** A card's questions and answers, one per entry. */
+/**
+ * Issue #2431: a card's question box. On a card that takes a word it is behind `Ask its architect`, which
+ * is pressed here unless the box already shows.
+ */
+async function openAskBox(itemCard: Locator, name = 'Ask main'): Promise<Locator> {
+  const toggle = itemCard.getByRole('button', { name: 'Ask its architect', exact: true });
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+  const box = itemCard.getByRole('textbox', { name, exact: true });
+  await expect(box).toBeVisible();
+  return box;
+}
+
 function threadEntries(scope: Locator): Locator {
   return scope.getByRole('list', { name: 'Questions and answers' }).getByRole('listitem');
 }
@@ -256,14 +268,17 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
 
     const main = card(page, QUESTION.main);
     await expect(main.getByRole('radio')).toHaveCount(3);
-    await expect(main.getByRole('radio', { name: 'accept: merge as is Recommended', exact: true })).toBeVisible();
+    // Issue #2431: a word is named by itself and its Recommended tag, and described by its meaning.
+    await expect(main.getByRole('radio', { name: 'accept Recommended', exact: true })).toBeVisible();
+    await expect(main.getByRole('radio', { name: 'accept Recommended', exact: true })).toHaveAccessibleDescription('merge as is');
     // Issue #2431: the recommended word is chosen when the card is first shown, and the button says so.
     await expect(main.getByRole('radio', { name: /^accept/ })).toBeChecked();
     await expect(main.getByRole('button', { name: 'Send "accept"', exact: true })).toBeVisible();
     // ops-3's Your-word line has bare words; each option reads with its meaning from the body's Options.
     const ops = card(page, QUESTION.ops);
-    for (const name of ['raise: bump the timeout Recommended', 'split: split the suite', 'hold']) {
+    for (const [name, meaning] of [['raise Recommended', 'bump the timeout'], ['split', 'split the suite'], ['hold', '']]) {
       await expect(ops.getByRole('radio', { name, exact: true })).toBeVisible();
+      await expect(ops.getByRole('radio', { name, exact: true })).toHaveAccessibleDescription(meaning);
     }
 
     const text = "accept but don't add the limit on additional tests. That could easily backfire.";
@@ -357,7 +372,7 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
         await main.getByRole('radio', { name: /^rework/ }).check();
         await comment(main).fill(draft);
         for (const question of ['What did the scan miss?', 'Can it wait a day?']) {
-          await main.getByRole('textbox', { name: 'Ask main' }).fill(question);
+          await (await openAskBox(main)).fill(question);
           await main.getByRole('button', { name: 'Ask', exact: true }).click();
           await expect(threadEntries(main).filter({ hasText: question })).toBeVisible();
         }
@@ -402,7 +417,7 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
         await openDecisions(page, ws);
         const main = card(page, QUESTION.main);
         for (const question of ['How many accounts did the scan miss?', 'Can it wait a day?']) {
-          await main.getByRole('textbox', { name: 'Ask main' }).fill(question);
+          await (await openAskBox(main)).fill(question);
           await main.getByRole('button', { name: 'Ask', exact: true }).click();
           await expect(threadEntries(main).filter({ hasText: question })).toBeVisible();
         }
@@ -522,7 +537,7 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
     await withArchitect(request, async (ws) => {
       await openDecisions(page, ws);
       const main = card(page, QUESTION.main);
-      const box = main.getByRole('textbox', { name: 'Ask main' });
+      const box = await openAskBox(main);
       const question = 'Was it recorded?';
       // Tower records the question, and its answer to the page is lost.
       await page.route('**/api/decisions/ask', async (route) => {
@@ -548,7 +563,7 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
     await withArchitect(request, async (ws) => {
       await openDecisions(page, ws);
       const main = card(page, QUESTION.main);
-      const box = main.getByRole('textbox', { name: 'Ask main' });
+      const box = await openAskBox(main);
       const height = () => box.evaluate((el) => el.getBoundingClientRect().height);
       const lineHeight = await box.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight) || parseFloat(getComputedStyle(el).fontSize) * 1.2);
       const empty = await height();
@@ -575,7 +590,7 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
     await page.setViewportSize({ width: 390, height: 844 });
     await withArchitect(request, async (ws) => {
       await openDecisions(page, ws);
-      const box = card(page, QUESTION.main).getByRole('textbox', { name: 'Ask main' });
+      const box = await openAskBox(card(page, QUESTION.main));
       // Wider letters than any phone's, standing in for a font that wraps the hint (Linux CI's
       // does). The box is measured again when the window's width changes.
       await page.addStyleTag({ content: '.decisions-ask-box { letter-spacing: 4px; }' });
@@ -915,7 +930,7 @@ test.describe('Spec 1819: Attention tab at phone width', () => {
       await openDecisions(page, ws);
       const main = card(page, QUESTION.main);
       const question = 'What about the fleet of machines?';
-      await main.getByRole('textbox', { name: 'Ask main' }).fill(question);
+      await (await openAskBox(main)).fill(question);
       await main.getByRole('radio', { name: /^rework/ }).check();
       await main.getByRole('button', { name: /^Send "/ }).tap();
 
@@ -941,7 +956,7 @@ test.describe('Spec 1819: Attention tab at phone width', () => {
       await openDecisions(page, ws);
       const main = card(page, QUESTION.main);
       const question = 'Could it wait a day?';
-      await main.getByRole('textbox', { name: 'Ask main' }).fill(question);
+      await (await openAskBox(main)).fill(question);
 
       // A rewrite that truncates the file before writing it, read in between.
       writeFileSync(file, '');

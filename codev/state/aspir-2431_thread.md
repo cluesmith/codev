@@ -89,3 +89,32 @@ Checked the new tests can fail: broke each guard (arrow, click cancel, late-read
 live, onEdit guard, one-press guard, same-tick guard, CRLF compare, IME, deadline-after-questions,
 timer cleanup) and each was caught. One of those runs took two test files in one vitest call, against
 the one-file rule; every other run was one file.
+
+## 2026-12-17 implement: layout (phase 3)
+
+A writable card's word is now its own parts beside the radio: `.decisions-option-word` (bold, the
+body font, no code background), `.decisions-badge` and `.decisions-option-desc`, laid out by a grid
+in the label (radio, word and tag on the first line, the meaning under the word), each label full
+width and at least 44 px tall. The radio is named by the word and the tag (`accept Recommended`) and
+described by the meaning. The read-only option list (no word to give, History) keeps "word: what it
+does". The radiogroup is named by its legend; the `aria-readonly` group is dimmed as the note is.
+The card's buttons wrap, at least 44 px, never shrink; the send button's inert look follows
+`aria-disabled`.
+
+`Ask its architect`: a second button after the send button on a card that takes a word and can be
+asked about. Its open state is the card's own; the box shows by itself while it holds text, a
+question in flight or a refusal (all in the store, so a closed Machine row hides nothing typed). A
+press shows the box under the buttons and focuses it; a press on an empty box hides it. Once the
+owner has been in a box that showed itself, it stays open, so it never vanishes from under the focus
+when its question goes (found while writing the tests). Where nobody can be asked, today's line sits
+under the buttons; a card that takes no word keeps today's box where it was.
+
+Kept as it was: the refusal and not-known lines stay between the note and the buttons ("under the
+words", next to the button they are about), as the spec's table says "as today".
+
+Tests: new cases in decisionsPieces for the names, the parts, body and form apart, the read-only
+group, the tab order and each Ask its architect case (a closing row modelled with the store kept and
+the card unmounted). Selector migrations: the Ask box is opened first in the ask, answer and pieces
+suites, the web Machine panel, the VS Code webview, and the three e2e files (type-checked, run in
+phase 5). Broke each new guard once (focus, each of the three "shows by itself" reasons, the sticky
+open, the hide, the badge in the name, the box's place) and each was caught.

@@ -1258,18 +1258,50 @@ a.attention-row {
   padding: 0;
 }
 
+/* Issue #2431: each word a full-width target at least 44px tall, stacked in the item's order: the radio,
+   the word in bold with its Recommended tag beside it, and its meaning on the line under the word. */
 .decisions-choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, max-content) 1fr;
+  grid-template-areas:
+    "radio word badge"
+    ".     desc desc";
+  align-content: center;
+  align-items: center;
+  gap: 2px 8px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 0;
   cursor: pointer;
-  padding: 4px 0;
 }
 
 .decisions-choice input {
+  grid-area: radio;
   margin: 0;
-  align-self: center;
   accent-color: var(--codev-wv-accent, #3b82f6);
 }
 
-.decisions-options:disabled .decisions-choice {
+.decisions-choice .decisions-option-word {
+  grid-area: word;
+  font-family: inherit;
+  font-weight: 600;
+  background: none;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+
+.decisions-choice .decisions-badge {
+  grid-area: badge;
+  justify-self: start;
+}
+
+.decisions-choice .decisions-option-desc {
+  grid-area: desc;
+}
+
+/* While its ruling is out or its outcome not known, the words are read-only, dimmed as the note is. */
+.decisions-options[aria-readonly="true"] .decisions-choice {
   cursor: default;
   opacity: 0.6;
 }
@@ -1342,13 +1374,38 @@ a.attention-row {
   cursor: pointer;
 }
 
-.decisions-submit-btn:hover:not(:disabled) {
+.decisions-submit-btn:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--codev-wv-accent-hover, #2563eb);
 }
 
-.decisions-submit-btn:disabled {
+/* Issue #2431: the card's send button is inert rather than disabled (`Choose one`, `Sending…`), so it keeps the focus. */
+.decisions-submit-btn:disabled,
+.decisions-submit-btn[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+/* Issue #2431: a card's buttons are at least 44px tall; they wrap onto another line rather than shrink. */
+.decisions-form .decisions-form-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.decisions-form .decisions-form-actions button {
+  min-height: 44px;
+  max-width: 100%;
+  flex-shrink: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Issue #2431: the question box, under the card's buttons once `Ask its architect` shows it. */
+.decisions-ask-under {
+  margin-top: 8px;
+}
+
+.decisions-ask-under .decisions-ask,
+.decisions-ask-under .decisions-ask-none {
+  margin: 0;
 }
 
 .decisions-held {

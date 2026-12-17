@@ -77,6 +77,12 @@ function expand(ref: string) {
   act(() => { fireEvent.click(screen.getByRole('button', { name: `Show ${ref}` })); });
 }
 
+/** Issue #2431: an open row's question box, behind its card's `Ask its architect`, pressed first. */
+function openAskBox(within_: HTMLElement): HTMLElement {
+  act(() => { fireEvent.click(within(within_).getByRole('button', { name: 'Ask its architect' })); });
+  return within(within_).getByRole('textbox', { name: 'Ask main' });
+}
+
 /** The document the rule route answers with: `id` ruled with `word`. */
 function ruledDocument(items: DecisionItem[], id: string, word: string): DecisionsDocument {
   return {
@@ -303,7 +309,8 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     const { onRuled, rerender, props } = renderPanel(decisionsReport([decisionsWorkspace('alpha', items)]));
     expand('alpha › main-1');
     const row = () => rowFor('alpha › main-1');
-    act(() => { fireEvent.change(within(row()).getByRole('textbox', { name: 'Ask main' }), { target: { value: 'Why now?' } }); });
+    const box = openAskBox(row());
+    act(() => { fireEvent.change(box, { target: { value: 'Why now?' } }); });
     act(() => { fireEvent.click(within(row()).getByRole('button', { name: 'Ask' })); });
     await waitFor(() => expect(within(row()).getByText('Why now?')).toBeInTheDocument());
     // The decisions are read again at once, so the question's own state follows.
@@ -331,7 +338,8 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
   it('keeps a half-typed question while its row is closed, and holds it when its item goes (Spec 2209)', () => {
     const { rerender, props } = renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1', { questionTo: 'main' }), item('main-2')])]));
     expand('alpha › main-1');
-    act(() => { fireEvent.change(within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Ask main' }), { target: { value: 'Why now?' } }); });
+    const box = openAskBox(rowFor('alpha › main-1'));
+    act(() => { fireEvent.change(box, { target: { value: 'Why now?' } }); });
     act(() => { fireEvent.click(screen.getByRole('button', { name: 'Hide alpha › main-1' })); });
     expand('alpha › main-1');
     expect(within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Ask main' })).toHaveValue('Why now?');
@@ -347,7 +355,8 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     renderPanel(decisionsReport([decisionsWorkspace('alpha', items)]));
     expand('alpha › main-1');
     const card = () => rowFor('alpha › main-1');
-    act(() => { fireEvent.change(within(card()).getByRole('textbox', { name: 'Ask main' }), { target: { value: 'What about the fleet?' } }); });
+    const box = openAskBox(card());
+    act(() => { fireEvent.change(box, { target: { value: 'What about the fleet?' } }); });
     act(() => { fireEvent.click(within(card()).getByRole('radio', { name: /approve/ })); });
     act(() => { fireEvent.click(within(card()).getByRole('button', { name: /^Send "/ })); });
 
@@ -362,7 +371,8 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     const one = item('main-1', { questionTo: 'main' });
     const { rerender, props } = renderPanel(decisionsReport([decisionsWorkspace('alpha', [one, item('main-2')])]));
     expand('alpha › main-1');
-    act(() => { fireEvent.change(within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Ask main' }), { target: { value: 'Why now?' } }); });
+    const box = openAskBox(rowFor('alpha › main-1'));
+    act(() => { fireEvent.change(box, { target: { value: 'Why now?' } }); });
     rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [item('main-2')])]))} />);
     const held = () => screen.getByRole('article', { name: 'Held question for main-1 in alpha' });
     expect(within(held()).queryByRole('button', { name: 'Send' })).toBeNull();

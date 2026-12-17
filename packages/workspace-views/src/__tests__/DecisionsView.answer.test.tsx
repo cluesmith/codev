@@ -433,6 +433,7 @@ describe('the deadline', () => {
     host.rule.mockReturnValue(new Promise(() => {}));
     const item = { ...MERGE, questionTo: 'main' };
     show(makeDocument('v1', item), asking);
+    fireEvent.click(within(card()).getByRole('button', { name: 'Ask its architect' }));
     fireEvent.change(within(card()).getByRole('textbox', { name: 'Ask main' }), { target: { value: 'Why?' } });
     await press();
     await settle(() => { vi.advanceTimersByTime(RULING_ANSWER_MS * 2); });
