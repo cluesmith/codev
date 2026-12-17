@@ -175,9 +175,10 @@ describe('writable cards', () => {
     });
     show(makeDocument('v1', bare));
     const radios = within(card('Raise the limit?')).getAllByRole('radio');
+    // Spaces between the parts (not drawn: the label is a grid), so copied text reads as words.
     expect(radios.map(r => r.closest('label')!.textContent)).toEqual([
-      'raisedRecommendedraise the limit now',
-      'rotatedrotate the key',
+      'raised Recommended raise the limit now',
+      'rotated rotate the key',
       'wait',
     ]);
     expect(radios[0]).toHaveAccessibleName('raised Recommended');

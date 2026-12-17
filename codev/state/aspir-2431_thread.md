@@ -235,3 +235,16 @@ out (the fallback is tied to the item's latest press; new test, fails without it
 follows the radiogroup rather than sitting in it (a wrapper keeps the spacing); spaces between a word's
 parts so copied text reads. Ran the issue's browser tests again on a trial Tower (16 passed) and compared
 the ten pictures with the committed ones: pixel-identical, so the pictures stand.
+
+## 2026-12-17 review: the red Tests run after round 1
+
+The PR's Tests run on the round-1 head failed in workspace-views: `DecisionsView.ruling.test.tsx` still
+expected a word's label to read `raisedRecommendedraise the limit now`, the run-together text Claude
+flagged. I had run only the two files I changed, not the suite. The test now expects
+`raised Recommended raise the limit now`, which is what copied text should read. The accessible name
+(`raised Recommended`) and description, asserted in the same test, are unchanged. Whole suites in the
+architect's slot: workspace-views 705 passed; apps/web 2657 passed, 1 skipped; apps/vscode unit 2240
+passed, 1 skipped. No dashboard re-run: the fix is a test only.
+
+The cockpit harness was not run (it needs an isolated VS Code server). The PR body says what would show the
+edit broken.

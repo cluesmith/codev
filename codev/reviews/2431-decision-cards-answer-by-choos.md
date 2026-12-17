@@ -243,7 +243,8 @@ No flaky tests encountered. Every failure in this project was traced to a cause 
 ## Follow-up Items
 
 - The VS Code cockpit harness (`apps/vscode/scripts/cockpit-harness/`) was changed to skip an
-  `aria-disabled` send button but not run, since it drives VS Code. Worth one run on a machine that
-  runs it.
+  `aria-disabled` send button but not run, since it needs an isolated VS Code server. Its `decisions`
+  script would show the edit broken by failing with `<theme>: Submit's text contrast is null` (no live
+  send button found) or with a figure under 4.5. Worth one run on a machine that runs it.
 - Whether a host wants the 30 s deadline configurable (spec, nice-to-know). Not offered.
 - Keys for a stuck agent's session: its own issue, as the issue says.
