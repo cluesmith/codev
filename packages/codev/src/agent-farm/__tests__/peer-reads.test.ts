@@ -569,6 +569,87 @@ describe("Issue #2435: a decision item's kind, recommended word and Impact line 
     for (const marker of MARKERS) expect(page, marker).not.toContain(marker);
   });
 
+  it('ends the Impact at a nested block: a list item, a quote, a second Impact or a reference definition under it never crosses', () => {
+    const body = (lines: string[]) =>
+      ['# Decisions', '', '## Open', '', '### main-1 · 2026-12-01 01:00 UTC · Ship?', '', ...lines, '', '**Your word:** `yes` = ship / `no` = wait', ''].join('\n');
+    const nested = [
+      ['  - **Context:** MARKERNESTED'],
+      ['  * MARKERSTAR'],
+      ['  1. MARKERORDERED'],
+      ['  2) MARKERORDERED'],
+      ['  > MARKERQUOTE'],
+      ['  - **Impact:** MARKERSECOND'],
+      ['  - **You asked (2026-12-01 02:00 UTC):** MARKERASKED'],
+      ['  [ref]: https://example.com/MARKERREFDEF'],
+      ['    ```', '    MARKERFENCE', '    ```'],
+    ];
+    for (const lines of nested) {
+      const report = reportOf(body(['- **Impact:** it ships.', '  It stays on.', ...lines, '  MARKERAFTER']));
+      expect(JSON.stringify(report), lines[0]).toMatch(/MARKER/);
+      const [item] = itemsOf(projectDecisions(report));
+      expect(item.impact, lines[0]).toBe('it ships. It stays on.');
+      expect(pageJsonOf(projectDecisions(report)), lines[0]).not.toMatch(/MARKER/);
+    }
+    // An item whose bullets are all indented: the Impact's siblings are not its continuation.
+    const indented = reportOf(body(['  - **Impact:** it ships.', '  - **Context:** MARKERSIBLING', '  - **Links:** [x](https://example.com/MARKERLINK)']));
+    expect(itemsOf(projectDecisions(indented))[0].impact).toBe('it ships.');
+    expect(pageJsonOf(projectDecisions(indented))).not.toMatch(/MARKER/);
+  });
+
+  it("drops a link's whole address: balanced parentheses, an <…> destination, and a title", () => {
+    expect(plainText('[words](https://example.com/(private)SECRET) after')).toBe('words after');
+    expect(plainText('[words](<https://example.com/a b)SECRET>) after')).toBe('words after');
+    expect(plainText('[words](https://example.com/SECRET "a (title") after')).toBe('words after');
+    expect(plainText("[words](https://example.com/SECRET 'title') and [more](https://example.com/SECRET (title)) after")).toBe('words and more after');
+    expect(plainText('![chart](chart.png?SECRET=(1)) and [empty]() after')).toBe('chart and empty after');
+    // Brackets or an image inside a link's words.
+    expect(plainText('[see [RFC] note](https://example.com/SECRET) and [![alt](img.png)](https://example.com/SECRET) after')).toBe('see RFC note and alt after');
+    expect(plainText('[it works!](https://example.com/SECRET) after')).toBe('it works! after');
+    // A `(` that opens no link is the author's text.
+    expect(plainText('a [note] (see below) after')).toBe('a note (see below) after');
+  });
+
+  it('lets no control character or escape sequence of an Impact or recommended word reach the page or the terminal', () => {
+    const ESC = cp(0x1b);
+    const CSI = cp(0x9b);
+    const OSC = `${ESC}]0;title${cp(0x07)}`;
+    const text = FILE.replace('the **page** loads', `the ${ESC}[31mpage${ESC}[0m ${CSI}2J${OSC}${RLO}loads`).replace('`yes` = ship it', `\`y${ESC}[1mes\` = ship it`);
+    const result = projectDecisions(reportOf(text));
+    const [item] = itemsOf(result);
+    const CONTROLS = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
+    // ESC, CSI, BEL and the override are gone; what is left of each sequence is printable.
+    expect(item.impact).toMatch(/^the .*page.*loads in half the time/);
+    expect(item.impact).not.toMatch(CONTROLS);
+    expect(item.recommended).toBe('y[1mes');
+    const page = pageJsonOf(result);
+    // Every code point the read excludes: C0 (ESC, BEL), DEL and C1 (CSI), the bidi controls.
+    expect(page).not.toMatch(CONTROLS);
+    expect(page).not.toMatch(/\\u00[01][0-9a-f]|\\u007f|\\u00[89][0-9a-f]/i);
+    const checked = validateReadPage('decisions', JSON.parse(page).decisions);
+    expect(checked.ok).toBe(true);
+    const lines = renderMachineDecisions((checked as Extract<typeof checked, { ok: true }>).object);
+    expect(lines).toContain('      recommended: y[1mes');
+    for (const line of lines) expect(line).not.toMatch(CONTROLS);
+    // A Tower that sends one anyway has its page refused whole, the field named.
+    const forged = JSON.parse(page).decisions;
+    forged.workspaces[0].items[0].impact = `the ${ESC}[31mpage`;
+    expect(validateReadPage('decisions', forged)).toEqual({ ok: false, field: 'decisions.workspaces[0].items[0].impact' });
+    forged.workspaces[0].items[0].impact = null;
+    forged.workspaces[0].items[0].recommended = `y${CSI}es`;
+    expect(validateReadPage('decisions', forged)).toEqual({ ok: false, field: 'decisions.workspaces[0].items[0].recommended' });
+  });
+
+  it('gives null, not an empty word, for a recommended option with nothing left once cleaned', () => {
+    const text = FILE.replace('`yes` = ship it', `\`${ZWSP}${RLO}\` = ship it`);
+    const [item] = itemsOf(projectDecisions(reportOf(text)));
+    expect(item.recommended).toBeNull();
+    const forged = JSON.parse(pageJsonOf(projectDecisions(reportOf(FILE)))).decisions;
+    forged.workspaces[0].items[0].recommended = '';
+    const checked = validateReadPage('decisions', forged);
+    expect(checked.ok).toBe(true);
+    expect(renderMachineDecisions((checked as Extract<typeof checked, { ok: true }>).object).filter((line) => line.includes('recommended:'))).toEqual(['      recommended: retry']);
+  });
+
   /** The rules of a Tower older than #2435: the item's fields without the three. */
   function olderRules(rules: typeof PEER_READ_RULES) {
     const copy = structuredClone(rules) as unknown as typeof PEER_READ_RULES;

@@ -397,6 +397,11 @@ export function projectAgents(
  */
 const RECOMMENDING_KINDS: ReadonlySet<string> = new Set(['decision', 'operational']);
 
+/** An option's word, or null when there is none or nothing of it is left once cleaned: a ruling's bound takes the empty string. */
+function wordOrNull(word: string | undefined): string | null {
+  return word === undefined || withoutExcludedCodePoints(word) === '' ? null : word;
+}
+
 /**
  * The `decisions` read of `report`: each workspace the local read covers, and every item of its
  * `## Open` section with its question, ruling, asked time, kind, recommended word and Impact line
@@ -422,7 +427,7 @@ export function projectDecisions(report: MachineDecisionsReport, workspacePath: 
                   currentRuling: item.currentRuling,
                   askedAt: item.stamp?.instant ?? null,
                   kind,
-                  recommended: RECOMMENDING_KINDS.has(kind) ? (item.options.find((option) => option.recommended)?.word ?? null) : null,
+                  recommended: RECOMMENDING_KINDS.has(kind) ? wordOrNull(item.options.find((option) => option.recommended)?.word) : null,
                   impact: impactText(item.bodyMarkdown),
                 };
               }),

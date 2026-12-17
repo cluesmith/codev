@@ -343,7 +343,7 @@ export function renderMachineDecisions(read: AttentionRead): string[] {
       const asked = item.askedAt === null ? '' : `, asked ${ago(item.askedAt)}`;
       lines.push(`      ${item.currentRuling === '' ? 'waiting for your word' : `your word: ${item.currentRuling}`}${asked}`);
       // Issue #2435: absent from a Tower older than it, and then not shown.
-      if (typeof item.recommended === 'string') lines.push(`      recommended: ${item.recommended}`);
+      if (typeof item.recommended === 'string' && item.recommended !== '') lines.push(`      recommended: ${item.recommended}`);
       if (typeof item.impact === 'string') lines.push(`      impact: ${item.impact}`);
     }
     for (const request of requests) {

@@ -25,3 +25,15 @@ Issue #2435: the `decisions` read between Towers also carries each item's `kind`
 - Ran `peer-reads.e2e.test.ts` (14/14) and `peer-coordinator-walkthrough.e2e.test.ts` (8/8), two built
   Towers on the stand-in relay: the CLI prints `recommended:` and `impact:` under the item from another Tower.
 - CMAP not run: quota is the priority, and the codex lane is not launched here without a word. Will run on request.
+
+## 2026-12-17: consultation (codex and gemini lanes, on the architect's word; no claude lane)
+
+- Both REQUEST_CHANGES, the same real fault: `impactText` took every indented line after the Impact bullet,
+  so a nested list item, an indented sibling bullet, an indented reference definition or a 4+-space fence could
+  cross inside `impact`; and the inline-link regex stopped at the first `)`, leaving part of an address (balanced
+  parentheses, `<…>` destinations, titles, brackets or an image inside the words).
+- Fixed: the Impact ends at any line that starts another block; link destinations are scanned as CommonMark reads
+  them; brackets go after the addresses. Gemini's minor point fixed too: a recommended word with nothing left once
+  cleaned reads null, and the renderer never prints an empty one.
+- Both answered no on the second question: ESC, CSI, OSC, C1 and the bidi controls are removed by the projection
+  (both paths, the local one included) and refused by the asker. A test now shows it, and the refusal of a forged page.
