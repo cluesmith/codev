@@ -148,6 +148,8 @@ optional `session` (type `StuckCardSession`) then turns Open into Close, with `a
 `aria-controls` naming the element the page shows the session in. While open, `said` stands for why it
 is stuck once it no longer is (`cleared`), its session ended (`ended`) or another took its place
 (`replaced`); the card then carries that state as `data-state`. Without `session` the card is as before.
+A page that cannot show the session at all gives `openHref` in place of `onOpen` (Issue #2403): Open is
+then a link, in a new tab, to that address, the agent's tab on its workspace's own page.
 
 **Content policy.** A workspace image reaches the view as a `Blob` from `host.image()`, and the view
 shows it through a `blob:` URL, or a `data:` URL for an SVG. A page with a Content-Security-Policy

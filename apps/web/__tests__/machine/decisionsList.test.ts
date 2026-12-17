@@ -352,6 +352,18 @@ describe('stuck terminals (Spec 2294)', () => {
     expect(narrowDecisionsList(list, null).stuck).toHaveLength(5);
   });
 
+  it("carries each workspace's terminalOverTunnel onto its rows; false from a Tower that sends none, and for the Machine Manager's (Issue #2403)", () => {
+    const marked = report();
+    marked.workspaces[0].terminalOverTunnel = true;
+    expect(buildDecisionsList(marked, NOW).stuck.map((row) => [row.name, row.terminalOverTunnel])).toEqual([
+      ['beta › main', false],
+      ['Machine Manager', false],
+      ['alpha › review', true],
+      ['alpha › main', true],
+      ['gamma › main', false],
+    ]);
+  });
+
   it('are none from a Tower that sends none', () => {
     expect(buildDecisionsList(decisionsReport([decisionsWorkspace('alpha', [])]), NOW).stuck).toEqual([]);
     expect(buildDecisionsList(decisionsReport([], { machineManagerStuck: null }), NOW).stuck).toEqual([]);

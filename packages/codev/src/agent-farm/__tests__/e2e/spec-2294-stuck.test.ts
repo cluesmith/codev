@@ -30,6 +30,12 @@
  *      by touch outside the terminal; with the keyboard up it follows the visible area and the terminal's
  *      grid keeps its size.
  *
+ * Issue #2403, on a phone and at 1440 px: Open is inline on a page Tower served with its key, whether the
+ * workspace's `terminalOverTunnel` is sent or not; on a page without the served key (the landing page with
+ * its key script taken out, as a host's), inline with the field and a link to the agent's tab without it,
+ * no socket tried; a key left in storage changes none of it, and is never offered on a terminal's socket.
+ * Tower's own workspace page, opened at Tower's own address, still opens the agent's terminal.
+ *
  * The Tower page leaves out a workspace under the system's temporary folder, so these are made under
  * `~/.agent-farm/test-workspaces`, as the landing page's other suites do, and removed afterwards.
  *
@@ -1171,6 +1177,194 @@ for (const viewport of [PHONE, DESKTOP]) {
         }
         await session.close.click();
         await attention.close();
+      });
+    });
+  });
+}
+
+// ----------------------------------------------------------------------------------------------------
+// Issue #2403: what Open does, by the page's served key and the workspace's `terminalOverTunnel`
+// ----------------------------------------------------------------------------------------------------
+
+/** A key that is not this Tower's, as a page on Codev Cloud's origin can hold another Tower's in storage. */
+const OTHER_TOWERS_KEY = 'f'.repeat(64);
+const ACCOUNT_DIALOG = 'This session belongs to another account';
+
+interface TerminalSocket { path: string; offersKey: boolean }
+
+/** Keep, on each page of `context`, every terminal socket it opens and whether it offered a key (never the key). */
+async function recordTerminalSockets(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    const Native = window.WebSocket;
+    const seen: Array<{ path: string; offersKey: boolean }> = [];
+    (window as unknown as { __terminalSockets: typeof seen }).__terminalSockets = seen;
+    window.WebSocket = class extends Native {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        const path = new URL(String(url), location.href).pathname;
+        if (/\/ws\/terminal\//.test(path)) seen.push({ path, offersKey: ([] as string[]).concat(protocols ?? []).some((p) => p.startsWith('codev-key.')) });
+      }
+    } as typeof WebSocket;
+  });
+}
+
+const terminalSockets = (page: Page): Promise<TerminalSocket[]> =>
+  page.evaluate(() => (window as unknown as { __terminalSockets: Array<{ path: string; offersKey: boolean }> }).__terminalSockets);
+
+/** `key` in the page's storage before its scripts run, on every load. */
+async function storedKey(page: Page, key: string): Promise<void> {
+  await page.addInitScript((value) => window.localStorage.setItem('codev-tower-key', value), key);
+}
+
+/** The landing page as a page Tower did not serve with its key would be: a host's, such as Codev Cloud's. */
+async function withoutServedKey(page: Page): Promise<void> {
+  const base = SITE.standIn.baseOf(STAND_IN_TOWERS.main);
+  await page.route((url) => url.href === base || url.href === `${base}index.html`, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace(/<script>window\.__CODEV_TOWER_KEY__ = [^<]*<\/script>/, '');
+    await route.fulfill({ response, body });
+  });
+}
+
+/** Every decisions read without `terminalOverTunnel`, as a Tower older than it answers. */
+async function withoutTheField(page: Page): Promise<void> {
+  await page.route((url) => url.pathname.endsWith('/api/machine/decisions'), async (route) => {
+    const response = await route.fetch();
+    const report = await response.json() as { workspaces: Array<Record<string, unknown>> };
+    for (const ws of report.workspaces) delete ws.terminalOverTunnel;
+    await route.fulfill({ response, json: report });
+  });
+}
+
+/** Open goes inline: a button, no link; pressed, the session unfolds under the card. */
+async function expectOpensInline(page: Page, agent: Agent): Promise<ReturnType<typeof sessionOn>> {
+  const card = item(page, agent.title);
+  await expect(card).toBeVisible({ timeout: ON_SCREEN_MS });
+  await expect(card.getByRole('link')).toHaveCount(0);
+  await openButton(page, agent.title).click();
+  const session = sessionOn(page, agent);
+  await expect(session.region).toBeVisible();
+  await expect(session.close).toBeVisible();
+  return session;
+}
+
+for (const viewport of [PHONE, WIDE]) {
+  test.describe(`Issue 2403, ${viewport.name}`, () => {
+    test("Open is inline on a page Tower served with its key, field or not; elsewhere inline with the field and a link without; a stored key changes none of it; Tower's own workspace page still opens the terminal", async ({ browser }) => {
+      await scenario(browser, viewport, { label: 'kiosk', decisions: false }, async (agent, { open, context }) => {
+        await recordTerminalSockets(context);
+        await agent.command({ op: 'dialog', kind: 'account' });
+        const ownSocket = (sockets: TerminalSocket[]) => sockets.filter((socket) => socket.path.endsWith(`/ws/terminal/${agent.terminalId}`));
+
+        // Tower's page, served with its key, with another Tower's key left in storage: Tower says the field.
+        const served = await open();
+        await storedKey(served, OTHER_TOWERS_KEY);
+        const read = served.waitForResponse((response) => new URL(response.url()).pathname.endsWith('/api/machine/decisions'));
+        await landing(served, 'Attention');
+        const report = await (await read).json() as { workspaces: Array<{ terminalOverTunnel?: unknown }> };
+        expect(report.workspaces.length).toBeGreaterThan(0);
+        for (const ws of report.workspaces) expect(ws.terminalOverTunnel).toBe(true);
+        let session = await expectOpensInline(served, agent);
+        await expect.poll(session.screen).toContain(ACCOUNT_DIALOG);
+        const servedSockets = ownSocket(await terminalSockets(served));
+        expect(servedSockets.length).toBeGreaterThan(0);
+        expect(servedSockets.every((socket) => socket.offersKey)).toBe(true);
+        await shot(served, viewport, 'issue-2403-served-key');
+        await session.close.click();
+        await served.close();
+
+        // The same page from a Tower that sends no field: inline all the same, and the terminal works.
+        const servedOlder = await open();
+        await storedKey(servedOlder, OTHER_TOWERS_KEY);
+        await withoutTheField(servedOlder);
+        await landing(servedOlder, 'Attention');
+        session = await expectOpensInline(servedOlder, agent);
+        await expect.poll(session.screen).toContain(ACCOUNT_DIALOG);
+        await typeIn(servedOlder, session.terminal, viewport, 'Enter');
+        await expect.poll(() => agent.keysAt('account')).toEqual(['enter']);
+        await session.close.click();
+        await servedOlder.close();
+
+        // A page without a served key, Tower's key in its storage so its reads work: inline with the field,
+        // and its terminal's socket offers no key from storage.
+        const host = await open();
+        await storedKey(host, SITE.key);
+        await withoutServedKey(host);
+        await landing(host, 'Attention');
+        expect(await host.evaluate(() => (window as unknown as { __CODEV_TOWER_KEY__?: string }).__CODEV_TOWER_KEY__)).toBeUndefined();
+        await expectOpensInline(host, agent);
+        await expect.poll(async () => ownSocket(await terminalSockets(host)).length).toBeGreaterThan(0);
+        expect(ownSocket(await terminalSockets(host)).every((socket) => !socket.offersKey)).toBe(true);
+        await shot(host, viewport, 'issue-2403-host-with-field');
+        await host.close();
+
+        // And without the field: Open is a link to the agent's tab on its workspace's page, in a new tab,
+        // and no socket is tried.
+        const hostOlder = await open();
+        await storedKey(hostOlder, SITE.key);
+        await withoutServedKey(hostOlder);
+        await withoutTheField(hostOlder);
+        await landing(hostOlder, 'Attention');
+        const card = item(hostOlder, agent.title);
+        await expect(card).toBeVisible({ timeout: ON_SCREEN_MS });
+        await expect(openButton(hostOlder, agent.title)).toHaveCount(0);
+        const link = card.getByRole('link', { name: `Open ${agent.title} in a new tab`, exact: true });
+        await expect(link).toHaveAttribute('href', new RegExp(`workspace/${agent.workspace.enc}/\\?tab=architect$`));
+        await expect(link).toHaveAttribute('target', '_blank');
+        // Drawn as the button: its word in the button's colour, not the page's link colour on the button's blue.
+        await expect(link).toHaveText('Open');
+        const colours = await link.evaluate((element) => {
+          const button = document.createElement('button');
+          button.className = 'decisions-submit-btn';
+          element.parentElement!.appendChild(button);
+          const wanted = { text: getComputedStyle(button).color, background: getComputedStyle(button).backgroundColor };
+          button.remove();
+          return { text: getComputedStyle(element).color, background: getComputedStyle(element).backgroundColor, wanted };
+        });
+        expect({ text: colours.text, background: colours.background }).toEqual(colours.wanted);
+        await shot(hostOlder, viewport, 'issue-2403-host-link');
+        expect(await terminalSockets(hostOlder)).toEqual([]);
+        await hostOlder.close();
+
+        // Tower's own workspace page, opened plainly at Tower's own address: the owner's daily path.
+        const direct = await browser.newContext({
+          viewport: { width: viewport.width, height: viewport.height },
+          hasTouch: viewport.touch,
+          ...(browser.browserType().name() === 'firefox' ? {} : { isMobile: viewport.touch }),
+          locale: 'en-GB',
+          timezoneId: 'UTC',
+        });
+        try {
+          await recordTerminalSockets(direct);
+          await direct.addInitScript(() => {
+            const getContext = HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
+              if (type.includes('webgl')) return null;
+              if (type === '2d' && Array.from(this.classList).some((name) => /^xterm-.+-layer$/.test(name))) return null;
+              return (getContext as (...args: unknown[]) => unknown).call(this, type, ...rest);
+            } as unknown as typeof getContext;
+          });
+          const page = await direct.newPage();
+          await page.goto(`${SITE.url}/workspace/${agent.workspace.enc}/`);
+          if (viewport.touch) await page.getByRole('tab').filter({ has: page.locator('.tab-label').getByText('Architect', { exact: true }) }).click();
+          const pane = page.locator('.agent-pane').first();
+          await expect(pane).toBeVisible();
+          if (await pane.getAttribute('data-mode') === 'conversation') await pane.getByRole('button', { name: 'Conversation view', exact: true }).click();
+          await expect(pane).toHaveAttribute('data-mode', 'terminal');
+          const rows = pane.locator('.xterm-rows');
+          await expect.poll(async () => (await rows.evaluate((element) => Array.from(element.children, (row) => row.textContent ?? ''))).join('\n').replace(/ /g, ' ')).toContain(ACCOUNT_DIALOG);
+          const directSockets = ownSocket(await terminalSockets(page));
+          expect(directSockets.length).toBeGreaterThan(0);
+          expect(directSockets.every((socket) => socket.offersKey)).toBe(true);
+          await shot(page, viewport, 'issue-2403-own-workspace-page');
+          const xterm = pane.locator('.xterm');
+          if (viewport.touch) await xterm.tap();
+          else await xterm.click();
+          await page.keyboard.press('Enter');
+          await expect.poll(() => agent.keysAt('account')).toEqual(['enter', 'enter']);
+        } finally {
+          await direct.close();
+        }
       });
     });
   });

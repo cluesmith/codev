@@ -218,6 +218,25 @@ describe('a stuck terminal', () => {
     expect(screen.getByRole('button', { name: 'Open shop › main' })).toBeInTheDocument();
     expect(screen.getByRole('article').id).not.toBe('decisions-item:stuck.architect.main');
   });
+
+  it('opens as a link in a new tab, given only where (Issue #2403), and is no button', () => {
+    render(<StuckCard terminal={stuck()} name="shop › main" scope="/w/shop" openHref="/w/shop/?tab=architect" />);
+    const link = screen.getByRole('link', { name: 'Open shop › main in a new tab' });
+    expect(link).toHaveAttribute('href', '/w/shop/?tab=architect');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener');
+    expect(link.textContent).toBe('Open');
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('has no link without a running session, and the button wins when both are given', () => {
+    const { unmount } = render(<StuckCard terminal={stuck({ terminalId: null })} openHref="/w/shop/?tab=architect" />);
+    expect(screen.queryByRole('link')).toBeNull();
+    unmount();
+    render(<StuckCard terminal={stuck()} onOpen={() => {}} openHref="/w/shop/?tab=architect" />);
+    expect(screen.getByRole('button', { name: 'Open main' })).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
 });
 
 describe('a host or a Tower that knows nothing of stuck terminals (SC11)', () => {
