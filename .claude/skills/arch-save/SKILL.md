@@ -181,8 +181,11 @@ succeed and nothing is cleared.
 ### 5. Schedule the re-init
 
 ```bash
-afx send architect:<name> --delay 15 --raw '/arch-init <name>'
+afx send architect:<name> --delay 15 --raw 'You are architect <name> in this workspace. Use your arch-init skill with the name <name>: read codev/state/<name>.md and follow it.'
 ```
+
+Plain words, not `/arch-init <name>`: Codex does not run skills as slash commands, and leaves
+that line unsent in its input box. Every harness acts on these.
 
 Tower holds this for 15 seconds and then delivers it. It has to come from outside the
 session, because the clear destroys the context that would otherwise send it.
@@ -226,19 +229,19 @@ order:
    trusting its alerts. A freshly-armed monitor's first alert has been a false positive in
    practice.
 
-## If `/arch-init` never arrives
+## If the re-init never arrives
 
 Nothing is lost. The state file is on disk, the terminal is alive. Send it by hand:
 
 ```bash
-afx send architect:<name> --raw '/arch-init <name>'
+afx send architect:<name> --raw 'You are architect <name> in this workspace. Use your arch-init skill with the name <name>: read codev/state/<name>.md and follow it.'
 ```
 
 This is the recovery the whole design leans on, which is why the cycle can accept imprecise
 timing rather than needing machinery to guarantee it.
 
 **If the clear did not take effect** — you still have your full context and a stray
-`/arch-init` arrived — nothing was destroyed. Check whether `/clear` was submitted as its
+re-init arrived — nothing was destroyed. Check whether `/clear` was submitted as its
 own message rather than merged into another one, and report it; a `/clear` that arrives as
 literal text on the front of the next message never executes.
 

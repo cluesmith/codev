@@ -42,6 +42,16 @@ describe('temp-leftovers', () => {
     assert.match(check.stdout, /codev-run-123-AbCdEf\n\s+spawn-roles-ws-AbCdEf/);
   });
 
+  it("leaves out the machine's own systemd private folders, and only those", () => {
+    const boot = '0123456789abcdef0123456789abcdef';
+    assert.deepEqual(newEntries([], [
+      `systemd-private-${boot}-systemd-timedated.service-DEccql`,
+      `systemd-private-${boot}-chrony.service-a1B2c3`,
+      'systemd-private-run-left-this',
+      `systemd-private-${boot}`,
+    ]), [`systemd-private-${boot}`, 'systemd-private-run-left-this']);
+  });
+
   it('keeps only the exact cache names', () => {
     assert.deepEqual(newEntries([], ['tsx-1001', 'tsx-fixture-a', 'vitest-output.txt', 'node-compile-cache']), ['tsx-fixture-a']);
   });
