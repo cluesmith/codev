@@ -90,7 +90,9 @@ describe('Spec 1307 — required content', () => {
   });
 
   it('documents the manual re-send recovery', () => {
-    expect(text()).toContain("--raw '/arch-init <name>'");
+    // Issue #2417: plain words, which Codex acts on; it leaves `/arch-init <name>` unsent.
+    expect(text()).toContain("--raw 'You are architect <name> in this workspace. Use your arch-init skill with the name <name>: read codev/state/<name>.md and follow it.'");
+    expect(text()).not.toContain("'/arch-init <name>'");
     expect(text()).toMatch(/Nothing is lost/);
   });
 

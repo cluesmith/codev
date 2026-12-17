@@ -1532,7 +1532,7 @@ free to exit in the meantime. That is the point: a session can schedule a messag
 
 ```bash
 # Deliver in 15 seconds; this shell can exit immediately
-afx send architect:main --delay 15 --raw '/arch-init main'
+afx send architect:main --delay 15 --raw 'You are architect main in this workspace. Use your arch-init skill with the name main: read codev/state/main.md and follow it.'
 ```
 
 **Description:**
