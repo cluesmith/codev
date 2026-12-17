@@ -184,7 +184,7 @@ describe('decision-protocol.md — its examples are what the tab parses', () => 
     expect(item.options[0]).toEqual({ word: 'retry', description: '', recommended: true });
   });
 
-  it('a rewrite in place (same id, new stamp) refuses a submit started on the old text (3d)', () => {
+  it('a rewrite in place (same id, new stamp) refuses a word sent from the old text (3d)', () => {
     const text = posted(example);
     const [before] = parseDecisions(text).items;
     const rewritten = posted(example.replace('2026-10-18 01:40 UTC', '2026-10-18 03:15 UTC'));
@@ -192,7 +192,7 @@ describe('decision-protocol.md — its examples are what the tab parses', () => 
     expect(after.id).toBe(before.id);
     const result = spliceRuling(rewritten, { id: 'web-4', word: 'retry', fingerprint: before.fingerprint });
     expect(result).toMatchObject({ ok: false, code: 'item-changed' });
-    expect(doc.replace(/\s+/g, ' ')).toContain('a submit the owner started on the old text is refused');
+    expect(doc.replace(/\s+/g, ' ')).toContain('a word the owner sends from the old text is refused');
   });
 
   it("the chat example's Waiting on you list gives each worked example's words, the recommended one first (3e)", () => {
