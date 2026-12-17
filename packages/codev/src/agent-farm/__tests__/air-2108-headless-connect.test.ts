@@ -256,8 +256,10 @@ describe('Issue #2108: afx tower connect --headless', () => {
       expect(await connect({ headless: true, name: 'box', serviceUrl: `${SERVER}/` })).toBeUndefined();
       expect(calls.map((c) => c.path)).toEqual([
         '/api/towers/register/device', '/api/towers/register/device/token', '/api/towers/register/redeem', expect.any(String),
-        // Spec 2125: the peer listing, read once with the new key for the coordinator question.
+        // Spec 2125, Spec 2402: the peer listing, read once with the new key to name the coordinator in its line,
+        // then the running Tower (here only the mocked unused port), asked what the role may do here.
         '/api/peer/towers',
+        `http://localhost:${UNUSED_TOWER_PORT}/api/peer/coordinator`,
       ]);
       expect(readCloudConfig()!.server_url).toBe(SERVER);
     });

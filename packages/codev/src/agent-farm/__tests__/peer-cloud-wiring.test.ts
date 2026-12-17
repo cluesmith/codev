@@ -124,10 +124,11 @@ describe('reporting a switch change', () => {
 describe('each auth_ok', () => {
   it('notes the relay it stated, and drops a pending report', () => {
     expect(wiring.peerCloudRouteDeps().relay()).toEqual({ state: 'unknown', why: null });
-    wiring.onTunnelAuthOk('available', 'off', CONNECTED_AS);
+    // Stated as Tower states a switch nobody touched (Spec 2402: on), so there is nothing to report.
+    wiring.onTunnelAuthOk('available', 'on', CONNECTED_AS);
     expect(cancelSwitchReport).toHaveBeenCalledTimes(1);
     expect(wiring.peerCloudRouteDeps().relay()).toEqual({ state: 'available', why: null });
-    wiring.onTunnelAuthOk('absent', 'off', CONNECTED_AS);
+    wiring.onTunnelAuthOk('absent', 'on', CONNECTED_AS);
     expect(wiring.peerCloudRouteDeps().relay()).toEqual({ state: 'none', why: 'old-cloud' });
     expect(cancelSwitchReport).toHaveBeenCalledTimes(2);
     expect(reportSwitch).not.toHaveBeenCalled();
@@ -350,6 +351,7 @@ describe('the outbox and the sender, as Tower runs them (phase 9)', () => {
   });
 
   it('gives the sender this Tower\'s registration and switch', async () => {
+    setSwitch('off');
     const result = await wiring.peerSender().send({
       to: { tower: 'devvm', workspace: 'codev', kind: 'architect', name: 'local' },
       body: 'hello',

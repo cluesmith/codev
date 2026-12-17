@@ -273,6 +273,8 @@ afterEach(async () => {
 
 describe('afx inbox: three groups', () => {
   it('lists each kind of held mail in its own group, and only there, with why the queues are paused', async () => {
+    // A person turned remote messaging off (Spec 2402: a switch nobody touched reads on).
+    setSwitch(holder.db, 'off', Date.now());
     const local = heldLocally();
     const remoteAtGate = fromDevvm({ releaseHold: false });
     const forRelease = fromDevvm({ releaseHold: true });
@@ -611,6 +613,7 @@ describe('afx inbox show', () => {
   });
 
   it('shows a message waiting for a peer, with its body, its next try and why it waits', async () => {
+    setSwitch(holder.db, 'off', Date.now());
     const waiting = forDevvm();
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     await inboxShow(waiting.messageId);

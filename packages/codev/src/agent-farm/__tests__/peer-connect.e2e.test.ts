@@ -1,25 +1,25 @@
 /**
- * The coordinator question at `afx tower connect`, end to end (Spec 2125 sections 4 and 5, plan
- * phase 4).
+ * `afx tower connect` is the account's coordinator's yes, end to end (Spec 2402 "Connecting").
  *
  * Two built Towers on the stand-in relay over loopback, the stand-in's designation on: Tower a
  * (`mbp`) holds the account's coordinator role, Tower b (`devvm`) is the one that connects. Connect
- * runs in this process through the harness's CLI runner: it redeems a real registration token at
- * the stand-in (`POST /api/towers/register/redeem`), writes `cloud-config.json` into b's own
- * agent-farm directory, signals b, reads the real listing with the new key, and answers through
- * b's `/api/peer/coordinator`. Only the device sign-in is replaced, as an external service, and
- * the re-registration prompt is answered yes.
+ * runs in this process through the harness's CLI runner, which is not a terminal: it redeems a real
+ * registration token at the stand-in (`POST /api/towers/register/redeem`), writes
+ * `cloud-config.json` into b's own agent-farm directory, signals b, reads the real listing with the
+ * new key, and asks b what the rule gives under the registration just written. Only the device
+ * sign-in is replaced, as an external service, and the re-registration prompt is answered yes.
  *
- * - b starts on a database a 4.0.0 install made (the upgrade case), and shows the reminder on all
- *   five surfaces once its tunnel is up;
- * - off a terminal with no option: connected, nothing granted or recorded, exit 1, and exactly two
- *   listing calls (one in the CLI process, one by Tower after `auth_ok`);
- * - at a terminal, Enter is a no, recorded; `--reauth` keeps the registration, so it is not asked
- *   again; `--allow-coordinator` with the human's flag allows, and coordinator messages are accepted;
- * - re-registration with a new Tower id asks again, and an answer naming the old registration is
- *   refused;
- * - Tower not running: nothing asked or recorded; the reminder appears once Tower runs, and
- *   `afx peer coordinator allow` by a person lets coordinator messages in.
+ * - b starts on a database a 4.0.0 install made (the upgrade case): once its tunnel is up, every
+ *   surface shows the sentence, and none the reminder;
+ * - off a terminal, with no option: connected, exit 0, the one line, nothing granted or recorded,
+ *   and exactly two listing calls (one in the CLI process, one by Tower after `auth_ok`);
+ * - `--allow-coordinator` is an unknown option, refused before anything is done;
+ * - `--deny-coordinator` records the no under the registration just written, and `--reauth` keeps
+ *   it and says so;
+ * - re-registration with a new Tower id starts from the default again, and an answer naming the
+ *   old registration is refused;
+ * - Tower not running: `--deny-coordinator` is refused before sign-in; a plain connect says Tower
+ *   cannot say yet and exits 0, and once Tower runs the default applies with nothing done.
  *
  * Every connect goes to the stand-in at `http://127.0.0.1:<port>`, unchanged (a loopback URL is not
  * rewritten to https).
@@ -33,12 +33,11 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
+import type { PeerCoordinatorResponse, PeerPanelResponse, PeerStatusResponse } from '@cluesmith/codev-types';
 import { cliTarget, makeWorkspace, runCli, startTwoTowers, writeInertAgent, type CliRun, type HarnessTower, type TwoTowers } from './helpers/two-towers.js';
 import { messagePayload } from './helpers/stand-in-relay.js';
 import { waitFor } from './helpers/tower-test-utils.js';
 import { rewriteAsRelease } from './helpers/release-global-db.js';
-import type { ConsentIO } from '../commands/coordinator-consent.js';
 
 /** The registration token the mocked device sign-in hands back next. */
 const signIn = vi.hoisted(() => ({ token: '' }));
@@ -78,15 +77,19 @@ vi.mock('../../lib/cli-prompts.js', async (importOriginal) => ({
 
 const { runAgentFarm } = await import('../cli.js');
 const { towerRegister } = await import('../commands/tower-cloud.js');
-const { checkCoordinatorReminder } = await import('../../commands/doctor.js');
-const { getTowerClient } = await import('../lib/tower-client.js');
 
-const HUMAN = '--a-human-explicitly-approved-this';
-const REMINDER = [
-  "The account's coordinator (mbp) may not message or read this Tower.",
-  'A person at this machine allows it with: afx peer coordinator allow',
-];
-const MAY_ALL = "The account's coordinator (now mbp) may message every architect here and read this Tower.";
+const BUNDLE_MAY = 'may message every architect here and read this Tower';
+const TURN_OFF = 'To turn it off for this machine: afx peer coordinator deny';
+const UNDO = 'A person at this machine turns it back on with: afx peer coordinator allow';
+/** Connect's line on a connect with the default: the connect is the why. */
+const CONNECT_LINE = `The account's coordinator (mbp) ${BUNDLE_MAY}. ${TURN_OFF}`;
+/** Every display's sentence after the upgrade. */
+const SENTENCE = `The account's coordinator (now mbp) ${BUNDLE_MAY}: by connecting to Codev Cloud. ${TURN_OFF}`;
+const DENIED_AT_CONNECT = new RegExp(
+  `The account's coordinator \\(mbp\\) may not message or read this Tower: turned off at this machine on \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} UTC\\. ${UNDO}`,
+);
+/** What the reminder of Spec 2125 said, on any surface. */
+const REMINDER_WORDS = /allows it with|was not asked|was not run at a terminal|said no to the account's coordinator/;
 
 interface Registration {
   towerId: string;
@@ -94,16 +97,7 @@ interface Registration {
   serverUrl: string;
 }
 
-/** A terminal with `typed` waiting at it; `read()` says whether anything read it. */
-function terminal(typed: string): ConsentIO & { unread: () => boolean } {
-  const input = new PassThrough();
-  const output = new PassThrough();
-  output.resume();
-  input.write(typed);
-  return { input, output, isInteractive: () => true, unread: () => input.readableLength > 0 };
-}
-
-describe("Spec 2125 phase 4: the coordinator question at afx tower connect", () => {
+describe("Spec 2402: afx tower connect is the account's coordinator's yes", () => {
   let towers: TwoTowers;
   let a: HarnessTower;
   let b: HarnessTower;
@@ -130,12 +124,6 @@ describe("Spec 2125 phase 4: the coordinator question at afx tower connect", () 
   /** `afx tower connect` through the CLI, off a terminal (as this process is). */
   const connect = (...flags: string[]) => afx('tower', 'connect', '--headless', '--service', towers.relay.url, ...flags);
 
-  /** `towerRegister` with `io` standing in for the terminal. */
-  const connectAt = (io: ConsentIO, reauth: boolean) =>
-    runCli(b, { cwd: ws }, () =>
-      towerRegister({ headless: true, serviceUrl: towers.relay.url, reauth, ...(reauth ? {} : { name: 'devvm' }) }, { io }),
-    );
-
   /** Until b's tunnel is up as `towerId` (b's harness record names its first id only). */
   const waitForTunnelAs = async (towerId: string) => {
     const up = await waitFor(
@@ -146,16 +134,16 @@ describe("Spec 2125 phase 4: the coordinator question at afx tower connect", () 
     expect(up, `b's tunnel as ${towerId}`).toBe(true);
   };
 
-  const status = async () => (await b.json<{ coordinatorReminder: string | null }>('GET', '/api/peer/status')).body;
-  const coordinator = async () =>
-    (await b.json<{ registration: { towerId: string } | null; answer: { answer: string } | null; bundleWhole: boolean; reminder: string | null }>(
-      'GET',
-      '/api/peer/coordinator',
-    )).body;
+  const coordinator = async () => (await b.json<PeerCoordinatorResponse>('GET', '/api/peer/coordinator')).body;
   const roleGrants = () =>
-    b.readDb((db) =>
-      db.prepare(`SELECT capability, scope, mode, registration FROM peer_grants WHERE subject = 'coordinator' ORDER BY capability`).all(),
-    ) as Array<{ capability: string; scope: string; mode: string; registration: string }>;
+    b.readDb((db) => db.prepare(`SELECT capability FROM peer_grants WHERE subject = 'coordinator' ORDER BY capability`).all()) as Array<{
+      capability: string;
+    }>;
+  const answer = () =>
+    b.readDb((db) => db.prepare('SELECT coordinator_answer AS answer, coordinator_answer_scope AS scope FROM peer_settings WHERE id = 1').get()) as
+      | { answer: string | null; scope: string | null }
+      | undefined;
+  const redeemCalls = () => towers.relay.calls.filter((c) => c.route === 'redeem').length;
 
   const listingCallsSince = (seq: number, towerId: string) =>
     towers.relay.calls.filter((c) => c.seq > seq && c.route === 'listing' && c.towerId === towerId).length;
@@ -174,14 +162,15 @@ describe("Spec 2125 phase 4: the coordinator question at afx tower connect", () 
   };
 
   beforeAll(async () => {
-    // The question is read only at a terminal: this process must not be one, or a connect below would wait on it.
+    // Nothing here may be a terminal, or a connect below could wait at one.
     expect(process.stdin.isTTY === true && process.stdout.isTTY === true).toBe(false);
     towers = await startTwoTowers({ relay: { designation: true }, coordinator: 'a' });
     ({ a, b } = towers);
     ws = makeWorkspace(join(towers.root, 'b', 'codev'), writeInertAgent(towers.root));
     await b.activate(ws);
 
-    // The upgrade case: b's state as a 4.0.0 install holds it, then today's Tower starts on it.
+    // The upgrade case: b's state as a 4.0.0 install holds it (connected, the switch never
+    // touched, nothing granted), then today's Tower starts on it.
     await b.stop();
     rewriteAsRelease(b.dbPath, '4.0.0', { tables: { site_manager: 'machine_manager' } });
     await b.start();
@@ -193,123 +182,130 @@ describe("Spec 2125 phase 4: the coordinator question at afx tower connect", () 
     await towers?.stop();
   }, 120_000);
 
-  it('an upgraded Tower shows the reminder on all five surfaces once its tunnel is up', async () => {
-    // Tower lists its peers after auth_ok: that is how an upgraded Tower learns of the role.
-    expect(await waitFor(async () => (await status()).coordinatorReminder !== null, 20_000, 100)).toBe(true);
-    expect((await status()).coordinatorReminder).toBe(REMINDER.join('\n'));
+  it('an upgraded Tower shows the sentence on every surface once its tunnel is up, and the reminder on none', async () => {
+    // Tower lists its peers after auth_ok: that is how an upgraded Tower names the coordinator.
+    const named = async () => {
+      const state = (await b.json<PeerStatusResponse>('GET', '/api/peer/status')).body.coordinator.coordinator;
+      return state.state === 'named' && state.name === 'mbp';
+    };
+    expect(await waitFor(named, 20_000, 100)).toBe(true);
+    expect((await coordinator()).sentence).toBe(SENTENCE);
 
-    // Each surface prints the reminder's two lines; the CLI's warn() marks each one.
-    const reminds = (text: string) => REMINDER.every((line) => text.includes(line));
-    expect(reminds(printed(await afx('tower', 'status')))).toBe(true);
+    const status = printed(await afx('tower', 'status'));
+    expect(status).toContain(SENTENCE);
     const list = printed(await afx('peer', 'list'));
-    expect(list).toContain("  * the account's coordinator: may not message or read this Tower");
-    expect(list).toContain(REMINDER[0]);
-    expect(reminds(printed(await afx('peer', 'coordinator')))).toBe(true);
+    expect(list).toContain(`  * the account's coordinator: ${BUNDLE_MAY}: by connecting to Codev Cloud`);
+    const shown = printed(await afx('peer', 'coordinator'));
+    expect(shown).toContain(SENTENCE);
+    const grants = printed(await afx('peer', 'grants'));
+    expect(grants).toContain(SENTENCE);
+    const log = printed(await afx('peer', 'log'));
+    expect(log).toContain(SENTENCE);
+    for (const [surface, text] of Object.entries({ status, list, shown, grants, log })) {
+      expect(text, surface).not.toMatch(REMINDER_WORDS);
+    }
 
-    // codev doctor's line, from this Tower.
-    const doctor = await runCli(b, { cwd: ws }, () => checkCoordinatorReminder(getTowerClient()));
-    expect(doctor.result).toEqual({ kind: 'reminder', lines: REMINDER });
-
-    // The Peers panel's route.
-    const panel = (await b.json<{ coordinatorReminder: string; towers: Array<{ name: string; coordinator: boolean }> }>('GET', '/api/peer/panel')).body;
-    expect(panel.coordinatorReminder).toBe(REMINDER.join('\n'));
+    // The Peers panel's route: the sentence, and no reminder field.
+    const panel = (await b.json<PeerPanelResponse & { coordinatorReminder?: unknown }>('GET', '/api/peer/panel')).body;
+    expect(panel.coordinator.sentence).toBe(SENTENCE);
+    expect('coordinatorReminder' in panel).toBe(false);
     expect(panel.towers.find((t) => t.name === 'mbp')?.coordinator).toBe(true);
+    // Nothing written by the upgrade.
+    expect(roleGrants()).toEqual([]);
+    expect(answer()?.answer ?? null).toBeNull();
   }, 120_000);
 
-  it('off a terminal with no option: connected, nothing granted or recorded, exit 1, and two listing calls', async () => {
+  it('off a terminal, with no option: connected, exit 0, the one line, nothing granted or recorded, and two listing calls', async () => {
     const before = registration();
     const mark = lastSeq();
     issue(true);
     const run = await connect('--reauth');
-    expect(run.exitCode, printed(run)).toBe(1);
-    expect(printed(run)).toContain("Tower 'devvm' is connected.");
-    expect(printed(run)).toContain('Your account has a coordinator (mbp), and this was not run at a terminal');
+    expect(run.exitCode, printed(run)).toBe(0);
+    expect(printed(run)).toContain("[ok] Tower 'devvm' registered successfully.");
+    expect(printed(run)).toContain(CONNECT_LINE);
+    expect(printed(run)).not.toMatch(REMINDER_WORDS);
     // The loopback URL is kept as given, and --reauth keeps the Tower id with a new key.
     expect(registration()).toMatchObject({ towerId: before.towerId, serverUrl: towers.relay.url });
     expect(registration().apiKey).not.toBe(before.apiKey);
 
     expect(roleGrants()).toEqual([]);
-    expect((await coordinator()).answer).toBeNull();
-    expect((await status()).coordinatorReminder).toBe(REMINDER.join('\n'));
+    expect(answer()?.answer ?? null).toBeNull();
+    expect((await coordinator()).access).toEqual({ why: 'connecting', since: null });
 
     // One listing call from the CLI with the new key, one by Tower after its new auth_ok.
     await waitForTunnelAs(before.towerId);
     expect(await waitFor(async () => listingCallsSince(mark, before.towerId) >= 2, 15_000, 100)).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 1_500));
     expect(listingCallsSince(mark, before.towerId)).toBe(2);
-  }, 120_000);
 
-  it('at a terminal, Enter is a no: recorded, nothing granted, and the reminder gone', async () => {
-    issue(true);
-    const io = terminal('\n');
-    const run = await connectAt(io, true);
-    expect(run.result, printed(run)).toBe(0);
-    expect(printed(run)).toContain("Your Codev Cloud account has a coordinator: the Tower 'mbp'.");
-    expect(printed(run)).toContain("Nothing is granted to the account's coordinator, and your no is recorded.");
-    expect((await coordinator()).answer).toMatchObject({ answer: 'deny' });
-    expect(roleGrants()).toEqual([]);
-    expect((await status()).coordinatorReminder).toBeNull();
-    await waitForTunnelAs(registration().towerId);
-  }, 120_000);
-
-  it('--reauth keeps the registration: the no stands, and nothing is asked', async () => {
-    issue(true);
-    const run = await connect('--reauth');
-    expect(run.exitCode, printed(run)).toBe(0);
-    expect(printed(run)).toContain("A person at this machine said no to the account's coordinator (mbp) on");
-    expect(printed(run)).not.toContain('Allow? [y/N]');
-    expect((await coordinator()).answer).toMatchObject({ answer: 'deny' });
-    await waitForTunnelAs(registration().towerId);
-  }, 120_000);
-
-  it("--allow-coordinator with the human's flag allows, and the coordinator's messages are accepted", async () => {
-    issue(true);
-    const run = await connect('--reauth', '--allow-coordinator', HUMAN);
-    expect(run.exitCode, printed(run)).toBe(0);
-    expect(printed(run)).toContain(`Remote messaging is on. ${MAY_ALL}`);
-    const { towerId } = registration();
-    const scope = `${towers.relay.url} ${towerId}`;
-    expect(roleGrants()).toEqual([
-      { capability: 'mail', scope: 'every-architect', mode: 'deliver', registration: scope },
-      // A read grant has no scope or mode: stored as '' (the store reads it back as null).
-      { capability: 'read', scope: '', mode: '', registration: scope },
-      { capability: 'read-decisions', scope: '', mode: '', registration: scope },
-    ]);
-    expect((await coordinator()).answer).toMatchObject({ answer: 'allow' });
-
-    await waitForTunnelAs(towerId);
     // The inert architect has no agent profile: accepted, and held for one.
-    expect(await forwardFromCoordinator(towerId)).toEqual({ v: 1, outcome: 'held', reason: 'no-profile' });
+    expect(await forwardFromCoordinator(before.towerId)).toEqual({ v: 1, outcome: 'held', reason: 'no-profile' });
   }, 120_000);
 
-  it('re-registration with a new Tower id asks again; y allows under it; an answer naming the old one is refused', async () => {
+  it('--allow-coordinator is an unknown option, refused before anything is done', async () => {
+    const before = registration();
+    const redeemed = redeemCalls();
+    const errors: string[] = [];
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      errors.push(String(chunk));
+      return true;
+    });
+    let run: CliRun;
+    try {
+      run = await connect('--reauth', '--allow-coordinator');
+    } finally {
+      stderr.mockRestore();
+    }
+    expect(run.exitCode).toBe(1);
+    expect(errors.join('')).toContain("unknown option '--allow-coordinator'");
+    expect(redeemCalls()).toBe(redeemed);
+    expect(registration()).toEqual(before);
+  }, 60_000);
+
+  it('--deny-coordinator records the no under the registration just written; --reauth keeps it and says so', async () => {
+    issue(true);
+    const denied = await connect('--reauth', '--deny-coordinator');
+    expect(denied.exitCode, printed(denied)).toBe(0);
+    expect(printed(denied)).toMatch(DENIED_AT_CONNECT);
+    const { towerId, serverUrl } = registration();
+    expect(answer()).toEqual({ answer: 'deny', scope: `${serverUrl} ${towerId}` });
+    expect((await coordinator()).access.why).toBe('denied');
+    await waitForTunnelAs(towerId);
+    expect(await forwardFromCoordinator(towerId)).toEqual({ v: 1, outcome: 'refused', reason: 'no-grant' });
+
+    issue(true);
+    const reauth = await connect('--reauth');
+    expect(reauth.exitCode, printed(reauth)).toBe(0);
+    expect(printed(reauth)).toMatch(DENIED_AT_CONNECT);
+    expect(answer()?.answer).toBe('deny');
+    await waitForTunnelAs(towerId);
+    expect(await forwardFromCoordinator(towerId)).toEqual({ v: 1, outcome: 'refused', reason: 'no-grant' });
+  }, 120_000);
+
+  it('re-registration with a new Tower id starts from the default again; an answer naming the old registration is refused', async () => {
     const old = registration();
     issue(false);
-    const io = terminal('y\n');
-    const run = await connectAt(io, false);
-    expect(run.result, printed(run)).toBe(0);
+    const run = await connect('--name', 'devvm');
+    expect(run.exitCode, printed(run)).toBe(0);
     const now = registration();
     expect(now.towerId).not.toBe(old.towerId);
-    expect(printed(run)).toContain("Your Codev Cloud account has a coordinator: the Tower 'mbp'.");
-    expect(printed(run)).toContain(`Remote messaging is on. ${MAY_ALL}`);
-    expect(new Set(roleGrants().map((g) => g.registration))).toEqual(new Set([`${towers.relay.url} ${now.towerId}`]));
-    expect(roleGrants()).toHaveLength(3);
+    expect(printed(run)).toContain(CONNECT_LINE);
+    expect((await coordinator()).access).toEqual({ why: 'connecting', since: null });
+    expect(roleGrants()).toEqual([]);
 
     const stale = await b.json<{ error: string }>('POST', '/api/peer/coordinator', {
       answer: 'deny',
       registration: { serverUrl: old.serverUrl, towerId: old.towerId },
-      humanApproved: true,
     });
     expect(stale).toMatchObject({ status: 409, body: { error: 'REGISTRATION_CHANGED' } });
-    expect(roleGrants()).toHaveLength(3);
-    expect((await coordinator()).answer).toMatchObject({ answer: 'allow' });
+    expect((await coordinator()).access.why).toBe('connecting');
     await waitForTunnelAs(now.towerId);
+    expect(await forwardFromCoordinator(now.towerId)).toEqual({ v: 1, outcome: 'held', reason: 'no-profile' });
   }, 120_000);
 
-  it('Tower not running: nothing asked or recorded; the reminder appears once it runs; afx peer coordinator allow lets messages in', async () => {
+  it('Tower not running: --deny-coordinator is refused before sign-in; a plain connect says Tower cannot say yet and exits 0; once Tower runs, the default applies', async () => {
     await b.stop();
-    issue(false);
-    const io = terminal('y\n');
+    const before = registration();
     // b is stopped, so the runner cannot target it: the CLI is pointed at its port and directory by hand.
     cliTarget.port = b.port;
     cliTarget.dbPath = b.dbPath;
@@ -321,37 +317,42 @@ describe("Spec 2125 phase 4: the coordinator question at afx tower connect", () 
       error: (m: string) => void said.push(`[error] ${m}`),
       line: (m: string) => void said.push(m),
     };
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const printedLines: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((...args) => void printedLines.push(args.map(String).join(' ')));
+    const errorLog = vi.spyOn(console, 'error').mockImplementation((...args) => void printedLines.push(args.map(String).join(' ')));
     const exit = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
       throw new Error(`exit ${code}`);
     }) as never);
+    const redeemed = redeemCalls();
     let code: number;
     try {
-      code = await towerRegister({ headless: true, serviceUrl: towers.relay.url, name: 'devvm' }, { io, out });
+      issue(false);
+      await expect(towerRegister({ headless: true, serviceUrl: towers.relay.url, name: 'devvm', denyCoordinator: true }, { out })).rejects.toThrow('exit 1');
+      expect(printedLines.join('\n')).toContain(
+        'Tower is not running here, so the no could not be recorded. Start Tower, then connect again with --deny-coordinator.',
+      );
+      expect(redeemCalls()).toBe(redeemed);
+      expect(registration()).toEqual(before);
+
+      code = await towerRegister({ headless: true, serviceUrl: towers.relay.url, name: 'devvm' }, { out });
     } finally {
       log.mockRestore();
+      errorLog.mockRestore();
       exit.mockRestore();
     }
     expect(code, said.join('\n')).toBe(0);
     expect(said).toEqual([
-      '[warn] Tower is not running here, so the coordinator question was not asked. Once Tower is running, a person allows it with: afx peer coordinator allow',
+      "[info] Tower here cannot say yet what the account's coordinator may do here (it is not running). Once it can, see: afx peer coordinator. " +
+        TURN_OFF,
     ]);
-    expect(io.unread()).toBe(true);
 
     await b.start();
     const { towerId } = registration();
+    expect(towerId).not.toBe(before.towerId);
     await waitForTunnelAs(towerId);
     await b.activate(ws);
-    expect(await waitFor(async () => (await status()).coordinatorReminder !== null, 20_000, 100)).toBe(true);
-    expect((await coordinator()).answer).toBeNull();
-    // The bundle from the earlier registration matches nothing under this one.
-    const shown = printed(await afx('peer', 'coordinator'));
-    expect(REMINDER.every((line) => shown.includes(line))).toBe(true);
-
-    const allowed = await afx('peer', 'coordinator', 'allow', HUMAN);
-    expect(allowed.exitCode, printed(allowed)).toBeNull();
-    expect(printed(allowed)).toContain(MAY_ALL);
-    expect((await status()).coordinatorReminder).toBeNull();
+    expect((await coordinator()).access).toEqual({ why: 'connecting', since: null });
+    expect(roleGrants()).toEqual([]);
     expect(await forwardFromCoordinator(towerId)).toEqual({ v: 1, outcome: 'held', reason: 'no-profile' });
   }, 180_000);
 });

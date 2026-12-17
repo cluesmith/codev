@@ -178,6 +178,8 @@ afterEach(async () => {
 
 describe('the peer routes through handleRequest', () => {
   it('turn the switch on in the global database, naming this Tower from its cloud config', async () => {
+    // A person turned it off first (Spec 2402: a switch nobody touched already reads on).
+    store.writeRemoteMessaging(holder.db, 'off', Date.now());
     const answer = await call('PUT', '/api/peer/switch', { state: 'on', humanApproved: true });
     expect(answer).toMatchObject({ status: 200, body: { state: 'on', changed: true, towerName: 'ana-s-mbp', grantCount: 0 } });
     expect(store.readRemoteMessaging(holder.db).state).toBe('on');
@@ -234,7 +236,8 @@ describe('the peer routes through handleRequest', () => {
       expect(answer).toEqual({
         status: 200,
         body: {
-          remoteMessaging: 'off',
+          // Spec 2402: a switch nobody touched reads on.
+          remoteMessaging: 'on',
           towerName: 'ana-s-mbp',
           tunnel: 'down',
           relay: { state: 'none', why: 'insecure' },
@@ -256,11 +259,18 @@ describe('the peer routes through handleRequest', () => {
             },
           ],
           clockSkewSince: null,
-          coordinatorReminder: null,
+          // Spec 2402: connected, the listing does not speak of roles, and nobody chose: the bundle.
+          coordinator: expect.objectContaining({
+            coordinator: { state: 'not-said' },
+            access: { why: 'connecting', since: null },
+            sentence:
+              'Your account has no coordinator yet. One named later may message every architect here and read this Tower: by connecting to Codev Cloud. To turn it off for this machine: afx peer coordinator deny',
+          }),
         },
       });
-      // The switch report goes nowhere either: the tunnel is down.
-      expect(await call('PUT', '/api/peer/switch', { state: 'on', humanApproved: true })).toMatchObject({
+      // The switch report goes nowhere either: the tunnel is down. Turning off a switch nobody
+      // touched is a change (Spec 2402), so it is reported.
+      expect(await call('PUT', '/api/peer/switch', { state: 'off' })).toMatchObject({
         status: 200,
         body: { changed: true, cloudReport: 'tunnel-down' },
       });
@@ -305,16 +315,20 @@ describe('the peer routes through handleRequest', () => {
     );
     const answer = await call('POST', '/api/peer/grants', { coordinator: true, architects: true, readDecisions: true, humanApproved: true });
     expect(answer).toMatchObject({ status: 200, body: { subject: { kind: 'coordinator' }, tower: null } });
+    // Spec 2402: the role had the default, so the bundle was stored first, then what was named.
     expect(store.listGrants(holder.db).map((g) => [g.subject, g.capability, g.registration])).toEqual([
       ['coordinator', 'mail', FETCHED_FOR],
+      ['coordinator', 'read', FETCHED_FOR],
       ['coordinator', 'read-decisions', FETCHED_FOR],
     ]);
     expect(store.readCoordinatorAnswer(holder.db)).toMatchObject({ answer: 'grant', registration: FETCHED_FOR });
     const listed = await call('GET', '/api/peer/grants');
     expect(listed.body.grants).toMatchObject([
       { subject: 'coordinator', capability: 'mail', recipient: 'every architect', matchesNothing: null },
+      { subject: 'coordinator', capability: 'read', matchesNothing: null },
       { subject: 'coordinator', capability: 'read-decisions', recipient: 'decisions', matchesNothing: null },
     ]);
+    expect(listed.body.coordinator).toMatchObject({ access: { why: 'this-machine' }, coordinator: { state: 'named', name: 'devvm' } });
     // A role grant names no Tower in the list's "may message".
     expect((await call('GET', '/api/peer/towers')).body.towers).toMatchObject([{ towerId: DEVVM, mayMessage: [] }]);
   });
@@ -338,6 +352,7 @@ describe('the peer routes through handleRequest', () => {
     expect(await call('GET', '/api/peer/read?read=processes')).toMatchObject({ status: 400, body: { error: 'INVALID_PARAMS' } });
     expect(await call('GET', '/api/peer/read')).toMatchObject({ status: 400, body: { error: 'INVALID_PARAMS' } });
     // Another Tower is asked through the sender, whose own checks come first: remote messaging is off here.
+    store.writeRemoteMessaging(holder.db, 'off', Date.now());
     expect(await call('GET', '/api/peer/read?read=machine&tower=devvm')).toMatchObject({
       status: 403,
       body: { error: 'REMOTE_REFUSED', refusedBy: 'this-tower', reason: 'remote-off', peer: null, detail: null },

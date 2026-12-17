@@ -510,7 +510,10 @@ describe('Spec 1967 phase 10: discovery at the receiving Tower', () => {
     it('does not count the role grant when the statement does not name the role, or under another registration', async () => {
       grantRole({ capability: 'mail', scope: 'every-architect', workspacePath: null, architect: null }, 'deliver');
       expect((await r.ask(r.query({ statement: { fromTowerRoles: [] } }))).answer).toEqual({ v: 1, outcome: 'refused', reason: 'no-grant' });
+      // Under a new registration, a choice made there that stores nothing (Spec 2402: exactly what is
+      // stored counts): the grant made under the old one does not count beside it.
       r.registration = 'https://cloud.example 01JDEVVMNEW000000000000AA';
+      store.writeCoordinatorAnswer(r.db, 'grant', r.registration, r.clock.now);
       expect((await r.ask(r.query({ statement: COORDINATOR }))).answer).toEqual({ v: 1, outcome: 'refused', reason: 'no-grant' });
       expect(r.records().map((rec) => rec.admittedBy)).toEqual([null, null]);
     });

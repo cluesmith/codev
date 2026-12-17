@@ -23,15 +23,17 @@
  *
  * Spec 2125, check 3: the grants considered for a request are the sending Tower's, plus the
  * account's coordinator role's when the request's own verified statement names the sender as the
- * coordinator, and then only role grants made under the registration this Tower holds now. Every
+ * coordinator, and then what the rule gives the role under the registration this Tower holds now
+ * (Spec 2402: the role grants stored under it, the yes bundle unstored, or none). Every
  * verified same-owner statement naming the role is also an observation of who holds it
  * (`coordinator.ts`), taken before the switch is read so the record stays current while it is
  * off; what is remembered there words a refusal and never decides one.
  *
  * Also here: whether held remote mail may still be delivered, asked at the delivery instant
  * and when the switch or a grant changes ({@link remoteMailAllowed}, {@link withdrawRemoteMail}).
- * A row that arrived from the coordinator records the roles its statement vouched for, and a
- * role grant still covers it whoever holds the role at delivery, as nothing can vouch for that then.
+ * A row that arrived from the coordinator records the roles its statement vouched for, and what the
+ * rule gives the role still covers it whoever holds the role at delivery, as nothing can vouch for
+ * that then.
  */
 
 import type Database from 'better-sqlite3';
@@ -53,10 +55,10 @@ import {
 import { describeCoordinatorChange, notCoordinatorDetail, observeCoordinator } from './coordinator.js';
 import { settlesWithin } from './deadline.js';
 import { answerQuery, QueryLimit, type DiscoveryAnswer, type DiscoveryWorkspace, type ReadAnswer } from './discovery.js';
-import { admittingSubject, grantsConsideredFor, grantSubjectsOf, matchGrant, type GrantRecipient, type GrantWorld } from './grants.js';
+import { admittingSubject, grantsConsideredFor, grantsFor, matchGrant, type GrantRecipient, type GrantWorld } from './grants.js';
 import type { PeerReadSources } from './reads.js';
 import { recordInbound, recordUnanswered, type InboundFacts } from './records.js';
-import { countUndeliveredAccepted, currentAnswer, duplicateAnswer, getAccepted, listGrants, type PeerAcceptedRow } from './store.js';
+import { countUndeliveredAccepted, currentAnswer, duplicateAnswer, getAccepted, type PeerAcceptedRow } from './store.js';
 import { isRemoteMessagingOn } from './switch.js';
 
 /** Where an arriving message's address points on this Tower (step 13). */
@@ -235,7 +237,7 @@ async function decide(deps: ReceiverDeps, request: VerifiedPeerRequest, known: K
   const { recipient } = lookup;
   // Spec 2125, check 3: the sending Tower's grants, and the role's when this statement names it.
   const considered = grantsConsideredFor(peer, statementRoles(statement), registration);
-  const match = matchGrant(listGrants(db, grantSubjectsOf(considered)), considered, recipient, deps.world());
+  const match = matchGrant(grantsFor(db, considered), considered, recipient, deps.world());
   if (match === null) {
     const detail = notCoordinatorDetail(db, statement, registration);
     return { outcome: 'refused', reason: 'no-grant', ...(detail === undefined ? {} : { detail }) };
@@ -408,7 +410,7 @@ export function remoteMailAllowed(
     name: mail.to_agent,
   };
   const considered = grantsConsideredFor(mail.remote_tower_id, rolesUnder(mail, registration), registration);
-  const match = matchGrant(listGrants(db, grantSubjectsOf(considered)), considered, recipient, world);
+  const match = matchGrant(grantsFor(db, considered), considered, recipient, world);
   return match !== null && match.mode === 'deliver';
 }
 
