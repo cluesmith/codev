@@ -689,6 +689,22 @@ a.attention-row {
   padding: 12px 16px;
 }
 
+/* Issue #2431: the list takes the focus only when a ruling leaves no card to take it. */
+.decisions-content:focus {
+  outline: none;
+}
+
+/* Issue #2431: the line said after a ruling; there, and empty, before it, so a screen reader hears it. */
+.decisions-done {
+  margin: 0 0 8px;
+  font-size: var(--codev-wv-font-size-md, 13px);
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+}
+
+.decisions-done:empty {
+  margin: 0;
+}
+
 .decisions-header {
   display: flex;
   align-items: baseline;

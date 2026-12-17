@@ -718,3 +718,237 @@ describe('the store: one request for one press, whoever calls it', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+describe('after a ruling is done', () => {
+  const RENAME = makeItem('main-13', 'Rename the flag?');
+  const DROP = makeItem('main-14', 'Drop the old route?');
+  /** `item` as Tower shows it once ruled with `text`. */
+  const ruled = (item: DecisionItem, text: string): DecisionItem => ({ ...item, currentRuling: text, writable: false, fingerprint: `${item.fingerprint}-ruled` });
+
+  /** The view's done line: a polite status, outside every card. */
+  function doneStatus(): HTMLElement {
+    const status = document.querySelector<HTMLElement>('.decisions-done');
+    if (!status) throw new Error('no done line');
+    expect(status).toHaveAttribute('role', 'status');
+    expect(status.closest('article')).toBeNull();
+    return status;
+  }
+
+  function blurAll() {
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+  }
+
+  it('has its status region there, empty, before any ruling', () => {
+    show(makeDocument('v1', MERGE));
+    expect(doneStatus()).toBeEmptyDOMElement();
+  });
+
+  it('says what went and how many still wait, requests waiting on the owner counted', async () => {
+    const requests = { to: 'main', workspaceName: 'codev', open: [
+      { id: 'request.4e5f6a7b', qa: [], waitingOn: 'owner' as const },
+      { id: 'request.0a1b2c3d', qa: [], waitingOn: 'architect' as const },
+    ] };
+    host.rule.mockResolvedValueOnce({ kind: 'document', document: { ...makeDocument('v2', ruled(MERGE, 'accept'), RENAME), requests } });
+    show({ ...makeDocument('v1', MERGE, RENAME), requests });
+    await press();
+    expect(doneStatus()).toHaveTextContent(/^Sent "accept"\. 2 wait on you\.$/);
+  });
+
+  it('says a note alone, and that nothing else waits', async () => {
+    host.rule.mockResolvedValueOnce({ kind: 'document', document: makeDocument('v2', ruled(MERGE, 'later')) });
+    show(makeDocument('v1', MERGE));
+    fireEvent.click(clearChoice());
+    type('later');
+    await press();
+    expect(doneStatus()).toHaveTextContent(/^Sent your note\. Nothing else waits on you\.$/);
+  });
+
+  it('says the same words again as a new line', async () => {
+    host.rule.mockResolvedValueOnce({ kind: 'document', document: makeDocument('v2', ruled(MERGE, 'accept'), RENAME, DROP) });
+    show(makeDocument('v1', MERGE, RENAME, DROP));
+    await press();
+    const first = doneStatus().firstElementChild;
+    expect(first).toHaveTextContent('Sent "accept". 2 wait on you.');
+    const LATER = makeItem('main-15', 'Bump the version?');
+    pushDocument(makeDocument('v3', ruled(MERGE, 'accept'), RENAME, DROP, LATER));
+    host.rule.mockResolvedValueOnce({ kind: 'document', document: makeDocument('v4', ruled(MERGE, 'accept'), ruled(RENAME, 'accept'), DROP, LATER) });
+    await press(RENAME.question);
+    expect(doneStatus().firstElementChild).not.toBe(first);
+    expect(doneStatus()).toHaveTextContent(/^Sent "accept"\. 2 wait on you\.$/);
+  });
+
+  it('moves the focus from the send button to the next card that takes a word, in the order shown', async () => {
+    // Shown by kind: the task first, then the two decisions in the file's order.
+    const TASK = makeItem('main-20', 'Rotate the key?', { kind: 'task', options: [{ word: 'done', description: '', recommended: true }] });
+    host.rule.mockResolvedValueOnce({ kind: 'document', document: makeDocument('v2', ruled(MERGE, 'accept'), TASK, RENAME) });
+    show(makeDocument('v1', MERGE, TASK, RENAME));
+    button().focus();
+    await press();
+    expect(document.activeElement).toBe(card(RENAME.question));
+  });
+
+  it('moves the focus from nowhere, to the nearest card before when none after takes a word', async () => {
+    host.rule.mockResolvedValueOnce({ kind: 'document', document: makeDocument('v2', MERGE, ruled(RENAME, 'accept'), ruled(DROP, 'hold')) });
+    show(makeDocument('v1', MERGE, RENAME, ruled(DROP, 'hold')));
+    blurAll();
+    await press(RENAME.question);
+    expect(document.activeElement).toBe(card(Q));
+  });
+
+  it('leaves the focus where it is when it is in another card\'s note', async () => {
+    host.rule.mockResolvedValueOnce({ kind: 'not-known', message: '' });
+    show(makeDocument('v1', MERGE, RENAME));
+    await press();
+    note(RENAME.question).focus();
+    pushDocument(makeDocument('v2', ruled(MERGE, 'accept'), RENAME));
+    expect(doneStatus()).toHaveTextContent('Sent "accept". 1 waits on you.');
+    expect(document.activeElement).toBe(note(RENAME.question));
+  });
+
+  it('keeps the focus on the last card, never on a stuck card\'s Open', async () => {
+    const stuck = {
+      id: 'stuck.architect.main', kind: 'architect' as const, agent: 'main', cause: 'screen' as const, since: '2026-12-17T08:00:00.000Z',
+      why: 'Waiting at a dialog.', action: 'Answer it in its terminal.', heldMessages: 0, tabId: 'architect', terminalId: 'term-main', harness: 'claude' as const,
+    };
+    const stuckHost = { ...host, openSession: vi.fn() };
+    host.rule.mockResolvedValueOnce({ kind: 'document', document: { ...makeDocument('v2', ruled(MERGE, 'accept')), stuck: [stuck] } });
+    show({ ...makeDocument('v1', MERGE), stuck: [stuck] }, stuckHost);
+    expect(screen.getByRole('button', { name: 'Open main' })).toBeInTheDocument();
+    button().focus();
+    await press();
+    expect(document.activeElement).toBe(card(Q));
+  });
+
+  it('says a ruling a poll finishes once, and moves the focus from its Read again', async () => {
+    host.rule.mockResolvedValueOnce({ kind: 'not-known', message: '' });
+    show(makeDocument('v1', MERGE, RENAME));
+    await press();
+    button().focus();
+    expect(button()).toHaveAccessibleName('Read again');
+    pushDocument(makeDocument('v2', ruled(MERGE, 'accept'), RENAME));
+    const said = doneStatus().firstElementChild;
+    expect(said).toHaveTextContent(/^Sent "accept"\. 1 waits on you\.$/);
+    expect(document.activeElement).toBe(card(RENAME.question));
+    pushDocument(makeDocument('v3', ruled(MERGE, 'accept'), { ...RENAME, bodyMarkdown: 'changed' }));
+    expect(doneStatus().firstElementChild).toBe(said);
+    expect(doneStatus().children).toHaveLength(1);
+  });
+
+  it('says two rulings one poll finishes in one line, each sent, then the count once', async () => {
+    host.rule.mockResolvedValue({ kind: 'not-known', message: '' });
+    show(makeDocument('v1', MERGE, RENAME, DROP));
+    await press();
+    fireEvent.click(radio('rework', RENAME.question));
+    await press(RENAME.question);
+    pushDocument(makeDocument('v2', ruled(MERGE, 'accept'), ruled(RENAME, 'rework'), DROP));
+    expect(doneStatus()).toHaveTextContent(/^Sent "accept"\. Sent "rework"\. 1 waits on you\.$/);
+  });
+
+  it('says a ruling a pressed Read again finds done', async () => {
+    host.rule.mockResolvedValueOnce({ kind: 'not-known', message: '' });
+    host.read.mockResolvedValueOnce({ kind: 'document', document: makeDocument('v2', ruled(MERGE, 'accept')) });
+    show(makeDocument('v1', MERGE));
+    await press();
+    await press();
+    expect(host.read).toHaveBeenCalledOnce();
+    expect(doneStatus()).toHaveTextContent(/^Sent "accept"\. Nothing else waits on you\.$/);
+  });
+
+  it('says a ruling whose answer came after the deadline', async () => {
+    vi.useFakeTimers();
+    const answer = deferred<DecisionRuleResult>();
+    show(makeDocument('v1', MERGE, RENAME));
+    await pressIntoNotKnown(answer.promise);
+    expect(doneStatus()).toBeEmptyDOMElement();
+    await settle(() => answer.resolve({ kind: 'document', document: makeDocument('v2', ruled(MERGE, 'accept'), RENAME) }));
+    expect(doneStatus()).toHaveTextContent(/^Sent "accept"\. 1 waits on you\.$/);
+  });
+});
+
+describe('the store tells its page each ruling done, once', () => {
+  let store: RulingStore;
+  const told: string[][] = [];
+  function Store({ doc, storeHost }: { doc: DecisionsDocument; storeHost: DecisionsViewHost }) {
+    const onRulingDone = useCallback((done: readonly { id: string; word?: string }[]) => {
+      told.push(done.map(entry => `${entry.id}:${entry.word ?? ''}`));
+    }, []);
+    store = useRulingState(doc, null, storeHost, () => {}, undefined, { onRulingDone });
+    return null;
+  }
+  beforeEach(() => { told.length = 0; });
+
+  it('for the rule\'s document, and drops it once told', async () => {
+    host.rule.mockResolvedValueOnce({ kind: 'document', document: makeDocument('v2', ruledWith('accept')) });
+    const { rerender } = render(<Store doc={makeDocument('v1', MERGE)} storeHost={host} />);
+    await act(async () => { store.handlers.onSubmit(MERGE, { question: Q, word: 'accept', comment: '' }); });
+    expect(told).toEqual([['main-12:accept']]);
+    expect(store.ruling.done).toEqual([]);
+    rerender(<Store doc={makeDocument('v2', ruledWith('accept'))} storeHost={host} />);
+    expect(told).toHaveLength(1);
+  });
+
+  it('for a poll that finishes two at once, in one call, in the order pressed', async () => {
+    host.rule.mockResolvedValue({ kind: 'not-known', message: '' });
+    const OTHER = makeItem('main-13', 'Rename the flag?');
+    const { rerender } = render(<Store doc={makeDocument('v1', MERGE, OTHER)} storeHost={host} />);
+    await act(async () => { store.handlers.onSubmit(OTHER, { question: OTHER.question, comment: 'a note' }); });
+    await act(async () => { store.handlers.onSubmit(MERGE, { question: Q, word: 'accept', comment: '' }); });
+    rerender(<Store doc={makeDocument('v2', ruledWith('accept'), { ...OTHER, currentRuling: 'a note', writable: false })} storeHost={host} />);
+    expect(told).toEqual([['main-13:', 'main-12:accept']]);
+  });
+
+  it('never for a ruling that was held, refused or is still not known', async () => {
+    host.rule.mockResolvedValueOnce({ kind: 'refused', code: 'item-changed', message: 'no' });
+    const { rerender } = render(<Store doc={makeDocument('v1', MERGE)} storeHost={host} />);
+    await act(async () => { store.handlers.onSubmit(MERGE, { question: Q, word: 'accept', comment: '' }); });
+    host.rule.mockResolvedValueOnce({ kind: 'not-known', message: '' });
+    await act(async () => { store.handlers.onSubmit(MERGE, { question: Q, word: 'accept', comment: '' }); });
+    rerender(<Store doc={makeDocument('v2', { ...MERGE, bodyMarkdown: 'changed' })} storeHost={host} />);
+    rerender(<Store doc={makeDocument('v3', ruledWith('hold'))} storeHost={host} />);
+    expect(store.ruling.held).toHaveLength(1);
+    expect(told).toEqual([]);
+  });
+});
+
+describe('the store\'s unsent items', () => {
+  let store: RulingStore;
+  function Store({ doc }: { doc: DecisionsDocument }) {
+    store = useRulingState(doc, null, host, () => {});
+    return null;
+  }
+  const doc = makeDocument('v1', MERGE);
+
+  it('hold none for the page\'s own choice, or a draft with no text', () => {
+    render(<Store doc={doc} />);
+    expect(store.unsent.size).toBe(0);
+    act(() => { store.handlers.onEdit(MERGE, { word: undefined }); });
+    expect(store.ruling.drafts.has('main-12')).toBe(true);
+    expect(store.unsent.size).toBe(0);
+  });
+
+  it('hold the owner\'s word or note, the same set while it holds, and not while it is sending or not known', async () => {
+    render(<Store doc={doc} />);
+    act(() => { store.handlers.onEdit(MERGE, { comment: 'n' }); });
+    const unsent = store.unsent;
+    expect([...unsent]).toEqual(['main-12']);
+    act(() => { store.handlers.onEdit(MERGE, { comment: 'no' }); });
+    expect(store.unsent).toBe(unsent);
+
+    const answer = deferred<DecisionRuleResult>();
+    host.rule.mockReturnValueOnce(answer.promise);
+    await act(async () => { store.handlers.onSubmit(MERGE, store.ruling.drafts.get('main-12')!); });
+    expect(store.unsent.size).toBe(0);
+    await settle(() => answer.resolve({ kind: 'not-known', message: '' }));
+    expect(store.ruling.notKnown.has('main-12')).toBe(true);
+    expect(store.unsent.size).toBe(0);
+  });
+
+  it('hold a draft refused, which is still unsent', async () => {
+    host.rule.mockResolvedValueOnce({ kind: 'refused', code: 'item-changed', message: 'no' });
+    render(<Store doc={doc} />);
+    act(() => { store.handlers.onEdit(MERGE, { word: 'rework' }); });
+    await act(async () => { store.handlers.onSubmit(MERGE, store.ruling.drafts.get('main-12')!); });
+    expect([...store.unsent]).toEqual(['main-12']);
+  });
+});

@@ -109,7 +109,8 @@ describe('reading and polling', () => {
     const message = 'There is no decisions file at codev/state/pending-decisions.md. To start one, run afx decisions init in this workspace.';
     const app = mount({ read: () => ({ kind: 'not-found', message }) });
     app.show();
-    expect((await screen.findByRole('status')).textContent).toBe(message);
+    // Issue #2431: the view's done line is a status too, there and empty beside it.
+    expect((await screen.findByText(message)).getAttribute('role')).toBe('status');
   });
 });
 

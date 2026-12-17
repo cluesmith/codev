@@ -87,6 +87,13 @@ afterEach(() => {
   host = fakeDecisionsHost();
 });
 
+/** The one status line about the file; Issue #2431's done line, also a status, is there and empty beside it. */
+function fileStatus(): HTMLElement {
+  const lines = screen.getAllByRole('status').filter(line => !line.classList.contains('decisions-done'));
+  expect(lines).toHaveLength(1);
+  return lines[0]!;
+}
+
 describe('DecisionsView shell', () => {
   it('passes isActive through to the polling hook', () => {
     mockUseDecisions.mockReturnValue({ state: { status: 'loading' }, applyDocument: () => {} });
@@ -162,7 +169,7 @@ describe('DecisionsView shell', () => {
 
   it('names a missing ## Open section instead of saying there is nothing open', () => {
     showState({ status: 'ready', document: makeDocument({ problems: ['open-missing'] }) });
-    expect(screen.getByRole('status')).toHaveTextContent('This file has no ## Open section, so there is nothing to rule on.');
+    expect(fileStatus()).toHaveTextContent('This file has no ## Open section, so there is nothing to rule on.');
     expect(screen.queryByText('Nothing needs your attention.')).not.toBeInTheDocument();
   });
 
@@ -171,7 +178,7 @@ describe('DecisionsView shell', () => {
       status: 'ready',
       document: makeDocument({ problems: ['open-multiple'], items: [makeItem('main-1', 'Q', { writable: false })] }),
     });
-    expect(screen.getByRole('status')).toHaveTextContent(
+    expect(fileStatus()).toHaveTextContent(
       'This file has more than one ## Open section. Every item is read-only until there is one.',
     );
     expect(screen.getAllByRole('article')).toHaveLength(1);
@@ -179,16 +186,16 @@ describe('DecisionsView shell', () => {
 
   it('names two ## Ruled sections', () => {
     showState({ status: 'ready', document: makeDocument({ problems: ['ruled-multiple'] }) });
-    expect(screen.getByRole('status')).toHaveTextContent(
+    expect(fileStatus()).toHaveTextContent(
       'This file has more than one ## Ruled section; only the first is read.',
     );
   });
 
   it('shows the server message when the file is not found, and no cards', () => {
     showState({ status: 'not-found', message: 'There is no decisions file at codev/state/pending-decisions.md.' });
-    expect(screen.getByRole('status')).toHaveTextContent('There is no decisions file at codev/state/pending-decisions.md.');
+    expect(fileStatus()).toHaveTextContent('There is no decisions file at codev/state/pending-decisions.md.');
     // A modifier a host can style as an empty state rather than a warning (VS Code does).
-    expect(screen.getByRole('status')).toHaveClass('decisions-notice', 'decisions-notice--no-file');
+    expect(fileStatus()).toHaveClass('decisions-notice', 'decisions-notice--no-file');
     expect(screen.queryByRole('article')).not.toBeInTheDocument();
     expect(screen.queryByText('Closed')).not.toBeInTheDocument();
   });

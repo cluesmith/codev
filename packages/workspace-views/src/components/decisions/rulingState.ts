@@ -116,6 +116,19 @@ export interface NotKnown {
   flight: number;
 }
 
+/**
+ * Issue #2431: a ruling found done: the item's document shows it written as sent. Kept in the store only
+ * until its page is told ({@link RulingOptions.onRulingDone}).
+ */
+export interface RulingDone {
+  /** Unique in its store, rising: from `nextHeldKey`. */
+  key: number;
+  /** The item's id. */
+  id: string;
+  /** The word sent; absent for a note alone. */
+  word?: string;
+}
+
 export interface RulingState {
   drafts: ReadonlyMap<string, Draft>;
   held: readonly HeldDraft[];
@@ -140,6 +153,8 @@ export interface RulingState {
   tracking: ReadonlySet<string>;
   /** Spec 2269: why the last Done or (Spec 2299) Track on a request did not go, by request id. */
   endRefusals: ReadonlyMap<string, string>;
+  /** Issue #2431: rulings done and not yet told to the page, in the order they were done. */
+  done: readonly RulingDone[];
   nextHeldKey: number;
 }
 
@@ -185,7 +200,7 @@ export interface RulingHandlers {
 /** The empty draft store: nothing typed, held or in flight. Spec 2338: what a History card is drawn with. */
 export const NO_RULINGS: RulingState = {
   drafts: new Map(), held: [], submitting: new Set(), notKnown: new Map(), questions: new Map(), asking: new Set(), sendingHeld: new Set(), sentWithRuling: [],
-  replies: new Map(), replying: new Set(), ending: new Set(), tracking: new Set(), endRefusals: new Map(), nextHeldKey: 0,
+  replies: new Map(), replying: new Set(), ending: new Set(), tracking: new Set(), endRefusals: new Map(), done: [], nextHeldKey: 0,
 };
 
 /** Does nothing: a card given {@link NO_ACTIONS} never calls it. */
@@ -340,8 +355,9 @@ function replyTarget(requests: DecisionRequests | null, id: string, gone: Docume
  * The drafts brought in line with what the tab shows. A draft whose item is no longer writable, or a
  * question whose item can no longer be asked about, is held (or dropped, when it holds no text); a
  * chosen word the item no longer offers is cleared and named. One in flight waits for the reply.
- * Issue #2431: one whose outcome is not known is finished by any document that ends its item (done,
- * or held as above: {@link notKnownOutcome}); one whose item is still open stays not known, unchanged.
+ * Issue #2431: one whose outcome is not known is finished by any document that ends its item (done, and
+ * then recorded in `done` for its page; or held as above: {@link notKnownOutcome}); one whose item is
+ * still open stays not known, unchanged.
  * A line saying questions went with a ruling goes once its item has left `## Open`.
  * Spec 2269: likewise a reply whose request is no longer open (`requests`, when known), and the reason
  * a Done or a Track did not go is dropped with its request.
@@ -362,6 +378,7 @@ export function reconcile(
   let replies: Map<string, ReplyDraft> | null = null;
   let endRefusals: Map<string, string> | null = null;
   const held = [...ruling.held];
+  const done = [...ruling.done];
   let nextHeldKey = ruling.nextHeldKey;
   for (const [id, unsure] of itemsKnown ? ruling.notKnown : []) {
     const outcome = notKnownOutcome(doc, gone ?? undefined, id, unsure.sent);
@@ -374,7 +391,8 @@ export function reconcile(
       drafts.delete(id);
     }
     const text = draftText(draft);
-    if (outcome !== 'done' && text) held.push({ key: nextHeldKey++, kind: 'ruling', id, question: draft.question, text, reason: outcome });
+    if (outcome === 'done') done.push({ key: nextHeldKey++, id, ...(unsure.sent.word !== undefined && { word: unsure.sent.word }) });
+    else if (text) held.push({ key: nextHeldKey++, kind: 'ruling', id, question: draft.question, text, reason: outcome });
   }
   for (const [id, draft] of itemsKnown ? ruling.drafts : []) {
     if (ruling.submitting.has(id) || ruling.notKnown.has(id)) continue;
@@ -439,6 +457,7 @@ export function reconcile(
     replies: replies ?? ruling.replies,
     endRefusals: endRefusals ?? ruling.endRefusals,
     held,
+    done: done.length === ruling.done.length ? ruling.done : done,
     sentWithRuling: notesGone ? sentWithRuling : ruling.sentWithRuling,
     nextHeldKey,
   };
@@ -484,6 +503,21 @@ export interface RulingStore {
   heldDomId: (key: number) => string;
   /** #2244: for `HeldDrafts`: Send on a held question; absent when the host takes no questions. */
   heldSend?: HeldSend;
+  /**
+   * Issue #2431: the items holding the owner's unsent ruling: a stored draft with text, neither sending
+   * nor not known. The page's own choice is no draft and never here. The same set while that holds.
+   */
+  unsent: ReadonlySet<string>;
+}
+
+/** Issue #2431: what a page is told by its store, beyond the documents and requests its actions return. */
+export interface RulingOptions {
+  /**
+   * Rulings found done (the rule's document, a late answer, a pressed Read again, or a poll), each told
+   * once, in the order done: one call per commit that has any, from an effect, so the page sees the
+   * document that showed them.
+   */
+  onRulingDone?: (done: readonly RulingDone[]) => void;
 }
 
 /**
@@ -521,6 +555,7 @@ export function useRulingState(
   host: Pick<DecisionsViewHost, 'read' | 'rule' | 'ask' | 'sendRequest' | 'endRequest' | 'trackRequest'>,
   onDocument: (doc: DecisionsDocument) => void,
   requests?: RulingRequests,
+  options: RulingOptions = {},
 ): RulingStore {
   const [stored, setRuling] = useState<RulingState>(NO_RULINGS);
   const openRequests = requests?.requests ?? null;
@@ -544,6 +579,22 @@ export function useRulingState(
     for (const deadline of deadlines.current) clearTimeout(deadline);
     deadlines.current.clear();
   }, []);
+
+  // Issue #2431: each ruling done is told to the page once, then dropped. The highest key told guards against
+  // telling one twice (an effect run again, a drop not yet applied); every one above it is told, so a ruling
+  // done in the same batch as another is never lost.
+  const { onRulingDone } = options;
+  const toldDone = useRef(-1);
+  useEffect(() => {
+    if (ruling.done.length === 0) return;
+    const fresh = ruling.done.filter(entry => entry.key > toldDone.current);
+    if (fresh.length > 0) {
+      toldDone.current = fresh.at(-1)!.key;
+      onRulingDone?.(fresh);
+    }
+    const told = toldDone.current;
+    setRuling(prev => (prev.done.some(entry => entry.key <= told) ? { ...prev, done: prev.done.filter(entry => entry.key > told) } : prev));
+  }, [ruling.done, onRulingDone]);
 
   // The card's controls are read-only while its ruling is out or its outcome is not known; an edit that comes anyway changes nothing.
   const onEdit = useCallback((item: DecisionItem, edit: DraftEdit) => {
@@ -677,11 +728,13 @@ export function useRulingState(
     // With nothing unsent the word is requested in the same press, as it always was; only a question waits.
     const went = hasUnsent(item) ? await sendUnsent(item) : 0;
     const ruled = (prev: RulingState): RulingState => {
-      const done = withNotKnown(withDraft(prev, id, null, false), id, null);
-      if (went === 0 || typeof item.questionTo !== 'string') return done;
-      const note: SentWithRuling = { key: done.nextHeldKey, id, to: item.questionTo, count: went };
+      const cleared = withNotKnown(withDraft(prev, id, null, false), id, null);
+      const entry: RulingDone = { key: cleared.nextHeldKey, id, ...(sent.word !== undefined && { word: sent.word }) };
+      const finished = { ...cleared, done: [...cleared.done, entry], nextHeldKey: cleared.nextHeldKey + 1 };
+      if (went === 0 || typeof item.questionTo !== 'string') return finished;
+      const note: SentWithRuling = { key: finished.nextHeldKey, id, to: item.questionTo, count: went };
       // One line at a time: a later ruling's replaces it, so the lines never pile up.
-      return { ...done, sentWithRuling: [note], nextHeldKey: done.nextHeldKey + 1 };
+      return { ...finished, sentWithRuling: [note], nextHeldKey: finished.nextHeldKey + 1 };
     };
     const unsure = (message: string): NotKnown => ({ sent, message, reading: false, flight });
 
@@ -862,5 +915,12 @@ export function useRulingState(
     () => (takesQuestions ? { sendable, sending: ruling.sendingHeld, onSend } : undefined),
     [takesQuestions, sendable, ruling.sendingHeld, onSend],
   );
-  return { ruling, handlers, onDiscard, heldDomId, ...(heldSend && { heldSend }) };
+  // Keyed by its ids, not by the drafts: a keystroke in a note leaves it the same set, so a page told of it
+  // in an effect is told again only when it changes.
+  const unsentKey = JSON.stringify([...ruling.drafts]
+    .filter(([id, draft]) => draftText(draft) !== '' && !ruling.submitting.has(id) && !ruling.notKnown.has(id))
+    .map(([id]) => id)
+    .sort());
+  const unsent = useMemo<ReadonlySet<string>>(() => new Set(JSON.parse(unsentKey) as string[]), [unsentKey]);
+  return { ruling, handlers, onDiscard, heldDomId, ...(heldSend && { heldSend }), unsent };
 }

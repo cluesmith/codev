@@ -171,7 +171,7 @@ describe('a DecisionCard in another tree', () => {
   it('refuses to render its markdown outside a DecisionsHostProvider', () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const ruling = { drafts: new Map(), held: [], submitting: new Set<string>(), notKnown: new Map(), questions: new Map(), asking: new Set<string>(), sendingHeld: new Set<number>(), sentWithRuling: [], replies: new Map(), replying: new Set<string>(), ending: new Set<string>(), tracking: new Set<string>(), endRefusals: new Map(), nextHeldKey: 0 };
+      const ruling = { drafts: new Map(), held: [], submitting: new Set<string>(), notKnown: new Map(), questions: new Map(), asking: new Set<string>(), sendingHeld: new Set<number>(), sentWithRuling: [], replies: new Map(), replying: new Set<string>(), ending: new Set<string>(), tracking: new Set<string>(), endRefusals: new Map(), done: [], nextHeldKey: 0 };
       const handlers = { onEdit: vi.fn(), onSubmit: vi.fn(), onReadAgain: vi.fn(), onShowHeld: vi.fn() };
       expect(() => render(
         <DecisionCard item={makeItem('main-1', 'Q?', { bodyMarkdown: 'text' })} ruling={ruling} handlers={handlers} />,
@@ -184,7 +184,7 @@ describe('a DecisionCard in another tree', () => {
   it('refuses, in words, to render its markdown where there is no DOM (#2155: a server render)', () => {
     vi.stubGlobal('DOMParser', undefined);
     try {
-      const ruling = { drafts: new Map(), held: [], submitting: new Set<string>(), notKnown: new Map(), questions: new Map(), asking: new Set<string>(), sendingHeld: new Set<number>(), sentWithRuling: [], replies: new Map(), replying: new Set<string>(), ending: new Set<string>(), tracking: new Set<string>(), endRefusals: new Map(), nextHeldKey: 0 };
+      const ruling = { drafts: new Map(), held: [], submitting: new Set<string>(), notKnown: new Map(), questions: new Map(), asking: new Set<string>(), sendingHeld: new Set<number>(), sentWithRuling: [], replies: new Map(), replying: new Set<string>(), ending: new Set<string>(), tracking: new Set<string>(), endRefusals: new Map(), done: [], nextHeldKey: 0 };
       const handlers = { onEdit: vi.fn(), onSubmit: vi.fn(), onReadAgain: vi.fn(), onShowHeld: vi.fn() };
       expect(() => renderToString(
         <DecisionsHostProvider host={fakeDecisionsHost()}>
@@ -705,7 +705,7 @@ describe('Issue #2431: Ask its architect', () => {
   });
 
   describe('drawn from a store holding the question', () => {
-    const EMPTY = { drafts: new Map(), held: [], submitting: new Set<string>(), notKnown: new Map(), questions: new Map(), asking: new Set<string>(), sendingHeld: new Set<number>(), sentWithRuling: [], replies: new Map(), replying: new Set<string>(), ending: new Set<string>(), tracking: new Set<string>(), endRefusals: new Map(), nextHeldKey: 0 };
+    const EMPTY = { drafts: new Map(), held: [], submitting: new Set<string>(), notKnown: new Map(), questions: new Map(), asking: new Set<string>(), sendingHeld: new Set<number>(), sentWithRuling: [], replies: new Map(), replying: new Set<string>(), ending: new Set<string>(), tracking: new Set<string>(), endRefusals: new Map(), done: [], nextHeldKey: 0 };
     const handlers = { onEdit: vi.fn(), onSubmit: vi.fn(), onReadAgain: vi.fn(), onShowHeld: vi.fn(), question: { onEdit: vi.fn(), onAsk: vi.fn() } };
     const drawn = (ruling: Partial<typeof EMPTY>) => {
       render(

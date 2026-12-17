@@ -118,3 +118,38 @@ the card unmounted). Selector migrations: the Ask box is opened first in the ask
 suites, the web Machine panel, the VS Code webview, and the three e2e files (type-checked, run in
 phase 5). Broke each new guard once (focus, each of the three "shows by itself" reasons, the sticky
 open, the hide, the badge in the name, the box's place) and each was caught.
+
+## 2026-12-17 implement: lists (phase 4)
+
+After a ruling is done, each list says one polite line and moves the focus. The store records a done
+ruling (`RulingState.done`: key, id, word) wherever one becomes done: the rule's document, a late
+answer, a pressed Read again, a poll's reconcile. A sixth, optional argument to `useRulingState`
+(`{ onRulingDone }`) tells the page, once per commit, from an effect, then drops what it told. A
+ref of the highest key told guards against telling one twice; the drop already covers every flow a
+test can drive (that one mutation survives), so the ref is for a render that skips the drop update
+(a more urgent update rendered first), where the same entries would be seen again.
+
+The line: `Sent "wait".` or `Sent your note.` for each ruling in that commit, then the count once:
+`2 wait on you.`, `1 waits on you.`, `Nothing else waits on you.` It is in a `role="status"`
+paragraph under the heading, always rendered (empty takes no room), outside every card. Each line is
+a new child node, so the same words said twice are announced twice. `doneLine` takes a list of what
+was sent rather than one (the plan's signature), since one commit can finish several.
+
+The focus moves only when it was in the done card, nowhere (the body), or on the list itself (a press
+on no control focuses it). The order is the one from before the ruling (a ref of the previous
+commit's). Decisions view: the next card that takes a word in the order shown (by kind, then file
+order), else the nearest before, else the done card where it still stands, else the list
+(`.decisions-content`, now `tabIndex=-1`, not scrolled to). Machine list: the next decision row's card
+if open, else its toggle, else the section (not scrolled to). Never a control in a card, never a
+stuck card.
+
+Machine rows: Esc in a decision row's card (a wrapper div around the portaled card) closes the row
+and, once closed, puts the focus on its toggle; not during an IME composition, not for an event
+already handled. Only decision rows: request rows keep what they did. A closed row says `Not sent`
+while its workspace's store holds the owner's draft with text for it and it is neither sending nor
+not known (`RulingStore.unsent`, a set keyed by its ids so a keystroke does not change it, reported
+in a layout effect as `onHolds` is).
+
+Status-role queries in existing tests now pick their line apart from the done line (the views' file
+notices, the Machine panel's read-problem and questions-went lines, the VS Code no-file line). Broke
+each new guard once and each was caught but the one named above.

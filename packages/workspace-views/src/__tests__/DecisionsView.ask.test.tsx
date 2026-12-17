@@ -694,7 +694,9 @@ describe('#2244: the owner\'s words on an item never stay behind', () => {
       fireEvent.click(within(otherCard()).getAllByRole('radio')[0]);
       await act(async () => { fireEvent.click(within(otherCard()).getByRole('button', { name: /^Send "/ })); });
 
-      expect(screen.getAllByRole('status').map(line => line.textContent)).toEqual(['web-5: your question went to web, then your word.']);
+      // Issue #2431's done line, also a status, says the word apart from this one.
+      expect(screen.getAllByRole('status').filter(line => !line.classList.contains('decisions-done')).map(line => line.textContent))
+        .toEqual(['web-5: your question went to web, then your word.']);
     });
 
     it('drops the line once the item leaves ## Open', async () => {

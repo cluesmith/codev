@@ -33,6 +33,8 @@ export { DECISIONS_FILE_PROBLEM_TEXT } from './components/decisions/fileProblems
 // Spec 2045: the Tower page's Machine view reads the open decisions at the Decisions tab's own cadence.
 export { DECISIONS_POLL_MS } from './hooks/useDecisions.js';
 export { useRulingState } from './components/decisions/rulingState.js';
+// Issue #2431: what a list says and where its focus goes once a ruling is done, for the Machine list's own.
+export { doneLine, focusIsFree, nextFocusKey } from './components/decisions/afterRuling.js';
 // Spec 2209: an item's kind, as the card reads and names it.
 export {
   kindOf as decisionKindOf,
@@ -73,7 +75,9 @@ export type {
   ReplyDraft,
   RequestHandlers,
   RulingDocument,
+  RulingDone,
   RulingHandlers,
+  RulingOptions,
   RulingRequests,
   RulingState,
   RulingStore,

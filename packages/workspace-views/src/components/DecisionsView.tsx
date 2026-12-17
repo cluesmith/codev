@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DecisionRequest, DecisionsDocument, StuckTerminal } from '@cluesmith/codev-types';
 import { useDecisions } from '../hooks/useDecisions.js';
 import { offersHistory } from '../hooks/useHistory.js';
@@ -6,6 +6,7 @@ import type { HistoryHost } from '../hooks/useHistory.js';
 import type { DecisionsViewHost } from '../host.js';
 import { DecisionCard, decisionCardDomId, decisionCardKeys } from './decisions/DecisionCard.js';
 import { DecisionsMarkdown } from './decisions/DecisionsMarkdown.js';
+import { doneLine, focusIsFree, nextFocusKey } from './decisions/afterRuling.js';
 import { DECISIONS_FILE_PROBLEM_TEXT } from './decisions/fileProblems.js';
 import { HeldDrafts } from './decisions/HeldDrafts.js';
 import { History } from './decisions/History.js';
@@ -19,7 +20,7 @@ import type { RequestFormState, SendRequest } from './decisions/useRequestForm.j
 import { isResponding, waitsOnOwner } from './decisions/requests.js';
 import { oldestStuckFirst, StuckCard } from './decisions/StuckCard.js';
 import { useRulingState } from './decisions/rulingState.js';
-import type { RulingHandlers, RulingState } from './decisions/rulingState.js';
+import type { RulingDone, RulingHandlers, RulingState } from './decisions/rulingState.js';
 
 export { STAMP_FORMAT, STAMP_TIME_FORMAT } from './decisions/DecisionCard.js';
 
@@ -186,12 +187,16 @@ export function DecisionsView({ host, isActive, focusItem, onFocusItemConsumed }
     : state.status === 'error' ? state.lastDocument
       : null;
 
+  // Issue #2431: rulings the store has found done, kept until the effect below, which runs after the store's.
+  const doneToSay = useRef<RulingDone[]>([]);
+  const onRulingDone = useCallback((done: readonly RulingDone[]) => { doneToSay.current.push(...done); }, []);
   const { ruling, handlers, onDiscard, heldDomId, heldSend } = useRulingState(
     doc,
     state.status === 'not-found' ? 'file-missing' : null,
     host,
     applyDocument,
     { requests: doc?.requests ?? null, onRequests: applyRequests },
+    { onRulingDone },
   );
 
   // Spec 2269: the request form goes to this workspace's main whatever it names as its target.
@@ -227,16 +232,50 @@ export function DecisionsView({ host, isActive, focusItem, onFocusItemConsumed }
   // Through the host, as every member is called, so a class instance keeps its `this`.
   const openSession = useCallback((terminal: StuckTerminal) => host.openSession?.(terminal), [host]);
 
+  // Issue #2431: after a ruling, one polite line, and the focus on the next card that takes a word. The
+  // cards' order as shown (by kind, then the file's order), each id once: its first card carries its anchor.
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [doneSaid, setDoneSaid] = useState<{ text: string; count: number } | null>(null);
+  const order = useMemo(
+    () => (doc ? [...new Set(groupByKind(doc.items, item => item).flatMap(group => group.items.map(item => item.id)))] : []),
+    [doc],
+  );
+  // The order as the last commit showed it: the order from before the ruling, whenever it is told.
+  const orderBefore = useRef<readonly string[]>([]);
+  useEffect(() => {
+    const done = doneToSay.current;
+    if (done.length > 0 && doc) {
+      doneToSay.current = [];
+      setDoneSaid(prev => ({ text: doneLine(done, waitingCount(doc)), count: (prev?.count ?? 0) + 1 }));
+      const takesWord = (id: string) => doc.items.some(item => item.id === id && item.writable);
+      // Only one card can have held the focus, so at most one ruling's move is taken: the last that may.
+      let target: HTMLElement | null | undefined;
+      for (const entry of done) {
+        const card = document.getElementById(decisionCardDomId(entry.id));
+        if (!focusIsFree(card, contentRef.current)) continue;
+        const next = nextFocusKey(orderBefore.current, entry.id, takesWord);
+        // With no next card, the done card where it still stands.
+        target = (next === null ? null : document.getElementById(decisionCardDomId(next))) ?? card;
+      }
+      if (target) target.focus();
+      // With neither, the list, which is not scrolled to.
+      else if (target === null) contentRef.current?.focus({ preventScroll: true });
+    }
+    orderBefore.current = order;
+  });
+
   const counts = doc && attentionCounts({ waiting: waitingCount(doc), stuck: doc.stuck?.length, responding: respondingCount(doc) });
 
   return (
     <DecisionsHostProvider host={host}>
       <div className="decisions-view">
-        <div className="decisions-content">
+        <div className="decisions-content" ref={contentRef} tabIndex={-1}>
           <div className="decisions-header">
             <h2 className="decisions-title">Attention</h2>
             {counts && <span className="decisions-count">{counts}</span>}
           </div>
+          {/* Issue #2431: there before any ruling, so the line is said when it comes; each line a new node, so the same words are said again. */}
+          <p className="decisions-done" role="status">{doneSaid && <span key={doneSaid.count}>{doneSaid.text}</span>}</p>
           {doc && <div className="decisions-path"><code>{doc.path}</code></div>}
           {state.status === 'loading' && <div className="decisions-loading">Loading…</div>}
           {state.status === 'not-found' && <div className="decisions-notice decisions-notice--no-file" role="status">{state.message}</div>}
