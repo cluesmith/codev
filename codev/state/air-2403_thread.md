@@ -92,3 +92,10 @@ are in `codev/reviews/air-2403/`, phone first.
   never reads a key.
 - Lesson: a change to what a shared component imports needs the whole suite of the package that owns
   it (here apps/web's), not only the codev package that porch checks.
+
+## 2026-12-17 — gate approved; merging
+
+CI was green on b5a026f8b (dashboard, Windows, every PR check). The `pr` gate was requested on 43dba3ac0,
+which is that head plus porch's records. The owner approved PR #2433 at 22:32 UTC, through the
+architect. Approval recorded with porch. Next: porch's final record, `codev check pr` CLEAR on the head
+it names, then a merge commit of exactly that head.
