@@ -302,7 +302,7 @@ function splitCells(text: string): string[] {
 }
 
 /** Code spans on one line: a run of N backticks closed by the next run of exactly N. */
-function codeSpans(text: string): Array<{ from: number; to: number; content: string }> {
+export function codeSpans(text: string): Array<{ from: number; to: number; content: string }> {
   const spans: Array<{ from: number; to: number; content: string }> = [];
   const runEnd = (at: number) => {
     let end = at;

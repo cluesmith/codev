@@ -11,11 +11,12 @@
  * carries only what is listed here.
  *
  * Never read, by any read: terminal contents, transcripts, message bodies (mailbox or outbox),
- * file contents other than a decision's question and ruling, issue and plan titles, and any
- * reason or error text Tower composed.
+ * file contents other than a decision's question, ruling, recommended word and Impact line, issue
+ * and plan titles, and any reason or error text Tower composed.
  */
 
 import type { AgentState, NeedsInputDetail } from './agent-state.js';
+import type { DecisionKind } from './api.js';
 import type { MachineManagerStateName } from './machine-manager.js';
 import type { MachineHarnessName } from './machine-status.js';
 import type { PeerReadName } from './peer-wire.js';
@@ -223,8 +224,10 @@ export interface PeerDecisionsWorkspace {
 }
 
 /**
- * One item. `bodyMarkdown`, `options`, `qa`, `fingerprint`, `problems`, `writable`, the raw stamp,
- * the file's path and version and its `## Ruled` section are not read.
+ * One item. Of `bodyMarkdown`, its `- **Impact:**` bullet alone is read (Issue #2435): not Context,
+ * links, or any other bullet. Of `options`, the recommended word alone. `qa`, `fingerprint`,
+ * `problems`, `writable`, the raw stamp, the file's path and version and its `## Ruled` section are
+ * not read.
  */
 export interface PeerDecisionItem {
   id: string;
@@ -234,6 +237,19 @@ export interface PeerDecisionItem {
   currentRuling: string;
   /** The stamp's instant (ISO 8601), or null. */
   askedAt: string | null;
+  /** Issue #2435: its kind, from its `**Kind:**` line (`decision` without one). Absent from a Tower older than #2435. */
+  kind?: DecisionKind | 'unknown';
+  /**
+   * Issue #2435: the word of its recommended option, the first on its word line, on a kind whose words are a
+   * choice (`decision`, `operational`), as the Decisions tab badges it; null on any other kind or with no option.
+   * Cut as a ruling is. Absent from a Tower older than #2435.
+   */
+  recommended?: string | null;
+  /**
+   * Issue #2435: the text of its `- **Impact:**` bullet as plain text, markdown marks removed and a link's
+   * address dropped; null when it has none. Cut to 500 code points. Absent from a Tower older than #2435.
+   */
+  impact?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -268,10 +284,11 @@ export type PeerReadPage = { v: number; outcome: 'answered'; next: string | null
 
 /**
  * The kinds of string a read carries, each with its bound in {@link PEER_READ_STRING_BOUNDS}:
- * a path; a name or id; a repository URL; the Codev version; a decision's question and ruling;
- * a time; and the id of a screen Tower recognised (Issue #2191).
+ * a path; a name or id; a repository URL; the Codev version; a decision's question and ruling
+ * (its recommended word is bound as a ruling is); a time; the id of a screen Tower recognised
+ * (Issue #2191); and a decision's Impact line (Issue #2435).
  */
-export type PeerReadStringKind = 'path' | 'name' | 'repository' | 'version' | 'question' | 'ruling' | 'instant' | 'screen';
+export type PeerReadStringKind = 'path' | 'name' | 'repository' | 'version' | 'question' | 'ruling' | 'instant' | 'screen' | 'impact';
 
 /** How a string's length is counted against its bound. */
 export type PeerReadLengthUnit = 'bytes' | 'code-points' | 'characters';
@@ -285,9 +302,10 @@ export const PEER_READ_STRING_BOUNDS: Readonly<Record<PeerReadStringKind, { unit
   ruling: { unit: 'code-points', min: 0, max: 1000 },
   instant: { unit: 'characters', min: 1, max: 32 },
   screen: { unit: 'bytes', min: 1, max: 64 },
+  impact: { unit: 'code-points', min: 1, max: 500 },
 };
 
-/** A question or ruling longer than its bound is cut to one code point less and ends in this. */
+/** A question, ruling or Impact line longer than its bound is cut to one code point less and ends in this. */
 export const PEER_READ_CUT_MARK = '…';
 /** A time a read carries: an ISO 8601 UTC instant. */
 export const PEER_READ_INSTANT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
@@ -321,12 +339,14 @@ const MACHINE_MANAGER_STATES: Record<MachineManagerStateName, null> = {
 };
 const AGENT_KINDS: Record<PeerMachineAgent['kind'], null> = { architect: null, builder: null };
 const NEEDS_INPUT_KINDS: Record<NeedsInputDetail['kind'], null> = { permission: null, question: null, other: null, dialog: null };
+const DECISION_KINDS: Record<DecisionKind | 'unknown', null> = { decision: null, task: null, information: null, operational: null, unknown: null };
 
 export const PEER_READ_AGENT_STATES = Object.keys(AGENT_STATES) as AgentState[];
 export const PEER_READ_HARNESS_NAMES = Object.keys(HARNESS_NAMES) as MachineHarnessName[];
 export const PEER_READ_MACHINE_MANAGER_STATES = Object.keys(MACHINE_MANAGER_STATES) as MachineManagerStateName[];
 export const PEER_READ_AGENT_KINDS = Object.keys(AGENT_KINDS) as Array<PeerMachineAgent['kind']>;
 export const PEER_READ_NEEDS_INPUT_KINDS = Object.keys(NEEDS_INPUT_KINDS) as Array<NeedsInputDetail['kind']>;
+export const PEER_READ_DECISION_KINDS = Object.keys(DECISION_KINDS) as Array<DecisionKind | 'unknown'>;
 
 // ---------------------------------------------------------------------------
 // The rules: every field of every read, its type and its bound
@@ -511,6 +531,10 @@ export const PEER_READ_RULES = {
                   question: { kind: 'string', string: 'question' },
                   currentRuling: { kind: 'string', string: 'ruling' },
                   askedAt: instantOrNull,
+                  // Issue #2435: optional, so a read of a Tower older than #2435 still checks.
+                  kind: { kind: 'enum', values: PEER_READ_DECISION_KINDS, optional: true },
+                  recommended: { kind: 'string', string: 'ruling', nullable: true, optional: true },
+                  impact: { kind: 'string', string: 'impact', nullable: true, optional: true },
                 },
               },
             },

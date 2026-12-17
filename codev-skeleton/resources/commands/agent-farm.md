@@ -1015,12 +1015,12 @@ filled one by one from Tower's own records:
 |---|---|---|
 | `afx machine --tower <tower>` | The machine report's figures: Codev version, load and CPUs, memory and RSS by workspace, volumes, each workspace with its architects and builders (never shells), harnesses installed and signed in, the Machine Manager's state | `read` |
 | `afx machine agents` | Each workspace's architects (name, state) and builders (id, issue, protocol, phase, progress, the gate it waits at and since when, its spawner, its PR number). The builders waiting at a gate are listed first, under "Waiting at a gate". Next, under "Needs a person", come the agents at `needs-input`, with what each waits on: a recognised dialog's words, that Tower finds no input box in its terminal, or its kind. These words are written by the reader from identifiers. No screen text crosses, and `--json` adds them as `needsInput.words` | `read` |
-| `afx machine attention` | Each workspace's Attention items, with how many wait on the owner: id, title, the owner's word (empty while waiting) and when it was asked. No kinds and no questions or answers: what another Tower sends is unchanged. On this Tower, without `--tower`, also the owner's open requests with their questions and answers, tracked ones marked so, the stuck terminals with why, and each one's code | `read-decisions` |
+| `afx machine attention` | Each workspace's Attention items, with how many wait on the owner: id, title, the owner's word (empty while waiting), when it was asked, its kind, the recommended word (on a decision or operational item; else null) and its Impact line as plain text (null without one). The recommended word and the Impact line are printed under each item, and `--json` carries `kind`, `recommended` and `impact`; from a Tower older than these, they are absent and nothing is shown for them. Nothing else of an item's body: no Context, links, questions or answers. On this Tower, without `--tower`, also the owner's open requests with their questions and answers, tracked ones marked so, the stuck terminals with why, and each one's code | `read-decisions` |
 
 Never read, by any of them: terminal contents, transcripts, message bodies, file contents other
-than an item's title and word, issue and plan titles, and any reason or error text Tower
+than an item's title, word, recommended word and Impact line, issue and plan titles, and any reason or error text Tower
 wrote. Every value is bounded (a path to 1 024 bytes, a name to 256, a question to 1 000 code
-points), and a workspace whose path is longer is counted in `unlisted` instead of listed.
+points, an Impact line to 500), and a workspace whose path is longer is counted in `unlisted` instead of listed.
 
 - Without `--tower` the reads are this Tower's own, from the same projection it answers a peer
   from: `afx machine agents` prints what another Tower would receive, and so does
