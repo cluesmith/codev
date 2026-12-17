@@ -616,16 +616,17 @@ function freshDb(): Database.Database {
 }
 
 describe('the switch', () => {
-  it('is off on a fresh install, turns on and off, and changes nothing when asked for the state it is in', () => {
+  it('reads on when nobody touched it (Spec 2402), turns off and on, and changes nothing when asked for the state it reads', () => {
     const db = freshDb();
-    expect(readSwitch(db)).toEqual({ state: 'off', changedAt: null });
-    expect(isRemoteMessagingOn(db)).toBe(false);
-    // Off already: asking for off writes nothing, so it has still never been changed.
-    expect(setSwitch(db, 'off', T0)).toEqual({ state: 'off', changed: false, changedAt: null });
-    expect(setSwitch(db, 'on', T0 + 1000)).toEqual({ state: 'on', changed: true, changedAt: T0 + 1000 });
+    expect(readSwitch(db)).toEqual({ state: 'on', changedAt: null });
     expect(isRemoteMessagingOn(db)).toBe(true);
-    expect(setSwitch(db, 'on', T0 + 2000)).toEqual({ state: 'on', changed: false, changedAt: T0 + 1000 });
-    expect(readSwitch(db)).toEqual({ state: 'on', changedAt: T0 + 1000 });
+    // On already: asking for on writes nothing, so it has still never been touched.
+    expect(setSwitch(db, 'on', T0)).toEqual({ state: 'on', changed: false, changedAt: null });
+    expect(setSwitch(db, 'off', T0 + 1000)).toEqual({ state: 'off', changed: true, changedAt: T0 + 1000 });
+    expect(isRemoteMessagingOn(db)).toBe(false);
+    expect(setSwitch(db, 'off', T0 + 2000)).toEqual({ state: 'off', changed: false, changedAt: T0 + 1000 });
+    expect(setSwitch(db, 'on', T0 + 3000)).toEqual({ state: 'on', changed: true, changedAt: T0 + 3000 });
+    expect(readSwitch(db)).toEqual({ state: 'on', changedAt: T0 + 3000 });
   });
 });
 

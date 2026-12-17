@@ -1012,7 +1012,8 @@ const READ_GRANT_FLAG: Readonly<Record<PeerReadCapabilityName, string>> = { read
  * A read's answer other than `answered`, as a person is told it (Spec 2125 section 7): the words
  * `afx peer show` uses, and for a refusal by the peer that only a read meets, its own. A missing
  * capability names the command to run on the other Tower: the grant to this Tower, or, when this
- * Tower holds the account's coordinator role in its own latest listing, the coordinator's allow.
+ * Tower holds the account's coordinator role in its own latest listing, `afx peer coordinator`,
+ * which shows why the role may not (Spec 2402).
  * `malformed` from a receiving Tower is one that predates reads (section 9).
  */
 function readRefusal(
@@ -1027,7 +1028,7 @@ function readRefusal(
   switch (general.reason) {
     case 'no-grant': {
       const capability = PEER_READ_CAPABILITY[read];
-      const command = holdsCoordinator ? 'afx peer coordinator allow' : `afx peer grant ${own} ${READ_GRANT_FLAG[capability]}`;
+      const command = holdsCoordinator ? 'afx peer coordinator' : `afx peer grant ${own} ${READ_GRANT_FLAG[capability]}`;
       return as(`Refused by ${name}: ${own} may not make the ${read} read there (it needs the ${capability} capability). On ${name}: ${command}`);
     }
     case 'malformed':

@@ -1,0 +1,80 @@
+id: '2402'
+title: connecting-to-codev-cloud-give
+protocol: aspir
+phase: verified
+plan_phases:
+  - id: guards
+    title: Guard tests for what must never happen
+    status: complete
+  - id: rule
+    title: 'The rule: the role''s grants and the switch, read in one place'
+    status: complete
+  - id: routes
+    title: 'Routes and contracts: a no for anyone, allow at the machine, the sentence'
+    status: complete
+  - id: cli
+    title: 'CLI: connect''s one line, the coordinator commands, the displays'
+    status: complete
+  - id: panel
+    title: 'Peers panel: the sentence and Turn off for this machine'
+    status: complete
+  - id: e2e
+    title: End to end on two Towers and the stand-in cloud
+    status: complete
+  - id: docs
+    title: Docs, role texts, skills, release notes, both trees
+    status: complete
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-16T21:14:46.097Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-17T00:44:14.613Z'
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+opt_in_reviews: true
+started_at: '2026-12-16T14:12:20.687Z'
+updated_at: '2026-12-17T00:46:44.419Z'
+force_advanced:
+  phase: plan
+  iteration: 1
+  max_iterations: 1
+  rebuttal_file: 2402-plan-iter1-rebuttals.md
+  at: '2026-12-16T14:40:25.147Z'
+context_refreshes:
+  - boundary: enter:implement
+    offered_at: '2026-12-16T14:40:27.615Z'
+    acknowledged_at: '2026-12-16T14:41:27.514Z'
+  - boundary: plan-phase:rule
+    offered_at: '2026-12-16T17:48:48.019Z'
+    acknowledged_at: '2026-12-16T17:49:55.205Z'
+  - boundary: plan-phase:routes
+    offered_at: '2026-12-16T17:57:41.742Z'
+    acknowledged_at: '2026-12-16T17:59:18.526Z'
+  - boundary: plan-phase:cli
+    offered_at: '2026-12-16T18:30:30.480Z'
+    acknowledged_at: '2026-12-16T18:32:35.302Z'
+  - boundary: plan-phase:panel
+    offered_at: '2026-12-16T18:55:46.722Z'
+    acknowledged_at: '2026-12-16T18:57:45.611Z'
+  - boundary: plan-phase:e2e
+    offered_at: '2026-12-16T19:22:39.107Z'
+    acknowledged_at: '2026-12-16T19:23:50.974Z'
+  - boundary: plan-phase:docs
+    offered_at: '2026-12-16T20:29:09.630Z'
+    acknowledged_at: '2026-12-16T20:30:27.467Z'
+  - boundary: enter:review
+    offered_at: '2026-12-16T20:59:44.091Z'
+    acknowledged_at: '2026-12-16T21:00:30.998Z'
+pr_ready_for_human: false
+pr_history:
+  - phase: review
+    pr_number: 2422
+    branch: builder/aspir-2402
+    created_at: '2026-12-16T21:14:52.526Z'
+context:
+  verify_skip_reason: not requested

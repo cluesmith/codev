@@ -24,12 +24,10 @@ import { getTowerClient, type TowerTunnelStatus } from '../lib/tower-client.js';
 import { prompt, confirm } from '../../lib/cli-prompts.js';
 import type { TimeReporting } from '@cluesmith/codev-types';
 import { isSecureCloudTransport } from '../peer/contract.js';
-import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
+import { DENY_NEEDS_TOWER } from '../peer/coordinator-words.js';
 import {
-  ALLOW_COORDINATOR_OPTION,
-  DENY_COORDINATOR_OPTION,
   coordinatorAtConnect,
-  processConsentIO,
+  towerIsRunning,
   readListingAtConnect,
   type ConnectConsentDeps,
 } from './coordinator-consent.js';
@@ -76,14 +74,10 @@ export interface TowerRegisterOptions {
   /** The tower name to register; skips the name prompt. */
   name?: string;
   /**
-   * `--allow-coordinator` (Spec 2125): allow the account's coordinator without asking. A human's
-   * answer, so it needs `humanApproved` too.
+   * `--deny-coordinator` (Spec 2402): turn the account's coordinator off under the registration
+   * this connect writes. Needs the running Tower, so it is refused before sign-in without one.
    */
-  allowCoordinator?: boolean;
-  /** `--deny-coordinator` (Spec 2125): say no to the account's coordinator without asking. */
   denyCoordinator?: boolean;
-  /** `--a-human-explicitly-approved-this`. */
-  humanApproved?: boolean;
 }
 
 /**
@@ -118,23 +112,18 @@ export function connectServerUrl(rawUrl: string): string {
  * 4. Exchange token for API key
  * 5. Write cloud-config.json
  * 6. Signal tower daemon if running
- * 7. The coordinator question (Spec 2125 section 5), when the account names a coordinator
+ * 7. One line about the account's coordinator (Spec 2402), and a `--deny-coordinator` carried out
  *
- * Returns the exit status: non-zero only when the coordinator step says so (the connection itself
- * stands). `consent` replaces the terminal, the running Tower and the listing in tests.
+ * Returns the exit status: non-zero only for a `--deny-coordinator` that could not be carried out
+ * (the connection itself stands). `consent` replaces the running Tower and the listing in tests.
  */
 export async function towerRegister(
   options: TowerRegisterOptions = {},
   consent: Partial<ConnectConsentDeps> = {},
 ): Promise<number> {
-  // Spec 2125: both answers at once, or a yes without the human's flag, are refused before sign-in.
-  if (options.allowCoordinator && options.denyCoordinator) {
-    fatal(`Choose one: ${ALLOW_COORDINATOR_OPTION} or ${DENY_COORDINATOR_OPTION}, not both.`);
-  }
-  if (options.allowCoordinator && options.humanApproved !== true) {
-    fatal(
-      `Allowing the account's coordinator is a human's decision. A human runs: afx tower connect ${ALLOW_COORDINATOR_OPTION} ${HUMAN_APPROVAL_FLAG}`,
-    );
+  // Spec 2402: a no is recorded by the running Tower, so without one it is refused before sign-in.
+  if (options.denyCoordinator && !(await towerIsRunning(consent.client ?? getTowerClient(options.port)))) {
+    fatal(DENY_NEEDS_TOWER);
   }
 
   const existing = readCloudConfig();
@@ -234,11 +223,9 @@ export async function towerRegister(
     {
       registration: { serverUrl, towerId },
       towerName: slug,
-      allowCoordinator: options.allowCoordinator,
       denyCoordinator: options.denyCoordinator,
     },
     {
-      io: consent.io ?? processConsentIO(),
       out: consent.out ?? {
         success: (m) => logger.success(m),
         info: (m) => logger.info(m),
