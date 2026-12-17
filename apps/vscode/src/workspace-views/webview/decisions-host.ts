@@ -17,6 +17,7 @@
 import type { DecisionsAskRequest, DecisionsRuleRequest } from '@cluesmith/codev-types';
 import type {
   DecisionImageResult,
+  DecisionRuleResult,
   DecisionRulingResult,
   DecisionsFetchResult,
   DecisionsViewHost,
@@ -82,8 +83,8 @@ export class WebviewDecisionsHost implements DecisionsViewHost {
     );
   }
 
-  rule(request: DecisionsRuleRequest): Promise<DecisionRulingResult> {
-    return this.request<DecisionRulingResult>(
+  rule(request: DecisionsRuleRequest): Promise<DecisionRuleResult> {
+    return this.request<DecisionRuleResult>(
       requestId => ({ type: 'decisions/rule', requestId, request }),
       reply => (reply.type === 'decisions/rule-result' ? reply.result : { kind: 'error', message: mismatch(reply) }),
     );

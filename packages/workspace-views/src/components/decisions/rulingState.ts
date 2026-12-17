@@ -1,6 +1,6 @@
 import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import type { DecisionItem, DecisionRequest, DecisionRequests, DecisionsDocument } from '@cluesmith/codev-types';
-import type { DecisionRequestResult, DecisionRulingResult, DecisionsViewHost } from '../../host.js';
+import type { DecisionRequestResult, DecisionRuleResult, DecisionRulingResult, DecisionsViewHost } from '../../host.js';
 import { kindOf } from './kinds.js';
 import { answersHeld, requestTitle } from './requests.js';
 
@@ -565,7 +565,8 @@ export function useRulingState(
     setRuling(prev => withDraft(prev, item.id, { ...draft, refusal: undefined }, true));
     // With nothing unsent the word is requested in the same press, as it always was; only a question waits.
     const went = hasUnsent(item) ? await sendUnsent(item) : 0;
-    let result: DecisionRulingResult;
+    // Issue #2431: a `not-known` is shown, until the card has a state of its own for it, as an error is.
+    let result: DecisionRuleResult;
     try {
       result = await host.rule({
         id: item.id,

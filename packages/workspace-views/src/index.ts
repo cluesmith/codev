@@ -9,6 +9,7 @@ export type {
   DecisionHistoryTopicResult,
   DecisionImageResult,
   DecisionRequestResult,
+  DecisionRuleResult,
   DecisionRulingResult,
   DecisionsFetchResult,
   DecisionsViewHost,

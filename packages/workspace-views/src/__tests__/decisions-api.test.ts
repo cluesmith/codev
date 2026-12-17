@@ -19,6 +19,7 @@ import {
   type DecisionHistoryResult,
   type DecisionHistoryTopicResult,
   type DecisionRequestResult,
+  type DecisionRuleResult,
   type DecisionRulingResult,
   type DecisionsHistoryResponse,
   type DecisionsHistoryTopicResponse,
@@ -27,6 +28,7 @@ import {
   type DecisionsRuleResponse,
   type DecisionsViewHost,
 } from '../host.js';
+import type { DecisionRuleResult as DecisionRuleResultFromIndex, DecisionsViewHost as DecisionsViewHostFromIndex } from '../index.js';
 import { REQUEST_ID_PREFIX, isRequestId } from '../components/decisions/itemId.js';
 import { requestTitle } from '../components/decisions/requests.js';
 
@@ -37,6 +39,28 @@ import { requestTitle } from '../components/decisions/requests.js';
 describe('DECISIONS_API', () => {
   it('is the version of the decisions routes Tower serves', () => {
     expect(DECISIONS_API).toBe(SERVED);
+  });
+});
+
+/**
+ * Issue #2431: `rule()` may answer `not-known`, and a host written before it, whose `rule()` answers only
+ * `document | refused | error`, still satisfies the interface unchanged. `pnpm check-types` fails if it
+ * stops holding, or if the new kind is not exported from both entry points.
+ */
+describe("rule()'s result", () => {
+  it('takes a host of the kinds before not-known, unchanged', async () => {
+    const rule = async (): Promise<DecisionRulingResult> => ({ kind: 'error', message: 'Not connected to Tower. The ruling was not sent.' });
+    const read: DecisionsViewHost['read'] = async () => ({ kind: 'error', message: 'unused' });
+    const image: DecisionsViewHost['image'] = async () => ({ kind: 'not-loaded', message: 'unused' });
+    const before: DecisionsViewHost = { read, rule, image };
+    const fromIndex: DecisionsViewHostFromIndex = before;
+    expect(await fromIndex.rule({ id: 'main-1', fingerprint: 'fp' })).toEqual({ kind: 'error', message: 'Not connected to Tower. The ruling was not sent.' });
+  });
+
+  it('has a not-known kind with the host\'s message, the same type from either entry point', () => {
+    const notKnown: DecisionRuleResult = { kind: 'not-known', message: 'Could not reach Tower: Request timeout' };
+    const same: DecisionRuleResultFromIndex = notKnown;
+    expect(same.kind).toBe('not-known');
   });
 });
 

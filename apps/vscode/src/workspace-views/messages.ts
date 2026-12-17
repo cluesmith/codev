@@ -10,7 +10,7 @@
  */
 
 import type { DecisionsAskRequest, DecisionsRuleRequest } from '@cluesmith/codev-types';
-import type { DecisionRulingResult, DecisionsFetchResult, OverviewState } from '@cluesmith/codev-workspace-views/host';
+import type { DecisionRuleResult, DecisionRulingResult, DecisionsFetchResult, OverviewState } from '@cluesmith/codev-workspace-views/host';
 
 /** The Decisions panel's webview type, as its serializer and restore know it. */
 export const DECISIONS_VIEW_TYPE = 'codev.decisions';
@@ -116,7 +116,8 @@ export interface DecisionsReadResultMessage {
 export interface DecisionsRuleResultMessage {
   type: 'decisions/rule-result';
   requestId: number;
-  result: DecisionRulingResult;
+  /** Issue #2431: `not-known` too, for a ruling that may have been sent with no readable answer. */
+  result: DecisionRuleResult;
 }
 
 export interface DecisionsAskResultMessage {
