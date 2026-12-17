@@ -1,0 +1,24 @@
+# aspir-2431 thread: decision cards, answer by choosing
+
+## 2026-12-17 specify
+
+Read the shared card (DecisionCard RulingForm, rulingState, host.ts, kinds.ts, DecisionsView) and
+every rule() host: Tower's web host (both Tower pages), the Machine list's per-workspace stores, the
+VS Code bridge and webview host.
+
+The one real decision, the contract: two new result kinds on rule() only, in a wider
+`DecisionRuleResult` (`requested`, `not-known`), defined with the views' other host types. A host
+typed with today's union still satisfies it. Nothing in codev-types changes (the wire is unchanged).
+Rejected: a field on `error` (an acceptance is not an error; a forgotten check invites a second
+send) and reading every `error` as not known (changes existing hosts, turns known failures into a
+needless Read again). Sent to the architect before the plan.
+
+Surprises worth knowing:
+- Enter on a radio submits today's form (implicit submission): the new card must send only from its
+  button or Ctrl/Cmd+Enter.
+- Today's `<fieldset disabled>` in flight drops the focus; the issue wants it kept, so read-only, not
+  disabled.
+- The view's poll gives the same document object while the version is unchanged, so "the next read"
+  after `requested` cannot be observed from polls: the card makes its own read at once.
+- The Decisions tab keeps a ruled card (showing what was written) until main closes it; the Machine
+  list drops the row. "The item leaves" is read as each list's own behaviour, unchanged.
