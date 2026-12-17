@@ -22,6 +22,7 @@ import {
   useRulingState,
 } from '../index.js';
 import type { DecisionsViewHost, DocumentGone, RulingDocument } from '../index.js';
+import { freshDraft, notKnownOutcome } from '../components/decisions/rulingState.js';
 import { fakeDecisionsHost } from './fakeHost.js';
 
 afterEach(() => {
@@ -80,7 +81,12 @@ function card(scope: string, question: string): HTMLElement {
 }
 
 function comment(within_: HTMLElement): HTMLElement {
-  return within(within_).getByRole('textbox', { name: 'Comment' });
+  return within(within_).getByRole('textbox', { name: 'Optional note' });
+}
+
+/** Issue #2431: the send button, whatever it sends (`Send "approve"`, `Send note`, `Choose one`). */
+function sendButton(within_: HTMLElement): HTMLElement {
+  return within(within_).getByRole('button', { name: /^(Send |Choose one$)/ });
 }
 
 describe('a DecisionCard in another tree', () => {
@@ -94,7 +100,7 @@ describe('a DecisionCard in another tree', () => {
     fireEvent.click(within(mergeCard).getByRole('radio', { name: /approve/ }));
     fireEvent.change(comment(mergeCard), { target: { value: '  ship it  ' } });
     await act(async () => {
-      fireEvent.click(within(mergeCard).getByRole('button', { name: 'Submit' }));
+      fireEvent.click(within(mergeCard).getByRole('button', { name: 'Send "approve"' }));
     });
 
     expect(host.rule).toHaveBeenCalledWith({ id: 'main-1', fingerprint: 'fp-main-1', word: 'approve', comment: 'ship it' });
@@ -111,7 +117,7 @@ describe('a DecisionCard in another tree', () => {
     const mergeCard = card('codev', 'Merge PR 51?');
     fireEvent.change(comment(mergeCard), { target: { value: 'not yet' } });
     await act(async () => {
-      fireEvent.click(within(mergeCard).getByRole('button', { name: 'Submit' }));
+      fireEvent.click(sendButton(mergeCard));
     });
 
     expect(within(mergeCard).getByRole('alert')).toHaveTextContent('The item changed; read it again.');
@@ -164,8 +170,8 @@ describe('a DecisionCard in another tree', () => {
   it('refuses to render its markdown outside a DecisionsHostProvider', () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const ruling = { drafts: new Map(), held: [], submitting: new Set<string>(), questions: new Map(), asking: new Set<string>(), sendingHeld: new Set<number>(), sentWithRuling: [], replies: new Map(), replying: new Set<string>(), ending: new Set<string>(), tracking: new Set<string>(), endRefusals: new Map(), nextHeldKey: 0 };
-      const handlers = { onEdit: vi.fn(), onSubmit: vi.fn(), onShowHeld: vi.fn() };
+      const ruling = { drafts: new Map(), held: [], submitting: new Set<string>(), notKnown: new Map(), questions: new Map(), asking: new Set<string>(), sendingHeld: new Set<number>(), sentWithRuling: [], replies: new Map(), replying: new Set<string>(), ending: new Set<string>(), tracking: new Set<string>(), endRefusals: new Map(), nextHeldKey: 0 };
+      const handlers = { onEdit: vi.fn(), onSubmit: vi.fn(), onReadAgain: vi.fn(), onShowHeld: vi.fn() };
       expect(() => render(
         <DecisionCard item={makeItem('main-1', 'Q?', { bodyMarkdown: 'text' })} ruling={ruling} handlers={handlers} />,
       )).toThrow('DecisionsView markdown rendered outside its host');
@@ -177,8 +183,8 @@ describe('a DecisionCard in another tree', () => {
   it('refuses, in words, to render its markdown where there is no DOM (#2155: a server render)', () => {
     vi.stubGlobal('DOMParser', undefined);
     try {
-      const ruling = { drafts: new Map(), held: [], submitting: new Set<string>(), questions: new Map(), asking: new Set<string>(), sendingHeld: new Set<number>(), sentWithRuling: [], replies: new Map(), replying: new Set<string>(), ending: new Set<string>(), tracking: new Set<string>(), endRefusals: new Map(), nextHeldKey: 0 };
-      const handlers = { onEdit: vi.fn(), onSubmit: vi.fn(), onShowHeld: vi.fn() };
+      const ruling = { drafts: new Map(), held: [], submitting: new Set<string>(), notKnown: new Map(), questions: new Map(), asking: new Set<string>(), sendingHeld: new Set<number>(), sentWithRuling: [], replies: new Map(), replying: new Set<string>(), ending: new Set<string>(), tracking: new Set<string>(), endRefusals: new Map(), nextHeldKey: 0 };
+      const handlers = { onEdit: vi.fn(), onSubmit: vi.fn(), onReadAgain: vi.fn(), onShowHeld: vi.fn() };
       expect(() => renderToString(
         <DecisionsHostProvider host={fakeDecisionsHost()}>
           <DecisionCard item={makeItem('main-1', 'Q?', { bodyMarkdown: '<b>text</b>' })} ruling={ruling} handlers={handlers} />
@@ -209,7 +215,7 @@ describe('the four kinds (Spec 2209)', () => {
       : kind === 'information' ? [words('seen', 'close it', true)] : undefined;
     const itemCard = show(makeItem('main-1', 'What now?', { kind, questionTo: 'main', ...(options && { options }) }));
     expect(itemCard.querySelector('.decisions-kind, [data-kind]')).toBeNull();
-    expect(within(itemCard).getByRole('group', { name: label })).toBeInTheDocument();
+    expect(within(itemCard).getByRole('radiogroup', { name: label })).toBeInTheDocument();
     expect(within(itemCard).queryAllByText('Recommended')).toHaveLength(recommended ? 1 : 0);
     // The line about passwords, once on a task, above both boxes (architect, 2026-12-11).
     const line = within(itemCard).queryAllByText('Do not type a password or key here.');
@@ -220,7 +226,7 @@ describe('the four kinds (Spec 2209)', () => {
     }
   });
 
-  it('chooses the only word of an information item or task, so one press of Submit gives it; Clear choice takes it away', async () => {
+  it('chooses the only word of an information item or task, so one press of the send button gives it; Clear choice takes it away', async () => {
     const host = { ...fakeDecisionsHost(), ask: vi.fn<NonNullable<DecisionsViewHost['ask']>>() };
     const seen = makeItem('main-1', 'The results', { kind: 'information', questionTo: 'main', options: [words('seen', 'close it', true)] });
     render(<Workspace name="codev" host={host} initial={openSection('v1', seen)} />);
@@ -234,27 +240,28 @@ describe('the four kinds (Spec 2209)', () => {
     fireEvent.change(comment(itemCard), { target: { value: 'thanks, later' } });
     expect(within(itemCard).getByRole('radio', { name: /^seen/ })).not.toBeChecked();
     fireEvent.click(within(itemCard).getByRole('radio', { name: /^seen/ }));
-    fireEvent.click(within(itemCard).getByRole('button', { name: 'Submit' }));
+    fireEvent.click(within(itemCard).getByRole('button', { name: 'Send "seen"' }));
     await waitFor(() => expect(host.rule).toHaveBeenCalledWith(expect.objectContaining({ id: 'main-1', word: 'seen', comment: 'thanks, later' })));
   });
 
-  it('sends an untouched information item\'s only word with one press of Submit', async () => {
+  it('sends an untouched information item\'s only word with one press of the send button', async () => {
     const host = { ...fakeDecisionsHost(), ask: vi.fn<NonNullable<DecisionsViewHost['ask']>>() };
     const seen = makeItem('main-1', 'The results', { kind: 'information', options: [words('seen', 'close it', true)] });
     render(<Workspace name="codev" host={host} initial={openSection('v1', seen)} />);
-    fireEvent.click(within(card('codev', 'The results')).getByRole('button', { name: 'Submit' }));
+    fireEvent.click(within(card('codev', 'The results')).getByRole('button', { name: 'Send "seen"' }));
     await waitFor(() => expect(host.rule).toHaveBeenCalledWith(expect.objectContaining({ id: 'main-1', word: 'seen', comment: undefined })));
   });
 
-  it('never chooses a decision\'s word for the owner, even its only one', () => {
+  it('Issue #2431: chooses a decision\'s recommended word for the owner, its only one included', () => {
     const itemCard = show(makeItem('main-1', 'Merge it?', { options: [words('approve', 'merge it', true)] }));
-    expect(within(itemCard).getByRole('radio', { name: /^approve/ })).not.toBeChecked();
-    expect(within(itemCard).getByRole('button', { name: 'Submit' })).toBeDisabled();
+    expect(within(itemCard).getByRole('radio', { name: /^approve/ })).toBeChecked();
+    expect(sendButton(itemCard)).toHaveAccessibleName('Send "approve"');
+    expect(sendButton(itemCard)).not.toHaveAttribute('aria-disabled');
   });
 
   it('reads an item from a Tower that gives no kind as a decision', () => {
     const itemCard = show(makeItem('main-1', 'Merge it?'));
-    expect(within(itemCard).getByRole('group', { name: 'Your word' })).toBeInTheDocument();
+    expect(within(itemCard).getByRole('radiogroup', { name: 'Your word' })).toBeInTheDocument();
   });
 
   it.each([
@@ -266,7 +273,7 @@ describe('the four kinds (Spec 2209)', () => {
       `This item's kind, ${written}, is not one the tab knows (decision, task, information or operational), so it takes no word until the kind is fixed. You can still ask about it.`,
     );
     expect(within(itemCard).queryByRole('radio')).not.toBeInTheDocument();
-    expect(within(itemCard).queryByRole('button', { name: 'Submit' })).not.toBeInTheDocument();
+    expect(within(itemCard).queryByRole('button', { name: /^(Send|Choose one)/ })).not.toBeInTheDocument();
     expect(within(itemCard).getByRole('list', { name: 'Options' })).toHaveTextContent('approve');
     expect(within(itemCard).queryByText('Recommended')).not.toBeInTheDocument();
     expect(within(itemCard).getByRole('textbox', { name: 'Ask main' })).toBeInTheDocument();
@@ -314,7 +321,7 @@ describe('two workspaces with the same item id', () => {
     const shopCard = card('shop api', 'Merge PR 321?');
     fireEvent.click(within(shopCard).getByRole('radio', { name: /rework/ }));
     await act(async () => {
-      fireEvent.click(within(shopCard).getByRole('button', { name: 'Submit' }));
+      fireEvent.click(within(shopCard).getByRole('button', { name: 'Send "rework"' }));
     });
     expect(shop.rule).toHaveBeenCalledWith(expect.objectContaining({ id: 'main-1', word: 'rework' } satisfies Partial<DecisionsRuleRequest>));
     expect(codev.rule).not.toHaveBeenCalled();
@@ -337,7 +344,8 @@ describe('two workspaces with the same item id', () => {
 
     const held = screen.getByRole('article', { name: 'Held draft for main-1 in shop api' });
     expect(within(held).getByText('shop api ›')).toBeInTheDocument();
-    expect(held.querySelector('pre')?.textContent).toBe('wait for CI');
+    // Issue #2431: the keystroke made the page's chosen word the owner's, with the note.
+    expect(held.querySelector('pre')?.textContent).toBe('approve\n\nwait for CI');
     expect(screen.getByRole('region', { name: 'Held drafts in shop api' })).toContainElement(held);
     // The other workspace's item of the same id is untouched.
     expect(card('codev', 'Merge PR 51?')).toBeInTheDocument();
@@ -355,7 +363,7 @@ describe('two workspaces with the same item id', () => {
 
     const held = screen.getByRole('article', { name: 'Held draft for main-1 in shop api' });
     expect(within(held).getByRole('note')).toHaveTextContent('Its workspace is no longer running, so this draft was not sent.');
-    expect(held.querySelector('pre')?.textContent).toBe('wait for CI');
+    expect(held.querySelector('pre')?.textContent).toBe('approve\n\nwait for CI');
     fireEvent.click(within(held).getByRole('button', { name: 'Discard' }));
     expect(screen.queryByRole('article', { name: 'Held draft for main-1 in shop api' })).not.toBeInTheDocument();
   });
@@ -456,5 +464,68 @@ describe('a workspace image the browser refuses', () => {
     const note = screen.getByText('Image not loaded').parentElement;
     expect(note).toHaveTextContent('Image not loaded Shot shot.png');
     expect(note).toHaveAttribute('title', 'The browser did not show this image.');
+  });
+});
+
+describe('Issue #2431: freshDraft, the choice the page makes before the owner touches a card', () => {
+  const option = (word: string, recommended: boolean) => ({ word, description: '', recommended });
+  const chosen = (overrides: Partial<DecisionItem>) => freshDraft(makeItem('main-1', 'Q?', overrides)).word;
+
+  it.each([
+    ['a decision', { kind: 'decision' as const }, 'approve'],
+    ['an item from a Tower that gives no kind (a decision)', {}, 'approve'],
+    ['an operational item', { kind: 'operational' as const }, 'approve'],
+    ['a decision whose recommended word is not its first', { options: [option('rework', false), option('approve', true)] }, 'approve'],
+    ['a decision with no word marked recommended', { options: [option('approve', false), option('rework', false)] }, undefined],
+    ['a task with one word', { kind: 'task' as const, options: [option('done', true)] }, 'done'],
+    ['a task with several words', { kind: 'task' as const, options: [option('done', true), option('cannot', false)] }, undefined],
+    ['an information item (its seen)', { kind: 'information' as const, options: [option('seen', true)] }, 'seen'],
+    ['an item that offers no words', { options: [] }, undefined],
+  ])('chooses for %s: %s', (_case, overrides, word) => {
+    expect(chosen(overrides)).toBe(word);
+  });
+
+  it('is a draft with the item\'s question and an empty note, nothing more', () => {
+    expect(freshDraft(makeItem('main-1', 'Merge it?'))).toEqual({ question: 'Merge it?', comment: '', word: 'approve' });
+  });
+});
+
+describe('Issue #2431: notKnownOutcome, what a document says of a ruling whose outcome was not known', () => {
+  const sent = (word: string | undefined, comment: string) => ({ question: 'Q?', comment, ...(word !== undefined && { word }) });
+  const ruledWith = (currentRuling: string) => openSection('v2', makeItem('main-1', 'Q?', { currentRuling, writable: false }));
+
+  it.each([
+    ['a word alone', sent('approve', ''), 'approve'],
+    ['a note alone', sent(undefined, '  not yet  '), 'not yet'],
+    ['a word and a note', sent('approve', 'ship it'), 'approve\n\nship it'],
+    ['a word and a two-line note written back with CRLF', sent('approve', 'ship it\nafter CI'), 'approve\r\n\r\nship it\r\nafter CI'],
+    ['a note sent with CRLF, written back with LF', sent('approve', 'ship it\r\nafter CI'), 'approve\n\nship it\nafter CI'],
+    ['a note with a lone CR', sent(undefined, 'a\rb'), 'a\nb'],
+  ])('is done when the item is ruled with exactly what was sent: %s', (_case, draft, ruling) => {
+    expect(notKnownOutcome(ruledWith(ruling), undefined, 'main-1', draft)).toBe('done');
+  });
+
+  it.each([
+    ['another word', sent('approve', ''), 'rework'],
+    ['the word with another note', sent('approve', 'ship it'), 'approve\n\nhold it'],
+    ['the word without the note sent', sent('approve', 'ship it'), 'approve'],
+  ])('holds it as ruled when the item is ruled with %s', (_case, draft, ruling) => {
+    expect(notKnownOutcome(ruledWith(ruling), undefined, 'main-1', draft)).toBe('ruled');
+  });
+
+  it('is open while the item still takes a word', () => {
+    expect(notKnownOutcome(openSection('v2', makeItem('main-1', 'Q?')), undefined, 'main-1', sent('approve', ''))).toBe('open');
+  });
+
+  it.each([
+    ['gone', openSection('v2'), undefined, 'gone'],
+    ['duplicated', openSection('v2',
+      makeItem('main-1', 'Q?', { problems: ['duplicate-id'], writable: false }),
+      makeItem('main-1', 'Q2?', { problems: ['duplicate-id'], writable: false })), undefined, 'duplicate'],
+    ['not writable', openSection('v2', makeItem('main-1', 'Q?', { problems: ['your-word-multiple'], writable: false })), undefined, 'not-writable'],
+    ['in a missing file', null, 'file-missing' as const, 'file-missing'],
+    ['in a stopped workspace', null, 'workspace-stopped' as const, 'workspace-stopped'],
+  ])('gives the reason to hold it when the item is %s', (_case, doc, gone, reason) => {
+    expect(notKnownOutcome(doc, gone, 'main-1', sent('approve', ''))).toBe(reason);
   });
 });

@@ -135,7 +135,7 @@ describe('Spec 2045 R20: the Machine panel\'s text contrast', () => {
     });
     expect(unmappedText).toEqual([]);
     expect(unmappedBackground).toEqual([]);
-    // The one text the card puts on the accent is its Submit button's.
+    // The one text the card puts on the accent is its send button's.
     expect(mapped('--codev-wv-on-accent')).toBe('--machine-on-accent');
   });
 });

@@ -4,7 +4,7 @@
  * postMessage host with a fake extension host answering each request as the bridge would.
  * - Nothing is read until the extension host says the panel is on screen; the poll runs while it
  *   is and stops while it is hidden, though the page itself still reports `visible`.
- * - Submit sends one `decisions/rule` message with the card's id, fingerprint, word and comment;
+ * - The send button sends one `decisions/rule` message with the card's id, fingerprint, word and comment;
  *   a refusal shows its message on the card and keeps the draft.
  * - A workspace image arrives as bytes and is shown through an object URL; clicking it opens the
  *   panel's own full-size view, which Close, Escape or a click beside the image closes.
@@ -144,10 +144,10 @@ describe('ruling', () => {
     fireEvent.click(radio);
   };
   const comment = (text: string) => fireEvent.change(
-    within(screen.getByRole('article', { name: MERGE.question })).getByRole('textbox', { name: 'Comment' }),
+    within(screen.getByRole('article', { name: MERGE.question })).getByRole('textbox', { name: 'Optional note' }),
     { target: { value: text } },
   );
-  const submit = () => fireEvent.click(within(screen.getByRole('article', { name: MERGE.question })).getByRole('button', { name: /^Submit/ }));
+  const submit = () => fireEvent.click(within(screen.getByRole('article', { name: MERGE.question })).getByRole('button', { name: /^Send / }));
 
   it("posts one ruling with the card's id, fingerprint, word and comment, and shows the document it returns", async () => {
     const ruled = item('main-12', MERGE.question, { currentRuling: 'accept — ship it', writable: true });
@@ -229,7 +229,7 @@ describe('ruling', () => {
     submit();
     const card = screen.getByRole('article', { name: MERGE.question });
     expect((await within(card).findByRole('alert')).textContent).toBe(message);
-    expect(within(card).getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment' }).value).toBe('needs tests');
+    expect(within(card).getByRole<HTMLTextAreaElement>('textbox', { name: 'Optional note' }).value).toBe('needs tests');
     expect(within(card).getAllByRole<HTMLInputElement>('radio').find(r => r.checked)?.value).toBe('rework');
   });
 });

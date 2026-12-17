@@ -190,7 +190,7 @@ function card(page: Page, question: string): Locator {
 }
 
 function comment(scope: Locator): Locator {
-  return scope.getByRole('textbox', { name: 'Comment', exact: true });
+  return scope.getByRole('textbox', { name: 'Optional note', exact: true });
 }
 
 /** A card's questions and answers, one per entry. */
@@ -257,7 +257,9 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
     const main = card(page, QUESTION.main);
     await expect(main.getByRole('radio')).toHaveCount(3);
     await expect(main.getByRole('radio', { name: 'accept: merge as is Recommended', exact: true })).toBeVisible();
-    await expect(main.getByRole('button', { name: 'Submit' })).toBeDisabled();
+    // Issue #2431: the recommended word is chosen when the card is first shown, and the button says so.
+    await expect(main.getByRole('radio', { name: /^accept/ })).toBeChecked();
+    await expect(main.getByRole('button', { name: 'Send "accept"', exact: true })).toBeVisible();
     // ops-3's Your-word line has bare words; each option reads with its meaning from the body's Options.
     const ops = card(page, QUESTION.ops);
     for (const name of ['raise: bump the timeout Recommended', 'split: split the suite', 'hold']) {
@@ -268,7 +270,7 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
     await main.getByRole('radio', { name: /^accept/ }).check();
     await comment(main).fill(text);
     const before = readFileSync(file, 'utf8');
-    await main.getByRole('button', { name: 'Submit' }).click();
+    await main.getByRole('button', { name: /^Send "/ }).click();
 
     await expect(rulingText(main)).toHaveText(`accept\n\n${text}`);
     expect(readFileSync(file, 'utf8')).toBe(withRuling(before, YOUR_WORD.main, `accept\n\n${text}\n`));
@@ -303,9 +305,11 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
 
     const web = card(page, QUESTION.web);
     const question = "why a new tool? Don't we have existing tools?";
+    // Issue #2431: a note alone, so the recommended word the page chose is cleared first.
+    await web.getByRole('button', { name: 'Clear choice' }).click();
     await comment(web).fill(question);
     const beforeQuestion = readFileSync(file, 'utf8');
-    await web.getByRole('button', { name: 'Submit' }).click();
+    await web.getByRole('button', { name: 'Send note', exact: true }).click();
     await expect(rulingText(web)).toHaveText(question);
     expect(readFileSync(file, 'utf8')).toBe(withRuling(beforeQuestion, YOUR_WORD.web, `${question}\n`));
     await expect(comment(web)).toHaveCount(0);
@@ -331,7 +335,7 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
 
     await web.getByRole('radio', { name: /^keep/ }).check();
     const beforeWord = readFileSync(file, 'utf8');
-    await web.getByRole('button', { name: 'Submit' }).click();
+    await web.getByRole('button', { name: /^Send "/ }).click();
     await expect(rulingText(web)).toHaveText('keep');
     expect(readFileSync(file, 'utf8')).toBe(withRuling(beforeWord, YOUR_WORD.web, 'keep\n'));
   });
@@ -378,7 +382,7 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
         await expect(main.getByRole('radio', { name: /^rework/ })).toBeChecked();
         await expect(comment(main)).toHaveValue(draft);
         expect(readFileSync(file, 'utf8')).toBe(FIXTURE);
-        await main.getByRole('button', { name: 'Submit' }).click();
+        await main.getByRole('button', { name: /^Send "/ }).click();
         await expect(rulingText(main)).toHaveText(`rework\n\n${draft}`);
         expect(readFileSync(file, 'utf8')).toBe(withRuling(FIXTURE, YOUR_WORD.main, `rework\n\n${draft}\n`));
         await expect(main.getByRole('textbox')).toHaveCount(0);
@@ -488,13 +492,14 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
       // The kind is said once, by its group's heading, not on the card (architect, 2026-12-11).
       await expect(page.getByRole('group', { name: k.group, exact: true }).getByRole('article', { name: k.question })).toBeVisible();
       await expect(itemCard.locator('[data-kind]')).toHaveCount(0);
-      await expect(itemCard.getByRole('group', { name: k.label })).toBeVisible();
+      await expect(itemCard.getByRole('radiogroup', { name: k.label })).toBeVisible();
       await expect(itemCard.getByText('Recommended')).toHaveCount(k.kind === 'task' || k.kind === 'information' ? 0 : 1);
       await expect(itemCard.getByText('Do not type a password or key here.')).toHaveCount(k.kind === 'task' ? 1 : 0);
-      // Information's one word is chosen already: one press of Submit gives it.
-      if (k.kind === 'information') await expect(itemCard.getByRole('radio', { name: k.word })).toBeChecked();
-      else await itemCard.getByRole('radio', { name: k.word }).check();
-      await itemCard.getByRole('button', { name: 'Submit' }).click();
+      // Information's one word, and (Issue #2431) a decision's or an operational item's recommended one, is
+      // chosen already: one press of the send button gives it. A task with several words chooses none.
+      if (k.kind === 'task') await itemCard.getByRole('radio', { name: k.word }).check();
+      else await expect(itemCard.getByRole('radio', { name: k.word })).toBeChecked();
+      await itemCard.getByRole('button', { name: `Send "${k.written}"`, exact: true }).click();
       await expect(rulingText(itemCard)).toHaveText(k.written);
       expected = withRuling(expected, k.words, `${k.written}\n`);
       expect(readFileSync(file, 'utf8')).toBe(expected);
@@ -509,7 +514,7 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
     await expect(page.getByRole('group', { name: 'Unknown kind', exact: true }).getByRole('article', { name: QUESTION.main })).toBeVisible();
     await expect(main.getByRole('note').filter({ hasText: 'is not one the tab knows' })).toContainText('urgent');
     await expect(main.getByRole('radio')).toHaveCount(0);
-    await expect(main.getByRole('button', { name: 'Submit' })).toHaveCount(0);
+    await expect(main.getByRole('button', { name: /^(Send|Choose one)/ })).toHaveCount(0);
     expect(readFileSync(ws.path(DEFAULT_FILE), 'utf8')).toBe(text);
   });
 
@@ -666,7 +671,7 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
     const main = card(page, QUESTION.main);
     await main.getByRole('radio', { name: /^rework/ }).check();
     const before = readFileSync(file, 'utf8');
-    await main.getByRole('button', { name: 'Submit' }).click();
+    await main.getByRole('button', { name: /^Send "/ }).click();
     await expect(rulingText(main)).toHaveText('rework');
     expect(readFileSync(file, 'utf8')).toBe(withRuling(before, YOUR_WORD.main, 'rework\n'));
     expect(existsSync(ws.path(DEFAULT_FILE))).toBe(false);
@@ -876,7 +881,7 @@ ${YOUR_WORD_IMAGES}
     // Ruling on the item writes exactly the word; the images stay loaded.
     await web.getByRole('radio', { name: /^stacked/ }).check();
     const before = readFileSync(file, 'utf8');
-    await web.getByRole('button', { name: 'Submit' }).click();
+    await web.getByRole('button', { name: /^Send "/ }).click();
     await expect(rulingText(web)).toHaveText('stacked');
     expect(readFileSync(file, 'utf8')).toBe(withRuling(before, YOUR_WORD_IMAGES, 'stacked\n'));
     await expect.poll(() => naturalWidth(web.getByRole('img', { name: 'Compact layout' }))).toBeGreaterThan(0);
@@ -898,7 +903,7 @@ test.describe('Spec 1819: Attention tab at phone width', () => {
     await ops.locator('label.decisions-choice', { hasText: 'bump the timeout' }).tap();
     await expect(ops.getByRole('radio', { name: /^raise/ })).toBeChecked();
     const before = readFileSync(file, 'utf8');
-    await ops.getByRole('button', { name: 'Submit' }).tap();
+    await ops.getByRole('button', { name: /^Send "/ }).tap();
     await expect(rulingText(ops)).toHaveText('raise');
     expect(readFileSync(file, 'utf8')).toBe(withRuling(before, YOUR_WORD.ops, 'raise\n'));
     await screenshot(page, 'decisions-phone');
@@ -912,7 +917,7 @@ test.describe('Spec 1819: Attention tab at phone width', () => {
       const question = 'What about the fleet of machines?';
       await main.getByRole('textbox', { name: 'Ask main' }).fill(question);
       await main.getByRole('radio', { name: /^rework/ }).check();
-      await main.getByRole('button', { name: 'Submit' }).tap();
+      await main.getByRole('button', { name: /^Send "/ }).tap();
 
       await expect(rulingText(main)).toHaveText('rework');
       expect(readFileSync(file, 'utf8')).toBe(withRuling(FIXTURE, YOUR_WORD.main, 'rework\n'));

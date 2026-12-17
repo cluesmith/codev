@@ -235,7 +235,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     act(() => { fireEvent.click(within(first).getByRole('button', { name: 'Show alpha › main-1' })); });
     const card = first.querySelector('.decisions-card') as HTMLElement;
     expect(card).toHaveTextContent('Another open item has the same id. Items that share an id are read-only until the ids differ.');
-    expect(within(card).queryByRole('button', { name: 'Submit' })).toBeNull();
+    expect(within(card).queryByRole('button', { name: /^(Send|Choose one)/ })).toBeNull();
     for (const radio of within(card).queryAllByRole('radio')) expect(radio).toBeDisabled();
   });
 
@@ -260,7 +260,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     expand('alpha › main-1');
     const card = rowFor('alpha › main-1');
     act(() => { fireEvent.click(within(card).getByRole('radio', { name: /approve/ })); });
-    act(() => { fireEvent.click(within(card).getByRole('button', { name: 'Submit' })); });
+    act(() => { fireEvent.click(within(card).getByRole('button', { name: /^Send "/ })); });
     await waitFor(() => expect(onRuled).toHaveBeenCalledTimes(1));
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(`./workspace/${encodeWorkspacePath(ALPHA)}/api/decisions/rule`);
@@ -282,7 +282,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     const beta = rowFor('beta › main-1');
     act(() => { fireEvent.change(within(beta).getByRole('textbox'), { target: { value: 'only for beta' } }); });
     expect(within(rowFor('alpha › main-1')).getByRole('textbox')).toHaveValue('');
-    act(() => { fireEvent.click(within(beta).getByRole('button', { name: 'Submit' })); });
+    act(() => { fireEvent.click(within(beta).getByRole('button', { name: /^Send "/ })); });
     await waitFor(() => expect(within(rowFor('beta › main-1')).getByRole('alert')).toHaveTextContent('The item changed since you opened it.'));
     expect((fetchMock.mock.calls[0] as [string])[0]).toBe(`./workspace/${encodeWorkspacePath(BETA)}/api/decisions/rule`);
     // A refusal keeps the draft.
@@ -349,7 +349,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     const card = () => rowFor('alpha › main-1');
     act(() => { fireEvent.change(within(card()).getByRole('textbox', { name: 'Ask main' }), { target: { value: 'What about the fleet?' } }); });
     act(() => { fireEvent.click(within(card()).getByRole('radio', { name: /approve/ })); });
-    act(() => { fireEvent.click(within(card()).getByRole('button', { name: 'Submit' })); });
+    act(() => { fireEvent.click(within(card()).getByRole('button', { name: /^Send "/ })); });
 
     await waitFor(() => expect(rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent)).toEqual(['alpha › main-2']));
     expect(fetchMock.mock.calls.map(([url]) => String(url).split('/').pop())).toEqual(['ask', 'rule']);
@@ -378,7 +378,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
 
   it('never says nothing needs attention while a draft is held at the top (#2244)', () => {
     const { rerender, props } = renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1')])]));
-    act(() => { fireEvent.change(within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Comment' }), { target: { value: 'my unsent word' } }); });
+    act(() => { fireEvent.change(within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Optional note' }), { target: { value: 'my unsent word' } }); });
     rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [])]))} />);
     const held = screen.getByRole('region', { name: 'Held drafts in alpha' });
     expect(screen.queryByText('Nothing needs your attention.')).toBeNull();
@@ -394,7 +394,8 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     rerender(<DecisionsPanel {...props} snapshot={snapshot(ruled)} />);
     const held = screen.getByRole('region', { name: 'Held drafts in alpha' });
     expect(within(held).getByText('alpha ›')).toBeInTheDocument();
-    expect(within(held).getByText('my unsent word')).toBeInTheDocument();
+    // Issue #2431: the keystroke made the page's recommended word the owner's, with the note.
+    expect(held.querySelector('pre')?.textContent).toBe('approve\n\nmy unsent word');
     // The list is above-and-separate: the ruled row has left it.
     expect(rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent)).toEqual(['alpha › main-2']);
     act(() => { fireEvent.click(within(held).getByRole('button', { name: 'Discard' })); });
@@ -414,7 +415,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     const held = screen.getByRole('region', { name: 'Held drafts in beta' });
     expect(within(held).getByText('beta ›')).toBeInTheDocument();
     expect(within(held).getByRole('note')).toHaveTextContent('Its workspace is no longer running, so this draft was not sent.');
-    expect(within(held).getByText('wait for CI')).toBeInTheDocument();
+    expect(held.querySelector('pre')?.textContent).toBe('approve\n\nwait for CI');
     act(() => { fireEvent.click(within(held).getByRole('button', { name: 'Discard' })); });
     expect(screen.queryByRole('region', { name: 'Held drafts in beta' })).toBeNull();
   });
@@ -455,7 +456,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     await waitFor(() => expect(within(card).getByText('Image not loaded')).toBeInTheDocument());
     expect((fetchMock.mock.calls[0] as [string])[0]).toBe(`./workspace/${encodeWorkspacePath(ALPHA)}/api/decisions/image?path=shots%2Fone.png`);
     act(() => { fireEvent.click(within(card).getByRole('radio', { name: /approve/ })); });
-    act(() => { fireEvent.click(within(card).getByRole('button', { name: 'Submit' })); });
+    act(() => { fireEvent.click(within(card).getByRole('button', { name: /^Send "/ })); });
     await waitFor(() => expect(onRuled).toHaveBeenCalled());
   });
 
@@ -996,7 +997,7 @@ describe('Issue #2344: a base and the IDE per workspace, for a host that embeds 
     expand(ref);
     const row = rowFor(ref);
     act(() => { fireEvent.change(within(row).getByRole('textbox'), { target: { value: 'an answer' } }); });
-    act(() => { fireEvent.click(within(row).getByRole('button', { name: 'Submit' })); });
+    act(() => { fireEvent.click(within(row).getByRole('button', { name: /^Send "/ })); });
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     return (fetchMock.mock.calls[0] as [string])[0];
   }

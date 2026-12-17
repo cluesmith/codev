@@ -63,3 +63,29 @@ build+test.
 Surprise: the worktree had no node_modules. Installed with `pnpm install --frozen-lockfile --offline`
 (nothing downloaded), then built types, sdk, core and artifact-canvas, as CI does, so the apps'
 check-types can resolve them.
+
+## 2026-12-17 implement: answer (phase 2)
+
+The store (`rulingState.ts`): `freshDraft` chooses a decision's or operational item's recommended
+word (tasks and information keep the only-word rule), still computed per render and stored nowhere.
+New `notKnown` map beside `submitting`; one send per press (a sync `pressing` set plus the state); a
+30 s deadline (`RULING_ANSWER_MS`) started just before `host.rule`, after any questions (#2244); a
+throw is now `not-known` with the error's own message; late answers taken only for the same press
+with no read out; `onReadAgain` reads through `host.read` and judges with `afterReadAgain`;
+`notKnownOutcome` (built on `draftTarget`) is shared by reconcile and Read again. Only a pressed
+Read again makes a card live; a poll can only finish it.
+
+The card: the ruling form is a `div.decisions-form` (no `<form>`, so no implicit submit), the radios'
+fieldset is `role="radiogroup"` with `aria-readonly` while sending or not known (never `disabled`),
+clicks and arrows are cancelled while read-only, Clear choice and the send button are `aria-disabled`
+rather than disabled. Button: `Send "word"` / `Send note` / `Choose one` / `Sending…` / `Read again`
+(one element). Note: `Optional note`, `Add a note, if you like`, Ctrl/Cmd+Enter sends (not during IME).
+
+Meaning that changed in existing tests (besides renames): a keystroke in the note now makes a draft
+that carries the page's recommended word, so held drafts read `approve\n\n<note>`; tests about a
+note alone press Clear choice first. The e2e files are migrated now and run in phase 5.
+
+Checked the new tests can fail: broke each guard (arrow, click cancel, late-read guard, Read again
+live, onEdit guard, one-press guard, same-tick guard, CRLF compare, IME, deadline-after-questions,
+timer cleanup) and each was caught. One of those runs took two test files in one vitest call, against
+the one-file rule; every other run was one file.

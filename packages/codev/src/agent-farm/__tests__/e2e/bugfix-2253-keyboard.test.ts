@@ -12,7 +12,7 @@
  *   Manager's pane on the landing page (the Machine Manager's own terminal is the same AgentPane and
  *   Terminal in the same pane). No row of keys is drawn under the terminal (Issue #2281): it fills its
  *   pane to the bottom;
- * - the Attention tab's Ask box and comment box with their Ask and Submit, on both pages, on the last
+ * - the Attention tab's Ask box and note box with their Ask and send button, on both pages, on the last
  *   card, whose boxes the list could not scroll above the keyboard before.
  * The conversation view's box is apps/web's (`playwright/conversation/input.scenarios.ts`, SC2.18).
  *
@@ -287,7 +287,7 @@ const DECISIONS = `# Pending owner decisions
 async function boxesStayInSight(page: Page, card: Locator, name: string): Promise<void> {
   const fields = [
     { box: card.getByRole('textbox', { name: /^Ask / }), button: card.getByRole('button', { name: 'Ask', exact: true }), label: 'ask' },
-    { box: card.getByRole('textbox', { name: 'Comment', exact: true }), button: card.getByRole('button', { name: 'Submit', exact: true }), label: 'comment' },
+    { box: card.getByRole('textbox', { name: 'Optional note', exact: true }), button: card.getByRole('button', { name: /^Send / }), label: 'comment' },
   ];
   for (const { box, button, label } of fields) {
     await keyboard(page, 0);

@@ -163,7 +163,7 @@ describe('the dashboard as the Decisions view\'s host', () => {
   it('POSTs a ruling with the key and shows the document Tower answers with', async () => {
     await show({ options: [{ word: 'accept', description: 'merge as is', recommended: true }] });
     fireEvent.click(screen.getByRole('radio', { name: /accept/i }));
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Send "/ }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('api/decisions/rule'))).toBe(true));
     const [url, init] = fetchMock.mock.calls.find(([u]) => String(u).endsWith('api/decisions/rule'))!;
     expect(String(url)).toBe('./api/decisions/rule');

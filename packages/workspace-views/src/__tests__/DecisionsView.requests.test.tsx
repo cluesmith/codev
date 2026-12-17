@@ -514,7 +514,7 @@ describe('a reply whose request leaves', () => {
 
   it('is kept by a store that reads the requests apart from a missing file (the landing page), and held when the workspace stops', () => {
     const typed: RulingState = {
-      drafts: new Map(), held: [], submitting: new Set(), questions: new Map(), asking: new Set(), sendingHeld: new Set(), sentWithRuling: [],
+      drafts: new Map(), held: [], submitting: new Set(), notKnown: new Map(), questions: new Map(), asking: new Set(), sendingHeld: new Set(), sentWithRuling: [],
       replies: new Map([[ANSWERED.id, { title: ANSWERED_TITLE, text: 'Yes.' }]]),
       replying: new Set(), ending: new Set(), tracking: new Set(), endRefusals: new Map(), nextHeldKey: 0,
     };

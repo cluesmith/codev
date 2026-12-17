@@ -180,7 +180,7 @@ const decisionRefs = (page: Page) => decisionsSection(page).locator('.codev-mach
 /** A Decisions row by its `workspace › id`. */
 const decisionRow = (page: Page, ref: string) => decisionRows(page).filter({ has: page.locator('.codev-machine-decision__ref', { hasText: ref }) });
 const card = (scope: Locator, question: string) => scope.getByRole('article', { name: question, exact: true });
-const comment = (scope: Locator) => scope.getByRole('textbox', { name: 'Comment', exact: true });
+const comment = (scope: Locator) => scope.getByRole('textbox', { name: 'Optional note', exact: true });
 /** A card's questions and answers, one per entry (Spec 2209). */
 const threadEntries = (scope: Locator) => scope.getByRole('list', { name: 'Questions and answers' }).getByRole('listitem');
 const hatch = (page: Page) => page.locator('#machine-hatch');
@@ -613,8 +613,9 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
     await beta.getByRole('button', { name: 'Show view-beta › main-1' }).click();
     const betaCard = card(beta, QUESTION.beta1);
     await expect(betaCard).toBeVisible();
-    await expect(betaCard.getByRole('radio', { name: /^approve/ })).toBeVisible();
-    await expect(betaCard.getByRole('button', { name: 'Submit' })).toBeDisabled();
+    // Issue #2431: the recommended word is chosen when the card is first shown, and the button says so.
+    await expect(betaCard.getByRole('radio', { name: /^approve/ })).toBeChecked();
+    await expect(betaCard.getByRole('button', { name: 'Send "approve"', exact: true })).toBeVisible();
 
     // Rule it: the word lands under beta's item, and nothing in alpha's file (whose main-1 shares the id).
     const alphaBefore = readDecisions(ALPHA);
@@ -622,7 +623,7 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
     const text = 'approve; the rounding test covers it.';
     await betaCard.getByRole('radio', { name: /^approve/ }).check();
     await comment(betaCard).fill(text);
-    await betaCard.getByRole('button', { name: 'Submit' }).click();
+    await betaCard.getByRole('button', { name: /^Send "/ }).click();
 
     // It leaves the list without a reload; the file holds exactly the inserted lines.
     await expect(decisionRefs(page)).toHaveText(['view-alpha › main-1', 'view-alpha › main-2'], { timeout: 15_000 });
@@ -655,7 +656,7 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
     }, { times: 1 });
     const [ruled] = await Promise.all([
       page.waitForResponse((response) => response.url().endsWith('/api/decisions/rule')),
-      alphaCard.getByRole('button', { name: 'Submit' }).click(),
+      alphaCard.getByRole('button', { name: /^Send "/ }).click(),
     ]);
     expect(ruled.status()).toBe(409);
     await expect(alphaCard.getByRole('alert')).toHaveText('Item main-1 changed since it was shown; review it and submit again.');
@@ -683,7 +684,7 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
     const tabCard = card(dashboard.locator('.decisions-view'), QUESTION.alpha2);
     await expect(tabCard).toBeVisible({ timeout: 15_000 });
     await tabCard.getByRole('radio', { name: /^approve/ }).check();
-    await tabCard.getByRole('button', { name: 'Submit' }).click();
+    await tabCard.getByRole('button', { name: /^Send "/ }).click();
     await expect(tabCard.locator('pre.decisions-ruling-text')).toHaveText('approve');
     await dashboard.close();
 
@@ -1699,7 +1700,7 @@ test.describe('Spec 2209 — asking from the Tower page, on a real Tower', () =>
       await expect(itemCard.getByRole('radio', { name: /^check-first/ })).toBeChecked();
       await expect(comment(itemCard)).toHaveValue(draft);
       expect(readDecisions(ALPHA)).toBe(file);
-      await itemCard.getByRole('button', { name: 'Submit' }).click();
+      await itemCard.getByRole('button', { name: /^Send "/ }).click();
       await expect(decisionRefs(page)).toHaveText([`view-alpha › ${id}0`], { timeout: 15_000 });
       expect(readDecisions(ALPHA)).toBe(withRuling(file, `### ${id} · `, `check-first\n\n${draft}\n`));
     });
@@ -2179,7 +2180,7 @@ test.describe("Spec 2045 — under Codev Cloud's content policy", () => {
 
     const before = readDecisions(ALPHA);
     await itemCard.getByRole('radio', { name: /^approve/ }).check();
-    await itemCard.getByRole('button', { name: 'Submit' }).click();
+    await itemCard.getByRole('button', { name: /^Send "/ }).click();
     await expect(row).toHaveCount(0, { timeout: 15_000 });
     // Spec 2294: with nothing else open, the list is empty, or holds only the stuck terminals Tower has.
     await agreesWithTower(page, async (s) => {

@@ -132,7 +132,7 @@ describe('the question box', () => {
 
   it('sits under the questions and answers, above the ruling', () => {
     show([item({ qa: [asked(1, 'Why?')] })]);
-    const order = [thread(), box(), within(card()).getAllByRole('radio')[0], within(card()).getByRole('textbox', { name: 'Comment' })];
+    const order = [thread(), box(), within(card()).getAllByRole('radio')[0], within(card()).getByRole('textbox', { name: 'Optional note' })];
     for (let i = 1; i < order.length; i += 1) {
       expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
@@ -439,14 +439,14 @@ describe('beside a ruling', () => {
     quiet.rule.mockResolvedValueOnce({ kind: 'document', document: documentOf() });
     show([item({ qa: [asked(1, 'Why?')] })]);
     fireEvent.click(within(card()).getAllByRole('radio')[0]);
-    fireEvent.change(within(card()).getByRole('textbox', { name: 'Comment' }), { target: { value: 'ship it' } });
+    fireEvent.change(within(card()).getByRole('textbox', { name: 'Optional note' }), { target: { value: 'ship it' } });
     type('And then?');
 
     push(item({ qa: [asked(1, 'Why?', { answered: true }), answer(1, 'Because.')] }));
 
     expect(within(card()).getByText('Because.')).toBeInTheDocument();
     expect(box()).toHaveValue('And then?');
-    await act(async () => { fireEvent.click(within(card()).getByRole('button', { name: 'Submit' })); });
+    await act(async () => { fireEvent.click(within(card()).getByRole('button', { name: /^Send "/ })); });
     expect(quiet.rule).toHaveBeenCalledWith({ id: 'web-4', fingerprint: 'fp-web-4', word: 'keep', comment: 'ship it' });
     expect(ask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ question: 'And then?' }));
   });
@@ -454,10 +454,10 @@ describe('beside a ruling', () => {
   it('keeps a half-typed ruling when a question goes', async () => {
     ask.mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ qa: [asked(1, 'Why?')] })) });
     show([ITEM]);
-    fireEvent.change(within(card()).getByRole('textbox', { name: 'Comment' }), { target: { value: 'ship it' } });
+    fireEvent.change(within(card()).getByRole('textbox', { name: 'Optional note' }), { target: { value: 'ship it' } });
     type('Why?');
     await press();
-    expect(within(card()).getByRole('textbox', { name: 'Comment' })).toHaveValue('ship it');
+    expect(within(card()).getByRole('textbox', { name: 'Optional note' })).toHaveValue('ship it');
   });
 });
 
@@ -520,10 +520,10 @@ describe('#2244: the owner\'s words on an item never stay behind', () => {
   const held = (what = 'question') => screen.getByRole('article', { name: `Held ${what} for web-4` });
   const sendButton = () => within(held()).queryByRole('button', { name: 'Send' });
   const choose = () => fireEvent.click(within(card()).getAllByRole('radio')[0]);
-  const submit = () => act(async () => { fireEvent.click(within(card()).getByRole('button', { name: 'Submit' })); });
+  const submit = () => act(async () => { fireEvent.click(within(card()).getByRole('button', { name: /^Send "/ })); });
   const ruled = (...qa: DecisionQaEntry[]) => documentOf(item({ currentRuling: 'keep', writable: false, qa }));
 
-  // A reset, not a clear: a ruling a failed test left queued must not answer the next test's Submit.
+  // A reset, not a clear: a ruling a failed test left queued must not answer the next test's send.
   beforeEach(() => { quiet.rule.mockReset(); });
 
   describe('ruling an item with a question still in its box', () => {
@@ -579,7 +579,7 @@ describe('#2244: the owner\'s words on an item never stay behind', () => {
       quiet.rule.mockReturnValueOnce(new Promise(() => {}));
       show([ITEM]);
       choose();
-      fireEvent.click(within(card()).getByRole('button', { name: 'Submit' }));
+      fireEvent.click(within(card()).getByRole('button', { name: /^Send "/ }));
       expect(quiet.rule).toHaveBeenCalledOnce();
       expect(ask).not.toHaveBeenCalled();
     });
@@ -679,7 +679,7 @@ describe('#2244: the owner\'s words on an item never stay behind', () => {
       ask.mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ currentRuling: 'keep', writable: false, qa: [asked(1, 'Why?')] }), { ...other, qa: [asked(1, 'And this one?')] }) });
       quiet.rule.mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ currentRuling: 'keep', writable: false, qa: [asked(1, 'Why?')] }), { ...other, currentRuling: 'keep', writable: false, qa: [asked(1, 'And this one?')] }) });
       fireEvent.click(within(otherCard()).getAllByRole('radio')[0]);
-      await act(async () => { fireEvent.click(within(otherCard()).getByRole('button', { name: 'Submit' })); });
+      await act(async () => { fireEvent.click(within(otherCard()).getByRole('button', { name: /^Send "/ })); });
 
       expect(screen.getAllByRole('status').map(line => line.textContent)).toEqual(['web-5: your question went to web, then your word.']);
     });

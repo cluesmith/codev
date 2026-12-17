@@ -67,6 +67,7 @@ export type {
   HeldDraft,
   HeldReason,
   HeldSend,
+  NotKnown,
   QuestionDraft,
   QuestionHandlers,
   ReplyDraft,
