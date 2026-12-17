@@ -45,9 +45,10 @@ and any host outside this repository that embeds the views.
 - **The page's own selection is not a draft.** Until the owner touches the card, the selection is
   computed from the item on each render and stored nowhere: it is never held when the item leaves,
   never sets `data-codev-unsent`, and follows the item when its recommendation changes. The first
-  choice, Clear choice, or keystroke in the note makes a draft, which from then on is the owner's
-  and is kept, held and marked exactly as drafts are today. Pressing send makes it the owner's too
-  (a refused send keeps it as a draft).
+  press of a word (the already-selected one included, though a native radio fires no change for
+  it), Clear choice, or keystroke in the note makes a draft, which from then on is the owner's and
+  is kept, held and marked exactly as drafts are today. Pressing send makes it the owner's too (a
+  refused send keeps it as a draft).
 - Pressing a word selects it and sends nothing. **Nothing but the send button, or Ctrl/Cmd+Enter in
   the note, sends**: Enter on a word does not (no implicit form submission), and a touch that lands
   on a word, scrolling or not, can at most select it.
@@ -84,8 +85,8 @@ One request for one press; the page never sends a ruling again by itself.
 
 | What comes back | What the card shows |
 |---|---|
-| In flight | The button reads `Sending…` and does nothing; the words and the note are read-only (not `disabled`), so they keep the focus and a click or an arrow changes nothing. |
-| `document` (done) | The draft is gone; the card takes no word (the Machine list drops its row; the Decisions tab keeps the card showing what was written under it, as today). One polite announcement: `Sent "wait". 2 wait on you.`, or `Sent "wait". Nothing else waits on you.`; a note alone `Sent your note.` then the same count. If the focus was in the card or nowhere, the next card that still takes a word, after it in the list's order (else the nearest before it), takes the focus: the card itself, never a control inside it. With none, the card keeps it where it stays (Decisions tab), else the list. |
+| In flight | The button reads `Sending…` and does nothing; the words and the note are read-only (not `disabled`), so they keep the focus and a click or an arrow changes nothing. The words' `fieldset` is a `radiogroup` with `aria-readonly="true"` while read-only, so assistive technology says so; the note is a native `readOnly` box. |
+| `document` (done) | The draft is gone; the card takes no word (the Machine list drops its row; the Decisions tab keeps the card showing what was written under it, as today). One polite announcement, two sentences: what went (`Sent "wait".`, or for a note alone `Sent your note.`), then what still waits (`2 wait on you.`, `1 waits on you.`, or `Nothing else waits on you.`). The count is the list's own waiting count after the ruling, the number its header shows: items with nothing under their word line, and requests waiting on the owner (`waitingCount`; the Machine list's, across its workspaces). If the focus was in the card or nowhere, the next card that still takes a word, after it in the list's order (else the nearest before it), takes the focus: the card itself, never a control inside it. With none, the card keeps it where it stays (Decisions tab), else the list. |
 | `refused` | The reason under the words (`role="alert"`); selection and note kept; the button live again. As today. |
 | `error` (a host's known failure) | As today: the message under the words, selection and note kept, the button live. |
 | `not-known`, a host that throws, or no answer within 30 seconds | `It is not known whether this was sent.` (`role="alert"`), with the host's message, if any, under it, and `Read again` in the send button's place. Words and note read-only. |
@@ -103,11 +104,12 @@ that returns a document hands it to the view as any read's (`onDocument`), and t
   live again, with the selection and note as they were (a word no longer offered is cleared and
   named, as above). Any other read (the view's polls) changes nothing: the card stays not known.
 
-A read that fails (a refusal, not-found or error) leaves the card not known, with the read's
-message under its line and `Read again` live again.
+A read that fails (`not-found` or `error`, the read's own kinds) leaves the card not known, with the
+read's message under its line and `Read again` live again.
 
-These are the only ways out of the state: a read may finish a card by itself, never make it live. An answer that arrives after the 30-second deadline is taken only while the card is still not
-known and no read of its own is in flight; otherwise it is dropped. The deadline covers `host.rule`
+These are the only ways out of the state: a read may finish a card by itself, never make it live.
+An answer that arrives after the 30-second deadline is taken only while the card is still not known
+and no read of its own is in flight; otherwise it is dropped. The deadline covers `host.rule`
 alone, not the questions sent before it (#2244).
 
 ### The host contract
@@ -130,8 +132,8 @@ A host typed `rule(): Promise<DecisionRulingResult>` still satisfies the interfa
 return type), compiles unchanged and behaves as today plus the new selection and button; its
 `error` keeps today's meaning. A host answers `error` only for a failure known to have sent nothing,
 and `not-known` for anything else that is not the document or a refusal; the `message` is the
-host's own words, shown under the card's sentence. Still "never thrown": a throw is read as `not-known`. Nothing in
-`codev-types` changes: Tower's routes and their answers stay as they are; the new kinds are a host's
+host's own words, shown under the card's sentence. Still "never thrown": a throw is read as
+`not-known`. Nothing in `codev-types` changes: Tower's routes and their answers stay as they are; the new kinds are a host's
 reading of its own transport.
 
 The hosts in this repository adopt it where they have the case, and nowhere else:
@@ -168,8 +170,8 @@ The hosts in this repository adopt it where they have the case, and nowhere else
   not known are alerts.
 - **The Machine list's rows** (a row that opens and closes): Esc inside an open row's card closes the
   row, keeps the draft and returns the focus to the row's toggle (not while an IME composition is in
-  progress). A closed row holding the owner's draft with text, not in flight and not not known,
-  says `Not sent` in its line. After done, the next decision row takes the focus: its card if the row
+  progress). A closed row says `Not sent` in its line when it holds the owner's draft with text and
+  its card is neither sending nor not known (a page's own selection is no draft and says nothing). After done, the next decision row takes the focus: its card if the row
   is open, else its toggle.
 
 ## Success Criteria
@@ -263,7 +265,10 @@ Unit (vitest, the views' fake host): selection per kind and recommendation; the 
 not a draft (no marker, not held, follows a change, becomes a draft on the first edit); the three
 labels and `Choose one` inert by click and Ctrl+Enter; Enter on a radio sends nothing; each table
 row, `not-known` from a stand-in host, a throwing `rule()`, a never-settling one with
-fake timers, a late answer taken or dropped; Read again reads and never rules, and its three
+fake timers, a late answer taken or dropped; a press of the already-selected page word makes a
+draft; the word's accessible name and description; `aria-readonly` and inert clicks and arrows while
+read-only; `Ask its architect`'s `aria-expanded` and focus, and the box showing itself with text;
+the done line in a live region present before it, with each count form; Read again reads and never rules, and its three
 outcomes; done's announcement and focus (never a stuck card's Open); a host of today's kinds only.
 Hosts: the web host's rule mapping (fetch throws, bad JSON, neither shape) and that read and ask
 keep `error`; the VS Code bridge's mapping. Machine list: Esc closes and keeps; `Not sent`.
