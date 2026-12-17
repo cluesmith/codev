@@ -7,7 +7,8 @@
  * identification, since a stub's command names no harness): `main`, a second architect added through
  * the API, and a builder terminal registered through `POST /api/terminals`, whose session comes from
  * its `.builder-session-id`. Beside them a shell, a second workspace configured for codex (whose view is read
- * since Spec 2410) and a third for opencode (a harness the view does not read). Records
+ * since Spec 2410) and a third with a builder terminal running a stub named `agy` (a harness the view does
+ * not read, identified by its command). Records
  * are invented and written under the scratch HOME's `.claude/projects/`; the architects' sessions are
  * reported through the lifecycle route with their launch identity, as the reporter does.
  *
@@ -53,14 +54,14 @@ describe('Spec 2136: the conversation stream (scratch Tower)', () => {
   let base: string;
   let claudeWs: string;
   let codexWs: string;
-  let opencodeWs: string;
+  let agyWs: string;
   let builderCwd: string;
   let mainTerminal: string;
   let secondTerminal: string;
   let builderTerminal: string;
   let shellTerminal: string;
   let codexTerminal: string;
-  let opencodeTerminal: string;
+  let agyTerminal: string;
   const controllers: AbortController[] = [];
   let towerLog = '';
 
@@ -91,7 +92,7 @@ describe('Spec 2136: the conversation stream (scratch Tower)', () => {
       if (res.ok) return;
       await new Promise(resolve => setTimeout(resolve, 500));
     }
-    throw new Error(`could not activate ${ws}`);
+    throw new Error(`could not activate ${ws}\nTower log (tail):\n${towerLog.slice(-3000)}`);
   }
 
   async function state(ws: string): Promise<WorkspaceStateBody> {
@@ -180,10 +181,10 @@ describe('Spec 2136: the conversation stream (scratch Tower)', () => {
 
     claudeWs = stubWorkspace('claude');
     codexWs = stubWorkspace('codex');
-    opencodeWs = stubWorkspace('opencode');
+    agyWs = stubWorkspace('claude');
     await activate(claudeWs);
     await activate(codexWs);
-    await activate(opencodeWs);
+    await activate(agyWs);
 
     const added = await fetch(`${base}/api/workspaces/${encodeWorkspacePath(claudeWs)}/architects`, {
       method: 'POST',
@@ -206,19 +207,32 @@ describe('Spec 2136: the conversation stream (scratch Tower)', () => {
     expect(builder.status).toBe(201);
     builderTerminal = ((await builder.json()) as { id: string }).id;
     shellTerminal = (await createShellTerminal(tower.port, claudeWs)).terminalId;
+    // Tower identifies a terminal's harness by its command first: a stub named `agy` is agy's.
+    const agyCwd = join(agyWs, '.builders', 'agy-1');
+    mkdirSync(agyCwd, { recursive: true });
+    const agyStub = join(agyWs, 'agy');
+    writeFileSync(agyStub, '#!/bin/sh\nstty raw -echo 2>/dev/null\nexec cat\n', { mode: 0o755 });
+    const agyBuilder = await fetch(`${base}/api/terminals`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        command: agyStub, args: [], cwd: agyCwd, cols: 100, rows: 30, workspacePath: agyWs, type: 'builder', roleId: 'agy-1', persistent: true,
+      }),
+    });
+    expect(agyBuilder.status).toBe(201);
+    agyTerminal = ((await agyBuilder.json()) as { id: string }).id;
 
     const ready = await waitFor(async () => {
       const claude = await state(claudeWs);
       const codex = await state(codexWs);
-      const opencode = await state(opencodeWs);
-      return claude.architects.length === 2 && codex.architects.length === 1 && opencode.architects.length === 1;
+      const agy = await state(agyWs);
+      return claude.architects.length === 2 && codex.architects.length === 1 && agy.architects.length === 1;
     }, 30_000);
     if (!ready) throw new Error(`architects never came up.\nTower log (tail):\n${towerLog.slice(-4000)}`);
     const claude = await state(claudeWs);
     mainTerminal = claude.architects.find(a => a.name === 'main')!.terminalId!;
     secondTerminal = claude.architects.find(a => a.name === 'second')!.terminalId!;
     codexTerminal = (await state(codexWs)).architects[0].terminalId!;
-    opencodeTerminal = (await state(opencodeWs)).architects[0].terminalId!;
 
     // The records: main's is the marker fixture; second's and the builder's are short.
     mkdirSync(projectDir(claudeWs), { recursive: true });
@@ -229,14 +243,14 @@ describe('Spec 2136: the conversation stream (scratch Tower)', () => {
 
   afterAll(async () => {
     for (const controller of controllers) controller.abort();
-    for (const ws of [claudeWs, codexWs, opencodeWs]) {
+    for (const ws of [claudeWs, codexWs, agyWs]) {
       if (ws) await fetch(`${base}/api/workspaces/${encodeWorkspacePath(ws)}/deactivate`, { method: 'POST' }).catch(() => {});
     }
     if (tower) {
       await cleanupAllTerminals(tower.port);
       await tower.stop();
     }
-    for (const ws of [claudeWs, codexWs, opencodeWs]) if (ws) cleanupTestWorkspace(ws);
+    for (const ws of [claudeWs, codexWs, agyWs]) if (ws) cleanupTestWorkspace(ws);
     if (home) rmSync(home, { recursive: true, force: true });
   });
 
@@ -248,7 +262,7 @@ describe('Spec 2136: the conversation stream (scratch Tower)', () => {
     expect(claude.builders.map(b => [b.id, b.harness])).toEqual([['spir-77', 'claude']]);
     for (const shell of claude.utils) expect(shell).not.toHaveProperty('harness');
     expect((await state(codexWs)).architects.map(a => a.harness)).toEqual(['codex']);
-    expect((await state(opencodeWs)).architects.map(a => a.harness)).toEqual(['opencode']);
+    expect((await state(agyWs)).builders.map(b => [b.id, b.harness])).toEqual([['agy-1', 'agy']]);
     const stream = await openStream(claudeWs, mainTerminal);
     expect(await eventOf(stream, event => event.type === 'hello')).toEqual({
       type: 'hello', protocol: 1, supported: false, reason: 'setting-off', verified: false,
@@ -263,7 +277,7 @@ describe('Spec 2136: the conversation stream (scratch Tower)', () => {
     expect(claude.builders.map(b => [b.id, b.harness])).toEqual([['spir-77', 'claude']]);
     for (const shell of claude.utils) expect(shell).not.toHaveProperty('harness');
     expect((await state(codexWs)).architects.map(a => a.harness)).toEqual(['codex']);
-    expect((await state(opencodeWs)).architects.map(a => a.harness)).toEqual(['opencode']);
+    expect((await state(agyWs)).builders.map(b => [b.id, b.harness])).toEqual([['agy-1', 'agy']]);
 
     const shell = await openStream(claudeWs, shellTerminal);
     expect(await eventOf(shell, event => event.type === 'hello')).toMatchObject({ supported: false, reason: 'not-an-agent' });
@@ -274,9 +288,9 @@ describe('Spec 2136: the conversation stream (scratch Tower)', () => {
     });
     expect(await eventOf(codex, event => event.type === 'session')).toMatchObject({ sessionId: null, recordFound: false });
     codex.close();
-    const opencode = await openStream(opencodeWs, opencodeTerminal);
-    expect(await eventOf(opencode, event => event.type === 'hello')).toMatchObject({
-      supported: false, reason: 'not-claude-code', agent: { kind: 'architect', id: 'main' },
+    const agy = await openStream(agyWs, agyTerminal);
+    expect(await eventOf(agy, event => event.type === 'hello')).toMatchObject({
+      supported: false, reason: 'not-claude-code', agent: { kind: 'builder', id: 'agy-1' },
     });
     // A terminal of another workspace, asked for under this one's base; and an id that is not one.
     expect((await openStream(codexWs, mainTerminal)).status).toBe(404);
