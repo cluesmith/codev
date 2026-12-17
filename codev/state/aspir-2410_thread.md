@@ -344,3 +344,14 @@ read.
   any further skill edit needs the same. The second run passed.
 - Porch has recorded phases 2 (reading), 3 (page), 4 (memory) and 5 (reporter), each on the architect's
   go; no flaky test seen. Phase 6 (launch) waits for the architect's next go.
+
+## 2026-12-16: phases 6 and 7 recorded; review next
+
+- Porch has recorded phase 6 (launch) and phase 7 (check), both on the architect's go, each passing the
+  build and the whole unit suite on the first run. All seven plan phases are done, and the project is in
+  review. No flaky test seen in any phase.
+- The Windows workflow passed every job on phase 6's launch code; a new run is due on the gate head.
+- Still to come, in review: merge main (and take #2417's update key once it merges), the whole suite and
+  e2e on that merge (a heavy run, on a slot from the architect), the real-Tower e2e for SC1.4 and
+  SC-PAGE-4, the dashboard browser suite once on the gate head, and the PR. R13 against a real Codex
+  session and the contract-versions update wait for the owner's word.
