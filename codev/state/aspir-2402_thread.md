@@ -334,3 +334,25 @@
 - The merge brings page code the dashboard workflow tests (`apps/web` conversation pane, run by its
   conversation specs), not ours: `tower.html` is untouched by it. So dashboard run 49906480210, on
   the head before the merge, does not cover the merged head.
+
+## Verify: the PR's head running (2026-12-17)
+
+- The owner approved the pr gate (relayed by the architect); recorded with `porch approve`.
+- Built the head (c2111a49c, `npm run build` in `packages/codev`: passed) and ran it, never against
+  the live Tower:
+  - The built `afx`, with a scratch `HOME`, agent-farm and socket folders:
+    - `afx tower connect --help` lists `--deny-coordinator` ("Turn the account's coordinator off for
+      this machine as it connects") and no `--allow-coordinator`;
+    - `afx tower connect --allow-coordinator` exits 1 with `error: unknown option '--allow-coordinator'`;
+    - `afx peer coordinator --help` reads "who it is, what it may do here and why, and how to turn it
+      off or back on"; `afx peer coordinator deny --help` reads "Turn your account's coordinator off
+      for this machine, and record the no (anyone may)", with no flag to pass.
+  - Two trial Towers built from the head and the stand-in cloud (`peer-coordinator-walkthrough.e2e`
+    and `peer-connect.e2e`): 14 of 14 in 69 s. The eight paths ran: a fresh connect off a terminal
+    exits 0 with the one line, and the coordinator's message is delivered and its three reads
+    answered with no other step; a 4.0.0 database upgraded the same; the role moving; an ordinary
+    Tower and another owner's coordinator refused; the turn-off through a real tunnel (`CROSS_SITE`,
+    `415`, `allow` refused, then a same-origin JSON deny accepted); a no and an off surviving the
+    upgrade; deny, restart, `--reauth`, allow; narrowing. Connect: no question, the sentence and no
+    reminder on every surface after the upgrade, `--deny-coordinator` kept across `--reauth`.
+- Nothing left running from this folder or the scratch folders afterwards.
