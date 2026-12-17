@@ -850,6 +850,15 @@ const STRANDED_LOOKBACK = 50;
  *
  * The database is read only for a line that starts with the header shape, so a person's ordinary
  * draft costs no query.
+ *
+ * What it does not see, and one thing it sees wrongly (both left as they are):
+ *   - a long frame codex shows as a `[Pasted Content N chars]` placard, and a frame whose header has
+ *     scrolled out of view in an input box taller than the screen: the line does not start with the
+ *     header, so later mail is held `user-text`. The after-Enter check still reports that frame
+ *     `not-submitted` at its own delivery (the placards and the frame's last words are in its evidence);
+ *   - a person who recalls Tower's last message from the app's history (Up arrow) puts that header
+ *     back on the line: the hold reads `tower-frame` and the long-submitted row is flagged once. The
+ *     words of that hold say to look at the line before pressing anything.
  */
 export function framesLeftOnLine(db: Database.Database, scope: MailScope, toAgent: string, line: string): string[] {
   if (!line.startsWith(`${FRAME_MARKER} [`)) return [];
@@ -1437,8 +1446,9 @@ export async function deliverAgentMail(
     // One bounded RE-verify window before giving up. `verify()` polls to its own deadline and
     // then answers false; a second call opens a fresh window against the SAME pre-write sample,
     // so it still requires evidence THIS write produced. It accommodates a slow renderer
-    // without writing a single byte, and the total stays inside the sender's patience (~1.5 s)
-    // because the request path awaits this.
+    // without writing a single byte. The request path awaits this and the after-Enter check below
+    // (Issue #2427): at worst two 600 ms echo windows and its 1.2 s, about 2.7 s with the polls,
+    // well inside the send request's 10 s timeout.
     //
     // A REJECTION is unconfirmed, not an error to propagate: the bytes are out and the row is
     // committed, so throwing here would only deny the sender the `verified` answer and log a

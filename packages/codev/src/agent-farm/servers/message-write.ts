@@ -76,7 +76,8 @@ const SIMPLE_ENTER_DELAY_MS = 50;
  * This replaces the #584-era per-line pacing for frames of {@link BRACKET_MIN_LINES} lines or
  * more, which was tuned against an older TUI's heuristic. Short frames keep the pre-existing
  * single write + delayed Enter, byte for byte, so `--raw` slash commands and short sends are
- * untouched.
+ * untouched, except to codex, which takes every frame as a paste (Issue #2427) unless it holds
+ * a key ({@link holdsKeyBytes}).
  */
 export const PASTE_CHUNK_BYTES = 512;
 /** Gap between consecutive chunk writes; the reader drains a chunk in well under this. */
@@ -112,6 +113,10 @@ export interface WriteStrategy {
    * 120 ms, so the short path's Enter at {@link SIMPLE_ENTER_DELAY_MS} left the message on its
    * input line, unsubmitted (codex 0.177.4: 10 of 10 short frames). An explicit paste ends that
    * window, and its Enter comes {@link PASTE_ENTER_DELAY_MS} after the paste.
+   *
+   * Except a short frame that holds a key ({@link holdsKeyBytes}): inside a paste a control byte is
+   * text, not a key, so `afx send --raw "$(printf '\x1b')"` would paste the Esc instead of pressing it.
+   * Such a frame keeps the plain write.
    */
   bracketShortFrames?: boolean;
 }
@@ -206,6 +211,14 @@ export function writeEscapeToSession(session: WritableSession): number {
 }
 
 /**
+ * Whether a frame holds a key a paste would turn into text: a control byte other than the tab and the
+ * line ends a paste carries as text (Issue #2427). Only `afx send --raw` sends such bytes.
+ */
+export function holdsKeyBytes(message: string): boolean {
+  return /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(message);
+}
+
+/**
  * Write a message to a PTY session (Bugfix #584, Issue #1567).
  *
  * Short frames (under {@link BRACKET_MIN_LINES} lines AND at most {@link BRACKET_MIN_BYTES}
@@ -228,7 +241,7 @@ export function writeMessageToSession(
   delayOffset = 0,
   strategy: WriteStrategy = BRACKETED_PASTE,
 ): number {
-  if (!isLongFrame(message) && strategy.bracketShortFrames !== true) {
+  if (!isLongFrame(message) && (strategy.bracketShortFrames !== true || holdsKeyBytes(message))) {
     if (delayOffset === 0) {
       session.write(message);
     } else {

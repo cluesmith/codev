@@ -36,7 +36,7 @@ import {
 } from '../servers/mailbox-delivery.js';
 import { confirmSubmittedOnScreen } from '../servers/mailbox-wiring.js';
 import { CODEX_PROFILE } from '../servers/gate-profiles.js';
-import { classifyBuffer, type GateProfile, type GateVerdict } from '../servers/render-gate.js';
+import { classifyBuffer, readInputBox, type GateProfile, type GateVerdict } from '../servers/render-gate.js';
 import {
   BRACKET_EVERY_FRAME,
   PASTE_BEGIN,
@@ -44,6 +44,7 @@ import {
   writeMessageToSession,
   writeStrategyForApp,
   isLongFrame,
+  holdsKeyBytes,
 } from '../servers/message-write.js';
 import { INTERRUPT_KEY_BYTES, notWrittenNote, writeInterrupt } from '../servers/interrupt-enter.js';
 import { holdWords, isStuckHold } from '../servers/held-words.js';
@@ -312,9 +313,18 @@ describe('Issue #2427: every frame to codex is a paste', () => {
   it('claude keeps the plain short write, byte for byte', () => {
     expect(written(writeStrategyForApp('claude'))).toEqual([SHORT]);
   });
+
+  it("a raw frame holding a key keeps the plain write to codex: a paste would make the Esc text", () => {
+    const writes: string[] = [];
+    writeMessageToSession({ write: (d: string) => { writes.push(d); return true; } }, '\x1b', true, 0, writeStrategyForApp('codex'));
+    expect(writes).toEqual(['\x1b']);
+    expect(holdsKeyBytes('/compact')).toBe(false);
+    expect(holdsKeyBytes('line one\nline two\ttabbed\r')).toBe(false);
+  });
 });
 
 describe('Issue #2427: the after-Enter check on a screen (confirmSubmittedOnScreen)', () => {
+  const FRAME_LONG = formatArchitectToBuilderMessage(AGENT, 'a long instruction '.repeat(70));
   const ON_LINE = [
     '### [ARCHITECT:main INSTRUCTION → builder-spir-42 | 2026-12-16T21:47:15.000Z] ###',
     'please rebase on main before the review',
@@ -327,6 +337,20 @@ describe('Issue #2427: the after-Enter check on a screen (confirmSubmittedOnScre
     expect(await confirmSubmittedOnScreen(stranded, CODEX_PROFILE, evidence)).toBe(false);
     const idle = { gateScreen: await screenOf(fixture('codex1672-idle-80x24.clean.txt'), 80, 24) } as unknown as DeliverySession;
     expect(await confirmSubmittedOnScreen(idle, CODEX_PROFILE, evidence)).toBe(true);
+  });
+
+  it("a long frame codex shows as a placard is not seen to leave the line either, though it is not named tower-frame", async () => {
+    // Codex shows a long paste as a placard, not its text. The after-Enter check still sees it there
+    // (the placards are in its evidence), so that delivery is reported not-submitted; but the line no
+    // longer starts with Tower's header, so a later message is held user-text, not tower-frame.
+    const PLACARD = '[Pasted Content 1200 chars]';
+    const screen = await screenOf(['', `› ${PLACARD}`, '', '  gpt-standin low · ~/standin'].join('\r\n'), 80, 24);
+    const { term, rows } = await screen.read();
+    expect(readInputBox(term, rows, CODEX_PROFILE)).toBe(PLACARD); // read, and found there by its placard
+    const evidence = submitEvidence(FRAME_LONG, echoNeedle(FRAME_LONG));
+    expect(await confirmSubmittedOnScreen({ gateScreen: screen } as unknown as DeliverySession, CODEX_PROFILE, evidence)).toBe(false);
+    delivered(FRAME_LONG);
+    expect(framesLeftOnLine(db, WS, AGENT, PLACARD)).toEqual([]);
   });
 
   it('no screen copy: Tower cannot say it was submitted', async () => {

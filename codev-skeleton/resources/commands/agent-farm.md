@@ -1570,8 +1570,8 @@ again before the message, so neither goes into an open panel or dialog.
 | An app Tower has no render-gate profile for (not Claude Code, codex or agy) | Nothing, unless you add `--force`: then Ctrl+C and the message, to whatever is on that screen, a dialog included |
 
 When the key has gone and no input box shows within a second (a dialog appeared, or someone typed), or the box
-still holds text after the key (after Claude Code's Esc, or after codex's Ctrl+C, which can leave text on its line:
-Issue #2427), the message is **held** in the inbox like any other, goes by the ordinary gate once the box is back and
+still holds text after the key (after Claude Code's Esc, or after the Ctrl+C on codex or agy, whose box Tower reads
+after it; codex's Ctrl+C can leave text on its line: Issue #2427), the message is **held** in the inbox like any other, goes by the ordinary gate once the box is back and
 empty, and the command says which key went and why the message did not (with `--json`, on stderr). Its Enter would
 otherwise submit that text with it. `--force` does not change this: it writes without looking only to an app Tower
 has no profile for.
@@ -1581,7 +1581,8 @@ message waits for the gate.
 **How a body is typed (Issue #1567):** a frame under 4 lines and at most 256 bytes is one write plus
 Enter, as always, except to codex, which takes every frame as a paste (Issue #2427: codex turns an
 Enter that comes within 120 ms of fast plain typing into a newline, so a short frame stayed on its
-input line, unsubmitted). Anything longer is written as **one explicit bracketed paste** (`ESC[200~ … ESC[201~`,
+input line, unsubmitted). That includes a `--raw` slash command; a `--raw` frame that holds a control
+byte, such as an Esc, is still typed as keys, since a paste would make it text. Anything longer is written as **one explicit bracketed paste** (`ESC[200~ … ESC[201~`,
 in ≤512-byte pieces 5 ms apart) with the Enter as a separate write after a short settle. This is the fix
 for the delivery-side head loss where a >1 KB single write was split by the PTY input queue and the
 recipient's paste heuristic discarded the first chunk (only the tail arrived, with `delivered` at the

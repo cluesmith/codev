@@ -112,3 +112,21 @@ steer restored with its text. The PR says "unexplained" and what the fix does if
   needed regenerating after the afx skill edit. My targeted list missed the first three: they compare
   whole verdict objects without naming the modules I changed. Fixed all of them; those 4 files passed
   585 of 585.
+
+## PR #2429 and CMAP round 1
+
+- codex: APPROVE, no issues. claude: COMMENT, five points, each checked against the code:
+  1. A long frame codex shows as a `[Pasted Content N chars]` placard, if stranded, does not start
+     with the header, so later mail stays `user-text`. True: documented as a limit (PR, evidence
+     note, `framesLeftOnLine` comment), with a test that pins it. The frame itself is still reported
+     not-submitted at its delivery. Not widened to match placards: the architect's rule is Tower's
+     header shape plus a delivered message, and a placard is neither.
+  2. The interrupt's empty-box rule applies to agy too. True and intended (the code says "any other
+     app"); the command reference now says so.
+  3. `--raw` control bytes to codex became pasted text, so the documented `--raw "$(printf '\x1b')"`
+     Esc no longer pressed Esc. True, a real regression: a short frame holding a control byte now
+     keeps the plain write (`holdsKeyBytes`); tested.
+  4. The "~1.5 s patience" comment was stale: now about 2.7 s at worst, inside the 10 s request
+     timeout. Comment fixed.
+  5. History recall (Up arrow) of Tower's last message reads `tower-frame` and flags that row once;
+     a header scrolled out of a tall box is missed. Documented.

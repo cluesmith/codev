@@ -48,10 +48,13 @@ clean. The one clean reading came inside a single torn redraw of about 128 bytes
 frame was moving into the transcript. A write cannot happen there: the composer must also hold
 still between two passes, and the in-lock recheck must match.
 
-If it happens again, the fix in this PR still covers it, whatever the cause. The message is
-reported `unverified` (`not-submitted`) when the frame is seen on the line after its Enter, or when
-it is found back there later. The next message is held as `tower-frame`, not `user-text`, and its
-owner is told at once what to do. Tower sends no key to that line.
+If it happens again, this PR still says so, whatever the cause. The message is reported
+`unverified` (`not-submitted`) when the frame is seen on the line after its Enter, or when it is
+found back there later. When the line starts with the frame's header, the next message is held as
+`tower-frame`, not `user-text`, and its owner is told at once what to do. Tower sends no key to that
+line. Two shapes still read `user-text`: a long frame codex shows as a `[Pasted Content N chars]`
+placard, and a frame whose header has scrolled out of a tall input box. In both, the frame itself is
+still reported `not-submitted` at its own delivery.
 
 ## The first full run was not confined; the harness now is
 
