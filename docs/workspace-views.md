@@ -221,6 +221,10 @@ The views in this folder are written for `decisionsApi` 1, which `host.js` expor
 `DECISIONS_API` for a host to compare with. A Tower raises the number only for a
 change a host must know about (a route or field removed, or its meaning changed); a new optional
 field, route or refusal code does not raise it. Requests, tracking and History are such additions: the version stays 1.
+So is `terminalOverTunnel: true` on a workspace of the machine-wide read (Issue #2403): that Tower takes
+the workspace's terminal sockets through Codev Cloud's tunnel without the key in the browser. The Machine
+view's `DecisionsPanel` reads it itself. A page that draws `StuckCard`s on its own gives `onOpen` where it
+can show the session (it was served with Tower's key, or the field is true) and `openHref` otherwise.
 
 - **The number is the one your copy speaks:** show the views.
 - **It is absent:** the Tower predates the field (Codev 4.0.0 or earlier). Its workspace routes,
