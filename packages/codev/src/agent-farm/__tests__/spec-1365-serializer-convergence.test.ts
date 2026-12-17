@@ -126,7 +126,7 @@ function makeComposer(id = 'term-1') {
 function interruptSubmission(session: { id: string; write(d: string): boolean }, body: string) {
   return () => {
     session.write('\x03');
-    return writeMessageToSession(session, body, false, 100);
+    return writeMessageToSession(session, body, false, 100).done.then(() => 0);
   };
 }
 
