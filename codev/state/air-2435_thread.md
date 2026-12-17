@@ -37,3 +37,9 @@ Issue #2435: the `decisions` read between Towers also carries each item's `kind`
   cleaned reads null, and the renderer never prints an empty one.
 - Both answered no on the second question: ESC, CSI, OSC, C1 and the bidi controls are removed by the projection
   (both paths, the local one included) and refused by the asker. A test now shows it, and the refusal of a forged page.
+
+## 2026-12-17: approved
+
+- Main merged in (no conflicts) and skill hashes regenerated; gate head 00220b5, all 11 CI checks green on the
+  first run. The owner approved PR #2436 on that head through the Attention page; the architect relayed it, and I
+  recorded the gate with `porch approve`. Next: porch's final record, `codev check pr` CLEAR, merge.
