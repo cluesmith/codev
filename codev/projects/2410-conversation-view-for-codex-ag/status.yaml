@@ -1,7 +1,7 @@
 id: '2410'
 title: conversation-view-for-codex-ag
 protocol: aspir
-phase: implement
+phase: review
 plan_phases:
   - id: seam
     title: The harness seam, with Claude Code through it unchanged
@@ -23,19 +23,19 @@ plan_phases:
     status: complete
   - id: check
     title: Format check, docs and the real-session check
-    status: in_progress
-current_plan_phase: check
+    status: complete
+current_plan_phase: null
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-16T18:19:01.338Z'
-updated_at: '2026-12-17T00:05:34.842Z'
+updated_at: '2026-12-17T00:05:41.167Z'
 force_advanced:
   phase: plan
   iteration: 1
@@ -64,3 +64,5 @@ context_refreshes:
   - boundary: plan-phase:check
     offered_at: '2026-12-16T23:56:16.357Z'
     acknowledged_at: '2026-12-16T23:57:10.018Z'
+  - boundary: enter:review
+    offered_at: '2026-12-17T00:05:41.064Z'
