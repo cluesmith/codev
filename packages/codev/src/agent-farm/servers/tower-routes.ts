@@ -3848,8 +3848,9 @@ async function handleSend(
       // Issue #1473. `verified` alone was not enough for the SENDER — the case that motivated
       // it is a human's Enter submitting our half-written body, where the header landed, so
       // `verified` is `true` (or absent) and this human read a plain "Message delivered". The
-      // cause says which flag it is: `input-raced` (may be truncated or submitted early) or
-      // `no-echo` (header never appeared). Same id guard as `verified` — reported only when
+      // cause says which flag it is: `input-raced` (may be truncated or submitted early),
+      // `no-echo` (header never appeared) or `not-submitted` (on the line, not seen to leave it
+      // after the Enter: Issue #2427). Same id guard as `verified` — reported only when
       // THIS pass is the one that delivered THIS row.
       ...(outcome?.delivered.includes(row.id) && outcome.unverifiedCause !== undefined
         ? { unverifiedCause: outcome.unverifiedCause }

@@ -1829,7 +1829,7 @@ export class TowerClient {
      * which is exactly why that case used to reach the sender as an unqualified success. Older
      * Tower binaries omit it.
      */
-    unverifiedCause?: 'no-echo' | 'input-raced';
+    unverifiedCause?: 'no-echo' | 'input-raced' | 'not-submitted';
     /**
      * Spec 2041: beside a hold on mail to the Machine Manager, why it cannot take mail now, in
      * words for a person: not ready (waiting on a prompt in its terminal), starting, stopped
@@ -1891,7 +1891,7 @@ export class TowerClient {
       notBefore?: number;
       bodyLength?: number;
       verified?: boolean;
-      unverifiedCause?: 'no-echo' | 'input-raced';
+      unverifiedCause?: 'no-echo' | 'input-raced' | 'not-submitted';
       remote?: RemoteSendAnswer;
       recipientNote?: string;
       noInputBox?: boolean;

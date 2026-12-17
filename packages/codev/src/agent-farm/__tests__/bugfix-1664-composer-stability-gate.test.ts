@@ -187,6 +187,8 @@ describe('#1664 render gate — the composer region, not the whole screen', () =
       clean: false,
       reason: 'busy',
       detail: 'user-text',
+      // Issue #2427: kept in Tower's memory to tell a person's text from Tower's own frame.
+      inputBoxText: 'edit the config file',
     });
     expect(await fingerprintOf(placeholder)).not.toBe(await fingerprintOf(typed));
   });

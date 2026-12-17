@@ -31,7 +31,7 @@ import { getConfig } from '../utils/config.js';
 import { MAX_SENDER_ID_LENGTH } from '../utils/message-format.js';
 import { olderTowerError } from '../utils/older-tower.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
-import { dialogOfDetail, dialogWords, firstRunWords, formatVerdict, NO_LIVE_PTY_WAIT, NO_INPUT_BOX_WORDS, OLD_SESSION_PROCESS_WORDS, OPEN_PANEL_REMEDY, recognisedScreenKeys, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
+import { dialogOfDetail, dialogWords, firstRunWords, formatVerdict, NO_LIVE_PTY_WAIT, NO_INPUT_BOX_WORDS, OLD_SESSION_PROCESS_WORDS, OPEN_PANEL_REMEDY, recognisedScreenKeys, REDRAW_REMEDY, TOWER_FRAME_DETAIL, TOWER_FRAME_REMEDY, TOWER_FRAME_WORDS } from '@cluesmith/codev-sdk/hold-verdict';
 import { lastPathSegment } from '../../lib/host-paths.js';
 import { readMachineManagerFlag, RETIRED_MACHINE_MANAGER_ENV_MESSAGE } from '../utils/machine-manager-identity.js';
 
@@ -189,6 +189,9 @@ function describeDetail(detail: string): string {
   switch (detail) {
     case 'user-text':
       return 'a draft or menu occupies the composer; a human is at the line and delivery resumes when it clears';
+    case TOWER_FRAME_DETAIL:
+      // Issue #2427: Tower's own message on the line, not a person's draft; it does not clear by itself.
+      return `${TOWER_FRAME_WORDS} (left there, or put back by the app); no person typed it and it will not clear on its own: ${TOWER_FRAME_REMEDY}`;
     case 'recent-input':
       return 'the terminal received input moments ago — a keystroke, a click, or an interrupt/escape write; the composer is empty but too recently touched to write onto, and delivery resumes about a third of a second after the input stops';
     case 'composer-redraw':

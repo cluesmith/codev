@@ -147,7 +147,7 @@ describe('Spec 2104 F1 — each recorded Claude Code screen is named, the negati
       expect(text).toContain('Quick safety check: Is this a project you created or one you trust?');
       expect(text).toContain('Yes, I trust this folder');
       expect(recognizeFirstRunScreen('claude', text)).toBeNull();
-      expect(await classifyAgentScreen(sessionShowing(raw, cols, rows), CLAUDE_PROFILE)).toEqual({ clean: false, reason: 'busy', detail: 'user-text' });
+      expect(await classifyAgentScreen(sessionShowing(raw, cols, rows), CLAUDE_PROFILE)).toEqual({ clean: false, reason: 'busy', detail: 'user-text', inputBoxText: 'thanks, I answered it' });
       expect(await readScreenReadiness(sessionShowing(raw, cols, rows), CLAUDE_PROFILE)).toEqual({ kind: 'not-ready', screen: null });
     });
   }

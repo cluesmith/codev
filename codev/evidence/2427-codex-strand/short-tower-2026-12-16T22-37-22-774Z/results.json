@@ -1,0 +1,139 @@
+{
+  "summary": {
+    "issue": 2427,
+    "scenario": "short",
+    "write": "tower",
+    "codexVersion": "codex-cli 0.177.4",
+    "trialsRun": 10,
+    "trialsAsked": 10,
+    "leftLineAfterEnter": 10,
+    "cameBackOntoLine": 0,
+    "onLineAtEnd": 0,
+    "warningsShown": 0,
+    "personKeysBeyondTurnStart": [],
+    "stopped": null,
+    "strays": 0
+  },
+  "results": [
+    {
+      "n": 1,
+      "frameBytes": 187,
+      "shortFrame": true,
+      "leftAfterEnter": true,
+      "cameBack": false,
+      "onLineAtEnd": false,
+      "turnRunningAtWrite": false,
+      "writeOffsetMs": null,
+      "warningShown": false,
+      "personKeys": []
+    },
+    {
+      "n": 2,
+      "frameBytes": 187,
+      "shortFrame": true,
+      "leftAfterEnter": true,
+      "cameBack": false,
+      "onLineAtEnd": false,
+      "turnRunningAtWrite": false,
+      "writeOffsetMs": null,
+      "warningShown": false,
+      "personKeys": []
+    },
+    {
+      "n": 3,
+      "frameBytes": 187,
+      "shortFrame": true,
+      "leftAfterEnter": true,
+      "cameBack": false,
+      "onLineAtEnd": false,
+      "turnRunningAtWrite": false,
+      "writeOffsetMs": null,
+      "warningShown": false,
+      "personKeys": []
+    },
+    {
+      "n": 4,
+      "frameBytes": 187,
+      "shortFrame": true,
+      "leftAfterEnter": true,
+      "cameBack": false,
+      "onLineAtEnd": false,
+      "turnRunningAtWrite": false,
+      "writeOffsetMs": null,
+      "warningShown": false,
+      "personKeys": []
+    },
+    {
+      "n": 5,
+      "frameBytes": 187,
+      "shortFrame": true,
+      "leftAfterEnter": true,
+      "cameBack": false,
+      "onLineAtEnd": false,
+      "turnRunningAtWrite": false,
+      "writeOffsetMs": null,
+      "warningShown": false,
+      "personKeys": []
+    },
+    {
+      "n": 6,
+      "frameBytes": 187,
+      "shortFrame": true,
+      "leftAfterEnter": true,
+      "cameBack": false,
+      "onLineAtEnd": false,
+      "turnRunningAtWrite": false,
+      "writeOffsetMs": null,
+      "warningShown": false,
+      "personKeys": []
+    },
+    {
+      "n": 7,
+      "frameBytes": 187,
+      "shortFrame": true,
+      "leftAfterEnter": true,
+      "cameBack": false,
+      "onLineAtEnd": false,
+      "turnRunningAtWrite": false,
+      "writeOffsetMs": null,
+      "warningShown": false,
+      "personKeys": []
+    },
+    {
+      "n": 8,
+      "frameBytes": 187,
+      "shortFrame": true,
+      "leftAfterEnter": true,
+      "cameBack": false,
+      "onLineAtEnd": false,
+      "turnRunningAtWrite": false,
+      "writeOffsetMs": null,
+      "warningShown": false,
+      "personKeys": []
+    },
+    {
+      "n": 9,
+      "frameBytes": 187,
+      "shortFrame": true,
+      "leftAfterEnter": true,
+      "cameBack": false,
+      "onLineAtEnd": false,
+      "turnRunningAtWrite": false,
+      "writeOffsetMs": null,
+      "warningShown": false,
+      "personKeys": []
+    },
+    {
+      "n": 10,
+      "frameBytes": 188,
+      "shortFrame": true,
+      "leftAfterEnter": true,
+      "cameBack": false,
+      "onLineAtEnd": false,
+      "turnRunningAtWrite": false,
+      "writeOffsetMs": null,
+      "warningShown": false,
+      "personKeys": []
+    }
+  ]
+}
