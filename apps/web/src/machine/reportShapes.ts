@@ -162,6 +162,8 @@ const isDecisionsWorkspace = shape({
   requests: optional(isDecisionRequests),
   // Absent from a Tower older than the stuck terminals.
   stuck: optional(arrayOf(isStuckTerminal)),
+  // Issue #2403: `true` or absent (a Tower older than it).
+  terminalOverTunnel: optional((value) => value === true),
 });
 
 const isDecisionsReport = shape({

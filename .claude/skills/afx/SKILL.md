@@ -184,7 +184,7 @@ afx send [builder] [message]
 | `--all` | Send to all builders |
 | `--file <path>` | Append a file's content to the message |
 | `--message-file <path>` | Read the message body from a file — no shell quoting. Combines with `--file`; 48 KB limit on the result. |
-| `--interrupt` | Send Ctrl+C first, or Esc at a permission prompt or a question, which it declines. Nothing is sent, and the command fails, when the target shows a panel or dialog instead of its input box |
+| `--interrupt` | Send Ctrl+C first, or Esc at a permission prompt or a question, which it declines. Nothing is sent, and the command fails, when the target shows a panel or dialog instead of its input box. When the box still holds text after the key (codex's Ctrl+C can leave it), the key goes but the message is held, so its Enter cannot submit that text |
 | `--force` | With `--interrupt`, for an app Tower cannot read (not Claude Code, codex or agy): write without looking. Overrides nothing on those three |
 | `--raw` | Skip structured formatting |
 | `--no-enter` | Don't press Enter after message |
@@ -214,7 +214,7 @@ the source Tower. The refusal names the command that resumes it here, `afx spawn
 | 0 | delivered, or scheduled by `--delay` |
 | 1 | failed or refused |
 | 3 | held |
-| 4 | delivered but unverified — header not seen, input raced the write, or the write was not serialized. Recorded as delivered; not resent. |
+| 4 | delivered but unverified — header not seen, input raced the write, the write was not serialized, or the message was not seen to leave the input line after its Enter. Recorded as delivered; not resent. |
 
 **Addressing forms** — the recipient isn't only a builder ID:
 
@@ -467,8 +467,8 @@ above). With `--all`: `{"results": [ … one per builder … ]}`.
 | `outcome` | `reason` |
 |---|---|
 | `delivered`, `scheduled` | `null` |
-| `held` — stored; **never resend** | `busy` (with `detail`: `user-text`, `no-composer-marker`, `dialog:account`, …), `no-live-pty`, `no-profile`, `held-for-release`; to another Tower `queued`, `tower-offline`, …; `REMOTE_HELD_ON_FAULT` |
-| `unverified` — recorded as delivered; never resend | `no-echo`, `input-raced`, `submit-wait-ceiling-expired` |
+| `held` — stored; **never resend** | `busy` (with `detail`: `user-text`, `tower-frame` (a message Tower delivered is on its input line, not submitted: a person submits or clears it), `no-composer-marker`, `dialog:account`, …), `no-live-pty`, `no-profile`, `held-for-release`; to another Tower `queued`, `tower-offline`, …; `REMOTE_HELD_ON_FAULT` |
+| `unverified` — recorded as delivered; never resend | `no-echo`, `input-raced`, `submit-wait-ceiling-expired`, `not-submitted` |
 | `refused` | Tower's code: `NOT_FOUND`, `REFUSED`, `MALFORMED_ADDRESS`, `AMBIGUOUS`, `DIALOG_SHOWING`, `NO_INPUT_BOX`, …; to another Tower the refusal's reason (`no-grant`, `remote-off`, …) with `remote.refusedBy` |
 | `unknown` — no answer to read; check `afx inbox` before sending again | `null` |
 

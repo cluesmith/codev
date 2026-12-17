@@ -375,6 +375,31 @@ function headerValue(raw: string | string[] | undefined): string | null {
 }
 
 /**
+ * Header stamped on every request `TunnelClient` proxies in from the cloud (#1370).
+ *
+ * Requests reaching Tower through the tunnel arrive over localhost, so the
+ * socket address alone cannot tell them apart from a genuinely local caller.
+ * This marker makes the distinction explicit — Tower uses it for source
+ * attribution in the log, to refuse cloud-originated management calls, and as
+ * one of the three conditions that admit a terminal socket (#2403).
+ *
+ * Any inbound copy is stripped before stamping, so a cloud-side actor cannot
+ * forge or suppress it.
+ */
+export const TUNNEL_PROXY_HEADER = 'x-codev-tunnel-proxy';
+
+/**
+ * Whether a request reached Tower through Codev Cloud's tunnel: the one check every route that
+ * refuses tunnel-borne requests uses (grants, the remote-messaging switch, inbox release,
+ * workspace import, cutover, shutdown). Any value of the marker counts: for a refusal the
+ * wider test is the safe one. A terminal socket admitted by it (#2403) also needs the stamped
+ * key and the registered server's `Origin`, so the marker alone admits nothing.
+ */
+export function isOverTunnel(req: Pick<http.IncomingMessage, 'headers'>): boolean {
+  return req.headers[TUNNEL_PROXY_HEADER] !== undefined;
+}
+
+/**
  * Read the key a client presented on an HTTP request, or null if absent. Prefers
  * the current `codev-tower-key` header and falls back to the legacy
  * `codev-web-key` (dual-accept for one release) so an already-installed client
@@ -609,26 +634,94 @@ export function selectWsSubprotocol(offered: Set<string>): string | false {
   return offered.has(WS_MARKER_PROTOCOL) ? WS_MARKER_PROTOCOL : false;
 }
 
+/** The machine's terminal socket route: `/ws/terminal/:id`. */
+export const ROOT_TERMINAL_SOCKET_ROUTE = /^\/ws\/terminal\/([^/]+)$/;
+
+/** A workspace's terminal socket route: `/workspace/:encodedPath/ws/terminal/:id`. */
+export const WORKSPACE_TERMINAL_SOCKET_ROUTE = /^\/workspace\/[^/]+\/ws\/terminal\/([^/]+)$/;
+
 /**
- * Security: decide whether a WebSocket upgrade may proceed. Validated at the
- * handshake (before any PTY attach), independent of the `Origin` header so a
- * missing Origin can never degrade into an auth bypass. Fails closed when the
- * expected key is unavailable.
+ * A parsed `http:` or `https:` origin (scheme, host and port, a default port written as none), or
+ * null for anything else: a value that does not parse, the opaque `null`, another scheme. A
+ * stored server address may end in a slash or hold a path; only its origin counts.
+ */
+function httpOrigin(value: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  return url.origin;
+}
+
+/** Outcome of the WebSocket authorization decision, with a log-safe reason on refusal. */
+export type WebSocketAuthDecision =
+  | { allowed: true; via: 'subprotocol' | 'tunnel' }
+  | { allowed: false; reason: string };
+
+/**
+ * Security: decide whether a WebSocket upgrade other than the IDE forward's may proceed (advisory
+ * GHSA-xvjp-7748-v88v; #2403). Decided at the handshake, before any session lookup or PTY attach.
+ *
+ * Fixed order:
+ * 1. Host guard (DNS rebinding), for every route.
+ * 2. The key offered in `Sec-WebSocket-Protocol` (`codev-key.<key>`), constant-time: right, it
+ *    admits any route, through the tunnel or not. Every route but a terminal's stops here, and so
+ *    does a terminal socket that did not come through the tunnel: today's rule.
+ * 3. Only for the two terminal routes, a socket through Codev Cloud's tunnel without the key in the
+ *    browser (a Codev Cloud page must not be given it): admitted when all three hold, whatever key,
+ *    if any, it offered (a page on Codev Cloud's origin can hold another of the person's Towers'):
+ *    - the tunnel's marker is present and the `codev-tower-key` it stamps matches, constant-time
+ *      (`TunnelClient` drops both from what the far side sent, so neither can be forged through it);
+ *    - `cloudServerUrl` names the Codev Cloud server the connected tunnel was made for;
+ *    - the `Origin` is present and is that server's origin, both parsed as origins. The key in the
+ *      subprotocol also kept another website from opening a socket with the person's signed-in
+ *      browser; this is that check, here as well as at the far end.
+ *
+ * Fails closed: no local key, no registration, or a server address that cannot be read is a
+ * refusal. Reasons are fixed words naming the check that failed, never a key or a header's value,
+ * and a missing or different `Origin` is never worded as a bad key. The IDE forward keeps its own
+ * seam (`decideForwardAuthorization`), which does not depend on this one.
  *
  * @param req - HTTP upgrade request
- * @returns true if the upgrade is authorized
+ * @param pathname - the request's pathname, as the upgrade handler routes it
+ * @param cloudServerUrl - the server address of the tunnel's connected registration, as the tunnel
+ *   client holds it; null when there is none
  */
-export function isWebSocketAllowed(req: http.IncomingMessage): boolean {
-  if (!isAllowedHost(req.headers.host)) return false;
+export function decideWebSocketAuthorization(
+  req: http.IncomingMessage,
+  pathname: string,
+  cloudServerUrl: () => string | null,
+): WebSocketAuthDecision {
+  if (!isAllowedHost(req.headers.host)) return { allowed: false, reason: 'disallowed Host' };
 
   const expected = getExpectedKey();
-  if (!expected) return false;
+  if (!expected) return { allowed: false, reason: 'local key unavailable' };
 
-  const presented = presentedWsKey(req);
-  if (!presented) return false;
+  const offered = presentedWsKey(req);
+  if (offered && keysMatch(offered, expected)) return { allowed: true, via: 'subprotocol' };
 
-  return keysMatch(presented, expected);
+  const keyRefusal = { allowed: false as const, reason: offered ? 'invalid key offered' : 'no key offered' };
+  const terminal = ROOT_TERMINAL_SOCKET_ROUTE.test(pathname) || WORKSPACE_TERMINAL_SOCKET_ROUTE.test(pathname);
+  if (!terminal || !isOverTunnel(req)) return keyRefusal;
+
+  const stamped = headerValue(req.headers[TOWER_KEY_HEADER]);
+  if (!stamped || !keysMatch(stamped, expected)) return { allowed: false, reason: 'tunnel key missing or invalid' };
+
+  const serverUrl = cloudServerUrl();
+  if (serverUrl === null) return { allowed: false, reason: 'no connected Codev Cloud registration' };
+  const registered = httpOrigin(serverUrl);
+  if (registered === null) return { allowed: false, reason: 'registered Codev Cloud address unreadable' };
+
+  const origin = headerValue(req.headers.origin);
+  if (origin === null) return { allowed: false, reason: 'Origin missing' };
+  if (httpOrigin(origin) !== registered) return { allowed: false, reason: 'Origin is not the registered Codev Cloud server' };
+
+  return { allowed: true, via: 'tunnel' };
 }
+
 /**
  * Validate a bind host value for server.listen().
  *

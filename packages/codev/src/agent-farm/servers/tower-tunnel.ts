@@ -676,6 +676,16 @@ export function getTunnelPeerSession(): TunnelPeerSession | null {
 }
 
 /**
+ * The Codev Cloud server address the live tunnel client was made for, while it is connected; null
+ * otherwise (#2403). Read from the client, not from `cloud-config.json`: a config changed on disk
+ * while the tunnel is connected widens nothing, and a client made from a new one is a new
+ * connection, to the new server only.
+ */
+export function connectedCloudServerUrl(): string | null {
+  return tunnelClient?.connectedServerUrl() ?? null;
+}
+
+/**
  * Shut down the tunnel module. Disconnects client, stops watchers. The promise settles once the
  * connection, and any an earlier reconnect let go, has closed with a close frame, or after the
  * client's bound (issue #2193). Tower awaits it before it exits, so a quick restart does not sign

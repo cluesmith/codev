@@ -1,0 +1,24 @@
+id: bugfix-2427
+title: a-message-to-a-codex-agent-is-
+protocol: bugfix
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-17T08:34:24.108Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2429
+    approved_at: '2026-12-17T22:26:12.003Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-16T22:06:42.623Z'
+updated_at: '2026-12-17T22:26:23.291Z'
+pr_history:
+  - phase: pr
+    pr_number: 2429
+    branch: builder/bugfix-2427
+    created_at: '2026-12-16T23:49:07.959Z'
+pr_ready_for_human: false

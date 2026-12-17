@@ -31,6 +31,7 @@ import {
   MS_PER_DAY,
 } from './session-log-sweep.js';
 import {
+  connectedCloudServerUrl,
   getTunnelPeerSession,
   initTunnel,
   shutdownTunnel,
@@ -1187,6 +1188,8 @@ terminalWss = new WebSocketServer({
   handleProtocols: (protocols: Set<string>) => selectWsSubprotocol(protocols),
 });
 
-// Spec 0105 Phase 5: WebSocket upgrade handler extracted to tower-websocket.ts
-setupUpgradeHandler(server, terminalWss, port);
+// Spec 0105 Phase 5: WebSocket upgrade handler extracted to tower-websocket.ts. A terminal
+// socket through the tunnel without the key is admitted only from the connected Codev Cloud
+// server's Origin (#2403).
+setupUpgradeHandler(server, terminalWss, port, connectedCloudServerUrl);
 

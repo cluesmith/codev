@@ -110,6 +110,11 @@ export interface MachineStuckRow {
   name: string;
   /** How long it has been stuck, in words ("12 min"). */
   age: string | null;
+  /**
+   * Issue #2403: its workspace's Tower takes its terminal's socket through Codev Cloud's tunnel without
+   * the key in the browser (`terminalOverTunnel`). False for the Machine Manager's and from an older Tower.
+   */
+  terminalOverTunnel: boolean;
 }
 
 export type MachineDecisionsNote =
@@ -299,7 +304,7 @@ function compareRequests(a: MachineRequestRow & { position: number }, b: Machine
     || a.position - b.position;
 }
 
-function stuckRow(terminal: StuckTerminal, ws: Pick<MachineDecisionsWorkspace, 'path' | 'name'> | null, now: number): MachineStuckRow {
+function stuckRow(terminal: StuckTerminal, ws: Pick<MachineDecisionsWorkspace, 'path' | 'name' | 'terminalOverTunnel'> | null, now: number): MachineStuckRow {
   return {
     key: `stuck:${JSON.stringify([ws?.path ?? null, terminal.id])}`,
     workspacePath: ws?.path ?? null,
@@ -307,6 +312,7 @@ function stuckRow(terminal: StuckTerminal, ws: Pick<MachineDecisionsWorkspace, '
     terminal,
     name: ws === null ? 'Machine Manager' : `${ws.name} › ${terminal.agent}`,
     age: formatAgeWords(terminal.since, now),
+    terminalOverTunnel: ws?.terminalOverTunnel === true,
   };
 }
 

@@ -41,6 +41,17 @@ encodes the expected verdict: `<app>-<state>.<clean|busy>.txt`.
   a message must never be typed into it: it must be held. It is, as `no-region-end` (the marked `›`
   row is taken for the composer marker, and nothing under it closes a composer), which
   `spec-2410-codex-update-gate.test.ts` pins.
+- **codex2427-stranded-frame-120x40.busy.txt** (Issue #2427) — **real rows, rebuilt into bytes**: the
+  screen shape of a codex-cli **0.177.4** whose input line holds a message Tower wrote and that was
+  never submitted (the Enter, 50 ms after plain text, was taken as a newline). The rows from the
+  rule above the input box down are those of a 0.177.4 capture at 120x40 made for this issue, with
+  codex's own bytes for the rules (`38;2;128;128;128`) and the bold `›`: the rule, the box's three
+  rows of the frame, the empty row the newline left with the cursor on it, the rule below the box,
+  the status line, and the warning count. What is NOT from that capture: the frame's text (an
+  invented one in Tower's own shape), and the status line's path, written `~/x`; the rows above are
+  blank. The gate reads it `user-text`, with the frame as the box's text; the delivery path names
+  that hold `tower-frame` when the frame is one Tower delivered to that agent
+  (`bugfix-2427-not-submitted.test.ts`).
 - **claude-draft.busy.txt, claude-menu.busy.txt** — **real captures** from `claude`
   (Claude Code 2.1.212) under a PTY. Typed text renders at the default foreground /
   normal intensity, which the classifier counts as occupancy → busy. Faithful.

@@ -21,7 +21,9 @@
  *   covers only the code that ran).
  *
  * The key is the one Tower injects into its own page, kept by that page in the browser, as a
- * person's browser keeps it; the test process never reads a key.
+ * person's browser keeps it; the test process never reads a key. The fixture puts it where Tower puts it
+ * in the landing page (`window.__CODEV_TOWER_KEY__`), since a terminal's socket offers only a key the
+ * page was served with (Issue #2403).
  */
 
 import fs from 'node:fs';
@@ -37,6 +39,9 @@ const FIXTURE_HTML = `<!doctype html>
 <meta charset="utf-8">
 <title>Machine Manager pane fixture</title>
 <script>
+  // The landing page that hosts the pane is served by Tower with its key; this one copies the key its
+  // origin keeps into the same place (Issue #2403: a terminal's socket offers only a served key).
+  window.__CODEV_TOWER_KEY__ = localStorage.getItem('codev-tower-key');
   window.__violations = [];
   document.addEventListener('securitypolicyviolation', (e) => {
     window.__violations.push(e.violatedDirective + ' ' + e.blockedURI);

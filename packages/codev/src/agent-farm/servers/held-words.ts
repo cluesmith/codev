@@ -24,6 +24,8 @@ import {
   OPEN_PANEL_REMEDY,
   recognisedScreenKeys,
   REDRAW_REMEDY,
+  TOWER_FRAME_DETAIL,
+  TOWER_FRAME_REMEDY,
   type NoSessionHold,
 } from '@cluesmith/codev-sdk/hold-verdict';
 import { noProfileCauses, noProfileHold } from './gate-profiles.js';
@@ -49,15 +51,18 @@ export type OwnerNotice = HeldOwnerNoticeInfo & HoldFacts & { workspacePath: str
  * Whether Tower calls this hold stuck, once it has lasted the reporting time: the one rule the owner
  * notice and the Stuck item share.
  *
- * - **An architect's** is stuck only when Tower cannot verify its screen (Issue #1897) or finds it at
- *   a dialog a person must answer (Issue #2286): a draft, an input settle or a redraw in progress
- *   clears by itself, and a person typing is never reported.
+ * - **An architect's** is stuck only when Tower cannot verify its screen (Issue #1897), finds it at
+ *   a dialog a person must answer (Issue #2286), or finds one of Tower's own messages left on its
+ *   input line (Issue #2427): a draft, an input settle or a redraw in progress clears by itself, and
+ *   a person typing is never reported. A message Tower left there does not clear by itself.
  * - **With no running session**, only a builder whose listed session ended without being stopped is
  *   (Issue #2182): a stopped builder's hold is by design, and any other recipient waits to run again.
  * - **Any other** hold of that age is.
  */
 export function isStuckHold(hold: HoldFacts): boolean {
-  if (hold.recipientKind === 'architect') return isUnverifiedScreen(hold.detail) || dialogOfDetail(hold.detail) !== null;
+  if (hold.recipientKind === 'architect') {
+    return isUnverifiedScreen(hold.detail) || dialogOfDetail(hold.detail) !== null || hold.detail === TOWER_FRAME_DETAIL;
+  }
   return hold.reason !== 'no-live-pty' || sessionHold(hold).stuck;
 }
 
@@ -100,6 +105,22 @@ export function holdWords(hold: HoldFacts): HoldWords {
       why: 'Only a person can answer that, in its terminal; delivery resumes by itself once it is answered.',
       lead: ' Remedy: ',
       action: "open its terminal (the dashboard, or 'afx attach') and answer it there.",
+    };
+  }
+  if (hold.detail === TOWER_FRAME_DETAIL) {
+    // Issue #2427: the input line starts with a message Tower delivered to this agent: left there
+    // unsubmitted, or put back by the app. Nobody is typing, so nothing clears it by itself. Worded to
+    // stand alone: the Stuck card and one notice form show it with no heading that names the hold.
+    // Tower sends no key there (the architect's ruling): Enter would submit whatever else is on the
+    // line too, and a person may be about to act on it. A person looks and submits or clears it.
+    // `afx interrupt` is not named: it ends the agent's turn.
+    return {
+      why:
+        "One of Tower's own messages is on its input line, not submitted: left there after its Enter, or " +
+        'put back by the app. No person is typing it, so it does not clear by itself. That message is ' +
+        'reported as not submitted.',
+      lead: ' Remedy: ',
+      action: `${TOWER_FRAME_REMEDY}. 'afx inbox' inspects the queue.`,
     };
   }
   if (hold.detail === 'user-text') {

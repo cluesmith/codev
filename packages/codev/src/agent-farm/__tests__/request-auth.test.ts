@@ -23,7 +23,7 @@ import {
   isAllowedOrigin,
   isAllowedHost,
   isRequestAllowed,
-  isWebSocketAllowed,
+  decideWebSocketAuthorization,
   selectWsSubprotocol,
   getExpectedKey,
   resetExpectedKeyCache,
@@ -275,9 +275,11 @@ describe('selectWsSubprotocol (marker echo)', () => {
   });
 });
 
-describe('isWebSocketAllowed', () => {
+describe('decideWebSocketAuthorization: the key in the subprotocol', () => {
   const marker = WS_MARKER_PROTOCOL;
   const tokenFor = (key: string) => `${WS_KEY_PROTOCOL_PREFIX}${key}`;
+  const isWebSocketAllowed = (r: http.IncomingMessage): boolean =>
+    decideWebSocketAuthorization(r, new URL(r.url ?? '/', 'http://localhost').pathname, () => null).allowed;
 
   it('allows an upgrade carrying the correct key subprotocol', () => {
     const headers = { 'sec-websocket-protocol': `${marker}, ${tokenFor(TEST_KEY)}` };

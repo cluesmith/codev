@@ -1,0 +1,16 @@
+{
+  "summary": {
+    "issue": 2427,
+    "scenario": "short",
+    "codexVersion": "codex-cli 0.177.4",
+    "trialsRun": 0,
+    "trialsAsked": 10,
+    "leftLineAfterEnter": 0,
+    "cameBackOntoLine": 0,
+    "onLineAtEnd": 0,
+    "warningsShown": 0,
+    "stopped": "codex showed a dialog; ended with no key sent",
+    "strays": 0
+  },
+  "results": []
+}
