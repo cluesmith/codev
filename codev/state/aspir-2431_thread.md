@@ -22,3 +22,9 @@ Surprises worth knowing:
   after `requested` cannot be observed from polls: the card makes its own read at once.
 - The Decisions tab keeps a ruled card (showing what was written) until main closes it; the Machine
   list drops the row. "The item leaves" is read as each list's own behaviour, unchanged.
+
+Architect (2026-12-17) agreed the contract and the host change, with one change: `requested` is
+finished by any read (done, or held) but made live only by a Read again the person presses; a line
+"Sent. Not yet confirmed by the machine." with Read again; a failed read leaves it Requested. Done
+line words: 'Sent "wait". 2 wait on you.' / 'Nothing else waits on you.' / 'Sent your note.'. Spec
+amended before the review results came in.

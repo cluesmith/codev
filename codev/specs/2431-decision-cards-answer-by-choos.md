@@ -85,32 +85,33 @@ One request for one press; the page never sends a ruling again by itself.
 | What comes back | What the card shows |
 |---|---|
 | In flight | The button reads `Sending…` and does nothing; the words and the note are read-only (not `disabled`), so they keep the focus and a click or an arrow changes nothing. |
-| `requested` | The button reads `Requested` and does nothing; read-only. The card reads the list once at once through `host.read()` (a read started after the answer), and that read decides as Read again's does (below). If that read fails, the card goes to the not-known state. |
-| `document` (done) | The draft is gone; the card takes no word (the Machine list drops its row; the Decisions tab keeps the card showing what was written under it, as today). One polite announcement: `Sent "wait". 2 still wait.` (`Sent your note.` for a note alone; `Nothing else waits.` for none). If the focus was in the card or nowhere, the next card that still takes a word, after it in the list's order (else the nearest before it), takes the focus: the card itself, never a control inside it. With none, the card keeps it where it stays (Decisions tab), else the list. |
+| `requested` | The button reads `Requested` and does nothing; read-only. A line under it: `Sent. Not yet confirmed by the machine.`, with `Read again` beside it. The card reads the list once at once through `host.read()`; that read, and every read the view makes by itself, may only *finish* it (below). Only a Read again the person presses, showing the item still open, makes the card live again. A failed read leaves it Requested, with the read's message: the host did answer. |
+| `document` (done) | The draft is gone; the card takes no word (the Machine list drops its row; the Decisions tab keeps the card showing what was written under it, as today). One polite announcement: `Sent "wait". 2 wait on you.`, or `Sent "wait". Nothing else waits on you.`; a note alone `Sent your note.` then the same count. If the focus was in the card or nowhere, the next card that still takes a word, after it in the list's order (else the nearest before it), takes the focus: the card itself, never a control inside it. With none, the card keeps it where it stays (Decisions tab), else the list. |
 | `refused` | The reason under the words (`role="alert"`); selection and note kept; the button live again. As today. |
 | `error` (a host's known failure) | As today: the message under the words, selection and note kept, the button live. |
 | `not-known`, a host that throws, or no answer within 30 seconds | `It is not known whether this was sent.` (`role="alert"`), with the host's message, if any, under it, and `Read again` in the send button's place. Words and note read-only. |
 | The chosen word is no longer offered | The selection is cleared and a line says so; the note is kept. As today, its last sentence reading `Your note is kept.` |
 
-**Read again** calls `host.read()` and sends nothing. While that read is in flight, `Read again` is
-`aria-disabled` and the words stay read-only. Its outcome (and the `requested` state's own read):
+**Read again** (in the requested and the not-known states) calls `host.read()` and sends nothing.
+While that read is in flight, `Read again` is `aria-disabled` and the words stay read-only. A read
+that returns a document hands it to the view as any read's (`onDocument`), and the item is judged:
 
-- A document: handed to the view as any read's (`onDocument`), then judged for the item:
-  - still open, nothing under its word line: the card is live again with the selection and note as
-    they were (a word no longer offered is cleared and named, as above);
-  - ruled with exactly what was sent (the text under its word line equals the word, a blank line,
-    and the note, line endings aside): done, as above;
-  - anything else (ruled otherwise, gone, duplicated, not writable): the draft is held at the top
-    as today's reconcile holds it.
-- A refusal, not-found or error: the card stays not known, its message under the line, `Read again`
-  live again.
+- **ruled with exactly what was sent** (the text under its word line equals the word, a blank line,
+  and the note, line endings aside): done, as above;
+- **anything else that ends it** (ruled otherwise, gone, duplicated, not writable): the draft is held
+  at the top as today's reconcile holds it;
+- **still open**, nothing under its word line: only a Read again the person pressed makes the card
+  live again, with the selection and note as they were (a word no longer offered is cleared and
+  named, as above). Any other read (the requested state's own first read, the view's polls) changes
+  nothing: the card stays Requested or not known.
 
-While a card is requested or not known, the view's own reads still apply: a read showing the item
-ruled with what was sent makes it done; one showing it ruled otherwise or gone holds the draft as
-today; one showing it still open changes nothing (only Read again, or the requested state's own read,
-makes the card live again). An answer that arrives after the 30-second deadline is taken only while
-the card is still not known and no read of its own is in flight; otherwise it is dropped. The deadline
-covers `host.rule` alone, not the questions sent before it (#2244).
+A read that fails (a refusal, not-found or error) leaves the card in its state, Requested or not
+known, with the read's message under its line and `Read again` live again.
+
+These are the only ways out of the two states: a read may finish a card by itself, never make it
+live. An answer that arrives after the 30-second deadline is taken only while the card is still not
+known and no read of its own is in flight; otherwise it is dropped. The deadline covers `host.rule`
+alone, not the questions sent before it (#2244).
 
 ### The host contract
 
@@ -185,8 +186,11 @@ The hosts in this repository adopt it where they have the case, and nowhere else
 - [ ] Enter or a click or a touch on a word never sends; Ctrl/Cmd+Enter in the note sends.
 - [ ] Each row of the "Sending, and after" table, reached through a stand-in host for `requested`,
       for `not-known`, for a throwing `rule()` and for one that never returns.
-- [ ] Read again calls `read()` only, never `rule()`; an item still open after it is live again with
-      the selection and note as they were.
+- [ ] Read again calls `read()` only, never `rule()`; an item still open after a Read again the
+      person pressed is live again with the selection and note as they were.
+- [ ] No read the person did not press (the requested state's own read, the view's polls) ever makes
+      a Requested or not-known card live: it may only finish it (done, or held as today). A failed
+      read leaves Requested as Requested.
 - [ ] A host that returns only `document | refused | error` compiles unchanged and behaves as today
       plus the new selection and button.
 - [ ] Tower's web host answers `not-known` for a rule with no readable answer; the VS Code bridge for
@@ -205,8 +209,8 @@ The hosts in this repository adopt it where they have the case, and nowhere else
 ## Constraints
 
 - No `## Baked Decisions` section in the issue. The issue's words are the card's words exactly; the
-  three this spec adds (the done announcement, `Your note is kept.`, the move of the question box
-  behind its button) are named here for the architect's review.
+  words the issue does not give (the done line, `Your note is kept.`, the requested line
+  `Sent. Not yet confirmed by the machine.`) are the architect's (2026-12-17).
 - `codev-core` and `codev-sdk` never import each other; the views import `codev-types` as types only.
   The new result kinds live with the views' other host types.
 - No change to the decisions file's format, to Tower's routes, or to what Tower writes.
@@ -245,11 +249,11 @@ and still gives a host no way to say `requested`.
 
 ## Open Questions
 
-- **Important**, decided here, open to the architect: Tower's web host and the VS Code bridge adopt
-  `not-known` for a rule with no readable answer (the issue's own case). Without it, Tower's pages
-  never reach the state outside a test.
-- **Important**, decided here: "the next read" after `requested` is a read the card makes at once
-  (`host.read()`), so it is a read started after the answer whatever the host's polling.
+- **Decided by the architect (2026-12-17)**: the contract as in Approach 1; Tower's web host and the
+  VS Code bridge answer `not-known` for a rule request with no readable answer, a known failure
+  (not running, refused, not connected) stays `error`; `requested` is finished by any read but made
+  live only by a Read again the person presses; the done line's words and `Your note is kept.`; the
+  reading of `Ask its architect`.
 - **Nice-to-know**: whether a host wants the 30-second deadline configurable. Not offered.
 
 ## Test Scenarios
