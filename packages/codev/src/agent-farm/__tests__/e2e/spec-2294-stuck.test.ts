@@ -302,9 +302,20 @@ async function scrollAt(page: Page, viewport: Viewport, x: number, y: number, di
     await page.mouse.wheel(0, distance);
     return;
   }
+  // A finger as the browser receives one: put down, moved in steps, each sent and awaited, and lifted. The
+  // browser's own gesture handling makes the scroll. (A synthesized scroll gesture sent no touchmove at all
+  // in CI's Linux headless shell, so nothing scrolled there.)
   const cdp = await page.context().newCDPSession(page);
   try {
-    await cdp.send('Input.synthesizeScrollGesture', { x, y, yDistance: -distance, gestureSourceType: 'touch', speed: 1200 });
+    const steps = 10;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (let step = 1; step <= steps; step += 1) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - (distance * step) / steps }] });
+    }
+    // The finger rests before it lifts, so the list does not fling on past the swipe.
+    await page.waitForTimeout(200);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - distance }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   } finally {
     await cdp.detach();
   }
@@ -324,10 +335,11 @@ async function watchSwipe(page: Page, point: { x: number; y: number }): Promise<
       return `${target.tagName.toLowerCase()}${target.id ? `#${target.id}` : ''}${classes.map((one) => `.${one}`).join('')}${label ? `[${label}]` : ''}`;
     };
     type Entry = { type: string; target: string; bubbled: boolean; prevented: boolean };
-    const record = { events: [] as Entry[], scrolls: 0 };
+    const record = { events: [] as Entry[], scrolls: 0, counts: {} as Record<string, number> };
     const entries = new WeakMap<Event, Entry>();
     for (const type of ['touchstart', 'touchmove', 'touchend', 'pointerdown', 'wheel']) {
       window.addEventListener(type, (event) => {
+        record.counts[type] = (record.counts[type] ?? 0) + 1;
         if (record.events.length >= 12) return;
         const entry = { type, target: describe(event.target), bubbled: false, prevented: false };
         record.events.push(entry);
@@ -827,6 +839,11 @@ for (const viewport of [PHONE, WIDE]) {
           expect(await session.region.evaluate((element, { x, y }) => !element.contains(document.elementFromPoint(x, y)), start), 'the swipe starts outside the session').toBe(true);
           const atSwipe = await watchSwipe(attention, start);
           await scrollAt(attention, viewport, start.x, start.y, onward ? 120 : -120);
+          // A swipe that moved no finger can never pass: the page received the finger's moves.
+          if (viewport.touch) {
+            const counts = await attention.evaluate(() => (window as unknown as { __swipe: { counts: Record<string, number> } }).__swipe.counts);
+            expect(counts.touchmove ?? 0, `touchmove events reached the page during the swipe; what did: ${JSON.stringify(counts)}`).toBeGreaterThan(0);
+          }
           const scrolledTop = () => listPanel(attention).evaluate((panel) => panel.scrollTop);
           const said = `the list scrolled ${onward ? 'on' : 'back'} by touch outside the terminal, from ${before} of ${end}`;
           try {
