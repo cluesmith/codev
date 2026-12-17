@@ -153,3 +153,58 @@ in a layout effect as `onHolds` is).
 Status-role queries in existing tests now pick their line apart from the done line (the views' file
 notices, the Machine panel's read-problem and questions-went lines, the VS Code no-file line). Broke
 each new guard once and each was caught but the one named above.
+
+## 2026-12-17 implement: browser (phase 5)
+
+All runs on trial Towers: throwaway ports, scratch state and socket folders, `mkdtemp` workspaces, the
+configs' own isolation. Nothing touched the live Tower or the repo's decisions file.
+
+New browser tests. In `decisions-tab.test.ts`, `Issue #2431: answer by choosing`, at 390 (touch) and then
+1440, each against a stub architect:
+- first shown: the recommended word chosen, `Send "accept"`, no `data-codev-unsent`; one press writes exactly
+  `accept`, the done line says `Sent "accept". 2 wait on you.`, the next card takes the focus, one rule request;
+- another word: a press chooses `rework`, sends nothing (a poll later, no request, the file as it was) and sets
+  the marker; one press writes `rework`;
+- a touch scroll (CDP touch events from the word upward) or a wheel over a word, and Enter on a word, send
+  nothing. Listeners on the word record that the gesture started there, so the test is not vacuous;
+- no answer, nothing written (the rule request aborted): not known with Read again, a poll leaves it so, Read
+  again reads and the card is live with `rework` and its note; one press then writes once (two requests in all);
+- no answer, written (the route lets Tower write, then aborts): the polls are served the file as it was until
+  Read again is pressed, so it is Read again that finds the word: done, with the line, one request;
+- sending (the route held): `Sending…`, read-only words and note, a press on another word and on the button
+  change nothing; refused (a stale fingerprint, Tower's own `item-changed`); layout: words stacked, full width,
+  44 px words and buttons, nothing sideways at 390.
+In `spec-2045-machine-view.test.ts`: one press from an open row (the row leaves, `Sent "approve". 1 waits on
+you.`, the next row's toggle takes the focus), and Esc (the page's own choice says nothing when closed; a
+typed note closes to `Not sent`, the focus on the toggle, the note kept). A lone row starts open
+(`initialDecisionExpansion`), so the Esc test lists two items.
+
+Found by the browser runs:
+- **A regression from phase 2, fixed here** (`apps/web/src/lib/visibleArea.ts`): with a phone's keyboard up,
+  the page keeps the box being typed in and its send control in sight, and found that control as the box's
+  `<form>`'s submit. The ruling form is no `<form>` since phase 2, so the note's send button went under the
+  keyboard (the keyboard suite, `bugfix-2253`, caught it; it had not run since). `submitOf` now finds the
+  views' send button for a field in the ruling form outside any `<form>`; the question box keeps its own
+  form and Ask. Unit tests on the real card through the dashboard host (fails without the fix) and on a
+  plain form.
+- **The first sending pictures were wrong, though the test passed.** Playwright waits for an `aria-disabled`
+  button to be enabled before it clicks it, so the press on `Sending…` waited out the card's 30-second
+  deadline: the card went to not known, Playwright pressed Read again, and the card was live again before
+  the picture. The press is forced now (as a person's is) and the test checks the card still reads
+  `Sending…` after the picture. That detour did show the deadline, Read again and live-again path working in
+  a real browser.
+- A wheel sent with the pointer on a word reaches the page after the page has scrolled, so its event lands on
+  whatever word is under the pointer by then (seen: ops-3's `split`). The wheel test checks the pointer is on
+  main-12's `hold` as the wheel is sent, then that a wheel reached the page; the touch test checks its
+  `touchmove` reached main-12's `hold` (touch events stay with the element they started on). Both listen at
+  window level.
+
+Docs, both trees: `resources/commands/agent-farm.md` (the Attention tab paragraph, Questions, the refusal and
+the notice to main) and `resources/decision-protocol.md` (what the tab reads, "takes a word" for "takes a
+submit"). Beyond the plan: `docs/workspace-views.md`, which hosts outside this repo read for the contract, gets
+a Ruling paragraph (`rule()`'s `not-known`, the sixth argument and the helpers for a page that shows cards
+outside the view). The VS Code cockpit harness picked "the first send button not `disabled`" for a contrast
+check; the inert button is `aria-disabled`, so it now skips that too (the harness drives VS Code; not run).
+
+Pictures, card by card, phone width first: `codev/reviews/2431-decision-cards-answer-by-choos/01…05-*-390.png`,
+`06…10-*-1440.png` (first shown, another word, sending, no answer, refused).

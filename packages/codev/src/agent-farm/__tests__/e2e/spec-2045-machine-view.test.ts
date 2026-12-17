@@ -33,6 +33,10 @@
  * - **Questions and answers (Spec 2209).** The owner asks on an item from its row, at both widths and
  *   under the prefix stand-in, and the answer appears there; a closed row says where a question
  *   stands. The architect is the stub, so the test answers for it.
+ * - **Answering by choosing (Issue #2431).** One press of an open row's send button sends the
+ *   recommended word; the row leaves, the done line says so and the next row's toggle takes the focus.
+ *   Esc closes a row and keeps its draft, the focus on its toggle; a closed row says `Not sent` for the
+ *   owner's draft and nothing for the page's own choice.
  * - **Screenshots** of the four tabs at 1440, 1024, 700 and 360 px, and of the open Add form and a row
  *   asking to stop at 1440 and 360 px (#2061), only when
  *   `CODEV_2045_SCREENSHOTS` names a folder outside the repository. They show this machine's paths,
@@ -1716,6 +1720,73 @@ test.describe('Spec 2209 — asking from the Tower page, on a real Tower', () =>
       expect(readDecisions(ALPHA)).toBe(withRuling(file, `### ${id} · `, `check-first\n\n${draft}\n`));
     });
   }
+});
+
+test.describe('Issue #2431 — the Machine list after a ruling, and its rows, on a real Tower', () => {
+  const ITEMS = [
+    { id: 'main-51', ago: 3 * HOUR, question: 'Merge the alpha retry fix?' },
+    { id: 'main-52', ago: 2 * HOUR, question: 'Ship the alpha changelog?' },
+  ];
+  const doneLine = (page: Page) => decisionsSection(page).locator('p.codev-machine-decisions__done[role="status"]');
+  const notSent = (row: Locator) => row.locator('.codev-machine-decision__unsent');
+
+  test('from an open row, one press sends the recommended word: the row leaves, the done line says it, and the next row takes the focus', async ({ page }) => {
+    const file = decisionsFile(ITEMS);
+    writeDecisions(ALPHA, file);
+    writeDecisions(BETA, decisionsFile([]));
+    await openTower(page);
+    await showMachineViewTab(page, 'Attention');
+    await expect(decisionRefs(page)).toHaveText(['view-alpha › main-51', 'view-alpha › main-52'], { timeout: 15_000 });
+    await expect(doneLine(page)).toHaveText('');
+    const row = decisionRow(page, 'view-alpha › main-51');
+    await row.getByRole('button', { name: 'Show view-alpha › main-51', exact: true }).click();
+    const itemCard = card(row, ITEMS[0]!.question);
+    await expect(itemCard.getByRole('radio', { name: 'approve Recommended', exact: true })).toBeChecked();
+    await itemCard.getByRole('button', { name: 'Send "approve"', exact: true }).click();
+
+    await expect(decisionRefs(page)).toHaveText(['view-alpha › main-52'], { timeout: 15_000 });
+    await expect(doneLine(page)).toHaveText('Sent "approve". 1 waits on you.');
+    expect(readDecisions(ALPHA)).toBe(withRuling(file, '### main-51 · ', 'approve\n'));
+    // The next row is closed, so its toggle takes the focus.
+    await expect(decisionRow(page, 'view-alpha › main-52').getByRole('button', { name: 'Show view-alpha › main-52', exact: true })).toBeFocused();
+  });
+
+  test("Esc in an open row's card closes it, keeps the draft and puts the focus on its toggle; closed, it says Not sent, and the page's own choice says nothing", async ({ page }) => {
+    // Two items, so the rows start closed (a lone row starts open).
+    const file = decisionsFile(ITEMS);
+    writeDecisions(ALPHA, file);
+    writeDecisions(BETA, decisionsFile([]));
+    await openTower(page);
+    await showMachineViewTab(page, 'Attention');
+    await expect(decisionRefs(page)).toHaveText(['view-alpha › main-51', 'view-alpha › main-52'], { timeout: 15_000 });
+    const ref = 'view-alpha › main-52';
+    const row = decisionRow(page, ref);
+    const show = row.getByRole('button', { name: `Show ${ref}`, exact: true });
+    const itemCard = card(row, ITEMS[1]!.question);
+
+    // Untouched, the card holds the page's own choice, which is no draft: the closed row says nothing.
+    await show.click();
+    await itemCard.getByRole('radio', { name: 'approve Recommended', exact: true }).focus();
+    await page.keyboard.press('Escape');
+    await expect(itemCard).toHaveCount(0);
+    await expect(show).toBeFocused();
+    await expect(notSent(row)).toHaveCount(0);
+
+    // A note typed: Esc closes the row and keeps it, and the closed row says it was not sent.
+    await page.keyboard.press('Enter');
+    const note = 'look at the changelog first.';
+    await comment(itemCard).fill(note);
+    await page.keyboard.press('Escape');
+    await expect(itemCard).toHaveCount(0);
+    await expect(show).toBeFocused();
+    await expect(notSent(row)).toHaveText('Not sent');
+
+    await show.click();
+    await expect(comment(itemCard)).toHaveValue(note);
+    await expect(itemCard.getByRole('radio', { name: 'approve Recommended', exact: true })).toBeChecked();
+    await expect(notSent(row)).toHaveCount(0);
+    expect(readDecisions(ALPHA)).toBe(file);
+  });
 });
 
 /**

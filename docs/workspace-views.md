@@ -62,8 +62,22 @@ through a host object your page implements (`DecisionsViewHost`, `WorkViewHost`;
   render it inside a `DecisionsHostProvider` with its own `useRulingState` store per document.
 - A control renders only when the host provides its action, so a host without `openExternal`
   shows links in items as inert text, one without `showImage` does not enlarge images, and one
-  without `ask` shows no box to ask an item's architect a question (the questions and answers
-  already on it still show).
+  without `ask` shows no `Ask its architect` and no box to ask an item's architect a question (the
+  questions and answers already on it still show).
+
+**Ruling.** `rule(request)` answers a `DecisionRuleResult` (Issue #2431): the document re-read after
+the write; a refusal, whose reason the card shows under its words, keeping the word and note; an
+`error`, for a failure known to have sent nothing, shown the same way; or
+`{ kind: 'not-known', message }`, when the request may have reached Tower but no answer that can be
+read came back (the connection dropped, or the body was neither the document nor a refusal). On
+`not-known`, a `rule` that throws, or no answer within 30 seconds, the card says it is not known
+whether the word was sent, with the host's `message` under that when it is not empty, and offers
+Read again, which calls `read()` and never `rule()`. Answer `error` only when nothing can have been
+sent. A host typed to return only the document, a refusal or an error compiles and works unchanged.
+A page that shows cards outside the view hears of each ruling done through `useRulingState`'s optional
+sixth argument, `{ onRulingDone }`, called once per commit with what was sent; `doneLine(sent, waiting)`
+says it in the view's words (`Sent "wait". 2 wait on you.`), and `nextFocusKey` and `focusIsFree`
+choose where the focus goes, as the view does for its own list.
 
 **Requests.** A Tower that takes requests carries, in its document, the workspace's open requests to
 its `main` architect (`document.requests`). One `main` has answered waits on the owner: it is in the

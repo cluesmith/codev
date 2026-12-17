@@ -1863,7 +1863,8 @@ SCRIPTS.decisions = async (R, context, page) => {
         const contrast = (a, b) => ratio(parse(a), parse(b));
         const page = getComputedStyle(document.body).backgroundColor;
         const id = document.querySelector('.decisions-item-id');
-        const submit = [...document.querySelectorAll('.decisions-submit-btn')].find((b) => !b.disabled);
+        // Issue #2431: an inert send button (`Choose one`) is aria-disabled, never disabled, and drawn faded.
+        const submit = [...document.querySelectorAll('.decisions-submit-btn')].find((b) => !b.disabled && b.getAttribute('aria-disabled') !== 'true');
         const word = document.querySelector('.decisions-option-word');
         const badge = document.querySelector('.decisions-badge');
         // Every rendered element in the panel with text of its own, on what it is drawn on.

@@ -11,6 +11,7 @@ import { render, screen, cleanup, waitFor, fireEvent, within } from '@testing-li
 import { TOWER_KEY_HEADER } from '@cluesmith/codev-types';
 import type { DecisionItem, DecisionsDocument, StuckTerminal } from '@cluesmith/codev-types';
 import { DecisionsView } from '../src/components/DecisionsView.js';
+import { submitOf } from '../src/lib/visibleArea.js';
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 
@@ -197,5 +198,15 @@ describe('the dashboard as the Decisions view\'s host', () => {
     render(<DecisionsView isActive onOpenSession={onOpenSession} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Open air-7' }));
     expect(onOpenSession.mock.calls).toEqual([[terminal]]);
+  });
+
+  it("Issue #2431: the note's control, kept in sight with it above a phone's keyboard, is the card's send button; the question box's is its own Ask", async () => {
+    await show({ options: [{ word: 'accept', description: 'merge as is', recommended: true }, { word: 'rework', description: '', recommended: false }], questionTo: 'web' });
+    const card = screen.getByRole('article', { name: 'Compact or stacked?' });
+    // The ruling form is no `<form>`, so the note's control is found as the views' send button.
+    expect(card.querySelector('form .decisions-comment')).toBeNull();
+    expect(submitOf(within(card).getByRole('textbox', { name: 'Optional note' }))).toBe(within(card).getByRole('button', { name: 'Send "accept"' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Ask its architect' }));
+    expect(submitOf(within(card).getByRole('textbox', { name: 'Ask web' }))).toBe(within(card).getByRole('button', { name: 'Ask' }));
   });
 });
