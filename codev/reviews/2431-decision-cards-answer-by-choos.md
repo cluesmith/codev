@@ -145,7 +145,26 @@ Answered in `codev/projects/2431-decision-cards-answer-by-choos/2431-plan-iter1-
 
 ### PR (Round 1)
 
-Pending: porch hands the PR consultation after this document is committed.
+Answered in `codev/projects/2431-decision-cards-answer-by-choos/2431-review-iter1-rebuttals.md`.
+
+#### Codex (REQUEST_CHANGES)
+- **Concern**: after a ruling, the focus should skip a writable item with no words, since it does not
+  "take a word" → **Rebutted**: the project defines the term in `resources/decision-protocol.md`. A
+  card takes a word while nothing follows its `**Your word:**` line, which is `writable`, whatever words
+  it offers. Such an item waits on the owner, is counted as waiting, and has a send button (`Send note`).
+- **Concern**: `Ask its architect` should not hide the question box on a wordless note-only card →
+  **Rebutted**: the issue puts that button "beside the send button", and that card has one. The spec's
+  exception is for a card with no ruling form.
+- **Concern**: CI queued and vitest could not run in the review sandbox → **N/A**.
+
+#### Claude (APPROVE)
+- **Concern**: a late answer to one press could be taken while a later press is in flight →
+  **Addressed**: the fallback is tied to the item's latest press, with a new test that fails without
+  the guard.
+- **Concern**: `Clear choice` inside the `radiogroup` → **Addressed**: it now follows the group, in one
+  wrapper that keeps the old spacing. The browser pictures, retaken, are pixel-identical.
+- **Concern**: the word, tag and meaning run together as copied text → **Addressed**: spaces between
+  the parts. They are not drawn in the grid, and the radio's name and description are unchanged.
 
 ## Lessons Learned
 

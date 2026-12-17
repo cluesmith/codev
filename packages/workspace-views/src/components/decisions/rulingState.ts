@@ -574,6 +574,8 @@ export function useRulingState(
   // not show it yet), each press's number, and the deadlines running, cleared when the store goes.
   const pressing = useRef(new Set<string>());
   const pressCount = useRef(0);
+  // Each item's latest press: a late answer to an earlier press is never taken for a later one's send.
+  const lastPress = useRef(new Map<string, number>());
   const deadlines = useRef(new Set<ReturnType<typeof setTimeout>>());
   useEffect(() => () => {
     for (const deadline of deadlines.current) clearTimeout(deadline);
@@ -723,6 +725,7 @@ export function useRulingState(
     if (pressing.current.has(id) || latest.current.submitting.has(id) || latest.current.notKnown.has(id)) return;
     pressing.current.add(id);
     const flight = ++pressCount.current;
+    lastPress.current.set(id, flight);
     const sent: Draft = { ...draft, refusal: undefined };
     setRuling(prev => withDraft(prev, id, sent, true));
     // With nothing unsent the word is requested in the same press, as it always was; only a question waits.
@@ -777,10 +780,11 @@ export function useRulingState(
       return;
     }
     // After the deadline: taken only while this press is the one not known and no read of its own is out
-    // (or the deadline's own change is not applied yet); a `not-known` changes nothing.
+    // (or the deadline's own change is not applied yet, while this is still the latest press); a `not-known`
+    // changes nothing.
     const takes = (state: RulingState): boolean => {
       const entry = state.notKnown.get(id);
-      return entry ? entry.flight === flight && !entry.reading : state.submitting.has(id);
+      return entry ? entry.flight === flight && !entry.reading : state.submitting.has(id) && lastPress.current.get(id) === flight;
     };
     if (result.kind === 'not-known' || !takes(latest.current)) return;
     if (result.kind === 'document') {

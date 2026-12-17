@@ -186,39 +186,43 @@ function RulingForm({ item, draft, submitting, notKnown, onEdit, onSubmit, onRea
     // reload for a new build waits on (Issue #2375). The comment is its box's own. The page's own choice is no draft and sets none.
     <div className="decisions-form" data-codev-unsent={draft?.word !== undefined ? '' : undefined}>
       {item.options.length > 0 && (
-        <fieldset className="decisions-options" role="radiogroup" aria-labelledby={legendId} aria-readonly={readOnly ? 'true' : undefined}>
-          <legend id={legendId} className="decisions-section-label">{wordLabel(kind)}</legend>
-          {item.options.map((option, index) => {
-            // Issue #2431: the word (bold), its Recommended tag and its meaning are separate elements beside
-            // the radio, so a host may lay them out its own way. The radio is named by the word and the tag,
-            // and described by the meaning.
-            const part = `${optionsName}-${index}`;
-            const recommended = option.recommended && recommends(kind);
-            return (
-              <label key={`${option.word}#${index}`} className="decisions-option decisions-choice">
-                <input
-                  type="radio"
-                  name={optionsName}
-                  value={option.word}
-                  checked={word === option.word}
-                  aria-labelledby={recommended ? `${part}-word ${part}-badge` : `${part}-word`}
-                  aria-describedby={option.description ? `${part}-desc` : undefined}
-                  // A click makes the owner's draft even on the word already chosen, which fires no change.
-                  onClick={event => {
-                    if (readOnly) event.preventDefault();
-                    else choose(option);
-                  }}
-                  onChange={() => choose(option)}
-                  onKeyDown={event => {
-                    if (readOnly && RADIO_ARROWS.has(event.key)) event.preventDefault();
-                  }}
-                />
-                <span id={`${part}-word`} className="decisions-option-word">{option.word}</span>
-                {recommended && <span id={`${part}-badge`} className="decisions-badge">Recommended</span>}
-                {option.description && <span id={`${part}-desc`} className="decisions-option-desc">{option.description}</span>}
-              </label>
-            );
-          })}
+        // The words and Clear choice: Clear choice follows the group, outside it, since a radiogroup owns radios only.
+        <div className="decisions-words">
+          <fieldset className="decisions-options" role="radiogroup" aria-labelledby={legendId} aria-readonly={readOnly ? 'true' : undefined}>
+            <legend id={legendId} className="decisions-section-label">{wordLabel(kind)}</legend>
+            {item.options.map((option, index) => {
+              // Issue #2431: the word (bold), its Recommended tag and its meaning are separate elements beside
+              // the radio, so a host may lay them out its own way. The radio is named by the word and the tag,
+              // and described by the meaning.
+              const part = `${optionsName}-${index}`;
+              const recommended = option.recommended && recommends(kind);
+              return (
+                <label key={`${option.word}#${index}`} className="decisions-option decisions-choice">
+                  <input
+                    type="radio"
+                    name={optionsName}
+                    value={option.word}
+                    checked={word === option.word}
+                    aria-labelledby={recommended ? `${part}-word ${part}-badge` : `${part}-word`}
+                    aria-describedby={option.description ? `${part}-desc` : undefined}
+                    // A click makes the owner's draft even on the word already chosen, which fires no change.
+                    onClick={event => {
+                      if (readOnly) event.preventDefault();
+                      else choose(option);
+                    }}
+                    onChange={() => choose(option)}
+                    onKeyDown={event => {
+                      if (readOnly && RADIO_ARROWS.has(event.key)) event.preventDefault();
+                    }}
+                  />
+                  {/* The spaces between the parts are not drawn (the label is a grid); they keep its text readable when copied. */}
+                  <span id={`${part}-word`} className="decisions-option-word">{option.word}</span>
+                  {recommended && <>{' '}<span id={`${part}-badge`} className="decisions-badge">Recommended</span></>}
+                  {option.description && <>{' '}<span id={`${part}-desc`} className="decisions-option-desc">{option.description}</span></>}
+                </label>
+              );
+            })}
+          </fieldset>
           {word !== undefined && (
             <button
               type="button"
@@ -231,7 +235,7 @@ function RulingForm({ item, draft, submitting, notKnown, onEdit, onSubmit, onRea
               Clear choice
             </button>
           )}
-        </fieldset>
+        </div>
       )}
       {draft?.droppedWord && (
         <div className="decisions-notice" role="status">

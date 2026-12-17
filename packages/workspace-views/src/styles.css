@@ -1262,12 +1262,17 @@ a.attention-row {
   margin-bottom: 8px;
 }
 
-/* The fieldset is there for the radio group's semantics; it draws no frame of its own. */
+/* The fieldset is there for the radio group's semantics; it draws no frame of its own. Its words and
+   Clear choice after it are one block, spaced from the note below as the fieldset alone was. */
 .decisions-form .decisions-options {
   border: none;
-  margin: 0 0 8px;
+  margin: 0;
   padding: 0;
   min-width: 0;
+}
+
+.decisions-words {
+  margin-bottom: 8px;
 }
 
 .decisions-form legend {

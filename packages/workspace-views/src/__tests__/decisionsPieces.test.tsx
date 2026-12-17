@@ -565,6 +565,19 @@ describe('Issue #2431: a card that takes a word, as a keyboard and a screen read
     expect(parts('approve')).toEqual(['radio', 'decisions-option-word: approve', 'decisions-badge: Recommended', 'decisions-option-desc: merge it']);
     expect(parts('rework')).toEqual(['radio', 'decisions-option-word: rework', 'decisions-option-desc: send it back']);
     expect(parts('hold')).toEqual(['radio', 'decisions-option-word: hold']);
+    // Spaces between the parts, so the text reads as words when copied.
+    const text = (word: string) => within(itemCard).getByRole('radio', { name: new RegExp(`^${word}`) }).closest('label')!.textContent;
+    expect(text('approve')).toBe('approve Recommended merge it');
+    expect(text('rework')).toBe('rework send it back');
+    expect(text('hold')).toBe('hold');
+  });
+
+  it('keeps Clear choice after the radio group, not in it: a radiogroup owns radios only', () => {
+    const itemCard = show(merge());
+    const group = within(itemCard).getByRole('radiogroup', { name: 'Your word' });
+    const clear = within(itemCard).getByRole('button', { name: 'Clear choice' });
+    expect(group).not.toContainElement(clear);
+    expect(follows(group, clear)).toBe(true);
   });
 
   it('keeps the item\'s body and its form apart, neither inside the other', () => {

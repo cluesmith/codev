@@ -222,3 +222,16 @@ docs Ruling paragraph, the cockpit harness changed but not run). Routed to the c
 bullet in arch.md's Attention View, and three lessons (Playwright's wait on an `aria-disabled` press, a
 wheel's target after the scroll, a changed element's old readers). check-types clean in workspace-views,
 apps/web and apps/vscode on the review head.
+
+## 2026-12-17 review: PR round 1
+
+PR #2434. Codex REQUEST_CHANGES, Claude APPROVE. Codex read "takes a word" as "offers words" and asked
+that the focus skip, and the question box not sit behind its button on, a writable item with no words.
+Rebutted: decision-protocol.md defines a card that takes a word as one with nothing under its word line
+(`writable`), and such a card has a send button (`Send note`) for Ask its architect to sit beside.
+
+Claude's three minor points, fixed: a late answer to one press is no longer taken while a later press is
+out (the fallback is tied to the item's latest press; new test, fails without it); Clear choice now
+follows the radiogroup rather than sitting in it (a wrapper keeps the spacing); spaces between a word's
+parts so copied text reads. Ran the issue's browser tests again on a trial Tower (16 passed) and compared
+the ten pictures with the committed ones: pixel-identical, so the pictures stand.

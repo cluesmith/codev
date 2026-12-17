@@ -511,6 +511,30 @@ describe('an answer that comes after the deadline', () => {
     expect(within(card()).queryByRole('alert')).not.toBeInTheDocument();
     expectLive(true);
   });
+
+  it('is dropped while a later press is out, which keeps its own answer', async () => {
+    const first = deferred<DecisionRuleResult>();
+    const second = deferred<DecisionRuleResult>();
+    host.read.mockResolvedValueOnce({ kind: 'document', document: makeDocument('v2', MERGE) });
+    show(makeDocument('v1', MERGE));
+    await pressIntoNotKnown(first.promise);
+    await press();
+    host.rule.mockReturnValueOnce(second.promise);
+    await press();
+    expect(button()).toHaveTextContent('Sending…');
+
+    // Read again's read went to the view; nothing after it has.
+    applyDocument.mockClear();
+
+    await settle(() => { first.resolve({ kind: 'document', document: makeDocument('v3', ruledWith('accept')) }); });
+    expect(applyDocument).not.toHaveBeenCalled();
+    expect(button()).toHaveTextContent('Sending…');
+
+    const ruled = makeDocument('v4', ruledWith('accept'));
+    await settle(() => { second.resolve({ kind: 'document', document: ruled }); });
+    expect(applyDocument).toHaveBeenCalledExactlyOnceWith(ruled);
+    expect(host.rule).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('Read again', () => {
