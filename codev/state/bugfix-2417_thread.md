@@ -206,3 +206,13 @@ here; the usage readers also key on `NODE_ENV=test` and stay off.
 - A crash after the restart relaunches with the key in the same place and no further probe.
 3 of 3 pass, the file run alone. First run failed one assertion of mine (expected the probe's
 architect name null; it is ""): no fault in src. Test files only.
+
+## Merge of main after #2402 (PR 2422)
+
+#2402 edits the afx skill in all four copies, as this branch does. Git merged them cleanly, but the
+merged afx skill's hash was in neither branch's list, so main was taken once more as a merge and the
+hashes regenerated after it (one new afx hash, for the Claude and Codex copies alike), folded into
+the merge commit. The merge brings #2402's peer code, none of it in a file this branch changes but a
+comment in `tower-client.ts`, which merged by itself. Build ok; 34 skill, hash and docs test files
+and the two scratch-Tower e2e files (spec-2178-profiles-tower 10, bugfix-2417-codex-architect-tower
+3), each run alone, all pass: 967 tests.
