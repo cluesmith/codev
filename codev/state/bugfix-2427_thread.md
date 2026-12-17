@@ -169,3 +169,10 @@ steer restored with its text. The PR says "unexplained" and what the fix does if
 - 26 of 26 deliveries with the check said submitted, and Claude took all 36: idle short and long,
   mid-turn (queued) short and long, and a resize at or after the Enter. The sender waits about
   100 ms more than before: 52 to 155 ms short, 95 to 199 ms long.
+
+## Gate and merge
+
+- CI was green on the first run on `b58c33cf1`, and dashboard run 49999481901 was green on
+  `e97709f40`; no page code changed in between. The `pr` gate was requested as `6b498796c`.
+- The owner approved on 2026-12-17 at 22:25 UTC, relayed by the architect; `porch approve` was
+  recorded. The merge is a merge commit, on porch's merge task, once `codev check pr` is CLEAR.
