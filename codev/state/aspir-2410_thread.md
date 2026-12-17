@@ -372,3 +372,20 @@ read.
   file, one of them added to an existing lesson that already said porch never runs the e2e files.
 - Still to come: the PR, its consultation, the Windows run and the dashboard browser suite on the gate head.
   R13 waits for the owner's word.
+
+## 2026-12-17: PR consultation and the gate head
+
+- PR #2430. Its consultation: Codex and Claude both asked for changes. Every point is answered in
+  `2410-review-iter1-rebuttals.md`. Changed: a quoted program path is one program; a test that the page's
+  words and the harness table hold the same harnesses; two stray comments; a deviation named. The rest
+  (R13, the e2e suites whole, Windows and the dashboard suite) belonged to the gate head.
+- Main taken twice more: #2417's update key now sits beside the reporter in every Codex launch; #2401's
+  upload folder beside the harness's words in the view. Skill hashes regenerated for main's afx skill.
+- Three failures found on the way to the gate head, none in the feature's code: `afx architect`'s new #2417
+  test, which only failed once both changes were in one branch (it now passes the program it spawns); Spec
+  2402's Peers panel test, which failed on every Windows checkout (CRLF; it is on main too, and fixed here);
+  and this branch's golden of Claude Code's frames, which labelled files by inode, and Linux reuses a freed
+  one (the test now keeps replaced records linked).
+- On the architect's go, every local suite whole on `e1e4c94ee`, then the Linux CI, Windows and the
+  dashboard suite on the gate head `34333c01a`.
+- Next: R13, on the owner's word; then the `pr` gate.

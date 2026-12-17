@@ -66,8 +66,8 @@ against a real Codex session (R13) has not run: it waits for the owner's word.
   (three runs of three; see Deviations).
 - [x] SC-PAGE-5: at 390×844 with touch, no sideways scrolling and controls at least 44 px; screenshots in
   `codev/reviews/2410-conversation-view-for-codex-ag/` (Phase 3).
-- [ ] SC-PAGE-6: the dashboard browser suite, dispatched once on the gate head. Due when the head is
-  final; the run is linked in the PR.
+- [x] SC-PAGE-6: the dashboard browser suite passed on the gate head `34333c01a`; the run is linked in the
+  PR.
 
 **Limits kept, and the real session**
 - [x] SC-LIM-1: no test, script or CI job launches Codex or reads a real Codex home. Every `codex` a test
@@ -136,6 +136,24 @@ against a real Codex session (R13) has not run: it waits for the owner's word.
       spawned builder. The driver now writes the builder's row as `afx spawn` does, as other e2e tests
       write rows "as Tower would have". Its check for "no box" looked for any `textarea`, which found
       xterm's hidden input in the tab; it now looks for the view's box (`.cv-input`).
+  - Main merged in twice more after the PR consultation. The first brought #2417's update key, which
+    every Codex launch now carries ahead of this branch's reporter declarations; the conflicts were in
+    the launch code (`spawn-worktree.ts`, `harness.ts`). The second brought #2401's upload folder, which
+    `ConversationView` now passes beside the harness's words, and `StuckSession.test.tsx`. Each kept
+    both sides. The skill hashes were regenerated for main's afx skill.
+  - Together with #2417, the unit suite found one failure that neither branch had alone. #2417's new
+    `afx architect` test mocks the config module without `getResolvedCommands`, which the reporter
+    called to find the program. `afx architect` now passes the program it spawns, which is also the
+    one the probe should ask.
+  - The gate head's Windows run failed `peer-panel-template.test.ts` (Spec 2402's, from main): the test
+    cuts declarations out of `tower.html` up to `;\n`, and a Windows checkout gives the file CRLF, so
+    each cut came back empty. Fixed in place: the test reads the template with LF line ends. It fails
+    the same way locally against a CRLF copy without the fix, and passes on LF and CRLF with it.
+  - The Linux CI run on that head failed this branch's own golden of Claude Code's frames (SC-SEAM-3), with
+    every frame the same and only the cursors' file labels shifted. The golden numbers a cursor's file by
+    its device and inode. The test renames a new record over an old one, and Linux handed the freed inode
+    to a later record, which took the old one's number. It had passed by chance before. The test now keeps
+    each replaced record hard-linked until it ends, so no inode is freed; the golden file is unchanged.
   - The other tests R2.4 did not list were changed in earlier phases: `App.fullscreen.test.tsx` and
     `StuckSession.test.tsx` (agy now plays the harness the view does not read), the ten migration tests
     that list every later step (v36 added), and `session-follow.test.ts` (its fake gains the definition's
@@ -266,6 +284,18 @@ On the merge of main, one after another on the architect's go:
   stand-in agents only; nothing real launched): 179 passed, 26 skipped, 1 failed: SC-PAGE-4 above, which
   passes since its fix (three runs of three), with SC1.4.
 - Nothing in either e2e suite needed a real Codex, agy or Claude Code, so nothing was skipped for that.
+
+On the gate head, after the PR consultation and main's #2417, #2401 and #2424, every suite whole, one after
+another. The local suites ran on `e1e4c94ee`. The gate head `34333c01a` differs from it only by two test
+fixes (the Peers panel test's line ends and the golden's inodes, under Deviations), and the architect ruled
+no whole local rerun for a test-only change:
+- codev unit suite: 813 files passed, 18 skipped (19,250 tests passed, 125 skipped). On `51c590675` it had
+  failed one test, `afx architect`'s with #2417 (see Deviations).
+- Web app: type checks clean; 135 files, 2,658 tests passed, 1 skipped.
+- codev e2e suite: 72 files passed, 8 skipped (476 tests passed, 26 skipped).
+- Real-Tower conversation suite: 188 passed, 26 skipped, in 33 minutes.
+- On `34333c01a`: the PR's Linux CI passed every job, the Windows run passed (unit, CLI, install verification and both probes), and the dashboard browser suite
+  passed (SC-PAGE-6).
 - **The probe runs a program.** Under a test runner it is off unless a test asks for it, so no test can run
   a real `codex` by accident.
 
@@ -330,7 +360,7 @@ No flaky tests encountered.
   into `harnesses/codex/contract-versions.ts`. A merge condition (SC-R13).
 - **#2414**: typing and sending from the page for Codex agents, on this seam, after Codex's input box is
   measured.
-- **#2417**: Codex's update question (R12a, D5): taken from main if it merges before this PR.
+- **#2417**: Codex's update question (R12a, D5): merged, and taken from main; R13 checks it.
 - **#2415**: the delivery gate's words for Codex's update question and hook-review screen.
 - **#1796**, the Codex lifecycle reporter: this PR delivers it; whether it closes with this PR is the
   architect's call.
