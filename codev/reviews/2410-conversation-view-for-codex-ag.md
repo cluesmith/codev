@@ -9,7 +9,9 @@ differs between harnesses is now one definition per harness behind a seam, and C
 it with its frames unchanged byte for byte. Codex agents report their turns to Tower through a reporter
 given per launch, and only once the person has trusted it in Codex's own screen (`afx codex-view`).
 Built in seven plan phases on one branch. Sending from the page is the next issue (#2414). The check
-against a real Codex session (R13) has not run: it waits for the owner's word.
+against a real Codex session (R13) ran on the owner's word, with the owner's own Codex home and 0.177.4:
+it found one fault in the view's state (fixed: Codex's `PreToolUse` is no longer declared) and passed
+every item it reached; what it did not reach is listed under SC-R13.
 
 ## Spec Compliance
 
@@ -74,13 +76,65 @@ against a real Codex session (R13) has not run: it waits for the owner's word.
   runs is a stand-in; Tower's probe is off under a test runner unless a test asks, and then runs a
   stand-in (Phases 5, 6).
 - [x] SC-LIM-2: the format check passes its fixtures and reports per item (Phase 7).
-- [ ] SC-R13: **not run.** R13 needs a real Codex session on the PR's head, and runs only on the owner's
-  word, which the architect asks for. The PR merges only with R13 passed on its head, or with the owner's
-  word to merge without it recorded here. `harnesses/codex/contract-versions.ts` stays empty until then,
-  so the view's menu says "Not yet checked against Codex <version>".
+- [x] SC-R13: **run on 2026-12-17**, on the owner's word, cut to 20 minutes of Codex time (about 13.5
+  used), with the owner's own Codex home (their word: no separate sign-in), Codex 0.177.4, the smallest
+  model the account lists by `--model`, a scratch Tower on its own port. No limit, upgrade, payment or
+  account screen appeared. Line by line:
+  - Before any setup, a Codex builder launched exactly as today (no hooks, no `--no-daemon`, #2417's key):
+    **checked**. `afx codex-view`, then trusting the hooks in Codex's screen: **checked**; Codex said "8
+    hooks are new or changed" and trusted exactly Codev's 8, none of the owner's own. Before the review
+    screen Codex first showed its update question, which the command's words did not prepare for:
+    **fixed** (below).
+  - Builders spawned with the reporter (five): **checked**: all eight hooks given by `-c` were honoured,
+    trust was kept between launches (no review screen after the first), each session's reports named its
+    own agent (under `--no-daemon`, in the agent's own environment), and no reporter line appeared on
+    Codex's screen. Codex **architects: not checked**.
+  - A plain answer, a file edit, `/compact`, an edit of an earlier message (Esc Esc), `/new`, and an agent
+    relaunched after its Codex exited: **checked** in the view, phone width and desktop, no sideways
+    scroll. Esc Esc wrote a new record for the same thread, the reports named it, and the view followed.
+    `/compact` fired no hook (the view stays idle while Codex compacts; its divider comes from the record).
+    `/new` first asks where the new conversation should run, in the terminal; the view follows from its
+    first prompt.
+  - A command approval: **checked**, approved once and declined once. The owner's own settings never
+    asked, so the approving builder was launched with `-s read-only -a on-request` (Codex 0.177.4 refuses
+    `approval_policy=untrusted`). `PermissionRequest` fired, async, and Codex's dialog stayed in the
+    terminal. A decline ended in an interrupt, whose report ended the needs-input (R4.8). **The fault:**
+    Codex ran `PreToolUse` at the same moment as `PermissionRequest` (the same millisecond once, 2 ms apart
+    once, in either order); arriving second, its tool activity ended the ask, and the view said working
+    while Codex waited. Fixed by not declaring `PreToolUse` (Deviations); the other declarations are
+    byte-identical, so what was checked of them holds. Not rerun against Codex.
+  - A second reporting builder at the same time: **partly**: a reporting builder ran beside one not
+    reporting, each session's reports naming its own agent; two reporting builders at once: **not
+    checked**. A second architect in the same folder, both on Codex: **not checked**.
+  - After the scratch Tower's restart, an idle Codex agent's view showed its last conversation (R5.5):
+    **checked**, with the state "State not known yet" until the next report. It holds for a workspace
+    outside the temporary folders: on restart Tower ends the sessions of a workspace under the system's
+    temporary folder (existing behaviour), which the first try met.
+  - No agent stopped at Codex's update question (R12a, D5): **checked**. Codex's folder-trust question met
+    once per scratch workspace, answered in Codex's screen. A skill's slash name left unsent: **not
+    checked**. `/skills` lists Codev's skills among Codex's own: **checked**. The optional input-box
+    measurements (R13.6): **not checked**.
+  - The format check (R9.3) on the six records the reports named: every item of R9.1 checked from files
+    passed (paginated records, `cli_version` in the head); two not checked (no legacy record, since this
+    Codex writes paginated ones; trust is seen on screen). 0.177.4 is now in
+    `harnesses/codex/contract-versions.ts`.
+  - What the view relies on that was not checked: Codex architects (the same reporter and reader, keyed
+    by the architect's identity), and two reporting agents at once.
 
 ## Deviations from Plan
 
+- **After R13 (the real session):**
+  - Codex's `PreToolUse` is not declared (spec R4.2 amended): it ran at the same moment as the ask it
+    comes with and could end it (SC-R13). Seven declarations, not eight. Codex keys its trust by event
+    and position, so a home that trusted the eight should keep trusting the seven (not checked); Codev's
+    trust mark records the declarations' hash, so `afx codex-view` is run once more.
+  - `afx codex-view` passes #2417's update key, as every agent launch does: R13 met Codex's update
+    question before the hooks' review, and the command's words did not mention it.
+  - The format check asked every session for tool activity; R13's sessions that only answered had none to
+    report. It now asks it only of a session whose record holds a tool call (a paginated tool item is read
+    as its call and result together).
+  - Main taken once more (#2429, #2433): the gate fixtures' notes kept both entries; skill hashes
+    regenerated.
 - **Phase 1 (seam):**
   - Older callers keep working: `ConversationDeps` without `harnesses` still builds the definitions from
     `claudeHome` (and Codex's home), so the existing tests' deps needed no change; `findSessionRecord`
@@ -298,6 +352,10 @@ no whole local rerun for a test-only change:
   passed (SC-PAGE-6).
 - **The probe runs a program.** Under a test runner it is off unless a test asks for it, so no test can run
   a real `codex` by accident.
+- After R13's fixes and main's #2429 and #2433: each changed test file alone (the Codex reporter's,
+  `afx codex-view`'s, the format check's, the Codex stream's, and the skill-hash tests), all passing; then
+  the PR's CI on the head. The fixed format check passed on R13's own records and reports before they were
+  deleted.
 
 ### What Would Be Done Differently
 
@@ -348,6 +406,12 @@ no whole local rerun for a test-only change:
   - Applies when: a real-Tower test reports for a builder, or checks a tab for inputs; does not apply
     when: the agent is an architect.
   - Came from: something that went wrong (SC-PAGE-4's first run, in review).
+- Routed: cold — Architecture — [From 2410] When a program reports one moment through several
+  asynchronous hooks, their reports arrive in any order: a report that comes before an ask must not be
+  able to end it.
+  - Applies when: mapping a program's hooks to states one event can end; does not apply when: the hooks
+    run one after another, waited for.
+  - Came from: something that went wrong (found by the real-session check, R13; stand-ins could not).
 - Hot tier unchanged: none of these is more critical than the ten lessons there.
 
 ## Flaky Tests
@@ -356,11 +420,14 @@ No flaky tests encountered.
 
 ## Follow-up Items
 
-- **R13, the check against a real Codex session**, on the owner's word; then the version it passes goes
-  into `harnesses/codex/contract-versions.ts`. A merge condition (SC-R13).
+- **What R13 did not reach**: Codex architects, two reporting Codex agents at once, a skill's slash name
+  left unsent, the input-box measurements (R13.6, for #2414), and the approval fix against a real Codex.
+  Each in a later real session, on the owner's word.
+- **`/compact` reports nothing** in Codex 0.177.4, so the view does not show the agent working while
+  Codex compacts. Small; only if it matters.
 - **#2414**: typing and sending from the page for Codex agents, on this seam, after Codex's input box is
   measured.
-- **#2417**: Codex's update question (R12a, D5): merged, and taken from main; R13 checks it.
+- **#2417**: Codex's update question (R12a, D5): merged, and taken from main; R13 checked it.
 - **#2415**: the delivery gate's words for Codex's update question and hook-review screen.
 - **#1796**, the Codex lifecycle reporter: this PR delivers it; whether it closes with this PR is the
   architect's call.

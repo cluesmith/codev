@@ -389,3 +389,27 @@ read.
 - On the architect's go, every local suite whole on `e1e4c94ee`, then the Linux CI, Windows and the
   dashboard suite on the gate head `34333c01a`.
 - Next: R13, on the owner's word; then the `pr` gate.
+
+## 2026-12-17: R13, the real Codex session
+
+- Ran on the owner's word, with their own Codex home (no separate sign-in), Codex 0.177.4, the smallest
+  model the account lists by `--model`, on a scratch Tower on its own port; about 13.5 of the 20 minutes of
+  Codex time allowed. No limit, upgrade, payment or account screen. Each of Codex's own screens met (folder
+  trust, the update question, the hooks review) was named to the architect before it was answered.
+- Passed: a builder launched as today before setup; `afx codex-view` and trusting exactly Codev's 8 hooks;
+  hooks given by `-c` honoured, trust kept between launches, each session reporting as its own agent; a
+  plain answer, a file edit, an approval approved and declined, `/compact`, Esc Esc, `/new`, a relaunch,
+  `/skills`, a Tower restart with an idle agent, all in the view at phone width; the format check on the
+  records the reports named. Not reached: Codex architects, two reporting agents at once, a skill's slash
+  name left unsent, the input box measurements.
+- Found one fault: Codex runs `PreToolUse` at the same moment as the ask it comes with, our hooks are async,
+  and once its tool activity arrived second and ended the ask, so the view said working while Codex waited
+  for an approval. `PreToolUse` is no longer declared. Also fixed: `afx codex-view` passes #2417's update key
+  (R13 met Codex's update question there first), and the format check no longer asks a session that called
+  no tool to report one.
+- A surprise worth knowing: on restart Tower ends every session of a workspace under the system's temporary
+  folder, so a scratch workspace for a restart check must live elsewhere.
+- Everything the run made outside the owner's Codex home is deleted; what Codex wrote into that home by its
+  own working was listed for the architect, with how to remove each; nothing there was removed by me.
+- Main taken once more (#2429, #2433). 0.177.4 added to the versions the format check passed.
+- Next: push, CI on the new head, then the `pr` gate.
