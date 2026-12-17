@@ -51,3 +51,15 @@ Worth knowing:
   meaning besides the two hosts' mapping.
 - Machine list cards are portaled: React events bubble to the workspace scope, not the row, so Esc
   is caught on a wrapper inside the portal (as tracked rows already do with onFocus).
+
+## 2026-12-17 implement: contract (phase 1)
+
+Committed f534d1b14. `DecisionRuleResult` in host.ts (exported from `.` and `./host`); the web host maps
+postDecisionRuling's `error` to `not-known` (read and ask keep `error`); the VS Code bridge answers
+`not-known` for unreachable/unreadable except `Tower not running`; the store shows a `not-known` as an
+`error` until phase 2. Suites green: workspace-views 579, vscode unit 2240, web 2643, porch's codev
+build+test.
+
+Surprise: the worktree had no node_modules. Installed with `pnpm install --frozen-lockfile --offline`
+(nothing downloaded), then built types, sdk, core and artifact-canvas, as CI does, so the apps'
+check-types can resolve them.
