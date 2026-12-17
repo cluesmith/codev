@@ -31,6 +31,7 @@ import {
   unruledCount,
   withMachineStuck,
   withMachineThreads,
+  withTerminalOverTunnel,
   type MachineDecisionsSources,
   type MachineDecisionsWorkspaceSource,
 } from '../servers/machine-decisions.js';
@@ -226,6 +227,18 @@ describe('Spec 2045 — the machine decisions read', () => {
     expect(plain).toEqual(before);
     expect(plain).not.toHaveProperty('machineManagerStuck');
     for (const w of plain.workspaces) expect(w).not.toHaveProperty('stuck');
+  });
+
+  it("a page's read marks every workspace as taking its terminal sockets through the tunnel without the key (#2403); the read another Tower is sent does not", async () => {
+    const a = workspace('a', true, decisionsFile([item('main-1')]));
+    const none = workspace('none', true, null);
+    const plain = await readMachineDecisions(sources([a, none]));
+    const before = structuredClone(plain);
+    const forPage = withTerminalOverTunnel(plain);
+    expect(forPage.workspaces.map((w) => [w.name, w.terminalOverTunnel])).toEqual([['a', true], ['none', true]]);
+    expect(forPage.decisionsApi).toBe(plain.decisionsApi);
+    expect(plain).toEqual(before);
+    for (const w of plain.workspaces) expect(w).not.toHaveProperty('terminalOverTunnel');
   });
 
   it("a page's read carries each workspace's tracked requests apart from its open ones (Spec 2299)", async () => {

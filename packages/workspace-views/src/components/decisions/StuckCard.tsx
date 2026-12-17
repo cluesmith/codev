@@ -13,8 +13,13 @@ export interface StuckCardProps {
   terminal: StuckTerminal;
   /** What names it on a page listing several workspaces ("alpha › main"); by default its agent alone. */
   name?: string;
-  /** Shows the terminal's session. Without it, and for a terminal with no running session, there is no Open. */
+  /** Shows the terminal's session. Without it (or `openHref`), and for a terminal with no running session, there is no Open. */
   onOpen?: (terminal: StuckTerminal) => void;
+  /**
+   * Issue #2403: Open as a link, in a new tab, to the agent's own page, for a page that cannot show the
+   * session itself. Used only without `onOpen`; nothing is opened here, so no socket is tried.
+   */
+  openHref?: string;
   /** As `DecisionCardProps.scope`: what tells this card's anchor from one of the same id, on a page listing several files. */
   scope?: string;
   /**
@@ -48,7 +53,7 @@ export type StuckCardSession =
  * Issue #2401: with its session open under it, its button reads Close, and the line of why is said as it
  * changes; the page keeps such a card while it is open, and it then says what became of the session.
  */
-export function StuckCard({ terminal, name = terminal.agent, onOpen, scope, session }: StuckCardProps) {
+export function StuckCard({ terminal, name = terminal.agent, onOpen, openHref, scope, session }: StuckCardProps) {
   const titleId = useId();
   const now = useNow();
   const age = formatAgeWords(terminal.since, now);
@@ -86,6 +91,13 @@ export function StuckCard({ terminal, name = terminal.agent, onOpen, scope, sess
           <button type="button" className="decisions-submit-btn" aria-label={`Open ${name}`} {...(session && { 'aria-expanded': false })} onClick={() => onOpen(terminal)}>
             Open
           </button>
+        </div>
+      )}
+      {!open && !onOpen && openHref !== undefined && terminal.terminalId !== null && (
+        <div className="decisions-form-actions">
+          <a className="decisions-submit-btn" href={openHref} target="_blank" rel="noopener" aria-label={`Open ${name} in a new tab`}>
+            Open
+          </a>
         </div>
       )}
     </article>

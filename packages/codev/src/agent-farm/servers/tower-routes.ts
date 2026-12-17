@@ -266,7 +266,7 @@ import {
 } from './shellper-husk-sweep.js';
 import { fleetMemory, isTowerShellper, readMachineStatus, towerMachineStatusSources } from './machine-status.js';
 import { handleAttentionHistory } from './attention-history.js';
-import { readMachineDecisions, towerMachineDecisionsSources, towerThreadReader, towerWorkspaceAttention, withMachineStuck, withMachineThreads } from './machine-decisions.js';
+import { readMachineDecisions, towerMachineDecisionsSources, towerThreadReader, towerWorkspaceAttention, withMachineStuck, withMachineThreads, withTerminalOverTunnel } from './machine-decisions.js';
 import { stuckInWorkspace, stuckInWorkspaces, towerStuckSources } from './stuck-terminals.js';
 import { SharedMachineAgentsRead, machineAgentsReport, towerMachineAgentsSources } from './machine-agents.js';
 import { readMachineUsage, towerMachineUsageSources } from './machine-usage.js';
@@ -2151,12 +2151,14 @@ async function handleMachineStatus(res: http.ServerResponse, ctx: RouteContext):
 
 /**
  * `GET /api/machine/decisions` (Spec 2045): each running workspace's Decisions file, the shared
- * `MachineDecisionsReport`, with the questions and answers on its items (Spec 2209). A file that
- * has not changed since the last read is only stat'ed.
+ * `MachineDecisionsReport`, with the questions and answers on its items (Spec 2209), and each
+ * workspace's `terminalOverTunnel` (#2403). A file that has not changed since the last read is only
+ * stat'ed.
  */
 async function handleMachineDecisions(res: http.ServerResponse): Promise<void> {
   const threaded = withMachineThreads(await readMachineDecisions(towerMachineDecisionsSources()), towerThreadReader);
-  const report = await withMachineStuck(threaded, (workspacePaths) => stuckInWorkspaces(stuckSources, workspacePaths));
+  const stuck = await withMachineStuck(threaded, (workspacePaths) => stuckInWorkspaces(stuckSources, workspacePaths));
+  const report = withTerminalOverTunnel(stuck);
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(report));
 }

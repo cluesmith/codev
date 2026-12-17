@@ -984,6 +984,8 @@ describe('tower-routes', () => {
       expect(Object.keys(report).sort()).toEqual(['decisionsApi', 'generatedAt', 'machineManagerStuck', 'workspaces']);
       expect(report.machineManagerStuck).toBeNull();
       expect(report.workspaces[0].stuck).toEqual([]);
+      // #2403: this Tower takes each workspace's terminal sockets through the tunnel without the key; the API is not raised.
+      expect(report.workspaces[0].terminalOverTunnel).toBe(true);
       expect(report.decisionsApi).toBe(DECISIONS_API);
       expect(report.workspaces.map((w) => w.name)).toEqual(['main-ws']);
       expect(report.workspaces[0]).toMatchObject({

@@ -12,7 +12,7 @@ import http from 'node:http';
 import { EventEmitter } from 'node:events';
 import { handleTerminalWebSocket, setupUpgradeHandler } from '../servers/tower-websocket.js';
 import { WS_CLOSE_SESSION_UNKNOWN, WS_CLOSE_UNAUTHORIZED } from '../lib/reconnect-backoff.js';
-import { isWebSocketAllowed } from '../utils/server-utils.js';
+import { decideWebSocketAuthorization } from '../utils/server-utils.js';
 import { logTerminal } from '../servers/tower-terminals.js';
 import { SizeHolder } from '../../terminal/size-holder.js';
 
@@ -40,12 +40,12 @@ vi.mock('../servers/tower-utils.js', () => ({
   normalizeWorkspacePath: (p: string) => p,
 }));
 
-// Keep the real auth helpers but stub isWebSocketAllowed so the routing tests
-// need not thread a valid key; a dedicated describe flips it to exercise the
+// Keep the real auth helpers but stub decideWebSocketAuthorization so the routing
+// tests need not thread a valid key; a dedicated describe flips it to exercise the
 // reject path (advisory GHSA-xvjp-7748-v88v).
 vi.mock('../utils/server-utils.js', async (importActual) => ({
   ...(await importActual<typeof import('../utils/server-utils.js')>()),
-  isWebSocketAllowed: vi.fn(() => true),
+  decideWebSocketAuthorization: vi.fn(() => ({ allowed: true, via: 'subprotocol' })),
 }));
 
 // ============================================================================
@@ -791,7 +791,7 @@ describe('tower-websocket', () => {
       const session = makeSession();
       mockGetSession.mockReturnValue(session);
 
-      setupUpgradeHandler(server, wss, 4100);
+      setupUpgradeHandler(server, wss, 4100, () => null);
 
       const socket = makeSocket();
       server.emit('upgrade', { url: '/ws/terminal/term-1', headers: {} }, socket, Buffer.alloc(0));
@@ -805,7 +805,7 @@ describe('tower-websocket', () => {
       const wss = makeWss();
       mockGetSession.mockReturnValue(null);
 
-      setupUpgradeHandler(server, wss, 4100);
+      setupUpgradeHandler(server, wss, 4100, () => null);
 
       const socket = makeSocket();
       // No Origin header → Node `ws` client (VSCode terminal). It relies on the
@@ -829,7 +829,7 @@ describe('tower-websocket', () => {
       };
       mockGetSession.mockReturnValue(null);
 
-      setupUpgradeHandler(server, wss, 4100);
+      setupUpgradeHandler(server, wss, 4100, () => null);
 
       const socket = makeSocket();
       // Origin header → browser. It can't read a failed-upgrade HTTP status, so
@@ -852,7 +852,7 @@ describe('tower-websocket', () => {
       const session = makeSession();
       mockGetSession.mockReturnValue(session);
 
-      setupUpgradeHandler(server, wss, 4100);
+      setupUpgradeHandler(server, wss, 4100, () => null);
 
       // Encode "/test/workspace" as base64url
       const encodedPath = Buffer.from('/test/workspace').toString('base64url');
@@ -870,7 +870,7 @@ describe('tower-websocket', () => {
       const server = makeServer();
       const wss = makeWss();
 
-      setupUpgradeHandler(server, wss, 4100);
+      setupUpgradeHandler(server, wss, 4100, () => null);
 
       const socket = makeSocket();
       server.emit('upgrade', { url: '/some/random/path', headers: {} }, socket, Buffer.alloc(0));
@@ -883,7 +883,7 @@ describe('tower-websocket', () => {
       const server = makeServer();
       const wss = makeWss();
 
-      setupUpgradeHandler(server, wss, 4100);
+      setupUpgradeHandler(server, wss, 4100, () => null);
 
       const socket = makeSocket();
       server.emit('upgrade', { url: '/workspace//ws/terminal/t1', headers: {} }, socket, Buffer.alloc(0));
@@ -896,7 +896,7 @@ describe('tower-websocket', () => {
       const server = makeServer();
       const wss = makeWss();
 
-      setupUpgradeHandler(server, wss, 4100);
+      setupUpgradeHandler(server, wss, 4100, () => null);
 
       // "relative/path" is valid base64url but decodes to non-absolute path
       const encodedPath = Buffer.from('relative/path').toString('base64url');
@@ -914,7 +914,7 @@ describe('tower-websocket', () => {
       const server = makeServer();
       const wss = makeWss();
 
-      setupUpgradeHandler(server, wss, 4100);
+      setupUpgradeHandler(server, wss, 4100, () => null);
 
       const encodedPath = Buffer.from('/test/workspace').toString('base64url');
       const socket = makeSocket();
@@ -932,7 +932,7 @@ describe('tower-websocket', () => {
       const wss = makeWss();
       mockGetSession.mockReturnValue(null);
 
-      setupUpgradeHandler(server, wss, 4100);
+      setupUpgradeHandler(server, wss, 4100, () => null);
 
       const encodedPath = Buffer.from('/test/workspace').toString('base64url');
       const socket = makeSocket();
@@ -957,7 +957,7 @@ describe('tower-websocket', () => {
       };
       mockGetSession.mockReturnValue(null);
 
-      setupUpgradeHandler(server, wss, 4100);
+      setupUpgradeHandler(server, wss, 4100, () => null);
 
       const encodedPath = Buffer.from('/test/workspace').toString('base64url');
       const socket = makeSocket();
@@ -977,11 +977,11 @@ describe('tower-websocket', () => {
     // =======================================================================
 
     it('rejects an unauthenticated upgrade before any session lookup (Node client, no Origin → 401)', async () => {
-      (isWebSocketAllowed as any).mockReturnValueOnce(false);
+      (decideWebSocketAuthorization as any).mockReturnValueOnce({ allowed: false, reason: 'no key offered' });
       const server = makeServer();
       const wss = makeWss();
 
-      setupUpgradeHandler(server, wss, 4100);
+      setupUpgradeHandler(server, wss, 4100, () => null);
 
       const socket = makeSocket();
       server.emit('upgrade', { url: '/ws/terminal/term-1', headers: {} }, socket, Buffer.alloc(0));
@@ -993,7 +993,7 @@ describe('tower-websocket', () => {
     });
 
     it('rejects an unauthenticated upgrade with a close code (browser, Origin present → 4401)', async () => {
-      (isWebSocketAllowed as any).mockReturnValueOnce(false);
+      (decideWebSocketAuthorization as any).mockReturnValueOnce({ allowed: false, reason: 'no key offered' });
       const server = makeServer();
       let closedWith: [number, string] | null = null;
       const wss: any = {
@@ -1004,7 +1004,7 @@ describe('tower-websocket', () => {
         }),
       };
 
-      setupUpgradeHandler(server, wss, 4100);
+      setupUpgradeHandler(server, wss, 4100, () => null);
 
       const socket = makeSocket();
       server.emit('upgrade', {
