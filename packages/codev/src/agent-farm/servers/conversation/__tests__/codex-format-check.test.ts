@@ -201,6 +201,23 @@ describe("Codex's format check (R9.3)", () => {
       expect(item(checkCodexFormat({ ...input, posts: onlyLegacy }), 'hooks').detail).toContain("its record's session reported nothing");
     });
 
+    it('tool-activity is asked only of a session whose record holds a tool call (R13: a plain question calls none)', () => {
+      const input = everything();
+      const withoutTools = (input.posts as string).split('\n').filter(line => !line.includes('tool-activity')).join('\n');
+      expect(item(checkCodexFormat({ ...input, posts: withoutTools }), 'hooks')).toMatchObject({ outcome: 'fail', detail: `${PAG} lacks tool-activity, ${LEG} lacks tool-activity` });
+      // The paginated fixture's head, messages and reasoning, and its task_complete: a turn that called no tool.
+      const lines = fixture('paginated.jsonl').split('\n');
+      const plain = place([...lines.slice(0, 8), lines[24], ''].join('\n'), PAG);
+      const legacy = input.records[1];
+      const posts = [...turn(PAG, BUILDER, plain.path).filter(line => !line.includes('tool-activity') && !line.includes('needs-input')), ...turn(LEG, ARCHITECT, legacy.path, AT + 100)].join('\n');
+      const hooks = item(checkCodexFormat({ ...input, records: [plain, legacy], posts }), 'hooks');
+      expect(hooks.outcome).toBe('pass');
+      expect(hooks.detail).toContain('tool-activity not asked of 1: no tool call in its record');
+      // The same turn with one command run: a paginated tool item, read as its call and result together.
+      const command = place([...lines.slice(0, 9), lines[24], ''].join('\n'), PAG);
+      expect(item(checkCodexFormat({ ...input, records: [command, legacy], posts }), 'hooks')).toMatchObject({ outcome: 'fail', detail: `${PAG} lacks tool-activity` });
+    });
+
     it('a capture with no report fails the hooks and the environment', () => {
       const report = checkCodexFormat(everything({ posts: '[info] Tower started\n' }));
       expect(item(report, 'hooks')).toMatchObject({ outcome: 'fail', detail: 'the capture holds no report' });

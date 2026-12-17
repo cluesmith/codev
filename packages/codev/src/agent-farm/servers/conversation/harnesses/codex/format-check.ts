@@ -340,6 +340,22 @@ function reportsChecked(records: ReadRecord[], reports: Report[]): Report[] {
   return reports.filter(report => sessions.has(report.sessionId));
 }
 
+/**
+ * Whether a record holds a tool call, as the allowlist reads it. A record whose head does not fit counts as
+ * holding one, so what cannot be read keeps the stricter rule (its head fails on its own item).
+ */
+function holdsToolCall(record: ReadRecord): boolean {
+  const head = fitHead(record);
+  if (head === undefined) return true;
+  return record.lines.some(line => {
+    if (line.raw === null) return false;
+    const result = allowCodexLine(line.raw, line.offset, head);
+    // A paginated tool item is read as its call and its result together (`entries`); a legacy call alone.
+    const entries = 'entry' in result ? [result.entry] : 'entries' in result ? result.entries : [];
+    return entries.some(entry => entry.type === 'assistant' && entry.message.content.some(block => block.type === 'tool_use'));
+  });
+}
+
 function checkHooks(records: ReadRecord[], reports: Report[] | undefined): Check {
   if (reports === undefined) return notChecked("no capture of the reporter's posts given");
   if (reports.length === 0) return fail('the capture holds no report');
@@ -349,15 +365,22 @@ function checkHooks(records: ReadRecord[], reports: Report[] | undefined): Check
     if (seen === undefined) events.set(report.sessionId, (seen = new Set()));
     seen.add(report.event);
   }
+  // A session that called no tool has none to report (R13: a plain question, a new conversation). With records
+  // given, tool-activity is asked of a session only when one of its records holds a tool call.
+  const tooled = new Set(records.filter(holdsToolCall).map(record => record.headSession));
+  const asksTools = (sessionId: string) => records.length === 0 || tooled.has(sessionId);
   const missing: string[] = [];
   for (const sessionId of sessionsOf(records)) if (!events.has(sessionId)) missing.push(`${sessionId}: its record's session reported nothing`);
+  let toolless = 0;
   for (const [sessionId, seen] of events) {
-    const lacking = EXPECTED_EVENTS.filter(event => !seen.has(event));
+    if (!asksTools(sessionId)) toolless += 1;
+    const lacking = EXPECTED_EVENTS.filter(event => !seen.has(event) && (event !== 'tool-activity' || asksTools(sessionId)));
     if (lacking.length > 0) missing.push(`${sessionId} lacks ${lacking.join(', ')}`);
   }
   if (missing.length > 0) return fail(shown(missing));
   const asked = [...events.values()].filter(seen => seen.has('needs-input')).length;
-  return pass(`${events.size} session(s), each reported ${EXPECTED_EVENTS.join(', ')}; needs-input in ${asked}`);
+  const unasked = toolless === 0 ? '' : ` (tool-activity not asked of ${toolless}: no tool call in its record)`;
+  return pass(`${events.size} session(s), each reported ${EXPECTED_EVENTS.join(', ')}${unasked}; needs-input in ${asked}`);
 }
 
 function checkOwnEnvironment(records: ReadRecord[], reports: Report[] | undefined): Check {
