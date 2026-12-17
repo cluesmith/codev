@@ -90,7 +90,10 @@ against a real Codex session (R13) has not run: it waits for the owner's word.
   - The plan's "ask handling" flag waited for phase 5, the first phase that needed it (`asksReported`).
   - A line that gives several entries is counted on a copy of the item counter (`clone()`, new in the
     types package): counting each against one counter would miscount entries that depend on each other.
-- **Phase 2 (reading):** R5.3 needed a stream change the plan did not name: when an agent's latest report
+- **Phase 2 (reading):** the legacy command tools are wider than R6.4's list: `shell_command` is drawn as a
+  command beside `shell`, `exec_command` and `local_shell`, and a command is read from `cmd` when there is no
+  `command` (both from memory of Codex's tools, to be confirmed by R13 or the format check). A wrong guess
+  only changes which card is drawn. R5.3 needed a stream change the plan did not name: when an agent's latest report
   names another record for the session shown, the stream sends `reset { replaced }` and the new record's
   window. A head that does not fit carries the version it names. Codex's interrupt is a new `system` entry
   of subtype `interrupted`, as R8.2 says.
@@ -197,7 +200,33 @@ review is recorded. ASPIR runs no review per plan phase.
 
 ### PR (Round 1)
 
-To come: the consultation runs on the PR after this review is committed.
+#### Codex (REQUEST_CHANGES)
+- **Concern**: SC-R13 has not run and no owner's word is recorded → **N/A here**: R13 runs only on the
+  owner's word, which the architect asks for once the head is final and #2417 is in it; it stays a merge
+  condition.
+- **Concern**: SC-PAGE-6 and the Windows run on the gate head are not recorded → **Addressed when the head
+  is final**: both are dispatched on the gate head and linked in the PR.
+- **Concern**: both e2e suites ended with a failure and only the fixed tests were rerun → **Addressed when
+  the head is final**: both suites run whole again on the gate head, on a slot from the architect.
+- **Concern**: the PR conflicts with main (`lessons-learned.md`) → **Addressed**: main merged in, both
+  sides' lessons kept, the skill hashes regenerated for main's afx skill.
+
+#### Claude (REQUEST_CHANGES)
+- **Concern**: the branch does not merge into main → **Addressed**, as above.
+- **Concern**: neither e2e suite has a whole clean run on the final head; SC-PAGE-6 → **Addressed when the
+  head is final**, as above.
+- **Concern**: SC-R13 → **N/A here**, as above.
+- **Concern**: a harness added to the table without the page's words would throw at render, and the test
+  pinned a literal list → **Addressed**: the test now holds that the table and the words have the same
+  harnesses.
+- **Concern**: the legacy command tools are wider than R6.4's list → **Addressed**: named under Deviations
+  (phase 2).
+- **Concern**: `launchProgram()` split a quoted path with spaces, so the probe could never run it →
+  **Addressed**: a leading quoted path (double or single quotes) is one program, with tests.
+- **Concern**: two doc comments left behind by phase changes (`program.ts`, `MachineManagerPane.tsx`) →
+  **Addressed**: removed and moved back.
+- **Observation**: a tab open across an `afx codex-view` run keeps its start-up case until it reconnects →
+  **N/A**: the spec asks no liveness there, and the text tells the person to start a new agent anyway.
 
 ## Lessons Learned
 
