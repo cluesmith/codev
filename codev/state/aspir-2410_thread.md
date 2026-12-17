@@ -355,3 +355,20 @@ read.
   e2e on that merge (a heavy run, on a slot from the architect), the real-Tower e2e for SC1.4 and
   SC-PAGE-4, the dashboard browser suite once on the gate head, and the PR. R13 against a real Codex
   session and the contract-versions update wait for the owner's word.
+
+## 2026-12-17: review
+
+- Main merged in; one conflict in `AgentPane.tsx` (#2404's read-only rule kept beside the harness table).
+  #2417's update key is not in main yet (its PR is open), so it is not here.
+- The heavy runs, one after another on the architect's go: codev units (807 files passed), web units
+  (132 files passed), the codev e2e suite, then the real-Tower conversation suite on two trial Towers with
+  stand-ins only. Nothing needed a real Codex, agy or Claude Code.
+- Two of this branch's own tests failed there, and are fixed: the stream e2e still expected a Codex
+  architect to be refused (R2.4's list missed it; its other harness is now a builder named `agy`, since
+  OpenCode cannot be an architect), and SC-PAGE-4's real-Tower half, first run here, reported for a builder
+  Tower had no row for (its driver now writes the row as `afx spawn` does) and took xterm's hidden input for
+  the view's box. SC-PAGE-4 passes three runs of three.
+- Review written (`codev/reviews/2410-conversation-view-for-codex-ag.md`); four lessons routed to the cold
+  file, one of them added to an existing lesson that already said porch never runs the e2e files.
+- Still to come: the PR, its consultation, the Windows run and the dashboard browser suite on the gate head.
+  R13 waits for the owner's word.
