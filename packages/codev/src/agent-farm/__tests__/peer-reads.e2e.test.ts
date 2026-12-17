@@ -258,7 +258,7 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
     writeFileSync(
       join(wsB, 'codev', 'state', 'pending-decisions.md'),
       '# Decisions\n\n_Zone: UTC_\n\n## Open\n\n' +
-        `### main-1 · 2026-12-09 9:45 am UTC · Merge the reads?\n\n- **Context:** ${PLANTED.decisionBody}.\n\n` +
+        `### main-1 · 2026-12-09 9:45 am UTC · Merge the reads?\n\n- **Impact:** the reads **merge** tonight.\n- **Context:** ${PLANTED.decisionBody}.\n\n` +
         `**Your word:** \`approve\` = ${PLANTED.decisionOption} / \`hold\`\n\n` +
         `## Ruled\n\n- **old-1** · ruled \`approve\` · ${PLANTED.ruled}\n`,
     );
@@ -331,7 +331,18 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
       path: wsB,
       name: 'codev',
       hasFile: true,
-      items: [{ id: 'main-1', question: 'Merge the reads?', currentRuling: '', askedAt: '2026-12-09T09:45:00.000Z' }],
+      // Issue #2435: its kind, recommended word and Impact as plain text; never its Context.
+      items: [
+        {
+          id: 'main-1',
+          question: 'Merge the reads?',
+          currentRuling: '',
+          askedAt: '2026-12-09T09:45:00.000Z',
+          kind: 'decision',
+          recommended: 'approve',
+          impact: 'the reads merge tonight.',
+        },
+      ],
     });
     const machine = answers.machine?.machine as { workspaces: Array<{ path: string; agents: Array<{ kind: string; id: string }> }> };
     expect(machine.workspaces.find((w) => w.path === wsB)?.agents.map((x) => x.kind)).not.toContain('shell');
@@ -465,6 +476,10 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
         ['agents', 'answered', null, true],
         ['decisions', 'answered', null, true],
       ]);
+      // Issue #2435: the owner sees the recommended word and the Impact line under the item.
+      const printed = lines(await asMbp('decisions', '--tower', 'devvm'));
+      const at = printed.indexOf('    main-1: Merge the reads?');
+      expect(printed.slice(at + 2, at + 4)).toEqual(['      recommended: approve', '      impact: the reads merge tonight.']);
     });
 
     it('prints afx machine --tower with the renderer afx machine uses, under a line naming devvm and when it was read', async () => {

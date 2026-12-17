@@ -11,7 +11,8 @@
  * Bounding (the receiving side), by field rule:
  * - every string loses the excluded code points (the list contract section 5 gives for
  *   `fromOwnerEmail`) and any lone surrogate; a question or ruling over 1 000 code points is cut to
- *   999 and ends in "…"; a time is written as its UTC instant;
+ *   999 and ends in "…", an Impact line over 500 to 499 the same way; a time is written as its UTC
+ *   instant;
  * - a value that still does not fit its bound is dropped: a nullable one becomes null; any other
  *   leaves out the nearest entry of a list that holds it (an agent, a builder, an item, a volume);
  *   a workspace or volume left out, by this or by the 16-volume limit, is counted in `unlisted`.
@@ -55,6 +56,7 @@ import {
   type ServedAgentState,
 } from '@cluesmith/codev-types';
 import { isRecognisedScreen, NO_INPUT_BOX_SCREEN } from '@cluesmith/codev-sdk/hold-verdict';
+import { impactText } from '../servers/decisions/impact.js';
 import { isSameWorkspace } from '../utils/workspace-address.js';
 import { workspaceKey } from '../utils/workspace-path.js';
 import { holdsExcludedCodePoint, readPageJson, withoutExcludedCodePoints } from './contract.js';
@@ -153,7 +155,7 @@ function cutText(text: string, max: number): string {
  */
 function cleanString(kind: PeerReadStringKind, text: string): string {
   const clean = withoutExcludedCodePoints(text);
-  if (kind === 'question' || kind === 'ruling') return cutText(clean, PEER_READ_STRING_BOUNDS[kind].max);
+  if (kind === 'question' || kind === 'ruling' || kind === 'impact') return cutText(clean, PEER_READ_STRING_BOUNDS[kind].max);
   if (kind === 'instant' && ZONED_TIME.test(clean) && namesARealTime(clean)) {
     const ms = Date.parse(clean);
     if (Number.isFinite(ms)) return new Date(ms).toISOString();
@@ -390,8 +392,15 @@ export function projectAgents(
 }
 
 /**
+ * The kinds whose first option the Decisions tab badges as recommended: those whose words are a
+ * choice (`recommends` in workspace-views' decisions/kinds.ts). A task's or information's words are not.
+ */
+const RECOMMENDING_KINDS: ReadonlySet<string> = new Set(['decision', 'operational']);
+
+/**
  * The `decisions` read of `report`: each workspace the local read covers, and every item of its
- * `## Open` section with its question, ruling and asked time only; bounded, items in file order.
+ * `## Open` section with its question, ruling, asked time, kind, recommended word and Impact line
+ * only (Issue #2435); bounded, items in file order.
  */
 export function projectDecisions(report: MachineDecisionsReport, workspacePath: string | null = null): PeerReadResult {
   const raw: PeerDecisionsRead = {
@@ -405,12 +414,18 @@ export function projectDecisions(report: MachineDecisionsReport, workspacePath: 
         items:
           w.open === null
             ? null
-            : w.open.items.map((item) => ({
-                id: item.id,
-                question: item.question,
-                currentRuling: item.currentRuling,
-                askedAt: item.stamp?.instant ?? null,
-              })),
+            : w.open.items.map((item) => {
+                const kind = item.kind ?? 'decision';
+                return {
+                  id: item.id,
+                  question: item.question,
+                  currentRuling: item.currentRuling,
+                  askedAt: item.stamp?.instant ?? null,
+                  kind,
+                  recommended: RECOMMENDING_KINDS.has(kind) ? (item.options.find((option) => option.recommended)?.word ?? null) : null,
+                  impact: impactText(item.bodyMarkdown),
+                };
+              }),
       })),
   };
   const { object, unlisted } = boundRead('decisions', raw);

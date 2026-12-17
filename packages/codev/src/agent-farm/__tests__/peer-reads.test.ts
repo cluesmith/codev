@@ -12,10 +12,12 @@
  * - pages: every page of a read past one answer is under the cap and the pages join to the read
  *   whole; a cursor that is forged, stale, or for another read or filter is refused, and one made
  *   before a restart still opens; a page resumes after what changed without skipping, and a
- *   decisions file edited between pages restarts its workspace; the asker's join rules.
+ *   decisions file edited between pages restarts its workspace; the asker's join rules;
+ * - Issue #2435: a decision item's kind, recommended word and Impact line, and nothing else of its
+ *   body, and both ways across Towers with and without them.
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,6 +25,7 @@ import { randomBytes } from 'node:crypto';
 import Database from 'better-sqlite3';
 import {
   PEER_MAX_ANSWER_BYTES,
+  PEER_READ_DECISION_KINDS,
   PEER_READ_MAX_CURSOR_CHARS,
   PEER_READ_RULES,
   type MachineAgentsReport,
@@ -52,7 +55,11 @@ import {
   type ReadProjection,
   type PeerReadSources,
 } from '../peer/reads.js';
-import { renderMachineAgents } from '../commands/machine-render.js';
+import { renderMachineAgents, renderMachineDecisions } from '../commands/machine-render.js';
+import { readJson } from '../commands/machine.js';
+import { parseDecisions, toDecisionsDocument } from '../servers/decisions/parse.js';
+import { plainText } from '../servers/decisions/impact.js';
+import { recommends } from '../../../../workspace-views/src/components/decisions/kinds.js';
 import { readCursorKey } from '../peer/store.js';
 
 import {
@@ -65,6 +72,7 @@ import {
   builderRow,
   covers,
   cp,
+  decisionItem,
   decisionsReport,
   expectKeys,
   largeAgentsReport,
@@ -157,8 +165,8 @@ describe('the allowlist and the projections have exactly section 6 keys', () => 
         name: 'b',
         hasFile: true,
         items: [
-          { id: 'z-1', question: 'Ship it?', currentRuling: '', askedAt: '2026-12-01T10:00:00.000Z' },
-          { id: 'a-2', question: 'Merge it?', currentRuling: 'yes', askedAt: null },
+          { id: 'z-1', question: 'Ship it?', currentRuling: '', askedAt: '2026-12-01T10:00:00.000Z', kind: 'decision', recommended: 'ship', impact: 'it ships tonight.' },
+          { id: 'a-2', question: 'Merge it?', currentRuling: 'yes', askedAt: null, kind: 'decision', recommended: 'ship', impact: null },
         ],
       },
     ]);
@@ -454,6 +462,171 @@ describe('Issue #2191: what a needs-input agent waits on crosses as identifiers,
     expect(JSON.stringify(smuggled)).not.toContain(SENTINEL);
     const older = validateReadPage('agents', page(undefined));
     expect(older.ok && older.object.workspaces[0].builders[0].agentState).toEqual({ state: 'needs-input', since: SINCE });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Issue #2435: an item's kind, recommended word and Impact line
+// ---------------------------------------------------------------------------
+
+describe("Issue #2435: a decision item's kind, recommended word and Impact line cross, and nothing else of its body", () => {
+  const FILE = [
+    '# Decisions',
+    '',
+    '## Open',
+    '',
+    '### main-1 · 2026-12-01 01:00 UTC · Ship the cache?',
+    '',
+    '- **Impact:** the **page** loads in [half the time](https://example.com/MARKERLINKADDRESS), with `cache=*on*`.',
+    '  It stays on for _every_ workspace.',
+    '- **Context:** MARKERCONTEXT',
+    '- **Recommendation (hub):** `yes`, MARKERRECOMMENDATION',
+    '- **Links:** [MARKERLINKS](https://example.com/MARKERLINKSADDRESS)',
+    '- **You asked (2026-12-01 02:00 UTC):** MARKERASKED',
+    "- **Hub's answer (2026-12-01 03:00 UTC):** MARKERANSWER",
+    '',
+    '**Your word:** `yes` = ship it / `no` = wait',
+    '',
+    '### main-2 · 2026-12-01 01:00 UTC · The cache halved page time',
+    '',
+    '**Kind:** information',
+    '',
+    '- **Impact:** pages load in half the time.',
+    '',
+    '**Your word:** `seen` = noted',
+    '',
+    '### main-3 · 2026-12-01 01:00 UTC · Sign in to the forge',
+    '',
+    '**Kind:** task',
+    '',
+    '- **Context:** no Impact on this one.',
+    '',
+    '**Your word:** `done` = signed in / `cannot` = say why',
+    '',
+    '### main-4 · 2026-12-01 01:00 UTC · The nightly backup fails',
+    '',
+    '**Kind:** operational',
+    '',
+    `- **Impact:** ${cp(0x1f600).repeat(600)}`,
+    '',
+    '**Your word:** `retry` = run it again / `skip` = wait for tomorrow',
+    '',
+  ].join('\n');
+  const MARKERS = ['MARKERLINKADDRESS', 'MARKERCONTEXT', 'MARKERRECOMMENDATION', 'MARKERLINKS', 'MARKERASKED', 'MARKERANSWER'];
+
+  /** The local decisions read of one workspace `/w/b` whose file is `text`, as the real parser gives it. */
+  function reportOf(text: string): MachineDecisionsReport {
+    const { ruledMarkdown: _ruled, requests: _requests, stuck: _stuck, ...open } = toDecisionsDocument(parseDecisions(text), 'decisions.md');
+    return { generatedAt: SINCE, workspaces: [{ path: '/w/b', name: 'b', hasFile: true, filePath: 'decisions.md', open, reason: null }] };
+  }
+  const itemsOf = (result: PeerReadResult) => (result as Extract<PeerReadResult, { read: 'decisions' }>).decisions.workspaces[0].items!;
+  /** The one page of the read, as the receiving Tower answers it. */
+  const pageJsonOf = (result: PeerReadResult) =>
+    pageRead({ result, fileVersions: new Map() }, { workspace: null, position: null, key: randomBytes(32), now: Date.UTC(2026, 11, 9), asker: 'tower-x' }).json;
+
+  it('carries each item\'s kind, its recommended word on a decision or operational item alone, and its Impact as plain text, or null', () => {
+    const [ship, seen, task, backup] = itemsOf(projectDecisions(reportOf(FILE)));
+    expect(ship).toMatchObject({
+      kind: 'decision',
+      recommended: 'yes',
+      impact: 'the page loads in half the time, with cache=*on*. It stays on for every workspace.',
+    });
+    // An information item's or a task's words are not a choice: no recommended word, as the tab shows none.
+    expect(seen).toMatchObject({ kind: 'information', recommended: null, impact: 'pages load in half the time.' });
+    expect(task).toMatchObject({ kind: 'task', recommended: null, impact: null });
+    expect(backup).toMatchObject({ kind: 'operational', recommended: 'retry' });
+  });
+
+  it('gives a recommended word on exactly the kinds the Decisions tab badges one on', () => {
+    const report = decisionsReport();
+    report.workspaces = [report.workspaces[0]];
+    report.workspaces[0].open!.items = PEER_READ_DECISION_KINDS.map((kind) => ({ ...decisionItem(`k-${kind}`, kind, '', null), kind }));
+    const items = itemsOf(projectDecisions(report));
+    expect(items.map((item) => item.kind)).toEqual(PEER_READ_DECISION_KINDS);
+    for (const item of items) expect(item.recommended, item.kind).toBe(recommends(item.kind!) ? 'ship' : null);
+  });
+
+  it('cuts an Impact past 500 code points to 500, the last "…", never inside a code point', () => {
+    const impact = itemsOf(projectDecisions(reportOf(FILE)))[3].impact!;
+    expect(Array.from(impact)).toHaveLength(500);
+    expect(impact).toBe(`${cp(0x1f600).repeat(499)}…`);
+    expect(validateReadPage('decisions', JSON.parse(pageJsonOf(projectDecisions(reportOf(FILE)))).decisions).ok).toBe(true);
+  });
+
+  it('writes markdown as plain text: emphasis and backticks removed, a link\'s words kept and its address dropped', () => {
+    expect(plainText('**bold**, __bold__, *it*, _it_, ~~gone~~ and `a*b*c`')).toBe('bold, bold, it, it, gone and a*b*c');
+    expect(plainText('see [the `x` flag](https://example.com/a "title") and ![a chart](chart.png) and [ref words][ref]')).toBe(
+      'see the x flag and a chart and ref words',
+    );
+    expect(plainText('snake_case_name, 2 * 3 * 4, \\*not bold\\*, <https://example.com/x>')).toBe('snake_case_name, 2 * 3 * 4, *not bold*, https://example.com/x');
+  });
+
+  it('carries nothing of Context, the recommendation, Links or the answers: a marker in each is absent from the page', () => {
+    const report = reportOf(FILE);
+    // Not vacuous: the local read holds every marker.
+    for (const marker of MARKERS) expect(JSON.stringify(report), marker).toContain(marker);
+    const page = pageJsonOf(projectDecisions(report));
+    for (const marker of MARKERS) expect(page, marker).not.toContain(marker);
+  });
+
+  /** The rules of a Tower older than #2435: the item's fields without the three. */
+  function olderRules(rules: typeof PEER_READ_RULES) {
+    const copy = structuredClone(rules) as unknown as typeof PEER_READ_RULES;
+    const fields = copy.decisions.fields.workspaces.of.fields.items.of.fields as Record<string, unknown>;
+    for (const field of ['kind', 'recommended', 'impact']) delete fields[field];
+    return copy;
+  }
+
+  it('a Tower older than #2435 takes a page with the three fields, and drops them: it never refuses the read', async () => {
+    vi.resetModules();
+    vi.doMock('@cluesmith/codev-types', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('@cluesmith/codev-types')>();
+      return { ...actual, PEER_READ_RULES: olderRules(actual.PEER_READ_RULES) };
+    });
+    try {
+      const older = await import('../peer/reads.js');
+      const object = JSON.parse(pageJsonOf(projectDecisions(reportOf(FILE)))).decisions;
+      expect(object.workspaces[0].items[0]).toMatchObject({ kind: 'decision', recommended: 'yes' });
+      const checked = older.validateReadPage('decisions', object);
+      expect(checked.ok).toBe(true);
+      const items = (checked as { object: { workspaces: Array<{ items: object[] }> } }).object.workspaces[0].items;
+      expect(items.map((item) => Object.keys(item).sort())).toEqual(items.map(() => ['askedAt', 'currentRuling', 'id', 'question']));
+    } finally {
+      vi.doUnmock('@cluesmith/codev-types');
+      vi.resetModules();
+    }
+  });
+
+  it("a Tower with #2435 takes an older Tower's page without them, and prints and gives --json without them", () => {
+    const object = JSON.parse(pageJsonOf(projectDecisions(reportOf(FILE)))).decisions;
+    for (const item of object.workspaces[0].items) for (const field of ['kind', 'recommended', 'impact']) delete item[field];
+    const checked = validateReadPage('decisions', object);
+    expect(checked.ok).toBe(true);
+    const decisions = (checked as Extract<typeof checked, { ok: true }>).object;
+    expect(decisions.workspaces[0].items![0]).toEqual({ id: 'main-1', question: 'Ship the cache?', currentRuling: '', askedAt: '2026-12-01T01:00:00.000Z' });
+    const lines = renderMachineDecisions(decisions);
+    expect(lines.slice(0, 4)).toEqual(['Attention', '  b: /w/b (4 waiting)', '    main-1: Ship the cache?', expect.stringMatching(/^ {6}waiting for your word, asked /)]);
+    expect(lines.filter((line) => /recommended|impact/.test(line))).toEqual([]);
+    const json = readJson({ read: 'decisions', unlisted: 0, decisions } as Parameters<typeof readJson>[0]);
+    expect(JSON.stringify(json)).not.toMatch(/"(kind|recommended|impact)"/);
+  });
+
+  it('every item of a long file carries an Impact at its bound, and the pages stay under the cap', () => {
+    const projection = { result: projectDecisions(largeDecisionsReport(120), '/w/b'), fileVersions: new Map([['/w/b', 'sha-v1']]) };
+    const items = itemsOf(projection.result);
+    expect(items.every((item) => Array.from(item.impact!).length === 500 && !item.impact!.endsWith('…'))).toBe(true);
+    let position = null;
+    let pages = 0;
+    for (;;) {
+      const { page, json } = pageRead(projection, { workspace: 'b', position, key: Buffer.alloc(32, 1), now: Date.UTC(2026, 11, 9), asker: 'tower-x' });
+      pages++;
+      expect(Buffer.byteLength(json, 'utf8')).toBeLessThanOrEqual(PEER_MAX_ANSWER_BYTES);
+      if (page.next === null) break;
+      const opened = openCursor(page.next, { read: 'decisions', workspace: 'b', key: Buffer.alloc(32, 1), now: Date.UTC(2026, 11, 9), asker: 'tower-x' });
+      if (!opened.ok) throw new Error(opened.detail);
+      position = opened.position;
+    }
+    expect(pages).toBeGreaterThan(2);
   });
 });
 

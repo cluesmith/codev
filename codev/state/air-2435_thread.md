@@ -1,0 +1,19 @@
+# air-2435 thread
+
+## 2026-12-17: implement
+
+Issue #2435: the `decisions` read between Towers also carries each item's `kind`, `recommended` and `impact`.
+
+- Rules: the three fields are `optional` in `PEER_READ_RULES` (as #2191's `needsInput`), so a page from a
+  Tower without them still checks. The asker's check already drops a field it does not know, and has since
+  the reads arrived (Spec 2125), so an older Tower takes a newer page and drops the three. No protocol version
+  change. Both directions have a test; the older reader is the real `validateReadPage` loaded with the rules
+  less the three fields (`vi.doMock` of codev-types).
+- `recommended`: the parser marks the first option recommended on every kind, so an information item's
+  `seen` would read as recommended. The projection gives it only on the kinds the Decisions tab badges one on
+  (`decision`, `operational`); a test holds that to the tab's own `recommends()`.
+- `impact`: the first unfenced `- **Impact:**` bullet of `bodyMarkdown` (and its continuation lines), as plain
+  text (`servers/decisions/impact.ts`), cut to its own bound of 500 code points.
+- `afx machine attention` prints `recommended:` and `impact:` lines under each item, with or without `--tower`.
+- Fixtures: the long-item fixture now carries an Impact at the bound, so the existing paging tests run with it.
+- Not run: a trial Tower. The two-Tower e2e (`peer-reads.e2e.test.ts`) is updated to assert the printed lines.

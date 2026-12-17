@@ -347,8 +347,12 @@ describe('one renderer for afx machine, locally and with --tower', () => {
       '  b: /w/b (1 waiting)',
       '    z-1: Ship it?',
       expect.stringMatching(/^ {6}waiting for your word, asked /),
+      // Issue #2435: the recommended word, and the Impact line as plain text.
+      '      recommended: ship',
+      '      impact: it ships tonight.',
       '    a-2: Merge it?',
       '      your word: yes',
+      '      recommended: ship',
     ]);
   });
 
