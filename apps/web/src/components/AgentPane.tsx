@@ -60,7 +60,8 @@ export interface AgentPaneProps {
   allowImagePaste?: boolean;
   /**
    * Spec 2294: the agent's workspace (`./workspace/<enc>/`), for a page that is not that workspace's own.
-   * Its conversation is read there; the tab starts on its terminal, and a choice made here is not remembered.
+   * Its conversation is read there, and its pictures go there, from the terminal and the box alike (Issue
+   * #2401); the tab starts on its terminal, and a choice made here is not remembered.
    */
   workspaceBase?: string;
   /** The terminal takes the cursor as it opens; passed on only when set. */
@@ -144,7 +145,8 @@ export function AgentPane({
   }, [setMode, tryAgain]);
 
   const claude = harness === 'claude';
-  const control = claude && setting.status !== 'loading';
+  // Off and not to be changed here (no `set`, Issue #2404), the setting gives the tab no control.
+  const control = claude && setting.status !== 'loading' && (setting.set !== undefined || setting.value !== 'off');
   const offered = claude && setting.value === 'on' && handedBack === null;
   // One link per terminal: a new terminal (a session that came back under a new id) gets a new one.
   // Kept in state, not a memo: the line channel is keyed on this object, so a new one would drop a line
@@ -190,6 +192,7 @@ export function AgentPane({
           link={viewMounted ? link : undefined}
           // Only when set, so an agent tab's terminal gets exactly the props it gets without it.
           {...(allowImagePaste === undefined ? {} : { allowImagePaste })}
+          {...(workspaceBase === undefined ? {} : { uploadBase: workspaceBase })}
           {...(autoFocus === undefined ? {} : { autoFocus })}
         />
       </div>

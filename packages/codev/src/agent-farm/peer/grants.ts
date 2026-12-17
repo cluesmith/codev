@@ -5,7 +5,8 @@
  *
  * A grant has a subject, a capability and, for mail, recipients and a mode. The subject is a peer
  * Tower, by its id, or the account's coordinator role (own account only; a role grant counts only
- * under the registration it was made under). The capability is `mail`, `read` (the `machine` and
+ * under the registration it was made under, and what the role may do is decided by the rule in
+ * `coordinator-access.ts`, Spec 2402). The capability is `mail`, `read` (the `machine` and
  * `agents` reads) or `read-decisions` (the `decisions` read); a read has no recipients and covers
  * the whole Tower. A mail grant stores the workspace's key and one of five scopes, so renaming
  * the Tower or the workspace changes nothing:
@@ -35,19 +36,21 @@
 
 import { PEER_COORDINATOR_ROLE, PEER_READ_CAPABILITY, PEER_READ_NAMES, type AgentAddress, type PeerReadName, type TowerRef } from '@cluesmith/codev-types';
 import { parseAddress, parseTowerRef } from '@cluesmith/codev-sdk/address';
+import type Database from 'better-sqlite3';
 import {
   findRegisteredWorkspace,
   isSameWorkspace,
   workspaceAddressName,
   type RegisteredWorkspace,
 } from '../utils/workspace-address.js';
+import { coordinatorAccess } from './coordinator-access.js';
+import { listGrants } from './store.js';
 import type {
   CachedListing,
   PeerGrant,
   PeerGrantMode,
   PeerGrantScope,
   PeerGrantSubject,
-  PeerGrantSubjects,
   PeerReadCapability,
   PeerTowerName,
 } from './store.js';
@@ -89,15 +92,17 @@ export type GrantSubject = { kind: 'tower'; towerId: string } | { kind: 'coordin
 /**
  * The grants considered for one request (Spec 2125 section 2, check 3): the sending Tower's, plus
  * the coordinator role's only when the request's verified statement says the sender holds the
- * role, and then only those made under the registration this Tower holds now. Which they are is
- * the caller's decision; the matcher counts nothing else.
+ * role, and then the ones the rule gives it under the registration this Tower holds now (Spec
+ * 2402, `coordinator-access.ts`). Which they are is the caller's decision; the matcher counts
+ * nothing else.
  */
 export interface GrantsConsidered {
   /** The sending Tower: its grants count. */
   towerId: string;
   /**
    * The registration this Tower holds now (`listingScope`), when the statement names the sender as
-   * the account's coordinator: role grants made under it count too. `null`: no role grant counts.
+   * the account's coordinator: the role's grants under it, as the rule gives them, count too.
+   * `null`: no role grant counts.
    */
   coordinatorUnder: string | null;
 }
@@ -111,9 +116,17 @@ export function grantsConsideredFor(towerId: string, roles: readonly string[], r
   return { towerId, coordinatorUnder: roles.includes(PEER_COORDINATOR_ROLE) ? registration : null };
 }
 
-/** Whose grants to read from the store for a request: its Tower's, and the role's when they can count. */
-export function grantSubjectsOf(considered: GrantsConsidered): PeerGrantSubjects {
-  return { towerId: considered.towerId, coordinator: considered.coordinatorUnder !== null };
+/**
+ * The grants considered for one request, read from `db`: the sending Tower's stored grants, and,
+ * when the statement named the sender as the account's coordinator, what the rule gives the role
+ * under the registration Tower holds now (`coordinatorAccess`): the role grants stored under it,
+ * the yes bundle unstored, or none. The one read every admission path makes, so mail, discovery,
+ * the reads and held mail agree.
+ */
+export function grantsFor(db: Database.Database, considered: GrantsConsidered): PeerGrant[] {
+  const tower = listGrants(db, { towerId: considered.towerId, coordinator: false });
+  if (considered.coordinatorUnder === null) return tower;
+  return [...tower, ...coordinatorAccess(db, considered.coordinatorUnder).grants];
 }
 
 /** The grants that count for a request, of every capability: what "holds a grant here" means. */

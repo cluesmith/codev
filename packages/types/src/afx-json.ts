@@ -12,7 +12,7 @@
  * Times are epoch milliseconds, as the routes these outputs are read from give them.
  */
 
-import type { HeldMailReason, PeerGrantView, PeerListedTowerView, PeerMarkView, PeerOutboxStateName, PeerQueuePause, PeerShownAddress, PeerTowersResponse } from './api.js';
+import type { HeldMailReason, PeerCoordinatorResponse, PeerGrantView, PeerListedTowerView, PeerMarkView, PeerOutboxStateName, PeerQueuePause, PeerShownAddress, PeerTowersResponse } from './api.js';
 import { REMOTE_HELD_ON_FAULT_ERROR, type RemoteHeldWhere, type RemoteRefuser } from './messaging.js';
 import type { PeerReadName } from './peer-wire.js';
 
@@ -226,10 +226,11 @@ export interface PeerListTowerJson extends Omit<PeerListedTowerView, 'mayRead' |
  * `afx peer list --json`: this Tower's switch (`remoteMessaging`), its listing of your other Towers,
  * and each Tower with what it may message and read here, its grants with their scope, and `architects`.
  */
-export interface PeerListJson extends Omit<PeerTowersResponse, 'towers' | 'clockSkewSince' | 'coordinatorReminder'> {
+export interface PeerListJson extends Omit<PeerTowersResponse, 'towers' | 'clockSkewSince' | 'coordinator'> {
   towers: PeerListTowerJson[];
   clockSkewSince: number | null;
-  coordinatorReminder: string | null;
+  /** The account's coordinator here (Spec 2402); `null` from a Tower older than it. */
+  coordinator: PeerCoordinatorResponse | null;
 }
 
 /** An address `afx peer show --json` lists, and whether it names an architect. */

@@ -99,9 +99,12 @@ the slash are what that Tower says. Reply with the command on its last line.
 
 `afx peer on`, `afx peer grant` and `afx inbox release` let another machine write into an agent's
 prompt, so each is a human's decision. Don't run one on your own initiative; when your architect
-relays a human's decision to, run it with `--a-human-explicitly-approved-this`. The account's
-coordinator question is a person's alone: never answer it at `afx tower connect`, pass
-`--allow-coordinator` or `--deny-coordinator`, or run `afx peer coordinator allow`.
+relays a human's decision to, run it with `--a-human-explicitly-approved-this`.
+
+Connecting a Tower to Codev Cloud lets the account's coordinator message every architect on it
+and read it. Anyone may turn that off for one machine with `afx peer coordinator deny`. Turning
+it back on (`afx peer coordinator allow`) is a person's decision: don't run it on your own
+initiative.
 
 ## Waiting on external work
 

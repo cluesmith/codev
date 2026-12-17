@@ -86,6 +86,7 @@ import type { DbTerminalSession } from './tower-types.js';
 import { setMachineManagerPresence } from './machine-manager-presence.js';
 import { MACHINE_MANAGER_KEY, signInGate } from './sign-in-gate.js';
 import { notSignedInWords, signInNotCheckedWords } from '../../lib/harness-checks.js';
+import { harnessLaunchArgs } from '../utils/harness.js';
 import { resolveLifecycleReporterInjection } from '../utils/lifecycle-reporter.js';
 import { machineManagerAgentState } from './agent-state/machine-scope.js';
 import { AGENT_LIFECYCLE_EVENT, type AgentLifecycleNotice } from './agent-state/store.js';
@@ -796,6 +797,16 @@ export function splitCommand(command: string): { command: string; baseArgs: stri
   return { command: parts[0], baseArgs: parts.slice(1) };
 }
 
+/**
+ * The base arguments every launch of the Machine Manager runs on: its command's, then its harness's
+ * launch words (Issue #2417), for the fresh start, the resume, the clean-exit rerun and the crash
+ * relaunch alike.
+ */
+function launchBaseArgs(shell: MachineManagerShell, home: string): string[] {
+  const { baseArgs } = splitCommand(shell.command);
+  return [...baseArgs, ...harnessLaunchArgs(shell.harness, shell.command, home)];
+}
+
 export interface MachineManagerLaunch {
   args: string[];
   env: Record<string, string>;
@@ -828,7 +839,7 @@ export function resolveMachineManagerLaunch(opts: {
   homeDir?: string;
 }): MachineManagerLaunch {
   const { shell, home, role, storedSessionId } = opts;
-  const { baseArgs } = splitCommand(shell.command);
+  const baseArgs = launchBaseArgs(shell, home);
   const session = shell.harness.session;
   if (!session) {
     return { ...withRole(shell, baseArgs, role, home), sessionId: null, resumed: false };
@@ -839,7 +850,7 @@ export function resolveMachineManagerLaunch(opts: {
     const fallbackSessionId = crypto.randomUUID();
     const fresh = withRole(shell, [...baseArgs, ...session.newSessionArgs(fallbackSessionId)], role, home);
     return {
-      ...resumeLaunch(shell, session, storedSessionId!),
+      ...resumeLaunch(shell, home, session, storedSessionId!),
       sessionId: storedSessionId,
       resumed: true,
       fallback: { args: fresh.args, env: fresh.env, sessionId: fallbackSessionId },
@@ -852,10 +863,11 @@ export function resolveMachineManagerLaunch(opts: {
 /** The launch that resumes conversation `sessionId`: no role, the conversation holds it; its reporter. */
 function resumeLaunch(
   shell: MachineManagerShell,
+  home: string,
   session: NonNullable<MachineManagerShell['harness']['session']>,
   sessionId: string,
 ): { args: string[]; env: Record<string, string> } {
-  const { baseArgs } = splitCommand(shell.command);
+  const baseArgs = launchBaseArgs(shell, home);
   const reporter = reporterLaunch(shell);
   return { args: [...baseArgs, ...session.resumeArgs(sessionId), ...reporter.args], env: reporter.env };
 }
@@ -892,7 +904,7 @@ function crashLoopFallbackFor(launch: MachineManagerLaunch, baseEnv: Record<stri
 function freshLaunchFor(shell: MachineManagerShell, home: string, role: { content: string; file: string }, baseEnv: Record<string, string>, log: Log): FreshLaunch {
   return {
     next: () => {
-      const { baseArgs } = splitCommand(shell.command);
+      const baseArgs = launchBaseArgs(shell, home);
       const session = shell.harness.session;
       if (!session) {
         const built = withRole(shell, baseArgs, role, home);
@@ -927,7 +939,7 @@ function crashRelaunchFor(shell: MachineManagerShell, home: string, baseEnv: Rec
       }
       if (!sessionId || !sessionIsOwned(shell, sessionId, home)) return null;
       log('INFO', `Machine Manager exited abnormally; resuming session ${sessionId.slice(0, 8)}… in ${home}`);
-      const resume = resumeLaunch(shell, session, sessionId);
+      const resume = resumeLaunch(shell, home, session, sessionId);
       return { args: resume.args, env: { ...baseEnv, ...resume.env } };
     },
   };

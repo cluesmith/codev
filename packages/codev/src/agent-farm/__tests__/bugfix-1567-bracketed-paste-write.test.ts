@@ -99,7 +99,7 @@ describe('Issue #1567 — the write edge never hands the PTY more than its input
 
   it('the frame travels as ONE bracketed paste: markers on the first and last piece, body intact, Enter outside', () => {
     const session = makeSession();
-    const endTime = writeMessageToSession(session, SPECIMEN, false);
+    const endTime = writeMessageToSession(session, SPECIMEN, false).plannedMs;
     vi.runAllTimers();
 
     const pieces = session.writes.slice(0, -1);
@@ -168,7 +168,7 @@ describe('Issue #1567 — the write edge never hands the PTY more than its input
 
     for (const msg of [short, '/arch-init main']) {
       const session = makeSession();
-      const endTime = writeMessageToSession(session, msg, false);
+      const endTime = writeMessageToSession(session, msg, false).plannedMs;
       vi.runAllTimers();
       expect(session.writes).toEqual([msg, '\r']);
       expect(endTime).toBe(50);

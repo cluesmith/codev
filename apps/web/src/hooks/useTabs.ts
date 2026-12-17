@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import { launchLabel, type LaunchLabel } from '@cluesmith/codev-sdk/builder-helpers';
 import type { DashboardState, ArchitectState } from '../lib/api.js';
 import type { OverviewAttention } from '@cluesmith/codev-types';
+import { usePersonActs } from './usePersonActs.js';
 
 export interface Tab {
   id: string;
@@ -206,6 +207,10 @@ export function useTabs(state: DashboardState | null, attention?: OverviewAttent
   const fullscreen = fullscreenLink !== null;
   const [activeTabId, setActiveTabId] = useState<string>('work');
   const knownTabIds = useRef<Set<string> | null>(null);
+  // Issue #2409: the tab the person was on when it went away (its workspace stopped, say), selected
+  // again when it comes back, unless they pressed or typed somewhere in the meantime.
+  const awayTabId = useRef<string | null>(null);
+  usePersonActs(() => { awayTabId.current = null; });
   const urlTabHandled = useRef(false);
   // Spec 1819: the Decisions tab appears once the workspace reports its decisions
   // file, then stays for the page session — so a file that disappears while the tab
@@ -248,15 +253,14 @@ export function useTabs(state: DashboardState | null, attention?: OverviewAttent
     urlTabHandled.current = true;
   }, [tabs, state, fullscreen]);
 
-  // Auto-switch to genuinely new tabs (created after page load).
-  // Wait for real state (non-null) before seeding known tabs — otherwise the
-  // empty first render seeds with just ['work'], and the second render
-  // (with actual state) treats all existing tabs as "new" and auto-selects them.
+  // Show a file or shell tab created after page load: what a person opens on this page (a file from a
+  // terminal or the file browser, a shell from its button) comes as one. Wait for real state (non-null)
+  // before seeding known tabs — otherwise the empty first render seeds with just ['work'], and the
+  // second render (with actual state) treats all existing tabs as "new".
   //
-  // Spec 761: the previous skip condition `tab.type !== 'architect'` was
-  // removed so newly-added architects (via `afx workspace add-architect`)
-  // auto-focus the same way newly-spawned builders do today. The seed-on-
-  // non-null-state pattern below still suppresses focus theft on initial load.
+  // Issue #2409: a builder's or architect's tab that appears (created, added, started again) changes
+  // nothing about what is shown; it is reached by pressing it. A file or shell this page opened is not
+  // told apart from one another window or a command (`afx open`) opened, so every one is still shown.
   //
   // Issue #2357: not on a fullscreen page, which shows its own tab alone.
   useEffect(() => {
@@ -269,7 +273,9 @@ export function useTabs(state: DashboardState | null, attention?: OverviewAttent
       return;
     }
     for (const tab of tabs) {
-      if (!knownTabIds.current.has(tab.id)) {
+      if (!knownTabIds.current.has(tab.id) && (tab.type === 'file' || tab.type === 'shell')) {
+        // Where the person is now, as if pressed: a tab that went away does not take them from it.
+        awayTabId.current = null;
         setActiveTabId(tab.id);
       }
     }
@@ -279,7 +285,11 @@ export function useTabs(state: DashboardState | null, attention?: OverviewAttent
     // (`tabs[0]`) is order-dependent and points at the first architect, which
     // is *usually* main but isn't guaranteed during deploy-window state shape
     // transitions. The explicit `'architect'` fallback is robust.
-    if (!currentIds.has(activeTabId)) {
+    if (awayTabId.current !== null && currentIds.has(awayTabId.current)) {
+      setActiveTabId(awayTabId.current);
+      awayTabId.current = null;
+    } else if (!currentIds.has(activeTabId)) {
+      awayTabId.current ??= activeTabId;
       const mainTab = tabs.find(t => t.id === 'architect');
       if (mainTab) {
         setActiveTabId('architect');
@@ -292,6 +302,7 @@ export function useTabs(state: DashboardState | null, attention?: OverviewAttent
   }, [tabs.map(t => t.id).join(','), state !== null, activeTabId, fullscreen]);
 
   const selectTab = useCallback((id: string) => {
+    awayTabId.current = null;
     setActiveTabId(id);
   }, []);
 

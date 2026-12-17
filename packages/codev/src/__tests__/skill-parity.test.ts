@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { CODEX_ONLY_LINES, claudeFormOfCodexSkill } from './helpers/codex-skill-lines.js';
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..', '..');
 
@@ -60,7 +61,7 @@ function relativeFiles(root: string): string[] {
 
 describe('Claude/Codex skill parity (issue #1196)', () => {
   for (const context of CONTEXTS) {
-    it(`${context.name}: provider skill sets and file bytes match`, () => {
+    it(`${context.name}: provider skill sets match, and file bytes but for the Codex-only lines`, () => {
       const claudeSkills = skillNames(context.claude);
       const codexSkills = skillNames(context.codex);
       const includedClaudeSkills = claudeSkills.filter(
@@ -79,14 +80,28 @@ describe('Claude/Codex skill parity (issue #1196)', () => {
 
         expect(relativeFiles(codexRoot), `${context.name}/${skill} file list`).toEqual(files);
         for (const relativeFile of files) {
-          expect(
-            fs.readFileSync(path.join(codexRoot, relativeFile)),
-            `${context.name}/${skill}/${relativeFile}`
-          ).toEqual(fs.readFileSync(path.join(claudeRoot, relativeFile)));
+          const label = `${context.name}/${skill}/${relativeFile}`;
+          const key = [skill, ...relativeFile.split(path.sep)].join('/');
+          const codex = fs.readFileSync(path.join(codexRoot, relativeFile));
+          const claude = fs.readFileSync(path.join(claudeRoot, relativeFile));
+          if (key in CODEX_ONLY_LINES) {
+            // Only the listed lines may differ, and only by naming a skill `$name` (issue #2419).
+            expect(claudeFormOfCodexSkill(key, codex.toString('utf-8')), label).toBe(claude.toString('utf-8'));
+          } else {
+            expect(codex, label).toEqual(claude);
+          }
         }
       }
     });
   }
+
+  it('every Codex-only entry names a skill file in both Codex trees', () => {
+    for (const context of CONTEXTS) {
+      for (const key of Object.keys(CODEX_ONLY_LINES)) {
+        expect(fs.existsSync(path.join(context.codex, ...key.split('/'))), `${context.name}: stale Codex-only entry ${key}`).toBe(true);
+      }
+    }
+  });
 
   it('every provider-specific exception names a real skill', () => {
     const knownSkills = new Set(CONTEXTS.flatMap((context) => [

@@ -150,5 +150,19 @@ describe('Terminal with allowImagePaste={false} (Spec 2041)', () => {
       expect(mockPaste).toHaveBeenCalledWith('/var/folders/codev-paste/paste-1.png');
     });
     expect(clipboardReadText).not.toHaveBeenCalled();
+    // To the page's own route.
+    expect(mockUploadPasteImage.mock.calls[0][2]).toBeUndefined();
+  });
+
+  it("given a workspace's base, uploads to that workspace's Tower (Issue #2401)", async () => {
+    render(<Terminal wsPath="/t/other/workspace/abc/ws/terminal/test" uploadBase="/t/other/workspace/abc/" />);
+    const event = { type: 'keydown', key: 'v', metaKey: true, ctrlKey: false, shiftKey: false, preventDefault: vi.fn() } as unknown as KeyboardEvent;
+
+    capturedKeyHandler!(event);
+
+    await vi.waitFor(() => {
+      expect(mockPaste).toHaveBeenCalledWith('/var/folders/codev-paste/paste-1.png');
+    });
+    expect(mockUploadPasteImage.mock.calls[0][2]).toBe('/t/other/workspace/abc/');
   });
 });

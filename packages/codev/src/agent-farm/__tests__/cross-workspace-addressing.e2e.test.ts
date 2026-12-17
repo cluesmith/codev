@@ -506,11 +506,18 @@ describe('Spec 1940: cross-workspace addressing on a real Tower that has never c
 
   it('an afx:// address is refused while remote messaging is off, and nothing is stored', async () => {
     const before = mailCount();
+    // Spec 2402: a fresh Tower's switch, never touched, reads on; a person turns it off here.
+    expect((await tower('PUT', '/api/peer/switch', { state: 'off' })).status).toBe(200);
 
-    const sent = await afxSend(review(), 'afx://devvm/codev:architect', 'To my other Tower');
+    let sent: CliRun;
+    try {
+      sent = await afxSend(review(), 'afx://devvm/codev:architect', 'To my other Tower');
+    } finally {
+      expect((await tower('PUT', '/api/peer/switch', { state: 'on', humanApproved: true })).status).toBe(200);
+    }
 
-    // Stage 2 (Spec 1967) replaced stage 1's "not available in this version" refusal. On a
-    // fresh Tower remote messaging is off, and the switch is the first check that applies.
+    // Stage 2 (Spec 1967) replaced stage 1's "not available in this version" refusal. With remote
+    // messaging off, the switch is the first check that applies.
     expect(sent.exitCode).toBe(1);
     expect(outcomeLines(sent)).toEqual([]);
     expect(sent.stderr).toHaveLength(1);

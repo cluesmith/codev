@@ -67,7 +67,12 @@ export type StandInCommand =
   /** Each image pasted from now on is attached `ms` after its paste (Spec 2337). */
   | { op: 'image-delay'; ms: number }
   /** No image is attached from now on: its path stays in the box as text (Spec 2337 R4.2). */
-  | { op: 'refuse-images' };
+  | { op: 'refuse-images' }
+  /**
+   * Issue #2401: from now on the screen is full, as a real agent's usually is: earlier output above, the box
+   * or a dialog in its last rows, and so again after a dialog opens or closes and after a resize.
+   */
+  | { op: 'fill' };
 
 /** A line the stand-in took with Enter. */
 export interface Taken {
@@ -160,6 +165,8 @@ class StandIn {
   /** Whether the open panel has its command echoed above it. */
   private echo = true;
   private loseEnter = false;
+  /** Issue #2401: the screen is kept full. */
+  private full = false;
   private pasteCount = 0;
   /** Each placeholder in the box, and the paste it stands for. */
   private readonly placeholders = new Map<string, string>();
@@ -194,6 +201,7 @@ class StandIn {
 
   /** The whole screen again at the new size: the dialog where one is open, else the box. */
   private async resized(): Promise<void> {
+    if (this.full) return this.fillScreen();
     const open = this.state.dialog;
     if (open === null) await this.screen.redrawLosingReply(this.status);
     else await this.screen.redrawDialog(...this.dialogScreen(open));
@@ -397,11 +405,17 @@ class StandIn {
       case 'dialog':
         this.state.dialog = command.kind;
         this.echo = command.echo !== false;
-        this.draw(() => this.screen.dialog(...this.dialogScreen(command.kind)));
+        if (this.full) this.draw(() => this.fillScreen());
+        else this.draw(() => this.screen.dialog(...this.dialogScreen(command.kind)));
         break;
       case 'close-dialog':
         this.state.dialog = null;
-        this.redraw();
+        if (this.full) this.draw(() => this.fillScreen());
+        else this.redraw();
+        break;
+      case 'fill':
+        this.full = true;
+        this.draw(() => this.fillScreen());
         break;
       case 'unsettled': {
         // Acknowledged once the first unfinished frame is written, so the driver acts while it lasts.
@@ -439,6 +453,14 @@ class StandIn {
     this.status = { thinking: true };
     const status = this.status;
     this.draw(() => this.screen.beginTurn(prompt, status));
+  }
+
+  /** Issue #2401: the screen full of earlier output, the dialog where one is open, else the box, in its last rows. */
+  private async fillScreen(): Promise<void> {
+    const cols = process.stdout.columns || 80;
+    const earlier = Array.from({ length: process.stdout.rows || 24 }, (_, index) => `  Read invented/importer/part-${index + 1}.ts: ${index * 7 + 12} lines`.slice(0, cols));
+    const open = this.state.dialog;
+    await this.screen.full(earlier, this.status, open === null ? undefined : this.dialogScreen(open));
   }
 
   /** The bottom region again: the box, the status line and the footer as they stand. */

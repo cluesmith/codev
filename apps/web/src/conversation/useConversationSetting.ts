@@ -7,6 +7,9 @@
  *
  * A read that fails is `unreadable`, never read as off: the Conversation control says so and offers to
  * try again. A write reports whether Tower holds the new value, and keeps the old one when it does not.
+ *
+ * A store made without a write is read-only (Issue #2404), for a host that may read the setting and not
+ * change it: the setting it gives has no `set`, and calling the store's own `set` is a programming error.
  */
 
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
@@ -27,7 +30,8 @@ export interface SettingSnapshot {
 
 export interface SettingDeps {
   read(): Promise<ConversationViewSettingValue>;
-  write(value: ConversationViewSettingValue): Promise<ConversationViewSettingValue>;
+  /** Absent for a setting this page may read and not change: the store is then read-only. */
+  write?(value: ConversationViewSettingValue): Promise<ConversationViewSettingValue>;
 }
 
 function messageOf(err: unknown): string {
@@ -52,6 +56,11 @@ export class ConversationSettingStore {
   };
 
   readonly snapshot = (): SettingSnapshot => this.state;
+
+  /** The store was given a write: false for a read-only one (Issue #2404). */
+  get changeable(): boolean {
+    return this.deps.write !== undefined;
+  }
 
   /** The page's one read at load. Later calls do nothing. */
   start(): void {
@@ -90,8 +99,12 @@ export class ConversationSettingStore {
     return this.reading;
   }
 
-  /** Turn the view on or off. Resolves true when Tower holds `value`, false (with `error`) when not. */
+  /**
+   * Turn the view on or off. Resolves true when Tower holds `value`, false (with `error`) when not.
+   * Rejects on a read-only store, whose state it leaves as it is: no Tower refused anything.
+   */
   async set(value: ConversationViewSettingValue): Promise<boolean> {
+    if (this.deps.write === undefined) throw new Error('The conversation view setting is read-only here: its store was made without a write');
     this.update({ writing: true, error: null });
     try {
       const held = await this.deps.write(value);
@@ -132,7 +145,8 @@ export function conversationSettingStore(): ConversationSettingStore {
 }
 
 export interface ConversationSetting extends SettingSnapshot {
-  set(value: ConversationViewSettingValue): Promise<boolean>;
+  /** Absent when the setting can be read and not changed here (a read-only store, Issue #2404). */
+  set?(value: ConversationViewSettingValue): Promise<boolean>;
   retry(): void;
 }
 
@@ -146,7 +160,7 @@ export function useConversationSettingFrom(settingStore: ConversationSettingStor
   useEffect(() => settingStore.start(), [settingStore]);
   return useMemo(() => ({
     ...snapshot,
-    set: (value: ConversationViewSettingValue) => settingStore.set(value),
+    ...(settingStore.changeable ? { set: (value: ConversationViewSettingValue) => settingStore.set(value) } : {}),
     retry: () => {
       void settingStore.load();
     },

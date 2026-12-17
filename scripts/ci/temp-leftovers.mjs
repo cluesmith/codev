@@ -8,8 +8,8 @@
  * Every suite runs inside one folder that its main process removes (scripts/test-run-temp.mjs), so
  * after a run the temp directory holds what it held before. This sees what that cannot: a process
  * started without the run's TMPDIR, a path written straight into /tmp, a folder made again after the
- * run. It is for a CI runner, where nothing else is writing there; on a developer machine other
- * programs' entries would be counted too.
+ * run. It is for a CI runner, where little else writes there; on a developer machine other programs'
+ * entries would be counted too.
  */
 
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -20,9 +20,17 @@ import { pathToFileURL } from 'node:url';
 /** Kept on purpose, one per machine however many runs there are: caches, and the unit job's own log. */
 const KEPT = [/^tsx-\d+$/, /^node-compile-cache$/, /^vitest-output\.txt$/];
 
+/**
+ * The machine's own, not a run's: the runner's systemd gives a service that starts during the job (such
+ * as systemd-timedated) a private temp folder, systemd-private-<boot id>-<unit>-<random>. No test makes
+ * one, and the job cannot stop one appearing.
+ */
+const MACHINE = [/^systemd-private-[0-9a-f]{32}-.+\.[a-z]+-[A-Za-z0-9]+$/];
+
 export function newEntries(before, after) {
   const known = new Set(before);
-  return after.filter((name) => !known.has(name) && !KEPT.some((kept) => kept.test(name))).sort();
+  const ignored = [...KEPT, ...MACHINE];
+  return after.filter((name) => !known.has(name) && !ignored.some((pattern) => pattern.test(name))).sort();
 }
 
 function main([mode]) {

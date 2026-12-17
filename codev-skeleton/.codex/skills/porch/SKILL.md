@@ -85,7 +85,7 @@ porch skip-phase 42 phase_3 --reason "dropped by owner: superseded by #57" --a-h
 
 **Who runs `porch skip-phase`:** the builder, in its own worktree, after the architect relays the human's decision — as with `porch approve`. Porch commits and pushes `status.yaml` in whichever checkout it runs from, so run from the main workspace root it can land on `main`.
 
-The phase is marked `skipped` with the reason (keep it to one short line) and drops out of the plan; `porch status` keeps listing it, with the reason, after implement. Skipping the last unsettled phase advances to review. Completed phases cannot be skipped — use `porch rollback <id> implement` to redo implementation. If the skip crosses a context-refresh boundary, porch says so: run `/builder-refresh`, then `porch next`.
+The phase is marked `skipped` with the reason (keep it to one short line) and drops out of the plan; `porch status` keeps listing it, with the reason, after implement. Skipping the last unsettled phase advances to review. Completed phases cannot be skipped — use `porch rollback <id> implement` to redo implementation. If the skip crosses a context-refresh boundary, porch says so: run `$builder-refresh`, then `porch next`.
 
 ## Rolling back
 

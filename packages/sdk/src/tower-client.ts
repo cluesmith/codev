@@ -1321,8 +1321,8 @@ export class TowerClient {
   }
 
   /**
-   * The account's coordinator on this Tower (Spec 2125): who the latest listing names, what it may
-   * do here, the answer a person gave, the reminder. A Tower older than the route answers `404`
+   * The account's coordinator on this Tower (Spec 2125, Spec 2402): who the latest listing names,
+   * what it may do here and why, and the sentence every display prints. A Tower older than the route answers `404`
    * (from its peer routes' "no such route", or from before it had any), which is `unknownRoute`.
    * With `refresh`, Tower fetches its peer listing again first, within its call budget.
    */
@@ -1332,8 +1332,9 @@ export class TowerClient {
   }
 
   /**
-   * A person's answer to the coordinator question (Spec 2125). `allow` needs `humanApproved`,
-   * which the CLI sends only for `--a-human-explicitly-approved-this` or a yes typed at a terminal.
+   * Turn the account's coordinator off here (`deny`: anyone's, always recorded), or back on
+   * (`allow`: a person's, at this machine) (Spec 2402). `allow` needs `humanApproved`, which the
+   * CLI sends only after a yes typed at a terminal or with `--a-human-explicitly-approved-this`.
    */
   async answerPeerCoordinator(request: PeerCoordinatorRequest): Promise<PeerRouteResult<PeerCoordinatorAnswerResponse>> {
     return this.coordinatorResult(
@@ -1714,7 +1715,7 @@ export class TowerClient {
        *
        * Tower-side rather than a sleeping client because the caller may be the
        * session being written to: `/arch-save` sends its own `/clear` and then a
-       * delayed `/arch-init`, and the process issuing them does not survive the
+       * delayed re-init, and the process issuing them does not survive the
        * clear. Spec 1313 round 3: the row is PERSISTED at request time with a
        * `not_before` due time, so the delay is durable across a Tower restart and
        * the pending send is listable/cancellable via `afx inbox`.

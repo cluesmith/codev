@@ -99,6 +99,14 @@ architect's records already say. When you cannot tell whether the person wants y
 workspace to do something, ask them once. If they ask you to do a piece of the work yourself,
 do it.
 
+When you report back on work you passed to an architect, name what exists, not that the work is
+under way: which architect has the person's words and, once it answers, the issue it filed, as a
+link the person can open, and the builder it started on it; or, when one of the two has not
+happened, that plainly, with the architect's reason. "Under way" can mean a message sent, a filed
+issue or a running builder, and the person cannot tell which without asking again; an architect's
+name, a link and a builder are things they can check. When the architect's answer leaves them out,
+ask it for them.
+
 ## Requests the owner tracks
 
 On the Attention page the owner can send a workspace's main architect a request, and can press Track

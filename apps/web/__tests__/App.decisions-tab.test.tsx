@@ -179,6 +179,52 @@ describe("a stuck terminal's Open", () => {
     expect(screen.getByTestId('decisions-view').dataset.active).toBe('true');
   });
 
+  /** The next state lists `builders` beside air-7, and `architects` beside main and web. */
+  const arrive = (rerender: (ui: React.ReactElement) => void, { builders = [] as string[], architects = [] as string[] }) => {
+    const next = state();
+    next.builders.push(...builders.map(id => ({ ...next.builders[0], id, name: id, terminalId: `term-${id}` })));
+    next.architects!.push(...architects.map(name => ({ name, port: 0, pid: 4, terminalId: `term-${name}`, persistent: false })));
+    mockUseBuilderStatus.mockReturnValue({ state: next, refresh: vi.fn() });
+    rerender(<App />);
+  };
+
+  it.each([
+    ['a phone', true],
+    ['a wide screen', false],
+  ])('on %s, shows the tab of a builder this page had not heard of when it arrives (Issue #2409)', (_layout, mobile) => {
+    isMobile = mobile;
+    const { container, rerender } = start();
+    open('spir-99');
+    arrive(rerender, { builders: ['spir-99'] });
+    expect(shown(container)).toEqual(mobile ? ['spir-99'] : ['architect', 'spir-99']);
+    expect(screen.getByRole('tab', { name: /spir-99/ })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('on a wide screen, shows an architect this page had not heard of in its own pane when it arrives (Issue #2409)', () => {
+    const { container, rerender } = start();
+    open('architect:ops');
+    arrive(rerender, { architects: ['ops'] });
+    expect(shown(container)).toEqual(['architect:ops']);
+    expect(screen.getByTestId('decisions-view').dataset.active).toBe('true');
+  });
+
+  it('forgets that tab if the person goes to another tab before it arrives, and shows only the one asked for last (Issue #2409)', () => {
+    const { container, rerender } = start();
+    open('spir-99');
+    fireEvent.click(screen.getByRole('tab', { name: /air-7/ }));
+    arrive(rerender, { builders: ['spir-99'] });
+    expect(screen.getByRole('tab', { name: /air-7/ })).toHaveAttribute('aria-selected', 'true');
+
+    fireEvent.click(screen.getByRole('tab', { name: /Attention/ }));
+    open('spir-100');
+    open('spir-101');
+    arrive(rerender, { builders: ['spir-99', 'spir-100'] });
+    expect(screen.getByTestId('decisions-view').dataset.active).toBe('true');
+    arrive(rerender, { builders: ['spir-99', 'spir-100', 'spir-101'] });
+    expect(shown(container)).toEqual(['architect', 'spir-101']);
+    expect(screen.getByRole('tab', { name: /spir-101/ })).toHaveAttribute('aria-selected', 'true');
+  });
+
   it('is one function for the life of the page, so the view never reloads for it', () => {
     start();
     fireEvent.click(screen.getByRole('tab', { name: /Work/ }));

@@ -48,7 +48,18 @@ afterEach(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
-const openDb = (): Database.Database => new Database(path.join(tmpDir, 'global.db'));
+/**
+ * WAL, as Tower opens `global.db` (`db/index.ts`). Each notification is its own commit, and two limit tests
+ * make 90 to 100 of them. In SQLite's default rollback-journal mode every commit creates, flushes and deletes
+ * a journal file; on Windows runners those two tests took 12 to 55 s against vitest's 30 s limit (runs of
+ * 16 December 2026, one of them over it). In WAL mode a commit appends to one file that stays open: on
+ * macOS the two went from about 83 ms to 14 ms each.
+ */
+const openDb = (): Database.Database => {
+  const opened = new Database(path.join(tmpDir, 'global.db'));
+  opened.pragma('journal_mode = WAL');
+  return opened;
+};
 const later = (ms: number): void => void vi.setSystemTime(Date.now() + ms);
 
 const fileWith = (...ids: string[]): DecisionsFileRead => {

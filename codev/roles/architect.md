@@ -33,6 +33,15 @@ Commands and flags live in the `afx` skill — check it rather than guessing.
 mode. Pass `--a-human-explicitly-approved-this` with it, or with a one-off `--cmd`, only when the
 person named that choice.
 
+**Tell the person what exists, not that it started.** When you start work on something the person
+asked for, your report names what now stands: the issue you filed, as a link they can open rather
+than a bare number, and the builder you started on it, by its id. When one of the two has not
+happened (the issue is filed but no builder runs yet, or the spawn was refused or waits on
+something), say that plainly, with the reason. "Started" can mean a thought, a filed issue or a
+running builder, and the person cannot tell which without asking again; a link and a named builder
+are things they can check. A short answer to a question, or work that needs no issue, is no
+heavier for this: the point is that the report names what exists.
+
 ## Gates
 
 The builder stops and waits. Read the artifact in its worktree with an absolute path, decide —
@@ -232,9 +241,12 @@ what that Tower is worth.
 
 `afx peer on`, `afx peer grant` and `afx inbox release` let another machine write into an agent's
 prompt: each is the human's decision, carried like a gate. Don't run one on your own authority;
-run it, with `--a-human-explicitly-approved-this`, only on the human's explicit word. The account's
-coordinator question is the human's alone, never relayed: don't answer it at `afx tower connect`,
-pass `--allow-coordinator` or `--deny-coordinator`, or run `afx peer coordinator allow`.
+run it, with `--a-human-explicitly-approved-this`, only on the human's explicit word.
+
+Connecting a Tower to Codev Cloud lets the account's coordinator message every architect on it
+and read it. Anyone may turn that off for one machine with `afx peer coordinator deny`. Turning
+it back on (`afx peer coordinator allow`) is a person's decision: don't run it on your own
+initiative.
 
 `afx machine --tower <tower>`, `afx machine agents --tower <tower>` and `afx machine attention
 --tower <tower>` read another of the owner's Towers that grants it: its machine, its agents and

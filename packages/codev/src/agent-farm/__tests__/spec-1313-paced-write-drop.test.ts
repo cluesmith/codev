@@ -133,7 +133,10 @@ describe('submitMessagePaced — dropped-write threading (Spec 1313 silent-loss 
       const result = await settle(write(session, MSG, false));
 
       expect(result).toBe(false);
-      expect(session.writes.length).toBeGreaterThan(2); // attempted mid-pace, dropped
+      // Attempted mid-pace and dropped, and the frame ends there (Issue #2424): nothing more is written
+      // to a session that has stopped taking bytes, the Enter least of all.
+      expect(session.writes.length).toBe(2);
+      expect(session.writes).not.toContain('\r');
     });
 
     it('the DELAYED trailing Enter drops (all pieces landed) → resolves false', async () => {

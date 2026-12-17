@@ -5036,6 +5036,8 @@ describe('tower-routes', () => {
 
           it('refuses while remote messaging is off, and says how a human turns it on (criterion 2)', async () => {
             mockReadCloudConfig.mockReturnValue(CONNECTED);
+            // A person turned it off (Spec 2402: a switch nobody touched reads on).
+            setSwitch(sendDbHolder.db, 'off', Date.now());
             const { status, body } = await send('afx://devvm/codev:architect:local', 'architect:review');
             expect(status).toBe(403);
             expect(body).toMatchObject({
@@ -5050,6 +5052,7 @@ describe('tower-routes', () => {
 
           it("refuses an over-large body as remote messaging off, not as too large: the sender's order (contract section 4)", async () => {
             mockReadCloudConfig.mockReturnValue(CONNECTED);
+            setSwitch(sendDbHolder.db, 'off', Date.now());
             mockParseJsonBody.mockResolvedValue({
               to: 'afx://devvm/codev:architect:local',
               message: 'x'.repeat(48 * 1024 + 1),

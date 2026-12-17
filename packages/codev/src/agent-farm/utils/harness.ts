@@ -21,6 +21,7 @@ import { shellEscapeSingleQuote } from '../../lib/shell-quote.js';
 import { findLatestSessionId, sessionsWrittenSince, verifySessionOwnership } from './claude-session-discovery.js';
 import { buildWorktreeGuardFiles } from './worktree-write-guard.js';
 import { OPENCODE_CONFIG_RELPATH } from '../lib/builder-scaffold.js';
+import { codexUpdateCheckArgs } from './codex-update-check.js';
 
 // =============================================================================
 // Types
@@ -207,6 +208,15 @@ export interface HarnessProvider {
     scriptFragment: string;
     env: Record<string, string>;
   };
+
+  /**
+   * Optional (Issue #2417): words every launch of this harness adds right after its command's own,
+   * ahead of role, session, reporter and prompt arguments. `command` is the command's words, its
+   * program first, which the provider may probe in `cwd`, the folder the launch runs in;
+   * `commandText` is the whole command as written, so nothing it already sets is added. Callers go
+   * through {@link harnessLaunchArgs}. Only Codex has one today.
+   */
+  launchArgs?(command: readonly string[], commandText: string, cwd: string): string[];
 }
 
 /** Custom harness definition from .codev/config.json */
@@ -365,6 +375,8 @@ export const CODEX_HARNESS: HarnessProvider = {
     fragment: `-c model_instructions_file='${shellEscapeSingleQuote(filePath)}'`,
     env: {},
   }),
+  // Issue #2417: no start-up update question, where this Codex takes the key.
+  launchArgs: codexUpdateCheckArgs,
 };
 
 export const OPENCODE_HARNESS: HarnessProvider = {
@@ -416,6 +428,22 @@ export function getBuiltinHarness(name: string): HarnessProvider | undefined {
   return Object.prototype.hasOwnProperty.call(BUILTIN_HARNESSES, name)
     ? BUILTIN_HARNESSES[name]
     : undefined;
+}
+
+/**
+ * Issue #2417: the words a launch on `harness`, run in folder `cwd`, adds right after `command`
+ * (argv, or a shell line whose program is its first word), or none when the harness has none to
+ * add. A shell line is split on white space, as the launch paths split it: a program path with a
+ * space in it is probed by its first part, which does not start, so it gets no key. A shell line
+ * that sets variables first (`PATH=… codex`) gets none, unprobed: a probe without them might ask
+ * another Codex than the one the line starts.
+ */
+export function harnessLaunchArgs(harness: HarnessProvider, command: readonly string[] | string, cwd: string): string[] {
+  if (!harness.launchArgs) return [];
+  const words = typeof command === 'string' ? command.trim().split(/\s+/) : command;
+  if (!words[0]) return [];
+  if (typeof command === 'string' && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0])) return [];
+  return harness.launchArgs(words, words.join(' '), cwd);
 }
 
 // =============================================================================
