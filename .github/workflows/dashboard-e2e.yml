@@ -145,7 +145,7 @@ jobs:
       # suite above writes its own folder (--output), since a run clears its output folder first. The tests
       # run on throwaway Towers with stand-in agents, so nothing private is in them.
       - name: Keep the test results of a failed run
-        if: ${{ failure() }}
+        if: ${{ failure() && steps.install-browsers.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: playwright-test-results
