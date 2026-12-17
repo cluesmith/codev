@@ -14,22 +14,22 @@ plan_phases:
     status: complete
   - id: lists
     title: 'After a ruling: the done line and the focus in both lists; the Machine rows'' Esc and Not sent'
-    status: in_progress
+    status: complete
   - id: browser
     title: Browser tests at 390 then 1440 px, the pictures, and the docs in both trees
-    status: pending
-current_plan_phase: lists
+    status: in_progress
+current_plan_phase: browser
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-17T07:05:18.719Z'
-updated_at: '2026-12-17T09:45:47.714Z'
+updated_at: '2026-12-17T09:45:55.029Z'
 context_refreshes:
   - boundary: enter:plan
     offered_at: '2026-12-17T07:18:42.963Z'
@@ -43,3 +43,5 @@ context_refreshes:
   - boundary: plan-phase:lists
     offered_at: '2026-12-17T09:23:52.008Z'
     acknowledged_at: '2026-12-17T09:24:43.110Z'
+  - boundary: plan-phase:browser
+    offered_at: '2026-12-17T09:45:54.933Z'
