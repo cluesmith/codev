@@ -17,6 +17,7 @@ import {
   ensureCodexReporterInstalled, forgetCodexTrust, readCodexTrustMark,
 } from '../utils/codex-lifecycle-reporter.js';
 import { codexHookPlan, probeCodex } from '../utils/codex-probe.js';
+import { codexUpdateCheckArgs } from '../utils/codex-update-check.js';
 import { lifecycleReporterDir } from '../utils/lifecycle-reporter.js';
 
 export const CODEX_VIEW_ON = "Codex runs Codev's reporter: Codex agents started from now on show their conversation.";
@@ -59,11 +60,14 @@ export async function codexView(options: CodexViewOptions = {}): Promise<number>
   }
   const declarations = codexHookDeclarations(ensureCodexReporterInstalled(dir));
   const hash = codexDeclarationsHash(declarations);
-  const args = [...codexDeclarationArgs(declarations), ...(plan.noDaemon ? [CODEX_NO_DAEMON] : [])];
+  const cwd = options.cwd ?? process.cwd();
+  // Issue #2417's key, as on every agent's launch: with a newer Codex out, Codex would otherwise open on its
+  // update question before the hooks' review, which these words do not mention (R13 met it).
+  const args = [...codexDeclarationArgs(declarations), ...(plan.noDaemon ? [CODEX_NO_DAEMON] : []), ...codexUpdateCheckArgs([program], program, cwd)];
 
   say("Starting Codex with Codev's reporter. Codex asks you to review Codev's hooks: trust them, then quit Codex.");
   const started = Date.now();
-  const exited = await runInForeground(program, args, options.cwd ?? process.cwd(), {
+  const exited = await runInForeground(program, args, cwd, {
     ...env,
     [CODEX_DECLARATIONS_ENV]: hash,
     // This run is no agent's: its hooks write the mark and report nothing.

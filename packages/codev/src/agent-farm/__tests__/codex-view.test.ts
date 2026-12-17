@@ -18,6 +18,7 @@ import {
   codexHookDeclarations, readCodexTrustMark,
 } from '../utils/codex-lifecycle-reporter.js';
 import { probeCodexFeaturesInThisTest } from '../utils/codex-probe.js';
+import { probeCodexInThisTest } from '../utils/codex-update-check.js';
 
 const FEATURES = 'hooks                        stable             true\ndaemon_auto_start            stable             true\n';
 const HELP = 'Options:\n      --no-daemon           Run without the shared server\n';
@@ -39,7 +40,7 @@ posix('afx codex-view (stand-in codex programs)', () => {
     const file = path.join(dir, name);
     writeNodeScript(file, `const fs = require('fs');
 const args = process.argv.slice(2);
-if (args[0] === 'features') { process.stdout.write(${JSON.stringify(opts.features ?? FEATURES)}); process.exit(0); }
+if (args.includes('features')) { process.stdout.write(${JSON.stringify(opts.features ?? FEATURES)}); process.exit(0); }
 if (args[0] === '--help') { process.stdout.write(${JSON.stringify(opts.help ?? HELP)}); process.exit(0); }
 fs.writeFileSync(${JSON.stringify(path.join(dir, `${name}.run`))}, JSON.stringify({
   args,
@@ -96,6 +97,14 @@ if (${opts.trusts}) {
     expect(seen.declarations).toBe(codexDeclarationsHash(declarations));
     expect(seen.builder).toBe('');
     expect(seen.architect).toBe('');
+  });
+
+  it("adds issue #2417's update key when the Codex run takes it, so no update question comes before the hooks' review", async () => {
+    probeCodexInThisTest();
+    const program = standIn('codex', { trusts: true });
+    expect(await run(program)).toBe(0);
+    const declarations = codexHookDeclarations(path.join(hooks, CODEX_REPORTER_SCRIPT_NAME));
+    expect(ranWith('codex').args).toEqual([...codexDeclarationArgs(declarations), '--no-daemon', '-c', 'check_for_update_on_startup=false']);
   });
 
   it('says Codex runs the reporter when the mark for those declarations appears', async () => {
