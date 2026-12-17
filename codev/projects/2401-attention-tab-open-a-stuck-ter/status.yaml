@@ -1,7 +1,7 @@
 id: '2401'
 title: attention-tab-open-a-stuck-ter
 protocol: air
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-16T14:09:02.125Z'
-updated_at: '2026-12-17T07:02:51.399Z'
+updated_at: '2026-12-17T07:02:59.669Z'
 pr_ready_for_human: false
 pr_history:
   - phase: pr
