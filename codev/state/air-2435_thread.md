@@ -17,3 +17,11 @@ Issue #2435: the `decisions` read between Towers also carries each item's `kind`
 - `afx machine attention` prints `recommended:` and `impact:` lines under each item, with or without `--tower`.
 - Fixtures: the long-item fixture now carries an Impact at the bound, so the existing paging tests run with it.
 - Not run: a trial Tower. The two-Tower e2e (`peer-reads.e2e.test.ts`) is updated to assert the printed lines.
+
+## 2026-12-17: PR
+
+- PR #2436 open. Porch's checks: build and the whole codev unit suite pass (the first run failed once on
+  `skill-refresh.test.ts`: the afx skill edit needed `generate-skill-hashes`, now committed).
+- Ran `peer-reads.e2e.test.ts` (14/14) and `peer-coordinator-walkthrough.e2e.test.ts` (8/8), two built
+  Towers on the stand-in relay: the CLI prints `recommended:` and `impact:` under the item from another Tower.
+- CMAP not run: quota is the priority, and the codex lane is not launched here without a word. Will run on request.
