@@ -130,3 +130,14 @@ steer restored with its text. The PR says "unexplained" and what the fix does if
      timeout. Comment fixed.
   5. History recall (Up arrow) of Tower's last message reads `tower-frame` and flags that row once;
      a header scrolled out of a tall box is missed. Documented.
+
+## Field, 2026-12-17
+
+- A person's one Enter submitted a stranded frame whole: the frame had arrived, and its Enter had not
+  taken. That is cause (i). The frames were short, and the line showed their own text, starting with
+  the header (not a placard). So it is the short-frame case this fix prevents, not the long one it
+  only reports. Two more short messages to another codex agent held `busy:user-text` since: the
+  same picture.
+- The bugfix-2424 dry-run merge is kept on a local branch, never pushed. One conflict
+  (`message-write.ts`), and both changes keep: every codex frame goes through 2424's in-order writer
+  as pieces, and the after-Enter check runs after the write's `done`. 53 of 53 tests pass on it.
