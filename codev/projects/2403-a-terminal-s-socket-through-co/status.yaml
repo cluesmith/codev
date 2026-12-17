@@ -1,7 +1,7 @@
 id: '2403'
 title: a-terminal-s-socket-through-co
 protocol: air
-phase: implement
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-16T14:37:34.340Z'
-updated_at: '2026-12-16T14:37:34.432Z'
+updated_at: '2026-12-17T08:28:06.269Z'
