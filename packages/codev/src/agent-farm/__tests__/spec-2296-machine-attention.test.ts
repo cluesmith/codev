@@ -58,8 +58,12 @@ describe('Spec 2296 — afx machine attention on this Tower', () => {
       '  b: /w/b (2 waiting)',
       `    [${code('z-1')}] z-1: Ship it?`,
       expect.stringMatching(/^ {6}waiting for your word, asked /),
+      // Issue #2435: on this Tower too, from the same projection.
+      '      recommended: ship',
+      '      impact: it ships tonight.',
       `    [${code('a-2')}] a-2: Merge it?`,
       '      your word: yes',
+      '      recommended: ship',
       `    [${code('request.a1')}] your request: Look into the nightly failure`,
       '      answered by main, waiting for your word',
       `    [${code('request.b2')}] your request: Tidy the labels`,

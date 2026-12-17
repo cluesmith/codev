@@ -151,13 +151,17 @@ export function agentsReport(): MachineAgentsReport {
   };
 }
 
-export function decisionItem(id: string, question: string, currentRuling: string, instant: string | null) {
+/** An item with no `kind` (an older Tower's shape, read as `decision`), whose recommended word is `ship`; its body has no Impact. */
+export function decisionItem(id: string, question: string, currentRuling: string, instant: string | null, bodyMarkdown = s(`${id}-bodyMarkdown`)) {
   return {
     id,
     stamp: { raw: s(`${id}-stampRaw`), instant },
     question,
-    bodyMarkdown: s(`${id}-bodyMarkdown`),
-    options: [{ word: s(`${id}-optionWord`), description: s(`${id}-optionDescription`), recommended: true }],
+    bodyMarkdown,
+    options: [
+      { word: 'ship', description: s(`${id}-optionDescription`), recommended: true },
+      { word: s(`${id}-optionWord`), description: s(`${id}-optionDescription2`), recommended: false },
+    ],
     currentRuling,
     qa: [
       { kind: 'asked' as const, time: s(`${id}-qaTime`), markdown: s(`${id}-qaAsked`), answered: true },
@@ -182,7 +186,11 @@ export function decisionsReport(): MachineDecisionsReport {
         open: {
           path: s('documentPath'),
           version: s('documentVersion'),
-          items: [decisionItem('z-1', 'Ship it?', '', '2026-12-01T10:00:00.000Z'), decisionItem('a-2', 'Merge it?', 'yes', null)],
+          // Issue #2435: z-1's Impact is read, its Context is not; a-2 has no Impact.
+          items: [
+            decisionItem('z-1', 'Ship it?', '', '2026-12-01T10:00:00.000Z', `- **Impact:** it **ships** tonight.\n- **Context:** ${s('z-1-context')}`),
+            decisionItem('a-2', 'Merge it?', 'yes', null),
+          ],
           problems: [],
           ruledMarkdown: s('ruledMarkdown'),
         } as MachineDecisionsReport['workspaces'][number]['open'],
@@ -266,7 +274,15 @@ export const SECTION_6_KEYS: Record<PeerReadName, Keys> = {
   },
   decisions: {
     generatedAt: null,
-    workspaces: [{ path: null, name: null, hasFile: null, items: [{ id: null, question: null, currentRuling: null, askedAt: null }] }],
+    workspaces: [
+      {
+        path: null,
+        name: null,
+        hasFile: null,
+        // Issue #2435: optional, absent from a Tower older than it.
+        items: [{ id: null, question: null, currentRuling: null, askedAt: null, 'kind?': null, 'recommended?': null, 'impact?': null }],
+      },
+    ],
   },
 };
 
@@ -370,9 +386,10 @@ export function largeMachineStatus(count: number): MachineStatus {
   return status;
 }
 
-/** A decisions item with a question and a ruling near their 1 000 code points. */
+/** A decisions item with a question and a ruling near their 1 000 code points, and an Impact at its bound of 500 (Issue #2435). */
 export function longDecisionItem(index: number, version = 'v1') {
-  return decisionItem(`d-${String(index).padStart(4, '0')}`, `${version} question ${index} ${'q'.repeat(950)}`, `${'r'.repeat(900)}`, '2026-12-01T10:00:00.000Z');
+  const impact = `- **Impact:** ${'é'.repeat(500)}\n- **Context:** ${s('context')}`;
+  return decisionItem(`d-${String(index).padStart(4, '0')}`, `${version} question ${index} ${'q'.repeat(950)}`, `${'r'.repeat(900)}`, '2026-12-01T10:00:00.000Z', impact);
 }
 
 /** A decisions read whose one workspace `/w/b` has `items` long items (file version `version`), beside `/w/a` with none. */
