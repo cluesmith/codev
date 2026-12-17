@@ -92,3 +92,13 @@ orange stuck bar (no new colour). Done with `data-state` on the card and one rul
 - Test lessons: a wheel turn that reaches an end carries on to the list, over several frames, after the test
   has put the list back; and Playwright scrolls a button into view before clicking it. The hide-and-show test
   sets the terminal's place by its scrollbar and puts the card at the top before each case.
+
+## Merge
+
+- The phone swipe failed the first three dashboard runs. The third run's kept results showed the cause: in
+  CI's Linux headless shell the test's synthesized scroll gesture delivered no touchmove at all. The swipe is
+  now made from raw touch events (put down, moved in steps, rested, lifted), and the test fails if no
+  touchmove reaches the page. The fourth run (49943409449, on 1b188e244) was green in every step, as were the
+  Tests and CLI Integration workflows on their first run.
+- The owner approved the PR at the gate (2026-12-17). Not checked, as the PR says: Safari; the ended wording
+  live (#2405); what once scrolled a terminal before the fix; a host with more than one Tower end to end.
