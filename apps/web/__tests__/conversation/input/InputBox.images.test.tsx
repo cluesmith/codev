@@ -17,6 +17,8 @@ import { PasteImageUploadError } from '../../../src/lib/paste-image.js';
 interface Upload {
   blob: Blob;
   signal: AbortSignal | undefined;
+  /** The base of the route it went to (Issue #2401); undefined for the page's own. */
+  base?: string;
   resolve(answer: { path: string }): void;
   reject(err: unknown): void;
 }
@@ -24,9 +26,9 @@ interface Upload {
 const uploads: Upload[] = [];
 
 vi.mock('../../../src/lib/api.js', () => ({
-  uploadPasteImage: (blob: Blob, signal?: AbortSignal) =>
+  uploadPasteImage: (blob: Blob, signal?: AbortSignal, base?: string) =>
     new Promise((resolve, reject) => {
-      uploads.push({ blob, signal, resolve, reject });
+      uploads.push({ blob, signal, base, resolve, reject });
     }),
 }));
 
@@ -93,9 +95,10 @@ interface HarnessProps {
   shown?: boolean;
   terminalShown?: boolean;
   working?: boolean;
+  uploadBase?: string;
 }
 
-function Harness({ channel, history, shown = true, terminalShown = false, working = false }: HarnessProps) {
+function Harness({ channel, history, shown = true, terminalShown = false, working = false, uploadBase }: HarnessProps) {
   const lines = useSyncExternalStore(channel.subscribe, channel.snapshot);
   return (
     <InputBox
@@ -108,6 +111,7 @@ function Harness({ channel, history, shown = true, terminalShown = false, workin
       seen={new Set()}
       openTerminal={() => {}}
       history={history}
+      {...(uploadBase === undefined ? {} : { uploadBase })}
     />
   );
 }
@@ -174,6 +178,18 @@ afterEach(() => {
 });
 
 describe('attaching and uploading (R3.2, R3.4–R3.6, R3.9)', () => {
+  it("uploads to the page's own route, or, given a workspace's base, to that workspace's Tower (Issue #2401)", () => {
+    mount();
+    connection.ready({ images: true });
+    pick(png('a.png'));
+    expect(uploads.map(u => u.base)).toEqual([undefined]);
+    cleanup();
+    mount({ uploadBase: '/t/other/workspace/abc/' });
+    connection.ready({ images: true });
+    pick(png('b.png'));
+    expect(uploads.map(u => u.base)).toEqual([undefined, '/t/other/workspace/abc/']);
+  });
+
   it('picked images upload at once; Send waits, saying why, until every one is uploaded; then one line names their paths', async () => {
     mount();
     connection.ready({ images: true });

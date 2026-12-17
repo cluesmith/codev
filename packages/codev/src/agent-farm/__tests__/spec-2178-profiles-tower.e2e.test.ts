@@ -19,9 +19,11 @@
  *
  * Builders (Phase 5), in a workspace with one commit, a spec for issue 7 and a forge whose
  * `issue-view` is a local script:
- * - `afx spawn 7 --protocol spir --profile codex` runs the stand-in codex (by absolute path) in the
- *   builder's worktree with the profile's words and codex's role flag, and records it.
- * - After a Tower restart its process is still that stand-in.
+ * - `afx spawn 7 --protocol spir --profile codex` probes the stand-in codex once in the builder's
+ *   worktree (`-c check_for_update_on_startup=false features list`, issue #2417; the stand-in says
+ *   yes), then runs it (by absolute path) there with the profile's words, that key and codex's role
+ *   flag, and records the command as written. The probe is not counted as one of the builder's runs.
+ * - After a Tower restart its process is still that stand-in, neither started nor probed again.
  * - With the profile gone and the default pointing at the stand-in claude, a workspace stop and
  *   start and `afx spawn 7 --resume` run the recorded codex again, never claude.
  *
@@ -55,6 +57,10 @@ const CLAUDE_FLAGS = ['--session-id', '--resume', '--append-system-prompt', '--d
 const PAST_FAST_EXIT_MS = 2_500;
 /** SessionManager's delay before it relaunches an exited session. */
 const RESTART_DELAY_MS = 2_000;
+/** The words that turn off Codex's update question, which a codex launch carries when its probe says yes (#2417). */
+const UPDATE_CHECK_OFF = ['-c', 'check_for_update_on_startup=false'];
+/** Codev's update-check probe of a program named codex: the program alone, the key, `features list`. */
+const PROBE_ARGV = [...UPDATE_CHECK_OFF, 'features', 'list'];
 
 interface CliResult {
   code: number;
@@ -273,36 +279,56 @@ describe.skipIf(process.platform === 'win32')('Spec 2178 — an architect on a c
 
   const builderWorktree = () => path.join(workspace, '.builders', BUILDER_DIR);
   const codexProfile = () => ({ command: [standIns.bin('codex'), '-m', 'm2'], harness: 'codex', for: ['builder'] });
-  /** The builder's agent launches so far: the stand-in run in its worktree (the sign-in check runs elsewhere). */
-  const builderRuns = (): StandInRun[] => standIns.runs().filter((r) => r.cwd === builderWorktree());
-  /** What the builder is handed every time: the profile's words, then codex's role flag (then its prompt). */
-  const expectedBuilderArgv = () => ['-m', 'm2', '-c', `model_instructions_file=${path.join(builderWorktree(), '.builder-role.md')}`];
+  /** The builder's agent launches so far: the stand-in runs in its worktree, but for the update-check probes. */
+  const builderRuns = (): StandInRun[] => standIns.runs().filter((r) => r.cwd === builderWorktree() && !isUpdateCheckProbe(r));
+  /** The update-check probes run in the builder's worktree so far (#2417): one per `afx spawn` that launches codex. */
+  const builderProbes = (): StandInRun[] => standIns.runs().filter((r) => r.cwd === builderWorktree() && isUpdateCheckProbe(r));
+  /**
+   * What the builder is handed every time: the profile's words, then the key that turns off Codex's
+   * update question (#2417: the stand-in answered the probe that it takes it), then codex's role
+   * flag (then its prompt).
+   */
+  const expectedBuilderArgv = () => [
+    '-m', 'm2',
+    ...UPDATE_CHECK_OFF,
+    '-c', `model_instructions_file=${path.join(builderWorktree(), '.builder-role.md')}`,
+  ];
 
   async function expectBuilderLaunch(n: number, what: string): Promise<StandInRun> {
     await tower.waitUntil(() => builderRuns().length >= n, 30_000, what);
     const run = builderRuns()[n - 1];
     expect(run.name).toBe('codex');
-    expect(run.argv.slice(0, 4)).toEqual(expectedBuilderArgv());
-    expect(run.argv, 'the profile\'s words, the role flag, the prompt').toHaveLength(5);
+    expect(run.argv.slice(0, 6)).toEqual(expectedBuilderArgv());
+    expect(run.argv, 'the profile\'s words, the update-check key, the role flag, the prompt').toHaveLength(7);
     for (const flag of CLAUDE_FLAGS) expect(run.argv).not.toContain(flag);
     return run;
   }
 
-  it('afx spawn --profile codex runs the stand-in codex in the builder\'s worktree, and records it', async () => {
+  it('afx spawn --profile codex probes the stand-in codex once, then runs it in the builder\'s worktree with the key, and records it', async () => {
     writeConfig({ profiles: { codex: codexProfile() } });
     const spawned = await afx('spawn', '7', '--protocol', 'spir', '--profile', 'codex');
     expect(spawned.code, spawned.output).toBe(0);
     expect(spawned.output).toContain('codex · codex (codex)');
 
     const run = await expectBuilderLaunch(1, 'the builder to launch on the codex profile');
+    // #2417: the probe ran first, in the worktree, on the program alone, and is not the builder.
+    const [probe, ...moreProbes] = builderProbes();
+    expect(moreProbes, 'one probe for one afx spawn').toEqual([]);
+    expect(probe).toMatchObject({ name: 'codex', argv: PROBE_ARGV, architect: null });
+    const runs = standIns.runs();
+    expect(runs.findIndex((r) => r.pid === probe.pid), 'the probe before the launch').toBeLessThan(runs.findIndex((r) => r.pid === run.pid));
+    expect(isAlive(probe.pid), 'the probe has answered and exited').toBe(false);
+
     const commandLine = execFileSync('ps', ['-o', 'command=', '-p', String(run.pid)], { encoding: 'utf8' }).trim();
     expect(commandLine).toContain(`agent-stand-in.mjs ${standIns.dir} codex ${expectedBuilderArgv().join(' ')}`);
+    // The record keeps the command as written, without the key.
     expect(JSON.parse(fs.readFileSync(path.join(builderWorktree(), '.builder-launch.json'), 'utf8')))
       .toEqual({ version: 1, profile: 'codex', command: codexProfile().command, harness: 'codex' });
   }, 120_000);
 
-  it('after a Tower restart the builder is still the stand-in codex', async () => {
-    const running = builderRuns()[0];
+  it('after a Tower restart the builder is still the stand-in codex, neither started nor probed again', async () => {
+    const [running] = builderRuns();
+    expect(isAlive(running.pid), 'the builder runs before the restart').toBe(true);
     await tower.restart();
     await tower.waitUntil(
       async () => (await workspaceStatus()).terminals.some((t) => t.type === 'builder'),
@@ -311,6 +337,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2178 — an architect on a c
     );
     expect(isAlive(running.pid)).toBe(true);
     expect(builderRuns(), 'reconnected, not started again').toHaveLength(1);
+    expect(builderProbes(), 'a reconnect does not probe').toHaveLength(1);
   }, 180_000);
 
   it('with the profile gone and another default, a stop, a start and afx spawn --resume run the recorded codex', async () => {
@@ -326,6 +353,8 @@ describe.skipIf(process.platform === 'win32')('Spec 2178 — an architect on a c
     expect(resumed.code, resumed.output).toBe(0);
     await expectBuilderLaunch(2, 'the resumed builder to launch on its recorded codex');
     expect(builderRuns().filter((r) => r.name !== 'codex'), 'never the new default').toEqual([]);
+    // #2417: the recorded codex is probed again, by this afx spawn's own process.
+    expect(builderProbes().map((r) => r.argv)).toEqual([PROBE_ARGV, PROBE_ARGV]);
   }, 180_000);
 
   // --- The done-when composite (Phase 6) -------------------------------------------------------
@@ -347,7 +376,9 @@ describe.skipIf(process.platform === 'win32')('Spec 2178 — an architect on a c
     expect(onAgy.code, onAgy.output).toBe(0);
     expect(fs.readFileSync(path.join(workspace, '.codev', 'config.json'), 'utf8')).toBe(configBefore);
 
-    const runIn = (dir: string) => () => standIns.runs().filter((r) => r.cwd === path.join(workspace, '.builders', dir));
+    const inBuilder = (dir: string) => (r: StandInRun) => r.cwd === path.join(workspace, '.builders', dir);
+    const runIn = (dir: string) => () => standIns.runs().filter((r) => inBuilder(dir)(r) && !isUpdateCheckProbe(r));
+    const probesIn = (dir: string) => standIns.runs().filter((r) => inBuilder(dir)(r) && isUpdateCheckProbe(r));
     const agents = {
       'spir-8': { runs: runIn('spir-8'), program: 'claude' },
       'spir-9': { runs: runIn('spir-9'), program: 'codex' },
@@ -363,8 +394,11 @@ describe.skipIf(process.platform === 'win32')('Spec 2178 — an architect on a c
       expect(commandLine).toContain(`agent-stand-in.mjs ${standIns.dir} ${agent.program}`);
       started.set(name, { pid: run.pid, commandLine });
     }
-    expect(started.get('spir-9')!.commandLine).toContain('codex -m m2');
+    expect(started.get('spir-9')!.commandLine).toContain(`codex -m m2 ${UPDATE_CHECK_OFF.join(' ')} -c model_instructions_file=`);
     expect(started.get('studio')!.commandLine).toContain('agy --model m1 --role-file');
+    // #2417: only the codex builder is probed, once; the Claude builder is not.
+    expect(probesIn('spir-9').map((r) => r.argv)).toEqual([PROBE_ARGV]);
+    expect(probesIn('spir-8')).toEqual([]);
 
     await tower.restart();
     await tower.waitUntil(async () => {
@@ -380,6 +414,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2178 — an architect on a c
       expect(commandLineOf(before.pid), `${name} runs what it started as`).toBe(before.commandLine);
       expect(agent.runs(), `${name} was reconnected, not started again`).toHaveLength(1);
     }
+    expect(probesIn('spir-9'), 'a reconnect does not probe').toHaveLength(1);
 
     const status = await afx('status', '--json');
     expect(status.code, status.output).toBe(0);
@@ -396,6 +431,11 @@ describe.skipIf(process.platform === 'win32')('Spec 2178 — an architect on a c
     }
   }, 300_000);
 });
+
+/** A stand-in run that is Codev's update-check probe, not an agent's launch. */
+function isUpdateCheckProbe(run: StandInRun): boolean {
+  return run.name === 'codex' && run.argv.length === PROBE_ARGV.length && run.argv.every((word, i) => word === PROBE_ARGV[i]);
+}
 
 /** The processes whose command line names `dir`: the stand-ins run from it, and their shellpers. */
 function processesNaming(dir: string): number[] {

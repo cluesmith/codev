@@ -29,15 +29,9 @@ import { useConversationSettingFrom, type ConversationSettingStore } from '../co
 import { getAuthHeaders } from '../lib/api.js';
 import { getApiBase } from '../lib/constants.js';
 import type { MachineManagerStore } from './machineManagerStore.js';
+import { paneSocketPath } from './paneSocketPath.js';
 
-/**
- * The terminal socket's path for a page at `pagePath`: built from the page's directory, never
- * appended to the page's path (from `/index.html` that would give `/index.html/ws/terminal/…`).
- */
-export function paneSocketPath(pagePath: string, terminalId: string): string {
-  const directory = pagePath.slice(0, pagePath.lastIndexOf('/') + 1) || '/';
-  return `${directory}ws/terminal/${encodeURIComponent(terminalId)}`;
-}
+export { paneSocketPath } from './paneSocketPath.js';
 
 /** `text` as a sentence: with one closing full stop. */
 function sentence(text: string): string {

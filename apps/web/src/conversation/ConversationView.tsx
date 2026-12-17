@@ -152,6 +152,7 @@ export default function ConversationView({ terminalId, tabId, pane, shown, termi
       channel={lines.channel}
       lines={lines.snapshot}
       history={history}
+      uploadBase={workspaceBase}
     />
   );
 }
@@ -326,9 +327,11 @@ interface FeedViewProps {
   channel: LineChannel | null;
   lines: LineChannelSnapshot | null;
   history: TypingHistory;
+  /** Where the box's images upload: the agent's workspace on a page that is not its own (Issue #2401). */
+  uploadBase: string | undefined;
 }
 
-function FeedView({ feed, snapshot, shown, terminalShown, onSwitch, channel, lines, history }: FeedViewProps) {
+function FeedView({ feed, snapshot, shown, terminalShown, onSwitch, channel, lines, history, uploadBase }: FeedViewProps) {
   const prefs = useConversationPrefs();
   const model = useMemo(() => buildConversation(snapshot.entries), [snapshot.entries]);
   const own = useSentLines(channel, lines, snapshot, model);
@@ -427,6 +430,7 @@ function FeedView({ feed, snapshot, shown, terminalShown, onSwitch, channel, lin
           seen={own.seenKeys}
           openTerminal={openTerminal}
           history={history}
+          uploadBase={uploadBase}
         />
       )}
       <div className="cv-sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>

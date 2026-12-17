@@ -9,6 +9,9 @@
  *   (`architect` is `CODEV_ARCHITECT_NAME`, null outside an architect terminal).
  * - `--version` answers and exits 0. A non-interactive subcommand (`exec`, `auth`, `login`, `usage`)
  *   exits 1 with nothing on stdout, so a sign-in or quota check reads it as not checked.
+ * - `features list`, after any `-c key=value` options, answers and exits 0, as Codex does: Codev's
+ *   update-check probe (`-c check_for_update_on_startup=false features list`, issue #2417) reads
+ *   that as Codex taking the key.
  * - Otherwise it draws the program's empty composer, so the mailbox's render gate sees an empty
  *   prompt (agy's as its screen profile reads it: a palette-12 `>` with the cursor on its row,
  *   between rule lines; claude's: a `❯` with a dim placeholder, between rule lines), and reads its
@@ -38,6 +41,12 @@ if (argv[0] === '--version') {
 }
 if (['exec', 'auth', 'login', 'usage'].includes(argv[0])) {
   process.exit(1);
+}
+let subcommand = 0;
+while (argv[subcommand] === '-c' && subcommand + 1 < argv.length) subcommand += 2;
+if (argv[subcommand] === 'features' && argv[subcommand + 1] === 'list') {
+  process.stdout.write(`${name} stand-in: no features\n`);
+  process.exit(0);
 }
 
 const RULE = '─'.repeat(60);

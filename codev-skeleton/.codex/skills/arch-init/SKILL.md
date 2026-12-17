@@ -11,7 +11,19 @@ which architect you are and where your durable state lives, so you can resume
 mid-stream.
 
 `$ARGUMENTS` is the architect name (e.g. `main`, or a sibling architect's
-name in a multi-architect workspace).
+name in a multi-architect workspace). On a harness that does not fill in
+`$ARGUMENTS` (Codex), it is the name the message gives you.
+
+**The re-init line.** An architect is brought back (after a clear, or when it
+is added again) with plain words, which every harness acts on:
+
+```
+You are architect <name> in this workspace. Use your arch-init skill with the name <name>: read codev/state/<name>.md and follow it.
+```
+
+Claude Code also runs `/arch-init <name>`, but Codex does not run skills as
+slash commands: it leaves that line unsent in its input box. Send, and type,
+the plain words.
 
 ## What to do
 
@@ -110,8 +122,8 @@ not choose; a state save happens at a boundary **you** pick, with a summary
 /arch-init (recover) → work → save at a checkpoint → refresh → /arch-init (recover) → …
                                                        │
               packaged:  $arch-save  ─────────────────┤  stops monitors, saves, clears,
-                                                       │  schedules /arch-init
-              manual:    suggest /clear → human clears ┘  then human runs /arch-init
+                                                       │  schedules the re-init line
+              manual:    suggest /clear → human clears ┘  then human sends the re-init line
 ```
 
 **When to save.** Save at a *resumable boundary* — a point a fresh session
@@ -161,14 +173,14 @@ Do not repeat it, and do not prompt for it at any other time.
 
 **`$arch-save` packages this whole loop**, and is the preferred path when the
 owner directs a refresh: it stops your monitors, writes the pruned state file,
-clears, and schedules `/arch-init` to bring you back — in that order, which is
+clears, and schedules the re-init line to bring you back — in that order, which is
 the part that matters. It also accepts a **next task** as free text
 (`$arch-save file and spawn that issue`), which it writes into the banner as a
 `NEXT TASK` line for step 4 above to pick up. The save discipline above is
 what it performs at its step 3, so this section remains the source of truth
 for *how to write the file*; `/arch-save` is the source of truth for *the
 sequence*. The manual path
-(save → human clears → `/arch-init`) stays valid and is the fallback when
+(save → human clears → the re-init line) stays valid and is the fallback when
 Tower is unavailable.
 
 ## Guardrails (architect-wide; the state file may add more)

@@ -7,15 +7,28 @@
  * On a phone first, then on a desktop:
  *   - at the account dialog: the item is on the landing page's Overview and Attention tabs and on the
  *     workspace's own within 5 s (SC1), with what the dialog's choices do and no edit of the decisions
- *     file (SC12); the Workspaces tab says nothing of it (SC9). Open shows that session there, its
- *     terminal first and its conversation one press away (SC6); a key typed in it reaches the agent.
- *     Back finds the list as it was left, a half-written comment and the scroll position included (SC7).
- *     The dialog answered while the session is open: the header says so, nothing closes, and the item
- *     is gone from every list (SC4);
+ *     file (SC12); the Workspaces tab says nothing of it (SC9). Open unfolds that session under its card
+ *     (Issue #2401), its terminal first and its conversation one press away (SC6); a key typed in it
+ *     reaches the agent. Close leaves the list as it was, a half-written comment and the page's place
+ *     included (SC7). The dialog answered while the session is open: the card says so, nothing closes,
+ *     and the item is gone from every other list (SC4);
  *   - at a permission prompt the agent reported: answered in the session, with the turn running on and no
  *     further report (#1851), the item goes within 20 s (SC4);
  *   - at a panel with no input box, with a message held: the item within 25 s (SC2), in a workspace with
  *     no decisions file; when the box is back, the message is delivered and the item goes.
+ *
+ * Issue #2401, each of its rules on a phone (390 px) and a desktop (1440 px), with two agents stuck at once:
+ *   1. the person folds an open session, nothing else does: the agent no longer stuck, stuck again or its
+ *      session ended, the card stays and says so, the last screen kept, and leaves once folded;
+ *   2. a new read never disturbs it: an item leaving above it or arriving under it, the terminal is the same
+ *      element, keeps the cursor, its scroll and a draft, and the page does not move;
+ *   3. narrowing the list to another workspace leaves it open and its card shown; a reload forgets it;
+ *   4. pressing another item on the Overview goes to it in the list and leaves the session open;
+ *   5. opening brings the card's top into view, Close visible, the session under it, and one session is
+ *      open at a time; closing puts the focus back on Open and leaves the page where it is;
+ *   6. the session takes a share of what is seen of the list, whose edge shows under it, and the page scrolls
+ *      by touch outside the terminal; with the keyboard up it follows the visible area and the terminal's
+ *      grid keeps its size.
  *
  * The Tower page leaves out a workspace under the system's temporary folder, so these are made under
  * `~/.agent-farm/test-workspaces`, as the landing page's other suites do, and removed afterwards.
@@ -147,8 +160,19 @@ async function scenario(
   options: { label: string; decisions: boolean },
   run: (agent: Agent, pages: { open(): Promise<Page>; context: BrowserContext }) => Promise<void>,
 ): Promise<void> {
+  await agentsScenario(browser, viewport, [options], ([agent], pages) => run(agent, pages));
+}
+
+/** A scenario with several agents, each in a workspace of its own, started in the order given. */
+async function agentsScenario(
+  browser: Browser,
+  viewport: Viewport,
+  options: ReadonlyArray<{ label: string; decisions: boolean }>,
+  run: (agents: Agent[], pages: { open(): Promise<Page>; context: BrowserContext }) => Promise<void>,
+): Promise<void> {
   const before = mark(SITE);
-  const agent = await Agent.start(options.label, options.decisions);
+  const agents: Agent[] = [];
+  for (const option of options) agents.push(await Agent.start(option.label, option.decisions));
   const context = await newContext(browser, viewport, SITE);
   // xterm's DOM renderer, so a terminal's screen reads as text.
   await context.addInitScript(() => {
@@ -160,14 +184,14 @@ async function scenario(
     } as unknown as typeof getContext;
   });
   try {
-    await run(agent, { open: () => context.newPage(), context });
+    await run(agents, { open: () => context.newPage(), context });
     await expectClean(SITE, before, [context]);
   } catch (err) {
-    writeFileSync(test.info().outputPath('stand-in.json'), JSON.stringify(agent.state(), null, 1));
+    for (const agent of agents) writeFileSync(test.info().outputPath(`stand-in-${agent.name}.json`), JSON.stringify(agent.state(), null, 1));
     throw err;
   } finally {
     await context.close();
-    await agent.workspace.deactivate();
+    for (const agent of agents) await agent.workspace.deactivate();
   }
 }
 
@@ -203,13 +227,15 @@ const overviewBlock = (page: Page) => page.locator('#machine-tab-panel-overview'
 const overviewLine = (page: Page, agent: Agent) => overviewBlock(page).getByRole('listitem').filter({ hasText: agent.title }).filter({ hasText: 'Stuck' });
 const openButton = (page: Page, name: string) => page.getByRole('button', { name: `Open ${name}`, exact: true });
 
-/** The session open on the landing page. */
+/** The session open under its card on the landing page (Issue #2401). */
 function sessionOn(page: Page, agent: Agent) {
   const region = page.getByRole('region', { name: agent.title, exact: true });
+  const card = item(page, agent.title);
   return {
+    card,
     region,
-    why: region.locator('.codev-machine-session__why'),
-    back: region.getByRole('button', { name: 'Back to the list' }),
+    why: card.locator('.decisions-stuck-why'),
+    close: card.getByRole('button', { name: `Close ${agent.title}`, exact: true }),
     agentPane: region.locator('.agent-pane'),
     control: region.getByRole('button', { name: 'Conversation view' }),
     conversation: region.locator('.cv-view'),
@@ -218,6 +244,324 @@ function sessionOn(page: Page, agent: Agent) {
     screen: async () => (await region.locator('.xterm-rows').evaluate((rows) => Array.from(rows.children, (row) => row.textContent ?? ''))).join('\n').replace(/ /g, ' '),
   };
 }
+
+interface Box { top: number; bottom: number; height: number; left: number; width: number }
+
+/** Where `target` is on the page; a failure when it is not laid out. */
+async function boxOf(target: Locator): Promise<Box> {
+  const box = await target.boundingBox();
+  if (box === null) throw new Error(`not laid out: ${target}`);
+  return { top: box.y, bottom: box.y + box.height, height: box.height, left: box.x, width: box.width };
+}
+
+/** The part of the list's panel the person sees: the panel, cut by the visual viewport. */
+async function seenOfList(page: Page): Promise<{ top: number; bottom: number; height: number }> {
+  return listPanel(page).evaluate((panel) => {
+    const rect = panel.getBoundingClientRect();
+    const viewport = window.visualViewport!;
+    const top = Math.max(rect.top + panel.clientTop, viewport.offsetTop);
+    const bottom = Math.min(rect.top + panel.clientTop + panel.clientHeight, viewport.offsetTop + viewport.height);
+    return { top, bottom, height: bottom - top };
+  });
+}
+
+/**
+ * Issue #2253's stand-in for the on-screen keyboard: it covers `covered` px of the screen's bottom (the
+ * visual viewport shrinks, and the page follows it); 0, it is gone.
+ */
+async function keyboard(page: Page, covered: number): Promise<void> {
+  await page.evaluate((px) => {
+    const viewport = window.visualViewport!;
+    Object.defineProperty(viewport, 'height', { configurable: true, get: () => window.innerHeight - px });
+    Object.defineProperty(viewport, 'offsetTop', { configurable: true, get: () => 0 });
+    viewport.dispatchEvent(new Event('resize'));
+  }, covered);
+}
+
+/** The keyboard drawn over what it covers, for a picture; `covered` 0 takes it away. */
+async function drawKeyboard(page: Page, covered: number): Promise<void> {
+  await page.evaluate((px) => {
+    document.querySelector('.issue-2401-keyboard')?.remove();
+    if (px === 0) return;
+    const band = document.createElement('div');
+    band.className = 'issue-2401-keyboard';
+    band.textContent = 'on-screen keyboard';
+    Object.assign(band.style, {
+      position: 'fixed', left: '0', right: '0', bottom: '0', height: `${px}px`, zIndex: '2147483647',
+      background: 'rgba(80, 80, 80, 0.92)', color: '#fff', font: '16px sans-serif', pointerEvents: 'none',
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+    });
+    document.body.appendChild(band);
+  }, covered);
+}
+
+/** A finger's swipe up by `distance` px from (`x`, `y`) on a phone; the wheel on a desktop. */
+async function scrollAt(page: Page, viewport: Viewport, x: number, y: number, distance: number): Promise<void> {
+  if (!viewport.touch) {
+    await page.mouse.move(x, y);
+    await page.mouse.wheel(0, distance);
+    return;
+  }
+  // A finger as the browser receives one: put down, moved in steps, each sent and awaited, and lifted. The
+  // browser's own gesture handling makes the scroll. (A synthesized scroll gesture sent no touchmove at all
+  // in CI's Linux headless shell, so nothing scrolled there.)
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const steps = 10;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (let step = 1; step <= steps; step += 1) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - (distance * step) / steps }] });
+    }
+    // The finger rests before it lifts, so the list does not fling on past the swipe.
+    await page.waitForTimeout(200);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - distance }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } finally {
+    await cdp.detach();
+  }
+}
+
+/**
+ * For a swipe's message if it fails: from here on the page records the input events that reach it and the
+ * list's scroll events; returned, what lies under `point` now (the elements, and the touch-action and
+ * overflow of each that has them) and whether What you missed (Spec 2296) is in the page, with its box.
+ */
+async function watchSwipe(page: Page, point: { x: number; y: number }): Promise<string> {
+  return page.evaluate(({ x, y }) => {
+    const describe = (target: EventTarget | null): string => {
+      if (!(target instanceof Element)) return String(target);
+      const classes = typeof target.className === 'string' ? target.className.trim().split(/\s+/).filter(Boolean).slice(0, 2) : [];
+      const label = target.getAttribute('aria-label');
+      return `${target.tagName.toLowerCase()}${target.id ? `#${target.id}` : ''}${classes.map((one) => `.${one}`).join('')}${label ? `[${label}]` : ''}`;
+    };
+    type Entry = { type: string; target: string; bubbled: boolean; prevented: boolean };
+    const record = { events: [] as Entry[], scrolls: 0, counts: {} as Record<string, number> };
+    const entries = new WeakMap<Event, Entry>();
+    for (const type of ['touchstart', 'touchmove', 'touchend', 'pointerdown', 'wheel']) {
+      window.addEventListener(type, (event) => {
+        record.counts[type] = (record.counts[type] ?? 0) + 1;
+        if (record.events.length >= 12) return;
+        const entry = { type, target: describe(event.target), bubbled: false, prevented: false };
+        record.events.push(entry);
+        entries.set(event, entry);
+      }, { capture: true, passive: true });
+      window.addEventListener(type, (event) => {
+        const entry = entries.get(event);
+        if (entry !== undefined) Object.assign(entry, { bubbled: true, prevented: event.defaultPrevented });
+      }, { passive: true });
+    }
+    document.getElementById('machine-tab-panel-decisions')!.addEventListener('scroll', () => { record.scrolls += 1; }, { passive: true });
+    (window as unknown as { __swipe: typeof record }).__swipe = record;
+    const styled: string[] = [];
+    for (let at = document.elementFromPoint(x, y); at !== null; at = at.parentElement) {
+      const style = getComputedStyle(at);
+      if (style.touchAction !== 'auto' || /^(auto|scroll)$/.test(style.overflowY)) styled.push(`${describe(at)} touch-action ${style.touchAction}, overflow-y ${style.overflowY}`);
+    }
+    const missed = document.querySelector('[aria-label="What you missed"]');
+    const box = missed?.getBoundingClientRect();
+    const said = box === undefined ? 'What you missed is not in the page'
+      : `What you missed is in the page at ${Math.round(box.left)},${Math.round(box.top)}, ${Math.round(box.width)}×${Math.round(box.height)}`;
+    return `at the swipe, under ${Math.round(x)},${Math.round(y)}: ${document.elementsFromPoint(x, y).slice(0, 5).map(describe).join(' < ')}; with touch-action or overflow: ${styled.join('; ') || 'none'}; ${said}`;
+  }, point);
+}
+
+/**
+ * A failed swipe's message: what `watchSwipe` found, the events that reached the page during it, and, for a
+ * control, whether the wheel at the same point then moves the list. A picture of the page is attached.
+ */
+async function swipeFailed(page: Page, point: { x: number; y: number }, distance: number, atSwipe: string): Promise<string> {
+  const during = await page.evaluate(() => {
+    const record = (window as unknown as { __swipe: { events: { type: string; target: string; bubbled: boolean; prevented: boolean }[]; scrolls: number } }).__swipe;
+    const events = record.events.map((one) => `${one.type} on ${one.target}${!one.bubbled ? ' (stopped before the window)' : one.prevented ? ' (default prevented)' : ''}`);
+    return `the events that reached the page: ${events.join(', ') || 'none'}; the list's scroll events: ${record.scrolls}`;
+  });
+  const scrollTop = () => listPanel(page).evaluate((panel) => panel.scrollTop);
+  const from = await scrollTop();
+  let control: string;
+  try {
+    await page.mouse.move(point.x, point.y);
+    await page.mouse.wheel(0, distance);
+    await page.waitForTimeout(1_000);
+    control = `the wheel at the same point then moved the list from ${from} to ${await scrollTop()}`;
+  } catch (error) {
+    control = `the wheel at the same point could not be sent: ${(error as Error).message}`;
+  }
+  const file = test.info().outputPath('swipe-failed.png');
+  await page.screenshot({ path: file });
+  await test.info().attach('swipe-failed', { path: file, contentType: 'image/png' });
+  return `${atSwipe}; ${during}; ${control}`;
+}
+
+/** The middle of the part of a terminal's screen the person sees: cut by each box around it that clips, and the window. */
+async function terminalPoint(terminal: Locator): Promise<{ x: number; y: number }> {
+  return terminal.evaluate((element) => {
+    const screen = element.querySelector('.xterm-screen')!.getBoundingClientRect();
+    let [left, top, right, bottom] = [screen.left, screen.top, screen.right, screen.bottom];
+    const clips = [`the screen ${Math.round(screen.left)},${Math.round(screen.top)}..${Math.round(screen.right)},${Math.round(screen.bottom)}`];
+    for (let around = element.parentElement; around !== null; around = around.parentElement) {
+      if (getComputedStyle(around).overflow === 'visible') continue;
+      const box = around.getBoundingClientRect();
+      clips.push(`${around.tagName.toLowerCase()}.${(around.className || '').toString().trim().split(/\s+/)[0]} ${Math.round(box.left)},${Math.round(box.top)}..${Math.round(box.right)},${Math.round(box.bottom)}`);
+      [left, top, right, bottom] = [Math.max(left, box.left), Math.max(top, box.top), Math.min(right, box.right), Math.min(bottom, box.bottom)];
+    }
+    [right, bottom] = [Math.min(right, window.innerWidth), Math.min(bottom, window.innerHeight)];
+    if (right - left < 20 || bottom - top < 20) throw new Error(`the terminal is not in sight: ${clips.join('; ')}; the window ${window.innerWidth}×${window.innerHeight}`);
+    return { x: (left + right) / 2, y: (top + bottom) / 2 };
+  });
+}
+
+/** The terminal's place as the person sees it: its first row's text, and how far it is scrolled of how far it can be. */
+async function placeIn(terminal: Locator): Promise<{ first: string; scroll: number; history: number }> {
+  return terminal.evaluate((element) => {
+    const viewport = element.querySelector('.xterm-viewport')!;
+    return {
+      first: (element.querySelector('.xterm-rows > div')?.textContent ?? '').replace(/\u00a0/g, ' ').trimEnd(),
+      scroll: viewport.scrollTop,
+      history: viewport.scrollHeight - viewport.clientHeight,
+    };
+  });
+}
+
+/** A terminal nobody scrolled, with history above its screen, shows its end; the numbers if it does not. */
+async function atItsEnd(terminal: Locator, what: string): Promise<void> {
+  const place = await placeIn(terminal);
+  const said = `${what}, nobody having scrolled it: scrolled ${place.scroll} of ${place.history}, its first row "${place.first}"`;
+  expect(place.history, `${said}; it has history above its screen`).toBeGreaterThan(0);
+  expect(place.scroll, said).toBeGreaterThan(place.history - 1);
+}
+
+/**
+ * Scroll the terminal's history by the wheel to its end, about its middle, or its top: each turn by just what
+ * it needs, aimed at the terminal as it then lies, and the boxes around it put back where they were, in case
+ * the browser carried part of a turn on to the list.
+ */
+async function scrollTerminalTo(page: Page, terminal: Locator, where: 'end' | 'middle' | 'top', by: 'wheel' | 'scrollbar' = 'wheel'): Promise<void> {
+  const around = () => terminal.evaluate((element) => {
+    const tops: number[] = [];
+    for (let at = element.parentElement; at !== null; at = at.parentElement) tops.push(at.scrollTop);
+    return tops;
+  });
+  const turn = async (to: (place: { scroll: number; history: number }) => number, what: string) => {
+    const place = await placeIn(terminal);
+    const target = to(place);
+    if (Math.abs(target - place.scroll) < 1) return;
+    if (by === 'scrollbar') {
+      // As the terminal's scrollbar dragged does: its viewport scrolled, which xterm takes as the person's.
+      await terminal.locator('.xterm-viewport').evaluate((viewport, to) => { viewport.scrollTop = to; }, target);
+      await expect.poll(async () => Math.abs((await placeIn(terminal)).scroll - target), { message: `the terminal at ${what} of its history by its scrollbar, from ${place.scroll} of ${place.history}` }).toBeLessThan(20);
+      return;
+    }
+    const tops = await around();
+    const point = await terminalPoint(terminal);
+    await page.mouse.move(point.x, point.y);
+    const under = await page.evaluate(({ x, y }) => document.elementsFromPoint(x, y).slice(0, 4)
+      .map((at) => `${at.tagName.toLowerCase()}${typeof at.className === 'string' && at.className ? `.${at.className.trim().split(/\s+/).slice(0, 2).join('.')}` : ''}`).join(' < '), point);
+    await page.mouse.wheel(0, target - place.scroll);
+    try {
+      await expect.poll(async () => Math.abs((await placeIn(terminal)).scroll - target), { message: `the terminal at ${what} of its history, from ${place.scroll} of ${place.history}` }).toBeLessThan(20);
+    } catch (error) {
+      const moved = await terminal.evaluate((element, before) => {
+        const changed: string[] = [];
+        let index = 0;
+        for (let at = element.parentElement; at !== null; at = at.parentElement, index += 1) {
+          if (at.scrollTop !== before[index]) changed.push(`${at.tagName.toLowerCase()}.${(at.className || '').toString().trim().split(/\s+/)[0]} ${before[index]} to ${at.scrollTop}`);
+        }
+        return changed.join('; ') || 'none';
+      }, tops);
+      const boxes = await terminal.evaluate((element) => {
+        const lines: string[] = [];
+        for (let at: Element | null = element.querySelector('.xterm-screen'); at !== null; at = at.parentElement) {
+          const box = at.getBoundingClientRect();
+          const style = getComputedStyle(at);
+          lines.push(`${at.tagName.toLowerCase()}.${(at.className || '').toString().trim().split(/\s+/)[0]} ${Math.round(box.top)}..${Math.round(box.bottom)} overflow ${style.overflow}${style.clipPath !== 'none' ? ` clip-path ${style.clipPath}` : ''}${style.contain !== 'none' ? ` contain ${style.contain}` : ''}`);
+          if (at.id === 'machine-tab-panel-decisions') break;
+        }
+        return lines.join('; ');
+      });
+      const file = test.info().outputPath('wheel-missed.png');
+      await page.screenshot({ path: file });
+      await test.info().attach('wheel-missed', { path: file, contentType: 'image/png' });
+      throw new Error(`the wheel by ${target - place.scroll} at ${Math.round(point.x)},${Math.round(point.y)} did not move the terminal to ${what} (${place.scroll} of ${place.history}); under the pointer: ${under}; the boxes around it that scrolled instead: ${moved}; the terminal's screen and the boxes around it: ${boxes}`, { cause: error });
+    }
+    await terminal.evaluate((element, before) => {
+      let index = 0;
+      for (let at = element.parentElement; at !== null; at = at.parentElement, index += 1) if (at.scrollTop !== before[index]) at.scrollTop = before[index];
+    }, tops);
+  };
+  const { history } = await placeIn(terminal);
+  expect(history, 'the terminal has history above its screen to scroll to').toBeGreaterThan(60);
+  await turn((place) => place.history, 'the end');
+  if (where === 'end') return;
+  await turn((place) => (where === 'top' ? 0 : Math.round(place.history / 2)), where === 'top' ? 'the top' : 'the middle');
+  const place = await placeIn(terminal);
+  if (where === 'top') expect(place.scroll, `the terminal at the top of its history: ${place.scroll} of ${place.history}`).toBe(0);
+  else expect(place.scroll, `the terminal in the middle of its history: ${place.scroll} of ${place.history}`).toBeLessThan(place.history - 1);
+}
+
+/** For a message: the terminal's rows, its screen's size, and how far it is scrolled of how far it can be. */
+const terminalState = (terminal: Locator) => terminal.evaluate((element) => {
+  const screen = element.querySelector('.xterm-screen')!.getBoundingClientRect();
+  const viewport = element.querySelector('.xterm-viewport')!;
+  return `${element.querySelectorAll('.xterm-rows > div').length} rows, its screen ${Math.round(screen.width)}×${Math.round(screen.height)}, scrolled ${viewport.scrollTop} of ${viewport.scrollHeight - viewport.clientHeight}`;
+});
+
+/**
+ * Whether the terminal's last row holding `text` lies wholly in what the person sees of it: the terminal's
+ * window, cut by the list's panel and the visual viewport, with no scrolling.
+ */
+async function rowInSight(region: Locator, text: string): Promise<boolean> {
+  return region.evaluate((element, wanted) => {
+    const rows = [...element.querySelectorAll('.xterm-rows > div')].filter((row) => (row.textContent ?? '').replace(/\u00a0/g, ' ').includes(wanted));
+    const row = rows.at(-1);
+    const window_ = element.querySelector('.terminal-keyboard-window');
+    const panel = document.getElementById('machine-tab-panel-decisions');
+    if (!row || !window_ || !panel) return false;
+    const [at, around, list] = [row.getBoundingClientRect(), window_.getBoundingClientRect(), panel.getBoundingClientRect()];
+    const viewport = window.visualViewport!;
+    const top = Math.max(around.top, list.top, viewport.offsetTop);
+    const bottom = Math.min(around.bottom, list.bottom, viewport.offsetTop + viewport.height);
+    return at.top >= top - 0.5 && at.bottom <= bottom + 0.5;
+  }, text);
+}
+
+/** Whether the terminal's cursor is drawn wholly in what the person sees of it. */
+async function cursorInSight(region: Locator): Promise<boolean> {
+  return region.evaluate((element) => {
+    const cursor = element.querySelector('.xterm-rows .xterm-cursor');
+    const window_ = element.querySelector('.terminal-keyboard-window');
+    const panel = document.getElementById('machine-tab-panel-decisions');
+    if (!cursor || !window_ || !panel) return false;
+    const [at, around, list] = [cursor.getBoundingClientRect(), window_.getBoundingClientRect(), panel.getBoundingClientRect()];
+    const viewport = window.visualViewport!;
+    return at.top >= Math.max(around.top, list.top, viewport.offsetTop) - 0.5
+      && at.bottom <= Math.min(around.bottom, list.bottom, viewport.offsetTop + viewport.height) + 0.5;
+  });
+}
+
+/**
+ * Tower's notice, raised as the page raises one when an agent gets stuck (`showToast`), lying fixed over
+ * the foot of the page for four seconds: its box, once shown.
+ */
+async function raiseNotice(page: Page): Promise<Box> {
+  await page.evaluate(() => (window as unknown as { showToast(message: string): void }).showToast('storefront › main: waiting at a dialog'));
+  return boxOf(page.locator('#toast-container .toast').last());
+}
+
+/** Whether `point` lies on `box`. */
+const on = (box: Box, point: { x: number; y: number }) =>
+  point.x >= box.left && point.x <= box.left + box.width && point.y >= box.top && point.y <= box.bottom;
+
+/** The account dialog's choices, and its last row, where it leaves the cursor (hidden). */
+const CHOICE = '1. Exit Claude Code';
+const DIALOG_FOOT = 'enter to confirm';
+
+/** Mark the terminal's element, to tell it from one drawn again; whether the mark is still there. */
+const markTerminal = (terminal: Locator) => terminal.evaluate((element) => { element.setAttribute('data-issue-2401', 'kept'); });
+const terminalKept = (terminal: Locator) => terminal.evaluate((element) => element.getAttribute('data-issue-2401') === 'kept');
+/** Whether the focus is in the terminal (its own text field). */
+const cursorIn = (terminal: Locator) => terminal.evaluate((element) => element.contains(document.activeElement));
+/** How far the terminal's own history is scrolled. */
+const terminalScroll = (terminal: Locator) => terminal.locator('.xterm-viewport').evaluate((element) => element.scrollTop);
 
 /** Type `key` in a terminal as the person would: at once where a mouse is used, after a tap on a phone. */
 async function typeIn(page: Page, terminal: Locator, viewport: Viewport, key: string): Promise<void> {
@@ -271,18 +615,17 @@ for (const viewport of [PHONE, DESKTOP]) {
         const scrolled = await listPanel(attention).evaluate((panel) => panel.scrollTop);
         expect(scrolled).toBeGreaterThan(0);
 
-        // SC6: one press shows the session there, on its terminal.
+        // SC6: one press shows the session there, under its card, on its terminal.
         const watching = await agent.viewers();
         await openButton(attention, agent.title).click();
         const session = sessionOn(attention, agent);
         await expect(session.region).toBeVisible();
-        await expect(list(attention)).toBeHidden();
+        await expect(list(attention)).toBeVisible();
         await expect(session.why).toContainText('it asks which account this session continues under');
         await expect(session.agentPane).toHaveAttribute('data-mode', 'terminal');
         await expect.poll(session.screen).toContain('This session belongs to another account');
-        // It fills the tab, and nothing scrolls sideways.
-        const [panelBox, regionBox] = [await listPanel(attention).boundingBox(), await session.region.boundingBox()];
-        expect(regionBox).toEqual(panelBox);
+        // Under the card, and nothing scrolls sideways.
+        expect((await boxOf(session.region)).top).toBeGreaterThanOrEqual((await boxOf(session.card)).bottom);
         expect(await attention.evaluate(() => document.scrollingElement!.scrollWidth - document.scrollingElement!.clientWidth)).toBe(0);
         await shot(attention, viewport, 'session-terminal');
         await typeIn(attention, session.terminal, viewport, 'Enter');
@@ -295,8 +638,8 @@ for (const viewport of [PHONE, DESKTOP]) {
         await expect(session.agentPane).toHaveAttribute('data-mode', 'conversation');
         await expect(session.conversation.getByText('It fails because the fixture is stale.')).toBeVisible();
         await shot(attention, viewport, 'session-conversation');
-        // Issue #2395: its box uploads to the page's own route, Tower's at the root (here under Codev Cloud's
-        // prefix, never a workspace's), and the image is taken. Removed again: nothing is sent here.
+        // Issue #2401: its box uploads to the workspace's own route (here under Codev Cloud's prefix), the
+        // same handler as the root's, and the image is taken. Removed again: nothing is sent here.
         const uploads: string[] = [];
         attention.on('response', (response) => {
           const { pathname } = new URL(response.url());
@@ -306,17 +649,18 @@ for (const viewport of [PHONE, DESKTOP]) {
         const attached = session.conversation.getByRole('list', { name: 'Attached images' }).getByRole('listitem');
         await expect(attached.first()).toHaveAttribute('data-state', 'ready');
         expect(uploads).toHaveLength(1);
-        expect(uploads[0]).toMatch(/^200 \/t\/[^/]+\/api\/paste-image$/);
+        expect(uploads[0]).toMatch(/^200 \/t\/[^/]+\/workspace\/[^/]+\/api\/paste-image$/);
         await session.conversation.getByRole('button', { name: /^Remove/ }).click();
         await expect(attached).toHaveCount(0);
         await session.control.click();
         await expect(session.agentPane).toHaveAttribute('data-mode', 'terminal');
 
-        // SC7: back, the list as it was left, and the page has let go of the terminal.
-        await session.back.click();
+        // SC7: closed, the list as it was, the page where it was, and the page has let go of the terminal.
+        const shown = await listPanel(attention).evaluate((panel) => panel.scrollTop);
+        await session.close.click();
         await expect(session.region).toHaveCount(0);
         await expect(comment).toHaveValue('Wait for the invented fi');
-        expect(await listPanel(attention).evaluate((panel) => panel.scrollTop)).toBe(scrolled);
+        expect(await listPanel(attention).evaluate((panel) => panel.scrollTop)).toBe(shown);
         await expect(openButton(attention, agent.title)).toBeFocused();
         await expect.poll(async () => (await agent.viewers()).open).toBe(watching.open);
 
@@ -333,9 +677,9 @@ for (const viewport of [PHONE, DESKTOP]) {
         ]);
         await expect(session.terminal).toBeVisible();
         await shot(attention, viewport, 'session-no-longer-stuck');
-        await session.back.click();
-        await expect(list(attention)).toBeVisible();
+        await session.close.click();
         await expect(item(attention, agent.title)).toHaveCount(0);
+        await expect(list(attention)).toBeFocused();
         await expect(comment).toHaveValue('Wait for the invented fi');
         await expect(machineViewTab(attention, 'Attention')).toHaveText(`Attention ${DECISIONS}`);
 
@@ -420,6 +764,413 @@ for (const viewport of [PHONE, DESKTOP]) {
         await expect(card).toHaveCount(0, { timeout: ON_SCREEN_MS });
         await expect.poll(() => agent.state().taken.map((line) => line.text).join('\n'), { timeout: 20_000 }).toContain('The invented importer is ready for you.');
         await expect(machineViewTab(attention, 'Attention')).toHaveText('Attention');
+      });
+    });
+  });
+}
+
+/** Issue #2401: the desktop width the issue asks for, beside the phone's. */
+const WIDE: Viewport = { name: 'desktop 1440×900', width: 1440, height: 900, touch: false };
+
+for (const viewport of [PHONE, WIDE]) {
+  test.describe(`Issue 2401, ${viewport.name}`, () => {
+    // With decisions under the cards, as a list usually has; and with none, in a window 160 px taller (the
+    // session's share grows by half of it), so the list is at its end when the session opens and can only
+    // scroll back. A list a session cannot bring its card to the top of must hold still as well.
+    for (const state of [{ name: 'decisions under them', decisions: true, taller: 0 }, { name: 'the list at its end', decisions: false, taller: 160 }]) {
+      test(`rules 1, 2, 5, 6, ${state.name}: one session open under its card, still while the list changes, folded only by the person`, async ({ browser }) => {
+        const size = { ...viewport, height: viewport.height + state.taller };
+        await agentsScenario(browser, size, [{ label: 'importer', decisions: false }, { label: 'storefront', decisions: state.decisions }], async ([older, agent], { open }) => {
+          const attention = await landing(await open(), 'Attention');
+          // The pictures are of the list with decisions under the cards.
+          const picture = (name: string) => (state.decisions ? shot(attention, viewport, name) : Promise.resolve());
+          // The older one first, so its card stands above the other's. The other's screen is full, as a real
+          // agent's usually is: earlier output, and the dialog in its last rows.
+          await older.command({ op: 'dialog', kind: 'account' });
+          await expect(item(attention, older.title)).toBeVisible({ timeout: ON_SCREEN_MS });
+          await agent.command({ op: 'fill' });
+          await agent.command({ op: 'dialog', kind: 'account' });
+          await expect(item(attention, agent.title)).toBeVisible({ timeout: ON_SCREEN_MS });
+          expect((await boxOf(item(attention, older.title))).top).toBeLessThan((await boxOf(item(attention, agent.title))).top);
+          await picture('2401-folded');
+
+          // Rule 5: opening brings the card's top into view, Close visible, the session under it.
+          const session = sessionOn(attention, agent);
+          await openButton(attention, agent.title).click();
+          await expect(session.region).toBeVisible();
+          await expect(session.close).toBeVisible();
+          await expect.poll(session.screen).toContain('This session belongs to another account');
+          const [card, region, seen] = [await boxOf(session.card), await boxOf(session.region), await seenOfList(attention)];
+          expect(card.top).toBeGreaterThanOrEqual(seen.top - 0.5);
+          // At the top of the view, unless the list ends before it can come there.
+          const scroll = await listPanel(attention).evaluate((panel) => ({ top: panel.scrollTop, end: panel.scrollHeight - panel.clientHeight }));
+          const atEnd = scroll.top >= scroll.end - 1;
+          if (!atEnd) expect(card.top).toBeLessThan(seen.top + 24);
+          if (!state.decisions) expect(atEnd, `the list at its end when the session opens: ${scroll.top} of ${scroll.end}, the card ${card.top}–${card.bottom}, the session to ${region.bottom}, the list seen ${seen.top}–${seen.bottom}`).toBe(true);
+          expect(region.top).toBeGreaterThanOrEqual(card.bottom);
+          if (viewport.touch) await expect(session.close).toBeFocused();
+          else await expect(session.terminal.locator('.xterm-helper-textarea')).toBeFocused();
+          // Opened on a full screen, the dialog's choices and its last row are in sight with no scrolling.
+          await expect.poll(() => rowInSight(session.region, CHOICE)).toBe(true);
+          await expect.poll(() => rowInSight(session.region, DIALOG_FOOT)).toBe(true);
+          await atItsEnd(session.terminal, 'the session as first shown');
+          // There is no second header and no way back but Close.
+          await expect(attention.getByRole('button', { name: 'Back to the list' })).toHaveCount(0);
+
+          // Rule 6: a bounded share of what is seen of the list, whose edge shows under it.
+          expect(region.height).toBeGreaterThan(seen.height * 0.4);
+          expect(region.height).toBeLessThan(seen.height * 0.6);
+          expect(region.bottom).toBeLessThan(seen.bottom - 8);
+          await picture('2401-open');
+          // The page scrolls under a finger (or the wheel) outside the terminal: on the list's edge below it,
+          // on where the list has room, back where it ends. On a phone the finger starts on Tower's notice of
+          // a stuck agent, which lies over the foot of the page for four seconds just when the person comes to
+          // the card: the notice takes no touch.
+          let start = { x: region.left + region.width / 2, y: (region.bottom + seen.bottom) / 2 };
+          if (viewport.touch) {
+            const notice = await raiseNotice(attention);
+            start = { x: start.x, y: notice.top + notice.height / 2 };
+            expect(start.y, 'the notice lies over the list below the session').toBeGreaterThan(region.bottom + 1);
+          }
+          const { top: before, end } = await listPanel(attention).evaluate((panel) => ({ top: panel.scrollTop, end: panel.scrollHeight - panel.clientHeight }));
+          const onward = before < end - 1;
+          if (!state.decisions) expect(onward, `the list at its end, ${before} of ${end}`).toBe(false);
+          if (viewport.touch) expect(on(await boxOf(attention.locator('#toast-container .toast').last()), start), 'the swipe starts on the notice').toBe(true);
+          expect(await session.region.evaluate((element, { x, y }) => !element.contains(document.elementFromPoint(x, y)), start), 'the swipe starts outside the session').toBe(true);
+          const atSwipe = await watchSwipe(attention, start);
+          await scrollAt(attention, viewport, start.x, start.y, onward ? 120 : -120);
+          // A swipe that moved no finger can never pass: the page received the finger's moves.
+          if (viewport.touch) {
+            const counts = await attention.evaluate(() => (window as unknown as { __swipe: { counts: Record<string, number> } }).__swipe.counts);
+            expect(counts.touchmove ?? 0, `touchmove events reached the page during the swipe; what did: ${JSON.stringify(counts)}`).toBeGreaterThan(0);
+          }
+          const scrolledTop = () => listPanel(attention).evaluate((panel) => panel.scrollTop);
+          const said = `the list scrolled ${onward ? 'on' : 'back'} by touch outside the terminal, from ${before} of ${end}`;
+          try {
+            if (onward) await expect.poll(scrolledTop, { message: said }).toBeGreaterThan(before);
+            else await expect.poll(scrolledTop, { message: said }).toBeLessThan(before);
+          } catch (error) {
+            throw new Error(`${said}, and it did not; ${await swipeFailed(attention, start, onward ? 120 : -120, atSwipe)}`, { cause: error });
+          }
+          if (viewport.touch && state.decisions) {
+            // And what lies under a notice is pressed through it: a decision's row, scrolled under one.
+            const notice = await raiseNotice(attention);
+            const row = list(attention).getByRole('button', { name: `Show ${agent.name} › main-1`, exact: true });
+            const at = await boxOf(row);
+            await listPanel(attention).evaluate((panel, by) => { panel.scrollTop += by; }, (at.top + at.height / 2) - (notice.top + notice.height / 2));
+            const under = await boxOf(row);
+            const point = { x: under.left + under.width / 2, y: under.top + under.height / 2 };
+            expect(on(await boxOf(attention.locator('#toast-container .toast').last()), point), 'the row lies under the notice').toBe(true);
+            await attention.touchscreen.tap(point.x, point.y);
+            const shownRow = list(attention).getByRole('button', { name: `Hide ${agent.name} › main-1`, exact: true });
+            await expect(shownRow).toHaveAttribute('aria-expanded', 'true');
+            await shownRow.click();
+            await expect(row).toHaveAttribute('aria-expanded', 'false');
+          }
+          await listPanel(attention).evaluate((panel, top) => { panel.scrollTop = top; }, before);
+          // The notices raised here are gone before the next pictures.
+          if (viewport.touch) await expect(attention.locator('#toast-container .toast')).toHaveCount(0, { timeout: 10_000 });
+
+          if (viewport.touch) {
+            // With the keyboard up the session follows what is seen and stays in view; the terminal's grid keeps its size.
+            await session.terminal.tap();
+            await expect.poll(() => cursorIn(session.terminal)).toBe(true);
+            const grid = await boxOf(session.terminal.locator('.xterm-screen'));
+            await keyboard(attention, 300);
+            await expect.poll(async () => (await seenOfList(attention)).height).toBeLessThan(seen.height - 250);
+            const up = await seenOfList(attention);
+            await expect.poll(async () => (await boxOf(session.region)).height).toBeLessThan(up.height * 0.6);
+            expect((await boxOf(session.region)).height).toBeGreaterThan(up.height * 0.4);
+            const regionUp = await boxOf(session.region);
+            expect(regionUp.top).toBeGreaterThanOrEqual(up.top - 0.5);
+            expect(regionUp.bottom).toBeLessThanOrEqual(up.bottom + 0.5);
+            expect((await boxOf(session.terminal.locator('.xterm-screen'))).height).toBe(grid.height);
+            // The full screen's last rows, the choices and the row the cursor is left on, are the ones in sight.
+            await expect.poll(() => rowInSight(session.region, CHOICE)).toBe(true);
+            await expect.poll(() => rowInSight(session.region, DIALOG_FOOT)).toBe(true);
+            await drawKeyboard(attention, 300);
+            await picture('2401-open-keyboard-up');
+            await drawKeyboard(attention, 0);
+            await keyboard(attention, 0);
+            await expect.poll(async () => (await boxOf(session.region)).height).toBe(region.height);
+            expect((await boxOf(session.terminal.locator('.xterm-screen'))).height).toBe(grid.height);
+            await session.card.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+          }
+
+          // Rule 2: the item above leaves and comes back under it, and a draft waits in the conversation's box:
+          // the terminal is the same element, keeps the cursor and its scroll, and the page does not move.
+          await session.control.click();
+          const box = session.conversation.getByRole('textbox').first();
+          await box.fill('A draft the list must not lose');
+          await session.control.click();
+          await expect(session.agentPane).toHaveAttribute('data-mode', 'terminal');
+          if (viewport.touch) await session.terminal.tap();
+          else await session.terminal.click();
+          await expect.poll(() => cursorIn(session.terminal)).toBe(true);
+          await markTerminal(session.terminal);
+          // The person scrolls the terminal's history up, by the wheel at both widths (xterm moves its
+          // viewport the same way for a finger): a read must not take it back to its end. It did, in every
+          // terminal: xterm moves its buffer for such a scroll with its scroll event suppressed, so the
+          // page's scroll controller never heard it and its next fit sent the terminal to the end.
+          await scrollTerminalTo(attention, session.terminal, 'middle');
+          const scrolledBack = await terminalScroll(session.terminal);
+          // For a message: the terminal and the session as they were, and each size its screen has from here.
+          const terminalBefore = `${await terminalState(session.terminal)}, the session ${(await boxOf(session.region)).height} tall`;
+          await session.terminal.evaluate((element) => {
+            const sizes: string[] = [];
+            new ResizeObserver(([entry]) => { sizes.push(`${Math.round(entry.contentRect.width)}×${Math.round(entry.contentRect.height)}`); })
+              .observe(element.querySelector('.xterm-screen')!);
+            (window as unknown as { __screenSizes: string[] }).__screenSizes = sizes;
+          });
+          // Where the open card is: on screen, how far the list is scrolled, and how far down the list's
+          // content it starts (what scrolling does not change).
+          const placeOf = () => session.card.evaluate((card) => {
+            const panel = document.getElementById('machine-tab-panel-decisions')!;
+            const top = card.getBoundingClientRect().top;
+            return { top, scroll: panel.scrollTop, end: panel.scrollHeight - panel.clientHeight, content: top - panel.getBoundingClientRect().top + panel.scrollTop };
+          });
+          const told = (place: { top: number; scroll: number; end: number; content: number }) =>
+            `the open card at ${place.top}, ${place.content} down the list, scrolled ${place.scroll} of ${place.end}`;
+          const held = await placeOf();
+          // The card above it leaves (and with it, where one workspace is left, the workspace menu): the
+          // list scrolls all of that away, as far as it was scrolled; only what is left over, with the list
+          // then fitting its view, moves the open card up.
+          await older.command({ op: 'close-dialog' });
+          await expect(item(attention, older.title)).toHaveCount(0, { timeout: ON_SCREEN_MS });
+          const gone = await placeOf();
+          expect(gone.top, `${told(held)}; then ${told(gone)}`).toBeCloseTo(held.top - Math.max(0, held.content - gone.content - held.scroll), 0);
+          // It comes back under the session (and the menu above): the open card does not move.
+          await older.command({ op: 'dialog', kind: 'account' });
+          await expect(item(attention, older.title)).toBeVisible({ timeout: ON_SCREEN_MS });
+          expect((await boxOf(item(attention, older.title))).top).toBeGreaterThan((await boxOf(session.region)).bottom);
+          const back = await placeOf();
+          expect(back.top, `${told(gone)}; then ${told(back)}`).toBeCloseTo(gone.top, 0);
+          expect(await terminalKept(session.terminal)).toBe(true);
+          expect(await cursorIn(session.terminal)).toBe(true);
+          const terminalAfter = `${await terminalState(session.terminal)}, the session ${(await boxOf(session.region)).height} tall`;
+          const screenSizes = await attention.evaluate(() => (window as unknown as { __screenSizes: string[] }).__screenSizes.join(', '));
+          expect(await terminalScroll(session.terminal), `the terminal's own scroll across the reads: before, ${terminalBefore}; after, ${terminalAfter}; its screen's sizes in between (the first is where it started): ${screenSizes}`)
+            .toBe(scrolledBack);
+          await session.control.click();
+          await expect(box).toHaveValue('A draft the list must not lose');
+          await box.fill('');
+          await session.control.click();
+
+          // Rule 5: one at a time; closing puts the focus on Open and leaves the page where it is.
+          const other = sessionOn(attention, older);
+          await openButton(attention, older.title).click();
+          await expect(other.region).toBeVisible();
+          await expect(session.region).toHaveCount(0);
+          await expect(openButton(attention, agent.title)).toBeVisible();
+          const place = await listPanel(attention).evaluate((panel) => panel.scrollTop);
+          const cardAt = (await boxOf(other.card)).top;
+          await other.close.click();
+          await expect(other.region).toHaveCount(0);
+          await expect(openButton(attention, older.title)).toBeFocused();
+          // Where it was, unless the list, shorter now, ends above that: then at its end.
+          const after = await listPanel(attention).evaluate((panel) => ({ top: panel.scrollTop, end: panel.scrollHeight - panel.clientHeight }));
+          expect(after.top).toBeCloseTo(Math.min(place, after.end), 0);
+          if (place <= after.end) expect((await boxOf(other.card)).top).toBeCloseTo(cardAt, 0);
+
+          // Rule 1: no longer stuck, the card stays and says so; stuck again, why; its session ended, it says so
+          // and keeps the last screen. It leaves the list once folded, the focus going to the list.
+          await openButton(attention, agent.title).click();
+          await expect.poll(session.screen).toContain('This session belongs to another account');
+          await agent.command({ op: 'close-dialog' });
+          await expect(session.why).toHaveText('It is no longer stuck.', { timeout: ON_SCREEN_MS });
+          await expect(session.close).toBeVisible();
+          await expect(session.region).toBeVisible();
+          await picture('2401-open-no-longer-stuck');
+          // Typing at the box in the full screen's last rows (with the keyboard up on a phone): the line typed
+          // and the cursor stay in sight, row after row.
+          if (viewport.touch) await session.terminal.tap();
+          else await session.terminal.click();
+          if (viewport.touch) await keyboard(attention, 300);
+          // On a phone, the soft keyboard's committed text, as a phone sends it (key presses on an emulated
+          // touch device double a capital and each space in the terminal's touch input: see the 2245 suite).
+          let typed = '';
+          for (const word of ['Look', 'at', 'the', 'invented', 'importer']) {
+            if (viewport.touch) await attention.keyboard.insertText(`${word} `);
+            else await attention.keyboard.type(`${word} `);
+            typed += `${word} `;
+            await expect.poll(() => agent.state().box).toBe(typed);
+            await expect.poll(() => rowInSight(session.region, typed.trimEnd())).toBe(true);
+            await expect.poll(() => cursorInSight(session.region)).toBe(true);
+          }
+          if (viewport.touch) {
+            await drawKeyboard(attention, 300);
+            await picture('2401-typing-keyboard-up');
+            await drawKeyboard(attention, 0);
+            await keyboard(attention, 0);
+          }
+          await attention.keyboard.press('Control+U');
+          await expect.poll(() => agent.state().box).toBe('');
+          await agent.command({ op: 'dialog', kind: 'account' });
+          await expect(session.why).toContainText('it asks which account this session continues under', { timeout: ON_SCREEN_MS });
+          // Its workspace stopped: the agent leaves the read. Tower drops the terminal's socket without
+          // closing it, so the page cannot tell an ended session from one no longer stuck (the words for an
+          // ended one are held by the unit tests); the card stays, the session's last screen kept.
+          await agent.workspace.deactivate();
+          await expect(session.why).toHaveText('It is no longer stuck.', { timeout: ON_SCREEN_MS });
+          await expect(session.region).toBeVisible();
+          expect(await session.screen()).toContain('This session belongs to another account');
+          await session.close.click();
+          await expect(item(attention, agent.title)).toHaveCount(0);
+          await expect(list(attention)).toBeFocused();
+        });
+      });
+    }
+
+    test('rules 3, 4: the menu and a press on the Overview leave the session open; a reload forgets it', async ({ browser }) => {
+      await agentsScenario(browser, viewport, [{ label: 'storefront', decisions: true }, { label: 'docs-site', decisions: false }], async ([agent, other], { open }) => {
+        const page = await landing(await open(), 'Attention');
+        await agent.command({ op: 'dialog', kind: 'account' });
+        await other.command({ op: 'dialog', kind: 'account' });
+        await expect(item(page, agent.title)).toBeVisible({ timeout: ON_SCREEN_MS });
+        await expect(item(page, other.title)).toBeVisible({ timeout: ON_SCREEN_MS });
+        const session = sessionOn(page, agent);
+        await openButton(page, agent.title).click();
+        await expect.poll(session.screen).toContain('This session belongs to another account');
+        await markTerminal(session.terminal);
+
+        // Rule 3: narrowed to the other workspace, its card stays shown with the session; the rest is the other's.
+        const menu = list(page).getByRole('combobox', { name: 'Workspace', exact: true });
+        // Its value is the path as Tower resolves it: chosen by the workspace's name.
+        const otherOption = menu.locator('option', { hasText: path.basename(other.workspace.path) });
+        await menu.selectOption((await otherOption.getAttribute('value'))!);
+        await expect(item(page, other.title)).toBeVisible();
+        await expect(list(page).getByText('Ship part 1 of the invented importer?')).toHaveCount(0);
+        await expect(session.region).toBeVisible();
+        expect(await terminalKept(session.terminal)).toBe(true);
+        await menu.selectOption({ index: 0 });
+        await expect(list(page).getByText('Ship part 1 of the invented importer?')).toBeVisible();
+        expect(await terminalKept(session.terminal)).toBe(true);
+
+        // Rule 4: the other's line on the Overview goes to its card, and the session stays open.
+        await showMachineViewTab(page, 'Overview');
+        await overviewLine(page, other).getByRole('link').click();
+        await expect(machineViewTab(page, 'Attention')).toHaveAttribute('aria-selected', 'true');
+        await expect(item(page, other.title)).toBeFocused();
+        await expect(session.region).toBeVisible();
+        expect(await terminalKept(session.terminal)).toBe(true);
+
+        // A reload forgets it.
+        await page.reload();
+        await showMachineViewTab(page, 'Attention');
+        await expect(item(page, agent.title)).toBeVisible({ timeout: ON_SCREEN_MS });
+        await expect(session.region).toHaveCount(0);
+        await expect(openButton(page, agent.title)).toHaveAttribute('aria-expanded', 'false');
+      });
+    });
+  });
+}
+
+// Issue #2401: a terminal's place in its history across being hidden and shown. A hidden box (display:none)
+// has its scroll reset to 0 by the browser; the page's scroll controller now hears the person's own scrolls,
+// so it must not take that reset for a person at the top. At the end, in the middle and at the top, on a
+// workspace's own tab and in a stuck session under its card: switched away and back, quickly and slowly,
+// covered by the conversation and shown again, each keeps its place. Closed and opened again, a session
+// starts at its end.
+for (const viewport of [PHONE, DESKTOP]) {
+  test.describe(`Issue 2401, ${viewport.name}`, () => {
+    test("a terminal keeps its place in its history when hidden and shown", async ({ browser }) => {
+      // Three places, two speeds, three ways of hiding, each waiting out the fits a shown terminal runs.
+      test.setTimeout(300_000);
+      await scenario(browser, viewport, { label: 'storefront', decisions: true }, async (agent, { open }) => {
+        await agent.command({ op: 'fill' });
+        await agent.command({ op: 'dialog', kind: 'account' });
+
+        /** Hidden and shown again `times` times, at once or with a second between; then the fits a shown
+         * terminal runs (a 150 ms debounce) have had their time. */
+        const hideAndShow = async (page: Page, hide: () => Promise<void>, show: () => Promise<void>, quick: boolean, times: number) => {
+          for (let round = 0; round < times; round += 1) {
+            await hide();
+            if (!quick) await page.waitForTimeout(1_000);
+            await show();
+            if (!quick) await page.waitForTimeout(1_000);
+          }
+          await page.waitForTimeout(1_000);
+        };
+        /** Each place, each way of hiding: the place is the same as before. */
+        const holds = async (page: Page, terminal: Locator, how: string, hide: () => Promise<void>, show: () => Promise<void>, still?: () => Promise<number>, card?: Locator) => {
+          for (const where of ['end', 'middle', 'top'] as const) {
+            for (const quick of [true, false]) {
+              // The card at the top of the view, where Open puts it, and the terminal where the person put it.
+              await card?.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+              await scrollTerminalTo(page, terminal, where, 'scrollbar');
+              await page.waitForTimeout(300);
+              const before = await placeIn(terminal);
+              const stood = await still?.();
+              await hideAndShow(page, hide, show, quick, quick ? 3 : 2);
+              const after = await placeIn(terminal);
+              // The page holds still too: what was on screen is where it was.
+              if (still !== undefined) {
+                const stands = await still();
+                expect(stands, `${how}, ${quick ? 'quickly' : 'slowly'}: the open card stood at ${stood}, now at ${stands}`).toBeCloseTo(stood!, 0);
+              }
+              const said = `${how}, ${quick ? 'quickly' : 'slowly'}, from ${where === 'end' ? 'its end' : where === 'top' ? 'its top' : 'its middle'}: ${before.scroll} of ${before.history} ("${before.first}"), then ${after.scroll} of ${after.history} ("${after.first}")`;
+              if (where === 'end') expect(after.scroll, said).toBeGreaterThan(after.history - 1);
+              else expect(after.first, said).toBe(before.first);
+              if (where === 'top') expect(after.scroll, said).toBe(0);
+            }
+          }
+        };
+
+        // A workspace's own page: on a phone its architect's tab, another tab chosen over it; at a desk its
+        // architect's pane, collapsed and expanded again. Either way the terminal's box is hidden.
+        const own = await ownAttention(await open(), agent);
+        const tab = (label: string) => own.getByRole('tab').filter({ has: own.locator('.tab-label').getByText(label, { exact: true }) });
+        if (viewport.touch) await tab('Architect').click();
+        const tabTerminal = own.locator(viewport.touch ? '.terminal-tab-pane[data-tab-id="architect"] .xterm' : '.split-left .xterm');
+        await expect(tabTerminal).toBeVisible();
+        await expect.poll(() => tabTerminal.locator('.xterm-rows').innerText()).toContain(CHOICE);
+        await atItsEnd(tabTerminal, "the workspace's architect as first shown");
+        if (viewport.touch) {
+          await holds(own, tabTerminal, "the workspace's architect tab, another tab chosen", () => tab('Attention').click(), () => tab('Architect').click());
+        } else {
+          await holds(own, tabTerminal, "the workspace's architect pane, collapsed", async () => {
+            await own.getByRole('button', { name: 'Collapse architect panel', exact: true }).click();
+            await expect(tabTerminal).toBeHidden();
+          }, async () => {
+            await own.getByRole('button', { name: 'Expand architect panel', exact: true }).click();
+            await expect(tabTerminal).toBeVisible();
+          });
+        }
+        await own.close();
+
+        // A stuck session under its card: the Overview chosen over the Attention tab, and the conversation
+        // shown over the terminal.
+        const attention = await landing(await open(), 'Attention');
+        await expect(item(attention, agent.title)).toBeVisible({ timeout: ON_SCREEN_MS });
+        await openButton(attention, agent.title).click();
+        const session = sessionOn(attention, agent);
+        await expect(session.agentPane).toHaveAttribute('data-mode', 'terminal');
+        await expect.poll(session.screen).toContain(CHOICE);
+        await atItsEnd(session.terminal, 'the stuck session as first shown');
+        const cardTop = () => session.card.evaluate((card) => card.getBoundingClientRect().top);
+        await holds(attention, session.terminal, 'the stuck session, its tab switched', () => showMachineViewTab(attention, 'Overview'), () => showMachineViewTab(attention, 'Attention'), cardTop, session.card);
+        await holds(attention, session.terminal, 'the stuck session, covered by its conversation', async () => {
+          await session.control.click();
+          await expect(session.agentPane).toHaveAttribute('data-mode', 'conversation');
+        }, async () => {
+          await session.control.click();
+          await expect(session.agentPane).toHaveAttribute('data-mode', 'terminal');
+        }, cardTop, session.card);
+
+        // Closed and opened again: a new view of the session, at its end, from wherever the last one was.
+        for (const where of ['end', 'middle', 'top'] as const) {
+          await session.card.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+          await scrollTerminalTo(attention, session.terminal, where, 'scrollbar');
+          await session.close.click();
+          await expect(session.region).toHaveCount(0);
+          await openButton(attention, agent.title).click();
+          await expect.poll(session.screen).toContain(CHOICE);
+          await attention.waitForTimeout(1_000);
+          const after = await placeIn(session.terminal);
+          expect(after.scroll, `closed from ${where} and opened again: ${after.scroll} of ${after.history}`).toBeGreaterThan(after.history - 1);
+        }
+        await session.close.click();
+        await attention.close();
       });
     });
   });

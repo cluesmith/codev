@@ -47,7 +47,7 @@ jobs:
           # #1630: the held-popover e2e test (PR #1604) refuses to run without an
           # explicit port so it can never target a live Tower on 4100.
           TOWER_TEST_PORT: '14100'
-        run: pnpm exec playwright test --retries 3
+        run: pnpm exec playwright test --retries 3 --output test-results/main
 
       # Spec 1819: the Decisions tab suite (and #2084's workspace SVG suite, #2055's file viewer
       # suite and #2161's paste-limit suite) writes files, so it runs through its own config — no global setup activating the repository workspace — on a
@@ -62,7 +62,7 @@ jobs:
           TOWER_TEST_PORT: '14101'
           CODEV_AGENT_FARM_DIR: ${{ runner.temp }}/decisions-agent-farm
           SHELLPER_SOCKET_DIR: ${{ runner.temp }}/decisions-shellper
-        run: pnpm exec playwright test --config playwright.decisions.config.ts --retries 3
+        run: pnpm exec playwright test --config playwright.decisions.config.ts --retries 3 --output test-results/decisions
 
       # Spec 1967: the Peers panel suite and the held-count suite (#1313/#1450), and Spec 1229's
       # merged-gate suite, run only through their own config, on a fresh Tower that shares nothing
@@ -73,7 +73,7 @@ jobs:
         working-directory: packages/codev
         env:
           TOWER_TEST_PORT: '14102'
-        run: pnpm exec playwright test --config playwright.peers.config.ts --retries 3
+        run: pnpm exec playwright test --config playwright.peers.config.ts --retries 3 --output test-results/peers
 
       # Spec 2041: the Machine Manager page suites (and Spec 2045's Machine view suite) start and stop a
       # Machine Manager, so they run only through their own config, on a fresh Tower running the stub
@@ -84,7 +84,7 @@ jobs:
         working-directory: packages/codev
         env:
           TOWER_TEST_PORT: '14103'
-        run: pnpm exec playwright test --config playwright.machine-manager.config.ts --retries 3
+        run: pnpm exec playwright test --config playwright.machine-manager.config.ts --retries 3 --output test-results/machine-manager
 
       # Specs 2136 and 2141: the conversation view, and its box, on real Towers, through the Codev
       # Cloud prefix stand-in. Its config starts two fresh Towers (this port, and the next with live
@@ -95,7 +95,7 @@ jobs:
         working-directory: packages/codev
         env:
           TOWER_TEST_PORT: '14104'
-        run: pnpm exec playwright test --config playwright.conversation.config.ts --retries 3
+        run: pnpm exec playwright test --config playwright.conversation.config.ts --retries 3 --output test-results/conversation
 
       # Spec 2245: the Machine Manager's conversation view on a real Tower. Its config starts one fresh
       # Tower, with the state, socket and home directories it makes and removes, whose Machine Manager is
@@ -105,7 +105,7 @@ jobs:
         working-directory: packages/codev
         env:
           TOWER_TEST_PORT: '14106'
-        run: pnpm exec playwright test --config playwright.machine-conversation.config.ts --retries 3
+        run: pnpm exec playwright test --config playwright.machine-conversation.config.ts --retries 3 --output test-results/machine-conversation
 
       # Spec 2296: the Tower page's notifications, in full Chromium, which shows real ones (the headless
       # shell refuses them). Its config starts one fresh Tower, with the state, socket and home directories
@@ -123,7 +123,7 @@ jobs:
         working-directory: packages/codev
         env:
           TOWER_TEST_PORT: '14108'
-        run: pnpm exec playwright test --config playwright.notifications.config.ts --retries 3
+        run: pnpm exec playwright test --config playwright.notifications.config.ts --retries 3 --output test-results/notifications
 
       # Spec 2136: the conversation page scenarios on the stub Tower, in Firefox and WebKit as well as
       # Chromium (every PR runs them in Chromium only).
@@ -139,3 +139,19 @@ jobs:
         env:
           CONVERSATION_ALL_BROWSERS: '1'
         run: pnpm exec playwright test playwright/conversation-view.spec.ts playwright/conversation-items.spec.ts playwright/conversation-live.spec.ts playwright/conversation-input.spec.ts --retries 3
+
+      # When a step fails, Playwright's results (each failure's error context, with the page's accessibility
+      # snapshot, and the pictures a test attaches) are kept for 7 days, to see the page as it failed. Each
+      # suite above writes its own folder (--output), since a run clears its output folder first. The tests
+      # run on throwaway Towers with stand-in agents, so nothing private is in them.
+      - name: Keep the test results of a failed run
+        if: ${{ failure() && steps.install-browsers.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-test-results
+          path: |
+            packages/codev/test-results/
+            !packages/codev/test-results/videos/
+            apps/web/test-results/
+          retention-days: 7
+          if-no-files-found: ignore

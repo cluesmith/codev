@@ -585,6 +585,151 @@ describe('ScrollController', () => {
     });
   });
 
+  describe("the person's own scroll of the viewport (Issue #2401)", () => {
+    /** A terminal whose element holds xterm's viewport, which xterm scrolls with onScroll suppressed. */
+    function withViewport() {
+      const term = createMockTerm();
+      const element = document.createElement('div');
+      const viewport = document.createElement('div');
+      viewport.className = 'xterm-viewport';
+      element.appendChild(viewport);
+      Object.assign(term, { element });
+      return { term, viewport };
+    }
+
+    it('a fit after the person scrolled up keeps their place, though xterm fired no onScroll', () => {
+      const { term, viewport } = withViewport();
+      const { ctrl, fitAddon } = createController({ term });
+      ctrl.enterInteractive();
+      term.buffer.active.baseY = 100;
+      term.buffer.active.viewportY = 100;
+      term._triggerScroll();
+      expect(ctrl.state.wasAtBottom).toBe(true);
+      // The wheel: xterm moves its buffer and the viewport scrolls; onScroll stays silent.
+      term.buffer.active.viewportY = 40;
+      viewport.dispatchEvent(new Event('scroll'));
+      expect(ctrl.state.wasAtBottom).toBe(false);
+      ctrl.safeFit();
+      expect(fitAddon.fit).toHaveBeenCalled();
+      expect(term.scrollToBottom).not.toHaveBeenCalled();
+      expect(term.scrollToLine).toHaveBeenCalledWith(40);
+    });
+
+    /**
+     * As xterm does: its own scrolls move the buffer at once, and the viewport's scroll event that
+     * follows comes a frame later, after the controller's programmatic flag is cleared.
+     */
+    function movingBuffer(term: MockTerm) {
+      term.scrollToBottom.mockImplementation(() => { term.buffer.active.viewportY = term.buffer.active.baseY; });
+      term.scrollToLine.mockImplementation((line: number) => { term.buffer.active.viewportY = line; });
+    }
+
+    it("a late viewport event after safeFit's scroll to the end records the end", () => {
+      const { term, viewport } = withViewport();
+      movingBuffer(term);
+      const { ctrl } = createController({ term });
+      ctrl.enterInteractive();
+      term.buffer.active.baseY = 100;
+      term.buffer.active.viewportY = 100;
+      term._triggerScroll();
+      ctrl.safeFit();
+      expect(term.scrollToBottom).toHaveBeenCalled();
+      viewport.dispatchEvent(new Event('scroll'));
+      expect(ctrl.state).toMatchObject({ viewportY: 100, baseY: 100, wasAtBottom: true });
+    });
+
+    it('a late viewport event after endReplay records the end', () => {
+      const { term, viewport } = withViewport();
+      movingBuffer(term);
+      const { ctrl } = createController({ term });
+      ctrl.beginReplay();
+      term.buffer.active.baseY = 300;
+      term.buffer.active.viewportY = 0;
+      ctrl.endReplay();
+      viewport.dispatchEvent(new Event('scroll'));
+      expect(ctrl.state).toMatchObject({ viewportY: 300, baseY: 300, wasAtBottom: true });
+    });
+
+    it('a viewport event while the box is hidden records nothing, and the place comes back when shown', () => {
+      const { term, viewport } = withViewport();
+      movingBuffer(term);
+      const container = createMockContainer();
+      const { ctrl } = createController({ term, container });
+      ctrl.enterInteractive();
+      term.buffer.active.baseY = 100;
+      term.buffer.active.viewportY = 40;
+      viewport.dispatchEvent(new Event('scroll'));
+      expect(ctrl.state).toMatchObject({ viewportY: 40, wasAtBottom: false });
+      // Hidden (display:none): the browser resets the viewport, and xterm's buffer with it.
+      vi.mocked(container.getBoundingClientRect).mockReturnValue({ width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0 } as DOMRect);
+      term.buffer.active.viewportY = 0;
+      viewport.dispatchEvent(new Event('scroll'));
+      expect(ctrl.state).toMatchObject({ viewportY: 40, wasAtBottom: false });
+      // Shown again: the fit puts the person back where they were.
+      vi.mocked(container.getBoundingClientRect).mockReturnValue({ width: 800, height: 600, top: 0, left: 0, right: 800, bottom: 600, x: 0, y: 0 } as DOMRect);
+      ctrl.safeFit();
+      expect(term.scrollToLine).toHaveBeenCalledWith(40);
+      expect(term.scrollToBottom).not.toHaveBeenCalled();
+    });
+
+    it('output while the person is scrolled up keeps their place; back at the end, they follow it again', () => {
+      const { term, viewport } = withViewport();
+      movingBuffer(term);
+      const { ctrl } = createController({ term });
+      ctrl.enterInteractive();
+      term.buffer.active.baseY = 100;
+      term.buffer.active.viewportY = 100;
+      term._triggerScroll();
+      // The person scrolls up.
+      term.buffer.active.viewportY = 40;
+      viewport.dispatchEvent(new Event('scroll'));
+      // Output arrives: xterm grows the buffer, keeps the person's line, and fires onScroll.
+      term.buffer.active.baseY = 120;
+      term._triggerScroll();
+      expect(ctrl.state).toMatchObject({ viewportY: 40, baseY: 120, wasAtBottom: false });
+      ctrl.safeFit();
+      expect(term.scrollToLine).toHaveBeenLastCalledWith(40);
+      expect(term.scrollToBottom).not.toHaveBeenCalled();
+      // Back at the end, by the wheel.
+      term.buffer.active.viewportY = 120;
+      viewport.dispatchEvent(new Event('scroll'));
+      // More output: xterm follows it, as it does at the end.
+      term.buffer.active.baseY = 130;
+      term.buffer.active.viewportY = 130;
+      term._triggerScroll();
+      expect(ctrl.state).toMatchObject({ viewportY: 130, baseY: 130, wasAtBottom: true });
+      ctrl.safeFit();
+      expect(term.scrollToBottom).toHaveBeenCalled();
+    });
+
+    it('a fit after the person scrolled to the top keeps the top', () => {
+      const { term, viewport } = withViewport();
+      movingBuffer(term);
+      const { ctrl } = createController({ term });
+      ctrl.enterInteractive();
+      term.buffer.active.baseY = 100;
+      term.buffer.active.viewportY = 100;
+      term._triggerScroll();
+      term.buffer.active.viewportY = 0;
+      viewport.dispatchEvent(new Event('scroll'));
+      expect(ctrl.state).toMatchObject({ viewportY: 0, wasAtBottom: false });
+      ctrl.safeFit();
+      expect(term.scrollToLine).toHaveBeenCalledWith(0);
+      expect(term.scrollToBottom).not.toHaveBeenCalled();
+    });
+
+    it('stops listening once disposed', () => {
+      const { term, viewport } = withViewport();
+      const { ctrl } = createController({ term });
+      ctrl.enterInteractive();
+      term.buffer.active.baseY = 100;
+      term.buffer.active.viewportY = 40;
+      ctrl.dispose();
+      viewport.dispatchEvent(new Event('scroll'));
+      expect(ctrl.state.viewportY).toBe(0);
+    });
+  });
+
   describe('dispose', () => {
     it('disposes the onScroll subscription', () => {
       const term = createMockTerm();

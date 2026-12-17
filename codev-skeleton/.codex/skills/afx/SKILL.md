@@ -920,8 +920,11 @@ re-add it under the SAME name, then re-init its identity:
 
 ```bash
 afx workspace add-architect --name <name>
-afx send architect:<name> "/arch-init <name>"
+afx send architect:<name> 'You are architect <name> in this workspace. Use your arch-init skill with the name <name>: read codev/state/<name>.md and follow it.'
 ```
+
+Plain words, which every harness acts on: Codex does not run skills as slash commands, and leaves
+`/arch-init <name>` unsent in its input box.
 
 If it ran on a profile, name it again (`--profile <name>`): an architect that has exited for good has
 lost its record. Builder-to-architect affinity survives the death (builders keep their Owner), so a
