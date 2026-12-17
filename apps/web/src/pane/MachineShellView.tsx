@@ -17,7 +17,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from 'react-aria-components';
 import type { MachineShell } from '@cluesmith/codev-types';
 import { Terminal } from '../components/Terminal.js';
-import { paneSocketPath } from './MachineManagerPane.js';
+import { paneSocketPath } from './paneSocketPath.js';
 import type { ShellActionResult } from './machineShellsStore.js';
 
 export interface MachineShellViewProps {

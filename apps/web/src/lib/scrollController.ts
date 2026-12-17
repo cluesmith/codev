@@ -43,6 +43,7 @@ export class ScrollController {
   private _isProgrammaticScroll = false;
 
   private readonly scrollDisposable: { dispose: () => void };
+  private readonly viewportScrollDisposable: { dispose: () => void };
 
   constructor(opts: ScrollControllerOptions) {
     this.term = opts.term;
@@ -51,6 +52,15 @@ export class ScrollController {
     this.debug = opts.debug ?? false;
 
     this.scrollDisposable = this.term.onScroll(() => this.handleScroll());
+    // Issue #2401: xterm moves its buffer for the person's own scroll of its viewport (a wheel, a drag,
+    // a touch) with its scroll event suppressed, so onScroll alone never hears it, and the next fit sent
+    // them to the end. The viewport's own scroll event says it; xterm's listener runs first, so the
+    // buffer already holds the new place. Every terminal has the viewport once opened; a test's stand-in
+    // terminal may not, and the browser tests hold that a fit keeps the person's place.
+    const viewport = this.term.element?.querySelector('.xterm-viewport') ?? null;
+    const onViewportScroll = () => this.handleScroll();
+    viewport?.addEventListener('scroll', onViewportScroll, { passive: true });
+    this.viewportScrollDisposable = { dispose: () => viewport?.removeEventListener('scroll', onViewportScroll) };
   }
 
   // --- Public accessors ---
@@ -183,13 +193,13 @@ export class ScrollController {
     if (wasAtBottom) {
       this.programmaticScroll(() => this.term.scrollToBottom());
       this.log('safeFit', 'fit + scrollToBottom (was at bottom)');
-    } else if (restoreY > 0) {
+    } else {
+      // The person's own place, the top (line 0) included (Issue #2401): the controller hears their
+      // scrolls of the viewport and ignores those of a hidden box (Issue #560), so a 0 here is where
+      // they are, not a reset. That ignoring (isContainerVisible in handleScroll) is now the only thing
+      // between a hidden box's reset and this place: keep it.
       this.programmaticScroll(() => this.term.scrollToLine(restoreY));
       this.log('safeFit', `fit + scrollToLine(${restoreY})`);
-    } else {
-      // restoreY=0 with scrollback — likely corrupted state, default to bottom
-      console.warn('[ScrollController] restoreY=0 with scrollback — defaulting to bottom');
-      this.programmaticScroll(() => this.term.scrollToBottom());
     }
   }
 
@@ -208,6 +218,7 @@ export class ScrollController {
 
   dispose(): void {
     this.scrollDisposable.dispose();
+    this.viewportScrollDisposable.dispose();
     this.log('dispose', 'cleaned up');
   }
 

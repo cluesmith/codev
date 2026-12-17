@@ -151,6 +151,8 @@ export interface InputBoxProps {
   openTerminal(): void;
   /** This tab's history and draft (R8.3). */
   history: TypingHistory;
+  /** Issue #2401: the routes its images upload to (`uploadPasteImage`'s `base`); by default the page's own. */
+  uploadBase?: string;
   ref?: Ref<InputBoxHandle>;
 }
 
@@ -175,7 +177,7 @@ function draftToken(): string {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-export function InputBox({ channel, lines, working, shown, terminalShown, onSent, seen, openTerminal, history, ref }: InputBoxProps) {
+export function InputBox({ channel, lines, working, shown, terminalShown, onSent, seen, openTerminal, history, uploadBase, ref }: InputBoxProps) {
   // The tab's draft, when it is opened again (R8.3).
   const [value, setValueState] = useState(() => history.draft());
   const [notice, setNotice] = useState<ShownNotice | null>(null);
@@ -251,14 +253,14 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
       uploads.current.delete(id);
       if (live.current) changeAttachments(change);
     };
-    uploadPasteImage(file, controller.signal).then(
+    uploadPasteImage(file, controller.signal, uploadBase).then(
       (answer: { path?: unknown }) => {
         const path = answer?.path;
         settle(current => (typeof path === 'string' && path !== '' ? markUploaded(current, id, path) : markFailed(current, id, NO_PATH_REASON)));
       },
       (err: unknown) => settle(current => markFailed(current, id, uploadFailure(err))),
     );
-  }, [changeAttachments]);
+  }, [changeAttachments, uploadBase]);
 
   /** A line into the history: kept on the device unless R8.4 forbids it, walked in memory either way. */
   const remember = useCallback((text: string) => {
