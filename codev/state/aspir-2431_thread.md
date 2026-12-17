@@ -206,5 +206,10 @@ a Ruling paragraph (`rule()`'s `not-known`, the sixth argument and the helpers f
 outside the view). The VS Code cockpit harness picked "the first send button not `disabled`" for a contrast
 check; the inert button is `aria-disabled`, so it now skips that too (the harness drives VS Code; not run).
 
+Runs on the phase's head, each config whole: decisions 101 passed, 1 skipped (the keyboard suite included);
+Machine Manager 103 passed, 5 skipped. The conversation config (spec-2294, 14 passed) ran before the
+`visibleArea` fix, which changes nothing for a field in a `<form>` or outside the views' ruling form, so
+nothing it tests. apps/web unit suite: 2657 passed, 1 skipped.
+
 Pictures, card by card, phone width first: `codev/reviews/2431-decision-cards-answer-by-choos/01…05-*-390.png`,
 `06…10-*-1440.png` (first shown, another word, sending, no answer, refused).
