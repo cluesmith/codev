@@ -32,7 +32,6 @@ export interface ProgramWords {
 export const CLAUDE_STARTUP_TEXT =
   'No conversation yet. If Claude Code is asking something as it starts (trusting this folder, signing in), answer it in the terminal.';
 
-/** R7.6: one text for every cause, naming the one-time setup. */
 /** Spec 2410 (R7.6): a Codex agent's start-up card says only the case that holds for it. */
 export const CODEX_STARTUP_TEXTS: Readonly<Record<ConversationReporterCase, string>> = {
   launched: "No conversation yet. If Codex is asking something in the terminal, answer it there. The conversation shows here from Codex's first prompt.",

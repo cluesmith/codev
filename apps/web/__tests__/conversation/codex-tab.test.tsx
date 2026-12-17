@@ -6,7 +6,7 @@
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { conversationHarness, type ConversationEntry, type ConversationReporterCase } from '@cluesmith/codev-types';
+import { CONVERSATION_HARNESSES, conversationHarness, type ConversationEntry, type ConversationReporterCase } from '@cluesmith/codev-types';
 import { MisfitBanner } from '../../src/conversation/cards/MisfitBanner.js';
 import ConversationView from '../../src/conversation/ConversationView.js';
 import { buildConversation } from '../../src/conversation/model/items.js';
@@ -106,8 +106,10 @@ afterEach(() => cleanup());
 describe('the harness table and the words (R2.3, R7.8)', () => {
   it("Codex's row: read only, its asks in the terminal, no live card; every row has the view's words", () => {
     expect(conversationHarness('codex')).toEqual({ id: 'codex', name: 'Codex', capabilities: { input: false, asks: 'terminal', live: false } });
-    expect(Object.keys(PROGRAM_WORDS).sort()).toEqual(['claude', 'codex']);
-    for (const id of Object.keys(PROGRAM_WORDS)) expect(programWords(id).harness).toBe(conversationHarness(id));
+    // The table and the words hold the same harnesses: a row the page has no words for would throw at render
+    // (AgentPane offers the view by the table), and words for a harness outside it would never be used.
+    expect(Object.keys(PROGRAM_WORDS).sort()).toEqual(Object.keys(CONVERSATION_HARNESSES).sort());
+    for (const id of Object.keys(CONVERSATION_HARNESSES)) expect(programWords(id).harness).toBe(conversationHarness(id));
     expect(() => programWords('agy')).toThrow();
   });
 });

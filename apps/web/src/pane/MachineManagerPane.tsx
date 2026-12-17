@@ -95,7 +95,6 @@ export function startLabel(state: MachineManagerState | null): string | null {
   }
 }
 
-/** What the body says when there is no terminal to show. */
 /**
  * The harness the pane's view is told of: one whose conversation Tower reads for the Machine Manager. Only
  * Claude Code's definition serves it; a Codex Machine Manager keeps its terminal and its pane is as it was
@@ -107,6 +106,7 @@ export function machineManagerViewHarness(harness: string | null | undefined): s
   return harness !== null && harness !== undefined && MACHINE_MANAGER_VIEW_HARNESSES.has(harness) ? harness : null;
 }
 
+/** What the body says when there is no terminal to show. */
 function idleText(state: MachineManagerState | null): string {
   if (state === null) return '';
   if (state.state === 'starting' || state.state === 'running' || state.state === 'not-ready') return 'Waiting for its terminal…';

@@ -28,11 +28,15 @@ const ARCHITECT = { kind: 'architect', workspacePath: '/repo', name: 'main', tow
 const posix = process.platform === 'win32' ? describe.skip : describe;
 
 describe('the program a launch runs', () => {
-  it('is the command\'s first word', () => {
+  it('is the command\'s first word, or its leading quoted path', () => {
     expect(launchProgram('codex --model x')).toBe('codex');
     expect(launchProgram('  /opt/codex/bin/codex  ')).toBe('/opt/codex/bin/codex');
     expect(launchProgram(['/opt/x y/codex', '--model', 'x'])).toBe('/opt/x y/codex');
     expect(launchProgram([])).toBe('');
+    // A leading quoted path is one program, as detectHarnessFromCommand reads it.
+    expect(launchProgram('"C:\\Program Files\\OpenAI\\codex.exe" --model x')).toBe('C:\\Program Files\\OpenAI\\codex.exe');
+    expect(launchProgram("  '/Applications/My Tools/codex'  ")).toBe('/Applications/My Tools/codex');
+    expect(launchProgram('"codex"')).toBe('codex');
   });
 });
 

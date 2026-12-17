@@ -23,9 +23,16 @@ import {
 } from './codex-lifecycle-reporter.js';
 import { codexHookPlan, knownCodexProbe, probeCodex } from './codex-probe.js';
 
-/** The program a command runs: its first word (an argv's first element, a command line split on spaces). */
+/**
+ * The program a command runs: an argv's first element; a command line's first word, or its leading quoted
+ * path (`"C:\Program Files\…\codex.exe" --model x`, `'/Applications/My Tools/codex'`) without the quotes, as
+ * `detectHarnessFromCommand` reads the same line. The probe runs it with no shell.
+ */
 export function launchProgram(command: string | readonly string[]): string {
-  return (typeof command === 'string' ? command.trim().split(/\s+/)[0] : command[0]) ?? '';
+  if (typeof command !== 'string') return command[0] ?? '';
+  const trimmed = command.trim();
+  const quoted = /^(["'])(.+?)\1(?=\s|$)/.exec(trimmed);
+  return quoted !== null ? quoted[2] : trimmed.split(/\s+/)[0] ?? '';
 }
 
 /** Wait (at most the probe's limit) for what `program` takes, when `harness` would need it. Never throws. */
