@@ -159,7 +159,6 @@ describe('Codex reporter: what it reports (SC-REP-1)', () => {
   const cases: Array<[string, Record<string, unknown>, Record<string, unknown>]> = [
     ['SessionStart', hook('SessionStart', { source: 'startup', model: 'm' }), { event: 'session-started' }],
     ['UserPromptSubmit', hook('UserPromptSubmit', { prompt: 'go' }), { event: 'turn-started' }],
-    ['PreToolUse', hook('PreToolUse', { tool_name: 'shell', tool_input: { command: ['ls'] } }), { event: 'tool-activity' }],
     ['PostToolUse', hook('PostToolUse', { tool_name: 'shell', tool_input: { command: ['ls'] } }), { event: 'tool-activity' }],
     [
       'PermissionRequest with a description',
@@ -209,7 +208,8 @@ describe('Codex reporter: what it reports (SC-REP-1)', () => {
   });
 
   it('SessionEnd and hooks it does not report post nothing', async () => {
-    for (const name of ['SessionEnd', 'Notification', 'SubagentStop', undefined]) {
+    // PreToolUse is not declared (R13: it races the ask it comes with); were it run, it posts nothing.
+    for (const name of ['SessionEnd', 'PreToolUse', 'Notification', 'SubagentStop', undefined]) {
       const { result, bodies } = await report(hook(name as string, name === undefined ? { hook_event_name: undefined } : {}));
       expect(result).toMatchObject({ code: 0, stdout: '' });
       expect(bodies).toEqual([]);
@@ -325,12 +325,12 @@ describe('Codex reporter: the declarations (R4.4)', () => {
   it('one per reported hook and SessionEnd, async but SessionEnd, no matcher, each 3 s, naming the reporter\'s command', () => {
     const declarations = codexHookDeclarations('/farm/hooks/codex-lifecycle-reporter.cjs');
     expect(declarations.map(d => d.slice(0, d.indexOf('=')))).toEqual([
-      'hooks.SessionStart', 'hooks.UserPromptSubmit', 'hooks.PreToolUse', 'hooks.PostToolUse', 'hooks.PermissionRequest',
+      'hooks.SessionStart', 'hooks.UserPromptSubmit', 'hooks.PostToolUse', 'hooks.PermissionRequest',
       'hooks.Stop', 'hooks.Interrupt', 'hooks.SessionEnd',
     ]);
     const command = buildLifecycleHookCommand('/farm/hooks/codex-lifecycle-reporter.cjs');
     expect(declarations[0]).toBe(`hooks.SessionStart=[{ hooks = [{ type = "command", command = ${JSON.stringify(command)}, async = true, timeout = 3 }] }]`);
-    expect(declarations[7]).toBe(`hooks.SessionEnd=[{ hooks = [{ type = "command", command = ${JSON.stringify(command)}, timeout = 3 }] }]`);
+    expect(declarations[6]).toBe(`hooks.SessionEnd=[{ hooks = [{ type = "command", command = ${JSON.stringify(command)}, timeout = 3 }] }]`);
     expect(declarations.join('\n')).not.toContain('matcher');
   });
 

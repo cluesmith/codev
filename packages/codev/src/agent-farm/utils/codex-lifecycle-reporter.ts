@@ -35,8 +35,14 @@ export const CODEX_TRUST_MARK_NAME = 'codex-trust-mark.json';
 /** The launch variable naming the declarations' hash, which the reporter writes into the mark. */
 export const CODEX_DECLARATIONS_ENV = 'CODEV_CODEX_DECLARATIONS';
 
-/** The Codex hooks the reporter is declared on, in declaration order; every one but `SessionEnd` async. */
-export const CODEX_REPORTED_HOOKS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest', 'Stop', 'Interrupt'] as const;
+/**
+ * The Codex hooks the reporter is declared on, in declaration order; every one but `SessionEnd` async.
+ * Not `PreToolUse` (R13): Codex runs it for a call before asking to approve that call, at the same moment
+ * as `PermissionRequest`, and async hooks arrive in either order, so its tool activity could end the ask
+ * it came with (the view then said working while Codex waited). It never says an ask was answered; the
+ * call's `PostToolUse`, or the turn's `Stop` or `Interrupt` after a decline, does.
+ */
+export const CODEX_REPORTED_HOOKS = ['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'PermissionRequest', 'Stop', 'Interrupt'] as const;
 
 /** Codex's hook that runs as it shuts down: declared without `async`, so Codex waits for the mark. */
 export const CODEX_SESSION_END_HOOK = 'SessionEnd';
@@ -115,7 +121,6 @@ function translate(input) {
       return { event: 'session-started' };
     case 'UserPromptSubmit':
       return { event: 'turn-started' };
-    case 'PreToolUse':
     case 'PostToolUse':
       return { event: 'tool-activity' };
     case 'PermissionRequest':

@@ -320,7 +320,7 @@ needs-input or idle.
    |---|---|---|
    | `SessionStart` | `session-started` | |
    | `UserPromptSubmit` | `turn-started` | |
-   | `PreToolUse`, `PostToolUse` | `tool-activity` | |
+   | `PostToolUse` | `tool-activity` | |
    | `PermissionRequest` | `needs-input` | `kind: 'permission'`, `tool` = `tool_name`, `summary` = `tool_input.description` when a string, each cut to the route's limits |
    | `Stop` | `turn-ended` | |
    | `Interrupt` | `turn-ended` | |
@@ -328,6 +328,11 @@ needs-input or idle.
    Every report carries `sessionId` = the hook's `session_id`, and `record` = its `transcript_path`
    when a non-empty string. `SessionEnd` reports nothing to Tower; on it, and on `SessionStart`, the
    reporter writes the trust mark (R4.6). Every other hook reports nothing.
+
+   *Amended after R13 (2026-12-17):* `PreToolUse` is not declared. Codex runs it for a call at the same
+   moment as that call's `PermissionRequest`, and the asynchronous reports arrive in either order; in the
+   real session its `tool-activity` arrived second once and ended the ask, so the view said working while
+   Codex waited. It never says an ask was answered (it comes before the ask); `PostToolUse` does.
 3. **Identity** comes only from the launch environment, as for Claude Code's reporter: a builder
    (`CODEV_BUILDER_WORKTREE`) or an architect (`CODEV_ARCHITECT_WORKSPACE` with
    `CODEV_ARCHITECT_NAME`). With neither set it sends nothing.
@@ -389,7 +394,7 @@ needs-input or idle.
    architect's row or a builder's `.builder-session-id`; a Codex agent's session lives in Tower's memory
    only. Message delivery to Codex is unchanged.
 8. **A declined approval.** After the person declines, Codex either goes on with the turn (its next
-   `PreToolUse`, `PostToolUse` or `Stop` ends the needs-input) or is interrupted (`Interrupt`). R13
+   `PostToolUse` or `Stop` ends the needs-input) or is interrupted (`Interrupt`). R13
    confirms that one of these always follows; if it finds a case where none does, a rule that ends the
    needs-input is added in this project before it merges.
 
