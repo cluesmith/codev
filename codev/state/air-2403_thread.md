@@ -76,3 +76,19 @@ same specificity, so the stylesheet order decided. It is now scoped under the ca
 (`.decisions-card a.decisions-submit-btn`), and the browser test checks that the link's text and background
 colours equal a real `decisions-submit-btn` button's in the same place. Both widths pass. The screenshots
 are in `codev/reviews/air-2403/`, phone first.
+
+## 2026-12-17 — PR #2433, CI found two faults of mine
+
+- porch's tests check runs only the codev package's suite, and I had run only a subset of the web app's
+  tests. CI's web job failed 22 tests in `Terminal.clipboard`, `Terminal.image-paste-opt-out` and
+  `Terminal.auto-focus`: their `lib/api.js` mocks gave `getWebKey`, which `Terminal` no longer imports,
+  and not `servedWebKey`, so `Terminal` threw. The mocks now give `servedWebKey`, and all 18 Terminal
+  test files pass. The other tests that mock `getWebKey` don't render `Terminal` and still use it.
+- The dashboard run failed `spec-2041-pane`. Its fixture page stands in for the landing page that hosts
+  the Machine Manager pane, but Playwright serves it, not Tower, so it had no served key. It relied on
+  the key that visiting `/` leaves in storage, which a terminal socket no longer offers. The real
+  landing page is served with its key, so the fixture now copies its stored key into
+  `window.__CODEV_TOWER_KEY__` before the bundle loads, as Tower's page has it. The test process still
+  never reads a key.
+- Lesson: a change to what a shared component imports needs the whole suite of the package that owns
+  it (here apps/web's), not only the codev package that porch checks.
