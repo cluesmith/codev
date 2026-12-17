@@ -1,7 +1,7 @@
 id: bugfix-2417
 title: a-new-codex-architect-does-not
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-16T20:24:28.953Z'
-updated_at: '2026-12-17T07:01:58.972Z'
+updated_at: '2026-12-17T07:02:03.368Z'
 pr_history:
   - phase: pr
     pr_number: 2423
