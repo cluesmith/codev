@@ -275,7 +275,7 @@ function screenAction(screen: string): string {
 function heldWords(agent: JudgedAgent, held: StarvingAgent | null, now: number): NamedCause | null {
   // The Machine Manager's senders are told of its held mail, in words that do not call it stuck.
   if (held === null || agent.scope === null || agent.kind === 'machine-manager') return null;
-  if (!getMailboxDrainer().isPastReporting(held.stuckSince, now)) return null;
+  if (!getMailboxDrainer().isPastReporting(held.stuckSince, now, held.detail)) return null;
   const hold = holdFactsFor(agent.scope, agent.name, held.reason, held.detail);
   if (!isStuckHold(hold)) return null;
   const named = { cause: 'messages-held', since: held.stuckSince } as const;

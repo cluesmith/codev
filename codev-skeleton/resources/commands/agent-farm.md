@@ -1524,7 +1524,10 @@ Sends text to a builder's terminal. Useful for:
 - **delivered** — the message was written to the recipient's prompt after a clean render-gate pass (an empty, render-verified prompt).
 - **held** — the prompt was not clear, so the message is persisted in Tower's durable inbox and **delivers automatically** the moment the recipient's prompt is clean (after a submit, on output quiescence, or a poll backstop). The response carries a **why-held reason** and a message id:
   - `busy` — the prompt is occupied. `afx inbox` qualifies it with the gate's own detail:
-    `busy:user-text` (a draft, or a menu open on the prompt), `busy:recent-input` (the
+    `busy:user-text` (a draft, or a menu open on the prompt), `busy:tower-frame` (the line
+    starts with a message Tower itself delivered to that agent, left there unsubmitted or put back
+    by the app: no person typed it, it does not clear by itself, and Tower sends no key there; a
+    person submits or clears it), `busy:recent-input` (the
     terminal received input within the last fraction of a second — a keystroke, a click, or an
     ungated `--interrupt`/`--escape` write — so the composer may be changing under the gate; it
     clears by itself a moment after the input stops), `busy:composer-redraw` (the composer is
@@ -1567,21 +1570,30 @@ again before the message, so neither goes into an open panel or dialog.
 | A dialog or first-run screen only a person answers | Nothing. The command fails (`DIALOG_SHOWING`) and says what the screen is |
 | An app Tower has no render-gate profile for (not Claude Code, codex or agy) | Nothing, unless you add `--force`: then Ctrl+C and the message, to whatever is on that screen, a dialog included |
 
-When the key has gone and no input box shows within a second (a dialog appeared, or someone typed), or after an
-Esc the box holds a draft, the message is **held** in the inbox like any other, goes by the ordinary gate once the
-box is back and empty, and the command says which key went and why the message did not (with `--json`, on stderr).
+When the key has gone and no input box shows within a second (a dialog appeared, or someone typed), or the box
+still holds text after the key (after Claude Code's Esc, or after the Ctrl+C on codex or agy, whose box Tower reads
+after it; codex's Ctrl+C can leave text on its line: Issue #2427), the message is **held** in the inbox like any other, goes by the ordinary gate once the box is back and
+empty, and the command says which key went and why the message did not (with `--json`, on stderr). Its Enter would
+otherwise submit that text with it. `--force` does not change this: it writes without looking only to an app Tower
+has no profile for.
 With `--delay` the same key is sent when the message is due, or none where the table says nothing is sent, and the
 message waits for the gate.
 
 **How a body is typed (Issue #1567):** a frame under 4 lines and at most 256 bytes is one write plus
-Enter, as always. Anything longer is written as **one explicit bracketed paste** (`ESC[200~ … ESC[201~`,
+Enter, as always, except to codex, which takes every frame as a paste (Issue #2427: codex turns an
+Enter that comes within 120 ms of fast plain typing into a newline, so a short frame stayed on its
+input line, unsubmitted). That includes a `--raw` slash command; a `--raw` frame that holds a control
+byte, such as an Esc, is still typed as keys, since a paste would make it text. Anything longer is written as **one explicit bracketed paste** (`ESC[200~ … ESC[201~`,
 in ≤512-byte pieces 5 ms apart) with the Enter as a separate write after a short settle. This is the fix
 for the delivery-side head loss where a >1 KB single write was split by the PTY input queue and the
 recipient's paste heuristic discarded the first chunk (only the tail arrived, with `delivered` at the
 sender). While it sits in the composer, claude shows the paste as `[Pasted text #N +M lines]` and codex
 as `[Pasted Content N chars]`; the echo verification behind the `(unverified — …)` suffix accepts a new
-placard as well as the header, so a correct long delivery is reported verified. agy keeps the older
-line-by-line shape (also chunked) because its paste handling has not been measured.
+placard as well as the header, so a correct long delivery is reported verified. After the Enter,
+Tower also checks that the message LEFT the input line (Issue #2427): one still there is reported
+`(unverified — not seen to leave its input line after Enter)`, cause `not-submitted`, and is never
+sent again. agy keeps the older line-by-line shape (also chunked) because its paste handling has not
+been measured.
 
 **To another of your Towers (Spec 1967):** remote messaging must be on at both Towers
 (`afx peer on`), and the receiving Tower must grant this one for the recipient (`afx peer grant`).
@@ -1604,7 +1616,7 @@ body before it stores it.
 | 0 | delivered, or scheduled by `--delay` |
 | 1 | failed or refused |
 | 3 | held |
-| 4 | delivered but unverified — the header was not seen on the terminal, input raced the write, or the write was not serialized. Recorded as delivered and never re-sent. |
+| 4 | delivered but unverified — the header was not seen on the terminal, input raced the write, the write was not serialized, or the message was not seen to leave the input line after its Enter. Recorded as delivered and never re-sent. |
 
 With `--all`, the exit is the worst outcome across recipients (failed, then unverified, then held), and 1 when there are no builders to reach. **Without the flag a held message exits 0**, exactly as before: callers chain `afx send … && …`, and a held message is persisted and will deliver — read as a failure, it gets sent again and arrives twice. For the same reason `--retry` never resends after `held`, a refusal, or a timeout on a request that was sent: the inbox may already hold it.
 
@@ -1896,8 +1908,8 @@ addressed and `resolvedTo` as Tower resolved it. The exit code keeps its meaning
 |---|---|---|
 | `delivered` | Written to the recipient and seen there | `null` |
 | `scheduled` | Stored for delivery after `--delay` | `null` |
-| `held` | Stored; delivered when it can be. Never resend it | The hold: `busy` (`detail` is the render gate's code: `user-text`, `recent-input`, `composer-redraw`, `no-region-end`, `no-composer-marker`, a first-run screen, `dialog:account`, `dialog`), `no-live-pty`, `no-profile`, `held-for-release`. To another Tower, held here: `queued`, `tower-offline`, `no-answer`, `rate-limited`, …; held on a fault: `REMOTE_HELD_ON_FAULT` (exits 1, as without `--json`) |
-| `unverified` | Written, not confirmed clean. Recorded as delivered; never resend it | `no-echo`, `input-raced`, `submit-wait-ceiling-expired` |
+| `held` | Stored; delivered when it can be. Never resend it | The hold: `busy` (`detail` is the render gate's code: `user-text`, `tower-frame`, `recent-input`, `composer-redraw`, `no-region-end`, `no-composer-marker`, a first-run screen, `dialog:account`, `dialog`), `no-live-pty`, `no-profile`, `held-for-release`. To another Tower, held here: `queued`, `tower-offline`, `no-answer`, `rate-limited`, …; held on a fault: `REMOTE_HELD_ON_FAULT` (exits 1, as without `--json`) |
+| `unverified` | Written, not confirmed clean. Recorded as delivered; never resend it | `no-echo`, `input-raced`, `submit-wait-ceiling-expired`, `not-submitted` |
 | `refused` | Tower would not take it | Tower's code: `NOT_FOUND`, `REFUSED`, `MALFORMED_ADDRESS`, `AMBIGUOUS`, `INVALID_PARAMS`, `LOCAL_ADDRESS_ONLY`, `MESSAGE_TOO_LARGE`, `REQUEST_TOO_LARGE`, `TERMINAL_NOT_WRITABLE`, `DIALOG_SHOWING`, `NO_INPUT_BOX`, `STOPPED_IMPORTED`. To another Tower, the refusal's reason (`remote-off`, `no-grant`, `no-such-agent`, `unknown-tower`, `builder-rule`, …), with `remote.refusedBy` |
 | `unknown` | No answer this command could read (a timeout, a refused connection, an error with no code). Whether it is stored is not known: look in `afx inbox` before sending again | `null` |
 

@@ -43,7 +43,7 @@ vi.mock('../conversation/input/keys.js', () => ({ pressKey, watchHandBack }));
 // The upgrade routes' key check is not under test here.
 vi.mock('../../utils/server-utils.js', async (importActual) => ({
   ...(await importActual<typeof import('../../utils/server-utils.js')>()),
-  isWebSocketAllowed: () => true,
+  decideWebSocketAuthorization: () => ({ allowed: true, via: 'subprotocol' }),
 }));
 
 function makeWs(): any {
@@ -389,7 +389,7 @@ describe('a connection\'s scope is its route (Spec 2245)', () => {
           cb(made);
         }),
       };
-      setupUpgradeHandler(server as any, wss, 4100);
+      setupUpgradeHandler(server as any, wss, 4100, () => null);
       server.emit('upgrade', { url, headers: {} }, { write: vi.fn(), destroy: vi.fn() }, Buffer.alloc(0));
       await vi.waitFor(() => expect(made).not.toBeNull());
       await flush();

@@ -48,7 +48,7 @@ vi.mock('@xterm/addon-web-links', () => ({
 }));
 vi.mock('../src/lib/api.js', () => ({
   uploadPasteImage: vi.fn(),
-  getWebKey: () => null,
+  servedWebKey: () => null,
 }));
 
 vi.stubGlobal('WebSocket', class {

@@ -192,6 +192,23 @@ function screenKeys(detail: string | null | undefined): { choices: string; whose
 }
 
 /**
+ * Issue #2427: the gate detail of a hold whose input line starts with the header of a message Tower
+ * itself delivered to that agent. It was left there unsubmitted, or the app put it back (codex puts
+ * messages it had not yet run back on its input line, as text, when a turn is interrupted). No person
+ * typed it, so it is not `user-text`, and it does not clear by itself. Tower sends no key there; a
+ * person submits or clears it.
+ */
+export const TOWER_FRAME_DETAIL = 'tower-frame';
+
+/** What Tower found, for a {@link TOWER_FRAME_DETAIL} hold. */
+export const TOWER_FRAME_WORDS = 'a message Tower delivered is on its input line, not submitted';
+
+/** What a person does about a {@link TOWER_FRAME_DETAIL} hold. */
+export const TOWER_FRAME_REMEDY =
+  "open its terminal (the dashboard, or 'afx attach') and look at the input line: press Enter there to " +
+  'submit what is on it, or clear it. Tower sends no key there itself; the held messages then deliver by themselves';
+
+/**
  * `reason:detail` when a gate detail is present, else the bare reason.
  *
  * `busy:user-text`, `busy:recent-input`, `busy:composer-redraw`, `busy:no-region-end`,
@@ -202,7 +219,8 @@ function screenKeys(detail: string | null | undefined): { choices: string; whose
  *
  * A detail that names a harness first-run screen (Spec 2104 F1) renders as its words instead:
  * `waiting for your answer in its terminal: …` or `waiting for you to sign in`. A detail that
- * names a Claude Code dialog (Issue #2146) renders as `busy:dialog (<its words>)`.
+ * names a Claude Code dialog (Issue #2146) renders as `busy:dialog (<its words>)`, and a hold on
+ * one of Tower's own messages left on the line (Issue #2427) as `busy:tower-frame (<its words>)`.
  */
 export function formatVerdict(
   reason: string | null | undefined,
@@ -214,6 +232,7 @@ export function formatVerdict(
   const base = reason ?? fallback;
   const dialog = dialogOfDetail(detail);
   if (dialog !== null) return `${base}:dialog (${DIALOG_WORDS[dialog]})`;
+  if (detail === TOWER_FRAME_DETAIL) return `${base}:${detail} (${TOWER_FRAME_WORDS})`;
   return detail ? `${base}:${detail}` : base;
 }
 

@@ -93,6 +93,15 @@ export async function withMachineStuck(
   };
 }
 
+/**
+ * The decisions read with each workspace marked as taking its terminal sockets through Codev Cloud's
+ * tunnel without the key in the browser (#2403): what this Tower's upgrade handler does for every
+ * workspace's terminal route, so every workspace carries it.
+ */
+export function withTerminalOverTunnel(report: MachineDecisionsReport): MachineDecisionsReport {
+  return { ...report, workspaces: report.workspaces.map((w) => ({ ...w, terminalOverTunnel: true })) };
+}
+
 /** A decisions source answers each workspace asked about, in order; anything else is a bug, never a silent gap. */
 export function assertOneReadEach(reads: readonly DecisionsFileRead[], asked: number): void {
   if (reads.length !== asked) {

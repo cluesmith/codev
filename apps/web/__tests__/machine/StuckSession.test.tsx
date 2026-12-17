@@ -90,6 +90,8 @@ beforeEach(() => {
   pointer(true);
   vi.stubGlobal('ResizeObserver', FakeResizeObserver);
   vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 500 })));
+  // Tower's landing page, served with its key: it opens every session inline (Issue #2403).
+  vi.stubGlobal('__CODEV_TOWER_KEY__', 'a'.repeat(64));
   window.localStorage.clear();
   window.history.replaceState(null, '', '/');
   read = vi.fn(async () => 'on' as const);

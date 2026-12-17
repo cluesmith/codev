@@ -101,6 +101,8 @@ describe('render-gate — real captured fixtures (Spec 1313)', () => {
       // #1858 — codex-cli 0.167.2's capitalised status line (rows captured by another workspace).
       'codex1672-idle-80x24.clean',
       'codex1672-draft-80x24.busy',
+      // #2427 — codex-cli 0.177.4 with a Tower frame left on its line (rows from a capture).
+      'codex2427-stranded-frame-120x40.busy',
       'agy-idle.clean',
       'agy-draft.busy',
       'agy-trust.busy',
@@ -377,7 +379,7 @@ describe('render-gate — synthetic branch coverage (Spec 1313)', () => {
     const echoed = (marker: string): RingSnapshot =>
       snapshotFromRaw(screen(`${marker} /config`, '──────', '  Theme', '  esc to close') + cursorAt(3, 3));
     expect(await classifyScreen(echoed('❯'), CLAUDE_PROFILE)).toEqual({ clean: false, reason: 'busy', detail: 'no-composer-marker' });
-    expect(await classifyScreen(echoed('›'), CODEX_PROFILE)).toEqual({ clean: false, reason: 'busy', detail: 'user-text' });
+    expect(await classifyScreen(echoed('›'), CODEX_PROFILE)).toEqual({ clean: false, reason: 'busy', detail: 'user-text', inputBoxText: '/config' });
   });
 
   it('the panel rules name a hold and never make one: an empty box stays clean whatever is under it (Issue #2310)', async () => {

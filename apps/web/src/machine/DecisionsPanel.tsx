@@ -64,7 +64,7 @@ import {
 } from '@cluesmith/codev-workspace-views';
 import type { DecisionsViewHost, SendRequest } from '@cluesmith/codev-workspace-views';
 import type { ConversationSettingStore } from '../conversation/useConversationSetting.js';
-import { getAuthHeaders } from '../lib/api.js';
+import { getAuthHeaders, servedWebKey } from '../lib/api.js';
 import { createDecisionsHost } from '../lib/decisionsHost.js';
 import {
   buildDecisionsList,
@@ -84,7 +84,7 @@ import { readProblem, readProblemText } from './machineReads.js';
 import type { ReadSnapshot } from './machineReads.js';
 import { finePointer, sessionOf, sessionWords, StuckSession } from './StuckSession.js';
 import type { OpenedSession } from './StuckSession.js';
-import { dashboardBase, decisionDashboardTarget, decisionIdeTarget } from './targets.js';
+import { dashboardBase, decisionDashboardTarget, decisionIdeTarget, stuckDashboardTarget } from './targets.js';
 import { formatReadTime, ideAvailability, NEW_TAB, OpenIcons } from './MachineParts.js';
 
 export interface DecisionsPanelProps {
@@ -471,11 +471,13 @@ function openedId(opened: Pick<OpenedSession, 'key' | 'terminalId'>): string {
  * Issue #2401: the one whose session is open stays in it, where it was when opened, until it is folded.
  * Every card keeps its element whatever else arrives or goes, so the open one is never moved or drawn again.
  */
-function StuckGroup({ rows, open, onShowMachineManager, onOpenSession }: {
+function StuckGroup({ rows, open, onShowMachineManager, onOpenSession, openLinkFor }: {
   rows: readonly MachineStuckRow[];
   open: OpenStuck | null;
   onShowMachineManager: () => void;
   onOpenSession: (row: MachineStuckRow) => void;
+  /** Issue #2403: where Open goes, in a new tab, for a row whose session this page cannot show; null for one it can. */
+  openLinkFor: (row: MachineStuckRow) => string | null;
 }) {
   const listed = open === null ? rows : withStuckRow(rows, {
     key: open.opened.key,
@@ -484,6 +486,7 @@ function StuckGroup({ rows, open, onShowMachineManager, onOpenSession }: {
     terminal: open.opened.terminal,
     name: open.opened.name,
     age: null,
+    terminalOverTunnel: open.row?.terminalOverTunnel ?? false,
   });
   if (listed.length === 0) return null;
   return (
@@ -496,6 +499,7 @@ function StuckGroup({ rows, open, onShowMachineManager, onOpenSession }: {
         {listed.map((row) => {
           const shown = open !== null && row.key === open.opened.key ? open : null;
           const words = shown && sessionWords(shown.opened, shown.row, shown.gone);
+          const link = shown || row.workspacePath === null ? null : openLinkFor(row);
           return (
             <li key={row.key} data-row-key={row.key}>
               <StuckCard
@@ -503,8 +507,9 @@ function StuckGroup({ rows, open, onShowMachineManager, onOpenSession }: {
                 terminal={shown ? (shown.row?.terminal ?? shown.opened.terminal) : row.terminal}
                 name={row.name}
                 scope={row.workspacePath ?? ''}
-                onOpen={row.workspacePath === null ? onShowMachineManager : () => onOpenSession(row)}
-                session={row.workspacePath === null ? undefined : shown && words ? {
+                onOpen={row.workspacePath === null ? onShowMachineManager : link === null ? () => onOpenSession(row) : undefined}
+                {...(link !== null && { openHref: link })}
+                session={row.workspacePath === null || link !== null ? undefined : shown && words ? {
                   open: true,
                   controls: shown.id,
                   onClose: shown.onClose,
@@ -747,6 +752,14 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
   // One host per workspace, kept: the card keys its effects on its host. Kept by its base, so a
   // workspace whose base changes gets a host on its new routes.
   const baseFor = useCallback((path: string) => (workspaceBase ? workspaceBase(path) : dashboardBase(path, baseUrl)), [workspaceBase, baseUrl]);
+  // Issue #2403: a page Tower served with its key opens every session inline, whatever the report says; any
+  // other page (a host's, such as Codev Cloud's), only one whose workspace's Tower takes its terminal's socket
+  // through the tunnel without the key. Otherwise Open is a link to the agent's tab, and no socket is tried.
+  const servedKey = servedWebKey() !== null;
+  const openLinkFor = (row: MachineStuckRow): string | null => {
+    if (servedKey || row.terminalOverTunnel || row.workspacePath === null || row.workspaceName === null) return null;
+    return stuckDashboardTarget({ workspaceName: row.workspaceName, terminal: row.terminal }, baseFor(row.workspacePath)).href;
+  };
   // Issue #2401: the conversation setting's store for a workspace, asked for once for its base.
   const settingStores = useRef(new Map<string, ConversationSettingStore>());
   const settingFor = (path: string) => {
@@ -911,7 +924,7 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
         <p className="codev-machine-empty">Nothing needs your attention.</p>
       )}
       {/* Spec 2294: above everything that waits: an agent is stopped until someone acts. */}
-      {shown && <StuckGroup rows={shown.stuck} open={openStuck} onShowMachineManager={onShowMachineManager} onOpenSession={openSession} />}
+      {shown && <StuckGroup rows={shown.stuck} open={openStuck} onShowMachineManager={onShowMachineManager} onOpenSession={openSession} openLinkFor={openLinkFor} />}
       {/* Issue #2295: what needs the owner comes first; the requests being answered come after all of it. */}
       {shown && requestGroup('requests', 'Requests', shown.requests.filter(waitsOnOwner))}
       {shown && shown.groups.map((group) => (

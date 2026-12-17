@@ -10,7 +10,12 @@ import http from 'node:http';
 import type net from 'node:net';
 import { WebSocketServer, WebSocket } from 'ws';
 import { WS_CLOSE_SESSION_UNKNOWN, WS_CLOSE_UNAUTHORIZED } from '../lib/reconnect-backoff.js';
-import { isWebSocketAllowed, decideForwardAuthorization } from '../utils/server-utils.js';
+import {
+  decideWebSocketAuthorization,
+  decideForwardAuthorization,
+  ROOT_TERMINAL_SOCKET_ROUTE,
+  WORKSPACE_TERMINAL_SOCKET_ROUTE,
+} from '../utils/server-utils.js';
 import { matchIdePrefix, forwardIdeWebSocket } from './ide-forward.js';
 import { encodeData, encodeControl, decodeFrame, FRAME_CONTROL, type ControlMessage } from '../../terminal/ws-protocol.js';
 import type { PtySession } from '../../terminal/pty-session.js';
@@ -341,17 +346,23 @@ function rejectUnauthorized(
  * Parses upgrade requests and routes them to the appropriate terminal session:
  * - Direct route: /ws/terminal/:id
  * - Workspace-scoped route: /workspace/:encodedPath/ws/terminal/:id
+ *
+ * `cloudServerUrl` is the server address of the tunnel's connected Codev Cloud registration, as
+ * the tunnel client holds it (null when there is none): a terminal socket through the tunnel
+ * without the key in the browser is admitted only from that server's `Origin` (#2403).
  */
 export function setupUpgradeHandler(
   server: http.Server,
   wss: WebSocketServer,
   port: number,
+  cloudServerUrl: () => string | null,
 ): void {
   server.on('upgrade', async (req: http.IncomingMessage, socket: net.Socket, head: Buffer) => {
     const reqUrl = new URL(req.url || '/', `http://localhost:${port}`);
 
     // IDE prefix WebSocket forward (Issue #1668). Checked BEFORE the generic
-    // isWebSocketAllowed gate below, which requires the `codev-key` SUBPROTOCOL
+    // decideWebSocketAuthorization gate below, which wants the `codev-key` SUBPROTOCOL
+    // (or, on a terminal route, the tunnel's stamp and Codev Cloud's Origin, #2403)
     // that the IDE workbench's vanilla `?reconnectionToken=` sockets never offer.
     // Authorized instead by the forward seam (Host guard, then the tunnel-stamped
     // `codev-tower-key` header, then the local browser's `/ide` forward cookie
@@ -371,17 +382,19 @@ export function setupUpgradeHandler(
       return;
     }
 
-    // Request authentication (advisory GHSA-xvjp-7748-v88v): validate the key at
-    // the handshake, before any session lookup or PTY attach, for every WS route.
-    // Independent of the Origin header so a missing Origin cannot bypass auth.
-    if (!isWebSocketAllowed(req)) {
-      logTerminal('WARN', `WS upgrade 401 ${reqUrl.pathname} — disallowed Host or missing/invalid key`);
+    // Request authentication (advisory GHSA-xvjp-7748-v88v; #2403): decided at the
+    // handshake, before any session lookup or PTY attach, for every WS route. A
+    // missing Origin never admits: the Origin is only ever a further condition.
+    const decision = decideWebSocketAuthorization(req, reqUrl.pathname, cloudServerUrl);
+    if (!decision.allowed) {
+      // Path + the check that failed, in fixed words: never a key or a header's value.
+      logTerminal('WARN', `WS upgrade 401 ${reqUrl.pathname} — ${decision.reason}`);
       rejectUnauthorized(req, socket, head, wss);
       return;
     }
 
     // Phase 2: Handle /ws/terminal/:id routes directly
-    const terminalMatch = reqUrl.pathname.match(/^\/ws\/terminal\/([^/]+)$/);
+    const terminalMatch = reqUrl.pathname.match(ROOT_TERMINAL_SOCKET_ROUTE);
     if (terminalMatch) {
       const terminalId = terminalMatch[1];
       // #997: don't reject a terminal id as unknown while the startup reconcile
@@ -461,7 +474,7 @@ export function setupUpgradeHandler(
     }
 
     // Check for terminal WebSocket route: /workspace/:path/ws/terminal/:id
-    const wsMatch = reqUrl.pathname.match(/^\/workspace\/[^/]+\/ws\/terminal\/([^/]+)$/);
+    const wsMatch = reqUrl.pathname.match(WORKSPACE_TERMINAL_SOCKET_ROUTE);
     if (wsMatch) {
       const terminalId = wsMatch[1];
       // #997: same readiness gate as the direct route above — wait out the

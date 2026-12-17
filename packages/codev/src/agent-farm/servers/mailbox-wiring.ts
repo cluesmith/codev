@@ -26,6 +26,7 @@ import {
   classifyBuffer,
   composerRegionFingerprint,
   describeScreenShape,
+  readInputBox,
   type GateProfile,
   type GateVerdict,
 } from './render-gate.js';
@@ -46,6 +47,7 @@ import {
   NO_INPUT_BOX_WORDS,
   OLD_SESSION_PROCESS_WORDS,
   OPEN_PANEL_REMEDY,
+  TOWER_FRAME_REMEDY,
 } from '@cluesmith/codev-sdk/hold-verdict';
 import { othersAtScreen, type OthersAtScreen, type ScreenPeer } from './recognised-screen.js';
 import {
@@ -541,6 +543,47 @@ export async function watchEchoOnScreen(session: DeliverySession, needle: string
   };
 }
 
+/**
+ * How long {@link confirmSubmittedOnScreen} waits to see a delivered frame leave the input line after
+ * its Enter, and how often it reads (Issue #2427). An app clears its line in the frame after the
+ * Enter, so the common case answers on its second read; the wait is slack for a loaded machine, and
+ * bounded because the `afx send` request path awaits it.
+ */
+const SUBMIT_CONFIRM_TIMEOUT_MS = 1_200;
+const SUBMIT_CONFIRM_POLL_MS = 50;
+
+/**
+ * Did a frame just written leave the input line after its Enter (Issue #2427)? The live binding for
+ * {@link DeliveryPorts.confirmSubmitted}.
+ *
+ * Reads the gate's own screen copy and its own input-box reader (`readInputBox`), so this check and
+ * the gate cannot disagree about what is on the line. `true` once two reads in a row find an input
+ * box holding none of `evidence`: two, so one frame caught mid-repaint cannot answer for the line.
+ * `false` at the deadline: the frame is still on the line, or no input box could be read, and either
+ * way Tower cannot say it was submitted. A session with no screen copy answers `false` for the same
+ * reason.
+ */
+export async function confirmSubmittedOnScreen(
+  session: DeliverySession,
+  profile: GateProfile,
+  evidence: readonly string[],
+): Promise<boolean> {
+  const screen = (session as PtySession).gateScreen;
+  if (!screen) return false;
+  const deadline = Date.now() + SUBMIT_CONFIRM_TIMEOUT_MS;
+  let clearReads = 0;
+  for (;;) {
+    const { term, rows } = await screen.read();
+    const box = readInputBox(term, rows, profile);
+    const text = box === null ? null : normalizeForEcho(box);
+    const onLine = text === null || evidence.some((needle) => text.includes(needle));
+    clearReads = onLine ? 0 : clearReads + 1;
+    if (clearReads >= 2) return true;
+    if (Date.now() >= deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, SUBMIT_CONFIRM_POLL_MS));
+  }
+}
+
 /** Convert a delivered-message frame to the WebSocket bus shape and broadcast it. */
 function broadcastDelivered(frame: DeliveredBroadcast): void {
   broadcastMessage({
@@ -580,6 +623,8 @@ export function makeDeliveryPorts(log: LogFn): DeliveryPorts {
     // before the write. Issue #1584: consulted AFTER the row is marked delivered, because the
     // commit is what makes a completed write un-repeatable; this only decides what we report.
     watchEcho: (session, needle) => watchEchoOnScreen(session, needle),
+    // Issue #2427: and after the Enter, whether the frame left the input line, on the same screen copy.
+    confirmSubmitted: (session, profile, evidence) => confirmSubmittedOnScreen(session, profile, evidence),
     broadcast: (frame) => broadcastDelivered(frame),
     onHeldStateChange: (workspacePath) => broadcastHeldStateChange(workspacePath ?? undefined),
     onEscalation: (info) => broadcastEscalation(info),
@@ -1099,6 +1144,27 @@ export function redrawnNoInputBoxWords(asked: number): string {
   );
 }
 
+/** The unverified-delivery notice's words for each cause. */
+const UNVERIFIED_NOTICE: Record<UnverifiedDeliveryInfo['cause'], { title: string; what: string; check: string }> = {
+  'input-raced': {
+    title: 'Message delivered, but raced by terminal input',
+    what:
+      'every byte was accepted, but the terminal received input while the message was going out, so ' +
+      'the body may have been truncated or submitted early',
+    check: "Check the agent's transcript.",
+  },
+  'no-echo': {
+    title: 'Message delivered but not confirmed on screen',
+    what: 'every byte was accepted, but its header never appeared on that screen',
+    check: "Check the agent's transcript.",
+  },
+  'not-submitted': {
+    title: 'Message delivered but left on the input line',
+    what: 'its header appeared, but it is on the agent\'s input line, not submitted (it did not leave the line after its Enter, or the app put it back there)',
+    check: `Check that agent's input line: ${TOWER_FRAME_REMEDY}.`,
+  },
+};
+
 /**
  * Surface an unconfirmed delivery (Issue #1584) on the generic `notification` SSE channel that
  * {@link surfaceLiveness} already uses — human title/body, no message body.
@@ -1113,20 +1179,15 @@ function surfaceUnverifiedDelivery(info: UnverifiedDeliveryInfo): void {
   // Issue #1473: the body branches on the cause. The no-echo wording asserts the header never
   // appeared, and saying that about a delivery whose header DID appear — and whose tail a human
   // keystroke truncated or submitted early — points the reader at the wrong thing entirely.
-  const raced = info.cause === 'input-raced';
-  const what = raced
-    ? `every byte was accepted, but the terminal received input while the message was going out, so ` +
-      `the body may have been truncated or submitted early`
-    : `every byte was accepted, but its header never appeared on that screen`;
+  // Issue #2427: a message on the input line, not submitted, is a third case, with its own remedy.
+  const words = UNVERIFIED_NOTICE[info.cause];
   mailboxBroadcaster?.({
     type: 'notification',
-    title: raced
-      ? 'Message delivered, but raced by terminal input'
-      : 'Message delivered but not confirmed on screen',
+    title: words.title,
     body:
-      `${where} — the message was written to terminal ${info.terminalId.slice(0, 8)}… and ${what}. It is ` +
+      `${where} — the message was written to terminal ${info.terminalId.slice(0, 8)}… and ${words.what}. It is ` +
       `recorded as delivered and will NOT be sent again (message id ${info.mailboxId.slice(0, 8)}…). ` +
-      `Check the agent's transcript.`,
+      words.check,
     ...workspaceOf(info.workspacePath),
   });
 }

@@ -128,6 +128,14 @@ test.describe('Issue #1482: gate detail in the held-mail popover', () => {
     await expect(page.getByTestId('held-row')).toContainText('busy:no-region-end');
   });
 
+  test("renders busy:tower-frame — one of Tower's own messages left on the line (Issue #2427)", async ({ page }) => {
+    await installRoutes(page, [heldRow({ reason: 'busy', detail: 'tower-frame' })]);
+    await openPopover(page);
+    const row = page.getByTestId('held-row');
+    await expect(row).toContainText('busy:tower-frame');
+    await expect(row).toContainText('a message Tower delivered is on its input line, not submitted');
+  });
+
   test('renders busy:no-composer-marker', async ({ page }) => {
     await installRoutes(page, [heldRow({ reason: 'busy', detail: 'no-composer-marker' })]);
     await openPopover(page);

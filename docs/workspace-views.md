@@ -148,6 +148,8 @@ optional `session` (type `StuckCardSession`) then turns Open into Close, with `a
 `aria-controls` naming the element the page shows the session in. While open, `said` stands for why it
 is stuck once it no longer is (`cleared`), its session ended (`ended`) or another took its place
 (`replaced`); the card then carries that state as `data-state`. Without `session` the card is as before.
+A page that cannot show the session at all gives `openHref` in place of `onOpen` (Issue #2403): Open is
+then a link, in a new tab, to that address, the agent's tab on its workspace's own page.
 
 **Content policy.** A workspace image reaches the view as a `Blob` from `host.image()`, and the view
 shows it through a `blob:` URL, or a `data:` URL for an SVG. A page with a Content-Security-Policy
@@ -219,6 +221,10 @@ The views in this folder are written for `decisionsApi` 1, which `host.js` expor
 `DECISIONS_API` for a host to compare with. A Tower raises the number only for a
 change a host must know about (a route or field removed, or its meaning changed); a new optional
 field, route or refusal code does not raise it. Requests, tracking and History are such additions: the version stays 1.
+So is `terminalOverTunnel: true` on a workspace of the machine-wide read (Issue #2403): that Tower takes
+the workspace's terminal sockets through Codev Cloud's tunnel without the key in the browser. The Machine
+view's `DecisionsPanel` reads it itself. A page that draws `StuckCard`s on its own gives `onOpen` where it
+can show the session (it was served with Tower's key, or the field is true) and `openHref` otherwise.
 
 - **The number is the one your copy speaks:** show the views.
 - **It is absent:** the Tower predates the field (Codev 4.0.0 or earlier). Its workspace routes,

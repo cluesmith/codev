@@ -6,7 +6,7 @@ import { CanvasAddon } from '@xterm/addon-canvas';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import '@xterm/xterm/css/xterm.css';
 import { FilePathLinkProvider, FilePathDecorationManager } from '../lib/filePathLinkProvider.js';
-import { uploadPasteImage, getWebKey } from '../lib/api.js';
+import { uploadPasteImage, servedWebKey } from '../lib/api.js';
 import { pasteImageFailureNotice } from '../lib/paste-image.js';
 import { ScrollController } from '../lib/scrollController.js';
 import { EscapeBuffer } from '../lib/escapeBuffer.js';
@@ -796,7 +796,10 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       // Request authentication (advisory GHSA-xvjp-7748-v88v): browsers cannot
       // set headers on a WebSocket, so the shared key travels as a subprotocol
       // (validated at the upgrade), alongside the marker protocol Tower echoes.
-      const protocols = terminalWsProtocols(getWebKey());
+      // Only the key Tower served this page with, never one from storage
+      // (Issue #2403): on Codev Cloud's origin a stored key may be another
+      // Tower's, and Tower admits such a page's socket by the tunnel's stamp.
+      const protocols = terminalWsProtocols(servedWebKey());
       const ws = protocols ? new WebSocket(wsUrl, protocols) : new WebSocket(wsUrl);
       ws.binaryType = 'arraybuffer';
       wsRef.current = ws;

@@ -48,7 +48,7 @@ import {
   type RelayOffer,
   type RelayVerification,
 } from '../peer/contract.js';
-import { getExpectedKey } from '../utils/server-utils.js';
+import { getExpectedKey, TUNNEL_PROXY_HEADER, isOverTunnel } from '../utils/server-utils.js';
 import { backoffDelayMs } from './reconnect-backoff.js';
 
 export interface TunnelClientOptions {
@@ -258,28 +258,10 @@ const BLOCKED_PATH_PREFIX = '/api/tunnel/';
  */
 const BLOCKED_PATH_SEGMENT = /(^|\/)api\/(tunnel\/|ide(\/|$)|shutdown(\/|$)|agent-lifecycle(\/|$))/;
 
-/**
- * Header stamped on every request this client proxies in from the cloud (#1370).
- *
- * Requests reaching Tower through the tunnel arrive over localhost, so the
- * socket address alone cannot tell them apart from a genuinely local caller.
- * This marker makes the distinction explicit — Tower uses it both for source
- * attribution in the log and to refuse cloud-originated management calls.
- *
- * Any inbound copy is stripped before stamping, so a cloud-side actor cannot
- * forge or suppress it.
- */
-export const TUNNEL_PROXY_HEADER = 'x-codev-tunnel-proxy';
-
-/**
- * Whether a request reached Tower through Codev Cloud's tunnel: the one check every route that
- * refuses tunnel-borne requests uses (grants, the remote-messaging switch, inbox release,
- * workspace import, cutover, shutdown). Any value of the marker counts: for a refusal the
- * wider test is the safe one.
- */
-export function isOverTunnel(req: Pick<http.IncomingMessage, 'headers'>): boolean {
-  return req.headers[TUNNEL_PROXY_HEADER] !== undefined;
-}
+// The marker this client stamps on every request it proxies in from the cloud (#1370), and the
+// one check of it, live with Tower's request authentication (`server-utils.ts`), which reads them
+// too (#2403); re-exported here for the routes that import them from this module.
+export { TUNNEL_PROXY_HEADER, isOverTunnel };
 
 /** The refusal's text, one sentence naming the act: "<act> is done on this Tower's own machine, …". */
 export function notOverTunnelMessage(act: string): string {
@@ -912,6 +894,16 @@ export class TunnelClient {
       relay: session.relay,
       relayProtocols: [...session.relayProtocols],
     };
+  }
+
+  /**
+   * The Codev Cloud server address this client was made for, while it is connected; `null`
+   * otherwise (#2403). Only a socket from that server's `Origin` is admitted to a terminal without
+   * the key in the browser, so it is the address this connection was made with, never the config
+   * file as it reads now.
+   */
+  connectedServerUrl(): string | null {
+    return this.state === 'connected' ? this.options.serverUrl : null;
   }
 
   getUptime(): number | null {
@@ -1810,9 +1802,11 @@ export class TunnelClient {
 
     // WebSocket CONNECT: proxy to local server. `stampLocalHeaders` rewrites
     // Host to localhost — Tower's Host guard (advisory GHSA-xvjp-7748-v88v)
-    // rejects the tunnel's public authority. The browser's own
-    // `Sec-WebSocket-Protocol: codev-key.<KEY>` offer is forwarded untouched
-    // and is what authenticates the upgrade.
+    // rejects the tunnel's public authority — and stamps the marker and the key
+    // in place of any the far side sent. The browser's own
+    // `Sec-WebSocket-Protocol: codev-key.<KEY>` offer and its `Origin` are
+    // forwarded untouched: the offer authenticates the upgrade, or, on a
+    // terminal route, the stamp with Codev Cloud's `Origin` does (#2403).
 
     // Forward non-hop-by-hop headers from the H2 CONNECT to the local WS upgrade
     const forwardHeaders: Record<string, string | string[]> = {
