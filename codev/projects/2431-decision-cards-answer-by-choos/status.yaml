@@ -5,10 +5,10 @@ phase: implement
 plan_phases:
   - id: contract
     title: 'Host contract: not-known from rule(), answered by Tower''s web host and the VS Code bridge'
-    status: in_progress
+    status: complete
   - id: answer
     title: 'The answer: recommended word selected, a send button that names it, sending and not known with Read again'
-    status: pending
+    status: in_progress
   - id: layout
     title: Card layout, keyboard and screen reader, and Ask its architect
     status: pending
@@ -18,19 +18,21 @@ plan_phases:
   - id: browser
     title: Browser tests at 390 then 1440 px, the pictures, and the docs in both trees
     status: pending
-current_plan_phase: contract
+current_plan_phase: answer
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-17T07:05:18.719Z'
-updated_at: '2026-12-17T08:36:51.995Z'
+updated_at: '2026-12-17T08:37:01.332Z'
 context_refreshes:
   - boundary: enter:plan
     offered_at: '2026-12-17T07:18:42.963Z'
     acknowledged_at: '2026-12-17T07:19:28.360Z'
+  - boundary: plan-phase:answer
+    offered_at: '2026-12-17T08:37:01.240Z'
