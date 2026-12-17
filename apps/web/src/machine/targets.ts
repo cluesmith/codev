@@ -85,6 +85,14 @@ export function builderDashboardTarget(
   return agentDashboardTarget(ws, base, builder.id, builder.tabId, builder.hasTerminal);
 }
 
+/**
+ * Issue #2403: a stuck agent's terminal in its workspace's dashboard, where Open goes on a page that
+ * cannot show its session itself; the workspace's dashboard when the agent has no tab there.
+ */
+export function stuckDashboardTarget(row: { workspaceName: string; terminal: { agent: string; tabId: string | null; terminalId: string | null } }, base: string): DashboardTarget {
+  return agentDashboardTarget({ name: row.workspaceName }, base, row.terminal.agent, row.terminal.tabId, row.terminal.terminalId !== null);
+}
+
 /** The Attention tab, scrolled to the item (R10); the tab alone for an item with no id. Its id stays `decisions`. */
 export function decisionDashboardTarget(row: { workspaceName: string; itemId: string }, base: string): DashboardTarget {
   if (row.itemId === '') {

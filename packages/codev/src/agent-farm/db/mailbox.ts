@@ -835,6 +835,32 @@ export function markEscalatedDelivered(db: Database.Database, id: string, now: n
   return info.changes > 0;
 }
 
+/** A delivered message's id and the start of what Tower wrote for it ({@link recentDeliveredHeads}). */
+export interface DeliveredHead {
+  id: string;
+  /** The first {@link DELIVERED_HEAD_CHARS} characters of `formatted_message`: its header line and more. */
+  head: string;
+}
+
+/** How much of each formatted message {@link recentDeliveredHeads} reads: well past any header line. */
+const DELIVERED_HEAD_CHARS = 1024;
+
+/**
+ * The starts of the messages most recently delivered to one agent with an Enter (Issue #2427), newest
+ * first: what the delivery path compares an occupied input line against, to tell one of Tower's own
+ * frames left there from a person's draft. A `--no-enter` message is left out, since it is written to
+ * stay on the line. Reads only the start of each message, so a long body costs nothing here.
+ */
+export function recentDeliveredHeads(db: Database.Database, scope: MailScope, toAgent: string, limit: number): DeliveredHead[] {
+  return db
+    .prepare(
+      `SELECT id, substr(formatted_message, 1, ${DELIVERED_HEAD_CHARS}) AS head FROM mailbox
+        WHERE ${SCOPE_MATCH} AND to_agent = ? AND status = 'delivered' AND no_enter = 0
+        ORDER BY resolved_at DESC, id DESC LIMIT ?`,
+    )
+    .all(scope, toAgent, limit) as DeliveredHead[];
+}
+
 /**
  * Supersede-key prefix for architect starvation notices (Spec 1313 round 3, change 3). A
  * notice row carries `${NOTICE_SUPERSEDE_PREFIX}<starving-agent>` so (a) one pending notice

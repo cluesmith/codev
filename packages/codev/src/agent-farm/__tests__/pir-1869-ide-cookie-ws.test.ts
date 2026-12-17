@@ -116,7 +116,7 @@ beforeAll(async () => {
   tower = http.createServer((_req, res) => res.end());
   towerWss = new WebSocketServer({ noServer: true });
   towerPort = await listen(tower);
-  setupUpgradeHandler(tower, towerWss, towerPort);
+  setupUpgradeHandler(tower, towerWss, towerPort, () => null);
 });
 
 afterAll(async () => {

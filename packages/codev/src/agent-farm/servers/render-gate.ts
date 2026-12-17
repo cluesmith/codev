@@ -214,6 +214,12 @@ export interface GateVerdict {
    * a choice (`dialog:account`, `dialog`): {@link RecognisedScreenDetail}.
    */
   detail: 'no-composer-marker' | 'no-region-end' | 'user-text' | 'empty' | RecognisedScreenDetail;
+  /**
+   * Issue #2427: with `user-text`, the input box's text ({@link inputBoxText}), so the delivery path
+   * can tell a line that starts with a message Tower itself delivered from a person's draft. Held in
+   * memory for that one comparison; never logged or stored.
+   */
+  inputBoxText?: string;
 }
 
 /**
@@ -593,6 +599,27 @@ export function composerRegionFingerprint(
 }
 
 /**
+ * The text in a located input box (Issue #2427): the rows {@link classifyBuffer} judges, the marker
+ * glyph and the indent before each row's text taken off, joined by newlines and trimmed.
+ *
+ * Both of the delivery path's questions about Tower's own frame read it, so they cannot disagree
+ * about what is on the line: does the line start with a message Tower delivered (the hold is then
+ * `tower-frame`, not `user-text`), and has a message just written left the line after its Enter.
+ * Characters only, dim placeholder included; a caller looks for a frame's own text in it.
+ */
+export function inputBoxText(located: Extract<LocatedRegion, { markerRow: number }>, profile: GateProfile): string {
+  const rows = located.lines.slice(located.markerRow, located.endRow);
+  rows[0] = rows[0].replace(profile.markerPattern, '');
+  return rows.map((row) => row.trimStart()).join('\n').trim();
+}
+
+/** {@link inputBoxText} for a rendered screen, or null when it has no input box Tower can locate. */
+export function readInputBox(term: HeadlessTerminal, rows: number, profile: GateProfile): string | null {
+  const located = locateComposerRegion(term, rows, profile);
+  return isLocated(located) ? inputBoxText(located, profile) : null;
+}
+
+/**
  * The classifier CORE (Spec 1313 render-gate round 2): classify an already-rendered
  * headless buffer against a profile. Synchronous — it only READS the live buffer, it never
  * parses — so it is shared, unchanged, by BOTH gate paths: the production persistent-mirror
@@ -652,7 +679,9 @@ export function classifyBuffer(
 
   if (userCells === 0) return { clean: true, detail: 'empty' };
   const occupied = isTypedText(term, located, profile) ? 'user-text' : 'no-composer-marker';
-  return { clean: false, reason: 'busy', detail: recognisedScreenDetail(term, rows, profile.app) ?? occupied };
+  const recognised = recognisedScreenDetail(term, rows, profile.app);
+  if (recognised !== null || occupied !== 'user-text') return { clean: false, reason: 'busy', detail: recognised ?? occupied };
+  return { clean: false, reason: 'busy', detail: occupied, inputBoxText: inputBoxText(located, profile) };
 }
 
 /**

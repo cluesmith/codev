@@ -1399,6 +1399,14 @@ a.attention-row {
   background: var(--codev-wv-accent-hover, #2563eb);
 }
 
+/* Issue #2403: Open as a link, drawn as the button it stands for, in its colours whatever a host page
+   gives its links (the Machine view colours every link). */
+.decisions-card a.decisions-submit-btn {
+  display: inline-block;
+  color: var(--codev-wv-on-accent, white);
+  text-decoration: none;
+}
+
 /* Issue #2431: the card's send button is inert rather than disabled (`Choose one`, `Sending…`), so it keeps the focus. */
 .decisions-submit-btn:disabled,
 .decisions-submit-btn[aria-disabled="true"] {

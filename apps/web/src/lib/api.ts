@@ -33,6 +33,16 @@ export function apiUrl(endpoint: string, base: string = getApiBase()): string {
 }
 
 /**
+ * The key Tower injected into this page when it served it (`window.__CODEV_TOWER_KEY__`), or null on a
+ * page Tower did not serve with one: a host's page, such as Codev Cloud's, or a dev server's. Issue
+ * #2403: only this key is ever offered on a terminal's socket, and only such a page opens every session
+ * inline. A key in storage is not this Tower's for sure: on Codev Cloud's origin it may be another's.
+ */
+export function servedWebKey(): string | null {
+  return (window as unknown as { __CODEV_TOWER_KEY__?: string }).__CODEV_TOWER_KEY__ || null;
+}
+
+/**
  * Resolve the shared local key (advisory GHSA-xvjp-7748-v88v). Prefer the value
  * Tower injects same-origin at serve time (`window.__CODEV_TOWER_KEY__`) so a
  * direct navigation to a workspace URL works without first visiting the Tower
@@ -40,7 +50,7 @@ export function apiUrl(endpoint: string, base: string = getApiBase()): string {
  * so later same-origin requests keep working.
  */
 export function getWebKey(): string | null {
-  const injected = (window as unknown as { __CODEV_TOWER_KEY__?: string }).__CODEV_TOWER_KEY__;
+  const injected = servedWebKey();
   if (injected) {
     try { localStorage.setItem('codev-tower-key', injected); } catch { /* storage may be unavailable */ }
     return injected;

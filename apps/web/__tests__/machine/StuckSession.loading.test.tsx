@@ -39,6 +39,8 @@ beforeEach(() => {
   loader.reloads = 0;
   vi.stubGlobal('ResizeObserver', NoResizeObserver);
   vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
+  // Tower's landing page, served with its key: it opens every session inline (Issue #2403).
+  vi.stubGlobal('__CODEV_TOWER_KEY__', 'a'.repeat(64));
 });
 
 afterEach(() => {

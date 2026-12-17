@@ -123,7 +123,7 @@ describe('the contract (field names and codes are not renamed or removed)', () =
   it('lists the outcomes, the reach answers and the codes', () => {
     expect(SEND_JSON_OUTCOMES).toEqual(['delivered', 'scheduled', 'held', 'unverified', 'refused', 'unknown']);
     expect(PEER_REACH_ANSWERS).toEqual(['yes', 'no', 'unknown']);
-    expect(UNVERIFIED_CAUSES).toEqual(['no-echo', 'input-raced', 'submit-wait-ceiling-expired']);
+    expect(UNVERIFIED_CAUSES).toEqual(['no-echo', 'input-raced', 'submit-wait-ceiling-expired', 'not-submitted']);
     expect(REMOTE_HELD_ON_FAULT_CODE).toBe('REMOTE_HELD_ON_FAULT');
     expect(SEND_REFUSAL_CODES).toEqual([
       'MALFORMED_ADDRESS', 'INVALID_PARAMS', 'NOT_FOUND', 'AMBIGUOUS', 'REFUSED', 'LOCAL_ADDRESS_ONLY', 'MESSAGE_TOO_LARGE',

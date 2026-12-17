@@ -7,7 +7,7 @@
 
 import type { Builder, ArchitectState, UtilTerminal, Annotation, BuilderType, WorkspaceImportRecord } from '../types.js';
 import type { ImportedFrom, NotificationChannel, NotificationSender, NotificationShowState, PeerWireSenderAddress, SourceTower } from '@cluesmith/codev-types';
-import type { RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
+import type { RecognisedScreenDetail, TOWER_FRAME_DETAIL } from '@cluesmith/codev-sdk/hold-verdict';
 import { storedLaunchOf } from '../utils/launch-profiles.js';
 
 /**
@@ -174,7 +174,11 @@ export type MailboxReportedReason = MailboxReason | 'held-for-release';
  * `first-run:onboarding`, `first-run:bypass-permissions-warning`, `sign-in`). Self-clearing too,
  * once the person answers the screen, so they are outside {@link isUnverifiableVerdict}'s set.
  * Issue #2146 adds Claude Code's dialogs that wait for a choice (`dialog:account`, `dialog`), on
- * the same terms (`RecognisedScreenDetail` is both sets).
+ * the same terms (`RecognisedScreenDetail` is both sets). Issue #2427 adds `tower-frame`: the input
+ * line starts with a message Tower delivered to that agent, left there unsubmitted or put back by the
+ * app. The gate read it as `user-text`; the delivery path names it, since no person typed it. It does
+ * not clear by itself, but it is not a screen the classifier failed to read, so it too is outside
+ * {@link isUnverifiableVerdict}'s set.
  *
  * The DB column carries NO CHECK constraint (see `GLOBAL_SCHEMA` / migration v18); this type
  * is the enforcement.
@@ -185,6 +189,7 @@ export type MailboxGateDetail =
   | 'no-composer-marker'
   | 'recent-input'
   | 'composer-redraw'
+  | typeof TOWER_FRAME_DETAIL
   | RecognisedScreenDetail;
 
 /**

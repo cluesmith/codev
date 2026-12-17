@@ -2316,7 +2316,10 @@ export interface HeldMessage {
   /**
    * The gate's detail behind a `busy` reason (Issue #1482):
    * `'user-text'` — a draft or menu occupies the composer; a human is at the line and the hold
-   * clears by itself. `'recent-input'` (Issue #1473) — the composer is EMPTY but input landed
+   * clears by itself. `'tower-frame'` (Issue #2427) — the line starts with a message Tower itself
+   * delivered to that agent, left there unsubmitted or put back by the app; no person typed it,
+   * it does NOT clear by itself, and Tower sends no key there: a person submits or clears it.
+   * `'recent-input'` (Issue #1473) — the composer is EMPTY but input landed
    * within the input-settle window (a keystroke, a click, or an ungated `--interrupt`/
    * `--escape` write); also self-clearing, and distinct from `user-text` in that no draft
    * exists to be corrupted. `'composer-redraw'` (Issue #1664) — the composer is EMPTY but its

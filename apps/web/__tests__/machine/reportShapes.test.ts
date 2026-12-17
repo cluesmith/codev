@@ -130,6 +130,13 @@ describe('the decisions read', () => {
     expect(isMachineDecisionsReport(withValue(fullDecisions(), ['workspaces', 3, 'stuck', 0, 'kind'], 'printer'))).toBe(true);
   });
 
+  it('takes terminalOverTunnel as true or absent, and nothing else (Issue #2403)', () => {
+    expect(isMachineDecisionsReport(withValue(fullDecisions(), ['workspaces', 3, 'terminalOverTunnel'], true))).toBe(true);
+    for (const value of [false, 'true', 1, null]) {
+      expect(isMachineDecisionsReport(withValue(fullDecisions(), ['workspaces', 3, 'terminalOverTunnel'], value))).toBe(false);
+    }
+  });
+
   it.each([
     ['no answer', null, null],
     ['stuck terminals that are no list', ['workspaces', 3, 'stuck'], null],

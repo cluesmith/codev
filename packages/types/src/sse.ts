@@ -57,7 +57,9 @@ export interface MailboxEscalationPayload {
   /**
    * The render gate's detail behind a `busy` reason (Issue #1482):
    * `'user-text'` (a draft/menu occupies the composer — a human is at the line, and the hold
-   * clears when they finish) | `'recent-input'` (Issue #1473 — the composer is EMPTY but was
+   * clears when they finish) | `'tower-frame'` (Issue #2427 — the line starts with a message
+   * Tower delivered to that agent, unsubmitted; it does NOT clear by itself, and a person
+   * submits or clears it) | `'recent-input'` (Issue #1473 — the composer is EMPTY but was
    * touched within the input-settle window; also self-clearing) | `'composer-redraw'` (Issue
    * #1664 — the composer is EMPTY but its rendered region moved within the settle window; also
    * self-clearing) | `'no-region-end'` |

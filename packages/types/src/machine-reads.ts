@@ -182,6 +182,13 @@ export interface MachineDecisionsWorkspace {
    * another Tower's read and from an older Tower.
    */
   stuck?: StuckTerminal[];
+  /**
+   * Issue #2403: this Tower takes this workspace's terminal sockets through Codev Cloud's tunnel
+   * without the key in the browser, from the page of the Codev Cloud server it is registered with.
+   * Per workspace, so that it survives a host joining the reports of several Towers. Laid over this
+   * Tower's own read; absent from another Tower's read and from an older Tower.
+   */
+  terminalOverTunnel?: true;
 }
 
 // ---------------------------------------------------------------------------

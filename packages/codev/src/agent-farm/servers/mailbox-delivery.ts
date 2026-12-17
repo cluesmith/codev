@@ -47,6 +47,7 @@ import {
   markEscalatedDelivered,
   findStarvingAgents,
   holdForRelease,
+  recentDeliveredHeads,
   type MailScope,
 } from '../db/mailbox.js';
 import { PEER_MIN_RETENTION_DAYS, prunePeerStorage } from '../peer/store.js';
@@ -54,7 +55,8 @@ import type { DbMailbox, MailboxGateDetail, MailboxReason } from '../db/types.js
 import type { GateProfile, GateVerdict } from './render-gate.js';
 import { writeStrategyForApp, type PacedSubmitResult, type WriteStrategy } from './message-write.js';
 import { KeyedSerializer, type WithinResult } from './write-queue.js';
-import { formatVerdict, isUnverifiableVerdict, isUnverifiedScreen } from '@cluesmith/codev-sdk/hold-verdict';
+import { FRAME_MARKER } from '../utils/message-format.js';
+import { formatVerdict, isUnverifiableVerdict, isUnverifiedScreen, TOWER_FRAME_DETAIL } from '@cluesmith/codev-sdk/hold-verdict';
 
 /**
  * The structural view of a live PTY session the delivery path needs. `PtySession`
@@ -323,6 +325,21 @@ export interface DeliveryPorts {
    */
   watchEcho(session: DeliverySession, needle: string): Promise<EchoWatch>;
   /**
+   * Did the message just written LEAVE the input line after its Enter (Issue #2427)? Asked after the
+   * echo check has seen the message arrive, of every delivery with an Enter. Resolves `true` once the
+   * input box has been read free of every one of `evidence` (normalized text: the frame's header, its
+   * last words, the paste placards) twice in a row, and `false` when that is not seen within a short
+   * bounded wait: the frame is still on the line, or no input box could be read.
+   *
+   * The echo check alone answered "delivered" for a frame whose Enter did nothing: the header is on
+   * the input line as soon as it is typed or pasted, before any Enter. A `false` here is reported
+   * (`not-submitted`), never retried: the bytes are out (#1584).
+   *
+   * Optional so that unit fakes with no screen need not model it; a port without it makes no claim
+   * either way, as before this existed. The live binding always provides it.
+   */
+  confirmSubmitted?(session: DeliverySession, profile: GateProfile, evidence: readonly string[]): Promise<boolean>;
+  /**
    * Spec 1967: may this REMOTE row be delivered now? Asked at the delivery instant of every
    * row from another Tower, because the switch and the grants can change while it is held.
    * False when the switch is off or no grant admits the delivery any longer (or a grant now
@@ -470,8 +487,13 @@ export interface EscalationInfo {
  * They must stay outside it — `'recent-input'` is the same self-clearing "a human is at the
  * line" class as `user-text` and escalating it would false-alarm on every ordinary typist, and
  * `'composer-redraw'` clears one settle after the composer stops moving.
+ *
+ * A third, {@link TOWER_FRAME_DETAIL} (Issue #2427), renames a `user-text` verdict whose line
+ * starts with a message Tower delivered to that agent ({@link framesLeftOnLine}). It is outside
+ * {@link isUnverifiableVerdict} too, since the gate read that screen fine; it reaches the owner by
+ * its own rule instead (reported at once: {@link MailboxDrainer.isPastReporting}).
  */
-export type DeliveryDetail = GateVerdict['detail'] | 'recent-input' | 'composer-redraw';
+export type DeliveryDetail = GateVerdict['detail'] | 'recent-input' | 'composer-redraw' | typeof TOWER_FRAME_DETAIL;
 
 /** Outcome of one delivery pass over an agent's held mail. */
 export interface DeliveryOutcome {
@@ -507,7 +529,9 @@ export interface DeliveryOutcome {
    *
    *   - `'input-raced'` — human input landed on the terminal DURING the paced write, so the
    *     body may have been truncated (`^U`/`^W`/`^C`) or submitted early (their Enter);
-   *   - `'no-echo'` — the write completed but the message's header never appeared on screen.
+   *   - `'no-echo'` — the write completed but the message's header never appeared on screen;
+   *   - `'not-submitted'` (Issue #2427) — the header appeared, but the message was not seen to
+   *     leave the input line after its Enter, or was later found back on it.
    *
    * `'input-raced'` WINS when both are true: it names the more actionable remedy, and a missing
    * echo is often just the downstream symptom of the race.
@@ -542,7 +566,7 @@ export interface DeliveryOutcome {
  * header landed and `verified` is `true` — reported an unqualified success to the one human who
  * was standing there.
  */
-export type UnverifiedCause = 'no-echo' | 'input-raced';
+export type UnverifiedCause = 'no-echo' | 'input-raced' | 'not-submitted';
 
 /**
  * A gate outcome the render gate CANNOT bound to a decision — an unrecognized app
@@ -796,6 +820,56 @@ export function echoNeedle(formattedMessage: string): string {
   return needle.length >= MIN_ECHO_NEEDLE_LENGTH ? needle : '';
 }
 
+/** How many of a frame's last letters and digits {@link submitEvidence} looks for. */
+const FRAME_TAIL_CHARS = 24;
+
+/**
+ * What would show that a frame is still on the input line after its Enter (Issue #2427), in
+ * {@link normalizeForEcho} form: its header ({@link echoNeedle}), its last words, and the paste
+ * placards. The tail is there because an input box taller than the screen allows shows its END,
+ * the cursor's end, and a frame stranded there may have its header out of view. The footer is only
+ * `#`s, so the tail is the body's last letters and digits.
+ */
+export function submitEvidence(formattedMessage: string, needle: string): string[] {
+  const all = normalizeForEcho(formattedMessage);
+  const tail = all.length >= needle.length + FRAME_TAIL_CHARS ? [all.slice(-FRAME_TAIL_CHARS)] : [];
+  return [needle, ...tail, ...PASTE_PLACARD_NEEDLES];
+}
+
+/** How many of an agent's most recent deliveries {@link framesLeftOnLine} compares a line against. */
+const STRANDED_LOOKBACK = 50;
+
+/**
+ * The messages Tower delivered to this agent whose frames are on its input line (Issue #2427), when
+ * the line STARTS with one: Tower's header shape (`### [`) followed by the whole header of a message
+ * it delivered to this agent with an Enter, timestamp included. No person types that, so the line is
+ * Tower's own frame, left there unsubmitted or put back by the app, not a person's draft. Empty when
+ * the line starts any other way: a person who types `###`, or pastes a header that was never this
+ * agent's, is still a person. Every delivered frame whose header appears further along the line is
+ * returned too: codex puts back several messages at once, one after another.
+ *
+ * The database is read only for a line that starts with the header shape, so a person's ordinary
+ * draft costs no query.
+ *
+ * What it does not see, and one thing it sees wrongly (both left as they are):
+ *   - a long frame codex shows as a `[Pasted Content N chars]` placard, and a frame whose header has
+ *     scrolled out of view in an input box taller than the screen: the line does not start with the
+ *     header, so later mail is held `user-text`. The after-Enter check still reports that frame
+ *     `not-submitted` at its own delivery (the placards and the frame's last words are in its evidence);
+ *   - a person who recalls Tower's last message from the app's history (Up arrow) puts that header
+ *     back on the line: the hold reads `tower-frame` and the long-submitted row is flagged once. The
+ *     words of that hold say to look at the line before pressing anything.
+ */
+export function framesLeftOnLine(db: Database.Database, scope: MailScope, toAgent: string, line: string): string[] {
+  if (!line.startsWith(`${FRAME_MARKER} [`)) return [];
+  const onLine = normalizeForEcho(line);
+  const heads = recentDeliveredHeads(db, scope, toAgent, STRANDED_LOOKBACK)
+    .map((row) => ({ id: row.id, needle: echoNeedle(row.head) }))
+    .filter((row) => row.needle !== '');
+  if (!heads.some((row) => onLine.startsWith(row.needle))) return [];
+  return heads.filter((row) => onLine.includes(row.needle)).map((row) => row.id);
+}
+
 /**
  * Composite key identifying an agent within a workspace, used to dedupe the
  * backstop's per-agent work and to key the liveness-telemetry streak map (which
@@ -896,6 +970,31 @@ export function broadcastForRow(row: DbMailbox, now: number): DeliveredBroadcast
     metadata: { source: 'mailbox' },
     timestamp: now,
   };
+}
+
+/**
+ * A delivered message found back on its recipient's input line, unsubmitted (Issue #2427): flag the
+ * row `delivered` + `escalated`, as an unconfirmed delivery is, and say so once, in Tower's log and
+ * on the unverified-delivery notice. Nothing is written again (#1584): a person submits or clears
+ * the line. Once per row, by `markEscalatedDelivered`'s own guard, so a hold re-read on every pass
+ * raises it once, and a row already flagged at its delivery is not raised twice.
+ */
+function flagLeftOnLine(
+  ports: DeliveryPorts,
+  db: Database.Database,
+  workspacePath: MailScope,
+  toAgent: string,
+  id: string,
+  terminalId: string,
+): void {
+  if (!markEscalatedDelivered(db, id, ports.now())) return;
+  ports.log(
+    `[inbox] delivered-unverified ${id.slice(0, 8)}… → ${toAgent} @ ${scopeLabel(workspacePath)} ` +
+      `(terminal ${terminalId}, not-submitted): its frame is on the input line, not submitted. Flagged, ` +
+      `NOT re-written (Issue #1584); later messages are held as ${TOWER_FRAME_DETAIL} until the line is clear.`,
+    'WARN',
+  );
+  ports.onUnverifiedDelivery?.({ workspacePath, toAgent, mailboxId: id, terminalId, cause: 'not-submitted' });
 }
 
 /**
@@ -1009,7 +1108,18 @@ export async function deliverAgentMail(
     // `empty` is the CLEAN detail and cannot reach here (a clean verdict does not take this
     // branch); narrowing it away keeps the persisted set to the three not-clean values the
     // column's type admits.
-    const detail = verdict.detail === 'empty' ? null : verdict.detail;
+    let detail: MailboxGateDetail | null = verdict.detail === 'empty' ? null : verdict.detail;
+    // Issue #2427: a line that starts with a message Tower delivered to this agent is Tower's own
+    // frame, not a person's draft. Name it as that, so nobody waits for a typist who is not there,
+    // and stop calling those messages delivered: they are on the line, not submitted. Tower sends
+    // no key there (the architect's ruling); a person submits or clears it.
+    if (verdict.detail === 'user-text' && verdict.inputBoxText !== undefined) {
+      const stranded = framesLeftOnLine(db, workspacePath, toAgent, verdict.inputBoxText);
+      if (stranded.length > 0) {
+        detail = TOWER_FRAME_DETAIL;
+        for (const id of stranded) flagLeftOnLine(ports, db, workspacePath, toAgent, id, session.id);
+      }
+    }
     // Discard the composer STABILITY sample (Issue #1664, CMAP round 1 — claude). A not-clean
     // verdict is positive EVIDENCE that the composer moved or cannot be read: a draft appeared,
     // a dialog opened, a frame arrived mid-repaint. Keeping the previous sample would let a
@@ -1022,7 +1132,7 @@ export async function deliverAgentMail(
         setHeldVerdict(db, row.id, reason, detail, ports.now());
       }
     }
-    return { delivered: [], reason, detail: verdict.detail };
+    return { delivered: [], reason, detail: detail ?? verdict.detail };
   }
 
   // Settle-before-write (Issue #1573, rescoped by Issue #1664). A clean verdict says the
@@ -1336,8 +1446,9 @@ export async function deliverAgentMail(
     // One bounded RE-verify window before giving up. `verify()` polls to its own deadline and
     // then answers false; a second call opens a fresh window against the SAME pre-write sample,
     // so it still requires evidence THIS write produced. It accommodates a slow renderer
-    // without writing a single byte, and the total stays inside the sender's patience (~1.5 s)
-    // because the request path awaits this.
+    // without writing a single byte. The request path awaits this and the after-Enter check below
+    // (Issue #2427): at worst two 600 ms echo windows and its 1.2 s, about 2.7 s with the polls,
+    // well inside the send request's 10 s timeout.
     //
     // A REJECTION is unconfirmed, not an error to propagate: the bytes are out and the row is
     // committed, so throwing here would only deny the sender the `verified` answer and log a
@@ -1350,28 +1461,49 @@ export async function deliverAgentMail(
     }
   }
 
+  // Delivered means SUBMITTED (Issue #2427). The echo above passes as soon as the header is on the
+  // input line, which it is before any Enter, so a frame whose Enter did nothing (or that the app
+  // left there) read `delivered`, `verified: true`. Ask whether the frame then LEFT the line. Only
+  // for a message that had an Enter and whose arrival the echo saw: with no echo there is nothing
+  // to see leave, and that delivery is already reported unverified. A rejection is a `false`, like
+  // the echo's: the bytes are out and the row is committed, so it is reported, never retried.
+  let submitted: boolean | undefined;
+  if (verified === true && current.no_enter !== 1 && ports.confirmSubmitted) {
+    try {
+      submitted = await ports.confirmSubmitted(session, profile, submitEvidence(current.formatted_message, needle));
+    } catch (err) {
+      submitted = false;
+      ports.log(`[inbox] submit check errored for ${row.id.slice(0, 8)}…: ${String(err)}`, 'WARN');
+    }
+  }
+
   // The escalation decision sits OUTSIDE `if (echo)` (Issue #1473). A during-write input race
   // is a reason to flag a delivery whether or not it had a needle worth matching — and in its
   // most common shape (a human's Enter submitting our half-written body) the header DID land,
   // so `verified` is `true` and the old `if (!verified)` inside the echo block never fired.
   // Computed once, so a delivery that is both raced AND unechoed escalates exactly once.
   const racedByInput = result.racedByInput === true;
-  const unverified = racedByInput || verified === false;
+  const unverified = racedByInput || verified === false || submitted === false;
   if (unverified) {
     // `'input-raced'` takes precedence: it names the more actionable remedy, and a missing echo
-    // is frequently just the downstream symptom of the race.
-    const cause: UnverifiedCause = racedByInput ? 'input-raced' : 'no-echo';
+    // is frequently just the downstream symptom of the race. A frame not seen to leave the line
+    // (Issue #2427) is asked only once its echo was seen, so it never competes with `no-echo`.
+    const cause: UnverifiedCause = racedByInput ? 'input-raced' : verified === false ? 'no-echo' : 'not-submitted';
     // The row is already `delivered`, so this is the delivered-only counterpart of the
     // drainer's held-only `markEscalated`.
     markEscalatedDelivered(db, row.id, ports.now());
     // BRANCH the text rather than appending to it. The no-echo wording asserts the header never
     // appeared, which is false for the raced case; and its `needle N chars` clause would run
     // with no needle at all here and print "needle 0 chars".
-    const what = racedByInput
-      ? `the write completed, but the terminal received input while it was in flight, so the ` +
-        `body may have been truncated or submitted early`
-      : `the write completed but neither its header nor a paste placard appeared on the ` +
-        `terminal (needle ${needle ? needle.length : 0} chars)`;
+    const what =
+      cause === 'input-raced'
+        ? `the write completed, but the terminal received input while it was in flight, so the ` +
+          `body may have been truncated or submitted early`
+        : cause === 'no-echo'
+          ? `the write completed but neither its header nor a paste placard appeared on the ` +
+            `terminal (needle ${needle ? needle.length : 0} chars)`
+          : `the write completed and its header appeared, but Tower did not see it leave the input ` +
+            `line after its Enter: it may still be there, unsubmitted`;
     ports.log(
       `[inbox] delivered-unverified ${row.id.slice(0, 8)}… → ${toAgent} @ ` +
         `${scopeLabel(workspacePath)} (terminal ${session.id}, ${cause}): ${what}. Recorded as ` +
@@ -1635,9 +1767,13 @@ export class MailboxDrainer {
   /**
    * Whether mail stuck since `stuckSince` has waited past the time Tower reports it: when the owner
    * notice is due, and when the Stuck item (Spec 2294) counts it.
+   *
+   * A hold on one of Tower's own frames left on the line (`detail` {@link TOWER_FRAME_DETAIL}, Issue
+   * #2427) is reported at once: no person is typing there, so there is nothing to wait out, and it
+   * does not clear until someone acts.
    */
-  isPastReporting(stuckSince: number, now: number): boolean {
-    return stuckSince <= now - this.ownerNoticeMs;
+  isPastReporting(stuckSince: number, now: number, detail?: MailboxGateDetail | null): boolean {
+    return detail === TOWER_FRAME_DETAIL || stuckSince <= now - this.ownerNoticeMs;
   }
 
   /** Agents with a pending input re-drain timer (Issue #1473; test/observability). */
@@ -1893,7 +2029,7 @@ export class MailboxDrainer {
       // binding tells its senders, since it has no owner.
       const key = agentKey(agent.workspacePath, agent.toAgent);
       withEligibleHeld.add(key);
-      if (this.isPastReporting(agent.stuckSince, now) && !this.notifiedAgents.has(key)) {
+      if (this.isPastReporting(agent.stuckSince, now, agent.detail) && !this.notifiedAgents.has(key)) {
         // Arm the once-per-episode guard ONLY when a notice was actually enqueued. The binding
         // no-ops (returns false) when the held agent is an architect whose hold is not noticed, or no architect is
         // registered yet; marking the agent notified on that no-op would suppress the alarm for

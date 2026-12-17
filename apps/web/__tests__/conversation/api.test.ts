@@ -10,6 +10,7 @@ import {
   fetchConversationSetting,
   fetchEarlier,
   putConversationSetting,
+  settingOf,
 } from '../../src/conversation/api.js';
 
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -34,6 +35,18 @@ describe('the setting', () => {
     fetchMock.mockResolvedValueOnce(answer(200, { conversationView: 'on' }));
     expect(await fetchConversationSetting()).toBe('on');
     expect(fetchMock).toHaveBeenCalledWith('./api/conversation-view/setting', { headers: { 'codev-tower-key': 'key-2' } });
+  });
+
+  it("is read from another base when given one, a workspace's on a page that reads one workspace", async () => {
+    fetchMock.mockResolvedValueOnce(answer(200, { conversationView: 'off' }));
+    expect(await fetchConversationSetting('https://cloud.example.com/t/one/workspace/abc/')).toBe('off');
+    expect(fetchMock).toHaveBeenCalledWith('https://cloud.example.com/t/one/workspace/abc/api/conversation-view/setting', { headers: { 'codev-tower-key': 'key-2' } });
+  });
+
+  it('its parser takes a setting and nothing else', () => {
+    expect(settingOf({ conversationView: 'on' })).toBe('on');
+    expect(settingOf({ conversationView: 'off' })).toBe('off');
+    for (const body of [null, 'on', {}, { conversationView: 'maybe' }]) expect(settingOf(body)).toBeNull();
   });
 
   it('a refusal or an answer that is not a setting is an error', async () => {
