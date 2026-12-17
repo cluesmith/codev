@@ -11,25 +11,25 @@ plan_phases:
     status: complete
   - id: layout
     title: Card layout, keyboard and screen reader, and Ask its architect
-    status: in_progress
+    status: complete
   - id: lists
     title: 'After a ruling: the done line and the focus in both lists; the Machine rows'' Esc and Not sent'
-    status: pending
+    status: in_progress
   - id: browser
     title: Browser tests at 390 then 1440 px, the pictures, and the docs in both trees
     status: pending
-current_plan_phase: layout
+current_plan_phase: lists
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-17T07:05:18.719Z'
-updated_at: '2026-12-17T09:23:43.375Z'
+updated_at: '2026-12-17T09:23:52.104Z'
 context_refreshes:
   - boundary: enter:plan
     offered_at: '2026-12-17T07:18:42.963Z'
@@ -40,3 +40,5 @@ context_refreshes:
   - boundary: plan-phase:layout
     offered_at: '2026-12-17T09:02:03.539Z'
     acknowledged_at: '2026-12-17T09:02:49.942Z'
+  - boundary: plan-phase:lists
+    offered_at: '2026-12-17T09:23:52.008Z'
