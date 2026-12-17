@@ -164,3 +164,27 @@ the re-init line" from here. arch-save merged by itself. Hashes regenerated afte
 committed (the generator refuses mid-merge), folded into the merge commit. No code moved: the
 merge brings only test files and the hashes into `packages/`. Ran the skill, hash and docs test
 files one at a time.
+
+## The integration check on 2845b0c4c: the scratch-Tower e2e really probes
+
+"Tower Integration Tests" failed 4, all in `spec-2178-profiles-tower.e2e.test.ts`, all from this
+change. `afx spawn --profile codex` runs from the CLI, whose env the test writes out (no `VITEST`),
+so it really probes the stand-in codex, in the builder's worktree. The stand-in logs every run, and
+the test took the probe's run as the builder's:
+- launch 1's argv was the probe's (`-c check_for_update_on_startup=false features list`);
+- the restart test's "builder" pid was the probe's, which had exited: no fault in what is recorded
+  or reconnected. With the probe told apart, the builder's pid is alive across the restart, it is
+  not started again, and it is not probed again;
+- launch 2 (after `--resume`) carries the key, after the profile's words and before the role flag,
+  where the test expected the role flag;
+- the done-when test ran `ps` on the probe's pid, gone.
+The stand-in answered yes only because its stdin was /dev/null and it exited on EOF; it now
+answers `features list` and exits 0, as Codex does. The test now states the probe (once per
+`afx spawn` process, before the launch, not counted as a run, none on a Claude builder) and the
+key's place. Test files only; nothing in src outside `__tests__` changed.
+
+e2e files that start a codex through a Codev launch path: this one and `spec-2136-stream` (a
+wrapper architect on the codex harness). The others naming codex only stub its sign-in check,
+rename a setting, or open codex-named terminals through the terminal API, which no probe reaches.
+Found while checking: the test Tower inherits the runner's `VITEST`, so Tower's own launches are
+never probed in an e2e; `spec-2136-stream` passes but does not exercise the probe.
