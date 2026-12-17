@@ -216,3 +216,23 @@ the merge commit. The merge brings #2402's peer code, none of it in a file this 
 comment in `tower-client.ts`, which merged by itself. Build ok; 34 skill, hash and docs test files
 and the two scratch-Tower e2e files (spec-2178-profiles-tower 10, bugfix-2417-codex-architect-tower
 3), each run alone, all pass: 967 tests.
+
+## Approved and merged
+
+adf0a2195 went first-run green on all 11 checks, and `codev check pr` reported CLEAR. The owner
+approved the `pr` gate on 2026-12-17 through the Attention page (main-371), relayed by the
+architect. Recorded with `porch approve`; porch wrote its final record and pushed it. This entry
+goes on top of that record, and the PR is merged at the head porch's merge task names, as a merge
+commit, with the branch kept.
+
+What a later reader may want from this project:
+- Every Codex launch Codev makes (architects in and out of Tower, builders and their relaunch
+  loop, the Machine Manager) carries `-c check_for_update_on_startup=false` where a probe shows the
+  Codex takes it. The key removed the update question in the one real check (0.177.4); an earlier
+  check (0.167.0) did not prove it, and where it does nothing a launch is as before.
+- The probe is synchronous inside Tower: up to 5 s once per Codex command per Tower process, and at
+  most once a minute per command while it gets no answer. A reconnect after a Tower restart probes
+  once, since it builds the crash relaunch's words.
+- A test Tower inherits the runner's `VITEST`, under which nothing is probed; the e2e for a Codex
+  architect clears it.
+- The init line is plain words in every skill copy; Codex leaves `/arch-init` unsent.
