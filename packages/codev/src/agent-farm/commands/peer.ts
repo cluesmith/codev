@@ -15,8 +15,9 @@
  *
  * A grant's subject is one of my other Towers, or the account's coordinator role
  * (`--coordinator`, Spec 2125); its capability is mail (recipients, a mode), `--read` or
- * `--read-decisions`. `afx peer coordinator` shows the role here; `allow` asks the coordinator
- * question (a human's answer) and `deny` removes the role's grants, recording a person's no.
+ * `--read-decisions`. `afx peer coordinator` shows the role here in the sentence every display
+ * prints (Spec 2402); `deny` turns it off for this machine, for anyone, agents included, recording
+ * the no; `allow` turns it back on, a person's act, confirmed at a terminal.
  *
  * Each command throws on a refusal, with the message to print; the CLI wrapper prints it
  * and exits non-zero.
@@ -54,20 +55,18 @@ import { getTowerClient } from '../lib/tower-client.js';
 import { logger } from '../utils/logger.js';
 import { olderTowerError } from '../utils/older-tower.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
-import { COORDINATOR_ALLOW_COMMAND } from '../peer/coordinator-words.js';
 import {
-  DENY_CONFIRMATION,
-  REMOTE_OFF_NOTE,
-  askLine,
-  askQuestion,
-  carryOutAllow,
-  carryOutDeny,
-  isYes,
-  mayNowLine,
-  processConsentIO,
-  questionLines,
-  type ConsentIO,
-} from './coordinator-consent.js';
+  ALLOW_CONFIRMATION,
+  ALLOW_IS_A_PERSONS,
+  COORDINATOR_NOT_CONNECTED,
+  NOTHING_CHANGED,
+  STILL_REFUSED_LINE,
+  SWITCH_OFF_NOTE,
+  coordinatorWhy,
+  roleChangeSentence,
+  sentenceFirst,
+} from '../peer/coordinator-words.js';
+import { askLine, carryOutDeny, isYes, processConsentIO, type ConsentIO } from './coordinator-consent.js';
 
 /** The Tower calls these commands make. */
 export type PeerClient = Pick<
@@ -96,7 +95,7 @@ export interface PeerOutput {
 export interface PeerDeps {
   client: PeerClient;
   out: PeerOutput;
-  /** The terminal `afx peer coordinator allow|deny` asks at; the process's own by default. */
+  /** The terminal `afx peer coordinator allow` confirms at; the process's own by default. */
   io?: ConsentIO;
 }
 
@@ -293,22 +292,19 @@ function mayReadText(tower: PeerListedTowerView): string {
 
 /**
  * One line per Tower, in aligned columns: name, owner, the online hint, what it may message and
- * read here. The account's coordinator gets a second line: what it may do here as the coordinator.
+ * read here. The account's coordinator gets a second line: what it may do here as the coordinator,
+ * and `why` (Spec 2402), when the Tower said.
  */
-export function towerLines(towers: readonly PeerListedTowerView[]): string[][] {
+export function towerLines(towers: readonly PeerListedTowerView[], why: string | null = null): string[][] {
   const rows = towers.map((t) => [t.name, 'you', t.online ? 'online' : 'offline', `may message this Tower: ${mayMessageText(t)}${mayReadText(t)}`]);
   const widths = [0, 1, 2].map((i) => Math.max(0, ...rows.map((r) => r[i].length)));
   return rows.map((r, i) => {
     const line = r.map((c, j) => (j < 3 ? c.padEnd(widths[j]) : c)).join('  ');
     const tower = towers[i];
     if (tower.coordinator !== true) return [line];
-    return [line, `  * the account's coordinator: ${tower.asCoordinator ?? 'may not message or read this Tower'}`];
+    const may = tower.asCoordinator ?? 'may not message or read this Tower';
+    return [line, `  * the account's coordinator: ${may}${why === null ? '' : `: ${why}`}`];
   });
-}
-
-/** The reminder's lines (Spec 2125 section 4), or none when it is not shown or Tower is older. */
-export function reminderLines(reminder: string | null | undefined): string[] {
-  return reminder === null || reminder === undefined ? [] : reminder.split('\n');
 }
 
 function relayNote(relay: PeerCloudRelay): string | null {
@@ -366,7 +362,9 @@ export async function peerList(options: PeerPortOption & PeerJsonOption, deps: P
     return;
   }
   deps.out.line(answer.remoteMessaging === 'on' ? 'Remote messaging: on' : 'Remote messaging: off — a human turns it on with: afx peer on');
-  const lines = towerLines(answer.towers);
+  // Absent from a Tower older than Spec 2402 (one not restarted since its upgrade).
+  const coordinator = answer.coordinator ?? null;
+  const lines = towerLines(answer.towers, coordinator === null ? null : coordinatorWhy(coordinator.access));
   answer.towers.forEach((tower, i) => {
     for (const line of lines[i]) deps.out.line(line);
     // A mark shows while it is set: a Tower older than this CLI sends none.
@@ -380,17 +378,25 @@ export async function peerList(options: PeerPortOption & PeerJsonOption, deps: P
   }
   notes.push(clockNote(answer.clockSkewSince));
   for (const note of notes) if (note !== null) deps.out.info(note);
-  for (const line of reminderLines(answer.coordinatorReminder)) deps.out.warn(line);
 }
 
 // ===========================================================================
-// afx peer coordinator [allow | deny] (Spec 2125 section 4)
+// afx peer coordinator [allow | deny] (Spec 2125 section 4, Spec 2402)
 // ===========================================================================
 
 const LACKS_COORDINATOR = "knows nothing of the account's coordinator";
 
 const NOT_CONNECTED =
   "This Tower is not connected to Codev Cloud, so no grant to the account's coordinator applies here. Connect it with: afx tower connect";
+
+/** The coordinator here, as Tower gives it; a Tower older than the rule (Spec 2402) is refused as older. */
+function coordinatorOf(outcome: PeerRouteResult<PeerCoordinatorResponse>): PeerCoordinatorResponse {
+  const state = answerOf(outcome, LACKS_COORDINATOR);
+  if ((state as Partial<PeerCoordinatorResponse>).access === undefined) {
+    throw new Error(olderTowerError("cannot say what the account's coordinator may do here"));
+  }
+  return state;
+}
 
 /** Who the account's coordinator is, as this Tower last learned it. */
 function whoLine(state: PeerCoordinatorResponse): string {
@@ -409,43 +415,20 @@ function whoLine(state: PeerCoordinatorResponse): string {
   }
 }
 
-/** Whether, and how, a person answered under the registration Tower holds now. */
-function answerLine(state: PeerCoordinatorResponse): string {
-  const answer = state.answer;
-  if (answer === null) return 'No person has answered for the account\'s coordinator under this registration.';
-  const when = at(answer.answeredAt);
-  switch (answer.answer) {
-    case 'allow':
-      return `A person allowed it at ${when}.`;
-    case 'deny':
-      return `A person said no at ${when}.`;
-    case 'grant':
-      return `A person chose what it may do (afx peer grant --coordinator) at ${when}.`;
-  }
-}
-
-/** Is any of the role's grants in force here now? */
-function mayAnything(state: PeerCoordinatorResponse): boolean {
-  return state.may.message !== null || state.may.read || state.may.readDecisions;
-}
-
 /**
- * The lines `afx peer coordinator` prints: who the coordinator is, what it may do here now,
- * whether a person has answered, and the reminder while it shows.
+ * The lines `afx peer coordinator` prints: who the coordinator is, as this Tower last learned it,
+ * then the sentence (what it may do here and why, the command to turn it off or back on, and the
+ * switch note).
  */
 export function coordinatorLines(state: PeerCoordinatorResponse): string[] {
   if (state.registration === null) return [NOT_CONNECTED];
   const lines = [whoLine(state)];
-  const named = state.coordinator.state === 'named' ? state.coordinator.name : null;
-  if (named !== null || mayAnything(state)) lines.push(mayNowLine(named, state.maySentence));
-  if (mayAnything(state) && state.remoteMessaging === 'off') lines.push(REMOTE_OFF_NOTE);
-  lines.push(answerLine(state));
-  lines.push(...reminderLines(state.reminder));
+  if (state.coordinator.state !== 'self' && state.sentence !== null) lines.push(state.sentence);
   return lines;
 }
 
 export async function peerCoordinator(options: PeerPortOption, deps: PeerDeps = defaultDeps(options)): Promise<void> {
-  const state = answerOf(await deps.client.getPeerCoordinator(), LACKS_COORDINATOR);
+  const state = coordinatorOf(await deps.client.getPeerCoordinator());
   for (const line of coordinatorLines(state)) deps.out.line(line);
 }
 
@@ -453,70 +436,50 @@ export interface PeerCoordinatorAnswerOptions extends PeerPortOption {
   humanApproved?: boolean;
 }
 
-/**
- * The coordinator here, with the listing fetched again first (within the call budget): the role
- * may have been given, moved or cleared since the cached listing, and the question names the
- * Tower holding it now. Refused when this Tower is not connected.
- */
+/** The coordinator here, refused when this Tower holds no registration a choice is bound to. */
 async function connectedCoordinator(deps: PeerDeps): Promise<PeerCoordinatorResponse & { registration: NonNullable<PeerCoordinatorResponse['registration']> }> {
-  const state = answerOf(await deps.client.getPeerCoordinator({ refresh: true }), LACKS_COORDINATOR);
+  const state = coordinatorOf(await deps.client.getPeerCoordinator());
   const registration = state.registration;
-  if (registration === null) throw new Error(NOT_CONNECTED);
+  if (registration === null) throw new Error(COORDINATOR_NOT_CONNECTED);
   return { ...state, registration };
 }
 
 /**
- * `afx peer coordinator allow`: at a terminal, the connect question's text and the question; off
- * one, a human's flag. A yes does what connect's yes does. A no here changes nothing.
+ * `afx peer coordinator allow`: a person turns the role back on here. At a terminal it asks to
+ * confirm; off one it needs the flag. It records a yes, which clears a no, and stores what is
+ * missing of the bundle; it never turns the switch on (off always wins), and says so when the
+ * switch reads off.
  */
 export async function peerCoordinatorAllow(options: PeerCoordinatorAnswerOptions, deps: PeerDeps = defaultDeps(options)): Promise<void> {
   const io = deps.io ?? processConsentIO();
   const humanApproved = options.humanApproved === true;
-  if (!humanApproved && !io.isInteractive()) {
-    throw new Error(
-      `Allowing the account's coordinator is a human's decision. At a terminal a person runs: ${COORDINATOR_ALLOW_COMMAND}. ` +
-        `Elsewhere a human runs: ${COORDINATOR_ALLOW_COMMAND} ${HUMAN_APPROVAL_FLAG}`,
-    );
-  }
+  if (!humanApproved && !io.isInteractive()) throw new Error(ALLOW_IS_A_PERSONS);
   const state = await connectedCoordinator(deps);
-  const named = state.coordinator;
-  if (named.state === 'self') throw new Error("This Tower is your account's coordinator: there is no other coordinator to allow.");
-  if (named.state !== 'named') {
-    throw new Error(`${whoLine(state).replace(/\.$/, '')}: nothing was granted.`);
-  }
-  if (state.bundleWhole && state.remoteMessaging === 'on') {
-    deps.out.success(`${mayNowLine(named.name, state.maySentence)} Nothing to add.`);
+  if (!humanApproved && !isYes(await askLine(io, `${ALLOW_CONFIRMATION} `))) {
+    deps.out.info(NOTHING_CHANGED);
     return;
   }
-  if (mayAnything(state)) deps.out.info(mayNowLine(named.name, state.maySentence));
-  if (humanApproved) {
-    for (const line of questionLines(named.name)) deps.out.line(line);
-  } else if (!(await askQuestion(io, deps.out, named.name))) {
-    deps.out.info(`Nothing was changed. A person who means no records it with: afx peer coordinator deny`);
-    return;
-  }
-  const outcome = await carryOutAllow({ client: deps.client, out: deps.out, registration: state.registration });
-  if (!outcome.ok) throw new Error(outcome.message);
+  const answer = answerOf(
+    await deps.client.answerPeerCoordinator({ answer: 'allow', registration: state.registration, humanApproved: true }),
+    LACKS_COORDINATOR,
+  );
+  const now = answer.coordinator;
+  // The switch is said in the still-refused line, so the sentence leaves its note out.
+  deps.out.success(roleChangeSentence(now, 'on') ?? COORDINATOR_NOT_CONNECTED);
+  if (now.remoteMessaging === 'off') deps.out.info(STILL_REFUSED_LINE);
 }
 
 /**
- * `afx peer coordinator deny`: removes every grant of the role here. A person's no is recorded:
- * at a terminal after a confirmation, off one with the human's flag. Without either, access is
- * removed and no answer is recorded, so the reminder stays.
+ * `afx peer coordinator deny`: turns the role off for this machine. Anyone may, agents included:
+ * it asks nothing and needs no flag, since it only takes access away and an unrecorded no would
+ * undo itself under a default of yes. It records the no and removes every stored role grant.
  */
-export async function peerCoordinatorDeny(options: PeerCoordinatorAnswerOptions, deps: PeerDeps = defaultDeps(options)): Promise<void> {
-  const io = deps.io ?? processConsentIO();
-  const state = answerOf(await deps.client.getPeerCoordinator(), LACKS_COORDINATOR);
-  if (state.registration === null) throw new Error(NOT_CONNECTED);
-  let humanApproved = options.humanApproved === true;
-  if (!humanApproved && io.isInteractive()) {
-    if (!isYes(await askLine(io, DENY_CONFIRMATION))) {
-      deps.out.info('Nothing was changed.');
-      return;
-    }
-    humanApproved = true;
-  }
-  const outcome = await carryOutDeny({ client: deps.client, out: deps.out, registration: state.registration }, humanApproved);
+export async function peerCoordinatorDeny(options: PeerPortOption, deps: PeerDeps = defaultDeps(options)): Promise<void> {
+  const state = await connectedCoordinator(deps);
+  const outcome = await carryOutDeny(
+    { client: deps.client, out: deps.out, registration: state.registration },
+    (coordinator) => roleChangeSentence(coordinator) ?? COORDINATOR_NOT_CONNECTED,
+  );
   if (!outcome.ok) throw new Error(outcome.message);
 }
 
@@ -562,17 +525,15 @@ function subjectKey(grant: PeerGrantView): string {
 
 export async function peerGrants(options: PeerGrantsOptions, deps: PeerDeps = defaultDeps(options)): Promise<void> {
   const answer = answerOf(await deps.client.getPeerGrants(options.tower), 'has no grants');
+  const first = sentenceFirst(answer.coordinator);
+  if (first !== null) deps.out.line(first);
   deps.out.line(
     answer.remoteMessaging === 'on'
       ? 'Remote messaging: on'
       : 'Remote messaging: off — no grant applies until a human turns it on with: afx peer on',
   );
   if (answer.grants.length === 0) {
-    deps.out.line(
-      options.tower === undefined
-        ? `No grants: no Tower may message this Tower. Allow one with: ${GRANT_HINT}`
-        : `No grants for ${options.tower}: it may not message this Tower. Allow it with: afx peer grant ${options.tower} <recipients>`,
-    );
+    deps.out.line(noGrantsLine(options.tower, first === null ? null : (answer.coordinator ?? null)));
     return;
   }
   const mail = answer.grants.filter((g) => !isReadGrant(g));
@@ -615,6 +576,23 @@ export interface PeerGrantOptions extends PeerPortOption, PeerSubjectOptions, Pe
   deliver?: boolean;
   hold?: boolean;
   humanApproved?: boolean;
+}
+
+/**
+ * Said when no grant is stored. While the role may message here with nothing stored (the bundle
+ * by connecting, Spec 2402), the sentence above says so, and this line does not deny it.
+ */
+function noGrantsLine(tower: string | undefined, coordinator: PeerCoordinatorResponse | null): string {
+  const roleMessages = coordinator !== null && coordinator.may.message !== null;
+  if (tower === undefined) {
+    return roleMessages
+      ? `No grants stored: no Tower may message this Tower but the account's coordinator, as said above. Allow one with: ${GRANT_HINT}`
+      : `No grants: no Tower may message this Tower. Allow one with: ${GRANT_HINT}`;
+  }
+  const isCoordinator = roleMessages && coordinator.coordinator.state === 'named' && coordinator.coordinator.name === tower;
+  return isCoordinator
+    ? `No grants for ${tower}: it may message this Tower only as the account's coordinator, as said above. Allow it more with: afx peer grant ${tower} <recipients>`
+    : `No grants for ${tower}: it may not message this Tower. Allow it with: afx peer grant ${tower} <recipients>`;
 }
 
 /** `codev:architect:local, codev:architect:review`, `every architect in codev`, `everything`. */
@@ -718,9 +696,7 @@ export async function peerGrant(options: PeerGrantOptions, deps: PeerDeps = defa
   for (const grant of answer.changes.map((c) => c.grant)) {
     if (grant.matchesNothing !== null) deps.out.warn(`${grant.recipient} matches nothing now: ${grant.matchesNothing}.`);
   }
-  if (answer.remoteMessaging === 'off') {
-    deps.out.info('Remote messaging is off on this Tower: nothing arrives until a human turns it on with: afx peer on');
-  }
+  if (answer.remoteMessaging === 'off') deps.out.info(SWITCH_OFF_NOTE);
 }
 
 export interface PeerRevokeOptions extends PeerPortOption, PeerSubjectOptions, PeerRecipientOptions, PeerReadOptions {}
@@ -865,7 +841,7 @@ export function peerListJson(answer: PeerTowersResponse): PeerListJson {
   return {
     ...answer,
     clockSkewSince: answer.clockSkewSince ?? null,
-    coordinatorReminder: answer.coordinatorReminder ?? null,
+    coordinator: answer.coordinator ?? null,
     towers: answer.towers.map((tower) => ({
       ...tower,
       mayRead: tower.mayRead ?? null,
@@ -1011,6 +987,24 @@ export function logLine(entry: PeerLogEntry): string {
 }
 
 /**
+ * The sentence `afx peer log` prints first, asked of Tower after the log itself was read. A Tower
+ * older than the coordinator route has none to give, and the log is shown without it. Any other
+ * failure of that second call is said as a warning in its place, and the log is still shown: the
+ * log was read, and the command is the log.
+ */
+async function printLogSentence(deps: PeerDeps): Promise<void> {
+  const outcome = await deps.client.getPeerCoordinator();
+  if (outcome.ok) {
+    const first = sentenceFirst(outcome.result);
+    if (first !== null) deps.out.line(first);
+    return;
+  }
+  if (outcome.unknownRoute) return;
+  const why = outcome.notRunning ? 'Tower stopped answering' : outcome.error;
+  deps.out.warn(`What the account's coordinator may do here could not be read (${why}). See: afx peer coordinator`);
+}
+
+/**
  * `afx peer log [--peer <tower>]`: the record of cross-Tower attempts, newest first, with the
  * marks set now (G10, G12, G15). Bodies are never in the record, so never here.
  */
@@ -1022,6 +1016,7 @@ export async function peerLog(options: PeerLogOptions, deps: PeerDeps = defaultD
     await deps.client.getPeerLog({ tower: options.tower, limit: options.limit }),
     'keeps no record of cross-Tower attempts it can show',
   );
+  await printLogSentence(deps);
   for (const mark of answer.marks) deps.out.line(`! ${mark.peer}: ${markText(mark)}`);
   const clock = clockNote(answer.clockSkewSince);
   if (clock !== null) deps.out.line(`! ${clock}`);

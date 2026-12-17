@@ -1,13 +1,15 @@
 /**
- * The remote-messaging switch (Spec 1967; approved spec Decision 4, "The switch").
+ * The remote-messaging switch (Spec 1967; approved spec Decision 4, "The switch"; Spec 2402).
  *
- * One switch covers sending and receiving. It starts off: a fresh install, and one just
- * upgraded, read it as off (`peer/store.ts`). While it is off this Tower makes no relay call
- * and accepts none. Turning it on is a human's act, made with the flag `porch approve` takes
- * (Decision 9); turning it off only narrows access and needs nothing.
+ * One switch covers sending and receiving. A switch nobody ever touched reads on (Spec 2402): a
+ * fresh install, and one upgraded from a release where nobody turned it on or off. One turned off
+ * stays off, whatever happens after: off always wins (`peer/store.ts` reads it). While it is off
+ * this Tower makes no relay call and accepts none. Turning it on is a human's act, made with the
+ * flag `porch approve` takes (Decision 9); turning it off only narrows access and needs nothing.
  *
- * The switch is read by the receiving checks (phase 6) and the sending checks (phase 8);
- * phase 7 adds telling Codev Cloud when it changes. This module only reads and sets it.
+ * Turning it off always records, also on a switch nobody touched: that writes 0 with the time, so
+ * it reads off from then on. The route that turns it off withdraws held remote mail and reports
+ * the change to Codev Cloud. This module only reads and sets it.
  */
 
 import type Database from 'better-sqlite3';
@@ -26,7 +28,7 @@ export interface SwitchChange {
   state: PeerSwitchState;
   /** False when the switch was already in the state asked for; nothing is written then. */
   changed: boolean;
-  /** When a human last turned it on or off; `null` if never. */
+  /** When it was last turned on or off; `null` if nobody ever touched it. */
   changedAt: number | null;
 }
 
@@ -35,15 +37,17 @@ export function readSwitch(db: Database.Database): RemoteMessagingSetting {
   return readRemoteMessaging(db);
 }
 
-/** Is remote messaging on? Off unless a human has turned it on. */
+/** Is remote messaging on? On unless it was turned off (Spec 2402: a switch nobody touched reads on). */
 export function isRemoteMessagingOn(db: Database.Database): boolean {
   return readRemoteMessaging(db).state === 'on';
 }
 
 /**
- * Turn the switch on or off. Asking for the state it is already in changes nothing, so the
- * time it last changed stays the time a human last changed it. Whether the caller may turn
- * it on is the route's check, not this function's.
+ * Turn the switch on or off, compared with what it reads now. Asking for the state it already
+ * reads changes nothing and writes nothing, so turning on a switch nobody touched leaves it
+ * untouched, and the time it last changed stays the time someone last changed it. Turning off a
+ * switch nobody touched is a change: it writes 0 with the time. Whether the caller may turn it on
+ * is the route's check, not this function's.
  */
 export function setSwitch(db: Database.Database, state: PeerSwitchState, now: number): SwitchChange {
   return db.transaction((): SwitchChange => {

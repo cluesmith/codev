@@ -1095,9 +1095,12 @@ describe("Spec 2125 check 3: a grant on the account's coordinator role", () => {
     store.removeGrant(f.db, { subject: 'coordinator', peerTowerId: null, capability: 'mail', scope: 'every-architect', workspacePath: null, architect: null });
 
   beforeEach(() => {
-    // Only the role's grant here, unless a test adds a Tower grant.
+    // Only the role's grant here, unless a test adds a Tower grant. A person made it, with the
+    // answer `afx peer grant --coordinator` records, so what is stored decides (Spec 2402) and a
+    // revoke leaves the role nothing rather than the default.
     store.removeGrant(f.db, frontDoor);
     grantRole();
+    store.writeCoordinatorAnswer(f.db, 'grant', REGISTRATION, f.clock.now);
   });
 
   it('admits mail whose own statement names the sender as the coordinator, records the role as admitting it, and keeps the role on the row', async () => {
@@ -1177,7 +1180,7 @@ describe("Spec 2125 check 3: a grant on the account's coordinator role", () => {
     observeCoordinator(f.db, { holder: { towerId: MBP, slug: 'mbp' }, at: T0 - 1, source: 'listing' }, REGISTRATION);
     const noRole = await f.receive(f.arrival({}));
     expect(noRole).toEqual({ v: 1, outcome: 'refused', reason: 'no-grant', detail: "Codev Cloud does not name mbp as the account's coordinator" });
-    // Not for another Tower, nor once no role grant is held under this registration.
+    // Not for another Tower, nor once the rule gives the role nothing under this registration.
     const fromStudio = await f.receive(f.arrival({ statement: { fromTowerId: STUDIO, fromTowerSlug: 'studio' } }));
     expect(fromStudio).toEqual({ v: 1, outcome: 'refused', reason: 'no-grant' });
     revokeRole();

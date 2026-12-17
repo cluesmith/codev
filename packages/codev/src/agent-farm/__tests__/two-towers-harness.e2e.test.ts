@@ -104,9 +104,9 @@ describe('Spec 1967 phase 2: two Towers against the stand-in relay', () => {
         towerId: tower.towerId,
         towerName: tower.slug,
       });
-      // A fresh install states protocol 1 with its switch off (plan phase 5).
+      // A fresh install states protocol 1 with its switch on (plan phase 5; Spec 2402: a switch nobody touched reads on).
       expect(relay.handshakes.filter((h) => h.towerId === tower.towerId).map((h) => h.peer)).toEqual([
-        { protocols: [1], remoteMessaging: 'off' },
+        { protocols: [1], remoteMessaging: 'on' },
       ]);
       expect(relay.session(tower.towerId)?.secret).toHaveLength(32);
       // It took its name from auth_ok's slug, which is the one it was registered with.
@@ -117,10 +117,10 @@ describe('Spec 1967 phase 2: two Towers against the stand-in relay', () => {
       expect(pidsNamingSocketDir(tower.socketDir).length).toBeGreaterThan(0);
     }
 
-    // Each sees the other in the listing: online, stating version 1 and its switch off.
+    // Each sees the other in the listing: online, stating version 1 and its switch on.
     const listing = await fetch(`${relay.url}/api/peer/towers`, { headers: { authorization: `Bearer ${a.record.apiKey}` } });
     expect(((await listing.json()) as { towers: unknown[] }).towers).toEqual([
-      { towerId: b.towerId, slug: b.slug, online: true, protocols: [1], remoteMessaging: 'off' },
+      { towerId: b.towerId, slug: b.slug, online: true, protocols: [1], remoteMessaging: 'on' },
     ]);
   });
 

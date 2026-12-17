@@ -654,7 +654,8 @@ export function runGlobalMigrations(
   // embeds, so a fresh install and an upgraded one cannot diverge. Each ADD COLUMN is gated
   // on PRAGMA table_info, as v16 to v20 are; the whole step is one transaction, so a failure
   // leaves neither columns nor tables nor the marker. The switch has no row afterwards, which
-  // reads as off, and no grant exists: an upgraded Tower accepts no remote message.
+  // read as off when this step was written (Spec 2402 reads it as never touched, so on), and no
+  // grant exists: no Tower grant admits a remote message until a person gives one.
   const v21 = db.prepare('SELECT version FROM _migrations WHERE version = 21').get();
   if (!v21) {
     db.transaction(() => {

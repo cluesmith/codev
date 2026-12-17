@@ -20,8 +20,8 @@
 import type Database from 'better-sqlite3';
 import { PEER_COORDINATOR_ROLE, type PeerStatement } from '@cluesmith/codev-types';
 import { statementRoles } from './contract.js';
+import { coordinatorAccess } from './coordinator-access.js';
 import {
-  listGrants,
   readCoordinatorMemory,
   rememberCoordinator,
   type CoordinatorHolder,
@@ -81,15 +81,15 @@ export function coordinatorNow(db: Database.Database, registration: string | nul
 
 /**
  * A refusal's wording when the sender is the Tower last seen holding the role, its statement does
- * not name the role, and this Tower holds a role grant made under its current registration (Spec
- * 2125 section 9: a cloud that predates the designation, or a role moved and not yet seen moved).
- * Asked only once no grant admitted the request; it never changes the outcome.
+ * not name the role, and the rule gives the role something under this Tower's current registration
+ * (Spec 2125 section 9: a cloud that predates the designation, or a role moved and not yet seen
+ * moved; Spec 2402: by default, or as set at this machine). Asked only once no grant admitted the
+ * request; it never changes the outcome.
  */
 export function notCoordinatorDetail(db: Database.Database, statement: PeerStatement, registration: string | null): string | undefined {
   if (registration === null || statementRoles(statement).includes(PEER_COORDINATOR_ROLE)) return undefined;
   if (coordinatorNow(db, registration)?.towerId !== statement.fromTowerId) return undefined;
-  const roleGrants = listGrants(db, { towerId: null, coordinator: true });
-  if (!roleGrants.some((g) => g.registration === registration)) return undefined;
+  if (coordinatorAccess(db, registration).grants.length === 0) return undefined;
   return `Codev Cloud does not name ${statement.fromTowerSlug} as the account's coordinator`;
 }
 

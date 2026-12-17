@@ -367,9 +367,10 @@ describe('migration v21 on a database at today\'s schema', () => {
     expect(mailbox.findHeldForAgent(db, WS, 'main', T0).map((r) => r.id)).toEqual([held[0], ...held.slice(3)]);
   });
 
-  it('leaves the switch off and no grant on an upgraded database, as on a fresh one', () => {
+  it('leaves the switch untouched and no grant on an upgraded database, as on a fresh one', () => {
     for (const db of [upgradedDb(), freshDb()]) {
-      expect(store.readRemoteMessaging(db)).toEqual({ state: 'off', changedAt: null });
+      // Spec 2402: a switch nobody touched reads on.
+      expect(store.readRemoteMessaging(db)).toEqual({ state: 'on', changedAt: null });
       expect(store.listGrants(db)).toEqual([]);
       expect(db.prepare('SELECT COUNT(*) AS n FROM peer_settings').get()).toEqual({ n: 0 });
     }
@@ -1067,10 +1068,10 @@ describe('retention', () => {
 // ===========================================================================
 
 describe('peer store: the switch and the cached listing', () => {
-  it('reads off until a human turns it on, and a listing write never touches it', () => {
+  it('reads on while nobody touched it (Spec 2402), and a listing write never touches it', () => {
     const db = freshDb();
     store.writeListing(db, { relay: { protocols: [1] }, limits: limits(), towers: [], fetchedFor: FETCHED_FOR }, T0);
-    expect(store.readRemoteMessaging(db)).toEqual({ state: 'off', changedAt: null });
+    expect(store.readRemoteMessaging(db)).toEqual({ state: 'on', changedAt: null });
     store.writeRemoteMessaging(db, 'on', T0 + 1);
     store.writeListing(db, { relay: null, limits: limits(), towers: [], fetchedFor: FETCHED_FOR }, T0 + 2);
     expect(store.readRemoteMessaging(db)).toEqual({ state: 'on', changedAt: T0 + 1 });
@@ -1119,7 +1120,7 @@ describe('peer store: the switch and the cached listing', () => {
     expect(store.readListingRelay(db)).toEqual({ refreshedAt: null, relayProtocols: null });
     expect(store.listTowerNames(db)).toEqual([]);
     expect(store.listGrants(db)).toHaveLength(1);
-    expect(store.readRemoteMessaging(db).state).toBe('off');
+    expect(store.readRemoteMessaging(db)).toEqual({ state: 'on', changedAt: null });
     // Dropped once: the empty cache belongs to no registration, so any other finds nothing to drop.
     expect(store.forgetListingUnlessFor(db, FETCHED_FOR)).toEqual({ listing: false, coordinator: false });
   });
@@ -1299,8 +1300,8 @@ describe('peer store: the listing\'s roles and a person\'s answer (Spec 2125)', 
     expect(store.readCoordinatorAnswer(db)).toEqual({ answer: 'grant', answeredAt: T0, registration: FETCHED_FOR });
     store.writeCoordinatorAnswer(db, 'deny', 'https://cloud.codevos.ai 01JSELFAGAIN000000000000AA', T0 + 1);
     expect(store.readCoordinatorAnswer(db)).toEqual({ answer: 'deny', answeredAt: T0 + 1, registration: 'https://cloud.codevos.ai 01JSELFAGAIN000000000000AA' });
-    // The answer lives beside the switch, and never moves it.
-    expect(store.readRemoteMessaging(db)).toEqual({ state: 'off', changedAt: null });
+    // The answer lives beside the switch, and never moves it: it is still untouched.
+    expect(store.readRemoteMessaging(db)).toEqual({ state: 'on', changedAt: null });
     expect(() => store.writeCoordinatorAnswer(db, 'maybe' as store.PeerCoordinatorAnswer, FETCHED_FOR, T0)).toThrow(/coordinator answer/);
     expect(() => store.writeCoordinatorAnswer(db, 'allow', '', T0)).toThrow(/registration/);
   });

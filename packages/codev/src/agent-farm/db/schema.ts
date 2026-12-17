@@ -161,8 +161,9 @@ CREATE INDEX IF NOT EXISTS idx_peer_coordinator_changes_at ON peer_coordinator_c
  * them.
  */
 export const PEER_SCHEMA = `
--- The receiving Tower's switch, one row. No row means off: a fresh install and an
--- upgraded one both read the switch as off. The listing_* columns are the cached
+-- The receiving Tower's switch, one row. remote_messaging 0 with no changed_at, or no
+-- row, is a switch nobody touched, which reads on (Spec 2402); 0 with a changed_at was
+-- turned off and stays off. The listing_* columns are the cached
 -- peer listing's own fields (when it was fetched, the relay it stated, the cloud's limits,
 -- and the registration it was fetched under: a cache for another one is dropped).
 CREATE TABLE IF NOT EXISTS peer_settings (

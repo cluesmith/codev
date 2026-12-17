@@ -1423,14 +1423,14 @@ export async function runAgentFarm(args: string[]): Promise<void> {
   // Spec 2125: the account's coordinator on this Tower
   const coordinatorCmd = peerCmd
     .command('coordinator')
-    .description("The account's coordinator: who it is, what it may do here, and whether a person has answered")
+    .description("The account's coordinator: who it is, what it may do here and why, and how to turn it off or back on")
     .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((options) => runPeer((peer) => peer.peerCoordinator({ port: portOf(options) })));
 
   coordinatorCmd
     .command('allow')
-    .description("Allow your account's coordinator to message every architect here and read this Tower (human only)")
-    .option('--a-human-explicitly-approved-this', "A human is allowing the account's coordinator (needed off a terminal)")
+    .description("Turn your account's coordinator back on here: it may message every architect here and read this Tower (a person's; asks to confirm)")
+    .option('--a-human-explicitly-approved-this', "A person is turning the account's coordinator back on (needed off a terminal)")
     .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((options) =>
       runPeer((peer) =>
@@ -1440,14 +1440,12 @@ export async function runAgentFarm(args: string[]): Promise<void> {
 
   coordinatorCmd
     .command('deny')
-    .description("Remove every permission of your account's coordinator here; a person's no is also recorded")
-    .option('--a-human-explicitly-approved-this', 'A human is saying no (needed off a terminal to record it)')
+    .description("Turn your account's coordinator off for this machine, and record the no (anyone may)")
+    // Spec 2125 took this flag to record the no. Every no is recorded now; a deny that still
+    // passes it must still turn the role off, so it is accepted and changes nothing.
+    .addOption(new Option('--a-human-explicitly-approved-this').hideHelp())
     .option('-p, --port <port>', TOWER_PORT_HELP)
-    .action((options) =>
-      runPeer((peer) =>
-        peer.peerCoordinatorDeny({ humanApproved: options.aHumanExplicitlyApprovedThis === true, port: portOf(options) }),
-      ),
-    );
+    .action((options) => runPeer((peer) => peer.peerCoordinatorDeny({ port: portOf(options) })));
 
   // Inbox commands (Spec 1313) — list/dismiss held (undelivered) mailbox messages
   const inboxCmd = program
@@ -1858,7 +1856,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
   // Connect/disconnect handlers (shared with hidden backward-compat aliases)
   const connectAction = async (options: {
     reauth?: boolean; claim?: boolean; headless?: boolean; name?: string; service?: string; port?: string;
-    allowCoordinator?: boolean; denyCoordinator?: boolean; aHumanExplicitlyApprovedThis?: boolean;
+    denyCoordinator?: boolean;
     retry?: boolean;
   }) => {
     // The exit is outside the try: an exit is not an error to report (a stubbed exit throws).
@@ -1871,9 +1869,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
         name: options.name,
         serviceUrl: options.service,
         port: portOption(options.port),
-        allowCoordinator: options.allowCoordinator,
         denyCoordinator: options.denyCoordinator,
-        humanApproved: options.aHumanExplicitlyApprovedThis === true,
       });
     } catch (error) {
       logger.error(error instanceof Error ? error.message : String(error));
@@ -1895,7 +1891,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
   const connectOptions = (cmd: Command) => cmd
     // Issue #2193: a registered Tower's way to try its connection now, never a new registration
     .addOption(new Option('--retry', 'Try the cloud connection again now with this Tower\'s registration (no new registration; says when it is not registered)')
-      .conflicts(['reauth', 'claim', 'name', 'service', 'headless', 'allowCoordinator', 'denyCoordinator', 'aHumanExplicitlyApprovedThis']))
+      .conflicts(['reauth', 'claim', 'name', 'service', 'headless', 'denyCoordinator']))
     .option('--reauth', 'Update API key without changing tower name')
     .option('--claim', 'Take the name back from a disconnected tower you own, instead of registering as <name>-2')
     // --headless before --no-headless leaves it unset by default: towerRegister then decides
@@ -1904,10 +1900,8 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .addOption(new Option('--name <name>', 'Tower name to register, instead of being asked').conflicts('reauth'))
     .option('--service <url>', 'CodevOS service URL (default: https://cloud.codevos.ai)')
     .option('-p, --port <port>', 'Tower port to signal after connection (default: CODEV_TOWER_PORT, else 4100)')
-    // Spec 2125: a human's answers to the coordinator question, for a connect not run at a terminal
-    .option('--allow-coordinator', "Allow your account's coordinator to message every architect here and read this Tower (human only; with --a-human-explicitly-approved-this)")
-    .option('--deny-coordinator', "Say no to your account's coordinator without being asked (human only)")
-    .option('--a-human-explicitly-approved-this', "A human is allowing the account's coordinator");
+    // Spec 2402: connecting gives the account's coordinator its access; this turns it off as the connect is made
+    .option('--deny-coordinator', "Turn the account's coordinator off for this machine as it connects (needs Tower running here)");
 
   const disconnectOptions = (cmd: Command) => cmd
     .option('-p, --port <port>', 'Tower port to signal after disconnection (default: CODEV_TOWER_PORT, else 4100)');
