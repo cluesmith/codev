@@ -1044,11 +1044,11 @@ describe('Spec 2125: a read of another Tower (Sender.read)', () => {
       });
     });
 
-    it("names the coordinator's allow when this Tower holds the role in its own latest listing", async () => {
+    it("names afx peer coordinator, which shows why, when this Tower holds the role in its own latest listing (Spec 2402)", async () => {
       r.holdCoordinator();
       r.next = () => ({ called: true, answer: readAnswer(200, { outcome: 'refused', reason: 'no-grant' }) });
       expect(await r.sender.read('devvm', 'agents')).toMatchObject({
-        message: 'Refused by devvm: mbp may not make the agents read there (it needs the read capability). On devvm: afx peer coordinator allow',
+        message: 'Refused by devvm: mbp may not make the agents read there (it needs the read capability). On devvm: afx peer coordinator',
       });
     });
 

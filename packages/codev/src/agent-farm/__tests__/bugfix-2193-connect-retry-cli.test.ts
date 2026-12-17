@@ -139,7 +139,7 @@ describe('Issue #2193: afx tower connect --retry', () => {
   });
 
   it('is refused with any flag of a registration or a sign-in, before anything runs', async () => {
-    for (const flags of [['--reauth'], ['--headless'], ['--no-headless'], ['--allow-coordinator', '--a-human-explicitly-approved-this'], ['--deny-coordinator']]) {
+    for (const flags of [['--reauth'], ['--headless'], ['--no-headless'], ['--deny-coordinator']]) {
       exit.mockClear();
       await expect(runAgentFarm(['tower', 'connect', '--retry', ...flags]), flags.join(' ')).rejects.toThrow('__exit__');
       expect(exit, flags.join(' ')).not.toHaveBeenCalledWith(0);

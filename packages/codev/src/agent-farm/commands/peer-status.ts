@@ -9,6 +9,7 @@ import type { PeerStatusResponse } from '@cluesmith/codev-types';
 import type { PeerRouteResult, TowerClient as SdkTowerClient } from '@cluesmith/codev-sdk/tower-client';
 import { logger } from '../utils/logger.js';
 import { olderTowerError } from '../utils/older-tower.js';
+import { sentenceFirst } from '../peer/coordinator-words.js';
 
 /** The Tower call these lines make. */
 export type PeerStatusClient = Pick<SdkTowerClient, 'getPeerStatus'>;
@@ -55,8 +56,8 @@ export async function renderRemoteMessagingLine(
 
 /**
  * `afx tower status`: this Tower's name (the cloud's slug while it is connected, which Tower
- * adopts; the stored name otherwise), the switch, and the coordinator reminder while it shows
- * (Spec 2125). An older Tower says so; one that is not running has already been reported above.
+ * adopts; the stored name otherwise) and the switch. An older Tower says so; one that is not
+ * running has already been reported above.
  */
 export async function renderTowerRemoteMessaging(client: PeerStatusClient): Promise<void> {
   const outcome = await client.getPeerStatus();
@@ -73,7 +74,7 @@ export async function renderTowerRemoteMessaging(client: PeerStatusClient): Prom
   logger.kv('Name', status.towerName ?? 'none: this Tower is not registered with Codev Cloud');
   logger.kv('Remote messaging', status.remoteMessaging === 'on' ? 'on' : 'off (a human turns it on with: afx peer on)');
   logger.kv('Peers', peersText(status.peers));
-  // Spec 2125: until a person answers for the account's coordinator. Absent from an older Tower.
-  const reminder = status.coordinatorReminder ?? null;
-  if (reminder !== null) for (const line of reminder.split('\n')) logger.warn(line);
+  // Spec 2402: when connected and not itself the coordinator. Absent from an older Tower.
+  const sentence = sentenceFirst(status.coordinator);
+  if (sentence !== null) logger.info(sentence);
 }

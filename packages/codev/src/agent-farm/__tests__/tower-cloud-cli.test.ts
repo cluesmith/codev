@@ -81,7 +81,8 @@ vi.mock('../utils/logger.js', () => ({
 }));
 
 import { towerRegister, towerDeregister, towerCloudStatus, renderTimeReporting, connectServerUrl } from '../commands/tower-cloud.js';
-import { PassThrough } from 'node:stream';
+import type { ConsentClient } from '../commands/coordinator-consent.js';
+import type { PeerCoordinatorAnswerResponse, PeerCoordinatorResponse } from '@cluesmith/codev-types';
 import { logger } from '../utils/logger.js';
 
 /**
@@ -236,8 +237,7 @@ describe('tower cloud CLI flows (Phase 5)', () => {
     });
   });
 
-  describe("the account's coordinator at connect (Spec 2125)", () => {
-    const offTerminal = () => ({ input: new PassThrough(), output: new PassThrough(), isInteractive: () => false });
+  describe("the account's coordinator at connect (Spec 2125, Spec 2402)", () => {
 
     it('connectServerUrl: a trailing slash dropped, plain http kept only on loopback', () => {
       expect(connectServerUrl('https://cloud.example/')).toBe('https://cloud.example');
@@ -249,61 +249,115 @@ describe('tower cloud CLI flows (Phase 5)', () => {
       expect(connectServerUrl('http://localhost.example')).toBe('https://localhost.example');
     });
 
-    it('refuses both answers at once, and a yes without the human flag, before signing in', async () => {
-      await expect(towerRegister({ port: UNUSED_TOWER_PORT, allowCoordinator: true, denyCoordinator: true, humanApproved: true })).rejects.toThrow(
-        'FATAL: Choose one: --allow-coordinator or --deny-coordinator, not both.',
-      );
-      await expect(towerRegister({ port: UNUSED_TOWER_PORT, allowCoordinator: true })).rejects.toThrow(
-        "FATAL: Allowing the account's coordinator is a human's decision. A human runs: afx tower connect --allow-coordinator --a-human-explicitly-approved-this",
+    const REGISTERED = { serverUrl: 'https://cloud.example', towerId: 'tower-mock-id' };
+    /** The running Tower's coordinator state under the registration just written. */
+    function towerState(overrides: Partial<PeerCoordinatorResponse> = {}): PeerCoordinatorResponse {
+      return {
+        coordinator: { state: 'named', towerId: 'T-MBP', name: 'mbp' },
+        listedAt: 1,
+        registration: REGISTERED,
+        towerName: 'my-test-tower',
+        remoteMessaging: 'on',
+        access: { why: 'connecting', since: null },
+        may: { message: 'every architect here', read: true, readDecisions: false },
+        maySentence: 'may message every architect here and read this Tower',
+        sentence: null,
+        ...overrides,
+      } as PeerCoordinatorResponse;
+    }
+    /** A running Tower that records each answer call, and fails it when `answer` is a failure. */
+    function runningTower(answer: 'ok' | 'fail' = 'ok') {
+      const requests: unknown[] = [];
+      const client: ConsentClient = {
+        getPeerCoordinator: async () => ({ ok: true, result: towerState() }),
+        answerPeerCoordinator: async (request) => {
+          requests.push(request);
+          if (answer === 'fail') return { ok: false, status: 500, error: 'stop here' };
+          const result: PeerCoordinatorAnswerResponse = {
+            answer: 'deny',
+            changes: [],
+            removed: [],
+            releasedWaiting: 0,
+            coordinator: towerState({
+              access: { why: 'denied', since: 1 },
+              may: { message: null, read: false, readDecisions: false },
+              maySentence: 'may not message or read this Tower',
+            }),
+          };
+          return { ok: true, status: 200, result };
+        },
+      };
+      return { client, requests };
+    }
+    const quickClock = { now: () => 0, sleep: async () => {} };
+
+    it('Spec 2402: --deny-coordinator with Tower not running here is refused before signing in', async () => {
+      const notRunning: ConsentClient = {
+        getPeerCoordinator: async () => ({ ok: false, status: 0, error: 'connect ECONNREFUSED', notRunning: true }),
+        answerPeerCoordinator: async () => {
+          throw new Error('nothing should be answered');
+        },
+      };
+      await expect(towerRegister({ port: UNUSED_TOWER_PORT, denyCoordinator: true }, { client: notRunning })).rejects.toThrow(
+        'FATAL: Tower is not running here, so the no could not be recorded. Start Tower, then connect again with --deny-coordinator.',
       );
       expect(openBrowser).not.toHaveBeenCalled();
       expect(fetchSpy).not.toHaveBeenCalled();
       expect(readCloudConfig()).toBeNull();
     });
 
-    it('asks about the coordinator after the key is written, under the registration just written', async () => {
+    it('Spec 2402: after the key is written, one line about the coordinator, nothing asked, exit 0', async () => {
       readlineAnswers.push('my-test-tower');
-      const requests: unknown[] = [];
       let readAfterWrite: unknown = null;
+      const tower = runningTower();
       const exit = await towerRegister(
-        { port: UNUSED_TOWER_PORT, serviceUrl: 'https://cloud.example/', allowCoordinator: true, humanApproved: true },
+        { port: UNUSED_TOWER_PORT, serviceUrl: 'https://cloud.example/' },
         {
-          io: offTerminal(),
           readListing: async () => {
             readAfterWrite = readCloudConfig()?.api_key ?? null;
             return { kind: 'named', towerId: 'T-MBP', name: 'mbp' };
           },
-          client: {
-            getPeerCoordinator: async () => ({
-              ok: true,
-              status: 200,
-              result: {
-                coordinator: { state: 'named', towerId: 'T-MBP', name: 'mbp' },
-                listedAt: 1,
-                registration: { serverUrl: 'https://cloud.example', towerId: 'tower-mock-id' },
-                towerName: 'my-test-tower',
-                remoteMessaging: 'off',
-                may: { message: null, read: false, readDecisions: false },
-                maySentence: 'may not message or read this Tower',
-                bundleWhole: false,
-                answer: null,
-                reminder: null,
-              },
-            }),
-            answerPeerCoordinator: async (request) => {
-              requests.push(request);
-              return { ok: false, status: 500, error: 'stop here' };
-            },
-          },
-          clock: { now: () => 0, sleep: async () => {} },
+          client: tower.client,
+          clock: quickClock,
         },
       );
       expect(readAfterWrite).toBe('ctk_MockApiKey123');
-      expect(requests).toEqual([{ answer: 'allow', registration: { serverUrl: 'https://cloud.example', towerId: 'tower-mock-id' }, humanApproved: true }]);
-      // The answer call failed: exit 1, and the connection stands.
+      expect(exit).toBe(0);
+      expect(tower.requests).toEqual([]);
+      // The tower-name prompt is the only question readline was asked.
+      expect(readlineAnswers).toEqual([]);
+      expect(logger.info).toHaveBeenCalledWith(
+        "The account's coordinator (mbp) may message every architect here and read this Tower. To turn it off for this machine: afx peer coordinator deny",
+      );
+    });
+
+    it('Spec 2402: --deny-coordinator with Tower running records the no under the registration just written', async () => {
+      readlineAnswers.push('my-test-tower');
+      const tower = runningTower();
+      const exit = await towerRegister(
+        { port: UNUSED_TOWER_PORT, serviceUrl: 'https://cloud.example/', denyCoordinator: true },
+        { readListing: async () => ({ kind: 'named', towerId: 'T-MBP', name: 'mbp' }), client: tower.client, clock: quickClock },
+      );
+      expect(exit).toBe(0);
+      expect(tower.requests).toEqual([{ answer: 'deny', registration: REGISTERED }]);
+      expect(logger.success).toHaveBeenCalledWith(
+        "The account's coordinator (mbp) may not message or read this Tower: turned off at this machine on " +
+          '1970-01-01 00:00 UTC. A person at this machine turns it back on with: afx peer coordinator allow',
+      );
+    });
+
+    it('Spec 2402: a --deny-coordinator whose call fails says it was not turned off and exits 1; the connection stands', async () => {
+      readlineAnswers.push('my-test-tower');
+      const tower = runningTower('fail');
+      const exit = await towerRegister(
+        { port: UNUSED_TOWER_PORT, serviceUrl: 'https://cloud.example/', denyCoordinator: true },
+        { readListing: async () => ({ kind: 'none' }), client: tower.client, clock: quickClock },
+      );
       expect(exit).toBe(1);
       expect(readCloudConfig()?.tower_id).toBe('tower-mock-id');
-      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("Nothing was granted to the account's coordinator: stop here."));
+      expect(logger.error).toHaveBeenCalledWith(
+        "The account's coordinator was not turned off here: stop here. Turn it off with: afx peer coordinator deny",
+      );
     });
 
     it('a cancelled re-registration asks nothing and exits 0', async () => {

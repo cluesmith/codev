@@ -210,12 +210,14 @@ describe('useTabs — a fullscreen page on main, which another architect never s
     expect(result.current.activeTab.id).toBe('B1');
   });
 
-  it('the ordinary layout still moves to a new tab, and falls back to the architect when its own goes', () => {
+  it('the ordinary layout still moves to a new file tab, though not to a new builder (Issue #2409), and falls back to the architect when its own goes', () => {
     open('?tab=B1');
     const { result, rerender } = renderHook(({ state }) => useTabs(state), { initialProps: { state: makeState(['B1']) } });
     rerender({ state: makeState(['B1', 'B2']) });
-    expect(result.current.activeTab.id).toBe('B2');
-    rerender({ state: makeState(['B1']) });
+    expect(result.current.activeTab.id).toBe('B1');
+    rerender({ state: makeState(['B1', 'B2'], { annotations: [{ id: 'F1', file: '/tmp/a.ts', port: 0, pid: 0 }] }) });
+    expect(result.current.activeTab.id).toBe('F1');
+    rerender({ state: makeState(['B1', 'B2']) });
     expect(result.current.activeTab.id).toBe('architect');
   });
 });

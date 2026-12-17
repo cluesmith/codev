@@ -18,6 +18,7 @@
 import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { claudeFormOfCodexSkill } from './helpers/codex-skill-lines.js';
 
 const repoRoot = path.resolve(import.meta.dirname, '../../../..');
 
@@ -49,13 +50,13 @@ describe('T17 — touched skills are consistent across all four trees', () => {
       }
     });
 
-    it(`${skill}: byte-identical across every tree`, () => {
+    it(`${skill}: byte-identical across every tree, but for the Codex-only lines`, () => {
       const canonical = fs.readFileSync(skillPath('.claude/skills', skill), 'utf-8');
       for (const tree of TREES.slice(1)) {
-        expect(
-          fs.readFileSync(skillPath(tree, skill), 'utf-8'),
-          `${skill} differs between .claude/skills and ${tree}`,
-        ).toBe(canonical);
+        const text = fs.readFileSync(skillPath(tree, skill), 'utf-8');
+        // A Codex copy names a skill `$name` on its listed lines (issue #2419).
+        const comparable = tree.includes('.codex/') ? claudeFormOfCodexSkill(`${skill}/SKILL.md`, text) : text;
+        expect(comparable, `${skill} differs between .claude/skills and ${tree}`).toBe(canonical);
       }
     });
 
