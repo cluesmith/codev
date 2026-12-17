@@ -50,8 +50,10 @@ and any host outside this repository that embeds the views.
   is kept, held and marked exactly as drafts are today. Pressing send makes it the owner's too (a
   refused send keeps it as a draft).
 - Pressing a word selects it and sends nothing. **Nothing but the send button, or Ctrl/Cmd+Enter in
-  the note, sends**: Enter on a word does not (no implicit form submission), and a touch that lands
-  on a word, scrolling or not, can at most select it.
+  the note, sends**: Enter on a word does not, and a touch that lands on a word, scrolling or not,
+  can at most select it. The ruling form stops being a `<form>` element (it stays the element with
+  class `decisions-form`, carrying `data-codev-unsent`), so there is no implicit submission to guard
+  and the question box's own `<form>` never nests inside it.
 - `Clear choice` stays as a small text button after the words while a word is selected (radios
   cannot be unselected; a note alone must stay possible). Its class stays `decisions-link-btn`, so a
   host may hide it in its own CSS.
@@ -63,6 +65,7 @@ and any host outside this repository that embeds the views.
 | A word, with or without a note | `Send "wait"` (the word as written) |
 | No word, a note | `Send note` |
 | Neither | `Choose one`: `aria-disabled="true"`, still focusable, does nothing |
+| An item that offers no words (a `**Your word:**` line with no backticked word is still writable) | `Send note`, `aria-disabled` until the note holds text: there is nothing to choose |
 
 No confirmation step and no delayed send. The recommended answer is one press; any other is two.
 
@@ -109,8 +112,24 @@ read's message under its line and `Read again` live again.
 
 These are the only ways out of the state: a read may finish a card by itself, never make it live.
 An answer that arrives after the 30-second deadline is taken only while the card is still not known
-and no read of its own is in flight; otherwise it is dropped. The deadline covers `host.rule`
+and no read of its own is in flight, and then as if it had come in time: a document finishes it
+(done), a refusal or a known error makes it live again with the reason shown (either is proof that
+nothing was written), a `not-known` changes nothing. Otherwise it is dropped. The deadline covers `host.rule`
 alone, not the questions sent before it (#2244).
+
+### Where the new state lives, and what each page does
+
+- The card's sending and not-known states, the host's message, the deadline, the read in flight
+  and the late-answer guard join `submitting` in the store (`RulingState`, `useRulingState`), not
+  the card: the Machine list unmounts a closed row's card, and the state must outlive it.
+- The store tells its page when a ruling is done (the item and what was sent). The page owns what
+  spans the list: the polite status region, the count in the done line, and where the focus goes
+  next. The shared Decisions view does both for its own list (so the workspace dashboard and VS
+  Code get them unchanged); the Machine list, whose order and count span workspaces, does its own.
+- The Machine list also changes for its rows (below): Esc, `Not sent` (the store reports which items
+  hold an owner's unsent draft, as it reports held drafts today through `onHolds`), its status
+  region, and the focus after done. Those are the issue's, for that list; nothing else in Tower's
+  pages or the VS Code view changes but the hosts' rule mapping.
 
 ### The host contract
 
@@ -132,7 +151,7 @@ A host typed `rule(): Promise<DecisionRulingResult>` still satisfies the interfa
 return type), compiles unchanged and behaves as today plus the new selection and button; its
 `error` keeps today's meaning. A host answers `error` only for a failure known to have sent nothing,
 and `not-known` for anything else that is not the document or a refusal; the `message` is the
-host's own words, shown under the card's sentence. Still "never thrown": a throw is read as
+host's own words, shown under the card's sentence when not empty. Still "never thrown": a throw is read as
 `not-known`. Nothing in `codev-types` changes: Tower's routes and their answers stay as they are; the new kinds are a host's
 reading of its own transport.
 
@@ -193,11 +212,17 @@ The hosts in this repository adopt it where they have the case, and nowhere else
       plus the new selection and button.
 - [ ] Tower's web host answers `not-known` for a rule with no readable answer; the VS Code bridge for
       unreachable (but not refused) and unreadable.
+- [ ] Done: one polite announcement in a region present before it, `Sent "wait".` or `Sent your note.`
+      then `2 wait on you.` / `1 waits on you.` / `Nothing else waits on you.`; the focus moves to the
+      next card that takes a word only if it was in the card or nowhere, and never to a control (a
+      stuck card's Open included). In the Decisions view and in the Machine list.
 - [ ] Machine list: Esc closes a row keeping the draft and the focus on the row; a closed row with an
-      unsent draft says `Not sent`.
+      unsent draft says `Not sent`; closing a row mid-send or while not known loses no state.
 - [ ] Words stacked, 44 px targets and buttons, only existing CSS variables (the tokens test holds).
 - [ ] The question box, requests, replies, History and held drafts behave as today (their suites pass
-      unchanged except where a selector names the moved question control).
+      with only selector changes for the renamed and moved controls). The assertions that change in
+      meaning are the hosts' rule mapping: the VS Code bridge's timeout and the web host's
+      transport failures now answer `not-known`.
 - [ ] Browser tests at 390 px then 1440 px: one press sends the recommended word; another word then
       send sends that one; a scroll gesture starting on a word sends nothing; no answer shows Read
       again and Read again sends nothing.
@@ -212,14 +237,17 @@ The hosts in this repository adopt it where they have the case, and nowhere else
 - `codev-core` and `codev-sdk` never import each other; the views import `codev-types` as types only.
   The new result kinds live with the views' other host types.
 - No change to the decisions file's format, to Tower's routes, or to what Tower writes.
-- Tower's own pages and the VS Code view change only where the contract needs them to.
+- Tower's own pages and the VS Code view change only where the contract needs them to, and the
+  Machine list where the issue names it (its rows' Esc and `Not sent`, its status region and focus
+  after done).
 - Tests run against a trial Tower with a scratch decisions file, never the live Tower or the real
   `codev/state/pending-decisions.md`.
 
 ## Assumptions
 
-- Every in-repo host's own timeout is shorter than 30 seconds (the SDK's is 10), so a host that
-  answers by itself always does before the card's deadline.
+- The VS Code bridge answers by itself before the card's deadline (the SDK's timeout is 10
+  seconds). Tower's web host does not: its `fetch` has no timeout, so on a hung connection the
+  card's 30 seconds is the only deadline, and a late answer is an ordinary case on Tower's pages.
 - Tower refuses a second ruling on a ruled item (`already-ruled`) or a changed one (`item-changed`),
   so a second press after a card is live again cannot write twice.
 - No host, in this repository or outside it, needs an "accepted, not yet confirmed" state: the one
@@ -283,7 +311,8 @@ the Success Criteria, the no-answer flow by aborting the rule request in the pag
 | The page's selection leaks into a draft and blocks a reload or is held | Medium | Medium | Stored nowhere until an edit; tests on the marker and on holding |
 | A late or duplicated answer flips a card that has moved on | Low | Medium | Late answers taken only while not known with no read in flight |
 | Moving the question box behind a button hides a typed question | Low | High | The box shows itself whenever it holds text, is in flight or refused |
-| Existing suites break on the renamed controls (`Submit`, `Comment`) | High | Low | Update the selectors in the same PR; behaviour assertions unchanged |
+| Existing suites break on the renamed controls (`Submit`, `Comment`) | High | Low | Update the selectors in the same PR; the only behaviour assertions that change are the hosts' rule mapping, named in the Success Criteria |
+| A new state kept in the card is lost when a Machine row closes | Medium | High | Kept in the store beside `submitting`; a test closes a row mid-send and while not known |
 | Focus moves under a person who has gone elsewhere | Low | Medium | Moves only when it was in the card or nowhere |
 
 ## References
