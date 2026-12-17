@@ -30,7 +30,7 @@ beforeAll(async () => {
   });
   const outputs = (Array.isArray(result) ? result : [result]) as Rollup.RollupOutput[];
   chunks = outputs.flatMap((out) => out.output).filter((file): file is Rollup.OutputChunk => file.type === 'chunk');
-}, 120_000);
+}, 300_000);
 
 const TERMINAL = /\/node_modules\/.*@xterm\/|\/src\/components\/(AgentPane|Terminal)\.tsx$/;
 

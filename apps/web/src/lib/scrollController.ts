@@ -196,7 +196,8 @@ export class ScrollController {
     } else {
       // The person's own place, the top (line 0) included (Issue #2401): the controller hears their
       // scrolls of the viewport and ignores those of a hidden box (Issue #560), so a 0 here is where
-      // they are, not a reset.
+      // they are, not a reset. That ignoring (isContainerVisible in handleScroll) is now the only thing
+      // between a hidden box's reset and this place: keep it.
       this.programmaticScroll(() => this.term.scrollToLine(restoreY));
       this.log('safeFit', `fit + scrollToLine(${restoreY})`);
     }

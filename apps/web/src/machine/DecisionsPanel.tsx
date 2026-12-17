@@ -682,7 +682,9 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
   // item moves, the container is scrolled from there by as far. From there, not from where it is now: a
   // list made shorter above the item may have been scrolled back to its new end by the browser already.
   // A scroll that does not move the item in the content is the person's (or this one's), and is kept. The
-  // browser's own anchoring is off meanwhile (machine.css), so the two never both move it.
+  // browser's own anchoring is off meanwhile (machine.css), so the two never both move it. Whatever moves
+  // the item is made up for, also what the person grows above it (the request form's box as they type):
+  // the open session is what stays put.
   const held = useRef<{ id: string; top: number; scroll: number } | null>(null);
   // Its row's element and scroll container, kept: it runs on every scroll, and the row stays the same
   // element while open.
