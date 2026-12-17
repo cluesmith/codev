@@ -1,0 +1,14 @@
+id: '2435'
+title: the-decisions-read-between-tow
+protocol: air
+phase: implement
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-17T22:28:31.633Z'
+updated_at: '2026-12-17T22:28:31.730Z'
