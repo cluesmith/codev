@@ -1,7 +1,7 @@
 id: bugfix-2424
 title: a-long-afx-message-16-kb-and-m
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-16T21:50:56.104Z'
-updated_at: '2026-12-17T07:02:32.257Z'
+updated_at: '2026-12-17T07:02:42.147Z'
 pr_history:
   - phase: pr
     pr_number: 2428
