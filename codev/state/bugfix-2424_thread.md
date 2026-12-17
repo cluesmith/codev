@@ -91,3 +91,17 @@ ceiling's "covers every message" now says `/api/send`'s 48 KiB cap; the short-fr
 a `noEnter` frame no longer holds the lock 50 ms past its only write. Left to the architect:
 timer lateness now adds up along the chain (669 ms against 570 planned at 48 KiB), and the
 degraded-interrupt path a badly stalled Tower can now reach, both named in the PR.
+
+## Windows, approval, merge
+
+- The first Windows run (on b0b1404fc) failed: 2 of 19,052, both limit tests in
+  `spec-2296-notifications.test.ts`, timed out at 30 s (46.7 s, 54.5 s); they make 90 to 100
+  SQLite commits each and ran 12 to 22 s on other branches' Windows runs the same day. On the
+  architect's word, fixed in that test file only: it opens its database in WAL mode, as Tower
+  does (rollback-journal commits create, flush and delete a journal file each). The second run
+  (on 10d0c7b18) was green; the file took 10.3 s against 442.7 s.
+- The architect accepted claude's fourth note (a 48 KiB message on a badly stalled Tower can
+  outlast the 2 s operator ceiling) as it stands.
+- The owner approved the PR on 10d0c7b18 (relayed by the architect). Main had moved; merged it
+  in, the one conflict in `lessons-learned.md` (both sides added lessons) resolved by keeping
+  both. Nothing else changed.
