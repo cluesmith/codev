@@ -21,8 +21,11 @@ function isSettingValue(value: unknown): value is ConversationViewSettingValue {
   return value === 'on' || value === 'off';
 }
 
-/** `{ "conversationView": "on" | "off" }`, or null for anything else. */
-function settingOf(body: unknown): ConversationViewSettingValue | null {
+/**
+ * The setting in a body of Tower's setting route (`{ conversationView: 'on' | 'off' }`), or null for one
+ * that is not a setting. Exported for a host that reads the route itself.
+ */
+export function settingOf(body: unknown): ConversationViewSettingValue | null {
   if (typeof body !== 'object' || body === null) return null;
   const value = (body as { conversationView?: unknown }).conversationView;
   return isSettingValue(value) ? value : null;
@@ -35,9 +38,13 @@ async function settingFrom(response: Response, what: string): Promise<Conversati
   return value;
 }
 
-/** The setting, read from Tower. Throws when it cannot be read. */
-export async function fetchConversationSetting(): Promise<ConversationViewSettingValue> {
-  const response = await fetch(apiUrl('api/conversation-view/setting'), { headers: getAuthHeaders() });
+/**
+ * The setting, read from Tower. Throws when it cannot be read. `base`, as on `conversationStreamUrl` and
+ * `fetchEarlier`: another base than the page's, a workspace's on a page that reads one workspace of one
+ * machine; the page's own without it.
+ */
+export async function fetchConversationSetting(base?: string): Promise<ConversationViewSettingValue> {
+  const response = await fetch(apiUrl('api/conversation-view/setting', base), { headers: getAuthHeaders() });
   return settingFrom(response, 'Reading the conversation view setting');
 }
 
