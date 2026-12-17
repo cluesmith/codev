@@ -1,0 +1,24 @@
+id: bugfix-2417
+title: a-new-codex-architect-does-not
+protocol: bugfix
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-16T22:05:44.383Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2423
+    approved_at: '2026-12-17T07:01:58.882Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-16T20:24:28.953Z'
+updated_at: '2026-12-17T07:02:03.368Z'
+pr_history:
+  - phase: pr
+    pr_number: 2423
+    branch: builder/bugfix-2417
+    created_at: '2026-12-16T21:15:46.817Z'
+pr_ready_for_human: false

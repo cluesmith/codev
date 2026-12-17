@@ -27,9 +27,9 @@ import { globSync } from 'glob';
 import type { Config, ProtocolDefinition } from '../types.js';
 import { logger, fatal } from '../utils/logger.js';
 import { getBuilderHarness, getWorktreeConfig } from '../utils/config.js';
-import { type HarnessProvider } from '../utils/harness.js';
+import { harnessLaunchArgs, type HarnessProvider } from '../utils/harness.js';
 import type { BuilderLaunch } from '../utils/builder-launch-record.js';
-import { shellEscapeSingleQuote } from '../../lib/shell-quote.js';
+import { shellEscapeSingleQuote, shellWord } from '../../lib/shell-quote.js';
 import { resolveLifecycleReporterInjection } from '../utils/lifecycle-reporter.js';
 import { defaultSessionOptions } from '../../terminal/index.js';
 import { run, runStreaming, commandExists } from '../utils/shell.js';
@@ -1113,6 +1113,19 @@ function envExportBlock(env: Record<string, string>): string {
 }
 
 /**
+ * Issue #2417: the command the launch script runs (the launch's script command, else `baseCmd`)
+ * with the harness's launch words after it. Applied to the BASE command, as the lifecycle reporter
+ * is, so the first launch and every relaunch of the loop carry them. The program is read from the
+ * record's words when it has them: a profile's script command quotes them.
+ */
+function withLaunchArgs(harness: HarnessProvider, baseCmd: string, worktreePath: string, builderLaunch?: BuilderLaunch): string {
+  const scriptCommand = builderLaunch?.scriptCommand ?? baseCmd;
+  const recorded = builderLaunch?.record.command;
+  const words = harnessLaunchArgs(harness, Array.isArray(recorded) ? recorded : scriptCommand, worktreePath);
+  return words.length === 0 ? scriptCommand : `${scriptCommand} ${words.map(shellWord).join(' ')}`;
+}
+
+/**
  * Spec 1595: the base command carrying the harness's lifecycle reporter, and
  * the env it needs. Applied to the BASE command, before the role, prompt and
  * session forms are built on it, so every loop form (initial, resume, pinned
@@ -1242,7 +1255,7 @@ export async function startBuilderSession(
   }
 
   const harness = builderLaunch?.provider ?? getBuilderHarness(config.workspaceRoot);
-  const reporter = withLifecycleReporter(harness, builderLaunch?.scriptCommand ?? baseCmd, worktreePath);
+  const reporter = withLifecycleReporter(harness, withLaunchArgs(harness, baseCmd, worktreePath, builderLaunch), worktreePath);
   const launchCmd = reporter.command;
   let roleEnv: Record<string, string> = {};
   let roleFragment = '';
@@ -1357,7 +1370,7 @@ export function buildWorktreeLaunchScript(
   builderLaunch?: BuilderLaunch,
 ): string {
   const harness = builderLaunch?.provider ?? getBuilderHarness(workspaceRoot);
-  const reporter = withLifecycleReporter(harness, builderLaunch?.scriptCommand ?? baseCmd, worktreePath);
+  const reporter = withLifecycleReporter(harness, withLaunchArgs(harness, baseCmd, worktreePath, builderLaunch), worktreePath);
   const launchCmd = reporter.command;
   let roleEnv: Record<string, string> = {};
   let command = launchCmd;

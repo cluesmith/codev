@@ -26,6 +26,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { copyProtocols } from '../../lib/scaffold.js';
+import { claudeFormOfCodexSkill } from '../../__tests__/helpers/codex-skill-lines.js';
 
 const repoRoot = path.resolve(__dirname, '../../../../../');
 
@@ -274,11 +275,14 @@ describe('skill copies across both trees', () => {
   ];
 
   it.each(['arch-save', 'builder-refresh'])(
-    '%s exists in all four locations and is byte-identical',
+    '%s exists in all four locations and is byte-identical, but for the Codex-only lines',
     skill => {
       const copies = quartet(skill);
       for (const rel of copies) expect(exists(rel), `missing ${rel}`).toBe(true);
-      const contents = copies.map(read);
+      // A Codex copy names a skill `$name` on its listed lines (issue #2419).
+      const contents = copies.map(rel =>
+        rel.includes('.codex/') ? claudeFormOfCodexSkill(`${skill}/SKILL.md`, read(rel)) : read(rel),
+      );
       for (let i = 1; i < contents.length; i++) {
         expect(contents[i], `${copies[i]} differs from ${copies[0]}`).toBe(contents[0]);
       }

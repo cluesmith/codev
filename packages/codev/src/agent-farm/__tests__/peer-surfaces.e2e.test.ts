@@ -344,7 +344,10 @@ describe('Spec 1967 phase 11: the inbox, status and record surfaces on two Tower
         200,
       );
       expect(marked).toBe(true);
-      expect((await onA('peer', 'log', '--peer', 'devvm')).stdout[0]).toMatch(/^! devvm: not verifying/);
+      // The coordinator's sentence comes first (Spec 2402: the account names none here), then the mark.
+      const log = (await onA('peer', 'log', '--peer', 'devvm')).stdout;
+      expect(log[0]).toMatch(/^Your account has no coordinator yet\. One named later /);
+      expect(log[1]).toMatch(/^! devvm: not verifying/);
     } finally {
       towers.relay.clearFaults();
     }

@@ -44,7 +44,7 @@ import type { PtySession } from '../../terminal/pty-session.js';
 import { BOX_LOOK_INTERVAL_MS, BOX_LOOK_MS, readBox, realBoxClock, type BoxClock } from './conversation/input/composer.js';
 import { CLAUDE_PROFILE } from './gate-profiles.js';
 import { INPUT_SETTLE_BEFORE_WRITE_MS } from './mailbox-delivery.js';
-import { writeMessageToSession, writeStrategyForApp } from './message-write.js';
+import { writeMessageToSession, writeStrategyForApp, type PacedWrite } from './message-write.js';
 import { classifyBuffer, cursorInBox, isLocated, locateComposerRegion, type GateProfile } from './render-gate.js';
 import { LINE_LOCK_WAIT_MS, holdSessionToRead } from './session-submit.js';
 
@@ -242,14 +242,14 @@ export async function writeInterrupt(
     },
   };
   // Issue #1567: the write strategy of the recipient's app, as the gated path uses.
-  const writeMessage = (delay: number): number => writeMessageToSession(tracked, message, noEnter, delay, writeStrategyForApp(profile?.app));
+  const writeMessage = (delay: number): PacedWrite => writeMessageToSession(tracked, message, noEnter, delay, writeStrategyForApp(profile?.app));
 
   let key: InterruptKey = 'ctrl-c';
-  let doneIn: number;
+  let written: PacedWrite;
   if (profile === null) {
     if (!withoutLooking) return { status: 'refused', saw: 'no-profile' };
     if (!firstKey(key)) return { status: 'held', key, saw: 'no-key' };
-    doneIn = writeMessage(UNSEEN_MESSAGE_DELAY_MS);
+    written = writeMessage(UNSEEN_MESSAGE_DELAY_MS);
   } else {
     const first = await writeFirstKey(session, profile, { firstKey, askReported }, clock);
     if ('saw' in first) return { status: 'refused', saw: first.saw };
@@ -259,9 +259,11 @@ export async function writeInterrupt(
     const inTheWay = (): NoInputBox | null => noBox() ?? (boxHoldsTextAfterKey(session, profile, key, clock.now()) ? 'draft' : null);
     const after = await onceClear(inTheWay, () => writeMessage(0), clock);
     if (!after.clear) return { status: 'held', key, saw: after.saw };
-    doneIn = after.value;
+    written = after.value;
   }
-  await clock.sleep(doneIn); // the last of it, scheduled before this sleep, goes out first
+  // Until the last of it has really been written (Issue #2424): on a held-up event loop it goes out later than
+  // planned, and this holds the terminal's lock until then. A write the terminal drops ends it at once.
+  await written.done;
   return dropped ? { status: 'held', key, saw: 'dropped' } : { status: 'written' };
 }
 

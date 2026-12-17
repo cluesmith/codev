@@ -1,0 +1,24 @@
+id: bugfix-2419
+title: codex-may-never-load-codev-s-s
+protocol: bugfix
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-16T21:40:16.850Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2425
+    approved_at: '2026-12-16T22:31:38.955Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-16T20:32:00.174Z'
+updated_at: '2026-12-16T22:31:49.212Z'
+pr_history:
+  - phase: pr
+    pr_number: 2425
+    branch: builder/bugfix-2419
+    created_at: '2026-12-16T21:30:48.876Z'
+pr_ready_for_human: false

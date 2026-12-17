@@ -491,6 +491,8 @@ describe("walkthrough step 1: 'afx peer list' on mbp, with the switch off", () =
   let deps: PeerDeps;
 
   beforeEach(async () => {
+    // A person turned remote messaging off here (Spec 2402: a switch nobody touched reads on).
+    store.writeRemoteMessaging(db, 'off', clock.now);
     const handler = createPeerRouteHandler({
       db: () => db,
       now: () => clock.now,

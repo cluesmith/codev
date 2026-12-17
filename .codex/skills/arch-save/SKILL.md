@@ -1,6 +1,6 @@
 ---
 name: arch-save
-description: Save an architect's state, clear its context, and re-init automatically — the packaged save→clear→re-init refresh cycle. Use when the owner directs a context refresh, or says "/arch-save", "save and clear", "refresh your context". Runs on the owner's direction; an architect does not invoke it autonomously mid-task. Counterpart to /arch-init, which recovers the state this writes.
+description: Save an architect's state, clear its context, and re-init automatically — the packaged save→clear→re-init refresh cycle. Use when the owner directs a context refresh, or says "$arch-save", "save and clear", "refresh your context". Runs on the owner's direction; an architect does not invoke it autonomously mid-task. Counterpart to /arch-init, which recovers the state this writes.
 argument-hint: "[name] [next task]   (e.g. main; or: file and spawn that issue)"
 ---
 
@@ -13,9 +13,9 @@ moment, you choose what survives, and a fresh session resumes from what you wrot
 or both:
 
 ```
-/arch-save                                  save, clear, re-init, then wait
-/arch-save file and spawn that issue        … and start on that first, unprompted
-/arch-save main file and spawn that issue   explicit name, then the next task
+$arch-save                                  save, clear, re-init, then wait
+$arch-save file and spawn that issue        … and start on that first, unprompted
+$arch-save main file and spawn that issue   explicit name, then the next task
 ```
 
 The next task is how an owner who already knows what the refreshed session should do first
@@ -26,7 +26,7 @@ land and typing it again.
 
 **On the owner's direction, or when the owner runs it themselves.** Do not invoke this
 autonomously mid-task on your own judgement — the irreversible step is a human decision,
-relocated from "press `/clear`" to "invoke `/arch-save`", not removed. If the owner tells
+relocated from "press `/clear`" to "invoke `$arch-save`", not removed. If the owner tells
 you to run it, run it; if you think it is time, *suggest* it and wait.
 
 **Only at a resumable boundary** — a gate approval, a PR merge, a completed investigation,
@@ -64,10 +64,10 @@ Then split `$ARGUMENTS`:
 3. Otherwise → the **whole** of `$ARGUMENTS` is the next-task text, and the name comes
    from `afx whoami`.
 
-So `/arch-save` and `/arch-save main` behave exactly as they always have. The one
+So `$arch-save` and `$arch-save main` behave exactly as they always have. The one
 ambiguity — a next task whose first word happens to be your own architect name — is
 accepted rather than worked around: lead with the explicit name
-(`/arch-save main main is stalled, look at it`) to disambiguate.
+(`$arch-save main main is stalled, look at it`) to disambiguate.
 
 **If you had to ask which architect you are, the next task still stands.** The answer
 supplies the name; `$ARGUMENTS` already supplied the task. Do not make the owner retype it.
@@ -149,7 +149,7 @@ line, after the verbatim text, as a `[resolved at save: …]` gloss:
 - **Resolution only.** The gloss names *what*, never *how*: no steps, no ordering, no
   caveats, no "after CI is green". A gloss that contains a plan has overstepped; the
   resumed session plans.
-- **No referents → no gloss.** `/arch-save review PR #1712` needs nothing; write the line
+- **No referents → no gloss.** `$arch-save review PR #1712` needs nothing; write the line
   as above without one. Never add an empty or redundant gloss.
 - **Cannot resolve → do not clear.** If any referent is ambiguous or unknown to you,
   **stop before step 4** and ask the owner which items are meant. Clearing with an
@@ -181,8 +181,11 @@ succeed and nothing is cleared.
 ### 5. Schedule the re-init
 
 ```bash
-afx send architect:<name> --delay 15 --raw '/arch-init <name>'
+afx send architect:<name> --delay 15 --raw 'You are architect <name> in this workspace. Use your arch-init skill with the name <name>: read codev/state/<name>.md and follow it.'
 ```
+
+Plain words, not `/arch-init <name>`: Codex does not run skills as slash commands, and leaves
+that line unsent in its input box. Every harness acts on these.
 
 Tower holds this for 15 seconds and then delivers it. It has to come from outside the
 session, because the clear destroys the context that would otherwise send it.
@@ -226,19 +229,19 @@ order:
    trusting its alerts. A freshly-armed monitor's first alert has been a false positive in
    practice.
 
-## If `/arch-init` never arrives
+## If the re-init never arrives
 
 Nothing is lost. The state file is on disk, the terminal is alive. Send it by hand:
 
 ```bash
-afx send architect:<name> --raw '/arch-init <name>'
+afx send architect:<name> --raw 'You are architect <name> in this workspace. Use your arch-init skill with the name <name>: read codev/state/<name>.md and follow it.'
 ```
 
 This is the recovery the whole design leans on, which is why the cycle can accept imprecise
 timing rather than needing machinery to guarantee it.
 
 **If the clear did not take effect** — you still have your full context and a stray
-`/arch-init` arrived — nothing was destroyed. Check whether `/clear` was submitted as its
+re-init arrived — nothing was destroyed. Check whether `/clear` was submitted as its
 own message rather than merged into another one, and report it; a `/clear` that arrives as
 literal text on the front of the next message never executes.
 

@@ -11,7 +11,7 @@
  *  - The `?tab=architect:<name>` deep-link selects the named architect tab.
  *  - The bare `?tab=architect` deep-link still selects the first architect.
  *  - Unknown architect names fall back to the first architect tab.
- *  - Removed auto-switch skip: newly-added architects auto-focus.
+ *  - Issue #2409: a tab that appears after load is not selected, unless it is a file or a shell.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -213,32 +213,76 @@ describe('useTabs — architect tabs (Spec 761)', () => {
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
   });
 
-  it('auto-switches to a newly-added architect tab (skip removed)', () => {
+  it('Issue #2409: does not switch to a newly-added architect or builder tab', () => {
+    let stateRef = makeState({ architects: [archEntry('main')] });
+    const { result, rerender } = renderHook(() => useTabs(stateRef));
+    expect(result.current.activeTabId).toBe('work');
+
+    stateRef = makeState({ architects: [archEntry('main'), archEntry('sibling')] });
+    rerender();
+    expect(result.current.tabs.map(t => t.id)).toContain('architect:sibling');
+    expect(result.current.activeTabId).toBe('work');
+
+    stateRef = makeState({
+      architects: [archEntry('main'), archEntry('sibling')],
+      builders: [{ id: 'spir-8', name: 'spir-8', port: 0, pid: 0, status: 'implementing', phase: '', worktree: '', branch: '', type: 'spec', terminalId: 'term-spir-8' }],
+    });
+    rerender();
+    expect(result.current.tabs.map(t => t.id)).toContain('spir-8');
+    expect(result.current.activeTabId).toBe('work');
+  });
+
+  it('Issue #2409: still switches to a newly-opened shell or file tab', () => {
     let stateRef = makeState({ architects: [archEntry('main')] });
     const { result, rerender } = renderHook(() => useTabs(stateRef));
 
-    // Seed: with N=1 and no URL/localStorage, initial active should be 'work'.
-    expect(result.current.activeTabId).toBe('work');
-
-    // Add a second architect post-load — should auto-focus.
-    stateRef = makeState({ architects: [archEntry('main'), archEntry('sibling')] });
+    stateRef = makeState({ architects: [archEntry('main')], utils: [{ id: 'U1', name: 'Shell 1', port: 0, pid: 1, terminalId: 'term-u1' }] });
     rerender();
+    expect(result.current.activeTabId).toBe('U1');
 
-    expect(result.current.activeTabId).toBe('architect:sibling');
+    stateRef = makeState({
+      architects: [archEntry('main')],
+      utils: [{ id: 'U1', name: 'Shell 1', port: 0, pid: 1, terminalId: 'term-u1' }],
+      annotations: [{ id: 'F1', file: '/repo/a.ts', port: 0, pid: 0 }],
+    });
+    rerender();
+    expect(result.current.activeTabId).toBe('F1');
+  });
+
+  it('Issue #2409: a shell opened while the tab the person was on is away is where they stay when it returns', () => {
+    const builder = { id: 'spir-8', name: 'spir-8', port: 0, pid: 0, status: 'implementing', phase: '', worktree: '', branch: '', type: 'spec', terminalId: 'term-spir-8' };
+    let stateRef = makeState({ architects: [archEntry('main')], builders: [builder] });
+    const { result, rerender } = renderHook(() => useTabs(stateRef));
+    act(() => {
+      result.current.selectTab('spir-8');
+    });
+
+    stateRef = makeState({ architects: [archEntry('main')] });
+    rerender();
+    expect(result.current.activeTabId).toBe('architect');
+
+    stateRef = makeState({ architects: [archEntry('main')], utils: [{ id: 'U1', name: 'Shell 1', port: 0, pid: 1, terminalId: 'term-u1' }] });
+    rerender();
+    expect(result.current.activeTabId).toBe('U1');
+
+    stateRef = makeState({ architects: [archEntry('main')], builders: [builder], utils: [{ id: 'U1', name: 'Shell 1', port: 0, pid: 1, terminalId: 'term-u1' }] });
+    rerender();
+    expect(result.current.activeTabId).toBe('U1');
   });
 
   // Spec 786 Phase 4: when the active tab disappears (sibling removed),
   // useTabs falls back to 'architect' (main's bare id per Spec 761).
   it('Spec 786: falls back active tab to "architect" when active sibling is removed', () => {
-    // Seed with main only so the post-load add of `sibling` triggers
-    // auto-switch (which makes sibling the active tab). Then remove the
-    // sibling to exercise the fallback.
+    // Seed with main only, add `sibling` post-load and select it. Then
+    // remove the sibling to exercise the fallback.
     let stateRef = makeState({ architects: [archEntry('main')] });
     const { result, rerender } = renderHook(() => useTabs(stateRef));
 
-    // Add sibling — auto-switches to it.
     stateRef = makeState({ architects: [archEntry('main'), archEntry('sibling')] });
     rerender();
+    act(() => {
+      result.current.selectTab('architect:sibling');
+    });
     expect(result.current.activeTabId).toBe('architect:sibling');
 
     // Remove sibling. The active tab id no longer matches any current tab.
@@ -254,9 +298,11 @@ describe('useTabs — architect tabs (Spec 761)', () => {
     let stateRef = makeState({ architects: [archEntry('main')] });
     const { result, rerender } = renderHook(() => useTabs(stateRef));
 
-    // Add sibling — auto-switches to it.
     stateRef = makeState({ architects: [archEntry('main'), archEntry('sibling')] });
     rerender();
+    act(() => {
+      result.current.selectTab('architect:sibling');
+    });
     expect(result.current.activeTabId).toBe('architect:sibling');
 
     // Click main to make it active.

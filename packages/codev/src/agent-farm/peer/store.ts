@@ -186,24 +186,34 @@ function readSettingsRow(db: Database.Database): DbPeerSettings | null {
 
 export interface RemoteMessagingSetting {
   state: PeerSwitchState;
-  /** When a human last turned it on or off; `null` if never. */
+  /** When it was last turned on or off; `null` if nobody ever touched it. */
   changedAt: number | null;
 }
 
 /**
- * The receiving Tower's switch. Off unless a human has turned it on: with no settings row
- * (a fresh install, or one just upgraded by migration v21) it reads as off.
+ * The switch (Spec 2402, "The switch"). A switch nobody ever touched reads on; one turned off
+ * stays off, and off always wins:
+ *
+ * | Stored | Reads |
+ * |---|---|
+ * | `remote_messaging` 1 | on |
+ * | `remote_messaging` 0, `remote_messaging_changed_at` set | off: turned off |
+ * | `remote_messaging` 0 with no time, or no settings row | on: never touched |
+ *
+ * Every reader of the switch comes through here (the receiver, discovery, the sender, the outbox,
+ * the switch stated in the tunnel's `auth`, the routes and the displays), so they all read this.
  */
 export function readRemoteMessaging(db: Database.Database): RemoteMessagingSetting {
   const row = readSettingsRow(db);
-  if (!row) return { state: 'off', changedAt: null };
+  if (!row) return { state: 'on', changedAt: null };
   if (row.remote_messaging !== 0 && row.remote_messaging !== 1) {
     throw new Error(`peer store: unrecognised remote_messaging ${JSON.stringify(row.remote_messaging)}`);
   }
-  return { state: row.remote_messaging === 1 ? 'on' : 'off', changedAt: row.remote_messaging_changed_at };
+  const changedAt = row.remote_messaging_changed_at;
+  return { state: row.remote_messaging === 1 || changedAt === null ? 'on' : 'off', changedAt };
 }
 
-/** Turn the switch on or off. Only phase 4's human-only command reaches this. */
+/** Turn the switch on or off, with the time: a switch written here is never "untouched" again. */
 export function writeRemoteMessaging(db: Database.Database, state: PeerSwitchState, now: number): void {
   const value = oneOf(state, ['on', 'off'] as const, 'switch state') === 'on' ? 1 : 0;
   db.prepare(
@@ -223,7 +233,7 @@ export const READ_CURSOR_KEY_BYTES = 32;
 /**
  * The key that signs this Tower's read cursors: 32 random bytes, made on first use and kept, so a
  * cursor still verifies after a restart. Made by a statement that keeps a key already there and a
- * read back, so two first uses agree on one key. A row made here leaves the switch off, as no row does.
+ * read back, so two first uses agree on one key. A row made here leaves the switch untouched, as no row does.
  */
 export function readCursorKey(db: Database.Database): Buffer {
   const kept = storedCursorKey(db);
