@@ -205,15 +205,16 @@ The issue's selection, button and "Sending, and after" table, in the store and t
       stays not known.
 
     The store's `host` pick gains `read`.
-  - **Judging a not-known item.** One pure helper, `notKnownOutcome(doc, gone, id, sent)`, answers:
-    - `done`: the item is ruled, and its `currentRuling` equals `draftText(sent)`, line endings
-      aside.
-    - A `HeldReason`: anything else that ends the item (ruled otherwise, gone, duplicated, not
-      writable, file missing, workspace stopped).
-    - `open`: the item is still open.
+  - **Judging a not-known item.** One pure helper, `notKnownOutcome(doc, gone, id, sent)`, built
+    on `draftTarget(doc, id, gone)` rather than a second list of reasons. It answers:
+    - `done`: the target is `ruled`, and the item's `currentRuling` equals `draftText(sent)`, line
+      endings aside.
+    - A `HeldReason`: whatever other reason `draftTarget` gives.
+    - `open`: `draftTarget` returns the item.
 
-    `reconcile()` uses it for not-known items, alongside the `submitting` skip it has now: done
-    clears the draft and the state, a reason holds the draft exactly as today, and `open` changes
+    `reconcile()` uses it for not-known items, alongside the `submitting` skip it has now. Done
+    clears the draft and the `notKnown` entry. A reason holds the draft exactly as today and also
+    clears the `notKnown` entry, so a later item with the same id can be sent. `open` changes
     nothing. A pressed Read again uses the same helper, except that `open` makes the card live with
     the draft as it was. Reconcile then clears a word that is no longer offered, as it does today.
     This is the only way a read makes a card live.
@@ -227,6 +228,8 @@ The issue's selection, button and "Sending, and after" table, in the store and t
     a draft, which `onChange` cannot do. While read-only (sending or not known), the click's
     default is prevented and arrow keys are prevented in `onKeyDown`, so the selection holds and
     the focus stays. The fieldset is never `disabled`.
+  - `Clear choice` while read-only: `aria-disabled="true"` and inert, the same treatment as the
+    send button. It stays in place, so nothing moves under the focus.
   - The send button: `Send "<word>"`, `Send note`, `Choose one` (`aria-disabled="true"`, focusable,
     inert), or `Sending…` (inert) while sending. An item with no options reads `Send note`, inert
     until the note has text. When not known, `Read again` takes its place: the same element and
@@ -243,8 +246,20 @@ The issue's selection, button and "Sending, and after" table, in the store and t
     `apps/web/__tests__/{DecisionsView.dashboard-host.test.tsx,machine/DecisionsPanel.test.tsx,machine/StuckSession.test.tsx}`,
     `apps/vscode/src/workspace-views/webview/__tests__/DecisionsApp.test.tsx`;
   - e2e, edited now, run in phase 5: `packages/codev/src/agent-farm/__tests__/e2e/{decisions-tab,spec-2045-machine-view,spec-2294-stuck,bugfix-2253-keyboard}.test.ts`.
-  - Tests that relied on a decision starting with nothing selected now unselect it first, or assert
-    the recommended word. Where it only changes the setup, that is a selector change.
+  - Where it is used, `card.querySelector('form')` becomes `.decisions-form`
+    (`DecisionsView.ruling.test.tsx`). On a `div` it would find `AskForm`'s `<form>`, and the
+    `data-codev-unsent` assertions would pass for nothing.
+- **Assertions that change with the new behaviour.** Mechanical, but there are many, and they are
+  named here so the size of the phase is clear:
+  - **Pre-selection.** On a fresh decision, `Submit` was disabled and nothing was checked:
+    `decisions-tab.test.ts` (the first test), `DecisionsView.ruling.test.tsx` (the writable-cards,
+    clear and option-removed tests), and `decisionsPieces.test.tsx`. These now assert the
+    recommended word, or press `Clear choice` first where the test is about a later state.
+  - **`disabled` → `aria-disabled` on the send button.** jest-dom's `toBeDisabled()` and
+    `toBeEnabled()` ignore `aria-disabled`, so each one on the send button becomes an attribute
+    assertion (`toHaveAttribute('aria-disabled', 'true')`, or its absence), not a rename.
+  - **Radios `disabled` while submitting → the group `aria-readonly`.** The radios stay enabled,
+    and a click leaves the selection as it was. `Clear choice` becomes `aria-disabled`.
 - New: `packages/workspace-views/src/__tests__/DecisionsView.answer.test.tsx`. It uses
   `DecisionsView` with the same stateful fake `useDecisions` as `DecisionsView.ruling.test.tsx`, so
   a test can push a poll's document. Its host is `fakeDecisionsHost`.
@@ -291,7 +306,9 @@ In `DecisionsView.answer.test.tsx` (unit), with fake timers where a deadline is 
 - **Sending.**
   - The button reads `Sending…`. The radiogroup has `aria-readonly="true"` and the note is
     `readOnly`.
-  - The focused radio keeps the focus. A click on another word changes nothing.
+  - The focused radio keeps the focus. A click on another word, its label, or an arrow key on
+    the focused radio changes nothing, while sending and while not known. `Clear choice` is
+    `aria-disabled` and does nothing.
   - A second press makes no second `rule` call.
 - **Each row of the table.**
   - done.
@@ -340,7 +357,12 @@ The issue's layout and accessibility, and the question control as the card's sec
     line, then `.decisions-option-desc` on the line under. These are separate elements, and the
     term's `:` goes.
   - The radio is named by the word and the badge (`aria-labelledby`) and described by its meaning
-    (`aria-describedby`).
+    (`aria-describedby`). Its name changes from `accept: merge as is Recommended` to
+    `accept Recommended`. Selectors that match the whole old name are migrated, for example
+    `decisions-tab.test.ts`'s `exact: true` lookup.
+  - Only the writable card's choices get the new markup. The read-only `OptionList` (a card that
+    takes no word, and `HistoryCard`) keeps today's `OptionText`, reading "word: what it does",
+    so `DecisionsView.test.tsx` and `DecisionsView.history.test.tsx` keep their names.
   - The fieldset is `role="radiogroup"`, named by its legend (`aria-labelledby`), with
     `aria-readonly="true"` while read-only.
   - `.decisions-card-body` and `.decisions-form` stay sibling elements.
@@ -387,8 +409,7 @@ The issue's layout and accessibility, and the question control as the card's sec
 - [ ] `Ask its architect`: `aria-expanded`, the focus moves into the box, an empty box hides, a box
       with text, a question in flight or a refusal always shows. The no-word and no-recipient cases
       are as today.
-- [ ] The tokens test holds. Labels and buttons are 44 px or taller, and the buttons wrap
-      (measured in a browser in phase 5).
+- [ ] The tokens test holds. The 44 px targets and the wrap are measured in a browser in phase 5.
 - [ ] The question box, requests, replies, History and held drafts suites pass with only these
       selector changes.
 
@@ -401,9 +422,9 @@ The issue's layout and accessibility, and the question control as the card's sec
   - The body and form are not nested in each other.
   - Each case of `Ask its architect`, including a box kept open by a typed question after the card
     remounts.
-- `styles-tokens.test.ts` unchanged, and it must pass.
-- A small static check in the same file that the 44 px minimums and the wrap are declared, since
-  jsdom lays nothing out. The real measurement is in phase 5.
+- `styles-tokens.test.ts` unchanged, and it must pass. jsdom lays nothing out, so the 44 px
+  targets, the stacking and the wrap are measured in the browser in phase 5, not asserted on the
+  stylesheet's text.
 
 ### Phase 4: After a ruling, and the Machine rows
 
@@ -428,15 +449,29 @@ The done announcement and the focus after done, in each list. The Machine list's
   - `RulingState.done: readonly RulingDone[]`, where `RulingDone` is `{ key; id; word?: string }`.
     An entry is appended wherever a ruling becomes done: the rule's document, a late answer, a
     pressed Read again, or a poll's reconcile.
-  - `useRulingState` takes a sixth, optional argument `{ onRulingDone?(done: RulingDone): void }`.
-    It reports each entry once from an effect, guarded by a ref for the highest key reported, and
-    then drops it.
+  - `useRulingState` takes a sixth, optional argument
+    `{ onRulingDone?(done: readonly RulingDone[]): void }`. It reports every entry not yet reported
+    in one call per commit, from an effect guarded by a ref for the highest key reported, and then
+    drops them. Nothing done in the same batch is lost.
   - `RulingStore.unsent: ReadonlySet<string>` holds the ids of items whose stored draft has text
     (`draftText`) and which are neither sending nor not known.
   - `RulingDone` is exported as a type.
+- **How a page handles done, the same in both lists.**
+  - `onRulingDone` only appends the entries to a pending ref.
+  - The page's own effect is declared after the store (in the Machine list, a parent effect, which
+    React runs after the scopes'). It flushes the pending entries in order:
+    1. It writes one line: a `Sent …` sentence for each ruling done in that commit, in the order
+       they were reported, then the count once.
+    2. It makes one focus decision. Each candidate move is judged against the card of its own
+       ruling, and the last candidate that qualifies wins. That is at most one, since only one card
+       can have held the focus.
+    3. Only then does it replace the "previous order" ref with this commit's order.
+
+    So `nextFocusKey` always reads the order from before the ruling, however the entries arrive.
 - `packages/workspace-views/src/components/DecisionsView.tsx`:
   - A `role="status"` paragraph under the header, always rendered and empty until a done. It shows
-    the last done line, counted with `waitingCount(doc)` from the document after the ruling.
+    the line for the last flush, counted with `waitingCount(doc)` from the document after the
+    ruling.
   - The focus moves only if, when the effect runs, `document.activeElement` is the body (or null)
     or inside the done item's card. It goes to `nextFocusKey`'s card (`decisionCardDomId`). If
     there is none, it goes to the done card where it still stands, and failing that to
@@ -454,8 +489,9 @@ The done announcement and the focus after done, in each list. The Machine list's
     as "takes a word". The next row's card if it is open, else its toggle. With none, the section.
     The same "in the card or nowhere" rule applies.
   - Esc: the portaled card is wrapped in a `div` with `onKeyDown`, as the tracked rows already are.
-    Esc closes the row and moves the focus to its toggle, skipping an IME composition or an event
-    already handled.
+    A new `WorkspaceRulingScope` prop, `onEscape(rowKey)`, is the panel's closer: it removes the key
+    from `expanded` and moves the focus to the row's toggle after the row has closed. Esc skips an
+    IME composition and an event already handled.
   - `DecisionRowView` shows `Not sent` in its meta while closed and its item is in that
     workspace's `unsent`.
 - `apps/web/src/machine/machine.css`: the status line's spacing, collapsing to nothing while empty
@@ -491,9 +527,12 @@ The done announcement and the focus after done, in each list. The Machine list's
   - It is never a stuck card's Open.
   - The last card keeps the focus.
   - A done reached through a poll is announced once.
+  - Two not-known cards finished by the same poll give one line with both `Sent …` sentences and
+    the count once.
 - `apps/web/__tests__/machine/DecisionsPanel.test.tsx` (fetch stubbed, as the file does now):
   - The done line counted across two workspaces. The focus goes to the next row's card when that
     row is open, else to its toggle, else to the section.
+  - Two workspaces' rulings done in the same commit give one line naming both.
   - Esc closes and keeps the draft, and the focus is on the toggle. Esc during a composition does
     nothing.
   - `Not sent` for a typed note and for a chosen word. Not for the page's own selection, and not
@@ -583,7 +622,8 @@ names the run and the pictures in the PR.
 | React keeps a controlled radio from reverting on a prevented click | Low | Medium | Unit tests assert the checked radio after a click while read-only. The browser test does too, in phase 5 |
 | A focus move on done lands under a person who went elsewhere | Low | Medium | Only from the card or from nowhere, judged when the effect runs. Tests for elsewhere |
 | The Machine row's card unmounts mid-send | Medium | High | All state in the store, and timers in the store's refs. Tests for close mid-send and while not known |
-| Many suites break on renamed and moved controls | High | Low | Migrated in the phase that renames them. The only behaviour assertions that change are the two hosts' mapping and the thrown `rule()`, which the spec's table makes not known |
+| Many suites break on renamed and moved controls | High | Low | Migrated in the phase that renames them. Named in phase 2: the selector renames, the pre-selection's flipped "disabled until chosen" assertions, `toBeDisabled` becoming `aria-disabled` assertions on the send button, the radios' `disabled` becoming the group's `aria-readonly`, and the radio's shorter name. Beyond those mechanical changes, the only behaviour assertions that change are the two hosts' mapping and the thrown `rule()`, which the spec's table makes not known |
+| Two rulings done in one batch collapse into one announcement and one focus move | Low | Medium | Reported in one call per commit and flushed by the page in one effect: one line naming each, one focus decision, then the order ref updated. Tests with two in one poll, and across workspaces |
 | The 401's plain text becomes not known, though Tower refused it | Low | Low | As the spec says (not JSON means no readable answer). Read again then shows the read's own 401, so nothing is sent twice |
 | The scroll-gesture test is flaky across Chromium versions | Medium | Low | The assertion is about requests and bytes (nothing sent), not about where the page ended up |
 

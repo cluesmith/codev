@@ -32,3 +32,22 @@ amended before the review results came in.
 Architect (2026-12-17, minutes later): DROP `requested` entirely; the other host answers with the
 machine's own document in one request. DecisionRuleResult = DecisionRulingResult | not-known. The
 30 s deadline stays as a backstop (that host gives its own words after 8 s). Spec amended again.
+
+## 2026-12-17 plan
+
+Plan written (codev/plans/2431-decision-cards-answer-by-choos.md), five phases, one commit each:
+contract (DecisionRuleResult; the web host maps postDecisionRuling's `error` to `not-known`, read and
+ask untouched; the VS Code bridge: unreachable/unreadable are not-known except `Tower not running`),
+answer (store + card: recommended selected, Send "word" / Send note / Choose one, one send per
+press with a flight number, the 30 s deadline started just before host.rule, the late-answer guard,
+Read again judged by one pure helper shared with reconcile), layout (word markup, radiogroup,
+accessible name/description, 44 px, Ask its architect), lists (done line + focus in both lists,
+Machine rows' Esc and Not sent), browser (390 then 1440, pictures, docs in both trees).
+
+Worth knowing:
+- Porch's implement checks run only in packages/codev; workspace-views, apps/web and apps/vscode
+  check-types and tests run by hand per phase (CI runs them all).
+- A thrown rule() now reads as not known (the spec's table), so one existing store test changes
+  meaning besides the two hosts' mapping.
+- Machine list cards are portaled: React events bubble to the workspace scope, not the row, so Esc
+  is caught on a wrapper inside the portal (as tracked rows already do with onFocus).
