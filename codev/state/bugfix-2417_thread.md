@@ -188,3 +188,21 @@ wrapper architect on the codex harness). The others naming codex only stub its s
 rename a setting, or open codex-named terminals through the terminal API, which no probe reaches.
 Found while checking: the test Tower inherits the runner's `VITEST`, so Tower's own launches are
 never probed in an e2e; `spec-2136-stream` passes but does not exercise the probe.
+
+## The reported case on a scratch Tower: a Codex architect Tower starts
+
+The architect asked to close the gap. New `bugfix-2417-codex-architect-tower.e2e.test.ts`: a
+scratch Tower with `VITEST` and `CODEV_TEST_ISOLATION` cleared (still its own port, state,
+sockets, HOME, `NODE_ENV=test`, no Machine Manager, the guarded PATH), `main` on the stub, and
+`studio` added on a codex profile whose program is the stand-in. Checked what clearing `VITEST`
+turns on in Tower: the probe, and porch's real IO and auto-open switches, which Tower does not reach
+here; the usage readers also key on `NODE_ENV=test` and stay off.
+- Tower probes once, in the workspace, before the launch; the probe's record has an empty architect
+  name (Tower's own env), not `studio`. The launch is exactly the profile's words, the key, the
+  role flag. The architect row keeps the command without the key.
+- After a Tower restart: reconnected, not started again, and probed once more. That is the design:
+  answers are kept per process, and the startup reconnect builds the crash relaunch's words
+  (`buildArchitectReconnectRestartOptions` reads `launch.argv`) so a later crash carries the key.
+- A crash after the restart relaunches with the key in the same place and no further probe.
+3 of 3 pass, the file run alone. First run failed one assertion of mine (expected the probe's
+architect name null; it is ""): no fault in src. Test files only.
