@@ -8,28 +8,28 @@ plan_phases:
     status: complete
   - id: answer
     title: 'The answer: recommended word selected, a send button that names it, sending and not known with Read again'
-    status: in_progress
+    status: complete
   - id: layout
     title: Card layout, keyboard and screen reader, and Ask its architect
-    status: pending
+    status: in_progress
   - id: lists
     title: 'After a ruling: the done line and the focus in both lists; the Machine rows'' Esc and Not sent'
     status: pending
   - id: browser
     title: Browser tests at 390 then 1440 px, the pictures, and the docs in both trees
     status: pending
-current_plan_phase: answer
+current_plan_phase: layout
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-17T07:05:18.719Z'
-updated_at: '2026-12-17T09:01:56.232Z'
+updated_at: '2026-12-17T09:02:03.631Z'
 context_refreshes:
   - boundary: enter:plan
     offered_at: '2026-12-17T07:18:42.963Z'
@@ -37,3 +37,5 @@ context_refreshes:
   - boundary: plan-phase:answer
     offered_at: '2026-12-17T08:37:01.240Z'
     acknowledged_at: '2026-12-17T08:37:50.104Z'
+  - boundary: plan-phase:layout
+    offered_at: '2026-12-17T09:02:03.539Z'
