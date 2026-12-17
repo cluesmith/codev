@@ -28,3 +28,7 @@ finished by any read (done, or held) but made live only by a Read again the pers
 "Sent. Not yet confirmed by the machine." with Read again; a failed read leaves it Requested. Done
 line words: 'Sent "wait". 2 wait on you.' / 'Nothing else waits on you.' / 'Sent your note.'. Spec
 amended before the review results came in.
+
+Architect (2026-12-17, minutes later): DROP `requested` entirely; the other host answers with the
+machine's own document in one request. DecisionRuleResult = DecisionRulingResult | not-known. The
+30 s deadline stays as a backstop (that host gives its own words after 8 s). Spec amended again.

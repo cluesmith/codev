@@ -85,14 +85,13 @@ One request for one press; the page never sends a ruling again by itself.
 | What comes back | What the card shows |
 |---|---|
 | In flight | The button reads `Sending…` and does nothing; the words and the note are read-only (not `disabled`), so they keep the focus and a click or an arrow changes nothing. |
-| `requested` | The button reads `Requested` and does nothing; read-only. A line under it: `Sent. Not yet confirmed by the machine.`, with `Read again` beside it. The card reads the list once at once through `host.read()`; that read, and every read the view makes by itself, may only *finish* it (below). Only a Read again the person presses, showing the item still open, makes the card live again. A failed read leaves it Requested, with the read's message: the host did answer. |
 | `document` (done) | The draft is gone; the card takes no word (the Machine list drops its row; the Decisions tab keeps the card showing what was written under it, as today). One polite announcement: `Sent "wait". 2 wait on you.`, or `Sent "wait". Nothing else waits on you.`; a note alone `Sent your note.` then the same count. If the focus was in the card or nowhere, the next card that still takes a word, after it in the list's order (else the nearest before it), takes the focus: the card itself, never a control inside it. With none, the card keeps it where it stays (Decisions tab), else the list. |
 | `refused` | The reason under the words (`role="alert"`); selection and note kept; the button live again. As today. |
 | `error` (a host's known failure) | As today: the message under the words, selection and note kept, the button live. |
 | `not-known`, a host that throws, or no answer within 30 seconds | `It is not known whether this was sent.` (`role="alert"`), with the host's message, if any, under it, and `Read again` in the send button's place. Words and note read-only. |
 | The chosen word is no longer offered | The selection is cleared and a line says so; the note is kept. As today, its last sentence reading `Your note is kept.` |
 
-**Read again** (in the requested and the not-known states) calls `host.read()` and sends nothing.
+**Read again** calls `host.read()` and sends nothing.
 While that read is in flight, `Read again` is `aria-disabled` and the words stay read-only. A read
 that returns a document hands it to the view as any read's (`onDocument`), and the item is judged:
 
@@ -102,14 +101,12 @@ that returns a document hands it to the view as any read's (`onDocument`), and t
   at the top as today's reconcile holds it;
 - **still open**, nothing under its word line: only a Read again the person pressed makes the card
   live again, with the selection and note as they were (a word no longer offered is cleared and
-  named, as above). Any other read (the requested state's own first read, the view's polls) changes
-  nothing: the card stays Requested or not known.
+  named, as above). Any other read (the view's polls) changes nothing: the card stays not known.
 
-A read that fails (a refusal, not-found or error) leaves the card in its state, Requested or not
-known, with the read's message under its line and `Read again` live again.
+A read that fails (a refusal, not-found or error) leaves the card not known, with the read's
+message under its line and `Read again` live again.
 
-These are the only ways out of the two states: a read may finish a card by itself, never make it
-live. An answer that arrives after the 30-second deadline is taken only while the card is still not
+These are the only ways out of the state: a read may finish a card by itself, never make it live. An answer that arrives after the 30-second deadline is taken only while the card is still not
 known and no read of its own is in flight; otherwise it is dropped. The deadline covers `host.rule`
 alone, not the questions sent before it (#2244).
 
@@ -121,7 +118,6 @@ and exported with the other host types:
 ```ts
 export type DecisionRuleResult =
   | DecisionRulingResult                      // document | refused | error, unchanged
-  | { kind: 'requested' }                     // accepted by the host, not yet confirmed by the machine
   | { kind: 'not-known'; message: string };   // sent, or perhaps sent; no answer that can be read
 
 interface DecisionsViewHost {
@@ -132,7 +128,9 @@ interface DecisionsViewHost {
 
 A host typed `rule(): Promise<DecisionRulingResult>` still satisfies the interface (a narrower
 return type), compiles unchanged and behaves as today plus the new selection and button; its
-`error` keeps today's meaning. Still "never thrown": a throw is read as `not-known`. Nothing in
+`error` keeps today's meaning. A host answers `error` only for a failure known to have sent nothing,
+and `not-known` for anything else that is not the document or a refusal; the `message` is the
+host's own words, shown under the card's sentence. Still "never thrown": a throw is read as `not-known`. Nothing in
 `codev-types` changes: Tower's routes and their answers stay as they are; the new kinds are a host's
 reading of its own transport.
 
@@ -140,8 +138,7 @@ The hosts in this repository adopt it where they have the case, and nowhere else
 
 - **Tower's web host** (both Tower pages, `apps/web/src/lib/api.ts` `postDecisionRuling`): a rule
   request that got no readable answer (the fetch threw, the body is not JSON, or it is neither the
-  document nor a refusal) answers `not-known` with today's message. Read and ask keep `error`. It
-  never answers `requested`: its route answers with the document.
+  document nor a refusal) answers `not-known` with today's message. Read and ask keep `error`.
 - **The VS Code bridge** (`apps/vscode/src/workspace-views/decisions-bridge.ts` `rule`): `unreachable`
   (a timeout, a reset) and `unreadable` answer `not-known`; `Tower not running` (a refused
   connection: nothing was sent, #1950) and "not connected" stay `error`. Its webview message type
@@ -171,7 +168,7 @@ The hosts in this repository adopt it where they have the case, and nowhere else
   not known are alerts.
 - **The Machine list's rows** (a row that opens and closes): Esc inside an open row's card closes the
   row, keeps the draft and returns the focus to the row's toggle (not while an IME composition is in
-  progress). A closed row holding the owner's draft with text, not in flight, requested or not known,
+  progress). A closed row holding the owner's draft with text, not in flight and not not known,
   says `Not sent` in its line. After done, the next decision row takes the focus: its card if the row
   is open, else its toggle.
 
@@ -184,13 +181,12 @@ The hosts in this repository adopt it where they have the case, and nowhere else
 - [ ] Tasks and information keep today's selection rule.
 - [ ] The three button labels as above; `Choose one` is `aria-disabled`, focusable, inert.
 - [ ] Enter or a click or a touch on a word never sends; Ctrl/Cmd+Enter in the note sends.
-- [ ] Each row of the "Sending, and after" table, reached through a stand-in host for `requested`,
-      for `not-known`, for a throwing `rule()` and for one that never returns.
+- [ ] Each row of the "Sending, and after" table, the not-known row reached through a stand-in host
+      answering `not-known`, a throwing `rule()`, and one that never returns.
 - [ ] Read again calls `read()` only, never `rule()`; an item still open after a Read again the
       person pressed is live again with the selection and note as they were.
-- [ ] No read the person did not press (the requested state's own read, the view's polls) ever makes
-      a Requested or not-known card live: it may only finish it (done, or held as today). A failed
-      read leaves Requested as Requested.
+- [ ] No read the person did not press (the view's polls) ever makes a not-known card live: it may
+      only finish it (done, or held as today).
 - [ ] A host that returns only `document | refused | error` compiles unchanged and behaves as today
       plus the new selection and button.
 - [ ] Tower's web host answers `not-known` for a rule with no readable answer; the VS Code bridge for
@@ -209,8 +205,8 @@ The hosts in this repository adopt it where they have the case, and nowhere else
 ## Constraints
 
 - No `## Baked Decisions` section in the issue. The issue's words are the card's words exactly; the
-  words the issue does not give (the done line, `Your note is kept.`, the requested line
-  `Sent. Not yet confirmed by the machine.`) are the architect's (2026-12-17).
+  words the issue does not give (the done line, `Your note is kept.`) are the architect's
+  (2026-12-17).
 - `codev-core` and `codev-sdk` never import each other; the views import `codev-types` as types only.
   The new result kinds live with the views' other host types.
 - No change to the decisions file's format, to Tower's routes, or to what Tower writes.
@@ -224,36 +220,41 @@ The hosts in this repository adopt it where they have the case, and nowhere else
   answers by itself always does before the card's deadline.
 - Tower refuses a second ruling on a ruled item (`already-ruled`) or a changed one (`item-changed`),
   so a second press after a card is live again cannot write twice.
-- No host in this repository answers `requested`; it exists for hosts that relay to a machine.
+- No host, in this repository or outside it, needs an "accepted, not yet confirmed" state: the one
+  outside it answers with the machine's own document in one request (the architect, 2026-12-17), and
+  its own no-answer words come after 8 seconds, inside the card's 30-second backstop.
 
 ## Solution Approaches
 
 ### Approach 1: two new result kinds on `rule()` (recommended)
 
-`requested` and `not-known` as members of a wider `DecisionRuleResult` for `rule()` only. Existing
+`not-known` as a member of a wider `DecisionRuleResult` for `rule()` only (the issue's second
+state, "accepted, not yet confirmed", was dropped by the architect: no host needs it). Existing
 hosts compile and behave unchanged (a narrower return type satisfies a wider one); each state is
 its own kind, so the card's handling is an exhaustive switch; `ask()` is untouched.
 Risk: low. Cost: one type, two host mappings.
 
 ### Approach 2: a field on `error` (rejected)
 
-`{ kind: 'error'; message; outcome?: 'not-known' | 'requested' }`. `requested` is an acceptance,
-not an error; every reader of `error` must check the field, and a reader that forgets shows an
-accepted ruling as a failure with the button live, inviting the second send this issue removes.
+`{ kind: 'error'; message; outcome?: 'not-known' }`. Every reader of `error` must check the field,
+and a reader that forgets shows a ruling that may have been written as a failure with the button
+live, inviting the second send this issue removes; and it leaves no room for another state but by
+more fields on `error`.
 
 ### Approach 3: read every `error` as "not known" (rejected)
 
 No contract change. It changes every existing host's behaviour against the issue's rule, turns known
 failures ("not connected: the ruling was not sent", a refused connection) into a needless Read again,
-and still gives a host no way to say `requested`.
+and still gives a host no way to say it has answered for a failure it knows.
 
 ## Open Questions
 
 - **Decided by the architect (2026-12-17)**: the contract as in Approach 1; Tower's web host and the
   VS Code bridge answer `not-known` for a rule request with no readable answer, a known failure
-  (not running, refused, not connected) stays `error`; `requested` is finished by any read but made
-  live only by a Read again the person presses; the done line's words and `Your note is kept.`; the
-  reading of `Ask its architect`.
+  (not running, refused, not connected) stays `error`; no `requested` kind at all (dropped: no host
+  needs it); a not-known card is finished by any read but made live only by a Read again the person
+  presses; the 30-second deadline kept as a backstop; the done line's words and `Your note is
+  kept.`; the reading of `Ask its architect`.
 - **Nice-to-know**: whether a host wants the 30-second deadline configurable. Not offered.
 
 ## Test Scenarios
@@ -261,7 +262,7 @@ and still gives a host no way to say `requested`.
 Unit (vitest, the views' fake host): selection per kind and recommendation; the page's selection
 not a draft (no marker, not held, follows a change, becomes a draft on the first edit); the three
 labels and `Choose one` inert by click and Ctrl+Enter; Enter on a radio sends nothing; each table
-row, `requested` and `not-known` from a stand-in host, a throwing `rule()`, a never-settling one with
+row, `not-known` from a stand-in host, a throwing `rule()`, a never-settling one with
 fake timers, a late answer taken or dropped; Read again reads and never rules, and its three
 outcomes; done's announcement and focus (never a stuck card's Open); a host of today's kinds only.
 Hosts: the web host's rule mapping (fetch throws, bad JSON, neither shape) and that read and ask
