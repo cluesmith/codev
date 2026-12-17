@@ -141,3 +141,31 @@ steer restored with its text. The PR says "unexplained" and what the fix does if
 - The bugfix-2424 dry-run merge is kept on a local branch, never pushed. One conflict
   (`message-write.ts`), and both changes keep: every codex frame goes through 2424's in-order writer
   as pieces, and the after-Enter check runs after the write's `done`. 53 of 53 tests pass on it.
+
+## Took main (after bugfix-2424 merged)
+
+- Merge `4aacbb4f0`: 145 commits from 10 PRs. 15 files overlap mine; 2 conflicted.
+  - `message-write.ts` took the dry run's resolution byte for byte (both sides were identical to it).
+  - `shipped-skill-hashes.ts`: main's side in the merge, then a regenerated commit `e97709f40`. The
+    generator refuses during a merge (#2339). All 229 hashes from both sides are kept.
+  - The other 13 merged on their own, each read: 2424's `await written.done` in the interrupt path,
+    Spec 2402's coordinator in the types and SDK, and docs, skills and tests clean.
+- On `e97709f40`: tsc clean, the four write-path and #2427 files 53/53. The dashboard browser run
+  49999481901 was dispatched once on it. The change touches a page: the held words show on the
+  popover and the Stuck card, and the popover e2e test, which that workflow runs, gained a
+  `busy:tower-frame` case.
+
+## The after-Enter check on a real Claude Code (the architect's ask before the gate)
+
+- The check runs for every app, and the evidence so far was Codex and stand-ins. No recorded Claude
+  screens show a write-Enter-submit sequence, so this needed a live run: a new harness,
+  `scripts/bugfix-2427-claude-submit-harness.mts`. Real Claude Code 2.1.351 (haiku) went through
+  the production `deliverAgentMail` and `makeDeliveryPorts`, with no Tower, confined: safe mode, no
+  tools, an env allow-list without this session's messaging socket, a PATH holding only claude, and
+  a new empty folder.
+- The first launch stopped at the folder-trust question with no key sent. Its answers are drawn
+  unnumbered, with "No, exit" selected first, which my matcher did not expect. The harness now moves
+  down once, reads "Yes, I trust this folder" back as selected, and confirms.
+- 26 of 26 deliveries with the check said submitted, and Claude took all 36: idle short and long,
+  mid-turn (queued) short and long, and a resize at or after the Enter. The sender waits about
+  100 ms more than before: 52 to 155 ms short, 95 to 199 ms long.
