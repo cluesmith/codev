@@ -57,7 +57,7 @@ export { attentionCounts, attentionCountsShort, respondingText, stuckText } from
 export type { AttentionCounts } from './components/decisions/counts.js';
 // Spec 2294: a stuck terminal's card, for the Tower page's landing list.
 export { StuckCard } from './components/decisions/StuckCard.js';
-export type { StuckCardProps } from './components/decisions/StuckCard.js';
+export type { StuckCardProps, StuckCardSession } from './components/decisions/StuckCard.js';
 export type { RequestFormState, SendRequest } from './components/decisions/useRequestForm.js';
 export type {
   Draft,

@@ -22,6 +22,7 @@ import {
   respondingCounts,
   respondingRequestCount,
   waitingRequestCount,
+  withStuckRow,
 } from '../../src/machine/decisionsList.js';
 import type { MachineStatus, MachineWorkspace } from '@cluesmith/codev-types';
 import { pendingWord } from '@cluesmith/codev-workspace-views';
@@ -359,6 +360,20 @@ describe('stuck terminals (Spec 2294)', () => {
   it('do not open a row beside them, nor keep a lone one closed', () => {
     const list = buildDecisionsList(report(), NOW);
     expect(initialDecisionExpansion(list)).toEqual(new Set([list.rows[0].key]));
+  });
+
+  it('keep an open session\'s row where it was when opened, whatever the list says of it now (Issue #2401)', () => {
+    const rows = buildDecisionsList(report(), NOW).stuck;
+    const kept = rows.find((row) => row.name === 'alpha › main')!;
+    const names = (list: typeof rows) => list.map((row) => row.name);
+    // Gone from the list: put back in its place.
+    expect(names(withStuckRow(rows.filter((row) => row !== kept), kept))).toEqual(names(rows));
+    // Stuck again since, which would sort it last: still in its place, once.
+    const again = { ...kept, terminal: { ...kept.terminal, since: new Date(NOW).toISOString() } };
+    expect(names(withStuckRow(rows.map((row) => (row === kept ? again : row)), kept))).toEqual(names(rows));
+    // Every row above it gone: first.
+    expect(names(withStuckRow(rows.slice(3), kept))).toEqual(['alpha › main', 'gamma › main']);
+    expect(names(withStuckRow([], kept))).toEqual(['alpha › main']);
   });
 });
 

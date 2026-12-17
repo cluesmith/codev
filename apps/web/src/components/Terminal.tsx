@@ -161,6 +161,12 @@ interface TerminalProps {
    */
   allowImagePaste?: boolean;
   /**
+   * Issue #2401: the routes a pasted image uploads to (`uploadPasteImage`'s `base`): a workspace's, for its
+   * agent on a page that is not the workspace's own. By default the page's own. Read when the terminal
+   * connects, as `allowImagePaste` is.
+   */
+  uploadBase?: string;
+  /**
    * Another view lies over this terminal (Spec 2202; the conversation view, Spec 2136 R2.6): it keeps
    * its box, stays connected and receives output, but nobody sees it, so it counts as unseen, as a
    * hidden tab does. It sends no size and takes none, to a Tower that holds sizes and to an older one
@@ -188,7 +194,7 @@ const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'imag
  * Try to read an image from the clipboard and upload it. Returns true if an
  * image was found and handled, false otherwise (caller should fall back to text).
  */
-async function tryPasteImage(term: XTerm): Promise<boolean> {
+async function tryPasteImage(term: XTerm, uploadBase: string | undefined): Promise<boolean> {
   if (!navigator.clipboard?.read) return false;
   let imageFound = false;
   try {
@@ -199,7 +205,7 @@ async function tryPasteImage(term: XTerm): Promise<boolean> {
         imageFound = true;
         const blob = await item.getType(imageType);
         term.write('\r\n\x1b[90m[Uploading image...]\x1b[0m');
-        const { path } = await uploadPasteImage(blob);
+        const { path } = await uploadPasteImage(blob, undefined, uploadBase);
         term.write('\r\x1b[2K');
         term.paste(path);
         return true;
@@ -220,8 +226,8 @@ async function tryPasteImage(term: XTerm): Promise<boolean> {
  * Handle paste: try image first (via Clipboard API), fall back to text.
  * Used by both the keyboard shortcut handler and the native paste event.
  */
-async function handlePaste(term: XTerm, allowImagePaste: boolean): Promise<void> {
-  if (allowImagePaste && await tryPasteImage(term)) return;
+async function handlePaste(term: XTerm, allowImagePaste: boolean, uploadBase: string | undefined): Promise<void> {
+  if (allowImagePaste && await tryPasteImage(term, uploadBase)) return;
   // Fall back to text paste
   try {
     const text = await navigator.clipboard?.readText();
@@ -235,7 +241,7 @@ async function handlePaste(term: XTerm, allowImagePaste: boolean): Promise<void>
  * Handle a native paste event (e.g. from mobile long-press menu or context menu).
  * Checks clipboardData for image files, then falls back to text.
  */
-function handleNativePaste(event: ClipboardEvent, term: XTerm, allowImagePaste: boolean): void {
+function handleNativePaste(event: ClipboardEvent, term: XTerm, allowImagePaste: boolean, uploadBase: string | undefined): void {
   // Without image paste, xterm.js handles every native paste itself, as it does text.
   if (!allowImagePaste) return;
   const items = event.clipboardData?.items;
@@ -249,7 +255,7 @@ function handleNativePaste(event: ClipboardEvent, term: XTerm, allowImagePaste: 
       // The image is this handler's: xterm.js would otherwise paste the clipboard's text too.
       event.stopPropagation();
       term.write('\r\n\x1b[90m[Uploading image...]\x1b[0m');
-      uploadPasteImage(blob).then(({ path }) => {
+      uploadPasteImage(blob, undefined, uploadBase).then(({ path }) => {
         term.write('\r\x1b[2K');
         term.paste(path);
       }).catch((err: unknown) => {
@@ -265,7 +271,7 @@ function handleNativePaste(event: ClipboardEvent, term: XTerm, allowImagePaste: 
  * Terminal component — renders an xterm.js instance connected to the
  * node-pty backend via WebSocket using the hybrid binary protocol.
  */
-export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPermanentClose, allowImagePaste = true, covered = false, link, autoFocus = false }: TerminalProps) {
+export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPermanentClose, allowImagePaste = true, uploadBase, covered = false, link, autoFocus = false }: TerminalProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   /** Issue #2253: the window over the grid, which the on-screen keyboard shortens instead of the grid. */
   const keyboardWindowRef = useRef<HTMLDivElement>(null);
@@ -469,7 +475,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
 
       if (event.key === 'v' || event.key === 'V') {
         event.preventDefault();
-        handlePaste(term, allowImagePaste);
+        handlePaste(term, allowImagePaste, uploadBase);
         return false;
       }
 
@@ -479,7 +485,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
     // Native paste event listener for mobile browsers and context-menu paste.
     // On mobile, users paste via long-press menu which fires a native paste event
     // rather than a keyboard shortcut. This also handles image paste from context menu.
-    const onNativePaste = (e: Event) => handleNativePaste(e as ClipboardEvent, term, allowImagePaste);
+    const onNativePaste = (e: Event) => handleNativePaste(e as ClipboardEvent, term, allowImagePaste, uploadBase);
     // Capture phase: a real paste is aimed at xterm.js's focused textarea, whose own handler stops
     // the event there, so a bubbling listener here never saw one (#2161).
     containerRef.current.addEventListener('paste', onNativePaste, true);

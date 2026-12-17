@@ -62,7 +62,8 @@ export interface AgentPaneProps {
   allowImagePaste?: boolean;
   /**
    * Spec 2294: the agent's workspace (`./workspace/<enc>/`), for a page that is not that workspace's own.
-   * Its conversation is read there; the tab starts on its terminal, and a choice made here is not remembered.
+   * Its conversation is read there, and its pictures go there, from the terminal and the box alike (Issue
+   * #2401); the tab starts on its terminal, and a choice made here is not remembered.
    */
   workspaceBase?: string;
   /** The terminal takes the cursor as it opens; passed on only when set. */
@@ -196,6 +197,7 @@ export function AgentPane({
           link={viewMounted && input ? link : undefined}
           // Only when set, so an agent tab's terminal gets exactly the props it gets without it.
           {...(allowImagePaste === undefined ? {} : { allowImagePaste })}
+          {...(workspaceBase === undefined ? {} : { uploadBase: workspaceBase })}
           {...(autoFocus === undefined ? {} : { autoFocus })}
         />
       </div>

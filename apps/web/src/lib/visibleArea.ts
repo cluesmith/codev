@@ -61,15 +61,24 @@ function keyboardUp(): boolean {
   return keyboardInset(document.documentElement.clientHeight, { offsetTop: 0, height: viewport.height, scale: viewport.scale }) > 0;
 }
 
+/** Issue #2401: how much of the layout viewport's bottom the keyboard covers now; 0 without a visual viewport. */
+export function currentKeyboardInset(): number {
+  const viewport = window.visualViewport;
+  return viewport ? keyboardInset(document.documentElement.clientHeight, viewport) : 0;
+}
+
 /**
  * How tall the part of `element`'s scroll containers is that the person sees: the visual viewport, cut by
  * each. Only scroll containers count: a box that clips (`overflow: hidden`) but grows with what it holds
- * would give the room the box has now, not the room it may grow into.
+ * would give the room the box has now, not the room it may grow into. While the page is pinch-zoomed, and
+ * in a browser without a visual viewport, the layout viewport stands for it: zooming must never lay the
+ * page out again (Issue #2401).
  */
-function seenHeight(element: HTMLElement): number {
-  const viewport = window.visualViewport!;
-  let top = viewport.offsetTop;
-  let bottom = viewport.offsetTop + viewport.height;
+export function seenHeight(element: HTMLElement): number {
+  const viewport = window.visualViewport;
+  const whole = viewport === null || viewport === undefined || Math.abs(viewport.scale - 1) > 0.01;
+  let top = whole ? 0 : viewport.offsetTop;
+  let bottom = whole ? document.documentElement.clientHeight : viewport.offsetTop + viewport.height;
   for (let around = element.parentElement; around !== null; around = around.parentElement) {
     if (!/^(auto|scroll)$/.test(getComputedStyle(around).overflowY)) continue;
     const rect = around.getBoundingClientRect();
