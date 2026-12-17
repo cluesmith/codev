@@ -12,7 +12,7 @@
  * and anything that depends on the platform (links, file modes), so one file holds on every runner.
  */
 
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -96,12 +96,26 @@ function recordPath(sessionId: string, cwd: string = WS): string {
   return join(projectDir(cwd), `${sessionId}.jsonl`);
 }
 
+let kept = 0;
+
+/**
+ * Keep the file at `path`, about to be replaced, linked outside Claude Code's home until the test ends. The
+ * golden numbers a cursor's file by its device and inode, and Linux hands a freed inode to the next file
+ * made: a later record would take an earlier one's number, and every number after it would shift.
+ */
+function keepInode(path: string): void {
+  if (!existsSync(path)) return;
+  mkdirSync(join(dir, 'kept'), { recursive: true });
+  linkSync(path, join(dir, 'kept', String(++kept)));
+}
+
 /** Write a record whole: written beside it and renamed into place, so no reader ever sees it part-written. */
 function writeRecord(sessionId: string, text: string, cwd: string = WS): string {
   mkdirSync(projectDir(cwd), { recursive: true });
   const path = recordPath(sessionId, cwd);
   const beside = join(dir, `${sessionId}.writing`);
   writeFileSync(beside, text);
+  keepInode(path);
   renameSync(beside, path);
   return path;
 }
@@ -406,6 +420,7 @@ describe('Claude Code\'s frames (SC-SEAM-3)', () => {
     await live.until(initialWindow);
     const replacement = join(dir, 'replacement.jsonl');
     writeFileSync(replacement, lines(prompt('new'), reply('new')));
+    keepInode(recordPath(S1));
     renameSync(replacement, recordPath(S1));
     await live.until(ofType('reset'));
     await live.until(initialWindow);
