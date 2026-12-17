@@ -1,7 +1,7 @@
 id: '2402'
 title: connecting-to-codev-cloud-give
 protocol: aspir
-phase: review
+phase: verify
 plan_phases:
   - id: guards
     title: Guard tests for what must never happen
@@ -34,11 +34,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-16T14:12:20.687Z'
-updated_at: '2026-12-17T00:44:14.735Z'
+updated_at: '2026-12-17T00:44:19.840Z'
 force_advanced:
   phase: plan
   iteration: 1
