@@ -1,0 +1,17 @@
+id: '2431'
+title: decision-cards-answer-by-choos
+protocol: aspir
+phase: specify
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+opt_in_reviews: true
+started_at: '2026-12-17T07:05:18.719Z'
+updated_at: '2026-12-17T07:05:18.816Z'
