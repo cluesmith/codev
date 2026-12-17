@@ -248,3 +248,13 @@ passed, 1 skipped. No dashboard re-run: the fix is a test only.
 
 The cockpit harness was not run (it needs an isolated VS Code server). The PR body says what would show the
 edit broken.
+
+## 2026-12-17 review: main taken once for the gate
+
+The PR's checks were all green on 7c4f02aa3. On the architect's word I took main once (fa3f433ba: PRs 2433 and
+2429). One conflict, `packages/workspace-views/src/styles.css`, resolved keeping both sides: 2403's rule
+drawing a stuck card's Open link as a button, then this PR's inert send button rule (`:disabled` and
+`[aria-disabled="true"]`). This PR's 44 px rule reaches only buttons in a ruling form, not that link. The
+SDK change from main keeps `Tower not running`, which the VS Code bridge's refused-connection case reads.
+check-types clean in workspace-views, apps/web, apps/vscode. Whole suites under the suite lock:
+workspace-views 707 passed; apps/web 2671 passed, 1 skipped.
