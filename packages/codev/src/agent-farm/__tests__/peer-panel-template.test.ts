@@ -17,7 +17,8 @@ import path from 'node:path';
 import type { PeerCoordinatorResponse, PeerPanelResponse } from '@cluesmith/codev-types';
 
 const towerHtmlPath = path.resolve(import.meta.dirname, '../../../templates/tower.html');
-const html = fs.readFileSync(towerHtmlPath, 'utf-8');
+// A Windows checkout gives the template CRLF line ends; the slicing below looks for `;\n` and `\n    }`.
+const html = fs.readFileSync(towerHtmlPath, 'utf-8').replace(/\r\n/g, '\n');
 
 function fnSource(signature: string): string {
   const escaped = signature.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
