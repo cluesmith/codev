@@ -213,3 +213,12 @@ nothing it tests. apps/web unit suite: 2657 passed, 1 skipped.
 
 Pictures, card by card, phone width first: `codev/reviews/2431-decision-cards-answer-by-choos/01…05-*-390.png`,
 `06…10-*-1440.png` (first shown, another word, sending, no answer, refused).
+
+## 2026-12-17 review
+
+Review written (`codev/reviews/2431-decision-cards-answer-by-choos.md`): every success criterion met,
+with the phase that delivered it; the deviations are the ones named above (the `visibleArea` fix, the
+docs Ruling paragraph, the cockpit harness changed but not run). Routed to the cold docs only: a ruling-card
+bullet in arch.md's Attention View, and three lessons (Playwright's wait on an `aria-disabled` press, a
+wheel's target after the scroll, a changed element's old readers). check-types clean in workspace-views,
+apps/web and apps/vscode on the review head.
