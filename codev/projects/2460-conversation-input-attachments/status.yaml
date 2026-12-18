@@ -1,0 +1,14 @@
+id: '2460'
+title: conversation-input-attachments
+protocol: air
+phase: implement
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-18T16:05:19.717Z'
+updated_at: '2026-12-18T16:05:19.821Z'
