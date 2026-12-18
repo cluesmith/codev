@@ -27,6 +27,7 @@ import { AGENT_FARM_DIR } from '@cluesmith/codev-core/constants';
 import {
   NOT_ATTACHABLE,
   PASTE_IMAGE_MAX_BYTES,
+  UPLOAD_FOLDER,
   UPLOAD_NAME,
   imageExtension,
   isPdf,
@@ -52,7 +53,7 @@ const SNIFF_BYTES = 512;
 
 /** The route's folder: `<AGENT_FARM_DIR>/paste-images`. */
 export function pasteImageDir(stateDir: string = AGENT_FARM_DIR): string {
-  return path.join(stateDir, 'paste-images');
+  return path.join(stateDir, UPLOAD_FOLDER);
 }
 
 /** What the folder checks may be told instead of the running process's (tests). */

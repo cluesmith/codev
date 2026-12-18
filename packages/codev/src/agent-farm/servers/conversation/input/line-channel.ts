@@ -316,6 +316,11 @@ export class LineChannel {
     if (!Array.isArray(attachments)) return rejected('its attachments are not a list');
     if (attachments.length > LINE_IMAGES_MAX) return rejected(`more than ${LINE_IMAGES_MAX} attachments`);
     if (attachments.some(entry => typeof entry !== 'string')) return rejected('an attachment is not a string');
+    // Written, the line is its text and each document's path after it (Issue #2460): the limit holds for that.
+    const documents = (attachments as string[]).filter(file => uploadKind(file) === 'document');
+    if (documents.length > 0 && Buffer.byteLength(withAttached(cleanLine(text)?.text ?? '', documents), 'utf8') > LINE_MAX_BYTES) {
+      return rejected(`longer than ${LINE_MAX_BYTES} bytes with its documents' paths`);
+    }
     if (attachments.length === 0 && cleanLine(text) === null) return rejected('nothing but white space once control characters are removed');
     if (attachments.length > 0 && lineIsCommand(text)) return rejected('a command carries no images');
     const notClaudeCode = this.notClaudeCode();

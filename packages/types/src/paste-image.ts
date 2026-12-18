@@ -91,7 +91,8 @@ function typeOfExtension(extension: string): AttachmentType | null {
 export function attachmentType(file: { name?: string; type: string }): AttachmentType | null {
   const stated = ATTACHMENT_TYPES.find(type => type.mime === file.type) ?? null;
   if (stated?.kind === 'image') return stated;
-  return typeOfExtension(extensionOf(file.name ?? '')) ?? stated;
+  // Tower takes text only by its name (`uploadExtension`): a text type stated for a name off the list is not enough.
+  return typeOfExtension(extensionOf(file.name ?? '')) ?? (stated?.kind === 'pdf' ? stated : null);
 }
 
 function startsWith(bytes: Uint8Array, expected: string, at = 0): boolean {
@@ -161,6 +162,15 @@ export function uploadStem(name: string): string {
 }
 
 const UPLOAD_EXTENSIONS = ATTACHMENT_TYPES.map(type => type.extension).join('|');
+
+/** The name of the folder Tower keeps its uploads in: `<AGENT_FARM_DIR>/paste-images`. */
+export const UPLOAD_FOLDER = 'paste-images';
+
+/** Whether `file` is in a folder named as Tower's uploads folder is: what the page can tell of a path's origin. */
+export function inUploadFolder(file: string): boolean {
+  const parts = file.split(/[\\/]/);
+  return parts.length > 1 && parts[parts.length - 2] === UPLOAD_FOLDER;
+}
 
 /**
  * The names Tower's upload route gives its files: `paste-<uuid>.<extension>` for an image, as before, and

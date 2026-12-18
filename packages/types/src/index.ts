@@ -586,6 +586,8 @@ export {
   UPLOAD_STEM_MAX,
   uploadStem,
   UPLOAD_NAME,
+  UPLOAD_FOLDER,
+  inUploadFolder,
   uploadKind,
   uploadShownName,
   type AttachmentType,

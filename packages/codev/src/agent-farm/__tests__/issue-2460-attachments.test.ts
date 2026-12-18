@@ -37,6 +37,18 @@ describe('attachmentType: the page\'s check before any upload', () => {
     expect(attachmentType({ name: 'README.markdown', type: '' })?.extension).toBe('md');
     expect(attachmentType({ name: 'app.log', type: 'text/x-log' })?.extension).toBe('log');
     expect(attachmentType({ name: 'scan.jpeg', type: '' })?.extension).toBe('jpg');
+    // A PDF without the extension: Tower knows a PDF by its bytes.
+    expect(attachmentType({ name: 'scan', type: 'application/pdf' })?.kind).toBe('pdf');
+  });
+
+  it('text only by its name, as Tower takes it: a text type stated for a name off the list is refused before any upload', () => {
+    for (const file of [
+      { name: 'README', type: 'text/plain' },
+      { name: 'LICENSE', type: 'text/plain' },
+      { name: 'notes.text', type: 'text/plain' },
+      { name: 'table', type: 'text/csv' },
+      { name: 'data', type: 'application/json' },
+    ]) expect(attachmentType(file), file.name).toBeNull();
   });
 
   it('refuses what is not on the list: office files, HEIC, archives, a name with no extension', () => {
@@ -142,6 +154,14 @@ describe('withAttached and splitAttached: a line\'s documents as words', () => {
     expect(splitAttached(`Attached: ${PAPER}\r\n`)).toEqual({ text: '', documents: [PAPER] });
     expect(splitAttached('Attached: /etc/passwd')).toEqual({ text: 'Attached: /etc/passwd', documents: [] });
     expect(splitAttached(`Attached: ${PAPER}\nmore words`)).toEqual({ text: `Attached: ${PAPER}\nmore words`, documents: [] });
+  });
+
+  it('a path named as Tower names a document but outside a folder named as its uploads folder stays text; a Windows path in one is a document', () => {
+    const typed = `Attached: /tmp/paste-${UUID}-notes.pdf`;
+    expect(splitAttached(typed)).toEqual({ text: typed, documents: [] });
+    expect(splitAttached(`Attached: paste-${UUID}-notes.pdf`)).toEqual({ text: `Attached: paste-${UUID}-notes.pdf`, documents: [] });
+    const windows = `C:\\Users\\a\\.agent-farm\\paste-images\\paste-${UUID}-notes.pdf`;
+    expect(splitAttached(`look\nAttached: ${windows}`)).toEqual({ text: 'look', documents: [windows] });
   });
 });
 

@@ -329,6 +329,14 @@ describe("LineChannel: a line's images (Spec 2337 R2; SC5)", () => {
     expect(lasts).toEqual([{ text: written, pasted: false, images: 1 }]);
   });
 
+  it('Issue #2460: a line that is exactly 64 KiB once its document\'s path follows it is taken; its images take nothing of the limit', async () => {
+    const paper = upload(Buffer.from('%PDF-1.7\ninvented'), 'paper.pdf');
+    const text = 'x'.repeat(LINE_MAX_BYTES - Buffer.byteLength(`\nAttached: ${paper}`));
+    const { channel, pending } = images();
+    channel.take(line({ id: 1, text, attachments: [paper, upload()] }));
+    expect(pending.map(p => Buffer.byteLength(p.text))).toEqual([LINE_MAX_BYTES]);
+  });
+
   it('Issue #2460: a line of a document alone is an ordinary line, "Attached: <path>", with no images to paste', async () => {
     const paper = upload(Buffer.from('%PDF-1.7\ninvented'), 'paper.pdf');
     const { channel, pending } = images();
@@ -382,6 +390,8 @@ describe("LineChannel: a line's images (Spec 2337 R2; SC5)", () => {
     [`${LINE_IMAGES_MAX + 1} uploads`, () => ({ attachments: Array.from({ length: LINE_IMAGES_MAX + 1 }, () => upload()) })],
     ['an entry that is not a string', () => ({ attachments: [upload(), 42] })],
     ['an upload on a command line', () => ({ text: ' /model foo', attachments: [upload()] })],
+    // Issue #2460: the text is within the limit; written with its document's path after it, it is not.
+    ['text the document\'s path takes past 64 KiB', () => ({ text: 'x'.repeat(LINE_MAX_BYTES - 10), attachments: [upload(Buffer.from('%PDF-1.7'), 'paper.pdf')] })],
     ['an upload not Tower\'s with one that is gone', () => {
       const gone = upload();
       fs.unlinkSync(gone);

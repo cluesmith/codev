@@ -93,7 +93,6 @@ export interface FramedLine {
   pasted: boolean;
 }
 
-
 /** The Enter that sends the line, as its own write. */
 const ENTER = '\r';
 

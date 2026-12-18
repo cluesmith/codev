@@ -19,7 +19,7 @@
  * Tower never logs a line's text.
  */
 
-import { uploadKind } from './paste-image.js';
+import { inUploadFolder, uploadKind } from './paste-image.js';
 
 /** The largest line, in UTF-8 bytes: refused in the box, and rejected by Tower, beyond it. */
 export const LINE_MAX_BYTES = 64 * 1024;
@@ -148,8 +148,9 @@ export function withAttached(text: string, documents: readonly string[]): string
 
 /**
  * A prompt's text and the documents {@link withAttached} put at its end: each last line that is
- * `Attached: <path>` with a path named as one of Tower's documents (`uploadKind`). Any other line stays
- * text, so the person's own words that read `Attached: …` are never taken for a document.
+ * `Attached: <path>` with a path named as one of Tower's documents (`uploadKind`: `paste-<uuid>-…`) in
+ * a folder named as Tower's uploads folder. Any other line stays text: the person's own words that read
+ * `Attached: …` are taken for a document only if they name such a file, random id and all.
  */
 export function splitAttached(text: string): { text: string; documents: string[] } {
   const lines = text.replace(/\r\n?/gu, '\n').split('\n');
@@ -162,7 +163,7 @@ export function splitAttached(text: string): { text: string; documents: string[]
     }
     if (!last.startsWith(ATTACHED_PREFIX)) break;
     const file = last.slice(ATTACHED_PREFIX.length).trim();
-    if (uploadKind(file) !== 'document') break;
+    if (uploadKind(file) !== 'document' || !inUploadFolder(file)) break;
     documents.unshift(file);
     lines.pop();
   }

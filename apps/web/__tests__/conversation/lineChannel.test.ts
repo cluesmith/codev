@@ -712,6 +712,16 @@ describe('lines with images (Spec 2337 R2, R3.8, R5, R7)', () => {
     expect(connection.lines()).toEqual([]);
   });
 
+  it('Issue #2460: the limit holds for the line as Tower writes it, its documents\' paths after the text; an image\'s path takes nothing of it', () => {
+    const doc = { path: '/p/paste-images/paste-00000000-0000-4000-8000-000000000000-paper.pdf', file: new Blob(['%PDF-']), name: 'paper.pdf', preview: 'blob:d', kind: 'document' as const };
+    const image = { path: '/p/paste-images/paste-00000000-0000-4000-8000-000000000001.png', file: new Blob(['x']), name: 'a.png', preview: 'blob:i', kind: 'image' as const };
+    answered({ images: true });
+    const room = LINE_MAX_BYTES - `\nAttached: ${doc.path}`.length;
+    expect(channel.send('a'.repeat(room + 1), [doc])).toEqual({ sent: false, reason: 'too-long' });
+    expect(channel.send('a'.repeat(LINE_MAX_BYTES), [image])).toMatchObject({ sent: true });
+    expect(connection.lines()).toHaveLength(1);
+  });
+
   it('the new statuses settle the line and bring it back with its images; lines behind it are not sent', () => {
     answered({ images: true });
     for (const [index, status] of (['image-missing', 'image-not-attached', 'cancelled'] as const).entries()) {

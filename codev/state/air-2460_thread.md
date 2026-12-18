@@ -71,3 +71,18 @@ as before, so only a document is uploaded with its name, from the box and from t
 Pictures for the gate: main's taken from a `git archive` snapshot of main in my scratch folder (no
 git worktree), with a scratch-only copy of the same steps; mine from `conversation-screenshots.spec.ts`.
 Both in `codev/reviews/air-2460/`, phone width first.
+
+## 2026-12-18: PR #2463 and its consultation
+
+Codex REQUEST_CHANGES, Claude COMMENT. Fixed:
+- The 64 KiB line limit now holds for the line as written (text plus each document's path), on the
+  page and on Tower, with boundary tests (Codex).
+- A typed `Attached:` line is lifted as a document only when its path is in a folder named as Tower's
+  uploads folder (`paste-images`), as well as named as Tower names a document (Codex).
+- The page's check takes text only by a listed extension, as Tower does, so a `README` stated as
+  `text/plain` is refused in the box, not after an upload (Claude).
+- A queued line draws its documents by name, not the raw `Attached:` lines (Claude).
+- A stray blank line in `deliver-line.ts` (Claude).
+Not changed: the terminal's clipboard-read path uploads a PDF with no name (a clipboard blob has
+none), so it is kept as `paste-<uuid>-file.pdf`. A path with spaces in the account's folder stays
+one line after `Attached: `, so it is not ambiguous.
