@@ -77,3 +77,9 @@ PR #2461 opened. CMAP: codex APPROVE (no issues), claude APPROVE with two minor 
 
 Both lanes warned that the tree moved during review: that was porch recording the PR (`status.yaml`
 only), run by me while they read. Stopped at the `pr` gate.
+
+## Gate (2026-12-18)
+
+The owner approved PR #2461 on head bba823fc2, relayed by the architect; I recorded it with
+`porch approve`. This is the thread's last entry before the merge: porch writes its final record next,
+and the merge is of the head its merge task names, once `codev check pr` reports CLEAR on it.
