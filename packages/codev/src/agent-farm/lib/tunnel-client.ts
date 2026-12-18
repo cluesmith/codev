@@ -394,6 +394,9 @@ export const IMMEDIATE_RETRY_SPREAD_MS = 300;
 /** The code `ws` reports for a socket that ended with no close frame; never sent in one (RFC 6455, 7.4.1). */
 const NO_CLOSE_FRAME_CODE = 1006;
 
+/** A far side's "try again later" (RFC 6455, 7.4.1): never answered with the immediate try (issue #2444). */
+export const TRY_AGAIN_LATER_CLOSE_CODE = 1013;
+
 /**
  * Issue #2444: who ended a tunnel connection. `far side`: the socket closed without this side
  * asking (the service, or something on the path), with the close code and sanitized reason text
@@ -1493,8 +1496,9 @@ export class TunnelClient {
       if (ws !== this.ws) return;
       if (this.state === 'connected' || this.state === 'connecting') {
         // Issue #2444: a connection that had lasted (its stable timer fired, the flapping rule's own
-        // boundary). Read before setState clears the timer.
-        const wasStable = this.state === 'connected' && this.stableTimer === null;
+        // boundary), read before setState clears the timer. A far side that asks to be tried later
+        // (1013) is answered on the curve, as before.
+        const atOnce = this.state === 'connected' && this.stableTimer === null && code !== TRY_AGAIN_LATER_CLOSE_CODE;
         const reasonText = reasonBuf?.length ? sanitizeRemoteDetail(reasonBuf.toString()) : '';
         const end = { by: 'far side', code, reason: reasonText } as const;
         const detail = reasonText ? `: ${reasonText}` : '';
@@ -1523,7 +1527,7 @@ export class TunnelClient {
         this.setState('disconnected', `websocket closed (code ${code}${detail})`);
         // Issue #2444: losing a working connection is no failed attempt; waiting the curve's first
         // step after it only lengthened the outage. One immediate try per connection that lasted.
-        this.scheduleReconnect({ immediate: wasStable });
+        this.scheduleReconnect({ immediate: atOnce });
         this.reportClose(opened, end);
       }
     });

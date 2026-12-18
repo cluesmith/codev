@@ -23,6 +23,7 @@ import {
   PONG_TIMEOUT_MS,
   DISPLACED_CLOSE_CODE,
   DISPLACED_CLOSE_REASON,
+  TRY_AGAIN_LATER_CLOSE_CODE,
   type TunnelClose,
 } from '../lib/tunnel-client.js';
 import { MockTunnelServer } from './helpers/mock-tunnel-server.js';
@@ -181,6 +182,15 @@ describe('issue #2444: the first try after a working connection is lost goes at 
     expect(client.getFlapping()).toBeNull();
   });
 
+  it('keeps a stable connection the far side asks to try later (1013) on the curve', async () => {
+    client.connect();
+    await connectAndLast();
+
+    server.closeAll(TRY_AGAIN_LATER_CLOSE_CODE, 'try again later');
+    await nextScheduled(1);
+    expect(delays).toEqual([curve(1)]);
+  });
+
   it('keeps a stable connection that is displaced on the slow curve', async () => {
     client.connect();
     await connectAndLast();
@@ -251,6 +261,20 @@ describe('issue #2444: the first try after a working connection is lost goes at 
       expect(lines[0]).toMatch(
         /^Tunnel closed by the far side: code 1006, no close frame arrived; lived 1 min \d+ s, last pong \d+\.\d s ago; next try at once \(in 150 ms\)$/,
       );
+    });
+
+    it('a displaced close: the far side sent it, and the next try is on the slow curve', async () => {
+      client.connect();
+      await connectAndLast();
+
+      server.closeAll(DISPLACED_CLOSE_CODE, DISPLACED_CLOSE_REASON);
+      await nextScheduled(1);
+
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatch(
+        /^Tunnel closed by the far side: code 4409 "displaced", close frame arrived; lived 1 min \d+ s, last pong \d+\.\d s ago; next try in 15 min 30 s$/,
+      );
+      expect(closes[0]).toEqual(expect.objectContaining({ by: 'far side', immediate: false }));
     });
 
     it('a missed pong: this side ended it, and the next try waits the curve', async () => {
