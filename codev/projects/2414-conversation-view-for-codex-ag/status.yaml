@@ -1,17 +1,32 @@
 id: '2414'
 title: conversation-view-for-codex-ag
 protocol: aspir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: phase_1
+    title: 'Codex''s box, read: the input profile per harness'
+    status: in_progress
+  - id: phase_2
+    title: A resize's quiet, waited out
+    status: pending
+  - id: phase_3
+    title: Lines, keys and drafts into Codex's box
+    status: pending
+  - id: phase_4
+    title: The box on a Codex tab
+    status: pending
+  - id: phase_5
+    title: A line stopped before Codex recorded it comes back
+    status: pending
+current_plan_phase: phase_1
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-18T12:07:32.488Z'
-updated_at: '2026-12-18T13:07:08.740Z'
+updated_at: '2026-12-18T13:16:47.077Z'
