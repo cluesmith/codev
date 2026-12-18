@@ -7,13 +7,17 @@ current_plan_phase: null
 gates:
   pr:
     status: pending
+    requested_at: '2026-12-18T09:13:18.038Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2446
 iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-18T06:56:24.024Z'
-updated_at: '2026-12-18T08:47:35.669Z'
+updated_at: '2026-12-18T09:13:18.128Z'
 pr_history:
   - phase: pr
     pr_number: 2446
     branch: builder/air-2443
     created_at: '2026-12-18T08:47:35.566Z'
+pr_ready_for_human: true
