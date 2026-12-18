@@ -23,9 +23,11 @@
  *   row the box draws (Ctrl+U takes back one row of the box; measured on the handed-back prompt). An
  *   empty box after that is the person's to check: the next line is refused while text is left.
  *
- * Codex (Spec 2414, R5, R6): Stop is decided as above, on its own signs. It shows itself working only by
- * "esc to interrupt" under the box, with the box empty or holding text, and Esc stops the turn either way
- * and leaves the text (M4); no Codex reading is an ask, so its approval dialog, where Esc answers "No",
+ * Codex (Spec 2414, R5, R6): Stop is decided as above, on its own signs. It shows itself working by
+ * "esc to interrupt", in its `Working` row above the box or in the footer under it, with the box empty or
+ * holding text, and Esc stops the turn either way and leaves the text (M4). So a Codex box holding text
+ * with no such sign is idle, and Stop is refused `not-working` there, not `box-holds-text` (R5.2;
+ * `workingShownWithText`). No Codex reading is an ask, so its approval dialog, where Esc answers "No",
  * reads as no box and refuses Stop (R5.3). Clear it presses Ctrl+E before Claude Code's keys, since Codex
  * can leave the cursor at the text's start (M2), and only with the cursor on the box's last row: one a
  * person moved up into the text is refused (`caret-not-at-end`).
@@ -62,7 +64,8 @@ export function decideKey(key: PressedKey, reading: SettledBox, last: LastLine |
   switch (key) {
     case 'escape':
       if (reading.box === 'none') return reading.ask ? { keys: [ESC] } : { refusal: 'no-box' };
-      if (!reading.working) return { refusal: reading.box === 'text' ? 'box-holds-text' : 'not-working' };
+      // Text and no sign of working: Claude Code's screen cannot tell (it hides the sign then); Codex's is idle (R5.2).
+      if (!reading.working) return { refusal: reading.box === 'text' && !input.workingShownWithText ? 'box-holds-text' : 'not-working' };
       return { keys: [ESC] };
     case 'enter':
       if (reading.box === 'none') return { refusal: 'no-box' };

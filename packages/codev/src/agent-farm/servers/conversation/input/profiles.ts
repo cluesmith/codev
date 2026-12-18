@@ -63,6 +63,12 @@ export interface InputProfile {
    * reading is a frame being drawn.
    */
   hiddenCounts(reading: NoBoxFacts, lines: readonly string[]): boolean;
+  /**
+   * Whether the program shows itself working with text in its box (Codex, M4). When it does not (Claude
+   * Code), a Stop on a box holding text with no sign of working is refused `box-holds-text`, since the
+   * screen cannot say whether a turn runs; when it does, that box is idle and Stop is refused `not-working`.
+   */
+  readonly workingShownWithText: boolean;
   /** Whether a located box counts only when the row its region ends at is the rule drawn under the box. */
   readonly ruleBelowBox: boolean;
   /**
@@ -135,6 +141,8 @@ export const CLAUDE_INPUT: InputProfile = Object.freeze({
   // Claude Code draws its dialogs (an ask, a first-run screen, the account dialog) and most panels with the
   // cursor hidden and leaves it hidden while they wait.
   hiddenCounts: (reading: NoBoxFacts, lines: readonly string[]) => reading.screen !== null || reading.ask || panelOn(lines),
+  // Claude Code draws no sign of working while its box holds text (Spec 2141, measured).
+  workingShownWithText: false,
   ruleBelowBox: false,
   resizeQuietMs: 0,
   pastePlaceholder: PASTE_PLACEHOLDER,
@@ -186,6 +194,8 @@ export const CODEX_INPUT: InputProfile = Object.freeze({
   // R4.6: never. Codex's approval footer also ends in "esc to cancel", and Esc there answers "No".
   askOn: () => false,
   hiddenCounts: (_reading: NoBoxFacts, lines: readonly string[]) => codexApprovalOn(lines),
+  // M4: "esc to interrupt" shows during a turn whether the box is empty or holds text.
+  workingShownWithText: true,
   ruleBelowBox: true,
   // M5: 2.0 s of nothing drawn after a resize, measured once; 3 s bounds how long a look holds the lock.
   resizeQuietMs: 3000,

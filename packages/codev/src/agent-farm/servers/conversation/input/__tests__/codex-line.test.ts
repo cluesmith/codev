@@ -333,6 +333,10 @@ describe('Stop on Codex (R5.1–R5.3, R5.5; SC3)', () => {
     ['box', 'startup-idle', 'the idle box', 'not-working'],
     ['box', 'esc-empty-after-turn', 'the idle box after "esc again to edit previous message"', 'not-working'],
     ['turn', 'esc-empty-after-turns-3s', 'the idle box after a run of turns', 'not-working'],
+    // R5.2: Codex shows itself working with text in its box (M4), so text and no sign is an idle box, not one
+    // whose state the screen hides (Claude Code's box-holds-text).
+    ['box', 'half-typed', 'the idle box holding hello wor', 'not-working'],
+    ['box', 'esc-on-half-typed', 'the idle box holding hello wor after an Esc', 'not-working'],
     ['approval', 'approval', 'the approval dialog, where Esc answers "No"', 'no-box'],
     ['approval', 'approval-5s', 'the approval dialog, 5 s on', 'no-box'],
   ] as const)('refused on %s at %s (%s): %s, nothing written', async (name, mark, _what, refusal) => {

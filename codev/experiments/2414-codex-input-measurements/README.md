@@ -123,4 +123,6 @@ frames Codex wrote only its start-up terminal queries and window titles. A piece
 inside a frame (14–36% of the pieces, by session).
 
 After a resize to 40 columns, Codex's next frame came 2.0 s later; a paste written 1.2 s after the
-resize was drawn only with that frame.
+resize was not in that frame, which drew the box empty, but in the next one, 2 ms later. (First read off
+the screens as "drawn only with that frame"; corrected when the implementation replayed the capture cut at
+every byte, Spec 2414 M5 and R4.4.)

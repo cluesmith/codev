@@ -141,7 +141,7 @@ export function readBox(session: BoxSession, now: number): BoxReading {
   // A box the profile cannot bound (Spec 2414: no rule drawn under it) is not read as one.
   const bounded = isLocated(located) && (!input.ruleBelowBox || COMPOSER_RULE.test(located.lines[located.endRow] ?? ''));
   let reading: SettledBox;
-  if (verdict.clean && (bounded || !input.ruleBelowBox)) {
+  if (verdict.clean && (!input.ruleBelowBox || bounded)) {
     // Whatever footer the screen ends in: an empty box is the render gate's word, the one mail is
     // delivered on, and no recorded panel gives it.
     const working = isLocated(located) && input.working(lines, located.markerRow, located.endRow);

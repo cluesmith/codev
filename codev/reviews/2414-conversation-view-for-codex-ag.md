@@ -93,6 +93,9 @@ card stay out of scope, as the spec says.
 
   A "reply" in condition 5 is any entry the agent wrote, thoughts and tool steps included. This can
   only keep a line from coming back.
+- **Review phase:** Claude's PR review found that a Stop on Codex's idle box holding text was refused as
+  Claude Code's `box-holds-text`. It is now `not-working` (R5.2), through the profile's
+  `workingShownWithText`.
 
 ## Consultation Feedback
 
@@ -156,9 +159,28 @@ ASPIR has no review per plan phase. No round had a `CONSULT_ERROR`.
   that does not parse refuses the return.
 - **Concern**: Phase 1 is too large → **Addressed**: the resize quiet became Phase 2.
 
-### Review Phase
+### Review Phase (Round 1)
 
-Filled in after the PR round.
+#### Codex (REQUEST_CHANGES)
+- **Concern**: SC10, the dashboard browser suite on the gate head, is not yet run or named →
+  **Addressed**: it is dispatched on the gate head once porch requests the gate, and named in the PR
+  body when it passes.
+- **Concern**: the review's Review Phase section was a placeholder, and the PR's testing evidence needed
+  updating → **Addressed**: this section, and the PR body's SC10 line.
+
+#### Claude (APPROVE)
+- **Concern**: a Stop on Codex's idle box holding text answered `box-holds-text`, whose words are false
+  for Codex, where R5.2 says `not-working` → **Addressed**: a new input-profile field,
+  `workingShownWithText` (Codex true), makes it `not-working`. There are tests on the two captured idle
+  screens holding text, and both fail with the field set back to false. Claude Code is unchanged.
+- **Concern**: SC10 → **Addressed**, as above.
+- **Concern**: `deliver-line.ts`'s "the lock is held under 2 s" is wrong for Codex after a resize →
+  **Addressed**: the comment states the longer hold (about 5 s at most) and the `busy` it can give an
+  operator behind it, which R4.4 accepts.
+- **Concern**: the experiment's README still had the resize finding as first read → **Addressed**:
+  corrected, with a note that the replay found it.
+- **Concern**: a condition in `composer.ts` reads as redundant → **Addressed**: reordered, with the
+  same meaning.
 
 ## Lessons Learned
 

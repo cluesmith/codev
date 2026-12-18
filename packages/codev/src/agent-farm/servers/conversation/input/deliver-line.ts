@@ -16,7 +16,10 @@
  * Bounds (detail 7): at most {@link LINE_LOCK_WAIT_MS} waiting for the lock, then at most
  * {@link BOX_LOOK_MS} looking for a settled reading, then under {@link LINE_WRITE_MS_MAX} writing. The
  * lock is held under 2 s, so an operator behind a line (a Stop, `afx interrupt`) waits within its own
- * unchanged ceiling.
+ * unchanged ceiling. Except after a resize on a program with a resize quiet (Codex, Spec 2414 R4.4): a look
+ * that meets the quiet waits it out, at most `resizeQuietMs` (3 s) more, so such a line can hold the lock
+ * for up to about 5 s, and an operator behind it can answer `busy` (the person presses Stop again). Spec
+ * 2414 accepts that cost: a line put at a flip is written late rather than refused.
  *
  * Framing (detail 11, measured on Claude Code 2.1.345): written as one bracketed paste, a long line of
  * several lines is recorded inside `<pasted_content>` tags, which tell the model the words may not be

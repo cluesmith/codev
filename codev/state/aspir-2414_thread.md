@@ -192,3 +192,16 @@
   its union type). `arch.md` was already updated in Phases 4 and 5. No hot-tier change.
 - Still open: dashboard-e2e once on the gate head (SC10), the Windows workflow (terminal resize quiet),
   and the verify run with a real Codex (SC12), which needs the architect's word.
+- PR #2457 opened and recorded in porch. Windows workflow dispatched on 1c960b57b (terminal layer) and
+  linked in the PR body.
+- PR consultation, round 1: Codex REQUEST_CHANGES (only SC10's dashboard run outstanding, and the
+  review's placeholder section); Claude APPROVE with five items. Taken, all of them:
+  - A Stop on Codex's idle box holding text was refused `box-holds-text`, Claude Code's refusal, whose
+    words say the screen cannot tell whether it is working. Codex's screen can (M4), so it is now
+    `not-working`, as R5.2 says: the profile gained `workingShownWithText`. Two tests on the captured idle
+    screens holding `hello wor`; with Codex's value set back to false, both fail (checked, then
+    restored).
+  - `deliver-line.ts`'s comment on the lock's hold now states the longer hold after a resize on Codex;
+    the experiment's README has the corrected resize finding; a condition in `composer.ts` reordered.
+  - codex-line.test.ts (56) and keys.test.ts (48) pass, each run alone; packages/codev's tsc is clean.
+- SC10: dispatching `dashboard-e2e.yml` once porch requests the gate, on that head.
