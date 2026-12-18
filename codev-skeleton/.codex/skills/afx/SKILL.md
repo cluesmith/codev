@@ -686,8 +686,11 @@ reads this Tower locally and each other online Tower through Codev Cloud a few a
 every Tower an outcome: `read`, `not-connected`, `refused` (with its reason and the command the
 refusal names), or `failed` (with why). Text prints one block per Tower (this Tower first, then by
 name), and a Tower that was not read says so in one line with its remedy. `--json` prints
-`{ generatedAt, towers: [{ tower, self, outcome, reason, remedy, read }] }`, where `read` is what
-the single-Tower `--json` gives and is `null` unless `outcome` is `read`. Exits 0 whenever the
+`{ generatedAt, towers: [{ tower, self, outcome, code, reason, remedy, read }] }`, where `code` is
+the wire reason code (`no-grant`, `remote-off`, `tower-offline`, `rate-limited`, `busy`,
+`no-answer`, `no-such-agent`, `unsupported-version`, …) or local code (`incomplete`, `older-tower`,
+`tower-down`), `null` when `outcome` is `read` (or no known code applies), and `read` is what the
+single-Tower `--json` gives and is `null` unless `outcome` is `read`. Exits 0 whenever the
 listing could be read (whatever the per-Tower outcomes); exits 1 only when the listing itself could
 not (not connected to Codev Cloud, Tower down), with `{"error": …}` under `--json`. Uses the same
 grants, limits and `afx peer log` records as single-Tower reads; `--workspace <name>` applies to

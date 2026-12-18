@@ -12,6 +12,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import Database from 'better-sqlite3';
 import {
+  ALL_TOWERS_LOCAL_CODES,
   ALL_TOWERS_READ_OUTCOMES,
   type AllTowersReadJson,
   type MachineDecisionsReport,
@@ -253,8 +254,9 @@ async function singleJson(fn: () => Promise<number>): Promise<Record<string, unk
 }
 
 describe('JSON contract (Issue #2451)', () => {
-  it('exports the four outcomes in @cluesmith/codev-types', () => {
+  it('exports the four outcomes and local codes in @cluesmith/codev-types', () => {
     expect(ALL_TOWERS_READ_OUTCOMES).toEqual(['read', 'not-connected', 'refused', 'failed']);
+    expect(ALL_TOWERS_LOCAL_CODES).toEqual(['incomplete', 'older-tower', 'tower-down']);
   });
 
   it('produces exact single-Tower JSON for self and remote across machine, agents, attention, and quota', async () => {
@@ -275,12 +277,13 @@ describe('JSON contract (Issue #2451)', () => {
       expect(all.towers, label).toHaveLength(2);
 
       for (const entry of all.towers) {
-        expect(Object.keys(entry), label).toEqual(['tower', 'self', 'outcome', 'reason', 'remedy', 'read']);
+        expect(Object.keys(entry), label).toEqual(['tower', 'self', 'outcome', 'code', 'reason', 'remedy', 'read']);
       }
       expect(all.towers[0], label).toEqual({
         tower: 'mbp',
         self: true,
         outcome: 'read',
+        code: null,
         reason: null,
         remedy: null,
         read: singleLocal,
@@ -289,6 +292,7 @@ describe('JSON contract (Issue #2451)', () => {
         tower: 'devvm',
         self: false,
         outcome: 'read',
+        code: null,
         reason: null,
         remedy: null,
         read: singleRemote,
@@ -300,7 +304,7 @@ describe('JSON contract (Issue #2451)', () => {
     seedListing([]);
     const out = await runJson(() => machineAgents({ allTowers: true, json: true }));
     expect(out.towers).toHaveLength(1);
-    expect(out.towers[0]).toMatchObject({ tower: 'mbp', self: true, outcome: 'read', reason: null, remedy: null });
+    expect(out.towers[0]).toMatchObject({ tower: 'mbp', self: true, outcome: 'read', code: null, reason: null, remedy: null });
     expect(out.towers[0].read).not.toBeNull();
   });
 });
@@ -354,13 +358,13 @@ describe('mixed outcomes, ordering, remedies, and text output', () => {
     };
 
     const json = await runJson(() => machineAgents({ allTowers: true, json: true }));
-    expect(json.towers.map((t) => [t.tower, t.self, t.outcome])).toEqual([
-      ['mbp', true, 'read'],
-      ['alpha', false, 'not-connected'],
-      ['beta', false, 'refused'],
-      ['delta', false, 'failed'],
-      ['gamma', false, 'refused'],
-      ['zeta', false, 'read'],
+    expect(json.towers.map((t) => [t.tower, t.self, t.outcome, t.code])).toEqual([
+      ['mbp', true, 'read', null],
+      ['alpha', false, 'not-connected', 'tower-offline'],
+      ['beta', false, 'refused', 'no-grant'],
+      ['delta', false, 'failed', 'no-answer'],
+      ['gamma', false, 'refused', 'no-grant'],
+      ['zeta', false, 'read', null],
     ]);
 
     // Offline tower was never queried over the relay.
@@ -504,11 +508,12 @@ describe('mixed outcomes, ordering, remedies, and text output', () => {
     const out = await runJson(() => machineStatus({ allTowers: true, json: true }));
     const byName = new Map(out.towers.map((t) => [t.tower, t]));
 
-    expect(byName.get('mbp')).toMatchObject({ self: true, outcome: 'failed', read: null });
+    expect(byName.get('mbp')).toMatchObject({ self: true, outcome: 'failed', code: null, read: null });
     expect(byName.get('a-offline')).toEqual({
       tower: 'a-offline',
       self: false,
       outcome: 'not-connected',
+      code: 'tower-offline',
       reason: 'offline: no connection to Codev Cloud',
       remedy: null,
       read: null,
@@ -517,6 +522,7 @@ describe('mixed outcomes, ordering, remedies, and text output', () => {
       tower: 'b-remote-off',
       self: false,
       outcome: 'refused',
+      code: 'remote-off',
       reason: 'remote messaging is off there',
       remedy: 'On b-remote-off: afx peer on',
       read: null,
@@ -525,6 +531,7 @@ describe('mixed outcomes, ordering, remedies, and text output', () => {
       tower: 'c-rate',
       self: false,
       outcome: 'refused',
+      code: 'rate-limited',
       reason: 'mbp has asked it too often this minute',
       remedy: 'Try again in 40 s',
       read: null,
@@ -533,6 +540,7 @@ describe('mixed outcomes, ordering, remedies, and text output', () => {
       tower: 'd-busy',
       self: false,
       outcome: 'failed',
+      code: 'busy',
       reason: 'd-busy is too busy to answer this read now (busy)',
       remedy: 'Ask again in 10 seconds',
       read: null,
@@ -541,6 +549,7 @@ describe('mixed outcomes, ordering, remedies, and text output', () => {
       tower: 'e-old',
       self: false,
       outcome: 'refused',
+      code: 'malformed',
       reason: 'e-old could not read this request: its Codev is probably older than remote reads',
       remedy: 'Upgrade Codev on e-old',
       read: null,
@@ -549,11 +558,12 @@ describe('mixed outcomes, ordering, remedies, and text output', () => {
       tower: 'f-incomplete',
       self: false,
       outcome: 'failed',
+      code: 'incomplete',
       reason: "incomplete (2 pages arrived): f-incomplete's machine read is longer than 10 pages, the most one read follows",
       remedy: 'afx machine --tower f-incomplete --workspace <name>',
       read: null,
     });
-    expect(byName.get('g-ok')).toMatchObject({ self: false, outcome: 'read', reason: null, remedy: null });
+    expect(byName.get('g-ok')).toMatchObject({ self: false, outcome: 'read', code: null, reason: null, remedy: null });
     expect(byName.get('g-ok')?.read).not.toBeNull();
   });
 
@@ -586,11 +596,12 @@ describe('mixed outcomes, ordering, remedies, and text output', () => {
     };
 
     const out = await runJson(() => machineAgents({ allTowers: true, json: true }));
-    expect(out.towers[0]).toMatchObject({ tower: 'mbp', self: true, outcome: 'read' });
+    expect(out.towers[0]).toMatchObject({ tower: 'mbp', self: true, outcome: 'read', code: null });
     expect(out.towers[1]).toEqual({
       tower: 'devvm',
       self: false,
       outcome: 'refused',
+      code: 'remote-off',
       reason: 'Remote messaging is off on this Tower (mbp)',
       remedy: 'afx peer on',
       read: null,
@@ -599,6 +610,7 @@ describe('mixed outcomes, ordering, remedies, and text output', () => {
       tower: 'studio',
       self: false,
       outcome: 'failed',
+      code: 'cloud-unreachable',
       reason: 'Codev Cloud is unreachable',
       remedy: 'Ask again later',
       read: null,
@@ -666,6 +678,7 @@ describe('--workspace with --all-towers', () => {
       tower: 'mbp',
       self: true,
       outcome: 'refused',
+      code: 'no-such-agent',
       reason: 'No workspace here answers to only-remote',
       remedy: null,
       read: null,
@@ -769,11 +782,12 @@ describe('exit codes, --json errors, and CLI flags', () => {
       detail: null,
     });
     const out = await runJson(() => machineQuota({ allTowers: true, json: true }));
-    expect(out.towers[0]).toMatchObject({ tower: 'mbp', self: true, outcome: 'read' });
+    expect(out.towers[0]).toMatchObject({ tower: 'mbp', self: true, outcome: 'read', code: null });
     expect(out.towers[1]).toEqual({
       tower: 'old-box',
       self: false,
       outcome: 'refused',
+      code: 'malformed',
       reason: "old-box does not know the quota read: its Codev is older than this Tower's",
       remedy: 'Upgrade Codev on old-box and restart its Tower, then ask again: afx machine quota --tower old-box',
       read: null,
@@ -873,24 +887,26 @@ describe('real Sender.read() refusal formatting (guards against template drift)'
 
     expect(byName.get('p-nogrant')).toMatchObject({
       outcome: 'refused',
+      code: 'no-grant',
       remedy: 'On p-nogrant: afx peer grant mbp --read',
       read: null,
     });
     expect(byName.get('p-nogrant')?.reason).toContain('p-nogrant said: no coordinator role');
-    expect(byName.get('p-remoteoff')).toMatchObject({ outcome: 'refused', remedy: 'On p-remoteoff: afx peer on', read: null });
-    expect(byName.get('p-ratelim')).toMatchObject({ outcome: 'refused', remedy: 'Try again in 40 s', read: null });
-    expect(byName.get('p-busy')).toMatchObject({ outcome: 'failed', remedy: 'Ask again in 12 seconds', read: null });
-    expect(byName.get('p-clock')).toMatchObject({ outcome: 'refused', remedy: 'Check the time on both machines', read: null });
-    expect(byName.get('p-oldread')).toMatchObject({ outcome: 'refused', remedy: 'Upgrade Codev on p-oldread', read: null });
-    expect(byName.get('p-offline')).toMatchObject({ outcome: 'not-connected', remedy: null, read: null });
-    expect(byName.get('p-noans')).toMatchObject({ outcome: 'failed', remedy: 'Ask again', read: null });
-    expect(byName.get('p-unsup')).toMatchObject({ outcome: 'refused', remedy: 'Upgrade Codev on p-unsup', read: null });
+    expect(byName.get('p-remoteoff')).toMatchObject({ outcome: 'refused', code: 'remote-off', remedy: 'On p-remoteoff: afx peer on', read: null });
+    expect(byName.get('p-ratelim')).toMatchObject({ outcome: 'refused', code: 'rate-limited', remedy: 'Try again in 40 s', read: null });
+    expect(byName.get('p-busy')).toMatchObject({ outcome: 'failed', code: 'busy', remedy: 'Ask again in 12 seconds', read: null });
+    expect(byName.get('p-clock')).toMatchObject({ outcome: 'refused', code: 'clock-skew', remedy: 'Check the time on both machines', read: null });
+    expect(byName.get('p-oldread')).toMatchObject({ outcome: 'refused', code: 'malformed', remedy: 'Upgrade Codev on p-oldread', read: null });
+    expect(byName.get('p-offline')).toMatchObject({ outcome: 'not-connected', code: 'tower-offline', remedy: null, read: null });
+    expect(byName.get('p-noans')).toMatchObject({ outcome: 'failed', code: 'no-answer', remedy: 'Ask again', read: null });
+    expect(byName.get('p-unsup')).toMatchObject({ outcome: 'refused', code: 'peer-unsupported', remedy: 'Upgrade Codev on p-unsup', read: null });
 
     // Also verify real Sender.read() for quota on an older peer.
     const quotaOut = await runJson(() => machineQuota({ allTowers: true, json: true }));
     const oldQuota = quotaOut.towers.find((t) => t.tower === 'p-oldread')!;
     expect(oldQuota).toMatchObject({
       outcome: 'refused',
+      code: 'malformed',
       remedy: 'Upgrade Codev on p-oldread and restart its Tower, then ask again: afx machine quota --tower p-oldread',
       read: null,
     });

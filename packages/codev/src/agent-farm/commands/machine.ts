@@ -30,6 +30,7 @@
 
 import {
   REMOTE_REFUSED_ERROR,
+  type AllTowersReadCode,
   type AllTowersReadJson,
   type AllTowersReadOutcome,
   type PeerAgentState,
@@ -335,6 +336,7 @@ function splitRemedy(message: string): { reason: string; remedy: string | null }
 }
 
 interface TowerReadOutcomeEntry extends AllTowersRenderEntry {
+  code: AllTowersReadCode | null;
   read: Record<string, unknown> | null;
 }
 
@@ -342,31 +344,32 @@ function notReadEntry(
   tower: string,
   self: boolean,
   outcome: Exclude<AllTowersReadOutcome, 'read'>,
+  code: AllTowersReadCode | null,
   reason: string,
   remedy: string | null,
 ): TowerReadOutcomeEntry {
-  return { tower, self, outcome, reason, remedy, read: null, lines: [] };
+  return { tower, self, outcome, code, reason, remedy, read: null, lines: [] };
 }
 
-/** Classify a failed `getPeerRead` call into `not-connected`, `refused`, or `failed` with reason and remedy. */
+/** Classify a failed `getPeerRead` call into `not-connected`, `refused`, or `failed` with code, reason, and remedy. */
 function classifyReadFailure(tower: string, self: boolean, failure: PeerRouteFailure): TowerReadOutcomeEntry {
   if (failure.unknownRoute) {
-    return notReadEntry(tower, self, 'failed', 'this Tower is older: its Codev has no /api/peer/read', 'Update Codev, then restart Tower');
+    return notReadEntry(tower, self, 'failed', 'older-tower', 'this Tower is older: its Codev has no /api/peer/read', 'Update Codev, then restart Tower');
   }
   if (failure.notRunning || failure.status === 0) {
-    return notReadEntry(tower, self, 'failed', `Tower did not answer (${failure.error})`, 'afx tower start');
+    return notReadEntry(tower, self, 'failed', 'tower-down', `Tower did not answer (${failure.error})`, 'afx tower start');
   }
   if (failure.errorCode === 'NO_SUCH_AGENT') {
-    return notReadEntry(tower, self, 'refused', stripTrailingCode(failure.error, 'NO_SUCH_AGENT').replace(/\.$/, ''), null);
+    return notReadEntry(tower, self, 'refused', 'no-such-agent', stripTrailingCode(failure.error, 'NO_SUCH_AGENT').replace(/\.$/, ''), null);
   }
   if (failure.refusal !== undefined) {
     const { refusedBy, reason: code, retryAfterSec } = failure.refusal;
     const detail = failure.detail ?? failure.refusal.detail;
     if (code === 'tower-offline') {
-      return notReadEntry(tower, self, 'not-connected', 'offline: no connection to Codev Cloud', null);
+      return notReadEntry(tower, self, 'not-connected', 'tower-offline', 'offline: no connection to Codev Cloud', null);
     }
     if (code === 'not-connected') {
-      return notReadEntry(tower, self, 'not-connected', 'this Tower is not connected to Codev Cloud', 'afx tower connect');
+      return notReadEntry(tower, self, 'not-connected', 'not-connected', 'this Tower is not connected to Codev Cloud', 'afx tower connect');
     }
     if (FAILED_REFUSAL_REASONS.has(code)) {
       const { reason: parsed, remedy: parsedRemedy } = splitRemedy(failure.error);
@@ -398,7 +401,7 @@ function classifyReadFailure(tower: string, self: boolean, failure: PeerRouteFai
           remedy = retryAfterSec !== null ? `Ask again in ${retryAfterSec} seconds` : 'Ask again shortly';
           break;
       }
-      return notReadEntry(tower, self, 'failed', reason, remedy);
+      return notReadEntry(tower, self, 'failed', code, reason, remedy);
     }
     const { reason: baseReason, remedy: parsedRemedy } = splitRemedy(failure.error);
     let remedy = parsedRemedy;
@@ -410,14 +413,14 @@ function classifyReadFailure(tower: string, self: boolean, failure: PeerRouteFai
       else if (code === 'clock-skew') remedy = 'Check the time on both machines';
     }
     const reason = detail ? `${baseReason} (${tower} said: ${detail})` : baseReason;
-    return notReadEntry(tower, self, 'refused', reason, remedy);
+    return notReadEntry(tower, self, 'refused', code, reason, remedy);
   }
   if (failure.errorCode === REMOTE_REFUSED_ERROR) {
     const { reason: baseReason, remedy } = splitRemedy(failure.error);
     const reason = failure.detail ? `${baseReason} (${tower} said: ${failure.detail})` : baseReason;
-    return notReadEntry(tower, self, 'refused', reason, remedy);
+    return notReadEntry(tower, self, 'refused', null, reason, remedy);
   }
-  return notReadEntry(tower, self, 'failed', failure.error, null);
+  return notReadEntry(tower, self, 'failed', null, failure.error, null);
 }
 
 /** Run `fn` over `items` with at most `limit` calls in flight at once, preserving item order. */
@@ -460,10 +463,12 @@ async function machineReadAllTowers(read: PeerReadName, options: MachineReadOpti
         if (read === 'machine' && options.workspace === undefined) {
           const local = await client.getMachineStatus();
           if (!local.ok) {
+            const localCode: AllTowersReadCode | null = local.unknownRoute ? 'older-tower' : local.unanswered ? 'tower-down' : null;
             return notReadEntry(
               target.tower,
               true,
               'failed',
+              localCode,
               towerFailureError(local, 'has no /api/machine (4.0.0 named it /api/site)').message,
               null,
             );
@@ -472,6 +477,7 @@ async function machineReadAllTowers(read: PeerReadName, options: MachineReadOpti
             tower: target.tower,
             self: true,
             outcome: 'read',
+            code: null,
             reason: null,
             remedy: null,
             read: local.machine as unknown as Record<string, unknown>,
@@ -491,6 +497,7 @@ async function machineReadAllTowers(read: PeerReadName, options: MachineReadOpti
           tower: target.tower,
           self: true,
           outcome: 'read',
+          code: null,
           reason: null,
           remedy: null,
           read: readJson(response),
@@ -499,7 +506,7 @@ async function machineReadAllTowers(read: PeerReadName, options: MachineReadOpti
       }
 
       if (!target.online && listingCurrent) {
-        return notReadEntry(target.tower, false, 'not-connected', 'offline: no connection to Codev Cloud', null);
+        return notReadEntry(target.tower, false, 'not-connected', 'tower-offline', 'offline: no connection to Codev Cloud', null);
       }
 
       const remote = await client.getPeerRead({
@@ -517,6 +524,7 @@ async function machineReadAllTowers(read: PeerReadName, options: MachineReadOpti
           target.tower,
           false,
           'failed',
+          'incomplete',
           `incomplete (${pages} ${pages === 1 ? 'page' : 'pages'} arrived): ${reason}`,
           remedy,
         );
@@ -525,6 +533,7 @@ async function machineReadAllTowers(read: PeerReadName, options: MachineReadOpti
         tower: target.tower,
         self: false,
         outcome: 'read',
+        code: null,
         reason: null,
         remedy: null,
         read: readJson(response),
@@ -535,6 +544,7 @@ async function machineReadAllTowers(read: PeerReadName, options: MachineReadOpti
         target.tower,
         target.kind === 'self',
         'failed',
+        null,
         err instanceof Error ? err.message : String(err),
         null,
       );
@@ -547,10 +557,11 @@ async function machineReadAllTowers(read: PeerReadName, options: MachineReadOpti
   if (options.json) {
     const payload: AllTowersReadJson = {
       generatedAt,
-      towers: results.map(({ tower, self, outcome, reason, remedy, read: data }) => ({
+      towers: results.map(({ tower, self, outcome, code, reason, remedy, read: data }) => ({
         tower,
         self,
         outcome,
+        code,
         reason,
         remedy,
         read: data,

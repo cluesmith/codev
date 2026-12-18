@@ -1223,9 +1223,12 @@ points, an Impact line to 500), and a workspace whose path is longer is counted 
   `refused` (with its reason and the command the refusal names), or `failed` (with why). One Tower's
   refusal or failure never hides another's answer. Text prints one block per Tower, this Tower first,
   then by name; a Tower that was not read says so in one line with its remedy. `--json` prints one
-  object, `{ generatedAt, towers: [{ tower, self, outcome, reason, remedy, read }] }` (typed as
-  `AllTowersReadJson` in `@cluesmith/codev-types`), where `read` is what the single-Tower `--json`
-  gives and is `null` unless `outcome` is `read`. `--workspace <name>` applies to each Tower's read
+  object, `{ generatedAt, towers: [{ tower, self, outcome, code, reason, remedy, read }] }` (typed
+  as `AllTowersReadJson` in `@cluesmith/codev-types`), where `code` is the wire reason code
+  (`no-grant`, `remote-off`, `rate-limited`, `tower-offline`, `no-answer`, `busy`, `no-such-agent`,
+  `unsupported-version`, …) or local code (`incomplete`, `older-tower`, `tower-down`) — `null` with
+  `outcome: "read"` or when no known code applies — `reason` and `remedy` are for a person, and
+  `read` is what the single-Tower `--json` gives and is `null` unless `outcome` is `read`. `--workspace <name>` applies to each Tower's read
   (except `quota`, which takes none).
   It asks for nothing a single-Tower read does not: the same grants, the same limits, and the same
   record in `afx peer log`. Exits 0 whenever the listing could be read, whatever the per-Tower

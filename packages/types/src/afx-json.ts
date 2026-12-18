@@ -330,11 +330,30 @@ export const ALL_TOWERS_READ_OUTCOMES = ['read', 'not-connected', 'refused', 'fa
 export type AllTowersReadOutcome = (typeof ALL_TOWERS_READ_OUTCOMES)[number];
 
 /**
+ * Fixed `code` values `afx machine --all-towers --json` emits when an unread Tower has no wire
+ * reason code from {@link REMOTE_REASON_CODES}:
+ * - `incomplete`: a multi-page remote read stopped before its last page;
+ * - `older-tower`: this Tower is older than a route the read needs (`/api/peer/read`, `/api/machine`, `/api/machine/decisions`);
+ * - `tower-down`: this Tower did not answer while reading that Tower.
+ */
+export const ALL_TOWERS_LOCAL_CODES = ['incomplete', 'older-tower', 'tower-down'] as const;
+export type AllTowersLocalCode = (typeof ALL_TOWERS_LOCAL_CODES)[number];
+
+/**
+ * Machine-readable reason code on an unread Tower entry in `afx machine --all-towers --json`:
+ * a wire code from {@link REMOTE_REASON_CODES} (`no-grant`, `remote-off`, `rate-limited`,
+ * `tower-offline`, `no-answer`, `busy`, `no-such-agent`, `unsupported-version`, …) or one of
+ * {@link ALL_TOWERS_LOCAL_CODES}. Tower passes any code added later through unchanged, so the type
+ * admits any string beside the listed ones.
+ */
+export type AllTowersReadCode = RemoteReasonCode | AllTowersLocalCode | (string & {});
+
+/**
  * One Tower's outcome in `afx machine [agents|attention|quota] --all-towers --json`:
- * - `read`: the read succeeded (`read` is exactly what the single-Tower `--json` prints; `reason` and `remedy` are `null`);
+ * - `read`: the read succeeded (`read` is exactly what the single-Tower `--json` prints; `code`, `reason` and `remedy` are `null`);
  * - `not-connected`: the Tower is offline / not connected to Codev Cloud (`read` is `null`);
- * - `refused`: this Tower, Codev Cloud, or the peer refused the read (missing grant, remote messaging off, missing `--workspace`, rate limit, older peer, etc.; `reason` says why, `remedy` carries the command or action the refusal names when known, else `null`; `read` is `null`);
- * - `failed`: the read failed, timed out, could not be built in time (`busy`), or stopped incomplete (`reason` says why, `remedy` when known; `read` is `null`).
+ * - `refused`: this Tower, Codev Cloud, or the peer refused the read (missing grant, remote messaging off, missing `--workspace`, rate limit, older peer, etc.; `code` is the wire reason code, `reason` says why, `remedy` carries the command or action the refusal names when known, else `null`; `read` is `null`);
+ * - `failed`: the read failed, timed out, could not be built in time (`busy`), or stopped incomplete (`code` is the wire or local code when known, `reason` says why, `remedy` when known; `read` is `null`).
  */
 export interface AllTowersTowerReadJson<TRead = Record<string, unknown>> {
   /** The Tower's name. */
@@ -342,9 +361,11 @@ export interface AllTowersTowerReadJson<TRead = Record<string, unknown>> {
   /** `true` for this Tower (listed first); `false` for each other Tower on the account. */
   self: boolean;
   outcome: AllTowersReadOutcome;
-  /** Why the Tower was not read; `null` when `outcome` is `read`. */
+  /** Machine-readable code for an unread Tower (`no-grant`, `tower-offline`, `incomplete`, …); `null` when `outcome` is `read` or no known code applies. */
+  code: AllTowersReadCode | null;
+  /** Why the Tower was not read, for a person; `null` when `outcome` is `read`. */
   reason: string | null;
-  /** The command or action that fixes it when known; `null` otherwise. */
+  /** The command or action that fixes it when known, for a person; `null` otherwise. */
   remedy: string | null;
   /** Exactly what the single-Tower `--json` gives; `null` unless `outcome` is `read`. */
   read: TRead | null;
