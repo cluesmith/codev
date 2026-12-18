@@ -90,3 +90,21 @@ on the missed-pong line is right: the relay was paused before the first ping at 
 Without the fix (`immediate` dropped from the close handler), 7 of the 16 new tests fail, all of
 them ones that rest on the immediate try. The guard tests (flapping window, displaced, missed
 pong, deregistered park) pass both ways.
+
+## CMAP, PR #2445 (2026-12-18)
+
+- **codex: REQUEST_CHANGES.** Says a displaced close should log as *this side*'s, as the issue's
+  parenthetical reads ("whether this side ended it (a missed pong, a stop, a displaced or refused
+  sign-in) or the far side did"). Rebutted, and left to the architect at the gate: the service
+  sends the 4409 close frame and Tower only answers it, so "this side" would make the line false
+  on the one fact it exists to record. The line still names the displacement (`code 4409
+  "displaced"`) and the slow-curve next try. Added the missing test of that line.
+- **claude: APPROVE**, with non-blocking notes:
+  - 1013 "try again later" got the immediate try. Fixed: a stable close with 1013 stays on the
+    curve (`TRY_AGAIN_LATER_CLOSE_CODE`), with a test that fails without the condition.
+  - The displaced line had no test. Added (see above).
+  - The 300 ms spread is denser than the old 1 s jitter for a fleet-wide release. Kept: the issue
+    asks for "a few hundred milliseconds at most".
+  - `handleConnectionError`'s parked early return skips the line. Left as is: no socket is open
+    while parked, because parking runs `cleanup()` first, and the half-open and slow retries leave
+    the parked state (`disconnected` / `connecting`) before they open one.
