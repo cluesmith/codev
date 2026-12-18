@@ -523,8 +523,7 @@ describe('Issue #2191 — afx machine agents shows an agent that needs a person'
 
     // What afx machine agents prints: the words, written by the reader from the id.
     const lines = renderMachineAgents(read.agents);
-    // Issue #2449: the Stuck section follows it.
-    const needs = lines.slice(lines.indexOf('Needs a person') + 1, lines.indexOf('Stuck') - 1);
+    const needs = lines.slice(lines.indexOf('Needs a person') + 1, lines.indexOf('Workspaces') - 1);
     expect(needs).toHaveLength(1);
     expect(needs[0].startsWith(`  desk: architect main: ${ACCOUNT_WORDS}, since `), needs[0]).toBe(true);
   });

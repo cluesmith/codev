@@ -41,3 +41,25 @@ check and wake its agent only when there is something to judge.
   `ownWords: []`) and `bugfix-2214-no-input-box` (its "Needs a person" slice ran to "Workspaces" and took in the
   new "Stuck" section). All fixed; nothing flaky seen.
 - `ownWords` is not nullable after all: a Tower that cannot read its log fails the read, so null was never sent.
+
+## 2026-12-18: PR and review
+
+- PR open; porch's build and whole unit suite passed. Two-Tower e2e on scratch Towers: 23/23 (the new e2e
+  test first failed in the whole file because the test before it leaves the workspace stopped; it now
+  restores the Tower first, as its neighbours do).
+- CMAP: codex APPROVE; claude REQUEST_CHANGES, rightly: `roleId` became a required field of
+  `MachineBuilderRow`, and `apps/web`'s fixture (type-checked in CI) and an e2e fixture lacked it. Both
+  fixed; `apps/web`, sdk, vscode, streamdeck and the types contracts all type-check.
+- Taken from its minor points:
+  - "Stuck / none" could not be told from a Tower older than #2449, which sends no `stuck`; the section is now
+    shown only when an agent is stuck.
+  - `oneLine` now also turns a tab, U+2028 and U+2029 into one space (all excluded code points).
+  - The log query is filtered to rulings that carry more than a word and limited to what a read carries (a word
+    alone is one line, so the filter matches the page's layout exactly; a test holds that a newer word alone
+    does not crowd out an older answer).
+  - The read's per-workspace maps are keyed by the report's own path strings, not `workspaceKey`, so two
+    workspaces can never share an entry.
+  - A comment says why architects match exactly (lowercase by rule) and builders lowercased.
+- Not changed: its point that existing `read-decisions` grants widen on upgrade without a new yes. That is
+  the architect's ruling (the widening is said where grants are chosen and in the release note); raised again
+  at the gate so the owner sees it.

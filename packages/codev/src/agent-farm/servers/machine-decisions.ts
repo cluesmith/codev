@@ -13,6 +13,7 @@
 
 import {
   DECISIONS_API,
+  PEER_READ_MAX_OWN_WORDS,
   type MachineDecisionsOpen,
   type MachineDecisionsReport,
   type MachineRequestCounts,
@@ -254,12 +255,13 @@ export function towerThreadReader(workspacePath: string): ThreadReader {
 
 /**
  * Issue #2449: each workspace's Attention log as the peer `decisions` read takes it, one each in order:
- * when Tower first saw each open item, and the Attention page's rulings since `since` (epoch ms). Each
- * workspace is keyed as every reader of the log keys it.
+ * when Tower first saw each open item, and the newest of the Attention page's rulings since `since` (epoch
+ * ms) that carry more than a word, no more than a read carries. Each workspace is keyed as every reader
+ * of the log keys it.
  */
 export function towerPeerAttention(workspacePaths: readonly string[], since: number): ReturnType<typeof readPeerAttention>[] {
   const db = getGlobalDb();
-  return workspacePaths.map((workspacePath) => readPeerAttention(db, normalizeWorkspacePath(workspacePath), since));
+  return workspacePaths.map((workspacePath) => readPeerAttention(db, normalizeWorkspacePath(workspacePath), since, PEER_READ_MAX_OWN_WORDS));
 }
 
 /** A workspace's open requests by whose turn it is (Spec 2269, Issue #2295), in Tower's records. */

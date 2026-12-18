@@ -7,7 +7,6 @@
 import { expect } from 'vitest';
 import type { MachineAgentsReport, MachineDecisionsReport, MachineStatus, PeerReadName, ServedAgentState, StuckTerminal } from '@cluesmith/codev-types';
 import type { AttentionLogRecord } from '../../peer/reads.js';
-import { workspaceKey } from '../../utils/workspace-path.js';
 
 export const SENTINEL = 'SENTINEL';
 export const s = (field: string) => `${SENTINEL}-${field}`;
@@ -243,9 +242,9 @@ export function stuckItems(workspacePath: string): StuckTerminal[] {
 /** The Stuck items source, as a Tower answers it: one list per workspace asked about, in order. */
 export const stuckSource = async (workspacePaths: readonly string[]): Promise<StuckTerminal[][]> => workspacePaths.map(stuckItems);
 
-/** The Stuck items of the fixtures' workspaces, by workspace key, as the agents projection takes them. */
+/** The Stuck items of the fixtures' workspaces, by path, as the agents projection takes them. */
 export function stuckByWorkspace(): Map<string, StuckTerminal[]> {
-  return new Map(['/w/b', '/w/a'].map((path) => [workspaceKey(path), stuckItems(path)]));
+  return new Map(['/w/b', '/w/a'].map((path) => [path, stuckItems(path)]));
 }
 
 const HOUR = 60 * 60 * 1000;
@@ -278,9 +277,9 @@ export const attentionLogSource = (workspacePaths: readonly string[], since: num
     return { ...record, pageRulings: record.pageRulings.filter((ruling) => ruling.at >= since) };
   });
 
-/** The Attention log of the fixtures' workspaces, by workspace key, as the decisions projection takes it (no age applied). */
+/** The Attention log of the fixtures' workspaces, by path, as the decisions projection takes it (no age applied). */
 export function attentionLogByWorkspace(): Map<string, AttentionLogRecord> {
-  return new Map(['/w/b', '/w/a'].map((path) => [workspaceKey(path), attentionLogRecord(path)]));
+  return new Map(['/w/b', '/w/a'].map((path) => [path, attentionLogRecord(path)]));
 }
 
 /** Read sources for a receiver that is never asked a read in its test: any read fails it loudly. */

@@ -256,8 +256,8 @@ const STUCK_CAUSE_WORDS: Readonly<Record<string, string>> = {
 /**
  * The `agents` read as lines for a person: the builders waiting at a human gate first, under
  * "Waiting at a gate", then the agents that need a person (Issue #2191), under "Needs a person", then
- * the agents Tower lists as stuck (Issue #2449), under "Stuck", then each workspace with its architects
- * and builders. Pure.
+ * the agents Tower lists as stuck (Issue #2449), under "Stuck" when there are any, then each workspace
+ * with its architects and builders. Pure.
  */
 export function renderMachineAgents(read: PeerAgentsRead): string[] {
   const lines: string[] = ['Waiting at a gate'];
@@ -284,10 +284,9 @@ export function renderMachineAgents(read: PeerAgentsRead): string[] {
   }
   if (needs === 0) lines.push('  none');
 
-  // Issue #2449: the agents Tower lists as stuck, worded here from the cause's identifier.
-  lines.push('');
-  lines.push('Stuck');
-  let stuck = 0;
+  // Issue #2449: the agents Tower lists as stuck, worded here from the cause's identifier. Shown only
+  // when one is: a Tower older than #2449 sends none, so "none" here could not be told from it.
+  const stuck: string[] = [];
   for (const w of read.workspaces) {
     const agents = [
       ...w.architects.map((a) => ({ kind: 'architect', name: a.name, stuck: a.stuck })),
@@ -295,11 +294,10 @@ export function renderMachineAgents(read: PeerAgentsRead): string[] {
     ];
     for (const { kind, name, stuck: item } of agents) {
       if (item === undefined) continue;
-      stuck++;
-      lines.push(`  ${w.name}: ${kind} ${name}: ${STUCK_CAUSE_WORDS[item.cause] ?? item.cause}, since ${ago(item.since)}`);
+      stuck.push(`  ${w.name}: ${kind} ${name}: ${STUCK_CAUSE_WORDS[item.cause] ?? item.cause}, since ${ago(item.since)}`);
     }
   }
-  if (stuck === 0) lines.push('  none');
+  if (stuck.length > 0) lines.push('', 'Stuck', ...stuck);
 
   lines.push('');
   lines.push('Workspaces');

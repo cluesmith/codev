@@ -80,8 +80,9 @@ export interface PeerReadSources {
   decisions(): Promise<MachineDecisionsReport>;
   /**
    * Issue #2449: what Tower's Attention log holds of each of these workspaces, one each in their order:
-   * when it first saw each item now open, and the rulings the Attention page wrote at or after `since`
-   * (epoch ms). Throws when the log cannot be read, which fails the read: never an empty record.
+   * when it first saw each item now open, and the newest rulings the Attention page wrote at or after
+   * `since` (epoch ms) that carry more than a word, at most {@link PEER_READ_MAX_OWN_WORDS}. Throws when
+   * the log cannot be read, which fails the read: never an empty record.
    */
   attentionLog(workspacePaths: readonly string[], since: number): AttentionLogRecord[];
   /**
@@ -95,7 +96,7 @@ export interface PeerReadSources {
 export interface AttentionLogRecord {
   /** Epoch ms Tower first saw each item now open, by its id; an id open more than once has its earliest. */
   firstSeen: ReadonlyMap<string, number>;
-  /** The rulings the Attention page wrote, newest first. */
+  /** Rulings the Attention page wrote, newest first. */
   pageRulings: readonly PageRuling[];
 }
 
@@ -393,7 +394,9 @@ function noneIfEmpty(text: string): string | null {
 /**
  * Issue #2449: an agent's Stuck item as the read carries it, its cause and since when, as a field to
  * spread: none when Tower lists no item for it, or one whose cause is not among the identifiers a read
- * carries. An architect is matched by its name, a builder by its role id, as Tower's registry keys them.
+ * carries. An architect is matched by its name, a builder by its role id, as Tower's registry keys them:
+ * an architect's name is lowercase by rule (`validateArchitectName`), a role id is lowercased here as
+ * Tower lowercases it to find a builder.
  */
 function stuckField(records: readonly StuckTerminal[], kind: 'architect' | 'builder', key: string | null): { stuck?: PeerStuck } {
   if (key === null) return {};
@@ -404,7 +407,7 @@ function stuckField(records: readonly StuckTerminal[], kind: 'architect' | 'buil
 
 /**
  * The `agents` read of `report`: section 6's fields, bounded and ordered, narrowed to one workspace when
- * given. With `stuck` (each running workspace's Stuck items, by its workspace key), each agent Tower
+ * given. With `stuck` (each running workspace's Stuck items, by its path as `report` gives it), each agent Tower
  * lists as stuck carries its cause and since when (Issue #2449); without it, none does.
  */
 export function projectAgents(
@@ -417,7 +420,7 @@ export function projectAgents(
     workspaces: report.workspaces
       .filter((w) => within(w.path, workspacePath))
       .map((w) => {
-        const records = stuck?.get(workspaceKey(w.path)) ?? [];
+        const records = stuck?.get(w.path) ?? [];
         return {
           path: w.path,
           name: w.name,
@@ -466,11 +469,12 @@ function wordOrNull(word: string | undefined): string | null {
 }
 
 /**
- * A text of several lines as one: each line break, with the spaces around it, becomes one space. A read
- * carries no line feed (it is an excluded code point), and removing it alone would join two lines' words.
+ * A text of several lines as one: each line break or tab, with the spaces around it, becomes one space.
+ * A read carries none of them (they are excluded code points: tab, line feed, carriage return, U+2028,
+ * U+2029), and removing one alone would join the words on either side.
  */
 function oneLine(text: string): string {
-  return text.replace(/[ \t]*(?:\r\n|\r|\n)\s*/g, ' ');
+  return text.replace(/ *[\t\r\n\u2028\u2029][ \t\r\n\u2028\u2029]*/g, ' ');
 }
 
 /**
@@ -514,7 +518,7 @@ export function ownWordsSince(generatedAt: string): number {
  * The `decisions` read of `report`: each workspace the local read covers, and every item of its
  * `## Open` section with its question, ruling, asked time, kind, recommended word and Impact line
  * only (Issue #2435); bounded, items in file order. With `log` (each workspace's Attention log record,
- * by its workspace key), each item also carries when Tower first saw it waiting, and each workspace the
+ * by its path as `report` gives it), each item also carries when Tower first saw it waiting, and each workspace the
  * owner's own-words answers (Issue #2449); without it, neither is there.
  */
 export function projectDecisions(
@@ -528,7 +532,7 @@ export function projectDecisions(
     workspaces: report.workspaces
       .filter((w) => within(w.path, workspacePath))
       .map((w) => {
-        const record = log?.get(workspaceKey(w.path));
+        const record = log?.get(w.path);
         if (log !== undefined && record === undefined) throw new Error('reads: the Attention log was not read for a workspace of the decisions read');
         return {
           path: w.path,
@@ -586,8 +590,9 @@ export async function buildProjection(sources: PeerReadSources, read: PeerReadNa
       const running = report.workspaces.filter((w) => w.running && within(w.path, workspacePath)).map((w) => w.path);
       const stuck = await sources.stuck(running);
       if (stuck.length !== running.length) throw new Error(`reads: the Stuck items came for ${stuck.length} workspaces, not the ${running.length} asked about`);
-      const byKey = new Map(running.map((path, i) => [workspaceKey(path), stuck[i]] as const));
-      return { result: projectAgents(report, workspacePath, byKey), fileVersions: new Map() };
+      // Keyed by the report's own path strings, so two workspaces never share an entry.
+      const byPath = new Map(running.map((path, i) => [path, stuck[i]] as const));
+      return { result: projectAgents(report, workspacePath, byPath), fileVersions: new Map() };
     }
     case 'decisions': {
       const report = await sources.decisions();
@@ -596,7 +601,7 @@ export async function buildProjection(sources: PeerReadSources, read: PeerReadNa
       // Issue #2449: the decisions read covers running workspaces only (#2156), and so does the log read.
       const records = sources.attentionLog(listed.map((w) => w.path), ownWordsSince(report.generatedAt));
       if (records.length !== listed.length) throw new Error(`reads: the Attention log came for ${records.length} workspaces, not the ${listed.length} asked about`);
-      const log = new Map(listed.map((w, i) => [workspaceKey(w.path), records[i]] as const));
+      const log = new Map(listed.map((w, i) => [w.path, records[i]] as const));
       return { result: projectDecisions(report, workspacePath, log), fileVersions };
     }
   }

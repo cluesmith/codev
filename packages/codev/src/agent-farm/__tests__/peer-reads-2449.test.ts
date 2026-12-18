@@ -42,7 +42,6 @@ import { loggedList } from '../servers/decisions/logged-list.js';
 import { parseDecisions, toDecisionsDocument } from '../servers/decisions/parse.js';
 import { readMachineDecisions } from '../servers/machine-decisions.js';
 import { spliceRuling } from '../servers/decisions/splice.js';
-import { workspaceKey } from '../utils/workspace-path.js';
 import {
   SINCE,
   agentsReport,
@@ -103,20 +102,20 @@ describe('Issue #2449: the decisions read carries when Tower first saw each item
       at: read - (i + 1) * 60_000,
     }));
     rulings.push({ itemId: 'old', title: 'Old', word: null, text: 'Old note', at: read - PEER_READ_OWN_WORDS_MAX_AGE_MS - 1 });
-    const log = new Map([[workspaceKey('/w/b'), { firstSeen: new Map(), pageRulings: rulings.reverse() }], [workspaceKey('/w/a'), { firstSeen: new Map(), pageRulings: [] }]]);
+    const log = new Map([['/w/b', { firstSeen: new Map(), pageRulings: rulings.reverse() }], ['/w/a', { firstSeen: new Map(), pageRulings: [] }]]);
     const [, b] = decisionsOf(projectDecisions(decisionsReport(), null, log)).workspaces;
     expect(b.ownWords!.map((answer) => answer.id)).toEqual(['n-0', 'n-1', 'n-2']);
     expect(PEER_READ_MAX_OWN_WORDS).toBe(3);
     // The age alone: only the one too old, with the count not reached, is left out.
-    const aged = new Map([[workspaceKey('/w/b'), { firstSeen: new Map(), pageRulings: rulings.filter((r) => r.itemId === 'old' || r.itemId === 'n-0') }], [workspaceKey('/w/a'), { firstSeen: new Map(), pageRulings: [] }]]);
+    const aged = new Map([['/w/b', { firstSeen: new Map(), pageRulings: rulings.filter((r) => r.itemId === 'old' || r.itemId === 'n-0') }], ['/w/a', { firstSeen: new Map(), pageRulings: [] }]]);
     expect(decisionsOf(projectDecisions(decisionsReport(), null, aged)).workspaces[1].ownWords!.map((answer) => answer.id)).toEqual(['n-0']);
   });
 
   it('cuts the words and the word as a ruling is cut, and the heading as a question is', () => {
     const long = 'w'.repeat(1_200);
     const log = new Map([
-      [workspaceKey('/w/b'), { firstSeen: new Map(), pageRulings: [{ itemId: 'c-1', title: 'q'.repeat(1_200), word: long, text: `${long}\n\n${long}`, at: Date.parse(SINCE) }] }],
-      [workspaceKey('/w/a'), { firstSeen: new Map(), pageRulings: [] }],
+      ['/w/b', { firstSeen: new Map(), pageRulings: [{ itemId: 'c-1', title: 'q'.repeat(1_200), word: long, text: `${long}\n\n${long}`, at: Date.parse(SINCE) }] }],
+      ['/w/a', { firstSeen: new Map(), pageRulings: [] }],
     ]);
     const [answer] = decisionsOf(projectDecisions(decisionsReport(), null, log)).workspaces[1].ownWords!;
     for (const text of [answer.question!, answer.word!, answer.words]) {
@@ -140,6 +139,13 @@ describe('Issue #2449: the decisions read carries when Tower first saw each item
     const [, b] = decisionsOf(projectDecisions(report, null, attentionLogByWorkspace())).workspaces;
     expect(b.items![1].currentRuling).toBe('yes After the docs land. And tell main.');
     expect(b.ownWords![1].words).toBe('Neither: ask me Monday. And tell main.');
+  });
+
+  it('carries a tab, U+2028 or U+2029 as one space too: each is an excluded code point', () => {
+    const report = decisionsReport();
+    report.workspaces[0].open!.items[1].currentRuling = 'yes\tnow\u2028later \u2029 never';
+    const [, b] = decisionsOf(projectDecisions(report, null, attentionLogByWorkspace())).workspaces;
+    expect(b.items![1].currentRuling).toBe('yes now later never');
   });
 
   it('is absent where no log is given, as from a Tower older than #2449', () => {
@@ -186,7 +192,7 @@ describe('Issue #2449: the decisions read carries when Tower first saw each item
     item.options[0].word = astral(1_000);
     report.workspaces = [{ ...report.workspaces[0], path, name: '"'.repeat(256), open: { ...open, items: [item, item] } }];
     const answer = { itemId: '"'.repeat(256), title: astral(1_000), word: astral(1_000), text: `${astral(1_000)}\n\n${astral(1_000)}`, at: Date.parse(SINCE) };
-    const log = new Map([[workspaceKey(path), { firstSeen: new Map(), pageRulings: Array.from({ length: 4 }, () => answer) }]]);
+    const log = new Map([[path, { firstSeen: new Map(), pageRulings: Array.from({ length: 4 }, () => answer) }]]);
     const projection = { result: projectDecisions(report, null, log), fileVersions: new Map([[path, 'sha-v1']]) };
     expect(decisionsOf(projection.result).workspaces[0].ownWords).toHaveLength(3);
     let position = null;
@@ -288,7 +294,7 @@ describe('Issue #2449: own words come from the rulings the Attention page wrote,
       generatedAt: new Date(now).toISOString(),
       workspaces: [{ path: WS, name: 'b', hasFile: true, filePath: null, open: toDecisionsDocument(parseDecisions(text), 'decisions.md'), reason: null }],
     } as MachineDecisionsReport;
-    const log = new Map([[workspaceKey(WS), readPeerAttention(db, WS, now - PEER_READ_OWN_WORDS_MAX_AGE_MS) as AttentionLogRecord]]);
+    const log = new Map([[WS, readPeerAttention(db, WS, now - PEER_READ_OWN_WORDS_MAX_AGE_MS, PEER_READ_MAX_OWN_WORDS) as AttentionLogRecord]]);
     return decisionsOf(projectDecisions(report, null, log)).workspaces[0];
   }
 
@@ -317,9 +323,16 @@ describe('Issue #2449: own words come from the rulings the Attention page wrote,
     expect(readOf(db, moved, T0 + 60_000 + PEER_READ_OWN_WORDS_MAX_AGE_MS + 1).ownWords!.map((answer) => answer.id)).toEqual(['b-3']);
   });
 
+  it('counts only answers with words against its limit: a newer word alone does not crowd out an older answer', () => {
+    const { db } = logged();
+    // b-2's word alone (T0+120s) is newer than b-1's word with a note (T0+60s).
+    expect(readPeerAttention(db, WS, 0, 1).pageRulings.map((r) => r.itemId)).toEqual(['b-3']);
+    expect(readPeerAttention(db, WS, 0, 2).pageRulings.map((r) => r.itemId)).toEqual(['b-3', 'b-1']);
+  });
+
   it('reads only the workspace asked about: another workspace’s rulings are not its own', () => {
     const { db } = logged();
-    const other = readPeerAttention(db, '/w/other', 0);
+    const other = readPeerAttention(db, '/w/other', 0, PEER_READ_MAX_OWN_WORDS);
     expect(other.pageRulings).toEqual([]);
     expect(other.firstSeen.size).toBe(0);
   });
@@ -345,7 +358,7 @@ describe('Issue #2449: the agents read carries why and since when Tower lists an
   });
 
   it('carries no cause outside the identifiers a read carries, and keeps the agent', () => {
-    const stuck = new Map([[workspaceKey('/w/b'), [stuckItem('architect', 'zed', 'from-a-later-tower')]]]);
+    const stuck = new Map([['/w/b', [stuckItem('architect', 'zed', 'from-a-later-tower')]]]);
     const [, b] = agentsOf(projectAgents(agentsReport(), null, stuck)).workspaces;
     expect(b.architects.map((a) => [a.name, 'stuck' in a])).toEqual([
       ['main', false],
@@ -434,9 +447,9 @@ describe('Issue #2449: older readers, and what afx machine prints', () => {
     });
   });
 
-  it('prints none under Stuck when no agent is, and nothing of own words from an older Tower', () => {
+  it('prints no Stuck section when no agent is stuck, which an older Tower cannot say, and nothing of own words from an older Tower', () => {
     const agentLines = renderMachineAgents(agentsOf(projectAgents(agentsReport())));
-    expect(agentLines.slice(agentLines.indexOf('Stuck'), agentLines.indexOf('Stuck') + 2)).toEqual(['Stuck', '  none']);
+    expect(agentLines).not.toContain('Stuck');
     const lines = renderMachineDecisions(decisionsOf(projectDecisions(decisionsReport())));
     expect(lines.filter((line) => /your words on|first seen/.test(line))).toEqual([]);
   });
