@@ -19,6 +19,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { parseAddress } from '@cluesmith/codev-sdk/address';
+import type { AgentAddress } from '@cluesmith/codev-types';
 import { getFrameworkCacheDir } from './skeleton.js';
 import { defaultInteractiveShell } from './platform.js';
 import { validateCustomHarnessConfig } from '../agent-farm/utils/harness.js';
@@ -647,7 +648,7 @@ export function loadMachineConfig(): CodevConfig {
 }
 
 /** Read just the quota watch settings, independently of ordinary quota reads. */
-export function resolveQuotaAlarmSettings(config: CodevConfig) {
+export function resolveQuotaAlarmSettings(config: CodevConfig): { lines: number[]; to: AgentAddress | null } {
   const section: unknown = config.quota;
   if (section === undefined) return { lines: [60, 75, 90], to: null };
   if (!isPlainObject(section)) throw new Error('quota in ~/.codev/config.json must be an object');
@@ -658,6 +659,7 @@ export function resolveQuotaAlarmSettings(config: CodevConfig) {
   }
   const parsed = typeof alarmTo === 'string' ? parseAddress(alarmTo.trim()) : null;
   if (alarmTo !== undefined && !parsed?.ok) {
+    // The address may contain the owner's identity; name the setting, not the value.
     throw new Error('quota.alarmTo in ~/.codev/config.json must be an afx send address');
   }
   return { lines: [...new Set<number>(alarmLines ?? [60, 75, 90])].sort((a, b) => a - b), to: parsed?.ok ? parsed.address : null };

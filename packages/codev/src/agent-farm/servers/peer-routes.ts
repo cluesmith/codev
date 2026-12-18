@@ -14,7 +14,7 @@
  *   GET  /api/peer/limits         the limits this Tower enforces itself, and Codev Cloud's
  *   GET  /api/peer/show           what a peer lets this Tower message ?tower=<tower-ref>, asked of it
  *   GET  /api/peer/status         remote messaging at a glance, from what this Tower knows (no cloud call)
- *   GET  /api/peer/outbox         mail from a workspace waiting here for a peer ?workspace=<path>
+ *   GET  /api/peer/outbox         mail waiting here for a peer ?workspace=<path> or ?scope=machine
  *   GET  /api/peer/log            the record of cross-Tower attempts [?tower=<tower-ref>][&limit=<n>]
  *   GET  /api/peer/coordinator    the account's coordinator here: who, what it may do and why, the sentence (no cloud call)
  *   POST /api/peer/coordinator    turn the account's coordinator off here (anyone), or back on (a person, at this machine)

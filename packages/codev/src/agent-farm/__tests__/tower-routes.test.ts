@@ -55,6 +55,7 @@ import { submitToSession, trySubmitToSession, resetSubmissionChains, watchBypass
 import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
 import { PeerSendHeldOnFaultError, type PeerSendRequest, type PeerSendResult, type Sender } from '../peer/sender.js';
 import { setSwitch } from '../peer/switch.js';
+import { QUOTA_WATCH_OUTBOX_WORKSPACE } from '../peer/store.js';
 import { setMachineManagerPresence } from '../servers/machine-manager-presence.js';
 import { stopConversationView } from '../servers/conversation/tower.js';
 import { agentStateStore } from '../servers/agent-state/store.js';
@@ -3261,6 +3262,22 @@ describe('tower-routes', () => {
       expect(rows).toMatchObject([{ workspace_path: null, to_agent: 'manager', body, from_agent: null, status: 'held' }]);
     });
 
+    it('uses the local routing or registry for an explicit workspace destination, or returns the refusal', async () => {
+      const to = { workspace: 'work', kind: 'architect' } as const;
+      const body = 'Quota watch: test alarm';
+      const workspacePath = '/tmp/ws';
+      mockResolveTarget.mockReturnValueOnce({ terminalId: 'term', workspacePath, agent: 'main' });
+      expect(await sendQuotaAlarm(to, body)).toEqual({ outcome: 'accepted' });
+      mockResolveTarget.mockReturnValue({ code: 'NOT_FOUND', message: 'no live terminal' });
+      mockResolveAgentInRegistry.mockReturnValueOnce({ kind: 'architect', workspacePath, agent: 'main' });
+      expect(await sendQuotaAlarm(to, body)).toEqual({ outcome: 'accepted' });
+      expect(await sendQuotaAlarm(to, body)).toEqual({ outcome: 'refused', reason: 'NOT_FOUND' });
+      mockResolveTarget.mockReturnValueOnce({ code: 'AMBIGUOUS', message: 'ambiguous' });
+      expect(await sendQuotaAlarm(to, body)).toEqual({ outcome: 'refused', reason: 'AMBIGUOUS' });
+      expect(mockResolveTarget).toHaveBeenCalledWith(to);
+      expect(mailbox.findHeldForAgent(sendDbHolder.db, workspacePath, 'main')).toHaveLength(2);
+    });
+
     it('gives an explicit peer address to the normal sender without posing as an agent', async () => {
       const send = vi.fn<Sender['send']>().mockResolvedValue({
         outcome: 'held', where: 'this-tower', reason: 'queued', messageId: 'alarm', bytes: 23,
@@ -3271,12 +3288,20 @@ describe('tower-routes', () => {
         const to = { tower: 'peer', workspace: 'work', kind: 'architect', name: 'main' } as const;
         expect(await sendQuotaAlarm(to, 'Quota watch: test alarm')).toEqual({ outcome: 'queued', id: 'alarm' });
         expect(send).toHaveBeenCalledWith(expect.objectContaining({
-          to, from: expect.objectContaining({ address: null, agent: null, isBuilder: false }),
+          to, from: { address: null, agent: null, isBuilder: false, workspacePath: QUOTA_WATCH_OUTBOX_WORKSPACE },
           options: { raw: false, interrupt: false, noEnter: false, delay: false },
         }));
       } finally {
         peerSenderHolder.sender = null;
       }
+    });
+
+    it.each(['workspace', 'fromWorkspace'])('does not let API callers take the private quota outbox scope via %s', async (field) => {
+      mockParseJsonBody.mockResolvedValue({ to: 'manager', message: 'fake alarm', [field]: QUOTA_WATCH_OUTBOX_WORKSPACE });
+      const { res, statusCode } = makeRes();
+      await handleRequest(makeReq('POST', '/api/send'), res, makeCtx());
+      expect(statusCode()).toBe(400);
+      expect(sendDbHolder.db.prepare('SELECT COUNT(*) AS n FROM mailbox').get()).toEqual({ n: 0 });
     });
   });
 
@@ -3566,6 +3591,8 @@ describe('tower-routes', () => {
         await handleRequest(makeReq('POST', '/api/send'), res, makeCtx());
         expect(statusCode()).toBe(409);
         expect(JSON.parse(body())).toEqual({ error: 'STOPPED_IMPORTED', message: refusal });
+        expect(await sendQuotaAlarm({ workspace: 'work', kind: 'id', name: 'spir-9' }, 'Quota watch: test alarm'))
+          .toEqual({ outcome: 'refused', reason: 'STOPPED_IMPORTED' });
         expect(mailbox.findHeldForAgent(sendDbHolder.db, '/tmp/ws', 'spir-9')).toHaveLength(0);
       });
 

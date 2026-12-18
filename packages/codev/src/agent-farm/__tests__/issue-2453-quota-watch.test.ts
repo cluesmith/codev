@@ -1,9 +1,13 @@
 import { expect, it, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { AgentAddress, MachineHarnessQuota, MachineQuotaAccount } from '@cluesmith/codev-types';
 import { resolveQuotaAlarmSettings } from '../../lib/config.js';
 import { ClaudeUsageReader } from '../servers/quota/claude-usage.js';
-import { QuotaReaders } from '../servers/quota/index.js';
-import { QuotaWatch, type AlarmResult } from '../servers/quota/watch.js';
+import { observeTowerQuota, QuotaReaders, towerQuotaReaders } from '../servers/quota/index.js';
+import { resolveUsageHome } from '../servers/quota/usage-home.js';
+import { QuotaWatch, runningQuotaHarnesses, type AlarmResult } from '../servers/quota/watch.js';
 
 const MINUTE = 60_000;
 const START = Date.parse('2026-12-01T10:00:00Z');
@@ -19,13 +23,13 @@ function account(asOf: number, usedPercent: number | null, options?: { key?: str
   };
 }
 
-function fixture(to: AgentAddress | null = null, lines = [60, 75, 90]) {
+function fixture(to: AgentAddress | null = null, lines = [60, 75, 90], restored?: ReadonlyMap<string, string>) {
   let now = START;
   const send = vi.fn<(to: AgentAddress | null, body: string) => Promise<AlarmResult>>().mockResolvedValue({ outcome: 'accepted' });
   const poll = vi.fn();
   const warn = vi.fn();
   const settled = vi.fn<() => Map<string, { outcome: 'accepted' } | { outcome: 'refused'; reason: string }>>(() => new Map());
-  const watch = new QuotaWatch({ now: () => now, settings: () => ({ to, lines }), send, poll, warn, settled });
+  const watch = new QuotaWatch({ now: () => now, settings: () => ({ to, lines }), send, poll, warn, settled }, restored);
   const feed = (...accounts: MachineQuotaAccount[]) => {
     watch.reading({ harness: 'claude', state: 'read', nextTryAt: null, reason: null, accounts });
   };
@@ -159,6 +163,79 @@ it('keeps held mail in the outbox; reports a refusal once per reason until the d
   await tick(5);
   await tick(6);
   expect(f.send.mock.calls.map(([to]) => to)).toEqual([remote, null, remote, remote, remote, null]);
+});
+
+it('reports a refusal of a queued notice restored after Tower restarts, without resending it', async () => {
+  const body = 'Quota watch: a previously queued alarm';
+  const f = fixture(remote, [60], new Map([['before-restart', body]]));
+  f.watch.tick();
+  expect(f.send).not.toHaveBeenCalled();
+  f.settled.mockReturnValueOnce(new Map([['before-restart', { outcome: 'refused', reason: 'no-grant' }]]));
+  f.watch.tick();
+  await completeSend();
+  expect(f.send.mock.calls).toEqual([[null, `${body}\nQuota watch: configured destination refused (no-grant)`]]);
+});
+
+it('does not lose an alarm if its send could not enqueue, or retry before the next minute', async () => {
+  const f = fixture(remote, [60]);
+  f.send.mockRejectedValueOnce(new Error('db busy'));
+  f.feed(account(START, 61));
+  await completeSend();
+  f.watch.tick();
+  expect(f.send).toHaveBeenCalledTimes(1);
+  expect(f.warn).toHaveBeenCalledWith(expect.stringContaining('db busy'));
+  f.clock(START + MINUTE);
+  f.watch.tick();
+  expect(f.send.mock.calls[1]).toEqual(f.send.mock.calls[0]);
+  await completeSend();
+});
+
+it('polls only harnesses of live workspace agents and a running Machine Manager', () => {
+  const entries = new Map([['work', {
+    builders: new Map([['AIR-1', 'gemini'], ['air-2', 'dead'], ['air-3', 'relaunch']]),
+    architects: new Map([['main', 'claude'], ['offline', 'offline']]),
+  }]]);
+  const sessions = new Map([
+    ['gemini', { status: 'running', awaitingRestart: false, app: 'agy' }],
+    ['claude', { status: 'running', awaitingRestart: false, app: 'claude' }],
+    ['dead', { status: 'running', awaitingRestart: false, app: 'codex' }],
+    ['relaunch', { status: 'running', awaitingRestart: true, app: 'codex' }],
+    ['offline', { status: 'exited', awaitingRestart: false, app: 'codex' }],
+    ['manager', { status: 'running', awaitingRestart: false, app: 'codex' }],
+  ]);
+  const alive = vi.fn((_scope: string, name: string) => name !== 'air-2');
+  const profile = vi.fn((session: { app: string }) => session.app);
+  const running = (terminalId: string | null) => runningQuotaHarnesses(entries, { terminalId, harness: 'codex' },
+    (id) => sessions.get(id), alive, profile);
+  expect(running(null)).toEqual(new Set(['gemini', 'claude']));
+  expect(alive).toHaveBeenCalledWith('work', 'air-1');
+  expect(profile.mock.calls.map(([session]) => session.app)).toEqual(['agy', 'claude']);
+  expect(running('manager')).toEqual(new Set(['codex', 'gemini', 'claude']));
+});
+
+it('a watch observer fault does not turn a fixture quota read into a reader failure', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'quota-watch-observer-'));
+  try {
+    const day = join(root, '.codex', 'sessions', ...iso(Date.now()).slice(0, 10).split('-'));
+    mkdirSync(day, { recursive: true });
+    writeFileSync(join(day, 'rollout-fixture.jsonl'), [
+      JSON.stringify({ type: 'session_meta', payload: { creator_account_id: 'fixture' } }),
+      JSON.stringify({ type: 'event_msg', payload: { type: 'token_count', rate_limits: {
+        primary: { used_percent: 62, window_minutes: 300 },
+      } } }),
+      '',
+    ].join('\n'));
+    const home = resolveUsageHome({ CODEV_TOWER_USAGE_HOME: root });
+    if (home.kind !== 'fixture') throw new Error('test must use a fixture home');
+    const log = vi.fn();
+    observeTowerQuota(() => { throw new Error('observer failed'); });
+    const { readers } = towerQuotaReaders(home.paths, log);
+    readers.poll(new Set(['codex']));
+    await vi.waitFor(() => expect(log).toHaveBeenCalledWith('WARN', expect.stringContaining('observer failed')));
+  } finally {
+    observeTowerQuota(undefined);
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 it('poll is selective, shares the foreground attempt, and never cuts a refusal hold short', async () => {

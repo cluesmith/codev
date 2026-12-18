@@ -15,7 +15,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Command } from 'commander';
-import type { MachineHarnessName } from '@cluesmith/codev-types';
 import { WebSocketServer } from 'ws';
 import { SessionManager, ORPHAN_SWEEP_TIMEOUT_MS } from '../../terminal/session-manager.js';
 import type { SSEClient } from './tower-types.js';
@@ -108,8 +107,9 @@ import { isWindows } from '../../lib/platform.js';
 import { loadMachineLayers, machineConfigFiles, resolveQuotaAlarmSettings } from '../../lib/config.js';
 import { observeTowerQuota, towerQuotaReaders } from './quota/index.js';
 import { resolveUsageHome } from './quota/usage-home.js';
-import { QuotaWatch, type AlarmResult } from './quota/watch.js';
-import { getOutboxMany } from '../peer/store.js';
+import { QuotaWatch, runningQuotaHarnesses, type AlarmResult } from './quota/watch.js';
+import { getOutboxMany, listHeldOutbox, QUOTA_WATCH_OUTBOX_WORKSPACE } from '../peer/store.js';
+import { outboxMessageBody } from '../peer/surfaces.js';
 import { findRetiredRoleOverride, findRetiredSettings, retiredEnvIn, retiredEnvMessage, retiredRoleMessage, retiredSettingsMessage } from '../../lib/retired-names.js';
 import { WindowsJobHelper, getTowerJobHelper, setTowerJobHelper } from '../../lib/platform/windows/job-objects.js';
 import { sessionJobNamesToCheck, towerBootSessionWarning, towerSessionJobRefusal } from '../commands/windows/tower-lifecycle.js';
@@ -1074,10 +1074,20 @@ async function bootSequence(): Promise<void> {
   // Spec 2296: notifications to the person, before the gate opens, so that their routes always have it.
   startNotifications(towerNotificationDeps({ announce: broadcastNotification, log, stuck: stuckHeldInMemory }));
 
+  // Recover only already-queued quota notices, before initTunnel resumes the peer outbox.
+  // Alarm history is still process-local; the outbox row already owns these message bytes.
+  const heldQuotaAlarms = new Map<string, string>();
+  try {
+    for (const row of listHeldOutbox(getGlobalDb())) {
+      if (row.fromWorkspacePath === QUOTA_WATCH_OUTBOX_WORKSPACE) heldQuotaAlarms.set(row.messageId, outboxMessageBody(row));
+    }
+  } catch (err) {
+    log('WARN', `Quota watch: could not recover queued alarm notices (${(err as Error).message})`);
+  }
   const quotaWatch = new QuotaWatch({
     now: Date.now,
     settings: () => resolveQuotaAlarmSettings(loadMachineLayers()),
-    send: sendQuotaAlarm,
+    send: (to, body) => sendQuotaAlarm(to, body, (message) => log('WARN', message)),
     warn: (message) => log('WARN', message),
     settled: (ids) => {
       const rows = getOutboxMany(getGlobalDb(), ids);
@@ -1094,31 +1104,15 @@ async function bootSequence(): Promise<void> {
     poll: () => {
       const home = resolveUsageHome();
       if (home.kind === 'off') return;
-      const running = new Set<MachineHarnessName>();
-      const add = (harness: string | null | undefined) => {
-        if (harness === 'claude' || harness === 'codex' || harness === 'gemini') running.add(harness);
-        if (harness === 'agy') running.add('gemini');
-      };
-      const manager = getMachineManagerStatus();
       const terminals = getTerminalManager();
-      const runningSession = (id: string) => {
-        const session = terminals.getSession(id);
-        return session?.status === 'running' && !session.awaitingRestart ? session : null;
-      };
-      if (manager.terminalId !== null && runningSession(manager.terminalId)) add(manager.harness);
-      for (const [scope, entry] of getWorkspaceTerminals()) {
-        const workspace = normalizeWorkspacePath(scope);
-        for (const kind of ['builder', 'architect'] as const) {
-          for (const [name, id] of kind === 'builder' ? entry.builders : entry.architects) {
-            if (agentLiveness.get(workspace, kind === 'builder' ? name.toLowerCase() : name)?.alive !== true) continue;
-            const session = runningSession(id);
-            if (session !== null) add(resolveProfileForSession(session, { kind, scope, name })?.app);
-          }
-        }
-      }
+      const running = runningQuotaHarnesses(getWorkspaceTerminals(), getMachineManagerStatus(),
+        (id) => terminals.getSession(id),
+        (scope, name) => agentLiveness.get(normalizeWorkspacePath(scope), name)?.alive === true,
+        (session, agent) => resolveProfileForSession(session, agent)?.app,
+      );
       if (running.size > 0) towerQuotaReaders(home.paths, log).readers.poll(running);
     },
-  });
+  }, heldQuotaAlarms);
   observeTowerQuota((reading) => quotaWatch.reading(reading));
   quotaWatchTimer = setInterval(() => quotaWatch.tick(), 60_000).unref();
 

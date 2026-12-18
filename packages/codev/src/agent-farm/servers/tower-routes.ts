@@ -139,7 +139,7 @@ import { notificationService } from './notifications.js';
 import type { PeerReadSources } from '../peer/reads.js';
 import { peerCloudRouteDeps, peerOutbox, peerSender } from '../peer/cloud-wiring.js';
 import { outboxMessageBody, outboxMessageView, peerNamer } from '../peer/surfaces.js';
-import { getOutbox, UNKNOWN_SENDER_WORKSPACE } from '../peer/store.js';
+import { getOutbox, QUOTA_WATCH_OUTBOX_WORKSPACE } from '../peer/store.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
 import { PeerSendHeldOnFaultError, type PeerSendResult } from '../peer/sender.js';
 import { agentIdReservationError, isRemoteAddress, localAddressOnlyMessage, namesATower } from '../utils/agent-names.js';
@@ -2789,15 +2789,16 @@ function liveTargetIdentity(result: ResolveResult | MachineManagerResolveResult)
   return { toAgent: archName ?? result.agent, isArchitectTarget: archName !== null };
 }
 
-/**
- * A Tower-generated notice has no sender agent, workspace context, or return address.
- */
-export async function sendQuotaAlarm(to: AgentAddress | null, body: string): Promise<AlarmResult> {
+/** When a caller gave neither workspace field, S knows no originating workspace. */
+const UNKNOWN_SENDER_WORKSPACE = 'unknown';
+
+/** A Tower-generated notice has no sender agent, workspace context, or return address. */
+export async function sendQuotaAlarm(to: AgentAddress | null, body: string, warn: (message: string) => void = console.warn): Promise<AlarmResult> {
   let address: AgentAddress = to ?? { kind: 'machine-manager' };
   if (isRemoteAddress(address)) {
     try {
       const result = await peerSender().send({
-        to: address, body, from: peerSenderOf(undefined, {}, UNKNOWN_SENDER_WORKSPACE),
+        to: address, body, from: peerSenderOf(undefined, {}, QUOTA_WATCH_OUTBOX_WORKSPACE),
         options: { raw: false, interrupt: false, noEnter: false, delay: false },
       });
       if (result.outcome === 'refused') return { outcome: 'refused', reason: result.reason };
@@ -2813,7 +2814,12 @@ export async function sendQuotaAlarm(to: AgentAddress | null, body: string): Pro
   if (address.kind !== 'machine-manager') {
     const live = resolveTarget(address);
     if (!isResolveError(live)) {
-      recipient = { workspacePath: live.workspacePath, toAgent: liveTargetIdentity(live).toAgent };
+      const identity = liveTargetIdentity(live);
+      if (!identity.isArchitectTarget && !getTerminalManager().getSession(live.terminalId)?.writable
+          && importedBuilderOfCopy(live.workspacePath, identity.toAgent) !== null) {
+        return { outcome: 'refused', reason: 'STOPPED_IMPORTED' };
+      }
+      recipient = { workspacePath: live.workspacePath, toAgent: identity.toAgent };
     } else {
       if (live.code !== 'NOT_FOUND') return { outcome: 'refused', reason: live.code };
       const known = resolveAgentInRegistry(address);
@@ -2824,9 +2830,17 @@ export async function sendQuotaAlarm(to: AgentAddress | null, body: string): Pro
       recipient = { workspacePath: known.workspacePath, toAgent: known.agent };
     }
   }
+  // The fixed "Quota watch" line is Tower's frame. The unattributed /api/send formatter
+  // would call it an architect instruction, and no architect wrote it.
   enqueueMailbox(getGlobalDb(), { ...recipient, body, formattedMessage: body, fromAgent: null });
-  notifyHeldStateChanged();
-  void getMailboxDrainer().scheduleDrain(recipient.workspacePath, recipient.toAgent);
+  const wakeFault = (err: unknown) => warn(`Quota watch: alarm stored, but the mailbox wake failed (${(err as Error).message})`);
+  try {
+    notifyHeldStateChanged();
+    void getMailboxDrainer().scheduleDrain(recipient.workspacePath, recipient.toAgent).catch(wakeFault);
+  } catch (err) {
+    // Already accepted; a failed wake must not make the watch send the same mail again.
+    wakeFault(err);
+  }
   return { outcome: 'accepted' };
 }
 
@@ -3433,6 +3447,10 @@ async function handleSend(
   let fromWorkspace: string | undefined;
   if (typeof body.fromWorkspace === 'string') {
     fromWorkspace = workspaceKey(body.fromWorkspace);
+  }
+  if (workspace === QUOTA_WATCH_OUTBOX_WORKSPACE || fromWorkspace === QUOTA_WATCH_OUTBOX_WORKSPACE) {
+    sendJson(res, 400, { error: 'INVALID_PARAMS', message: 'The outbox scope for Tower notices is reserved.' });
+    return;
   }
   const options = typeof body.options === 'object' && body.options !== null
     ? (body.options as Record<string, unknown>)

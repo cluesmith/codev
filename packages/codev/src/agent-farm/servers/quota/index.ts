@@ -163,7 +163,13 @@ export function towerQuotaReaders(paths: UsagePaths, log?: QuotaDeps['log']): To
   if (towerQuota === null || towerQuota.key !== key) {
     towerQuota = { key, quota: createQuotaReaders(paths, {
       log: (level, message) => towerLog?.(level, message),
-      onReading: (reading) => towerObserver?.(reading),
+      onReading: (reading) => {
+        try {
+          towerObserver?.(reading);
+        } catch (err) {
+          towerLog?.('WARN', `Quota watch: could not observe a reading (${(err as Error).message})`);
+        }
+      },
     }) };
   }
   return towerQuota.quota;

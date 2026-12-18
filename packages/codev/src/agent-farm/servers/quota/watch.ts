@@ -1,4 +1,6 @@
-import type { AgentAddress, MachineHarnessName, MachineHarnessQuota, MachineQuotaAccount, MachineQuotaWindow } from '@cluesmith/codev-types';
+import type { AgentAddress, MachineHarnessName, MachineHarnessQuota, MachineManagerState, MachineQuotaAccount, MachineQuotaWindow } from '@cluesmith/codev-types';
+import type { SessionAgent } from '../agent-profile.js';
+import type { WorkspaceTerminals } from '../tower-types.js';
 
 export type AlarmResult =
   | { outcome: 'accepted' }
@@ -24,6 +26,37 @@ const MINUTE = 60_000;
 // Leave room for refusal text and both the local and peer message caps.
 const BATCH_BYTES = 24 * 1024;
 
+/** Identify running quota harnesses from Tower's existing liveness and session profiles. */
+export function runningQuotaHarnesses<T extends { status: string; awaitingRestart: boolean }>(
+  workspaceTerminals: Iterable<[string, Pick<WorkspaceTerminals, 'builders' | 'architects'>]>,
+  manager: Pick<MachineManagerState, 'terminalId' | 'harness'>,
+  sessionOf: (id: string) => T | undefined,
+  alive: (scope: string, name: string) => boolean,
+  profileOf: (session: T, agent: SessionAgent) => string | undefined,
+): Set<MachineHarnessName> {
+  const running = new Set<MachineHarnessName>();
+  const add = (harness: string | null | undefined) => {
+    if (harness === 'claude' || harness === 'codex' || harness === 'gemini') running.add(harness);
+    if (harness === 'agy') running.add('gemini');
+  };
+  const live = (id: string) => {
+    const session = sessionOf(id);
+    return session?.status === 'running' && !session.awaitingRestart ? session : null;
+  };
+  if (manager.terminalId !== null && live(manager.terminalId) !== null) add(manager.harness);
+  for (const [scope, entry] of workspaceTerminals) {
+    for (const kind of ['builder', 'architect'] as const) {
+      for (const [name, id] of kind === 'builder' ? entry.builders : entry.architects) {
+        if (running.size === 3) return running;
+        if (!alive(scope, kind === 'builder' ? name.toLowerCase() : name)) continue;
+        const session = live(id);
+        if (session !== null) add(profileOf(session, { kind, scope, name }));
+      }
+    }
+  }
+  return running;
+}
+
 function describe(harness: MachineHarnessName, account: MachineQuotaAccount, label: string | null, window?: MachineQuotaWindow): string {
   return [
     harness, account.accountKey ?? 'account not known', label === null ? 'window unknown' : JSON.stringify(label.slice(0, 160)),
@@ -37,14 +70,16 @@ export class QuotaWatch {
   private readonly windows = new Map<string, SeenWindow>();
   private readonly current = new Map<MachineHarnessName, string | null>();
   private readonly refused = new Set<string>();
-  private readonly held = new Map<string, string>();
+  private readonly held: Map<string, string>;
   private readonly lines: string[] = [];
   private readonly failures: string[] = [];
   private lastSend = -Infinity;
   private sending = false;
   private configError: string | null = null;
 
-  constructor(private readonly ports: WatchPorts) {}
+  constructor(private readonly ports: WatchPorts, restored: ReadonlyMap<string, string> = new Map()) {
+    this.held = new Map(restored);
+  }
 
   reading(reading: MachineHarnessQuota): void {
     const settings = this.settings();
@@ -142,7 +177,8 @@ export class QuotaWatch {
     while (count < queue.length && (count === 0 || bytes + Buffer.byteLength(queue[count]) + 1 <= BATCH_BYTES)) {
       bytes += Buffer.byteLength(queue[count++]) + 1;
     }
-    const body = queue.splice(0, count).join('\n');
+    const batch = queue.splice(0, count);
+    const body = batch.join('\n');
     const destination = queue === this.failures ? null : to;
     this.lastSend = now;
     this.sending = true;
@@ -154,7 +190,11 @@ export class QuotaWatch {
           this.noteResult(result, body);
         }
       })
-      .catch((err: unknown) => this.ports.warn(`Quota watch: alarm could not be stored or sent (${(err as Error).message})`))
+      .catch((err: unknown) => {
+        // Only call again when the send threw before enqueue; a refusal or held result never retries here.
+        queue.unshift(...batch);
+        this.ports.warn(`Quota watch: alarm could not be stored; will try again (${(err as Error).message})`);
+      })
       .finally(() => { this.sending = false; });
   }
 }

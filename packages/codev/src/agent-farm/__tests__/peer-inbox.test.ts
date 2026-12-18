@@ -209,7 +209,7 @@ function fromDevvm(options: { releaseHold: boolean; workspacePath?: string; mess
 /** A message this workspace sent to devvm, waiting here: real payload bytes, with a body. */
 function forDevvm(fromWorkspacePath = WS): store.PeerOutboxRow {
   const sentAt = Date.now();
-  const machine = fromWorkspacePath === store.UNKNOWN_SENDER_WORKSPACE;
+  const machine = fromWorkspacePath === store.QUOTA_WATCH_OUTBOX_WORKSPACE;
   const encoded = encodeMessagePayload({ sentAt, to: { workspace: 'codev', kind: 'architect', name: 'local' }, from: machine ? null : { workspace: 'codev', kind: 'architect', name: 'main' }, body: BODY });
   if (!encoded.ok) throw new Error('the test payload did not encode');
   return store.insertOutbox(
@@ -516,8 +516,9 @@ describe("the roles a remote row's statement vouched for (Spec 2125)", () => {
 });
 
 it('lists a queued Tower alarm in the machine outbox, not in any workspace, without its body', async () => {
-  const alarm = forDevvm(store.UNKNOWN_SENDER_WORKSPACE);
+  const alarm = forDevvm(store.QUOTA_WATCH_OUTBOX_WORKSPACE);
   const workspace = forDevvm();
+  forDevvm('unknown'); // Ordinary unattributed API mail is not a Tower alarm.
   const machine = await call('GET', '/api/peer/outbox?scope=machine');
   expect(machine.status).toBe(200);
   expect(machine.body.messages).toMatchObject([{ id: alarm.messageId, fromAgent: null }]);
