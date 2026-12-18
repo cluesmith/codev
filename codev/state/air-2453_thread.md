@@ -1,0 +1,13 @@
+# AIR #2453 — Quota watch
+
+Porch handed out the implement phase. The live issue has no Baked Decisions section; #2452 is already on the branch base.
+
+Paused before implementation: peer listing supplies the coordinator Tower id and slug, not a destination workspace (`packages/types/src/peer-wire.ts`). Existing peer front doors are per workspace; the wire requires that workspace, and `peer/sender.ts` refuses a remote Machine Manager. The receiving Tower's normal mail grant still applies: Spec 2402's default lets the coordinator send to the other Tower, not the reverse. Picking a workspace or granting new prompt access would be a decision beyond this AIR issue.
+
+Notified the architect (inbox id `62756c1b-f884-435b-85cc-91643488078d`): an explicitly chosen workspace and standard grants could keep this in AIR; a Tower-wide front door or new admission rule should be specified in ASPIR/SPIR. Also asked what to do with readings whose `accountKey` is null (including Gemini). No code or tests changed; no phase advanced.
+
+The architect kept AIR and clarified that one machine-configured address replaces coordinator discovery. The existing peer sender already carries a null sender; the ordinary grant, durability, and render-gate paths stand. Tower's unattributed queued mail is visible in the machine inbox without being made to look like a message written by the Machine Manager.
+
+Implemented the shared-reader background floor and completion observations, alarm batching, and refusal reports. No database step: the deduplication history is scoped to the Tower process, so its first reading after a restart can report again; already enqueued messages are durable. An unknown account is tracked per harness, never as a known account; two unknown accounts on one harness share their lines. Re-arming needs evidence of a reset, not just a usage dip or an adjusted reset forecast.
+
+Installed dependencies entirely offline, using the existing build of the matching SQLite binding. Six focused quota and route suites passed (554 tests); no provider or sign-in was used. Added checks that a queued Tower alarm appears only in the machine outbox.

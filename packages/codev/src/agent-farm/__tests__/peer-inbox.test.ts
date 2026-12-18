@@ -209,7 +209,8 @@ function fromDevvm(options: { releaseHold: boolean; workspacePath?: string; mess
 /** A message this workspace sent to devvm, waiting here: real payload bytes, with a body. */
 function forDevvm(fromWorkspacePath = WS): store.PeerOutboxRow {
   const sentAt = Date.now();
-  const encoded = encodeMessagePayload({ sentAt, to: { workspace: 'codev', kind: 'architect', name: 'local' }, from: { workspace: 'codev', kind: 'architect', name: 'main' }, body: BODY });
+  const machine = fromWorkspacePath === store.UNKNOWN_SENDER_WORKSPACE;
+  const encoded = encodeMessagePayload({ sentAt, to: { workspace: 'codev', kind: 'architect', name: 'local' }, from: machine ? null : { workspace: 'codev', kind: 'architect', name: 'main' }, body: BODY });
   if (!encoded.ok) throw new Error('the test payload did not encode');
   return store.insertOutbox(
     holder.db,
@@ -217,11 +218,11 @@ function forDevvm(fromWorkspacePath = WS): store.PeerOutboxRow {
       messageId: randomUUID(),
       peerTowerId: DEVVM,
       toAddress: 'afx://devvm/codev:architect:local',
-      fromAddress: 'codev:architect:main',
+      fromAddress: machine ? null : 'codev:architect:main',
       payload: encoded.bytes,
       sentAt,
       fromWorkspacePath,
-      fromAgent: 'architect:main',
+      fromAgent: machine ? null : 'architect:main',
     },
     sentAt,
   );
@@ -512,6 +513,19 @@ describe("the roles a remote row's statement vouched for (Spec 2125)", () => {
     expect(mailbox.countReleasedWaitingFromCoordinator(holder.db, 'https://cloud.example 01JNEW00000000000000000AA')).toBe(0);
     expect(mailbox.countReleasedWaitingFromCoordinator(holder.db, null)).toBe(0);
   });
+});
+
+it('lists a queued Tower alarm in the machine outbox, not in any workspace, without its body', async () => {
+  const alarm = forDevvm(store.UNKNOWN_SENDER_WORKSPACE);
+  const workspace = forDevvm();
+  const machine = await call('GET', '/api/peer/outbox?scope=machine');
+  expect(machine.status).toBe(200);
+  expect(machine.body.messages).toMatchObject([{ id: alarm.messageId, fromAgent: null }]);
+  expect(machine.body.messages).toHaveLength(1);
+  expect(JSON.stringify(machine.body)).not.toContain(BODY);
+  const scoped = await call('GET', `/api/peer/outbox?workspace=${encodeURIComponent(WS)}`);
+  expect(scoped.body.messages).toMatchObject([{ id: workspace.messageId }]);
+  expect(scoped.body.messages).toHaveLength(1);
 });
 
 // Phase 12: the dashboard's held-mail popover lists mail waiting for a peer through the

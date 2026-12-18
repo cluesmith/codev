@@ -833,10 +833,12 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
     };
   }
 
-  /** Mail from one workspace waiting here for a peer, oldest first, and why none leaves when the queues are paused. */
+  /** Mail from one workspace (or Tower itself) waiting here for a peer, oldest first. */
   function getOutbox(url: URL): PeerOutboxResponse {
     const workspace = url.searchParams.get('workspace');
-    if (workspace === null || workspace === '') throw new RequestError(400, 'INVALID_PARAMS', "'workspace' is required.");
+    const machine = url.searchParams.get('scope') === 'machine';
+    if (machine && workspace !== null) throw new RequestError(400, 'INVALID_PARAMS', "Give either 'scope=machine' or 'workspace', not both.");
+    if (!machine && !workspace) throw new RequestError(400, 'INVALID_PARAMS', "'workspace' is required.");
     const db = deps.db();
     const queue = deps.cloud().outbox();
     const nameOf = peerNamer(db);

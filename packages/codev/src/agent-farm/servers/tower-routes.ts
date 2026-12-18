@@ -139,7 +139,7 @@ import { notificationService } from './notifications.js';
 import type { PeerReadSources } from '../peer/reads.js';
 import { peerCloudRouteDeps, peerOutbox, peerSender } from '../peer/cloud-wiring.js';
 import { outboxMessageBody, outboxMessageView, peerNamer } from '../peer/surfaces.js';
-import { getOutbox } from '../peer/store.js';
+import { getOutbox, UNKNOWN_SENDER_WORKSPACE } from '../peer/store.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
 import { PeerSendHeldOnFaultError, type PeerSendResult } from '../peer/sender.js';
 import { agentIdReservationError, isRemoteAddress, localAddressOnlyMessage, namesATower } from '../utils/agent-names.js';
@@ -161,7 +161,8 @@ import {
 } from '../utils/message-format.js';
 import type { PtySession } from '../../terminal/pty-session.js';
 import { writeEscapeToSession } from './message-write.js';
-import { makeDeliveryPorts, getMailboxDrainer, resolveProfileForSession, agentKindOf, noInputBoxFor, predatesOutputFixFor, withHeldFacts } from './mailbox-wiring.js';
+import { makeDeliveryPorts, getMailboxDrainer, notifyHeldStateChanged, resolveProfileForSession, agentKindOf, noInputBoxFor, predatesOutputFixFor, withHeldFacts } from './mailbox-wiring.js';
+import type { AlarmResult } from './quota/watch.js';
 import {
   INTERRUPT_KEY_BYTES,
   enterAfterEscape,
@@ -2789,11 +2790,45 @@ function liveTargetIdentity(result: ResolveResult | MachineManagerResolveResult)
 }
 
 /**
- * What `handleSend` records as the sender's workspace when the caller gave neither
- * `fromWorkspace` nor `workspace`. To a frame it means what an absent value would: Tower
- * does not know where the message came from, so it does not say it came from elsewhere.
+ * A Tower-generated notice has no sender agent, workspace context, or return address.
  */
-const UNKNOWN_SENDER_WORKSPACE = 'unknown';
+export async function sendQuotaAlarm(to: AgentAddress | null, body: string): Promise<AlarmResult> {
+  let address: AgentAddress = to ?? { kind: 'machine-manager' };
+  if (isRemoteAddress(address)) {
+    try {
+      const result = await peerSender().send({
+        to: address, body, from: peerSenderOf(undefined, {}, UNKNOWN_SENDER_WORKSPACE),
+        options: { raw: false, interrupt: false, noEnter: false, delay: false },
+      });
+      if (result.outcome === 'refused') return { outcome: 'refused', reason: result.reason };
+      if (result.outcome === 'held' && result.where === 'this-tower') return { outcome: 'queued', id: result.messageId };
+      if (result.outcome !== 'local') return { outcome: 'accepted' };
+      address = result.address;
+    } catch (err) {
+      if (err instanceof PeerSendHeldOnFaultError) return { outcome: 'queued', id: err.messageId };
+      throw err;
+    }
+  }
+  let recipient: { workspacePath: string | null; toAgent: string } = { workspacePath: null, toAgent: MACHINE_MANAGER_ADDRESS };
+  if (address.kind !== 'machine-manager') {
+    const live = resolveTarget(address);
+    if (!isResolveError(live)) {
+      recipient = { workspacePath: live.workspacePath, toAgent: liveTargetIdentity(live).toAgent };
+    } else {
+      if (live.code !== 'NOT_FOUND') return { outcome: 'refused', reason: live.code };
+      const known = resolveAgentInRegistry(address);
+      if (isResolveError(known)) return { outcome: 'refused', reason: known.code };
+      if (known.kind === 'builder' && importedBuilderOfCopy(known.workspacePath, known.agent) !== null) {
+        return { outcome: 'refused', reason: 'STOPPED_IMPORTED' };
+      }
+      recipient = { workspacePath: known.workspacePath, toAgent: known.agent };
+    }
+  }
+  enqueueMailbox(getGlobalDb(), { ...recipient, body, formattedMessage: body, fromAgent: null });
+  notifyHeldStateChanged();
+  void getMailboxDrainer().scheduleDrain(recipient.workspacePath, recipient.toAgent);
+  return { outcome: 'accepted' };
+}
 
 /**
  * Senders that are not agents: Tower's own cron and message of Attention changes (Spec 2296), and

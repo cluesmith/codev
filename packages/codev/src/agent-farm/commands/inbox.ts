@@ -339,7 +339,8 @@ export async function inboxList(options: InboxListOptions = {}): Promise<void> {
   };
 
   // Spec 2041: in the Machine Manager's terminal, with no --workspace, its own mail: machine
-  // scope, which no workspace holds. It sends to no other Tower, so it has no outbox to list.
+  // scope, which no workspace holds. The Machine Manager does not send between Towers, but
+  // Tower's own messages with no workspace (quota watch) can wait for a peer.
   const machineManager = readMachineManagerFlag();
   if (options.workspace === undefined && machineManager.state === 'retired') {
     fail(`Refusing to list the inbox: ${RETIRED_MACHINE_MANAGER_ENV_MESSAGE}`);
@@ -347,9 +348,13 @@ export async function inboxList(options: InboxListOptions = {}): Promise<void> {
   if (options.workspace === undefined && machineManager.state === 'set') {
     const machine = await client.request<InboxRow[]>('/api/inbox?scope=machine');
     if (!machine.ok) fail(machine.error || 'Failed to fetch inbox');
-    // The Machine Manager sends to no other Tower, so nothing of its waits for a peer.
-    if (options.json) return printJson(inboxJson(null, machine.data!, { paused: null, messages: [] }));
-    renderInbox(machine.data!, null);
+    const peer = await client.request<PeerOutboxResponse>('/api/peer/outbox?scope=machine');
+    // Older Towers had no machine outbox view and asked for a workspace instead.
+    const older = isUnknownRoute(peer) || (peer.status === 400 && peer.error?.includes("'workspace' is required."));
+    if (!peer.ok && !older) fail(peer.error || 'Failed to fetch the messages waiting for a peer');
+    const outbox = peer.ok ? peer.data! : { paused: null, messages: [] };
+    if (options.json) return printJson(inboxJson(null, machine.data!, outbox));
+    renderInbox(machine.data!, outbox.messages.length > 0 ? outbox : null);
     return;
   }
 

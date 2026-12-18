@@ -16,7 +16,7 @@ import { loadMachineConfig } from '../../lib/config.js';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import Database from 'better-sqlite3';
-import { handleRequest, deliverCronMessage, RETIRED_MACHINE_ROUTES } from '../servers/tower-routes.js';
+import { handleRequest, deliverCronMessage, RETIRED_MACHINE_ROUTES, sendQuotaAlarm } from '../servers/tower-routes.js';
 import { resetHostPlatformForTests } from '../../lib/platform.js';
 import { setGitBashForTests } from '../../lib/platform/windows/git-bash-launch.js';
 import { getWorkspaceTerminals } from '../servers/tower-terminals.js';
@@ -3252,6 +3252,33 @@ describe('tower-routes', () => {
   // ==========================================================================
   // POST /api/send — endpoint-level validation and error contract
   // ==========================================================================
+
+  describe('quota watch sends', () => {
+    it('persists unattributed mail for the Machine Manager even when it is not running', async () => {
+      const body = 'Quota watch: test alarm';
+      expect(await sendQuotaAlarm(null, body)).toEqual({ outcome: 'accepted' });
+      const rows = sendDbHolder.db.prepare('SELECT * FROM mailbox').all() as DbMailbox[];
+      expect(rows).toMatchObject([{ workspace_path: null, to_agent: 'manager', body, from_agent: null, status: 'held' }]);
+    });
+
+    it('gives an explicit peer address to the normal sender without posing as an agent', async () => {
+      const send = vi.fn<Sender['send']>().mockResolvedValue({
+        outcome: 'held', where: 'this-tower', reason: 'queued', messageId: 'alarm', bytes: 23,
+        peer: { towerId: 'peer-id', name: 'peer' }, ahead: 1,
+      });
+      peerSenderHolder.sender = { send };
+      try {
+        const to = { tower: 'peer', workspace: 'work', kind: 'architect', name: 'main' } as const;
+        expect(await sendQuotaAlarm(to, 'Quota watch: test alarm')).toEqual({ outcome: 'queued', id: 'alarm' });
+        expect(send).toHaveBeenCalledWith(expect.objectContaining({
+          to, from: expect.objectContaining({ address: null, agent: null, isBuilder: false }),
+          options: { raw: false, interrupt: false, noEnter: false, delay: false },
+        }));
+      } finally {
+        peerSenderHolder.sender = null;
+      }
+    });
+  });
 
   describe('POST /api/send', () => {
     it('returns 400 INVALID_PARAMS when "to" is missing', async () => {
