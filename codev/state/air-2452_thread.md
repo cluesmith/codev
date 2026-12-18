@@ -54,3 +54,15 @@ live Tower.
   as the issue asks, within each reader's spacing and the peer query limit.
 - #2455 (air-2449) is open, not merged; a merge preview shows conflicts in about 20 shared files.
   Main gets merged in once it lands.
+
+## 2026-12-18 — main merged in (#2455 from air-2449)
+
+- 20 files conflicted, all of them where both builders added a source member, a fixture, a rule
+  or a sentence side by side; each kept both. Both grant wordings kept: `--read` names quota
+  shares, `--read-decisions` names "your answers on them", and the coordinator's allow
+  confirmation now reads "…read this Tower, your answers on the Attention page and each harness's
+  quota shares included. [y/N]".
+- 2449's new `peer-reads-2449.test.ts` built read sources without `quota`; given one.
+- Skill hashes regenerated for the combined skill. Build passes; the issue-2452 suite,
+  peer-reads-2449, peer-discovery, the skill-history test and the related peer and quota
+  suites pass.
