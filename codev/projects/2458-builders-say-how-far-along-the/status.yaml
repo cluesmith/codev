@@ -8,29 +8,31 @@ plan_phases:
     status: complete
   - id: estimate_readers
     title: The estimate in afx status, the overview and the machine reads
-    status: in_progress
+    status: complete
   - id: estimate_on_pages
     title: The estimate on the workspace page, the Tower page and the VS Code sidebar
-    status: pending
+    status: in_progress
   - id: estimate_in_header
     title: The estimate in the builder-to-architect message header
     status: pending
   - id: estimate_instructions
     title: 'Builders told to set it: prompts, role, skill and docs'
     status: pending
-current_plan_phase: estimate_readers
+current_plan_phase: estimate_on_pages
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-18T15:55:23.461Z'
-updated_at: '2026-12-18T17:07:25.123Z'
+updated_at: '2026-12-18T17:07:33.151Z'
 context_refreshes:
   - boundary: plan-phase:estimate_readers
     offered_at: '2026-12-18T16:46:00.944Z'
     acknowledged_at: '2026-12-18T16:46:45.144Z'
+  - boundary: plan-phase:estimate_on_pages
+    offered_at: '2026-12-18T17:07:33.025Z'
