@@ -253,7 +253,7 @@ describe('the four kinds (Spec 2209)', () => {
     expect(host.rule).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'main-1', word: 'seen', comment: 'I object, because…' }));
   });
 
-  it('Issue #2439: chooses nothing for the owner on a decision, not its recommended word, not its only one: the button is inert until he chooses or types', async () => {
+  it('Issue #2439: chooses nothing for the owner on a decision, not its recommended word, not its only one: the button is inert until the owner chooses or types', async () => {
     const host = { ...fakeDecisionsHost(), ask: vi.fn<NonNullable<DecisionsViewHost['ask']>>() };
     const itemCard = show(makeItem('main-1', 'Merge it?', { options: [words('approve', 'merge it', true)] }));
     expect(within(itemCard).getByRole('radio', { name: /^approve/ })).not.toBeChecked();

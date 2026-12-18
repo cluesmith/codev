@@ -129,7 +129,7 @@ async function press(question = Q) {
   await act(async () => { fireEvent.click(button(question)); });
 }
 
-/** Issue #2439: the owner presses a word himself (accept unless named); the page chooses none. */
+/** Issue #2439: the owner presses a word (accept unless named); the page chooses none. */
 function choose(word = 'accept', question = Q) {
   fireEvent.click(radio(word, question));
 }
@@ -271,7 +271,7 @@ describe('the send button', () => {
     expectLive(true);
   });
 
-  it('sends the owner\'s words alone as his answer, no word with them', async () => {
+  it('sends the owner\'s words alone as the answer, no word with them', async () => {
     host.rule.mockResolvedValue({ kind: 'error', message: 'no' });
     show(makeDocument('v1', MERGE));
     type('  not this way  ');

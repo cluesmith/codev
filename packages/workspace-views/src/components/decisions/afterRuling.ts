@@ -4,7 +4,7 @@
  * the same.
  */
 
-/** What went: `Sent "wait".`, or for the owner's words alone (Issue #2439: his own answer) `Sent your own answer.` */
+/** What went: `Sent "wait".`, or for the owner's words alone (Issue #2439: the owner's own answer) `Sent your own answer.` */
 function sentSentence(sent: { word?: string }): string {
   return sent.word === undefined ? 'Sent your own answer.' : `Sent "${sent.word}".`;
 }

@@ -77,7 +77,7 @@ function expand(ref: string) {
   act(() => { fireEvent.click(screen.getByRole('button', { name: `Show ${ref}` })); });
 }
 
-/** Issue #2439: an open row's one box, its owner's words: a note, his own answer, or a question sent by `Ask its architect`. */
+/** Issue #2439: an open row's one box, its owner's words: a note, the owner's own answer, or a question sent by `Ask its architect`. */
 function ownWords(within_: HTMLElement): HTMLElement {
   return within(within_).getByRole('textbox', { name: 'Your own words' });
 }
@@ -1130,7 +1130,7 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
   const toggleOf = (ref: string) => within(rowFor(ref)).getByRole('button', { name: new RegExp(`^(Show|Hide) ${ref}$`) });
   const cardOf = (ref: string) => rowFor(ref).querySelector<HTMLElement>('.decisions-card');
   const sendButton = (ref: string) => within(rowFor(ref)).getByRole('button', { name: /^(Send|Sending|Choose a word or type your answer|Read again)/ });
-  /** Issue #2439: the owner presses approve on a row's card himself; the page chooses no word. */
+  /** Issue #2439: the owner presses approve on a row's card; the page chooses no word. */
   const approve = (ref: string) => act(() => { fireEvent.click(within(rowFor(ref)).getByRole('radio', { name: /approve/ })); });
   /** The rule route answers each press with what `answer` gives; every other route fails. */
   function ruleAnswers(answer: () => Promise<Response>) {

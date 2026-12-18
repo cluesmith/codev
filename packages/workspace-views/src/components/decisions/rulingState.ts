@@ -231,7 +231,7 @@ export function draftText(draft: Draft): string {
 /**
  * The draft an item's first edit starts from, and what its card shows before any. Issue #2439 (the
  * owner's ruling): nothing is chosen, not the recommended word and not an only word, so no word goes
- * that the owner did not press; his own words alone are a full answer. Computed from the item each
+ * that the owner did not press; the owner's own words alone are a full answer. Computed from the item each
  * time and stored nowhere, so it is not a draft.
  */
 export function freshDraft(item: Pick<DecisionItem, 'question'>): Draft {
