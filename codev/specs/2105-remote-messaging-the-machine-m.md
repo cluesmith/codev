@@ -83,6 +83,13 @@ What a person can do when this is done:
   (or any `<workspace>:<id>`) on another Tower is refused at check 0 (`address`), saying it writes
   to architects and Machine Managers on other Towers. Its own address on the wire is
   `{ "kind": "machine-manager" }`, which the recipient writes `afx://<tower>/manager`.
+- **Its mail waiting on this Tower.** An outbox row's sending workspace is `NOT NULL`; for the
+  Machine Manager it keeps the value the send route already gives a sender with no workspace
+  (`unknown`), and the row is told apart by its stored sender address, `manager`, which no other
+  sender can have (`manager` is never an agent id). A notice about it after the send returned (a
+  late refusal, `peer-too-old` included) goes to the Machine Manager's own mailbox (machine scope),
+  never to a workspace. `afx inbox` in its terminal lists its messages waiting for a peer
+  (`GET /api/peer/outbox?scope=machine`), and no workspace's list or count includes them.
 
 ### Grants
 
@@ -117,18 +124,22 @@ The coordinator's access covers the Machine Manager:
   - **Sources:** the stored role grants (`subject = 'coordinator'`) of mail to every architect
     here: scope `every-architect` or `all` (`all` covers every architect too, so a role that was
     given more is not given less).
-  - **Write:** for each registration among the sources that has no role `manager` grant stored, one
-    role grant of mail, scope `manager`, under that registration. Its mode is `hold` if any source
-    under that registration is `hold`, else `deliver` (hold wins, as in the matcher). Its created
-    time is the earliest source's and its updated time the latest source's, so the date the
-    sentence prints ("as set at this machine on …", the latest updated time among stored grants)
-    stays the date the person chose.
+  - **Write:** at most one row. `peer_grants` keys a role grant without its registration (the
+    registration is a column, not part of the key), so the role holds at most one grant of each
+    scope, and so at most one `manager` grant. When sources exist and no role `manager` grant is
+    stored, it writes one role grant of mail, scope `manager`, under the registration of the most
+    recently updated source (the one most likely to be the registration Tower holds now; a grant
+    under another registration matches nothing, as every stale role grant does). Its mode is
+    `hold` if any source under that registration is `hold`, else `deliver` (hold wins, as in the
+    matcher). Its created time is the earliest of those sources' and its updated time the latest,
+    so the date the sentence prints ("as set at this machine on …", the latest updated time among
+    stored grants) stays the date the person chose.
   - **Nothing else:** it deletes nothing, changes no existing row, and never touches a Tower grant
     (`subject = 'tower'`), the recorded answer, or any other table. A narrower role grant (one
     workspace, one architect) is not a source: it never said "every architect", so it does not
     widen.
-  - **Idempotent:** gated on its marker like every migration, and its insert skips a registration
-    that already has a role `manager` grant, so running its body twice writes nothing the second
+  - **Idempotent:** gated on its marker like every migration, and its insert writes nothing when a
+    role `manager` grant is already stored, so running its body twice writes nothing the second
     time. It logs how many rows it added (`[info] Gave the account's coordinator the Machine
     Manager beside every architect: N grant(s) (Issue #2105)`).
 
@@ -271,6 +282,11 @@ The Machine Manager's address can be carried only when both Towers run this vers
   `addresses`.
 - **`afx peer log`** records each attempt to or from a Machine Manager as it records any (its to
   and from addresses, `manager` and `afx://<tower>/manager`, the outcome and reason), never a body.
+  A discovery answer whose `manager` is `yes` records the grants that made it so among those that
+  admitted it (`admittedBy`), as it does for addresses.
+- A `manager` grant never "matches nothing" because of the Machine Manager's state (off, stopped,
+  absent): what a grant allows is not what can be delivered now. So the coordinator's sentence does
+  not change when the Machine Manager stops; a stale role grant still matches nothing, as today.
 
 ### The Machine Manager's role text
 
@@ -299,6 +315,9 @@ merging `main`.
       refused (`address`).
 - [ ] A builder's send to `afx://b/manager` is refused `builder-rule`, telling it to ask its
       architect; nothing is stored or sent.
+- [ ] A message from A's Machine Manager held at A and later refused reaches A's Machine Manager
+      as a notice in machine scope; `afx inbox` in its terminal lists its waiting messages; no
+      workspace's waiting list or count includes them.
 - [ ] B's Machine Manager not running (stopped, starting, failed, not ready): the answer is
       `held` with its hold note, and it is delivered once it is ready. Off, or none: refused
       `no-such-agent` with the local wording.
@@ -312,10 +331,11 @@ merging `main`.
       answered yes before the upgrade it does too, after the migration, with no question asked;
       `afx peer revoke --coordinator manager` removes that alone; `afx peer coordinator deny`
       removes all of it.
-- [ ] The migration writes one role `manager` grant per registration that has a stored role mail
-      grant to `every-architect` or `all` and no role `manager` grant (hold if any source holds;
-      earliest created and latest updated times), touches no Tower grant and no other row, logs
-      how many it added, and writes nothing when its body runs again.
+- [ ] The migration writes at most one role `manager` grant: when a role mail grant to
+      `every-architect` or `all` is stored and no role `manager` grant is, under the most recently
+      updated source's registration (hold if any source under it holds; earliest created and latest
+      updated times among them); it touches no Tower grant and no other row, logs how many it
+      added, and writes nothing when its body runs again.
 - [ ] Every display of the coordinator sentence says "every architect and the Machine Manager here"
       under the bundle; the composition rule's four example sentences come out word for word; the
       case table above holds.
@@ -450,11 +470,12 @@ two trial Towers and a trial cloud:
 11. **Coordinator, default**: no answer, nothing stored: delivered; nothing written.
 12. **Revoke alone**: `afx peer revoke a manager` and `afx peer revoke --coordinator manager`
     remove just that grant; held mail moves to held for release.
-13. **Migration**: role grants to `every-architect` and to `all` in `deliver` and `hold`, both under
-    one registration with different modes, under the current and an earlier registration, one
-    registration that already has a role `manager` grant, a narrower role grant, read grants and
-    Tower grants: exactly one twin per qualifying registration with the specified mode and times,
-    nothing else changed; the logged count matches; running the body again writes nothing.
+13. **Migration**: a role grant to `every-architect` alone (deliver, hold); to `all` alone; both
+    under one registration with different modes (hold wins, times span both); both under two
+    registrations (the twin goes under the more recently updated one's, with its mode and times); a
+    role `manager` grant already stored (nothing written); a narrower role grant, read grants and
+    Tower grants alone (nothing written): nothing else changed in any case; the logged count
+    matches; running the body again writes nothing.
 14. **Never widened**: Tower grants `--all`, `--architects`, `--workspace`, front door and
     architect each fail to admit mail to the Machine Manager.
 15. **Peer show**: each `manager` value in `--json` and in `GET /api/peer/show`; the "Nothing on

@@ -70,7 +70,10 @@ v37.
   - `targetOfAddress`: `manager` (bare, no tower) resolves to `{ scope: 'manager', workspacePath:
     null, architect: null }` instead of `NOT_GRANTABLE`; `GRANTABLE` words gain "this Tower's
     Machine Manager (manager)".
-  - `describeGrant`: `manager` reads back as recipient `manager` (the Machine Manager).
+  - `describeGrant`: `manager` reads back as recipient `manager` (the Machine Manager), and its
+    `matchesNothing` is `null` whatever the Machine Manager's state (only a stale role grant
+    matches nothing), so `consent.ts`'s `applyingRoleGrants` keeps it and the sentence does not
+    change when the Machine Manager stops.
   - Header table: the sixth scope.
 - `packages/codev/src/agent-farm/peer/coordinator-access.ts`: `COORDINATOR_BUNDLE` gains role,
   mail, `manager`, `deliver`.
@@ -85,10 +88,18 @@ v37.
 - `packages/codev/src/agent-farm/servers/peer-routes.ts`: no logic change expected (grant and
   revoke are generic over targets; `roleHasDefault` stores the bundle first). Verified by test.
 - `packages/codev/src/agent-farm/db/migrations.ts`: `GLOBAL_CURRENT_VERSION` 36 → 37; migration
-  v37 as the spec states (sources: role mail grants to `every-architect` or `all`; one `manager`
-  twin per registration without one; hold wins; earliest created, latest updated; one transaction
-  with its marker; logs the count). The insert is one `INSERT … SELECT … GROUP BY registration`
-  guarded by `NOT EXISTS`, so its body is idempotent by itself, not only by the marker.
+  v37 as the spec states. `peer_grants`' primary key is (subject, peer_tower_id, capability,
+  workspace_path, scope, architect), without `registration`, so the role has at most one
+  `every-architect`, one `all` and one `manager` row. The body, in one transaction with its marker:
+  read the role's mail rows with scope `every-architect` or `all`; if none, or a role `manager` row
+  exists, write nothing; else take the registration of the most recently updated of them, and among
+  the sources under that registration the mode (hold if any holds), the earliest `created_at` and
+  the latest `updated_at`; insert one row with `INSERT OR IGNORE` (the key makes a second insert a
+  no-op, so the body is idempotent by itself, not only by the marker); log the count written (0 or
+  1). Kept as a named function (`mirrorCoordinatorManagerGrant(db)`) so its test runs the body
+  twice.
+- `packages/codev/src/agent-farm/peer/store.ts`: the throw text at the tower-wide check names the
+  third tower-wide scope.
 - `packages/codev/src/agent-farm/db/schema.ts`: only the comment on `peer_grants.scope`, if it
   lists the values (no DDL change).
 
@@ -102,12 +113,16 @@ Tests:
   storing the bundle first (through the route handler as `peer-routes-wiring.test.ts` drives it).
 - New `packages/codev/src/agent-farm/__tests__/spec-2105-migration.test.ts`: scenario 13 on a
   database built at v36 and run through `runGlobalMigrations` (the harness
-  `spec-2178-migration.test.ts` uses), plus running the v37 body twice.
+  `spec-2178-migration.test.ts` uses), plus `mirrorCoordinatorManagerGrant` run twice.
+- `describeGrant` of a `manager` grant: `matchesNothing` null with the Machine Manager off or
+  absent (the world has no say), non-null only for a stale role grant.
 - Updated: `peer-grants.test.ts`, `spec-2041-peer-seam.test.ts` (the `NOT_GRANTABLE` assertion
   becomes a grant), `peer-coordinator.test.ts`, `spec-2402-rule.test.ts` and every other file that
-  asserts the bundle's may sentence (found by grep for "every architect here and read this Tower"),
-  `coordinator-consent.test.ts` for `ALLOW_CONFIRMATION`, the migration-version assertions (grep
-  for `GLOBAL_CURRENT_VERSION` and `36` in migration tests), and
+  asserts the bundle's may sentence (14 files found by grep for "every architect here and read this
+  Tower"), `coordinator-consent.test.ts` for `ALLOW_CONFIRMATION`, the migration-version assertions
+  (`send-architect-identity.test.ts`, which asserts the source text `GLOBAL_CURRENT_VERSION = 36`;
+  `spec-2410-migration-v36.test.ts`, which asserts the current version equals its step; and any
+  other found by grep for `GLOBAL_CURRENT_VERSION`), and
   `packages/codev/src/agent-farm/__tests__/e2e/peers-panel.test.ts` fixtures that carry the bundle
   sentence.
 
@@ -169,8 +184,10 @@ Machine Manager sender, and states `manager` in every discovery answer.
   - `remoteAddressText`: a Machine Manager sender is `afx://<tower>/manager`.
   - `describe`/log lines unchanged in shape.
 - `packages/codev/src/agent-farm/peer/discovery.ts`: `discover` computes `manager` from the grants
-  considered and step 13 (the same matcher and resolver a message meets), and a peer holding only a
-  `manager` grant is answered, not refused `no-grant` (it holds a grant).
+  considered and step 13 (the same matcher and resolver a message meets); the `manager` grants
+  that made it `yes` join `contributing`, so `admittedBy` names the role when its grant answered. (A
+  peer holding only a `manager` grant is already answered rather than refused: `discover` refuses
+  `no-grant` only when no counted grant of any capability exists.)
 - `packages/codev/src/agent-farm/servers/tower-messages.ts`: `resolveRemoteRecipient` takes the
   union and resolves the Machine Manager through `machineManagerPresence()` (none or off: not
   found with the local message; otherwise found, `live` from its terminal); the hold note reachable
@@ -179,9 +196,11 @@ Machine Manager sender, and states `manager` in every discovery answer.
   Manager's presence/hold note, if not reachable through `resolveRecipient`.
 - `packages/codev/src/agent-farm/servers/mailbox-wiring.ts`: `deliverRemoteWithin` takes
   `MailScope` (it already calls the `MailScope` serializer).
-- `packages/codev/src/agent-farm/utils/message-format.ts`: `remoteAddressOf`/`remoteSenderText`/
-  `remoteReplyRoute` for a Machine Manager sender (`afx://<tower>/manager`, reply to it); a
-  Machine Manager recipient replies by address like an architect.
+- `packages/codev/src/agent-farm/utils/message-format.ts`: `remoteAddressOf` returns
+  `AgentAddress` (a workspace address, or `{ kind: 'machine-manager', tower }`) rather than
+  `WorkspaceAgentAddress`, and `remoteSenderText`/`remoteReplyRoute`/`remoteReplyFooter` take it, so
+  a Machine Manager sender is `afx://<tower>/manager` and is replied to by that address; a Machine
+  Manager recipient replies by address like an architect.
 - `packages/codev/src/agent-farm/db/mailbox.ts`: `checkRemoteSender` via the widened
   `readWireSenderAddress` (no change if it only calls it); `afx inbox` and release for a remote
   machine-scope row (verified by test; the machine-scope CHECK already admits `to_agent =
@@ -201,10 +220,13 @@ Tests:
   the new detail); discovery `manager` encoded, never trimmed under truncation (scenario 19), read
   back; an answer with an unknown top-level field accepted with the rest intact.
 - `peer-discovery.test.ts`: the three `manager` values; a peer with only a `manager` grant is
-  answered.
+  answered; `admittedBy` is `coordinator` when only the role's `manager` grant answered.
 - Updated: `spec-2041-peer-seam.test.ts`, `issue-2126-retired-names-adoption.test.ts` (the detail),
   `peer-receiver.test.ts` where it asserts the Spec 2041 refusal, `spec-2041-mailbox-machine-scope.test.ts`
-  if it asserts no remote machine-scope rows.
+  if it asserts no remote machine-scope rows, and the harnesses whose `resolveRecipient` fake is
+  typed on `PeerWireAddress` (a build error under `strictFunctionTypes` once the parameter is the
+  union): `peer-frame-invariant.test.ts`, `peer-pipeline.test.ts`, `spec-2402-guards.test.ts`,
+  `spec-2041-machine-scope-readers.test.ts`, and any other the build names.
 
 #### Deliverables
 
@@ -262,6 +284,26 @@ becomes `peer-too-old`; `afx peer show` lists the Machine Manager and `--json` c
 - `packages/codev/src/agent-farm/peer/contract.ts`: `PeerLocalAnswerReason` gains `peer-too-old`.
 - `packages/codev/src/agent-farm/servers/tower-messages.ts`: `peerSenderOf` states the Machine
   Manager's address as `{ kind: 'machine-manager' }` (it is `null` today); `isMachineManager` stays.
+- The Machine Manager's outbox rows (the spec's "Its mail waiting on this Tower"). No shape change:
+  `peer_outbox.from_workspace_path` stays `TEXT NOT NULL` and holds what the send route gives
+  (`UNKNOWN_SENDER_WORKSPACE`, `'unknown'`); the row is the Machine Manager's exactly when its
+  `from_address` is `manager`, by one predicate `isMachineManagerOutboxRow(row)` in
+  `peer/store.ts` (or `surfaces.ts`).
+  - `packages/codev/src/agent-farm/peer/cloud-wiring.ts`: `SenderNotifier`'s sender gains machine
+    scope (`workspacePath: string | null`); `onEndedLater` passes `null` for the Machine Manager's
+    rows.
+  - `packages/codev/src/agent-farm/servers/mailbox-wiring.ts`: `noticeToSender` with a `null`
+    workspace enqueues the notice in machine scope to `manager` (through `resolveAgentInRegistry({
+    kind: 'machine-manager' })`; off or none: logged as no one to tell, as today's unresolvable
+    sender is).
+  - `packages/codev/src/agent-farm/peer/surfaces.ts`: `heldOutboxForWorkspace` and
+    `countWaitingForPeer` leave the Machine Manager's rows out; a new
+    `heldOutboxForMachineManager(db)` lists them.
+  - `packages/codev/src/agent-farm/servers/peer-routes.ts`: `GET /api/peer/outbox?scope=machine`.
+  - `packages/codev/src/agent-farm/commands/inbox.ts`: in the Machine Manager's terminal, the
+    outbox group from that route (replacing "it sends to no other Tower"); `--json` likewise.
+  - `packages/codev/src/agent-farm/servers/workspace-removal.ts`: unchanged (it asks per
+    workspace, which now leaves the Machine Manager's rows out).
 - `packages/codev/src/agent-farm/servers/peer-routes.ts`: `GET /api/peer/show` passes `manager`.
 - `packages/codev/src/agent-farm/commands/peer.ts`: `peerShow` prints the Machine Manager line
   after the addresses and prints "Nothing on …" only when neither is reachable; `peerShowJson`
@@ -283,8 +325,13 @@ Tests:
 - `peer-commands.test.ts`: `afx peer show` text and `--json` for each `manager` value, only the
   Machine Manager reachable, and a local Tower response without `manager` (→ `null`); existing
   fields unchanged.
+- The Machine Manager's outbox: a late refusal of its row calls the notifier with machine scope and
+  `noticeToSender` stores it for `manager` in machine scope; `heldOutboxForWorkspace('unknown')` and
+  `countWaitingForPeer` leave its rows out; `GET /api/peer/outbox?scope=machine` lists them;
+  `afx inbox` in its terminal prints them (`peer-inbox.test.ts`).
 - Updated: `peer-sender.test.ts` and `spec-2041-peer-seam.test.ts` where they assert the Spec 2041
-  refusals; `peer-send-cli.test.ts` if it lists reason codes.
+  refusals; `afx-json-2263.test.ts`, which asserts `REMOTE_REASON_CODES` as an exact list;
+  `peer-send-cli.test.ts` if it lists reason codes.
 
 #### Deliverables
 
@@ -358,15 +405,18 @@ The spec's scenarios run for real on two built trial Towers and the stand-in rel
   an earlier yes (the bundle stored and the database stepped back to v36 then migrated, or the
   migration's body run on b's db before start) and 11 at the default, using the stand-in's
   coordinator role as `peer-coordinator.e2e.test.ts` does; 12 revoke alone; 16 off and none; 17
-  never read as too old; 18 `from: null`; 6's receiver half by a stand-in answer (the relay
-  configured to answer as an older Tower) if the stand-in supports scripted answers, else the unit
-  tests of phase 3 stand.
+  never read as too old; 18 `from: null`; 6, required, both halves, with the stand-in relay's
+  `rewrite-answer` fault (documented there as "one a receiver of another version would give"): a
+  message to b's Machine Manager answered `not-addressable` and one from a's Machine Manager
+  answered `malformed` both end `peer-too-old`, by `peer`, naming b, and the Machine Manager's late
+  notice lands in its machine-scope mailbox; a discovery answer with `manager` removed gives
+  `afx peer show b --json` `manager: { reach: "no", reason: "peer-too-old", by: "peer" }`.
 - `helpers/two-towers.ts` / `helpers/stand-in-relay.ts`: only what the cases need (a Machine
-  Manager stub on b, a scripted answer).
+  Manager stub on b).
 
-Run on demand after `pnpm build`, never in porch's tests check:
-`pnpm exec vitest run --config vitest.e2e.config.ts src/agent-farm/__tests__/spec-2105-remote-manager.e2e.test.ts`,
-only while the 1-minute load is under 30.
+Run on demand after `pnpm build`, never in porch's tests check, from `packages/codev`, only while
+the 1-minute load is under 30:
+`(cd packages/codev && pnpm exec vitest run --config vitest.e2e.config.ts src/agent-farm/__tests__/spec-2105-remote-manager.e2e.test.ts)`.
 
 #### Deliverables
 
@@ -390,7 +440,7 @@ regression.
 | A sibling PR takes migration 37 | Low | Low | Renumber on merge; the version before and after is given at the gate |
 | Widening `GrantRecipient` and the payload types breaks a consumer the compiler does not reach (string checks) | Med | Med | Grep for `workspacePath` uses on `GrantRecipient`, `payload.to.workspace`, `kind === 'architect'` in `peer/`; the receiver tests cover every branch |
 | The may-sentence change breaks many asserted strings | High | Low | Grep for the bundle sentence across tests and fixtures; update in phase 1 |
-| The e2e stand-in cannot script an older Tower's answer | Med | Low | The mapping is unit-tested in phase 3 against the exact answers an older Tower gives |
+| The Machine Manager's outbox rows are keyed by a workspace column it has no value for | Med | Med | One predicate on the stored sender address (`manager`), used by the notifier, the surfaces and the machine-scope outbox route; tested in phase 3 and by the e2e late-end case |
 
 ## Documentation Updates
 
