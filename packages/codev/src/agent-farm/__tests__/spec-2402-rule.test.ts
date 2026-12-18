@@ -46,7 +46,7 @@ import { resetSubmissionChains } from '../servers/session-submit.js';
 import type { VerifiedPeerRequest } from '../lib/tunnel-client.js';
 import { createReleaseDb } from './helpers/release-global-db.js';
 import { messagePayload } from './helpers/stand-in-relay.js';
-import { agentsReport, decisionsReport, machineStatus, NO_READS } from './helpers/peer-read-fixtures.js';
+import { agentsReport, attentionLogSource, decisionsReport, machineStatus, NO_READS, stuckSource } from './helpers/peer-read-fixtures.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const T0 = Date.UTC(2026, 11, 16, 9, 0, 0, 0);
@@ -188,7 +188,9 @@ class Tower {
       reads: {
         machine: () => Promise.resolve(machineStatus()),
         agents: () => Promise.resolve(agentsReport()),
+        stuck: stuckSource,
         decisions: () => Promise.resolve(decisionsReport()),
+        attentionLog: attentionLogSource,
         workspaceNamed: () => null,
       },
       deliverWithin: async (workspacePath, toAgent, ms) => ({

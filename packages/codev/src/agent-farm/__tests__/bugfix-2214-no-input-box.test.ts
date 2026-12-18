@@ -239,7 +239,7 @@ describe('the live path: a stand-in agent whose input box goes, then comes back'
     } as unknown as Parameters<typeof projectAgents>[0];
     const read = projectAgents(report) as Extract<PeerReadResult, { read: 'agents' }>;
     const lines = renderMachineAgents(read.agents);
-    return lines.slice(lines.indexOf('Needs a person') + 1, lines.indexOf('Workspaces') - 1);
+    return lines.slice(lines.indexOf('Needs a person') + 1, lines.indexOf('Stuck') - 1);
   }
 
   /** What `afx inbox` is served for the workspace. */

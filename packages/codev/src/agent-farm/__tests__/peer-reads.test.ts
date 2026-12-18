@@ -69,6 +69,9 @@ import {
   SINCE,
   ZWSP,
   agentsReport,
+  attentionLogByWorkspace,
+  attentionLogRecord,
+  attentionLogSource,
   builderRow,
   covers,
   cp,
@@ -82,6 +85,9 @@ import {
   machineStatus,
   s,
   servedState,
+  stuckByWorkspace,
+  stuckItem,
+  stuckSource,
   type Keys,
 } from './helpers/peer-read-fixtures.js';
 
@@ -120,8 +126,8 @@ describe('the allowlist and the projections have exactly section 6 keys', () => 
   it('answers each read with exactly those keys, every list and object of them present at least once', () => {
     const results = {
       machine: projectMachine(machineStatus()),
-      agents: projectAgents(agentsReport()),
-      decisions: projectDecisions(decisionsReport()),
+      agents: projectAgents(agentsReport(), null, stuckByWorkspace()),
+      decisions: projectDecisions(decisionsReport(), null, attentionLogByWorkspace()),
     };
     for (const read of ['machine', 'agents', 'decisions'] as const) {
       const result = results[read] as unknown as Record<string, unknown>;
@@ -134,7 +140,11 @@ describe('the allowlist and the projections have exactly section 6 keys', () => 
   });
 
   it('carries no field section 6 leaves out: a sentinel in each appears in no answer', () => {
-    const answers = [projectMachine(machineStatus()), projectAgents(agentsReport()), projectDecisions(decisionsReport())];
+    const answers = [
+      projectMachine(machineStatus()),
+      projectAgents(agentsReport(), null, stuckByWorkspace()),
+      projectDecisions(decisionsReport(), null, attentionLogByWorkspace()),
+    ];
     for (const answer of answers) expect(JSON.stringify(answer)).not.toContain(SENTINEL);
     // The test is not vacuous: each local read holds sentinels, and the answers hold their values.
     for (const local of [machineStatus(), agentsReport(), decisionsReport()]) expect(JSON.stringify(local)).toContain(SENTINEL);
@@ -362,11 +372,14 @@ describe("section 6's order", () => {
     const sources: PeerReadSources = {
       machine: async () => (asked.push('machine'), machineStatus()),
       agents: async () => (asked.push('agents'), agentsReport()),
+      stuck: async (paths) => (asked.push('stuck'), stuckSource(paths)),
       decisions: async () => (asked.push('decisions'), decisionsReport()),
+      attentionLog: (paths, since) => (asked.push('attentionLog'), attentionLogSource(paths, since)),
       workspaceNamed: () => null,
     };
     expect((await buildRead(sources, 'decisions', '/w/b')).read).toBe('decisions');
-    expect(asked).toEqual(['decisions']);
+    // Issue #2449: and Tower's Attention log, which the decisions read alone takes.
+    expect(asked).toEqual(['decisions', 'attentionLog']);
   });
 });
 
@@ -783,7 +796,9 @@ describe('pages', () => {
   const sourcesOf = (reports: { machine?: () => ReturnType<typeof machineStatus>; agents?: () => MachineAgentsReport; decisions?: () => MachineDecisionsReport }): PeerReadSources => ({
     machine: async () => (reports.machine ?? machineStatus)(),
     agents: async () => (reports.agents ?? agentsReport)(),
+    stuck: stuckSource,
     decisions: async () => (reports.decisions ?? decisionsReport)(),
+    attentionLog: attentionLogSource,
     workspaceNamed: (name) => (name === 'b' ? '/w/b' : null),
   });
 

@@ -5,7 +5,9 @@
  */
 
 import { expect } from 'vitest';
-import type { MachineAgentsReport, MachineDecisionsReport, MachineStatus, PeerReadName, ServedAgentState } from '@cluesmith/codev-types';
+import type { MachineAgentsReport, MachineDecisionsReport, MachineStatus, PeerReadName, ServedAgentState, StuckTerminal } from '@cluesmith/codev-types';
+import type { AttentionLogRecord } from '../../peer/reads.js';
+import { workspaceKey } from '../../utils/workspace-path.js';
 
 export const SENTINEL = 'SENTINEL';
 export const s = (field: string) => `${SENTINEL}-${field}`;
@@ -110,6 +112,7 @@ export function servedState(field: string, overrides: Partial<ServedAgentState> 
 export function builderRow(id: string, overrides: Partial<MachineAgentsReport['workspaces'][number]['builders'][number]> = {}) {
   return {
     id,
+    roleId: id,
     tabId: s(`${id}-tabId`),
     issueId: '42',
     issueTitle: s(`${id}-issueTitle`),
@@ -201,11 +204,94 @@ export function decisionsReport(): MachineDecisionsReport {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Issue #2449: what Tower's own records add, a sentinel in every field the read leaves out
+// ---------------------------------------------------------------------------
+
+/** One Stuck item, as Tower lists it, with a sentinel in every field the read leaves out. */
+export function stuckItem(kind: StuckTerminal['kind'], agent: string, cause: string, since = SINCE): StuckTerminal {
+  return {
+    id: `stuck.${kind}.${agent}`,
+    kind,
+    agent,
+    cause,
+    since,
+    why: s(`${agent}-why`),
+    action: s(`${agent}-action`),
+    heldMessages: 3,
+    tabId: s(`${agent}-stuckTabId`),
+    terminalId: s(`${agent}-terminalId`),
+    harness: s(`${agent}-harness`),
+  };
+}
+
+/**
+ * Each workspace's Stuck items: in `/w/b`, the architect `zed` asks, `builder-b` (its registry key in
+ * capitals, as one can be registered) has its messages held, and a shell and a builder of another
+ * workspace's name are stuck too, which no agent of the read matches. None elsewhere.
+ */
+export function stuckItems(workspacePath: string): StuckTerminal[] {
+  if (workspacePath !== '/w/b') return [];
+  return [
+    stuckItem('architect', 'zed', 'asks', '2026-12-09T08:00:00.000Z'),
+    stuckItem('builder', 'BUILDER-B', 'messages-held', '2026-12-09T08:30:00.000Z'),
+    stuckItem('shell', s('shellName'), 'messages-held'),
+    stuckItem('builder', 'builder-elsewhere', 'screen'),
+  ];
+}
+
+/** The Stuck items source, as a Tower answers it: one list per workspace asked about, in order. */
+export const stuckSource = async (workspacePaths: readonly string[]): Promise<StuckTerminal[][]> => workspacePaths.map(stuckItems);
+
+/** The Stuck items of the fixtures' workspaces, by workspace key, as the agents projection takes them. */
+export function stuckByWorkspace(): Map<string, StuckTerminal[]> {
+  return new Map(['/w/b', '/w/a'].map((path) => [workspaceKey(path), stuckItems(path)]));
+}
+
+const HOUR = 60 * 60 * 1000;
+
+/**
+ * Each workspace's Attention log: in `/w/b`, z-1 first seen an hour before the read and a-2 not seen
+ * at all; and five rulings the page wrote, newest first: a word with a note, a note alone under a
+ * heading that is the id alone, a word alone (not own words), a note with its word written in
+ * backticks, and a note older than the age a read carries. Nothing elsewhere.
+ */
+export function attentionLogRecord(workspacePath: string): AttentionLogRecord {
+  if (workspacePath !== '/w/b') return { firstSeen: new Map(), pageRulings: [] };
+  const read = Date.parse(SINCE);
+  return {
+    firstSeen: new Map([['z-1', read - HOUR]]),
+    pageRulings: [
+      { itemId: 'r-1', title: 'Release it?', word: 'ship', text: 'ship\n\nAfter the docs land.', at: read - 2 * HOUR },
+      { itemId: 'r-2', title: '', word: null, text: 'Neither: ask me Monday.\nAnd tell main.', at: read - 3 * HOUR },
+      { itemId: 'r-3', title: 'Word alone', word: 'ship', text: 'ship', at: read - 4 * HOUR },
+      { itemId: 'r-4', title: 'Backticked', word: 'hold', text: '`hold`\n\nUntil Friday.', at: read - 5 * HOUR },
+      { itemId: 'r-5', title: 'Old', word: null, text: 'Too old to read.', at: read - 8 * 24 * HOUR },
+    ],
+  };
+}
+
+/** The Attention log source, as a Tower answers it: one record per workspace asked about, in order, rulings since `since`. */
+export const attentionLogSource = (workspacePaths: readonly string[], since: number): AttentionLogRecord[] =>
+  workspacePaths.map((path) => {
+    const record = attentionLogRecord(path);
+    return { ...record, pageRulings: record.pageRulings.filter((ruling) => ruling.at >= since) };
+  });
+
+/** The Attention log of the fixtures' workspaces, by workspace key, as the decisions projection takes it (no age applied). */
+export function attentionLogByWorkspace(): Map<string, AttentionLogRecord> {
+  return new Map(['/w/b', '/w/a'].map((path) => [workspaceKey(path), attentionLogRecord(path)]));
+}
+
 /** Read sources for a receiver that is never asked a read in its test: any read fails it loudly. */
 export const NO_READS = {
   machine: () => Promise.reject(new Error('no read in this test')),
   agents: () => Promise.reject(new Error('no read in this test')),
+  stuck: () => Promise.reject(new Error('no read in this test')),
   decisions: () => Promise.reject(new Error('no read in this test')),
+  attentionLog: () => {
+    throw new Error('no read in this test');
+  },
   workspaceNamed: () => {
     throw new Error('no read in this test');
   },
@@ -223,6 +309,8 @@ export type Keys = null | Keys[] | { [key: string]: Keys };
 
 /** Issue #2191: what a needs-input agent waits on, by identifiers only. */
 const NEEDS_INPUT_KEYS: Keys = { kind: null, screen: null };
+/** Issue #2449: why and since when an agent is stuck, by identifier only. */
+const STUCK_KEYS: Keys = { cause: null, since: null };
 
 export const SECTION_6_KEYS: Record<PeerReadName, Keys> = {
   machine: {
@@ -253,7 +341,8 @@ export const SECTION_6_KEYS: Record<PeerReadName, Keys> = {
         name: null,
         running: null,
         unreadable: null,
-        architects: [{ name: null, agentState: { state: null, since: null, 'needsInput?': NEEDS_INPUT_KEYS } }],
+        // Issue #2449: `stuck` is optional, present while Tower lists the agent as stuck.
+        architects: [{ name: null, agentState: { state: null, since: null, 'needsInput?': NEEDS_INPUT_KEYS }, 'stuck?': STUCK_KEYS }],
         builders: [
           {
             id: null,
@@ -267,6 +356,7 @@ export const SECTION_6_KEYS: Record<PeerReadName, Keys> = {
             spawnedByArchitect: null,
             pr: { number: null, merged: null },
             agentState: { state: null, since: null, 'needsInput?': NEEDS_INPUT_KEYS },
+            'stuck?': STUCK_KEYS,
           },
         ],
       },
@@ -279,8 +369,9 @@ export const SECTION_6_KEYS: Record<PeerReadName, Keys> = {
         path: null,
         name: null,
         hasFile: null,
-        // Issue #2435: optional, absent from a Tower older than it.
-        items: [{ id: null, question: null, currentRuling: null, askedAt: null, 'kind?': null, 'recommended?': null, 'impact?': null }],
+        // Issue #2435: optional, absent from a Tower older than it; Issue #2449's `firstSeenAt` and `ownWords` too.
+        items: [{ id: null, question: null, currentRuling: null, askedAt: null, 'kind?': null, 'recommended?': null, 'impact?': null, 'firstSeenAt?': null }],
+        'ownWords?': [{ id: null, question: null, word: null, words: null, answeredAt: null }],
       },
     ],
   },

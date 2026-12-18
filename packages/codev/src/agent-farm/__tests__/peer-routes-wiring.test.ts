@@ -343,7 +343,8 @@ describe('the peer routes through handleRequest', () => {
     expect(Object.keys(read.body).sort()).toEqual(['decisions', 'read', 'unlisted']);
     expect(read.body).toMatchObject({ read: 'decisions', unlisted: 0 });
     const decisions = read.body.decisions as { generatedAt: string; workspaces: Array<Record<string, unknown>> };
-    expect(decisions.workspaces).toEqual([{ path: workspace, name: 'codev', hasFile: false, items: null }]);
+    // Issue #2449: the owner's own words from Tower's record of rulings (none in this database).
+    expect(decisions.workspaces).toEqual([{ path: workspace, name: 'codev', hasFile: false, items: null, ownWords: [] }]);
 
     const narrowed = await call('GET', '/api/peer/read?read=decisions&workspace=codev');
     expect((narrowed.body.decisions as typeof decisions).workspaces.map((w) => w.path)).toEqual([workspace]);

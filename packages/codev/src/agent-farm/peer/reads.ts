@@ -34,10 +34,13 @@ import {
   PEER_READ_CUT_MARK,
   PEER_READ_INSTANT_PATTERN,
   PEER_READ_MAX_CURSOR_CHARS,
+  PEER_READ_MAX_OWN_WORDS,
   PEER_READ_NAMES,
+  PEER_READ_OWN_WORDS_MAX_AGE_MS,
   PEER_READ_RULES,
   PEER_READ_SCREEN_PATTERN,
   PEER_READ_STRING_BOUNDS,
+  PEER_READ_STUCK_CAUSES,
   type MachineAgentsReport,
   type MachineDecisionsReport,
   type MachineStatus,
@@ -47,13 +50,16 @@ import {
   type PeerMachineAgent,
   type PeerMachineRead,
   type PeerNeedsInput,
+  type PeerOwnWords,
   type PeerReadName,
   type PeerReadObjects,
   type PeerReadPage,
   type PeerReadResult,
   type PeerReadRule,
   type PeerReadStringKind,
+  type PeerStuck,
   type ServedAgentState,
+  type StuckTerminal,
 } from '@cluesmith/codev-types';
 import { isRecognisedScreen, NO_INPUT_BOX_SCREEN } from '@cluesmith/codev-sdk/hold-verdict';
 import { impactText } from '../servers/decisions/impact.js';
@@ -66,12 +72,44 @@ export interface PeerReadSources {
   machine(): Promise<MachineStatus>;
   /** The agents read without the IDE's availability, which no read carries. */
   agents(): Promise<Pick<MachineAgentsReport, 'generatedAt' | 'workspaces'>>;
+  /**
+   * Issue #2449: the Stuck items of each of these running workspaces, one list each in their order, as
+   * Tower judges them for its Attention page, over the terminals it holds. Never the Machine Manager's.
+   */
+  stuck(workspacePaths: readonly string[]): Promise<StuckTerminal[][]>;
   decisions(): Promise<MachineDecisionsReport>;
+  /**
+   * Issue #2449: what Tower's Attention log holds of each of these workspaces, one each in their order:
+   * when it first saw each item now open, and the rulings the Attention page wrote at or after `since`
+   * (epoch ms). Throws when the log cannot be read, which fails the read: never an empty record.
+   */
+  attentionLog(workspacePaths: readonly string[], since: number): AttentionLogRecord[];
   /**
    * The workspace a read's `workspace` names here, as a message's address would find it: a running
    * one first, then one on record. `null` when none answers to the name.
    */
   workspaceNamed(name: string): string | null;
+}
+
+/** Issue #2449: what the decisions read takes from Tower's Attention log of one workspace. */
+export interface AttentionLogRecord {
+  /** Epoch ms Tower first saw each item now open, by its id; an id open more than once has its earliest. */
+  firstSeen: ReadonlyMap<string, number>;
+  /** The rulings the Attention page wrote, newest first. */
+  pageRulings: readonly PageRuling[];
+}
+
+/** Issue #2449: a ruling the Attention page wrote (route `tab`), as the log keeps it. */
+export interface PageRuling {
+  itemId: string;
+  /** The item's heading as the log last recorded it; '' when the heading is the id alone. */
+  title: string;
+  /** The option its first line names; null when it names none. */
+  word: string | null;
+  /** Everything under the word line, as the page wrote it. */
+  text: string;
+  /** Epoch ms the log recorded it. */
+  at: number;
 }
 
 // ===========================================================================
@@ -352,35 +390,60 @@ function noneIfEmpty(text: string): string | null {
   return text === '' ? null : text;
 }
 
-/** The `agents` read of `report`: section 6's fields, bounded and ordered, narrowed to one workspace when given. */
+/**
+ * Issue #2449: an agent's Stuck item as the read carries it, its cause and since when, as a field to
+ * spread: none when Tower lists no item for it, or one whose cause is not among the identifiers a read
+ * carries. An architect is matched by its name, a builder by its role id, as Tower's registry keys them.
+ */
+function stuckField(records: readonly StuckTerminal[], kind: 'architect' | 'builder', key: string | null): { stuck?: PeerStuck } {
+  if (key === null) return {};
+  const record = records.find((r) => r.kind === kind && (kind === 'architect' ? r.agent === key : r.agent.toLowerCase() === key));
+  if (record === undefined || !(PEER_READ_STUCK_CAUSES as readonly string[]).includes(record.cause)) return {};
+  return { stuck: { cause: record.cause as PeerStuck['cause'], since: record.since } };
+}
+
+/**
+ * The `agents` read of `report`: section 6's fields, bounded and ordered, narrowed to one workspace when
+ * given. With `stuck` (each running workspace's Stuck items, by its workspace key), each agent Tower
+ * lists as stuck carries its cause and since when (Issue #2449); without it, none does.
+ */
 export function projectAgents(
   report: Pick<MachineAgentsReport, 'generatedAt' | 'workspaces'>,
   workspacePath: string | null = null,
+  stuck?: ReadonlyMap<string, readonly StuckTerminal[]>,
 ): PeerReadResult {
   const raw: PeerAgentsRead = {
     generatedAt: report.generatedAt,
     workspaces: report.workspaces
       .filter((w) => within(w.path, workspacePath))
-      .map((w) => ({
-        path: w.path,
-        name: w.name,
-        running: w.running,
-        unreadable: w.error !== null,
-        architects: w.architects.map((a) => ({ name: a.name, agentState: agentStateOf(a.agentState) })),
-        builders: w.builders.map((b) => ({
-          id: b.id,
-          issueId: b.issueId,
-          protocol: noneIfEmpty(b.protocol),
-          phase: noneIfEmpty(b.phase),
-          protocolPhase: noneIfEmpty(b.protocolPhase),
-          progress: b.progress,
-          blockedGate: b.blockedGate,
-          blockedSince: b.blockedSince,
-          spawnedByArchitect: b.spawnedByArchitect,
-          pr: b.pr === null ? null : { number: b.pr.number, merged: b.pr.merged },
-          agentState: agentStateOf(b.agentState),
-        })),
-      })),
+      .map((w) => {
+        const records = stuck?.get(workspaceKey(w.path)) ?? [];
+        return {
+          path: w.path,
+          name: w.name,
+          running: w.running,
+          unreadable: w.error !== null,
+          architects: w.architects.map((a) => ({
+            name: a.name,
+            agentState: agentStateOf(a.agentState),
+            ...stuckField(records, 'architect', a.name),
+          })),
+          builders: w.builders.map((b) => ({
+            id: b.id,
+            issueId: b.issueId,
+            protocol: noneIfEmpty(b.protocol),
+            phase: noneIfEmpty(b.phase),
+            protocolPhase: noneIfEmpty(b.protocolPhase),
+            progress: b.progress,
+            blockedGate: b.blockedGate,
+            blockedSince: b.blockedSince,
+            spawnedByArchitect: b.spawnedByArchitect,
+            pr: b.pr === null ? null : { number: b.pr.number, merged: b.pr.merged },
+            agentState: agentStateOf(b.agentState),
+            ...stuckField(records, 'builder', b.roleId),
+          })),
+        };
+      }),
   };
   const { object, unlisted } = boundRead('agents', raw);
   byPath(object.workspaces);
@@ -403,35 +466,94 @@ function wordOrNull(word: string | undefined): string | null {
 }
 
 /**
+ * A text of several lines as one: each line break, with the spaces around it, becomes one space. A read
+ * carries no line feed (it is an excluded code point), and removing it alone would join two lines' words.
+ */
+function oneLine(text: string): string {
+  return text.replace(/[ \t]*(?:\r\n|\r|\n)\s*/g, ' ');
+}
+
+/**
+ * Issue #2449: the owner's own words in a ruling the Attention page wrote, or null when it is a listed
+ * word alone. The page writes the word on the first line, then the comment after a blank line, or the
+ * comment alone; the log's `word` is the option the first line names. So the words are what follows the
+ * word's line, or with no word, the whole ruling.
+ */
+export function ownWordsOf(ruling: Pick<PageRuling, 'word' | 'text'>): string | null {
+  const words = (ruling.word === null ? ruling.text : ruling.text.split('\n').slice(1).join('\n')).trim();
+  return words === '' ? null : words;
+}
+
+/**
+ * Issue #2449: a workspace's own-words answers from its page rulings: newest first, none recorded before
+ * `since` (epoch ms), at most {@link PEER_READ_MAX_OWN_WORDS}.
+ */
+function ownWordsFrom(rulings: readonly PageRuling[], since: number): PeerOwnWords[] {
+  const answers: PeerOwnWords[] = [];
+  for (const ruling of [...rulings].sort((a, b) => b.at - a.at)) {
+    if (answers.length === PEER_READ_MAX_OWN_WORDS) break;
+    const words = ruling.at >= since ? ownWordsOf(ruling) : null;
+    if (words === null) continue;
+    answers.push({
+      id: ruling.itemId,
+      question: ruling.title === '' ? null : ruling.title,
+      word: wordOrNull(ruling.word ?? undefined),
+      words: oneLine(words),
+      answeredAt: new Date(ruling.at).toISOString(),
+    });
+  }
+  return answers;
+}
+
+/** Issue #2449: the earliest instant an own-words answer may have been recorded and still be read, for a read made at `generatedAt`. */
+export function ownWordsSince(generatedAt: string): number {
+  return Date.parse(generatedAt) - PEER_READ_OWN_WORDS_MAX_AGE_MS;
+}
+
+/**
  * The `decisions` read of `report`: each workspace the local read covers, and every item of its
  * `## Open` section with its question, ruling, asked time, kind, recommended word and Impact line
- * only (Issue #2435); bounded, items in file order.
+ * only (Issue #2435); bounded, items in file order. With `log` (each workspace's Attention log record,
+ * by its workspace key), each item also carries when Tower first saw it waiting, and each workspace the
+ * owner's own-words answers (Issue #2449); without it, neither is there.
  */
-export function projectDecisions(report: MachineDecisionsReport, workspacePath: string | null = null): PeerReadResult {
+export function projectDecisions(
+  report: MachineDecisionsReport,
+  workspacePath: string | null = null,
+  log?: ReadonlyMap<string, AttentionLogRecord>,
+): PeerReadResult {
+  const since = ownWordsSince(report.generatedAt);
   const raw: PeerDecisionsRead = {
     generatedAt: report.generatedAt,
     workspaces: report.workspaces
       .filter((w) => within(w.path, workspacePath))
-      .map((w) => ({
-        path: w.path,
-        name: w.name,
-        hasFile: w.hasFile,
-        items:
-          w.open === null
-            ? null
-            : w.open.items.map((item) => {
-                const kind = item.kind ?? 'decision';
-                return {
-                  id: item.id,
-                  question: item.question,
-                  currentRuling: item.currentRuling,
-                  askedAt: item.stamp?.instant ?? null,
-                  kind,
-                  recommended: RECOMMENDING_KINDS.has(kind) ? wordOrNull(item.options.find((option) => option.recommended)?.word) : null,
-                  impact: impactText(item.bodyMarkdown),
-                };
-              }),
-      })),
+      .map((w) => {
+        const record = log?.get(workspaceKey(w.path));
+        if (log !== undefined && record === undefined) throw new Error('reads: the Attention log was not read for a workspace of the decisions read');
+        return {
+          path: w.path,
+          name: w.name,
+          hasFile: w.hasFile,
+          items:
+            w.open === null
+              ? null
+              : w.open.items.map((item) => {
+                  const kind = item.kind ?? 'decision';
+                  const firstSeen = record?.firstSeen.get(item.id);
+                  return {
+                    id: item.id,
+                    question: item.question,
+                    currentRuling: oneLine(item.currentRuling),
+                    askedAt: item.stamp?.instant ?? null,
+                    kind,
+                    recommended: RECOMMENDING_KINDS.has(kind) ? wordOrNull(item.options.find((option) => option.recommended)?.word) : null,
+                    impact: impactText(item.bodyMarkdown),
+                    ...(record === undefined ? {} : { firstSeenAt: firstSeen === undefined ? null : new Date(firstSeen).toISOString() }),
+                  };
+                }),
+          ...(record === undefined ? {} : { ownWords: ownWordsFrom(record.pageRulings, since) }),
+        };
+      }),
   };
   const { object, unlisted } = boundRead('decisions', raw);
   byPath(object.workspaces);
@@ -458,14 +580,24 @@ export async function buildProjection(sources: PeerReadSources, read: PeerReadNa
   switch (read) {
     case 'machine':
       return { result: projectMachine(await sources.machine(), workspacePath), fileVersions: new Map() };
-    case 'agents':
-      return { result: projectAgents(await sources.agents(), workspacePath), fileVersions: new Map() };
+    case 'agents': {
+      const report = await sources.agents();
+      // Issue #2449: a stopped workspace's terminals are not judged (#2156); it has no agents to list.
+      const running = report.workspaces.filter((w) => w.running && within(w.path, workspacePath)).map((w) => w.path);
+      const stuck = await sources.stuck(running);
+      if (stuck.length !== running.length) throw new Error(`reads: the Stuck items came for ${stuck.length} workspaces, not the ${running.length} asked about`);
+      const byKey = new Map(running.map((path, i) => [workspaceKey(path), stuck[i]] as const));
+      return { result: projectAgents(report, workspacePath, byKey), fileVersions: new Map() };
+    }
     case 'decisions': {
       const report = await sources.decisions();
-      const fileVersions = new Map(
-        report.workspaces.filter((w) => within(w.path, workspacePath)).map((w) => [cleanString('path', w.path), w.open?.version ?? null] as const),
-      );
-      return { result: projectDecisions(report, workspacePath), fileVersions };
+      const listed = report.workspaces.filter((w) => within(w.path, workspacePath));
+      const fileVersions = new Map(listed.map((w) => [cleanString('path', w.path), w.open?.version ?? null] as const));
+      // Issue #2449: the decisions read covers running workspaces only (#2156), and so does the log read.
+      const records = sources.attentionLog(listed.map((w) => w.path), ownWordsSince(report.generatedAt));
+      if (records.length !== listed.length) throw new Error(`reads: the Attention log came for ${records.length} workspaces, not the ${listed.length} asked about`);
+      const log = new Map(listed.map((w, i) => [workspaceKey(w.path), records[i]] as const));
+      return { result: projectDecisions(report, workspacePath, log), fileVersions };
     }
   }
 }
