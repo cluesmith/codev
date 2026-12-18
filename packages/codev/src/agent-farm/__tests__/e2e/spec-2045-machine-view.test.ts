@@ -33,6 +33,10 @@
  * - **Questions and answers (Spec 2209).** The owner asks on an item from its row, at both widths and
  *   under the prefix stand-in, and the answer appears there; a closed row says where a question
  *   stands. The architect is the stub, so the test answers for it.
+ * - **Answering by choosing (Issue #2431).** One press of an open row's send button sends the
+ *   recommended word; the row leaves, the done line says so and the next row's toggle takes the focus.
+ *   Esc closes a row and keeps its draft, the focus on its toggle; a closed row says `Not sent` for the
+ *   owner's draft and nothing for the page's own choice.
  * - **Screenshots** of the four tabs at 1440, 1024, 700 and 360 px, and of the open Add form and a row
  *   asking to stop at 1440 and 360 px (#2061), only when
  *   `CODEV_2045_SCREENSHOTS` names a folder outside the repository. They show this machine's paths,
@@ -180,9 +184,20 @@ const decisionRefs = (page: Page) => decisionsSection(page).locator('.codev-mach
 /** A Decisions row by its `workspace › id`. */
 const decisionRow = (page: Page, ref: string) => decisionRows(page).filter({ has: page.locator('.codev-machine-decision__ref', { hasText: ref }) });
 const card = (scope: Locator, question: string) => scope.getByRole('article', { name: question, exact: true });
-const comment = (scope: Locator) => scope.getByRole('textbox', { name: 'Comment', exact: true });
+const comment = (scope: Locator) => scope.getByRole('textbox', { name: 'Optional note', exact: true });
 /** A card's questions and answers, one per entry (Spec 2209). */
 const threadEntries = (scope: Locator) => scope.getByRole('list', { name: 'Questions and answers' }).getByRole('listitem');
+/**
+ * Issue #2431: a card's question box. On a card that takes a word it is behind `Ask its architect`, which
+ * is pressed here unless the box already shows.
+ */
+async function openAskBox(itemCard: Locator, name = 'Ask main'): Promise<Locator> {
+  const toggle = itemCard.getByRole('button', { name: 'Ask its architect', exact: true });
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+  const box = itemCard.getByRole('textbox', { name, exact: true });
+  await expect(box).toBeVisible();
+  return box;
+}
 const hatch = (page: Page) => page.locator('#machine-hatch');
 /** One of the Overview's blocks, by the start of its heading ("Attention · 3 waiting", "Workspaces · …", "Machine"). */
 const overviewBlock = (page: Page, heading: 'Attention' | 'Harnesses' | 'Workspaces' | 'Machine') => panel(page, 'overview').getByRole('region', { name: new RegExp(`^${heading}\\b`) });
@@ -613,8 +628,9 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
     await beta.getByRole('button', { name: 'Show view-beta › main-1' }).click();
     const betaCard = card(beta, QUESTION.beta1);
     await expect(betaCard).toBeVisible();
-    await expect(betaCard.getByRole('radio', { name: /^approve/ })).toBeVisible();
-    await expect(betaCard.getByRole('button', { name: 'Submit' })).toBeDisabled();
+    // Issue #2431: the recommended word is chosen when the card is first shown, and the button says so.
+    await expect(betaCard.getByRole('radio', { name: /^approve/ })).toBeChecked();
+    await expect(betaCard.getByRole('button', { name: 'Send "approve"', exact: true })).toBeVisible();
 
     // Rule it: the word lands under beta's item, and nothing in alpha's file (whose main-1 shares the id).
     const alphaBefore = readDecisions(ALPHA);
@@ -622,7 +638,7 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
     const text = 'approve; the rounding test covers it.';
     await betaCard.getByRole('radio', { name: /^approve/ }).check();
     await comment(betaCard).fill(text);
-    await betaCard.getByRole('button', { name: 'Submit' }).click();
+    await betaCard.getByRole('button', { name: /^Send "/ }).click();
 
     // It leaves the list without a reload; the file holds exactly the inserted lines.
     await expect(decisionRefs(page)).toHaveText(['view-alpha › main-1', 'view-alpha › main-2'], { timeout: 15_000 });
@@ -655,7 +671,7 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
     }, { times: 1 });
     const [ruled] = await Promise.all([
       page.waitForResponse((response) => response.url().endsWith('/api/decisions/rule')),
-      alphaCard.getByRole('button', { name: 'Submit' }).click(),
+      alphaCard.getByRole('button', { name: /^Send "/ }).click(),
     ]);
     expect(ruled.status()).toBe(409);
     await expect(alphaCard.getByRole('alert')).toHaveText('Item main-1 changed since it was shown; review it and submit again.');
@@ -683,7 +699,7 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
     const tabCard = card(dashboard.locator('.decisions-view'), QUESTION.alpha2);
     await expect(tabCard).toBeVisible({ timeout: 15_000 });
     await tabCard.getByRole('radio', { name: /^approve/ }).check();
-    await tabCard.getByRole('button', { name: 'Submit' }).click();
+    await tabCard.getByRole('button', { name: /^Send "/ }).click();
     await expect(tabCard.locator('pre.decisions-ruling-text')).toHaveText('approve');
     await dashboard.close();
 
@@ -1682,7 +1698,7 @@ test.describe('Spec 2209 — asking from the Tower page, on a real Tower', () =>
       await comment(itemCard).fill(draft);
 
       for (const question of ['Could it hide a sign-out?', 'What does it cost?']) {
-        await itemCard.getByRole('textbox', { name: 'Ask main' }).fill(question);
+        await (await openAskBox(itemCard)).fill(question);
         await itemCard.getByRole('button', { name: 'Ask', exact: true }).click();
         await expect(threadEntries(itemCard).filter({ hasText: question })).toBeVisible();
       }
@@ -1699,11 +1715,78 @@ test.describe('Spec 2209 — asking from the Tower page, on a real Tower', () =>
       await expect(itemCard.getByRole('radio', { name: /^check-first/ })).toBeChecked();
       await expect(comment(itemCard)).toHaveValue(draft);
       expect(readDecisions(ALPHA)).toBe(file);
-      await itemCard.getByRole('button', { name: 'Submit' }).click();
+      await itemCard.getByRole('button', { name: /^Send "/ }).click();
       await expect(decisionRefs(page)).toHaveText([`view-alpha › ${id}0`], { timeout: 15_000 });
       expect(readDecisions(ALPHA)).toBe(withRuling(file, `### ${id} · `, `check-first\n\n${draft}\n`));
     });
   }
+});
+
+test.describe('Issue #2431 — the Machine list after a ruling, and its rows, on a real Tower', () => {
+  const ITEMS = [
+    { id: 'main-51', ago: 3 * HOUR, question: 'Merge the alpha retry fix?' },
+    { id: 'main-52', ago: 2 * HOUR, question: 'Ship the alpha changelog?' },
+  ];
+  const doneLine = (page: Page) => decisionsSection(page).locator('p.codev-machine-decisions__done[role="status"]');
+  const notSent = (row: Locator) => row.locator('.codev-machine-decision__unsent');
+
+  test('from an open row, one press sends the recommended word: the row leaves, the done line says it, and the next row takes the focus', async ({ page }) => {
+    const file = decisionsFile(ITEMS);
+    writeDecisions(ALPHA, file);
+    writeDecisions(BETA, decisionsFile([]));
+    await openTower(page);
+    await showMachineViewTab(page, 'Attention');
+    await expect(decisionRefs(page)).toHaveText(['view-alpha › main-51', 'view-alpha › main-52'], { timeout: 15_000 });
+    await expect(doneLine(page)).toHaveText('');
+    const row = decisionRow(page, 'view-alpha › main-51');
+    await row.getByRole('button', { name: 'Show view-alpha › main-51', exact: true }).click();
+    const itemCard = card(row, ITEMS[0]!.question);
+    await expect(itemCard.getByRole('radio', { name: 'approve Recommended', exact: true })).toBeChecked();
+    await itemCard.getByRole('button', { name: 'Send "approve"', exact: true }).click();
+
+    await expect(decisionRefs(page)).toHaveText(['view-alpha › main-52'], { timeout: 15_000 });
+    await expect(doneLine(page)).toHaveText('Sent "approve". 1 waits on you.');
+    expect(readDecisions(ALPHA)).toBe(withRuling(file, '### main-51 · ', 'approve\n'));
+    // The next row is closed, so its toggle takes the focus.
+    await expect(decisionRow(page, 'view-alpha › main-52').getByRole('button', { name: 'Show view-alpha › main-52', exact: true })).toBeFocused();
+  });
+
+  test("Esc in an open row's card closes it, keeps the draft and puts the focus on its toggle; closed, it says Not sent, and the page's own choice says nothing", async ({ page }) => {
+    // Two items, so the rows start closed (a lone row starts open).
+    const file = decisionsFile(ITEMS);
+    writeDecisions(ALPHA, file);
+    writeDecisions(BETA, decisionsFile([]));
+    await openTower(page);
+    await showMachineViewTab(page, 'Attention');
+    await expect(decisionRefs(page)).toHaveText(['view-alpha › main-51', 'view-alpha › main-52'], { timeout: 15_000 });
+    const ref = 'view-alpha › main-52';
+    const row = decisionRow(page, ref);
+    const show = row.getByRole('button', { name: `Show ${ref}`, exact: true });
+    const itemCard = card(row, ITEMS[1]!.question);
+
+    // Untouched, the card holds the page's own choice, which is no draft: the closed row says nothing.
+    await show.click();
+    await itemCard.getByRole('radio', { name: 'approve Recommended', exact: true }).focus();
+    await page.keyboard.press('Escape');
+    await expect(itemCard).toHaveCount(0);
+    await expect(show).toBeFocused();
+    await expect(notSent(row)).toHaveCount(0);
+
+    // A note typed: Esc closes the row and keeps it, and the closed row says it was not sent.
+    await page.keyboard.press('Enter');
+    const note = 'look at the changelog first.';
+    await comment(itemCard).fill(note);
+    await page.keyboard.press('Escape');
+    await expect(itemCard).toHaveCount(0);
+    await expect(show).toBeFocused();
+    await expect(notSent(row)).toHaveText('Not sent');
+
+    await show.click();
+    await expect(comment(itemCard)).toHaveValue(note);
+    await expect(itemCard.getByRole('radio', { name: 'approve Recommended', exact: true })).toBeChecked();
+    await expect(notSent(row)).toHaveCount(0);
+    expect(readDecisions(ALPHA)).toBe(file);
+  });
 });
 
 /**
@@ -1910,7 +1993,7 @@ test.describe('Spec 2209 — screenshots of items asked about, from fixed report
       await showMachineViewTab(page, 'Attention');
       const row = decisionRow(page, 'codev › web-4');
       await row.getByRole('button', { name: 'Show codev › web-4' }).click();
-      await row.getByRole('textbox', { name: 'Ask web' }).fill('And on a phone?');
+      await (await openAskBox(row, 'Ask web')).fill('And on a phone?');
       await shoot(page, `tower-page-${width}-item.png`);
       await row.getByRole('list', { name: 'Questions and answers' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
       await shoot(page, `tower-page-${width}-questions.png`);
@@ -2067,7 +2150,7 @@ test.describe("Spec 2045 — under Codev Cloud's content policy", () => {
     await showMachineViewTab(page, 'Attention');
     const itemCard = card(decisionRow(page, 'view-alpha › main-23'), 'Ask through the cloud?');
     await expect(itemCard).toBeVisible({ timeout: 15_000 });
-    await itemCard.getByRole('textbox', { name: 'Ask main' }).fill('Does this reach you?');
+    await (await openAskBox(itemCard)).fill('Does this reach you?');
     const [asked] = await Promise.all([
       page.waitForRequest((r) => r.url() === `${STAND_IN.base}workspace/${b64url(ALPHA)}/api/decisions/ask` && r.method() === 'POST'),
       itemCard.getByRole('button', { name: 'Ask', exact: true }).click(),
@@ -2179,7 +2262,7 @@ test.describe("Spec 2045 — under Codev Cloud's content policy", () => {
 
     const before = readDecisions(ALPHA);
     await itemCard.getByRole('radio', { name: /^approve/ }).check();
-    await itemCard.getByRole('button', { name: 'Submit' }).click();
+    await itemCard.getByRole('button', { name: /^Send "/ }).click();
     await expect(row).toHaveCount(0, { timeout: 15_000 });
     // Spec 2294: with nothing else open, the list is empty, or holds only the stuck terminals Tower has.
     await agreesWithTower(page, async (s) => {

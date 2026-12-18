@@ -3,6 +3,8 @@
  * Decisions view shows, the dashboard's way: a document; a refusal with its code and message; the
  * empty state for a missing file; an error saying Tower was not reached or answered oddly; image
  * bytes, or why the image was not loaded. Never thrown; nothing requested while not connected.
+ * Issue #2431: a ruling with no readable answer is not known (it may have been written); one known to
+ * have sent nothing (not connected, a refused connection) is an error.
  */
 
 import { describe, it, expect, vi } from 'vitest';
@@ -98,9 +100,16 @@ describe('rule', () => {
     expect(await bridge.rule(REQUEST)).toEqual({ kind: 'refused', code: 'item-changed', message });
   });
 
-  it('a transport failure is an error on the card, and while not connected nothing is sent', async () => {
+  it('Issue #2431: a timeout, or any other answer that cannot be read, is not known: the ruling may have been written', async () => {
     expect(await bridgeWith({ ruleDecision: async () => ({ kind: 'unreachable', error: 'Request timeout' }) }).bridge.rule(REQUEST))
-      .toEqual({ kind: 'error', message: 'Could not reach Tower: Request timeout' });
+      .toEqual({ kind: 'not-known', message: 'Could not reach Tower: Request timeout' });
+    expect(await bridgeWith({ ruleDecision: async () => ({ kind: 'unreadable', status: 502 }) }).bridge.rule(REQUEST))
+      .toEqual({ kind: 'not-known', message: 'Unexpected response from Tower (HTTP 502)' });
+  });
+
+  it('Issue #2431: a refused connection (Tower not running) is an error, as is not being connected: nothing was sent', async () => {
+    expect(await bridgeWith({ ruleDecision: async () => ({ kind: 'unreachable', error: 'Tower not running' }) }).bridge.rule(REQUEST))
+      .toEqual({ kind: 'error', message: 'Could not reach Tower: Tower not running' });
     const { bridge, client } = bridgeWith({}, () => 'reconnecting');
     expect(await bridge.rule(REQUEST)).toEqual({ kind: 'error', message: `${NOT_CONNECTED_MESSAGE} The ruling was not sent.` });
     expect(client.ruleDecision).not.toHaveBeenCalled();

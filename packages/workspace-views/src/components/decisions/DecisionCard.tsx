@@ -1,5 +1,5 @@
-import { useId } from 'react';
-import type { FormEvent, ReactNode } from 'react';
+import { useId, useState } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import type {
   DecisionItem,
   DecisionItemProblem,
@@ -11,7 +11,7 @@ import { AskForm, NoSecrets } from './AskForm.js';
 import { DecisionsMarkdown } from './DecisionsMarkdown.js';
 import { KNOWN_KINDS, kindOf, recommends, wordLabel } from './kinds.js';
 import { draftText, freshDraft } from './rulingState.js';
-import type { Draft, RulingHandlers, RulingState } from './rulingState.js';
+import type { Draft, NotKnown, RulingHandlers, RulingState } from './rulingState.js';
 import { Thread } from './Thread.js';
 
 const ITEM_PROBLEM_TEXT: Record<DecisionItemProblem, ReactNode> = {
@@ -125,75 +125,157 @@ interface RulingFormProps {
   item: DecisionItem;
   draft: Draft | undefined;
   submitting: boolean;
+  /** Issue #2431: the ruling's outcome is not known. */
+  notKnown: NotKnown | undefined;
   onEdit: RulingHandlers['onEdit'];
   onSubmit: RulingHandlers['onSubmit'];
+  onReadAgain: RulingHandlers['onReadAgain'];
+  /** Issue #2431: the card's second button, `Ask its architect`, beside the send button. */
+  askButton?: ReactNode;
+  /** What that button shows under the buttons: the question box, or why nobody can be asked. */
+  askBox?: ReactNode;
 }
 
-/** A writable card's options, comment box and Submit. Read-only while its submit is in flight, so no keystroke is lost when it clears. */
-function RulingForm({ item, draft, submitting, onEdit, onSubmit }: RulingFormProps) {
+/** The keys that move the selection in a group of radios: held still while the words are read-only. */
+const RADIO_ARROWS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+
+/** Issue #2431: the send button's words, which are what it sends. */
+function sendLabel(item: DecisionItem, shown: Draft, submitting: boolean): string {
+  if (submitting) return 'Sending…';
+  if (shown.word !== undefined) return `Send "${shown.word}"`;
+  return shown.comment.trim() !== '' || item.options.length === 0 ? 'Send note' : 'Choose one';
+}
+
+/**
+ * A writable card's words, note and send button. Issue #2431: it is not a `<form>`, so nothing but the
+ * send button (or Ctrl or Cmd with Enter in the note) sends; a word pressed is only chosen. While its
+ * ruling is out, or its outcome is not known, its words and note are read-only and keep the focus, so
+ * no keystroke is lost when it clears.
+ */
+function RulingForm({ item, draft, submitting, notKnown, onEdit, onSubmit, onReadAgain, askButton, askBox }: RulingFormProps) {
   const optionsName = useId();
+  const legendId = useId();
   const commentId = useId();
-  // Before the first edit, the form shows the draft an edit would start from: an only word already chosen.
+  // Before the first edit, the form shows the draft an edit would start from: its recommended or only word chosen.
   const shown = draft ?? freshDraft(item);
   const word = shown.word;
   const comment = shown.comment;
-  const canSubmit = !submitting && draftText(shown) !== '';
+  const readOnly = submitting || notKnown !== undefined;
+  const canSend = !readOnly && draftText(shown) !== '';
   const kind = kindOf(item);
 
-  const handleSubmit = (event: FormEvent) => {
-    event.preventDefault();
-    if (canSubmit) onSubmit(item, shown);
+  const send = () => {
+    if (canSend) onSubmit(item, shown);
   };
+  const readAgain = () => {
+    if (notKnown && !notKnown.reading) onReadAgain(item);
+  };
+  const choose = (option: DecisionOption) => {
+    if (!readOnly) onEdit(item, { word: option.word });
+  };
+  const onNoteKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    send();
+  };
+  // Inert, not disabled, so it keeps the focus: `Choose one`, `Sending…`, a note-only `Send note` with no note, a Read again in flight.
+  const inert = notKnown ? notKnown.reading : !canSend;
 
   return (
     // `data-codev-unsent`: a word the person chose and has not submitted, kept nowhere but the page, which a
-    // reload for a new build waits on (Issue #2375). The comment is its box's own.
-    <form className="decisions-form" onSubmit={handleSubmit} data-codev-unsent={draft?.word !== undefined ? '' : undefined}>
+    // reload for a new build waits on (Issue #2375). The comment is its box's own. The page's own choice is no draft and sets none.
+    <div className="decisions-form" data-codev-unsent={draft?.word !== undefined ? '' : undefined}>
       {item.options.length > 0 && (
-        <fieldset className="decisions-options" disabled={submitting}>
-          <legend className="decisions-section-label">{wordLabel(kind)}</legend>
-          {item.options.map((option, index) => (
-            <label key={`${option.word}#${index}`} className="decisions-option decisions-choice">
-              <input
-                type="radio"
-                name={optionsName}
-                value={option.word}
-                checked={word === option.word}
-                onChange={() => onEdit(item, { word: option.word })}
-              />
-              {' '}<OptionText option={option} kind={kind} />
-            </label>
-          ))}
+        // The words and Clear choice: Clear choice follows the group, outside it, since a radiogroup owns radios only.
+        <div className="decisions-words">
+          <fieldset className="decisions-options" role="radiogroup" aria-labelledby={legendId} aria-readonly={readOnly ? 'true' : undefined}>
+            <legend id={legendId} className="decisions-section-label">{wordLabel(kind)}</legend>
+            {item.options.map((option, index) => {
+              // Issue #2431: the word (bold), its Recommended tag and its meaning are separate elements beside
+              // the radio, so a host may lay them out its own way. The radio is named by the word and the tag,
+              // and described by the meaning.
+              const part = `${optionsName}-${index}`;
+              const recommended = option.recommended && recommends(kind);
+              return (
+                <label key={`${option.word}#${index}`} className="decisions-option decisions-choice">
+                  <input
+                    type="radio"
+                    name={optionsName}
+                    value={option.word}
+                    checked={word === option.word}
+                    aria-labelledby={recommended ? `${part}-word ${part}-badge` : `${part}-word`}
+                    aria-describedby={option.description ? `${part}-desc` : undefined}
+                    // A click makes the owner's draft even on the word already chosen, which fires no change.
+                    onClick={event => {
+                      if (readOnly) event.preventDefault();
+                      else choose(option);
+                    }}
+                    onChange={() => choose(option)}
+                    onKeyDown={event => {
+                      if (readOnly && RADIO_ARROWS.has(event.key)) event.preventDefault();
+                    }}
+                  />
+                  {/* The spaces between the parts are not drawn (the label is a grid); they keep its text readable when copied. */}
+                  <span id={`${part}-word`} className="decisions-option-word">{option.word}</span>
+                  {recommended && <>{' '}<span id={`${part}-badge`} className="decisions-badge">Recommended</span></>}
+                  {option.description && <>{' '}<span id={`${part}-desc`} className="decisions-option-desc">{option.description}</span></>}
+                </label>
+              );
+            })}
+          </fieldset>
           {word !== undefined && (
-            <button type="button" className="decisions-link-btn" onClick={() => onEdit(item, { word: undefined })}>
+            <button
+              type="button"
+              className="decisions-link-btn"
+              aria-disabled={readOnly ? 'true' : undefined}
+              onClick={() => {
+                if (!readOnly) onEdit(item, { word: undefined });
+              }}
+            >
               Clear choice
             </button>
           )}
-        </fieldset>
+        </div>
       )}
       {draft?.droppedWord && (
         <div className="decisions-notice" role="status">
           The option <code>{draft.droppedWord}</code> you chose is no longer offered, so your choice was cleared.
-          {comment.trim() && ' Your comment is kept.'}
+          {comment.trim() && ' Your note is kept.'}
         </div>
       )}
-      <label htmlFor={commentId} className="decisions-section-label decisions-comment-label">Comment</label>
+      <label htmlFor={commentId} className="decisions-section-label decisions-comment-label">Optional note</label>
       <textarea
         id={commentId}
         className="decisions-comment"
         rows={3}
         value={comment}
-        readOnly={submitting}
-        placeholder="Anything to add to your word, or instead of one."
+        readOnly={readOnly}
+        placeholder="Add a note, if you like"
         onChange={event => onEdit(item, { comment: event.target.value })}
+        onKeyDown={onNoteKey}
       />
       {draft?.refusal && <div className="decisions-error" role="alert">{draft.refusal}</div>}
+      {notKnown && (
+        <div className="decisions-error decisions-not-known" role="alert">
+          <div>It is not known whether this was sent.</div>
+          {notKnown.message && <div className="decisions-not-known-detail">{notKnown.message}</div>}
+          {notKnown.readMessage && <div className="decisions-not-known-detail">{notKnown.readMessage}</div>}
+        </div>
+      )}
       <div className="decisions-form-actions">
-        <button type="submit" className="decisions-submit-btn" disabled={!canSubmit}>
-          {submitting ? 'Submitting…' : 'Submit'}
+        {/* One element whatever it reads, so the focus stays on it from Send to Sending… to Read again. */}
+        <button
+          type="button"
+          className="decisions-submit-btn"
+          aria-disabled={inert ? 'true' : undefined}
+          onClick={notKnown ? readAgain : send}
+        >
+          {notKnown ? 'Read again' : sendLabel(item, shown, submitting)}
         </button>
+        {askButton}
       </div>
-    </form>
+      {askBox}
+    </div>
   );
 }
 
@@ -250,6 +332,36 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true, e
   const anchor = anchored && item.id !== '';
   const kind = kindOf(item);
   const asks = handlers.question !== undefined && item.currentRuling === '' && typeof item.questionTo === 'string';
+  // Issue #2431: on a card that takes a word, the question box sits under its buttons, behind `Ask its architect`.
+  const askUnder = handlers.question !== undefined && item.currentRuling === '' && item.writable;
+  const questionDraft = ruling.questions.get(item.id);
+  const asking = ruling.asking.has(item.id);
+  // Shown by itself while it holds anything the owner would lose sight of: text, a question in flight, a refusal.
+  const askHeld = (questionDraft?.text ?? '') !== '' || asking || questionDraft?.refusal !== undefined;
+  const [askOpen, setAskOpen] = useState(false);
+  // Counts the presses that should move the focus into the box; nothing else does.
+  const [askFocus, setAskFocus] = useState(0);
+  const askShown = askOpen || askHeld;
+  const askBoxId = useId();
+  const askForm = handlers.question && (
+    <AskForm
+      item={item}
+      draft={questionDraft}
+      asking={asking}
+      handlers={handlers.question}
+      focusRequest={askUnder ? askFocus : undefined}
+    />
+  );
+  const onAskPress = () => {
+    // A press on an empty box hides it; any other press shows the box and moves the focus into it.
+    if (askShown && !askHeld) {
+      setAskOpen(false);
+      setAskFocus(0);
+      return;
+    }
+    setAskOpen(true);
+    setAskFocus(n => n + 1);
+  };
   return (
     <article
       id={anchor ? decisionCardDomId(item.id, scope) : undefined}
@@ -278,21 +390,33 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true, e
       {item.qa.length > 0 && <Thread itemId={item.id} entries={item.qa} ended={ended} />}
       {/* Once for the card, above the boxes it is about (architect, 2026-12-11). */}
       {kind === 'task' && (asks || item.writable) && <NoSecrets />}
-      {handlers.question && item.currentRuling === '' && (
-        <AskForm
-          item={item}
-          draft={ruling.questions.get(item.id)}
-          asking={ruling.asking.has(item.id)}
-          handlers={handlers.question}
-        />
-      )}
+      {item.currentRuling === '' && !askUnder && askForm}
       {item.writable ? (
         <RulingForm
           item={item}
           draft={ruling.drafts.get(item.id)}
           submitting={ruling.submitting.has(item.id)}
+          notKnown={ruling.notKnown.get(item.id)}
           onEdit={handlers.onEdit}
           onSubmit={handlers.onSubmit}
+          onReadAgain={handlers.onReadAgain}
+          askButton={askUnder && asks && (
+            <button
+              type="button"
+              className="decisions-ask-btn decisions-ask-toggle"
+              aria-expanded={askShown}
+              aria-controls={askShown ? askBoxId : undefined}
+              onClick={onAskPress}
+            >
+              Ask its architect
+            </button>
+          )}
+          askBox={askUnder && (item.questionTo === null || (asks && askShown)) && (
+            // Once the owner has been in the box it stays open, so it never vanishes from under the focus when its question goes.
+            <div id={askBoxId} className="decisions-ask-under" onFocus={() => setAskOpen(true)}>
+              {askForm}
+            </div>
+          )}
         />
       ) : (
         item.options.length > 0 && <OptionList options={item.options} kind={kind} />

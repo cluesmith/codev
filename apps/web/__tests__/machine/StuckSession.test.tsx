@@ -527,11 +527,11 @@ describe('a new read never disturbs it (rule 2)', () => {
       decisionsWorkspace('alpha', [item('main-1'), item('main-2')], { stuck: [stuckTerminal('main', 4 * MIN)] }),
     ]));
     act(() => { fireEvent.click(screen.getByRole('button', { name: 'Show alpha › main-2' })); });
-    const comment = screen.getByRole('textbox', { name: 'Comment' });
+    const comment = screen.getByRole('textbox', { name: 'Optional note' });
     act(() => { fireEvent.change(comment, { target: { value: 'half a thou' } }); });
     await open();
     close();
-    expect(screen.getByRole('textbox', { name: 'Comment' })).toBe(comment);
+    expect(screen.getByRole('textbox', { name: 'Optional note' })).toBe(comment);
     expect(comment).toHaveValue('half a thou');
   });
 });

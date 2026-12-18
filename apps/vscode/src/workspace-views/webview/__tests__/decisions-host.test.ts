@@ -45,6 +45,13 @@ describe('requests and replies', () => {
     expect(await second).toEqual({ kind: 'refused', code: 'item-changed', message: 'changed' });
   });
 
+  it('passes a ruling the extension could not confirm to the view as not known (Issue #2431)', async () => {
+    const { host } = setup();
+    const ruled = host.rule({ id: 'D-1', fingerprint: 'f', word: 'ship' });
+    host.receive({ type: 'decisions/rule-result', requestId: 0, result: { kind: 'not-known', message: 'Could not reach Tower: Request timeout' } });
+    expect(await ruled).toEqual({ kind: 'not-known', message: 'Could not reach Tower: Request timeout' });
+  });
+
   it('sends a question and resolves it with the document it comes back with (Spec 2209)', async () => {
     const { host, posted } = setup();
     const asked = host.ask({ id: 'D-1', question: 'Why?', requestId: 'r1' });
