@@ -1,0 +1,17 @@
+id: '2105'
+title: remote-messaging-the-machine-m
+protocol: aspir
+phase: specify
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+opt_in_reviews: true
+started_at: '2026-12-18T15:42:20.516Z'
+updated_at: '2026-12-18T15:42:20.615Z'
