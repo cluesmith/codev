@@ -41,3 +41,26 @@ Plan review (codex, claude: both REQUEST_CHANGES, all taken). Two real finds:
 
 PR #2456 (quota read) touches contract.ts, grants.ts, sender.ts, coordinator-words.ts, reads.ts:
 merge main before the gate.
+
+## 2026-12-18: Implement, phase grants
+
+Committed as 1f1e2ca48. The `manager` scope (types, store, matcher, targets, readback), the
+coordinator's 4-grant bundle and the composed may sentence, `ALLOW_CONFIRMATION` and the CLI help,
+and migration v37 (`mirrorCoordinatorManagerGrant`, data only, 36 -> 37, no shape change).
+
+Things a later reader would want to know:
+- `afx peer grant --coordinator manager` needed `subjectFromWords` to read the bare word `manager`
+  as an address: with `--coordinator`, a first word without a colon was taken as a Tower.
+- The receiver keeps `RecipientLookup` on workspace recipients in this phase (the union lands with
+  delivery in phase 2), so nothing reaches the Machine Manager yet.
+- The stored DDL comment on `peer_grants.scope` is left as v27 wrote it: it is part of the table's
+  stored SQL, and a fresh install must match a migrated one. The JSDoc above it names `manager`.
+- `afx peer grants` widens its MAY MESSAGE column for `manager (the Machine Manager)`; one test that
+  asserted a padded line now pads by that width.
+- Two coordinator e2e walkthroughs and the Peers panel fixture are updated for the 4-grant bundle;
+  they run in phase 5. Step 8 of the walkthrough now revokes `--architects` (still `grant`, the
+  Machine Manager left) and then `manager` (the no).
+- Phase 4 note: `codev-skeleton/templates/cheatsheet.md` and the command reference still say the
+  bundle is "every architect here".
+- Worktree had no node_modules: installed with `pnpm install --offline --frozen-lockfile` (local
+  store only, nothing downloaded).
