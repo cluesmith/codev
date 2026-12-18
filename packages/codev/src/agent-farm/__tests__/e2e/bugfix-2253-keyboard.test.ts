@@ -285,6 +285,15 @@ function ownWords(card: Locator): Locator {
   return card.getByRole('textbox', { name: 'Your own words', exact: true });
 }
 
+/** Issue #2439: the one box, its send button (whatever it reads), and Ask its architect. */
+function oneBox(card: Locator): { box: Locator; send: Locator; also: Locator } {
+  return {
+    box: ownWords(card),
+    send: card.locator('.decisions-form-actions > .decisions-submit-btn'),
+    also: card.getByRole('button', { name: 'Ask its architect', exact: true }),
+  };
+}
+
 /**
  * In `card`, its one box typed into, then the keyboard up: the box and both its buttons in sight. The
  * browser's own pan is left out (none here), so what shows them is the page's.
@@ -444,7 +453,7 @@ function cut(grown: Grown, sendShows: boolean): string[] {
  * two lines: `useFitHeight`). At the end it scrolls inside itself. Where Send need not show, it is reached
  * by scrolling the list. Then the box is emptied and the keyboard goes.
  */
-async function typeWithKeyboardUp(page: Page, box: Locator, send: Locator, covered: number, name: string, sendShows: boolean): Promise<void> {
+async function typeWithKeyboardUp(page: Page, box: Locator, send: Locator, covered: number, name: string, sendShows: boolean, also?: Locator): Promise<void> {
   await keyboard(page, 0);
   await box.tap();
   await keyboard(page, covered);
@@ -459,6 +468,9 @@ async function typeWithKeyboardUp(page: Page, box: Locator, send: Locator, cover
     height = grown.height;
   }
   expect((await measure(box, send)).scrolls, `${name}: the box scrolls inside itself`).toBe(true);
+  // Issue #2439: the one box's other button, Ask its architect, beside Send once there is text to ask. On an
+  // empty card it may wrap under the longer label and be a scroll away, where it does nothing but focus the box.
+  if (also !== undefined && sendShows) expect(cut(await measure(box, also), true), `${name}: Ask its architect, once typed`).toEqual([]);
   if (!sendShows) {
     // The person scrolls the list that holds Send until it shows.
     await send.evaluate((button) => {
@@ -480,8 +492,12 @@ async function typeWithKeyboardUp(page: Page, box: Locator, send: Locator, cover
 
 type Which = 'request' | 'question' | 'reply';
 
-/** The page, loaded afresh at its Attention tab, and the box of `which` with its Send. */
-async function openBox(page: Page, root: string, where: 'dashboard' | 'landing', which: Which): Promise<{ box: Locator; send: Locator }> {
+/**
+ * The page, loaded afresh at its Attention tab, and the box of `which` with its Send. Issue #2439: a question on
+ * a card that takes a word is typed in its one box, whose Send is the card's send button, with Ask its
+ * architect (`also`) beside it.
+ */
+async function openBox(page: Page, root: string, where: 'dashboard' | 'landing', which: Which): Promise<{ box: Locator; send: Locator; also?: Locator }> {
   if (where === 'dashboard') {
     await page.goto(workspaceUrl(root));
     await page.getByRole('tab', { name: /Attention/ }).click();
@@ -492,7 +508,7 @@ async function openBox(page: Page, root: string, where: 'dashboard' | 'landing',
     const card = which === 'question'
       ? page.getByRole('article', { name: QUESTIONS[2], exact: true })
       : page.getByRole('article', { name: REQUEST_TITLE, exact: true });
-    if (which === 'question') return { box: ownWords(card), send: card.getByRole('button', { name: 'Ask its architect', exact: true }) };
+    if (which === 'question') return oneBox(card);
     return { box: card.getByRole('textbox', { name: /^Ask / }), send: card.getByRole('button', { name: 'Send', exact: true }) };
   }
   await page.goto(`${TOWER_URL}/`);
@@ -507,7 +523,7 @@ async function openBox(page: Page, root: string, where: 'dashboard' | 'landing',
     const row = panel.locator('li.codev-machine-decision').filter({ has: page.locator('.codev-machine-decision__ref', { hasText: ref }) });
     await row.getByRole('button', { name: `Show ${ref}` }).click();
     const card = row.getByRole('article', { name: QUESTIONS[2], exact: true });
-    return { box: ownWords(card), send: card.getByRole('button', { name: 'Ask its architect', exact: true }) };
+    return oneBox(card);
   }
   const row = panel.locator('li.codev-machine-request').filter({ has: page.locator('.codev-machine-decision__question', { hasText: REQUEST_TITLE }) });
   const chevron = row.locator('.codev-machine-chevron');
@@ -542,9 +558,9 @@ for (const screen of SCREENS) {
     await withRequest(request, async (root) => {
       for (const where of ['landing', 'dashboard'] as const) {
         for (const which of BOXES) {
-          const { box, send } = await openBox(page, root, where, which);
+          const { box, send, also } = await openBox(page, root, where, which);
           await expect(box).toBeVisible({ timeout: 15_000 });
-          await typeWithKeyboardUp(page, box, send, screen.covered, `${where}-${which}-${screen.name}`, true);
+          await typeWithKeyboardUp(page, box, send, screen.covered, `${where}-${which}-${screen.name}`, true, also);
         }
       }
     });
@@ -557,9 +573,9 @@ test(`Issue #2365, ${SMALLEST.viewport.width}x${SMALLEST.viewport.height} less $
   await withRequest(request, async (root) => {
     for (const where of ['dashboard', 'landing'] as const) {
       for (const which of BOXES) {
-        const { box, send } = await openBox(page, root, where, which);
+        const { box, send, also } = await openBox(page, root, where, which);
         await expect(box).toBeVisible({ timeout: 15_000 });
-        await typeWithKeyboardUp(page, box, send, SMALLEST.covered, `${where}-${which}-${SMALLEST.name}`, where === 'dashboard');
+        await typeWithKeyboardUp(page, box, send, SMALLEST.covered, `${where}-${which}-${SMALLEST.name}`, where === 'dashboard', also);
       }
     }
   });
