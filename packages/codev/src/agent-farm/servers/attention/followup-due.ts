@@ -5,6 +5,7 @@ import { ATTENTION_CHANGES_SENDER } from '@cluesmith/codev-types';
 import { dueFollowups, noticeFollowupDue } from '../../db/attention-followups.js';
 import { enqueue } from '../../db/mailbox.js';
 import { formatAttentionChangesMessage } from '../../utils/message-format.js';
+import { workspaceKey } from '../../utils/workspace-path.js';
 
 interface DueFollowupPorts {
   running(): readonly string[];
@@ -18,9 +19,9 @@ interface DueFollowupPorts {
 export function sweepFollowupDue(db: Database.Database, ports: DueFollowupPorts, now: number): void {
   const due = dueFollowups(db, now);
   if (due.length === 0) return;
-  const running = new Set(ports.running());
+  const running = new Set(ports.running().map(workspaceKey));
   for (const address of due) {
-    if (!running.has(address.workspacePath)) continue;
+    if (!running.has(workspaceKey(address.workspacePath))) continue;
     let recipient: string | undefined;
     try {
       const queued = noticeFollowupDue(db, address, now, (row) => ports.mayNotify(row.workspace_path, row.architect), (row) => {

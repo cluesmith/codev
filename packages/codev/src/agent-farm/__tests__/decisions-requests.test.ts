@@ -12,7 +12,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import type http from 'node:http';
 import Database from 'better-sqlite3';
-import type { DecisionRequests, DecisionsDocument } from '@cluesmith/codev-types';
+import { FOLLOWUP_TITLE_MAX, type DecisionRequests, type DecisionsDocument } from '@cluesmith/codev-types';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { enqueue } from '../db/mailbox.js';
 import { DEFAULT_DECISIONS_FILE } from '../servers/decisions/file.js';
@@ -31,7 +31,8 @@ import {
 } from '../servers/decisions/routes.js';
 import { lintDecisions } from '../servers/decisions/lint.js';
 import { openRequestCounts } from '../db/attention-thread.js';
-import { MAX_THREAD_TEXT_LENGTH, requestDoneNotice, requestMessage, trackedDoneNotice, trackNotice, type ThreadPorts } from '../servers/decisions/thread.js';
+import { followupReplyMessage, MAX_THREAD_TEXT_LENGTH, requestDoneNotice, requestMessage, trackedDoneNotice, trackNotice, type ThreadPorts } from '../servers/decisions/thread.js';
+import { messageLimitError } from '../utils/message-format.js';
 
 const FILE = [
   '# Decisions', '', '## Open', '',
@@ -755,5 +756,12 @@ describe('Spec 2462 follow-up routes', () => {
     expect(r.status()).toBe(400);
     expect(saved()).toEqual([]);
     expect((await thread(id)).body).toMatchObject({ thread: { open: true, qa: [], followup: { id, posts: [] } } });
+  });
+
+  it('keeps maximal multi-byte and densely quoted owner replies within the inbox body limit', () => {
+    const title = '📌'.repeat(FOLLOWUP_TITLE_MAX);
+    for (const text of ['ࠀ'.repeat(MAX_THREAD_TEXT_LENGTH), `x${'\n'.repeat(MAX_THREAD_TEXT_LENGTH - 2)}x`]) {
+      expect(messageLimitError(followupReplyMessage('followup.1a2b3c4d', title, text))).toBeNull();
+    }
   });
 });

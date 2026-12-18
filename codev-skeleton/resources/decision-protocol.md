@@ -632,8 +632,8 @@ machine, for every workspace. It deletes nothing from this record, also when the
 `afx attention history` lists what is over, in every workspace, newest first, and
 `afx attention show <id>` prints a closed item as it was, with its rulings. Use them to cite an
 earlier ruling. `afx attention history --json` writes the whole record out. The Attention page
-shows the same record for its own workspace, in History (What the tab reads); reading it there
-records nothing.
+shows the workspace’s closed items and ended requests in History (What the tab reads); reading
+it there records nothing. Read ended follow-ups with the CLI commands above.
 
 ### 3h. Follow-ups an architect opens
 

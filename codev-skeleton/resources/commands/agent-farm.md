@@ -2110,7 +2110,7 @@ List every request the owner tracks, in every running workspace, with its thread
 afx attention tracked
 ```
 
-Prints, under each workspace's address name (its path when it has none), each tracked request the owner has not ended, oldest first by when it was started: its id, its title, when it was last tracked, whether it is set aside or was answered since and is back on the owner's open list, and its questions and answers as [`afx attention show`](#afx-attention-show) prints them. With none, it prints `No tracked requests.` Read-only, from any terminal and any directory, the Machine Manager's included: it reads Tower each time, so it is the list to trust over any copy. Stopped workspaces are not read, and its last line says so. It covers this Tower only.
+Prints, under each workspace's address name (its path when it has none), each tracked request the owner has not ended, oldest first by when it was started: its id, its title, when it was last tracked, whether it is set aside or was answered since and is back on the owner's open list, and its questions and answers as [`afx attention show`](#afx-attention-show) prints them. It also prints active follow-ups and their posts. With neither, it prints `No tracked requests or follow-ups.` Read-only, from any terminal and any directory, the Machine Manager's included: it reads Tower each time, so it is the list to trust over any copy. Stopped workspaces are not read, and its last line says so. It covers this Tower only.
 
 ---
 

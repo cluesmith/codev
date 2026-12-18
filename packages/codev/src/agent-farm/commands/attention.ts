@@ -133,7 +133,10 @@ export async function attentionAnswer(options: AttentionAnswerOptions): Promise<
     return;
   }
   const number = Number(options.number);
-  if (options.number === undefined || !/^\d+$/.test(options.number) || !Number.isSafeInteger(number) || number < 1) {
+  if (options.number === undefined) {
+    throw new Error(`Give the question's number: afx attention show ${shellWord(options.id)} lists them.`);
+  }
+  if (!/^\d+$/.test(options.number) || !Number.isSafeInteger(number) || number < 1) {
     throw new Error(`'${options.number}' is not a question's number; afx attention show ${shellWord(options.id)} lists them.`);
   }
   const answer = answerText(options);
@@ -311,6 +314,7 @@ export function renderRequests(requests: DecisionRequests): string[] {
   if (requests.open.length + tracked.length > 0) {
     lines.push('Answer one: afx attention answer <id> <n> --file <file>. Print its thread: afx attention show <id>.');
   }
+  if (followups.length > 0) lines.push('Post follow-up news: afx attention answer <followup-id> --file <file>.');
   return lines;
 }
 
@@ -366,8 +370,8 @@ export function renderTracked(report: MachineDecisionsReport, workspaces: readon
     }
     for (const followup of followups) lines.push(...renderFollowup(followup), '');
   }
-  if (lines.length === 0) lines.push('No tracked requests.');
-  lines.push('Only running workspaces are read: a request tracked in a stopped one is listed again once it runs.');
+  if (lines.length === 0) lines.push('No tracked requests or follow-ups.');
+  lines.push('Only running workspaces are read: Tracking in a stopped workspace is listed again once it runs.');
   return lines;
 }
 

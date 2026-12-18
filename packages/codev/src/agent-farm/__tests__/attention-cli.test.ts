@@ -144,6 +144,11 @@ describe('afx attention answer', () => {
     expect(client.answerDecision).not.toHaveBeenCalled();
   });
 
+  it('asks for the number when an item answer leaves it out', async () => {
+    await expect(attentionAnswer({ id: 'main-1', file: 'answer.md' })).rejects.toThrow("Give the question's number");
+    expect(client.answerDecision).not.toHaveBeenCalled();
+  });
+
   it('refuses no answer, and one given twice', async () => {
     const twice = 'Give the answer once: in quotes after the question\'s number, or in a file with --file <path>.';
     await expect(attentionAnswer({ id: 'main-1', number: '1' })).rejects.toThrow(twice);
@@ -392,7 +397,7 @@ describe('a request (Spec 2269)', () => {
     });
     const read = (...workspaces: MachineDecisionsReport['workspaces']) =>
       client.getMachineDecisions.mockResolvedValue({ ok: true, report: { generatedAt: at, workspaces } });
-    const LAST = 'Only running workspaces are read: a request tracked in a stopped one is listed again once it runs.';
+    const LAST = 'Only running workspaces are read: Tracking in a stopped workspace is listed again once it runs.';
     const thread = (started: string, ...words: string[]) => [
       '', `  Question 1 to main, ${started}:`, ...words.map((line) => `    ${line}`), '', "  main's answer to question 1, 2026-12-11 02:30 UTC:", '    Started.', '',
     ];
@@ -432,7 +437,7 @@ describe('a request (Spec 2269)', () => {
     it('says when there are none, and that stopped workspaces are not read', async () => {
       read(workspace('/w/one', [request('request.00000002', '2026-12-10 09:00 UTC', 'Not tracked.')], []));
       await attentionTracked();
-      expect(printed).toEqual(['No tracked requests.', LAST]);
+      expect(printed).toEqual(['No tracked requests or follow-ups.', LAST]);
     });
 
     it("says when Tower is older than tracking, and gives Tower's error otherwise", async () => {

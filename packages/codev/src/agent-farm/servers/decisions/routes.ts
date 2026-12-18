@@ -579,7 +579,7 @@ export async function handleDecisionsAnswer(
 
   const request = await readRequestBody(req);
   if (!request.ok) return refuse(request);
-  if (isFollowupId(request.id)) return answerFollowup(req, res, threads, request.id, request.body);
+  if (isFollowupId(request.id)) return answerFollowup(req, res, threads, request.id, request.body, refuse);
   const parsed = readAnswer(request.id, request.body);
   if (!parsed.ok) return refuse(parsed, request.id);
   const { id, number, answer, from } = parsed.answered;
@@ -931,16 +931,17 @@ function answerFollowup(
   threads: ThreadReader,
   id: string,
   { number, answer, from }: Record<string, unknown>,
+  refuse: ReturnType<typeof refuser>,
 ): void {
-  if (!followupArchitect(req, threads, from)) return sendRefusal(res, architectRequired());
+  if (!followupArchitect(req, threads, from)) return refuse(architectRequired());
   if (number !== undefined || typeof answer !== 'string') {
-    return sendRefusal(res, refusal('invalid-request', 'Post news with afx attention answer <followup-id> --file <file>, without a question number.'));
+    return refuse(refusal('invalid-request', 'Post news with afx attention answer <followup-id> --file <file>, without a question number.'));
   }
-  if (isEmptyText(answer)) return sendRefusal(res, refusal('empty-answer', 'The news is empty.'));
+  if (isEmptyText(answer)) return refuse(refusal('empty-answer', 'The news is empty.'));
   const over = tooLong('news', answer);
-  if (over) return sendRefusal(res, over);
+  if (over) return refuse(over);
   const result = addFollowupNews(threads.db, { workspacePath: threads.workspacePath, itemId: id }, from, storedText(answer));
-  if (result !== 'recorded') return sendRefusal(res, followupRefusal(id, result));
+  if (result !== 'recorded') return refuse(followupRefusal(id, result), result === 'unknown' ? undefined : id);
   const thread = followupThread(threads, id);
   if (thread === null) throw new Error('A follow-up was missing after its news was recorded');
   send(res, 200, { ok: true, thread });

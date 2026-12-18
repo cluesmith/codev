@@ -49,6 +49,11 @@ Both projections show active follow-ups only. `dueAt` and `latestNewsAt` may be 
 - **Claude — COMMENT. Addressed:** pinned shared card/thread mode, lookup before request routing, missing-registration and ended-show coverage, distinct thread and summary types, and cursor/file mutation semantics. Kept the already loaded phases and dropped the fragile planner-output assertion while retaining the partial SQLite index.
 - **Gemini — N/A:** the workspace's configured ASPIR consultation lanes are Codex and Claude.
 
+### PR Review (Round 1)
+
+- **Codex — REQUEST_CHANGES. Addressed at gate sequencing:** the dashboard workflow must run once on the gate head, not on the interim head the review saw. The local Playwright pass does not replace that dispatch; link its run with the gate evidence.
+- **Claude — APPROVE. Addressed:** made the missing-number and list hints clear, aligned follow-up news refusal logging, checked the reply-to-inbox size bound, compared due workspaces by workspace key, and clarified that ended follow-ups are read in CLI history. Workspace page History remains unchanged.
+
 ## Lessons Learned
 
 ### What Went Well
