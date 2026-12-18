@@ -20,6 +20,7 @@ import {
 } from '../servers/overview.js';
 import { noProfileHold } from '../servers/gate-profiles.js';
 import { readPrStates } from '../../lib/pr-state-read.js';
+import type { EstimateRecord } from '../../lib/builder-estimate.js';
 import { gatherBuilderActivity, type BuilderActivity } from '../lib/builder-activity.js';
 import type { ArchitectState, Builder } from '../types.js';
 import type { AgentLaunchFields, OverviewBuilder, OverviewData, ServedAgentState } from '@cluesmith/codev-types';
@@ -106,6 +107,11 @@ interface PorchState {
    * gate's `PR state not checked: <reason>`, or with no gate waiting, `PR #N merged` / `closed`.
    */
   gatePrNote: string | null;
+  /**
+   * Spec 2458: the builder's own estimate and when it set it, read from its worktree's record like
+   * the rest of this state, with or without Tower; null when it has said none.
+   */
+  estimate: EstimateRecord | null;
 }
 
 /** Bound on each forge read `afx status` makes itself, when Tower cannot judge a gate for it (Spec 1229). */
@@ -177,12 +183,13 @@ async function readPorchStates(workspacePath: string, builders: Builder[], overv
   }
 
   const byWorktree = new Map<string, PorchState>();
-  for (const { builder } of found) {
+  for (const { builder, estimate } of found) {
     const judged = towerRow(builder) ?? builder;
     byWorktree.set(builder.worktreePath, {
       phase: builder.protocolPhase || null,
       gate: judged.blockedGate ? { name: judged.blockedGate, since: judged.blockedSince } : null,
       gatePrNote: judged.gatePrNote ?? null,
+      estimate,
     });
   }
   return byWorktree;
@@ -209,7 +216,7 @@ async function buildLiveViews(
   for (const builder of builders) {
     const live = fromTower.get(builder.id.toLowerCase());
     views.set(builder.id, {
-      porch: porch.get(builder.worktree) ?? { phase: null, gate: null, gatePrNote: null },
+      porch: porch.get(builder.worktree) ?? { phase: null, gate: null, gatePrNote: null, estimate: null },
       terminal: { live: overview ? live !== undefined : null, lastDataAt: live?.lastDataAt ?? null },
       heldCount: live?.heldCount ?? 0,
       waiting: screenWaiting(live?.agentState) ?? heldScreenWaiting(overview, builder.id),
@@ -318,6 +325,11 @@ function lastActivityCell(terminal: BuilderLiveView['terminal']): string {
  * The Gate column: the waiting gate and its age, with the PR-state words when its PR could not be
  * read; with no gate waiting because a merge or close ended it, `PR #N merged` / `PR #N closed`.
  */
+/** Spec 2458: the Estimate cell, `40%`, or empty when the builder has said none. */
+function estimateCell(estimate: EstimateRecord | null): string {
+  return estimate === null ? '' : `${estimate.estimate}%`;
+}
+
 function gateCell(porch: PorchState): string {
   const { gate, gatePrNote } = porch;
   if (!gate) return gatePrNote ? chalk.green(gatePrNote) : chalk.gray('—');
@@ -411,6 +423,9 @@ function renderMailboxSummary(heldCount: number, escalated: boolean, overview: O
  * #1893: Phase and Gate come from the builder's live worktree status.yaml, Last active from
  * Tower's terminal sessions; the state.db Status/Phase pair (frozen at spawn) is not shown.
  *
+ * Spec 2458: Estimate is the builder's own figure (`40%`), from the same worktree; an empty cell,
+ * not Phase's `—`, when it has said none, so a figure never stands in for "not said".
+ *
  * Spec 1313 round 3: when `showHeld` (the workspace has held mail), a trailing `Held` column
  * shows each builder's held-mail count so a starving builder is visible at a glance.
  */
@@ -432,9 +447,9 @@ function renderBuilders(
   logger.info('Builders:');
   // A profile's name is the person's own, up to 32 characters: the column is as wide as its longest.
   const profiles = visible.map((b) => stripVTControlCharacters(launchCell(views.get(b.id)!.launch)).length);
-  const widths = [20, 14, 8, Math.max(18, ...profiles), 12, 20, 12, ...(showHeld ? [6] : [])];
-  const header = ['ID', 'Owner', 'Type', 'Profile', 'Phase', 'Gate', 'Last active'];
-  const rule = ['──', '─────', '────', '───────', '─────', '────', '───────────'];
+  const widths = [20, 14, 8, Math.max(18, ...profiles), 12, 9, 20, 12, ...(showHeld ? [6] : [])];
+  const header = ['ID', 'Owner', 'Type', 'Profile', 'Phase', 'Estimate', 'Gate', 'Last active'];
+  const rule = ['──', '─────', '────', '───────', '─────', '────────', '────', '───────────'];
   if (showHeld) { header.push('Held'); rule.push('────'); }
   logger.row(header, widths);
   logger.row(rule, widths);
@@ -451,6 +466,7 @@ function renderBuilders(
       typeColor(builder.type || 'spec'),
       launchCell(view.launch),
       view.porch.phase ?? chalk.gray('—'),
+      estimateCell(view.porch.estimate),
       gateCell(view.porch),
       lastActivityCell(view.terminal),
     ];
@@ -657,6 +673,9 @@ function emitStatusJson(params: {
 function liveJson(view: BuilderLiveView) {
   return {
     porchPhase: view.porch.phase,
+    // Spec 2458: the builder's own estimate and when it was set; both null when it has said none.
+    estimate: view.porch.estimate?.estimate ?? null,
+    estimateSetAt: view.porch.estimate?.setAt ?? null,
     gate: view.porch.gate,
     gatePrNote: view.porch.gatePrNote,
     lastActivityAt: view.terminal.lastDataAt,

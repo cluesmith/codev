@@ -286,6 +286,7 @@ function builder(workspace: string, id: string, extra: Partial<MachineBuilderRow
     protocolPhase: 'implement',
     planPhases: [],
     progress: 50,
+    estimate: null,
     blockedGate: null,
     blockedSince: null,
     spawnedByArchitect: 'main',

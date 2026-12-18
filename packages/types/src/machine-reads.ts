@@ -99,8 +99,10 @@ export interface MachineBuilderRow {
   /** The coarse protocol phase (`specify`, `plan`, `implement`, `review`, `verify`, …). */
   protocolPhase: string;
   planPhases: PlanPhase[];
-  /** Porch's progress, 0–100. */
+  /** Porch's progress, 0–100, computed from the phase. No surface shows it (Spec 2458). */
   progress: number;
+  /** Spec 2458: the builder's own estimate (0, 10, … 100); null when it has said nothing. */
+  estimate: number | null;
   /**
    * The human gate it waits at (`pr`, `plan-approval`, …); null when none. Spec 1229: a gate whose
    * PR the forge says merged or closed (contract 2) is not waiting, as far as the PR states Tower

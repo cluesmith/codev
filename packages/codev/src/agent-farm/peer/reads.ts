@@ -147,7 +147,8 @@ function fitsLeaf(rule: PeerReadRule, value: unknown): boolean {
     case 'enum':
       return typeof value === 'string' && rule.values.includes(value);
     case 'integer':
-      return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= rule.max;
+      return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= rule.max
+        && (rule.step === undefined || value % rule.step === 0);
     case 'number':
       return typeof value === 'number' && Number.isFinite(value) && value >= 0;
     case 'boolean':
@@ -421,6 +422,7 @@ export function projectAgents(
             phase: noneIfEmpty(b.phase),
             protocolPhase: noneIfEmpty(b.protocolPhase),
             progress: b.progress,
+            estimate: b.estimate,
             blockedGate: b.blockedGate,
             blockedSince: b.blockedSince,
             spawnedByArchitect: b.spawnedByArchitect,

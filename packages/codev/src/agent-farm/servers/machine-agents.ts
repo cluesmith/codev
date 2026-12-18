@@ -146,6 +146,7 @@ function builderRow(builder: OverviewBuilder, tabIds: ReadonlyMap<string, string
     protocolPhase: builder.protocolPhase,
     planPhases: builder.planPhases,
     progress: builder.progress,
+    estimate: builder.estimate ?? null,
     blockedGate: builder.blockedGate,
     blockedSince: builder.blockedSince,
     spawnedByArchitect: builder.spawnedByArchitect,

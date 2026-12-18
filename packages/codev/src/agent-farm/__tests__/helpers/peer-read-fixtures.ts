@@ -120,6 +120,8 @@ export function builderRow(id: string, overrides: Partial<MachineAgentsReport['w
     protocolPhase: 'implement',
     planPhases: [{ id: s(`${id}-planPhaseId`), title: s(`${id}-planPhaseTitle`), status: s(`${id}-planPhaseStatus`) }],
     progress: 40,
+    // Spec 2458: the builder's own figure, not the computed one beside it.
+    estimate: 30,
     blockedGate: 'plan-approval',
     blockedSince: SINCE,
     spawnedByArchitect: 'main',
@@ -350,6 +352,8 @@ export const SECTION_6_KEYS: Record<PeerReadName, Keys> = {
             phase: null,
             protocolPhase: null,
             progress: null,
+            // Spec 2458: optional, absent from a Tower older than it.
+            'estimate?': null,
             blockedGate: null,
             blockedSince: null,
             spawnedByArchitect: null,

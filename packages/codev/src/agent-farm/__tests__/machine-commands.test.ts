@@ -340,7 +340,9 @@ describe('one renderer for afx machine, locally and with --tower', () => {
     expect(printed).toContain('Workspaces');
     expect(printed).toContain('  b (running, its agents could not all be read): /w/b');
     expect(printed).toContain('    architects: main, zed (needs-input)');
-    expect(printed).toContain('      builder-a: issue 42, spir implement (reads_receiver), 40%');
+    // Spec 2458: the builder's own estimate (30), never the computed progress (40) beside it.
+    expect(printed).toContain('      builder-a: issue 42, spir implement (reads_receiver), 30%');
+    expect(printed.join('\n')).not.toContain('40%');
     expect(printed).toContain('  a (stopped): /w/a');
     expect(printed.join('\n')).not.toContain(SENTINEL);
   });

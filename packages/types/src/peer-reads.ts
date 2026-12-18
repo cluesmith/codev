@@ -205,7 +205,13 @@ export interface PeerAgentsBuilder {
   protocol: string | null;
   phase: string | null;
   protocolPhase: string | null;
+  /** The figure computed from the phase. No surface shows it (Spec 2458). */
   progress: number;
+  /**
+   * Spec 2458: the builder's own estimate (0, 10, … 100); null when it has said nothing. Absent from
+   * a Tower older than Spec 2458, which a reader treats as null.
+   */
+  estimate?: number | null;
   blockedGate: string | null;
   blockedSince: string | null;
   spawnedByArchitect: string | null;
@@ -368,6 +374,8 @@ export const PEER_READ_SCREEN_PATTERN = /^[a-z0-9]+(?:[:-][a-z0-9]+)*$/;
 export const PEER_READ_MAX_INTEGER = Number.MAX_SAFE_INTEGER;
 /** A builder's progress is a percentage. */
 export const PEER_READ_MAX_PROGRESS = 100;
+/** Spec 2458: a builder's estimate is said in steps of ten percent. */
+export const PEER_READ_ESTIMATE_STEP = 10;
 /** At most this many volumes in one answer. */
 export const PEER_READ_MAX_VOLUMES = 16;
 /** At most this many harnesses in one answer. */
@@ -422,7 +430,8 @@ export const PEER_READ_STUCK_CAUSES = Object.keys(STUCK_CAUSES) as PeerStuckCaus
 export type PeerReadRule = { nullable?: true; optional?: true } & (
   | { kind: 'string'; string: PeerReadStringKind }
   | { kind: 'enum'; values: readonly string[] }
-  | { kind: 'integer'; max: number }
+  /** A safe integer from 0 to `max`; with `step` (Spec 2458), a multiple of it as well. */
+  | { kind: 'integer'; max: number; step?: number }
   /** A finite JSON number, 0 or more (the load averages). */
   | { kind: 'number' }
   | { kind: 'boolean' }
@@ -562,6 +571,8 @@ export const PEER_READ_RULES = {
                   phase: nameOrNull,
                   protocolPhase: nameOrNull,
                   progress: { kind: 'integer', max: PEER_READ_MAX_PROGRESS },
+                  // Spec 2458: optional, so a read of a Tower older than Spec 2458 still checks.
+                  estimate: { kind: 'integer', max: PEER_READ_MAX_PROGRESS, step: PEER_READ_ESTIMATE_STEP, nullable: true, optional: true },
                   blockedGate: nameOrNull,
                   blockedSince: instantOrNull,
                   spawnedByArchitect: nameOrNull,

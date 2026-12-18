@@ -71,3 +71,19 @@ The git pins run with real git and a bare origin:
 - so does a write after the final record.
 
 Setup note: this fresh worktree needed `pnpm install --offline` and a build of the workspace packages before vitest would load.
+
+## Phase 2 (estimate_readers)
+
+Every builder list now carries `estimate`:
+- the overview row (`OverviewBuilder.estimate`, null on soft rows, so Tower always sends it);
+- `afx status`: an Estimate column after Phase (width 9, `40%`, empty when unset), and `estimate` / `estimateSetAt` in `--json`, read from the worktree with or without Tower;
+- the machine row (`MachineBuilderRow.estimate`);
+- the Tower-to-Tower agents read (`PeerAgentsBuilder.estimate`, optional and nullable).
+
+The peer integer rule gains `step`. The estimate's rule is `max 100, step 10`, so 45 fails as 110 does. The answering side sends null for either; the asking side refuses the page. `progress` and the counts carry no step and still take 45.
+
+`afx machine agents` prints the builder's figure after the phase phrase, and never the computed `progress`.
+
+`findProjectFolder` is extracted from discovery unchanged (status.yaml condition kept) and exported with `projectIdForWorktree`, for the header in phase 4.
+
+Existing tests that pinned `afx status` columns by index (air-1893, spec-1229) moved by one. The shared peer fixture now carries `estimate: 30` beside `progress: 40`, so machine-commands' line expects `30%` and no `40%`.
