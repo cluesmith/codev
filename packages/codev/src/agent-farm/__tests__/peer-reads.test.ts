@@ -91,6 +91,9 @@ import {
 // Section 6's keys, written out from the spec
 // ---------------------------------------------------------------------------
 
+/** When the quota read the sources below answer was asked (Issue #2452). */
+const GENERATED_AT_FOR_QUOTA = '2026-12-09T09:00:00.000Z';
+
 /** The pages' markers, written only where they apply. */
 const PAGING_MARKS = new Set(['continued', 'restarted']);
 
@@ -366,6 +369,7 @@ describe("section 6's order", () => {
       machine: async () => (asked.push('machine'), machineStatus()),
       agents: async () => (asked.push('agents'), agentsReport()),
       decisions: async () => (asked.push('decisions'), decisionsReport()),
+      quota: async () => (asked.push('quota'), { generatedAt: GENERATED_AT_FOR_QUOTA, quota: quotaReadings() }),
       workspaceNamed: () => null,
     };
     expect((await buildRead(sources, 'decisions', '/w/b')).read).toBe('decisions');
@@ -720,7 +724,7 @@ describe("Issue #2435: a decision item's kind, recommended word and Impact line 
 
 describe("the asker's check of a page", () => {
   function objectOf<Read extends PeerReadName>(read: Read): Record<string, unknown> {
-    const projected = { machine: projectMachine(machineStatus()), agents: projectAgents(agentsReport()), decisions: projectDecisions(decisionsReport()) }[read];
+    const projected = { machine: projectMachine(machineStatus()), agents: projectAgents(agentsReport()), decisions: projectDecisions(decisionsReport()), quota: projectQuota(GENERATED_AT_FOR_QUOTA, quotaReadings()) }[read];
     return JSON.parse(JSON.stringify((projected as unknown as Record<string, unknown>)[read])) as Record<string, unknown>;
   }
 
@@ -787,6 +791,7 @@ describe('pages', () => {
     machine: async () => (reports.machine ?? machineStatus)(),
     agents: async () => (reports.agents ?? agentsReport)(),
     decisions: async () => (reports.decisions ?? decisionsReport)(),
+    quota: async () => ({ generatedAt: GENERATED_AT_FOR_QUOTA, quota: quotaReadings() }),
     workspaceNamed: (name) => (name === 'b' ? '/w/b' : null),
   });
 

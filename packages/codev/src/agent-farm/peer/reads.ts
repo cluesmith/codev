@@ -453,7 +453,7 @@ export function projectDecisions(report: MachineDecisionsReport, workspacePath: 
  * bounded. The current account comes first, so a bound leaves it out last. An account's label and
  * plan and a harness's reason are never read.
  */
-export function projectQuota(generatedAt: string, quota: readonly MachineHarnessQuota[]): PeerReadResult {
+export function projectQuota(generatedAt: string, quota: readonly MachineHarnessQuota[]): Extract<PeerReadResult, { read: 'quota' }> {
   const raw: PeerQuotaRead = {
     generatedAt,
     harnesses: quota.map((h) => ({

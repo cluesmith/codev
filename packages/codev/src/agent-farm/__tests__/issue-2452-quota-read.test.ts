@@ -16,6 +16,7 @@ import { describe, expect, it } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import {
   PEER_MAX_ANSWER_BYTES,
+  PEER_READ_HARNESS_NAMES,
   PEER_READ_MAX_QUOTA_ACCOUNTS,
   PEER_READ_MAX_QUOTA_GROUPS,
   PEER_READ_MAX_QUOTA_HARNESSES,
@@ -219,6 +220,11 @@ describe("Tower's quota source", () => {
     expect(askTowerQuota()).toEqual(
       ['claude', 'codex', 'gemini', 'opencode'].map((harness) => ({ harness, state: 'unreadable', reason: NOT_READ_UNDER_TEST, nextTryAt: null, accounts: [] })),
     );
+  });
+
+  it('the bound on harnesses holds every harness a Tower can name, so none is left out for want of room', () => {
+    expect(PEER_READ_MAX_QUOTA_HARNESSES).toBeGreaterThanOrEqual(PEER_READ_HARNESS_NAMES.length);
+    expect(askTowerQuota().length).toBeLessThanOrEqual(PEER_READ_MAX_QUOTA_HARNESSES);
   });
 });
 

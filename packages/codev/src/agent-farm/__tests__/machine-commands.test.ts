@@ -521,7 +521,7 @@ describe('Issue #2452: afx machine quota', () => {
     ['signed-out', 'signed out'],
     ['unavailable', 'unavailable: there is no account quota to read'],
     ['unreadable', 'unreadable: Tower could not read it'],
-    ['off', 'off: quota reading is turned off on that Tower (tower.quotaCalls)'],
+    ['off', "off: the Tower's quota reading is turned off (tower.quotaCalls)"],
   ];
 
   it('prints each harness, its accounts current first by key, and each window', async () => {
@@ -562,6 +562,12 @@ describe('Issue #2452: afx machine quota', () => {
       const out = await json(() => machineQuota({ json: true }));
       expect(out, state).toEqual({ generatedAt: GENERATED_AT, harnesses: [{ harness: 'claude', state, nextTryAt: null, accounts: [] }] });
     }
+  });
+
+  it('a read with no harnesses says so', async () => {
+    readings = () => [];
+    expect(await machineQuota({})).toBe(0);
+    expect(printed).toEqual(['Quota', '  no harnesses']);
   });
 
   it('--json is the read, locally and from another Tower, which adds remote', async () => {

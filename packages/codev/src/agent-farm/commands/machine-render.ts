@@ -410,7 +410,7 @@ const QUOTA_STATE_WORDS: Readonly<Record<PeerQuotaHarness['state'], string>> = {
   'signed-out': 'signed out',
   unavailable: 'unavailable: there is no account quota to read',
   unreadable: 'unreadable: Tower could not read it',
-  off: 'off: quota reading is turned off on that Tower (tower.quotaCalls)',
+  off: "off: the Tower's quota reading is turned off (tower.quotaCalls)",
 };
 
 /** "42%", "42.5%": a share as the providers give it, to a tenth. */
