@@ -72,7 +72,8 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — Gemini quota from a
     expect(quota.state).toBe('read');
     expect(quota.accounts).toHaveLength(1);
     const [account] = quota.accounts;
-    expect(account).toMatchObject({ label: null, current: true, plan: null, asOf: new Date(NOW).toISOString() });
+    // Issue #2452: agy's answer names no account, so there is no key.
+    expect(account).toMatchObject({ label: null, current: true, accountKey: null, plan: null, asOf: new Date(NOW).toISOString() });
     expect(account.groups.map((g) => ({ name: g.name, windows: g.windows.map((w) => [w.label, w.usedPercent]) }))).toEqual([
       { name: 'Gemini Models', windows: [['5-hour', 10], ['weekly', 35]] },
       { name: 'Claude and GPT models', windows: [['5-hour', 0], ['weekly', 12]] },

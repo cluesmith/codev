@@ -13,6 +13,9 @@
  *   `--tower`, `--workspace` prints this Tower's `machine` read narrowed to that workspace.
  * - `afx machine agents [--tower <tower>] [--workspace <name>]`: each workspace's agents, and the
  *   builders waiting at a human gate first.
+ * - `afx machine quota [--tower <tower>]` (Issue #2452): each harness's quota shares, as Tower's quota
+ *   readers last found them. Asking is what lets those readers run, never more often than each one's
+ *   spacing allows; it is the machine's, and takes no `--workspace`.
  * - `afx machine attention [--tower <tower>] [--workspace <name>]`: what waits on the owner. On this Tower
  *   it adds the owner's requests and the stuck terminals (Spec 2294), and the code that names each in a
  *   message to the Machine Manager (Spec 2296), and each Decisions file's problems (Issue #2437), from
@@ -30,7 +33,15 @@ import { describePeerNeedsInput } from '@cluesmith/codev-sdk/builder-helpers';
 import { getTowerClient } from '../lib/tower-client.js';
 import { attentionItemCode } from '../utils/attention-item-code.js';
 import { towerFailureError } from '../utils/older-tower.js';
-import { remoteLine, renderMachineAgents, renderMachineDecisions, renderMachineStatus, unlistedLine, type AttentionRead } from './machine-render.js';
+import {
+  remoteLine,
+  renderMachineAgents,
+  renderMachineDecisions,
+  renderMachineQuota,
+  renderMachineStatus,
+  unlistedLine,
+  type AttentionRead,
+} from './machine-render.js';
 
 export { renderMachineStatus } from './machine-render.js';
 
@@ -107,6 +118,11 @@ export function machineDecisions(options: MachineReadOptions = {}): Promise<numb
   return machineRead('decisions', options);
 }
 
+/** `afx machine quota [--tower <tower>] [--json]` (Issue #2452). Resolves to the exit code. */
+export function machineQuota(options: MachineOptions & { tower?: string } = {}): Promise<number> {
+  return machineRead('quota', options);
+}
+
 /**
  * The object `--json` prints for a read: the read's object, and `remote` when another Tower was read
  * (Spec 2125 section 7). The same object locally and remotely, apart from `remote`. In the agents
@@ -130,6 +146,14 @@ function withWords(agentState: PeerAgentState | null) {
   return { ...agentState, needsInput: { ...agentState.needsInput, words: describePeerNeedsInput(agentState.needsInput) } };
 }
 
+/** What a read's `unlisted` counts, for the line that says so. */
+const UNLISTED_WORDS: Readonly<Record<PeerReadName, string>> = {
+  machine: 'workspaces or volumes',
+  agents: 'workspaces',
+  decisions: 'workspaces',
+  quota: 'harnesses, accounts, groups or windows',
+};
+
 /** A read's lines for a person: the line naming the Tower read, the read itself, and what it left out. */
 export function readLines(response: PeerReadResponse): string[] {
   const lines: string[] = [];
@@ -144,8 +168,11 @@ export function readLines(response: PeerReadResponse): string[] {
     case 'decisions':
       lines.push(...renderMachineDecisions(response.decisions));
       break;
+    case 'quota':
+      lines.push(...renderMachineQuota(response.quota));
+      break;
   }
-  const unlisted = unlistedLine(response.unlisted, response.read === 'machine' ? 'workspaces or volumes' : 'workspaces');
+  const unlisted = unlistedLine(response.unlisted, UNLISTED_WORDS[response.read]);
   if (unlisted !== null) lines.push('', unlisted);
   return lines;
 }

@@ -429,12 +429,12 @@ afx peer limits                 # The limits this Tower enforces, and Codev Clou
   `--workspace codev` (every architect there), `--architects` (every architect of every workspace
   here, now and later) or `--all` (every architect and builder). Never a shell. `--hold` holds its
   messages for `afx inbox release`; where grants of both modes cover one recipient, hold wins.
-- `--read` lets that Tower read this one's machine and agents (`afx machine --tower`, `afx machine
-  agents --tower`); `--read-decisions` its Attention items, and your recent answers there in your own
-  words (`afx machine attention --tower`). `revoke` with `--read` or `--read-decisions` removes that
-  capability only.
+- `--read` lets that Tower read this one's machine, agents and quota shares (`afx machine --tower`,
+  `afx machine agents --tower`, `afx machine quota --tower`); `--read-decisions` its Attention items,
+  and your recent answers there in your own words (`afx machine attention --tower`). `revoke` with
+  `--read` or `--read-decisions` removes that capability only.
 - By connecting, the coordinator may message every architect here, delivered (still through the
-  mailbox and the render gate), and make both reads. Each request is admitted on Codev Cloud's
+  mailbox and the render gate), and make every read, the quota shares included. Each request is admitted on Codev Cloud's
   statement that it comes from the same owner's coordinator, never another owner's. Grants to
   ordinary Towers are unchanged: a person gives each.
 - A round trip needs the switch on at both Towers and a grant on each receiving one.
@@ -660,9 +660,10 @@ reason, and the text prints only its line.
 afx machine --tower <tower>        # <tower>'s machine read, printed as afx machine prints, under the line naming it
 afx machine agents [--tower <tower>]      # Each workspace's architects and builders; builders waiting at a gate first, then who is stuck
 afx machine attention [--tower <tower>]   # What waits on the owner in each workspace: each item's title, word, recommended word and Impact, and the owner's own words
+afx machine quota [--tower <tower>]       # Each harness's quota shares: its reader's state, and each account's windows, current first
 ```
 
-Each takes `--workspace <name>` and `--json`. A read carries a fixed set of fields: names, states,
+Each takes `--json`, and each but `afx machine quota` takes `--workspace <name>`. A read carries a fixed set of fields: names, states,
 phases, gates, numbers and times, and for Attention items the title, the word, the kind, the recommended
 word, the Impact line as plain text and when Tower first saw the item; for each workspace, the owner's recent
 answers on the Attention page in their own words (a word with a note, or a note alone: at most 3, none older
@@ -678,6 +679,15 @@ shape. A refusal exits 1 and says why: a missing grant names the command to run 
 (`On devvm: afx peer grant mbp --read`, or, when this Tower is the account's coordinator,
 `On devvm: afx peer coordinator`, which says why the role may not); a read that
 stopped midway prints what arrived and says it is incomplete.
+
+`afx machine quota` (machine-wide: no `--workspace`) prints what Tower's quota readers last found:
+per harness its state (`read`, `reading`, `stale`, `refused`, `changed`, `signed-out`, `unavailable`,
+`unreadable`, `off`) and next try, and per account an `accountKey` (16 hex digits, a one-way digest of
+the provider's own account id: the same on two machines signed in to one account, naming none; null for
+Gemini), whether it is current, when it was read, and each window's share used and reset time. Never an
+account's address, plan or a provider's words. Asking lets a reading that is due start; it never waits
+on a provider, so asking often gives the same `asOf` back. It needs `read` on the other Tower; an older
+Tower says it does not know the read.
 
 ## afx manager
 
