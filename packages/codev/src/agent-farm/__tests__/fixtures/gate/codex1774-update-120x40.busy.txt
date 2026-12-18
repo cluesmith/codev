@@ -1,0 +1,1 @@
+[?2004h[?2026h[1;1H[J[1;1H[22m[1m  Update available · 0.177.4 → 0.178.0[22m[0m[2;1H[2m  Release notes: https://github.com/openai/codex/releases/latest[22m[0m[4;1H[1m[38;5;6;49m› 1. Update now (runs `npm install -g @openai/codex`)[22m[39;49m[0m[5;1H  2. Skip[0m[6;1H  3. Skip until next version[0m[8;1H[2m  enter continue · esc skip[22m[0m[?25l[?2026l

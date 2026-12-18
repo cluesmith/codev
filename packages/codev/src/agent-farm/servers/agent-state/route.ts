@@ -63,6 +63,11 @@ export interface AgentLifecycleDeps {
   machine: { apply(event: AgentLifecycleEvent): MachineApplyOutcome };
   /** Issue #2274: where a report that did not take effect is logged. */
   log?: (level: 'WARN', message: string) => void;
+  /**
+   * Spec 2410 (R13.4): where each report received is logged, set only when Tower runs with `CODEV_DEBUG`, for
+   * the real-session check's capture (`receivedReportLine`). Undefined: nothing is logged for a report taken.
+   */
+  traceReceived?: (line: string) => void;
   /** The live terminal of a resolved agent, for that line; null when it has none. */
   terminalOf?: (agent: ResolvedAgent) => string | null;
   /**
@@ -81,6 +86,23 @@ const unappliedLogged = new Map<string, number>();
 /** Tests: forget which reports were logged. */
 export function resetUnappliedLog(): void {
   unappliedLogged.clear();
+}
+
+/**
+ * Spec 2410 (R13.4): how the line Tower logs for a report received begins, under `CODEV_DEBUG`. Codex's format
+ * check (`harnesses/codex/format-check.ts`) reads the JSON after it.
+ */
+export const RECEIVED_REPORT_MARKER = 'Lifecycle report received: ';
+
+/**
+ * The line for a report received: the agent it names, its session, event, time and record path, and an ask's
+ * kind; never an ask's tool or summary.
+ */
+export function receivedReportLine(event: AgentLifecycleEvent): string {
+  const trace: Record<string, unknown> = { agent: event.agent, sessionId: event.sessionId, event: event.event, at: event.at };
+  if (event.record !== undefined) trace.record = event.record;
+  if (event.needsInput !== undefined) trace.needsInput = { kind: event.needsInput.kind };
+  return `${RECEIVED_REPORT_MARKER}${JSON.stringify(trace)}`;
 }
 
 /** The agent a body names, for the log: its kind and name or path, nothing the agent wrote. */
@@ -267,6 +289,7 @@ export async function handleAgentLifecycle(
     reject(res, 400, 'INVALID_EVENT');
     return;
   }
+  deps.traceReceived?.(receivedReportLine(event));
 
   if (event.agent.kind === 'machine-manager') {
     // Machine scope (Spec 2245): its own store, never resolved as a workspace agent.

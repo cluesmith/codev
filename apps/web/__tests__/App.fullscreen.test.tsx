@@ -48,7 +48,7 @@ function dashboardState() {
     architects: [{ name: 'main', port: 4201, pid: 1234, terminalId: 'arch-1', harness: 'claude' }],
     builders: [
       { id: 'B1', name: 'builder-spir-1', port: 0, pid: 0, status: 'running', phase: '', worktree: '', branch: '', type: 'spec', terminalId: 'term-b1', harness: 'claude' },
-      { id: 'B2', name: 'builder-air-2', port: 0, pid: 0, status: 'running', phase: '', worktree: '', branch: '', type: 'spec', terminalId: 'term-b2', harness: 'codex' },
+      { id: 'B2', name: 'builder-air-2', port: 0, pid: 0, status: 'running', phase: '', worktree: '', branch: '', type: 'spec', terminalId: 'term-b2', harness: 'agy' },
     ],
     utils: [{ id: 'U1', name: 'shell', port: 0, pid: 0, terminalId: 'term-u1' }],
     annotations: [],
@@ -105,7 +105,8 @@ const { readTabMode, writeTabMode, STORAGE_PREFIX } = await import('../src/conve
 
 const ARCHITECT = '/ws/terminal/arch-1';
 const CLAUDE_BUILDER = '/ws/terminal/term-b1';
-const CODEX_BUILDER = '/ws/terminal/term-b2';
+// Spec 2410: a harness the view does not read (Codex's is read now).
+const UNREAD_BUILDER = '/ws/terminal/term-b2';
 const SHELL = '/ws/terminal/term-u1';
 
 /** The keys the conversation view keeps in this browser. */
@@ -302,7 +303,7 @@ describe('fullscreen: view=conversation', () => {
 
   it('with a harness that has no conversation view: the terminal, and no control', async () => {
     await open('?tab=B2&fullscreen=1&view=conversation');
-    await waitFor(() => expect(screen.getByTestId(`terminal-${CODEX_BUILDER}`)).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId(`terminal-${UNREAD_BUILDER}`)).toBeTruthy());
     expect(agentPane().getAttribute('data-mode')).toBe('terminal');
     expect(document.querySelector('.cv-view, .agent-pane-view, button, [role="alert"]')).toBeNull();
     expect(rememberedKeys()).toEqual([]);

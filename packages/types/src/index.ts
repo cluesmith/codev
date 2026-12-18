@@ -151,6 +151,7 @@ export {
   type ConversationAgent,
   type ConversationHelloEvent,
   type ConversationSessionEvent,
+  type ConversationReporterCase,
   type ConversationEntriesEvent,
   type ConversationResetEvent,
   type ConversationStateEvent,
@@ -161,6 +162,13 @@ export {
   type ConversationStreamEvent,
   type ConversationEntriesPage,
 } from './conversation.js';
+
+export {
+  CONVERSATION_HARNESSES,
+  conversationHarness,
+  type ConversationHarness,
+  type ConversationHarnessCapabilities,
+} from './harnesses.js';
 
 export {
   VSCODE_USER_SENDER,

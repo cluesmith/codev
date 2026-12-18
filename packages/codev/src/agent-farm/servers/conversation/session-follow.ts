@@ -42,6 +42,11 @@ export interface SessionFollowDeps {
   store: { on(event: string, listener: (notice: AgentLifecycleNotice) => void): unknown; off(event: string, listener: (notice: AgentLifecycleNotice) => void): unknown };
   /** The agent a report's store key names, while its terminal is live. */
   agents: { findByStateKey(workspacePath: string, agentId: string): ConversationAgentInfo | null };
+  /**
+   * Whether the agent's harness has its sessions followed (Spec 2410, R4.7: its definition's
+   * `sessionFollow`, Claude Code's only). Any other agent's reports are left alone, silently.
+   */
+  follows(agent: ConversationAgentInfo): boolean;
   /** The session on the architect's row, or null. */
   architectSessionId(workspacePath: string, name: string): string | null;
   setArchitectSessionId(workspacePath: string, name: string, sessionId: string): void;
@@ -106,7 +111,7 @@ export class SessionFollow {
       this.deps.log('WARN', `Could not find agent ${notice.agentId} to record its conversation: ${(err as Error).message}`);
       return;
     }
-    if (agent === null || (agent.kind !== 'architect' && agent.kind !== 'builder')) return;
+    if (agent === null || (agent.kind !== 'architect' && agent.kind !== 'builder') || !this.deps.follows(agent)) return;
     try {
       if (!this.deps.resumable(agent, sessionId)) {
         if (this.foreign.get(key) !== sessionId) {

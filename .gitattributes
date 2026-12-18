@@ -11,3 +11,8 @@
 # Render-gate fixtures are raw PTY bytes (Spec 1658): never convert their line
 # endings, or a Windows checkout with core.autocrlf=true rewrites the captures.
 packages/codev/src/agent-farm/__tests__/fixtures/gate/** -text
+
+# Spec 2410's golden frames are compared byte for byte: keep LF in every checkout, and in the record
+# they are made from, whose byte offsets name its lines (Claude Code writes LF).
+packages/codev/src/agent-farm/servers/conversation/__tests__/fixtures/golden/** text eol=lf
+packages/codev/src/agent-farm/servers/conversation/__tests__/fixtures/marker-record.jsonl text eol=lf

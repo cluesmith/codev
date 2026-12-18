@@ -41,6 +41,7 @@ import type {
   ConversationEntry,
   ConversationLiveEndEvent,
   ConversationLiveEvent,
+  ConversationReporterCase,
   ConversationSessionEvent,
   ConversationStateEvent,
   ConversationStreamEvent,
@@ -117,6 +118,8 @@ export interface FeedSnapshot {
   recordFound: boolean | null;
   /** Issue #2252: with no record found, whether Tower cannot tell which session the agent is in. */
   sessionUndetermined: boolean;
+  /** Spec 2410 (R7.6): the start-up case Tower gives for a Codex agent with no record; null otherwise. */
+  reporter: ConversationReporterCase | null;
   /** The session that replaced an earlier one while this page held the feed (R3.2's divider). */
   newSession: string | null;
   entries: readonly ConversationEntry[];
@@ -174,6 +177,7 @@ const INITIAL: FeedSnapshot = {
   sessionId: null,
   recordFound: null,
   sessionUndetermined: false,
+  reporter: null,
   newSession: null,
   entries: [],
   entriesRevision: 0,
@@ -353,6 +357,7 @@ export class ConversationFeed {
       sessionId: event.sessionId,
       recordFound: event.recordFound,
       sessionUndetermined: event.undetermined === true,
+      reporter: event.reporter ?? null,
     };
     if (event.sessionId !== this.state.sessionId && this.state.sessionId !== null) {
       // The session ended or another began: the previous session's items go (R3.2), and its cards,

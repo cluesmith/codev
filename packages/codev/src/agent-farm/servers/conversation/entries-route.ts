@@ -1,5 +1,7 @@
 /**
- * "Show earlier" (Spec 2136, R13.2): `GET api/conversation/{terminalId}/entries?before={cursor}&limit={n}`.
+ * "Show earlier" (Spec 2136, R13.2): `GET api/conversation/{terminalId}/entries?before={cursor}&limit={n}`,
+ * for an agent on any harness the view reads, by its harness's definition (Spec 2410, R2). An agent no
+ * definition reads is `404 NOT_CLAUDE_CODE` (the name kept on the wire).
  *
  * The entries before the cursor in the agent's current session's record, oldest first, at most `n`
  * items (n ≤ 300, `CONVERSATION_WINDOW_ITEMS`) and a window's bytes, as `ConversationEntriesPage`:
@@ -13,9 +15,9 @@
 import type http from 'node:http';
 import { CONVERSATION_WINDOW_ITEMS, type ConversationEntriesPage } from '@cluesmith/codev-types';
 import { decodeCursor } from './record-reader.js';
-import { currentSessionId, findSessionRecord } from './session-record.js';
+import { currentSessionId, findRecord, rememberedSession } from './session-record.js';
 import { isConversationViewOn } from './setting.js';
-import { readFailure, type ConversationDeps } from './stream.js';
+import { conversationHarnesses, readFailure, type ConversationDeps } from './stream.js';
 import type { TerminalLookup } from './agents.js';
 
 function answer(res: http.ServerResponse, status: number, body: object, headers: Record<string, string> = {}): void {
@@ -64,7 +66,8 @@ export async function handleConversationEntries(
     return;
   }
   const agent = lookup.agent;
-  if (agent.harness !== 'claude') {
+  const definition = conversationHarnesses(deps).forAgent(agent);
+  if (definition === null) {
     answer(res, 404, { error: 'NOT_CLAUDE_CODE' });
     return;
   }
@@ -86,18 +89,19 @@ export async function handleConversationEntries(
   }
 
   // Only the current session's record is paged: a cursor for any other is stale, read or not.
-  const sessionId = currentSessionId(agent, deps.store, deps.follow);
+  const remembered = await rememberedSession(agent, deps.store, definition, deps.remembered);
+  const sessionId = currentSessionId(agent, deps.store, deps.follow, definition, remembered);
   if (sessionId === null || cursor.sessionId !== sessionId) {
     answer(res, 409, { error: 'CURSOR_STALE' });
     return;
   }
-  const path = findSessionRecord(agent, sessionId, deps.store, deps.claudeHome, deps.counters);
+  const path = findRecord(definition, agent, sessionId, deps.store, deps.counters, remembered);
   if (path === null) {
     answer(res, 409, { error: 'CURSOR_STALE' });
     return;
   }
 
-  const lease = deps.registry.acquire(path, sessionId);
+  const lease = deps.registry.acquire(path, sessionId, definition);
   let page: Awaited<ReturnType<typeof lease.reader.before>>;
   try {
     page = await lease.reader.before(before, limit);

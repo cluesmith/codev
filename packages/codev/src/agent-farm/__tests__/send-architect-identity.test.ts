@@ -258,9 +258,10 @@ describe('Spec 1313 — migration + self-heal source guards', () => {
     // launch record at v29; Spec 2209 added the questions and answers on Attention items at v30;
     // Spec 2225 let a shell be in machine scope at v31; Spec 2269 added the requests the owner
     // ended at v32; Spec 2299 added the requests the owner tracks at v33, Spec 2303 the kept log of
-    // Attention items at v34, and Spec 2296 the Attention changes and notifications at v35);
+    // Attention items at v34, Spec 2296 the Attention changes and notifications at v35, and Spec 2410
+    // a Codex agent's remembered record at v36);
     // v16, v17 and v18 must all be registered under it.
-    expect(dbSrc).toContain('GLOBAL_CURRENT_VERSION = 35');
+    expect(dbSrc).toContain('GLOBAL_CURRENT_VERSION = 36');
     expect(dbSrc).toContain('Migration v16');
     expect(dbSrc).toContain('Migration v17');
     expect(dbSrc).toContain('Migration v18');

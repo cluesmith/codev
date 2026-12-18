@@ -13,7 +13,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import type { ConversationEntry } from '@cluesmith/codev-types';
+import type { ConversationEntry, ConversationReporterCase } from '@cluesmith/codev-types';
 import { StartupCard } from './cards/StartupCard.js';
 import { WaitingCard, type NeedsInput } from './cards/WaitingCard.js';
 import { LiveCardView } from './LiveCard.js';
@@ -82,6 +82,8 @@ export interface ConversationListProps {
   startup?: boolean;
   /** With `startup`: Tower cannot tell which session it is (Issue #2252), so the card says not found. */
   sessionNotFound?: boolean;
+  /** With `startup`: the case Tower gives for a Codex agent (Spec 2410, R7.6), or null. */
+  reporter?: ConversationReporterCase | null;
   /** Claude Code is asking in the terminal (R9.9). */
   waiting?: NeedsInput | null;
   /** The session the items belong to, when it replaced an earlier one in this view (R3.2). */
@@ -108,6 +110,7 @@ export function ConversationList({
   live = NO_CARDS,
   startup = false,
   sessionNotFound = false,
+  reporter = null,
   waiting = null,
   newSession,
   prefs,
@@ -137,7 +140,7 @@ export function ConversationList({
               : <LiveCardView key={`live:${item.card.id}`} card={item.card} newest={item.card.id === newestOpen} />)}
             {sent.map(line => <SentLineView key={`sent:${line.key}`} line={line} pressEnter={pressEnter} />)}
             {model.returnedToTerminal !== null && <ReturnedView returned={model.returnedToTerminal} />}
-            {startup && <StartupCard notFound={sessionNotFound} />}
+            {startup && <StartupCard notFound={sessionNotFound} reporter={reporter} />}
             {waiting !== null && <WaitingCard needs={waiting} />}
           </div>
         </FoldContext.Provider>

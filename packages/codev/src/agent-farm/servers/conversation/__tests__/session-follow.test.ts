@@ -65,6 +65,7 @@ function follower(store: AgentStateStore, agents = directory(), extra: Partial<S
       rows.set(name, sessionId);
     },
     readFile: readFake,
+    follows: () => true,
     resumable: (agent, sessionId) => records.get(agent.cwd)?.has(sessionId) === true,
     writeFileAtomic: (path, text) => files.set(path, text),
     skipResume: () => skipResume,
@@ -164,6 +165,18 @@ describe('SessionFollow (Issue #2274)', () => {
     records.get(WS)!.add(OTHER);
     report(store, 'main', OTHER, 'turn-ended');
     expect(rows.get('main')).toBe(OTHER);
+  });
+
+  it('Spec 2410, R4.7: an agent whose harness has no session follow (Codex) writes nothing and logs nothing, whatever its record', () => {
+    const store = new AgentStateStore(() => at);
+    const resumable = vi.fn(() => true);
+    follower(store, directory(), { follows: () => false, resumable });
+    report(store, 'main', FORKED);
+    report(store, 'spir-9', FORKED);
+    expect(rows.get('main')).toBe(LAUNCHED);
+    expect(files.get(join(WORKTREE, BUILDER_SESSION_FILE))).toBe(`${LAUNCHED}\n`);
+    expect(resumable).not.toHaveBeenCalled();
+    expect(log).not.toHaveBeenCalled();
   });
 
   it('a write that fails is logged and tried again on the next report', () => {

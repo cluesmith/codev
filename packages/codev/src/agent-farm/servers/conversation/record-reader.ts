@@ -1,6 +1,8 @@
 /**
- * Reading a Claude Code session record (Spec 2136, R3.3–R3.7): one reader per record file, shared
- * by everyone who needs it, through `RecordReaderRegistry`.
+ * Reading a session record (Spec 2136, R3.3–R3.7), of any harness the view reads (Spec 2410, R2.2): one
+ * reader per record file, shared by everyone who needs it, through `RecordReaderRegistry`. What is the
+ * harness's own (where its records may be, what its first line tells, what each line gives the page, the
+ * version a line names) is its definition's (`harnesses/`); the reading itself is the same for all.
  *
  * - `window()` reads the latest entries from the end of the file, backward in chunks, and
  *   `before(cursor)` the entries before a cursor, each bounded by `CONVERSATION_WINDOW_ITEMS` items
@@ -16,9 +18,10 @@
  *   page draws as "too large" stands in its place. Reading a line costs its own length, whichever way
  *   it is read: its pieces are kept as they are and joined once.
  * - A cursor names the session, the file's identity and a byte offset on a line boundary (R3.6).
- * - Every file the reader opens is checked, after it is opened, to be the record R3.1 accepts (its
- *   path still resolving to itself inside `<Claude home>/projects`, and the same device and inode as
- *   the open file), so a record replaced by a link leading elsewhere is never read. Every later read,
+ * - Every file the reader opens is checked, after it is opened, to be the record its harness accepts
+ *   (for Claude Code, R3.1: its path still resolving to itself inside `<Claude home>/projects`), and the
+ *   same device and inode as the open file, so a record replaced by a link leading elsewhere is never
+ *   read. Every later read,
  *   the tail's included, opens the path again and goes on only while it is that checked file; windows
  *   read through handles of their own are held to the same identity.
  * - The record is held open only while it is read. Following it, each poll that finds it grown opens
@@ -29,10 +32,15 @@
  *   of the record fail (as the replacement tests did on the Windows runner); the reads' own holds are
  *   the residue, timed in `record-reader.test.ts`.
  *
- * Every line goes through `allowEntry` (the allowlist). A complete line that is not a JSON object is
- * skipped, counted and logged once per session; a misfit is reported to the caller and logged once
- * per Claude Code version and reason (both by the registry, so a reader made again later does not
- * log them again). Nothing logged carries record text. Tower never writes to the record.
+ * - For a harness whose lines are read in the light of the record's first line (its head: Codex's
+ *   history mode and version), the head is read from the start of the file once per file identity,
+ *   within the line limit. A first line not yet complete is waited for, as an empty record is: no
+ *   complete line lies after it, so nothing is read until it is whole.
+ *
+ * Every line goes through the harness's allowlist (`allowLine`). A complete line that is not a JSON
+ * object is skipped, counted and logged once per session; a misfit is reported to the caller and logged
+ * once per harness, version and reason (both by the registry, so a reader made again later does not log
+ * them again). Nothing logged carries record text. Tower never writes to the record.
  */
 
 import { closeSync, fstatSync, openSync, readSync, statSync, promises as fsp } from 'node:fs';
@@ -42,9 +50,10 @@ import {
   ConversationItemCounter,
   type ConversationEntry,
 } from '@cluesmith/codev-types';
-import { allowEntry, tooLargeEntry, type DropReason } from './allowlist.js';
+import { tooLargeEntry } from './allowlist.js';
 import { conversationCounters, type ConversationCounters } from './counters.js';
-import { acceptReportedRecord } from './record-location.js';
+import { createClaudeHarness } from './harnesses/claude.js';
+import type { HarnessDefinition, HarnessHeadResult } from './harnesses/types.js';
 
 /** The size of each read of the record: of a window, backward, and of the tail's growth. */
 export const RECORD_CHUNK_BYTES = 256 * 1024;
@@ -116,15 +125,15 @@ export function decodeCursor(text: string): RecordCursor | null {
   return { sessionId: s, identity: { dev: BigInt(d), ino: BigInt(i) }, offset: o };
 }
 
-/** The file at a record's path is not the record R3.1 accepts any more: it is not read. */
+/** The file at a record's path is not the record its harness accepts any more: it is not read. */
 export class RecordNotContainedError extends Error {
-  constructor(sessionId: string, why: string) {
-    super(`the record of session ${sessionId} is not inside Claude Code's projects directory (${why})`);
+  constructor(sessionId: string, why: string, place = 'Claude Code\'s projects directory') {
+    super(`the record of session ${sessionId} is not inside ${place} (${why})`);
     this.name = 'RecordNotContained';
   }
 }
 
-/** A conversation entry Tower could not fit (R11.2), with the Claude Code version that wrote it. */
+/** A conversation entry Tower could not fit (R11.2), with the harness version that wrote it. */
 export interface RecordMisfit {
   reason: string;
   version: string;
@@ -197,7 +206,8 @@ export type RecordLog = (level: 'INFO' | 'WARN', message: string) => void;
 export interface RecordCounts {
   /** Complete lines that were not a JSON object. */
   skippedLines: number;
-  drops: Map<DropReason, number>;
+  /** Lines dropped, by the reason the harness's allowlist named. */
+  drops: Map<string, number>;
   misfits: number;
 }
 
@@ -234,18 +244,31 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** A line's JSON value, or undefined when it is not JSON. */
+function parsed(line: Buffer): unknown {
+  try {
+    return JSON.parse(line.toString('utf8'));
+  } catch {
+    return undefined;
+  }
+}
+
+/** The misfit of a record whose first line, its head, is longer than a line may be. */
+const HEAD_TOO_LARGE = 'the record\'s first line is too large to read';
+
 /**
- * What a reader reports to its registry, which logs each at most once: a misfit once per Claude
- * Code version and reason (R11.2), a line that is not a JSON object once per session (R3.4).
+ * What a reader reports to its registry, which logs each at most once: a misfit once per harness,
+ * version and reason (R11.2), a line that is not a JSON object once per session (R3.4).
  */
 export interface RecordReports {
-  misfit(misfit: RecordMisfit): void;
+  /** A misfit read in a record of the harness named `harness` ("Claude Code"). */
+  misfit(misfit: RecordMisfit, harness: string): void;
   skippedLine(sessionId: string, bytes: number): void;
 }
 
-/** One parsed line: its entry when it passed, and the Claude Code version it names. */
+/** One parsed line: its entries when it passed, and the harness version it names. */
 interface TakenLine {
-  entry?: ConversationEntry;
+  entries?: readonly ConversationEntry[];
   misfit?: RecordMisfit;
   version?: string;
 }
@@ -262,8 +285,11 @@ interface TakenLines {
  */
 export class RecordReader {
   readonly counts: RecordCounts = { skippedLines: 0, drops: new Map(), misfits: 0 };
-  /** The Claude Code version of the newest entry read (for `hello.version`); never sent as an entry field. */
+  /** The harness version of the newest entry read (for `hello.version`); never sent as an entry field. */
   version: string | undefined;
+
+  /** What the first line of the file the tail follows tells: undefined until read, and for a harness without a head. */
+  private head: HarnessHeadResult | undefined;
 
   /** The checked file the tail follows (device and inode); null until the reader settles on one. */
   private identity: FileIdentity | null = null;
@@ -283,7 +309,8 @@ export class RecordReader {
     private readonly limits: RecordReaderLimits,
     private readonly log: RecordLog,
     private readonly reports: RecordReports,
-    private readonly claudeHome: string,
+    /** The harness whose record this is: where it may be, and what its lines give the page. */
+    readonly definition: HarnessDefinition,
     private readonly counters: ConversationCounters = conversationCounters,
   ) {}
 
@@ -382,7 +409,7 @@ export class RecordReader {
     const size = Number(stat.size);
     if (size < this.readOffset) {
       // Replaced between the look and the read: the next poll resets for that.
-      if (this.withRecord(fd => this.position(fd, size)) === null) return;
+      if (this.withRecord(fd => this.settle(fd, size)) === null) return;
       this.reset('shrunk');
       return;
     }
@@ -442,7 +469,7 @@ export class RecordReader {
       const stat = fstatSync(fd, { bigint: true });
       const identity = { dev: stat.dev, ino: stat.ino };
       this.assertContained(identity);
-      this.position(fd, Number(stat.size));
+      this.settle(fd, Number(stat.size));
       if (this.version === undefined) this.version = this.versionAtTail(fd);
       this.identity = identity;
     } finally {
@@ -473,13 +500,43 @@ export class RecordReader {
    * between the open and the check fails one of these, so it is never read.
    */
   private assertContained(identity: FileIdentity): void {
-    const location = acceptReportedRecord(this.path, this.sessionId, this.claudeHome);
-    if ('rejected' in location) throw new RecordNotContainedError(this.sessionId, location.rejected);
-    if (location.path !== this.path) throw new RecordNotContainedError(this.sessionId, 'its path now leads elsewhere');
+    const place = this.definition.recordPlace;
+    const location = this.definition.acceptRecord(this.path, this.sessionId);
+    if ('rejected' in location) throw new RecordNotContainedError(this.sessionId, location.rejected, place);
+    if (location.path !== this.path) throw new RecordNotContainedError(this.sessionId, 'its path now leads elsewhere', place);
     const there = statSync(location.path, { bigint: true });
     if (!sameIdentity({ dev: there.dev, ino: there.ino }, identity)) {
-      throw new RecordNotContainedError(this.sessionId, 'it changed while it was opened');
+      throw new RecordNotContainedError(this.sessionId, 'it changed while it was opened', place);
     }
+  }
+
+  /** Read the head of the file open as `fd`, `size` bytes long, then start the tail at its end. */
+  private settle(fd: number, size: number): void {
+    this.head = this.headOf(fd, size);
+    this.position(fd, size);
+  }
+
+  /**
+   * What the first line of the file open as `fd` tells, for a harness that reads one: undefined for one
+   * that does not, and while the first line is not complete (it is waited for, as an empty record is).
+   * Read within the line limit: a first line longer than that is a misfit.
+   */
+  private headOf(fd: number, size: number): HarnessHeadResult | undefined {
+    if (this.definition.readHead === undefined) return undefined;
+    const limit = Math.min(size, this.limits.maxLineBytes + 1);
+    const pieces: Buffer[] = [];
+    for (let start = 0; start < limit;) {
+      const chunk = this.read(fd, start, Math.min(limit, start + this.limits.chunkBytes));
+      if (chunk.length === 0) break;
+      const newline = chunk.indexOf(NEWLINE);
+      if (newline !== -1) {
+        pieces.push(chunk.subarray(0, newline));
+        return this.definition.readHead!(parsed(Buffer.concat(pieces)), this.sessionId);
+      }
+      pieces.push(chunk);
+      start += chunk.length;
+    }
+    return size > this.limits.maxLineBytes ? { misfit: HEAD_TOO_LARGE } : undefined;
   }
 
   /** Start the tail at the last complete line of a file `size` bytes long. */
@@ -509,11 +566,10 @@ export class RecordReader {
     while (end > firstWhole) {
       const begin = chunk.lastIndexOf(NEWLINE, end - 1) + 1;
       const from = Math.max(begin, firstWhole);
-      try {
-        const value: unknown = JSON.parse(chunk.subarray(from, end).toString('utf8'));
-        if (isObject(value) && typeof value.version === 'string') return value.version;
-      } catch {
-        // Not JSON: no version here.
+      const value = parsed(chunk.subarray(from, end));
+      if (isObject(value)) {
+        const version = this.versionOf(value);
+        if (version !== undefined) return version;
       }
       end = from - 1;
     }
@@ -524,6 +580,18 @@ export class RecordReader {
   private read(fd: number, start: number, end: number): Buffer {
     this.counters.recordReads += 1;
     return readExactly(fd, start, end);
+  }
+
+  /** The head's value, when the head was read and fits. */
+  private headValue(): unknown {
+    return this.head !== undefined && 'head' in this.head ? this.head.head : undefined;
+  }
+
+  /** The harness version a line names, by its definition, else the one a head that does not fit names. */
+  private versionOf(raw: Record<string, unknown>): string | undefined {
+    const version = this.definition.versionOf(raw, this.headValue());
+    if (version !== undefined) return version;
+    return this.head !== undefined && 'misfit' in this.head ? this.head.version : undefined;
   }
 
   private reset(reason: 'shrunk' | 'replaced'): void {
@@ -609,30 +677,36 @@ export class RecordReader {
     return cursor;
   }
 
-  /** Parse one complete line (without its newline) that starts at `offset`; null is one past `maxLineBytes`. */
+  /**
+   * Parse one complete line (without its newline) that starts at `offset`; null is one past `maxLineBytes`.
+   * The first line read of a record whose head is still awaited is its head too.
+   */
   private takeLine(line: Buffer | null, offset: number): TakenLine {
-    if (line === null) return { entry: tooLargeEntry(`too-large-${offset}`) };
-    let raw: unknown;
-    try {
-      raw = JSON.parse(line.toString('utf8'));
-    } catch {
-      raw = undefined;
+    const awaitingHead = offset === 0 && this.head === undefined && this.definition.readHead !== undefined;
+    if (line === null) {
+      if (awaitingHead) this.head = { misfit: HEAD_TOO_LARGE };
+      return { entries: [tooLargeEntry(`too-large-${offset}`)] };
     }
+    const raw = parsed(line);
+    if (awaitingHead) this.head = this.definition.readHead!(raw, this.sessionId);
     if (!isObject(raw)) {
       this.counts.skippedLines += 1;
       this.reports.skippedLine(this.sessionId, line.length);
       return {};
     }
-    const version = typeof raw.version === 'string' ? raw.version : undefined;
-    const result = allowEntry(raw, `queue-${offset}`);
-    if ('entry' in result) return { entry: result.entry, version };
+    const version = this.versionOf(raw);
+    const result = this.head !== undefined && 'misfit' in this.head
+      ? { misfit: this.head.misfit }
+      : this.definition.allowLine(raw, offset, this.headValue());
+    if ('entry' in result) return { entries: [result.entry], version };
+    if ('entries' in result) return { entries: result.entries, version };
     if ('drop' in result) {
       this.counts.drops.set(result.drop, (this.counts.drops.get(result.drop) ?? 0) + 1);
       return { version };
     }
     this.counts.misfits += 1;
     const misfit = { reason: result.misfit, version: version ?? this.version ?? 'unknown' };
-    this.reports.misfit(misfit);
+    this.reports.misfit(misfit, this.definition.name);
     return { misfit, version };
   }
 
@@ -651,7 +725,7 @@ export class RecordReader {
   /** Add one line read forward to those taken with it: the newest so far. */
   private gather(line: TakenLine, taken: TakenLines): void {
     if (line.version !== undefined) this.version = line.version;
-    if (line.entry !== undefined) taken.entries.push(line.entry);
+    if (line.entries !== undefined) taken.entries.push(...line.entries);
     if (line.misfit !== undefined) taken.misfit = line.misfit;
   }
 
@@ -689,16 +763,26 @@ export class RecordReader {
           if (fromTail && this.version === undefined) this.version = taken.version;
         }
         if (taken.misfit !== undefined && misfit === undefined) misfit = taken.misfit;
-        if (taken.entry !== undefined) {
-          const added = counter.peek(taken.entry);
-          const size = Buffer.byteLength(JSON.stringify(taken.entry), 'utf8');
+        if (taken.entries !== undefined && taken.entries.length > 0) {
+          // A line's entries go into a window together or not at all: newest first, as the window is read.
+          // Several are counted each after the one before, on a copy of the counter.
+          const lineEntries = [...taken.entries].reverse();
+          let added = 0;
+          let size = 0;
+          const trial = lineEntries.length === 1 ? null : counter.clone();
+          for (const entry of lineEntries) {
+            added += trial === null ? counter.peek(entry) : trial.add(entry);
+            size += Buffer.byteLength(JSON.stringify(entry), 'utf8');
+          }
           if (newestFirst.length > 0 && (counter.count + added > maxItems || bytes + size > this.limits.windowBytes)) {
             full = true;
             return;
           }
-          counter.add(taken.entry);
+          for (const entry of lineEntries) {
+            counter.add(entry);
+            newestFirst.push(entry);
+          }
           bytes += size;
-          newestFirst.push(taken.entry);
         }
         earliest = offset;
       };
@@ -760,25 +844,31 @@ export interface RecordLease {
 
 export interface RecordReaderRegistryOptions {
   log: RecordLog;
-  /** Claude Code's own directory (`claudeHome()`): every record read must be inside its `projects`. */
-  claudeHome: string;
+  /**
+   * Claude Code's own directory (`claudeHome()`), for a caller that acquires a reader without naming its
+   * harness: the record is then Claude Code's, and must be inside its `projects`. Without it, every
+   * acquire names its harness's definition.
+   */
+  claudeHome?: string;
   limits?: Partial<RecordReaderLimits>;
   /** Where opens and reads are counted (SC1.1); Tower's own counters by default. */
   counters?: ConversationCounters;
 }
 
-/** Tower's record readers, one per record file (keyed by its resolved path). */
+/** Tower's record readers, one per record file (keyed by its resolved path), of every harness alike. */
 export class RecordReaderRegistry {
   private readonly readers = new Map<string, { reader: RecordReader; leases: number; idle: NodeJS.Timeout | null }>();
   private readonly misfitsLogged = new Set<string>();
   private readonly skippedLogged = new Set<string>();
   private readonly reports: RecordReports = {
-    misfit: misfit => this.logMisfit(misfit),
+    misfit: (misfit, harness) => this.logMisfit(misfit, harness),
     skippedLine: (sessionId, bytes) => this.logSkippedLine(sessionId, bytes),
   };
   private readonly limits: RecordReaderLimits;
   private readonly log: RecordLog;
-  private readonly claudeHome: string;
+  private readonly claudeHome: string | undefined;
+  /** Claude Code's definition for `claudeHome`, made on first use. */
+  private claude: HarnessDefinition | null = null;
   private readonly counters: ConversationCounters;
 
   constructor(options: RecordReaderRegistryOptions) {
@@ -794,17 +884,20 @@ export class RecordReaderRegistry {
   }
 
   /**
-   * A lease on the reader of `path`: the resolved path `acceptReportedRecord` or `discoverRecord`
-   * returned. The reader checks it again each time it opens the file.
+   * A lease on the reader of `path`: the resolved path the harness's `acceptRecord` or `discoverRecord`
+   * returned, for session `sessionId` of the harness `definition` defines (Claude Code's, for the
+   * registry's `claudeHome`, when none is named). The reader checks it again each time it opens the file.
    */
-  acquire(path: string, sessionId: string): RecordLease {
+  acquire(path: string, sessionId: string, definition?: HarnessDefinition): RecordLease {
     let held = this.readers.get(path);
     if (held === undefined) {
-      const reader = new RecordReader(path, sessionId, this.limits, this.log, this.reports, this.claudeHome, this.counters);
+      const reader = new RecordReader(path, sessionId, this.limits, this.log, this.reports, definition ?? this.claudeDefinition(), this.counters);
       held = { reader, leases: 0, idle: null };
       this.readers.set(path, held);
     } else if (held.reader.sessionId !== sessionId) {
       throw new Error(`record reader of session ${held.reader.sessionId} asked for as session ${sessionId}`);
+    } else if (held.reader.definition.id !== (definition?.id ?? held.reader.definition.id)) {
+      throw new Error(`record reader of a ${held.reader.definition.name} record asked for as ${definition!.name}'s`);
     }
     if (held.idle !== null) {
       clearTimeout(held.idle);
@@ -829,6 +922,13 @@ export class RecordReaderRegistry {
     };
   }
 
+  /** Claude Code's definition, for an acquire that names none: only on a registry made with `claudeHome`. */
+  private claudeDefinition(): HarnessDefinition {
+    if (this.claudeHome === undefined) throw new Error('a record reader was asked for without its harness, from a registry that has no Claude Code directory');
+    this.claude ??= createClaudeHarness({ home: this.claudeHome });
+    return this.claude;
+  }
+
   /** Stop every reader now (Tower shutting down). */
   stopAll(): void {
     for (const held of this.readers.values()) {
@@ -845,11 +945,11 @@ export class RecordReaderRegistry {
     this.log('WARN', `conversation: skipped a line of ${bytes} bytes that is not a JSON object in the record of session ${sessionId}`);
   }
 
-  /** Log a misfit once per Claude Code version and reason (R11.2), at warning level, without text. */
-  private logMisfit(misfit: RecordMisfit): void {
-    const key = `${misfit.version}\0${misfit.reason}`;
+  /** Log a misfit once per harness, version and reason (R11.2), at warning level, without text. */
+  private logMisfit(misfit: RecordMisfit, harness: string): void {
+    const key = `${harness}\0${misfit.version}\0${misfit.reason}`;
     if (this.misfitsLogged.has(key)) return;
     this.misfitsLogged.add(key);
-    this.log('WARN', `conversation: Claude Code ${misfit.version} wrote an entry the view does not fit: ${misfit.reason}`);
+    this.log('WARN', `conversation: ${harness} ${misfit.version} wrote an entry the view does not fit: ${misfit.reason}`);
   }
 }

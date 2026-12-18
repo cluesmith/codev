@@ -1,0 +1,81 @@
+id: '2410'
+title: conversation-view-for-codex-ag
+protocol: aspir
+phase: verified
+plan_phases:
+  - id: seam
+    title: The harness seam, with Claude Code through it unchanged
+    status: complete
+  - id: reading
+    title: Reading Codex's record
+    status: complete
+  - id: page
+    title: The Codex tab's view
+    status: complete
+  - id: memory
+    title: A Codex agent's record kept across Tower restarts
+    status: complete
+  - id: reporter
+    title: Codex's reporter, its trust mark and afx codex-reporter
+    status: complete
+  - id: launch
+    title: Codex agents launched with the reporter
+    status: complete
+  - id: check
+    title: Format check, docs and the real-session check
+    status: complete
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-17T01:10:12.698Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2430
+    approved_at: '2026-12-18T04:52:37.827Z'
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+opt_in_reviews: true
+started_at: '2026-12-16T18:19:01.338Z'
+updated_at: '2026-12-18T04:53:48.199Z'
+force_advanced:
+  phase: plan
+  iteration: 1
+  max_iterations: 1
+  rebuttal_file: 2410-plan-iter1-rebuttals.md
+  at: '2026-12-16T19:30:07.217Z'
+context_refreshes:
+  - boundary: enter:implement
+    offered_at: '2026-12-16T19:30:09.908Z'
+    acknowledged_at: '2026-12-16T19:39:20.158Z'
+  - boundary: plan-phase:reading
+    offered_at: '2026-12-16T22:03:18.714Z'
+    acknowledged_at: '2026-12-16T22:07:58.617Z'
+  - boundary: plan-phase:page
+    offered_at: '2026-12-16T22:26:19.929Z'
+    acknowledged_at: '2026-12-16T22:27:42.499Z'
+  - boundary: plan-phase:memory
+    offered_at: '2026-12-16T22:38:37.944Z'
+    acknowledged_at: '2026-12-16T22:39:41.388Z'
+  - boundary: plan-phase:reporter
+    offered_at: '2026-12-16T23:14:23.038Z'
+    acknowledged_at: '2026-12-16T23:15:33.452Z'
+  - boundary: plan-phase:launch
+    offered_at: '2026-12-16T23:24:16.251Z'
+    acknowledged_at: '2026-12-16T23:25:28.875Z'
+  - boundary: plan-phase:check
+    offered_at: '2026-12-16T23:56:16.357Z'
+    acknowledged_at: '2026-12-16T23:57:10.018Z'
+  - boundary: enter:review
+    offered_at: '2026-12-17T00:05:41.064Z'
+    acknowledged_at: '2026-12-17T00:06:39.204Z'
+pr_history:
+  - phase: review
+    pr_number: 2430
+    branch: builder/aspir-2410
+    created_at: '2026-12-17T01:01:30.800Z'
+pr_ready_for_human: false
+context:
+  verify_skip_reason: not requested

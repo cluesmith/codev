@@ -18,7 +18,7 @@ export function toggleOf(row: Locator): Locator {
 }
 
 /** The view's options, opened when closed: the controls are in them (plan phase 7). */
-async function openOptions(page: Page): Promise<void> {
+export async function openOptions(page: Page): Promise<void> {
   const options = page.getByRole('button', { name: 'View options', exact: true });
   if ((await options.getAttribute('aria-expanded')) !== 'true') await options.click();
 }

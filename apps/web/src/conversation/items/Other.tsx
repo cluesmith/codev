@@ -7,6 +7,7 @@
 import { createContext, useContext } from 'react';
 import { closedLine } from '../model/defaults.js';
 import { hiddenRunText } from '../model/items.js';
+import { ProgramContext } from '../program.js';
 import type {
   CompactedItem,
   HiddenRunRow,
@@ -41,11 +42,12 @@ export function SlashView({ item }: { item: SlashItem }) {
 }
 
 export function CompactedView({ item }: { item: CompactedItem }) {
+  const { compactionNote } = useContext(ProgramContext);
   const summary = item.summary;
   return (
     <Frame id={item.id} kind={item.kind} timestamp={item.timestamp} look="quiet" label="Compacted">
       <Foldable item={item} summary={<span className="cv-line-label">Compacted</span>}>
-        {() => summary === null ? <p className="cv-note">The summary is not in the record yet.</p> : (
+        {() => summary === null ? <p className="cv-note">{compactionNote}</p> : (
           <>
             {summary.text !== '' && <ClippedText text={summary.text} />}
             {summary.withheld && <TerminalNote text={PART_WITHHELD_TEXT} />}

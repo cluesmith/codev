@@ -34,7 +34,8 @@ export async function architect(options: ArchitectOptions = {}): Promise<void> {
   const extraArgs = options.args || [];
   const launchArgs = harnessLaunchArgs(harness, [...cmdParts, ...extraArgs], config.workspaceRoot);
   const baseArgs = [...cmdParts.slice(1), ...launchArgs, ...extraArgs];
-  const { args: allArgs, env } = buildArchitectArgs(baseArgs, config.workspaceRoot, harness);
+  // Spec 2410: the program whose probe says what Codex takes is the one spawned here.
+  const { args: allArgs, env } = buildArchitectArgs(baseArgs, config.workspaceRoot, harness, undefined, cmd);
 
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, allArgs, {

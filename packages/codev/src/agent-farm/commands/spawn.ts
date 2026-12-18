@@ -94,7 +94,9 @@ import {
   startBuilderSession,
   startShellSession,
   buildWorktreeLaunchScript,
+  builderProgram,
 } from './spawn-worktree.js';
+import { readyReporterProbe } from '../utils/reporter-injection.js';
 import { getTowerClient } from '../lib/tower-client.js';
 import { executeForgeCommand, loadForgeConfig } from '../../lib/forge.js';
 import { ISSUE_KEY_SOURCE, isIssueKey, issueRef } from '../../lib/issue-id.js';
@@ -940,6 +942,8 @@ async function spawnWorktree(options: SpawnOptions, config: Config, requested: R
 
   logger.info('Creating terminal session...');
   writeBuilderLaunchRecord(worktreePath, launch.record);
+  // Spec 2410 (R4.5): what Codex takes, learned before the script is written.
+  await readyReporterProbe(launch.provider, builderProgram(launch.scriptCommand, launch));
   const scriptContent = buildWorktreeLaunchScript(worktreePath, launch.scriptCommand, role, config.workspaceRoot, launch);
   const scriptPath = resolve(worktreePath, '.builder-start.sh');
   writeFileSync(scriptPath, scriptContent, { mode: 0o755 });

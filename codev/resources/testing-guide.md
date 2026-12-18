@@ -139,6 +139,20 @@ and no sign-in: run that first, so that a real run never stops on the script its
 further key, at a usage or limit, account, sign-in or update notice anywhere on Claude Code's screen
 (`scripts/lib/screen-notices.mts`): a real run spends the person's own usage, under their own account.
 
+Spec 2410's Codex tabs have their scenarios in `codex.scenarios.ts`, run against the stub Tower on every PR
+(`playwright/conversation-codex.spec.ts`) and, for SC-PAGE-4, nightly on a real scratch Tower
+(`e2e/spec-2136-conversation.test.ts`): its Codex builder is a stand-in that reports as Codev's reporter
+would, its record a rollout written under the scratch HOME's `.codex`. Nothing runs Codex. What the view
+relies on in Codex's records and hooks is checked against a real session only on the architect's word
+(spec R13), with Codex's format check on the session's records and the scratch Tower's log, run with
+`CODEV_DEBUG` so it logs each report it receives:
+
+```bash
+# From the repository root, after a build
+node scripts/codex-format-check.mjs --record <rollout.jsonl> --codex-home <scratch CODEX_HOME> \
+  --posts <scratch Tower log> --codex-features <file> --codex-help <file> --mark <codex-trust-mark.json>
+```
+
 ### The Tower page's notifications (Spec 2296)
 
 `e2e/spec-2296-notifications.test.ts` runs in **full Chromium** (`channel: 'chromium'`), through a config

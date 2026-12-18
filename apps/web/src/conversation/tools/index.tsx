@@ -10,6 +10,7 @@
 import type { ComponentType } from 'react';
 import type { ToolItem } from '../model/items.js';
 import { BashTool } from './Bash.js';
+import { CodexCommandTool, CodexFileChangeTool, CodexGenericTool, CodexPatchTool, CodexPlanTool } from './Codex.js';
 import { EditTool, multiEdits } from './Edit.js';
 import { ReadTool, SearchTool, WriteTool } from './Files.js';
 import { GenericTool } from './Generic.js';
@@ -62,6 +63,15 @@ const BY_NAME: Readonly<Record<string, ToolView>> = {
   TodoWrite: view(TodoTool, ['todos', EACH, 'content'], ['todos', EACH, 'status']),
   WebFetch: WEB,
   WebSearch: WEB,
+  // Spec 2410: Codex's steps, by the names Tower gives them (`model/codexTools.ts`).
+  'codex.command': view(CodexCommandTool, ['command']),
+  'codex.file-change': view(CodexFileChangeTool, ['changes', EACH, 'path'], ['changes', EACH, 'diff']),
+  'codex.patch': view(CodexPatchTool, ['patch']),
+  'codex.plan': view(CodexPlanTool, ['text'], ['explanation'], ['steps', EACH, 'step']),
+  'codex.web-search': WEB,
+  // Shown whole, as the generic card shows a tool's input, so every cut is listed there.
+  'codex.mcp': { Renderer: CodexGenericTool, marked: () => 'all' },
+  'codex.tool': { Renderer: CodexGenericTool, marked: () => 'all' },
 };
 
 const SUBAGENT = view(SubagentTool, ['prompt'], ['description'], ['subagent_type']);

@@ -429,6 +429,17 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       }
     });
 
+  // Spec 2410 (R4.6): the person asks, once, for Codex agents to show their conversation.
+  program
+    .command('codex-view')
+    .description("Let Codex agents show their conversation: run Codex once with Codev's reporter, trust its hooks there, and quit")
+    .option('--off', "Stop giving Codex agents Codev's reporter (for this Codex home)")
+    .allowExcessArguments(false)
+    .action(async (options: { off?: boolean }) => {
+      const { codexView } = await import('./commands/codex-view.js');
+      process.exitCode = await codexView({ off: options.off });
+    });
+
   // Spec 2296: the Machine Manager's way to reach the person.
   program
     .command('notify [text]')

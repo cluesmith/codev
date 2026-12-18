@@ -502,6 +502,26 @@ CREATE TABLE IF NOT EXISTS attention_request_done (
 `;
 
 /**
+ * Spec 2410 (R5.5): a Codex agent's last reported session and record, kept so its conversation view
+ * shows after a Tower restart, bound to its terminal's process. One row per terminal: the session id and
+ * record path the agent's latest accepted report named, and the process as `terminal_sessions` recorded
+ * it when the row was written (the shellper's id, else the terminal's own, and its start time, epoch
+ * ms). Nothing else: no turn state, no text. Read only by the conversation view, and only while that
+ * process is still the terminal's and running with that start time; a row found otherwise is deleted.
+ * No foreign key: Tower deletes and re-inserts each terminal's row under the same id at every restart,
+ * which a cascade would follow. Created by GLOBAL_SCHEMA and migration v36.
+ */
+export const CONVERSATION_RECORD_SCHEMA = `
+CREATE TABLE IF NOT EXISTS conversation_record (
+  terminal_id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  record_path TEXT NOT NULL,
+  process_pid INTEGER NOT NULL,
+  process_start_time INTEGER NOT NULL
+);
+`;
+
+/**
  * Spec 2299: the owner's presses of Track on requests, one row each, only ever added. `answers` is how
  * many of the request's recorded answers (superseded ones included) the press covers: those the owner
  * had been shown. A request is set aside while it is not ended and has no more answers than the most
@@ -820,4 +840,5 @@ ${ATTENTION_REQUEST_DONE_SCHEMA}
 ${ATTENTION_REQUEST_TRACKED_SCHEMA}
 ${ATTENTION_LOG_SCHEMA}
 ${ATTENTION_CHANGES_SCHEMA}
-${NOTIFICATIONS_SCHEMA}`;
+${NOTIFICATIONS_SCHEMA}
+${CONVERSATION_RECORD_SCHEMA}`;

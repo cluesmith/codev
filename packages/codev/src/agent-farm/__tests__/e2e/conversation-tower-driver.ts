@@ -21,6 +21,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Browser, BrowserContext, Locator, Page, WebSocket } from '@playwright/test';
+import Database from 'better-sqlite3';
 import type { ConversationEntry, TerminalViewersReport } from '@cluesmith/codev-types';
 import {
   rememberFlipped,
@@ -86,7 +87,7 @@ export const STUB = [
   '',
 ].join('\n');
 
-function stubFor(site: ConversationSite, harness: 'claude' | 'codex'): string {
+function stubFor(site: ConversationSite, harness: 'claude' | 'codex' | 'agy'): string {
   const dir = path.join(site.root, 'bin');
   const stub = path.join(dir, harness);
   // Written once: a shell reading the script while it is rewritten could read it half written.
@@ -245,9 +246,12 @@ export class Session {
   }
 
   async report(event: string, extra: { at?: number | null; record?: string; needsInput?: unknown } = {}): Promise<void> {
-    if (this.architect === null) throw new Error('only an architect is reported here');
+    // A builder (Spec 2410's Codex builder) is named by its worktree, as its launch names it.
+    const agent = this.architect === null
+      ? { kind: 'builder', worktreePath: this.cwd }
+      : { kind: 'architect', workspacePath: this.workspace.path, name: this.architect };
     const body = {
-      agent: { kind: 'architect', workspacePath: this.workspace.path, name: this.architect },
+      agent,
       sessionId: this.sessionId,
       event,
       at: this.at(extra.at),
@@ -975,7 +979,7 @@ export class TowerPaneDriver implements PaneDriver {
           session.record.write(tab.entries ?? []);
         }
         const created = await calls.json<{ id: string }>('POST', '/api/terminals', {
-          command: stubFor(calls.site, tab.harness === 'codex' ? 'codex' : 'claude'), args: [], cwd, cols: 100, rows: 30,
+          command: stubFor(calls.site, tab.harness === 'codex' || tab.harness === 'agy' ? tab.harness : 'claude'), args: [], cwd, cols: 100, rows: 30,
           workspacePath: workspace.path, type: 'builder', roleId: tab.id, persistent: true,
         });
         terminalId = created.id;
@@ -1083,5 +1087,45 @@ export class TowerPaneDriver implements PaneDriver {
     const session = this.tabOf(id).session;
     if (session === null) throw new Error(`tab ${id} has no Claude Code record`);
     return session;
+  }
+
+  /**
+   * Spec 2410 (SC-PAGE-4): Codex builder `id` begins a session whose record holds `items` (Codex's
+   * `item_completed` items, as `{ type: 'UserMessage' | 'AgentMessage', text }`): its rollout file under
+   * the scratch HOME's `.codex`, where Tower looks for Codex's records, then its report naming it, as
+   * Codex's reporter posts it. Returns the session id.
+   */
+  async codexSession(id: string, items: ReadonlyArray<{ type: 'UserMessage' | 'AgentMessage'; text: string }>): Promise<string> {
+    const tab = this.tabOf(id);
+    if (tab.harness !== 'codex' || tab.pane !== 'right') throw new Error(`tab ${id} is not a Codex builder`);
+    const { workspace } = this.world.workspaces.get(this.place.workspace)!;
+    const cwd = path.join(workspace.path, '.builders', tab.id);
+    const session = new Session(this.world.calls, workspace, cwd, null);
+    const day = path.join(this.world.calls.site.home, '.codex', 'sessions', '2026', '12', '16');
+    mkdirSync(day, { recursive: true });
+    const record = path.join(day, `rollout-2026-12-16T10-00-00-${session.sessionId}.jsonl`);
+    const at = (n: number) => new Date(Date.UTC(2026, 11, 16, 10, 0, n)).toISOString();
+    const lines = [
+      { timestamp: at(0), type: 'session_meta', payload: { id: session.sessionId, cwd, cli_version: '0.178.0', history_mode: 'paginated' } },
+      ...items.map((item, n) => ({
+        timestamp: at(n + 1),
+        type: 'event_msg',
+        payload: { type: 'item_completed', item: { type: item.type, id: `i-${n}`, content: [{ type: item.type === 'UserMessage' ? 'text' : 'Text', text: item.text }] } },
+      })),
+    ];
+    writeFileSync(record, lines.map(line => `${JSON.stringify(line)}\n`).join(''));
+    // Tower knows a builder by its row in `builders`, which `afx spawn` writes; this one's terminal came by
+    // `POST /api/terminals`, so its row is written here, as spawn would have, before its first report.
+    const dbFile = path.join(this.world.calls.site.agentFarm, 'global.db');
+    if (!existsSync(dbFile)) throw new Error(`no global.db in the scratch Tower's ${this.world.calls.site.agentFarm} (under NODE_ENV=test it opens test.db: run Playwright without it)`);
+    const db = new Database(dbFile);
+    try {
+      db.prepare('INSERT OR IGNORE INTO builders (workspace_path, id, name, worktree, branch) VALUES (?, ?, ?, ?, ?)')
+        .run(workspace.path, tab.id, tab.id, cwd, `builder/${tab.id}`);
+    } finally {
+      db.close();
+    }
+    await session.report('session-started', { record });
+    return session.sessionId;
   }
 }

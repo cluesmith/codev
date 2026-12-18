@@ -1,19 +1,24 @@
 /**
  * The conversation view's parts wired to Tower's own registries (Spec 2136): the agent directory
- * over Tower's terminals, the record readers under Claude Code's directory as Tower's environment
- * names it, and the streams. Made on first use, so a Tower whose setting stays off builds nothing
+ * over Tower's terminals, the harness definitions (Spec 2410, R2) for the homes Tower's environment
+ * names, the record readers, and the streams. Made on first use, so a Tower whose setting stays off builds nothing
  * beyond the directory `/api/state` never asks while the setting is off.
  *
  * The Machine Manager's conversation (Spec 2245) is its own case: it belongs to no workspace, so it
  * has its own lookup (`machine-agent.ts`), its own store (the machine-scope one), and its own streams,
  * live cards and interrupt watch over them, served by the root route pair alone. The workspace pieces
  * never find it, and the machine pieces find nothing else. Only the record readers, the counters, the
- * setting and Claude Code's directory are shared: they are keyed by record path and hold no agent.
+ * setting and the harness definitions are shared: they are keyed by record path or harness and hold no
+ * agent.
  */
 
 import { readFileSync } from 'node:fs';
 import type http from 'node:http';
+import { join } from 'node:path';
+import type { ConversationReporterCase } from '@cluesmith/codev-types';
+import { processes } from '../../../lib/platform/processes.js';
 import type { PtySession } from '../../../terminal/pty-session.js';
+import { getGlobalDb } from '../../db/index.js';
 import { getArchitectByName, getArchitects, getMachineManagerRecord, setArchitectSessionId } from '../../state.js';
 import { SessionLineage } from '../../utils/session-lineage.js';
 import { normalizeWorkspacePath } from '../../utils/workspace-path.js';
@@ -26,11 +31,18 @@ import { getTerminalManager, getWorkspaceTerminals, logTerminal } from '../tower
 import { ConversationAgentDirectory, type ConversationAgentInfo } from './agents.js';
 import { conversationCounters } from './counters.js';
 import { handleConversationEntries } from './entries-route.js';
-import { claudeHome, discoverRecord } from './record-location.js';
+import { codexHome } from '../../utils/codex-home.js';
+import {
+  CODEX_DECLARATIONS_ENV, CODEX_REPORTER_SCRIPT_NAME, codexDeclarationsHash, codexHookDeclarations, codexMarkHome, codexTrusts,
+} from '../../utils/codex-lifecycle-reporter.js';
+import { lifecycleReporterDir } from '../../utils/lifecycle-reporter.js';
+import { createClaudeHarness, createCodexHarness, HarnessRegistry } from './harnesses/index.js';
+import { claudeHome } from './record-location.js';
 import { RecordReaderRegistry } from './record-reader.js';
 import { conversationViewSetting } from './setting.js';
 import { LiveCards, liveExtractionOn } from './live/tracker.js';
 import { MachineManagerAgentLookup } from './machine-agent.js';
+import { RememberedRecords, RememberedRecordWriter } from './remembered-record.js';
 import { SessionFollow } from './session-follow.js';
 import { followAgentSession, rememberFollow } from './session-record.js';
 import { ConversationStreams, type ConversationDeps, type ConversationLog } from './stream.js';
@@ -48,11 +60,14 @@ export const MACHINE_CONVERSATION_STREAM_CAP = 16;
 export type TerminalScope = { kind: 'workspace' } | { kind: 'machine' };
 
 let directory: ConversationAgentDirectory<PtySession> | null = null;
+let harnesses: HarnessRegistry | null = null;
 let deps: ConversationDeps | null = null;
 let streams: ConversationStreams | null = null;
 let live: LiveCards | null = null;
 let interrupts: InterruptWatch | null = null;
 let sessionFollow: SessionFollow | null = null;
+let rememberedRecords: RememberedRecords | null = null;
+let rememberedWriter: RememberedRecordWriter | null = null;
 
 let machineLookup: MachineManagerAgentLookup<PtySession> | null = null;
 let machineDeps: ConversationDeps | null = null;
@@ -121,7 +136,44 @@ export function startConversationLive(log: ConversationLog): LiveCards {
   live ??= liveCards(agentStateStore, conversationAgents(), log);
   startMachineConversationLive(log);
   startSessionFollow(log);
+  startRememberedRecords(log);
   return live;
+}
+
+/** Spec 2410, R5.5: the table of agents' last records kept across restarts, over Tower's database. */
+function remembered(): RememberedRecords {
+  rememberedRecords ??= new RememberedRecords({ db: getGlobalDb(), startTime: pid => processes().startTime(pid) });
+  return rememberedRecords;
+}
+
+/**
+ * Spec 2410, R5.5: each applied report of an agent whose harness remembers its record (Codex) is kept
+ * where a restarted Tower reads it, whether or not the view's setting is on: a page opened after the
+ * restart shows the conversation the agent was in.
+ */
+function startRememberedRecords(log: ConversationLog): void {
+  if (rememberedWriter !== null) return;
+  rememberedWriter = new RememberedRecordWriter({
+    store: agentStateStore,
+    agents: conversationAgents(),
+    definitionOf: agent => towerHarnesses().forAgent(agent),
+    records: remembered(),
+    log,
+  });
+  rememberedWriter.start();
+}
+
+/**
+ * Spec 2410, R5.5: after Tower's terminal reconcile at start, delete each remembered record whose terminal
+ * is gone or no longer records the process it was bound to. Never throws.
+ */
+export function sweepRememberedRecords(log: ConversationLog): void {
+  try {
+    const deleted = remembered().sweep();
+    if (deleted > 0) log('INFO', `conversation: forgot ${deleted} remembered record(s) of agents whose terminal or process is gone`);
+  } catch (err) {
+    log('WARN', `conversation: remembered records not swept: ${(err as Error).message}`);
+  }
 }
 
 /**
@@ -137,7 +189,12 @@ function startSessionFollow(log: ConversationLog): void {
     architectSessionId: (workspacePath, name) => getArchitectByName(workspacePath, name)?.sessionId ?? null,
     setArchitectSessionId,
     readFile: path => readFileSync(path, 'utf8'),
-    resumable: (agent, sessionId) => 'path' in discoverRecord(agent.cwd, sessionId, claudeHome(process.env)),
+    follows: agent => towerHarnesses().forAgent(agent)?.sessionFollow === true,
+    resumable: (agent, sessionId) => {
+      const definition = towerHarnesses().forAgent(agent);
+      if (definition === null || definition.discoverRecord === undefined) return false;
+      return 'path' in definition.discoverRecord(agent.cwd, sessionId);
+    },
     skipResume: () => process.env['CODEV_SKIP_RESUME'] === '1',
     log,
   });
@@ -155,7 +212,7 @@ function watchOver(store: AgentStateStore, agentOf: (terminalId: string) => Conv
     store,
     targetOf: terminalId => {
       const agent = agentOf(terminalId);
-      if (agent === null || agent.harness !== 'claude') return null;
+      if (agent === null || towerHarnesses().forAgent(agent)?.interruptWatch !== true) return null;
       const session = getTerminalManager().getSession(terminalId);
       if (session === undefined) return null;
       return { workspacePath: agent.stateKey.workspacePath, agentId: agent.stateKey.agentId, session };
@@ -194,21 +251,35 @@ export function interruptWritten(terminalId: string, at?: number): void {
 /**
  * Whether the agent of `terminalId` has itself reported, through its harness's hooks, that it waits on a
  * permission or a question, and nothing since (Issue #2300). A report that does not say on what is one:
- * Claude Code's own notice of a permission. False for a terminal that is no agent's, and for an agent that
- * has reported nothing.
+ * Claude Code's own notice of a permission. False for a terminal that is no agent's, for an agent that
+ * has reported nothing, and for one whose harness's asks do not count (Spec 2410, R4.7: Codex's).
  */
 export function askReported(terminalId: string): boolean {
   const machine = isMachineManagerLive(terminalId);
   const agent = (machine ? machineConversationAgent() : conversationAgents()).agentOfTerminal(terminalId);
-  if (agent === null) return false;
+  // Only a harness that says its asks do not count is left out: an agent whose harness is not identified
+  // keeps the answer it always had.
+  if (agent === null || towerHarnesses().byHarness(agent.harness)?.asksReported === false) return false;
   const store = machine ? machineManagerAgentState().store : agentStateStore;
   const stored = store.get(agent.stateKey.workspacePath, agent.stateKey.agentId);
   return stored?.activity === 'needs-input' && ['permission', 'question'].includes(stored.needsInput?.kind ?? 'permission');
 }
 
+/**
+ * The harness definitions the view reads by (Spec 2410, R2), each for its home as Tower's environment
+ * names it, made on first use: Claude Code's and Codex's.
+ */
+function towerHarnesses(): HarnessRegistry {
+  harnesses ??= new HarnessRegistry([
+    createClaudeHarness({ home: claudeHome(process.env) }),
+    createCodexHarness({ home: codexHome(process.env) }),
+  ]);
+  return harnesses;
+}
+
 function towerDeps(log: ConversationLog): ConversationDeps {
   if (deps === null) {
-    const home = claudeHome(process.env);
+    const home = towerHarnesses().byHarness('claude')!.home;
     const lineage = new SessionLineage();
     // Each fork a view's chain stopped at is logged once, not at every session check.
     const forksLogged = new Set<string>();
@@ -217,10 +288,12 @@ function towerDeps(log: ConversationLog): ConversationDeps {
       agents: conversationAgents(),
       store: agentStateStore,
       registry: new RecordReaderRegistry({ log, claudeHome: home, counters: conversationCounters }),
-      claudeHome: home,
+      harnesses: towerHarnesses(),
       counters: conversationCounters,
       log,
       live: startConversationLive(log),
+      remembered: { recall: terminalId => remembered().recall(terminalId) },
+      reporterCase: agent => codexReporterCase(agent),
       follow: rememberFollow((agent, sessionId) => followAgentSession(
         lineage, home, agent, sessionId,
         () => getArchitects(agent.stateKey.workspacePath)
@@ -237,6 +310,34 @@ function towerDeps(log: ConversationLog): ConversationDeps {
     };
   }
   return deps;
+}
+
+/**
+ * Spec 2410 (R7.6): a Codex agent's start-up case. `launched` when its launch carried Codev's reporter
+ * (an architect's arguments hold the declarations; a builder's launch script exports their hash), else
+ * `set-up-since` when the trust mark for the current declarations and this Codex home is there now, else
+ * `not-set-up`. Undefined for every other harness.
+ */
+export function codexReporterCase(
+  agent: ConversationAgentInfo,
+  readFile: (path: string) => string = path => readFileSync(path, 'utf8'),
+  env: NodeJS.ProcessEnv = process.env,
+): ConversationReporterCase | undefined {
+  if (agent.harness !== 'codex') return undefined;
+  if (launchedWithReporter(agent, readFile)) return 'launched';
+  const hash = codexDeclarationsHash(codexHookDeclarations(join(lifecycleReporterDir(), CODEX_REPORTER_SCRIPT_NAME)));
+  return codexTrusts(hash, codexMarkHome(env)) ? 'set-up-since' : 'not-set-up';
+}
+
+function launchedWithReporter(agent: ConversationAgentInfo, readFile: (path: string) => string): boolean {
+  if (agent.kind === 'builder') {
+    try {
+      return readFile(join(agent.cwd, '.builder-start.sh')).includes(`export ${CODEX_DECLARATIONS_ENV}=`);
+    } catch {
+      return false;
+    }
+  }
+  return (getTerminalManager().getSession(agent.terminalId)?.launchArgs ?? []).some(arg => arg.startsWith('hooks.'));
 }
 
 /** `GET api/conversation/{terminalId}/stream` under a workspace's base. */
@@ -279,7 +380,7 @@ function machineConversationDeps(log: ConversationLog): ConversationDeps {
       agents: machineConversationAgent(),
       store: machineManagerAgentState().store,
       registry: shared.registry,
-      claudeHome: shared.claudeHome,
+      harnesses: shared.harnesses,
       counters: shared.counters,
       log,
       streamCap: MACHINE_CONVERSATION_STREAM_CAP,
@@ -353,6 +454,7 @@ export function stopConversationView(): void {
   interrupts?.stop();
   machineInterrupts?.stop();
   sessionFollow?.stop();
+  rememberedWriter?.stop();
   deps?.registry.stopAll();
   streams = null;
   machineStreams = null;
@@ -361,8 +463,11 @@ export function stopConversationView(): void {
   interrupts = null;
   machineInterrupts = null;
   sessionFollow = null;
+  rememberedWriter = null;
+  rememberedRecords = null;
   deps = null;
   machineDeps = null;
+  harnesses = null;
   // What it remembered of the Machine Manager's harness and launch session goes with it.
   machineLookup = null;
 }

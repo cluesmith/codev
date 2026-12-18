@@ -46,7 +46,12 @@ vi.mock('../../tower-terminals.js', () => ({
   logTerminal: vi.fn(),
 }));
 
-const { interruptWritten, startConversationLive, stopConversationView } = await import('../tower.js');
+const { askReported, codexReporterCase, interruptWritten, startConversationLive, stopConversationView } = await import('../tower.js');
+const fs = await import('node:fs');
+const os = await import('node:os');
+const nodePath = await import('node:path');
+const { lifecycleReporterDir } = await import('../../../utils/lifecycle-reporter.js');
+const { CODEX_REPORTER_SCRIPT_NAME, CODEX_TRUST_MARK_NAME, codexDeclarationsHash, codexHookDeclarations } = await import('../../../utils/codex-lifecycle-reporter.js');
 
 const WS = '/test/workspace';
 
@@ -122,6 +127,93 @@ describe('interrupt routing (Spec 2245)', () => {
     interruptWritten('term-arch');
     stopConversationView();
     expect(watches.map(watch => watch.stopped)).toEqual([true, true]);
+  });
+});
+
+describe('a Codex agent (Spec 2410, R4.7)', () => {
+  const SESSION = '019b2410-0000-7000-8000-0000000000d1';
+  let at = Date.now();
+
+  beforeEach(() => {
+    // A second architect, on Codex, beside the Claude Code one (the directory remembers each terminal's harness).
+    workspaceTerminals.set(WS, { architects: new Map([['main', 'term-arch'], ['cx', 'term-cx']]), builders: new Map(), shells: new Map(), fileTabs: new Map() });
+    sessionsById.set('term-cx', { id: 'term-cx', command: 'codex', launchArgs: [], cwd: WS });
+  });
+
+  /** Architect `name` reports a permission ask, as Claude Code's or Codex's reporter would. */
+  function asks(name: string): void {
+    at += 1;
+    agentStateStore.apply(normalizeWorkspacePath(WS), name, {
+      agent: { kind: 'architect', workspacePath: WS, name },
+      sessionId: SESSION,
+      event: 'needs-input',
+      needsInput: { kind: 'permission', tool: 'shell' },
+      at,
+    });
+  }
+
+  it('its reported ask never counts for afx interrupt; Claude Code\'s does', () => {
+    asks('main');
+    asks('cx');
+    expect(askReported('term-arch')).toBe(true);
+    expect(askReported('term-cx')).toBe(false);
+  });
+
+  it('the interrupt watch finds no Codex agent to act on; it finds the Claude Code one', () => {
+    interruptWritten('term-cx');
+    const watch = watchOn(agentStateStore)!;
+    expect(watch.deps.targetOf('term-cx')).toBeNull();
+    expect(watch.deps.targetOf('term-arch')).toMatchObject({ agentId: 'main' });
+  });
+});
+
+describe('a Codex agent\'s start-up case (Spec 2410, R7.6)', () => {
+  let home: string;
+  const markFile = () => nodePath.join(lifecycleReporterDir(), CODEX_TRUST_MARK_NAME);
+  const agent = (kind: 'architect' | 'builder', harness: string | null, terminalId: string, cwd = WS) => ({
+    kind, id: kind === 'architect' ? 'main' : 'spir-1', terminalId, stateKey: { workspacePath: WS, agentId: 'main' }, harness, cwd,
+    launchSessionId: () => null,
+  });
+  const noFile = (): string => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); };
+
+  beforeEach(() => {
+    home = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'reporter-case-'));
+    sessionsById.set('term-cx', { id: 'term-cx', command: 'codex', launchArgs: [], cwd: WS });
+  });
+  afterEach(() => {
+    fs.rmSync(markFile(), { force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  it('none for an agent on any other harness', () => {
+    expect(codexReporterCase(agent('architect', 'claude', 'term-arch'), noFile, { CODEX_HOME: home })).toBeUndefined();
+    expect(codexReporterCase(agent('architect', null, 'term-arch'), noFile, { CODEX_HOME: home })).toBeUndefined();
+  });
+
+  it('launched: an architect whose arguments hold the declarations, a builder whose launch script exports their hash', () => {
+    sessionsById.set('term-cx', { id: 'term-cx', command: 'codex', launchArgs: ['-c', 'hooks.SessionStart=[{ hooks = [] }]', '--no-daemon'], cwd: WS });
+    expect(codexReporterCase(agent('architect', 'codex', 'term-cx'), noFile, { CODEX_HOME: home })).toBe('launched');
+    const read = (file: string): string => {
+      if (file !== nodePath.join('/w/spir-1', '.builder-start.sh')) throw new Error(`read ${file}`);
+      return "#!/bin/bash\nexport CODEV_CODEX_DECLARATIONS='abc'\ncodex '-c' 'hooks.Stop=[]'\n";
+    };
+    expect(codexReporterCase(agent('builder', 'codex', 'term-b', '/w/spir-1'), read, { CODEX_HOME: home })).toBe('launched');
+  });
+
+  it('launched without it: set up since when the mark for these declarations and this Codex home is there, else not set up', () => {
+    const architect = agent('architect', 'codex', 'term-cx');
+    const builder = agent('builder', 'codex', 'term-b', '/w/spir-1');
+    expect(codexReporterCase(architect, noFile, { CODEX_HOME: home })).toBe('not-set-up');
+    expect(codexReporterCase(builder, () => 'codex --model m\n', { CODEX_HOME: home })).toBe('not-set-up');
+    const hash = codexDeclarationsHash(codexHookDeclarations(nodePath.join(lifecycleReporterDir(), CODEX_REPORTER_SCRIPT_NAME)));
+    fs.mkdirSync(lifecycleReporterDir(), { recursive: true });
+    fs.writeFileSync(markFile(), JSON.stringify({ homes: { [home]: { declarations: hash, at: 1 } } }));
+    expect(codexReporterCase(architect, noFile, { CODEX_HOME: home })).toBe('set-up-since');
+    expect(codexReporterCase(builder, noFile, { CODEX_HOME: home })).toBe('set-up-since');
+    // Another Codex home's trust, or older declarations', is not this agent's.
+    expect(codexReporterCase(architect, noFile, { CODEX_HOME: nodePath.join(home, 'other') })).toBe('not-set-up');
+    fs.writeFileSync(markFile(), JSON.stringify({ homes: { [home]: { declarations: 'f'.repeat(32), at: 1 } } }));
+    expect(codexReporterCase(architect, noFile, { CODEX_HOME: home })).toBe('not-set-up');
   });
 });
 

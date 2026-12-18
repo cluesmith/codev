@@ -4,8 +4,6 @@
  * never anything read; not persisted and not served.
  */
 
-import type { RecordRejection } from './record-location.js';
-
 export interface ConversationCounters {
   /** Record files opened: each of a reader's reads (it holds no handle between them), and each window's or page's. */
   recordsOpened: number;
@@ -17,8 +15,8 @@ export interface ConversationCounters {
   streamsOpened: number;
   /** Streams Tower ended because their page left too much unread (`CONVERSATION_STREAM_QUEUE_BYTES`). */
   streamsEndedUnread: number;
-  /** Record paths refused by R3.1's check, reported or found, by reason. */
-  recordsRejected: Map<RecordRejection, number>;
+  /** Record paths refused by their harness's check (for Claude Code, R3.1's), reported or found, by reason. */
+  recordsRejected: Map<string, number>;
 }
 
 export function createConversationCounters(): ConversationCounters {
@@ -39,6 +37,6 @@ export function resetConversationCounters(counters: ConversationCounters = conve
 }
 
 /** Count one refused record path. */
-export function countRejectedRecord(counters: ConversationCounters, reason: RecordRejection): void {
+export function countRejectedRecord(counters: ConversationCounters, reason: string): void {
   counters.recordsRejected.set(reason, (counters.recordsRejected.get(reason) ?? 0) + 1);
 }

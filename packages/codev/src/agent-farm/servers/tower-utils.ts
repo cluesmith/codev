@@ -14,13 +14,14 @@ import type { ServerResponse } from 'node:http';
 import type { RateLimitEntry } from './tower-types.js';
 import crypto from 'node:crypto';
 import { loadRolePrompt, type RoleConfig } from '../utils/roles.js';
-import { getArchitectHarness, identifiedArchitectHarness } from '../utils/config.js';
+import { getArchitectHarness, getResolvedCommands, identifiedArchitectHarness } from '../utils/config.js';
 import { architectKey, signInGate } from './sign-in-gate.js';
 import { notSignedInWords } from '../../lib/harness-checks.js';
 import { RetiredHarnessError, type HarnessProvider } from '../utils/harness.js';
 import { LaunchHarnessGoneError } from '../utils/launch-profiles.js';
 import type { ArchitectLaunchSpec } from './architect-launch.js';
-import { resolveLifecycleReporterInjection, type ReporterIdentity } from '../utils/lifecycle-reporter.js';
+import type { ReporterIdentity } from '../utils/lifecycle-reporter.js';
+import { launchProgram, resolveReporterInjection } from '../utils/reporter-injection.js';
 import { getArchitectByName, getArchitects, setArchitectSessionId } from '../state.js';
 import type { CrashLoopFallback, CrashRelaunch, FreshLaunch, ReconnectRestartOptions } from '../../terminal/session-manager.js';
 import { cmdlineHoldsSession, listProcessEntries, placeSessionHolders, readAgentRoots, type ProcessEntry, type SessionHolder } from './architect-session-holder.js';
@@ -211,6 +212,11 @@ export function buildArchitectArgs(
   provider?: HarnessProvider,
   /** Issue #2274: the architect's name, for its own reporter settings file; without it, the shared one. */
   architectName?: string,
+  /**
+   * Spec 2410 (R4.5): the program the launch runs, whose probe says what Codex takes; without it, the
+   * first word of the architect command config holds (what `getArchitectHarness` resolves from).
+   */
+  program?: string,
 ): { args: string[]; env: Record<string, string> } {
   const codevDir = path.join(workspacePath, 'codev');
   const bundledRolesDir = path.resolve(import.meta.dirname, '../../../skeleton/roles');
@@ -233,7 +239,11 @@ export function buildArchitectArgs(
   // Spec 1595: the lifecycle reporter rides on every launch built here, with or
   // without a role. The resume primary in resolveArchitectLaunch bypasses this
   // funnel and applies it itself.
-  const reporter = lifecycleReporterLaunch(harness, architectIdentity(workspacePath, architectName));
+  const reporter = lifecycleReporterLaunch(
+    harness,
+    architectIdentity(workspacePath, architectName),
+    () => program ?? launchProgram(getResolvedCommands(workspacePath).architect),
+  );
 
   const role = loadRolePrompt(config, 'architect');
   if (!role) return { args: [...baseArgs, ...reporter.args], env: reporter.env };
@@ -249,14 +259,27 @@ export function buildArchitectArgs(
   };
 }
 
+/** Spec 2410: the program an architect's launch from its record runs; undefined without a record. */
+function programOf(launch: ArchitectLaunchSpec | undefined): string | undefined {
+  return launch === undefined ? undefined : launchProgram(launch.record.command);
+}
+
 /** Issue #2274: the reporter identity of architect `name` of `workspacePath`, when its name is known. */
 function architectIdentity(workspacePath: string, name: string | undefined): ReporterIdentity | undefined {
   return name === undefined ? undefined : { kind: 'architect', workspacePath, name };
 }
 
-/** Spec 1595: the reporter's argv and env for an architect launch, empty when the harness has none. */
-function lifecycleReporterLaunch(harness: HarnessProvider, identity?: ReporterIdentity): { args: string[]; env: Record<string, string> } {
-  const injection = resolveLifecycleReporterInjection(harness, undefined, identity);
+/**
+ * Spec 1595: the reporter's argv and env for an architect launch, empty when the harness has none.
+ * `program` (Spec 2410) is asked only for a harness whose reporter depends on it (Codex's); the
+ * resume and copy launches below are for a harness with sessions, which Codex's is not, and pass none.
+ */
+function lifecycleReporterLaunch(
+  harness: HarnessProvider,
+  identity: ReporterIdentity | undefined,
+  program: () => string = () => '',
+): { args: string[]; env: Record<string, string> } {
+  const injection = resolveReporterInjection(harness, identity, harness.buildHookDeclarationInjection === undefined ? '' : program());
   if (!injection) return { args: [], env: {} };
   return { args: injection.args, env: injection.env };
 }
@@ -728,7 +751,7 @@ export function resolveArchitectLaunch(opts: {
 
   // 1. No resumable-session support → plain fresh, nothing to persist.
   if (!harness.session) {
-    return { ...buildArchitectArgs(baseArgs, workspacePath, harness, opts.name), sessionId: null, resumed: false };
+    return { ...buildArchitectArgs(baseArgs, workspacePath, harness, opts.name, programOf(opts.launch)), sessionId: null, resumed: false };
   }
 
   // Issue #1149: emergency escape hatch. When the stored id passes the
@@ -977,7 +1000,7 @@ export function buildArchitectFreshLaunch(opts: {
       // No resumable-session concept for this harness: there is no recovery to
       // disable, so a plain rebuild of the launch args is already "fresh".
       if (!harness.session) {
-        const built = buildArchitectArgs(baseArgs, workspacePath, harness, architectName);
+        const built = buildArchitectArgs(baseArgs, workspacePath, harness, architectName, programOf(launch));
         return { args: built.args, env: { ...baseEnv, ...built.env } };
       }
       const sessionId = crypto.randomUUID();

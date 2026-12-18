@@ -399,12 +399,12 @@ describe('hello', () => {
     expect(counters.streamsOpened).toBe(0);
   });
 
-  it('for an agent on another harness says not-claude-code, naming the agent, and ends', async () => {
+  it('for a Codex builder that has not reported: hello, then its session not known (Spec 2410, R2.4, R5.1)', async () => {
     const stream = await openStream(streamPath('t-codex'));
     expect(await stream.next()).toEqual({
-      type: 'hello', protocol: 1, supported: false, reason: 'not-claude-code', agent: { kind: 'builder', id: 'codex-1' }, verified: false,
+      type: 'hello', protocol: 1, supported: true, agent: { kind: 'builder', id: 'codex-1' }, verified: false,
     });
-    await stream.end();
+    expect(await stream.next()).toEqual({ type: 'session', sessionId: null, recordFound: false });
   });
 
   it('is a 404 for a terminal of another workspace, or none', async () => {
@@ -1371,10 +1371,10 @@ describe('the entries route (R13.2)', () => {
     expect(uuids(body as ConversationEntriesPage)).toContain('p-1');
   });
 
-  it('is a 404 for a shell, another harness, or another workspace\'s terminal', async () => {
+  it('is a 404 for a shell or another workspace\'s terminal; stale for a Codex agent with no session yet', async () => {
     const cursor = encodeURIComponent(encodeCursor({ sessionId: SESSION, identity: { dev: 1n, ino: 1n }, offset: 0 }));
     expect(await page('t-shell', `?before=${cursor}`)).toMatchObject({ status: 404, body: { error: 'NOT_AN_AGENT' } });
-    expect(await page('t-codex', `?before=${cursor}`)).toMatchObject({ status: 404, body: { error: 'NOT_CLAUDE_CODE' } });
+    expect(await page('t-codex', `?before=${cursor}`)).toMatchObject({ status: 409, body: { error: 'CURSOR_STALE' } });
     expect(await page('t-other-main', `?before=${cursor}`)).toMatchObject({ status: 404, body: { error: 'NOT_FOUND' } });
   });
 });

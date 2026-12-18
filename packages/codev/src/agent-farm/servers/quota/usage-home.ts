@@ -23,6 +23,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { agyAuthCacheDir } from '../../../commands/consult/agy-auth-cache.js';
 import { isUnderTest } from '../../../lib/test-env.js';
+import { codexHome } from '../../utils/codex-home.js';
 
 /** Names a fixture home that stands in for the home directory. */
 export const USAGE_HOME_ENV = 'CODEV_TOWER_USAGE_HOME';
@@ -134,7 +135,7 @@ export function resolveUsageHome(env: NodeJS.ProcessEnv = process.env, platform:
       claudeAccountFile: claudeConfigDir ? path.join(claudeConfigDir, '.claude.json') : path.join(home, '.claude.json'),
       claudeKeychain: platform === 'darwin' ? { service: claudeKeychainService(env), account: claudeKeychainAccount(env) } : null,
       claudeUsageUrl: { url: CLAUDE_USAGE_URL },
-      codexHome: env.CODEX_HOME || path.join(home, '.codex'),
+      codexHome: codexHome(env, home),
       agyAuthCacheDir: agyAuthCacheDir(),
       agyBin: 'resolve',
     },

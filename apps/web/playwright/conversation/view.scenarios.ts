@@ -31,7 +31,7 @@ function row(tab: Locator, label: string, n: number): Locator {
 }
 
 /** A tab's one switch: the Conversation control's icon, over its terminal and over its conversation. */
-function conversationControl(tab: Locator): Locator {
+export function conversationControl(tab: Locator): Locator {
   return tab.getByRole('button', { name: 'Conversation view', exact: true });
 }
 
@@ -78,7 +78,7 @@ async function nextFrames(driver: PaneDriver): Promise<void> {
 }
 
 const offMeansToday: PaneScenario = {
-  name: 'SC1.1: with the setting off, the page reads it once, opens no stream and never loads the view; only Claude Code tabs have the icon',
+  name: 'SC1.1: with the setting off, the page reads it once, opens no stream and never loads the view; only the tabs of a harness the view reads (Claude Code, Codex) have the icon',
   async run(driver) {
     resetFixtures();
     await driver.setSetting('off');
@@ -87,6 +87,7 @@ const offMeansToday: PaneScenario = {
       { id: 'architect', harness: 'claude', pane: 'left', entries: [prompt('The architect asks')] },
       { id: 'builder-claude', harness: 'claude', pane: 'right', entries: [prompt('The builder is asked')] },
       { id: 'builder-codex', harness: 'codex', pane: 'right' },
+      { id: 'builder-agy', harness: 'agy', pane: 'right' },
       { id: 'shell', harness: null, kind: 'shell', pane: 'right' },
     ], HERE);
     const { page } = driver;
@@ -106,10 +107,15 @@ const offMeansToday: PaneScenario = {
     await expect(page.locator('.cv-view, .agent-pane-view')).toHaveCount(0);
     await expect(page.locator('.agent-pane-terminal-covered')).toHaveCount(0);
 
-    // The control on each Claude Code tab, and on no other; its panel holds no machine-wide switch.
+    // The control on each tab of a harness the view reads (Spec 2410: Codex's too), and on no other; its
+    // panel holds no machine-wide switch.
     await expect(conversationControl(driver.tab('architect'))).toHaveCount(1);
     await expect(conversationControl(driver.tab('builder-claude'))).toHaveCount(1);
-    await expect(conversationControl(driver.tab('builder-codex'))).toHaveCount(0);
+    // Each shown in its pane first: a tab behind another is hidden, and so is its control.
+    await driver.showTab('builder-codex');
+    await expect(conversationControl(driver.tab('builder-codex'))).toHaveCount(1);
+    await driver.showTab('builder-agy');
+    await expect(conversationControl(driver.tab('builder-agy'))).toHaveCount(0);
     await expect(conversationControl(driver.tab('shell'))).toHaveCount(0);
     const panel = await controlPanel(driver.tab('architect'));
     await expect(panel.getByRole('button')).toHaveText(['Show the conversation']);
@@ -127,11 +133,12 @@ const terminalsAsToday: PaneScenario = {
     await driver.openPage([
       { id: 'architect', harness: 'claude', pane: 'left', entries: [prompt('The architect says')] },
       { id: 'shell', harness: null, kind: 'shell', pane: 'right' },
-      { id: 'builder-codex', harness: 'codex', pane: 'right' },
+      { id: 'builder-agy', harness: 'agy', pane: 'right' },
       { id: 'builder-claude', harness: 'claude', pane: 'right', entries: [prompt('The builder says')] },
     ], HERE);
     const { page } = driver;
-    const rightTabs = ['builder-codex', 'builder-claude', 'shell'];
+    // Spec 2410: the agent tab the view does not read is an agy one (a Codex tab is read now: codex.scenarios.ts).
+    const rightTabs = ['builder-agy', 'builder-claude', 'shell'];
     const all = ['architect', ...rightTabs];
     // Each right-pane tab shown once and left until its terminal is fitted (the Terminal fits 150 ms after
     // its container's size changes), so each has been laid out and sized.
@@ -144,8 +151,8 @@ const terminalsAsToday: PaneScenario = {
     atLoad.set('architect', await settledTraffic(driver, 'architect'));
 
     // The size Tower was given: an agent's terminal in the right pane, as the bare shell beside it.
-    expect(atLoad.get('builder-codex')!.size).not.toBeNull();
-    expect(atLoad.get('builder-codex')!.size).toEqual(atLoad.get('shell')!.size);
+    expect(atLoad.get('builder-agy')!.size).not.toBeNull();
+    expect(atLoad.get('builder-agy')!.size).toEqual(atLoad.get('shell')!.size);
     expect(atLoad.get('builder-claude')!.size).toEqual(atLoad.get('shell')!.size);
     for (const id of all) expect(atLoad.get(id)!.connections, id).toBe(1);
     await expect(page.locator('.cv-view, .agent-pane-view, .agent-pane-terminal-covered, [inert]')).toHaveCount(0);
@@ -180,7 +187,7 @@ const terminalsAsToday: PaneScenario = {
     const controls = (id: string) => driver.tab(id).locator('.terminal-control-btn');
     const bare = await controls('shell').count();
     expect(bare).toBe(3);
-    await expect(controls('builder-codex')).toHaveCount(bare);
+    await expect(controls('builder-agy')).toHaveCount(bare);
     await expect(controls('builder-claude')).toHaveCount(bare + 1);
     await expectAsAtLoad(all);
 
@@ -191,9 +198,9 @@ const terminalsAsToday: PaneScenario = {
     await expectConversation(driver.tab('builder-claude'));
     await expectTerminal(driver.tab('architect'));
     await page.waitForTimeout(300);
-    await driver.showTab('builder-codex');
-    await expect(driver.tab('builder-codex').locator('.cv-view, .agent-pane-view, .agent-pane-terminal-covered, [inert]')).toHaveCount(0);
-    await expect(conversationControl(driver.tab('builder-codex'))).toHaveCount(0);
+    await driver.showTab('builder-agy');
+    await expect(driver.tab('builder-agy').locator('.cv-view, .agent-pane-view, .agent-pane-terminal-covered, [inert]')).toHaveCount(0);
+    await expect(conversationControl(driver.tab('builder-agy'))).toHaveCount(0);
     await page.waitForTimeout(300);
     await driver.showTab('shell');
     await expect(driver.tab('shell').locator('.agent-pane, .cv-view')).toHaveCount(0);

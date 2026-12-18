@@ -1,0 +1,32 @@
+{"timestamp":"2026-12-16T10:00:00.000Z","type":"session_meta","payload":{"id":"019b2410-0000-7000-8000-0000000001e9","timestamp":"2026-12-16T10:00:00.000Z","cwd":"/home/owner/secret-project","originator":"codex_cli_rs","cli_version":"0.162.1","instructions":"SECRET-INSTRUCTIONS","git":{"commit_hash":"deadbeef","branch":"secret-branch"}}}
+{"timestamp":"2026-12-16T10:00:01.000Z","type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"# AGENTS.md instructions SECRET-AGENTS-TEXT"}]}}
+{"timestamp":"2026-12-16T10:00:01.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context><cwd>/home/owner/secret-project</cwd></environment_context>"}]}}
+{"timestamp":"2026-12-16T10:00:01.000Z","type":"turn_context","payload":{"cwd":"/home/owner/secret-project","model":"secret-model"}}
+{"timestamp":"2026-12-16T10:00:02.000Z","type":"event_msg","payload":{"type":"user_message","message":"Fix the failing test","images":["data:image/png;base64,SECRETDATA"],"local_images":["/tmp/secret-shot.png"],"text_elements":[]}}
+{"timestamp":"2026-12-16T10:00:02.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Fix the failing test"}]}}
+{"timestamp":"2026-12-16T10:00:03.000Z","type":"event_msg","payload":{"type":"agent_reasoning","text":"SECRET-REASONING"}}
+{"timestamp":"2026-12-16T10:00:03.000Z","type":"response_item","payload":{"type":"reasoning","summary":[{"type":"summary_text","text":"SECRET-SUMMARY"}],"encrypted_content":"SECRETDATA"}}
+{"timestamp":"2026-12-16T10:00:04.000Z","type":"event_msg","payload":{"type":"agent_message","message":"Running the tests first."}}
+{"timestamp":"2026-12-16T10:00:04.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Running the tests first."}]}}
+{"timestamp":"2026-12-16T10:00:05.000Z","type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"command\": [\"bash\", \"-lc\", \"npm test\"], \"workdir\": \"/home/owner/secret-project\"}","call_id":"call_1"}}
+{"timestamp":"2026-12-16T10:00:06.000Z","type":"response_item","payload":{"type":"function_call_output","call_id":"call_1","output":"1 failing\n"}}
+{"timestamp":"2026-12-16T10:00:07.000Z","type":"response_item","payload":{"type":"custom_tool_call","name":"apply_patch","input":"*** Begin Patch\n*** Update File: src/a.ts\n-a\n+b\n*** End Patch","call_id":"call_2","status":"completed"}}
+{"timestamp":"2026-12-16T10:00:07.000Z","type":"event_msg","payload":{"type":"patch_apply_end","call_id":"call_2","stdout":"SECRET-STDOUT","success":true}}
+{"timestamp":"2026-12-16T10:00:08.000Z","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"call_2","output":"Done!"}}
+{"timestamp":"2026-12-16T10:00:09.000Z","type":"response_item","payload":{"type":"function_call","name":"update_plan","arguments":"{\"explanation\": \"Two steps\", \"plan\": [{\"step\": \"Read\", \"status\": \"completed\"}, {\"step\": \"Fix\", \"status\": \"in_progress\", \"secret\": \"x\"}]}","call_id":"call_3"}}
+{"timestamp":"2026-12-16T10:00:09.000Z","type":"response_item","payload":{"type":"function_call_output","call_id":"call_3","output":"Plan updated"}}
+{"timestamp":"2026-12-16T10:00:10.000Z","type":"response_item","payload":{"type":"function_call","name":"view_image","arguments":"{\"path\": \"docs/a.png\"}","call_id":"call_4"}}
+{"timestamp":"2026-12-16T10:00:10.000Z","type":"response_item","payload":{"type":"function_call_output","call_id":"call_4","output":[{"type":"input_text","text":"seen"},{"type":"input_image","image_url":"data:image/png;base64,SECRETDATA"}]}}
+{"timestamp":"2026-12-16T10:00:11.000Z","type":"response_item","payload":{"type":"local_shell_call","call_id":"call_5","status":"completed","action":{"type":"exec","command":["ls","-la"],"working_directory":"/home/owner/secret-project","env":{"SECRET":"1"}}}}
+{"timestamp":"2026-12-16T10:00:11.000Z","type":"response_item","payload":{"type":"function_call_output","call_id":"call_5","output":"total 0"}}
+{"timestamp":"2026-12-16T10:00:12.000Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\": \"git status\", \"workdir\": \"/home/owner/secret-project\"}","call_id":"call_6"}}
+{"timestamp":"2026-12-16T10:00:12.000Z","type":"response_item","payload":{"type":"function_call_output","call_id":"call_6","output":"clean"}}
+{"timestamp":"2026-12-16T10:00:13.000Z","type":"event_msg","payload":{"type":"web_search_end","call_id":"ws","query":"SECRET-QUERY-EVENT"}}
+{"timestamp":"2026-12-16T10:00:13.000Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","id":"x","content":[{"type":"Text","text":"SECRET-OTHER-MODE"}]}}}
+{"timestamp":"2026-12-16T10:00:14.000Z","type":"event_msg","payload":{"type":"context_compacted"}}
+{"timestamp":"2026-12-16T10:00:14.000Z","type":"compacted","payload":{"message":"SECRET-COMPACTION-SUMMARY"}}
+{"timestamp":"2026-12-16T10:00:15.000Z","type":"event_msg","payload":{"type":"turn_aborted","reason":"interrupted"}}
+{"timestamp":"2026-12-16T10:00:16.000Z","type":"event_msg","payload":{"type":"turn_aborted","reason":"review_ended"}}
+{"timestamp":"2026-12-16T10:00:16.000Z","type":"event_msg","payload":{"type":"token_count","info":null}}
+{"type":"future_line","payload":{}}
+{"timestamp":"2026-12-16T10:00:17.000Z","type":"event_msg","payload":{"type":"agent_message","message":"All green now."}}

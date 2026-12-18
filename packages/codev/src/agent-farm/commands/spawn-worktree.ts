@@ -30,7 +30,7 @@ import { getBuilderHarness, getWorktreeConfig } from '../utils/config.js';
 import { harnessLaunchArgs, type HarnessProvider } from '../utils/harness.js';
 import type { BuilderLaunch } from '../utils/builder-launch-record.js';
 import { shellEscapeSingleQuote, shellWord } from '../../lib/shell-quote.js';
-import { resolveLifecycleReporterInjection } from '../utils/lifecycle-reporter.js';
+import { launchProgram, readyReporterProbe, resolveReporterInjection } from '../utils/reporter-injection.js';
 import { defaultSessionOptions } from '../../terminal/index.js';
 import { run, runStreaming, commandExists } from '../utils/shell.js';
 import { fetchIssueOrThrow, type ForgeIssue } from '../../lib/github.js';
@@ -1136,12 +1136,19 @@ function withLifecycleReporter(
   harness: HarnessProvider,
   baseCmd: string,
   worktreePath: string,
+  program: string,
 ): { command: string; env: Record<string, string> } {
   // Issue #2274: the builder's own settings file names it, so a conversation Claude Code moves
-  // into its background daemon still reports as this builder.
-  const injection = resolveLifecycleReporterInjection(harness, undefined, { kind: 'builder', worktreePath, towerPort: towerPort() });
+  // into its background daemon still reports as this builder. Spec 2410: Codex's declarations,
+  // when the probe of `program` and the trust mark allow them.
+  const injection = resolveReporterInjection(harness, { kind: 'builder', worktreePath, towerPort: towerPort() }, program);
   if (!injection) return { command: baseCmd, env: {} };
   return { command: `${baseCmd} ${injection.scriptFragment}`, env: injection.env };
+}
+
+/** The program a builder's launch runs: its record's first word, else the configured command's (Spec 2410). */
+export function builderProgram(baseCmd: string, builderLaunch?: BuilderLaunch): string {
+  return launchProgram(builderLaunch?.record.command ?? baseCmd);
 }
 
 /**
@@ -1255,7 +1262,9 @@ export async function startBuilderSession(
   }
 
   const harness = builderLaunch?.provider ?? getBuilderHarness(config.workspaceRoot);
-  const reporter = withLifecycleReporter(harness, withLaunchArgs(harness, baseCmd, worktreePath, builderLaunch), worktreePath);
+  const program = builderProgram(baseCmd, builderLaunch);
+  await readyReporterProbe(harness, program);
+  const reporter = withLifecycleReporter(harness, withLaunchArgs(harness, baseCmd, worktreePath, builderLaunch), worktreePath, program);
   const launchCmd = reporter.command;
   let roleEnv: Record<string, string> = {};
   let roleFragment = '';
@@ -1370,7 +1379,9 @@ export function buildWorktreeLaunchScript(
   builderLaunch?: BuilderLaunch,
 ): string {
   const harness = builderLaunch?.provider ?? getBuilderHarness(workspaceRoot);
-  const reporter = withLifecycleReporter(harness, withLaunchArgs(harness, baseCmd, worktreePath, builderLaunch), worktreePath);
+  const reporter = withLifecycleReporter(
+    harness, withLaunchArgs(harness, baseCmd, worktreePath, builderLaunch), worktreePath, builderProgram(baseCmd, builderLaunch),
+  );
   const launchCmd = reporter.command;
   let roleEnv: Record<string, string> = {};
   let command = launchCmd;
