@@ -239,14 +239,6 @@ function RulingForm({ item, draft, submitting, notKnown, onEdit, onSubmit, onRea
               );
             })}
           </fieldset>
-          {/* Once a word is chosen, "not chosen for you" is no longer true: only the way back is said. */}
-          <p className="decisions-choices-hint">
-            {word !== undefined
-              ? 'Press a word again to take it back.'
-              : item.options.length === 1
-                ? 'The only word is not chosen for you either. You can object in your own words.'
-                : 'Nothing is chosen for you. Press a word again to take it back.'}
-          </p>
         </div>
       )}
       {draft?.droppedWord && (
@@ -255,8 +247,8 @@ function RulingForm({ item, draft, submitting, notKnown, onEdit, onSubmit, onRea
           {comment.trim() && ' Your words are kept.'}
         </div>
       )}
-      {/* Issue #2439: the owner's own words are a full answer on every card; Issue #2443: the label says what else they can be, as the placeholder does. */}
-      <label htmlFor={commentId} className="decisions-comment-label">{boxLabel}</label>
+      {/* Issue #2439: the owner's own words are a full answer on every card. Issue #2443: the placeholder says what
+          else they can be, and is the box's name; no visible label says it again. */}
       <textarea
         id={commentId}
         ref={boxRef}
@@ -264,6 +256,7 @@ function RulingForm({ item, draft, submitting, notKnown, onEdit, onSubmit, onRea
         rows={3}
         value={comment}
         readOnly={readOnly}
+        aria-label={boxLabel}
         placeholder={boxLabel}
         onChange={event => onEdit(item, { comment: event.target.value })}
         onKeyDown={onNoteKey}

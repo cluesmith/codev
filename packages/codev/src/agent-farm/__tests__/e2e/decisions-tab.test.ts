@@ -38,6 +38,7 @@
 
 import { test, expect } from './tower-auth.js';
 import { closeWorkspaceShells, startWorkspace } from './workspace-shells.js';
+import { cardType, contrastByKind, type Pairs } from './attention-look.js';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import type { DecisionsReadResponse } from '@cluesmith/codev-types';
 import { execFileSync } from 'node:child_process';
@@ -463,7 +464,7 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
         await expect(first).toContainText('It missed 40 accounts.');
         expect(await first.locator('.decisions-markdown').evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe('line-through');
         // Issue #2443: dimmed by the quiet text colour, not by opacity, so it stays at the text floor.
-        expect(await first.locator('.decisions-markdown').evaluate((el) => getComputedStyle(el).color)).toBe(QUIET);
+        expect(await first.locator('.decisions-markdown').evaluate((el) => getComputedStyle(el).color)).toBe((await pageColours(first)).quiet);
         expect(Number(await first.evaluate((el) => getComputedStyle(el).opacity))).toBe(1);
         expect(await first.locator('.decisions-thread-label').evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe('none');
         for (const current of [second, other]) {
@@ -1595,7 +1596,7 @@ async function floorsBelow(root: Locator): Promise<string[]> {
   });
 }
 
-/** The focus ring on whatever has the focus: 2 px, solid, in the person's-turn colour. */
+/** The focus ring on whatever has the focus: its style, width and colour (in the opt-in palette, 2 px solid in the person's-turn colour). */
 async function focusRing(page: Page): Promise<string> {
   return page.evaluate(() => {
     const style = getComputedStyle(document.activeElement!);
@@ -1606,7 +1607,6 @@ const TURN_RING = 'solid 2px rgb(243, 193, 140)';
 const TURN = 'rgb(243, 193, 140)';
 const ON_TURN = 'rgb(44, 33, 23)';
 const QUIET = 'rgb(174, 187, 189)';
-const LINK = 'rgb(157, 217, 206)';
 const EDGE = 'rgb(148, 166, 168)';
 const NONE = 'rgba(0, 0, 0, 0)';
 
@@ -1635,6 +1635,72 @@ function foldOf(page: Page, ref: string): Locator {
 /** A row of the Tower page's Attention list, by its workspace and id. */
 function towerRow(page: Page, ws: Workspace, id: string): Locator {
   return page.locator('#machine-tab-panel-decisions li.codev-machine-decision').filter({ has: foldOf(page, `${basename(ws.root)} › ${id}`) });
+}
+
+/**
+ * Issue #2443: what main drew before this change, on each page's own colours, at rest, with a word chosen and
+ * with words typed, measured by `contrastByKind` on main's build with this block's fixture: for each kind of text and edge, the
+ * lowest contrast. The card on a page's own colours draws nothing lower.
+ */
+const MAIN_LOWEST: Record<'workspace' | 'tower', Record<string, number>> = {
+  workspace: {
+    heading: 11.61, text: 10.87, 'quiet text': 2.67, 'accent text': 4.17, 'status text': 6.55, 'Recommended tag': 6.73,
+    placeholder: 3.78, send: 3.68, 'send, nothing to send': 2.0, Ask: 6.03, 'Ask, box empty': 2.55, 'control edge': 1.21,
+  },
+  tower: {
+    heading: 12.51, text: 11.71, 'quiet text': 5.72, 'accent text': 6.1, 'status text': 6.58, 'Recommended tag': 7.6,
+    placeholder: 3.78, send: 7.29, 'send, nothing to send': 2.67, Ask: 6.1, 'Ask, box empty': 2.57, 'control edge': 1.23,
+  },
+};
+
+/** Each kind drawn lower than main drew it on that page, and each colour that is none of the page's own. */
+function belowMain(on: 'workspace' | 'tower', drawn: Pairs): string[] {
+  return Object.entries(drawn).flatMap(([kind, pair]) => {
+    const said = `${kind} ${pair.ratio}:1 (${pair.fg} on ${pair.bg}: ${pair.what})`;
+    if (kind.startsWith('other ')) return [`not the page's own colour: ${said}`];
+    const floor = MAIN_LOWEST[on][kind];
+    return floor !== undefined && pair.ratio < floor ? [`${said}, under main's ${floor}:1`] : [];
+  });
+}
+
+/** The page's own colours for the card's roles, as an element under `scope` reads them. */
+function pageColours(scope: Locator): Promise<{ turn: string; onTurn: string; quiet: string; link: string; edge: string; focus: string }> {
+  return scope.evaluate((el) => {
+    const read = (value: string) => {
+      const probe = document.createElement('span');
+      probe.style.color = value;
+      el.appendChild(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    };
+    return {
+      turn: read('var(--codev-wv-turn, #3b82f6)'),
+      onTurn: read('var(--codev-wv-on-turn, #ffffff)'),
+      quiet: read('var(--codev-wv-fg-secondary, #a0a0a0)'),
+      link: read('var(--codev-wv-link, #60a5fa)'),
+      edge: read('var(--codev-wv-edge, #333333)'),
+      focus: read('var(--codev-wv-focus, #3b82f6)'),
+    };
+  });
+}
+
+/** Issue #2443: the page's sizes for a heading, body text and small text, as an element under `scope` reads them. */
+function pageSizes(scope: Locator): Promise<number[]> {
+  return scope.evaluate((el) => ['lg, 14px', 'md, 13px', 'sm, 12px'].map((token) => {
+    const probe = document.createElement('span');
+    probe.style.fontSize = `var(--codev-wv-font-size-${token})`;
+    el.appendChild(probe);
+    const size = parseFloat(getComputedStyle(probe).fontSize);
+    probe.remove();
+    return size;
+  }).sort((a, b) => a - b));
+}
+
+/** Issue #2443: opts the Attention surface's roots on the page in to the issue's palette, as a host would. */
+async function optIn(page: Page): Promise<void> {
+  await expect(page.locator('.codev-attention').first()).toBeAttached();
+  await page.evaluate(() => document.querySelectorAll('.codev-attention').forEach((root) => root.setAttribute('data-attention-palette', 'warm')));
 }
 
 async function openTowerAttention(page: Page): Promise<Locator> {
@@ -1671,28 +1737,31 @@ for (const [width, offset, options] of [
 
         // The main button with nothing to send: a press puts the focus in the box, and sends nothing.
         const two = card(page, LOOK.two);
+        // The page's own colours for each role (Issue #2443: by default the card takes its page's).
+        const own = await pageColours(two);
         const inert = two.getByRole('button', { name: 'Choose a word or type your answer', exact: true });
         await expect(inert).toHaveAttribute('aria-disabled', 'true');
         // With nothing to send: the main button an outline in quiet text, Ask its architect in quiet text.
-        expect(await look(inert)).toEqual({ color: QUIET, background: NONE, border: EDGE });
-        expect(await look(two.getByRole('button', { name: 'Ask its architect', exact: true }))).toMatchObject({ color: QUIET, background: NONE });
+        expect(await look(inert)).toEqual({ color: own.quiet, background: NONE, border: own.edge });
+        expect(await look(two.getByRole('button', { name: 'Ask its architect', exact: true }))).toMatchObject({ color: own.quiet, background: NONE });
         await pressInert(inert);
         await expect(comment(two)).toBeFocused();
         await nextRead(page);
         expect(rules()).toBe(0);
 
-        // A word taken back by pressing it again: nothing is chosen, and the button is inert again.
-        await expect(two.getByText('Nothing is chosen for you. Press a word again to take it back.')).toBeVisible();
+        // A word taken back by pressing it again: nothing is chosen, and the button is inert again. No line
+        // explains this, chosen or not (Issue #2443).
+        const explains = /chosen for you|Press a word again/;
+        await expect(two).not.toContainText(explains);
         await press(wordTarget(two, 'friday'));
         await expect(two.getByRole('button', { name: 'friday', exact: true })).toHaveAttribute('aria-pressed', 'true');
         await expect(two.getByRole('button', { name: 'Send “friday”', exact: true })).toBeVisible();
-        // Chosen, the hint no longer says nothing is chosen: only the way back.
-        await expect(two.locator('.decisions-choices-hint')).toHaveText('Press a word again to take it back.');
-        // With a word chosen: filled in the person's-turn colour.
-        expect(await look(two.getByRole('button', { name: 'Send “friday”', exact: true }))).toEqual({ color: ON_TURN, background: TURN, border: TURN });
+        await expect(two).not.toContainText(explains);
+        // With a word chosen: filled in the person's-turn colour, the page's accent.
+        expect(await look(two.getByRole('button', { name: 'Send “friday”', exact: true }))).toEqual({ color: own.onTurn, background: own.turn, border: own.turn });
         await press(wordTarget(two, 'friday'));
         await expect(two.getByRole('button', { name: 'friday', exact: true })).toHaveAttribute('aria-pressed', 'false');
-        await expect(two.locator('.decisions-choices-hint')).toHaveText('Nothing is chosen for you. Press a word again to take it back.');
+        await expect(two).not.toContainText(explains);
         await expect(two.locator('button[aria-pressed="true"]')).toHaveCount(0);
         await expect(inert).toHaveAttribute('aria-disabled', 'true');
         await expect(two.getByRole('button', { name: 'Clear choice' })).toHaveCount(0);
@@ -1725,7 +1794,7 @@ for (const [width, offset, options] of [
 
         // Information answered with an objection, and no seen.
         const info = card(page, LOOK.info);
-        await expect(info.getByText('The only word is not chosen for you either. You can object in your own words.')).toBeVisible();
+        await expect(info).not.toContainText(explains);
         await comment(info).fill('I do not trust these numbers yet.');
         await press(info.getByRole('button', { name: 'Send my own answer', exact: true }));
         await expect(rulingText(info)).toHaveText('I do not trust these numbers yet.');
@@ -1738,7 +1807,7 @@ for (const [width, offset, options] of [
         await press(wordTarget(asked, 'keep'));
         await comment(asked).fill('Who still reads the old format?');
         // With something in the box: Ask its architect in the link colour.
-        expect(await look(asked.getByRole('button', { name: 'Ask its architect', exact: true }))).toMatchObject({ color: LINK, background: NONE });
+        expect(await look(asked.getByRole('button', { name: 'Ask its architect', exact: true }))).toMatchObject({ color: own.link, background: NONE });
         await press(asked.getByRole('button', { name: 'Ask its architect', exact: true }));
         await expect(threadEntries(asked).filter({ hasText: 'Who still reads the old format?' })).toBeVisible();
         await expect(comment(asked)).toHaveValue('');
@@ -1756,6 +1825,8 @@ for (const [width, offset, options] of [
       await withArchitect(request, async (ws) => {
         await openDecisions(page, ws);
         const four = card(page, LOOK.four);
+        // The focus ring: 2 px, in the page's own focus colour.
+        const ring = `solid 2px ${(await pageColours(four)).focus}`;
         const group = four.getByRole('group', { name: 'Your word', exact: true });
         await expect(group.getByRole('button')).toHaveCount(4);
         const keep = group.getByRole('button', { name: 'keep Recommended', exact: true, pressed: false });
@@ -1766,7 +1837,7 @@ for (const [width, offset, options] of [
         await comment(four).focus();
         await page.keyboard.press('Shift+Tab');
         await expect(group.getByRole('button', { name: 'hold', exact: true })).toBeFocused();
-        expect(await focusRing(page)).toBe(TURN_RING);
+        expect(await focusRing(page)).toBe(ring);
         await page.keyboard.press('Shift+Tab');
         await page.keyboard.press('Shift+Tab');
         await page.keyboard.press('Shift+Tab');
@@ -1786,20 +1857,21 @@ for (const [width, offset, options] of [
 
         // The box, then the send button, then Ask its architect.
         await comment(four).focus();
-        expect(await focusRing(page)).toBe(TURN_RING);
+        expect(await focusRing(page)).toBe(ring);
         await page.keyboard.press('Tab');
         await expect(four.getByRole('button', { name: 'Send “bigger”', exact: true })).toBeFocused();
-        expect(await focusRing(page)).toBe(TURN_RING);
+        expect(await focusRing(page)).toBe(ring);
         await page.keyboard.press('Tab');
         await expect(four.getByRole('button', { name: 'Ask its architect', exact: true })).toBeFocused();
         expect(readFileSync(ws.path(DEFAULT_FILE), 'utf8')).toBe(LOOK_FIXTURE);
       }, { file: LOOK_FIXTURE });
     });
 
-    test('the floors hold and the pictures are taken, on the workspace page\'s tab and then the Tower page\'s', async ({ page, request }) => {
+    test('in the opt-in palette, the floors hold, on the workspace page\'s tab and then the Tower page\'s', async ({ page, request }) => {
       test.setTimeout(180_000);
       await withArchitect(request, async (ws) => {
         await openDecisions(page, ws);
+        await optIn(page);
         // A question asked, measured while it is out (the card read-only), then answered.
         const asked = card(page, LOOK.asked);
         let sendAsk!: () => void;
@@ -1850,11 +1922,6 @@ for (const [width, offset, options] of [
         expect(await focusRing(page)).toBe(TURN_RING);
         await history.click();
         expect(await scrollsSideways(page)).toBe(false);
-        await tall(page, async () => {
-          for (const [n, key] of [[1, 'two'], [2, 'four'], [3, 'info'], [4, 'asked'], [5, 'task'], [6, 'ops'], [7, 'unknown']] as const) {
-            await picture(card(page, LOOK[key]), pictureName(n, `workspace-${key}`));
-          }
-        });
         // An answer given again: the first is superseded, dimmed, and still at the text floor.
         const again = await request.post(`${ws.url}api/decisions/answer`, { data: { id: 'main-25', number: 1, answer: 'Two customers; one moved already.', from: 'main' } });
         expect(again.ok(), await again.text()).toBe(true);
@@ -1869,8 +1936,8 @@ for (const [width, offset, options] of [
         const towerRoot = await openTowerAttention(page);
         const firstRow = towerRow(page, ws, 'main-21');
         await expect(firstRow).toBeVisible({ timeout: 15_000 });
+        await optIn(page);
         expect.soft(await floorsBelow(towerRoot)).toEqual([]);
-        await tall(page, () => picture(page.locator('#machine-tab-panel-decisions section.codev-machine-decisions'), pictureName(8, 'tower-folded')));
         // Each folded row's link ends before its icons begin: it wraps rather than run under them.
         for (const row of await page.locator('#machine-tab-panel-decisions li.codev-machine-decision').all()) {
           const ref = (await row.locator('.codev-machine-decision__ref').boundingBox())!;
@@ -1884,7 +1951,7 @@ for (const [width, offset, options] of [
         await expect(chevron).toBeFocused();
         expect(await focusRing(page)).toBe(TURN_RING);
         await chevron.blur();
-        for (const [n, key, id] of [[9, 'two', 'main-23'], [10, 'four', 'main-24'], [11, 'info', 'main-26'], [12, 'asked', 'main-25'], [13, 'task', 'main-22'], [14, 'ops', 'main-21'], [15, 'unknown', 'main-27']] as const) {
+        for (const [key, id] of [['two', 'main-23'], ['four', 'main-24'], ['info', 'main-26'], ['asked', 'main-25'], ['task', 'main-22'], ['ops', 'main-21'], ['unknown', 'main-27']] as const) {
           const row = towerRow(page, ws, id);
           await row.getByRole('button', { name: `Show ${basename(ws.root)} › ${id}`, exact: true }).click();
           const towerCard = row.getByRole('article', { name: LOOK[key], exact: true });
@@ -1897,10 +1964,7 @@ for (const [width, offset, options] of [
           await expect(line).not.toContainText(LOOK[key]);
           await expect(towerCard.locator('.decisions-card-head')).toContainText(LOOK[key]);
           await expect(towerCard.locator('.decisions-card-meta-part')).toContainText([basename(ws.root), id]);
-          await tall(page, () => picture(towerCard, pictureName(n, `tower-${key}`)));
         }
-        // An open row whole: its fold control and two buttons, then the card's head saying the rest, once.
-        await tall(page, () => picture(towerRow(page, ws, 'main-23'), pictureName(16, 'tower-open-row')));
         expect.soft(await floorsBelow(towerRoot)).toEqual([]);
         expect(await page.evaluate(() => document.scrollingElement!.scrollWidth > document.scrollingElement!.clientWidth)).toBe(false);
 
@@ -1914,6 +1978,95 @@ for (const [width, offset, options] of [
         await comment(towerTwo).fill('');
         await press(towerTwo.getByRole('button', { name: 'Send “friday”', exact: true }));
         await expect.poll(() => readFileSync(ws.path(DEFAULT_FILE), 'utf8')).toBe(withRuling(LOOK_FIXTURE, LOOK_WORDS.two, 'friday\n'));
+      }, { listed: true, file: LOOK_FIXTURE });
+    });
+
+    test('on each page\'s own colours: no line that only explains, three sizes, nothing drawn below main, and the pictures', async ({ page, request }) => {
+      test.setTimeout(180_000);
+      /** The type on a page's cards: its own heading, body and small sizes, and no others (the box's own 16 px on a phone, as before, so iOS does not zoom); no serif. */
+      const typeHolds = async (root: Locator) => {
+        const allowed = await pageSizes(root);
+        const { sizes, families } = await cardType(root);
+        const other = Object.entries(sizes).filter(([size, kinds]) => !allowed.includes(Number(size)) && !(touch && size === '16' && kinds.every((kind) => kind.startsWith('textarea.decisions-comment'))));
+        expect(other, `sizes other than ${allowed.join(', ')} px`).toEqual([]);
+        expect(families.filter((family) => family === 'serif' || /times|georgia|courier/.test(family))).toEqual([]);
+      };
+      /** Every control on a page's cards at least 44 px each way, a word's button too. */
+      const controlsTall = async (root: Locator) => {
+        const short = await root.evaluate((rootEl) => [...rootEl.querySelectorAll('article.decisions-card :is(button, textarea, input:not([type="hidden"]), select, summary, a[href])')]
+          .filter((el) => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1 && (r.height < 44 || r.width < 44) && !el.closest('.decisions-markdown, .codev-artifact-canvas-rendered'); })
+          .map((el) => `${el.tagName.toLowerCase()}.${[...el.classList].join('.')} ${Math.round(el.getBoundingClientRect().width)}x${Math.round(el.getBoundingClientRect().height)}`));
+        expect(short, 'controls under 44 px').toEqual([]);
+      };
+      await withArchitect(request, async (ws) => {
+        await openDecisions(page, ws);
+        const asked = card(page, LOOK.asked);
+        await askInBox(asked, 'Who still reads the old format?');
+        const answered = await request.post(`${ws.url}api/decisions/answer`, { data: { id: 'main-25', number: 1, answer: 'Two customers, both moving in February.', from: 'main' } });
+        expect(answered.ok(), await answered.text()).toBe(true);
+        await expect(threadEntries(asked)).toContainText(['Who still reads the old format?', 'Two customers, both moving in February.'], { timeout: 10_000 });
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+
+        // No line that only explains: no hint under the words, no label over the box, which its placeholder names.
+        await expect(page.locator('.decisions-choices-hint, .decisions-comment-label')).toHaveCount(0);
+        await expect(comment(card(page, LOOK.two))).toHaveAttribute('placeholder', 'Your own answer, a note, or a question');
+        const body = page.locator('body');
+        const workspace = await contrastByKind(body);
+        expect.soft(belowMain('workspace', workspace), 'the workspace page, at rest').toEqual([]);
+        await typeHolds(body);
+        await controlsTall(body);
+        expect(await scrollsSideways(page)).toBe(false);
+        let workspaceTyped: Awaited<ReturnType<typeof contrastByKind>> = {};
+        await tall(page, async () => {
+          for (const [n, key] of [[1, 'two'], [2, 'four'], [3, 'info'], [4, 'asked'], [5, 'task'], [6, 'ops'], [7, 'unknown']] as const) {
+            await picture(card(page, LOOK[key]), pictureName(n, `workspace-${key}`));
+          }
+          // The owner's own words typed: the send button and Ask as they then stand.
+          const ops = card(page, LOOK.ops);
+          await comment(ops).fill('neither: move the backup to the new disk first.');
+          await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+          await picture(ops, pictureName(17, 'workspace-ops-typed'));
+          workspaceTyped = await contrastByKind(body);
+          await comment(ops).fill('');
+          await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+        });
+        await card(page, LOOK.two).locator('.decisions-option-word', { hasText: /^wait$/ }).click();
+        const workspaceChosen = await contrastByKind(body);
+        expect.soft(belowMain('workspace', workspaceChosen), 'the workspace page, a word chosen').toEqual([]);
+
+        await page.goto(`${TOWER_URL}/`);
+        await page.getByRole('tab', { name: /^Attention\b/ }).click();
+        await expect(towerRow(page, ws, 'main-21')).toBeVisible({ timeout: 15_000 });
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+        await tall(page, () => picture(page.locator('#machine-tab-panel-decisions section.codev-machine-decisions'), pictureName(8, 'tower-folded')));
+        for (const [n, key, id] of [[9, 'two', 'main-23'], [10, 'four', 'main-24'], [11, 'info', 'main-26'], [12, 'asked', 'main-25'], [13, 'task', 'main-22'], [14, 'ops', 'main-21'], [15, 'unknown', 'main-27']] as const) {
+          const row = towerRow(page, ws, id);
+          await row.getByRole('button', { name: `Show ${basename(ws.root)} › ${id}`, exact: true }).click();
+          const towerCard = row.getByRole('article', { name: LOOK[key], exact: true });
+          await expect(towerCard).toBeVisible({ timeout: 10_000 });
+          await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+          await tall(page, () => picture(towerCard, pictureName(n, `tower-${key}`)));
+        }
+        // An open row whole: its fold control and two buttons, then the card's head saying the rest, once.
+        await tall(page, () => picture(towerRow(page, ws, 'main-23'), pictureName(16, 'tower-open-row')));
+        const towerRoot = page.locator('#machine-tab-panel-decisions .codev-machine');
+        const tower = await contrastByKind(towerRoot);
+        expect.soft(belowMain('tower', tower), 'the Tower page, at rest').toEqual([]);
+        await typeHolds(towerRoot);
+        await controlsTall(towerRoot);
+        await towerRow(page, ws, 'main-23').locator('.decisions-option-word', { hasText: /^wait$/ }).click();
+        const towerChosen = await contrastByKind(towerRoot);
+        expect.soft(belowMain('tower', towerChosen), 'the Tower page, a word chosen').toEqual([]);
+        await comment(towerRow(page, ws, 'main-23')).fill('as long as the preview is green.');
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+        const towerTyped = await contrastByKind(towerRoot);
+        expect.soft(belowMain('tower', towerTyped), 'the Tower page, words typed').toEqual([]);
+        expect.soft(belowMain('workspace', workspaceTyped), 'the workspace page, words typed').toEqual([]);
+        // The pairs as drawn, kept beside the pictures for the gate.
+        const measured = test.info().outputPath(`contrast-by-kind-${width}.json`);
+        writeFileSync(measured, JSON.stringify({ workspace, tower, workspaceChosen, towerChosen, workspaceTyped, towerTyped }, null, 2));
+        await test.info().attach(`contrast-by-kind-${width}`, { path: measured, contentType: 'application/json' });
+        expect(await page.evaluate(() => document.scrollingElement!.scrollWidth > document.scrollingElement!.clientWidth)).toBe(false);
       }, { listed: true, file: LOOK_FIXTURE });
     });
   });

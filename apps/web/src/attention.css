@@ -1,19 +1,24 @@
 /*
- * Issue #2443: the Attention surface's colours and type, defined once, on its root (`.codev-attention`):
- * the workspace page's Attention tab and the Tower page's. Everything inside reads only these: the shared
- * views' tokens (--codev-wv-*) and the Tower page's own (--machine-*) are mapped onto them here, so the
- * card, the list around it and the folded rows take the same palette. The rest of either page keeps its own.
+ * Issue #2443: the Attention surface (`.codev-attention`), the root of the workspace page's Attention tab and
+ * of the Tower page's. By default each page keeps its own colours and type: the shared views' tokens
+ * (--codev-wv-*) come from the page (index.css; machine/machine.css), the card's own among them. Whatever has
+ * the focus on the surface is ringed, 2px, in the page's focus colour.
  *
- * Floors (asserted from computed styles in the e2e suite): text at least 6.4:1 against its background,
- * a control's edge at least 5.1:1, a 2px focus ring in the person's-turn colour. No serif anywhere: the
- * system sans, and the system mono for code and small capital labels.
- *
- * The one colour the palette adds is the error's (`--attention-error`, on `--attention-error-tint`): a refusal
- * must still read as one.
+ * Opt-in: `data-attention-palette="warm"` on the root takes the palette of Issue #2443 instead, defined once
+ * here. Everything inside then reads only it: the shared views' tokens and the Tower page's own (--machine-*)
+ * are mapped onto it, so the card, the list around it and the folded rows take the same palette. No host sets
+ * it today. Its floors (asserted from computed styles in the e2e suite): text at least 6.4:1 against its
+ * background, a control's edge at least 5.1:1, the ring in the person's-turn colour, and no serif anywhere:
+ * the system sans, and the system mono for code. The one colour it adds is the error's (`--attention-error`,
+ * on `--attention-error-tint`): a refusal must still read as one.
  */
 
-.codev-attention,
-.codev-machine.codev-attention {
+.codev-attention :focus-visible {
+  outline: 2px solid var(--codev-wv-focus, #3b82f6);
+  outline-offset: 2px;
+}
+
+.codev-attention[data-attention-palette="warm"] {
   --attention-page: #141b20;
   --attention-panel: #1c252a;
   --attention-line: #384248;
@@ -102,24 +107,35 @@
   line-height: 1.45;
 }
 
+/* The Recommended tag in the person's-turn colour. */
+.codev-attention[data-attention-palette="warm"] .decisions-badge {
+  color: var(--attention-turn);
+}
+
 /* A control takes the surface's type rather than the browser's own, and code its mono, never a serif default. */
-.codev-attention :is(button, input, select, textarea) {
+.codev-attention[data-attention-palette="warm"] :is(button, input, select, textarea) {
   font-family: inherit;
 }
 
-.codev-attention :is(code, kbd, pre, samp) {
+.codev-attention[data-attention-palette="warm"] :is(code, kbd, pre, samp) {
   font-family: var(--attention-mono);
 }
 
-/* Whatever has the focus on the surface, inside a card or not, is ringed in the person's-turn colour. */
-.codev-attention :focus-visible {
-  outline: 2px solid var(--attention-turn);
-  outline-offset: 2px;
-}
-
 /* A stuck agent's session unfolded on the surface (Issue #2401) is a terminal pane with its own look: it
-   keeps the type of the page around it before, so its chrome, and so its terminal's rows, are as they were. */
-.codev-attention .codev-machine-session {
+   keeps the type of the page around it, so its chrome, and so its terminal's rows, are as they are. */
+.codev-attention[data-attention-palette="warm"] .codev-machine-session {
   font-size: 13px;
   line-height: 1.4;
+}
+
+/* The Tower page's rows in the palette: an icon's edge in the control-edge colour, and one not available
+   (no editor for the workspace) quiet rather than dimmed, so its edge and its mark keep their floors. */
+.codev-machine.codev-attention[data-attention-palette="warm"] .codev-machine-icon {
+  border-color: var(--machine-border-field);
+}
+
+.codev-machine.codev-attention[data-attention-palette="warm"] .codev-machine-icon[data-disabled],
+.codev-machine.codev-attention[data-attention-palette="warm"] .codev-machine-button[data-disabled] {
+  opacity: 1;
+  color: var(--machine-fg-muted);
 }

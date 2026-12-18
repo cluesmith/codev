@@ -46,17 +46,18 @@
  * | --codev-wv-tag-spike                | #0ea5e9                   | (its own value)         |
  * | --codev-wv-tag-spike-bg             | rgba(14, 165, 233, 0.12)  | (its own value)         |
  * | The decision card (Issue #2443)     |                           |                         |
- * | --codev-wv-turn                     | #f3c18c                   | (the Attention root's)  |
- * | --codev-wv-on-turn                  | #2c2117                   | (the Attention root's)  |
- * | --codev-wv-focus                    | #f3c18c                   | (the Attention root's)  |
- * | --codev-wv-edge                     | #94a6a8                   | (the Attention root's)  |
- * | --codev-wv-choice                   | #222c31                   | (the Attention root's)  |
- * | --codev-wv-chosen                   | #332b25                   | (the Attention root's)  |
- * | --codev-wv-box                      | #161d22                   | (the Attention root's)  |
+ * | --codev-wv-turn                     | #3b82f6                   | --accent                |
+ * | --codev-wv-on-turn                  | #ffffff                   | (its own value)         |
+ * | --codev-wv-focus                    | #3b82f6                   | --accent                |
+ * | --codev-wv-edge                     | #333333                   | --border-color          |
+ * | --codev-wv-choice                   | #1a1a1a                   | --bg-primary            |
+ * | --codev-wv-chosen                   | #1a1a1a                   | --bg-primary            |
+ * | --codev-wv-box                      | #1a1a1a                   | --bg-primary            |
  *
  * `--codev-wv-turn` is the person's turn: a decision's kind and top edge, a chosen word, the filled send
  * button (its text `--codev-wv-on-turn`). `--codev-wv-edge` is a control's edge, `--codev-wv-focus` the
- * focus ring. The web app sets every token on its Attention surface's root (apps/web `attention.css`).
+ * focus ring. Each host maps them to its own colours, as it does the others; the web app's Attention
+ * surface can instead take the palette of Issue #2443 (apps/web `attention.css`, opt-in).
  *
  * The VS Code host maps them to `--vscode-*` theme colours in its webview stylesheet.
  */
@@ -863,7 +864,7 @@ a.attention-row {
 }
 
 .decisions-card[data-kind]:is([data-kind="decision"], [data-kind="operational"], [data-kind="task"]) {
-  border-top: 2px solid var(--codev-wv-turn, #f3c18c);
+  border-top: 2px solid var(--codev-wv-turn, #3b82f6);
 }
 
 .decisions-card[data-kind="information"] {
@@ -886,8 +887,8 @@ a.attention-row {
   box-sizing: border-box;
   border: 1px solid var(--codev-wv-border, #333333);
   border-radius: 8px;
-  background: var(--codev-wv-chosen, #332b25);
-  color: var(--codev-wv-turn, #f3c18c);
+  background: var(--codev-wv-chosen, #1a1a1a);
+  color: var(--codev-wv-turn, #3b82f6);
   font-size: var(--codev-wv-font-size-md, 13px);
   line-height: 1;
 }
@@ -898,13 +899,13 @@ a.attention-row {
 }
 
 .decisions-card-kind {
-  font-size: var(--codev-wv-font-size-xs, 11px);
+  font-size: var(--codev-wv-font-size-sm, 12px);
   font-weight: 600;
-  color: var(--codev-wv-turn, #f3c18c);
+  color: var(--codev-wv-turn, #3b82f6);
 }
 
 .decisions-card[data-kind="information"] .decisions-card-tile {
-  background: var(--codev-wv-choice, #222c31);
+  background: var(--codev-wv-choice, #1a1a1a);
   color: var(--codev-wv-link, #60a5fa);
 }
 
@@ -913,7 +914,7 @@ a.attention-row {
 }
 
 .decisions-card[data-kind="unknown"] .decisions-card-tile {
-  background: var(--codev-wv-choice, #222c31);
+  background: var(--codev-wv-choice, #1a1a1a);
   color: var(--codev-wv-fg-secondary, #a0a0a0);
 }
 
@@ -923,15 +924,12 @@ a.attention-row {
 
 .decisions-card-head .decisions-card-question {
   margin: 2px 0 6px;
-  font-size: var(--codev-wv-font-size-xxl, 19px);
-  font-weight: 650;
   line-height: 1.25;
 }
 
 /* The workspace, the id and the stamp, in quiet text, a drawn dot between them. */
 .decisions-card-head .decisions-card-meta {
   gap: 2px 0;
-  font-size: var(--codev-wv-font-size-xs, 11px);
   color: var(--codev-wv-fg-secondary, #a0a0a0);
 }
 
@@ -948,9 +946,19 @@ a.attention-row {
   padding: 14px;
 }
 
+/* Issue #2443: an item's card has three sizes, its page's own: the heading's for the question, the body's,
+   and the small text's, which its labels, folds and notes take rather than anything smaller. */
+.decisions-card[data-kind] :is(.decisions-section-label, .decisions-thread-fold, .decisions-thread-label, .decisions-thread-awaiting, .decisions-ruling-note, .decisions-stamp-flag, .decisions-link-btn) {
+  font-size: var(--codev-wv-font-size-sm, 12px);
+}
+
+.decisions-card[data-kind] .decisions-thread-fold-mark {
+  font-size: var(--codev-wv-font-size-lg, 14px);
+}
+
 /* Issue #2443: inside a card, a focused control is ringed in the focus colour. */
 .decisions-card :focus-visible {
-  outline: 2px solid var(--codev-wv-focus, #f3c18c);
+  outline: 2px solid var(--codev-wv-focus, #3b82f6);
   outline-offset: 2px;
 }
 
@@ -1009,15 +1017,13 @@ a.attention-row {
   color: var(--codev-wv-fg-secondary, #a0a0a0);
 }
 
-/* Tower's words, which can hold a command an agent asks permission for: kept as written, inside the card.
-   Issue #2443: in the small size, closer set, so that on a phone the card and its session, opened under
-   it, still fit the screen together (Issue #2401). */
+/* Tower's words, which can hold a command an agent asks permission for: kept as written, inside the card. */
 .decisions-stuck-why,
 .decisions-stuck-action,
 .decisions-stuck-held {
   margin: 0 0 6px;
-  font-size: var(--codev-wv-font-size-sm, 12px);
-  line-height: 1.4;
+  font-size: var(--codev-wv-font-size-md, 13px);
+  line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1211,9 +1217,10 @@ a.attention-row {
   text-transform: none;
 }
 
-/* One row when empty; its height then follows its text (`useFitHeight`), up to half the screen. */
+/* One row when empty, never under a control's 44 px (Issue #2443); its height then follows its text
+   (`useFitHeight`), up to half the screen. */
 .decisions-comment.decisions-ask-box {
-  min-height: 0;
+  min-height: 44px;
   max-height: 50vh;
   resize: none;
   overflow-y: auto;
@@ -1350,12 +1357,12 @@ a.attention-row {
   overflow-wrap: anywhere;
 }
 
-/* Issue #2443: a small tag outlined in the person's-turn colour. */
+/* Issue #2443: a small outlined tag, in the colour it always had. */
 .decisions-badge {
-  font-size: var(--codev-wv-font-size-xxs, 10px);
+  font-size: var(--codev-wv-font-size-sm, 12px);
   font-weight: 600;
   line-height: 1.5;
-  color: var(--codev-wv-turn, #f3c18c);
+  color: var(--codev-wv-status-active, #22c55e);
   border: 1px solid currentColor;
   border-radius: 4px;
   padding: 0 4px;
@@ -1396,25 +1403,25 @@ a.attention-row {
   padding: 0;
 }
 
-/* Issue #2443: the label over the words, and the box's, in bold text rather than a small capital label. */
-.decisions-form .decisions-choices-label,
-.decisions-form .decisions-comment-label {
+/* Issue #2443: the label over the words in bold small text rather than a small capital label. */
+.decisions-form .decisions-choices-label {
   display: block;
   margin: 0 0 8px;
-  font-size: var(--codev-wv-font-size-md, 13px);
-  font-weight: 650;
+  font-size: var(--codev-wv-font-size-sm, 12px);
+  font-weight: 600;
   color: var(--codev-wv-fg, #e0e0e0);
   text-transform: none;
   letter-spacing: normal;
 }
 
-.decisions-form .decisions-comment-label {
-  margin: 14px 0 6px;
-}
-
 .decisions-form .decisions-choices {
   display: grid;
   gap: 8px;
+}
+
+/* Issue #2443: the words stand apart from what follows them (the box, or a notice), which no label now heads. */
+.decisions-form .decisions-words {
+  margin-bottom: 12px;
 }
 
 /* From 900px wide, two or more words sit in two columns. */
@@ -1440,18 +1447,19 @@ a.attention-row {
   min-height: 56px;
   margin: 0;
   padding: 10px 12px;
-  font: inherit;
+  font-family: inherit;
+  font-size: var(--codev-wv-font-size-md, 13px);
   text-align: left;
   color: var(--codev-wv-fg, #e0e0e0);
-  background: var(--codev-wv-choice, #222c31);
-  border: 1px solid var(--codev-wv-edge, #94a6a8);
+  background: var(--codev-wv-choice, #1a1a1a);
+  border: 1px solid var(--codev-wv-edge, #333333);
   border-radius: 8px;
   cursor: pointer;
 }
 
 .decisions-form .decisions-choice[aria-pressed="true"] {
-  background: var(--codev-wv-chosen, #332b25);
-  border-color: var(--codev-wv-turn, #f3c18c);
+  background: var(--codev-wv-chosen, #1a1a1a);
+  border-color: var(--codev-wv-turn, #3b82f6);
 }
 
 .decisions-choice-mark {
@@ -1461,12 +1469,12 @@ a.attention-row {
   box-sizing: border-box;
   width: 20px;
   height: 20px;
-  border: 2px solid var(--codev-wv-edge, #94a6a8);
+  border: 2px solid var(--codev-wv-edge, #333333);
   border-radius: 50%;
 }
 
 .decisions-choice[aria-pressed="true"] .decisions-choice-mark {
-  border-color: var(--codev-wv-turn, #f3c18c);
+  border-color: var(--codev-wv-turn, #3b82f6);
 }
 
 .decisions-choice[aria-pressed="true"] .decisions-choice-mark::after {
@@ -1474,14 +1482,13 @@ a.attention-row {
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: var(--codev-wv-turn, #f3c18c);
+  background: var(--codev-wv-turn, #3b82f6);
 }
 
 .decisions-choice .decisions-option-word {
   grid-area: word;
   font-family: inherit;
-  font-size: var(--codev-wv-font-size-xl, 16px);
-  font-weight: 650;
+  font-weight: 600;
   background: none;
   padding: 0;
   overflow-wrap: anywhere;
@@ -1503,12 +1510,6 @@ a.attention-row {
   cursor: default;
 }
 
-.decisions-choices-hint {
-  margin: 6px 0 0;
-  font-size: var(--codev-wv-font-size-xs, 11px);
-  color: var(--codev-wv-fg-secondary, #a0a0a0);
-}
-
 .decisions-link-btn {
   background: none;
   border: none;
@@ -1528,10 +1529,6 @@ a.attention-row {
   font-size: inherit;
 }
 
-.decisions-comment-label {
-  display: block;
-}
-
 /* Issue #2443: a box is drawn on its own colour with a control's edge, and ringed when focused. */
 .decisions-comment {
   display: block;
@@ -1543,8 +1540,8 @@ a.attention-row {
   font: inherit;
   font-size: var(--codev-wv-font-size-md, 13px);
   color: var(--codev-wv-fg, #e0e0e0);
-  background: var(--codev-wv-box, #161d22);
-  border: 1px solid var(--codev-wv-edge, #94a6a8);
+  background: var(--codev-wv-box, #1a1a1a);
+  border: 1px solid var(--codev-wv-edge, #333333);
   border-radius: 8px;
 }
 
@@ -1554,7 +1551,7 @@ a.attention-row {
 }
 
 .decisions-comment:focus {
-  outline: 2px solid var(--codev-wv-focus, #f3c18c);
+  outline: 2px solid var(--codev-wv-focus, #3b82f6);
   outline-offset: 2px;
 }
 
@@ -1611,7 +1608,7 @@ a.attention-row {
   cursor: not-allowed;
   color: var(--codev-wv-fg-secondary, #a0a0a0);
   background: transparent;
-  border-color: var(--codev-wv-edge, #94a6a8);
+  border-color: var(--codev-wv-edge, #333333);
 }
 
 /* Issue #2431: a card's buttons are at least 44px tall; they wrap onto another line rather than shrink.
@@ -1646,18 +1643,17 @@ a.attention-row {
 /* Issue #2443: the send button filled in the person's-turn colour; with nothing to send, an outline in quiet text. */
 .decisions-form .decisions-submit-btn {
   padding: 0 18px;
-  font: inherit;
-  font-size: var(--codev-wv-font-size-lg, 14px);
-  font-weight: 650;
+  font-family: inherit;
+  font-weight: 600;
   line-height: 1.2;
-  color: var(--codev-wv-on-turn, #2c2117);
-  background: var(--codev-wv-turn, #f3c18c);
-  border: 1px solid var(--codev-wv-turn, #f3c18c);
+  color: var(--codev-wv-on-turn, #ffffff);
+  background: var(--codev-wv-turn, #3b82f6);
+  border: 1px solid var(--codev-wv-turn, #3b82f6);
   border-radius: 8px;
 }
 
 .decisions-form .decisions-submit-btn:hover:not([aria-disabled="true"]) {
-  background: var(--codev-wv-turn, #f3c18c);
+  background: var(--codev-wv-turn, #3b82f6);
 }
 
 /* The card's own rule above outranks the inert look shared by every send button, so it is said again here. */
@@ -1665,23 +1661,22 @@ a.attention-row {
   cursor: default;
   color: var(--codev-wv-fg-secondary, #a0a0a0);
   background: transparent;
-  border-color: var(--codev-wv-edge, #94a6a8);
+  border-color: var(--codev-wv-edge, #333333);
 }
 
 /* Sending: still filled, for it is busy rather than empty. */
 .decisions-form .decisions-submit-btn[aria-disabled="true"][data-sending] {
   cursor: progress;
-  color: var(--codev-wv-on-turn, #2c2117);
-  background: var(--codev-wv-turn, #f3c18c);
-  border-color: var(--codev-wv-turn, #f3c18c);
+  color: var(--codev-wv-on-turn, #ffffff);
+  background: var(--codev-wv-turn, #3b82f6);
+  border-color: var(--codev-wv-turn, #3b82f6);
 }
 
 /* Issue #2443: Ask its architect, a text button in the link colour; with an empty box, in quiet text. */
 .decisions-form .decisions-ask-btn {
   padding: 0 6px;
-  font: inherit;
-  font-size: var(--codev-wv-font-size-lg, 14px);
-  font-weight: 650;
+  font-family: inherit;
+  font-weight: 600;
   line-height: 1.2;
   color: var(--codev-wv-link, #60a5fa);
   background: none;
@@ -1825,7 +1820,7 @@ a.attention-row {
   color: var(--codev-wv-fg, #e0e0e0);
   background: var(--codev-wv-bg, #1a1a1a);
   /* Issue #2443: its edge, and its placeholder below, at their floors. */
-  border: 1px solid var(--codev-wv-edge, #94a6a8);
+  border: 1px solid var(--codev-wv-edge, #333333);
   border-radius: 4px;
   min-height: 44px;
 }
@@ -1835,7 +1830,7 @@ a.attention-row {
 }
 
 .decisions-history-box:focus {
-  outline: 2px solid var(--codev-wv-focus, #f3c18c);
+  outline: 2px solid var(--codev-wv-focus, #3b82f6);
   outline-offset: 2px;
 }
 

@@ -70,13 +70,13 @@
   --codev-wv-accent-hover: var(--machine-accent-hover);
   --codev-wv-on-accent: var(--machine-on-accent);
   --codev-wv-link: var(--machine-link);
-  /* Issue #2443: the decision card's own; its Attention tab sets them all again (attention.css). */
+  /* Issue #2443: the decision card's own, in the Tower page's colours (the opt-in palette sets them again, attention.css). */
   --codev-wv-turn: var(--machine-accent);
   --codev-wv-on-turn: var(--machine-on-accent);
   --codev-wv-focus: var(--machine-accent);
   --codev-wv-edge: var(--machine-border-field);
   --codev-wv-choice: var(--machine-bg-control);
-  --codev-wv-chosen: var(--machine-bg-attention);
+  --codev-wv-chosen: var(--machine-bg-control);
   --codev-wv-box: var(--machine-bg-control);
   --codev-wv-font-family: var(--machine-font);
   --codev-wv-font-mono: var(--machine-font-mono);
@@ -913,8 +913,7 @@
 }
 
 /* Issue #2443: on the Attention tab, every control of a row is at least 44px in both directions, its
-   text centred on them as on every row, and an icon's edge in the control-edge colour; the Tower
-   page's other tabs keep their rows as they are. */
+   text centred on them as on every row; the Tower page's other tabs keep their rows as they are. */
 .codev-machine.codev-attention {
   --machine-icon-height: 44px;
   --machine-line-offset: 12px;
@@ -923,17 +922,6 @@
 .codev-machine.codev-attention .codev-machine-icon,
 .codev-machine.codev-attention .codev-machine-icon-space {
   width: 44px;
-}
-
-.codev-machine.codev-attention .codev-machine-icon {
-  border-color: var(--machine-border-field);
-}
-
-/* Not available (no editor for the workspace): quiet, not dimmed, so its edge keeps its floor. */
-.codev-machine.codev-attention .codev-machine-icon[data-disabled],
-.codev-machine.codev-attention .codev-machine-button[data-disabled] {
-  opacity: 1;
-  color: var(--machine-fg-muted);
 }
 
 .codev-machine.codev-attention .codev-machine-decision__row > .codev-machine-chevron,

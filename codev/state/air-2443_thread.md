@@ -100,3 +100,32 @@ found it matching. Three changes before the gate:
   way.
 - The PR's "no longer the same way" line now also names `Send my own answer` wrapping to two lines
   at phone width so that Ask stays beside it.
+
+## A change of direction (2026-12-18, the architect)
+
+From the owner's words about a page that took the new look (inconsistent type, little explaining lines
+cluttering it), the architect asked: keep the layout and every behaviour, but the look does not move.
+I judged it a reshaping of what was built, not a rebuild, so I went ahead without a message.
+- Colours and type: each page keeps its own, as on main. The seven new tokens default to the dashboard's
+  own values; the workspace page maps them to its accent, border and background, the Tower page to its
+  accent, field edge and control ground (not the attention ground, which lowered text contrast). The
+  issue's palette stays in `attention.css` under `.codev-attention[data-attention-palette="warm"]`, set
+  by no host (a unit test checks both). By default that file adds only the focus ring, in the accent.
+- Sizes: the card uses the page's lg/md/sm (14/13/12 on both pages) and nothing else; main's phone 16px
+  box and 14px buttons stay.
+- No explaining lines: the hint under the words is gone in every form (so the earlier ruling on its
+  wording is void), and so is the label over the box; the placeholder is its accessible name. Without
+  them the box touched the last word, so the words now have 12px under them.
+- The empty ask box had `min-height: 0` and took its height from its type: in the page's 13px it was
+  40px, under the 44px the architect kept. It is 44px at least now. The old palette's bigger type had
+  hidden this.
+- Measuring: `attention-look.ts` reports, per kind of text and edge on the cards, the lowest contrast as
+  drawn. I ran the same fixture and steps on a scratch build of main (`git archive` of origin/main, its
+  own throwaway Tower, its own state folders) to get main's pairs, and the new test holds every kind at
+  or above them on both pages, at rest and with a word chosen. Nothing fell short, so no floor needed a
+  new colour. One kind is new: on the workspace page, the information card's kind label is in the link
+  colour (6.03:1), which main's card never drew.
+- The browser block now: the owner's flows and the keyboard test in the page's own colours (read from
+  its tokens), the issue's floors under the opt-in palette, and a new test on each page's own colours
+  (no hint or label, pairs at or above main, three sizes, no serif, controls 44px, pictures). The
+  pictures in the project folder are main today beside this PR, phone first.
