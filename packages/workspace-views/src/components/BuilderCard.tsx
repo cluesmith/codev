@@ -74,7 +74,7 @@ function stateLabel(builder: OverviewBuilder, state: CardState): string {
   if (builder.mode === 'soft') return 'running';
   if (!builder.phase) return 'starting';
   // A skipped plan phase (#1900) is dropped from the plan, so it counts in
-  // neither n nor m — matching the progress bar.
+  // neither n nor m.
   const phases = builder.planPhases.filter(p => p.status !== 'skipped');
   if (phases.length === 0) return builder.phase;
   const idx = phases.findIndex(p => p.id === builder.phase);
@@ -104,10 +104,12 @@ function rowModifier(state: CardState): string {
   return ' builder-row--waiting';
 }
 
-function fillModifier(state: CardState): string {
-  if (state === 'blocked') return ' progress-fill--blocked';
-  if (state === 'active' || state === 'pr-ended') return '';
-  return ' progress-fill--waiting';
+/**
+ * Spec 2458: the builder's own estimate, `40%`, or null when it has said none (and from an older
+ * Tower, which serves no field). Never the computed phase figure, and never `0%` for "not said".
+ */
+function estimateText(builder: OverviewBuilder): string | null {
+  return typeof builder.estimate === 'number' ? `${builder.estimate}%` : null;
 }
 
 function formatMs(ms: number): string {
@@ -137,7 +139,7 @@ export function BuilderCard({ builder, onOpen, architectCount = 0 }: BuilderCard
   const label = stateLabel(builder, state);
   // Issue #2336: a quiet detail under "Idle", never a state of its own.
   const background = state === 'idle' ? describeBackgroundWork(builder.agentState) : null;
-  const pct = Math.min(100, Math.max(0, Math.round(builder.progress ?? 0)));
+  const estimate = estimateText(builder);
   // Spec 823: render attribution only when the workspace has >1 architect AND
   // the builder carries a spawning-architect name. N=1 renders identically to
   // pre-823 (no extra DOM, per baked decision 2b).
@@ -151,7 +153,6 @@ export function BuilderCard({ builder, onOpen, architectCount = 0 }: BuilderCard
   // The waits reuse the blocked text color (all are "needs me" states); a dead
   // agent has its own row and text treatment (SC7).
   const rowMod = rowModifier(state);
-  const fillMod = fillModifier(state);
 
   return (
     <tr className={`builder-row${rowMod}`}>
@@ -178,13 +179,12 @@ export function BuilderCard({ builder, onOpen, architectCount = 0 }: BuilderCard
         {background && <span className="builder-state-detail">{background}</span>}
       </td>
       <td className="builder-col-progress">
-        <div className="progress-bar">
-          <div
-            className={`progress-fill${fillMod}`}
-            style={{ width: `${pct}%` }}
-          />
-        </div>
-        <span className="progress-pct">{pct}%</span>
+        {estimate !== null && (
+          <span className="progress-pct">
+            <span className="builder-visually-hidden">Builder's estimate </span>
+            {estimate}
+          </span>
+        )}
       </td>
       <td className="builder-col-elapsed">{elapsed(builder.startedAt, builder.idleMs ?? 0)}</td>
       <td className="builder-col-actions">

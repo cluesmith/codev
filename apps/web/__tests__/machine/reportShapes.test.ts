@@ -103,9 +103,22 @@ describe('the agents read', () => {
     ['a plan phase with no id', ['workspaces', 0, 'builders', 0, 'planPhases', 0], { status: 'complete' }],
     ['a PR with a text number', ['workspaces', 0, 'builders', 0, 'pr', 'number'], '1'],
     ['a builder state with no since', ['workspaces', 0, 'builders', 0, 'agentState', 'since'], null],
+    ['an estimate in text', ['workspaces', 0, 'builders', 0, 'estimate'], '40'],
   ])('refuses %s', (_name, path, value) => {
     const body = path === null ? value : withValue(fullAgents(), path, value);
     expect(isMachineAgentsReport(body)).toBe(false);
+  });
+
+  // Spec 2458: the builder's own estimate, a number or null; absent from a Tower older than it.
+  it.each([
+    ['a number', 40],
+    ['null', null],
+    ['absent', undefined],
+  ])("accepts a builder's estimate that is %s", (_name, value) => {
+    const report = withValue(fullAgents(), ['workspaces', 0, 'builders', 0, 'estimate'], value) as ReturnType<typeof fullAgents>;
+    if (value === undefined) delete (report.workspaces[0].builders[0] as Partial<typeof report.workspaces[0]['builders'][0]>).estimate;
+    expect('estimate' in report.workspaces[0].builders[0]).toBe(value !== undefined);
+    expect(isMachineAgentsReport(report)).toBe(true);
   });
 });
 

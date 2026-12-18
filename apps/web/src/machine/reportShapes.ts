@@ -67,6 +67,8 @@ const isBuilderRow = shape({
   pr: nullOr(shape({ number: isNumber, merged: isBoolean, draft: nullOr(isBoolean) })),
   agentState: nullOr(isServedAgentState),
   lastDataAt: nullOr(isString),
+  // Spec 2458: the builder's own estimate; absent from a Tower older than it.
+  estimate: optional(nullOr(isNumber)),
 });
 
 const isAgentsWorkspace = shape({

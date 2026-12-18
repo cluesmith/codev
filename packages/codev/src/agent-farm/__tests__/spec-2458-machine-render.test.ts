@@ -5,6 +5,9 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { PeerAgentsBuilder, PeerAgentsRead } from '@cluesmith/codev-types';
 import { renderMachineAgents } from '../commands/machine-render.js';
 
@@ -75,5 +78,10 @@ describe("Spec 2458: the builder line in `afx machine agents`", () => {
       pr: { number: 7, merged: false },
     })));
     expect(lineOf(lines, 'aspir-6')).toBe('aspir-6: issue 42, aspir implement (estimate_readers), 90%, waiting at pr, PR 7');
+  });
+
+  it('no longer reads the computed progress (a pin on the source)', () => {
+    const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'commands', 'machine-render.ts'), 'utf8');
+    expect(source).not.toMatch(/\.progress\b/);
   });
 });

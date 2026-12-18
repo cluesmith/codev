@@ -87,3 +87,20 @@ The peer integer rule gains `step`. The estimate's rule is `max 100, step 10`, s
 `findProjectFolder` is extracted from discovery unchanged (status.yaml condition kept) and exported with `projectIdForWorktree`, for the header in phase 4.
 
 Existing tests that pinned `afx status` columns by index (air-1893, spec-1229) moved by one. The shared peer fixture now carries `estimate: 30` beside `progress: 40`, so machine-commands' line expects `30%` and no `40%`.
+
+## Phase 3 (estimate_on_pages)
+
+The three pages now show the builder's figure, and none shows the computed `progress`:
+- **Workspace page** (`BuilderCard`, also VS Code's Work view): the Progress column is plain text, `40%`, empty when unset (never `0%`), with "Builder's estimate" hidden for screen readers. The bar, its fill modifiers and its CSS are gone. The column is narrowed from 120px to 48px, and VS Code's track tint is removed.
+- **Tower page** (`MachineTreeView`): `implement 2 of 3 · 40%` inside the phase's own nowrap span, so the two never part; "builder's estimate" is hidden for screen readers. `isBuilderRow` takes `estimate` as number, null or absent; the tree node carries `estimate` (null for an older Tower).
+- **VS Code sidebar**: the description starts with the figure (`40% · codex · 2 held`); the tooltip says `Estimate: 40%` in place of `Progress: N%`, and nothing when unset; `accessibilityInformation` reads "<label>, builder's estimate 40%, <rest>" when set.
+
+Source pins: `BuilderCard.tsx`, `machine-render.ts` and `builder-row.ts` no longer contain `.progress`, each pinned by a test in its own package.
+
+The architect-tree snapshot changed in 36 lines: `Progress: 0%` left every builder tooltip, and the MANY fixture's `bugfix-12` (now `estimate: 40`) shows `desc=40%` and `Estimate: 40%`. A script checked that every changed line is one of those two.
+
+Cockpit harness: the fleet seeds #101 at 40 and #103 at 100 with phase 1's `writeEstimate`. Scenario 17 now checks the cell's drawn and spoken text and that no bar is drawn; the theme scenario's track-contrast check is gone. I syntax-checked it with `node --check` but did not run it: it needs its own Tower and VS Code.
+
+Browser tests (`spec-2458-estimate-workspace-rows`, `spec-2458-estimate-tower-rows`) are in `PEERS_SUITE`. The Tower page loads under the peers config with the Machine Manager off, so neither moved to the machine-manager config. I ran them locally on a throwaway Tower (port 14158) at a 1-minute load of 19: 8 passed, phone (390×844) first, then desktop (1600×900). At both widths a row with a figure is exactly as tall as the same row without one, and on the Tower page the figure sits on the phase's line.
+
+Seen in the phone screenshots and not caused by this change: on the workspace page at 390px the builder table is already wider than the screen, and the Open column is clipped. Removing the bar narrows the Progress column, which helps the title a little.

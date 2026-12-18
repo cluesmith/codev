@@ -220,6 +220,22 @@ describe('builder rows', () => {
     expect(prs).toEqual({ 'a-1': 'PR #2051', 'a-2': 'PR #2052 · merged', 'a-3': 'PR #2053 · draft', 'a-4': null });
   });
 
+  // Spec 2458: the builder's own estimate, never the computed progress.
+  it("carries the builder's estimate, null when it said none or its Tower is older", () => {
+    const older = builder('a-4');
+    delete (older as Partial<typeof older>).estimate;
+    const ws = only(tree([workspace('codev', {
+      builders: [
+        builder('a-1', { estimate: 40, progress: 50 }),
+        builder('a-2', { estimate: 0 }),
+        builder('a-3', { estimate: null, progress: 50 }),
+        older,
+      ],
+    })]));
+    const estimates = Object.fromEntries(architectNamed(ws, 'main').builders.map((b) => [b.id, b.estimate]));
+    expect(estimates).toEqual({ 'a-1': 40, 'a-2': 0, 'a-3': null, 'a-4': null });
+  });
+
   it('words a gate with no known time without an age', () => {
     const ws = only(tree([workspace('codev', { builders: [builder('a-1', { blockedGate: 'plan-approval', blockedSince: null })] })]));
     expect(architectNamed(ws, 'main').builders[0].gate?.text).toBe('at plan-approval gate');
