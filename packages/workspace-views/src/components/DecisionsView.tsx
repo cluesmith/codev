@@ -6,7 +6,7 @@ import type { HistoryHost } from '../hooks/useHistory.js';
 import type { DecisionsViewHost } from '../host.js';
 import { DecisionCard, decisionCardDomId, decisionCardKeys } from './decisions/DecisionCard.js';
 import { DecisionsMarkdown } from './decisions/DecisionsMarkdown.js';
-import { DECISIONS_FILE_PROBLEM_TEXT } from './decisions/fileProblems.js';
+import { decisionsFileProblemText } from './decisions/fileProblems.js';
 import { HeldDrafts } from './decisions/HeldDrafts.js';
 import { History } from './decisions/History.js';
 import { attentionCounts } from './decisions/counts.js';
@@ -127,7 +127,7 @@ function DecisionsBody({ doc, ruling, handlers, form, onOpenSession, history }: 
       {/* Issue #2295: what needs the owner comes first; the requests being answered come after all of it. */}
       <RequestGroup kind="requests" heading="Requests" open={open.filter(waitsOnOwner)} {...requestGroup} />
       {doc.problems.map(problem => (
-        <div key={problem} className="decisions-notice" role="status">{DECISIONS_FILE_PROBLEM_TEXT[problem]}</div>
+        <div key={problem} className="decisions-notice" role="status">{decisionsFileProblemText(problem, doc.outsideOpen)}</div>
       ))}
       {doc.items.length > 0 ? (
         // Spec 2209 (D5): by kind, each group in the file's order. An item ruled but not yet closed stays in its group, uncounted.
@@ -154,8 +154,9 @@ function DecisionsBody({ doc, ruling, handlers, form, onOpenSession, history }: 
           );
         })
       ) : (
-        // #2244: not while something the owner wrote is held at the top; Spec 2269: nor while a request is open; Spec 2294: nor while a terminal is stuck.
-        !doc.problems.includes('open-missing') && ruling.held.length === 0 && open.length === 0 && stuck.length === 0
+        // #2244: not while something the owner wrote is held at the top; Spec 2269: nor while a request is open; Spec 2294: nor while a terminal is stuck;
+        // Issue #2437: nor while the file holds items it does not show.
+        !doc.problems.includes('open-missing') && !doc.problems.includes('items-outside-open') && ruling.held.length === 0 && open.length === 0 && stuck.length === 0
           && <div className="decisions-empty">Nothing needs your attention.</div>
       )}
       <RequestGroup kind="responding" heading="Responding" open={open.filter(isResponding)} {...requestGroup} />

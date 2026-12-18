@@ -10,6 +10,7 @@
 
 import type {
   DecisionRequest,
+  DecisionsFileProblem,
   MachineLoad,
   MachineManagerStateName,
   MachineRequestCounts,
@@ -304,6 +305,29 @@ export interface AttentionWorkspace extends Omit<PeerDecisionsWorkspace, 'items'
   requests?: Array<DecisionRequest & { code: string; setAside: boolean }> | null;
   /** Its Stuck items (Spec 2294), with their codes; absent where Tower does not read them. Never the Machine Manager's own. */
   stuck?: Array<StuckTerminal & { code: string }>;
+  /**
+   * Issue #2437: its Decisions file's problems, and the ids of the items the file holds outside `## Open`, which are
+   * not listed; absent where they are not read: another Tower's read carries neither.
+   */
+  problems?: DecisionsFileProblem[];
+  outsideOpen?: string[];
+}
+
+/** A file problem in the words the Attention tab uses for it (`decisionsFileProblemText`), as plain text. */
+export function fileProblemWords(problem: DecisionsFileProblem, outsideOpen: readonly string[]): string {
+  switch (problem) {
+    case 'open-missing':
+      return 'the file has no ## Open section, so there is nothing to rule on';
+    case 'open-multiple':
+      return 'the file has more than one ## Open section; every item is read-only until there is one';
+    case 'ruled-multiple':
+      return 'the file has more than one ## Ruled section; only the first is read';
+    case 'items-outside-open': {
+      if (outsideOpen.length === 0) return 'the file has items outside ## Open, not shown here';
+      const count = outsideOpen.length === 1 ? '1 item' : `${outsideOpen.length} items`;
+      return `the file has ${count} outside ## Open, not shown here: ${outsideOpen.join(', ')}`;
+    }
+  }
 }
 
 const coded = (code: string | undefined, text: string): string => (code === undefined ? text : `[${code}] ${text}`);
@@ -322,7 +346,7 @@ function requestState(request: DecisionRequest & { setAside: boolean }): string 
 /**
  * The `decisions` read as lines for a person: each workspace's open items, its question, its
  * ruling, its recommended word and its Impact line, and on this Tower its requests, under how many wait on the owner (Spec 2209: the count every
- * other place gives). Pure.
+ * other place gives), and its Decisions file's problems (Issue #2437). Pure.
  */
 export function renderMachineDecisions(read: AttentionRead): string[] {
   const lines: string[] = ['Attention'];
@@ -338,6 +362,7 @@ export function renderMachineDecisions(read: AttentionRead): string[] {
       ...(waiting > 0 ? [`${waiting} waiting`] : w.items === null ? [] : ['nothing waiting']),
     ];
     lines.push(`  ${w.name}: ${w.path} (${notes.join(', ')})`);
+    for (const problem of w.problems ?? []) lines.push(`    file problem: ${fileProblemWords(problem, w.outsideOpen ?? [])}`);
     for (const item of w.items ?? []) {
       lines.push(`    ${coded(item.code, `${item.id}: ${item.question}`)}`);
       const asked = item.askedAt === null ? '' : `, asked ${ago(item.askedAt)}`;

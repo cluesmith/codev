@@ -14,7 +14,8 @@
  *   first, so its last item is its oldest).
  * - **Notes.** A file that cannot be read gives one note with its reason, and no items. A
  *   file-level problem gives one note naming it (worded at render by the tab's own text), beside
- *   whatever items the parser still gives. A workspace with no file gives nothing.
+ *   whatever items the parser still gives; it carries the ids of the items the file holds outside
+ *   `## Open` (Issue #2437), which the list does not show. A workspace with no file gives nothing.
  * - **Requests** (Spec 2269): each workspace's open requests to its `main`, in a list of their own
  *   beside the items, oldest first. They need no Decisions file, so a workspace with none, or with one
  *   that cannot be read, lists its requests too. One counts as waiting on the owner while its last word
@@ -118,7 +119,7 @@ export interface MachineStuckRow {
 }
 
 export type MachineDecisionsNote =
-  | { key: string; kind: 'file-problem'; workspacePath: string; workspaceName: string; problem: DecisionsFileProblem }
+  | { key: string; kind: 'file-problem'; workspacePath: string; workspaceName: string; problem: DecisionsFileProblem; outsideOpen: string[] }
   | { key: string; kind: 'unreadable'; workspacePath: string; workspaceName: string; reason: string };
 
 export interface MachineDecisionsList {
@@ -349,6 +350,7 @@ function workspaceNotes(ws: MachineDecisionsWorkspace): MachineDecisionsNote[] {
     kind: 'file-problem' as const,
     ...base,
     problem,
+    outsideOpen: ws.open?.outsideOpen ?? [],
   }));
 }
 

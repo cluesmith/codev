@@ -4,7 +4,9 @@
 //
 // Structure is the parser's (`parse.ts`, `grammar.ts`), never a second grammar. A file of
 // items is parsed with a virtual `## Open` line above it, and its line numbers are shifted
-// back. On top of what the tab reads, this adds:
+// back. A decisions file's item heading outside `## Open` and `## Ruled`, which the tab reports as
+// a file problem and does not show (Issue #2437), is a finding on its line. On top of what the tab
+// reads, this adds:
 //   - the item's shape (`resources/decision-protocol.md` section 2): `Impact` first, one
 //     `Recommendation` naming the first option, a table for three or more options, and no
 //     text between an option's word and its ` = ` on the word line; by kind (Spec 2209): a task's
@@ -109,6 +111,9 @@ export function lintDecisions(text: string, options: LintOptions): LintFinding[]
     if (parsed.problems.includes('open-missing')) report(0, 'no ## Open heading, so the tab shows no items; add ## Open above them');
     for (const extra of level2('Open').slice(1)) report(extra.index, 'a second ## Open heading; keep one and move its items under it');
     for (const extra of level2('Ruled').slice(1)) report(extra.index, 'a second ## Ruled heading; keep one');
+    for (const outside of parsed.outsideOpen) {
+      report(outside.headingLine, `the item ${outside.id} is outside ## Open and ## Ruled, so the tab shows it nowhere; move it under ## Open`);
+    }
   }
 
   for (const item of parsed.items) lintItem(item, parsed.lines, options, report);
