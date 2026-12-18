@@ -258,3 +258,21 @@ drawing a stuck card's Open link as a button, then this PR's inert send button r
 SDK change from main keeps `Tower not running`, which the VS Code bridge's refused-connection case reads.
 check-types clean in workspace-views, apps/web, apps/vscode. Whole suites under the suite lock:
 workspace-views 707 passed; apps/web 2671 passed, 1 skipped.
+
+## 2026-12-18 verify: the approved head running
+
+The owner approved PR #2434 on 23eecef93 (relayed by the architect); `porch approve` recorded it. Since then
+the head has changed only porch's status.yaml.
+
+What I ran: a build of that head (`pnpm build` in packages/codev, which builds the dashboard and the views
+into it), then a throwaway Tower from that build (scratch state and socket folders, a throwaway port, mkdtemp
+workspaces; never the live Tower or the repo's decisions file) driven by Playwright through the issue's
+browser tests, `decisions-tab.test.ts --grep "Issue #2431"`, at 390 px (touch) then 1440 px.
+
+What I saw: 16 passed. One press sent the recommended word and the done line said so. Another word was only
+chosen until send was pressed. A touch scroll, a wheel or Enter on a word sent nothing. With no answer, the
+card said it is not known with Read again, which read and sent nothing, and the card came back live with its
+word and note. Sending, refused and the 44 px layout also passed. I looked at two of this run's pictures.
+First shown at 390: `accept` chosen with its Recommended tag, the button `Send "accept"`, `Ask its architect`
+beside it. No answer at 390: the alert line with the host's message under it, `rework` and the note kept, and
+`Read again` in the send button's place. The Tower stopped with the run; nothing was left listening.
