@@ -1,7 +1,7 @@
 id: '2460'
 title: conversation-input-attachments
 protocol: air
-phase: implement
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-18T16:05:19.717Z'
-updated_at: '2026-12-18T16:05:19.821Z'
+updated_at: '2026-12-18T16:55:08.263Z'
