@@ -35,6 +35,7 @@ Both projections show active follow-ups only. `dueAt` and `latestNewsAt` may be 
 - The route lifecycle tests extend the existing decisions request fixtures instead of setting up a second equivalent HTTP fixture. The scheduler has its own small test file.
 - Plan review recommended smaller units for peer and page work after Porch loaded the three phase ids. The branch kept the loaded phases and exercised the peer and page units independently.
 - The repository config skips the aggregate Review e2e command. Ran the relevant real Playwright Decisions suite explicitly; the dashboard workflow is dispatched once on the gate head, as instructed.
+- At the first PR gate, Tower Integration Tests caught a stale exact-object expectation in `peer-reads.e2e.test.ts`. Porch's implementation check runs the unit config, which excludes `*.e2e.test.ts`, and the aggregate Review e2e check was disabled. The receiving-Tower test now opens a follow-up and posts news locally, checks the seven metadata fields in the relayed read, and confirms that the post sentinel does not cross.
 
 ## Consultation Feedback
 
@@ -70,7 +71,7 @@ Capture and inspect the screenshot at the first viewport before collecting the n
 
 ### Methodology Improvements
 
-For a protocol-controlled data contract, include the exact-shape production route fixture in phase-level focused tests as well as the projection and join tests.
+For a protocol-controlled data contract, include both the exact-shape production route fixture and the receiving-Tower integration test in phase-level focused tests, as well as the projection and join tests.
 
 ## Architecture Updates
 
