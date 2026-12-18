@@ -218,8 +218,9 @@ describe("Spec 2296 — other people's words stay one harmless line", () => {
 });
 
 describe('Issue #2448 — each line begins with the word for its kind, the waking ones first', () => {
-  it('STUCK, WAITING and WORDS, in that order, then ALSO for what rides along', () => {
+  it('STUCK, WAITING, WORDS and ANSWERED, in that order, then ALSO for what rides along', () => {
     const { body, changeIds } = message([
+      request({ what: 'answered', detail: 'main', tracked: true, waits: true, wakes: 'answered' }),
       change({ item_id: 'rides', what: 'closed' }),
       change({ item_id: 'words', what: 'worded', detail: 'yes', wakes: 'words' }),
       change({ item_id: 'waits', waits: true, wakes: 'waiting' }),
@@ -227,11 +228,12 @@ describe('Issue #2448 — each line begins with the word for its kind, the wakin
       stuck({ agent: 'spir-2', what: 'cleared' }),
       change({ item_id: 'waits-too', waits: true }),
     ]);
-    expect(itemLines(body).map((line) => line.split(' ').slice(1, 2)[0])).toEqual(['STUCK', 'WAITING', 'WORDS', 'ALSO', 'ALSO', 'ALSO']);
+    expect(itemLines(body).map((line) => line.split(' ').slice(1, 2)[0])).toEqual(['STUCK', 'WAITING', 'WORDS', 'ANSWERED', 'ALSO', 'ALSO', 'ALSO']);
     expect(itemLines(body)[2]).toBe(`3. WORDS [${code('/w/shop', 'words')}] shop · decision words · ruled in the person's own words, beginning \`yes\`: "Ship it?"`);
+    expect(itemLines(body)[3]).toBe(`4. ANSWERED [${code('/w/shop', 'req-1')}] shop · request · tracked · answered by main, waits on the person: "Look into it"`);
     // Riding, in the groups of before: Stuck items, what waits on the person, the rest.
-    expect(itemLines(body).slice(3).map((line) => /(spir-2|waits-too|rides)/.exec(line)?.[0])).toEqual(['spir-2', 'waits-too', 'rides']);
-    expect(changeIds).toEqual([4, 3, 2, 5, 6, 1]);
+    expect(itemLines(body).slice(4).map((line) => /(spir-2|waits-too|rides)/.exec(line)?.[0])).toEqual(['spir-2', 'waits-too', 'rides']);
+    expect(changeIds).toEqual([5, 4, 3, 1, 6, 7, 2]);
   });
 
   it("an item's line wakes when one of its changes does, and tells all of them", () => {

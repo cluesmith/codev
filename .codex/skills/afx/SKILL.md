@@ -703,9 +703,11 @@ waits up to 10 s and then fails, naming the process: end it, or start with `--ne
 Tower tells the Machine Manager of every change on the Attention tab of every running workspace:
 one message, headed as Tower's changes on the Attention page, whose first line begins `ATTENTION:`.
 A message is written only for a change that wakes the Machine Manager: an item filed that waits on
-the owner (`WAITING`), a ruling in the owner's own words, alone or beside a listed word (`WORDS`), or
-a terminal still stuck two minutes after Tower found it (`STUCK`). Every other change rides along:
-it waits, untold, for the next such message, and is told there as its item is by then.
+the owner (`WAITING`), a ruling in the owner's own words, alone or beside a listed word (`WORDS`), an
+answer to a request the owner tracks, while it waits on them (`ANSWERED`), or a terminal still stuck
+two minutes after Tower found it (`STUCK`). Every other change rides along: it waits, untold, for
+the next such message, and is told there as its item is by then, an answer to a request the owner
+does not track and the owner's own Done among them.
 Each changed item has a line: the word for its kind, or `ALSO` for one riding along, the waking
 lines first; its code in brackets, its workspace, and what happened in a few words (filed, edited,
 ruled, ruled in the owner's own words, closed, a question asked or answered, a request sent,

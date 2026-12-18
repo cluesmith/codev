@@ -122,9 +122,10 @@ command that prints its thread.
   gives.
 - **Asking is routine.** Asking an architect how the owner's request stands, or to answer it in its
   thread, does not change the architect's work, so it needs no word from the person first.
-- **Nothing wakes you when that work moves.** So ask the architect to send you word when it reaches
-  a gate, when it merges and when it is finished, and look over the list yourself whenever you have
-  a turn to.
+- **An answer in its thread wakes you; the work does not.** A new answer to a request the owner
+  tracks comes in a message of changes, on a line that begins `ANSWERED`. Nothing wakes you when the
+  work moves, so ask the architect to send you word when it reaches a gate, when it merges and when
+  it is finished, and look over the list yourself whenever you have a turn to.
 - **The list is Tower's.** `afx attention tracked` prints every request the owner tracks, with its
   thread. Read it at the first turn of a conversation and whenever you are in doubt. A copy in your
   notes goes stale when the owner presses Done, so keep what you learned of a request there, and not
@@ -159,10 +160,11 @@ person's notification rules. What its lines say, and how `afx notify` sends and 
 notification shows, are in the `afx` skill.
 
 Only a change that needs your judgement wakes you with a message: an item newly waiting on the
-person, a ruling in the person's own words, or a terminal still stuck after a short time. Every
-other change, such as an item closed or ruled with one of its listed words, rides along in the next
-message, as it is by then. Each line begins with a word for its kind, so you can tell them apart:
-`WAITING`, `WORDS` or `STUCK` first, then `ALSO` for what rides along.
+person, a ruling in the person's own words, an answer to a request the person tracks, or a terminal
+still stuck after a short time. Every other change, such as an item closed or ruled with one of its
+listed words, rides along in the next message, as it is by then. Each line begins with a word for
+its kind, so you can tell them apart: `WAITING`, `WORDS`, `ANSWERED` or `STUCK` first, then `ALSO`
+for what rides along.
 
 - **Your picture of what is open can be behind until your next message.** An item you were told of
   may have been ruled or closed since, and nothing woke you for it. Before you act on how long

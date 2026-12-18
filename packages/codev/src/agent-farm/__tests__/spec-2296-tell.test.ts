@@ -50,10 +50,10 @@ function found(id: string, what: DbAttentionChange['what'] = 'filed', waits = tr
   }, now);
 }
 
-/** Spec 2299: record request `id` as Tower compared it `now`, tracked or not, and what happened to it. */
-function request(id: string, what: DbAttentionChange['what'], tracked: boolean): void {
+/** Spec 2299: record request `id` as Tower compared it `now`, tracked or not, waiting on the person or not, and what happened to it. */
+function request(id: string, what: DbAttentionChange['what'], tracked: boolean, waits = false): void {
   const title = `About ${id}`;
-  const state = { asked: 1, answers: 1, waits: false, ...(tracked ? { tracked: now } : {}) };
+  const state = { asked: 1, answers: 1, waits, ...(tracked ? { tracked: now } : {}) };
   recordComparison(db, SHOP, {
     changes: [{ kind: 'request', itemId: id, itemKind: null, what, detail: null, title }],
     put: [{ kind: 'request', item_id: id, title, state: JSON.stringify(state) }],
@@ -405,7 +405,13 @@ describe('Spec 2296 — turned off', () => {
 
 /** A row of the made-up day (`fixtures/attention-day/changes.json`); `t` is from the day's start, as a Stuck start is. */
 interface DayRow { t: string; ws: string; kind: DbAttentionChange['kind']; id: string; what: DbAttentionChange['what']; detail: string | null; title: string }
-interface Day { counts: Record<string, number>; openAtStart: Array<{ ws: string; id: string }>; rows: DayRow[] }
+interface Day {
+  counts: Record<string, number>;
+  openAtStart: Array<{ ws: string; id: string }>;
+  /** Requests sent the day before, each answered today: two the owner tracks. */
+  requestsAtStart: Array<{ ws: string; id: string; tracked: boolean }>;
+  rows: DayRow[];
+}
 
 const DAY: Day = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures/attention-day/changes.json'), 'utf-8'));
 const fromStart = (t: string): number => t.split(':').reduce((n, part) => n * 60 + Number(part), 0) * 1000;
@@ -418,8 +424,15 @@ async function replayDay(): Promise<{ prompts: string[]; teller: AttentionTeller
   const start = now;
   const ruled = new Set<string>();
   const itemState = (id: string): string => JSON.stringify({ asked: 0, answers: 0, waits: !ruled.has(id) });
+  const tracked = new Set(DAY.requestsAtStart.filter((r) => r.tracked).map((r) => r.id));
+  const answered = new Set<string>();
+  const requestState = (id: string): string =>
+    JSON.stringify({ asked: 1, answers: answered.has(id) ? 1 : 0, waits: answered.has(id), ...(tracked.has(id) ? { tracked: start } : {}) });
   for (const { ws, id } of DAY.openAtStart) {
     recordComparison(db, `/w/${ws}`, { changes: [], put: [{ kind: 'item', item_id: id, title: `About ${id}`, state: itemState(id) }], remove: [] }, start);
+  }
+  for (const { ws, id } of DAY.requestsAtStart) {
+    recordComparison(db, `/w/${ws}`, { changes: [], put: [{ kind: 'request', item_id: id, title: `About ${id}`, state: requestState(id) }], remove: [] }, start);
   }
   const record = (row: DayRow): void => {
     let { detail } = row;
@@ -428,6 +441,9 @@ async function replayDay(): Promise<{ prompts: string[]; teller: AttentionTeller
       const { since, why } = JSON.parse(row.detail ?? '') as { since: number; why?: string };
       detail = JSON.stringify({ since: start + since * 1000, ...(why === undefined ? {} : { why }) });
       state = JSON.stringify({ cause: 'asks', since: start + since * 1000 });
+    } else if (row.kind === 'request') {
+      if (row.what === 'answered') answered.add(row.id);
+      state = requestState(row.id);
     } else {
       if (row.what === 'ruled' || row.what === 'worded') ruled.add(row.id);
       state = itemState(row.id);
@@ -454,13 +470,16 @@ async function replayDay(): Promise<{ prompts: string[]; teller: AttentionTeller
 const DAY_MESSAGES_BEFORE = 144;
 
 describe('Issue #2448 — a made-up day replayed', () => {
-  it(`${DAY_MESSAGES_BEFORE} messages before, 48 now; none of them only riding, and none of its changes lost`, async () => {
+  it(`${DAY_MESSAGES_BEFORE} messages before, 50 now; none of them only riding, and none of its changes lost`, async () => {
     now = Date.UTC(2026, 11, 15);
     const { prompts, teller: t } = await replayDay();
     expect(Object.values(DAY.counts).reduce((n, count) => n + count, 0)).toBe(193);
     expect(changes()).toHaveLength(193);
-    expect(prompts).toHaveLength(48);
+    expect(prompts).toHaveLength(50);
     for (const prompt of prompts) expect(lineWords(prompt).some((word) => word !== 'ALSO')).toBe(true);
+    // An answer to a request the owner tracks wakes it; the one they do not track rides along.
+    const answerLines = prompts.flatMap((prompt) => prompt.split('\n').filter((line) => / request · .*answered by main/.test(line)));
+    expect(answerLines.map((line) => lineWords(line)[0])).toEqual(['ANSWERED', 'ANSWERED', 'ALSO']);
     // Told: named in a message that was delivered. The rest came after the last waking change, and wait for the next.
     const delivered = new Set(rows().filter((row) => row.status === 'delivered').map((row) => row.id));
     const [toldRows, untold] = [changes().filter((c) => c.told_at !== null), changes().filter((c) => c.told_at === null)];
@@ -517,6 +536,8 @@ describe('Issue #2448 — what wakes the Machine Manager, and what rides along',
     ['a question asked', () => item('main-1', 'asked')],
     ['a Stuck item cleared', () => stuck('spir-1', 'cleared')],
     ['a request sent', () => request('request.0000000a', 'sent', false)],
+    ['an answer to a request the owner does not track', () => request('request.0000000a', 'answered', false, true)],
+    ['an answer to a tracked request the owner has replied to since', () => request('request.0000000a', 'answered', true, false)],
     ['a request replied to', () => request('request.0000000a', 'replied', false)],
     ['a request ended', () => request('request.0000000a', 'ended', false)],
     // Kinds the issue does not name ride too.
@@ -539,6 +560,7 @@ describe('Issue #2448 — what wakes the Machine Manager, and what rides along',
   it.each<[string, string, number, () => void]>([
     ['an item newly waiting on the owner', 'WAITING', ATTENTION_GATHER_MS, () => item('main-1', 'filed')],
     ["a ruling in the owner's own words", 'WORDS', ATTENTION_GATHER_MS, () => item('main-1', 'worded', { waits: false, detail: 'Not before Friday.' })],
+    ['an answer to a request the owner tracks', 'ANSWERED', ATTENTION_GATHER_MS, () => request('request.0000000a', 'answered', true, true)],
     ['a Stuck item still stuck after the short time', 'STUCK', STUCK_STILL_MS, () => stuck('spir-1', 'appeared')],
   ])('%s wakes the Machine Manager, its line marked %s, once %i ms have passed', async (_what, word, after, record) => {
     const h = teller();

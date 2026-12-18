@@ -72,7 +72,7 @@ interface ChangedItem {
 }
 
 /** The order waking lines come in, before every riding one. */
-const WAKING_ORDER: readonly WakingKind[] = ['stuck', 'waiting', 'words'];
+const WAKING_ORDER: readonly WakingKind[] = ['stuck', 'waiting', 'words', 'answered'];
 
 /** The kind an item's line wakes the receiver as; null when all its changes ride. */
 function lineWakes({ changes }: ChangedItem): WakingKind | null {

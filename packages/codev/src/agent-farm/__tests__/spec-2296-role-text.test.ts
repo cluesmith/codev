@@ -127,7 +127,8 @@ describe("Spec 2296: the Machine Manager's role says what to do with changes and
 
   it('Issue #2448: only what needs judgement wakes it, the rest rides along, each line by its word; its picture can be behind', () => {
     expect(text()).toMatch(/only a change that needs your judgement wakes you/i);
-    expect(text()).toMatch(/an item newly waiting on the person, a ruling in the person's own words, or a terminal still stuck after a short time/);
+    expect(text()).toMatch(/an item newly waiting on the person, a ruling in the person's own words, an answer to a request the person tracks, or a terminal still stuck after a short time/);
+    expect(section(role(), 'Requests the owner tracks')).toMatch(/A new answer to a request the owner tracks comes in a message of changes, on a line that begins `ANSWERED`/);
     expect(text()).toMatch(/rides along in the next message/);
     for (const kind of MACHINE_MANAGER_WAKING) expect(text()).toContain(`\`${WAKING_WORDS[kind]}\``);
     expect(text()).toContain(`\`${RIDING_WORD}\` for what rides along`);

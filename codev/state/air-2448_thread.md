@@ -58,3 +58,21 @@ mix, generated once from a seeded script): 144 messages with the teller before t
 - For the gate, beyond tracked requests: "newly waiting" is a `filed` item only, so a request an
   agent answered (waits on the owner after) and an item whose ruling is lifted by hand both ride; the
   issue lists `answered` and `edited` as riding.
+
+## 2026-12-18 — CI, end to end; the architect's one change at the gate
+
+- **CI caught the end-to-end Attention test** (`spec-2296-manager-told.e2e.test.ts`) still expecting a
+  message for every change; my search for affected tests had skipped e2e files. Updated to the new
+  behaviour (riding changes write nothing; an item filed wakes the message that carries them) and run
+  on a trial Tower (its own dirs and port, the stand-in Machine Manager): 9 of 9.
+- **Gate, one change (the architect, on the owner's "cut"):** an answer to a request the owner tracks
+  wakes the Machine Manager, as the role promises it follows tracked requests. Fourth waking kind,
+  `answered`, line word `ANSWERED`, on the Machine Manager's list. Like `WAITING`, it judges the
+  request as last compared: tracked and still waiting on the owner. A reply, a Done or a set-aside
+  since then leaves it riding, as an overtaken item is told once in its final state.
+- **Unchanged, by the architect's decision:** an answer to a request the owner does not track rides
+  (it is in their own open list); Done rides, tracked or not; a ruling lifted by hand rides; tracked,
+  cause, first, unreadable/readable and filed-not-waiting ride.
+- **Replay again.** The made-up day now has three of its answers on requests (two tracked), same 193
+  changes at the same times. Old teller, run on this day from a temporary untracked copy of the base's
+  modules (removed after): 144. Now: 50 (was 48; the two tracked answers each wake one).
