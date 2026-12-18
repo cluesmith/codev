@@ -62,3 +62,14 @@ main button puts the focus in the box), and the own-words heading `ANSWERED <id>
   close to the old 13px/1.5 line; the session pane itself keeps the 13px/1.4 it inherited before.
 - The History box's background stays `--codev-wv-bg`: the views folder's page base needs a view to
   read it for its default, and the box was the last one (the build says so).
+- Porch's tests check caught two of mine in `workspace-views-folder.test.ts`: `docs/workspace-views.md`
+  must name every token a host may override (the seven new ones added), and an exported component's
+  root must read `className="decisions-card"` exactly, the class the views' page base is scoped to. The
+  item card is now told from the stuck card by `[data-kind]`, not a second class; the 22 browser tests
+  of #2431 and #2443 pass again on that build, and all 30 pictures come out the same size.
+
+## Runs on the final build
+
+- Unit: workspace-views 713/713; apps/web 2692 (1 skipped); VS Code 2240 (1 skipped); codev, porch's check.
+- Browser, throwaway Towers: decisions config's listed project 79/79 (decisions, keyboard, requests,
+  track, history); `spec-2045` 36 (5 skipped); `spec-2294` 16/16.
