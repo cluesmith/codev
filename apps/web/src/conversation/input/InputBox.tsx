@@ -13,7 +13,8 @@
  *   (R7.3), the page's line comes back to this box (or the history), and the notice says Claude Code's
  *   input box holds it, with **Clear it** (`clear-composer`, the person's own action) and **Open
  *   terminal**. Until that box is empty, lines are refused (`composer-busy`), with Clear it too. Codex
- *   hands nothing back (Spec 2414, R5.5).
+ *   hands nothing back (Spec 2414, R5.5): a Codex line stopped before Codex recorded it comes back from
+ *   the page's own copy when the view finds it so (`stoppedBack`, R5.4), as a line Tower did not write does.
  *   While this page's own line with images is sending, whatever the agent's state, Stop cancels that line
  *   instead (Spec 2337 R4.8): it comes back with its images, the notice saying so, and stopping ends with
  *   the key's answer.
@@ -108,7 +109,7 @@ import { IMAGES_STAY, pastedStays, putEffect, takeEffect, toHistoryText, type Ta
 import type { TypingHistory } from './history.js';
 import { InputNotice } from './InputNotice.js';
 import { boxKeyAction, caretLines } from './keys.js';
-import type { DraftRequest, HandBack, LineChannel, LineChannelSnapshot, LineImage } from './lineChannel.js';
+import type { DraftRequest, HandBack, LineChannel, LineChannelSnapshot, LineImage, PageLine } from './lineChannel.js';
 import { cameBack, handBackNotice, keyNotice, refusedNotice, returnedNotice, type BoxNotice, type ReturnedTo, type ReturnedWhat } from './notices.js';
 import { SendButton, StopButton } from './StopButton.js';
 
@@ -131,12 +132,14 @@ const MENU_NOTICE: BoxNotice = { text: 'This opens a menu in the terminal.', ope
 export type ClearScope = 'tab' | 'all';
 
 /**
- * What the view asks of the box: Press Enter for a line the program has not taken (R8.11), and the
- * menu's clear actions (R8.4), which also empty the box's draft and history walk.
+ * What the view asks of the box: Press Enter for a line the program has not taken (R8.11), the menu's
+ * clear actions (R8.4), which also empty the box's draft and history walk, and a line back whose turn was
+ * stopped before the program recorded it (Spec 2414, R5.4).
  */
 export interface InputBoxHandle {
   pressEnter(): void;
   clearTyping(scope: ClearScope): void;
+  stoppedBack(line: PageLine): void;
 }
 
 export interface InputBoxProps {
@@ -448,7 +451,27 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
     setValue('');
   }, [history, setValue]);
 
-  useImperativeHandle(ref, () => ({ pressEnter: () => pressFromNotice('enter'), clearTyping }), [pressFromNotice, clearTyping]);
+  /**
+   * Spec 2414, R5.4: a line written whose turn was stopped before the program recorded it, back as a line
+   * Tower did not write comes back: its text into the box when it is empty, else the history; its images
+   * from the page's copies; the notice saying so. It leaves the view's list.
+   */
+  const stoppedBack = useCallback((line: PageLine) => {
+    if (!live.current) return;
+    let to: ReturnedTo;
+    if (valueNow.current.trim() === '' && walk.current === null) {
+      setValue(line.text);
+      to = 'box';
+    } else {
+      if (line.text.trim() !== '') remember(line.text);
+      to = 'history';
+    }
+    bringBack(line.images, []);
+    channel.dismiss(line.key);
+    show(returnedNotice('stopped', to, 0, name, returnedWhat(line.text, line.images)));
+  }, [channel, remember, setValue, show, bringBack, name]);
+
+  useImperativeHandle(ref, () => ({ pressEnter: () => pressFromNotice('enter'), clearTyping, stoppedBack }), [pressFromNotice, clearTyping, stoppedBack]);
 
   /** What a take's answer does to the box: its text, the history, the notice (Issue #2260). */
   const applyTake = useCallback((effect: TakeEffect, own: string) => {

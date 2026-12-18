@@ -25,7 +25,9 @@
  * typing only in their terminal (the table's `input` false), there is no box, no Stop and no line
  * channel; in the box's place one line says so, with Open terminal (R7.4). Spec 2414 gave Codex the box,
  * so no harness the table lists draws that line today. The box's words and the sent lines' matching follow
- * the tab's program; sending and stopping never change which tab is shown (Spec 2414, R2.4).
+ * the tab's program; sending and stopping never change which tab is shown (Spec 2414, R2.4). A Codex line
+ * whose turn was stopped before Codex recorded it comes back into the box of the page that sent it, as the
+ * record and the served state show (Spec 2414, R5.4).
  */
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -41,9 +43,11 @@ import {
   lineWord,
   notTakenWord,
   seeLines,
+  stoppedLines,
   turnStartedSince,
   type LineSeen,
   type SentLine,
+  type StoppedCandidate,
   type TurnSeen,
 } from './input/pending.js';
 import type { DrawnLine } from './input/SentLine.js';
@@ -95,6 +99,7 @@ const NO_FEED = (): (() => void) => () => {};
 const EMPTY: FeedSnapshot | null = null;
 const NO_LINES: LineChannelSnapshot | null = null;
 const NOT_SEEN: LineSeen = { seen: 'no' };
+const NO_KEYS: readonly number[] = [];
 
 /** The header's few words for a stream that is not live. */
 function streamWords(snapshot: FeedSnapshot, now: number): string {
@@ -198,6 +203,11 @@ interface Sent extends SentLine {
   sentAt: number;
   /** The agent's turn when it was sent: a turn started since silences "not taken yet" (R8.11). */
   turn: TurnSeen;
+  /**
+   * The first turn start served since it was sent, kept when it comes: the served value goes null once the
+   * agent is idle (Spec 2414, R5.4.4). Null while none has been served.
+   */
+  turnSeen: number | null;
 }
 
 /** The agent's turn as the served state shows it. */
@@ -226,6 +236,10 @@ function mayBeRecorded(line: PageLine): boolean {
  * A line's images (Spec 2337) are the view's from the send until it draws them no more: while the line is
  * in the channel's list, then as long as the record's prompt that is that line is drawn (this session, this
  * view). A line that comes back leaves the list, and the box has copies of its own (`InputBox.tsx`).
+ *
+ * For a program that hands a stopped line back to nothing (`program.returnsStopped`: Codex), a line written
+ * and stopped before the program recorded it goes back to the box through `stoppedBack` (Spec 2414, R5.4),
+ * once: whether from the page's Stop or the terminal's, the record and the served state say the same.
  */
 function useSentLines(
   channel: LineChannel | null,
@@ -233,12 +247,19 @@ function useSentLines(
   snapshot: FeedSnapshot,
   model: ReturnType<typeof buildConversation>,
   program: ProgramWords,
+  stoppedBack: (line: PageLine) => boolean,
 ) {
   const sent = useRef(new Map<number, Sent>());
   // What the page holds now, for `noteSent`.
   const turn = turnOf(snapshot.agentState);
   const held = useRef({ newest: null as string | null, sessionId: null as string | null, turn });
   held.current = { newest: snapshot.entries.at(-1)?.uuid ?? null, sessionId: snapshot.sessionId, turn };
+  // R5.4.4: the first turn start served since each line went, kept, since the served one goes null at idle.
+  for (const line of sent.current.values()) {
+    if (line.turnSeen === null && turn.turnStart !== null && turn.turnStart !== line.turn.turnStart) line.turnSeen = turn.turnStart;
+  }
+  /** The keys of lines that came back (R5.4.6), while they are in the channel's list. */
+  const returned = useRef(new Set<number>());
 
   const noteSent = useCallback((key: number) => {
     const line = channel?.snapshot().lines.find(candidate => candidate.key === key);
@@ -253,6 +274,7 @@ function useSentLines(
       sessionId: held.current.sessionId,
       sentAt: Date.now(),
       turn: held.current.turn,
+      turnSeen: null,
     });
   }, [channel, program]);
 
@@ -303,7 +325,28 @@ function useSentLines(
       release(line.copies);
       sent.current.delete(key);
     }
+    for (const key of returned.current) if (!listed.has(key)) returned.current.delete(key);
   }, [channel, all, seen, keepPrompts]);
+
+  // Spec 2414, R5.4: lines stopped before the program recorded them, back into the box, each once.
+  const { activity, turnStart } = turn;
+  const stopped = useMemo(() => {
+    if (!program.returnsStopped) return NO_KEYS;
+    const candidates = all.flatMap((line): StoppedCandidate[] => {
+      const meta = sent.current.get(line.key);
+      if (meta === undefined) return [];
+      return [{ key: line.key, text: line.text, after: meta.after, progress: line.progress, sentWhile: meta.turn.activity, turnSeen: meta.turnSeen }];
+    });
+    return stoppedLines(candidates, seen, snapshot.entries, { activity, returned: returned.current });
+    // `turnStart`: a line's `turnSeen` is kept from it, above.
+  }, [program.returnsStopped, all, seen, snapshot.entries, activity, turnStart]);
+  useEffect(() => {
+    for (const key of stopped) {
+      const line = channel?.snapshot().lines.find(candidate => candidate.key === key);
+      if (line === undefined || returned.current.has(key)) continue;
+      if (stoppedBack(line)) returned.current.add(key);
+    }
+  }, [channel, stopped, stoppedBack]);
 
   // R8.11: a line becomes "not taken yet" 3 s after `written`; look again when the next one is due.
   const [now, setNow] = useState(() => Date.now());
@@ -315,7 +358,6 @@ function useSentLines(
     return () => clearTimeout(timer);
   }, [all, now]);
 
-  const { activity, turnStart } = turn;
   const name = program.harness.name;
   const drawn = useMemo(() => all.flatMap((line): DrawnLine[] => {
     const meta = sent.current.get(line.key);
@@ -361,8 +403,15 @@ interface FeedViewProps {
 function FeedView({ feed, snapshot, shown, terminalShown, onSwitch, channel, lines, history, uploadBase, program }: FeedViewProps) {
   const prefs = useConversationPrefs();
   const model = useMemo(() => buildConversation(snapshot.entries), [snapshot.entries]);
-  const own = useSentLines(channel, lines, snapshot, model, program);
   const box = useRef<InputBoxHandle>(null);
+  // Spec 2414, R5.4: a stopped line goes to the box, when there is one to take it.
+  const stoppedBack = useCallback((line: PageLine) => {
+    const handle = box.current;
+    if (handle === null) return false;
+    handle.stoppedBack(line);
+    return true;
+  }, []);
+  const own = useSentLines(channel, lines, snapshot, model, program, stoppedBack);
   const pressEnter = useCallback(() => box.current?.pressEnter(), []);
   const openTerminal = useCallback(() => onSwitch('terminal'), [onSwitch]);
   const [menuOpen, setMenuOpen] = useState(false);

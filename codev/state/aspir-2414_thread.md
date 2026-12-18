@@ -149,3 +149,27 @@
     pass alone (4 of 4). None is on a Codex tab: Issue #2226's long press on the icon, SC1.8's "Show
     earlier" (the icon's box was null), and C3's second Stop 4 s after the first (one Esc of two). They
     are load-sensitive under the full run, listed for the review's Flaky Tests.
+
+- Phase 5 (a line stopped before Codex recorded it comes back) built. `stoppedLines` in
+  `input/pending.ts` is pure, one named check per condition of R5.4: written whole and not a `/` line;
+  sent while the served state said not working; alone on its anchor among this page's unshown lines; a
+  turn start served since the send, the agent idle now; the first prompt, reply or interrupt after the
+  anchor an interrupt whose record time is at or after that turn start (a time that does not parse, or an
+  anchor the page no longer holds, proves nothing); not back before. `useSentLines` keeps each sent line's
+  `turnSeen` when the served `turnStart` first moves (the served value goes null at idle), runs the check
+  only where `ProgramWords.returnsStopped` (Codex), and hands each line once to the box's new
+  `stoppedBack`, which does what a returned line gets: text into an empty box or the history, the images
+  from the page's copies, `dismiss`, and the notice "Stopped before Codex took it." with where it went.
+  - Read stricter than the plan's letter, both failing safe: condition 2 needs a served state at the send
+    (null is not "showed not working"), and condition 4 needs `idle` now (SC4's "once the agent is idle";
+    `needs-input` is a turn still on). A "reply" in condition 5 is anything the agent wrote, a thought or a
+    tool step too: it can only keep a line from coming back.
+  - Fixture `__tests__/conversation/fixtures/codex-early.ts`: the early session's timeline copied from the
+    experiment's `records.json` (a test checks it equals the committed file), the entries the allowlist
+    gives of a legacy record (the two interrupts only) and the turn starts (`task_started`).
+  - Tests: `stopped.test.ts` (26, one per condition broken alone plus the SC4 list); three component tests
+    in `codex-tab.test.tsx`: two pages on one agent, only the first sends with an image, page Stop → the
+    first box gets text and image back and Codex's notice, the line leaves its list, the second box stays
+    empty with no notice; a terminal Stop (no key frame) gives it back, and its prompt recorded later is
+    drawn as the record's while the box keeps the text; a steer stays "Sent". Turning `returnsStopped`
+    off fails the two return tests (checked).

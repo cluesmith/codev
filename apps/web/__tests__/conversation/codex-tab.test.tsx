@@ -5,6 +5,9 @@
  *
  * Spec 2414, plan phase 4: the box on a Codex tab (R1, R2, R3.4, R3.7, R7.2; SC1, SC7, SC11), on a real line
  * channel over a stand-in for the terminal's connection; and every word of the box naming the program.
+ *
+ * Spec 2414, plan phase 5: a line stopped before Codex recorded it comes back into the box of the page that
+ * sent it (R5.4, SC4), on the captured early-stop timeline, with two pages on the agent.
  */
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -28,6 +31,7 @@ import {
 import { keyNotice, returnedNotice } from '../../src/conversation/input/notices.js';
 import { cannotTellWord, notTakenWord } from '../../src/conversation/input/pending.js';
 import { buildConversation } from '../../src/conversation/model/items.js';
+import { earlyEntries, earlyTurnStarts } from './fixtures/codex-early.js';
 import { CLAUDE_STARTUP_TEXT, CLAUDE_WORDS, CODEX_STARTUP_TEXTS, CODEX_WORDS, PROGRAM_WORDS, programWords } from '../../src/conversation/program.js';
 import { writeAlsoShow, writeFoldPosition } from '../../src/conversation/storage.js';
 import { ConversationFeed } from '../../src/conversation/streams.js';
@@ -542,6 +546,123 @@ describe('the box on a Codex tab (Spec 2414: R1, R2, R3.4, R3.7, R7.2; SC7, SC11
     record(user('codex:21', 21, [text('one\tcolumn\tper field')]));
     expect(words()).toEqual([null, null, 'Sent']);
     expect(prompts().at(-1)?.textContent).toContain('one');
+  });
+});
+
+describe('a line stopped before Codex recorded it comes back (Spec 2414: R5.4, SC4)', () => {
+  const [TURN_1] = earlyTurnStarts();
+  const [INTERRUPT] = earlyEntries();
+
+  /** The served state, with the reporter's turn start. */
+  function served(activity: 'working' | 'idle', turnStart: number | null): void {
+    act(() => void feed.handle({ type: 'state', activity, since: Date.now(), turnStart, needsInput: null }));
+  }
+
+  /** A page on the agent: its own view, over its own terminal connection. */
+  async function page(): Promise<{ terminal: Terminal; in: ReturnType<typeof within>; container: HTMLElement }> {
+    const terminal = new Terminal();
+    const { container } = render(view('codex', terminal.link));
+    await terminal.ready();
+    return { terminal, in: within(container), container };
+  }
+
+  const boxOf = (on: ReturnType<typeof within>) => on.getByRole('textbox', { name: 'Type to the agent' }) as HTMLTextAreaElement;
+  const noticeOf = (on: ReturnType<typeof within>) => on.queryByText(/./, { selector: '.cv-input-notice-text' })?.textContent ?? null;
+  const sentWords = (on: ReturnType<typeof within>) => on.queryAllByText(/./, { selector: '.cv-sent-word-text' }).map((each: HTMLElement) => each.textContent);
+
+  beforeEach(() => {
+    URL.createObjectURL = vi.fn(() => 'blob:test/image');
+    URL.revokeObjectURL = vi.fn();
+    // The early session's first turn: nothing recorded before it.
+    feed = newFeed([]);
+  });
+
+  it("the page that sent it gets its text and image back, the notice naming Codex; the other page's box stays empty", async () => {
+    const first = await page();
+    const second = await page();
+    served('idle', null);
+
+    const picker = first.container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    await act(async () => {
+      fireEvent.change(picker, { target: { files: [new File(['a'], 'a.png', { type: 'image/png' })] } });
+    });
+    act(() => {
+      fireEvent.change(boxOf(first.in), { target: { value: 'Run the tests' } });
+    });
+    act(() => {
+      fireEvent.click(first.in.getByRole('button', { name: 'Send' }));
+    });
+    expect(first.terminal.frames('line')).toEqual([{ id: 1, text: 'Run the tests', attachments: ['/p/a.png'] }]);
+    first.terminal.answer('line-result', { id: 1, status: 'written' });
+    expect(sentWords(first.in)).toEqual(['Sent']);
+
+    // The turn starts; the page's Stop goes before Codex records the prompt.
+    served('working', TURN_1!);
+    act(() => {
+      fireEvent.click(first.in.getByRole('button', { name: 'Stop' }));
+    });
+    await first.terminal.settle('key-result', { id: 1, status: 'written' });
+    record(INTERRUPT!);
+    // Still working: not yet.
+    expect(boxOf(first.in).value).toBe('');
+    served('idle', null);
+
+    expect(boxOf(first.in).value).toBe('Run the tests');
+    expect(first.container.querySelectorAll('.cv-attachment-thumb')).toHaveLength(1);
+    expect(second.container.querySelectorAll('.cv-attachment-thumb')).toHaveLength(0);
+    expect(noticeOf(first.in)).toBe('Stopped before Codex took it. Your line and its images are back in the box.');
+    expect(sentWords(first.in)).toEqual([]);
+    expect(boxOf(second.in).value).toBe('');
+    expect(noticeOf(second.in)).toBeNull();
+    expect(switched).toEqual([]);
+
+    // It came back once: the record changing again gives nothing more.
+    act(() => {
+      fireEvent.change(boxOf(first.in), { target: { value: '' } });
+    });
+    record({ uuid: 'codex:20', timestamp: new Date(TURN_1! + 5_000).toISOString(), type: 'system', subtype: 'compact_boundary' });
+    expect(boxOf(first.in).value).toBe('');
+  });
+
+  it("a Stop from the terminal gives it back too; its prompt shown later is the record's, and the box's text is the person's", async () => {
+    const only = await page();
+    served('idle', null);
+    act(() => {
+      fireEvent.change(boxOf(only.in), { target: { value: 'Run the tests' } });
+    });
+    act(() => {
+      fireEvent.click(only.in.getByRole('button', { name: 'Send' }));
+    });
+    only.terminal.answer('line-result', { id: 1, status: 'written' });
+    served('working', TURN_1!);
+    record(INTERRUPT!);
+    served('idle', null);
+    expect(only.terminal.frames('key')).toEqual([]);
+    expect(boxOf(only.in).value).toBe('Run the tests');
+    expect(noticeOf(only.in)).toBe('Stopped before Codex took it. Your text is back in the box.');
+
+    record({ ...user('codex:21', 0, [text('Run the tests')]), timestamp: new Date(TURN_1! + 5_000).toISOString() });
+    expect(sentWords(only.in)).toEqual([]);
+    expect(prompts().at(-1)?.textContent).toContain('Run the tests');
+    expect(boxOf(only.in).value).toBe('Run the tests');
+  });
+
+  it('a line written while Codex worked (a steer) stays as sent when the turn is stopped', async () => {
+    const only = await page();
+    served('working', TURN_1!);
+    act(() => {
+      fireEvent.change(boxOf(only.in), { target: { value: 'Also run the lint' } });
+    });
+    act(() => {
+      fireEvent.click(only.in.getByRole('button', { name: 'Send' }));
+    });
+    only.terminal.answer('line-result', { id: 1, status: 'written' });
+    served('working', TURN_1! + 300);
+    record(INTERRUPT!);
+    served('idle', null);
+    expect(boxOf(only.in).value).toBe('');
+    expect(noticeOf(only.in)).toBeNull();
+    expect(sentWords(only.in)).toEqual(['Sent']);
   });
 });
 

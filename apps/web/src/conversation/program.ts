@@ -5,8 +5,9 @@
  * Claude Code tab's words are as they were.
  *
  * With them, the few rules of the box that are the program's own (Spec 2414): the note on a line that goes
- * as a paste, which draft stays in the page, how a sent line is matched in the record, and which commands
- * open a menu in the terminal. Claude Code's are never applied to another program.
+ * as a paste, which draft stays in the page, how a sent line is matched in the record, which commands
+ * open a menu in the terminal, and whether a line stopped before the program recorded it comes back from
+ * the record. Claude Code's are never applied to another program.
  *
  * One set per harness in the types package's table, by the same id. The view is given its tab's harness;
  * one not told it (a host or test drawing the view bare, as before Spec 2410) says Claude Code's words,
@@ -48,6 +49,12 @@ export interface ProgramWords {
    * null. Spec 2414, R3.4: none for Codex, whose `/` lines go as written.
    */
   menuCommand(text: string): string | null;
+  /**
+   * A line stopped before the program recorded it comes back to the page's box from the record (Spec 2414,
+   * R5.4): the program hands nothing back on its own. False for Claude Code, whose box hands a stopped line
+   * back (Spec 2141, R7.3).
+   */
+  returnsStopped: boolean;
 }
 
 export const CLAUDE_STARTUP_TEXT =
@@ -76,6 +83,7 @@ export const CLAUDE_WORDS: ProgramWords = {
   staysAsPlaceholder: lineIsPasted,
   matchesAsPaste: lineIsPasted,
   menuCommand,
+  returnsStopped: false,
 };
 
 export const CODEX_WORDS: ProgramWords = {
@@ -91,6 +99,8 @@ export const CODEX_WORDS: ProgramWords = {
   staysAsPlaceholder: codexShowsAsPlaceholder,
   matchesAsPaste: () => false,
   menuCommand: () => null,
+  // R5.4: Codex neither records nor puts back a line stopped before its prompt is recorded (M4).
+  returnsStopped: true,
 };
 
 /** Every harness's words, by its id. */

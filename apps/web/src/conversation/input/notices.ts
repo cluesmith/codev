@@ -8,7 +8,8 @@
  * itself.
  *
  * What names the agent's program names the tab's (`program`, as "Claude Code" or "Codex": Spec 2414, R2.2),
- * save the hand-back's notice, which only Claude Code's box gives (Spec 2414, R5.5).
+ * save the hand-back's notice, which only Claude Code's box gives (Spec 2414, R5.5). A Codex line stopped
+ * before Codex recorded it comes back with a cause of its own, `stopped` (Spec 2414, R5.4).
  */
 
 import { LINE_IMAGES_MAX } from '@cluesmith/codev-types';
@@ -38,6 +39,12 @@ export type ReturnedTo = 'box' | 'history';
 /** What came back with a line (Spec 2337 R5.3): its text alone, its text and images, or images alone. */
 export type ReturnedWhat = 'text' | 'text-and-images' | 'images';
 
+/**
+ * Why a line came back: Tower's answer to it (its progress), or `stopped`, a line written whose turn was
+ * stopped before the program recorded it (Spec 2414, R5.4).
+ */
+export type ReturnCause = LineProgress | 'stopped';
+
 interface Cause {
   text: string;
   openTerminal: boolean;
@@ -45,7 +52,7 @@ interface Cause {
 }
 
 /** Why a line came back, in `program`'s words; null for a progress that is not a line coming back. */
-function causeOf(progress: LineProgress, program: string): Cause | null {
+function causeOf(progress: ReturnCause, program: string): Cause | null {
   switch (progress) {
     case 'busy':
       return { text: 'Not sent: the terminal was busy (a message being delivered, or its screen still changing).', openTerminal: false };
@@ -72,6 +79,9 @@ function causeOf(progress: LineProgress, program: string): Cause | null {
       return { text: `Not sent: ${program} did not take an image. Its input box holds what was written.`, openTerminal: true, clearIt: true };
     case 'cancelled':
       return { text: 'Not sent: you stopped it.', openTerminal: false };
+    // Spec 2414, R5.4: written, and stopped (from the page or the terminal) before the program recorded it.
+    case 'stopped':
+      return { text: `Stopped before ${program} took it.`, openTerminal: false };
     default:
       return null;
   }
@@ -101,7 +111,7 @@ function returnedWhere(to: ReturnedTo, what: ReturnedWhat): string {
  * The notice for lines that came back together: the first one's cause, in `program`'s words, where it
  * went, and how many more came back behind it.
  */
-export function returnedNotice(progress: LineProgress, to: ReturnedTo, more: number, program: string, what: ReturnedWhat = 'text'): BoxNotice {
+export function returnedNotice(progress: ReturnCause, to: ReturnedTo, more: number, program: string, what: ReturnedWhat = 'text'): BoxNotice {
   const cause = progress === 'dropped' && what !== 'text' ? droppedWithImages(program) : causeOf(progress, program) ?? { text: 'Not sent.', openTerminal: false };
   const where = returnedWhere(to, what);
   const behind = more === 0 ? '' : ` ${more === 1 ? 'The line' : `${more} lines`} waiting behind it ${more === 1 ? 'was' : 'were'} not sent either: press ↑ to get ${more === 1 ? 'it' : 'them'} back.`;
