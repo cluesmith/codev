@@ -7,10 +7,11 @@ current_plan_phase: null
 gates:
   scope-approval:
     status: pending
+    requested_at: '2026-12-18T19:13:49.985Z'
   research-complete:
     status: pending
 iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-18T19:08:53.192Z'
-updated_at: '2026-12-18T19:08:53.295Z'
+updated_at: '2026-12-18T19:13:50.088Z'
