@@ -66,3 +66,14 @@ live Tower.
 - Skill hashes regenerated for the combined skill. Build passes; the issue-2452 suite,
   peer-reads-2449, peer-discovery, the skill-history test and the related peer and quota
   suites pass.
+
+## 2026-12-18 — approved; last entry before the merge
+
+- The owner approved PR #2456 (on head d708a8ab9) through the Attention page; the architect relayed
+  it and held the merge until #2454 (air-2448) landed.
+- Main merged in again after #2454: only the generated skill-hashes file conflicted, regenerated.
+  Head 1527f8858 was green on all 11 checks at the first run.
+- Flaky test seen once on the earlier merged head: apps/web StuckSession.test.tsx, "unfolds that
+  agent's terminal under its card…" (no terminal mounted yet when it checked; issue 2442). It passed
+  on re-run, locally and in the full web suite; no web code in this PR. Named in the PR body.
+- Merging on porch's merge task once `codev check pr` says CLEAR on its head.
