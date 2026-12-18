@@ -413,3 +413,10 @@ read.
   own working was listed for the architect, with how to remove each; nothing there was removed by me.
 - Main taken once more (#2429, #2433). 0.177.4 added to the versions the format check passed.
 - Next: push, CI on the new head, then the `pr` gate.
+
+## 2026-12-18: one Open terminal on the waiting screen
+
+- The architect read the phone pictures: a Codex agent's waiting screen showed Open terminal twice, in the
+  asking card and in the line under it. The card now keeps its sentence and drops its button where that
+  line is drawn (both buttons switched the tab to its terminal); Claude Code's card is unchanged. Main
+  taken again with the decision cards; the waiting pictures redrawn at phone width and desktop.

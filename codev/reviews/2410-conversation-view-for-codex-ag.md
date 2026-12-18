@@ -135,6 +135,10 @@ every item it reached; what it did not reach is listed under SC-R13.
     as its call and result together).
   - Main taken once more (#2429, #2433): the gate fixtures' notes kept both entries; skill hashes
     regenerated.
+  - At the architect's review of the phone pictures: a Codex tab's waiting card no longer carries its own
+    Open terminal; the line in the box's place has one, always on the screen, and both switch the tab to
+    its terminal. Claude Code's card keeps its button (it has no such line). Main taken again (#2436, and
+    the decision cards, PR 2434); the waiting pictures redrawn.
 - **Phase 1 (seam):**
   - Older callers keep working: `ConversationDeps` without `harnesses` still builds the definitions from
     `claudeHome` (and Codex's home), so the existing tests' deps needed no change; `findSessionRecord`
