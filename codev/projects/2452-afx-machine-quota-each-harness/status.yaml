@@ -1,7 +1,7 @@
 id: '2452'
 title: afx-machine-quota-each-harness
 protocol: air
-phase: implement
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-18T11:46:27.519Z'
-updated_at: '2026-12-18T11:46:27.637Z'
+updated_at: '2026-12-18T12:26:24.233Z'
