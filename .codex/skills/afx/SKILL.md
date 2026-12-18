@@ -662,16 +662,7 @@ afx machine attention [--tower <tower>]   # What waits on the owner in each work
 afx machine quota [--tower <tower>]       # Each harness's quota shares: its reader's state, and each account's windows, current first
 ```
 
-`afx machine quota` (machine-wide: no `--workspace`) prints what Tower's quota readers last found:
-per harness its state (`read`, `reading`, `stale`, `refused`, `changed`, `signed-out`, `unavailable`,
-`unreadable`, `off`) and next try, and per account an `accountKey` (16 hex digits, a one-way digest of
-the provider's own account id: the same on two machines signed in to one account, naming none; null for
-Gemini), whether it is current, when it was read, and each window's share used and reset time. Never an
-account's address, plan or a provider's words. Asking lets a reading that is due start; it never waits
-on a provider, so asking often gives the same `asOf` back. It needs `read` on the other Tower; an older
-Tower says it does not know the read.
-
-Each takes `--workspace <name>` and `--json`. A read carries a fixed set of fields: names, states,
+Each takes `--json`, and each but `afx machine quota` takes `--workspace <name>`. A read carries a fixed set of fields: names, states,
 phases, gates, numbers and times, and for Attention items the title, the word, the kind, the recommended
 word and the Impact line as plain text (JSON: `kind`, `recommended`, `impact`; absent from an older Tower). On this Tower
 `afx machine attention` also prints the owner's requests, tracked ones marked so, the stuck terminals
@@ -684,6 +675,15 @@ shape. A refusal exits 1 and says why: a missing grant names the command to run 
 (`On devvm: afx peer grant mbp --read`, or, when this Tower is the account's coordinator,
 `On devvm: afx peer coordinator`, which says why the role may not); a read that
 stopped midway prints what arrived and says it is incomplete.
+
+`afx machine quota` (machine-wide: no `--workspace`) prints what Tower's quota readers last found:
+per harness its state (`read`, `reading`, `stale`, `refused`, `changed`, `signed-out`, `unavailable`,
+`unreadable`, `off`) and next try, and per account an `accountKey` (16 hex digits, a one-way digest of
+the provider's own account id: the same on two machines signed in to one account, naming none; null for
+Gemini), whether it is current, when it was read, and each window's share used and reset time. Never an
+account's address, plan or a provider's words. Asking lets a reading that is due start; it never waits
+on a provider, so asking often gives the same `asOf` back. It needs `read` on the other Tower; an older
+Tower says it does not know the read.
 
 ## afx manager
 
