@@ -57,3 +57,9 @@
     other key sent); Ctrl+E then Ctrl+U, Ctrl+K, End then Ctrl+U each empty it. So Clear it on Codex leads
     with Ctrl+E (R6.2). Codex time in all: about 2.9 minutes; nothing left running.
   - Not taken: Claude's claim that a pasted `/st` opened no popup (the capture shows the filtered list).
+- Plan written (four phases: read Codex's box through a per-harness input profile; write lines,
+  keys and drafts; the box on Codex tabs; the stopped line's return). One design choice to flag:
+  the profile is required everywhere, never defaulted to Claude Code's, so a forgotten argument
+  fails loudly instead of reading Codex as Claude Code. The cost is mechanical edits to Claude
+  Code's tests (profile arguments, no assertion changed); SC8 amended to say so. Plan consultation
+  (Codex, Claude) running.
