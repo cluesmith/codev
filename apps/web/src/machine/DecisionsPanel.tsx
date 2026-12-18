@@ -590,7 +590,8 @@ function contentTop(element: HTMLElement, scroller: HTMLElement): number {
   return element.getBoundingClientRect().top - top + scroller.scrollTop;
 }
 
-function NoteLine({ note }: { note: MachineDecisionsNote }) {
+/** A workspace's note: its file could not be read, or a problem of it. Issue #2437: the Overview says the same line. */
+export function NoteLine({ note }: { note: MachineDecisionsNote }) {
   return (
     <p className="codev-machine-note" role="note">
       <span className="codev-machine-note__scope">{note.workspaceName}:</span>{' '}

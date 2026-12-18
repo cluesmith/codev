@@ -59,6 +59,8 @@ export interface MachineStatusView {
     repositoryReason?: string | null;
     decisionsFile: boolean | null;
     openDecisions: number | null;
+    /** Issue #2437: the ids of items its Decisions file holds outside `## Open`; absent with none, from an older Tower's report and from another Tower's read. */
+    outsideOpen?: string[];
     /** Issue #2295; absent from an older Tower's report and from another Tower's read. */
     openRequests?: MachineRequestCounts | null;
     decisionsReason?: string | null;
@@ -119,11 +121,17 @@ function harnessLine(h: MachineHarnessView): string {
  * with nothing under their word): the count, or why it is not known; and beside it, when there are any,
  * the requests its architect is responding to (Issue #2295). None for a workspace with no Decisions
  * file, which is not an error, unless it has an open request or its requests could not be read.
+ * Issue #2437: items its file holds outside `## Open` are named after the count, and with none counted
+ * the line never says "0 waiting" beside them.
  */
 function decisionsLine(w: MachineStatusView['workspaces'][number]): string | null {
   const { waiting, responding } = w.openRequests ?? { waiting: 0, responding: 0 };
   const beside = responding > 0 ? `, ${responding} responding` : '';
-  if (w.openDecisions !== null) return `${w.openDecisions} waiting${beside}`;
+  if (w.openDecisions !== null) {
+    if (w.outsideOpen === undefined || w.outsideOpen.length === 0) return `${w.openDecisions} waiting${beside}`;
+    const counted = w.openDecisions > 0 ? [`${w.openDecisions} waiting${beside}`] : responding > 0 ? [`${responding} responding`] : [];
+    return [...counted, fileProblemWords('items-outside-open', w.outsideOpen)].join('; ');
+  }
   if (w.decisionsFile === false && w.openRequests !== null) return waiting + responding > 0 ? `${waiting} waiting${beside}` : null;
   return `${orReason(null, w.decisionsReason)}${beside}`;
 }
@@ -356,12 +364,14 @@ export function renderMachineDecisions(read: AttentionRead): string[] {
     const waiting =
       (w.items ?? []).filter((item) => item.currentRuling === '').length
       + requests.filter((request) => !request.setAside && request.waitingOn === 'owner').length;
+    // Issue #2437: never "nothing waiting" while the file holds items outside ## Open; its file problem line, next, names them.
+    const hidden = (w.problems ?? []).includes('items-outside-open');
     const notes = [
       ...(w.items === null ? [w.hasFile === false ? 'no Decisions file' : 'its Decisions file could not be read'] : []),
       // With no items to count, what waits is said only when a request does.
-      ...(waiting > 0 ? [`${waiting} waiting`] : w.items === null ? [] : ['nothing waiting']),
+      ...(waiting > 0 ? [`${waiting} waiting`] : w.items === null || hidden ? [] : ['nothing waiting']),
     ];
-    lines.push(`  ${w.name}: ${w.path} (${notes.join(', ')})`);
+    lines.push(`  ${w.name}: ${w.path}${notes.length > 0 ? ` (${notes.join(', ')})` : ''}`);
     for (const problem of w.problems ?? []) lines.push(`    file problem: ${fileProblemWords(problem, w.outsideOpen ?? [])}`);
     for (const item of w.items ?? []) {
       lines.push(`    ${coded(item.code, `${item.id}: ${item.question}`)}`);

@@ -152,14 +152,14 @@ export function overviewAttention(read: DecisionsFileRead, requestCounts: Reques
  * The machine report's decisions fields (R12) for one workspace's read. A count adds the requests
  * waiting on the owner (Spec 2269); where there is no count (no file, or one that cannot be read) it
  * stays null with its reason, and requests that cannot be read make it null with theirs, given beside
- * the file's where both are missing. The requests'
+ * the file's where both are missing; the ids of any items outside `## Open` beside it (Issue #2437). The requests'
  * own counts (Issue #2295) are given whatever the file, since the landing page lists a request of a
  * workspace with none; null when they cannot be read.
  */
 export function machineWorkspaceDecisions(
   read: DecisionsFileRead,
   requestCounts: RequestCounts,
-): Pick<MachineWorkspace, 'decisionsFile' | 'openDecisions' | 'openRequests' | 'decisionsReason'> {
+): Pick<MachineWorkspace, 'decisionsFile' | 'openDecisions' | 'outsideOpen' | 'openRequests' | 'decisionsReason'> {
   let openRequests: MachineRequestCounts | null = null;
   let requestsReason: string | null = null;
   try {
@@ -169,7 +169,9 @@ export function machineWorkspaceDecisions(
   }
   if (read.open) {
     const openDecisions = openRequests === null ? null : unruledCount(read.open) + openRequests.waiting;
-    return { decisionsFile: true, openDecisions, openRequests, decisionsReason: requestsReason };
+    // Issue #2437: the items outside ## Open, which the count leaves out, named beside it.
+    const outsideOpen = read.open.outsideOpen ?? [];
+    return { decisionsFile: true, openDecisions, ...(outsideOpen.length > 0 && { outsideOpen }), openRequests, decisionsReason: requestsReason };
   }
   const fileReason = read.hasFile === false ? `there is no Decisions file at ${read.filePath}` : read.reason ?? 'no reason given';
   const decisionsReason = requestsReason === null ? fileReason : `${fileReason}; ${requestsReason}`;

@@ -1126,7 +1126,10 @@ Prints Tower's machine status (`GET /api/machine`, which `--json` prints as is):
   (why either is null). Requests `main` is still answering are not waiting on the owner: they are
   counted beside it, `attention: N waiting, M responding`, only when there are any (#2295), and
   JSON gives a workspace's open requests as `openRequests: { waiting, responding }`, with a
-  decisions file or without one. A workspace with no decisions file prints an attention line only
+  decisions file or without one. Items written outside `## Open` are not counted, and the line names
+  them rather than saying 0 waiting (`attention: the file has 1 item outside ## Open, not shown here:
+  main-1`); JSON gives their ids as `outsideOpen`, which the read between Towers does not carry
+  (#2437). A workspace with no decisions file prints an attention line only
   while it has an open request; one whose file cannot be read prints the reason;
 - the installed Codev version;
 - each harness (claude, codex, opencode, gemini): installed, and signed in, from `codev doctor`'s
