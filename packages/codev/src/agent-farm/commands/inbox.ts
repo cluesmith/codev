@@ -31,12 +31,14 @@ import { getConfig } from '../utils/config.js';
 import { MAX_SENDER_ID_LENGTH } from '../utils/message-format.js';
 import { olderTowerError } from '../utils/older-tower.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
+import { QUOTA_WATCH_OUTBOX_WORKSPACE } from '../peer/store.js';
 import { dialogOfDetail, dialogWords, firstRunWords, formatVerdict, NO_LIVE_PTY_WAIT, NO_INPUT_BOX_WORDS, OLD_SESSION_PROCESS_WORDS, OPEN_PANEL_REMEDY, recognisedScreenKeys, REDRAW_REMEDY, TOWER_FRAME_DETAIL, TOWER_FRAME_REMEDY, TOWER_FRAME_WORDS } from '@cluesmith/codev-sdk/hold-verdict';
 import { lastPathSegment } from '../../lib/host-paths.js';
 import { readMachineManagerFlag, RETIRED_MACHINE_MANAGER_ENV_MESSAGE } from '../utils/machine-manager-identity.js';
 
 /** How a machine-scope row (mail to the Machine Manager, Spec 2041) shows where a workspace would. */
 const MACHINE_SCOPE_LABEL = '(machine)';
+const QUOTA_WATCH_LABEL = 'Tower (quota watch)';
 
 function workspaceLabel(workspacePath: string | null): string {
   if (workspacePath === null) return MACHINE_SCOPE_LABEL;
@@ -312,7 +314,7 @@ function nextTryOf(message: PeerOutboxMessage, paused: boolean, now: number): st
 function renderWaitingForPeer(outbox: PeerOutboxResponse, now: number): void {
   const { messages, paused } = outbox;
   logger.header(`Waiting for a peer (${messages.length})`);
-  const { shown, width: fromToWidth } = fromToColumn(messages.map((m) => `${m.fromAgent ?? '?'} → ${m.to}`));
+  const { shown, width: fromToWidth } = fromToColumn(messages.map((m) => `${outboxSenderLabel(m)} → ${m.to}`));
   const widths = [38, 6, 20, fromToWidth, 12];
   logger.row(['ID', 'AGE', 'REASON', 'FROM → TO', 'NEXT TRY'], widths);
   logger.row(['─'.repeat(36), '─'.repeat(5), '─'.repeat(19), '─'.repeat(fromToWidth - 1), '─'.repeat(11)], widths);
@@ -320,6 +322,11 @@ function renderWaitingForPeer(outbox: PeerOutboxResponse, now: number): void {
     logger.row([m.id, formatAge(m.sentAt, now), truncate(m.reason, 20), shown[i], nextTryOf(m, paused !== null, now)], widths);
   });
   if (paused !== null) logger.info(pauseWords(paused));
+}
+
+/** Display only: the stored scope still identifies the row to API clients. */
+function outboxSenderLabel(message: PeerOutboxMessage): string {
+  return message.workspacePath === QUOTA_WATCH_OUTBOX_WORKSPACE ? QUOTA_WATCH_LABEL : message.fromAgent ?? '?';
 }
 
 /**
@@ -339,7 +346,8 @@ export async function inboxList(options: InboxListOptions = {}): Promise<void> {
   };
 
   // Spec 2041: in the Machine Manager's terminal, with no --workspace, its own mail: machine
-  // scope, which no workspace holds. It sends to no other Tower, so it has no outbox to list.
+  // scope, which no workspace holds. The Machine Manager does not send between Towers, but
+  // Tower's own messages with no workspace (quota watch) can wait for a peer.
   const machineManager = readMachineManagerFlag();
   if (options.workspace === undefined && machineManager.state === 'retired') {
     fail(`Refusing to list the inbox: ${RETIRED_MACHINE_MANAGER_ENV_MESSAGE}`);
@@ -347,9 +355,13 @@ export async function inboxList(options: InboxListOptions = {}): Promise<void> {
   if (options.workspace === undefined && machineManager.state === 'set') {
     const machine = await client.request<InboxRow[]>('/api/inbox?scope=machine');
     if (!machine.ok) fail(machine.error || 'Failed to fetch inbox');
-    // The Machine Manager sends to no other Tower, so nothing of its waits for a peer.
-    if (options.json) return printJson(inboxJson(null, machine.data!, { paused: null, messages: [] }));
-    renderInbox(machine.data!, null);
+    const peer = await client.request<PeerOutboxResponse>('/api/peer/outbox?scope=machine');
+    // Older Towers had no machine outbox view and asked for a workspace instead.
+    const older = isUnknownRoute(peer) || (peer.status === 400 && peer.error?.includes("'workspace' is required."));
+    if (!peer.ok && !older) fail(peer.error || 'Failed to fetch the messages waiting for a peer');
+    const outbox = peer.ok ? peer.data! : { paused: null, messages: [] };
+    if (options.json) return printJson(inboxJson(null, machine.data!, outbox));
+    renderInbox(machine.data!, outbox.messages.length > 0 ? outbox : null);
     return;
   }
 
@@ -557,8 +569,8 @@ function showOutboxMessage(message: InboxOutboxMessage): void {
   const now = Date.now();
   logger.header(`Message ${message.id}`);
   logger.kv('Status', outboxStatus(message));
-  logger.kv('From → To', `${message.fromAgent ?? '?'} → ${message.to}`);
-  logger.kv('Workspace', message.workspacePath);
+  logger.kv('From → To', `${outboxSenderLabel(message)} → ${message.to}`);
+  logger.kv('Workspace', message.workspacePath === QUOTA_WATCH_OUTBOX_WORKSPACE ? QUOTA_WATCH_LABEL : message.workspacePath);
   logger.kv('Sent', new Date(message.sentAt).toISOString());
   logger.kv('Attempts', message.attempts);
   if (message.state === 'held') {
