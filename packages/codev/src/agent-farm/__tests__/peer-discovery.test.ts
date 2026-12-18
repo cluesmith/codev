@@ -67,7 +67,7 @@ import { createPeerRouteHandler, type PeerRouteDeps } from '../servers/peer-rout
 import { peerShow, readsLine, shownLines, type PeerDeps } from '../commands/peer.js';
 import { resolvePeerSettings } from '../../lib/config.js';
 import { ManualClock } from './helpers/peer-cloud-fixtures.js';
-import { NO_READS, agentsReport, decisionsReport, machineStatus, quotaReadings } from './helpers/peer-read-fixtures.js';
+import { NO_READS, agentsReport, attentionLogSource, decisionsReport, machineStatus, quotaReadings, stuckSource } from './helpers/peer-read-fixtures.js';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -150,8 +150,10 @@ class Receiving {
   readSources: PeerReadSources = {
     machine: async () => machineStatus(),
     agents: async () => agentsReport(),
+    stuck: stuckSource,
     decisions: async () => decisionsReport(),
     quota: async () => ({ generatedAt: '2026-12-09T09:00:00.000Z', quota: quotaReadings() }),
+    attentionLog: attentionLogSource,
     workspaceNamed: (name) => (name === 'a' ? '/w/a' : name === 'b' ? '/w/b' : null),
   };
 
@@ -166,8 +168,10 @@ class Receiving {
     reads: {
       machine: () => this.readSources.machine(),
       agents: () => this.readSources.agents(),
+      stuck: (workspacePaths) => this.readSources.stuck(workspacePaths),
       decisions: () => this.readSources.decisions(),
       quota: () => this.readSources.quota(),
+      attentionLog: (workspacePaths, since) => this.readSources.attentionLog(workspacePaths, since),
       workspaceNamed: (name) => this.readSources.workspaceNamed(name),
     },
     deliverWithin: async () => {
@@ -590,6 +594,31 @@ describe('Spec 1967 phase 10: discovery at the receiving Tower', () => {
       expect((answer as unknown as { quota: unknown }).quota).toEqual(projectQuota('2026-12-09T09:00:00.000Z', quotaReadings()).quota);
       expect(r.records().at(-1)).toMatchObject({ outcome: 'answered', queryWhat: 'quota', admittedBy: 'tower' });
       expect(r.stored()).toBe(0);
+    });
+
+    it("Issue #2449: read carries the stuck agents and none of the owner's words; read-decisions carries the words and first-seen times", async () => {
+      readGrant('read');
+      const agents = (await r.ask(r.read({ what: 'agents' }))).answer;
+      expect(agents).toMatchObject({ outcome: 'answered', read: 'agents' });
+      expect(agents.agents.workspaces[1].architects[1]).toMatchObject({ name: 'zed', stuck: { cause: 'asks' } });
+      expect(JSON.stringify(agents)).not.toMatch(/ownWords|firstSeenAt|After the docs land/);
+      expect((await r.ask(r.read({ what: 'decisions' }))).answer).toMatchObject({ outcome: 'refused', reason: 'no-grant' });
+
+      store.removeGrant(r.db, { peerTowerId: MBP, capability: 'read', scope: null, workspacePath: null, architect: null });
+      readGrant('read-decisions');
+      const decisions = (await r.ask(r.read({ what: 'decisions' }))).answer;
+      expect(decisions).toMatchObject({ outcome: 'answered', read: 'decisions' });
+      const [, b] = decisions.decisions.workspaces;
+      expect(b.ownWords.map((answer: { id: string }) => answer.id)).toEqual(['r-1', 'r-2', 'r-4']);
+      expect(b.items.map((item: { firstSeenAt: string | null }) => item.firstSeenAt)).toEqual(['2026-12-09T08:00:00.000Z', null]);
+      expect(JSON.stringify(decisions)).not.toContain('"stuck"');
+    });
+
+    it("Issue #2449: the account's coordinator reads the owner's words by connecting, as it reads the decisions", async () => {
+      const { answer } = await r.ask(r.read({ what: 'decisions' }, COORDINATOR));
+      expect(answer).toMatchObject({ outcome: 'answered', read: 'decisions' });
+      expect(answer.decisions.workspaces[1].ownWords).toHaveLength(3);
+      expect(r.records().at(-1)).toMatchObject({ admittedBy: 'coordinator' });
     });
 
     it('answers a Tower grant for that Tower only, and a mail grant answers no read', async () => {

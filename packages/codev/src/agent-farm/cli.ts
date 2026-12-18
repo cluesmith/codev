@@ -1361,7 +1361,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .option('--architects', 'Every architect in every workspace on this Tower')
     .option('--all', 'Everything on this Tower: every architect and builder')
     .option('--read', "Read this Tower's machine, agents and quota shares (afx machine --tower, afx machine agents --tower, afx machine quota --tower)")
-    .option('--read-decisions', "Read this Tower's Attention items (afx machine attention --tower)")
+    .option('--read-decisions', "Read this Tower's Attention items and your answers on them (afx machine attention --tower)")
     .option('--deliver', 'Deliver its messages directly (the default)')
     .option('--hold', 'Hold its messages for release by a human (afx inbox release)')
     .option('--a-human-explicitly-approved-this', 'A human is adding this grant')
@@ -1391,7 +1391,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .option('--architects', 'The grant of every architect on this Tower')
     .option('--all', 'The grant of everything on this Tower')
     .option('--read', 'The grant to read machine, agents and quota shares')
-    .option('--read-decisions', 'The grant to read the Attention items')
+    .option('--read-decisions', 'The grant to read the Attention items and your answers on them')
     .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((tower, addresses, options) =>
       runPeer((peer) =>

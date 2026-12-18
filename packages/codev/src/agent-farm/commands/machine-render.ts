@@ -248,10 +248,19 @@ function builderLine(b: PeerAgentsBuilder): string {
   return `${b.id}: ${parts.join(', ')}`;
 }
 
+/** Issue #2449: a stuck agent's cause, as the reader words the identifier the read carries. */
+const STUCK_CAUSE_WORDS: Readonly<Record<string, string>> = {
+  screen: 'at a screen only a person answers',
+  asks: 'asks for a person',
+  'no-input-box': 'shows no input box',
+  'messages-held': 'its messages are held',
+};
+
 /**
  * The `agents` read as lines for a person: the builders waiting at a human gate first, under
- * "Waiting at a gate", then the agents that need a person (Issue #2191), under "Needs a person",
- * then each workspace with its architects and builders. Pure.
+ * "Waiting at a gate", then the agents that need a person (Issue #2191), under "Needs a person", then
+ * the agents Tower lists as stuck (Issue #2449), under "Stuck" when there are any, then each workspace
+ * with its architects and builders. Pure.
  */
 export function renderMachineAgents(read: PeerAgentsRead): string[] {
   const lines: string[] = ['Waiting at a gate'];
@@ -277,6 +286,21 @@ export function renderMachineAgents(read: PeerAgentsRead): string[] {
     lines.push(`  ${w.name}: ${kind} ${name}: ${describePeerNeedsInput(agentState.needsInput)}, since ${ago(agentState.since)}`);
   }
   if (needs === 0) lines.push('  none');
+
+  // Issue #2449: the agents Tower lists as stuck, worded here from the cause's identifier. Shown only
+  // when one is: a Tower older than #2449 sends none, so "none" here could not be told from it.
+  const stuck: string[] = [];
+  for (const w of read.workspaces) {
+    const agents = [
+      ...w.architects.map((a) => ({ kind: 'architect', name: a.name, stuck: a.stuck })),
+      ...w.builders.map((b) => ({ kind: 'builder', name: b.id, stuck: b.stuck })),
+    ];
+    for (const { kind, name, stuck: item } of agents) {
+      if (item === undefined) continue;
+      stuck.push(`  ${w.name}: ${kind} ${name}: ${STUCK_CAUSE_WORDS[item.cause] ?? item.cause}, since ${ago(item.since)}`);
+    }
+  }
+  if (stuck.length > 0) lines.push('', 'Stuck', ...stuck);
 
   lines.push('');
   lines.push('Workspaces');
@@ -357,7 +381,8 @@ function requestState(request: DecisionRequest & { setAside: boolean }): string 
 /**
  * The `decisions` read as lines for a person: each workspace's open items, its question, its
  * ruling, its recommended word and its Impact line, and on this Tower its requests, under how many wait on the owner (Spec 2209: the count every
- * other place gives), and its Decisions file's problems (Issue #2437). Pure.
+ * other place gives), and its Decisions file's problems (Issue #2437); when Tower first saw each item, and the
+ * owner's recent answers in their own words (Issue #2449). Pure.
  */
 export function renderMachineDecisions(read: AttentionRead): string[] {
   const lines: string[] = ['Attention'];
@@ -379,10 +404,18 @@ export function renderMachineDecisions(read: AttentionRead): string[] {
     for (const item of w.items ?? []) {
       lines.push(`    ${coded(item.code, `${item.id}: ${item.question}`)}`);
       const asked = item.askedAt === null ? '' : `, asked ${ago(item.askedAt)}`;
-      lines.push(`      ${item.currentRuling === '' ? 'waiting for your word' : `your word: ${item.currentRuling}`}${asked}`);
+      // Issue #2449: Tower's own record of when it first saw the item; absent from an older Tower.
+      const seen = typeof item.firstSeenAt === 'string' ? `, first seen ${ago(item.firstSeenAt)}` : '';
+      lines.push(`      ${item.currentRuling === '' ? 'waiting for your word' : `your word: ${item.currentRuling}`}${asked}${seen}`);
       // Issue #2435: absent from a Tower older than it, and then not shown.
       if (typeof item.recommended === 'string' && item.recommended !== '') lines.push(`      recommended: ${item.recommended}`);
       if (typeof item.impact === 'string') lines.push(`      impact: ${item.impact}`);
+    }
+    // Issue #2449: your recent answers in your own words, newest first; absent from an older Tower.
+    for (const answer of w.ownWords ?? []) {
+      const heading = answer.question === null ? '' : `: ${answer.question}`;
+      const word = answer.word === null ? '' : ` (${answer.word})`;
+      lines.push(`    your words on ${answer.id}${heading}${word}, ${ago(answer.answeredAt)}`, `      ${answer.words}`);
     }
     for (const request of requests) {
       const tracked = request.trackedAt === undefined ? '' : ' (tracked)';
