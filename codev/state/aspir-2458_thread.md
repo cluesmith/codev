@@ -1,0 +1,34 @@
+# aspir-2458 thread — builders report a progress estimate (issue #2458)
+
+## 2026-12-18 — spawned, Specify
+
+Spawned in strict ASPIR. No spec on main, so I am writing it. Architect brief received: keep to
+the issue's design (say so before building around anything I find wrong); phone width first;
+gate pictures of the workspace and Tower builder rows (set, unset, 100) beside main; one gate
+message naming what gets worse, the header decision and the delivery check, and one
+dashboard-e2e run on the gate head; regenerate the afx skill hash if I touch a skill.
+
+Surveying porch state, the readers of the phase, and the send header first.
+
+### Spec questions and the architect's rulings (2026-12-18)
+
+The survey found three things the issue's design did not account for, and I asked before writing
+around them:
+
+1. A phase-computed `progress` is already on the rows: the workspace page's bar and `N%`, the
+   `afx machine agents` line and the VS Code tooltip. Ruling: wherever a person sees a
+   percentage it is the builder's own figure, plain text, nothing when unset; the bar goes. The
+   field is named `estimate` everywhere (including `afx status --json`). The computed
+   `progress` stays only in the wire formats that require it.
+2. Writing the figure through porch's normal commit-and-push would commit and push on every
+   message (CI re-runs, noise on main, the merge task's head moves). Ruling: a file of porch's
+   own beside status.yaml, out of git like the check logs (`local/estimate.json`, `local/.gitignore`
+   = `*`). Cleanup and the worktree check must not count it, and a write after the merge task
+   changes nothing git sees; both get tests.
+3. The header carries it in the sender part (`MESSAGE · 40%`), read by Tower. The delivery check
+   is safe (it matches letters and digits only), and the frame stays three lines. Grep result:
+   the only code parser is apps/web conversation messages.ts. arch.md and the afx command
+   reference describe the frame.
+
+Also noted: the Stream Deck keeps its computed bar (it shows no number and is not listed), and
+the VS Code cockpit harness reads the removed bar, so it changes with it.
