@@ -8,22 +8,22 @@ plan_phases:
     status: complete
   - id: attention-commands
     title: Open, update, read, and end follow-ups over the workspace API and CLI
-    status: in_progress
+    status: complete
   - id: peer-and-tracking
     title: Show follow-ups in both Tracking views and the bounded machine read
-    status: pending
-current_plan_phase: attention-commands
+    status: in_progress
+current_plan_phase: peer-and-tracking
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-18T16:47:42.574Z'
-updated_at: '2026-12-18T17:59:37.804Z'
+updated_at: '2026-12-18T17:59:44.100Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-18T17:03:51.847Z'
@@ -33,3 +33,5 @@ context_refreshes:
     offered_at: '2026-12-18T17:42:27.012Z'
     skipped_at: '2026-12-18T17:42:38.295Z'
     skip_reason: harness codex has no in-session clear
+  - boundary: plan-phase:peer-and-tracking
+    offered_at: '2026-12-18T17:59:44.002Z'
