@@ -639,7 +639,9 @@ describe('Spec 2299: Track and the Tracking group on the landing page', () => {
   const count = () => screen.getByRole('heading', { name: 'Attention' }).parentElement!.querySelector('.codev-machine-decisions__count')?.textContent ?? null;
   const tracking = () => document.querySelector<HTMLDetailsElement>('.codev-machine-decisions__tracking');
   const trackedRows = () => [...tracking()!.querySelectorAll<HTMLElement>('.codev-machine-request')];
-  const titleOf = (row: HTMLElement) => row.querySelector('.codev-machine-decision__question')!.textContent;
+  // The words, from the row's fold control, which names the request open or folded (Issue #2459: an open row's
+  // card says them, not the row).
+  const titleOf = (row: HTMLElement) => row.querySelector('.codev-machine-chevron')!.getAttribute('aria-label')!.replace(/^(Show|Hide) [^']*'s request: /, '');
   const menu = () => screen.getByRole('combobox', { name: 'Workspace' });
   const menuWords = () => within(menu()).getAllByRole('option').map((o) => o.textContent);
 
@@ -760,7 +762,8 @@ describe('Spec 2269: requests on the landing page', () => {
   const requestRows = () => [...document.querySelectorAll<HTMLElement>('.codev-machine-request')];
   const header = () => screen.getByRole('heading', { name: 'Attention' }).parentElement;
   const requestRow = (title: string) => {
-    const row = requestRows().find((r) => r.querySelector('.codev-machine-decision__question')?.textContent === title);
+    // By its fold control, which names the request open or folded (Issue #2459).
+    const row = requestRows().find((r) => r.querySelector('.codev-machine-chevron')?.getAttribute('aria-label')?.endsWith(`'s request: ${title}`));
     if (!row) throw new Error(`No request row ${title}`);
     return row;
   };
@@ -943,6 +946,26 @@ describe('Spec 2269: requests on the landing page', () => {
       expect(card).toHaveTextContent('Answer to request.0000000b.');
       // Open, the row shows the thread itself, not where it stands.
       expect(requestRow('Which port does the trial Tower use?').querySelector('.codev-machine-decision__meta')).not.toHaveTextContent('answered');
+    });
+
+    it("says an open request's words once, in its card's heading: the open row keeps its workspace, not the words; a folded row says them (Issue #2459)", () => {
+      const title = 'Which port does the trial Tower use?';
+      renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1')], { requests: requestsOf('alpha', [ANSWERED]) })]));
+      const row = () => requestRow(title);
+      const line = () => row().querySelector('.codev-machine-decision__row')!;
+      // Folded: the row says the words, and there is no card.
+      expect(line().querySelector('.codev-machine-decision__question')).toHaveTextContent(title);
+      expect(within(row()).queryByRole('article')).toBeNull();
+      showRequest('alpha', title);
+      // Open: the card's heading says them; the row keeps its workspace link and its fold control, which names the request.
+      expect(within(row()).getByRole('heading', { name: title })).toBeInTheDocument();
+      expect(line().querySelector('.codev-machine-decision__question')).toBeNull();
+      expect(line()).not.toHaveTextContent(title);
+      expect(line().querySelector('.codev-machine-decision__ref')).toHaveTextContent('alpha');
+      expect(within(row()).getByRole('button', { name: `Hide alpha's request: ${title}` })).toHaveAttribute('aria-expanded', 'true');
+      // Folded again, the row says them again.
+      act(() => { fireEvent.click(within(row()).getByRole('button', { name: `Hide alpha's request: ${title}` })); });
+      expect(line().querySelector('.codev-machine-decision__question')).toHaveTextContent(title);
     });
 
     it('opens the request row the Overview sent the person to', () => {

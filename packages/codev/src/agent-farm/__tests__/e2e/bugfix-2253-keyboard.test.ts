@@ -532,7 +532,8 @@ async function openBox(page: Page, root: string, where: 'dashboard' | 'landing',
     const card = row.getByRole('article', { name: QUESTIONS[2], exact: true });
     return oneBox(card);
   }
-  const row = panel.locator('li.codev-machine-request').filter({ has: page.locator('.codev-machine-decision__question', { hasText: REQUEST_TITLE }) });
+  // By its fold control, which names the request open or folded (Issue #2459: an open row says no words).
+  const row = panel.locator('li.codev-machine-request').filter({ has: page.getByRole('button', { name: new RegExp(`^(Show|Hide) .*'s request: ${REQUEST_TITLE}$`) }) });
   const chevron = row.locator('.codev-machine-chevron');
   await expect(chevron).toBeVisible({ timeout: 15_000 });
   // A lone request's row may open itself.

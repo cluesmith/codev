@@ -1734,6 +1734,65 @@ async function openTowerAttention(page: Page): Promise<Locator> {
   return page.locator('.codev-machine.codev-attention');
 }
 
+/**
+ * Issue #2459: a request with long words and two earlier exchanges, answered a third time, opened in its row on
+ * the Tower page. Returns the row and the card.
+ */
+const LONG_REQUEST = 'Please find out why the nightly export to the analytics bucket has arrived late every morning since Monday, and whether moving it after the backup window would fix that without delaying the dashboard refresh the support team reads at eight.';
+async function openLongRequest(page: Page, request: APIRequestContext, ws: Workspace): Promise<{ row: Locator; card: Locator }> {
+  const sent = await request.post(`${ws.url}api/decisions/requests`, { data: { text: LONG_REQUEST, requestId: 'look-2459-request' } });
+  expect(sent.ok(), await sent.text()).toBe(true);
+  const id = ((await sent.json()) as { id: string }).id;
+  const exchanges: [string, string][] = [
+    ['The export job and the backup both start at 02:00 and share the disk.', 'Would starting the export at 03:30 clear the backup?'],
+    ['Yes: the backup ends by 03:10 on every night this month.', 'Does a 03:30 start still finish before eight?'],
+    ['It takes 40 minutes, so it would be done by 04:10, well before eight.', ''],
+  ];
+  for (const [number, [answer, reply]] of exchanges.entries()) {
+    const answered = await request.post(`${ws.url}api/decisions/answer`, { data: { id, number: number + 1, answer, from: 'main' } });
+    expect(answered.ok(), await answered.text()).toBe(true);
+    if (!reply) break;
+    const replied = await request.post(`${ws.url}api/decisions/requests`, { data: { id, text: reply, requestId: `look-2459-reply-${number + 1}` } });
+    expect(replied.ok(), await replied.text()).toBe(true);
+  }
+  await page.goto(`${TOWER_URL}/`);
+  await page.getByRole('tab', { name: /^Attention\b/ }).click();
+  const name = new RegExp(`^(Show|Hide) ${basename(ws.root)}'s request: `);
+  const row = page.locator('#machine-tab-panel-decisions li.codev-machine-request').filter({ has: page.getByRole('button', { name }) });
+  const chevron = row.getByRole('button', { name });
+  await expect(chevron).toBeVisible({ timeout: 15_000 });
+  if ((await chevron.getAttribute('aria-expanded')) !== 'true') await chevron.click();
+  await expect(chevron).toHaveAttribute('aria-expanded', 'true');
+  const card = row.getByRole('article', { name: LONG_REQUEST, exact: true });
+  await expect(card).toBeVisible({ timeout: 10_000 });
+  await expect(card.getByText('It takes 40 minutes', { exact: false })).toBeVisible({ timeout: 10_000 });
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  return { row, card };
+}
+
+test.describe('Issue #2459: an open request says its words once, at 390 px', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  test('the card says them; the row keeps its workspace and age; the newest answer is in sight with the row at the top', async ({ page, request }) => {
+    await withArchitect(request, async (ws) => {
+      const { row, card } = await openLongRequest(page, request, ws);
+      const line = row.locator('.codev-machine-decision__row');
+      await expect(line.locator('.codev-machine-decision__question')).toHaveCount(0);
+      await expect(line).not.toContainText(LONG_REQUEST.slice(0, 40));
+      await expect(line.locator('.codev-machine-decision__ref')).toHaveText(basename(ws.root));
+      await expect(card.getByRole('heading', { name: LONG_REQUEST, exact: true })).toBeVisible();
+      // On screen once: the card's heading (the thread's first entry, the same words, is folded away).
+      await expect(row.getByText(LONG_REQUEST.slice(0, 40), { exact: false }).filter({ visible: true })).toHaveCount(1);
+      await expect(card.getByRole('button', { name: '4 earlier questions and answers', exact: true })).toBeVisible();
+      // With the row at the top of the view, the newest answer is in sight.
+      await row.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      const newest = (await card.getByText('It takes 40 minutes', { exact: false }).boundingBox())!;
+      expect(newest.y + newest.height).toBeLessThanOrEqual(844);
+      await page.setViewportSize({ width: 390, height: 2400 });
+      try { await picture(row, '18-tower-open-request-390'); } finally { await page.setViewportSize({ width: 390, height: 844 }); }
+    }, { listed: true, file: LOOK_FIXTURE });
+  });
+});
+
 for (const [width, offset, options] of [
   [390, 0, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }],
   [1440, 40, { viewport: { width: 1440, height: 900 } }],

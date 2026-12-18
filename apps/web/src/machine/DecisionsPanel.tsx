@@ -402,7 +402,8 @@ function DecisionRowView({ row, expanded, unsent, onToggle, bodyRef, base, ide, 
  * Spec 2269: one of the owner's requests, open or tracked: its workspace, the first line of its first words, its
  * age and where it stands (the pending word while main has it, as an item's row shows a question, and
  * beside it that main is responding, Issue #2295).
- * It opens in place to the request's card.
+ * It opens in place to the request's card, whose heading then says the words (Issue #2459): the open row
+ * keeps its workspace and age.
  */
 function RequestRowView({ row, expanded, onToggle, bodyRef, base, ide, onOpenIde }: {
   row: MachineRequestRow;
@@ -434,8 +435,9 @@ function RequestRowView({ row, expanded, onToggle, bodyRef, base, ide, onOpenIde
         </button>
         <div className="codev-machine-decision__main">
           <a className="codev-machine-decision__ref" href={dashboard.href} {...NEW_TAB} title={dashboard.label}>{row.workspaceName}</a>
-          {/* The words open the row too, for a pointer; the button before it is the control. */}
-          <span className="codev-machine-decision__question" onClick={onToggle}>{row.title}</span>
+          {/* The words open the row too, for a pointer; the button before it is the control. Open, the card says
+              them, so the row does not say them again (Issue #2459); its fold control still names the request. */}
+          {!expanded && <span className="codev-machine-decision__question" onClick={onToggle}>{row.title}</span>}
           <span className="codev-machine-decision__meta">
             {row.age && <span className="codev-machine-muted codev-machine-nowrap">{row.age}</span>}
             {state && (

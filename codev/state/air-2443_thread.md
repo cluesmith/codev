@@ -152,3 +152,17 @@ Folded row heights at 390, main and now: 76.58, 76.58, 96.17, 96.17, 76.58, 76.5
 all), the same; at 1440, 42 each on both. The folded section is 36px taller than main's at 390 (958 vs
 922), all of it the request row's 44px controls. Also, as asked if it was one line: the request row's
 Send takes the page's font (it drew in the browser's Arial on main), scoped to that row.
+
+## Issue #2459, added to this PR by the architect (2026-12-18)
+
+From the owner: an open request said its words twice on the Tower page, in its row and then as its
+card's heading, and on a phone the repeat pushed the thread below the fold. Same rule as the open
+decision row: while a request's row is open it drops the words, keeping its fold control (which still
+names the request), its workspace link, its age and its two icons; the card's heading says them. A
+folded row is unchanged. It is all in files this PR was already in: the row is `RequestRowView` in
+`apps/web/src/machine/DecisionsPanel.tsx`; the card (`RequestCard`, shared) keeps its heading, since
+the workspace page shows requests as cards with no row. Tests that found a request row by its words
+(`requestRow` in the requests suite, the keyboard test, the panel's unit helpers) find it by its fold
+control. A browser test at 390 opens a request with long words, two earlier exchanges and a third
+answer: the words on screen once, `4 earlier questions and answers` folded, and the newest answer in
+sight with the row at the top of the view. Picture 18, main beside this PR: 666px on main, 581 here.
