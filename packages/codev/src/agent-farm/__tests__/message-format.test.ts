@@ -282,3 +282,47 @@ describe('formatCrossWorkspaceMessage (Spec 1940)', () => {
     expect(256 - Buffer.byteLength(empty, 'utf8')).toBe(87);
   });
 });
+
+/**
+ * Spec 2458: a builder's own estimate rides in its header, after `MESSAGE`. Only one of the
+ * eleven validated integers is ever formatted into the frame; anything else gives the header
+ * without a figure, byte for byte.
+ */
+describe('the builder estimate in formatBuilderMessage (Spec 2458)', () => {
+  /** The frame with its timestamp masked. */
+  const masked = (frame: string) => frame.replace(/\| \d{4}-\d\d-\d\dT[\d:.]+Z\]/, '| <time>]');
+  const FOOTER = '###############################';
+  const TODAY = `### [BUILDER builder-aspir-2458 MESSAGE → architect | <time>] ###\nhello\n${FOOTER}`;
+
+  it.each([0, 40, 100])('puts %i%% after MESSAGE', (figure) => {
+    expect(masked(formatBuilderMessage('builder-aspir-2458', 'architect', 'hello', undefined, false, figure)))
+      .toBe(`### [BUILDER builder-aspir-2458 MESSAGE · ${figure}% → architect | <time>] ###\nhello\n${FOOTER}`);
+  });
+
+  it.each([
+    ['null', null],
+    ['undefined', undefined],
+    ['45, not a step of ten', 45],
+    ['NaN', Number.NaN],
+    ['110, above the top', 110],
+    ['-10, below the bottom', -10],
+    ['the string "40"', '40' as unknown as number],
+  ])('gives the header without a figure, byte for byte, for %s', (_label, figure) => {
+    expect(masked(formatBuilderMessage('builder-aspir-2458', 'architect', 'hello', undefined, false, figure))).toBe(TODAY);
+  });
+
+  it('gives the same frame as a call that passes no figure at all', () => {
+    expect(masked(formatBuilderMessage('builder-aspir-2458', 'architect', 'hello'))).toBe(TODAY);
+  });
+
+  it('stays three lines, and grows the header by at most 8 bytes', () => {
+    const without = formatBuilderMessage('builder-aspir-2458', 'architect', 'hello');
+    const withFigure = formatBuilderMessage('builder-aspir-2458', 'architect', 'hello', undefined, false, 100);
+    expect(withFigure.split('\n')).toHaveLength(3);
+    expect(Buffer.byteLength(withFigure, 'utf8') - Buffer.byteLength(without, 'utf8')).toBe(8);
+  });
+
+  it('has no frame, and so no figure, in raw mode', () => {
+    expect(formatBuilderMessage('builder-aspir-2458', 'architect', 'hello', undefined, true, 40)).toBe('hello');
+  });
+});

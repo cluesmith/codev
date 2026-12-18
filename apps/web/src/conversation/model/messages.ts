@@ -19,7 +19,10 @@ export interface AfxMessage {
   source: 'afx';
   /** Who sent it, as the page names them: `architect`, `architect:main`, `builder-x`, … */
   from: string;
-  /** The header's sender part, whole: `ARCHITECT:main INSTRUCTION`, `BUILDER builder-x MESSAGE`. */
+  /**
+   * The header's sender part, whole: `ARCHITECT:main INSTRUCTION`, `BUILDER builder-x MESSAGE`, and
+   * from a builder that has said how far along it is, `BUILDER builder-x MESSAGE · 40%` (Spec 2458).
+   */
   header: string;
   /** The recipient the frame names. */
   to: string;
@@ -67,9 +70,14 @@ const PASTED_BLOCK = /<pasted_content(?:\s+id="[^"]*")?\s*>([\s\S]*?)<\/pasted_c
 /** A paste tag left without its other half. */
 const PASTED_TAG = /<\/?pasted_content(?:\s+id="[^"]*")?\s*>/g;
 
-/** The page's name for a frame's sender, from the header's sender part. */
+/**
+ * The page's name for a frame's sender, from the header's sender part. A builder's estimate after
+ * `MESSAGE` (` · 40%`, Spec 2458) is not part of its name, so a builder is named the same with or
+ * without one. Only a figure right after `INSTRUCTION` or `MESSAGE` is taken off; a label of its own
+ * with a ` · ` in it (`REMOTE, your Tower · …`) is left whole.
+ */
 export function senderName(header: string): string {
-  const label = header.replace(/ (INSTRUCTION|MESSAGE)$/, '');
+  const label = header.replace(/ (INSTRUCTION|MESSAGE)(?: · \d{1,3}%)?$/, '');
   if (label === 'ARCHITECT') return 'architect';
   const architect = /^ARCHITECT:(\S+)$/.exec(label);
   if (architect) return `architect:${architect[1]}`;

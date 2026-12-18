@@ -153,6 +153,7 @@ import {
   formatMachineManagerMessage,
   formatUserViaVsCodeMessage,
   formatUserViaAttentionTabMessage,
+  isArchitectSenderId,
   isSafeSenderId,
   messageLimitError,
   messageTooLargeError,
@@ -218,7 +219,7 @@ import {
   addArchitect,
   removeArchitect,
 } from './tower-instances.js';
-import { OverviewCache } from './overview.js';
+import { OverviewCache, builderEstimateFor } from './overview.js';
 import { handleAgentLifecycle } from './agent-state/route.js';
 import { handleConversationViewSetting } from './conversation/setting.js';
 import { EVENT_STREAM_HEADERS } from './event-stream-headers.js';
@@ -2867,7 +2868,15 @@ function formatMessageForTarget(
   if (isArchitectTarget && from === VSCODE_USER_SENDER) return formatUserViaVsCodeMessage(toAgent, message, undefined, raw);
   // #1828, Spec 2209: likewise the owner's ruling or question from the Attention tab — never a builder frame.
   if (isArchitectTarget && from === DECISIONS_TAB_SENDER) return formatUserViaAttentionTabMessage(toAgent, message, raw);
-  if (isArchitectTarget && from) return formatBuilderMessage(from, toAgent, message, undefined, raw); // builder → architect
+  if (isArchitectTarget && from) {
+    // builder → architect. Spec 2458: the header carries the builder's own estimate, read here
+    // from its worktree as the pages read it. Not for an architect sender, a non-agent sender, a
+    // sender of unknown workspace, or a raw send (which has no header).
+    const estimate = raw || isArchitectSenderId(from) || NON_AGENT_SENDERS.has(from) || sender.workspace === UNKNOWN_SENDER_WORKSPACE
+      ? null
+      : builderEstimateFor(sender.workspace, from);
+    return formatBuilderMessage(from, toAgent, message, undefined, raw, estimate);
+  }
   // any → builder: thread the sender so an `architect:<name>` origin is named in the
   // header (issue #1478) instead of collapsing to a bare `ARCHITECT INSTRUCTION`.
   if (!isArchitectTarget) return formatArchitectToBuilderMessage(toAgent, message, undefined, raw, from); // any → builder

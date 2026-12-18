@@ -47,6 +47,7 @@ import { LIST_TTL_MS, SEARCH_TTL_MS, USER_TTL_MS, INVALIDATE_DEBOUNCE_MS, OPEN_P
 import { buildAgentName } from '../utils/agent-names.js';
 import { builderLaunchFields } from '../utils/builder-launch-record.js';
 import { readEstimate, type EstimateRecord } from '../../lib/builder-estimate.js';
+import { getBuilder } from '../state.js';
 import { SharedBuilds } from './shared-builds.js';
 
 export { SHARED_BUILD_REUSE_MS, SHARED_BUILD_INFLIGHT_LIMIT_MS } from './shared-builds.js';
@@ -920,6 +921,30 @@ export function findProjectFolder(worktreePath: string, projectId: string): stri
     if (fs.existsSync(path.join(folder, 'status.yaml'))) return folder;
   }
   return null;
+}
+
+/**
+ * The builder's estimate as the builder → architect header carries it (Spec 2458), or `null` when
+ * there is none to show. It finds the figure exactly as discovery does for the pages: the builder's
+ * registered worktree, the stored identity discovery reads for it, the project id that gives, the
+ * project folder {@link findProjectFolder} finds, and {@link readEstimate}'s validated record. So
+ * the header and the page never disagree about which figure is a builder's. Any miss (no such
+ * builder, no project, no figure, an unreadable registry or folder) is `null`. It never throws: a
+ * message is never held or refused because of the figure.
+ */
+export function builderEstimateFor(workspacePath: string, builderId: string): number | null {
+  try {
+    const builder = getBuilder(builderId, workspacePath);
+    if (!builder) return null;
+    const identity = loadStoredBuilderIdentities(workspacePath).get(builder.worktree);
+    const projectId = projectIdForWorktree(path.basename(builder.worktree), identity);
+    if (!projectId) return null;
+    const projectDir = findProjectFolder(builder.worktree, projectId);
+    if (!projectDir) return null;
+    return readEstimate(projectDir)?.estimate ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /**

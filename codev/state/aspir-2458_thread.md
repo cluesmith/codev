@@ -104,3 +104,25 @@ Cockpit harness: the fleet seeds #101 at 40 and #103 at 100 with phase 1's `writ
 Browser tests (`spec-2458-estimate-workspace-rows`, `spec-2458-estimate-tower-rows`) are in `PEERS_SUITE`. The Tower page loads under the peers config with the Machine Manager off, so neither moved to the machine-manager config. I ran them locally on a throwaway Tower (port 14158) at a 1-minute load of 19: 8 passed, phone (390×844) first, then desktop (1600×900). At both widths a row with a figure is exactly as tall as the same row without one, and on the Tower page the figure sits on the phase's line.
 
 Seen in the phone screenshots and not caused by this change: on the workspace page at 390px the builder table is already wider than the screen, and the Open column is clipped. Removing the bar narrows the Progress column, which helps the title a little.
+
+## Phase 4 (estimate_in_header)
+
+A builder's message to its architect now carries the builder's figure in the header, and nothing else about the frame changes:
+
+```
+old: ### [BUILDER builder-aspir-2458 MESSAGE → architect | 2026-12-18T15:55:45.052Z] ###
+new: ### [BUILDER builder-aspir-2458 MESSAGE · 40% → architect | 2026-12-18T15:55:45.052Z] ###
+```
+
+- **Formatter.** `formatBuilderMessage` takes an optional `estimate` and adds ` · <n>%` after `MESSAGE` only for one of the eleven validated integers. `null`, `undefined`, 45, `NaN` and the string `'40'` all give today's header, byte for byte. The frame stays three lines; the header grows by at most 8 bytes.
+- **Tower.** `builderEstimateFor(workspace, builderId)` in `overview.ts` uses the pages' own steps: `getBuilder` for the registered worktree, `loadStoredBuilderIdentities` for the stored identity, then `projectIdForWorktree`, `findProjectFolder` and `readEstimate`. It never throws, and any miss is `null`. In `formatMessageForTarget` only the builder → architect line asks for it. It is skipped for raw sends, architect senders, non-agent senders (cron, Attention changes, the two UIs) and a sender of unknown workspace. Cross-workspace frames, the Machine Manager's frames and builder → builder frames take other branches and are unchanged.
+- **One architect test.** `isArchitectSenderId` is now exported from `message-format.ts`. `senderHeaderLabel` and Tower's skip both use it, so they agree on who is not a builder.
+- **Web parser.** `senderName` strips `(?: · \d{1,3}%)?` only right after `INSTRUCTION`/`MESSAGE`. So `REMOTE, your Tower · …` and other labels with ` · ` stay whole. `header` keeps the figure verbatim, and nothing renders `header`.
+
+Every reader of the header line in the repository (from a grep of `apps/`, `packages/` and `scripts/` for the frame shape, `INSTRUCTION|MESSAGE` and the delivery-check functions):
+- `apps/web/src/conversation/model/messages.ts` (`FRAME_HEADER`, `senderName`): **changed**, as above. `FRAME_HEADER` itself needed no change, because the figure sits inside the sender part.
+- `packages/codev/src/agent-farm/servers/mailbox-delivery.ts`: `echoNeedle` and `submitEvidence` (first line, letters and digits only) and `framesLeftOnLine` (the stored head, its first 1024 characters, against the line). **Unchanged**: the needle is still the whole first line, unique by its timestamp, and the stored head is the text that was written, figure included. Tests now pin both on a header with the figure.
+- `owner-time.ts`, `session-submit.ts` and `reset/self.ts` mention frames only in comments or by sender id. They do not parse the header.
+- Docs: `codev/resources/arch.md` (Sender attribution) has a new paragraph on the figure. The other docs that print an example header print the cross-workspace architect frame, which does not change.
+
+Tests: the formatter (exact headers for 0/40/100, today's header for null/undefined/45/NaN/'40'/110/-10, three lines, +8 bytes, raw). The route, through `POST /api/send` with a real temp worktree: the figure is carried, from a zero-padded folder too, and a lower figure replaces a higher one. Today's header when there is no figure, no project, or a hand-written file holding non-JSON, 45, `"40] ###"`, a newline with a forged frame, or no `setAt`, and when there is no status.yaml. With a figure on disk, these are unchanged: raw, `architect:review`, `architect`, `af-cron`, an unknown sender workspace, builder → builder and builder → another workspace. Also the echo needle, the after-Enter evidence, a stranded frame with the figure, and the web parser's `from` for old and new headers.
