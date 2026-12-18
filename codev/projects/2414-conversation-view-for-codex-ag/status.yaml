@@ -1,7 +1,7 @@
 id: '2414'
 title: conversation-view-for-codex-ag
 protocol: aspir
-phase: implement
+phase: review
 plan_phases:
   - id: phase_1
     title: 'Codex''s box, read: the input profile per harness'
@@ -17,19 +17,19 @@ plan_phases:
     status: complete
   - id: phase_5
     title: A line stopped before Codex recorded it comes back
-    status: in_progress
-current_plan_phase: phase_5
+    status: complete
+current_plan_phase: null
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-18T12:07:32.488Z'
-updated_at: '2026-12-18T15:35:23.483Z'
+updated_at: '2026-12-18T15:35:35.508Z'
 context_refreshes:
   - boundary: plan-phase:phase_2
     offered_at: '2026-12-18T13:46:55.192Z'
@@ -43,3 +43,5 @@ context_refreshes:
   - boundary: plan-phase:phase_5
     offered_at: '2026-12-18T15:16:35.843Z'
     acknowledged_at: '2026-12-18T15:17:25.149Z'
+  - boundary: enter:review
+    offered_at: '2026-12-18T15:35:35.413Z'
