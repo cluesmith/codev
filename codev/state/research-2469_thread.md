@@ -28,3 +28,10 @@
   2. **Factual & citation fixes**: Corrected React Aria `<Button>` count (`11` `<Button>` call sites across 3 files; `32` total React Aria JSX elements), corrected Shadow DOM rationale (CSS custom properties *do* inherit across Shadow DOM; Web Components are skipped to avoid a second runtime/focus/overlay model), removed `MachineParts.tsx:87` spacer (`#2376` intentional non-workspace alignment) and dead `#share-btn` CSS from unequal-affordance defects, fixed `App.tsx:578-603` line range, and noted `ConversationControl.tsx:181-204`'s existing keyboard/ARIA attributes vs touch-only discoverability gap.
   3. **Architectural & phone safeguards**: Added `xterm.js` pointer-down focus preservation for floating terminal controls (`Terminal.tsx`, `ConversationControl.tsx`), preserved inline per-conversation view filters (`Fold`, `Also show`) for `?fullscreen=1` and Tower-pane sessions where `TabBar` is absent, documented the `UNSAFE_PortalProvider` clipping vs `:root` `--codev-wv-*` token inheritance tradeoff for external hosts, required an explicit gzip byte budget alongside the 512 MB `.d.ts` heap check in `build-workspace-views.mjs` (PR #2), and switched Tower's Settings trigger to a compact header button/`Sheet` so `#2060`'s 360 px 4-tab bar does not wrap.
 - Advancing to `research-complete` gate via `porch done 2469`.
+
+
+## PR (2026-12-18)
+
+- Owner approved `research-complete` on item `main-411` at 22:06 UTC 18 Dec (relayed by architect `main`); ran `porch approve 2469 research-complete --a-human-explicitly-approved-this`.
+- Moved the six raw consultation transcripts (`2469-{investigate,critique}-{gemini,codex,claude}.txt`) into `codev/projects/2469-research-a-conventional-compon/` so they are preserved by `afx cleanup`'s keep-list without cluttering `codev/research/` on `main`.
+- Opening PR for `codev/research/component-library.md` (plus brief, thread, and porch `status.yaml`), recording it with `porch done 2469 --pr <N> --branch builder/research-2469`, and stopping before merge per architect instructions.
