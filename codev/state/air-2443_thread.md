@@ -1,0 +1,64 @@
+# air-2443 thread
+
+Issue #2443: the decision card in the look the owner pressed (stacked choices, the owner's colours and type, no
+serif) on both Attention tabs, two behaviour changes (a chosen word pressed again is taken back; the inert
+main button puts the focus in the box), and the own-words heading `ANSWERED <id> in the owner's own words:`.
+
+## Start (2026-12-18)
+
+- Before any CSS, pressed every control of the look the owner pressed, at 390 (touch) and 1440. One
+  disagreement with the issue's text: the button there reads `Send “word”` (curly quotes), the issue `Send "<word>"`.
+  Asked main; main ruled curly, on every host.
+- Told main the work is far past AIR's ~300 lines (card, both pages' CSS, the VS Code map, ~160 radio
+  references in tests, docs in both trees, new browser walks). Main: stay on AIR.
+- Gap fills, confirmed by main: task and operational take the person's-turn colour like a decision,
+  unknown kind quiet; under the heading `workspace · id · stamp` (the card's id and stamp stay).
+- Main's rule for the radio change: keyboard and screen-reader use of the choices is tested, not assumed.
+
+## Build
+
+- Words: `<button aria-pressed>` in a `fieldset`/`legend` group, each its own Tab stop, named by word (+
+  Recommended), described by its meaning, `value` = the word. Read-only while a ruling or question is out:
+  `aria-disabled`, still focusable. The `aria-readonly` on the old radiogroup goes with it.
+- Palette: defined once in `apps/web/src/attention.css` on `.codev-attention` (the workspace page's tab
+  wrapper and the Tower page's Attention portal root); it maps the shared `--codev-wv-*` tokens and the
+  Tower page's `--machine-*` tokens onto `--attention-*`, so nothing inside reads another colour. Seven new
+  shared tokens (turn, on-turn, focus, edge, choice, chosen, box), mapped in VS Code to its own theme
+  (turn = the accent, as its filled button already is; focus = `focusBorder`).
+- One colour the issue's table does not have: an error colour (`#ffb4a8` on `#33262a`, 8.5:1), since a
+  refusal must still read as one. Named at the gate.
+- Heading: `notice.ts`; docs in `decision-protocol.md` and `commands/agent-farm.md` (both trees) and
+  `arch.md`; tests.
+
+## What the floors and the suites found (2026-12-18)
+
+- The floors test (computed styles over the whole Attention surface, both pages, both widths) found what
+  the card's own rules did not reach: the request box's `Send` and a no-word card's `Ask` dimmed by
+  opacity to 2.75:1 and 3.55:1; History's fold 30px tall and its box's edge 1.69:1, placeholder 3.77:1;
+  on the Tower page's rows the open icons 32x28 with a 1.69:1 edge, the chevron 22x22, the row's link
+  22 tall and the workspace selector 30 tall. Fixed: an inert or disabled send or Ask button is quiet
+  text (an outline for send) rather than dimmed, everywhere it is drawn; folds and History's box 44px;
+  the Tower page's rows get 44px controls on its Attention tab only (scoped to `.codev-machine.codev-attention`),
+  its other tabs unchanged. A focus ring in the turn colour on the whole surface, not only in cards.
+- The pictures caught what the tests did not: moving the inert look into the shared rule let the card's
+  own rule outrank it, so the empty card's button was filled. Restored, and now asserted from computed
+  styles (outline in quiet text when empty, filled once a word is chosen, Ask quiet/link).
+- At 390 on the Tower page the row's link ran under the 44px icons; it wraps now, and a test says its
+  right edge is left of the icons.
+- `bugfix-2253-keyboard` (Issue #2365, 390x600 with 300 covered): once typed, Ask wrapped under the
+  bolder, larger send button on the Tower page's narrower card and went under the keyboard. Measured
+  widths: 16px/650 `Send my own answer` + `Ask its architect` need ~353px; the row has ~326. CI's
+  ubuntu sans is wider still, so a smaller font is no fix. Now: with something to send, the row does not
+  wrap and the send button's label wraps inside it; empty, Ask may still go under the long label, as
+  #2439's test allows.
+- `decisions-tab` #2431 wheel test at 1440: a 400px wheel from `hold` landed on no word now that the
+  words sit in two columns; its precondition (the wheel reached a word) uses a 30px wheel.
+- The #2431 wheel test, again: the list scrolls before the browser hands over the wheel event, so 30px
+  still left the pointer 2px under the 56px word (logged the real target to see it, rather than guess
+  a third time). 10px, less than half a word, keeps it on `hold`; 6/6 with `--repeat-each 3`.
+- `spec-2294` (Issue #2401, phone 390x844): the stuck card grew to 349px in the surface's 15px type,
+  so its session, opened under it at half the list, ended below the screen, and the dialog's last row
+  was out of sight. The stuck card's explanation is now the small size (14px) at line-height 1.4,
+  close to the old 13px/1.5 line; the session pane itself keeps the 13px/1.4 it inherited before.
+- The History box's background stays `--codev-wv-bg`: the views folder's page base needs a view to
+  read it for its default, and the box was the last one (the build says so).
