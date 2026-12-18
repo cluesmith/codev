@@ -2,18 +2,23 @@
 
 ## codex (REQUEST_CHANGES)
 
-1. **`dashboard-e2e.yml` has not been dispatched, and the PR names no run.** Agreed that it must
-   happen before the ruling. It is done at the gate, by design. The architect's standing order is
-   one dispatch, on the gate head, and the head moves with this round's fixes. Dispatching now
-   would test a head that is not the one at the gate. The run is dispatched once the round
-   settles, its result is checked, and its link goes into the PR body and the gate message. The
-   review's unchecked box says the same.
+1. **`dashboard-e2e.yml` has not been dispatched, and the PR names no run.** Agreed, and done.
+   After this round's code fixes it was dispatched once, on 766c32511 (porch's round record on
+   top of the last code commit, 7a9485b78): https://github.com/cluesmith/codev/actions/runs/50365691159.
+   It is named in the PR body. The step holding both estimate suites ("Run Peers panel,
+   held-count and merged-gate tests") passed, and so did every other step but one: "Run the Tower
+   page's notification tests". There, `spec-2296-notifications.test.ts:571` and `:934` failed
+   because the Machine Manager was not told of a stuck terminal or an answered request. These
+   fail on main since #2454 changed the Machine Manager's waking rules (`attention/wake.ts`).
+   That is tracked as #2473, and the same two tests fail on `builder/aspir-2462` and
+   `builder/air-2460`, which do not carry this change. Runs on branches based before #2454 pass.
+   This PR does not touch the attention notices or the Machine Manager's frame.
 2. **The cockpit harness was only syntax-checked** (non-blocking). Disclosed in the PR and the
    review. It needs its own Tower and VS Code, so its next real run is the confirmation.
 
 ## claude (APPROVE)
 
-1. **The dashboard-e2e run is not named in the PR yet.** As codex 1: it is named at the gate.
+1. **The dashboard-e2e run is not named in the PR yet.** As codex 1: it was dispatched once and is named in the PR.
 2. **The harness was not run, and `slice(0, 4)` couples tightly to the id cell.** The fixture's
    ids are `#101`, `#102` and `#103`, so four characters are the whole id. The old five-character
    slice took the space after it. This is noted for the harness's next run.

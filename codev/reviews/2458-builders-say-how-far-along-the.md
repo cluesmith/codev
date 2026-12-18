@@ -71,9 +71,11 @@ bracketed paste.
 - [x] `BuilderCard`, `machine-render`'s builder line and `builderRowTooltip` no longer read
       `progress`, each pinned by a source test. Stream Deck's bar is the stated exception
       (Phase 3).
-- [ ] The page-row browser tests are in `PEERS_SUITE`, which `dashboard-e2e.yml` runs (Phase 3).
-      The single dispatch of the workflow on the gate head is done at the `pr` gate, and the run
-      is named in the PR then.
+- [x] The page-row browser tests are in `PEERS_SUITE`, which `dashboard-e2e.yml` runs (Phase 3).
+      The workflow was dispatched once, on 766c32511 (the code of 7a9485b78), as run 50365691159,
+      and the run is named in the PR. The step holding both estimate suites passed. The run's one
+      failing step is two `spec-2296-notifications` tests, which fail on main since #2454 (#2473)
+      and fail the same way on branches without this change.
 
 ## Deviations from Plan
 
@@ -172,14 +174,14 @@ happen.
 
 #### Codex (REQUEST_CHANGES)
 - **Concern**: `dashboard-e2e.yml` has not been dispatched, and the PR names no run →
-  **Addressed** at the gate: the architect's order is one dispatch on the gate head, and this
-  round's fixes move the head. The run is dispatched when the round settles and named in the PR
-  and the gate message.
+  **Addressed**: dispatched once after this round's fixes, on 766c32511, and named in the PR (run
+  50365691159). The estimate suites passed. Its only failure is #2473 (two `spec-2296`
+  notification tests broken on main by #2454), which fails the same way on two other branches.
 - **Concern** (non-blocking): The cockpit harness was only syntax-checked → **N/A**: it is
   disclosed, and it needs its own Tower and VS Code.
 
 #### Claude (APPROVE)
-- **Concern**: The dashboard-e2e run is not named yet → **Addressed** at the gate (as Codex).
+- **Concern**: The dashboard-e2e run is not named yet → **Addressed** (as Codex).
 - **Concern**: The harness was not run, and its `slice(0, 4)` id match is tight → **Rebutted**:
   the fixture's ids are four characters (`#101`), so the slice is the whole id. It is noted for
   the next real run.
@@ -265,6 +267,11 @@ happen.
 
 ## Flaky Tests
 
+- Not flaky, but failing for a reason outside this change:
+  `packages/codev/src/agent-farm/__tests__/e2e/spec-2296-notifications.test.ts` lines 571 and 934
+  fail in dashboard-e2e (the Machine Manager is not told of a stuck terminal or an answered
+  request). They fail on main since #2454 changed the Machine Manager's waking rules, as tracked
+  in #2473.
 - `packages/codev/src/terminal/__tests__/ws-snapshot-e2e.test.ts`, "a fresh attach to a live
   alt-screen TUI receives a snapshot…": failed once with a 404 under load during an implement
   check run, and passed on re-run. Left running, not skipped. The architect was told.

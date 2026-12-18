@@ -155,3 +155,27 @@ Context refreshed at enter:review; state file read, `porch next` gave the review
 - Review written at codev/reviews/2458-builders-say-how-far-along-the.md. The PR body lists the
   header readers, what gets worse, and the unrun cockpit harness.
 - origin/main had not moved since the Phase 5 merge, so no new merge or hash regeneration.
+
+### PR review round 1 (2026-12-18)
+
+PR #2468 opened. Codex REQUEST_CHANGES (one point: no dashboard-e2e run named), Claude APPROVE
+with nits. Fixed in place (7a9485b78):
+- `MachineBuilderRow.estimate` is now optional, as the page's validator and reader already took
+  it (a departure from the spec's literal type, noted in the review);
+- `porch progress` checks the figure before it finds the project (new test), and the dead
+  `/^-\d/` disjunct is gone;
+- the double "and" in the afx skill (four copies), with the hashes regenerated.
+The "Progress" column heading on the workspace page is kept per the spec, to raise at the gate.
+
+Since the code is final unless round 2 finds more, I dispatched dashboard-e2e once, on
+766c32511 (porch's iteration record on top of 7a9485b78):
+https://github.com/cluesmith/codev/actions/runs/50365691159. I am waiting for it before
+signalling round 2, so the reviewers see a finished run.
+
+dashboard-e2e run 50365691159 (on 766c32511) finished as a failure, in one step only: "Run the
+Tower page's notification tests". `spec-2296-notifications.test.ts:571` and `:934` failed
+because the Machine Manager was not told of a stuck terminal or an answered request. This is
+#2473, on main since #2454 (`attention/wake.ts`, the Machine Manager's waking rules). The same
+two tests fail on aspir-2462 and air-2460 runs, and runs on bases before #2454 pass. The step
+holding my two estimate suites passed. Named in the PR body, the review and the rebuttal. I did
+not dispatch again.
