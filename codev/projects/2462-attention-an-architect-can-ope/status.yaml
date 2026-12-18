@@ -5,27 +5,29 @@ phase: implement
 plan_phases:
   - id: durable-followups
     title: Store and keep follow-up threads and notices
-    status: in_progress
+    status: complete
   - id: attention-commands
     title: Open, update, read, and end follow-ups over the workspace API and CLI
-    status: pending
+    status: in_progress
   - id: peer-and-tracking
     title: Show follow-ups in both Tracking views and the bounded machine read
     status: pending
-current_plan_phase: durable-followups
+current_plan_phase: attention-commands
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-18T16:47:42.574Z'
-updated_at: '2026-12-18T17:42:19.822Z'
+updated_at: '2026-12-18T17:42:27.116Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-18T17:03:51.847Z'
     skipped_at: '2026-12-18T17:04:55.926Z'
     skip_reason: harness codex has no in-session clear
+  - boundary: plan-phase:attention-commands
+    offered_at: '2026-12-18T17:42:27.012Z'
