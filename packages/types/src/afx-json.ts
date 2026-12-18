@@ -333,8 +333,8 @@ export type AllTowersReadOutcome = (typeof ALL_TOWERS_READ_OUTCOMES)[number];
  * One Tower's outcome in `afx machine [agents|attention|quota] --all-towers --json`:
  * - `read`: the read succeeded (`read` is exactly what the single-Tower `--json` prints; `reason` and `remedy` are `null`);
  * - `not-connected`: the Tower is offline / not connected to Codev Cloud (`read` is `null`);
- * - `refused`: this Tower, Codev Cloud, or the peer refused the read (`reason` says why, `remedy` carries the command the refusal names when known; `read` is `null`);
- * - `failed`: the read failed or stopped incomplete (`reason` says why, `remedy` when known; `read` is `null`).
+ * - `refused`: this Tower, Codev Cloud, or the peer refused the read (missing grant, remote messaging off, missing `--workspace`, rate limit, older peer, etc.; `reason` says why, `remedy` carries the command or action the refusal names when known, else `null`; `read` is `null`);
+ * - `failed`: the read failed, timed out, could not be built in time (`busy`), or stopped incomplete (`reason` says why, `remedy` when known; `read` is `null`).
  */
 export interface AllTowersTowerReadJson<TRead = Record<string, unknown>> {
   /** The Tower's name. */

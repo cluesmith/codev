@@ -20,9 +20,11 @@ import {
   type PeerReadName,
 } from '@cluesmith/codev-types';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
+import { classifyRelayAnswer } from '../peer/contract.js';
 import { buildRead, type PeerReadSources } from '../peer/reads.js';
-import type { PeerReadAskResult } from '../peer/sender.js';
+import { Sender, type PeerReadAskResult } from '../peer/sender.js';
 import { readListing, writeListing } from '../peer/store.js';
+import { setSwitch } from '../peer/switch.js';
 import { createPeerRouteHandler, type PeerRouteDeps } from '../servers/peer-routes.js';
 import { resolvePeerSettings } from '../../lib/config.js';
 import {
@@ -796,5 +798,101 @@ describe('exit codes, --json errors, and CLI flags', () => {
       const parsed = JSON.parse(printed[0]) as AllTowersReadJson;
       expect(parsed.towers.map((t) => t.tower), argv.join(' ')).toEqual(['mbp', 'devvm']);
     }
+  });
+});
+
+describe('real Sender.read() refusal formatting (guards against template drift)', () => {
+  it('extracts exact outcomes and remedies from real Sender.read() answers', async () => {
+    setSwitch(db, 'on', READ_AT);
+    const peers = [
+      peerTower('p-nogrant', true, 'NOGR0001'),
+      peerTower('p-remoteoff', true, 'ROFF0002'),
+      peerTower('p-ratelim', true, 'RLIM0001'),
+      peerTower('p-busy', true, 'BUSY0002'),
+      peerTower('p-clock', true, 'CLCK0001'),
+      peerTower('p-oldread', true, 'OLDR0001'),
+      peerTower('p-offline', true, 'OFFL0002'),
+      peerTower('p-noans', true, 'NOAN0001'),
+      peerTower('p-unsup', true, 'UNSP0001'),
+    ];
+    seedListing(peers);
+    const byId = new Map(peers.map((p) => [p.towerId, p]));
+
+    const wireAnswers: Record<string, { status: number; body: Record<string, unknown> }> = {
+      'p-nogrant': { status: 200, body: { v: 1, outcome: 'refused', reason: 'no-grant', detail: 'no coordinator role' } },
+      'p-remoteoff': { status: 200, body: { v: 1, outcome: 'refused', reason: 'remote-off' } },
+      'p-ratelim': { status: 200, body: { v: 1, outcome: 'refused', reason: 'rate-limited', retryAfterSec: 40 } },
+      'p-busy': { status: 200, body: { v: 1, outcome: 'refused', reason: 'busy', retryAfterSec: 12 } },
+      'p-clock': { status: 200, body: { v: 1, outcome: 'refused', reason: 'clock-skew' } },
+      'p-oldread': { status: 200, body: { v: 1, outcome: 'refused', reason: 'malformed' } },
+      'p-offline': { status: 503, body: { v: 1, outcome: 'unavailable', reason: 'tower-offline' } },
+      'p-noans': { status: 504, body: { v: 1, outcome: 'unavailable', reason: 'no-answer' } },
+      'p-unsup': { status: 409, body: { v: 1, outcome: 'refused', reason: 'peer-unsupported' } },
+    };
+
+    const sender = new Sender({
+      db: () => db,
+      now: () => READ_AT,
+      registration: () => ({ serverUrl: 'https://cloud.example', towerId: OWN_TOWER_ID, towerName: 'mbp', deregistered: false }),
+      list: {
+        relay: () => ({ state: 'available', why: null }),
+        resolve: async (name) => {
+          const found = peers.find((p) => p.slug === name);
+          return found ? { ok: true, tower: found, fresh: true } : { ok: false, reason: 'unknown-tower', message: `No Tower named '${name}'.`, currentName: null };
+        },
+      },
+      outbox: { enqueue: async () => { throw new Error('unused'); } },
+      client: {
+        relay: async (req) => {
+          const peer = byId.get(req.toTowerId)!;
+          const wire = wireAnswers[peer.slug];
+          const text = JSON.stringify(wire.body);
+          return {
+            called: true,
+            answer: classifyRelayAnswer(
+              {
+                answered: true,
+                status: wire.status,
+                contentType: 'application/json',
+                outcomeHeader: wire.body.outcome as string,
+                body: Buffer.from(text, 'utf8'),
+              },
+              { kind: 'query', expect: req.expect, relayStated: true },
+            ),
+          };
+        },
+      },
+      limits: () => ({ waitingPerPeer: 50 }),
+      log: () => {},
+    });
+
+    stand.read = (tower, read, workspace) => sender.read(tower, read, workspace);
+
+    const out = await runJson(() => machineAgents({ allTowers: true, json: true }));
+    const byName = new Map(out.towers.map((t) => [t.tower, t]));
+
+    expect(byName.get('p-nogrant')).toMatchObject({
+      outcome: 'refused',
+      remedy: 'On p-nogrant: afx peer grant mbp --read',
+      read: null,
+    });
+    expect(byName.get('p-nogrant')?.reason).toContain('p-nogrant said: no coordinator role');
+    expect(byName.get('p-remoteoff')).toMatchObject({ outcome: 'refused', remedy: 'On p-remoteoff: afx peer on', read: null });
+    expect(byName.get('p-ratelim')).toMatchObject({ outcome: 'refused', remedy: 'Try again in 40 s', read: null });
+    expect(byName.get('p-busy')).toMatchObject({ outcome: 'failed', remedy: 'Ask again in 12 seconds', read: null });
+    expect(byName.get('p-clock')).toMatchObject({ outcome: 'refused', remedy: 'Check the time on both machines', read: null });
+    expect(byName.get('p-oldread')).toMatchObject({ outcome: 'refused', remedy: 'Upgrade Codev on p-oldread', read: null });
+    expect(byName.get('p-offline')).toMatchObject({ outcome: 'not-connected', remedy: null, read: null });
+    expect(byName.get('p-noans')).toMatchObject({ outcome: 'failed', remedy: 'Ask again', read: null });
+    expect(byName.get('p-unsup')).toMatchObject({ outcome: 'refused', remedy: 'Upgrade Codev on p-unsup', read: null });
+
+    // Also verify real Sender.read() for quota on an older peer.
+    const quotaOut = await runJson(() => machineQuota({ allTowers: true, json: true }));
+    const oldQuota = quotaOut.towers.find((t) => t.tower === 'p-oldread')!;
+    expect(oldQuota).toMatchObject({
+      outcome: 'refused',
+      remedy: 'Upgrade Codev on p-oldread and restart its Tower, then ask again: afx machine quota --tower p-oldread',
+      read: null,
+    });
   });
 });

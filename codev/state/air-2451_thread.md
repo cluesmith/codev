@@ -17,3 +17,10 @@ Implementing Issue #2451: `afx machine --all-towers`, `afx machine agents --all-
   - Classifies peer/cloud/this-tower refusals (`refused`, preserving the exact remedy command named by the refusal) and transient/transport/incomplete errors (`failed`), catching per-Tower errors so one Tower never hides another's answer.
   - Text renderer (`renderAllTowersRead`) prints one block per Tower (this Tower first, then by name), with any unread Tower on a single line including its outcome, reason, and remedy.
 - **Docs**: Documented `--all-towers` in `.claude/skills/afx/SKILL.md`, `.codex/skills/afx/SKILL.md`, `codev-skeleton/.claude/skills/afx/SKILL.md`, `codev-skeleton/.codex/skills/afx/SKILL.md`, `codev/resources/commands/agent-farm.md`, and `codev-skeleton/resources/commands/agent-farm.md`, and regenerated `packages/codev/src/lib/shipped-skill-hashes.ts`.
+
+## PR #2464 & CMAP
+
+- Build and full unit suites passed under `porch done 2451` (implement phase).
+- Opened PR #2464 and ran CMAP: `codex` APPROVE (high confidence, no issues), `claude` APPROVE (high confidence, non-blocking suggestions).
+- Addressed Claude's feedback: added an integration test driving real `Sender.read()` wire refusals directly through `GET /api/peer/read` so template changes in `sender.ts` cannot silently break remedy extraction; matched `Connect over https: with:` in `splitRemedy`; clarified the `busy` vs `rate-limited` taxonomy comment in `machine.ts`, the `refused` doc in `afx-json.ts` (including missing `--workspace`), and the current-vs-stale listing caveat in `agent-farm.md` (both trees).
+- Ready to signal the `pr` gate and wait for human approval.

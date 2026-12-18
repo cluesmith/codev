@@ -1087,7 +1087,8 @@ points, an Impact line to 500), and a workspace whose path is longer is counted 
   in one call. It takes the
   account's Towers from the listing `afx peer list` uses (`GET /api/peer/towers`), reads this Tower
   locally and each other online Tower through Codev Cloud a few at a time, and gives every Tower an
-  outcome: `read`, `not-connected` (an offline Tower is reported without waiting out a timeout),
+  outcome: `read`, `not-connected` (a Tower listed offline on a current listing is reported without
+  waiting out a timeout; a stale cached listing still queries it rather than assuming it is offline),
   `refused` (with its reason and the command the refusal names), or `failed` (with why). One Tower's
   refusal or failure never hides another's answer. Text prints one block per Tower, this Tower first,
   then by name; a Tower that was not read says so in one line with its remedy. `--json` prints one

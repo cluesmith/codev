@@ -288,7 +288,11 @@ function requireTowerListing(listed: PeerRouteResult<PeerTowersResponse>): PeerT
   return answer;
 }
 
-/** Remote refusal reasons that represent transient/transport failures rather than policy/access refusals. */
+/**
+ * Wire refusal reasons that represent transport, cloud, validation, or execution failures rather
+ * than policy/access/limit refusals (`busy` means the peer failed to build the read within its 4 s
+ * deadline, whereas `rate-limited` is an explicit query-limit refusal).
+ */
 const FAILED_REFUSAL_REASONS: ReadonlySet<string> = new Set([
   'no-answer',
   'cloud-unreachable',
@@ -315,7 +319,7 @@ function splitRemedy(message: string): { reason: string; remedy: string | null }
   const onTower = /^(.*?)\.\s+(On [^:]+:\s+.+?)\.?$/.exec(trimmed);
   if (onTower) return { reason: stripRefusedPrefix(onTower[1]), remedy: onTower[2] };
 
-  const commandWith = /^(.*?)\.\s+(?:A human (?:turns it on|registers it again) with|Connect it with|Ask for one workspace|Ask again):\s+(.+?)\.?$/.exec(trimmed);
+  const commandWith = /^(.*?)\.\s+(?:A human (?:turns it on|registers it again) with|Connect (?:it|over https:) with|Ask for one workspace|Ask again):\s+(.+?)\.?$/.exec(trimmed);
   if (commandWith) return { reason: stripRefusedPrefix(commandWith[1]), remedy: commandWith[2] };
 
   const actionSentence = /^(.*?)\.\s+((?:Upgrade Codev|Check the time|Ask again|Try again)[^.]*?)\.?$/.exec(trimmed);
