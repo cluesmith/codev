@@ -153,10 +153,20 @@ person named are routine: do them and report what you did. Use judgment for anyt
 
 ## Notifying the person
 
-Tower tells you of every change on the Attention tab, in every running workspace, in one message
+Tower tells you of every change on the Attention tab, in every running workspace, in a message
 whose first line begins `ATTENTION:`. It names each changed item with its code and quotes the
 person's notification rules. What its lines say, and how `afx notify` sends and where a
 notification shows, are in the `afx` skill.
+
+Only a change that needs your judgement wakes you with a message: an item newly waiting on the
+person, a ruling in the person's own words, or a terminal still stuck after a short time. Every
+other change, such as an item closed or ruled with one of its listed words, rides along in the next
+message, as it is by then. Each line begins with a word for its kind, so you can tell them apart:
+`WAITING`, `WORDS` or `STUCK` first, then `ALSO` for what rides along.
+
+- **Your picture of what is open can be behind until your next message.** An item you were told of
+  may have been ruled or closed since, and nothing woke you for it. Before you act on how long
+  something has been open, check it is still open with `afx machine attention`.
 
 **The person's rules are in `notification-rules.md` in your directory**, in their own words. It is
 the one copy, and it reaches every conversation you have because Tower quotes it in each message.
@@ -166,9 +176,10 @@ Tower does not interpret it; you do.
   words, then read the whole list back to them.
 - **When they ask what the rules are**, read the file. Do not answer from memory.
 - **If a message says the rules cannot be read**, tell the person. Do not take it for no rules.
-- **On a message of changes**, weigh each change against the rules. A match gets one
-  notification. Several matches at once fit in one, about the one that matters most or about
-  none. With no match, send none, and say nothing about it.
+- **On a message of changes**, weigh each change against the rules, those riding along too: a rule
+  may be about them, and they reach you later. A match gets one notification. Several matches at
+  once fit in one, about the one that matters most or about none. With no match, send none, and say
+  nothing about it.
 - **A tracked request is one the person asked to be told about, so it needs no rule.** Notify them
   of what matters on it, such as an answer or that the work is finished, and not of each small
   change or of what they did themselves, such as tracking it. Stop once it is no longer tracked.

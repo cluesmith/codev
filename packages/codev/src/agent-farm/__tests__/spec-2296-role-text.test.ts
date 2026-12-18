@@ -17,6 +17,7 @@ import { NOTIFICATION_LIMITS } from '@cluesmith/codev-types';
 import { NOTIFICATION_RULES_FILE } from '../servers/attention/rules.js';
 import { attentionMessage, type UntoldChange } from '../servers/attention/message.js';
 import { writeMachineManagerRole, writeMachineManagerSkills } from '../servers/machine-manager.js';
+import { MACHINE_MANAGER_WAKING, RIDING_WORD, WAKING_WORDS } from '../servers/attention/wake.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../..');
 const SKELETON = path.join(REPO_ROOT, 'codev-skeleton');
@@ -47,7 +48,7 @@ function commandInMessage(): string {
 function messageOf(over: Partial<UntoldChange>): string {
   const change: UntoldChange = {
     id: 1, at: 1, workspace_path: '/w/shop', kind: 'request', item_id: 'request.0a1b2c3d', item_kind: null, what: 'answered',
-    detail: 'main', title: 'Look into the nightly failure', message_id: null, told_at: null, waits: true, tracked: false, ...over,
+    detail: 'main', title: 'Look into the nightly failure', message_id: null, told_at: null, waits: true, tracked: false, wakes: null, ...over,
   };
   const { body } = attentionMessage({
     changes: [change], waiting: { count: 1, unreadable: [] }, rules: { state: 'text', text: 'Notify me of every request.', cut: false },
@@ -124,6 +125,17 @@ describe("Spec 2296: the Machine Manager's role says what to do with changes and
     expect(text()).toMatch(/a stuck item is a terminal that cannot go on without a person/i);
   });
 
+  it('Issue #2448: only what needs judgement wakes it, the rest rides along, each line by its word; its picture can be behind', () => {
+    expect(text()).toMatch(/only a change that needs your judgement wakes you/i);
+    expect(text()).toMatch(/an item newly waiting on the person, a ruling in the person's own words, or a terminal still stuck after a short time/);
+    expect(text()).toMatch(/rides along in the next message/);
+    for (const kind of MACHINE_MANAGER_WAKING) expect(text()).toContain(`\`${WAKING_WORDS[kind]}\``);
+    expect(text()).toContain(`\`${RIDING_WORD}\` for what rides along`);
+    expect(text()).toMatch(/your picture of what is open can be behind until your next message/i);
+    expect(text()).toMatch(/before you act on how long something has been open, check it is still open with `afx machine attention`/i);
+    expect(text()).toMatch(/weigh each change against the rules, those riding along too/);
+  });
+
   it('lists the commands, and the landing page by its tabs as they are', () => {
     const commands = section(role(), '## Commands');
     expect(commands).toContain('`afx machine attention`');
@@ -182,10 +194,15 @@ describe('Spec 2296: the documents name afx notify', () => {
     expect(skill).toMatch(/whose first line begins `ATTENTION:`/);
     expect(skill).toMatch(/The Machine Manager writes that file: the owner's own words, one rule to a line, each with the date they gave it, such as `- Notify me/);
     expect(skill).toMatch(/Stuck items come first, each as `stuck since <time>`, the terminal and why; `cleared` means it went on/);
+    // Issue #2448: which changes wake it, by the words message.ts writes, and that the rest ride along.
+    for (const kind of MACHINE_MANAGER_WAKING) expect(skill).toContain(`(\`${WAKING_WORDS[kind]}\`)`);
+    expect(skill).toMatch(/Every other change rides along: it waits, untold, for the next such message/);
+    expect(skill).toContain(`or \`${RIDING_WORD}\` for one riding along, the waking lines first`);
     expect(skill).toMatch(/The Machine Manager's own terminal is never one/);
     expect(skill).toMatch(/Every line about a request the owner tracks says `tracked`, and `ended, no longer tracked` once they press Done/);
     expect(skill).toMatch(/a waiting one is recorded, so do not send it again/);
-    expect(skill).toMatch(/when a change has waited 15 minutes untold, and a rule exists, or the rules cannot be read, or the change is to a tracked request, Tower sends one notification of its own/);
+    expect(skill).toMatch(/when a change that wakes it has waited 15 minutes untold, and a rule exists, or the rules cannot be read, or a change to a tracked request has waited that long with it, Tower sends one notification of its own/);
+    expect(skill).toMatch(/A change that rides along waits untold by design, so it alone never counts/);
   });
 
   it('the words the skill quotes are the ones a message of changes uses', () => {
@@ -195,6 +212,10 @@ describe('Spec 2296: the documents name afx notify', () => {
     expect(stuck).toContain(' · stuck since ');
     expect(stuck).toContain(' · builder spir-44 · cleared');
     expect(messageOf({}).split('\n')[0]).toMatch(/^ATTENTION: /);
+    expect(messageOf({}).split('\n')[2]).toMatch(new RegExp(`^1\\. ${RIDING_WORD} \\[`));
+    for (const kind of MACHINE_MANAGER_WAKING) expect(messageOf({ wakes: kind }).split('\n')[2]).toMatch(new RegExp(`^1\\. ${WAKING_WORDS[kind]} \\[`));
+    expect(messageOf({ kind: 'item', item_id: 'main-1', item_kind: 'decision', what: 'worded', detail: 'Not yet', wakes: 'words' }))
+      .toContain("ruled in the person's own words, beginning `Not yet`");
   });
 
   it('the four copies of the skill are one text', () => {

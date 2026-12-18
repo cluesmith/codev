@@ -1368,8 +1368,13 @@ removing a directory, stopping Tower or upgrading Codev. Its role prompt is
   `### [TOWER, changes on the Attention page → manager | <time>] ###`, whose first line begins
   `ATTENTION:`. It names each item with its code (below) and what happened to it, says how many items
   wait on the owner, and quotes the owner's notification rules: `notification-rules.md` in its
-  directory, which it writes in the owner's words. While that message waits for a clear prompt,
-  Tower replaces it with one that also names what changed since, so one waits at a time, and
+  directory, which it writes in the owner's words. A message is written only for a change that
+  needs the Machine Manager's judgement (Issue #2448): an item filed that waits on the owner, a
+  ruling in the owner's own words, or a terminal still stuck two minutes after Tower found it. The
+  rest ride along, told in the next such message as they are by then; each line begins with the
+  word for its kind, `WAITING`, `WORDS` or `STUCK`, or `ALSO` for one riding along. While that
+  message waits for a clear prompt, Tower replaces it with one that also names what changed since,
+  so one waits at a time, and withdraws it if nothing in it wakes the Machine Manager any more;
   messages are at least a minute apart. A change counts as told once its message is delivered;
   none is lost while the Machine Manager is stopped or busy, or while Tower is down.
 - `machineManager.attentionChanges: false` in `~/.codev/config.json` turns those messages off, and

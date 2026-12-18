@@ -117,7 +117,7 @@ function entryChanges(before: AttentionState | null, entry: AttentionEntry): Att
     ...(before === null ? [change(isItem ? 'filed' : 'sent')] : []),
     ...(edited ? [change('edited')] : []),
     ...followed,
-    ...(ruled ? [change('ruled', now.word)] : []),
+    ...(ruled ? [change(now.ownWords ? 'worded' : 'ruled', now.word)] : []),
   ];
 }
 

@@ -9,6 +9,7 @@ import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { recordComparison } from '../db/attention-changes.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import * as mailbox from '../db/mailbox.js';
@@ -16,6 +17,7 @@ import type { DbAttentionChange, DbMailbox } from '../db/types.js';
 import type { WaitingNow } from '../servers/attention/message.js';
 import type { NotificationRules } from '../servers/attention/rules.js';
 import { ATTENTION_GATHER_MS, ATTENTION_MESSAGE_KEY, ATTENTION_MESSAGE_SPACING_MS, AttentionTeller, type AttentionTellerDeps } from '../servers/attention/tell.js';
+import { MACHINE_MANAGER_WAKING, STUCK_STILL_MS } from '../servers/attention/wake.js';
 import { deliverAgentMailSerialized, type DeliveryPorts, type DeliverySession } from '../servers/mailbox-delivery.js';
 import type { GateProfile } from '../servers/render-gate.js';
 
@@ -38,8 +40,8 @@ afterEach(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
-/** Record a change Tower found `now`, with the item as it was then compared. */
-function found(id: string, what: DbAttentionChange['what'] = 'filed', waits = false): void {
+/** Record a change Tower found `now`, with the item as it was then compared: by default one filed that waits, which wakes. */
+function found(id: string, what: DbAttentionChange['what'] = 'filed', waits = true): void {
   const title = `About ${id}`;
   recordComparison(db, SHOP, {
     changes: [{ kind: 'item', itemId: id, itemKind: 'decision', what, detail: null, title }],
@@ -97,6 +99,7 @@ function teller(over: Partial<AttentionTellerDeps> = {}) {
   const deps: AttentionTellerDeps = {
     db: () => db,
     now: () => now,
+    waking: MACHINE_MANAGER_WAKING,
     rules: async () => state.rules,
     names: () => (workspacePath) => path.posix.basename(workspacePath),
     terminalId: () => (end.listening ? 'mm-term' : null),
@@ -333,7 +336,7 @@ describe('Spec 2296 — what counts as told', () => {
 
   it('an item waits on the person by its state as last compared', async () => {
     const h = teller();
-    found('main-1');
+    found('main-1', 'filed', false);
     found('main-2', 'filed', true);
     await h.tick();
     expect(named(held()[0].body)).toEqual(['main-2', 'main-1']);
@@ -397,5 +400,294 @@ describe('Spec 2296 — turned off', () => {
     await h.tick();
     h.t.withdraw();
     expect(held().map((row) => row.id)).toEqual([other.id]);
+  });
+});
+
+/** A row of the made-up day (`fixtures/attention-day/changes.json`); `t` is from the day's start, as a Stuck start is. */
+interface DayRow { t: string; ws: string; kind: DbAttentionChange['kind']; id: string; what: DbAttentionChange['what']; detail: string | null; title: string }
+interface Day { counts: Record<string, number>; openAtStart: Array<{ ws: string; id: string }>; rows: DayRow[] }
+
+const DAY: Day = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures/attention-day/changes.json'), 'utf-8'));
+const fromStart = (t: string): number => t.split(':').reduce((n, part) => n * 60 + Number(part), 0) * 1000;
+
+/**
+ * Tower's ticks over the whole day, every 5 s, each after the comparisons that found the rows due by then; the
+ * Machine Manager is always listening. Returns the messages delivered to it, and the teller.
+ */
+async function replayDay(): Promise<{ prompts: string[]; teller: AttentionTeller }> {
+  const start = now;
+  const ruled = new Set<string>();
+  const itemState = (id: string): string => JSON.stringify({ asked: 0, answers: 0, waits: !ruled.has(id) });
+  for (const { ws, id } of DAY.openAtStart) {
+    recordComparison(db, `/w/${ws}`, { changes: [], put: [{ kind: 'item', item_id: id, title: `About ${id}`, state: itemState(id) }], remove: [] }, start);
+  }
+  const record = (row: DayRow): void => {
+    let { detail } = row;
+    let state: string;
+    if (row.kind === 'stuck') {
+      const { since, why } = JSON.parse(row.detail ?? '') as { since: number; why?: string };
+      detail = JSON.stringify({ since: start + since * 1000, ...(why === undefined ? {} : { why }) });
+      state = JSON.stringify({ cause: 'asks', since: start + since * 1000 });
+    } else {
+      if (row.what === 'ruled' || row.what === 'worded') ruled.add(row.id);
+      state = itemState(row.id);
+    }
+    const seen = { kind: row.kind, item_id: row.id, title: row.title, state };
+    const gone = row.what === 'closed' || row.what === 'cleared';
+    recordComparison(db, `/w/${row.ws}`, {
+      changes: [{ kind: row.kind, itemId: row.id, itemKind: row.kind === 'item' ? 'decision' : null, what: row.what, detail, title: row.title }],
+      put: gone ? [] : [seen],
+      remove: gone ? [seen] : [],
+    }, start + fromStart(row.t));
+  };
+  const h = teller();
+  h.end.listening = true;
+  let next = 0;
+  while (now < start + 24 * 3_600_000) {
+    while (next < DAY.rows.length && start + fromStart(DAY.rows[next].t) <= now + ATTENTION_GATHER_MS) record(DAY.rows[next++]);
+    await h.tick();
+  }
+  return { prompts: h.end.prompts, teller: h.t };
+}
+
+/** What the teller before Issue #2448 wrote for the made-up day: this replay, run on it. Every change woke it. */
+const DAY_MESSAGES_BEFORE = 144;
+
+describe('Issue #2448 — a made-up day replayed', () => {
+  it(`${DAY_MESSAGES_BEFORE} messages before, 48 now; none of them only riding, and none of its changes lost`, async () => {
+    now = Date.UTC(2026, 11, 15);
+    const { prompts, teller: t } = await replayDay();
+    expect(Object.values(DAY.counts).reduce((n, count) => n + count, 0)).toBe(193);
+    expect(changes()).toHaveLength(193);
+    expect(prompts).toHaveLength(48);
+    for (const prompt of prompts) expect(lineWords(prompt).some((word) => word !== 'ALSO')).toBe(true);
+    // Told: named in a message that was delivered. The rest came after the last waking change, and wait for the next.
+    const delivered = new Set(rows().filter((row) => row.status === 'delivered').map((row) => row.id));
+    const [toldRows, untold] = [changes().filter((c) => c.told_at !== null), changes().filter((c) => c.told_at === null)];
+    expect(toldRows.every((c) => c.message_id !== null && delivered.has(c.message_id))).toBe(true);
+    expect(toldRows).toHaveLength(185);
+    expect(untold.map((c) => c.what).sort()).toEqual(['closed', 'closed', 'closed', 'closed', 'edited', 'edited', 'ruled', 'ruled']);
+    expect(t.untoldSince()).toBeNull();
+  });
+});
+
+/** The word that starts each numbered line of a message: what woke it, or ALSO. */
+const lineWords = (text: string): string[] => [...text.matchAll(/^\d+\. (\S+) /gm)].map((match) => match[1]);
+
+/** Record `what` on item `id`, found `now`, with what is kept of the item then: nothing once it closed. */
+function item(id: string, what: DbAttentionChange['what'], { waits = true, detail = null }: { waits?: boolean; detail?: string | null } = {}): void {
+  const title = `About ${id}`;
+  const seen = { kind: 'item' as const, item_id: id, title, state: JSON.stringify({ asked: 0, answers: 0, waits }) };
+  const gone = what === 'closed';
+  recordComparison(db, SHOP, {
+    changes: [{ kind: 'item', itemId: id, itemKind: 'decision', what, detail, title }],
+    put: gone ? [] : [seen],
+    remove: gone ? [seen] : [],
+  }, now);
+}
+
+/** Record a Stuck item's change (Spec 2294), found `now`, for a cause that began at `since`. */
+function stuck(agent: string, what: 'appeared' | 'cause' | 'cleared', since = now): void {
+  const id = `stuck.builder.${agent}`;
+  const title = `builder ${agent}`;
+  const seen = { kind: 'stuck' as const, item_id: id, title, state: JSON.stringify({ cause: what === 'cause' ? 'messages-held' : 'asks', since }) };
+  const gone = what === 'cleared';
+  recordComparison(db, SHOP, {
+    changes: [{ kind: 'stuck', itemId: id, itemKind: null, what, detail: JSON.stringify(gone ? { since } : { since, why: 'Asks permission to run a command' }), title }],
+    put: gone ? [] : [seen],
+    remove: gone ? [seen] : [],
+  }, now);
+}
+
+/** Record a change to the workspace's own list. */
+function whole(what: DbAttentionChange['what'], detail: string | null): void {
+  recordComparison(db, SHOP, {
+    changes: [{ kind: 'workspace', itemId: '', itemKind: null, what, detail, title: '' }],
+    put: [{ kind: 'workspace', item_id: '', title: '', state: JSON.stringify({ file: what === 'unreadable' ? 'unreadable' : 'read', items: true }) }],
+    remove: [],
+  }, now);
+}
+
+describe('Issue #2448 — what wakes the Machine Manager, and what rides along', () => {
+  it.each<[string, () => void]>([
+    ['an item closed', () => item('main-1', 'closed')],
+    ['an item ruled with a listed word only', () => item('main-1', 'ruled', { waits: false, detail: 'yes' })],
+    ['an item edited', () => item('main-1', 'edited')],
+    ['an item answered', () => item('main-1', 'answered', { detail: 'main' })],
+    ['a question asked', () => item('main-1', 'asked')],
+    ['a Stuck item cleared', () => stuck('spir-1', 'cleared')],
+    ['a request sent', () => request('request.0000000a', 'sent', false)],
+    ['a request replied to', () => request('request.0000000a', 'replied', false)],
+    ['a request ended', () => request('request.0000000a', 'ended', false)],
+    // Kinds the issue does not name ride too.
+    ['an item filed that does not wait on the person', () => item('main-1', 'filed', { waits: false })],
+    ['a request tracked', () => request('request.0000000a', 'tracked', true)],
+    ['a Stuck item stuck now for another reason', () => stuck('spir-1', 'cause')],
+    ['a workspace looked at for the first time', () => whole('first', JSON.stringify({ open: 3, waiting: 2 }))],
+    ['a Decisions file that cannot be read', () => whole('unreadable', 'it is too large')],
+    ['a Decisions file that can be read again', () => whole('readable', null)],
+  ])('%s, alone, writes no message, and is not taken for nobody listening', async (_what, record) => {
+    const h = teller();
+    h.end.listening = true;
+    record();
+    for (let i = 0; i < 24; i++) await h.tick(ATTENTION_MESSAGE_SPACING_MS / 2);
+    expect(rows()).toEqual([]);
+    expect(told()).toEqual([]);
+    expect(h.t.untoldSince()).toBeNull();
+  });
+
+  it.each<[string, string, number, () => void]>([
+    ['an item newly waiting on the owner', 'WAITING', ATTENTION_GATHER_MS, () => item('main-1', 'filed')],
+    ["a ruling in the owner's own words", 'WORDS', ATTENTION_GATHER_MS, () => item('main-1', 'worded', { waits: false, detail: 'Not before Friday.' })],
+    ['a Stuck item still stuck after the short time', 'STUCK', STUCK_STILL_MS, () => stuck('spir-1', 'appeared')],
+  ])('%s wakes the Machine Manager, its line marked %s, once %i ms have passed', async (_what, word, after, record) => {
+    const h = teller();
+    h.end.listening = true;
+    record();
+    const at = now;
+    while (now + ATTENTION_GATHER_MS < at + after) await h.tick();
+    expect(rows()).toEqual([]);
+    await h.tick();
+    expect(h.end.prompts.map(lineWords)).toEqual([[word]]);
+    await h.tick();
+    expect(told()).toHaveLength(1);
+  });
+
+  it('riding changes wait untold, then are carried in the next waking message, after it, and told with it', async () => {
+    const h = teller();
+    h.end.listening = true;
+    item('main-1', 'closed');
+    request('request.0000000a', 'answered', false);
+    stuck('spir-1', 'appeared');
+    now += 30_000;
+    stuck('spir-1', 'cleared', now - 30_000);
+    for (let i = 0; i < 20; i++) await h.tick(ATTENTION_MESSAGE_SPACING_MS / 2);
+    expect(rows()).toEqual([]);
+    item('main-2', 'filed');
+    await h.tick();
+    const [message] = h.end.prompts;
+    expect(lineWords(message)).toEqual(['WAITING', 'ALSO', 'ALSO', 'ALSO']);
+    expect(message).toMatch(/^1\. WAITING \[\w+\] shop · decision main-2 · filed, waits on the person: "About main-2"$/m);
+    expect(message).toMatch(/^2\. ALSO \[\w+\] shop · stuck since \S+ · builder spir-1 · appeared: Asks permission to run a command, then cleared$/m);
+    expect(message).toMatch(/^3\. ALSO \[\w+\] shop · decision main-1 · closed: "About main-1"$/m);
+    await h.tick();
+    expect(told()).toEqual(['main-1', 'request.0000000a', 'stuck.builder.spir-1', 'stuck.builder.spir-1', 'main-2']);
+  });
+
+  it('a Stuck item that clears inside the time wakes nobody', async () => {
+    const h = teller();
+    h.end.listening = true;
+    stuck('spir-1', 'appeared');
+    const since = now;
+    await h.tick(STUCK_STILL_MS - 15_000);
+    stuck('spir-1', 'cleared', since);
+    for (let i = 0; i < 20; i++) await h.tick(ATTENTION_MESSAGE_SPACING_MS / 2);
+    expect(rows()).toEqual([]);
+    expect(h.t.untoldSince()).toBeNull();
+  });
+
+  it('a Stuck item that cleared and came back is timed from its return', async () => {
+    const h = teller();
+    h.end.listening = true;
+    stuck('spir-1', 'appeared');
+    const first = now;
+    now += 30_000;
+    stuck('spir-1', 'cleared', first);
+    now += 60_000;
+    stuck('spir-1', 'appeared');
+    const back = now;
+    while (now + ATTENTION_GATHER_MS < back + STUCK_STILL_MS) await h.tick();
+    expect(rows()).toEqual([]);
+    await h.tick();
+    expect(h.end.prompts.map(lineWords)).toEqual([['STUCK']]);
+    expect(h.end.prompts[0]).toContain('appeared: Asks permission to run a command, then cleared, then appeared: ');
+  });
+
+  it('a Stuck item not yet past its time is in no message, and wakes one of its own when it is', async () => {
+    const h = teller();
+    h.end.listening = true;
+    stuck('spir-1', 'appeared');
+    const at = now;
+    now += 10_000;
+    item('main-1', 'filed');
+    await h.tick();
+    expect(h.end.prompts.map(lineWords)).toEqual([['WAITING']]);
+    expect(h.end.prompts[0]).not.toContain('spir-1');
+    while (now < at + STUCK_STILL_MS) await h.tick();
+    expect(h.end.prompts.map(lineWords)).toEqual([['WAITING'], ['STUCK']]);
+  });
+
+  it('a held message is rewritten when a Stuck item in it comes to wake', async () => {
+    const h = teller();
+    stuck('spir-1', 'appeared');
+    const at = now;
+    now += 10_000;
+    item('main-1', 'filed');
+    await h.tick();
+    expect(lineWords(held()[0].body)).toEqual(['WAITING']);
+    expect(h.t.untoldSince()).toBe(at + 10_000);
+    while (now < at + STUCK_STILL_MS) await h.tick();
+    expect(held()).toHaveLength(1);
+    expect(lineWords(held()[0].body)).toEqual(['STUCK', 'WAITING']);
+  });
+
+  it('an item filed and closed before any message is told once, as it ended, in the next message', async () => {
+    const h = teller();
+    h.end.listening = true;
+    item('main-1', 'filed');
+    now += 3000;
+    item('main-1', 'closed');
+    for (let i = 0; i < 4; i++) await h.tick(ATTENTION_MESSAGE_SPACING_MS / 2);
+    expect(rows()).toEqual([]);
+    item('main-2', 'filed');
+    await h.tick();
+    await h.tick(10 * ATTENTION_MESSAGE_SPACING_MS);
+    expect(h.end.prompts).toHaveLength(1);
+    expect(h.end.prompts[0]).toMatch(/^2\. ALSO \[\w+\] shop · decision main-1 · filed, then closed: "About main-1"$/m);
+    expect(told()).toEqual(['main-1', 'main-1', 'main-2']);
+  });
+
+  it('a held message whose waking change was overtaken is withdrawn, and the change rides with the next', async () => {
+    const h = teller();
+    item('main-1', 'filed');
+    await h.tick();
+    const [first] = held();
+    now += 1000;
+    item('main-1', 'ruled', { waits: false, detail: 'yes' });
+    await h.tick();
+    expect(mailbox.getById(db, first.id)?.status).toBe('dismissed');
+    expect(held()).toEqual([]);
+    expect(changes().map((c) => [c.message_id, c.told_at])).toEqual([[null, null], [null, null]]);
+    expect(h.state.logs.at(-1)).toBe('INFO [attention] the held message to the Machine Manager is withdrawn: no change in it wakes the Machine Manager any more, so its changes ride along with the next');
+
+    h.end.listening = true;
+    item('main-2', 'filed');
+    await h.tick();
+    expect(h.end.prompts.map(lineWords)).toEqual([['WAITING', 'ALSO']]);
+    expect(h.end.prompts[0]).toContain('· decision main-1 · filed, then ruled `yes`: "About main-1"');
+  });
+
+  it('a held message is rewritten for a riding change newer than it, so it is up to date when delivered', async () => {
+    const h = teller();
+    item('main-1', 'filed');
+    item('main-2', 'filed');
+    await h.tick();
+    const [first] = held();
+    item('main-2', 'ruled', { waits: false, detail: 'no' });
+    await h.tick();
+    expect(held()[0].id).not.toBe(first.id);
+    expect(held()[0].body).toContain('· decision main-2 · filed, then ruled `no`: "About main-2"');
+    expect(lineWords(held()[0].body)).toEqual(['WAITING', 'ALSO']);
+  });
+
+  it("a receiver's own list: a kind not on it rides", async () => {
+    const h = teller({ waking: ['stuck'] });
+    h.end.listening = true;
+    item('main-1', 'filed');
+    for (let i = 0; i < 10; i++) await h.tick(ATTENTION_MESSAGE_SPACING_MS / 2);
+    expect(rows()).toEqual([]);
+    stuck('spir-1', 'appeared');
+    await h.tick(STUCK_STILL_MS);
+    expect(h.end.prompts.map(lineWords)).toEqual([['STUCK', 'ALSO']]);
   });
 });

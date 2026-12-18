@@ -81,6 +81,8 @@ export interface AttentionEntry {
   now: {
     /** The first line of its ruling; null with none. */
     word: string | null;
+    /** Whether its ruling holds the owner's own words, alone or beside one of its listed words (Issue #2448). */
+    ownWords: boolean;
     /** Who gave its last answer; null with none. */
     answeredBy: string | null;
     /** Whether its last question has no answer, so an answer found with it came first. */
@@ -144,6 +146,17 @@ function rulingWord(ruling: string): string {
   return /^`([^`]+)`$/.exec(first)?.[1] ?? first;
 }
 
+/**
+ * Whether a ruling holds the owner's own words, alone or beside a word: anything but one of the item's listed words,
+ * written plain or in backticks, on a line of its own.
+ */
+function inOwnWords(ruling: string, options: DecisionItem['options']): boolean {
+  const lines = ruling.split(/\r\n|\r|\n/).map((line) => line.trim()).filter((line) => line !== '');
+  if (lines.length !== 1) return lines.length > 1;
+  const word = /^`([^`]+)`$/.exec(lines[0])?.[1].trim() ?? lines[0];
+  return !options.some((option) => option.word === word);
+}
+
 /** The items under one id. Two or more are compared as one: nothing in the file tells them apart. */
 function itemEntry(id: string, same: readonly DecisionItem[]): AttentionEntry {
   const qa = same.flatMap((item) => item.qa);
@@ -172,7 +185,12 @@ function itemEntry(id: string, same: readonly DecisionItem[]): AttentionEntry {
         word: rulings.length === 0 ? null : digest(rulings),
       },
     },
-    now: { word: rulings.length === 0 ? null : rulingWord(rulings[0]), ...threadNow(qa), setAside: false },
+    now: {
+      word: rulings.length === 0 ? null : rulingWord(rulings[0]),
+      ownWords: same.some((item) => inOwnWords(item.currentRuling, item.options)),
+      ...threadNow(qa),
+      setAside: false,
+    },
   };
 }
 
@@ -218,7 +236,7 @@ export function requestEntries(requests: Pick<DecisionRequests, 'open' | 'tracke
       waits: !setAside && request.waitingOn === 'owner',
       ...(request.trackedAt === undefined ? {} : { tracked: trackedTime(request.id, request.trackedAt) }),
     },
-    now: { word: null, ...threadNow(request.qa), setAside },
+    now: { word: null, ownWords: false, ...threadNow(request.qa), setAside },
   });
   return [...requests.open.map((request) => entry(request, false)), ...(requests.tracked ?? []).map((request) => entry(request, true))];
 }
