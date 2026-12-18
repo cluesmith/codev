@@ -17,8 +17,12 @@ import {
   DISPLACED_CLOSE_REASON,
   RATE_LIMITED_FAILURE,
   DISPLACED_CURVE_HOLD_MS,
+  IMMEDIATE_RETRY_SPREAD_MS,
 } from '../lib/tunnel-client.js';
 import { MockTunnelServer } from './helpers/mock-tunnel-server.js';
+
+/** Issue #2444: the try after a connection that lasted, with the spread at its middle (Math.random is 0.5 here). */
+const AT_ONCE = Math.floor(0.5 * IMMEDIATE_RETRY_SPREAD_MS);
 
 async function waitFor(fn: () => boolean, timeoutMs = 10_000): Promise<void> {
   const start = Date.now();
@@ -115,9 +119,12 @@ describe('issue #2180: a tunnel closed right after each sign-in', () => {
     expect(client.getState()).toBe('connected');
     expect(client.getFlapping()).toBeNull();
 
-    server.closeAll(4000, 'closed by the stand-in');
-    await waitFor(() => delays.length === 4);
-    expect(delays).toEqual([1, 2, 3, 1].map((n) => calculateBackoff(n, () => 0.5)));
+    // Issue #2444: the loss of the connection that lasted is tried again at once; closed again
+    // within the minute, that try's connection waits step 2 of the curve, not step 5.
+    await signInAndBeClosed();
+    await waitOutDelay();
+    await signInAndBeClosed();
+    expect(delays).toEqual([...[1, 2, 3].map((n) => calculateBackoff(n, () => 0.5)), AT_ONCE, calculateBackoff(2, () => 0.5)]);
     expect(client.getFlapping()).toBeNull();
   });
 
@@ -129,7 +136,8 @@ describe('issue #2180: a tunnel closed right after each sign-in', () => {
       await signInAndBeClosed();
       if (i < 3) await waitOutDelay();
     }
-    expect(delays).toEqual(Array(4).fill(calculateBackoff(1, () => 0.5)));
+    // Each connection lasted, so each loss is tried again at once (issue #2444).
+    expect(delays).toEqual(Array(4).fill(AT_ONCE));
     expect(client.getFlapping()).toBeNull();
   });
 
@@ -238,11 +246,12 @@ describe('issue #2180: a tunnel closed right after each sign-in', () => {
     await vi.advanceTimersByTimeAsync(STABLE_CONNECTION_MS - PING_INTERVAL_MS);
     expect(client.getDisplaced()).toBeNull();
 
-    // An ordinary close now is on the normal curve again.
+    // An ordinary close now is off the slow curve: the connection lasted, so its loss is tried
+    // again at once (issue #2444).
     server.closeAll(4000, 'closed by the stand-in');
     await waitFor(() => delays.length === 2);
     expect(client.getState()).toBe('disconnected');
-    expect(delays[1]).toBe(calculateBackoff(1, () => 0.5));
+    expect(delays[1]).toBe(AT_ONCE);
   });
 
   /** Long holds in fake time: no heartbeat, or its pong timeout would end them before real sockets answer. */
