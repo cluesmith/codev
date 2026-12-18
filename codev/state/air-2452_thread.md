@@ -40,3 +40,17 @@ help lines next to mine, `peer-reads.ts` and `reads.ts`): merge main in before t
 
 Tests: made-up readings only (`helpers/peer-read-fixtures.ts`), no provider, no sign-in files, no
 live Tower.
+
+## 2026-12-18 — PR #2456 opened, consultation, at the gate
+
+- Build and the full unit suite passed under `porch done` (implement phase).
+- CMAP: codex COMMENT (two doc slips: the skill said every read takes `--workspace`; a blank line
+  broke the quota row out of the reference table), claude COMMENT (two test `PeerReadSources`
+  literals lacked `quota`, a type error CI cannot see since tests are outside `tsc`; "on that
+  Tower" in the local `off` words; no guard that the harness bound holds every harness; the empty
+  list line untested; this cycle's release notes still said `--read` (machine and agents)). All
+  fixed. Not changed: `afx machine quota --workspace a` already gets the friendly refusal.
+- Worth the architect's eye: a peer holding `read` can now let a due provider reading start here,
+  as the issue asks, within each reader's spacing and the peer query limit.
+- #2455 (air-2449) is open, not merged; a merge preview shows conflicts in about 20 shared files.
+  Main gets merged in once it lands.
