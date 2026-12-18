@@ -9,6 +9,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import chalk from 'chalk';
 import type { ProjectState, Protocol, PlanPhase } from './types.js';
+import { ESTIMATE_VALUES, parseEstimateArg, readEstimate, writeEstimate } from '../../lib/builder-estimate.js';
 import {
   stalledRefreshes,
   owedRefresh,
@@ -327,6 +328,9 @@ export async function status(
   console.log(`  PHASE: ${state.phase} (${phaseConfig?.name || (isTerminalPhase(state.phase) ? 'complete' : 'unknown')})`);
   const verify = verifyLine(state, protocol);
   if (verify !== null) console.log(`  verify: ${verify}`);
+  // Spec 2458: the builder's own estimate, beside porch's state, never part of it.
+  const estimate = readEstimate(path.dirname(statusPath));
+  console.log(`  estimate: ${estimate ? `${estimate.estimate}% (set ${estimate.setAt})` : 'not set'}`);
   const stepReview = planStepReviewShape(workspaceRoot, state, protocol);
   if (stepReview) console.log(`  REVIEW PER STEP: ${stepReview}`);
 
@@ -1219,6 +1223,29 @@ export async function skipRefresh(workspaceRoot: string, projectId: string, reas
   console.log(`\n  Run: porch next ${state.id}`);
 }
 
+/** The usage line `porch progress` prints when its arguments name no figure. */
+const PROGRESS_USAGE = `Usage: porch progress [id] <percent>   (percent is one of ${ESTIMATE_VALUES.join(', ')})`;
+
+/**
+ * porch progress [id] <percent>  (Spec 2458)
+ *
+ * Records the builder's own estimate of how far along its project is, in steps of ten. The
+ * project is found as every porch command finds it (`findStatusPath`): in a builder's worktree its
+ * own, from the main checkout the builder worktree holding it. The record is a file of porch's own
+ * beside `status.yaml`, in a folder git ignores, so this commits and pushes nothing, never touches
+ * `status.yaml`, and changes nothing git sees, whatever the phase. No porch command requires it.
+ */
+export async function progress(workspaceRoot: string, projectId: string, percent: string): Promise<void> {
+  const value = parseEstimateArg(percent);
+  if (value === null) {
+    throw new Error(`porch progress refused: ${JSON.stringify(percent)} is not an estimate. ${PROGRESS_USAGE}. Nothing was written.`);
+  }
+  const statusPath = findStatusPath(workspaceRoot, projectId);
+  if (!statusPath) throw new Error(`Project ${projectId} not found.`);
+  const record = writeEstimate(path.dirname(statusPath), value);
+  console.log(chalk.green(`Estimate recorded: ${record.estimate}% (${record.setAt})`));
+}
+
 /**
  * porch rollback <id> <phase>
  * Rewinds project to an earlier phase, clearing downstream gates and resetting build state.
@@ -1750,6 +1777,7 @@ function printHelp(): void {
   console.log('  skip-phase <id> <plan-phase> --reason "..." --a-human-explicitly-approved-this');
   console.log('                           Drop one unbuilt plan phase from an approved plan');
   console.log('  skip-refresh [id] --reason "..."  Record the owed context refresh as skipped: one that cannot be done, or the architect said to pass over');
+  console.log('  progress [id] <percent>  Record your own estimate of how far along the project is: 0, 10, ... 100 (commits nothing)');
   console.log('  init <protocol> <id> <name>  Initialize a new project');
   console.log('');
   console.log('Flags:');
@@ -1824,7 +1852,7 @@ export async function cli(args: string[]): Promise<void> {
   // overview-refresh so subscribed clients (VSCode sidebar, dashboard)
   // pick up the change immediately instead of waiting for an unrelated
   // SSE event to incidentally cause a re-fetch.
-  const MUTATING_COMMANDS = new Set(['next', 'done', 'gate', 'approve', 'rollback', 'skip-phase', 'skip-refresh', 'verify', 'init']);
+  const MUTATING_COMMANDS = new Set(['next', 'done', 'gate', 'approve', 'rollback', 'skip-phase', 'skip-refresh', 'verify', 'init', 'progress']);
 
   try {
     switch (command) {
@@ -1936,6 +1964,15 @@ export async function cli(args: string[]): Promise<void> {
         const pid = getProjectId(verifyProjectId);
         if (flag === '--ask') await verifyAsk(workspaceRoot, pid, reason);
         else await verifySkip(workspaceRoot, pid, reason);
+        break;
+      }
+
+      case 'progress': {
+        // One positional is the percent (the id auto-detected); two are the id and the percent.
+        const positional = rest.filter(a => !a.startsWith('--') || /^-\d/.test(a));
+        if (positional.length === 0 || positional.length > 2 || rest.length !== positional.length) throw new Error(PROGRESS_USAGE);
+        const [idArg, percentArg] = positional.length === 2 ? positional : [undefined, positional[0]];
+        await progress(workspaceRoot, getProjectId(idArg), percentArg);
         break;
       }
 

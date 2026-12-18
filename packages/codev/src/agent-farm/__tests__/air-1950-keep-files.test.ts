@@ -69,6 +69,27 @@ describe('afx cleanup keeps files (#1950)', () => {
     ]);
   });
 
+  it('porch\'s own uncommitted state is neither kept nor counted (Spec 2458)', () => {
+    const before = listKeepCandidates(worktree, DEFAULT_KEEP_IGNORED);
+    write(worktree, 'codev/projects/7-x/local/.gitignore', '*\n');
+    write(worktree, 'codev/projects/7-x/local/estimate.json', '{"estimate":40,"setAt":"2026-12-18T16:20:00.000Z"}');
+    const after = listKeepCandidates(worktree, DEFAULT_KEEP_IGNORED);
+    expect(after.files).toEqual(before.files);
+    expect(after.excluded).toBe(before.excluded);
+  });
+
+  it('a folder named local anywhere else is judged like any other path (Spec 2458)', () => {
+    write(worktree, 'codev/projects/7-x/notes/local/a.md');   // not the project's own local/
+    write(worktree, 'codev/projects/7-x/local-notes.md');     // not the folder at all
+    write(worktree, 'src/local/b.ts');                        // untracked work
+    const { files } = listKeepCandidates(worktree, DEFAULT_KEEP_IGNORED);
+    expect(files).toEqual(expect.arrayContaining([
+      'codev/projects/7-x/local-notes.md',
+      'codev/projects/7-x/notes/local/a.md',
+      'src/local/b.ts',
+    ]));
+  });
+
   it('a configured keep list replaces the default', () => {
     expect(listKeepCandidates(worktree, ['logs/**']).files).toEqual(['logs/run.log', 'notes.md', 'src/draft.ts']);
   });

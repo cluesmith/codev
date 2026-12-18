@@ -28,6 +28,7 @@
  */
 
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { namesARealTime } from '../../lib/utc-instant.js';
 import {
   PEER_MAX_ANSWER_BYTES,
   PEER_PROTOCOL_VERSION,
@@ -132,24 +133,6 @@ export function fitsReadString(kind: PeerReadStringKind, text: string): boolean 
   if (length < bound.min || length > bound.max || holdsExcludedCodePoint(text)) return false;
   if (kind === 'screen') return PEER_READ_SCREEN_PATTERN.test(text);
   return kind !== 'instant' || (PEER_READ_INSTANT_PATTERN.test(text) && namesARealTime(text));
-}
-
-/** A time's calendar fields, as ISO 8601 writes them: date, hours, minutes, and seconds if given. */
-const TIME_FIELDS = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/;
-
-/**
- * Does `text` name a time that exists: a month of the year, a day of that month, an hour of the
- * day, a minute and a second? `Date.parse` would read 30 February as 2 March, and 24:00 as the next
- * day: such a time is refused, never moved. The month's last day is day 0 of the next month, and
- * `setUTCFullYear` counts months from 0, so the month as written (from 1) names that next month.
- */
-function namesARealTime(text: string): boolean {
-  const fields = TIME_FIELDS.exec(text);
-  if (fields === null) return false;
-  const [year, month, day, hour, minute, second] = fields.slice(1).map((field) => (field === undefined ? 0 : Number(field)));
-  const lastOfMonth = new Date(0);
-  lastOfMonth.setUTCFullYear(year, month, 0);
-  return month >= 1 && month <= 12 && day >= 1 && day <= lastOfMonth.getUTCDate() && hour <= 23 && minute <= 59 && second <= 59;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

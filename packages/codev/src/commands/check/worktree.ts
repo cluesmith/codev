@@ -28,7 +28,7 @@
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { comparablePath, isBuilderScaffold, isSpawnMade, linkAt, readableAt, realPath } from '../../agent-farm/lib/builder-scaffold.js';
 import type { WorktreeLink } from '../../agent-farm/lib/builder-scaffold.js';
-import { isNeverKeep } from '../../agent-farm/lib/keep-list.js';
+import { isNeverKeep, isPorchLocalState } from '../../agent-farm/lib/keep-list.js';
 import {
   ancestry,
   ensureCommits,
@@ -434,7 +434,8 @@ async function checkIgnored(facts: Facts, patterns: readonly string[]): Promise<
     // nested repository, whose files it does not list (#2347). Its own name does not make it
     // build output (a clone called `build`); lying inside dependency output does.
     const isNested = (p: string): boolean => p.endsWith('/');
-    matched = splitNul(result.stdout).filter((p) => !isNeverKeep(isNested(p) ? dirname(p) : p));
+    // Porch's own uncommitted state (Spec 2458) is not work: it falls to the regenerable count.
+    matched = splitNul(result.stdout).filter((p) => !isPorchLocalState(p) && !isNeverKeep(isNested(p) ? dirname(p) : p));
     const linked: Array<[string, WorktreeLink]> = [];
     for (const p of matched) {
       if (isNested(p)) {

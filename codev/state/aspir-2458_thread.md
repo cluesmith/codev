@@ -46,3 +46,28 @@ Spec review, one round: codex REQUEST_CHANGES, claude COMMENT. All points taken:
 
 Plan: five phases (record, readers, pages, header, instructions). Test runs follow the brief:
 heavy runs only with the 1-minute load under 30, iterating on single named test files.
+
+## Plan review, and Phase 1 (estimate_record)
+
+Plan review: codex asked for changes on three points, claude commented on nine. All were taken:
+- the figure goes inside the Tower row's phase span;
+- the `findProjectFolder` contract is spelled out (it keeps the status.yaml condition);
+- the header path is fed from `loadStoredBuilderIdentities`;
+- the `excluded` count is pinned;
+- the VS Code theme's `.progress-bar` rule is removed;
+- `buildPhasePrompt` is wrapped, so all three return paths get the fragment;
+- there are two browser files, one per page.
+
+One correction was to the spec, not the plan. `porch progress` resolves the project as every porch command does (`findStatusPath`). From the main checkout, that is the builder worktree holding the project. A test pins it.
+
+Phase 1 adds:
+- `lib/builder-estimate.ts`;
+- `lib/utc-instant.ts` (`namesARealTime`, moved unchanged out of the peer reads);
+- `porch progress [id] <percent>` and the `porch status` line;
+- `isPorchLocalState` in the keep list, used by `listKeepCandidates` (filtered before `excluded` is counted) and `checkIgnored` (where it falls into regenerable).
+
+The git pins run with real git and a bare origin:
+- a write leaves `status --porcelain` empty and HEAD and the pushed tip unmoved;
+- so does a write after the final record.
+
+Setup note: this fresh worktree needed `pnpm install --offline` and a build of the workspace packages before vitest would load.
