@@ -5,10 +5,10 @@ phase: implement
 plan_phases:
   - id: grants
     title: Machine Manager grants, the coordinator's access and the data migration
-    status: in_progress
+    status: complete
   - id: receiver
     title: Receiving Tower delivers to its Machine Manager and states it in discovery
-    status: pending
+    status: in_progress
   - id: sender
     title: Sending Tower writes to and from a Machine Manager, peer-too-old, peer show
     status: pending
@@ -18,18 +18,18 @@ plan_phases:
   - id: e2e
     title: Two-Tower end-to-end proof
     status: pending
-current_plan_phase: grants
+current_plan_phase: receiver
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-18T15:42:20.516Z'
-updated_at: '2026-12-18T16:45:51.932Z'
+updated_at: '2026-12-18T16:45:59.582Z'
 force_advanced:
   phase: plan
   iteration: 1
@@ -40,3 +40,5 @@ context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-18T16:09:42.554Z'
     acknowledged_at: '2026-12-18T16:10:42.911Z'
+  - boundary: plan-phase:receiver
+    offered_at: '2026-12-18T16:45:59.483Z'
