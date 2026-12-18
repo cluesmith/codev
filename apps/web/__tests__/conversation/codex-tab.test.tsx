@@ -203,13 +203,16 @@ describe('a Codex tab (SC-PAGE-1)', () => {
 });
 
 describe('a Codex agent asking, and starting (SC-PAGE-2)', () => {
-  it('needs-input shows the waiting card naming the tool, with Open terminal; it goes when the state changes', () => {
+  it('needs-input shows the waiting card naming the tool, without the line\'s Open terminal repeated; it goes when the state changes', () => {
     feed = newFeed(SESSION);
     mount();
     state('needs-input', { kind: 'permission', tool: 'Bash', summary: 'rm -rf build' });
     const card = row('ask');
     expect(card.getAttribute('aria-label')).toBe('Codex is asking in the terminal');
-    expect(card.textContent).toBe('Codex is asking in the terminal: Bash rm -rf buildOpen terminal');
+    expect(card.textContent).toBe('Codex is asking in the terminal: Bash rm -rf build');
+    // The line in the box's place has Open terminal, always on the screen: the card does not repeat it.
+    expect(within(card).queryByRole('button', { name: 'Open terminal' })).toBeNull();
+    expect(within(document.querySelector('.cv-terminal-typing') as HTMLElement).getByRole('button', { name: 'Open terminal' })).toBeTruthy();
     state('working');
     expect(row('ask')).toBeUndefined();
   });
@@ -267,6 +270,8 @@ describe('the words name the harness; a Claude Code tab is unchanged (SC-PAGE-3)
     expect(row('text').getAttribute('aria-label')).toContain('Claude');
     state('needs-input', { tool: 'Bash' });
     expect(row('ask').getAttribute('aria-label')).toBe('Claude Code is asking in the terminal');
+    // Claude Code's card keeps its own Open terminal: it has no line in place of a box.
+    expect(within(row('ask')).getByRole('button', { name: 'Open terminal' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'View options' }));
     expect(screen.getByText('Not yet checked against Claude Code 2.1.340')).toBeTruthy();
     expect(document.querySelector('.cv-terminal-typing')).toBeNull();

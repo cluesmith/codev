@@ -3,6 +3,10 @@
  * question, a plan) that step 1 does not answer from the page. From the served needs-input detail: the
  * tool and its summary (a command, a path), drawn as text, and Open terminal. It appears with the state
  * that says so, at the end of the conversation's polite log, so it is announced as it appears (R14.1).
+ *
+ * A harness that takes no typing from the page (Codex) has, in the box's place, a line with its own Open
+ * terminal, always on the screen; the card then carries none, so the button is not repeated (Spec 2410,
+ * as R7.6 does for the start-up card). Both switch the tab to its terminal.
  */
 
 import { useContext } from 'react';
@@ -20,7 +24,8 @@ export function waitingLead(needs: NeedsInput, program = 'Claude Code'): string 
 }
 
 export function WaitingCard({ needs }: { needs: NeedsInput }) {
-  const lead = waitingLead(needs, useContext(ProgramContext).harness.name);
+  const { harness } = useContext(ProgramContext);
+  const lead = waitingLead(needs, harness.name);
   const detail = [needs.tool, needs.summary].filter((part): part is string => part !== undefined && part !== '');
   return (
     <article className="cv-item cv-look-ask cv-card" aria-label={lead} data-kind="ask" data-item-id="waiting">
@@ -35,7 +40,7 @@ export function WaitingCard({ needs }: { needs: NeedsInput }) {
           </>
         )}
       </p>
-      <OpenTerminalButton />
+      {harness.capabilities.input && <OpenTerminalButton />}
     </article>
   );
 }

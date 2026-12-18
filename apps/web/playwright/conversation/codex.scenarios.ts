@@ -154,7 +154,9 @@ const asking: CodexScenario = {
     await driver.setState({ activity: 'needs-input', since: Date.now(), turnStart: Date.now() - 2_000, needsInput: { kind: 'permission', tool: 'Bash', summary: 'rm -rf build' } });
     await expect(card(page, 'ask')).toHaveAttribute('aria-label', 'Codex is asking in the terminal');
     await expect(card(page, 'ask')).toContainText('Codex is asking in the terminal: Bash rm -rf build');
-    await expect(card(page, 'ask').getByRole('button', { name: 'Open terminal' })).toBeVisible();
+    // The card does not repeat the line's Open terminal, which is always on the screen.
+    await expect(card(page, 'ask').getByRole('button', { name: 'Open terminal' })).toHaveCount(0);
+    await expect(typingLine(page).getByRole('button', { name: 'Open terminal' })).toBeVisible();
     await driver.setState({ activity: 'working', since: Date.now(), turnStart: Date.now() - 3_000, needsInput: null });
     await expect(card(page, 'ask')).toHaveCount(0);
 
