@@ -1,7 +1,7 @@
 id: '2448'
 title: attention-change-notices-wake-
 protocol: air
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-18T11:16:19.047Z'
-updated_at: '2026-12-18T15:32:30.918Z'
+updated_at: '2026-12-18T15:32:36.945Z'
 pr_ready_for_human: false
 pr_history:
   - phase: pr
