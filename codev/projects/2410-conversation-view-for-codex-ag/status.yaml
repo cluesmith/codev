@@ -1,7 +1,7 @@
 id: '2410'
 title: conversation-view-for-codex-ag
 protocol: aspir
-phase: review
+phase: verify
 plan_phases:
   - id: seam
     title: The harness seam, with Claude Code through it unchanged
@@ -35,11 +35,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-16T18:19:01.338Z'
-updated_at: '2026-12-18T04:52:37.924Z'
+updated_at: '2026-12-18T04:52:43.025Z'
 force_advanced:
   phase: plan
   iteration: 1
