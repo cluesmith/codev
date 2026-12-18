@@ -209,3 +209,15 @@ Gate pictures are in codev/reviews/2458-builders-say-how-far-along-the/, phone f
 Correction to my phase 3 note: at 390px narrowing the Progress column does not give the title
 any room. The title is cut to its first letter on main and on this build. On main the bar runs
 off the edge; on this build the figure is in view and the Open button is clipped.
+
+### At the gate: CI (2026-12-18)
+
+Porch requested the `pr` gate at b31562b81. Before messaging, I read CI on the branch and found
+the Tests workflow had failed on every head, in two ways the porch checks never run:
+- the VS Code Work panel test (`apps/vscode/.../WorkApp.test.tsx`) pinned the removed bar by its
+  inline width. It now checks the builder's figure, with no bar and no inline style in the cell;
+- `skill-refresh.test.ts` failed on the PR's merge with main: main's #2464 changed the afx skill
+  after my last merge. I merged origin/main again (clean) and regenerated the hashes (two new
+  entries), as the standing order says.
+Lesson routed to lessons-learned.md (Testing). The gate message waits for green CI on the new
+head.

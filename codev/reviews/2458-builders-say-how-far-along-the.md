@@ -127,6 +127,14 @@ throwaway Towers (never 4100). In every row, the computed `progress` is 55.
   optional (`estimate?: number | null`), not the spec's literal `number | null`. That matches the
   page's validator and reader, and how the repository types other fields an older Tower lacks.
   Tower still always sends it.
+- **At the gate: two CI failures the porch checks did not run.**
+  - `apps/vscode/src/workspace-views/webview/__tests__/WorkApp.test.tsx` pinned the removed bar
+    by its inline width (`[style*="width"]` = `40%`). It now checks the builder's figure and that
+    the cell has no bar and no inline style. Porch's `tests` check runs only `packages/codev`,
+    and my grep for the bar's class names could not find a pin by inline style.
+  - `skill-refresh.test.ts` failed on the PR's merge with main, because main's #2464 changed the
+    afx skill after my last merge. `origin/main` is merged again and the hashes regenerated, as
+    the standing order says.
 
 ## Consultation Feedback
 
@@ -308,6 +316,13 @@ wrote them.
   - Applies when: adding text or a rule to every porch task. Does not apply when: changing one
     phase's prompt file.
   - Came from: something that went right (the grep found it before the PR).
+- Routed: cold — Testing — [From 2458] Porch's `tests` check runs one package, and CI tests
+  the PR merged with the current main. Read `gh pr checks` on the PR's head before the gate:
+  tests in other apps that pin what you removed, and hash-pinned files main changed since your
+  merge, fail only there.
+  - Applies when: a change removes UI or touches shipped skills. Does not apply when: CI
+    already runs on every push and is read before each round.
+  - Came from: something that went wrong (two CI failures found only at the gate).
 - Routed: cold — Documentation — [From 2458] An edit to a baselined builder prompt passes the
   Spec 1280 deletion guard only as a pure addition. Put a new sentence on a line of its own.
   - Applies when: adding to a guarded spawn prompt. Does not apply when: making a deliberate
