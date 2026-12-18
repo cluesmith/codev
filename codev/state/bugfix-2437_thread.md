@@ -1,0 +1,21 @@
+# bugfix-2437 thread
+
+## Investigate (2026-12-17)
+
+- Merged origin/main first, as the architect asked (PR 2436 touched `decisions/lint.ts`; it only exported `codeSpans`).
+- Reproduced on a scratch copy of the issue's file: `afx attention lint` prints `0 to fix`, exit 0; the parser gives no items and no problems.
+- Root cause:
+  - `servers/decisions/parse.ts` `parseDecisions` takes items only from `###` headings inside a `## Open` section. Every other `###` heading is skipped without a word: no item, no file problem.
+  - `servers/decisions/lint.ts` in decisions-file mode reports only the parser's `open-missing` and repeated Open/Ruled headings, then lints the parser's items, so an item it never read is never looked at.
+  - `afx machine attention` (`commands/machine-render.ts`) prints no file problems at all today, even locally, where `GET /api/machine/decisions` carries them. The remote read between Towers (`PeerDecisionsWorkspace`) carries none either: per the issue, not widened here.
+- Where the pages show a file's problems today: the workspace tab's `decisions-notice` lines (`DecisionsView`) and the Tower page's note lines (`DecisionsPanel` `NoteLine`), both worded by `DECISIONS_FILE_PROBLEM_TEXT`. Both use one code per line, with no room for ids, and the Tower page's report check (`reportShapes.ts`) refuses any code it does not list, so a new code needs a line there.
+- Plan: a new file problem `items-outside-open` and an optional `outsideOpen: string[]` (the ids) on the document; lint gets one finding per such heading; the two pages word it with the ids in the places they already use; `afx machine attention` gets one line per file problem (locally). Fenced headings are already not headings in `grammar.ts`. Roughly 300 lines with tests: fits BUGFIX.
+
+## Fix (2026-12-17)
+
+- Did as planned. New file problem `items-outside-open`; the ids in `DecisionsDocument.outsideOpen` (optional, present only with the problem). The pages' fixed table `DECISIONS_FILE_PROBLEM_TEXT` became `decisionsFileProblemText(problem, outsideOpen)`, since the new words need the ids; its two users (workspace tab, Tower page notes) are the only ones.
+- Also: neither page says "Nothing needs your attention." beside this note (it would contradict it). The CLI keeps "nothing waiting": it is a count, and the reader does not count hidden items, as the issue asks.
+- `afx machine attention` had no line for file problems before: it now prints one per problem, on this Tower only (from `GET /api/machine/decisions`, which it already read for requests). The read between Towers (`PeerDecisionsWorkspace`) carries no file problems; not widened, as the issue says.
+- Lint reports the finding only for a decisions file: in an item file, the `#`/`##` heading that puts an item outside is already a finding.
+- Browser check on a trial Tower (decisions Playwright config, own port, scratch state and socket dirs): the new e2e test at 390 then 1440 wide. Screenshots in `codev/reviews/bugfix-2437/`. One look: on the phone the id can wrap at its hyphen ("main-" / "1."); left as is, ordinary wrapping.
+- Every new test failed with the original sources put back (checked by swapping the files, no stash), and passes with the fix.
