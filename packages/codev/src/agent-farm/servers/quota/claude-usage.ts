@@ -29,6 +29,7 @@ import path from 'node:path';
 import type { MachineHarnessQuota, MachineQuotaAccount, MachineQuotaWindow } from '@cluesmith/codev-types';
 import type { ClaudeKeychainItem, UsagePaths } from './usage-home.js';
 import { claudePlanName, planTierFromRateLimitTier } from '../../../lib/claude-plan.js';
+import { quotaAccountKey } from './account-key.js';
 
 /** The least time between two attempts. */
 export const CLAUDE_USAGE_FLOOR_MS = 10 * 60_000;
@@ -384,6 +385,8 @@ export class ClaudeUsageReader {
     const account = (reading: AccountReading, current: boolean): MachineQuotaAccount => ({
       label: reading.label,
       current,
+      // Issue #2452: from the credential's `accountUuid`, the key its readings are kept by ('' when it had none).
+      accountKey: quotaAccountKey('claude', reading.key),
       plan: reading.plan,
       asOf: iso(reading.asOf),
       groups: [{ name: null, windows: reading.windows.map((w) => ({ ...w })) }],

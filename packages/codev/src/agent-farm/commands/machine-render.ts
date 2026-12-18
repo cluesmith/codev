@@ -1,6 +1,6 @@
 /**
- * What `afx machine`, `afx machine agents` and `afx machine decisions` print for a person (Spec 2041;
- * Spec 2125 section 7). Pure: each takes its report and returns lines.
+ * What `afx machine`, `afx machine agents`, `afx machine decisions` and `afx machine quota` print for a
+ * person (Spec 2041; Spec 2125 section 7; Issue #2452). Pure: each takes its report and returns lines.
  *
  * {@link renderMachineStatus} prints the local machine report and a `machine` read alike: a read
  * leaves some of the report's fields out (reasons a harness or the OS gave, which can carry an
@@ -21,6 +21,9 @@ import type {
   PeerDecisionItem,
   PeerDecisionsRead,
   PeerDecisionsWorkspace,
+  PeerQuotaHarness,
+  PeerQuotaRead,
+  PeerQuotaWindow,
   PeerReadRemote,
   StuckTerminal,
 } from '@cluesmith/codev-types';
@@ -423,6 +426,57 @@ export function renderMachineDecisions(read: AttentionRead): string[] {
       lines.push(`    ${coded(terminal.code, `${terminal.kind} ${terminal.agent} became stuck ${ago(terminal.since)}`)}`, `      ${terminal.why}`);
     }
     if (w.requests === null) lines.push('    its requests could not be read: it stopped meanwhile');
+  }
+  return lines;
+}
+
+// ---------------------------------------------------------------------------
+// afx machine quota (Issue #2452)
+// ---------------------------------------------------------------------------
+
+/** A quota reader's state, in words: the read carries no reason, so each state says what it means. */
+const QUOTA_STATE_WORDS: Readonly<Record<PeerQuotaHarness['state'], string>> = {
+  read: 'read',
+  reading: 'reading: no reading has finished yet',
+  stale: 'stale: the sign-in has lapsed; the last reading is kept',
+  refused: 'refused: the provider would not answer',
+  changed: "changed: the provider's answer is of a shape Codev cannot read",
+  'signed-out': 'signed out',
+  unavailable: 'unavailable: there is no account quota to read',
+  unreadable: 'unreadable: Tower could not read it',
+  off: "off: the Tower's quota reading is turned off (tower.quotaCalls)",
+};
+
+/** "42%", "42.5%": a share as the providers give it, to a tenth. */
+function percent(share: number): string {
+  return `${Number.isInteger(share) ? share : share.toFixed(1)}%`;
+}
+
+function quotaWindowLine(w: PeerQuotaWindow): string {
+  const used = w.usedPercent === null ? 'no window open' : `${percent(w.usedPercent)} used`;
+  return `${w.label}: ${used}${w.resetsAt === null ? '' : `, resets ${w.resetsAt}`}`;
+}
+
+/**
+ * The `quota` read for a person: each harness's state, and each account Tower holds a reading for,
+ * current first, by its key, with when it was read and each window's share used and reset time.
+ */
+export function renderMachineQuota(read: PeerQuotaRead): string[] {
+  const lines: string[] = ['Quota'];
+  if (read.harnesses.length === 0) lines.push('  no harnesses');
+  for (const h of read.harnesses) {
+    const next = h.nextTryAt === null ? '' : `; next try at ${h.nextTryAt}`;
+    lines.push(`  ${h.harness.padEnd(9)} ${QUOTA_STATE_WORDS[h.state]}${next}`);
+    for (const account of h.accounts) {
+      const key = account.accountKey === null ? 'account (no key: the provider names none)' : `account ${account.accountKey}`;
+      lines.push(`    ${key}${account.current ? ' (current)' : ''}, read ${ago(account.asOf)}`);
+      for (const group of account.groups) {
+        const indent = group.name === null ? '      ' : '        ';
+        if (group.name !== null) lines.push(`      ${group.name}`);
+        if (group.windows.length === 0) lines.push(`${indent}no windows`);
+        for (const w of group.windows) lines.push(`${indent}${quotaWindowLine(w)}`);
+      }
+    }
   }
   return lines;
 }

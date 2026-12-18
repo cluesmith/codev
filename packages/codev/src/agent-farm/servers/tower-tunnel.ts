@@ -269,6 +269,7 @@ const PEER_OPTIONS: TunnelPeerOptions = {
       agents: () => initializedPeerReads().agents(),
       stuck: (workspacePaths) => initializedPeerReads().stuck(workspacePaths),
       decisions: () => initializedPeerReads().decisions(),
+      quota: () => initializedPeerReads().quota(),
       attentionLog: (workspacePaths, since) => initializedPeerReads().attentionLog(workspacePaths, since),
       workspaceNamed: (name) => initializedPeerReads().workspaceNamed(name),
     },

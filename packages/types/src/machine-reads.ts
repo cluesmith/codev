@@ -340,6 +340,13 @@ export interface MachineQuotaAccount {
   label: string | null;
   /** Signed in now (Claude, Gemini), or the current sign-in (Codex). */
   current: boolean;
+  /**
+   * Issue #2452: a short one-way digest of the provider's own identifier for the account (Claude's
+   * `accountUuid`, Codex's account id), so a reader can tell that two machines are signed in to the
+   * same account without learning which: 16 hex digits. Null where the provider gives none (Gemini, or
+   * a Claude sign-in without an account id). Absent from a Tower older than #2452.
+   */
+  accountKey?: string | null;
   plan: string | null;
   /** When this reading was taken (ISO 8601). */
   asOf: string;

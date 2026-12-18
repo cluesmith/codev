@@ -52,14 +52,6 @@ export function readUntold(db: Database.Database): Array<DbAttentionChange & { s
     .all() as Array<DbAttentionChange & { state: string | null }>;
 }
 
-/** When the first change not yet told was found, of those recorded after the change `afterId`; null with none. */
-export function firstUntoldAt(db: Database.Database, afterId: number): number | null {
-  const { at } = db
-    .prepare('SELECT MIN(at) AS at FROM attention_changes WHERE told_at IS NULL AND id > ?')
-    .get(afterId) as { at: number | null };
-  return at;
-}
-
 /** The inbox messages that name changes not yet told. */
 export function untoldMessageIds(db: Database.Database): string[] {
   const rows = db

@@ -18,6 +18,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { MachineHarnessQuota, MachineQuotaAccount, MachineQuotaWindow } from '@cluesmith/codev-types';
 import { listCodexRollouts } from '../session-tokens/listing.js';
+import { quotaAccountKey } from './account-key.js';
 
 /** The least time between two passes. */
 export const CODEX_QUOTA_FLOOR_MS = 60_000;
@@ -264,6 +265,8 @@ export class CodexQuotaReader {
       return {
         label: current ? null : codexAccountLabel(reading.accountId),
         current,
+        // Issue #2452: from `session_meta`'s `creator_account_id`.
+        accountKey: quotaAccountKey('codex', reading.accountId),
         plan: reading.plan,
         asOf: new Date(reading.asOf).toISOString(),
         groups: [{ name: null, windows: reading.windows.map((w) => ({ ...w })) }],

@@ -1529,7 +1529,7 @@ export interface PeerGrantView {
   /**
    * What it covers, for a person: `codev:architect:local`, `codev:architect`, `every architect in
    * codev`, `every architect on this Tower`, `everything`; for a read, what may be read
-   * (`machine and agents`, `decisions`).
+   * (`machine, agents and quota shares`, `decisions`).
    */
   recipient: string;
   /** For a front-door grant, the architect the front door reaches now; otherwise `null`. */
@@ -1734,12 +1734,12 @@ export interface PeerShowResponse {
 }
 
 /**
- * `GET /api/peer/read?read=machine|agents|decisions[&tower=<tower>][&workspace=<name>]` (Spec 2125
+ * `GET /api/peer/read?read=machine|agents|decisions|quota[&tower=<tower>][&workspace=<name>]` (Spec 2125
  * section 7): one read, from the projection that answers a peer, so the local and remote shapes are
  * one. Without `tower`, or with this Tower's own name, it is this Tower's read, whole. With another
  * Tower's name it is that Tower's answer, checked against the read's rules, with `remote`; a refusal
  * of the first page is `403 REMOTE_REFUSED`, as `afx peer show`'s is. `workspace` narrows the read to
- * the workspace that answers to that name on the Tower read.
+ * the workspace that answers to that name on the Tower read; `quota` (Issue #2452) takes none.
  */
 export type PeerReadResponse = PeerReadResult & {
   /** Set when another Tower was read. */
