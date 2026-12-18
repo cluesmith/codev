@@ -1,0 +1,14 @@
+id: '2475'
+title: ui-kit-step-1-a-shared-button-
+protocol: air
+phase: implement
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-18T22:07:38.017Z'
+updated_at: '2026-12-18T22:07:38.108Z'
