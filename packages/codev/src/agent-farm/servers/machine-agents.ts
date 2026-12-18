@@ -137,6 +137,7 @@ function builderRow(builder: OverviewBuilder, tabIds: ReadonlyMap<string, string
   const heldTitle = builder.issueId === null ? undefined : forge.issueTitles?.get(builder.issueId);
   return {
     id: path.basename(builder.worktreePath),
+    roleId: builder.roleId,
     tabId: builder.roleId === null ? null : tabIds.get(builder.roleId) ?? null,
     issueId: builder.issueId,
     issueTitle: heldTitle ?? builder.issueTitle,

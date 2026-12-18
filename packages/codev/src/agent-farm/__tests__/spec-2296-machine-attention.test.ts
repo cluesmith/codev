@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DecisionRequest, MachineDecisionsReport } from '@cluesmith/codev-types';
 import { buildRead, type PeerReadSources } from '../peer/reads.js';
-import { decisionsReport } from './helpers/peer-read-fixtures.js';
+import { NO_READS, decisionsReport } from './helpers/peer-read-fixtures.js';
 
 const tower = vi.hoisted(() => ({ getPeerRead: vi.fn(), getMachineDecisions: vi.fn() }));
 vi.mock('../lib/tower-client.js', async (importOriginal) => ({
@@ -28,13 +28,20 @@ const REQUESTS: DecisionRequest[] = [
 let report: MachineDecisionsReport;
 let printed: string[];
 
+/** The read's sources over `read`, with an empty Attention log: no first-seen times and no own words (Issue #2449), so the lines here are what Spec 2296 prints. */
+const sourcesOver = (read: () => MachineDecisionsReport): PeerReadSources => ({
+  ...NO_READS,
+  decisions: async () => read(),
+  attentionLog: (paths) => paths.map(() => ({ firstSeen: new Map(), pageRulings: [] })),
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
   report = decisionsReport();
   report.workspaces.forEach((w, i) => {
     w.requests = { to: 'main', workspaceName: w.name, open: i === 0 ? REQUESTS : [] };
   });
-  const sources = { decisions: async () => decisionsReport() } as PeerReadSources;
+  const sources = sourcesOver(decisionsReport);
   tower.getPeerRead.mockImplementation(async ({ read, workspace }: { read: 'decisions'; workspace?: string }) => ({
     ok: true,
     result: await buildRead(sources, read, workspace === undefined ? null : `/w/${workspace}`),
@@ -173,7 +180,7 @@ describe('Spec 2296 — afx machine attention on this Tower', () => {
     // The items are the read's: b's file has none under ## Open there either.
     const read = decisionsReport();
     read.workspaces[0].open = { ...read.workspaces[0].open!, items: [] };
-    const sources = { decisions: async () => read } as PeerReadSources;
+    const sources = sourcesOver(() => read);
     tower.getPeerRead.mockImplementation(async ({ read: name, workspace }: { read: 'decisions'; workspace?: string }) => ({
       ok: true,
       result: await buildRead(sources, name, workspace === undefined ? null : `/w/${workspace}`),

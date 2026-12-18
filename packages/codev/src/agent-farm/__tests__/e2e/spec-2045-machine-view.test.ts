@@ -290,6 +290,7 @@ function builder(workspace: string, id: string, extra: Partial<MachineBuilderRow
     blockedSince: null,
     spawnedByArchitect: 'main',
     worktreePath: `${fixturePath(workspace)}/.builders/${id}`,
+    roleId: `builder-${id}`,
     pr: null,
     agentState: served('idle', 20 * MIN),
     lastDataAt: iso(20 * MIN),

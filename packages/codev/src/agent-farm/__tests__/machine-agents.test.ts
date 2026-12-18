@@ -111,7 +111,7 @@ const ARCHITECT_FIELDS = Object.keys({
   name: true, tabId: true, agentState: true, lastDataAt: true,
 } satisfies Record<keyof MachineArchitectRow, true>).sort();
 const BUILDER_FIELDS = Object.keys({
-  id: true, tabId: true, issueId: true, issueTitle: true, protocol: true, phase: true, protocolPhase: true,
+  id: true, roleId: true, tabId: true, issueId: true, issueTitle: true, protocol: true, phase: true, protocolPhase: true,
   planPhases: true, progress: true, blockedGate: true, blockedSince: true, spawnedByArchitect: true,
   worktreePath: true, pr: true, agentState: true, lastDataAt: true,
 } satisfies Record<keyof MachineBuilderRow, true>).sort();
@@ -344,6 +344,7 @@ describe('Spec 2045 — the machine agents read', () => {
     const [codev] = (await readMachineAgents(sources(statusReport()))).workspaces;
     const atGate = builderOf(codev, 'spir-101');
     expect(atGate).toMatchObject({
+      roleId: 'builder-spir-101',
       tabId: 'builder-spir-101',
       issueId: '101',
       protocol: 'spir',
@@ -363,7 +364,7 @@ describe('Spec 2045 — the machine agents read', () => {
     expect(implementing.progress).toBeGreaterThan(0);
 
     // Registered, but its PTY session is gone: no tab to open, no last output.
-    expect(builderOf(codev, 'spir-104')).toMatchObject({ tabId: null, lastDataAt: null });
+    expect(builderOf(codev, 'spir-104')).toMatchObject({ roleId: 'builder-spir-104', tabId: null, lastDataAt: null });
   });
 
   it("a builder's served state is the one the store holds (Spec 1595), what it asks included", async () => {

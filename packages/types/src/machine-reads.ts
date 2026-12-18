@@ -83,6 +83,11 @@ export interface MachineArchitectRow {
 export interface MachineBuilderRow {
   /** The builder's id, as its worktree is named (`aspir-2045`). */
   id: string;
+  /**
+   * Issue #2449: its role id, lowercased, the key Tower's terminal registry and Stuck items name it by
+   * (`builder-aspir-2045`); null for a builder that has none (a soft-mode worktree of no known pattern).
+   */
+  roleId: string | null;
   /** Its tab in the workspace's dashboard (its role id); null when it has none. */
   tabId: string | null;
   issueId: string | null;

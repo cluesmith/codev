@@ -12,7 +12,8 @@
  *
  * Never read, by any read: terminal contents, transcripts, message bodies (mailbox or outbox),
  * file contents other than a decision's question, ruling, recommended word and Impact line, issue
- * and plan titles, and any reason or error text Tower composed.
+ * and plan titles, and any reason or error text Tower composed. The owner's own words on the
+ * Attention page (Issue #2449) are read from Tower's record of rulings, never from a terminal.
  */
 
 import type { AgentState, NeedsInputDetail } from './agent-state.js';
@@ -20,6 +21,7 @@ import type { DecisionKind } from './api.js';
 import type { MachineManagerStateName } from './machine-manager.js';
 import type { MachineHarnessName } from './machine-status.js';
 import type { PeerReadName } from './peer-wire.js';
+import type { StuckCause } from './stuck.js';
 
 // ---------------------------------------------------------------------------
 // Capabilities
@@ -171,10 +173,25 @@ export interface PeerNeedsInput {
   screen: string | null;
 }
 
+/**
+ * Issue #2449: why and since when Tower lists an agent as stuck, as its Stuck items say it: the cause
+ * by its identifier and the instant it began. Never the item's `why` or `action`, which are Tower's
+ * words and can quote a command, and never a screen's text or a message's.
+ */
+export interface PeerStuck {
+  cause: PeerStuckCause;
+  since: string;
+}
+
+/** The causes a read carries (Issue #2449): Tower's own, each an identifier. A cause outside them is not read. */
+export type PeerStuckCause = Extract<StuckCause, 'screen' | 'asks' | 'no-input-box' | 'messages-held'>;
+
 /** `tabId` and `lastDataAt` are not read. */
 export interface PeerAgentsArchitect {
   name: string;
   agentState: PeerAgentState | null;
+  /** Issue #2449: present while Tower lists it as stuck; absent otherwise, and from a Tower older than #2449. */
+  stuck?: PeerStuck;
 }
 
 /**
@@ -194,6 +211,8 @@ export interface PeerAgentsBuilder {
   spawnedByArchitect: string | null;
   pr: PeerAgentsBuilderPr | null;
   agentState: PeerAgentState | null;
+  /** Issue #2449: present while Tower lists it as stuck; absent otherwise, and from a Tower older than #2449. */
+  stuck?: PeerStuck;
 }
 
 export interface PeerAgentsBuilderPr {
@@ -217,10 +236,35 @@ export interface PeerDecisionsWorkspace {
   hasFile: boolean | null;
   /** Every item of the file's `## Open` section, in file order; null where the file is absent or unreadable. */
   items: PeerDecisionItem[] | null;
+  /**
+   * Issue #2449: the owner's recent answers on the Attention page that carry their own words, newest
+   * first, from Tower's record of rulings: at most {@link PEER_READ_MAX_OWN_WORDS}, none older than
+   * {@link PEER_READ_OWN_WORDS_MAX_AGE_MS}. A Tower that cannot read that record fails the read rather
+   * than send an empty list. Absent from a Tower older than #2449.
+   */
+  ownWords?: PeerOwnWords[];
   /** Set on a workspace a page continues from the page before. */
   continued?: boolean;
   /** Set when the file changed between pages and its items start again from the first. */
   restarted?: boolean;
+}
+
+/**
+ * Issue #2449: one answer the owner gave on the Attention page with words of their own: a listed word
+ * with a note, or an answer that names no listed word. A listed word alone is not one. Never a question
+ * the owner asked an agent, an agent's answer, or anything from a terminal.
+ */
+export interface PeerOwnWords {
+  /** The item's id. */
+  id: string;
+  /** Its heading as Tower last recorded it, cut as a question is; null when the heading is the id alone. */
+  question: string | null;
+  /** The listed word the answer named, cut as a ruling is; null when it named none. */
+  word: string | null;
+  /** The owner's words as the page wrote them, the word's own line left out, cut as a ruling is. */
+  words: string;
+  /** When Tower recorded the answer. */
+  answeredAt: string;
 }
 
 /**
@@ -250,6 +294,12 @@ export interface PeerDecisionItem {
    * address dropped; null when it has none. Cut to 500 code points. Absent from a Tower older than #2435.
    */
   impact?: string | null;
+  /**
+   * Issue #2449: the instant Tower first saw the item waiting, from its own record (the Attention log);
+   * null when it has none. Unlike `askedAt`, never a stamp the item's author wrote. Absent from a Tower
+   * older than #2449.
+   */
+  firstSeenAt?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -324,6 +374,16 @@ export const PEER_READ_MAX_VOLUMES = 16;
 export const PEER_READ_MAX_HARNESSES = 8;
 /** A page cursor (`next`, and `page` in the query): base64url, at most this many characters. */
 export const PEER_READ_MAX_CURSOR_CHARS = 512;
+/**
+ * Issue #2449: at most this many own-words answers per workspace. They ride on the workspace, which every
+ * page of it repeats, so they must leave room for its other fields and one item at their bounds on a page
+ * of 65 536 bytes. An answer at its bounds (an id of 256 bytes, a question, a word and words of 1 000 code
+ * points of 4 bytes each) is about 12.6 KB, an item about 14.7 KB, a workspace's path and name about 2.7 KB:
+ * three answers fit with room to spare, four do not.
+ */
+export const PEER_READ_MAX_OWN_WORDS = 3;
+/** Issue #2449: an own-words answer older than this (seven days) is not read. */
+export const PEER_READ_OWN_WORDS_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 // The enumerated values, each listed whole: a value added to its type fails the build here.
 const AGENT_STATES: Record<AgentState, null> = { working: null, 'needs-input': null, idle: null, blocked: null, dead: null };
@@ -340,6 +400,7 @@ const MACHINE_MANAGER_STATES: Record<MachineManagerStateName, null> = {
 const AGENT_KINDS: Record<PeerMachineAgent['kind'], null> = { architect: null, builder: null };
 const NEEDS_INPUT_KINDS: Record<NeedsInputDetail['kind'], null> = { permission: null, question: null, other: null, dialog: null };
 const DECISION_KINDS: Record<DecisionKind | 'unknown', null> = { decision: null, task: null, information: null, operational: null, unknown: null };
+const STUCK_CAUSES: Record<PeerStuckCause, null> = { screen: null, asks: null, 'no-input-box': null, 'messages-held': null };
 
 export const PEER_READ_AGENT_STATES = Object.keys(AGENT_STATES) as AgentState[];
 export const PEER_READ_HARNESS_NAMES = Object.keys(HARNESS_NAMES) as MachineHarnessName[];
@@ -347,6 +408,7 @@ export const PEER_READ_MACHINE_MANAGER_STATES = Object.keys(MACHINE_MANAGER_STAT
 export const PEER_READ_AGENT_KINDS = Object.keys(AGENT_KINDS) as Array<PeerMachineAgent['kind']>;
 export const PEER_READ_NEEDS_INPUT_KINDS = Object.keys(NEEDS_INPUT_KINDS) as Array<NeedsInputDetail['kind']>;
 export const PEER_READ_DECISION_KINDS = Object.keys(DECISION_KINDS) as Array<DecisionKind | 'unknown'>;
+export const PEER_READ_STUCK_CAUSES = Object.keys(STUCK_CAUSES) as PeerStuckCause[];
 
 // ---------------------------------------------------------------------------
 // The rules: every field of every read, its type and its bound
@@ -395,6 +457,12 @@ const agentState = {
       },
     },
   },
+} as const;
+// Issue #2449: optional, so a read of a Tower older than #2449 still checks. An identifier and a time only.
+const stuck = {
+  kind: 'object',
+  optional: true,
+  fields: { cause: { kind: 'enum', values: PEER_READ_STUCK_CAUSES }, since: instant },
 } as const;
 
 /**
@@ -482,7 +550,7 @@ export const PEER_READ_RULES = {
             name,
             running: flag,
             unreadable: flag,
-            architects: { kind: 'list', of: { kind: 'object', fields: { name, agentState } } },
+            architects: { kind: 'list', of: { kind: 'object', fields: { name, agentState, stuck } } },
             builders: {
               kind: 'list',
               of: {
@@ -499,6 +567,7 @@ export const PEER_READ_RULES = {
                   spawnedByArchitect: nameOrNull,
                   pr: { kind: 'object', nullable: true, fields: { number: count, merged: flag } },
                   agentState,
+                  stuck,
                 },
               },
             },
@@ -535,6 +604,24 @@ export const PEER_READ_RULES = {
                   kind: { kind: 'enum', values: PEER_READ_DECISION_KINDS, optional: true },
                   recommended: { kind: 'string', string: 'ruling', nullable: true, optional: true },
                   impact: { kind: 'string', string: 'impact', nullable: true, optional: true },
+                  // Issue #2449: optional, so a read of a Tower older than #2449 still checks.
+                  firstSeenAt: { kind: 'string', string: 'instant', nullable: true, optional: true },
+                },
+              },
+            },
+            // Issue #2449: optional, so a read of a Tower older than #2449 still checks.
+            ownWords: {
+              kind: 'list',
+              optional: true,
+              max: PEER_READ_MAX_OWN_WORDS,
+              of: {
+                kind: 'object',
+                fields: {
+                  id: name,
+                  question: { kind: 'string', string: 'question', nullable: true },
+                  word: { kind: 'string', string: 'ruling', nullable: true },
+                  words: { kind: 'string', string: 'ruling' },
+                  answeredAt: instant,
                 },
               },
             },
