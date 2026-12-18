@@ -270,6 +270,7 @@ import { readMachineDecisions, towerMachineDecisionsSources, towerPeerAttention,
 import { stuckInWorkspace, stuckInWorkspaces, towerStuckSources } from './stuck-terminals.js';
 import { SharedMachineAgentsRead, machineAgentsReport, towerMachineAgentsSources } from './machine-agents.js';
 import { readMachineUsage, towerMachineUsageSources } from './machine-usage.js';
+import { askTowerQuota, type QuotaDeps } from './quota/index.js';
 import { REMOVE_RECORDS_ROUTE, handleRemoveRecords, towerWorkspaceRemovalDeps } from './workspace-removal.js';
 import { CUTOVER_ROUTE, IMPORT_RECORDS_ROUTE, handleCutover, handleImportRecords, towerWorkspaceImportDeps } from './workspace-import.js';
 import type { CronTask } from './tower-cron.js';
@@ -346,7 +347,7 @@ const foreignSessions = new ForeignSessions({
  * peer's read alike: the same calls the `/api/machine*` routes make, the agents read's shared build
  * included (without the IDE's availability, which no read carries).
  */
-export function towerPeerReadSources(shellperSocketDir: () => string | null): PeerReadSources {
+export function towerPeerReadSources(shellperSocketDir: () => string | null, log?: QuotaDeps['log']): PeerReadSources {
   return {
     machine: () => readMachineStatus(towerMachineStatusSources(shellperSocketDir)),
     agents: () => machineAgentsRead.read(),
@@ -356,6 +357,8 @@ export function towerPeerReadSources(shellperSocketDir: () => string | null): Pe
     // Plain: another Tower is sent no questions or answers (Spec 2209), which would also move the
     // file's version its paging compares.
     decisions: () => readMachineDecisions(towerMachineDecisionsSources()),
+    // Issue #2452: the readers the usage read asks, asked the same way: a reading starts only when due.
+    quota: async () => ({ generatedAt: new Date().toISOString(), quota: askTowerQuota(log) }),
     attentionLog: (workspacePaths, since) => towerPeerAttention(workspacePaths, since),
     workspaceNamed: (name) => resolveRemoteWorkspace(name),
   };
@@ -591,7 +594,7 @@ function peerRouteDeps(ctx: RouteContext): PeerRouteDeps {
     // Tower-global, from the machine's config, as the mailbox settings are read.
     settings: () => resolvePeerSettings(loadMachineLayers()),
     cloud: peerCloudRouteDeps,
-    reads: towerPeerReadSources(() => ctx.getShellperManager()?.socketDir ?? null),
+    reads: towerPeerReadSources(() => ctx.getShellperManager()?.socketDir ?? null, ctx.log),
     log: ctx.log,
   };
 }

@@ -28,7 +28,7 @@ function change(over: Partial<UntoldChange> = {}): UntoldChange {
   const id = nextId++;
   return {
     id, at: id * 1000, workspace_path: '/w/shop', kind: 'item', item_id: 'main-1', item_kind: 'decision', what: 'filed',
-    detail: null, title: 'Ship it?', message_id: null, told_at: null, waits: false, tracked: false, ...over,
+    detail: null, title: 'Ship it?', message_id: null, told_at: null, waits: false, tracked: false, wakes: null, ...over,
   };
 }
 const request = (over: Partial<UntoldChange> = {}): UntoldChange => change({ kind: 'request', item_id: 'req-1', item_kind: null, what: 'sent', title: 'Look into it', ...over });
@@ -58,8 +58,8 @@ describe('Spec 2296 — the message of changes', () => {
       [
         'ATTENTION: 3 changes on the Attention page',
         '',
-        `1. [${code('/w/shop', 'req-1')}] shop · request · answered by main, waits on the person: "Look into the nightly failure"`,
-        `2. [${code('/w/books', 'main-120')}] books · decision main-120 · filed, then ruled \`approve\`: "Which cover to print"`,
+        `1. ALSO [${code('/w/shop', 'req-1')}] shop · request · answered by main, waits on the person: "Look into the nightly failure"`,
+        `2. ALSO [${code('/w/books', 'main-120')}] books · decision main-120 · filed, then ruled \`approve\`: "Which cover to print"`,
         '',
         'Waiting on the person now: 4.',
         '',
@@ -94,7 +94,7 @@ describe('Spec 2296 — the message of changes', () => {
     const since = new Date(2026, 11, 14, 14, 2).getTime();
     const { body } = message([stuck({ since, at: since + 20_000 })]);
     expect(itemLines(body)).toEqual([
-      `1. [${code('/w/shop', 'stuck.builder.spir-44')}] shop · stuck since 14:02 · builder spir-44 · appeared: At a dialog that needs a person's choice`,
+      `1. ALSO [${code('/w/shop', 'stuck.builder.spir-44')}] shop · stuck since 14:02 · builder spir-44 · appeared: At a dialog that needs a person's choice`,
     ]);
   });
 
@@ -109,7 +109,7 @@ describe('Spec 2296 — the message of changes', () => {
       stuck({ since: later, at: later + 20_000 }),
     ]);
     expect(itemLines(body)).toEqual([
-      `1. [${code('/w/shop', 'stuck.builder.spir-44')}] shop · stuck since ${hhmm(later)} · builder spir-44 · `
+      `1. ALSO [${code('/w/shop', 'stuck.builder.spir-44')}] shop · stuck since ${hhmm(later)} · builder spir-44 · `
         + "appeared: At a dialog that needs a person's choice, then stuck now for another reason: Its messages have waited a while, "
         + "then cleared, then appeared: At a dialog that needs a person's choice",
     ]);
@@ -136,7 +136,7 @@ describe('Spec 2296 — the message of changes', () => {
 
     const many = [...Array.from({ length: 6 }, () => change({ what: 'edited' })), change({ what: 'ruled', detail: 'yes' }), change({ what: 'closed' })];
     expect(itemLines(message(many).body)).toEqual([
-      `1. [${code('/w/shop', 'main-1')}] shop · decision main-1 · 3 earlier changes, then edited, then edited, then edited, then ruled \`yes\`, then closed: "Ship it?"`,
+      `1. ALSO [${code('/w/shop', 'main-1')}] shop · decision main-1 · 3 earlier changes, then edited, then edited, then edited, then ruled \`yes\`, then closed: "Ship it?"`,
     ]);
   });
 
@@ -149,11 +149,11 @@ describe('Spec 2296 — the message of changes', () => {
       request({ item_id: 'req-4', what: 'ended', detail: 'tracked', title: 'Clean the logs' }),
     ]);
     expect(itemLines(body)).toEqual([
-      `1. [${code('/w/shop', 'req-2')}] shop · request · tracked · answered by main, waits on the person: "Fix the build"`,
-      `2. [${code('/w/shop', 'req-1')}] shop · request · tracked · the person tracked it: "Look into the nightly failure"`,
-      `3. [${code('/w/books', 'main-120')}] books · decision main-120 · filed: "Which cover to print"`,
-      `4. [${code('/w/shop', 'req-3')}] shop · request · sent: "Order paper"`,
-      `5. [${code('/w/shop', 'req-4')}] shop · request · ended, no longer tracked: "Clean the logs"`,
+      `1. ALSO [${code('/w/shop', 'req-2')}] shop · request · tracked · answered by main, waits on the person: "Fix the build"`,
+      `2. ALSO [${code('/w/shop', 'req-1')}] shop · request · tracked · the person tracked it: "Look into the nightly failure"`,
+      `3. ALSO [${code('/w/books', 'main-120')}] books · decision main-120 · filed: "Which cover to print"`,
+      `4. ALSO [${code('/w/shop', 'req-3')}] shop · request · sent: "Order paper"`,
+      `5. ALSO [${code('/w/shop', 'req-4')}] shop · request · ended, no longer tracked: "Clean the logs"`,
     ]);
     expect(body.split('\n').slice(-3)).toEqual([
       'If a change above matches a rule, run: afx notify --item <its code in brackets> "<one line for the person>"',
@@ -174,9 +174,9 @@ describe('Spec 2296 — the message of changes', () => {
       whole('readable', null, '/w/maps'),
     ]);
     expect(itemLines(body)).toEqual([
-      '1. shop · looked at for the first time: 12 open, 1 waits on the person',
-      '2. books · its Decisions file cannot be read: it is too large',
-      '3. maps · its Decisions file can be read again',
+      '1. ALSO shop · looked at for the first time: 12 open, 1 waits on the person',
+      '2. ALSO books · its Decisions file cannot be read: it is too large',
+      '3. ALSO maps · its Decisions file can be read again',
     ]);
     expect(body).toContain('A line with no code is about a whole workspace: leave out --item, and name the workspace.');
     expect(message([change()]).body).not.toContain('A line with no code');
@@ -217,6 +217,37 @@ describe("Spec 2296 — other people's words stay one harmless line", () => {
   });
 });
 
+describe('Issue #2448 — each line begins with the word for its kind, the waking ones first', () => {
+  it('STUCK, WAITING, WORDS and ANSWERED, in that order, then ALSO for what rides along', () => {
+    const { body, changeIds } = message([
+      request({ what: 'answered', detail: 'main', tracked: true, waits: true, wakes: 'answered' }),
+      change({ item_id: 'rides', what: 'closed' }),
+      change({ item_id: 'words', what: 'worded', detail: 'yes', wakes: 'words' }),
+      change({ item_id: 'waits', waits: true, wakes: 'waiting' }),
+      stuck({ agent: 'spir-1', wakes: 'stuck' }),
+      stuck({ agent: 'spir-2', what: 'cleared' }),
+      change({ item_id: 'waits-too', waits: true }),
+    ]);
+    expect(itemLines(body).map((line) => line.split(' ').slice(1, 2)[0])).toEqual(['STUCK', 'WAITING', 'WORDS', 'ANSWERED', 'ALSO', 'ALSO', 'ALSO']);
+    expect(itemLines(body)[2]).toBe(`3. WORDS [${code('/w/shop', 'words')}] shop · decision words · ruled in the person's own words, beginning \`yes\`: "Ship it?"`);
+    expect(itemLines(body)[3]).toBe(`4. ANSWERED [${code('/w/shop', 'req-1')}] shop · request · tracked · answered by main, waits on the person: "Look into it"`);
+    // Riding, in the groups of before: Stuck items, what waits on the person, the rest.
+    expect(itemLines(body).slice(4).map((line) => /(spir-2|waits-too|rides)/.exec(line)?.[0])).toEqual(['spir-2', 'waits-too', 'rides']);
+    expect(changeIds).toEqual([5, 4, 3, 1, 6, 7, 2]);
+  });
+
+  it("an item's line wakes when one of its changes does, and tells all of them", () => {
+    const { body } = message([
+      change({ what: 'filed' }),
+      change({ what: 'edited' }),
+      change({ what: 'worded', detail: 'Not before the demo.', wakes: 'words' }),
+    ]);
+    expect(itemLines(body)).toEqual([
+      `1. WORDS [${code('/w/shop', 'main-1')}] shop · decision main-1 · filed, then edited, then ruled in the person's own words, beginning \`Not before the demo.\`: "Ship it?"`,
+    ]);
+  });
+});
+
 describe('Spec 2296 — how much one message holds', () => {
   const LONG = '日'.repeat(120);
   const longItem = (i: number): UntoldChange[] => [
@@ -234,7 +265,7 @@ describe('Spec 2296 — how much one message holds', () => {
 
     const deep = `/w/${'深'.repeat(300)}`;
     const [uncut] = itemLines(message([change({ workspace_path: deep })], { nameOf: (p) => p }).body);
-    expect(uncut).toBe(`1. [${code(deep, 'main-1')}] ${deep}`);
+    expect(uncut).toBe(`1. ALSO [${code(deep, 'main-1')}] ${deep}`);
   });
 
   it('70 items with the longest line and 4 KB of rules: under 40 KB framed, and the rest is said to be left', () => {

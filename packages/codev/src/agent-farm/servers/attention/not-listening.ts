@@ -4,7 +4,8 @@
  *
  * - It is sent once a change has waited untold for {@link NOT_LISTENING_MS} and there is a rule, or the rules
  *   cannot be read, or the change is to a request the person tracks (Spec 2299), which needs no rule. With no
- *   rule and no tracked request the person expects nothing.
+ *   rule and no tracked request the person expects nothing. A change counts only once a message is due for it
+ *   (`tell.ts`): one that rides along waits untold by design (Issue #2448).
  * - It is sent once, until a message is delivered to the Machine Manager, which ends it (`tell.ts`). Both are
  *   in the database, so a restart of Tower does not send it again.
  * - Refused by the limit, it is sent when the limit allows the next.

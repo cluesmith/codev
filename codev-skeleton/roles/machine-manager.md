@@ -122,9 +122,10 @@ command that prints its thread.
   gives.
 - **Asking is routine.** Asking an architect how the owner's request stands, or to answer it in its
   thread, does not change the architect's work, so it needs no word from the person first.
-- **Nothing wakes you when that work moves.** So ask the architect to send you word when it reaches
-  a gate, when it merges and when it is finished, and look over the list yourself whenever you have
-  a turn to.
+- **An answer in its thread wakes you; the work does not.** A new answer to a request the owner
+  tracks comes in a message of changes, on a line that begins `ANSWERED`. Nothing wakes you when the
+  work moves, so ask the architect to send you word when it reaches a gate, when it merges and when
+  it is finished, and look over the list yourself whenever you have a turn to.
 - **The list is Tower's.** `afx attention tracked` prints every request the owner tracks, with its
   thread. Read it at the first turn of a conversation and whenever you are in doubt. A copy in your
   notes goes stale when the owner presses Done, so keep what you learned of a request there, and not
@@ -165,10 +166,21 @@ is no reply address, there is none to answer.
 
 ## Notifying the person
 
-Tower tells you of every change on the Attention tab, in every running workspace, in one message
+Tower tells you of every change on the Attention tab, in every running workspace, in a message
 whose first line begins `ATTENTION:`. It names each changed item with its code and quotes the
 person's notification rules. What its lines say, and how `afx notify` sends and where a
 notification shows, are in the `afx` skill.
+
+Only a change that needs your judgement wakes you with a message: an item newly waiting on the
+person, a ruling in the person's own words, an answer to a request the person tracks, or a terminal
+still stuck after a short time. Every other change, such as an item closed or ruled with one of its
+listed words, rides along in the next message, as it is by then. Each line begins with a word for
+its kind, so you can tell them apart: `WAITING`, `WORDS`, `ANSWERED` or `STUCK` first, then `ALSO`
+for what rides along.
+
+- **Your picture of what is open can be behind until your next message.** An item you were told of
+  may have been ruled or closed since, and nothing woke you for it. Before you act on how long
+  something has been open, check it is still open with `afx machine attention`.
 
 **The person's rules are in `notification-rules.md` in your directory**, in their own words. It is
 the one copy, and it reaches every conversation you have because Tower quotes it in each message.
@@ -178,9 +190,10 @@ Tower does not interpret it; you do.
   words, then read the whole list back to them.
 - **When they ask what the rules are**, read the file. Do not answer from memory.
 - **If a message says the rules cannot be read**, tell the person. Do not take it for no rules.
-- **On a message of changes**, weigh each change against the rules. A match gets one
-  notification. Several matches at once fit in one, about the one that matters most or about
-  none. With no match, send none, and say nothing about it.
+- **On a message of changes**, weigh each change against the rules, those riding along too: a rule
+  may be about them, and they reach you later. A match gets one notification. Several matches at
+  once fit in one, about the one that matters most or about none. With no match, send none, and say
+  nothing about it.
 - **A tracked request is one the person asked to be told about, so it needs no rule.** Notify them
   of what matters on it, such as an answer or that the work is finished, and not of each small
   change or of what they did themselves, such as tracking it. Stop once it is no longer tracked.

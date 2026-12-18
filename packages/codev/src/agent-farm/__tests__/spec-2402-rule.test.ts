@@ -46,7 +46,7 @@ import { resetSubmissionChains } from '../servers/session-submit.js';
 import type { VerifiedPeerRequest } from '../lib/tunnel-client.js';
 import { createReleaseDb } from './helpers/release-global-db.js';
 import { messagePayload } from './helpers/stand-in-relay.js';
-import { agentsReport, attentionLogSource, decisionsReport, machineStatus, NO_READS, stuckSource } from './helpers/peer-read-fixtures.js';
+import { agentsReport, attentionLogSource, decisionsReport, machineStatus, NO_READS, quotaReadings, stuckSource } from './helpers/peer-read-fixtures.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const T0 = Date.UTC(2026, 11, 16, 9, 0, 0, 0);
@@ -191,6 +191,7 @@ class Tower {
         agents: () => Promise.resolve(agentsReport()),
         stuck: stuckSource,
         decisions: () => Promise.resolve(decisionsReport()),
+        quota: () => Promise.resolve({ generatedAt: '2026-12-09T09:00:00.000Z', quota: quotaReadings() }),
         attentionLog: attentionLogSource,
         workspaceNamed: () => null,
       },
@@ -496,7 +497,7 @@ describe('the default admits the coordinator, and only the coordinator, on every
     ]);
   });
 
-  it('discovery lists every architect and the three reads; each read is answered', async () => {
+  it('discovery lists every architect and every read; each read is answered', async () => {
     const t = tower();
     const discovery = await t.query('addresses');
     expect(discovery.outcome).toBe('answered');

@@ -25,7 +25,7 @@ import {
 } from './claude-usage.js';
 import { CodexQuotaReader } from './codex-quota.js';
 import { AGY_NOT_CHECKED_UNDER_TEST, pinnedAgyBin, resolveAgyBin } from './gemini-harness.js';
-import type { ClaudeKeychainItem, UsagePaths } from './usage-home.js';
+import { resolveUsageHome, type ClaudeKeychainItem, type UsagePaths } from './usage-home.js';
 
 export const QUOTA_OFF_REASON = 'Quota reading is turned off (tower.quotaCalls in ~/.codev/config.json)';
 export const OPENCODE_QUOTA_REASON = 'OpenCode is multi-provider; it has no quota of its own';
@@ -137,4 +137,20 @@ export function towerQuotaReaders(paths: UsagePaths, log?: QuotaDeps['log']): To
     towerQuota = { key, quota: createQuotaReaders(paths, { log: (level, message) => towerLog?.(level, message) }) };
   }
   return towerQuota.quota;
+}
+
+/** The harnesses in the readers' order. */
+const QUOTA_HARNESSES: readonly MachineHarnessName[] = ['claude', 'codex', 'gemini', 'opencode'];
+
+/**
+ * Issue #2452: Tower's readers asked now, as the usage read asks them: each one's last result at
+ * once, and a reading started where one is due. With no usage home to read (under a test without a
+ * fixture home), each harness is `unreadable` with why, and nothing is read, called or spawned.
+ */
+export function askTowerQuota(log?: QuotaDeps['log']): MachineHarnessQuota[] {
+  const home = resolveUsageHome();
+  if (home.kind === 'off') {
+    return QUOTA_HARNESSES.map((harness) => ({ harness, state: 'unreadable', reason: home.reason, nextTryAt: null, accounts: [] }));
+  }
+  return towerQuotaReaders(home.paths, log).readers.ask();
 }

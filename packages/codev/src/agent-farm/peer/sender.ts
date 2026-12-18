@@ -1052,7 +1052,8 @@ const READ_GRANT_FLAG: Readonly<Record<PeerReadCapabilityName, string>> = { read
  * capability names the command to run on the other Tower: the grant to this Tower, or, when this
  * Tower holds the account's coordinator role in its own latest listing, `afx peer coordinator`,
  * which shows why the role may not (Spec 2402).
- * `malformed` from a receiving Tower is one that predates reads (section 9).
+ * `malformed` from a receiving Tower is one that predates reads (section 9), or for `quota`, one
+ * that predates that read (Issue #2452), which asks for nothing else it could refuse so.
  */
 function readRefusal(
   answer: ClassifiedAnswer,
@@ -1070,6 +1071,12 @@ function readRefusal(
       return as(`Refused by ${name}: ${own} may not make the ${read} read there (it needs the ${capability} capability). On ${name}: ${command}`);
     }
     case 'malformed':
+      if (read === 'quota') {
+        return as(
+          `${name} does not know the quota read: its Codev is older than this Tower's. ` +
+            `Upgrade Codev on ${name} and restart its Tower, then ask again: ${readCommand(read, name)}`,
+        );
+      }
       return as(`${name} could not read this request: its Codev is probably older than remote reads. Upgrade Codev on ${name}.`);
     case 'busy': {
       const when = general.retryAfterSec === null ? 'shortly' : `in ${general.retryAfterSec} seconds`;

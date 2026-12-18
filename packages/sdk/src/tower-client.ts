@@ -1381,9 +1381,9 @@ export class TowerClient {
   }
 
   /**
-   * One read (Spec 2125 section 7): `machine`, `agents` or `decisions`, of this Tower, or with
-   * `tower` of another of my Towers, asked through Codev Cloud. `workspace` narrows it to the
-   * workspace that answers to that name on the Tower read. A refusal of another Tower's read carries
+   * One read (Spec 2125 section 7): `machine`, `agents`, `decisions` or `quota` (Issue #2452), of this
+   * Tower, or with `tower` of another of my Towers, asked through Codev Cloud. `workspace` narrows it to
+   * the workspace that answers to that name on the Tower read; `quota` takes none. A refusal of another Tower's read carries
    * `errorCode` `REMOTE_REFUSED`, its words in `error`, and the other Tower's own in `detail`: a read
    * is never held. A workspace name nothing answers to here is `NO_SUCH_AGENT`.
    */
