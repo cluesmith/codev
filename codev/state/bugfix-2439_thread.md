@@ -42,9 +42,11 @@ What was built (`packages/workspace-views`):
   `Draft.refusal` under the box and the text stays. While the ask is out the box is read-only, both
   buttons inert, and `onSubmit` refuses, so the text never goes twice. After a send the draft is
   dropped if nothing the owner did is left, so nothing waits as unsent.
-- `reconcile` folds a question draft (typed in the no-word box, or held) into the one box once its
-  item takes a word: note first, then the question on its own line. One draft per item; the held
-  notice says "draft".
+- `reconcile` folds a question draft typed in the no-word box into the one box once its item takes
+  a word: note first, then the question on its own line. One draft per item on the card; the card's
+  held notice says "draft". A question already held at the top (#2244) stays held with its own Send
+  and still goes before a word sent on its item: folding it in would change #2244 (codex raised it;
+  my call, named at the gate).
 - Cards that take no word keep `AskForm` (its own box and Ask); a card nobody can be asked has no Ask
   and keeps its reason sentence.
 - The done line for text alone reads "Sent your own answer." to follow the button.
