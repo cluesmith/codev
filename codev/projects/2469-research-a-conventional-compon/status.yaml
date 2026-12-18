@@ -11,8 +11,9 @@ gates:
     approved_at: '2026-12-18T19:20:17.158Z'
   research-complete:
     status: pending
+    requested_at: '2026-12-18T20:00:26.665Z'
 iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-18T19:08:53.192Z'
-updated_at: '2026-12-18T19:49:12.610Z'
+updated_at: '2026-12-18T20:00:26.763Z'
