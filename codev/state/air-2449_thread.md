@@ -63,3 +63,9 @@ check and wake its agent only when there is something to judge.
 - Not changed: its point that existing `read-decisions` grants widen on upgrade without a new yes. That is
   the architect's ruling (the widening is said where grants are chosen and in the release note); raised again
   at the gate so the owner sees it.
+
+## 2026-12-18: gate approved, last entry before the merge
+
+- The owner approved the PR at the `pr` gate (relayed by the architect), on head a1043d8, whose CI was all
+  green. `porch approve` run; porch wrote and pushed its final record. This entry is the only change after it.
+- Merge: a merge commit, bound to the head porch's merge task names, once `codev check pr` is CLEAR on it.
