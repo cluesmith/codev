@@ -24,8 +24,8 @@ gates:
     status: pending
   verify-approval:
     status: pending
-iteration: 2
-build_complete: true
+iteration: 3
+build_complete: false
 history:
   - iteration: 1
     build_output: ''
@@ -38,9 +38,20 @@ history:
         verdict: APPROVE
         file: >-
           /Users/mwk/Development/cluesmith/codev/.builders/aspir-2458/codev/projects/2458-builders-say-how-far-along-the/2458-review-iter1-claude.txt
+  - iteration: 2
+    build_output: ''
+    reviews:
+      - model: codex
+        verdict: REQUEST_CHANGES
+        file: >-
+          /Users/mwk/Development/cluesmith/codev/.builders/aspir-2458/codev/projects/2458-builders-say-how-far-along-the/2458-review-iter2-codex.txt
+      - model: claude
+        verdict: APPROVE
+        file: >-
+          /Users/mwk/Development/cluesmith/codev/.builders/aspir-2458/codev/projects/2458-builders-say-how-far-along-the/2458-review-iter2-claude.txt
 opt_in_reviews: true
 started_at: '2026-12-18T15:55:23.461Z'
-updated_at: '2026-12-18T20:20:41.820Z'
+updated_at: '2026-12-18T20:26:07.127Z'
 context_refreshes:
   - boundary: plan-phase:estimate_readers
     offered_at: '2026-12-18T16:46:00.944Z'
