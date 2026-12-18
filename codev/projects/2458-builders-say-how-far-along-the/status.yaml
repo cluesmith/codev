@@ -5,10 +5,10 @@ phase: implement
 plan_phases:
   - id: estimate_record
     title: porch progress and the estimate record
-    status: in_progress
+    status: complete
   - id: estimate_readers
     title: The estimate in afx status, the overview and the machine reads
-    status: pending
+    status: in_progress
   - id: estimate_on_pages
     title: The estimate on the workspace page, the Tower page and the VS Code sidebar
     status: pending
@@ -18,15 +18,18 @@ plan_phases:
   - id: estimate_instructions
     title: 'Builders told to set it: prompts, role, skill and docs'
     status: pending
-current_plan_phase: estimate_record
+current_plan_phase: estimate_readers
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-18T15:55:23.461Z'
-updated_at: '2026-12-18T16:45:53.619Z'
+updated_at: '2026-12-18T16:46:01.054Z'
+context_refreshes:
+  - boundary: plan-phase:estimate_readers
+    offered_at: '2026-12-18T16:46:00.944Z'
