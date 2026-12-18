@@ -58,3 +58,25 @@ pictures (empty, typed, asking, in the thread, refused). Local: workspace-views 
 web files 119/119, the VS Code webview file 12/12; type checks clean.
 
 Docs: `decision-protocol.md` and `commands/agent-farm.md` in both trees; `arch.md`'s card line.
+
+## PR (#2440)
+
+Review round, codex and gemini lanes only (the brief). codex REQUEST_CHANGES: my PR body and docs
+said a held question folds into the box; only a live question draft does, and a held one keeps its
+#2244 Send. Kept the code and fixed the claims (folding it would change #2244). gemini APPROVE, with
+the same wording note and one about the keyboard follow (below). Rebuttals in the project folder.
+
+Local browser runs (throwaway Towers, scratch state and socket dirs, never 4100):
+- `decisions-tab.test.ts` in full: all passed, the new #2439 walk at 390 then 1440 included.
+- `bugfix-2253-keyboard.test.ts` failed 4 at first. The empty card's longer label wraps the button row
+  on a phone, so `Ask its architect` sits under the send button, and the page's keyboard follow kept
+  only the send button in sight (`submitOf`). Fixed in `apps/web/src/lib/visibleArea.ts`: it follows
+  the ruling form's whole row. One case still did not fit: the Tower page at 390x600 (300 px seen), where
+  a three-row box and two rows of buttons are taller than what shows under the header, so the box wins
+  and the wrapped Ask is a scroll away while the box is empty. There Ask does nothing but focus the box,
+  and once text is typed the row is one line and both show. The #2365 question case now measures the box's
+  send button, and checks Ask in sight once typed: 8/8 passed.
+
+Pictures (5 states, 390 then 1440) are in `codev/projects/bugfix-2439-decision-card-one-text-box-ask/`,
+from the e2e walk on this branch's build. The architect's serve command was run once end to end on a
+scratch port and stopped; nothing was left running.
