@@ -1,7 +1,7 @@
 id: bugfix-2442
 title: unreliable-test-stucksession-s
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-18T15:54:35.400Z'
-updated_at: '2026-12-18T17:22:47.368Z'
+updated_at: '2026-12-18T17:23:00.313Z'
 pr_history:
   - phase: pr
     pr_number: 2461
