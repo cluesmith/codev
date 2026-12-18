@@ -17,6 +17,7 @@ import {
   AUTH_RETRY_FAILED_MARKER,
   RATE_LIMITED_FAILURE,
   STABLE_CONNECTION_MS,
+  describeTunnelClose,
   type TunnelDisplaced,
   type TunnelFlapping,
   type TunnelState,
@@ -426,6 +427,8 @@ async function connectTunnel(config: CloudConfig): Promise<TunnelClient> {
     towerId: config.tower_id,
     localPort: _deps.port,
     stableAfterMs: tunnelStableMs(),
+    // Issue #2444: one line per close, beside the state change it follows: who ended it and how.
+    onClose: (close) => _deps?.log('INFO', describeTunnelClose(close)),
     peer: {
       ...PEER_OPTIONS,
       remoteMessaging: () => {

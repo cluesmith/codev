@@ -1,0 +1,23 @@
+id: bugfix-2444
+title: tunnel-reconnect-at-once-after
+protocol: bugfix
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-18T07:42:17.164Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-18T10:44:24.089Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-18T07:01:55.979Z'
+updated_at: '2026-12-18T10:44:36.875Z'
+pr_ready_for_human: false
+pr_history:
+  - phase: pr
+    pr_number: 2445
+    branch: builder/bugfix-2444
+    created_at: '2026-12-18T07:42:21.718Z'
