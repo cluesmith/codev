@@ -13,7 +13,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { ConversationItemCounter, type ConversationEntry } from '@cluesmith/codev-types';
+import { CONVERSATION_HARNESSES, ConversationItemCounter, conversationHarness, type ConversationEntry } from '@cluesmith/codev-types';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { GLOBAL_SCHEMA } from '../../../db/schema.js';
@@ -23,7 +23,7 @@ import type { WorkspaceTerminals } from '../../tower-types.js';
 import { ConversationAgentDirectory, type ConversationAgentKind } from '../agents.js';
 import { createConversationCounters, type ConversationCounters } from '../counters.js';
 import { handleConversationEntries } from '../entries-route.js';
-import { createClaudeHarness, HarnessRegistry, type HarnessDefinition, type HarnessLineResult } from '../harnesses/index.js';
+import { createClaudeHarness, createCodexHarness, HarnessRegistry, type HarnessDefinition, type HarnessLineResult } from '../harnesses/index.js';
 import { RecordReaderRegistry, type RecordReaderLimits, type RecordWindow } from '../record-reader.js';
 import { ConversationViewSettingStore } from '../setting.js';
 import { ConversationStreams, type ConversationDeps } from '../stream.js';
@@ -252,6 +252,17 @@ describe('the harness registry', () => {
     expect(harnesses.forAgent({ harness: 'agy', kind: 'architect' })).toBeNull();
     expect(harnesses.forAgent({ harness: null, kind: 'architect' })).toBeNull();
     expect(() => new HarnessRegistry([toy, toyHarness(toyHome)])).toThrow("two harness definitions for 'toy'");
+  });
+
+  it("Spec 2414, R8.1: each of Tower's definitions has an input profile exactly when its row in the table says it takes input", () => {
+    // The definitions Tower reads with (`conversation/tower.ts`), one per row of the table the page reads.
+    const definitions = [createClaudeHarness({ home: claudeHome }), createCodexHarness({ home: join(dir, 'codex-home') })];
+    expect(definitions.map(definition => definition.id).sort()).toEqual(Object.keys(CONVERSATION_HARNESSES).sort());
+    for (const definition of definitions) {
+      const row = conversationHarness(definition.id);
+      expect(row, definition.id).not.toBeNull();
+      expect(definition.input !== null, definition.id).toBe(row!.capabilities.input);
+    }
   });
 });
 

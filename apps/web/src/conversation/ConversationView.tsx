@@ -22,23 +22,24 @@
  * the two clear actions and says what is never kept (R8.4), so the header gains no control (D2).
  *
  * Spec 2410: the view names its tab's program (`program.ts`, R7.8). For a harness whose agents take
- * typing only in their terminal (the table's `input` false: Codex), there is no box, no Stop and no line
- * channel; in the box's place one line says so, with Open terminal (R7.4).
+ * typing only in their terminal (the table's `input` false), there is no box, no Stop and no line
+ * channel; in the box's place one line says so, with Open terminal (R7.4). Spec 2414 gave Codex the box,
+ * so no harness the table lists draws that line today. The box's words and the sent lines' matching follow
+ * the tab's program; sending and stopping never change which tab is shown (Spec 2414, R2.4).
  */
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { lineIsPasted } from '@cluesmith/codev-types';
 import type { TerminalLink } from '../components/terminalLink.js';
 import { BoxPromptsContext, type BoxPrompt } from './input/boxPrompts.js';
 import { TypingHistory, inputKey } from './input/history.js';
 import { InputBox, type ClearScope, type InputBoxHandle } from './input/InputBox.js';
 import { LineChannel, type LineChannelSnapshot, type LineImage, type PageLine } from './input/lineChannel.js';
 import {
-  CANNOT_TELL_WORD,
   NOT_TAKEN_AFTER_MS,
-  NOT_TAKEN_WORD,
+  cannotTellWord,
   lineDoubt,
   lineWord,
+  notTakenWord,
   seeLines,
   turnStartedSince,
   type LineSeen,
@@ -219,13 +220,20 @@ function mayBeRecorded(line: PageLine): boolean {
 /**
  * The page's own lines against the record (detail 4): which are drawn as sent and with what word, the
  * record's queued items they stand for, and the record's prompts that are lines the box sent. A line
- * the record shows, or that a new session left behind, leaves the channel's list.
+ * the record shows, or that a new session left behind, leaves the channel's list. What a line may be
+ * recorded as, and the words on it, are the tab's program's (`program`, Spec 2414 R3.7).
  *
  * A line's images (Spec 2337) are the view's from the send until it draws them no more: while the line is
  * in the channel's list, then as long as the record's prompt that is that line is drawn (this session, this
  * view). A line that comes back leaves the list, and the box has copies of its own (`InputBox.tsx`).
  */
-function useSentLines(channel: LineChannel | null, lines: LineChannelSnapshot | null, snapshot: FeedSnapshot, model: ReturnType<typeof buildConversation>) {
+function useSentLines(
+  channel: LineChannel | null,
+  lines: LineChannelSnapshot | null,
+  snapshot: FeedSnapshot,
+  model: ReturnType<typeof buildConversation>,
+  program: ProgramWords,
+) {
   const sent = useRef(new Map<number, Sent>());
   // What the page holds now, for `noteSent`.
   const turn = turnOf(snapshot.agentState);
@@ -238,7 +246,7 @@ function useSentLines(channel: LineChannel | null, lines: LineChannelSnapshot | 
     sent.current.set(key, {
       key,
       text: line.text,
-      pasted: lineIsPasted(line.text),
+      pasted: program.matchesAsPaste(line.text),
       images: line.images?.length ?? 0,
       copies: line.images ?? NO_IMAGES,
       after: held.current.newest,
@@ -246,7 +254,7 @@ function useSentLines(channel: LineChannel | null, lines: LineChannelSnapshot | 
       sentAt: Date.now(),
       turn: held.current.turn,
     });
-  }, [channel]);
+  }, [channel, program]);
 
   const all = lines?.lines ?? [];
   const seen = useMemo(() => {
@@ -308,6 +316,7 @@ function useSentLines(channel: LineChannel | null, lines: LineChannelSnapshot | 
   }, [all, now]);
 
   const { activity, turnStart } = turn;
+  const name = program.harness.name;
   const drawn = useMemo(() => all.flatMap((line): DrawnLine[] => {
     const meta = sent.current.get(line.key);
     const lineSeen = seen.get(line.key) ?? NOT_SEEN;
@@ -318,9 +327,9 @@ function useSentLines(channel: LineChannel | null, lines: LineChannelSnapshot | 
       stateKnown: activity !== null,
       notInBox: line.notInBox === true,
     });
-    const said = doubt === 'not-taken' ? NOT_TAKEN_WORD : doubt === 'cannot-tell' ? CANNOT_TELL_WORD : word;
+    const said = doubt === 'not-taken' ? notTakenWord(name) : doubt === 'cannot-tell' ? cannotTellWord(name) : word;
     return [{ key: line.key, text: line.text, images: meta.copies, removed: line.removed, sentAt: meta.sentAt, word: said, doubt }];
-  }), [all, seen, now, activity, turnStart]);
+  }), [all, seen, now, activity, turnStart, name]);
   const hiddenQueued = useMemo(() => {
     const ids = new Set<string>();
     for (const what of seen.values()) if (what.seen === 'queued') ids.add(what.itemId);
@@ -352,7 +361,7 @@ interface FeedViewProps {
 function FeedView({ feed, snapshot, shown, terminalShown, onSwitch, channel, lines, history, uploadBase, program }: FeedViewProps) {
   const prefs = useConversationPrefs();
   const model = useMemo(() => buildConversation(snapshot.entries), [snapshot.entries]);
-  const own = useSentLines(channel, lines, snapshot, model);
+  const own = useSentLines(channel, lines, snapshot, model, program);
   const box = useRef<InputBoxHandle>(null);
   const pressEnter = useCallback(() => box.current?.pressEnter(), []);
   const openTerminal = useCallback(() => onSwitch('terminal'), [onSwitch]);
@@ -458,7 +467,10 @@ function FeedView({ feed, snapshot, shown, terminalShown, onSwitch, channel, lin
   );
 }
 
-/** R7.4's line, with Open terminal (given here: it lies outside the list, which gives the others theirs). */
+/**
+ * R7.4's line, with Open terminal (given here: it lies outside the list, which gives the others theirs).
+ * Kept for a harness the table lists without input; since Spec 2414 none is.
+ */
 function TerminalTyping({ program, openTerminal }: { program: string; openTerminal(): void }) {
   return (
     <OpenTerminalContext.Provider value={openTerminal}>

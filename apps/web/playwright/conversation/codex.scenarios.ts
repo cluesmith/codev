@@ -3,6 +3,10 @@
  * Tower: the single view of a Codex agent (`FixtureDriver.openAs`), and the dashboard's tabs (the pane
  * fixture) for what the tab around the view does. The entries are what Tower builds from a Codex record
  * (`harnesses/codex/allowlist.ts`). Invented text.
+ *
+ * Spec 2414, plan phase 4: a Codex tab has the box (SC1, SC7, SC11), over the pane fixture's fake terminal
+ * connection, which answers the box as Tower does (`fake-pty-socket.ts`). The single view has no terminal
+ * connection, so it draws no box, as for Claude Code; it no longer draws the typing line either.
  */
 
 import AxeBuilder from '@axe-core/playwright';
@@ -12,6 +16,8 @@ import { CODEX_STARTUP_TEXTS } from '../../src/conversation/program.js';
 import { control, expectNoSidewaysScroll, openOptions, rowsOf, toggleOf } from './checks.js';
 import { DESKTOP, PHONE, type Place, type Viewport } from './driver.js';
 import type { FixtureDriver, FixturePaneDriver } from './fixture-driver.js';
+import type { InputDriver } from './driver.js';
+import { IDLE, pressIt, working } from './input.scenarios.js';
 import { conversationControl, expectConversation, expectTerminal } from './view.scenarios.js';
 
 const HERE: Place = { tower: 'one', workspace: 'w1' };
@@ -27,6 +33,13 @@ export interface CodexPaneScenario {
   name: string;
   viewports?: readonly Viewport[];
   run(driver: FixturePaneDriver): Promise<void>;
+}
+
+/** Spec 2414: the box of a Codex tab, its view in the pane fixture (`FixtureInputDriver` with Codex's harness). */
+export interface CodexInputScenario {
+  name: string;
+  viewports?: readonly Viewport[];
+  run(driver: InputDriver): Promise<void>;
 }
 
 let made = 0;
@@ -79,6 +92,11 @@ function typingLine(page: Page): Locator {
   return page.locator('.cv-terminal-typing');
 }
 
+/** A card's own Open terminal. */
+function cardOpensTerminal(page: Page, kind: 'startup' | 'ask'): Locator {
+  return card(page, kind).getByRole('button', { name: 'Open terminal' });
+}
+
 async function expectNoSeriousAxeViolations(page: Page): Promise<void> {
   const results = await new AxeBuilder({ page }).include('.cv-view').analyze();
   const serious = results.violations
@@ -100,7 +118,7 @@ async function expectTallButtons(page: Page): Promise<void> {
 }
 
 const conversation: CodexScenario = {
-  name: "SC-PAGE-1: a Codex agent's conversation: its prompt, thinking, replies, every step's card, the compaction and the interrupt; no box, the typing line instead",
+  name: "SC-PAGE-1: a Codex agent's conversation: its prompt, thinking, replies, every step's card, the compaction and the interrupt; no typing line (Spec 2414)",
   viewports: [DESKTOP, PHONE],
   async run(driver) {
     const { page } = driver;
@@ -129,12 +147,10 @@ const conversation: CodexScenario = {
     // The last command passed: no exit code drawn.
     await expect(rowsOf(page, 'tool').nth(7).locator('.cv-field-label')).toHaveText(['Command', 'Output']);
 
-    // No box, no Stop: one line in its place, with Open terminal.
-    await expect(page.locator('.cv-input')).toHaveCount(0);
-    await expect(page.getByRole('textbox')).toHaveCount(0);
-    await expect(typingLine(page)).toContainText('Codex takes typing in its terminal.');
-    await typingLine(page).getByRole('button', { name: 'Open terminal' }).click();
-    await expect(page.locator('body')).toHaveAttribute('data-cv-open-terminal', '1');
+    // Spec 2414: the typing line is gone. This page lends the view no terminal connection, so no box either,
+    // as on a Claude Code agent's single view; the pane scenarios below have both.
+    await expect(typingLine(page)).toHaveCount(0);
+    await expect(page.locator('.cv-view')).not.toContainText('takes typing in its terminal');
 
     // The state line from the reported state, and the version note.
     await expect(page.locator('.cv-state-line')).toHaveText('State not known yet');
@@ -146,7 +162,7 @@ const conversation: CodexScenario = {
 };
 
 const asking: CodexScenario = {
-  name: 'SC-PAGE-2: needs-input shows the waiting card in Codex\'s words, naming the tool, and it goes when the state changes; with no record, the start-up card',
+  name: 'SC-PAGE-2: needs-input shows the waiting card in Codex\'s words, naming the tool, with its Open terminal, and it goes when the state changes; with no record, the start-up card with its own',
   viewports: [DESKTOP, PHONE],
   async run(driver) {
     const { page } = driver;
@@ -154,25 +170,26 @@ const asking: CodexScenario = {
     await driver.setState({ activity: 'needs-input', since: Date.now(), turnStart: Date.now() - 2_000, needsInput: { kind: 'permission', tool: 'Bash', summary: 'rm -rf build' } });
     await expect(card(page, 'ask')).toHaveAttribute('aria-label', 'Codex is asking in the terminal');
     await expect(card(page, 'ask')).toContainText('Codex is asking in the terminal: Bash rm -rf build');
-    // The card does not repeat the line's Open terminal, which is always on the screen.
-    await expect(card(page, 'ask').getByRole('button', { name: 'Open terminal' })).toHaveCount(0);
-    await expect(typingLine(page).getByRole('button', { name: 'Open terminal' })).toBeVisible();
+    // Spec 2414: with no typing line, the card has its own Open terminal: the way to the approval.
+    await expect(cardOpensTerminal(page, 'ask')).toBeVisible();
+    await expect(typingLine(page)).toHaveCount(0);
+    await cardOpensTerminal(page, 'ask').click();
+    await expect(page.locator('body')).toHaveAttribute('data-cv-open-terminal', '1');
     await driver.setState({ activity: 'working', since: Date.now(), turnStart: Date.now() - 3_000, needsInput: null });
     await expect(card(page, 'ask')).toHaveCount(0);
 
-    // R7.6: the start-up card says only its case's text, and the screen has one Open terminal, the line's.
+    // R7.6: the start-up card says only its case's text, and the screen has one Open terminal, the card's.
     for (const [reporter, text] of Object.entries(CODEX_STARTUP_TEXTS) as Array<[ConversationReporterCase, string]>) {
       await driver.openAs('codex', [], { recordFound: false, reporter });
       await expect(card(page, 'startup').locator('.cv-card-text')).toHaveText(text);
-      await expect(card(page, 'startup').getByRole('button', { name: 'Open terminal' })).toHaveCount(0);
+      await expect(cardOpensTerminal(page, 'startup')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Open terminal' })).toHaveCount(1);
-      await expect(typingLine(page).getByRole('button', { name: 'Open terminal' })).toBeVisible();
     }
   },
 };
 
 const accessible: CodexScenario = {
-  name: 'R11: a Codex tab\'s view, its typing line, waiting card and start-up card: no serious or critical axe violations; the conversation a polite log',
+  name: 'R11: a Codex tab\'s view, its waiting card and start-up card: no serious or critical axe violations; the conversation a polite log',
   viewports: [DESKTOP, PHONE],
   async run(driver) {
     const { page } = driver;
@@ -184,9 +201,9 @@ const accessible: CodexScenario = {
     await expectNoSeriousAxeViolations(page);
     await expect(page.locator('.cv-list')).toHaveAttribute('role', 'log');
     await expect(page.locator('.cv-list')).toHaveAttribute('aria-live', 'polite');
-    // The typing line's Open terminal is reached by the keyboard.
-    await typingLine(page).getByRole('button', { name: 'Open terminal' }).focus();
-    await expect(typingLine(page).getByRole('button', { name: 'Open terminal' })).toBeFocused();
+    // The waiting card's Open terminal, the way to the approval, is reached by the keyboard.
+    await cardOpensTerminal(page, 'ask').focus();
+    await expect(cardOpensTerminal(page, 'ask')).toBeFocused();
 
     await driver.openAs('codex', [], { recordFound: false, reporter: 'not-set-up' });
     await expect(card(page, 'startup')).toBeVisible();
@@ -214,7 +231,7 @@ export const codexScenarios: readonly CodexScenario[] = [conversation, asking, a
 const BOX_FRAMES = ['line-hello', 'ping', 'line', 'key', 'draft'];
 
 const tab: CodexPaneScenario = {
-  name: 'SC-PAGE-1, SC-PAGE-3 in the dashboard: a Codex tab has the control; flipped, its view sends no frame of the box on its terminal\'s connection; a misfit hands it to its terminal with a banner naming Codex',
+  name: 'SC-PAGE-1, SC-PAGE-3 in the dashboard: a Codex tab has the control; flipped, its view has the box, which says hello on its terminal\'s connection (Spec 2414); a misfit hands it to its terminal with a banner naming Codex',
   viewports: [DESKTOP, PHONE],
   async run(driver) {
     await driver.setSetting('on');
@@ -227,11 +244,14 @@ const tab: CodexPaneScenario = {
     await expectTerminal(codex);
     await conversationControl(codex).click();
     await expectConversation(codex);
-    await expect(codex.locator('.cv-terminal-typing')).toContainText('Codex takes typing in its terminal.');
-    await expect(codex.locator('.cv-input')).toHaveCount(0);
-    await driver.page.waitForTimeout(800);
+    // Spec 2414 (SC1): the box in the typing line's place, and its hello on the terminal's connection.
+    await expect(codex.locator('.cv-terminal-typing')).toHaveCount(0);
+    await expect(codex.locator('.cv-input')).toHaveCount(1);
+    await expect(codex.getByRole('textbox', { name: 'Type to the agent' })).toBeVisible();
+    await expect(codex.locator('.cv-view[data-lines="ready"]')).toHaveCount(1);
     const controls = (await driver.terminalTraffic('builder-codex')).controls;
-    expect(controls.filter(type => BOX_FRAMES.includes(type))).toEqual([]);
+    // Its hello and nothing more: no line, key or draft was sent by itself.
+    expect([...new Set(controls.filter(type => BOX_FRAMES.includes(type)))].sort()).toEqual(['line-hello', 'ping']);
     // Every request for the conversation is relative to the page's place (Codev Cloud's prefix, R10).
     const place = `/playwright/fixture/t/${HERE.tower}/workspace/${HERE.workspace}/`;
     const conversationRequests = driver.requests.filter(request => request.includes('api/conversation'));
@@ -248,3 +268,66 @@ const tab: CodexPaneScenario = {
 };
 
 export const codexPaneScenarios: readonly CodexPaneScenario[] = [tab];
+
+/**
+ * Spec 2414 (R2.4, SC11): the view is still the one shown, in its tab, in Conversation mode. A tab switched
+ * hides the view; a flip to the terminal sets the pane's mode.
+ */
+async function expectStillShown(driver: InputDriver): Promise<void> {
+  await expect(driver.view).toBeVisible();
+  // The agent pane around the view: the nearest ancestor that says the pane's mode.
+  await expect(driver.view.locator('xpath=ancestor::*[@data-mode][1]')).toHaveAttribute('data-mode', 'conversation');
+}
+
+const box: CodexInputScenario = {
+  name: "Spec 2414 SC1, SC7, SC11: a Codex tab's box: a line and a / command reach the terminal, a line refused because Codex's box holds text says so in Codex's words, Stop sends one Esc; the tab stays shown after each",
+  viewports: [DESKTOP, PHONE],
+  async run(driver) {
+    await driver.open(codexSession(), { lineResults: ['written', 'written', 'composer-busy'] });
+    // The box, in the typing line's place.
+    await expect(driver.box).toBeVisible();
+    await expect(driver.view.locator('.cv-terminal-typing')).toHaveCount(0);
+    await expect(driver.sendButton).toBeVisible();
+    await expect(driver.stopButton).toBeDisabled();
+    await expect(driver.attachButton).toBeEnabled();
+    await expectStillShown(driver);
+
+    // A line, written on the terminal's connection.
+    await driver.box.fill('Run the parser tests again');
+    await pressIt(driver, driver.sendButton);
+    await expect.poll(() => driver.sentLines()).toEqual(['Run the parser tests again']);
+    await expect(driver.box).toHaveValue('');
+    await expectStillShown(driver);
+
+    // R3.4: a / command goes as written; Claude Code's menu list is not Codex's.
+    await driver.box.fill('/model');
+    await pressIt(driver, driver.sendButton);
+    await expect.poll(() => driver.sentLines()).toEqual(['Run the parser tests again', '/model']);
+    await expect(driver.view.locator('.cv-input-notice')).toHaveCount(0);
+
+    // Refused: Codex's box holds text. The line comes back, the notice names Codex, with Clear it.
+    await driver.box.fill('And the lexer tests');
+    await pressIt(driver, driver.sendButton);
+    const notice = driver.view.locator('.cv-input-notice');
+    await expect(notice).toContainText("Not sent: Codex's input box holds text.");
+    await expect(notice).not.toContainText('Claude');
+    await expect(notice.getByRole('button', { name: 'Clear it' })).toBeVisible();
+    await expect(notice.getByRole('button', { name: 'Open terminal' })).toBeVisible();
+    await expect(driver.box).toHaveValue('And the lexer tests');
+    await pressIt(driver, notice.getByRole('button', { name: 'Dismiss' }));
+    await expect(notice).toHaveCount(0);
+    await expectStillShown(driver);
+
+    // Stop while Codex works: one Esc on the terminal's connection.
+    await driver.setState(working());
+    await expect(driver.stopButton).toBeEnabled();
+    await pressIt(driver, driver.stopButton);
+    await expect.poll(() => driver.sentKeys()).toEqual(['escape']);
+    await driver.setState(IDLE);
+    await expect(driver.stopButton).toBeDisabled();
+    await expectStillShown(driver);
+    await expectNoSeriousAxeViolations(driver.page);
+  },
+};
+
+export const codexInputScenarios: readonly CodexInputScenario[] = [box];

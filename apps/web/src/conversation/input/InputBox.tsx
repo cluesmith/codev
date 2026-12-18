@@ -12,11 +12,12 @@
  *   ends that at once and says why (detail 5). If Claude Code then hands a prompt back to its own box
  *   (R7.3), the page's line comes back to this box (or the history), and the notice says Claude Code's
  *   input box holds it, with **Clear it** (`clear-composer`, the person's own action) and **Open
- *   terminal**. Until that box is empty, lines are refused (`composer-busy`), with Clear it too.
+ *   terminal**. Until that box is empty, lines are refused (`composer-busy`), with Clear it too. Codex
+ *   hands nothing back (Spec 2414, R5.5).
  *   While this page's own line with images is sending, whatever the agent's state, Stop cancels that line
  *   instead (Spec 2337 R4.8): it comes back with its images, the notice saying so, and stopping ends with
  *   the key's answer.
- * - **Press Enter in the terminal** (R8.11, C4), offered on a line Claude Code has not taken: the list
+ * - **Press Enter in the terminal** (R8.11, C4), offered on a line the program has not taken: the list
  *   calls `pressEnter` on this box's handle, and the notice says what became of it.
  * - **Keys** as `keys.ts` decides them: Enter sends, Shift+Enter is a new line, Enter on an empty box
  *   does nothing, a key that is part of an IME composition is the browser's.
@@ -36,12 +37,16 @@
  *   Storage that fails says so once ("This browser is not keeping your typing history").
  * - **What stays in the terminal** (R10.1, R10.2): `/` or `@` as the box's first character shows one
  *   line saying their menus open in the terminal, with Open terminal; a bare command that opens a menu
- *   (`CLAUDE_MENU_COMMANDS`) is not sent, and the notice offers Open terminal. With arguments it is sent.
+ *   (the program's `menuCommand`: Claude Code's `CLAUDE_MENU_COMMANDS`) is not sent, and the notice
+ *   offers Open terminal. With arguments it is sent. Codex has no such list: its `/` lines go as written
+ *   (Spec 2414, R3.4), and what one opens in its terminal refuses the next line as `not-ready`.
+ * - **The program's words** (Spec 2414, R2.2): every notice names the tab's program (`ProgramContext`),
+ *   and the program's own rules decide the pasted note and which draft stays here.
  *
  * - **One draft with the terminal** (Issue #2260, `drafts.ts`): the draft lives where the person is.
- *   Entering the view (shown, visible again, focus in the box, a line refused because Claude Code's box
- *   holds text) takes the terminal's draft into an empty box and empties Claude Code's; flipping to this
- *   agent's terminal (its switch, Open terminal) puts the box's draft into Claude Code's empty box and
+ *   Entering the view (shown, visible again, focus in the box, a line refused because the program's box
+ *   holds text) takes the terminal's draft into an empty box and empties the program's; flipping to this
+ *   agent's terminal (its switch, Open terminal) puts the box's draft into the program's empty box and
  *   this box shows it gone there. Never on the page going hidden or away: a draft left here stays here.
  *   Only the person's own act on this page takes: a connection coming back alone (a Tower restart, a
  *   blip) takes nothing, since another device may be in their hand; an entering made while not
@@ -63,6 +68,7 @@
 
 import {
   useCallback,
+  useContext,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -74,8 +80,9 @@ import {
   type KeyboardEvent,
   type Ref,
 } from 'react';
-import { LINE_IMAGES_MAX, STOP_WATCH_MS, cleanLine, lineIsCommand, lineIsPasted, menuCommand } from '@cluesmith/codev-types';
+import { LINE_IMAGES_MAX, STOP_WATCH_MS, cleanLine, lineIsCommand } from '@cluesmith/codev-types';
 import { uploadPasteImage } from '../../lib/api.js';
+import { ProgramContext } from '../program.js';
 import {
   COMMAND_IMAGES_TEXT,
   IMAGES_BLOCK_TEXT,
@@ -97,7 +104,7 @@ import {
   type Attachment,
 } from './attachments.js';
 import { AttachButton, Attachments } from './AttachmentStrip.js';
-import { IMAGES_STAY, PASTED_STAYS, TO_HISTORY_TEXT, putEffect, takeEffect, type TakeEffect, type TakeWhy } from './drafts.js';
+import { IMAGES_STAY, pastedStays, putEffect, takeEffect, toHistoryText, type TakeEffect, type TakeWhy } from './drafts.js';
 import type { TypingHistory } from './history.js';
 import { InputNotice } from './InputNotice.js';
 import { boxKeyAction, caretLines } from './keys.js';
@@ -124,7 +131,7 @@ const MENU_NOTICE: BoxNotice = { text: 'This opens a menu in the terminal.', ope
 export type ClearScope = 'tab' | 'all';
 
 /**
- * What the view asks of the box: Press Enter for a line Claude Code has not taken (R8.11), and the
+ * What the view asks of the box: Press Enter for a line the program has not taken (R8.11), and the
  * menu's clear actions (R8.4), which also empty the box's draft and history walk.
  */
 export interface InputBoxHandle {
@@ -178,6 +185,9 @@ function draftToken(): string {
 }
 
 export function InputBox({ channel, lines, working, shown, terminalShown, onSent, seen, openTerminal, history, uploadBase, ref }: InputBoxProps) {
+  // The tab's program: its name in every notice, and its own rules for pastes, drafts and commands.
+  const program = useContext(ProgramContext);
+  const name = program.harness.name;
   // The tab's draft, when it is opened again (R8.3).
   const [value, setValueState] = useState(() => history.draft());
   const [notice, setNotice] = useState<ShownNotice | null>(null);
@@ -202,7 +212,7 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
   const handled = useRef(new Set<number>());
   /** A draft is being taken or put: one at a time. */
   const moving = useRef(false);
-  /** The draft this box last put into Claude Code's box: a take counts it as the box's own (Issue #2260). */
+  /** The draft this box last put into the program's box: a take counts it as the box's own (Issue #2260). */
   const lastPut = useRef<string | null>(null);
   /** Flipped to the terminal while a take was in flight: put once it is answered. */
   const putAfter = useRef(false);
@@ -328,13 +338,13 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
       setNotice({ text: imagesUnavailableNotice(unavailableNow.current), openTerminal: false, unknownKeys: [] });
       return;
     }
-    const plan = addFiles(attachmentsNow.current.length, files);
+    const plan = addFiles(attachmentsNow.current.length, files, name);
     if (plan.notice !== null) setNotice({ text: plan.notice, openTerminal: false, unknownKeys: [] });
     if (plan.attach.length === 0) return;
     const added = plan.attach.map((file): Attachment => ({ id: nextAttachmentId++, file, name: nameOf(file), preview: URL.createObjectURL(file), state: 'uploading' }));
     changeAttachments(current => [...current, ...added]);
     for (const item of added) upload(item.id, item.file);
-  }, [changeAttachments, upload]);
+  }, [changeAttachments, upload, name]);
 
   /** Remove an image (R3.6, R3.9): in any state; one uploading has its request abandoned. */
   const removeImage = useCallback((id: number) => {
@@ -407,14 +417,14 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
     stoppingTimer.current = setTimeout(endStopping, STOP_WATCH_MS);
     void channel.press('escape', handedBack).then(answer => {
       if (!live.current) return;
-      const said = keyNotice('escape', answer);
+      const said = keyNotice('escape', answer, name);
       if (said !== null) show(said);
       // Nothing was written, or this page's line was cancelled (R4.8) and has come back: Stop takes a press
       // again at once. Written, or not known: it waits (C3).
       const waits = answer.status === 'unknown' || (answer.status === 'written' && answer.cancelled !== true);
       if (!waits) endStopping();
     });
-  }, [canStop, channel, handedBack, endStopping, show]);
+  }, [canStop, channel, handedBack, endStopping, show, name]);
 
   /** Clear it and Press Enter: one key, its answer said in the notice. */
   const pressFromNotice = useCallback((key: 'clear-composer' | 'enter') => {
@@ -423,9 +433,9 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
     void channel.press(key).then(answer => {
       if (!live.current) return;
       setPressing(false);
-      show(keyNotice(key, answer));
+      show(keyNotice(key, answer, name));
     });
-  }, [channel, pressing, show]);
+  }, [channel, pressing, show, name]);
 
   const clearTyping = useCallback((scope: ClearScope) => {
     if (scope === 'all') history.clearAllTabs();
@@ -456,8 +466,8 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
     if (effect.notice === 'clear') setNotice(current => (current?.draft === true || (effect.emptied === true && current?.clearIt === true) ? null : current));
     else if (effect.notice !== undefined) show(effect.notice);
     // Said, so the terminal's text does not just vanish from where the person looked for it.
-    if (toHistory && (effect.notice === undefined || effect.notice === 'clear')) show({ text: TO_HISTORY_TEXT, openTerminal: false, draft: true });
-  }, [remember, setValue, show]);
+    if (toHistory && (effect.notice === undefined || effect.notice === 'clear')) show({ text: toHistoryText(name), openTerminal: false, draft: true });
+  }, [remember, setValue, show, name]);
 
   /**
    * Take the terminal's draft (Issue #2260): on entering the view, after a refused line, or for the
@@ -467,7 +477,7 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
     const own = valueNow.current;
     if (moving.current && (why === 'theirs' || why === 'mine')) {
       // The person's action, not done: said, as any refusal of it is.
-      applyTake(takeEffect({ status: 'not-sent', reason: 'busy' }, own, why, discard), own);
+      applyTake(takeEffect({ status: 'not-sent', reason: 'busy' }, own, why, name, discard), own);
       return;
     }
     if (!channel.movesDrafts || moving.current || walk.current !== null) return;
@@ -482,23 +492,23 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
       takeAfter.current = false;
       if (!live.current) return;
       if (answer.status === 'unknown') {
-        // Claude Code's box may have been emptied with its text in the answer lost: claimed back once
+        // The program's box may have been emptied with its text in the answer lost: claimed back once
         // connected, and a connection asked for now.
         unclaimed.current = { token, own, why, ...(discard === undefined ? {} : { discard }) };
         channel.wake();
       }
-      applyTake(takeEffect(answer, own, why, discard), own);
+      applyTake(takeEffect(answer, own, why, name, discard), own);
       // Flipped to the terminal while this was in flight: the draft follows now.
       if (putAfter.current) {
         putAfter.current = false;
         putNow.current();
       }
     });
-  }, [channel, applyTake]);
+  }, [channel, applyTake, name]);
 
   /**
    * Claim back a take whose answer was lost (Issue #2260): Tower answers from what it kept by the take's
-   * token, never reading or writing Claude Code's box, so it may run on any page, focused or not.
+   * token, never reading or writing the program's box, so it may run on any page, focused or not.
    */
   const claim = useCallback(() => {
     const lost = unclaimed.current;
@@ -509,7 +519,7 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
       if (!live.current) return;
       if (answer.status === 'taken' || answer.status === 'empty') {
         unclaimed.current = null;
-        if (answer.status === 'taken') applyTake(takeEffect(answer, lost.own, lost.why, lost.discard), lost.own);
+        if (answer.status === 'taken') applyTake(takeEffect(answer, lost.own, lost.why, name, lost.discard), lost.own);
       }
       if (putAfter.current) {
         putAfter.current = false;
@@ -519,13 +529,13 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
         if (shownNow.current) enterNow.current();
       }
     });
-  }, [channel, applyTake]);
+  }, [channel, applyTake, name]);
   claimNow.current = claim;
 
-  /** Put the box's draft into Claude Code's empty box, on flipping to this agent's terminal (Issue #2260). */
+  /** Put the box's draft into the program's empty box, on flipping to this agent's terminal (Issue #2260). */
   const put = useCallback(() => {
     if (!channel.movesDrafts || walk.current !== null) return;
-    // R5.8: Claude Code's box cannot be given the images; the draft stays here whole.
+    // R5.8: the program's box cannot be given the images; the draft stays here whole.
     if (attachmentsNow.current.length > 0) {
       show(IMAGES_STAY);
       return;
@@ -537,16 +547,16 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
       putAfter.current = true;
       return;
     }
-    // Claude Code would show it only as a placeholder, which no one can edit there or read back here.
-    if (lineIsPasted(cleaned.text)) {
-      show(PASTED_STAYS);
+    // The program would show it only as a placeholder, which no one can edit there or read back here.
+    if (program.staysAsPlaceholder(cleaned.text)) {
+      show(pastedStays(name));
       return;
     }
     moving.current = true;
     void channel.draft({ op: 'put', text: cleaned.text }).then(answer => {
       moving.current = false;
       if (!live.current) return;
-      const effect = putEffect(answer, cleaned.text);
+      const effect = putEffect(answer, cleaned.text, name);
       if (effect.put !== undefined) lastPut.current = effect.put;
       if (effect.moved && valueNow.current === text && walk.current === null) setValue('');
       show(effect.notice);
@@ -556,7 +566,7 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
         if (shownNow.current) enterNow.current();
       }
     });
-  }, [channel, setValue, show]);
+  }, [channel, setValue, show, program, name]);
   putNow.current = put;
 
   /**
@@ -589,7 +599,7 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
 
   // Connected: an entering made while not connected is taken now, and only on a page with focus. A
   // connection that comes back alone (a Tower restart, a network blip) takes nothing: a page left
-  // open on another device must not empty Claude Code's box under the person typing at the terminal.
+  // open on another device must not empty the program's box under the person typing at the terminal.
   // A take whose answer was lost is claimed back first (it touches no box).
   useEffect(() => {
     if (lines.readiness !== 'ready') return;
@@ -642,12 +652,12 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
     }
     const first = back[0]!;
     setNotice({
-      ...returnedNotice(first.progress, to ?? 'history', back.length - 1, returnedWhat(first.text, first.images)),
+      ...returnedNotice(first.progress, to ?? 'history', back.length - 1, name, returnedWhat(first.text, first.images)),
       unknownKeys: back.filter(line => line.progress === 'unknown').map(line => line.key),
     });
-    // Claude Code's box holds text: what it holds is said, or comes into this box (Issue #2260).
+    // The program's box holds text: what it holds is said, or comes into this box (Issue #2260).
     if (back.some(line => line.progress === 'composer-busy')) take('composer-busy');
-  }, [lines, channel, setValue, remember, take, bringBack]);
+  }, [lines, channel, setValue, remember, take, bringBack, name]);
 
   // The record showed every line the notice could not vouch for: it was sent after all.
   useEffect(() => {
@@ -689,12 +699,13 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
     const text = valueNow.current;
     const held = attachmentsNow.current;
     if (text.trim() === '' && held.length === 0) return;
-    // R10.2: the menu would open in the terminal, where the page cannot see it. The text stays.
-    if (menuCommand(text) !== null) {
+    // R10.2: the menu would open in the terminal, where the page cannot see it. The text stays. By the
+    // program's own list: Claude Code's is never applied to another program (Spec 2414, R3.4).
+    if (program.menuCommand(text) !== null) {
       show(MENU_NOTICE);
       return;
     }
-    // R3.7: Claude Code reads a command only at the start of its box, where the images would be.
+    // R3.7: the program reads a command only at the start of its box, where the images would be.
     if (held.length > 0 && lineIsCommand(text)) {
       show({ text: `${COMMAND_IMAGES_TEXT}: nothing was sent.`, openTerminal: false });
       return;
@@ -719,7 +730,7 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
     setNotice(null);
     if (text.trim() !== '') remember(text);
     saveDraft();
-  }, [channel, onSent, remember, saveDraft, setValue, show, changeAttachments]);
+  }, [channel, onSent, remember, saveDraft, setValue, show, changeAttachments, program]);
 
   const walkHistory = useCallback((step: -1 | 1): boolean => {
     if (step === -1) {
@@ -823,10 +834,11 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
     attach(files);
   };
 
-  const pasted = useMemo(() => {
+  // Spec 2414, R2.2: the program's note on a line that goes as a paste; Codex has none.
+  const pastedNote = useMemo(() => {
     const cleaned = cleanLine(value);
-    return cleaned !== null && lineIsPasted(cleaned.text);
-  }, [value]);
+    return cleaned === null ? null : program.pastedNote(cleaned.text);
+  }, [value, program]);
   const empty = value.trim() === '' && attachments.length === 0;
   const block = imagesBlock(attachments);
   const menuHint = value.startsWith('/') || value.startsWith('@');
@@ -856,7 +868,7 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
           <button type="button" className="cv-control" onClick={openTerminal}>Open terminal</button>
         </p>
       )}
-      {pasted && <p className="cv-input-note">Reaches Claude Code as pasted text</p>}
+      {pastedNote !== null && <p className="cv-input-note">{pastedNote}</p>}
       {attachments.length > LINE_IMAGES_MAX && <p className="cv-input-note" role="status">{tooManyText(attachments.length)}</p>}
       <Attachments attachments={attachments} remove={removeImage} retry={retryImage} />
       <div className="cv-input-row">

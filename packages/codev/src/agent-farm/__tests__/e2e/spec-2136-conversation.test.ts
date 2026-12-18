@@ -172,7 +172,7 @@ test.describe('the real-Tower criteria', () => {
     }, DESKTOP);
   });
 
-  test('SC-PAGE-4 (Spec 2410): a Codex builder\'s view through the prefix: the start-up case its Tower gives, then its conversation as its record grows; one Open terminal; nothing outside the prefix, no policy violation', async ({ browser }) => {
+  test('SC-PAGE-4 (Spec 2410): a Codex builder\'s view through the prefix: the start-up case its Tower gives, then its conversation as its record grows; one Open terminal, the start-up card\'s; the box (Spec 2414); nothing outside the prefix, no policy violation', async ({ browser }) => {
     resetFixtures();
     const from = mark(MAIN);
     const driver = await TowerPaneDriver.create(browser, DESKTOP, MAIN);
@@ -187,8 +187,11 @@ test.describe('the real-Tower criteria', () => {
       await expectConversation(tab);
       // No reporter set up on this scratch machine, and none on this agent's launch: R7.6's second case.
       await expect(tab.locator('[data-kind="startup"] .cv-card-text')).toHaveText(CODEX_STARTUP_TEXTS['not-set-up']);
+      // Spec 2414: the start-up card has the screen's one Open terminal, and the box is in the typing line's place.
       await expect(tab.getByRole('button', { name: 'Open terminal' })).toHaveCount(1);
-      await expect(tab.locator('.cv-terminal-typing')).toContainText('Codex takes typing in its terminal.');
+      await expect(tab.locator('[data-kind="startup"]').getByRole('button', { name: 'Open terminal' })).toHaveCount(1);
+      await expect(tab.locator('.cv-terminal-typing')).toHaveCount(0);
+      await expect(tab.locator('.cv-input')).toHaveCount(1);
 
       await driver.codexSession('builder-codex', [
         { type: 'UserMessage', text: 'A Codex builder is asked' },
@@ -197,8 +200,9 @@ test.describe('the real-Tower criteria', () => {
       await expect(tab.getByText('A Codex builder is asked')).toBeVisible();
       await expect(tab.getByText('Codex answers through the prefix')).toBeVisible();
       await expect(tab.locator('[data-kind="startup"]')).toHaveCount(0);
-      // The view's box is not there (the terminal's own hidden input, xterm's, stays in the tab).
-      await expect(tab.locator('.cv-input')).toHaveCount(0);
+      // Spec 2414: the view's box is there, on the terminal's connection, which says it takes lines.
+      await expect(tab.locator('.cv-input')).toHaveCount(1);
+      await expect(tab.locator('.cv-view[data-lines="ready"]')).toHaveCount(1);
       await expectClean(MAIN, from, driver.contexts);
     } finally {
       await driver.closeAll();

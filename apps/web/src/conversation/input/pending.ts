@@ -19,7 +19,7 @@
  * A line written that the record has not shown for {@link NOT_TAKEN_AFTER_MS}, with no turn started
  * since it was sent, is **not taken yet** (R8.11, plan phase 6): its item says so and offers Press Enter
  * in the terminal ({@link lineDoubt}). Only while the view can tell (Issue #2274): the agent reports its
- * state (so a turn starting would have been seen), and Tower has not found Claude Code's input box
+ * state (so a turn starting would have been seen), and Tower has not found the program's input box
  * without the line. Otherwise the line may have been taken into a record the view does not show, and
  * its item says the view **cannot tell**, with Open terminal instead of Press Enter.
  */
@@ -34,7 +34,10 @@ export interface SentLine {
   key: number;
   /** The text as sent. */
   text: string;
-  /** Written as a bracketed paste (`lineIsPasted`): it may be recorded as a placeholder. */
+  /**
+   * It may be recorded as the program's paste placeholder (`ProgramWords.matchesAsPaste`): Claude Code's
+   * line written as a bracketed paste. Never a Codex line, which Codex records as text (Spec 2414, R3.7).
+   */
   pasted: boolean;
   /** How many images it carries (Spec 2337). */
   images: number;
@@ -163,8 +166,10 @@ export function seeLines(
 /** How long after `written` a line the record does not show is "not taken yet" (R8.11). */
 export const NOT_TAKEN_AFTER_MS = 3_000;
 
-/** The word on such a line. */
-export const NOT_TAKEN_WORD = 'Claude Code has not taken this line yet';
+/** The word on such a line, naming the tab's program. */
+export function notTakenWord(program: string): string {
+  return `${program} has not taken this line yet`;
+}
 
 /** The agent's turn as the page saw it: its activity, and when the turn began (`turnStart`, when Tower sends it). */
 export interface TurnSeen {
@@ -181,8 +186,10 @@ export function turnStartedSince(atSend: TurnSeen, now: TurnSeen): boolean {
   return atSend.activity !== 'working' && now.activity === 'working';
 }
 
-/** The word on a line the view cannot place (Issue #2274). */
-export const CANNOT_TELL_WORD = 'The view cannot tell whether Claude Code took this line';
+/** The word on a line the view cannot place (Issue #2274), naming the tab's program. */
+export function cannotTellWord(program: string): string {
+  return `The view cannot tell whether ${program} took this line`;
+}
 
 /** What the view says of a line the record does not show: not taken yet, or that it cannot tell. */
 export type LineDoubt = 'not-taken' | 'cannot-tell';
@@ -193,7 +200,7 @@ export interface DoubtFacts {
   turnStarted: boolean;
   /** The agent reports its state: without it no turn start can be seen. */
   stateKnown: boolean;
-  /** Tower found Claude Code's input box does not hold the line (Press Enter refused `not-the-line`). */
+  /** Tower found the program's input box does not hold the line (Press Enter refused `not-the-line`). */
   notInBox: boolean;
 }
 

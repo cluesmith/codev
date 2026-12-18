@@ -21,7 +21,7 @@ import { LINE_IMAGES_MAX, PASTE_IMAGE_MAX_BYTES, pasteImageTooLargeMessage } fro
 import { PasteImageTooLargeError, PasteImageUploadError } from '../../lib/paste-image.js';
 import type { ImagesTaken, LineImage } from './lineChannel.js';
 
-/** The image types Claude Code takes, and Tower's upload route (R1.2). */
+/** The image types Claude Code and Codex take (Spec 2414, M1), and Tower's upload route (R1.2). */
 export const IMAGE_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 
 /** The file picker's `accept` (R3.2). */
@@ -63,9 +63,9 @@ export function imagePosition(index: number, count: number): string {
   return `Image ${index + 1} of ${count}`;
 }
 
-/** R3.4: why a file is not attached, or null when it may be. */
-export function checkImageFile(file: ImageFile): string | null {
-  if (!IMAGE_TYPES.includes(file.type)) return `${nameOf(file)}: not an image Claude Code takes (PNG, JPEG, GIF or WebP)`;
+/** R3.4: why a file is not attached, naming the tab's `program`, or null when it may be. */
+export function checkImageFile(file: ImageFile, program: string): string | null {
+  if (!IMAGE_TYPES.includes(file.type)) return `${nameOf(file)}: not an image ${program} takes (PNG, JPEG, GIF or WebP)`;
   if (file.size > PASTE_IMAGE_MAX_BYTES) return `${nameOf(file)}: ${pasteImageTooLargeMessage(file.size)}`;
   return null;
 }
@@ -81,13 +81,14 @@ export interface AddPlan<F> {
 /**
  * Attach `files` to a box holding `held` images (R3.4, R3.5): each that passes the checks, up to
  * `LINE_IMAGES_MAX` in the box; the notice says why each other one was not, never dropping one silently.
+ * `program` is the tab's program, as the type refusal names it.
  */
-export function addFiles<F extends ImageFile>(held: number, files: readonly F[]): AddPlan<F> {
+export function addFiles<F extends ImageFile>(held: number, files: readonly F[], program: string): AddPlan<F> {
   const attach: F[] = [];
   const said: string[] = [];
   const leftOut: string[] = [];
   for (const file of files) {
-    const refusal = checkImageFile(file);
+    const refusal = checkImageFile(file, program);
     if (refusal !== null) said.push(refusal);
     else if (held + attach.length >= LINE_IMAGES_MAX) leftOut.push(nameOf(file));
     else attach.push(file);

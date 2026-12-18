@@ -36,56 +36,56 @@ function attachment(id: number, state: Attachment['state'], extra: Partial<Attac
 
 describe('checked on the device, before any upload (R3.4)', () => {
   it('a type Claude Code does not take: named, with the four it does', () => {
-    expect(checkImageFile({ name: 'photo.heic', type: 'image/heic', size: 1_000 })).toBe('photo.heic: not an image Claude Code takes (PNG, JPEG, GIF or WebP)');
-    expect(checkImageFile({ name: 'notes.pdf', type: 'application/pdf', size: 1_000 })).toBe('notes.pdf: not an image Claude Code takes (PNG, JPEG, GIF or WebP)');
+    expect(checkImageFile({ name: 'photo.heic', type: 'image/heic', size: 1_000 }, 'Claude Code')).toBe('photo.heic: not an image Claude Code takes (PNG, JPEG, GIF or WebP)');
+    expect(checkImageFile({ name: 'notes.pdf', type: 'application/pdf', size: 1_000 }, 'Claude Code')).toBe('notes.pdf: not an image Claude Code takes (PNG, JPEG, GIF or WebP)');
   });
 
   it('larger than the limit: the existing message, with the file\'s name; at the limit it passes', () => {
-    expect(checkImageFile(png('big.png', 11 * MiB))).toBe('big.png: Image too large: 11.0 MB, and the limit is 10 MB');
-    expect(checkImageFile(png('edge.png', PASTE_IMAGE_MAX_BYTES))).toBeNull();
-    expect(checkImageFile(png('over.png', PASTE_IMAGE_MAX_BYTES + 1))).toMatch(/^over\.png: Image too large/u);
+    expect(checkImageFile(png('big.png', 11 * MiB), 'Claude Code')).toBe('big.png: Image too large: 11.0 MB, and the limit is 10 MB');
+    expect(checkImageFile(png('edge.png', PASTE_IMAGE_MAX_BYTES), 'Claude Code')).toBeNull();
+    expect(checkImageFile(png('over.png', PASTE_IMAGE_MAX_BYTES + 1), 'Claude Code')).toMatch(/^over\.png: Image too large/u);
   });
 
   it('PNG, JPEG, GIF and WebP pass; the picker offers exactly those', () => {
-    for (const type of ['image/png', 'image/jpeg', 'image/gif', 'image/webp']) expect(checkImageFile({ name: 'a', type, size: 1 })).toBeNull();
+    for (const type of ['image/png', 'image/jpeg', 'image/gif', 'image/webp']) expect(checkImageFile({ name: 'a', type, size: 1 }, 'Claude Code')).toBeNull();
     expect(IMAGE_ACCEPT).toBe('image/png,image/jpeg,image/gif,image/webp');
   });
 
   it('a pasted image with no name is called "image"', () => {
     expect(nameOf({ name: '' })).toBe('image');
-    expect(checkImageFile({ name: '', type: 'image/bmp', size: 1 })).toMatch(/^image: not an image/u);
+    expect(checkImageFile({ name: '', type: 'image/bmp', size: 1 }, 'Claude Code')).toMatch(/^image: not an image/u);
   });
 });
 
 describe('addFiles (R3.4, R3.5)', () => {
   it('a HEIC and an 11 MiB PNG refused with their messages, the others attached in order', () => {
     const files = [png('a.png'), { name: 'photo.heic', type: 'image/heic', size: 10 }, png('big.png', 11 * MiB), png('b.png')];
-    const plan = addFiles(0, files);
+    const plan = addFiles(0, files, 'Claude Code');
     expect(plan.attach.map(file => file.name)).toEqual(['a.png', 'b.png']);
     expect(plan.notice).toBe('photo.heic: not an image Claude Code takes (PNG, JPEG, GIF or WebP). big.png: Image too large: 11.0 MB, and the limit is 10 MB.');
   });
 
   it('a fifth image is named in the limit notice, never dropped silently', () => {
     const files = Array.from({ length: 5 }, (_, i) => png(`photo-${i + 1}.jpg`));
-    const plan = addFiles(0, files);
+    const plan = addFiles(0, files, 'Claude Code');
     expect(plan.attach).toHaveLength(LINE_IMAGES_MAX);
     expect(plan.notice).toBe(`photo-5.jpg not attached: at most ${LINE_IMAGES_MAX} images in one line.`);
   });
 
   it('counts what the box holds: three held, three picked, one attached and two named', () => {
-    const plan = addFiles(3, [png('x.png'), png('y.png'), png('z.png')]);
+    const plan = addFiles(3, [png('x.png'), png('y.png'), png('z.png')], 'Claude Code');
     expect(plan.attach.map(file => file.name)).toEqual(['x.png']);
     expect(plan.notice).toBe('y.png, z.png not attached: at most 4 images in one line.');
   });
 
   it('a box already past the limit (a line came back) attaches nothing more, and says so', () => {
-    const plan = addFiles(5, [png('x.png')]);
+    const plan = addFiles(5, [png('x.png')], 'Claude Code');
     expect(plan.attach).toEqual([]);
     expect(plan.notice).toBe('x.png not attached: at most 4 images in one line.');
   });
 
   it('every file attached: nothing to say', () => {
-    expect(addFiles(0, [png('a.png')])).toEqual({ attach: [png('a.png')], notice: null });
+    expect(addFiles(0, [png('a.png')], 'Claude Code')).toEqual({ attach: [png('a.png')], notice: null });
   });
 });
 

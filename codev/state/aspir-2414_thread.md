@@ -119,3 +119,33 @@
     of a line, key or draft are unchanged (Claude Code's tests assert them byte for byte).
   - Phase 1's `input` on the harness definition is required; the seam test's toy harness lacked it (a
     type gap only, as vitest does not typecheck). It now says `input: null`.
+- Phase 4 (the box on a Codex tab) built. Codex's row in the harness table says `input: true`, so a
+  flipped Codex tab lends its terminal's link and the view draws the same box, in the typing line's
+  place; the line "Codex takes typing in its terminal." no longer shows for any harness the table lists.
+  The box reads the tab's `ProgramWords` (`ProgramContext`): every notice, draft word, sent-line word and
+  the image type refusal is a function of the program's name, with Claude Code's text unchanged (the words
+  test pins each one, then checks Codex's is the same text naming Codex). The program's own rules ride on
+  `ProgramWords` too: `pastedNote` (none for Codex), `staysAsPlaceholder` (Codex: past 1,000 code
+  points), `matchesAsPaste` (Codex: never) and `menuCommand` (Codex: none, so `/model` and `/status` go as
+  lines). A seam test ties Tower's harness definitions to the table: an input profile exactly where
+  `input: true`.
+  - **Deviation from the plan's letter:** `startupOpensTerminal` is gone rather than set true for Codex.
+    The start-up card now shows Open terminal by `harness.capabilities.input`, the rule the waiting card
+    already used, so the two cards cannot disagree.
+  - The caret refusal Phase 3 added said "the cursor in the input box"; it now names the program ("the
+    cursor in Codex's input box"), so every notice on a Codex tab that names a program names Codex. It
+    only ever reaches Codex tabs (Claude Code's profile has no last-row rule).
+  - Claude Code's tests: `drafts.test.ts`, `notices.test.ts`, `attachments.test.ts` gain the argument
+    `'Claude Code'` and nothing else (checked line by line). `App.agent-pane-off.test.tsx` asserted
+    Spec 2410's "a Codex tab lends no link"; it now asserts the link is lent, as for Claude Code.
+  - Browser: the Codex scenarios run on the pane fixture's fake connection with the view's tab as a
+    Codex agent (`FixtureInputDriver.create(…, 'codex')`): the box, a line and `/model` reaching the
+    PTY, `composer-busy` in Codex's words with Clear it, Stop's one Esc, and the view still shown in
+    Conversation mode after each, at phone and desktop sizes. SC1's screenshots are a skipped-by-default
+    test in `conversation-codex.spec.ts`, taken at the gate.
+  - The real-Tower e2e (`spec-2136-conversation.test.ts`, SC-PAGE-4) now expects the box and the start-up
+    card's Open terminal; it is in the e2e set the phase checks exclude, so it runs at the review phase.
+  - All five conversation browser suites in Chromium: 152 passed, 3 failed in the full run, and all three
+    pass alone (4 of 4). None is on a Codex tab: Issue #2226's long press on the icon, SC1.8's "Show
+    earlier" (the icon's box was null), and C3's second Stop 4 s after the first (one Esc of two). They
+    are load-sensitive under the full run, listed for the review's Flaky Tests.
