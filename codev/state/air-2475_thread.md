@@ -27,3 +27,9 @@ PR phase: Porch build and unit checks passed. The full local web Playwright run
 had two intermittent Conversation tests; both passed three focused reruns and
 also passed in a complete main comparison. No tests were skipped or changed to
 handle those failures. The PR body lists both with the observed errors.
+
+Before requesting the PR gate: the second full web Playwright run passed (200
+passed, 8 existing opt-in skips). Codex requested the final-head Dashboard E2E
+run, with no code findings. Claude review is deferred to the gate head; no
+verdict was recorded. The on-demand workflow is to be dispatched once on that
+same head.
