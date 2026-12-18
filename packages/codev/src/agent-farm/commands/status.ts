@@ -321,15 +321,15 @@ function lastActivityCell(terminal: BuilderLiveView['terminal']): string {
   return ago(terminal.lastDataAt);
 }
 
-/**
- * The Gate column: the waiting gate and its age, with the PR-state words when its PR could not be
- * read; with no gate waiting because a merge or close ended it, `PR #N merged` / `PR #N closed`.
- */
 /** Spec 2458: the Estimate cell, `40%`, or empty when the builder has said none. */
 function estimateCell(estimate: EstimateRecord | null): string {
   return estimate === null ? '' : `${estimate.estimate}%`;
 }
 
+/**
+ * The Gate column: the waiting gate and its age, with the PR-state words when its PR could not be
+ * read; with no gate waiting because a merge or close ended it, `PR #N merged` / `PR #N closed`.
+ */
 function gateCell(porch: PorchState): string {
   const { gate, gatePrNote } = porch;
   if (!gate) return gatePrNote ? chalk.green(gatePrNote) : chalk.gray('—');

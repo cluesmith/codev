@@ -140,3 +140,18 @@ What tells a builder to set its figure, in both trees:
 - **Command docs**, both trees: `overview.md` (the porch list); `agent-farm.md` (the `afx status` Estimate column, the example output re-aligned to the real widths, `estimate` and `estimateSetAt` in `--json`, and in `afx machine agents` "progress" becomes the builder's own estimate, with the computed `progress` noted as JSON-only for older Towers).
 
 Tests: `spec-2458-estimate-fragment.test.ts` (the three paths, once and last; id substituted; `.codev/` override wins; nothing when no tier has it) and `spec-2458-estimate-text.test.ts` (fragments identical across trees; role line before the table; all nine spawn prompts in both trees, plus a check that no protocol with a spawn prompt is missed; all four porch skills). The verify-task test in `spec-1229-verify-ask.test.ts` now checks the task ends with the section.
+
+## Review phase (2026-12-18)
+
+Context refreshed at enter:review; state file read, `porch next` gave the review build task.
+
+- Reviewed the whole diff against the spec. Every success criterion is met except the
+  dashboard-e2e dispatch, which is done once on the gate head. The only person-facing reader of
+  the computed `progress` left is the Stream Deck, as stated in the spec.
+- Fixed in place: `estimateCell` in `status.ts` sat between `gateCell` and its doc comment.
+- Routed: arch.md (Porch, State) gains a paragraph on porch's never-committed `local/` state.
+  lessons-learned.md gains two cold lessons: the verify task is built outside
+  `buildPhasePrompt`, and the Spec 1280 guard passes only pure additions.
+- Review written at codev/reviews/2458-builders-say-how-far-along-the.md. The PR body lists the
+  header readers, what gets worse, and the unrun cockpit harness.
+- origin/main had not moved since the Phase 5 merge, so no new merge or hash regeneration.

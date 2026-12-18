@@ -2160,6 +2160,8 @@ Key fields:
 
 Review artifacts live alongside as `<id>-<phase>-iter<N>-<model>.txt`.
 
+**Porch's state that is never committed** sits in two folders beside `status.yaml`, each holding a `.gitignore` of `*` (adopters' own `.gitignore` has no rule for `codev/projects/`): `checks/` (failed-check logs) and `local/` (Spec 2458). `local/estimate.json` is the builder's own estimate, `{"estimate":40,"setAt":"<UTC instant>"}`, written by `porch progress [id] <percent>` (0, 10, … 100 only) and read everywhere through `lib/builder-estimate.ts` (`readEstimate`: the whole record or `null`, never throws). A write commits and pushes nothing and never touches `status.yaml`, so it is safe at any phase, after the merge task included. `keep-list.ts`'s `isPorchLocalState` makes `codev check worktree` and `afx cleanup` pass over `local/` (neither counted as work that would be lost nor copied). The readers are the overview row (`OverviewBuilder.estimate`), `afx status` (Estimate column; `estimate` / `estimateSetAt` in `--json`), the machine and Tower-to-Tower agents reads (rule `integer, max 100, step 10`), and the builder → architect header (Message Delivery, below). The phase-computed `progress` stays on the wire for older Towers and the Stream Deck, and no other surface shows it.
+
 #### Gate Mechanics
 
 Gates are human approval checkpoints between phases:

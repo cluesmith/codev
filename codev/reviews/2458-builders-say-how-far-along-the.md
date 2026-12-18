@@ -1,0 +1,251 @@
+# Review: Builders say how far along they are, in steps of ten percent, and every list of builders shows it
+
+## Summary
+
+A builder now records its own estimate with `porch progress <id> <percent>` (0, 10, … 100). The
+figure goes in a file of porch's own that is never committed. It shows as plain text, `40%`, in
+`afx status`, the workspace page, the Tower page, the VS Code sidebar and `afx machine agents`, and
+in the header of each message the builder sends its architect. Wherever a person used to see the
+percentage computed from the phase, they now see the builder's own figure, and the workspace
+page's bar is gone. There were five phases: record, readers, pages, header, instructions.
+
+**What gets worse.** The computed figure (an even split of the protocol's phases) is no longer
+shown to anyone. A builder that has not set an estimate shows nothing, where it used to show a bar
+and `N%`. The workspace page loses its bar. The computed `progress` stays on the wire, for older
+Towers and for the Stream Deck, which keeps its bar. A builder → architect header grows by up to
+8 bytes. So a frame that was just under the 256-byte bracketed-paste threshold can now go by
+bracketed paste.
+
+## Spec Compliance
+
+- [x] `porch progress <id> <p>` writes `local/estimate.json` with the value and its time for each
+      of the eleven values, and refuses any other value with exit 1, writing nothing (Phase 1,
+      `spec-2458-porch-progress.test.ts`).
+- [x] After a write, `git status --porcelain` is empty, `HEAD` and the pushed tip are unmoved, and
+      nothing is committed. This also holds after the final record. Both are pinned with real git
+      and a bare origin (Phase 1).
+- [x] `codev check worktree` counts the figure neither as uncommitted nor as a keep-list file
+      that would be lost. `afx cleanup` names no reason for it and does not copy it. The
+      `excluded` count is unchanged. Both are pinned (Phase 1, `check-worktree.test.ts`,
+      `air-1950-keep-files.test.ts`).
+- [x] `porch progress` never changes `status.yaml`, and no porch command requires a figure
+      (Phase 1).
+- [x] The shared reader returns `{ estimate, setAt }` for a valid file. It returns `null` for a
+      missing, oversized or unparseable file, a directory, a figure outside the eleven, or a
+      `setAt` that is missing, not a string, zoned or impossible. It never throws (Phase 1,
+      `spec-2458-builder-estimate.test.ts`).
+- [x] The Tower-to-Tower rule refuses `45` and `110` alike, and accepts `null` and an absent
+      field. The integer rule gains `step`, and every other integer rule is unchanged (Phase 2,
+      `peer-reads.test.ts`).
+- [x] `afx status` has an **Estimate** column (`40%` / empty), and `--json` has `estimate` and
+      `estimateSetAt` (both `null` when unset), with or without Tower (Phase 2,
+      `spec-2458-status-estimate.test.ts`).
+- [x] The overview, machine and peer reads carry `estimate`. An older Tower's read, which has no
+      such field, still checks and shows nothing (Phase 2).
+- [x] The workspace page row shows `40%` as plain text, with no bar. It is empty when unset and
+      shows `100%` at 100, and screen readers hear "Builder's estimate" (Phase 3,
+      `BuilderCard.test.tsx`, browser suite).
+- [x] The Tower page row shows `40%` inside the phase's own nowrap span, nothing when unset.
+      Screen readers hear "builder's estimate" (Phase 3, `MachineTreeView.test.tsx`, browser
+      suite).
+- [x] At 390 px, a row with a figure is exactly as tall as the same row without one, on both
+      pages. The browser suite pins this at phone width first, then desktop (Phase 3,
+      `spec-2458-estimate-workspace-rows`, `spec-2458-estimate-tower-rows`).
+- [x] The VS Code sidebar row's description starts with `40%`. Its tooltip says `Estimate: 40%`,
+      and no row or tooltip shows the computed figure. Its accessibility label says "builder's
+      estimate 40%" (Phase 3, `builder-row.test.ts`, `architect-tree.test.ts` and its snapshot).
+- [x] `afx machine agents` prints the figure in the builder line when set and no percentage when
+      unset (Phase 2, `spec-2458-machine-render.test.ts`).
+- [x] A builder with a figure sends `### [BUILDER <id> MESSAGE · 40% → <to> | <time>] ###` to its
+      architect. Without one, the header is byte for byte today's. Raw, cross-workspace and
+      non-builder frames are unchanged, and the frame stays three lines (Phase 4,
+      `message-format.test.ts`, `tower-routes.test.ts`).
+- [x] The delivery check's `echoNeedle`, `submitEvidence` and `framesLeftOnLine` work on a header
+      with the figure (Phase 4, `bugfix-1573-delivery-verification.test.ts`,
+      `bugfix-2427-not-submitted.test.ts`).
+- [x] The web conversation parser gives the same sender name for old and new headers (Phase 4,
+      `messages.test.ts`).
+- [x] Both trees say when to set the figure: the builder role, the shared phase fragment, the
+      spawn prompts and the porch skill (Phase 5, `spec-2458-estimate-text.test.ts`,
+      `spec-2458-estimate-fragment.test.ts`).
+- [x] `BuilderCard`, `machine-render`'s builder line and `builderRowTooltip` no longer read
+      `progress`, each pinned by a source test. Stream Deck's bar is the stated exception
+      (Phase 3).
+- [ ] The page-row browser tests are in `PEERS_SUITE`, which `dashboard-e2e.yml` runs (Phase 3).
+      The single dispatch of the workflow on the gate head is done at the `pr` gate, and the run
+      is named in the PR then.
+
+## Deviations from Plan
+
+- **Spec, corrected during the plan review.** `porch progress` resolves the project as every
+  porch command does (`findStatusPath`). From the main checkout, that is the builder worktree
+  holding the project, not main's copy. The spec now says so, and a test pins it.
+- **Phase 1.** The lib tests live in `packages/codev/src/__tests__/`, by repo convention. The
+  `codev check` import audit (`imports.test.ts`) now allows `isPorchLocalState` from
+  `keep-list.ts`.
+- **Phase 2.** The machine shape tests are in `apps/web/__tests__/machine/reportShapes.test.ts`,
+  not `machineReads.test.ts`. Two existing tests that pinned `afx status` columns by index
+  (air-1893, spec-1229) moved by one column.
+- **Phase 3.** The VS Code cockpit harness (`apps/vscode/scripts/cockpit-harness/`) was changed
+  along with the removed bar: its fleet seeds two estimates, scenario 17 checks the cell's drawn
+  and spoken text, and the track-contrast check is gone. It was only syntax-checked
+  (`node --check`), not run, because it needs its own Tower and VS Code.
+- **Phase 4.** In the `tower-routes` tests, the real `loadStoredBuilderIdentities` reads the test
+  DB file rather than the in-memory DB. So the identity step there falls back to parsing the
+  directory name, which is what production does for numeric names. `isArchitectSenderId` was
+  pulled out of `senderHeaderLabel`, so that Tower's skip and the header label agree on who is
+  not a builder.
+- **Phase 5, beyond the plan.**
+  - The verify task is built by `verifyTaskDescription`, not `buildPhasePrompt`, and would have
+    missed the fragment. It now ends with it too, through `withEstimateFragment`, because the
+    spec says every phase task.
+  - In the other once-phase tasks, the fragment comes before their checks and the `porch done`
+    line.
+  - The afx skill (four copies) now names the **Estimate** column in its `afx status` paragraph.
+  - The spawn-prompt sentence is on a line of its own. My first version extended the existing
+    Notifications line, and the Spec 1280 deletion guard refused that.
+  - `release` has no spawn prompt, so there was nothing to change there.
+- **Review phase.** Fixed one misplaced doc comment: in `status.ts`, `estimateCell` sat between
+  `gateCell` and its doc comment.
+
+## Consultation Feedback
+
+The configured reviewers are Codex and Claude (`.codev/config.json` `porch.consultation`), so no
+Gemini review ran. ASPIR runs no review per plan phase. The PR rounds are recorded as they
+happen.
+
+### Specify Phase (Round 1)
+
+#### Codex (REQUEST_CHANGES)
+- **Concern**: The reader returned only a number, but `porch status` and `afx status --json`
+  need `setAt` → **Addressed**: the reader returns `{ estimate, setAt } | null`, valid only as a
+  whole. A zoned, impossible or missing `setAt` voids the record.
+- **Concern**: The peer rule accepted every integer from 0 to 100, 45 included →
+  **Addressed**: the integer rule gains an optional `step`, and the estimate's rule is
+  `max 100, step 10`, so 45 fails as 110 does.
+- **Concern** (optional): Drop `estimateSetAt` from `afx status --json` → **Rebutted**: it is
+  the one machine-readable place to judge freshness, since staleness is out of scope, and it
+  costs no new path.
+
+#### Claude (COMMENT)
+- **Concern**: The default-branch refusal was a new rule → **Addressed**: cut. Porch's base
+  guard belongs to its commit path, which `porch progress` never enters.
+- **Concern**: A file the agent can write reaches the `### [...] ###` framing → **Addressed**:
+  only the validated integer is put in the frame, formatted by Tower. Tests cover `"40] ###"`, a
+  newline payload and 45.
+- **Concern**: The browser suite's config was not named → **Addressed**: `PEERS_SUITE`, already
+  a step of `dashboard-e2e.yml`.
+- **Concern**: The framing path has no worktree in hand → **Addressed**: the builder record, then
+  the pages' own project-folder resolution, shared as `findProjectFolder`.
+- **Concern**: `estimateSetAt` is barely read, and nothing marks a figure as stale →
+  **Addressed** (stated): staleness is out of scope, and the time is kept and shown.
+- **Concern** (minor): The VS Code snapshot was not named, and one criterion was a vague grep →
+  **Addressed**: the snapshot is named, and the criterion became three named source pins.
+
+### Plan Phase (Round 1)
+
+#### Codex (REQUEST_CHANGES)
+- **Concern**: `findStatusPath` searches `.builders/*` first, so a run from main writes into a
+  worktree → **Addressed**: the spec now states that resolution, and a test pins it.
+- **Concern**: The plan used `visually-hidden`, but the CSS adds `builder-visually-hidden` →
+  **Addressed**.
+- **Concern**: One browser file cannot run half in one suite and half in another →
+  **Addressed**: two files, one per page.
+
+#### Claude (COMMENT)
+- **Concern**: Two sibling nowrap spans can still wrap between them → **Addressed**: the figure
+  goes inside the phase's own span.
+- **Concern**: `findProjectFolder` must keep the `status.yaml` condition → **Addressed**: stated
+  as its contract, and the behaviour is unchanged.
+- **Concern**: `projectIdForWorktree` should be fed from `loadStoredBuilderIdentities` →
+  **Addressed**.
+- **Concern**: The `excluded` count, the `afx cleanup` functions, the `vscode-theme.css`
+  `.progress-bar` rule and `buildPhasePrompt`'s three return paths →
+  **Addressed**: each is pinned or changed, and `buildPhasePrompt` wraps `composePhasePrompt`.
+- **Concern** (smaller): One `senderName` regex, the `header` doc comment, leaving
+  `porch status --json` alone, and the empty Estimate cell → **Addressed**: all taken.
+
+## Lessons Learned
+
+### What Went Well
+
+- The architect settled three design questions before the spec was written: the computed
+  figure, where the record lives, and where the header carries it. So neither review round had
+  to reopen the design.
+- Keeping the record out of git (`local/` with its own `.gitignore`) removed a whole class of
+  problems: no CI re-runs, no commits on main, no head moved after the merge task. Tests with
+  real git and a bare origin pin this, not mocks.
+- Sharing `findProjectFolder` between discovery and the header means the page and the message
+  cannot disagree about whose figure it is.
+- Writing the browser tests phone width first turned up a pre-existing fault (below) before the
+  gate, not at it.
+
+### Challenges Encountered
+
+- **The Spec 1280 deletion guard.** The first spawn-prompt edit extended an existing line, and
+  the guard refused it. Putting the sentence on its own line made it a pure addition, with no
+  re-baseline.
+- **Finding every phase task.** `buildPhasePrompt` was the obvious place for the fragment, but
+  the verify task is built elsewhere. A grep of the task builders in `next.ts` found it.
+- **Skill hashes after a merge.** Merging `origin/main` moved the skills, so
+  `shipped-skill-hashes.ts` was regenerated, not hand-merged.
+- **A fresh worktree** needed `pnpm install --offline` and a build of the workspace packages
+  before vitest would load.
+
+### What Would Be Done Differently
+
+- Grep for every builder of porch's task text when the plan is written, not during Phase 5, so
+  the verify task is in the plan.
+- Check whether a guard covers a file before editing it.
+
+### Methodology Improvements
+
+- The installed `porch` lags the branch, so this project's own `porch progress` had to run from
+  the branch build (`node packages/codev/bin/porch.js`). In this repository the `codev/` copies
+  of the role and spawn prompts take effect at the merge, while the installed porch gains
+  `progress` only at the next install. Builders spawned in between are told to run a command
+  their porch does not have. Nothing blocks on it, but the merge and the install should be close
+  together.
+
+## Architecture Updates
+
+- Routed: cold — `codev/resources/arch.md`, Porch, "State: `status.yaml`": a new paragraph on
+  porch's never-committed state. It covers the `checks/` and `local/` folders, `porch progress`,
+  `readEstimate`, `isPorchLocalState` in the keep list, the readers, and the computed `progress`
+  that stays on the wire.
+- Routed: cold — `codev/resources/arch.md`, Message Delivery, "Sender attribution" (Phase 4): a
+  builder's estimate rides in its header. The paragraph covers how Tower reads it, why the
+  framing cannot be forged, which frames carry none, and why the delivery check is unchanged.
+- No hot-tier change. The facts concern porch's local state and one header field, and the hot
+  rule that matters here (route every message writer through the inbox and gate) is unchanged.
+
+## Lessons Learned Updates
+
+- Routed: cold — Protocol Orchestration — [From 2458] "Every phase task" is more than one
+  function: the verify task is built by `verifyTaskDescription`, outside `buildPhasePrompt`.
+  Before claiming a change reaches every task porch hands out, grep `next.ts` for each
+  `description:`.
+  - Applies when: adding text or a rule to every porch task. Does not apply when: changing one
+    phase's prompt file.
+  - Came from: something that went right (the grep found it before the PR).
+- Routed: cold — Documentation — [From 2458] An edit to a baselined builder prompt passes the
+  Spec 1280 deletion guard only as a pure addition. Put a new sentence on a line of its own.
+  - Applies when: adding to a guarded spawn prompt. Does not apply when: making a deliberate
+    rewrite that re-baselines.
+  - Came from: something that went wrong (the first version failed the guard).
+
+## Flaky Tests
+
+- `packages/codev/src/terminal/__tests__/ws-snapshot-e2e.test.ts`, "a fresh attach to a live
+  alt-screen TUI receives a snapshot…": failed once with a 404 under load during an implement
+  check run, and passed on re-run. Left running, not skipped. The architect was told.
+
+## Follow-up Items
+
+- **Pre-existing, not caused by this change:** at 390 px the workspace page's builder table is
+  wider than the screen, and the Open column is clipped. Removing the bar narrows the Progress
+  column, which helps the title a little but does not fix the clipping.
+- **Stream Deck:** whether its touch strip should drop the computed bar too. It shows no number
+  and the issue does not list it, so it is unchanged here.
+- **The cockpit harness** (scenario 17 and the theme scenario) has not been run since its update.
+  Its next run on a machine with its own Tower and VS Code should confirm the new checks.

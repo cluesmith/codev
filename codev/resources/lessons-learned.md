@@ -949,6 +949,8 @@ Generalizable wisdom extracted from review documents, ordered by impact. Updated
 
 - [From 2289] **Before calling a set-up guide done, run its own blocks, word for word, on a scratch instance, and then do what the reader came for.** The guide for Explain was complete about its own setting, but following it ended at a page with no button in sight: it did not say that the conversation view is off until turned on, nor that commands are behind "N steps hidden" lines. No test could show that, since every test turns both on. Applies when a person must configure something before they can see a feature; not when nothing is to be set up. (went right)
 
+- [From 2458] **An edit to a baselined builder prompt passes the Spec 1280 deletion guard only as a pure addition.** The guard (spir, aspir, air, pir `builder-prompt.md`) refuses any modified baseline line, so a sentence appended to an existing line fails it, while the same sentence on a line of its own passes without a re-baseline. Applies when adding to a protocol's spawn prompt or other guarded text; does not apply to a deliberate rewrite, which re-baselines. Came from something that went wrong: the first version extended the Notifications line and failed the guard.
+
 ## 3-Way Reviews
 
 - [From 987] The agy/Gemini consult lane reviews against an **empty sandbox** (no worktree) → emits no `VERDICT` → porch defaults to `REQUEST_CHANGES`, looping the phase even when the other two reviewers approve. Per-project workaround: a worktree-local `.codev/config.json` with `porch.consultation.models: ["codex","claude"]` (gitignored, doesn't touch main; config > protocol precedence). Tracked as bugs #1032/#1033.
@@ -1020,6 +1022,7 @@ Generalizable wisdom extracted from review documents, ordered by impact. Updated
 - [From 1229] A one-time data repair needs a dry run against a copy of the real data before `--apply` exists. Fixtures built from the spec passed. The preview over this repository's 409 records found two cases the fixtures did not have: a restore that would have written an older record over an approval recorded by hand on main, and a "still waiting" label for gates `porch pending` already hides. It also found the cases the owner then had to rule on (records with no open ask; a verify possibly still under way).
 
 - [From 2136] **Porch writes its own `<phase>-iter<N>-context.md` over any brief the builder put at that path.** Phase 7's committed brief to the iteration-2 reviewers was replaced by porch's file. Let porch write the file first, then append the builder's notes below its text.
+- [From 2458] **"Every phase task" is more than one function.** Text appended in `buildPhasePrompt` reaches every phase prompt, but the verify task is built by `verifyTaskDescription` in `next.ts` and would have missed it. Before claiming a change reaches every task porch hands out, grep `next.ts` for each `description:` a task carries and follow each to its builder. Applies when adding text or a rule to all porch tasks; not when changing one phase's prompt file. Came from something that went right: the grep found the verify task before the PR.
 
 ## Debugging and Root Cause Analysis
 
