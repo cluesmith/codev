@@ -45,8 +45,10 @@ card stay out of scope, as the spec says.
   commit). The Codex no-box tests now assert R1.
 - [x] SC9: no test launches Codex, Claude Code or a Tower on 4100. The captures stand in for Codex, and
   the e2e uses its own scratch Towers.
-- [ ] SC10: the dashboard browser suite (`dashboard-e2e.yml`) runs once on the gate head. The run is
-  named in the PR when the gate head is known.
+- [x] SC10: the dashboard browser suite (`dashboard-e2e.yml`) passed on 7bcfaec6b, the last code change
+  before the gate (run 50346558009): every part green, with no retries, and the conversation suite 190
+  passed. Commits after it change only this review. An earlier run on 0aa264962 found the one test fixed
+  in 7bcfaec6b (Deviations, Review phase).
 - [x] SC11: sending, stopping and a notice's buttons leave the selected tab unchanged. The Playwright
   Codex scenarios check this at phone and desktop sizes (Phase 4).
 - [ ] SC12: the verify phase, with a real Codex on a scratch Tower, needs the architect's word to
@@ -170,8 +172,8 @@ ASPIR has no review per plan phase. No round had a `CONSULT_ERROR`.
 
 #### Codex (REQUEST_CHANGES)
 - **Concern**: SC10, the dashboard browser suite on the gate head, is not yet run or named →
-  **Addressed**: it is dispatched on the gate head once porch requests the gate, and named in the PR
-  body when it passes.
+  **Addressed**: it was run on the gate head (run 50346558009, on 7bcfaec6b), passed, and is named in
+  the PR body.
 - **Concern**: the review's Review Phase section was a placeholder, and the PR's testing evidence needed
   updating → **Addressed**: this section, and the PR body's SC10 line.
 

@@ -219,3 +219,6 @@
   optional wait (10 s here). After a rebuild, run locally on scratch Towers (port 4731): passed, then 3
   of 3 with `--repeat-each 3`; nothing left listening. The superseded dashboard run on e8f9311f5 was
   cancelled; PR checks there were all green.
+- SC10: dashboard-e2e run 50346558009 on 7bcfaec6b passed: every part green, no retries, the
+  conversation suite 190 passed. PR checks on 7bcfaec6b all green. Windows run 50329194447 (on
+  1c960b57b) passed; no platform code changed after it. Review updated; at the `pr` gate.
