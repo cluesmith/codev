@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentAddress, MachineHarnessQuota, MachineQuotaAccount } from '@cluesmith/codev-types';
-import { resolveQuotaAlarmSettings } from '../../lib/config.js';
+import { resolveQuotaAlarmSettings, type CodevConfig } from '../../lib/config.js';
 import { ClaudeUsageReader } from '../servers/quota/claude-usage.js';
 import { observeTowerQuota, QuotaReaders, towerQuotaReaders } from '../servers/quota/index.js';
 import { resolveUsageHome } from '../servers/quota/usage-home.js';
@@ -52,6 +52,46 @@ it('accepts machine settings with defaults, and names malformed keys without quo
     .toEqual({ lines: [60, 90], to: remote });
   expect(() => resolveQuotaAlarmSettings({ quota: { alarmTo: 'afx://peer/architect' } })).toThrow('quota.alarmTo');
   expect(() => resolveQuotaAlarmSettings({ quota: { alarmLines: [101] } })).toThrow('quota.alarmLines');
+});
+
+it('tells only the Machine Manager about bad settings once per error until the settings are good again', async () => {
+  let now = START;
+  const badAddress = { quota: { alarmTo: 'afx://private-input/architect' } };
+  const badLine = { quota: { alarmLines: [123.456] } };
+  let config: CodevConfig = badAddress;
+  const send = vi.fn<(to: AgentAddress | null, body: string) => Promise<AlarmResult>>().mockResolvedValue({ outcome: 'accepted' });
+  const poll = vi.fn();
+  const watch = new QuotaWatch({
+    now: () => now, settings: () => resolveQuotaAlarmSettings(config), send, poll,
+    settled: () => new Map(), warn: vi.fn(),
+  });
+  const read = () => watch.reading({
+    harness: 'claude', state: 'read', reason: null, nextTryAt: null, accounts: [account(now, 92)],
+  });
+  const advance = async (next: CodevConfig) => {
+    config = next;
+    now += MINUTE;
+    read();
+    watch.tick();
+    await completeSend();
+  };
+  read();
+  await completeSend();
+  await advance(badAddress);
+  await advance(badLine);
+  await advance(badAddress);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenNthCalledWith(1, null, expect.stringContaining('quota.alarmTo'));
+  expect(send).toHaveBeenNthCalledWith(2, null, expect.stringContaining('quota.alarmLines'));
+  for (const [, body] of send.mock.calls) {
+    expect(body).toContain('the quota watch is off until it is fixed');
+    expect(body).not.toMatch(/private-input|123\.456|90% line/);
+  }
+  expect(poll).not.toHaveBeenCalled();
+  await advance({ quota: { alarmLines: [] } }); // Good config, even though the owner disabled alarms.
+  await advance(badAddress);
+  expect(send).toHaveBeenCalledTimes(3);
+  expect(send).toHaveBeenNthCalledWith(3, null, expect.stringContaining('quota.alarmTo'));
 });
 
 it('alarms once per threshold, account and window; a completed reset tells and re-arms', async () => {

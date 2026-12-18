@@ -2790,7 +2790,11 @@ function liveTargetIdentity(result: ResolveResult | MachineManagerResolveResult)
   return { toAgent: archName ?? result.agent, isArchitectTarget: archName !== null };
 }
 
-/** When a caller gave neither workspace field, S knows no originating workspace. */
+/**
+ * What `handleSend` records as the sender's workspace when the caller gave neither
+ * `fromWorkspace` nor `workspace`. To a frame it means what an absent value would: Tower
+ * does not know where the message came from, so it does not say it came from elsewhere.
+ */
 const UNKNOWN_SENDER_WORKSPACE = 'unknown';
 
 /** A Tower-generated notice has no sender agent, workspace context, or return address. */

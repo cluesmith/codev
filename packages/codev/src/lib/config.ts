@@ -647,20 +647,23 @@ export function loadMachineConfig(): CodevConfig {
   return merged;
 }
 
+/** A watch setting error safe to repeat to the Machine Manager: its words never quote the value. */
+export class QuotaAlarmConfigError extends Error {}
+
 /** Read just the quota watch settings, independently of ordinary quota reads. */
 export function resolveQuotaAlarmSettings(config: CodevConfig): { lines: number[]; to: AgentAddress | null } {
   const section: unknown = config.quota;
   if (section === undefined) return { lines: [60, 75, 90], to: null };
-  if (!isPlainObject(section)) throw new Error('quota in ~/.codev/config.json must be an object');
+  if (!isPlainObject(section)) throw new QuotaAlarmConfigError('quota in ~/.codev/config.json must be an object');
   const { alarmLines, alarmTo } = section;
   if (alarmLines !== undefined && (!Array.isArray(alarmLines)
       || !alarmLines.every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 100))) {
-    throw new Error('quota.alarmLines in ~/.codev/config.json must be a list of percentages from 0 to 100');
+    throw new QuotaAlarmConfigError('quota.alarmLines in ~/.codev/config.json must be a list of percentages from 0 to 100');
   }
   const parsed = typeof alarmTo === 'string' ? parseAddress(alarmTo.trim()) : null;
   if (alarmTo !== undefined && !parsed?.ok) {
     // The address may contain the owner's identity; name the setting, not the value.
-    throw new Error('quota.alarmTo in ~/.codev/config.json must be an afx send address');
+    throw new QuotaAlarmConfigError('quota.alarmTo in ~/.codev/config.json must be an afx send address');
   }
   return { lines: [...new Set<number>(alarmLines ?? [60, 75, 90])].sort((a, b) => a - b), to: parsed?.ok ? parsed.address : null };
 }

@@ -1229,6 +1229,8 @@ also asks the existing reader after more than 30 minutes without an attempt; ord
 back-offs still apply. If a reading passes several new lines, it reports only the highest and keeps
 the lower lines quiet until reset. Tower labels the first reading of a window since startup so a
 person can tell a reading that may repeat an alarm from a newly observed crossing.
+If either setting is malformed, Tower tells the Machine Manager which setting is wrong, once per
+distinct error until the settings are valid again. The quota watch is off until it is fixed.
 
 Example, as the Machine Manager sees it:
 

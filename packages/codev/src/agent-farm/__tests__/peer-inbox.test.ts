@@ -521,12 +521,25 @@ it('lists a queued Tower alarm in the machine outbox, not in any workspace, with
   forDevvm('unknown'); // Ordinary unattributed API mail is not a Tower alarm.
   const machine = await call('GET', '/api/peer/outbox?scope=machine');
   expect(machine.status).toBe(200);
-  expect(machine.body.messages).toMatchObject([{ id: alarm.messageId, fromAgent: null }]);
+  expect(machine.body.messages).toMatchObject([{ id: alarm.messageId, fromAgent: null, workspacePath: store.QUOTA_WATCH_OUTBOX_WORKSPACE }]);
   expect(machine.body.messages).toHaveLength(1);
   expect(JSON.stringify(machine.body)).not.toContain(BODY);
   const scoped = await call('GET', `/api/peer/outbox?workspace=${encodeURIComponent(WS)}`);
   expect(scoped.body.messages).toMatchObject([{ id: workspace.messageId }]);
   expect(scoped.body.messages).toHaveLength(1);
+  vi.stubEnv('CODEV_MACHINE_MANAGER', '1');
+  const bodyText = vi.spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    await inboxList();
+    await inboxShow(alarm.messageId);
+    const printed = out.lines.join('\n');
+    expect(printed).toContain('Tower (quota watch) → afx://devvm/codev:architect:local');
+    expect(printed).toContain('kv Workspace :: Tower (quota watch)');
+    expect(printed).not.toContain(store.QUOTA_WATCH_OUTBOX_WORKSPACE);
+  } finally {
+    bodyText.mockRestore();
+    vi.unstubAllEnvs();
+  }
 });
 
 // Phase 12: the dashboard's held-mail popover lists mail waiting for a peer through the

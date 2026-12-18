@@ -1,4 +1,5 @@
 import type { AgentAddress, MachineHarnessName, MachineHarnessQuota, MachineManagerState, MachineQuotaAccount, MachineQuotaWindow } from '@cluesmith/codev-types';
+import { QuotaAlarmConfigError } from '../../../lib/config.js';
 import type { SessionAgent } from '../agent-profile.js';
 import type { WorkspaceTerminals } from '../tower-types.js';
 
@@ -73,9 +74,10 @@ export class QuotaWatch {
   private readonly held: Map<string, string>;
   private readonly lines: string[] = [];
   private readonly failures: string[] = [];
+  private readonly configNotices: string[] = [];
+  private readonly configErrors = new Set<string>();
   private lastSend = -Infinity;
   private sending = false;
-  private configError: string | null = null;
 
   constructor(private readonly ports: WatchPorts, restored: ReadonlyMap<string, string> = new Map()) {
     this.held = new Map(restored);
@@ -150,14 +152,22 @@ export class QuotaWatch {
   private settings(): ReturnType<WatchPorts['settings']> | null {
     try {
       const settings = this.ports.settings();
-      this.configError = null;
+      this.configErrors.clear();
+      this.configNotices.length = 0;
       if (settings.lines.length > 0) return settings;
       this.lines.length = this.failures.length = 0;
       this.held.clear();
     } catch (err) {
       const message = (err as Error).message;
-      if (message !== this.configError) this.ports.warn(`Quota watch: ${message}`);
-      this.configError = message;
+      if (!this.configErrors.has(message)) {
+        this.configErrors.add(message);
+        this.ports.warn(`Quota watch: ${message}`);
+        if (err instanceof QuotaAlarmConfigError) {
+          this.configNotices.push(`Quota watch: ${message}; the quota watch is off until it is fixed.`);
+        }
+      }
+      // This is a configuration diagnostic, not a fallback destination for any alarm.
+      this.flush(null, this.configNotices);
     }
     return null;
   }
@@ -172,10 +182,9 @@ export class QuotaWatch {
     }
   }
 
-  private flush(to: AgentAddress | null): void {
+  private flush(to: AgentAddress | null, queue = this.failures.length > 0 ? this.failures : this.lines): void {
     const now = this.ports.now();
     if (this.sending || now - this.lastSend < MINUTE) return;
-    const queue = this.failures.length > 0 ? this.failures : this.lines;
     if (queue.length === 0) return;
     let bytes = 0;
     let count = 0;
