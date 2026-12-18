@@ -19,6 +19,7 @@ import { ATTENTION_TICK_MS } from '../servers/attention/comparer.js';
 import { NOT_LISTENING_MS, NOT_LISTENING_TEXT, NotListening, WATCHED_MS, type NotListeningDeps } from '../servers/attention/not-listening.js';
 import type { NotificationRules } from '../servers/attention/rules.js';
 import { ATTENTION_MESSAGE_KEY, AttentionTeller } from '../servers/attention/tell.js';
+import { MACHINE_MANAGER_WAKING } from '../servers/attention/wake.js';
 import { NotificationService } from '../servers/notifications.js';
 
 const MINUTE = 60_000;
@@ -66,7 +67,7 @@ function tower(rules: NotificationRules = RULE, over: Partial<NotListeningDeps> 
   const readRules = async (): Promise<NotificationRules> => (state.read(), state.rules);
   const log = (level: string, message: string): void => void state.logs.push(`${level} ${message}`);
   const teller = new AttentionTeller({
-    db: () => db, now: () => now, rules: async () => state.rules, names: () => (workspacePath) => workspacePath, terminalId: () => null, deliver: () => {}, heldChanged: () => {}, log: () => {},
+    db: () => db, now: () => now, waking: MACHINE_MANAGER_WAKING, rules: async () => state.rules, names: () => (workspacePath) => workspacePath, terminalId: () => null, deliver: () => {}, heldChanged: () => {}, log: () => {},
   });
   const service = new NotificationService({
     db: () => db, now: () => now, running: () => [], decisions: async () => [],
@@ -267,5 +268,43 @@ describe('Spec 2296 — and a break in the watch', () => {
     now -= 24 * 60 * MINUTE;
     await t.until(now + WATCHED_MS + 2 * ATTENTION_TICK_MS);
     expect(t.state.read).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('Issue #2448 — changes that ride along wait untold by design', () => {
+  /** Record that item `id` was edited, found `now`: a change that rides along. */
+  function edited(id: string): void {
+    const title = `About ${id}`;
+    recordComparison(db, '/w/shop', {
+      changes: [{ kind: 'item', itemId: id, itemKind: 'decision', what: 'edited', detail: null, title }],
+      put: [{ kind: 'item', item_id: id, title, state: JSON.stringify({ asked: 0, answers: 1, waits: true }) }],
+      remove: [],
+    }, now);
+  }
+
+  it('hours of them say nothing; a waking change after them is timed from when it was found', async () => {
+    const t = tower();
+    edited('main-1');
+    await t.until(start + 3 * 60 * MINUTE);
+    expect(sent()).toEqual([]);
+    const at = now;
+    found('main-2');
+    await t.until(at + NOT_LISTENING_MS - ATTENTION_TICK_MS);
+    expect(sent()).toEqual([]);
+    await t.tick();
+    expect(sent()).toHaveLength(1);
+  });
+
+  it('with no rule, a change to a tracked request alone says nothing; it counts once a waking change is due', async () => {
+    const t = tower({ state: 'none' });
+    tracked('request.0000000a');
+    await t.until(start + 3 * 60 * MINUTE);
+    expect(sent()).toEqual([]);
+    const at = now;
+    found('main-1');
+    await t.until(at + NOT_LISTENING_MS - ATTENTION_TICK_MS);
+    expect(sent()).toEqual([]);
+    await t.tick();
+    expect(sent()).toHaveLength(1);
   });
 });
