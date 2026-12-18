@@ -43,6 +43,9 @@ import { pendingWord } from '../components/decisions/Thread.js';
 import { HISTORY_PAUSE_MS } from '../hooks/useHistory.js';
 import { fakeDecisionsHost, fakeHistoryHost } from './fakeHost.js';
 
+/** Issue #2443: a card's words: the buttons that say whether they are chosen. */
+const wordsIn = (scope: HTMLElement) => within(scope).queryAllByRole<HTMLButtonElement>('button').filter(button => button.hasAttribute('aria-pressed'));
+
 const AT = '2026-12-14T22:32:00.000Z';
 const LEFT = '2026-12-14T22:40:00.000Z';
 
@@ -316,7 +319,7 @@ describe('History, its rows (scenario 14)', () => {
     expect(within(card).queryByText(new RegExp(pendingWord('main-1', 3)))).not.toBeInTheDocument();
     // Read-only.
     expect(card.querySelector('textarea, input, select, form')).toBeNull();
-    expect(within(card).queryByRole('radio')).not.toBeInTheDocument();
+    expect(wordsIn(card)).toHaveLength(0);
     expect(within(card).getAllByRole('button').map(button => button.textContent)).toEqual(['▸2 earlier questions and answers']);
   });
 

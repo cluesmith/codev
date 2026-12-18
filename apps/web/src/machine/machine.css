@@ -70,6 +70,14 @@
   --codev-wv-accent-hover: var(--machine-accent-hover);
   --codev-wv-on-accent: var(--machine-on-accent);
   --codev-wv-link: var(--machine-link);
+  /* Issue #2443: the decision card's own; its Attention tab sets them all again (attention.css). */
+  --codev-wv-turn: var(--machine-accent);
+  --codev-wv-on-turn: var(--machine-on-accent);
+  --codev-wv-focus: var(--machine-accent);
+  --codev-wv-edge: var(--machine-border-field);
+  --codev-wv-choice: var(--machine-bg-control);
+  --codev-wv-chosen: var(--machine-bg-attention);
+  --codev-wv-box: var(--machine-bg-control);
   --codev-wv-font-family: var(--machine-font);
   --codev-wv-font-mono: var(--machine-font-mono);
   --codev-wv-status-active: var(--machine-working);
@@ -902,6 +910,46 @@
 
 .codev-machine .codev-machine-row > .codev-machine-glyph--stopped {
   margin-top: calc((var(--machine-icon-height) - 2px) / 2);
+}
+
+/* Issue #2443: on the Attention tab, every control of a row is at least 44px in both directions, its
+   text centred on them as on every row, and an icon's edge in the control-edge colour; the Tower
+   page's other tabs keep their rows as they are. */
+.codev-machine.codev-attention {
+  --machine-icon-height: 44px;
+  --machine-line-offset: 12px;
+}
+
+.codev-machine.codev-attention .codev-machine-icon,
+.codev-machine.codev-attention .codev-machine-icon-space {
+  width: 44px;
+}
+
+.codev-machine.codev-attention .codev-machine-icon {
+  border-color: var(--machine-border-field);
+}
+
+.codev-machine.codev-attention .codev-machine-decision__row > .codev-machine-chevron,
+.codev-machine.codev-attention .codev-machine-chevron {
+  width: 44px;
+  height: 44px;
+  margin-top: 0;
+}
+
+/* The row's link, as tall as its controls; on a phone it wraps rather than run under the icons. */
+.codev-machine.codev-attention .codev-machine-decision__ref {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+  min-height: 44px;
+  margin-top: calc(0px - var(--machine-line-offset));
+  overflow-wrap: anywhere;
+}
+
+.codev-machine.codev-attention .codev-machine-decisions__target,
+.codev-machine.codev-attention .codev-machine-filter__input {
+  min-height: 44px;
 }
 
 .codev-machine .codev-machine-row > .codev-machine-button {

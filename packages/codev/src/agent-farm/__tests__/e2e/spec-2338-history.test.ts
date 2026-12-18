@@ -329,7 +329,7 @@ test.describe('Spec 2338: the Attention page\'s History', () => {
           await expect(card.locator('.decisions-history-ruling pre.decisions-ruling-text')).toContainText(PICTURED.comment);
           await expect(card.locator('.decisions-history-closing')).toContainText(`${PICTURED.id} · ruled · relayed`);
           await expect(controls(card)).toHaveCount(0);
-          await expect(card.getByRole('radio')).toHaveCount(0);
+          await expect(card.locator('button[aria-pressed]')).toHaveCount(0);
           expect(await scrollsSideways(page)).toBe(false);
           await shot('row-open', pictured);
           await press(pictured.getByRole('button', { name: `Hide ${PICTURED.title}` }));

@@ -2073,7 +2073,7 @@ describe('tower-routes', () => {
           expect((await submit({ comment: 'which branch?' }, ctx)).status).toBe(200);
           const rows = allRows();
           expect(rows).toHaveLength(1);
-          expect(rows[0]).toMatchObject({ to_agent: 'main', body: 'QUESTION main-11:\nwhich branch?', status: 'held', reason: 'no-live-pty' });
+          expect(rows[0]).toMatchObject({ to_agent: 'main', body: "ANSWERED main-11 in the owner's own words:\nwhich branch?", status: 'held', reason: 'no-live-pty' });
           expect(writes.sibling).not.toHaveBeenCalled();
           expect(ctx.log).toHaveBeenCalledWith('INFO', expect.stringMatching(/^Attention tab message held \(no-live-pty\) → main @ /));
         });

@@ -37,6 +37,9 @@ import { RULING_ANSWER_MS, useRulingState } from '../components/decisions/ruling
 import type { RulingStore } from '../components/decisions/rulingState.js';
 import { fakeDecisionsHost } from './fakeHost.js';
 
+/** Issue #2443: a card's words: the buttons that say whether they are chosen. */
+const wordsIn = (scope: HTMLElement) => within(scope).queryAllByRole<HTMLButtonElement>('button').filter(button => button.hasAttribute('aria-pressed'));
+
 const OPTIONS: DecisionOption[] = [
   { word: 'accept', description: 'merge as is', recommended: true },
   { word: 'rework', description: 'send back', recommended: false },
@@ -90,18 +93,18 @@ function card(question = Q): HTMLElement {
   return screen.getByRole('article', { name: question });
 }
 
-function radio(word: string, question = Q): HTMLInputElement {
-  const found = within(card(question)).getAllByRole<HTMLInputElement>('radio').find(r => r.value === word);
-  if (!found) throw new Error(`no ${word} radio on "${question}"`);
+function wordButton(word: string, question = Q): HTMLButtonElement {
+  const found = wordsIn(card(question)).find(r => r.value === word);
+  if (!found) throw new Error(`no ${word} word on "${question}"`);
   return found;
 }
 
 function checkedWord(question = Q): string | undefined {
-  return within(card(question)).queryAllByRole<HTMLInputElement>('radio').find(r => r.checked)?.value;
+  return wordsIn(card(question)).find(r => r.getAttribute('aria-pressed') === 'true')?.value;
 }
 
 function note(question = Q): HTMLTextAreaElement {
-  return within(card(question)).getByRole<HTMLTextAreaElement>('textbox', { name: 'Your own words' });
+  return within(card(question)).getByRole<HTMLTextAreaElement>('textbox', { name: /^Your own answer/ });
 }
 
 /** The send button, whatever it reads. */
@@ -113,12 +116,14 @@ function form(question = Q): HTMLElement {
   return card(question).querySelector<HTMLElement>('.decisions-form')!;
 }
 
-function words(question = Q): HTMLElement {
-  return within(card(question)).getByRole('radiogroup', { name: 'Your word' });
-}
-
-function clearChoice(question = Q): HTMLElement {
-  return within(card(question)).getByRole('button', { name: 'Clear choice' });
+/** Issue #2443: whether every word is inert (still focusable), as while a ruling is out. */
+function expectWordsInert(inert: boolean, question = Q) {
+  const all = wordsIn(within(card(question)).getByRole('group', { name: 'Your word' }));
+  expect(all.length).toBeGreaterThan(0);
+  for (const word of all) {
+    if (inert) expect(word).toHaveAttribute('aria-disabled', 'true');
+    else expect(word).not.toHaveAttribute('aria-disabled');
+  }
 }
 
 function type(text: string, question = Q) {
@@ -131,7 +136,7 @@ async function press(question = Q) {
 
 /** Issue #2439: the owner presses a word (accept unless named); the page chooses none. */
 function choose(word = 'accept', question = Q) {
-  fireEvent.click(radio(word, question));
+  fireEvent.click(wordButton(word, question));
 }
 
 /** Lets the promises a resolved answer started settle, inside act. */
@@ -195,8 +200,8 @@ describe('Issue #2439: no word is chosen when a card is first shown', () => {
   it('a word goes once the owner has pressed it', async () => {
     host.rule.mockResolvedValue({ kind: 'document', document: makeDocument('v2', ruledWith('rework')) });
     show(makeDocument('v1', MERGE));
-    fireEvent.click(radio('rework'));
-    expect(button()).toHaveAccessibleName('Send "rework"');
+    fireEvent.click(wordButton('rework'));
+    expect(button()).toHaveAccessibleName('Send “rework”');
     await press();
     expect(host.rule).toHaveBeenCalledExactlyOnceWith({ id: 'main-12', fingerprint: 'fp-main-12', word: 'rework' });
   });
@@ -236,29 +241,30 @@ describe('an untouched card holds no draft', () => {
     expect(held.querySelector('pre')?.textContent).toBe('n');
   });
 
-  it('shows Clear choice only while a word is chosen; it takes the word away, and no change of recommendation brings one back', () => {
+  it('Issue #2443: a chosen word pressed again is taken back, with no Clear choice; no change of recommendation brings one back', () => {
     show(makeDocument('v1', MERGE));
+    choose();
+    expect(checkedWord()).toBe('accept');
     expect(within(card()).queryByRole('button', { name: 'Clear choice' })).not.toBeInTheDocument();
     choose();
-    fireEvent.click(clearChoice());
     expect(checkedWord()).toBeUndefined();
-    expect(within(card()).queryByRole('button', { name: 'Clear choice' })).not.toBeInTheDocument();
+    expect(wordButton('accept')).toHaveAttribute('aria-pressed', 'false');
     pushDocument(makeDocument('v2', moved()));
     expect(checkedWord()).toBeUndefined();
   });
 });
 
 describe('the send button', () => {
-  it('reads Choose a word or type your answer with nothing, Send my own answer for words alone, Send "<word>" with a word', () => {
+  it('reads Choose a word or type your answer with nothing, Send my own answer for words alone, Send “<word>” with a word', () => {
     show(makeDocument('v1', MERGE));
     expect(button()).toHaveAccessibleName('Choose a word or type your answer');
     expectLive(false);
     type('why a new tool?');
     expect(button()).toHaveAccessibleName('Send my own answer');
     expectLive(true);
-    fireEvent.click(radio('hold'));
-    expect(button()).toHaveAccessibleName('Send "hold"');
-    fireEvent.click(clearChoice());
+    fireEvent.click(wordButton('hold'));
+    expect(button()).toHaveAccessibleName('Send “hold”');
+    fireEvent.click(wordButton('hold'));
     expect(button()).toHaveAccessibleName('Send my own answer');
   });
 
@@ -288,16 +294,39 @@ describe('the send button', () => {
     fireEvent.keyDown(note(), { key: 'Enter', ctrlKey: true });
     expect(host.rule).not.toHaveBeenCalled();
   });
+
+  it('Issue #2443: with nothing to send, a press puts the focus in the box, and sends nothing', async () => {
+    show(makeDocument('v1', MERGE));
+    button().focus();
+    await press();
+    expect(note()).toHaveFocus();
+    expect(host.rule).not.toHaveBeenCalled();
+    // A word taken back leaves nothing to send again: the press goes to the box once more.
+    choose();
+    choose();
+    button().focus();
+    await press();
+    expect(note()).toHaveFocus();
+    expect(host.rule).not.toHaveBeenCalled();
+  });
+
+  it('Issue #2443: on an item that lists no word, a press on Type your answer puts the focus in the box', async () => {
+    show(makeDocument('v1', makeItem('main-12', Q, { options: [] })));
+    button().focus();
+    await press();
+    expect(note()).toHaveFocus();
+    expect(host.rule).not.toHaveBeenCalled();
+  });
 });
 
 describe('nothing but the send button sends', () => {
   it('has no form around the words, and Enter or a click on a word sends nothing', () => {
     show(makeDocument('v1', MERGE));
-    expect(radio('accept').closest('form')).toBeNull();
+    expect(wordButton('accept').closest('form')).toBeNull();
     expect(form().tagName).toBe('DIV');
-    fireEvent.keyDown(radio('accept'), { key: 'Enter' });
-    fireEvent.click(radio('rework'));
-    fireEvent.click(radio('rework').closest('label')!);
+    fireEvent.keyDown(wordButton('accept'), { key: 'Enter' });
+    // A click on a word's meaning is a click on the word.
+    fireEvent.click(wordButton('rework').querySelector('.decisions-option-desc')!);
     expect(host.rule).not.toHaveBeenCalled();
     expect(checkedWord()).toBe('rework');
   });
@@ -332,22 +361,22 @@ describe('while a ruling is out', () => {
     show(makeDocument('v1', MERGE));
     choose();
     type('ship it');
-    radio('accept').focus();
+    wordButton('accept').focus();
     await press();
 
     expect(button()).toHaveTextContent('Sending…');
     expectLive(false);
-    expect(words()).toHaveAttribute('aria-readonly', 'true');
+    expectWordsInert(true);
     expect(note()).toHaveAttribute('readonly');
-    expect(radio('accept')).toHaveFocus();
-    expect(radio('accept')).toBeEnabled();
+    expect(wordButton('accept')).toHaveFocus();
+    expect(wordButton('accept')).toBeEnabled();
 
     await press();
     await act(async () => { fireEvent.keyDown(note(), { key: 'Enter', ctrlKey: true }); });
     expect(host.rule).toHaveBeenCalledOnce();
   });
 
-  it('changes nothing for a click on another word or its label, an arrow on the focused word, or Clear choice', async () => {
+  it('changes nothing for a press on another word or on the chosen one, or a key on the focused word', async () => {
     host.rule.mockReturnValue(new Promise(() => {}));
     show(makeDocument('v1', MERGE));
     choose();
@@ -358,13 +387,13 @@ describe('while a ruling is out', () => {
 
 /** The words and the note are read-only: nothing a person does to them changes the choice or the note. */
 function expectReadOnlyWords(noteText = '') {
-  // The click itself is cancelled, so a browser never shows another word chosen, even for a frame.
-  expect(fireEvent.click(radio('rework'))).toBe(false);
-  fireEvent.click(radio('hold').closest('label')!);
-  expect(fireEvent.keyDown(radio('accept'), { key: 'ArrowDown' })).toBe(false);
-  expect(fireEvent.keyDown(radio('accept'), { key: 'ArrowUp' })).toBe(false);
-  expect(clearChoice()).toHaveAttribute('aria-disabled', 'true');
-  fireEvent.click(clearChoice());
+  expectWordsInert(true);
+  fireEvent.click(wordButton('rework'));
+  fireEvent.click(wordButton('hold').querySelector('.decisions-option-word')!);
+  // The chosen word pressed again is not taken back while it is out.
+  fireEvent.click(wordButton('accept'));
+  fireEvent.keyDown(wordButton('accept'), { key: 'Enter' });
+  fireEvent.keyDown(wordButton('accept'), { key: ' ' });
   fireEvent.change(note(), { target: { value: 'typed anyway' } });
   expect(checkedWord()).toBe('accept');
   expect(note()).toHaveValue(noteText);
@@ -378,7 +407,7 @@ describe('what comes back', () => {
     type('ship it');
     await press();
     expect(card().querySelector('pre.decisions-ruling-text')?.textContent).toBe('accept\n\nship it');
-    expect(within(card()).queryByRole('radio')).not.toBeInTheDocument();
+    expect(wordsIn(card())).toHaveLength(0);
     expect(heldDrafts()).not.toBeInTheDocument();
   });
 
@@ -388,14 +417,14 @@ describe('what comes back', () => {
   ] as const)('%s: the reason in an alert, the choice and note kept, the button live', async (_kind, result) => {
     host.rule.mockResolvedValue(result);
     show(makeDocument('v1', MERGE));
-    fireEvent.click(radio('rework'));
+    fireEvent.click(wordButton('rework'));
     type('the tests first');
     await press();
     expect(within(card()).getByRole('alert')).toHaveTextContent(result.message);
     expect(checkedWord()).toBe('rework');
     expect(note()).toHaveValue('the tests first');
     expect(note()).not.toHaveAttribute('readonly');
-    expect(button()).toHaveAccessibleName('Send "rework"');
+    expect(button()).toHaveAccessibleName('Send “rework”');
     expectLive(true);
   });
 
@@ -409,7 +438,7 @@ describe('what comes back', () => {
     expect(alert).toHaveTextContent(new RegExp(`^${NOT_KNOWN.replace('.', '\\.')}\\s*Tower did not answer: Request timeout$`));
     expect(button()).toHaveAccessibleName('Read again');
     expectLive(true);
-    expect(words()).toHaveAttribute('aria-readonly', 'true');
+    expectWordsInert(true);
     expect(note()).toHaveAttribute('readonly');
     expect(note()).toHaveValue('ship it');
     expectReadOnlyWords('ship it');
@@ -426,7 +455,7 @@ describe('what comes back', () => {
 
   it('a chosen word no longer offered: cleared and named, the note kept', () => {
     show(makeDocument('v1', MERGE));
-    fireEvent.click(radio('rework'));
+    fireEvent.click(wordButton('rework'));
     type('my note');
     pushDocument(makeDocument('v2', { ...MERGE, options: [OPTIONS[0]!, OPTIONS[2]!] }));
     expect(checkedWord()).toBeUndefined();
@@ -500,7 +529,7 @@ describe('an answer that comes after the deadline', () => {
     await pressIntoNotKnown(answer.promise);
     await settle(() => { answer.resolve({ kind: 'refused', code: 'item-changed', message: 'changed; nothing was written' }); });
     expect(within(card()).getByRole('alert')).toHaveTextContent('changed; nothing was written');
-    expect(button()).toHaveAccessibleName('Send "accept"');
+    expect(button()).toHaveAccessibleName('Send “accept”');
     expectLive(true);
     expect(note()).toHaveValue('ship it');
     expect(note()).not.toHaveAttribute('readonly');
@@ -527,7 +556,7 @@ describe('an answer that comes after the deadline', () => {
     expect(button()).toHaveAccessibleName('Read again');
 
     await settle(() => { read.resolve({ kind: 'document', document: makeDocument('v3', MERGE) }); });
-    expect(button()).toHaveAccessibleName('Send "accept"');
+    expect(button()).toHaveAccessibleName('Send “accept”');
   });
 
   it('is dropped once a Read again has made the card live', async () => {
@@ -536,7 +565,7 @@ describe('an answer that comes after the deadline', () => {
     show(makeDocument('v1', MERGE));
     await pressIntoNotKnown(answer.promise);
     await press();
-    expect(button()).toHaveAccessibleName('Send "accept"');
+    expect(button()).toHaveAccessibleName('Send “accept”');
     await settle(() => { answer.resolve({ kind: 'refused', code: 'item-changed', message: 'late refusal' }); });
     expect(within(card()).queryByRole('alert')).not.toBeInTheDocument();
     expectLive(true);
@@ -583,7 +612,7 @@ describe('Read again', () => {
     expect(host.rule).toHaveBeenCalledOnce();
     expect(button()).toHaveAccessibleName('Read again');
     expectLive(false);
-    expect(words()).toHaveAttribute('aria-readonly', 'true');
+    expectWordsInert(true);
     await press();
     expect(host.read).toHaveBeenCalledOnce();
     await settle(() => { read.resolve({ kind: 'document', document: makeDocument('v2', MERGE) }); });
@@ -594,7 +623,7 @@ describe('Read again', () => {
     const open = makeDocument('v2', MERGE);
     host.read.mockResolvedValueOnce({ kind: 'document', document: open });
     show(makeDocument('v1', MERGE));
-    fireEvent.click(radio('rework'));
+    fireEvent.click(wordButton('rework'));
     type('the tests first');
     await press();
     await press();
@@ -603,8 +632,8 @@ describe('Read again', () => {
     expect(checkedWord()).toBe('rework');
     expect(note()).toHaveValue('the tests first');
     expect(note()).not.toHaveAttribute('readonly');
-    expect(words()).not.toHaveAttribute('aria-readonly');
-    expect(button()).toHaveAccessibleName('Send "rework"');
+    expectWordsInert(false);
+    expect(button()).toHaveAccessibleName('Send “rework”');
     expectLive(true);
     expect(host.rule).toHaveBeenCalledOnce();
   });
@@ -612,7 +641,7 @@ describe('Read again', () => {
   it('clears and names a word the open item no longer offers', async () => {
     host.read.mockResolvedValueOnce({ kind: 'document', document: makeDocument('v2', { ...MERGE, options: [OPTIONS[0]!, OPTIONS[2]!] }) });
     show(makeDocument('v1', MERGE));
-    fireEvent.click(radio('rework'));
+    fireEvent.click(wordButton('rework'));
     type('kept');
     await press();
     await press();
@@ -729,7 +758,7 @@ describe('a host that answers only today\'s kinds', () => {
     const todays = { ...fakeDecisionsHost(), rule } satisfies DecisionsViewHost;
     show(makeDocument('v1', MERGE), todays);
     choose();
-    expect(button()).toHaveAccessibleName('Send "accept"');
+    expect(button()).toHaveAccessibleName('Send “accept”');
     await press();
     expect(within(card()).getByRole('alert')).toHaveTextContent('Could not reach Tower: Failed to fetch');
     expect(within(card()).getByRole('alert')).not.toHaveTextContent(NOT_KNOWN);
@@ -912,7 +941,7 @@ describe('after a ruling is done', () => {
     show(makeDocument('v1', MERGE, RENAME, DROP));
     choose();
     await press();
-    fireEvent.click(radio('rework', RENAME.question));
+    fireEvent.click(wordButton('rework', RENAME.question));
     await press(RENAME.question);
     pushDocument(makeDocument('v2', ruled(MERGE, 'accept'), ruled(RENAME, 'rework'), DROP));
     expect(doneStatus()).toHaveTextContent(/^Sent "accept"\. Sent "rework"\. 1 waits on you\.$/);

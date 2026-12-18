@@ -1,0 +1,125 @@
+/*
+ * Issue #2443: the Attention surface's colours and type, defined once, on its root (`.codev-attention`):
+ * the workspace page's Attention tab and the Tower page's. Everything inside reads only these: the shared
+ * views' tokens (--codev-wv-*) and the Tower page's own (--machine-*) are mapped onto them here, so the
+ * card, the list around it and the folded rows take the same palette. The rest of either page keeps its own.
+ *
+ * Floors (asserted from computed styles in the e2e suite): text at least 6.4:1 against its background,
+ * a control's edge at least 5.1:1, a 2px focus ring in the person's-turn colour. No serif anywhere: the
+ * system sans, and the system mono for code and small capital labels.
+ *
+ * The one colour the palette adds is the error's (`--attention-error`, on `--attention-error-tint`): a refusal
+ * must still read as one.
+ */
+
+.codev-attention,
+.codev-machine.codev-attention {
+  --attention-page: #141b20;
+  --attention-panel: #1c252a;
+  --attention-line: #384248;
+  --attention-edge: #94a6a8;
+  --attention-quiet: #aebbbd;
+  --attention-text: #f5f1e8;
+  --attention-turn: #f3c18c;
+  --attention-link: #9dd9ce;
+  --attention-choice: #222c31;
+  --attention-chosen: #332b25;
+  --attention-box: #161d22;
+  --attention-on-turn: #2c2117;
+  --attention-error: #ffb4a8;
+  --attention-error-tint: #33262a;
+  --attention-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --attention-mono: ui-monospace, Menlo, monospace;
+
+  /* The shared views (workspace-views/styles.css). */
+  --codev-wv-bg: var(--attention-page);
+  --codev-wv-bg-secondary: var(--attention-panel);
+  --codev-wv-bg-tertiary: var(--attention-box);
+  --codev-wv-bg-hover: var(--attention-choice);
+  --codev-wv-fg: var(--attention-text);
+  --codev-wv-fg-secondary: var(--attention-quiet);
+  --codev-wv-fg-muted: var(--attention-quiet);
+  --codev-wv-border: var(--attention-line);
+  --codev-wv-accent: var(--attention-turn);
+  --codev-wv-accent-hover: var(--attention-turn);
+  --codev-wv-on-accent: var(--attention-on-turn);
+  --codev-wv-link: var(--attention-link);
+  --codev-wv-turn: var(--attention-turn);
+  --codev-wv-on-turn: var(--attention-on-turn);
+  --codev-wv-focus: var(--attention-turn);
+  --codev-wv-edge: var(--attention-edge);
+  --codev-wv-choice: var(--attention-choice);
+  --codev-wv-chosen: var(--attention-chosen);
+  --codev-wv-box: var(--attention-box);
+  --codev-wv-status-active: var(--attention-link);
+  --codev-wv-status-waiting: var(--attention-turn);
+  --codev-wv-status-implementing: var(--attention-turn);
+  --codev-wv-status-error: var(--attention-error);
+  --codev-wv-status-waiting-tint: var(--attention-chosen);
+  --codev-wv-status-error-tint: var(--attention-error-tint);
+  --codev-wv-font-family: var(--attention-sans);
+  --codev-wv-font-mono: var(--attention-mono);
+  --codev-wv-font-size-xxl: 19px;
+  --codev-wv-font-size-xl: 17px;
+  --codev-wv-font-size-lg: 16px;
+  --codev-wv-font-size-md: 15px;
+  --codev-wv-font-size-sm: 14px;
+  --codev-wv-font-size-xs: 13px;
+  --codev-wv-font-size-xxs: 11px;
+
+  /* The Tower page's own (machine/machine.css), inside its Attention tab. */
+  --machine-bg: var(--attention-page);
+  --machine-bg-raised: var(--attention-panel);
+  --machine-bg-control: var(--attention-box);
+  --machine-bg-tertiary: var(--attention-box);
+  --machine-bg-card: var(--attention-panel);
+  --machine-bg-decisions: var(--attention-page);
+  --machine-bg-attention: var(--attention-chosen);
+  --machine-bg-hover: var(--attention-choice);
+  --machine-bg-notice: var(--attention-chosen);
+  --machine-bg-error: var(--attention-error-tint);
+  --machine-fg: var(--attention-text);
+  --machine-fg-secondary: var(--attention-quiet);
+  --machine-fg-muted: var(--attention-quiet);
+  --machine-link: var(--attention-link);
+  --machine-working: var(--attention-link);
+  --machine-attention: var(--attention-turn);
+  --machine-error: var(--attention-error);
+  --machine-accent: var(--attention-turn);
+  --machine-accent-hover: var(--attention-turn);
+  --machine-on-accent: var(--attention-on-turn);
+  --machine-border: var(--attention-line);
+  --machine-border-soft: var(--attention-line);
+  --machine-border-decisions: var(--attention-line);
+  --machine-border-field: var(--attention-edge);
+  --machine-font: var(--attention-sans);
+  --machine-font-mono: var(--attention-mono);
+
+  background: var(--attention-page);
+  color: var(--attention-text);
+  font-family: var(--attention-sans);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+/* A control takes the surface's type rather than the browser's own, and code its mono, never a serif default. */
+.codev-attention :is(button, input, select, textarea) {
+  font-family: inherit;
+}
+
+.codev-attention :is(code, kbd, pre, samp) {
+  font-family: var(--attention-mono);
+}
+
+/* Whatever has the focus on the surface, inside a card or not, is ringed in the person's-turn colour. */
+.codev-attention :focus-visible {
+  outline: 2px solid var(--attention-turn);
+  outline-offset: 2px;
+}
+
+/* A stuck agent's session unfolded on the surface (Issue #2401) is a terminal pane with its own look: it
+   keeps the type of the page around it before, so its chrome, and so its terminal's rows, are as they were. */
+.codev-attention .codev-machine-session {
+  font-size: 13px;
+  line-height: 1.4;
+}

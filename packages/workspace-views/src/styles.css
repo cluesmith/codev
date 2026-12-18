@@ -45,6 +45,18 @@
  * | --codev-wv-tag-project-bg           | rgba(168, 85, 247, 0.12)  | (its own value)         |
  * | --codev-wv-tag-spike                | #0ea5e9                   | (its own value)         |
  * | --codev-wv-tag-spike-bg             | rgba(14, 165, 233, 0.12)  | (its own value)         |
+ * | The decision card (Issue #2443)     |                           |                         |
+ * | --codev-wv-turn                     | #f3c18c                   | (the Attention root's)  |
+ * | --codev-wv-on-turn                  | #2c2117                   | (the Attention root's)  |
+ * | --codev-wv-focus                    | #f3c18c                   | (the Attention root's)  |
+ * | --codev-wv-edge                     | #94a6a8                   | (the Attention root's)  |
+ * | --codev-wv-choice                   | #222c31                   | (the Attention root's)  |
+ * | --codev-wv-chosen                   | #332b25                   | (the Attention root's)  |
+ * | --codev-wv-box                      | #161d22                   | (the Attention root's)  |
+ *
+ * `--codev-wv-turn` is the person's turn: a decision's kind and top edge, a chosen word, the filled send
+ * button (its text `--codev-wv-on-turn`). `--codev-wv-edge` is a control's edge, `--codev-wv-focus` the
+ * focus ring. The web app sets every token on its Attention surface's root (apps/web `attention.css`).
  *
  * The VS Code host maps them to `--vscode-*` theme colours in its webview stylesheet.
  */
@@ -838,9 +850,114 @@ a.attention-row {
 .decisions-card {
   background: var(--codev-wv-bg-secondary, #252525);
   border: 1px solid var(--codev-wv-border, #333333);
-  border-radius: 6px;
+  border-radius: 12px;
   padding: 10px 12px;
   min-width: 0;
+}
+
+/* Issue #2443: an item's card. Its head (a tile, the kind, the question, the line under it) is ruled off
+   from the rest. Waiting on the person, its top edge is in the person's-turn colour; for information, in
+   the link colour. */
+.decisions-item-card {
+  padding: 0;
+}
+
+.decisions-item-card:is([data-kind="decision"], [data-kind="operational"], [data-kind="task"]) {
+  border-top: 2px solid var(--codev-wv-turn, #f3c18c);
+}
+
+.decisions-item-card[data-kind="information"] {
+  border-top: 2px solid var(--codev-wv-link, #60a5fa);
+}
+
+.decisions-card-head {
+  display: flex;
+  gap: 12px;
+  padding: 14px 14px 12px;
+  border-bottom: 1px solid var(--codev-wv-border, #333333);
+}
+
+.decisions-card-tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  box-sizing: border-box;
+  border: 1px solid var(--codev-wv-border, #333333);
+  border-radius: 8px;
+  background: var(--codev-wv-chosen, #332b25);
+  color: var(--codev-wv-turn, #f3c18c);
+  font-size: var(--codev-wv-font-size-md, 13px);
+  line-height: 1;
+}
+
+.decisions-card-headline {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.decisions-card-kind {
+  font-size: var(--codev-wv-font-size-xs, 11px);
+  font-weight: 600;
+  color: var(--codev-wv-turn, #f3c18c);
+}
+
+.decisions-item-card[data-kind="information"] .decisions-card-tile {
+  background: var(--codev-wv-choice, #222c31);
+  color: var(--codev-wv-link, #60a5fa);
+}
+
+.decisions-item-card[data-kind="information"] .decisions-card-kind {
+  color: var(--codev-wv-link, #60a5fa);
+}
+
+.decisions-item-card[data-kind="unknown"] .decisions-card-tile {
+  background: var(--codev-wv-choice, #222c31);
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+}
+
+.decisions-item-card[data-kind="unknown"] .decisions-card-kind {
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+}
+
+.decisions-card-head .decisions-card-question {
+  margin: 2px 0 6px;
+  font-size: var(--codev-wv-font-size-xxl, 19px);
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+/* The workspace, the id and the stamp, in quiet text, a drawn dot between them. */
+.decisions-card-head .decisions-card-meta {
+  gap: 2px 0;
+  font-size: var(--codev-wv-font-size-xs, 11px);
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+}
+
+.decisions-card-meta-dot {
+  padding: 0 6px;
+}
+
+.decisions-card-head .decisions-item-id {
+  font-family: inherit;
+  color: inherit;
+}
+
+.decisions-card-content {
+  padding: 14px;
+}
+
+/* Issue #2443: inside a card, a focused control is ringed in the focus colour. */
+.decisions-card :focus-visible {
+  outline: 2px solid var(--codev-wv-focus, #f3c18c);
+  outline-offset: 2px;
+}
+
+/* Issue #2443: every button in a card is at least 44px in both directions, the small ones too (a fold, Show it). */
+.decisions-card button {
+  min-width: 44px;
+  min-height: 44px;
 }
 
 /* Spec 2045: the card a deep link focused is ringed until focus leaves it (`data-linked`, set by
@@ -892,13 +1009,15 @@ a.attention-row {
   color: var(--codev-wv-fg-secondary, #a0a0a0);
 }
 
-/* Tower's words, which can hold a command an agent asks permission for: kept as written, inside the card. */
+/* Tower's words, which can hold a command an agent asks permission for: kept as written, inside the card.
+   Issue #2443: in the small size, closer set, so that on a phone the card and its session, opened under
+   it, still fit the screen together (Issue #2401). */
 .decisions-stuck-why,
 .decisions-stuck-action,
 .decisions-stuck-held {
   margin: 0 0 6px;
-  font-size: var(--codev-wv-font-size-md, 13px);
-  line-height: 1.5;
+  font-size: var(--codev-wv-font-size-sm, 12px);
+  line-height: 1.4;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1120,11 +1239,12 @@ a.attention-row {
   background: var(--codev-wv-bg-hover, #333333);
 }
 
-/* Issue #2439: a card's `Ask its architect` is inert rather than disabled (an empty box, anything in flight), so it keeps the focus. */
+/* Issue #2439: a card's `Ask its architect` is inert rather than disabled (an empty box, anything in flight), so it keeps the focus.
+   Issue #2443: inert or disabled, in quiet text rather than dimmed, so its words still read at the text floor. */
 .decisions-ask-btn:disabled,
 .decisions-ask-btn[aria-disabled="true"] {
-  opacity: 0.5;
   cursor: not-allowed;
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
 }
 
 /* Spec 2209: once on a task, above its boxes. */
@@ -1231,13 +1351,14 @@ a.attention-row {
   overflow-wrap: anywhere;
 }
 
+/* Issue #2443: a small tag outlined in the person's-turn colour. */
 .decisions-badge {
   font-size: var(--codev-wv-font-size-xxs, 10px);
-  text-transform: uppercase;
-  letter-spacing: 0.3px;
-  color: var(--codev-wv-status-active, #22c55e);
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--codev-wv-turn, #f3c18c);
   border: 1px solid currentColor;
-  border-radius: 3px;
+  border-radius: 4px;
   padding: 0 4px;
 }
 
@@ -1264,8 +1385,7 @@ a.attention-row {
   margin-bottom: 8px;
 }
 
-/* The fieldset is there for the radio group's semantics; it draws no frame of its own. Its words and
-   Clear choice after it are one block, spaced from the note below as the fieldset alone was. */
+/* The fieldset groups the words; it draws no frame of its own. */
 .decisions-form .decisions-options {
   border: none;
   margin: 0;
@@ -1273,42 +1393,96 @@ a.attention-row {
   min-width: 0;
 }
 
-.decisions-words {
-  margin-bottom: 8px;
-}
-
 .decisions-form legend {
   padding: 0;
 }
 
-/* Issue #2431: each word a full-width target at least 44px tall, stacked in the item's order: the radio,
-   the word in bold with its Recommended tag beside it, and its meaning on the line under the word. */
-.decisions-choice {
+/* Issue #2443: the label over the words, and the box's, in bold text rather than a small capital label. */
+.decisions-form .decisions-choices-label,
+.decisions-form .decisions-comment-label {
+  display: block;
+  margin: 0 0 8px;
+  font-size: var(--codev-wv-font-size-md, 13px);
+  font-weight: 650;
+  color: var(--codev-wv-fg, #e0e0e0);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.decisions-form .decisions-comment-label {
+  margin: 14px 0 6px;
+}
+
+.decisions-form .decisions-choices {
   display: grid;
-  grid-template-columns: auto minmax(0, max-content) 1fr;
+  gap: 8px;
+}
+
+/* From 900px wide, two or more words sit in two columns. */
+@media (min-width: 900px) {
+  .decisions-form .decisions-choices[data-many] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Issue #2431, #2443: each word a full-width button at least 48px tall: a round mark that fills when the
+   word is chosen, the word in bold with its Recommended tag beside it, and its meaning on the line under. */
+.decisions-form .decisions-choice {
+  display: grid;
+  grid-template-columns: 20px minmax(0, max-content) 1fr;
   grid-template-areas:
-    "radio word badge"
-    ".     desc desc";
+    "mark word badge"
+    ".    desc desc";
   align-content: center;
   align-items: center;
-  gap: 2px 8px;
+  gap: 1px 12px;
   box-sizing: border-box;
   width: 100%;
-  min-height: 44px;
-  padding: 6px 0;
+  min-height: 56px;
+  margin: 0;
+  padding: 10px 12px;
+  font: inherit;
+  text-align: left;
+  color: var(--codev-wv-fg, #e0e0e0);
+  background: var(--codev-wv-choice, #222c31);
+  border: 1px solid var(--codev-wv-edge, #94a6a8);
+  border-radius: 8px;
   cursor: pointer;
 }
 
-.decisions-choice input {
-  grid-area: radio;
-  margin: 0;
-  accent-color: var(--codev-wv-accent, #3b82f6);
+.decisions-form .decisions-choice[aria-pressed="true"] {
+  background: var(--codev-wv-chosen, #332b25);
+  border-color: var(--codev-wv-turn, #f3c18c);
+}
+
+.decisions-choice-mark {
+  display: grid;
+  grid-area: mark;
+  place-items: center;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--codev-wv-edge, #94a6a8);
+  border-radius: 50%;
+}
+
+.decisions-choice[aria-pressed="true"] .decisions-choice-mark {
+  border-color: var(--codev-wv-turn, #f3c18c);
+}
+
+.decisions-choice[aria-pressed="true"] .decisions-choice-mark::after {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--codev-wv-turn, #f3c18c);
 }
 
 .decisions-choice .decisions-option-word {
   grid-area: word;
   font-family: inherit;
-  font-weight: 600;
+  font-size: var(--codev-wv-font-size-xl, 16px);
+  font-weight: 650;
   background: none;
   padding: 0;
   overflow-wrap: anywhere;
@@ -1321,12 +1495,19 @@ a.attention-row {
 
 .decisions-choice .decisions-option-desc {
   grid-area: desc;
+  font-size: var(--codev-wv-font-size-sm, 12px);
 }
 
-/* While its ruling is out or its outcome not known, the words are read-only, dimmed as the note is. */
-.decisions-options[aria-readonly="true"] .decisions-choice {
+/* While its ruling is out or its outcome not known, the words are inert, dimmed as the note is. */
+.decisions-form .decisions-choice[aria-disabled="true"] {
   cursor: default;
   opacity: 0.6;
+}
+
+.decisions-choices-hint {
+  margin: 6px 0 0;
+  font-size: var(--codev-wv-font-size-xs, 11px);
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
 }
 
 .decisions-link-btn {
@@ -1352,24 +1533,30 @@ a.attention-row {
   display: block;
 }
 
+/* Issue #2443: a box is drawn on its own colour with a control's edge, and ringed when focused. */
 .decisions-comment {
   display: block;
   width: 100%;
   box-sizing: border-box;
   min-height: 60px;
   resize: vertical;
-  padding: 6px 8px;
+  padding: 11px 12px;
   font: inherit;
   font-size: var(--codev-wv-font-size-md, 13px);
   color: var(--codev-wv-fg, #e0e0e0);
-  background: var(--codev-wv-bg, #1a1a1a);
-  border: 1px solid var(--codev-wv-border, #333333);
-  border-radius: 4px;
+  background: var(--codev-wv-box, #161d22);
+  border: 1px solid var(--codev-wv-edge, #94a6a8);
+  border-radius: 8px;
+}
+
+.decisions-comment::placeholder {
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+  opacity: 1;
 }
 
 .decisions-comment:focus {
-  outline: none;
-  border-color: var(--codev-wv-accent, #3b82f6);
+  outline: 2px solid var(--codev-wv-focus, #f3c18c);
+  outline-offset: 2px;
 }
 
 .decisions-comment:read-only {
@@ -1392,9 +1579,17 @@ a.attention-row {
   font-size: var(--codev-wv-font-size-md, 13px);
   background: var(--codev-wv-accent, #3b82f6);
   color: var(--codev-wv-on-accent, white);
-  border: none;
+  border: 1px solid transparent;
   border-radius: 4px;
   cursor: pointer;
+}
+
+/* Issue #2443: every button on the Attention tab is at least 44px in both directions. */
+.decisions-submit-btn,
+.decisions-ask-btn {
+  min-width: 44px;
+  min-height: 44px;
+  box-sizing: border-box;
 }
 
 .decisions-submit-btn:hover:not(:disabled):not([aria-disabled="true"]) {
@@ -1409,24 +1604,90 @@ a.attention-row {
   text-decoration: none;
 }
 
-/* Issue #2431: the card's send button is inert rather than disabled (`Choose one`, `Sending…`), so it keeps the focus. */
+/* Issue #2431: the card's send button is inert rather than disabled (`Choose one`, `Sending…`), so it keeps the focus.
+   Issue #2443: inert or disabled, an outline in quiet text rather than dimmed, so its words still read at the text floor. */
 .decisions-submit-btn:disabled,
 .decisions-submit-btn[aria-disabled="true"] {
-  opacity: 0.5;
   cursor: not-allowed;
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+  background: transparent;
+  border-color: var(--codev-wv-edge, #94a6a8);
 }
 
-/* Issue #2431: a card's buttons are at least 44px tall; they wrap onto another line rather than shrink. */
+/* Issue #2431: a card's buttons are at least 44px tall; they wrap onto another line rather than shrink.
+   Issue #2443: the send button first, then Ask its architect. */
 .decisions-form .decisions-form-actions {
   flex-wrap: wrap;
-  gap: 8px;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 10px 18px;
+  margin-top: 14px;
 }
 
 .decisions-form .decisions-form-actions button {
-  min-height: 44px;
+  min-height: 48px;
   max-width: 100%;
   flex-shrink: 0;
   overflow-wrap: anywhere;
+}
+
+/* Issue #2443: once there is something to send, Ask its architect stays beside the send button, whose
+   words wrap inside it where the row is narrow, so that with a phone's keyboard up both are in sight
+   (Issue #2365) whatever the font's width. With nothing to send, the longer label may put Ask under it. */
+.decisions-form .decisions-form-actions:has(> .decisions-submit-btn:not([aria-disabled="true"])) {
+  flex-wrap: nowrap;
+}
+
+.decisions-form .decisions-form-actions:has(> .decisions-submit-btn:not([aria-disabled="true"])) > .decisions-submit-btn {
+  flex-shrink: 1;
+  min-width: 44px;
+}
+
+/* Issue #2443: the send button filled in the person's-turn colour; with nothing to send, an outline in quiet text. */
+.decisions-form .decisions-submit-btn {
+  padding: 0 18px;
+  font: inherit;
+  font-size: var(--codev-wv-font-size-lg, 14px);
+  font-weight: 650;
+  line-height: 1.2;
+  color: var(--codev-wv-on-turn, #2c2117);
+  background: var(--codev-wv-turn, #f3c18c);
+  border: 1px solid var(--codev-wv-turn, #f3c18c);
+  border-radius: 8px;
+}
+
+.decisions-form .decisions-submit-btn:hover:not([aria-disabled="true"]) {
+  background: var(--codev-wv-turn, #f3c18c);
+}
+
+/* The card's own rule above outranks the inert look shared by every send button, so it is said again here. */
+.decisions-form .decisions-submit-btn[aria-disabled="true"] {
+  cursor: default;
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+  background: transparent;
+  border-color: var(--codev-wv-edge, #94a6a8);
+}
+
+/* Issue #2443: Ask its architect, a text button in the link colour; with an empty box, in quiet text. */
+.decisions-form .decisions-ask-btn {
+  padding: 0 6px;
+  font: inherit;
+  font-size: var(--codev-wv-font-size-lg, 14px);
+  font-weight: 650;
+  line-height: 1.2;
+  color: var(--codev-wv-link, #60a5fa);
+  background: none;
+  border: none;
+}
+
+.decisions-form .decisions-ask-btn:hover:not([aria-disabled="true"]) {
+  background: none;
+  text-decoration: underline;
+}
+
+.decisions-form .decisions-ask-btn[aria-disabled="true"] {
+  cursor: default;
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
 }
 
 /* Issue #2439: under a card's buttons, why nobody can be asked about its item. */
@@ -1508,7 +1769,10 @@ a.attention-row {
   font-size: var(--codev-wv-font-size-md, 13px);
   font-weight: 600;
   color: var(--codev-wv-fg-secondary, #a0a0a0);
-  padding: 4px 0;
+  padding: 10px 0;
+  /* Issue #2443: a fold's summary is a control too, at least 44px tall. */
+  min-height: 44px;
+  box-sizing: border-box;
 }
 
 .decisions-tracking > .decisions-cards {
@@ -1532,7 +1796,10 @@ a.attention-row {
   font-size: var(--codev-wv-font-size-md, 13px);
   font-weight: 600;
   color: var(--codev-wv-fg-secondary, #a0a0a0);
-  padding: 4px 0;
+  padding: 10px 0;
+  /* Issue #2443: a fold's summary is a control too, at least 44px tall. */
+  min-height: 44px;
+  box-sizing: border-box;
 }
 
 .decisions-history-content {
@@ -1549,13 +1816,19 @@ a.attention-row {
   font-size: var(--codev-wv-font-size-md, 13px);
   color: var(--codev-wv-fg, #e0e0e0);
   background: var(--codev-wv-bg, #1a1a1a);
-  border: 1px solid var(--codev-wv-border, #333333);
+  /* Issue #2443: its edge, and its placeholder below, at their floors. */
+  border: 1px solid var(--codev-wv-edge, #94a6a8);
   border-radius: 4px;
+  min-height: 44px;
+}
+
+.decisions-history-box::placeholder {
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
 }
 
 .decisions-history-box:focus {
-  outline: none;
-  border-color: var(--codev-wv-accent, #3b82f6);
+  outline: 2px solid var(--codev-wv-focus, #f3c18c);
+  outline-offset: 2px;
 }
 
 .decisions-history-time {
@@ -1683,6 +1956,10 @@ a.attention-row {
     padding: 8px 10px;
   }
 
+  .decisions-item-card {
+    padding: 0;
+  }
+
   /* 16px keeps iOS from zooming the page when the comment box takes focus. */
   .decisions-comment {
     font-size: var(--codev-wv-font-size-xl, 16px);
@@ -1693,6 +1970,14 @@ a.attention-row {
   .decisions-request-end .decisions-discard-btn {
     padding: 8px 18px;
     font-size: var(--codev-wv-font-size-lg, 14px);
+  }
+
+  .decisions-form .decisions-submit-btn {
+    padding: 0 18px;
+  }
+
+  .decisions-form .decisions-ask-btn {
+    padding: 0 6px;
   }
 
   /* Spec 2338: 16px keeps iOS from zooming the page when the box takes focus. */

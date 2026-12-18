@@ -33,6 +33,9 @@ import { DecisionsView } from '../components/DecisionsView.js';
 import { pendingWord } from '../components/decisions/Thread.js';
 import { fakeDecisionsHost } from './fakeHost.js';
 
+/** Issue #2443: a card's words: the buttons that say whether they are chosen. */
+const wordsIn = (scope: HTMLElement) => within(scope).queryAllByRole<HTMLButtonElement>('button').filter(button => button.hasAttribute('aria-pressed'));
+
 const ask = vi.fn<(request: DecisionsAskRequest) => Promise<DecisionRulingResult>>();
 const quiet = fakeDecisionsHost();
 const host: DecisionsViewHost = { ...quiet, ask: request => ask(request) };
@@ -78,7 +81,7 @@ const button = () => within(card()).getByRole<HTMLButtonElement>('button', { nam
 const type = (text: string) => fireEvent.change(box(), { target: { value: text } });
 const press = () => act(async () => { fireEvent.click(button()); });
 /** Issue #2439: the one box of an item that takes a word, and its `Ask its architect`. */
-const oneBox = (inCard: HTMLElement = card()) => within(inCard).getByRole<HTMLTextAreaElement>('textbox', { name: 'Your own words' });
+const oneBox = (inCard: HTMLElement = card()) => within(inCard).getByRole<HTMLTextAreaElement>('textbox', { name: /^Your own answer/ });
 const askButton = (inCard: HTMLElement = card()) => within(inCard).getByRole<HTMLButtonElement>('button', { name: /^(Ask its architect|Asking…)$/ });
 const typeIn = (text: string, inCard: HTMLElement = card()) => fireEvent.change(oneBox(inCard), { target: { value: text } });
 const askIt = (inCard: HTMLElement = card()) => act(async () => { fireEvent.click(askButton(inCard)); });
@@ -152,7 +155,7 @@ describe('the question box, on an item that takes no word', () => {
     expect(within(card()).queryByRole('button', { name: 'Ask' })).not.toBeInTheDocument();
     const order = [
       thread(),
-      within(card()).getAllByRole('radio')[0],
+      wordsIn(card())[0],
       oneBox(),
       within(card()).getByRole('button', { name: 'Choose a word or type your answer' }),
       askButton(),
@@ -467,14 +470,14 @@ describe('beside a ruling (Issue #2439: one box)', () => {
   it('leaves the box and the word as they were when an answer arrives; Send gives the word with the box as its note, and asks nothing', async () => {
     quiet.rule.mockResolvedValueOnce({ kind: 'document', document: documentOf() });
     show([item({ qa: [asked(1, 'Why?')] })]);
-    fireEvent.click(within(card()).getAllByRole('radio')[1]);
+    fireEvent.click(wordsIn(card())[1]);
     typeIn('ship it');
 
     push(item({ qa: [asked(1, 'Why?', { answered: true }), answer(1, 'Because.')] }));
 
     expect(within(card()).getByText('Because.')).toBeInTheDocument();
     expect(oneBox()).toHaveValue('ship it');
-    await act(async () => { fireEvent.click(within(card()).getByRole('button', { name: 'Send "close"' })); });
+    await act(async () => { fireEvent.click(within(card()).getByRole('button', { name: 'Send “close”' })); });
     expect(quiet.rule).toHaveBeenCalledExactlyOnceWith({ id: 'web-4', fingerprint: 'fp-web-4', word: 'close', comment: 'ship it' });
     expect(ask).not.toHaveBeenCalled();
   });
@@ -482,7 +485,7 @@ describe('beside a ruling (Issue #2439: one box)', () => {
   it('asks with the box\'s text: one request, the question in the thread, the box empty with the focus in it, the word still chosen, nothing ruled', async () => {
     ask.mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ qa: [asked(1, 'Why close it?')] })) });
     show([ITEM]);
-    fireEvent.click(within(card()).getAllByRole('radio')[1]);
+    fireEvent.click(wordsIn(card())[1]);
     typeIn('  Why close it?\n');
     await askIt();
 
@@ -490,8 +493,8 @@ describe('beside a ruling (Issue #2439: one box)', () => {
     expect(entries()).toEqual([expect.stringContaining('Why close it?')]);
     expect(oneBox()).toHaveValue('');
     expect(oneBox()).toHaveFocus();
-    expect(within(card()).getByRole('radio', { name: /^close/ })).toBeChecked();
-    expect(within(card()).getByRole('button', { name: 'Send "close"' })).toBeInTheDocument();
+    expect(within(card()).getByRole('button', { name: /^close/ })).toBePressed();
+    expect(within(card()).getByRole('button', { name: 'Send “close”' })).toBeInTheDocument();
     expect(within(card()).getAllByRole('textbox')).toHaveLength(1);
     expect(quiet.rule).not.toHaveBeenCalled();
   });
@@ -500,7 +503,7 @@ describe('beside a ruling (Issue #2439: one box)', () => {
     const reply = deferred<DecisionRulingResult>();
     ask.mockReturnValueOnce(reply.promise);
     show([ITEM]);
-    fireEvent.click(within(card()).getAllByRole('radio')[0]);
+    fireEvent.click(wordsIn(card())[0]);
     typeIn('Why?');
     await askIt();
 
@@ -508,14 +511,14 @@ describe('beside a ruling (Issue #2439: one box)', () => {
     expect(oneBox()).toHaveFocus();
     expect(askButton()).toHaveTextContent('Asking…');
     expect(askButton()).toHaveAttribute('aria-disabled', 'true');
-    const send = within(card()).getByRole('button', { name: 'Send "keep"' });
+    const send = within(card()).getByRole('button', { name: 'Send “keep”' });
     expect(send).toHaveAttribute('aria-disabled', 'true');
     await act(async () => { fireEvent.click(send); });
     fireEvent.keyDown(oneBox(), { key: 'Enter', ctrlKey: true });
     await askIt();
     expect(quiet.rule).not.toHaveBeenCalled();
     expect(ask).toHaveBeenCalledOnce();
-    expect(within(card()).getByRole('radiogroup', { name: 'Your word' })).toHaveAttribute('aria-readonly', 'true');
+    for (const word of wordsIn(within(card()).getByRole('group', { name: 'Your word' }))) expect(word).toHaveAttribute('aria-disabled', 'true');
 
     await act(async () => reply.resolve({ kind: 'document', document: documentOf(item({ qa: [asked(1, 'Why?')] })) }));
     expect(oneBox()).not.toHaveAttribute('readonly');
@@ -603,8 +606,8 @@ describe('a question half typed when its item stops taking it', () => {
 describe('#2244: the owner\'s words on an item never stay behind', () => {
   const held = (what = 'question') => screen.getByRole('article', { name: `Held ${what} for web-4` });
   const sendButton = () => within(held()).queryByRole('button', { name: 'Send' });
-  const choose = () => fireEvent.click(within(card()).getAllByRole('radio')[0]);
-  const submit = () => act(async () => { fireEvent.click(within(card()).getByRole('button', { name: /^Send "/ })); });
+  const choose = () => fireEvent.click(wordsIn(card())[0]);
+  const submit = () => act(async () => { fireEvent.click(within(card()).getByRole('button', { name: /^Send “/ })); });
   const ruled = (...qa: DecisionQaEntry[]) => documentOf(item({ currentRuling: 'keep', writable: false, qa }));
 
   // A reset, not a clear: a ruling a failed test left queued must not answer the next test's send.
@@ -664,7 +667,7 @@ describe('#2244: the owner\'s words on an item never stay behind', () => {
       quiet.rule.mockReturnValueOnce(new Promise(() => {}));
       show([ITEM]);
       choose();
-      fireEvent.click(within(card()).getByRole('button', { name: /^Send "/ }));
+      fireEvent.click(within(card()).getByRole('button', { name: /^Send “/ }));
       expect(quiet.rule).toHaveBeenCalledOnce();
       expect(ask).not.toHaveBeenCalled();
     });
@@ -709,8 +712,8 @@ describe('#2244: the owner\'s words on an item never stay behind', () => {
 
       ask.mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ currentRuling: 'keep', writable: false, qa: [asked(1, 'Why?')] }), { ...other, qa: [asked(1, 'And this one?')] }) });
       quiet.rule.mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ currentRuling: 'keep', writable: false, qa: [asked(1, 'Why?')] }), { ...other, currentRuling: 'keep', writable: false, qa: [asked(1, 'And this one?')] }) });
-      fireEvent.click(within(otherCard()).getAllByRole('radio')[0]);
-      await act(async () => { fireEvent.click(within(otherCard()).getByRole('button', { name: /^Send "/ })); });
+      fireEvent.click(wordsIn(otherCard())[0]);
+      await act(async () => { fireEvent.click(within(otherCard()).getByRole('button', { name: /^Send “/ })); });
 
       // Issue #2431's done line, also a status, says the word apart from this one.
       expect(screen.getAllByRole('status').filter(line => !line.classList.contains('decisions-done')).map(line => line.textContent))
@@ -797,7 +800,7 @@ describe('#2244: the owner\'s words on an item never stay behind', () => {
 
     it('a held ruling draft keeps Discard alone, as before', () => {
       show([ITEM]);
-      fireEvent.click(within(card()).getAllByRole('radio')[0]);
+      fireEvent.click(wordsIn(card())[0]);
       push();
       push(ITEM);
       expect(within(held('draft')).queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();

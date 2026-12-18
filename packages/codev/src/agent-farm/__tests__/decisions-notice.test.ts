@@ -14,9 +14,15 @@ describe('rulingNotice', () => {
       .toBe('RULED main-11: accept\nbut keep the limit\nand ship it');
   });
 
-  it('is QUESTION <id>: with the text after it for a comment-only submit', () => {
-    expect(rulingNotice({ id: 'main-4', word: '', comment: 'why not both?', fingerprint: 'f' })).toBe('QUESTION main-4:\nwhy not both?');
-    expect(rulingNotice({ id: 'main-4', comment: 'why not both?', fingerprint: 'f' })).toBe('QUESTION main-4:\nwhy not both?');
+  it("is ANSWERED <id> in the owner's own words: with the words after it for a submit with no word (Issue #2443)", () => {
+    expect(rulingNotice({ id: 'main-4', word: '', comment: 'neither: do both', fingerprint: 'f' }))
+      .toBe("ANSWERED main-4 in the owner's own words:\nneither: do both");
+    expect(rulingNotice({ id: 'main-4', comment: 'neither: do both', fingerprint: 'f' }))
+      .toBe("ANSWERED main-4 in the owner's own words:\nneither: do both");
+  });
+
+  it('never heads an answer as a question: QUESTION is only for a question asked on the tab (Issue #2443)', () => {
+    expect(rulingNotice({ id: 'main-4', comment: 'why not both?', fingerprint: 'f' })).not.toMatch(/^QUESTION/);
   });
 
   it('trims the comment as the file does and gives every line break as \\n', () => {

@@ -289,10 +289,11 @@ Had tonight's backup succeeded before the owner gave a word, ops would send the 
 ### What the tab reads
 
 The Attention tab parses the file by these rules. An item that follows them gets its words to choose
-from, none of them chosen until the owner presses one (the recommended one keeps its tag); one box,
-"Your own words"; a send button that names what it sends (`Send "<word>"`, with the box's text as
-its note, or `Send my own answer` for the text alone); and **Ask its architect**, which sends what is
-in the box to its architect as a question (3c). The tab never sends a word the owner did not press.
+from, none of them chosen until the owner presses one, and taken back by pressing it again (the
+recommended one keeps its tag); one box, "Your own answer, a note, or a question"; a send button that
+names what it sends (`Send “<word>”`, with the box's text as its note, or `Send my own answer` for the
+text alone); and **Ask its architect**, which sends what is in the box to its architect as a question
+(3c). The tab never sends a word the owner did not press.
 
 - **Items are the `###` headings under `## Open`.** An item runs to the next `#`, `##` or `###`
   heading, so inside an item use `####` or bold labels, never a higher heading. The file has
@@ -390,9 +391,11 @@ _Zone: UTC_
    the file's `_Zone: UTC_` line stays UTC (section 4).
 3. **Learn of rulings.** The owner rules in the tab, by typing in the file, or in chat. A ruling
    made in the tab reaches the hub as a message from Tower, under a `[USER via Attention tab]`
-   header: `RULED <id>: <word>`, or `QUESTION <id>:` when no word was chosen, with the comment
-   on the lines after it. A comment with no word may be a question or a ruling in the owner's
-   own words ("neither: do X"); the hub reads which, and carries a question by 3c. The notice
+   header: `RULED <id>: <word>`, or `ANSWERED <id> in the owner's own words:` when no word was
+   chosen, with the comment on the lines after it. Words with no word are the owner's answer
+   ("neither: do X"), relayed and recorded as a ruling (step 4); if they carry a question, 3b
+   applies. A question the owner asks on the tab goes to the item's architect as
+   `QUESTION <id> #<n>:` (3c), never as a ruling. The notice
    goes only to an architect named `main`, and waits for it to come back if it is not running;
    a workspace without one gets no notice, so its hub must scan the file. A ruling typed
    into the file reaches the hub when the owner says so in chat (a short agreed word, such as
@@ -445,7 +448,8 @@ The owner can ask about an open item any number of times before giving a word. A
 reaches an architect in one of two ways.
 
 **Asked in the tab, to the item's architect.** On an item that takes a word, the owner types the
-question in the card's one box, "Your own words", and presses **Ask its architect**; the word chosen,
+question in the card's one box, "Your own answer, a note, or a question", and presses
+**Ask its architect**; the word chosen,
 if any, stays chosen and nothing is ruled. An open item that takes no word has a box of its own,
 "Ask web". A question asked either way goes, through the inbox and its gate, to the architect the
 item's id names (`web` for `web-4`), or to the hub when no architect of that name is registered in

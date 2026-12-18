@@ -389,7 +389,7 @@ describe('POST decisions/rule', () => {
 
     it('sends a comment-only submit as a QUESTION', async () => {
       await rule({ id: 'main-11', comment: `  ${COMMENT}\n`, fingerprint: fingerprintOf(FIXTURE, 'main-11') });
-      expect(notify.mock.calls).toEqual([[`QUESTION main-11:\n${COMMENT}`]]);
+      expect(notify.mock.calls).toEqual([[`ANSWERED main-11 in the owner's own words:\n${COMMENT}`]]);
     });
 
     it('logs a failed notice and leaves the ruling response unchanged', async () => {

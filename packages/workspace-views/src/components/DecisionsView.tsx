@@ -148,6 +148,7 @@ function DecisionsBody({ doc, ruling, handlers, form, onOpenSession, history }: 
                     ruling={ruling}
                     handlers={handlers}
                     anchored={entry.anchored}
+                    workspace={requests?.workspaceName}
                   />
                 ))}
               </div>

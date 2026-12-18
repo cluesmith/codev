@@ -287,8 +287,9 @@ describe('decision-protocol.md — its examples are what the tab parses', () => 
     expect(asked.ok).toBe(true);
     if (!asked.ok) return;
     expect(parseDecisions(asked.text).items[0]).toMatchObject({ currentRuling: question, writable: false });
-    expect(rulingNotice(request)).toBe(`QUESTION web-4:\n${question}`);
-    expect(doc).toContain('`QUESTION <id>:`');
+    expect(rulingNotice(request)).toBe(`ANSWERED web-4 in the owner's own words:\n${question}`);
+    expect(doc).toContain("`ANSWERED <id> in the owner's own words:`");
+    expect(doc).not.toContain('`QUESTION <id>:`');
 
     // The hub pastes the pair above the word line and leaves nothing under it.
     const answered = posted(example.replace('\n\n**Your word:**', `\n\n${qaPair}\n\n**Your word:**`));

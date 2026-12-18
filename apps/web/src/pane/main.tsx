@@ -19,6 +19,7 @@ import '@cluesmith/codev-artifact-canvas/default-theme.css';
 import '@cluesmith/codev-workspace-views/styles.css';
 import './pane.css';
 import '../machine/machine.css';
+import '../attention.css';
 
 declare global {
   interface Window {

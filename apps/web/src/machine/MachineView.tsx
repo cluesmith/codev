@@ -293,7 +293,8 @@ export function MachineView({ host, input, reads, clock, expansion, panels, conv
         </div>
       </div>
       {createPortal(
-        <div className="codev-machine">
+        // Issue #2443: the Attention surface's root, which carries its colours and type.
+        <div className="codev-machine codev-attention">
           {unreachableNote}
           <div className="codev-machine-body">
             <SectionBoundary name="Attention list">

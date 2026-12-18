@@ -282,7 +282,7 @@ const DECISIONS = `# Pending owner decisions
 
 /** Issue #2439: a card that takes a word has one box, sent by its send button or asked by `Ask its architect`. */
 function ownWords(card: Locator): Locator {
-  return card.getByRole('textbox', { name: 'Your own words', exact: true });
+  return card.getByRole('textbox', { name: /^Your own answer/ });
 }
 
 /** Issue #2439: the one box, its send button (whatever it reads), and Ask its architect. */

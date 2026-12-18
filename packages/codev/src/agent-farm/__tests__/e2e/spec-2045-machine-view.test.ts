@@ -184,7 +184,7 @@ const decisionRefs = (page: Page) => decisionsSection(page).locator('.codev-mach
 /** A Decisions row by its `workspace › id`. */
 const decisionRow = (page: Page, ref: string) => decisionRows(page).filter({ has: page.locator('.codev-machine-decision__ref', { hasText: ref }) });
 const card = (scope: Locator, question: string) => scope.getByRole('article', { name: question, exact: true });
-const comment = (scope: Locator) => scope.getByRole('textbox', { name: 'Your own words', exact: true });
+const comment = (scope: Locator) => scope.getByRole('textbox', { name: /^Your own answer/ });
 /** A card's questions and answers, one per entry (Spec 2209). */
 const threadEntries = (scope: Locator) => scope.getByRole('list', { name: 'Questions and answers' }).getByRole('listitem');
 /** Issue #2439: on a card that takes a word, its one box holds a question, and `Ask its architect` sends it. */
@@ -620,16 +620,16 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
     const betaCard = card(beta, QUESTION.beta1);
     await expect(betaCard).toBeVisible();
     // Issue #2439: the page chooses no word, not even the recommended one, and the button says what it needs.
-    await expect(betaCard.getByRole('radio', { checked: true })).toHaveCount(0);
+    await expect(betaCard.getByRole('button', { pressed: true })).toHaveCount(0);
     await expect(betaCard.getByRole('button', { name: 'Choose a word or type your answer', exact: true })).toHaveAttribute('aria-disabled', 'true');
 
     // Rule it: the word lands under beta's item, and nothing in alpha's file (whose main-1 shares the id).
     const alphaBefore = readDecisions(ALPHA);
     const betaBefore = readDecisions(BETA);
     const text = 'approve; the rounding test covers it.';
-    await betaCard.getByRole('radio', { name: /^approve/ }).check();
+    await betaCard.getByRole('button', { name: /^approve/ }).click();
     await comment(betaCard).fill(text);
-    await betaCard.getByRole('button', { name: /^Send "/ }).click();
+    await betaCard.getByRole('button', { name: /^Send “/ }).click();
 
     // It leaves the list without a reload; the file holds exactly the inserted lines.
     await expect(decisionRefs(page)).toHaveText(['view-alpha › main-1', 'view-alpha › main-2'], { timeout: 15_000 });
@@ -649,7 +649,7 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
     await expect(alpha).toBeVisible({ timeout: 15_000 });
     await alpha.getByRole('button', { name: 'Show view-alpha › main-1' }).click();
     const alphaCard = card(alpha, QUESTION.alpha1);
-    await alphaCard.getByRole('radio', { name: /^check-first/ }).check();
+    await alphaCard.getByRole('button', { name: /^check-first/ }).click();
     const draft = 'check the cache keys first.';
     await comment(alphaCard).fill(draft);
 
@@ -662,11 +662,11 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
     }, { times: 1 });
     const [ruled] = await Promise.all([
       page.waitForResponse((response) => response.url().endsWith('/api/decisions/rule')),
-      alphaCard.getByRole('button', { name: /^Send "/ }).click(),
+      alphaCard.getByRole('button', { name: /^Send “/ }).click(),
     ]);
     expect(ruled.status()).toBe(409);
     await expect(alphaCard.getByRole('alert')).toHaveText('Item main-1 changed since it was shown; review it and submit again.');
-    await expect(alphaCard.getByRole('radio', { name: /^check-first/ })).toBeChecked();
+    await expect(alphaCard.getByRole('button', { name: /^check-first/ })).toHaveAttribute('aria-pressed', 'true');
     await expect(comment(alphaCard)).toHaveValue(draft);
     expect(readDecisions(ALPHA)).toBe(before);
     // The draft survives the list's re-reads (every 2 s).
@@ -681,7 +681,7 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
     await expect(row).toBeVisible({ timeout: 15_000 });
     await row.getByRole('button', { name: 'Show view-alpha › main-2' }).click();
     const machineCard = card(row, QUESTION.alpha2);
-    await machineCard.getByRole('radio', { name: /^check-first/ }).check();
+    await machineCard.getByRole('button', { name: /^check-first/ }).click();
     await comment(machineCard).fill('hold the notes for the review.');
 
     // The same item, ruled in the workspace's dashboard (its Decisions tab).
@@ -689,8 +689,8 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
     await dashboard.goto(`/workspace/${b64url(ALPHA)}/?tab=decisions`);
     const tabCard = card(dashboard.locator('.decisions-view'), QUESTION.alpha2);
     await expect(tabCard).toBeVisible({ timeout: 15_000 });
-    await tabCard.getByRole('radio', { name: /^approve/ }).check();
-    await tabCard.getByRole('button', { name: /^Send "/ }).click();
+    await tabCard.getByRole('button', { name: /^approve/ }).click();
+    await tabCard.getByRole('button', { name: /^Send “/ }).click();
     await expect(tabCard.locator('pre.decisions-ruling-text')).toHaveText('approve');
     await dashboard.close();
 
@@ -1686,7 +1686,7 @@ test.describe('Spec 2209 — asking from the Tower page, on a real Tower', () =>
       const itemCard = card(row, 'Keep the page when a session expires?');
       const draft = 'look at the drafts first.';
       // Issue #2439: the word chosen stays chosen while the one box's text goes as a question.
-      await itemCard.getByRole('radio', { name: /^check-first/ }).check();
+      await itemCard.getByRole('button', { name: /^check-first/ }).click();
 
       for (const question of ['Could it hide a sign-out?', 'What does it cost?']) {
         await comment(itemCard).fill(question);
@@ -1705,10 +1705,10 @@ test.describe('Spec 2209 — asking from the Tower page, on a real Tower', () =>
       await row.getByRole('button', { name: `Show ${ref}`, exact: true }).click();
       await expect(threadEntries(itemCard)).toContainText(['Could it hide a sign-out?', 'No: it asks first.', 'What does it cost?', 'Nothing.']);
       expect(await panel(page, 'decisions').evaluate((el) => [document.scrollingElement!, el].some((e) => e.scrollWidth > e.clientWidth))).toBe(false);
-      await expect(itemCard.getByRole('radio', { name: /^check-first/ })).toBeChecked();
+      await expect(itemCard.getByRole('button', { name: /^check-first/ })).toHaveAttribute('aria-pressed', 'true');
       await expect(comment(itemCard)).toHaveValue(draft);
       expect(readDecisions(ALPHA)).toBe(file);
-      await itemCard.getByRole('button', { name: /^Send "/ }).click();
+      await itemCard.getByRole('button', { name: /^Send “/ }).click();
       await expect(decisionRefs(page)).toHaveText([`view-alpha › ${id}0`], { timeout: 15_000 });
       expect(readDecisions(ALPHA)).toBe(withRuling(file, `### ${id} · `, `check-first\n\n${draft}\n`));
     });
@@ -1735,9 +1735,9 @@ test.describe('Issue #2431 — the Machine list after a ruling, and its rows, on
     await row.getByRole('button', { name: 'Show view-alpha › main-51', exact: true }).click();
     const itemCard = card(row, ITEMS[0]!.question);
     // Issue #2439: the page chooses no word; the owner presses it.
-    await expect(itemCard.getByRole('radio', { name: 'approve Recommended', exact: true })).not.toBeChecked();
-    await itemCard.getByRole('radio', { name: 'approve Recommended', exact: true }).check();
-    await itemCard.getByRole('button', { name: 'Send "approve"', exact: true }).click();
+    await expect(itemCard.getByRole('button', { name: 'approve Recommended', exact: true })).toHaveAttribute('aria-pressed', 'false');
+    await itemCard.getByRole('button', { name: 'approve Recommended', exact: true }).click();
+    await itemCard.getByRole('button', { name: 'Send “approve”', exact: true }).click();
 
     await expect(decisionRefs(page)).toHaveText(['view-alpha › main-52'], { timeout: 15_000 });
     await expect(doneLine(page)).toHaveText('Sent "approve". 1 waits on you.');
@@ -1761,7 +1761,7 @@ test.describe('Issue #2431 — the Machine list after a ruling, and its rows, on
 
     // Untouched, the card holds no draft (Issue #2439: and no word chosen): the closed row says nothing.
     await show.click();
-    await itemCard.getByRole('radio', { name: 'approve Recommended', exact: true }).focus();
+    await itemCard.getByRole('button', { name: 'approve Recommended', exact: true }).focus();
     await page.keyboard.press('Escape');
     await expect(itemCard).toHaveCount(0);
     await expect(show).toBeFocused();
@@ -1778,7 +1778,7 @@ test.describe('Issue #2431 — the Machine list after a ruling, and its rows, on
 
     await show.click();
     await expect(comment(itemCard)).toHaveValue(note);
-    await expect(itemCard.getByRole('radio', { checked: true })).toHaveCount(0);
+    await expect(itemCard.getByRole('button', { pressed: true })).toHaveCount(0);
     await expect(notSent(row)).toHaveCount(0);
     expect(readDecisions(ALPHA)).toBe(file);
   });
@@ -2256,8 +2256,8 @@ test.describe("Spec 2045 — under Codev Cloud's content policy", () => {
     expect(await violations(page)).toEqual([]);
 
     const before = readDecisions(ALPHA);
-    await itemCard.getByRole('radio', { name: /^approve/ }).check();
-    await itemCard.getByRole('button', { name: /^Send "/ }).click();
+    await itemCard.getByRole('button', { name: /^approve/ }).click();
+    await itemCard.getByRole('button', { name: /^Send “/ }).click();
     await expect(row).toHaveCount(0, { timeout: 15_000 });
     // Spec 2294: with nothing else open, the list is empty, or holds only the stuck terminals Tower has.
     await agreesWithTower(page, async (s) => {

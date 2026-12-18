@@ -307,7 +307,7 @@ function WorkspaceRulingScope({ path, name, workspace, host, rows, requestRows, 
         };
         return createPortal(
           <div onKeyDown={onKeyDown}>
-            <DecisionCard item={row.item} ruling={store.ruling} handlers={store.handlers} scope={path} anchored={row.anchored} />
+            <DecisionCard item={row.item} ruling={store.ruling} handlers={store.handlers} scope={path} anchored={row.anchored} workspace={row.workspaceName} />
           </div>,
           slot,
           row.key,
