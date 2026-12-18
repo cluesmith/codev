@@ -679,9 +679,10 @@ afx machine --tower <tower>        # <tower>'s machine read, printed as afx mach
 afx machine agents [--tower <tower>]      # Each workspace's architects and builders; builders waiting at a gate first, then who is stuck
 afx machine attention [--tower <tower>]   # What waits on the owner in each workspace: each item's title, word, recommended word and Impact, and the owner's own words
 afx machine quota [--tower <tower>]       # Each harness's quota shares: its reader's state, and each account's windows, current first
+afx machine [agents | attention | quota] --all-towers   # Read this Tower and every other Tower on your account, with an outcome for each
 ```
 
-Each takes `--json`, and each but `afx machine quota` takes `--workspace <name>`. A read carries a fixed set of fields: names, states,
+Each takes `--json` and `--all-towers` (not combinable with `--tower`), and each but `afx machine quota` takes `--workspace <name>`. A read carries a fixed set of fields: names, states,
 phases, gates, numbers and times, and for Attention items the title, the word, the kind, the recommended
 word, the Impact line as plain text and when Tower first saw the item; for each workspace, the owner's recent
 answers on the Attention page in their own words (a word with a note, or a note alone: at most 3, none older
@@ -697,6 +698,21 @@ shape. A refusal exits 1 and says why: a missing grant names the command to run 
 (`On devvm: afx peer grant mbp --read`, or, when this Tower is the account's coordinator,
 `On devvm: afx peer coordinator`, which says why the role may not); a read that
 stopped midway prints what arrived and says it is incomplete.
+
+With `--all-towers`, the command takes the account's Towers from the listing `afx peer list` uses,
+reads this Tower locally and each other online Tower through Codev Cloud a few at a time, and gives
+every Tower an outcome: `read`, `not-connected`, `refused` (with its reason and the command the
+refusal names), or `failed` (with why). Text prints one block per Tower (this Tower first, then by
+name), and a Tower that was not read says so in one line with its remedy. `--json` prints
+`{ generatedAt, towers: [{ tower, self, outcome, code, reason, remedy, read }] }`, where `code` is
+the wire reason code (`no-grant`, `remote-off`, `tower-offline`, `rate-limited`, `busy`,
+`no-answer`, `no-such-agent`, `unsupported-version`, …) or local code (`incomplete`, `older-tower`,
+`tower-down`), `null` when `outcome` is `read` (or no known code applies), and `read` is what the
+single-Tower `--json` gives and is `null` unless `outcome` is `read`. Exits 0 whenever the
+listing could be read (whatever the per-Tower outcomes); exits 1 only when the listing itself could
+not (not connected to Codev Cloud, Tower down), with `{"error": …}` under `--json`. Uses the same
+grants, limits and `afx peer log` records as single-Tower reads; `--workspace <name>` applies to
+each Tower's read.
 
 `afx machine quota` (machine-wide: no `--workspace`) prints what Tower's quota readers last found:
 per harness its state (`read`, `reading`, `stale`, `refused`, `changed`, `signed-out`, `unavailable`,
