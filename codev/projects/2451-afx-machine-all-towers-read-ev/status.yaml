@@ -1,7 +1,7 @@
 id: '2451'
 title: afx-machine-all-towers-read-ev
 protocol: air
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-18T16:38:15.335Z'
-updated_at: '2026-12-18T19:01:00.496Z'
+updated_at: '2026-12-18T19:01:03.754Z'
 pr_history:
   - phase: pr
     pr_number: 2464
