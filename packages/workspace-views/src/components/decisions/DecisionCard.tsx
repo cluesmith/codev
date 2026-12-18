@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import type {
   DecisionItem,
@@ -130,20 +130,27 @@ interface RulingFormProps {
   onEdit: RulingHandlers['onEdit'];
   onSubmit: RulingHandlers['onSubmit'];
   onReadAgain: RulingHandlers['onReadAgain'];
-  /** Issue #2431: the card's second button, `Ask its architect`, beside the send button. */
-  askButton?: ReactNode;
-  /** What that button shows under the buttons: the question box, or why nobody can be asked. */
-  askBox?: ReactNode;
+  /**
+   * Issue #2439: where the item's architect can be asked, `Ask its architect`, beside the send button,
+   * which sends the one box's text as a question (the store's `onAskNote`). The box is then the note and
+   * the question both.
+   */
+  onAsk?: (item: DecisionItem) => void;
+  /** Issue #2439: the question from the box is in flight. */
+  asking: boolean;
+  /** Under the buttons: why nobody can be asked about the item, where that is said. */
+  askNone?: ReactNode;
 }
 
 /** The keys that move the selection in a group of radios: held still while the words are read-only. */
 const RADIO_ARROWS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 
-/** Issue #2431: the send button's words, which are what it sends. */
+/** Issue #2431: the send button's words, which are what it sends; Issue #2439: the owner's own words alone are an answer. */
 function sendLabel(item: DecisionItem, shown: Draft, submitting: boolean): string {
   if (submitting) return 'Sending…';
   if (shown.word !== undefined) return `Send "${shown.word}"`;
-  return shown.comment.trim() !== '' || item.options.length === 0 ? 'Send note' : 'Choose one';
+  if (shown.comment.trim() !== '') return 'Send my own answer';
+  return item.options.length === 0 ? 'Type your answer' : 'Choose a word or type your answer';
 }
 
 /**
@@ -151,21 +158,32 @@ function sendLabel(item: DecisionItem, shown: Draft, submitting: boolean): strin
  * send button (or Ctrl or Cmd with Enter in the note) sends; a word pressed is only chosen. While its
  * ruling is out, or its outcome is not known, its words and note are read-only and keep the focus, so
  * no keystroke is lost when it clears.
+ *
+ * Issue #2439: where the item's architect can be asked, its one box is the note and the question, and
+ * `Ask its architect` sends the box's text as a question; while that is out the card is read-only too.
  */
-function RulingForm({ item, draft, submitting, notKnown, onEdit, onSubmit, onReadAgain, askButton, askBox }: RulingFormProps) {
+function RulingForm({ item, draft, submitting, notKnown, onEdit, onSubmit, onReadAgain, onAsk, asking, askNone }: RulingFormProps) {
   const optionsName = useId();
   const legendId = useId();
   const commentId = useId();
-  // Before the first edit, the form shows the draft an edit would start from: its recommended or only word chosen.
+  const boxRef = useRef<HTMLTextAreaElement>(null);
+  // Before the first edit, the form shows the draft an edit would start from: no word chosen (Issue #2439).
   const shown = draft ?? freshDraft(item);
   const word = shown.word;
   const comment = shown.comment;
-  const readOnly = submitting || notKnown !== undefined;
+  const readOnly = submitting || asking || notKnown !== undefined;
   const canSend = !readOnly && draftText(shown) !== '';
+  const canAsk = !readOnly && comment.trim() !== '';
   const kind = kindOf(item);
 
   const send = () => {
     if (canSend) onSubmit(item, shown);
+  };
+  // The focus goes into the box, and stays there while the question is out and after: empty, it does nothing else.
+  const ask = () => {
+    if (readOnly) return;
+    boxRef.current?.focus();
+    if (canAsk) onAsk?.(item);
   };
   const readAgain = () => {
     if (notKnown && !notKnown.reading) onReadAgain(item);
@@ -178,12 +196,12 @@ function RulingForm({ item, draft, submitting, notKnown, onEdit, onSubmit, onRea
     event.preventDefault();
     send();
   };
-  // Inert, not disabled, so it keeps the focus: `Choose one`, `Sending…`, a note-only `Send note` with no note, a Read again in flight.
+  // Inert, not disabled, so it keeps the focus: nothing to send yet, `Sending…`, a Read again in flight.
   const inert = notKnown ? notKnown.reading : !canSend;
 
   return (
     // `data-codev-unsent`: a word the person chose and has not submitted, kept nowhere but the page, which a
-    // reload for a new build waits on (Issue #2375). The comment is its box's own. The page's own choice is no draft and sets none.
+    // reload for a new build waits on (Issue #2375). The comment is its box's own. The page chooses no word (Issue #2439).
     <div className="decisions-form" data-codev-unsent={draft?.word !== undefined ? '' : undefined}>
       {item.options.length > 0 && (
         // The words and Clear choice: Clear choice follows the group, outside it, since a radiogroup owns radios only.
@@ -240,17 +258,19 @@ function RulingForm({ item, draft, submitting, notKnown, onEdit, onSubmit, onRea
       {draft?.droppedWord && (
         <div className="decisions-notice" role="status">
           The option <code>{draft.droppedWord}</code> you chose is no longer offered, so your choice was cleared.
-          {comment.trim() && ' Your note is kept.'}
+          {comment.trim() && ' Your words are kept.'}
         </div>
       )}
-      <label htmlFor={commentId} className="decisions-section-label decisions-comment-label">Optional note</label>
+      {/* Issue #2439: the owner's own words are a full answer on every card; the placeholder says what else they can be. */}
+      <label htmlFor={commentId} className="decisions-section-label decisions-comment-label">Your own words</label>
       <textarea
         id={commentId}
+        ref={boxRef}
         className="decisions-comment"
         rows={3}
         value={comment}
         readOnly={readOnly}
-        placeholder="Add a note, if you like"
+        placeholder={onAsk ? 'Your own answer, a note, or a question' : 'Your own answer, or a note'}
         onChange={event => onEdit(item, { comment: event.target.value })}
         onKeyDown={onNoteKey}
       />
@@ -272,9 +292,14 @@ function RulingForm({ item, draft, submitting, notKnown, onEdit, onSubmit, onRea
         >
           {notKnown ? 'Read again' : sendLabel(item, shown, submitting)}
         </button>
-        {askButton}
+        {onAsk && (
+          // Inert, not disabled, so it keeps the focus: an empty box, or anything of the card in flight.
+          <button type="button" className="decisions-ask-btn" aria-disabled={canAsk ? undefined : 'true'} onClick={ask}>
+            {asking ? 'Asking…' : 'Ask its architect'}
+          </button>
+        )}
       </div>
-      {askBox}
+      {askNone}
     </div>
   );
 }
@@ -332,36 +357,14 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true, e
   const anchor = anchored && item.id !== '';
   const kind = kindOf(item);
   const asks = handlers.question !== undefined && item.currentRuling === '' && typeof item.questionTo === 'string';
-  // Issue #2431: on a card that takes a word, the question box sits under its buttons, behind `Ask its architect`.
+  // Issue #2439: a card that takes a word has no question box: where its architect can be asked, its one box
+  // is the note and the question, sent by `Ask its architect`; where nobody can, the reason is under its buttons.
   const askUnder = handlers.question !== undefined && item.currentRuling === '' && item.writable;
-  const questionDraft = ruling.questions.get(item.id);
+  const oneBox = askUnder && asks;
   const asking = ruling.asking.has(item.id);
-  // Shown by itself while it holds anything the owner would lose sight of: text, a question in flight, a refusal.
-  const askHeld = (questionDraft?.text ?? '') !== '' || asking || questionDraft?.refusal !== undefined;
-  const [askOpen, setAskOpen] = useState(false);
-  // Counts the presses that should move the focus into the box; nothing else does.
-  const [askFocus, setAskFocus] = useState(0);
-  const askShown = askOpen || askHeld;
-  const askBoxId = useId();
   const askForm = handlers.question && (
-    <AskForm
-      item={item}
-      draft={questionDraft}
-      asking={asking}
-      handlers={handlers.question}
-      focusRequest={askUnder ? askFocus : undefined}
-    />
+    <AskForm item={item} draft={ruling.questions.get(item.id)} asking={asking} handlers={handlers.question} />
   );
-  const onAskPress = () => {
-    // A press on an empty box hides it; any other press shows the box and moves the focus into it.
-    if (askShown && !askHeld) {
-      setAskOpen(false);
-      setAskFocus(0);
-      return;
-    }
-    setAskOpen(true);
-    setAskFocus(n => n + 1);
-  };
   return (
     <article
       id={anchor ? decisionCardDomId(item.id, scope) : undefined}
@@ -400,23 +403,9 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true, e
           onEdit={handlers.onEdit}
           onSubmit={handlers.onSubmit}
           onReadAgain={handlers.onReadAgain}
-          askButton={askUnder && asks && (
-            <button
-              type="button"
-              className="decisions-ask-btn decisions-ask-toggle"
-              aria-expanded={askShown}
-              aria-controls={askShown ? askBoxId : undefined}
-              onClick={onAskPress}
-            >
-              Ask its architect
-            </button>
-          )}
-          askBox={askUnder && (item.questionTo === null || (asks && askShown)) && (
-            // Once the owner has been in the box it stays open, so it never vanishes from under the focus when its question goes.
-            <div id={askBoxId} className="decisions-ask-under" onFocus={() => setAskOpen(true)}>
-              {askForm}
-            </div>
-          )}
+          onAsk={oneBox ? handlers.question?.onAskNote : undefined}
+          asking={oneBox && asking}
+          askNone={askUnder && item.questionTo === null && <div className="decisions-ask-under">{askForm}</div>}
         />
       ) : (
         item.options.length > 0 && <OptionList options={item.options} kind={kind} />
@@ -424,7 +413,8 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true, e
       {item.currentRuling && <CurrentRuling text={item.currentRuling} />}
       {heldDraft && (
         <div className="decisions-notice decisions-held-pointer" role="note">
-          An unsent {heldDraft.kind === 'question' ? 'question' : 'draft'} for this item is held at the top of the {scope === undefined ? 'tab' : 'Attention list'}.{' '}
+          {/* Issue #2439: a card whose one box is its note and its question has one draft, whatever was held. */}
+          An unsent {heldDraft.kind === 'question' && !oneBox ? 'question' : 'draft'} for this item is held at the top of the {scope === undefined ? 'tab' : 'Attention list'}.{' '}
           <button type="button" className="decisions-link-btn" onClick={() => handlers.onShowHeld(heldDraft.key)}>
             Show it
           </button>

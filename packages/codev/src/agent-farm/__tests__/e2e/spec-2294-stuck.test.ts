@@ -615,7 +615,7 @@ for (const viewport of [PHONE, DESKTOP]) {
         // A half-written comment, and the list scrolled to the stuck card.
         const firstItem = attention.getByRole('button', { name: `Show ${agent.name} › main-1`, exact: true });
         if (await firstItem.count() > 0) await firstItem.click();
-        const comment = list(attention).getByRole('textbox', { name: 'Optional note' }).first();
+        const comment = list(attention).getByRole('textbox', { name: 'Your own words' }).first();
         await comment.fill('Wait for the invented fi');
         await card.evaluate((element) => element.scrollIntoView({ block: 'start' }));
         const scrolled = await listPanel(attention).evaluate((panel) => panel.scrollTop);

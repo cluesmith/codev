@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { DecisionItem, DecisionRequest, DecisionRequests, DecisionsDocument } from '@cluesmith/codev-types';
 import type { DecisionRequestResult, DecisionRuleResult, DecisionRulingResult, DecisionsFetchResult, DecisionsViewHost } from '../../host.js';
-import { kindOf, recommends } from './kinds.js';
 import { answersHeld, requestTitle } from './requests.js';
 
 /**
@@ -18,8 +17,13 @@ export interface Draft {
   comment: string;
   /** A chosen word the item stopped offering: cleared from `word`, named on the card until the owner chooses again. */
   droppedWord?: string;
-  /** Why the server refused the last submit. */
+  /** Why the server refused the last submit, or (Issue #2439) why the last `Ask its architect` did not go. */
   refusal?: string;
+  /**
+   * Issue #2439: the last press of `Ask its architect` on a card whose one box is its note and its
+   * question: the text sent and its request id, so the same text goes again under the same id.
+   */
+  asked?: { text: string; requestId: string };
 }
 
 export type DraftEdit = Partial<Pick<Draft, 'word' | 'comment'>>;
@@ -162,6 +166,11 @@ export interface RulingState {
 export interface QuestionHandlers {
   onEdit: (item: DecisionItem, text: string) => void;
   onAsk: (item: DecisionItem, draft: QuestionDraft) => void;
+  /**
+   * Issue #2439: `Ask its architect` on a card that takes a word, whose one box holds the note and the
+   * question: sends the box's text (the draft's note) as a question. No word goes, and the word stays.
+   */
+  onAskNote: (item: DecisionItem) => void;
 }
 
 /** Spec 2269: what a request's card does with the owner's input. */
@@ -220,19 +229,13 @@ export function draftText(draft: Draft): string {
 }
 
 /**
- * The draft an item's first edit starts from, and what its card shows before any. Issue #2431: on a
- * decision or an operational item (`recommends`), its recommended word is chosen, so one press of the
- * send button gives it. On a task or information item that offers one word (information's `seen`),
- * that word is chosen (architect, 2026-12-11). Anything else starts with nothing chosen. Clear choice
- * takes a chosen word away. Computed from the item each time and stored nowhere, so it is not a draft
- * and follows the item until the owner's first edit.
+ * The draft an item's first edit starts from, and what its card shows before any. Issue #2439 (the
+ * owner's ruling): nothing is chosen, not the recommended word and not an only word, so no word goes
+ * that the owner did not press; the owner's own words alone are a full answer. Computed from the item each
+ * time and stored nowhere, so it is not a draft.
  */
-export function freshDraft(item: Pick<DecisionItem, 'question' | 'kind' | 'options'>): Draft {
-  const kind = kindOf(item);
-  const word = recommends(kind)
-    ? item.options.find(option => option.recommended)?.word
-    : item.options.length === 1 && (kind === 'task' || kind === 'information') ? item.options[0]!.word : undefined;
-  return { question: item.question, comment: '', ...(word !== undefined && { word }) };
+export function freshDraft(item: Pick<DecisionItem, 'question'>): Draft {
+  return { question: item.question, comment: '' };
 }
 
 /** `ruling` with the draft for `id` replaced (or removed, for null) and its submit in flight or not. */
@@ -265,6 +268,14 @@ function withQuestion(ruling: RulingState, id: string, draft: QuestionDraft | nu
   if (asking) inFlight.add(id);
   else inFlight.delete(id);
   return { ...ruling, questions, asking: inFlight };
+}
+
+/** Issue #2439: `ruling` with `id`'s question in flight or not, from a card whose one box is its note. */
+function withAsking(ruling: RulingState, id: string, asking: boolean): RulingState {
+  const inFlight = new Set(ruling.asking);
+  if (asking) inFlight.add(id);
+  else inFlight.delete(id);
+  return { ...ruling, asking: inFlight };
 }
 
 /** `ruling` with the reply typed on request `id` replaced (or removed, for null) and its press in flight or not. */
@@ -359,6 +370,8 @@ function replyTarget(requests: DecisionRequests | null, id: string, gone: Docume
  * then recorded in `done` for its page; or held as above: {@link notKnownOutcome}); one whose item is
  * still open stays not known, unchanged.
  * A line saying questions went with a ruling goes once its item has left `## Open`.
+ * Issue #2439: a question typed on an item that now takes a word and can be asked is carried into its one
+ * box, after the note on a new line, once nothing of the item is in flight.
  * Spec 2269: likewise a reply whose request is no longer open (`requests`, when known), and the reason
  * a Done or a Track did not go is dropped with its request.
  * Returns `ruling` itself when nothing changes, so calling it on its own result changes nothing.
@@ -395,7 +408,7 @@ export function reconcile(
     else if (text) held.push({ key: nextHeldKey++, kind: 'ruling', id, question: draft.question, text, reason: outcome });
   }
   for (const [id, draft] of itemsKnown ? ruling.drafts : []) {
-    if (ruling.submitting.has(id) || ruling.notKnown.has(id)) continue;
+    if (ruling.submitting.has(id) || ruling.notKnown.has(id) || ruling.asking.has(id)) continue;
     const target = draftTarget(doc, id, gone ?? undefined);
     if (typeof target === 'string') {
       drafts ??= new Map(ruling.drafts);
@@ -413,7 +426,23 @@ export function reconcile(
   for (const [id, draft] of itemsKnown ? ruling.questions : []) {
     if (ruling.asking.has(id)) continue;
     const target = questionTarget(doc, id, gone ?? undefined);
-    if (typeof target !== 'string') continue;
+    if (typeof target !== 'string') {
+      if (!target.writable || ruling.submitting.has(id) || ruling.notKnown.has(id)) continue;
+      // Issue #2439: the item takes a word now, so its one box holds the question: the note first, then the question on a new line.
+      questions ??= new Map(ruling.questions);
+      questions.delete(id);
+      if (!draft.text.trim()) continue;
+      drafts ??= new Map(ruling.drafts);
+      const into = drafts.get(id) ?? freshDraft(target);
+      drafts.set(id, {
+        ...into,
+        question: target.question,
+        comment: into.comment.trim() ? `${into.comment}\n${draft.text}` : draft.text,
+        ...(into.refusal === undefined && draft.refusal !== undefined && { refusal: draft.refusal }),
+        ...(draft.sent && { asked: draft.sent }),
+      });
+      continue;
+    }
     questions ??= new Map(ruling.questions);
     questions.delete(id);
     const text = draft.text.trim();
@@ -598,10 +627,11 @@ export function useRulingState(
     setRuling(prev => (prev.done.some(entry => entry.key <= told) ? { ...prev, done: prev.done.filter(entry => entry.key > told) } : prev));
   }, [ruling.done, onRulingDone]);
 
-  // The card's controls are read-only while its ruling is out or its outcome is not known; an edit that comes anyway changes nothing.
+  // The card's controls are read-only while its ruling is out, its outcome is not known, or (Issue #2439) its
+  // one box's question is out; an edit that comes anyway changes nothing.
   const onEdit = useCallback((item: DecisionItem, edit: DraftEdit) => {
     setRuling(prev => {
-      if (prev.submitting.has(item.id) || prev.notKnown.has(item.id)) return prev;
+      if (prev.submitting.has(item.id) || prev.notKnown.has(item.id) || prev.asking.has(item.id)) return prev;
       const draft: Draft = { ...(prev.drafts.get(item.id) ?? freshDraft(item)), ...edit, question: item.question };
       if ('word' in edit) delete draft.droppedWord;
       return withDraft(prev, item.id, draft, false);
@@ -638,6 +668,49 @@ export function useRulingState(
     const settled = () => { if (askFlights.current.get(item.id)?.flight === flight) askFlights.current.delete(item.id); };
     flight.then(settled, settled);
     return flight;
+  }, [onDocument, host]);
+
+  /**
+   * Issue #2439: `Ask its architect` on a card whose one box is its note and its question: the box's text
+   * goes to the item's architect as a question, and no word goes. Gone, the box is empty and the word as
+   * it was; refused, the text stays with why. One request for one press: none while the card's question
+   * or ruling is out, or its ruling's outcome is not known.
+   */
+  const onAskNote = useCallback((item: DecisionItem): void => {
+    const id = item.id;
+    const state = latest.current;
+    const draft = state.drafts.get(id);
+    const text = draft?.comment.trim() ?? '';
+    if (!draft || text === '' || askFlights.current.has(id) || pressing.current.has(id) || state.submitting.has(id) || state.notKnown.has(id)) return;
+    const asked = draft.asked?.text === text ? draft.asked : { text, requestId: newRequestId() };
+    const sent: Draft = { ...draft, asked, refusal: undefined };
+    const flight = (async (): Promise<boolean> => {
+      setRuling(prev => withAsking(withDraft(prev, id, sent, false), id, true));
+      let result: DecisionRulingResult;
+      try {
+        if (!host.ask) throw new Error('this page takes no questions');
+        result = await host.ask({ id, question: text, requestId: asked.requestId });
+      } catch (err) {
+        result = { kind: 'error', message: `The question could not be sent: ${err instanceof Error ? err.message : String(err)}` };
+      }
+      if (result.kind === 'document') {
+        onDocument(result.document);
+        setRuling(prev => {
+          const left: Draft = { ...(prev.drafts.get(id) ?? sent), comment: '' };
+          delete left.asked;
+          // Only the word the card shows untouched is left: no draft, so nothing waits as unsent for it.
+          const untouched = left.word === freshDraft(item).word && left.droppedWord === undefined && left.refusal === undefined;
+          return withAsking(withDraft(prev, id, untouched ? null : left, false), id, false);
+        });
+        return true;
+      }
+      const refusal = result.message;
+      setRuling(prev => withAsking(withDraft(prev, id, { ...(prev.drafts.get(id) ?? sent), refusal }, false), id, false));
+      return false;
+    })();
+    askFlights.current.set(id, { text, flight });
+    const settled = () => { if (askFlights.current.get(id)?.flight === flight) askFlights.current.delete(id); };
+    flight.then(settled, settled);
   }, [onDocument, host]);
 
   /** #2244: send a held question to its item's architect, against the item as it now stands; whether it went. */
@@ -721,8 +794,10 @@ export function useRulingState(
 
   const onSubmit = useCallback(async (item: DecisionItem, draft: Draft) => {
     const id = item.id;
-    // One request for one press: none while one is out or its outcome is not known.
-    if (pressing.current.has(id) || latest.current.submitting.has(id) || latest.current.notKnown.has(id)) return;
+    // One request for one press: none while one is out or its outcome is not known, nor (Issue #2439) while
+    // the question from its one box is out, whose text is the note this would send.
+    if (pressing.current.has(id) || latest.current.submitting.has(id) || latest.current.notKnown.has(id)
+      || latest.current.asking.has(id) || askFlights.current.has(id)) return;
     pressing.current.add(id);
     const flight = ++pressCount.current;
     lastPress.current.set(id, flight);
@@ -900,7 +975,7 @@ export function useRulingState(
     onEdit,
     onSubmit,
     onReadAgain,
-    ...(takesQuestions && { question: { onEdit: onQuestionEdit, onAsk } }),
+    ...(takesQuestions && { question: { onEdit: onQuestionEdit, onAsk, onAskNote } }),
     ...((sendsRequests || endsRequests || tracksRequests) && {
       request: {
         ...(sendsRequests && { reply: { onEdit: onReplyEdit, onReply } }),
@@ -909,7 +984,7 @@ export function useRulingState(
       },
     }),
     onShowHeld,
-  }), [onEdit, onSubmit, onReadAgain, takesQuestions, onQuestionEdit, onAsk, sendsRequests, endsRequests, tracksRequests, onReplyEdit, onReply, onDone, onTrack, onShowHeld]);
+  }), [onEdit, onSubmit, onReadAgain, takesQuestions, onQuestionEdit, onAsk, onAskNote, sendsRequests, endsRequests, tracksRequests, onReplyEdit, onReply, onDone, onTrack, onShowHeld]);
 
   const onSend = useCallback((key: number) => { void sendHeld(key); }, [sendHeld]);
   const sendable = useMemo(() => new Set(ruling.held

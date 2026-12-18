@@ -184,20 +184,11 @@ const decisionRefs = (page: Page) => decisionsSection(page).locator('.codev-mach
 /** A Decisions row by its `workspace › id`. */
 const decisionRow = (page: Page, ref: string) => decisionRows(page).filter({ has: page.locator('.codev-machine-decision__ref', { hasText: ref }) });
 const card = (scope: Locator, question: string) => scope.getByRole('article', { name: question, exact: true });
-const comment = (scope: Locator) => scope.getByRole('textbox', { name: 'Optional note', exact: true });
+const comment = (scope: Locator) => scope.getByRole('textbox', { name: 'Your own words', exact: true });
 /** A card's questions and answers, one per entry (Spec 2209). */
 const threadEntries = (scope: Locator) => scope.getByRole('list', { name: 'Questions and answers' }).getByRole('listitem');
-/**
- * Issue #2431: a card's question box. On a card that takes a word it is behind `Ask its architect`, which
- * is pressed here unless the box already shows.
- */
-async function openAskBox(itemCard: Locator, name = 'Ask main'): Promise<Locator> {
-  const toggle = itemCard.getByRole('button', { name: 'Ask its architect', exact: true });
-  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
-  const box = itemCard.getByRole('textbox', { name, exact: true });
-  await expect(box).toBeVisible();
-  return box;
-}
+/** Issue #2439: on a card that takes a word, its one box holds a question, and `Ask its architect` sends it. */
+const askButton = (itemCard: Locator) => itemCard.getByRole('button', { name: 'Ask its architect', exact: true });
 const hatch = (page: Page) => page.locator('#machine-hatch');
 /** One of the Overview's blocks, by the start of its heading ("Attention · 3 waiting", "Workspaces · …", "Machine"). */
 const overviewBlock = (page: Page, heading: 'Attention' | 'Harnesses' | 'Workspaces' | 'Machine') => panel(page, 'overview').getByRole('region', { name: new RegExp(`^${heading}\\b`) });
@@ -628,9 +619,9 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
     await beta.getByRole('button', { name: 'Show view-beta › main-1' }).click();
     const betaCard = card(beta, QUESTION.beta1);
     await expect(betaCard).toBeVisible();
-    // Issue #2431: the recommended word is chosen when the card is first shown, and the button says so.
-    await expect(betaCard.getByRole('radio', { name: /^approve/ })).toBeChecked();
-    await expect(betaCard.getByRole('button', { name: 'Send "approve"', exact: true })).toBeVisible();
+    // Issue #2439: the page chooses no word, not even the recommended one, and the button says what it needs.
+    await expect(betaCard.getByRole('radio', { checked: true })).toHaveCount(0);
+    await expect(betaCard.getByRole('button', { name: 'Choose a word or type your answer', exact: true })).toHaveAttribute('aria-disabled', 'true');
 
     // Rule it: the word lands under beta's item, and nothing in alpha's file (whose main-1 shares the id).
     const alphaBefore = readDecisions(ALPHA);
@@ -1694,14 +1685,16 @@ test.describe('Spec 2209 — asking from the Tower page, on a real Tower', () =>
       await row.getByRole('button', { name: `Show ${ref}`, exact: true }).click();
       const itemCard = card(row, 'Keep the page when a session expires?');
       const draft = 'look at the drafts first.';
+      // Issue #2439: the word chosen stays chosen while the one box's text goes as a question.
       await itemCard.getByRole('radio', { name: /^check-first/ }).check();
-      await comment(itemCard).fill(draft);
 
       for (const question of ['Could it hide a sign-out?', 'What does it cost?']) {
-        await (await openAskBox(itemCard)).fill(question);
-        await itemCard.getByRole('button', { name: 'Ask', exact: true }).click();
+        await comment(itemCard).fill(question);
+        await askButton(itemCard).click();
         await expect(threadEntries(itemCard).filter({ hasText: question })).toBeVisible();
+        await expect(comment(itemCard)).toHaveValue('');
       }
+      await comment(itemCard).fill(draft);
       // Closed, the row says where the question stands.
       await row.getByRole('button', { name: `Hide ${ref}`, exact: true }).click();
       await expect(row).toContainText('asked, waiting for main');
@@ -1730,7 +1723,7 @@ test.describe('Issue #2431 — the Machine list after a ruling, and its rows, on
   const doneLine = (page: Page) => decisionsSection(page).locator('p.codev-machine-decisions__done[role="status"]');
   const notSent = (row: Locator) => row.locator('.codev-machine-decision__unsent');
 
-  test('from an open row, one press sends the recommended word: the row leaves, the done line says it, and the next row takes the focus', async ({ page }) => {
+  test('from an open row, the recommended word pressed and one press send it: the row leaves, the done line says it, and the next row takes the focus', async ({ page }) => {
     const file = decisionsFile(ITEMS);
     writeDecisions(ALPHA, file);
     writeDecisions(BETA, decisionsFile([]));
@@ -1741,7 +1734,9 @@ test.describe('Issue #2431 — the Machine list after a ruling, and its rows, on
     const row = decisionRow(page, 'view-alpha › main-51');
     await row.getByRole('button', { name: 'Show view-alpha › main-51', exact: true }).click();
     const itemCard = card(row, ITEMS[0]!.question);
-    await expect(itemCard.getByRole('radio', { name: 'approve Recommended', exact: true })).toBeChecked();
+    // Issue #2439: the page chooses no word; the owner presses it.
+    await expect(itemCard.getByRole('radio', { name: 'approve Recommended', exact: true })).not.toBeChecked();
+    await itemCard.getByRole('radio', { name: 'approve Recommended', exact: true }).check();
     await itemCard.getByRole('button', { name: 'Send "approve"', exact: true }).click();
 
     await expect(decisionRefs(page)).toHaveText(['view-alpha › main-52'], { timeout: 15_000 });
@@ -1751,7 +1746,7 @@ test.describe('Issue #2431 — the Machine list after a ruling, and its rows, on
     await expect(decisionRow(page, 'view-alpha › main-52').getByRole('button', { name: 'Show view-alpha › main-52', exact: true })).toBeFocused();
   });
 
-  test("Esc in an open row's card closes it, keeps the draft and puts the focus on its toggle; closed, it says Not sent, and the page's own choice says nothing", async ({ page }) => {
+  test("Esc in an open row's card closes it, keeps the draft and puts the focus on its toggle; closed, it says Not sent, and an untouched card says nothing", async ({ page }) => {
     // Two items, so the rows start closed (a lone row starts open).
     const file = decisionsFile(ITEMS);
     writeDecisions(ALPHA, file);
@@ -1764,7 +1759,7 @@ test.describe('Issue #2431 — the Machine list after a ruling, and its rows, on
     const show = row.getByRole('button', { name: `Show ${ref}`, exact: true });
     const itemCard = card(row, ITEMS[1]!.question);
 
-    // Untouched, the card holds the page's own choice, which is no draft: the closed row says nothing.
+    // Untouched, the card holds no draft (Issue #2439: and no word chosen): the closed row says nothing.
     await show.click();
     await itemCard.getByRole('radio', { name: 'approve Recommended', exact: true }).focus();
     await page.keyboard.press('Escape');
@@ -1783,7 +1778,7 @@ test.describe('Issue #2431 — the Machine list after a ruling, and its rows, on
 
     await show.click();
     await expect(comment(itemCard)).toHaveValue(note);
-    await expect(itemCard.getByRole('radio', { name: 'approve Recommended', exact: true })).toBeChecked();
+    await expect(itemCard.getByRole('radio', { checked: true })).toHaveCount(0);
     await expect(notSent(row)).toHaveCount(0);
     expect(readDecisions(ALPHA)).toBe(file);
   });
@@ -1993,7 +1988,7 @@ test.describe('Spec 2209 — screenshots of items asked about, from fixed report
       await showMachineViewTab(page, 'Attention');
       const row = decisionRow(page, 'codev › web-4');
       await row.getByRole('button', { name: 'Show codev › web-4' }).click();
-      await (await openAskBox(row, 'Ask web')).fill('And on a phone?');
+      await comment(row).fill('And on a phone?');
       await shoot(page, `tower-page-${width}-item.png`);
       await row.getByRole('list', { name: 'Questions and answers' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
       await shoot(page, `tower-page-${width}-questions.png`);
@@ -2150,10 +2145,10 @@ test.describe("Spec 2045 — under Codev Cloud's content policy", () => {
     await showMachineViewTab(page, 'Attention');
     const itemCard = card(decisionRow(page, 'view-alpha › main-23'), 'Ask through the cloud?');
     await expect(itemCard).toBeVisible({ timeout: 15_000 });
-    await (await openAskBox(itemCard)).fill('Does this reach you?');
+    await comment(itemCard).fill('Does this reach you?');
     const [asked] = await Promise.all([
       page.waitForRequest((r) => r.url() === `${STAND_IN.base}workspace/${b64url(ALPHA)}/api/decisions/ask` && r.method() === 'POST'),
-      itemCard.getByRole('button', { name: 'Ask', exact: true }).click(),
+      askButton(itemCard).click(),
     ]);
     expect((await asked.response())!.status()).toBe(200);
     await expect(threadEntries(itemCard)).toContainText(['Does this reach you?']);

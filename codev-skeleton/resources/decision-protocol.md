@@ -289,8 +289,10 @@ Had tonight's backup succeeded before the owner gave a word, ops would send the 
 ### What the tab reads
 
 The Attention tab parses the file by these rules. An item that follows them gets its words to choose
-from (the recommended one already chosen), an optional note, a send button that names what it
-sends, and **Ask its architect**, which shows a box to ask its architect a question (3c).
+from, none of them chosen until the owner presses one (the recommended one keeps its tag); one box,
+"Your own words"; a send button that names what it sends (`Send "<word>"`, with the box's text as
+its note, or `Send my own answer` for the text alone); and **Ask its architect**, which sends what is
+in the box to its architect as a question (3c). The tab never sends a word the owner did not press.
 
 - **Items are the `###` headings under `## Open`.** An item runs to the next `#`, `##` or `###`
   heading, so inside an item use `####` or bold labels, never a higher heading. The file has
@@ -440,8 +442,10 @@ file changed; the file is where the decision lives.
 The owner can ask about an open item any number of times before giving a word. A question
 reaches an architect in one of two ways.
 
-**Asked in the tab, to the item's architect.** Every open item on the tab has a box, "Ask web",
-above the word. A question asked there goes, through the inbox and its gate, to the architect the
+**Asked in the tab, to the item's architect.** On an item that takes a word, the owner types the
+question in the card's one box, "Your own words", and presses **Ask its architect**; the word chosen,
+if any, stays chosen and nothing is ruled. An open item that takes no word has a box of its own,
+"Ask web". A question asked either way goes, through the inbox and its gate, to the architect the
 item's id names (`web` for `web-4`), or to the hub when no architect of that name is registered in
 the workspace. The hub is not involved and the file is not touched: Tower keeps the questions and
 answers under the item's id, in its own database, and shows them on the item in the order asked.

@@ -84,11 +84,6 @@ interface AskFormProps {
   /** Whether its question is in flight: the box is then read-only, so no keystroke is lost when it clears. */
   asking: boolean;
   handlers: QuestionHandlers;
-  /**
-   * Issue #2431: where the box sits behind `Ask its architect`, a count of that button's presses that
-   * should put the focus in the box. Each new count, the first included, focuses it; zero or none, nothing.
-   */
-  focusRequest?: number;
 }
 
 /**
@@ -96,13 +91,10 @@ interface AskFormProps {
  * the ruling below it. The line why not, where nobody can be asked; nothing at all for an item from a
  * Tower that takes no questions.
  */
-export function AskForm({ item, draft, asking, handlers, focusRequest }: AskFormProps) {
+export function AskForm({ item, draft, asking, handlers }: AskFormProps) {
   const boxId = useId();
   const text = draft?.text ?? '';
   const boxRef = useFitHeight(text, typeof item.questionTo === 'string');
-  useLayoutEffect(() => {
-    if (focusRequest) boxRef.current?.focus();
-  }, [focusRequest, boxRef]);
   if (item.questionTo === undefined) return null;
   if (item.questionTo === null) return <p className="decisions-ask-none">{noRecipientText(item)}</p>;
 

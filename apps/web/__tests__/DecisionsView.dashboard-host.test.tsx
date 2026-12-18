@@ -200,13 +200,15 @@ describe('the dashboard as the Decisions view\'s host', () => {
     expect(onOpenSession.mock.calls).toEqual([[terminal]]);
   });
 
-  it("Issue #2431: the note's control, kept in sight with it above a phone's keyboard, is the card's send button; the question box's is its own Ask", async () => {
+  it("Issue #2439: what is kept in sight with the one box above a phone's keyboard is the card's row of buttons, send and Ask its architect, and there is no other box", async () => {
     await show({ options: [{ word: 'accept', description: 'merge as is', recommended: true }, { word: 'rework', description: '', recommended: false }], questionTo: 'web' });
     const card = screen.getByRole('article', { name: 'Compact or stacked?' });
-    // The ruling form is no `<form>`, so the note's control is found as the views' send button.
+    // The ruling form is no `<form>`, so the box's control is found as the views' send button.
     expect(card.querySelector('form .decisions-comment')).toBeNull();
-    expect(submitOf(within(card).getByRole('textbox', { name: 'Optional note' }))).toBe(within(card).getByRole('button', { name: 'Send "accept"' }));
-    fireEvent.click(within(card).getByRole('button', { name: 'Ask its architect' }));
-    expect(submitOf(within(card).getByRole('textbox', { name: 'Ask web' }))).toBe(within(card).getByRole('button', { name: 'Ask' }));
+    fireEvent.click(within(card).getByRole('radio', { name: /^accept/ }));
+    const row = submitOf(within(card).getByRole('textbox', { name: 'Your own words' }))!;
+    expect(row).toContainElement(within(card).getByRole('button', { name: 'Send "accept"' }));
+    expect(row).toContainElement(within(card).getByRole('button', { name: 'Ask its architect' }));
+    expect(within(card).getAllByRole('textbox')).toHaveLength(1);
   });
 });

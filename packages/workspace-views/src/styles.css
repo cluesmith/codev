@@ -1116,11 +1116,13 @@ a.attention-row {
   cursor: pointer;
 }
 
-.decisions-ask-btn:hover:not(:disabled) {
+.decisions-ask-btn:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--codev-wv-bg-hover, #333333);
 }
 
-.decisions-ask-btn:disabled {
+/* Issue #2439: a card's `Ask its architect` is inert rather than disabled (an empty box, anything in flight), so it keeps the focus. */
+.decisions-ask-btn:disabled,
+.decisions-ask-btn[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -1427,12 +1429,11 @@ a.attention-row {
   overflow-wrap: anywhere;
 }
 
-/* Issue #2431: the question box, under the card's buttons once `Ask its architect` shows it. */
+/* Issue #2439: under a card's buttons, why nobody can be asked about its item. */
 .decisions-ask-under {
   margin-top: 8px;
 }
 
-.decisions-ask-under .decisions-ask,
 .decisions-ask-under .decisions-ask-none {
   margin: 0;
 }

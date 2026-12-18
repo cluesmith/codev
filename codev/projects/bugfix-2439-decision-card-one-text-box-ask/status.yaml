@@ -1,0 +1,24 @@
+id: bugfix-2439
+title: decision-card-one-text-box-ask
+protocol: bugfix
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-18T03:35:12.882Z'
+    reviewers: '1 of 2 reviewers ran; claude skipped: no review on file'
+    pr: 2440
+    approved_at: '2026-12-18T04:53:34.475Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-18T01:26:25.374Z'
+updated_at: '2026-12-18T04:53:39.991Z'
+pr_history:
+  - phase: pr
+    pr_number: 2440
+    branch: builder/bugfix-2439
+    created_at: '2026-12-18T03:35:07.517Z'
+pr_ready_for_human: false

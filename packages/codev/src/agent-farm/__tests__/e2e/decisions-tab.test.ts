@@ -8,8 +8,8 @@
  * editing it, the file disappearing), and check the bytes on disk after every write. Asking on an
  * item (Spec 2209) goes to a stub architect, never a harness, and the test answers for it.
  *
- * Issue #2431 (answer by choosing), at phone width and then at a desktop's: the recommended word is
- * chosen and one press sends it; another word and a press send that one; a press, an Enter, a scroll
+ * Issue #2431 (answer by choosing), at phone width and then at a desktop's, with Issue #2439's rule that
+ * the page chooses no word: a word pressed and a press of the button send it; another word and a press send that one; a press, an Enter, a scroll
  * or a wheel that starts on a word sends nothing; no answer (the page's rule request aborted) shows
  * Read again, which reads and never rules; sending, refused, and the layout's 44 px targets. Its
  * pictures are the tests' attachments, named `NN-<state>-<width>.png`.
@@ -196,22 +196,28 @@ function card(page: Page, question: string): Locator {
 }
 
 function comment(scope: Locator): Locator {
-  return scope.getByRole('textbox', { name: 'Optional note', exact: true });
+  return scope.getByRole('textbox', { name: 'Your own words', exact: true });
+}
+
+/**
+ * Issue #2439: on a card that takes a word, a question is typed in its one box and sent by
+ * `Ask its architect`; the box is empty again once it has gone.
+ */
+async function askInBox(itemCard: Locator, question: string): Promise<void> {
+  await comment(itemCard).fill(question);
+  await itemCard.getByRole('button', { name: 'Ask its architect', exact: true }).click();
+  await expect(comment(itemCard)).toHaveValue('');
+}
+
+/** main-12 as a kind the tab does not know: it takes no word, and so has a question box of its own (Spec 2209 S7). */
+const NO_WORD_FIXTURE = FIXTURE.replace(`${QUESTION.main}\n\n`, `${QUESTION.main}\n\n**Kind:** urgent\n\n`);
+
+/** A card's question box, on a card that takes no word. */
+function askBox(itemCard: Locator): Locator {
+  return itemCard.getByRole('textbox', { name: 'Ask main', exact: true });
 }
 
 /** A card's questions and answers, one per entry. */
-/**
- * Issue #2431: a card's question box. On a card that takes a word it is behind `Ask its architect`, which
- * is pressed here unless the box already shows.
- */
-async function openAskBox(itemCard: Locator, name = 'Ask main'): Promise<Locator> {
-  const toggle = itemCard.getByRole('button', { name: 'Ask its architect', exact: true });
-  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
-  const box = itemCard.getByRole('textbox', { name, exact: true });
-  await expect(box).toBeVisible();
-  return box;
-}
-
 function threadEntries(scope: Locator): Locator {
   return scope.getByRole('list', { name: 'Questions and answers' }).getByRole('listitem');
 }
@@ -277,9 +283,10 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
     // Issue #2431: a word is named by itself and its Recommended tag, and described by its meaning.
     await expect(main.getByRole('radio', { name: 'accept Recommended', exact: true })).toBeVisible();
     await expect(main.getByRole('radio', { name: 'accept Recommended', exact: true })).toHaveAccessibleDescription('merge as is');
-    // Issue #2431: the recommended word is chosen when the card is first shown, and the button says so.
-    await expect(main.getByRole('radio', { name: /^accept/ })).toBeChecked();
-    await expect(main.getByRole('button', { name: 'Send "accept"', exact: true })).toBeVisible();
+    // Issue #2439: the page chooses no word, not even the recommended one, and the button says what it needs.
+    await expect(main.getByRole('radio', { checked: true })).toHaveCount(0);
+    await expect(main.getByRole('button', { name: 'Choose a word or type your answer', exact: true })).toHaveAttribute('aria-disabled', 'true');
+    await expect(main.getByRole('button', { name: 'Clear choice' })).toHaveCount(0);
     // ops-3's Your-word line has bare words; each option reads with its meaning from the body's Options.
     const ops = card(page, QUESTION.ops);
     for (const [name, meaning] of [['raise Recommended', 'bump the timeout'], ['split', 'split the suite'], ['hold', '']]) {
@@ -326,11 +333,10 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
 
     const web = card(page, QUESTION.web);
     const question = "why a new tool? Don't we have existing tools?";
-    // Issue #2431: a note alone, so the recommended word the page chose is cleared first.
-    await web.getByRole('button', { name: 'Clear choice' }).click();
+    // Issue #2439: the owner's own words alone, with no word chosen.
     await comment(web).fill(question);
     const beforeQuestion = readFileSync(file, 'utf8');
-    await web.getByRole('button', { name: 'Send note', exact: true }).click();
+    await web.getByRole('button', { name: 'Send my own answer', exact: true }).click();
     await expect(rulingText(web)).toHaveText(question);
     expect(readFileSync(file, 'utf8')).toBe(withRuling(beforeQuestion, YOUR_WORD.web, `${question}\n`));
     await expect(comment(web)).toHaveCount(0);
@@ -375,13 +381,13 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
 
         const main = card(page, QUESTION.main);
         const draft = 'send it back with a test.';
+        // Issue #2439: the word chosen stays chosen while the one box's text goes as a question.
         await main.getByRole('radio', { name: /^rework/ }).check();
-        await comment(main).fill(draft);
         for (const question of ['What did the scan miss?', 'Can it wait a day?']) {
-          await (await openAskBox(main)).fill(question);
-          await main.getByRole('button', { name: 'Ask', exact: true }).click();
+          await askInBox(main, question);
           await expect(threadEntries(main).filter({ hasText: question })).toBeVisible();
         }
+        await comment(main).fill(draft);
         await expect(threadEntries(main)).toHaveCount(2);
         // The stub draws no prompt the inbox knows, so it holds the message, and the card says so.
         for (const entry of await threadEntries(main).all()) await expect(entry).toContainText(/Sending to main…|Not yet with main: /);
@@ -423,8 +429,7 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
         await openDecisions(page, ws);
         const main = card(page, QUESTION.main);
         for (const question of ['How many accounts did the scan miss?', 'Can it wait a day?']) {
-          await (await openAskBox(main)).fill(question);
-          await main.getByRole('button', { name: 'Ask', exact: true }).click();
+          await askInBox(main, question);
           await expect(threadEntries(main).filter({ hasText: question })).toBeVisible();
         }
 
@@ -516,10 +521,9 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
       await expect(itemCard.getByRole('radiogroup', { name: k.label })).toBeVisible();
       await expect(itemCard.getByText('Recommended')).toHaveCount(k.kind === 'task' || k.kind === 'information' ? 0 : 1);
       await expect(itemCard.getByText('Do not type a password or key here.')).toHaveCount(k.kind === 'task' ? 1 : 0);
-      // Information's one word, and (Issue #2431) a decision's or an operational item's recommended one, is
-      // chosen already: one press of the send button gives it. A task with several words chooses none.
-      if (k.kind === 'task') await itemCard.getByRole('radio', { name: k.word }).check();
-      else await expect(itemCard.getByRole('radio', { name: k.word })).toBeChecked();
+      // Issue #2439: no kind's word is chosen by the page, not information's one word nor a recommended one.
+      await expect(itemCard.getByRole('radio', { checked: true })).toHaveCount(0);
+      await itemCard.getByRole('radio', { name: k.word }).check();
       await itemCard.getByRole('button', { name: `Send "${k.written}"`, exact: true }).click();
       await expect(rulingText(itemCard)).toHaveText(k.written);
       expected = withRuling(expected, k.words, `${k.written}\n`);
@@ -528,22 +532,23 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
   });
 
   test('an item of a kind the tab does not know says so, and takes no word (Spec 2209 S7)', async ({ page }) => {
-    const text = FIXTURE.replace(`${QUESTION.main}\n\n`, `${QUESTION.main}\n\n**Kind:** urgent\n\n`);
+    const text = NO_WORD_FIXTURE;
     const ws = await makeWorkspace({ [DEFAULT_FILE]: text });
     await openDecisions(page, ws);
     const main = card(page, QUESTION.main);
     await expect(page.getByRole('group', { name: 'Unknown kind', exact: true }).getByRole('article', { name: QUESTION.main })).toBeVisible();
     await expect(main.getByRole('note').filter({ hasText: 'is not one the tab knows' })).toContainText('urgent');
     await expect(main.getByRole('radio')).toHaveCount(0);
-    await expect(main.getByRole('button', { name: /^(Send|Choose one)/ })).toHaveCount(0);
+    await expect(main.getByRole('button', { name: /^(Send|Choose a word|Type your answer)/ })).toHaveCount(0);
     expect(readFileSync(ws.path(DEFAULT_FILE), 'utf8')).toBe(text);
   });
 
-  test('a connection dropped while asking: the question stays in its box, and asking again records it once (Spec 2209)', async ({ page, request }) => {
+  test('a connection dropped while asking: the question stays in its box, and asking again records it once (Spec 2209, Issue #2439)', async ({ page, request }) => {
     await withArchitect(request, async (ws) => {
       await openDecisions(page, ws);
       const main = card(page, QUESTION.main);
-      const box = await openAskBox(main);
+      const box = comment(main);
+      const ask = main.getByRole('button', { name: 'Ask its architect', exact: true });
       const question = 'Was it recorded?';
       // Tower records the question, and its answer to the page is lost.
       await page.route('**/api/decisions/ask', async (route) => {
@@ -551,12 +556,14 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
         await route.abort();
       }, { times: 1 });
       await box.fill(question);
-      await main.getByRole('button', { name: 'Ask', exact: true }).click();
+      await ask.click();
       await expect(main.getByRole('alert')).toContainText('Could not reach Tower');
       await expect(box).toHaveValue(question);
+      await expect(box).toBeFocused();
 
-      await main.getByRole('button', { name: 'Ask', exact: true }).click();
+      await ask.click();
       await expect(box).toHaveValue('');
+      await expect(box).toBeFocused();
       await expect(main.getByRole('alert')).toHaveCount(0);
       await expect(threadEntries(main)).toHaveCount(1);
       const read = await (await request.get(`${ws.url}api/decisions`)).json() as Extract<DecisionsReadResponse, { ok: true }>;
@@ -564,12 +571,14 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
     });
   });
 
-  test('on a phone, the Ask box is one row when empty and grows as the owner types (Spec 2209)', async ({ page, request }) => {
+  test('on a phone, the Ask box of a card that takes no word is one row when empty and grows as the owner types (Spec 2209)', async ({ page, request }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await withArchitect(request, async (ws) => {
+      writeFileSync(ws.path(DEFAULT_FILE), NO_WORD_FIXTURE);
       await openDecisions(page, ws);
       const main = card(page, QUESTION.main);
-      const box = await openAskBox(main);
+      const box = askBox(main);
+      await expect(box).toBeVisible();
       const height = () => box.evaluate((el) => el.getBoundingClientRect().height);
       const lineHeight = await box.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight) || parseFloat(getComputedStyle(el).fontSize) * 1.2);
       const empty = await height();
@@ -577,7 +586,6 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
       // fonts decide) the box is one line and its padding and borders.
       expect(await box.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
       if (await placeholderFitsOneLine(box)) expect(empty).toBeLessThan(1.5 * lineHeight + 16);
-      expect(await height()).toBeLessThan(await comment(main).evaluate((el) => el.getBoundingClientRect().height));
 
       await box.fill('One.\nTwo.\nThree.\nFour.');
       const typed = await height();
@@ -595,8 +603,10 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
   test('on a phone, an empty Ask box whose hint wraps grows to show it whole (Spec 2209)', async ({ page, request }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await withArchitect(request, async (ws) => {
+      writeFileSync(ws.path(DEFAULT_FILE), NO_WORD_FIXTURE);
       await openDecisions(page, ws);
-      const box = await openAskBox(card(page, QUESTION.main));
+      const box = askBox(card(page, QUESTION.main));
+      await expect(box).toBeVisible();
       // Wider letters than any phone's, standing in for a font that wraps the hint (Linux CI's
       // does). The box is measured again when the window's width changes.
       await page.addStyleTag({ content: '.decisions-ask-box { letter-spacing: 4px; }' });
@@ -613,8 +623,9 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
     await openDecisions(page, ws);
     const main = card(page, QUESTION.main);
     await expect(main).toContainText('main is not an architect in this workspace, so there is nobody to ask.');
-    await expect(main.getByRole('button', { name: 'Ask', exact: true })).toHaveCount(0);
+    await expect(main.getByRole('button', { name: /^Ask/ })).toHaveCount(0);
     await expect(main.getByRole('textbox')).toHaveCount(1);
+    await expect(comment(main)).toHaveAttribute('placeholder', 'Your own answer, or a note');
   });
 
   test('a link opens a new page and leaves the dashboard where it was', async ({ page, context }) => {
@@ -930,46 +941,47 @@ test.describe('Spec 1819: Attention tab at phone width', () => {
     await screenshot(page, 'decisions-phone');
   });
 
-  test('a question typed and then ruled goes to its architect before the word, and the page says both went (#2244)', async ({ page, request }) => {
+  test('words typed in the one box and then ruled go with the word as its note, and nothing is asked (Issue #2439)', async ({ page, request }) => {
     await withArchitect(request, async (ws) => {
       const file = ws.path(DEFAULT_FILE);
       await openDecisions(page, ws);
       const main = card(page, QUESTION.main);
-      const question = 'What about the fleet of machines?';
-      await (await openAskBox(main)).fill(question);
+      const words = 'What about the fleet of machines?';
+      await comment(main).fill(words);
       await main.getByRole('radio', { name: /^rework/ }).check();
-      await main.getByRole('button', { name: /^Send "/ }).tap();
+      await main.getByRole('button', { name: 'Send "rework"', exact: true }).tap();
 
-      await expect(rulingText(main)).toHaveText('rework');
-      expect(readFileSync(file, 'utf8')).toBe(withRuling(FIXTURE, YOUR_WORD.main, 'rework\n'));
-      await expect(threadEntries(main).filter({ hasText: question })).toBeVisible();
-      await expect(page.getByRole('status').filter({ hasText: 'main-12: your question went to main, then your word.' })).toBeVisible();
+      await expect(rulingText(main)).toHaveText(`rework\n\n${words}`);
+      expect(readFileSync(file, 'utf8')).toBe(withRuling(FIXTURE, YOUR_WORD.main, `rework\n\n${words}\n`));
+      await expect(threadEntries(main)).toHaveCount(0);
       await expect(page.getByRole('region', { name: 'Held drafts' })).toHaveCount(0);
       expect(await scrollsSideways(page)).toBe(false);
-      await screenshot(page, 'decisions-2244-sent-phone');
+      await screenshot(page, 'decisions-2439-sent-phone');
 
-      // The stub holds main's mail, so its inbox shows the order main will read it in: the question, then the word.
+      // The stub holds main's mail: the word alone went to it, and no question.
       const rows = await (await request.get(`${ws.url}api/inbox`)).json() as Array<{ id: string; toAgent: string }>;
       const bodies = await Promise.all(rows.filter((row) => row.toAgent === 'main').map(async (row) =>
         (await (await request.get(`${TOWER_URL}/api/inbox/${encodeURIComponent(row.id)}`)).json() as { body: string }).body));
-      expect(bodies).toEqual([expect.stringContaining(question), expect.stringContaining('RULED main-12: rework')]);
+      expect(bodies).toEqual([expect.stringContaining('RULED main-12: rework')]);
     });
   });
 
   test('a question held while the file was half-written can be sent once its item reads as open again (#2244)', async ({ page, request }) => {
     await withArchitect(request, async (ws) => {
       const file = ws.path(DEFAULT_FILE);
+      // Issue #2439: a card that takes no word, whose box is its question's alone.
+      writeFileSync(file, NO_WORD_FIXTURE);
       await openDecisions(page, ws);
       const main = card(page, QUESTION.main);
       const question = 'Could it wait a day?';
-      await (await openAskBox(main)).fill(question);
+      await askBox(main).fill(question);
 
       // A rewrite that truncates the file before writing it, read in between.
       writeFileSync(file, '');
       const held = page.getByRole('article', { name: 'Held question for main-12' });
       await expect(held).toBeVisible({ timeout: 10_000 });
       await expect(held.getByRole('button', { name: 'Send' })).toHaveCount(0);
-      writeFileSync(file, FIXTURE);
+      writeFileSync(file, NO_WORD_FIXTURE);
       await expect(held.getByRole('button', { name: 'Send' })).toBeVisible({ timeout: 10_000 });
       await expect(held.getByRole('note')).toHaveText('This question was not sent. main-12 takes questions again, so you can send it.');
       expect(await scrollsSideways(page)).toBe(false);
@@ -979,13 +991,15 @@ test.describe('Spec 1819: Attention tab at phone width', () => {
       await held.getByRole('button', { name: 'Send' }).tap();
       await expect(held).toHaveCount(0);
       await expect(threadEntries(main).filter({ hasText: question })).toBeVisible();
-      expect(readFileSync(file, 'utf8')).toBe(FIXTURE);
+      expect(readFileSync(file, 'utf8')).toBe(NO_WORD_FIXTURE);
     });
   });
 });
 
 /** Issue #2431: a decision's rule request, and a read of the decisions, by their paths under the workspace. */
 const isRule = (url: URL) => url.pathname.endsWith('/api/decisions/rule');
+/** Issue #2439: a question's request, by its path under the workspace. */
+const isAsk = (url: URL) => url.pathname.endsWith('/api/decisions/ask');
 const isRead = (url: URL) => url.pathname.endsWith('/api/decisions');
 
 /** Every rule request the page makes from now on, counted whatever became of it (an aborted one too). */
@@ -1031,22 +1045,29 @@ for (const [width, offset, options] of [
     const press = (target: Locator) => (touch ? target.tap() : target.click());
     const pictureName = (n: number, state: string) => `${String(offset + n).padStart(2, '0')}-${state}-${width}`;
 
-    test('first shown, the recommended word is chosen and one press sends it; the done line says so and the next card takes the focus', async ({ page, request }) => {
+    test('first shown, no word is chosen and the button sends nothing; the recommended word pressed and one press send it; the done line says so and the next card takes the focus', async ({ page, request }) => {
       await withArchitect(request, async (ws) => {
         const file = ws.path(DEFAULT_FILE);
         const rules = countRules(page);
         await openDecisions(page, ws);
         const main = card(page, QUESTION.main);
-        await expect(main.getByRole('radio', { name: 'accept Recommended', exact: true })).toBeChecked();
-        const send = main.getByRole('button', { name: 'Send "accept"', exact: true });
-        await expect(send).toBeVisible();
-        await expect(send).not.toHaveAttribute('aria-disabled');
-        await expect(main.getByRole('button', { name: 'Ask its architect', exact: true })).toBeVisible();
-        // The page's own choice is no draft: nothing holds back a reload for it.
+        // Issue #2439: the recommended word keeps its tag, and the page does not choose it.
+        await expect(main.getByRole('radio', { name: 'accept Recommended', exact: true })).not.toBeChecked();
+        const empty = main.getByRole('button', { name: 'Choose a word or type your answer', exact: true });
+        await expect(empty).toHaveAttribute('aria-disabled', 'true');
+        await expect(main.getByRole('button', { name: 'Ask its architect', exact: true })).toHaveAttribute('aria-disabled', 'true');
+        await expect(main.getByRole('button', { name: 'Clear choice' })).toHaveCount(0);
+        // An untouched card is no draft: nothing holds back a reload for it.
         await expect(main.locator('.decisions-form')).not.toHaveAttribute('data-codev-unsent');
         await expect(doneLine(page)).toHaveText('');
         await picture(main, pictureName(1, 'first-shown'));
+        await (touch ? empty.tap({ force: true }) : empty.click({ force: true }));
+        await nextRead(page);
+        expect(rules()).toBe(0);
 
+        await press(wordTarget(main, 'accept'));
+        const send = main.getByRole('button', { name: 'Send "accept"', exact: true });
+        await expect(send).not.toHaveAttribute('aria-disabled');
         await press(send);
         await expect(rulingText(main)).toHaveText('accept');
         expect(readFileSync(file, 'utf8')).toBe(withRuling(FIXTURE, YOUR_WORD.main, 'accept\n'));
@@ -1134,7 +1155,7 @@ for (const [width, offset, options] of [
         expect(rules()).toBe(0);
         expect(readFileSync(file, 'utf8')).toBe(FIXTURE);
         await expect(rulingText(main)).toHaveCount(0);
-        await expect(main.getByRole('button', { name: /^Send "/ })).toBeVisible();
+        await expect(main.getByRole('button', { name: /^(Send "|Choose a word)/ })).toBeVisible();
       });
     });
 
@@ -1197,6 +1218,7 @@ for (const [width, offset, options] of [
           await route.fetch();
           await route.abort();
         }, { times: 1 });
+        await press(wordTarget(main, 'accept'));
         await press(main.getByRole('button', { name: 'Send "accept"', exact: true }));
 
         await expect(main.getByRole('alert')).toContainText('It is not known whether this was sent.');
@@ -1228,6 +1250,7 @@ for (const [width, offset, options] of [
           await released;
           await route.continue();
         }, { times: 1 });
+        await press(wordTarget(main, 'accept'));
         await press(main.getByRole('button', { name: 'Send "accept"', exact: true }));
 
         const sending = main.getByRole('button', { name: 'Sending…', exact: true });
@@ -1295,12 +1318,99 @@ for (const [width, offset, options] of [
         }
         const cardRight = await main.evaluate((el) => el.getBoundingClientRect().right);
         const buttons = main.locator('.decisions-form-actions button');
-        await expect(buttons).toHaveText(['Send "accept"', 'Ask its architect']);
+        await expect(buttons).toHaveText(['Choose a word or type your answer', 'Ask its architect']);
         for (const button of await boxes(buttons)) {
           expect(button.height).toBeGreaterThanOrEqual(44);
           expect(button.right).toBeLessThanOrEqual(cardRight);
         }
         expect(await scrollsSideways(page)).toBe(false);
+      });
+    });
+  });
+}
+
+// Issue #2439: phone width first, with touch, then a desktop's.
+for (const [width, options] of [
+  [390, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }],
+  [1440, { viewport: { width: 1440, height: 900 } }],
+] as const) {
+  test.describe(`Issue #2439: one box, and Ask its architect sends what is in it, at ${width} px`, () => {
+    test.use(options);
+    const touch = width === 390;
+    const press = (target: Locator) => (touch ? target.tap() : target.click());
+    /** A press on an inert button, forced: Playwright would otherwise wait for it to be enabled. */
+    const pressInert = (target: Locator) => (touch ? target.tap({ force: true }) : target.click({ force: true }));
+    const pictureName = (n: number, state: string) => `2439-${n}-${state}-${width}`;
+
+    test('empty, typed, asking, in the thread, refused: the question goes from the one box, the word stays chosen, and nothing is ruled', async ({ page, request }) => {
+      await withArchitect(request, async (ws) => {
+        const file = ws.path(DEFAULT_FILE);
+        const rules = countRules(page);
+        await openDecisions(page, ws);
+        const main = card(page, QUESTION.main);
+        const box = comment(main);
+        const ask = main.getByRole('button', { name: 'Ask its architect', exact: true });
+
+        // Empty: one box, and an Ask that only puts the focus in it.
+        await expect(main.getByRole('textbox')).toHaveCount(1);
+        await expect(box).toHaveAttribute('placeholder', 'Your own answer, a note, or a question');
+        await expect(ask).toHaveAttribute('aria-disabled', 'true');
+        await expect(ask).not.toHaveAttribute('aria-expanded');
+        await picture(main, pictureName(1, 'empty'));
+        await pressInert(ask);
+        await expect(box).toBeFocused();
+
+        // Typed, beside a word the owner pressed: each button says what it sends.
+        await press(wordTarget(main, 'rework'));
+        const question = 'What did the scan miss?';
+        await box.fill(question);
+        const send = main.getByRole('button', { name: 'Send "rework"', exact: true });
+        await expect(send).not.toHaveAttribute('aria-disabled');
+        await expect(ask).not.toHaveAttribute('aria-disabled');
+        await picture(main, pictureName(2, 'typed'));
+
+        // Asking: Tower's answer is held until the picture is taken. Both buttons are inert, the box read-only.
+        let release!: () => void;
+        const released = new Promise<void>((resolve) => { release = resolve; });
+        let firstRequestId = '';
+        await page.route(isAsk, async (route) => {
+          firstRequestId = String((JSON.parse(route.request().postData() ?? '{}') as { requestId?: unknown }).requestId);
+          await released;
+          await route.continue();
+        }, { times: 1 });
+        await press(ask);
+        const asking = main.getByRole('button', { name: 'Asking…', exact: true });
+        await expect(asking).toHaveAttribute('aria-disabled', 'true');
+        await expect(send).toHaveAttribute('aria-disabled', 'true');
+        await expect(box).not.toBeEditable();
+        await picture(main, pictureName(3, 'asking'));
+        release();
+
+        // In the thread: the box empty with the focus in it, the word still chosen, nothing ruled.
+        await expect(threadEntries(main).filter({ hasText: question })).toBeVisible();
+        await expect(box).toHaveValue('');
+        await expect(box).toBeFocused();
+        await expect(main.getByRole('radio', { name: 'rework', exact: true })).toBeChecked();
+        await expect(main.getByRole('textbox')).toHaveCount(1);
+        expect(rules()).toBe(0);
+        expect(readFileSync(file, 'utf8')).toBe(FIXTURE);
+        await picture(main, pictureName(4, 'in-thread'));
+
+        // Refused: the request reuses the first question's id, so Tower itself refuses it. The reason
+        // shows under the box and the text stays.
+        const second = 'Can it wait a day?';
+        await box.fill(second);
+        await page.route(isAsk, async (route) => {
+          const body = JSON.parse(route.request().postData() ?? '{}') as Record<string, unknown>;
+          await route.continue({ postData: JSON.stringify({ ...body, requestId: firstRequestId }) });
+        }, { times: 1 });
+        await press(ask);
+        await expect(main.getByRole('alert')).toHaveText('This request id was already used for another question, so the question was not sent.');
+        await expect(box).toHaveValue(second);
+        await expect(ask).not.toHaveAttribute('aria-disabled');
+        await expect(threadEntries(main)).toHaveCount(1);
+        expect(rules()).toBe(0);
+        await picture(main, pictureName(5, 'refused'));
       });
     });
   });
