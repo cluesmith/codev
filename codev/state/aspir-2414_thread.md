@@ -173,3 +173,22 @@
     empty with no notice; a terminal Stop (no key frame) gives it back, and its prompt recorded later is
     drawn as the record's while the box keeps the text; a steer stays "Sent". Turning `returnsStopped`
     off fails the two return tests (checked).
+
+## 2026-12-18, review
+
+- Context refreshed at enter:review; state file read, `porch next` served the review tasks.
+- Main had moved 10 commits (#2449). Merged into the branch with no conflict (`arch.md` and the types
+  index touched on both sides). After the merge, `npm run build` in packages/codev and apps/web's test
+  typecheck both pass.
+- SC-PAGE-4 (the real-Tower e2e edited in Phase 4, deferred to here): `playwright.conversation.config.ts`
+  on two scratch Towers (`TOWER_TEST_PORT=4731`, their own HOME, agent-farm and socket folders): 1
+  passed. Nothing listening on 4731 or 4732 afterwards.
+- SC1 screenshots taken into `codev/reviews/2414-conversation-view-for-codex-ag/`, phone 390 first, then
+  desktop 1280: a typed line, the box while Codex works (Stop on), a line refused because Codex's box
+  holds text (Clear it, Open terminal). Looked at each: same box, same place, Codex's words. The
+  fixture's dev server stopped with the run.
+- Review written. Three lessons went to the cold `lessons-learned.md` (Architecture: a required
+  per-program profile; Testing: replay a capture cut at every byte; UI/UX: key a page's refusal list by
+  its union type). `arch.md` was already updated in Phases 4 and 5. No hot-tier change.
+- Still open: dashboard-e2e once on the gate head (SC10), the Windows workflow (terminal resize quiet),
+  and the verify run with a real Codex (SC12), which needs the architect's word.
