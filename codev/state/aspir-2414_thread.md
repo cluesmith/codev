@@ -92,3 +92,30 @@
   - Claude Code's test fakes gain `lastResizeAt: 0` (type only; its quiet is 0, so it is never read).
     The 40-column wrapped-line test now reads at a mark past the quiet (`narrow-two-rows-before-ctrl-u-3`);
     the mark it used sits inside the quiet, where nothing is read.
+- Phase 3 (lines, keys and drafts into Codex's box) built. The profile gained its last fields
+  (`alwaysPasted`, `shownAsPlaceholder`, `clearLead`, `clearNeedsLastRow`, `handBack`); the line channel
+  takes `input(): InputProfile | null` instead of `isClaudeCode()`, and Tower's
+  `inputProfileOfTerminal` answers from the harness definition that serves the agent (a Codex Machine
+  Manager and a shell get none). A Codex line is one bracketed paste and Enter 80 ms later; a 1,000-char
+  line is matched as text and a 1,001-char one as `[Pasted Content N chars]`; a Stop on Codex runs no
+  hand-back watch; Clear it presses Ctrl+E first and refuses a cursor above the box's last row
+  (`caret-not-at-end`, its own notice, Open terminal and no Clear it). `input-ready` says `{}` for a
+  terminal with no profile (it said `drafts: true` before).
+  - **Found writing Stop's tests, and the spec amended (M4, R4.3):** the footer's `esc to interrupt`,
+    the only working sign the spec named for Codex, is absent for the first 0.8 to 3.3 s of every
+    captured turn; until the reply streams Codex says it in its `• Working (0s • esc to interrupt)` row
+    above the box. With the footer alone a Stop pressed in the first second of a turn would be refused
+    as not working. Codex's profile now reads either, the row only as the nearest row above the box (as
+    Claude Code's status line is read); each captured turn reads working 11 to 315 ms after its Enter.
+  - The page kept a fixed list of the key refusals it knows and dropped any other, so the new refusal
+    would have shown as the generic one. The list is now a record over the `KeyRefusal` type, so a
+    refusal added to the type cannot be left out of it again.
+  - The captured screens answer for Codex where the line path waits: the `[Image #1]` Codex drew for
+    the PNG, and the frames it drew for Ctrl+E then Ctrl+U on the unknown command (`slash-2`), which
+    empty the box. A line offered every 100 ms of every capture is written only onto a box with no text
+    between its rules; busy only where someone was typing at the terminal around it (the settle).
+  - The refusal for a terminal with no profile says it is no agent of a program that takes input from
+    the view. Naming that terminal's program would need more than the profile from Tower; the log lines
+    of a line, key or draft are unchanged (Claude Code's tests assert them byte for byte).
+  - Phase 1's `input` on the harness definition is required; the seam test's toy harness lacked it (a
+    type gap only, as vitest does not typecheck). It now says `input: null`.

@@ -1,21 +1,25 @@
 /**
- * Moving a draft between the conversation view's box and Claude Code's input box (Issue #2260): the
- * draft lives where the person is.
+ * Moving a draft between the conversation view's box and the agent's input box (Issue #2260; Codex's too
+ * since Spec 2414, R7): the draft lives where the person is. Written for Claude Code; what differs for
+ * Codex is the session's input profile: its placeholders, its Clear it keys, and that a draft is pasted.
  *
- * - **take**, on entering the view: when Claude Code's box holds a draft the view may hold (one it can
+ * - **take**, on entering the view: when the program's box holds a draft the view may hold (one it can
  *   read whole off the screen, `readableDraft`; or the view's own text; or the draft the view put there),
  *   Tower empties the box and a settled reading must then show it empty. Only then is the draft `taken`;
  *   otherwise it is in both (`not-cleared`). When the view's box holds other text, nothing is written
  *   (`differs`, with the terminal's draft when it can be read; else `unreadable`).
- * - **put**, on flipping to the terminal: the view's draft is typed into Claude Code's EMPTY box, with no
- *   Enter. A box that holds it already is left as it is; one that holds other text is not touched.
+ * - **put**, on flipping to the terminal: the view's draft is typed into the program's EMPTY box, with no
+ *   Enter (one bracketed paste into Codex's). A box that holds it already is left as it is; one that holds
+ *   other text is not touched.
  *
  * Each is the person's own typing, as a line is (`deliver-line.ts`): no inbox row, one `'line'` hold of
  * the terminal's submit lock (`holdSessionToRead`, the per-terminal lock every writer takes, so a
  * message waits behind it and it behind a message), and the decision made on a settled reading
  * (`lookForSettledBox`) in the same synchronous step as the first byte written. A take empties the box
  * with Clear it's keys (`clearKeys`: Ctrl+U takes back the row the caret is on), so it does so only when
- * the caret is at the end of the box's text; a caret elsewhere would leave text after it. Every byte
+ * the caret is at the end of the box's text; a caret elsewhere would leave text after it. Codex's keys
+ * start with Ctrl+E, which moves the caret to its row's end: there the caret need only be on the box's
+ * last row (`clearNeedsLastRow`, R6.2). Every byte
  * goes through `PtySession.write`, so the terminal's input signal moves as typing does.
  *
  * Bounds: at most {@link LINE_LOCK_WAIT_MS} waiting for the lock; inside it, at most {@link BOX_LOOK_MS}
@@ -38,7 +42,7 @@ export const DRAFT_CONFIRM_MS = 900;
 /** What a draft came to, as `draft-result` says it. */
 export interface DraftOutcome {
   status: Exclude<DraftStatus, 'rejected'>;
-  /** With `taken` and `differs`: the draft; with `not-cleared`, what Claude Code's box still holds. */
+  /** With `taken` and `differs`: the draft; with `not-cleared`, what the program's box still holds. */
   text?: string;
 }
 
@@ -86,9 +90,11 @@ export function decideTake(reading: SettledBox, request: TakeRequest, input: Inp
   else if (own === '' && readable !== null) text = held = readable;
   if (text === null || held === null) return { outcome: readable === null ? { status: 'unreadable' } : { status: 'differs', text: readable } };
   // Ctrl+U takes back the row up to the caret: with the caret elsewhere, text after it would be left.
+  // A lead key that moves the caret to its row's end (Codex's Ctrl+E) asks only for the last row.
   // Past CLEAR_MAX_ROWS the keys would empty only part of it. Either way, nothing written.
-  if (!reading.caretAtEnd || reading.rows > CLEAR_MAX_ROWS) return { outcome: { status: 'not-cleared', text: held } };
-  return { clear: clearKeys(reading.rows), text, held };
+  const caretPlaced = input.clearNeedsLastRow ? reading.caretOnLastRow : reading.caretAtEnd;
+  if (!caretPlaced || reading.rows > CLEAR_MAX_ROWS) return { outcome: { status: 'not-cleared', text: held } };
+  return { clear: clearKeys(reading.rows, input), text, held };
 }
 
 /**
@@ -148,15 +154,15 @@ export async function takeDraft(session: LineSession, request: TakeRequest, opti
 }
 
 /**
- * Put the view's draft (as `cleanLine` leaves it) into Claude Code's empty box, typed as a line is
- * but exactly as written (`frameDraft`: no space after a last `@` word, which only keeps a line's Enter
- * from picking a file) and with no Enter. Answers `put` when it is there; `dropped` when the terminal stopped taking
+ * Put the view's draft (as `cleanLine` leaves it) into the program's empty box, written as a line is
+ * (typed, or one paste: `frameDraft` by the session's profile) but exactly as written (no space after a
+ * last `@` word, which only keeps a line's Enter from picking a file) and with no Enter. Answers `put` when it is there; `dropped` when the terminal stopped taking
  * bytes partway, or an operator's key passed the lock while it was typed (part of it may be in the box);
  * and as {@link takeDraft} for the lock and the look.
  */
 export async function putDraft(session: LineSession, text: string, options: DraftOptions = {}): Promise<DraftOutcome> {
   const clock = options.clock ?? realBoxClock;
-  const framed = frameDraft(text);
+  const framed = frameDraft(text, session.input);
   let bypasses: BypassWatch | null = null;
   const held = await holdSessionToRead(session.id, 'line', async (): Promise<DraftOutcome> => {
     try {

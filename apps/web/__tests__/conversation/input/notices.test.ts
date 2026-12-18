@@ -21,6 +21,13 @@ describe('keyNotice (detail 5)', () => {
     expect(keyNotice('clear-composer', { status: 'not-ready', refusal: 'no-box' })).toEqual({ text: 'Not cleared: Claude Code is showing something in the terminal.', openTerminal: true });
   });
 
+  it("Clear it with the cursor above the last row of Codex's box (Spec 2414 R6.2): Open terminal, and no Clear it", () => {
+    expect(keyNotice('clear-composer', { status: 'not-ready', refusal: 'caret-not-at-end' })).toEqual({
+      text: 'Not cleared: the cursor in the input box is not at its end.',
+      openTerminal: true,
+    });
+  });
+
   it('pressed, or its fate not known: nothing to say', () => {
     for (const key of ['escape', 'enter', 'clear-composer'] as const) {
       expect(keyNotice(key, { status: 'written' })).toBeNull();

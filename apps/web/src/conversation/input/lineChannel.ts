@@ -212,7 +212,16 @@ const DRAFT_STATUSES: ReadonlySet<string> = new Set<DraftStatus>([
 export const HAND_BACK_WAIT_MS = STOP_WATCH_MS + 2_000;
 
 const KEY_STATUSES: ReadonlySet<string> = new Set<KeyStatus>(['written', 'not-writable', 'not-ready', 'busy', 'rejected']);
-const KEY_REFUSALS: ReadonlySet<string> = new Set<KeyRefusal>(['no-box', 'not-working', 'box-holds-text', 'box-empty', 'not-the-line']);
+/** Every refusal a key's answer may carry, as a record over the type so that a new one cannot be left out. */
+const KEY_REFUSAL_NAMES: Readonly<Record<KeyRefusal, true>> = {
+  'no-box': true,
+  'not-working': true,
+  'box-holds-text': true,
+  'box-empty': true,
+  'not-the-line': true,
+  'caret-not-at-end': true,
+};
+const KEY_REFUSALS: ReadonlySet<string> = new Set(Object.keys(KEY_REFUSAL_NAMES));
 
 /** A key awaiting its answer, or, after a Stop's, its hand-back. */
 interface PendingKey {

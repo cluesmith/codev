@@ -213,7 +213,7 @@ describe('decideKey (C2–C4)', () => {
   });
 
   it(`Clear it takes back at most ${CLEAR_MAX_ROWS} rows, within a line's writing budget`, () => {
-    expect(clearKeys(CLEAR_MAX_ROWS + 20)).toHaveLength(CLEAR_MAX_ROWS);
+    expect(clearKeys(CLEAR_MAX_ROWS + 20, CLAUDE_INPUT)).toHaveLength(CLEAR_MAX_ROWS);
     expect((CLEAR_MAX_ROWS - 1) * CLEAR_KEY_GAP_MS).toBeLessThan(800);
   });
 });

@@ -6,7 +6,11 @@
  *
  * Spec 2245: a connection's scope is the route it came by. The root route is the machine's: its lines
  * go only to the Machine Manager. A workspace's route takes lines only for a workspace's agent. Proved
- * with the real `isClaudeCodeTerminal` over stubbed terminal tables, and through the upgrade routes.
+ * with the real `inputProfileOfTerminal` over stubbed terminal tables, and through the upgrade routes.
+ *
+ * Spec 2414: the agent's harness gives the input profile the line path reads and writes by: Claude Code's
+ * for a Claude Code agent or Machine Manager, Codex's for a Codex architect or builder, and none for a
+ * Codex Machine Manager or a shell.
  */
 
 import { EventEmitter } from 'node:events';
@@ -17,15 +21,16 @@ import type { MachineManagerState } from '@cluesmith/codev-types';
 import { setMachineManagerPresence } from '../machine-manager-presence.js';
 import type { WorkspaceTerminals } from '../tower-types.js';
 import { handleTerminalWebSocket, setupUpgradeHandler } from '../tower-websocket.js';
-import { CLAUDE_INPUT } from '../conversation/input/profiles.js';
+import { CLAUDE_INPUT, CODEX_INPUT, type InputProfile } from '../conversation/input/profiles.js';
 
-const { isClaudeCodeTerminal, interruptWritten, deliverLine, pressKey, watchHandBack, sessionsById, workspaceTerminals } = vi.hoisted(() => ({
-  isClaudeCodeTerminal: vi.fn((_terminalId: string, _scope?: { kind: 'workspace' | 'machine' }): boolean => true),
+const { inputProfileOfTerminal, interruptWritten, deliverLine, pressKey, watchHandBack, sessionsById, workspaceTerminals } = vi.hoisted(() => ({
+  // Claude Code's profile by default, set in each `beforeEach` (an import is not yet bound here).
+  inputProfileOfTerminal: vi.fn((_terminalId: string, _scope?: { kind: 'workspace' | 'machine' }): InputProfile | null => null),
   interruptWritten: vi.fn((_terminalId: string): void => undefined),
   deliverLine: vi.fn(async (): Promise<string> => 'written'),
   pressKey: vi.fn(async (): Promise<{ status: string }> => ({ status: 'written' })),
   watchHandBack: vi.fn(async (): Promise<unknown> => null),
-  /** The terminal table, for the upgrade routes and the real `isClaudeCodeTerminal` (Spec 2245). */
+  /** The terminal table, for the upgrade routes and the real `inputProfileOfTerminal` (Spec 2245). */
   sessionsById: new Map<string, unknown>(),
   workspaceTerminals: new Map<string, unknown>(),
 }));
@@ -38,7 +43,7 @@ vi.mock('../tower-terminals.js', () => ({
   logTerminal: vi.fn(),
 }));
 vi.mock('../tower-utils.js', () => ({ normalizeWorkspacePath: (p: string) => p }));
-vi.mock('../conversation/tower.js', () => ({ isClaudeCodeTerminal, interruptWritten }));
+vi.mock('../conversation/tower.js', () => ({ inputProfileOfTerminal, interruptWritten }));
 vi.mock('../conversation/input/deliver-line.js', () => ({ deliverLine }));
 vi.mock('../conversation/input/keys.js', () => ({ pressKey, watchHandBack }));
 // The upgrade routes' key check is not under test here.
@@ -110,7 +115,7 @@ const flush = async (): Promise<void> => {
 
 describe('lines on the terminal\'s connection (Spec 2141)', () => {
   beforeEach(() => {
-    isClaudeCodeTerminal.mockReset().mockReturnValue(true);
+    inputProfileOfTerminal.mockReset().mockReturnValue(CLAUDE_INPUT);
     interruptWritten.mockReset();
     deliverLine.mockReset().mockResolvedValue('written');
     pressKey.mockReset().mockResolvedValue({ status: 'written' });
@@ -134,7 +139,7 @@ describe('lines on the terminal\'s connection (Spec 2141)', () => {
     ws.emit('message', control({ type: 'line', payload: { id: 1, text: 'hello there' } }));
     await flush();
     // A connection opened with no scope is a workspace's, as before Spec 2245.
-    expect(isClaudeCodeTerminal).toHaveBeenCalledWith('term-7', { kind: 'workspace' });
+    expect(inputProfileOfTerminal).toHaveBeenCalledWith('term-7', { kind: 'workspace' });
     expect(deliverLine).toHaveBeenCalledTimes(1);
     // The terminal reaches the line path as itself read with Claude Code's input profile (Spec 2414).
     expect(deliverLine.mock.calls[0]).toMatchObject([{ id: session.id, input: CLAUDE_INPUT }, 'hello there', {}]);
@@ -143,8 +148,8 @@ describe('lines on the terminal\'s connection (Spec 2141)', () => {
     expect(session.write).not.toHaveBeenCalled();
   });
 
-  it('a line to a terminal that is not Claude Code\'s: rejected, nothing delivered, nothing typed (detail 6)', async () => {
-    isClaudeCodeTerminal.mockReturnValue(false);
+  it('a line to a terminal with no input profile: rejected, nothing delivered, nothing typed (detail 6)', async () => {
+    inputProfileOfTerminal.mockReturnValue(null);
     const session = makeSession();
     const ws = await open(session);
     ws.emit('message', control({ type: 'line', payload: { id: 1, text: 'hello' } }));
@@ -206,7 +211,7 @@ describe('lines on the terminal\'s connection (Spec 2141)', () => {
     const input = vi.spyOn(session.sizes, 'input');
     phone.emit('message', control({ type: 'line-hello', payload: {} }));
     phone.emit('message', control({ type: 'line', payload: { id: 1, text: 'from the phone' } }));
-    isClaudeCodeTerminal.mockReturnValue(false);
+    inputProfileOfTerminal.mockReturnValue(null);
     phone.emit('message', control({ type: 'line', payload: { id: 2, text: 'refused' } }));
     await flush();
     expect(lineResults(phone)).toEqual([
@@ -238,8 +243,8 @@ describe('lines on the terminal\'s connection (Spec 2141)', () => {
     expect([session.cols, session.rows]).toEqual([177, 60]);
   });
 
-  it('a key to a terminal that is not Claude Code\'s: rejected, nothing pressed (detail 6)', async () => {
-    isClaudeCodeTerminal.mockReturnValue(false);
+  it('a key to a terminal with no input profile: rejected, nothing pressed (detail 6)', async () => {
+    inputProfileOfTerminal.mockReturnValue(null);
     const session = makeSession();
     const ws = await open(session);
     ws.emit('message', control({ type: 'key', payload: { id: 1, key: 'escape' } }));
@@ -320,19 +325,20 @@ describe('a connection\'s scope is its route (Spec 2245)', () => {
 
   beforeEach(async () => {
     const actual = await vi.importActual<typeof import('../conversation/tower.js')>('../conversation/tower.js');
-    isClaudeCodeTerminal.mockReset().mockImplementation(actual.isClaudeCodeTerminal);
+    inputProfileOfTerminal.mockReset().mockImplementation(actual.inputProfileOfTerminal);
     deliverLine.mockReset().mockResolvedValue('written');
     sessionsById.clear();
     workspaceTerminals.clear();
     const entry: WorkspaceTerminals = {
       architects: new Map([['main', 'term-arch']]),
-      builders: new Map(),
+      builders: new Map([['builder-codex', 'term-codex']]),
       shells: new Map([['shell-1', 'term-shell']]),
       fileTabs: new Map(),
     };
     workspaceTerminals.set(WS, entry);
     sessionsById.set('term-arch', tableSession('term-arch', 'claude', WS));
     sessionsById.set('term-shell', tableSession('term-shell', 'bash', WS));
+    sessionsById.set('term-codex', tableSession('term-codex', 'codex', WS));
     sessionsById.set('term-mm', tableSession('term-mm', 'claude', '/home/owner/machine-manager'));
     setMachineManagerPresence({
       terminalId: () => 'term-mm',
@@ -351,7 +357,7 @@ describe('a connection\'s scope is its route (Spec 2245)', () => {
     expect(deliverLine).toHaveBeenCalledTimes(1);
   });
 
-  it('the Machine Manager on another harness refuses a line over a machine connection', async () => {
+  it('the Machine Manager on Codex, which Codex\'s definition does not serve, refuses a line over a machine connection (Spec 2414 R1.2)', async () => {
     const codex = tableSession('term-mm', 'codex', '/home/owner/machine-manager');
     sessionsById.set('term-mm', codex);
     expect(await lineResult(await openScoped(codex, { kind: 'machine' }))).toEqual({ id: 1, status: 'rejected' });
@@ -372,6 +378,24 @@ describe('a connection\'s scope is its route (Spec 2245)', () => {
     expect(await lineResult(await openScoped(session, { kind: 'workspace' }))).toEqual({ id: 1, status: 'rejected' });
     expect(deliverLine).not.toHaveBeenCalled();
     expect((session as any).handleUserInput).not.toHaveBeenCalled();
+  });
+
+  it('each terminal\'s input profile is its harness definition\'s: Claude Code\'s architect and Machine Manager, Codex\'s builder; none for a shell or a Codex Machine Manager (Spec 2414)', () => {
+    expect(inputProfileOfTerminal('term-arch')).toBe(CLAUDE_INPUT);
+    expect(inputProfileOfTerminal('term-mm', { kind: 'machine' })).toBe(CLAUDE_INPUT);
+    expect(inputProfileOfTerminal('term-codex')).toBe(CODEX_INPUT);
+    expect(inputProfileOfTerminal('term-shell')).toBeNull();
+  });
+
+  it('a Codex Machine Manager gets no input profile (Spec 2414 R1.2)', () => {
+    // A fresh lookup (each test's `afterEach` stops the view): the Machine Manager's harness is remembered a while.
+    sessionsById.set('term-mm', tableSession('term-mm', 'codex', '/home/owner/machine-manager'));
+    expect(inputProfileOfTerminal('term-mm', { kind: 'machine' })).toBeNull();
+  });
+
+  it('a workspace\'s Codex builder takes a line, read and written with Codex\'s profile (Spec 2414)', async () => {
+    expect(await lineResult(await openScoped(sessionsById.get('term-codex'), { kind: 'workspace' }))).toEqual({ id: 1, status: 'written' });
+    expect((deliverLine.mock.calls[0] as unknown[])[0]).toMatchObject({ id: 'term-codex', input: CODEX_INPUT });
   });
 
   it('a connection with no scope takes a line for a workspace\'s Claude Code agent, as before', async () => {

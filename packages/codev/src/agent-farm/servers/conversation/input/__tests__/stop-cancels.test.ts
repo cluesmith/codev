@@ -60,7 +60,7 @@ function page(session: LineSession) {
   const watch = vi.fn(watchHandBack);
   const channel = new LineChannel({
     session,
-    isClaudeCode: () => true,
+    input: () => CLAUDE_INPUT,
     send: message => sent.push(message),
     log: (_level, message) => logs.push(message),
     ownImage: () => 'own',
@@ -87,7 +87,7 @@ describe('Stop while this page\'s line attaches its images', () => {
       ['line-result', { id: 1, status: 'cancelled' }],
       ['key-result', { id: 1, status: 'written', cancelled: true }],
     ]);
-    expect(writes).toEqual([...pastes(IMAGE(1), IMAGE(2)), ...clearKeys(1)]);
+    expect(writes).toEqual([...pastes(IMAGE(1), IMAGE(2)), ...clearKeys(1, CLAUDE_INPUT)]);
     expect(box.text()).toBe('');
     await vi.advanceTimersByTimeAsync(10_000);
     expect(answers()).toHaveLength(2);

@@ -141,6 +141,9 @@ export function keyNotice(key: PageKey, answer: KeyAnswer): BoxNotice | null {
       return { text: "Claude Code's input box is already empty.", openTerminal: false };
     case 'not-the-line':
       return { text: "Not pressed: Claude Code's input box does not hold this line.", openTerminal: true };
+    case 'caret-not-at-end':
+      // Codex's (Spec 2414, R6.2): Clear it's keys would leave the text after the cursor, so no Clear it here.
+      return { text: 'Not cleared: the cursor in the input box is not at its end.', openTerminal: true };
     case 'no-box':
     default:
       return { text: `${not}: Claude Code is showing something in the terminal.`, openTerminal: true };

@@ -1,6 +1,8 @@
 /**
- * Writing a line from the conversation view into Claude Code's input box (Spec 2141; R8.6 as amended by
- * C1 and details 7, 8 and 11).
+ * Writing a line from the conversation view into an agent's input box (Spec 2141; R8.6 as amended by C1
+ * and details 7, 8 and 11; Spec 2414 R3 for Codex). Written for Claude Code; what differs for Codex is
+ * the session's input profile (`profiles.ts`): how its box is read, that every line is one paste, and its
+ * paste placeholder.
  *
  * A line is the person's typing, not a message: it never goes through the mailbox or the render gate's
  * waiting. It is written under the per-terminal submit lock as a `'line'` holder
@@ -21,9 +23,11 @@
  * the person's own. Typed in {@link LINE_PIECE_BYTES}-byte pieces {@link LINE_PIECE_GAP_MS} ms apart,
  * each new line as LF (which Claude Code takes as a new line without sending), it is recorded as typed
  * text. So a line is typed, unless it holds a tab or is too long to type within the budget
- * (`lineIsPasted`): then it is one bracketed paste, as the message writer frames one. A line ending in
- * an `@` word gets one space, so Claude Code's file picker has closed when Enter arrives. Enter is its
- * own write, {@link LINE_ENTER_DELAY_MS} after the last piece.
+ * (`lineIsPasted`): then it is one bracketed paste, as the message writer frames one. Codex takes typed
+ * text followed by Enter as a paste and the Enter as a new line (Issue #2427), and records a paste's text
+ * as the person's (Spec 2414 M3): its every line is one bracketed paste (`alwaysPasted`, R3.2). A line
+ * ending in an `@` word gets one space, so the program's file picker has closed when Enter arrives (Codex's
+ * popup too, R3.3). Enter is its own write, {@link LINE_ENTER_DELAY_MS} after the last piece.
  *
  * Every byte goes through `PtySession.write` as an external writer, so it advances the terminal's input
  * signal as typing does: a mailbox delivery that sampled before it re-holds, and the 300 ms input
@@ -62,6 +66,7 @@ import {
   type SettledBox,
 } from './composer.js';
 import type { LineSession } from './line-session.js';
+import type { InputProfile } from './profiles.js';
 
 /** The largest piece of a typed line, in UTF-8 bytes (measured). */
 export const LINE_PIECE_BYTES = 100;
@@ -99,17 +104,23 @@ const ENDS_IN_AT_WORD = /(?:^|\s)@\S*$/u;
 const ENTER = '\r';
 
 /**
- * How a line, as `cleanLine` leaves it, is written (detail 11): typed pieces, or one bracketed paste
- * when `lineIsPasted` says so. A line ending in an `@` word gains one space, so that its Enter sends it
- * rather than picking a file.
+ * How a line, as `cleanLine` leaves it, is written into `input`'s box (detail 11): typed pieces, or one
+ * bracketed paste when the program takes every line as one (`alwaysPasted`: Codex) or `lineIsPasted`
+ * says so. A line ending in an `@` word gains one space, so that its Enter sends it rather than picking a
+ * file.
  */
-export function frameLine(text: string): FramedLine {
-  return frameWritten(ENDS_IN_AT_WORD.test(text) ? `${text} ` : text, lineIsPasted(text));
+export function frameLine(text: string, input: InputProfile): FramedLine {
+  return frameWritten(ENDS_IN_AT_WORD.test(text) ? `${text} ` : text, pastes(text, input));
 }
 
 /** How a draft is written (Issue #2260): as a line is, but exactly as written, since no Enter follows. */
-export function frameDraft(text: string): FramedLine {
-  return frameWritten(text, lineIsPasted(text));
+export function frameDraft(text: string, input: InputProfile): FramedLine {
+  return frameWritten(text, pastes(text, input));
+}
+
+/** Whether `text` is written into `input`'s box as one bracketed paste rather than typed. */
+function pastes(text: string, input: InputProfile): boolean {
+  return input.alwaysPasted || lineIsPasted(text);
 }
 
 function frameWritten(written: string, pasted: boolean): FramedLine {
@@ -155,8 +166,8 @@ export function framePath(path: string): string[] {
 type Decision = Exclude<DeliveredStatus, 'written' | 'dropped' | 'interrupted' | 'busy'> | 'started' | 'entered' | 'spaced';
 
 /**
- * Write `text` (as `cleanLine` leaves it) into Claude Code's input box, after `options.images` if any,
- * then Enter: one `'line'` hold of the session's lock. Answers:
+ * Write `text` (as `cleanLine` leaves it) into the session's input box, read and framed by its input
+ * profile, after `options.images` if any, then Enter: one `'line'` hold of the session's lock. Answers:
  *
  * - `busy`: the lock was not free within {@link LINE_LOCK_WAIT_MS}, or no settled reading came within
  *   {@link BOX_LOOK_MS} (nothing written);
@@ -212,7 +223,7 @@ async function writeUnderHold(
 ): Promise<DeliveredStatus> {
   // Cancelled while it waited for the lock.
   if (cancelled()) return 'cancelled';
-  const framed = frameLine(text);
+  const framed = frameLine(text, session.input);
   const pastes = images.map(framePath);
   const first = pastes.length > 0 ? pastes[0][0] : framed.pieces[0];
   let firstAt = 0;
@@ -238,8 +249,8 @@ async function writeUnderHold(
         // Opened at the first byte: an operator that passed the lock before it wrote onto a screen
         // this reading has already seen.
         bypasses = watchBypasses(session.id);
-        // Held there, a line ending in an `@` word may have Claude Code's file picker open (a draft is
-        // put as written): its one space first, as a line typed whole gets, so Enter sends it.
+        // Held there, a line ending in an `@` word may have the program's file picker open (a draft is
+        // put as written): its one space first, as a line written whole gets, so Enter sends it.
         if (holdsIt && !ENDS_IN_AT_WORD.test(text)) {
           if (!enter()) return 'not-writable';
           progress.wrote = true;
@@ -285,8 +296,8 @@ async function writeUnderHold(
 }
 
 /**
- * A line with images stopped before its Enter. Cancelled (R4.8): what it wrote is taken out of Claude
- * Code's box, on a settled reading, with Clear it's keys for the rows drawn; `cancelled` once another
+ * A line with images stopped before its Enter. Cancelled (R4.8): what it wrote is taken out of the
+ * program's box, on a settled reading, with Clear it's keys for the rows drawn; `cancelled` once another
  * settled reading shows the box empty, and `dropped` when either reading does not come, no box is on
  * screen, or it still holds text. An operator that passed the lock, before this or during it: nothing
  * more is written, and `interrupted`.
@@ -300,7 +311,7 @@ async function takeBack(session: LineSession, clock: BoxClock, raced: () => bool
       if (raced()) return 'interrupted';
       if (reading.box === 'none') return 'dropped';
       if (reading.box === 'empty') return 'cancelled';
-      const [first, ...rest] = clearKeys(reading.rows);
+      const [first, ...rest] = clearKeys(reading.rows, session.input);
       return session.write(first) ? rest : 'dropped';
     },
     clock,

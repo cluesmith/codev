@@ -10,17 +10,30 @@
  *   - its box is drawn between two full-width rules, with the marker `›` and continuation rows indented two
  *     spaces (M1); the rule under it is on every located box in the captures, and a box without it is
  *     not read (the region-end false clean of `gate-profiles.ts`);
- *   - it shows itself working only by "esc to interrupt" in the footer under the box (M4);
+ *   - it shows itself working by "esc to interrupt", in its `Working (…)` row directly above the box until
+ *     the reply streams, then in the footer under the box (M4, R4.3: each alone misses part of every turn);
  *   - its approval dialog ends "Press enter to confirm or esc to cancel", where Esc answers "No": no
  *     reading of a Codex screen is an ask, which Stop would answer (R4.6);
  *   - it draws every frame with the cursor hidden and shows it at the frame's end, but for its approval
  *     dialog, which it leaves hidden (M5);
  *   - after a resize it drew nothing for 2.0 s, a line pasted meanwhile not drawn either (M5): its box is
  *     not read until it draws again, or for 3 s (R4.4);
- *   - a paste of more than 1,000 characters shows as `[Pasted Content N chars]` (M1).
+ *   - a paste of more than 1,000 characters shows as `[Pasted Content N chars]` (M1), and a line is always
+ *     written as one paste: typed text followed by Enter is taken as a paste and the Enter as a new line
+ *     (Issue #2427; R3.2);
+ *   - after an unknown command its box keeps the text with the cursor at its start, where Ctrl+U takes back
+ *     nothing: Clear it presses Ctrl+E first, which moves the cursor to its row's end (M2, R6.2);
+ *   - it puts no stopped prompt back into its box (M4): there is no hand-back to watch for (R5.5).
  */
 
-import { BOX_PLACEHOLDER, CODEX_BOX_PLACEHOLDER, CODEX_PASTE_PLACEHOLDER, PASTE_PLACEHOLDER } from '@cluesmith/codev-types';
+import {
+  BOX_PLACEHOLDER,
+  CODEX_BOX_PLACEHOLDER,
+  CODEX_PASTE_PLACEHOLDER,
+  PASTE_PLACEHOLDER,
+  codexShowsAsPlaceholder,
+  lineIsPasted,
+} from '@cluesmith/codev-types';
 import { panelOn } from '../../first-run-screens.js';
 import { CLAUDE_PROFILE, CODEX_PROFILE } from '../../gate-profiles.js';
 import type { GateProfile } from '../../render-gate.js';
@@ -61,6 +74,19 @@ export interface InputProfile {
   readonly pastePlaceholder: RegExp;
   /** A placeholder anywhere in the box (a paste's or an image's): the box holds text the screen does not show. */
   readonly boxPlaceholder: RegExp;
+  /** Every line and draft is written as one bracketed paste, whatever its length (Codex, R3.2); else only when `lineIsPasted`. */
+  readonly alwaysPasted: boolean;
+  /** Whether the box may show `text`, written by the line path, as {@link pastePlaceholder} rather than as the text. */
+  shownAsPlaceholder(text: string): boolean;
+  /** The keys Clear it presses before Ctrl+U and the rest (`clearKeys`): Codex's Ctrl+E (R6.2). */
+  readonly clearLead: readonly string[];
+  /**
+   * Clear it, and a take that empties the box, need the cursor only on the box's last row, not past its
+   * text: {@link clearLead} moves it to the row's end. Otherwise they need it past the text (Claude Code).
+   */
+  readonly clearNeedsLastRow: boolean;
+  /** The program may put a stopped prompt back into its box: after a Stop, the box is watched for it (Spec 2141 R7.3). */
+  readonly handBack: boolean;
 }
 
 /**
@@ -113,7 +139,33 @@ export const CLAUDE_INPUT: InputProfile = Object.freeze({
   resizeQuietMs: 0,
   pastePlaceholder: PASTE_PLACEHOLDER,
   boxPlaceholder: BOX_PLACEHOLDER,
+  alwaysPasted: false,
+  shownAsPlaceholder: lineIsPasted,
+  clearLead: Object.freeze([]),
+  clearNeedsLastRow: false,
+  handBack: true,
 });
+
+const CTRL_E = '\x05';
+
+/** Codex's status row while a turn runs and before its reply streams: `• Working (0s • esc to interrupt)` (M4). */
+const CODEX_WORKING_ROW = /^\s*\S\s+Working\b.*\besc to interrupt\b/u;
+
+/**
+ * Whether the rows around a located box show Codex working (R4.3): "esc to interrupt" in the footer under
+ * the box (while the reply streams), or its `Working` row as the nearest row above the box (before it
+ * streams), skipping the box's top rule and empty rows. Measured on 0.177.4: the footer lacks it until the
+ * reply streams, and the `Working` row goes once it does.
+ */
+function codexWorking(lines: readonly string[], markerRow: number, endRow: number): boolean {
+  if (lines.slice(endRow).some(line => WORKING_FOOTER.test(line))) return true;
+  for (let row = markerRow - 1; row >= 0; row -= 1) {
+    const line = lines[row];
+    if (line.trim() === '' || (row === markerRow - 1 && COMPOSER_RULE.test(line))) continue;
+    return CODEX_WORKING_ROW.test(line);
+  }
+  return false;
+}
 
 /** Codex's approval dialog (Spec 2414, M1): its question above, its footer as its last row. */
 const CODEX_APPROVAL_WORDS = /^\s*Would you like to /u;
@@ -130,8 +182,7 @@ function codexApprovalOn(lines: readonly string[]): boolean {
 export const CODEX_INPUT: InputProfile = Object.freeze({
   name: 'Codex',
   gate: CODEX_PROFILE,
-  // Only the footer under the box (R4.3): the `Working` row above it goes once a reply streams.
-  working: (lines: readonly string[], _markerRow: number, endRow: number) => lines.slice(endRow).some(line => WORKING_FOOTER.test(line)),
+  working: codexWorking,
   // R4.6: never. Codex's approval footer also ends in "esc to cancel", and Esc there answers "No".
   askOn: () => false,
   hiddenCounts: (_reading: NoBoxFacts, lines: readonly string[]) => codexApprovalOn(lines),
@@ -140,4 +191,11 @@ export const CODEX_INPUT: InputProfile = Object.freeze({
   resizeQuietMs: 3000,
   pastePlaceholder: CODEX_PASTE_PLACEHOLDER,
   boxPlaceholder: CODEX_BOX_PLACEHOLDER,
+  alwaysPasted: true,
+  // M1: a paste of more than 1,000 characters shows as `[Pasted Content N chars]`.
+  shownAsPlaceholder: codexShowsAsPlaceholder,
+  // Ctrl+E (M2): from the cursor anywhere on the last row to its end, where Ctrl+U starts.
+  clearLead: Object.freeze([CTRL_E]),
+  clearNeedsLastRow: true,
+  handBack: false,
 });

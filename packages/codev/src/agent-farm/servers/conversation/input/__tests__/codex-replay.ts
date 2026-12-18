@@ -27,7 +27,7 @@ export const CODEX_CAPTURES = ['box', 'turn', 'approval', 'edges', 'extra', 'ima
 export type CodexCaptureName = (typeof CODEX_CAPTURES)[number];
 
 /** One event of a capture, as `codex-captures/README.md` describes it. */
-interface RawEvent {
+export interface RawEvent {
   t: number;
   o?: string;
   i?: string;
@@ -109,7 +109,7 @@ export function loadCodexCapture(name: CodexCaptureName): RawEvent[] {
 }
 
 /** See {@link CodexReading.textBetweenRules}. */
-function textBetweenRules(view: ScreenView): boolean | null {
+export function textBetweenRules(view: ScreenView): boolean | null {
   const buffer = view.term.buffer.active;
   const rules: number[] = [];
   const rowText = (y: number): string => buffer.getLine(buffer.viewportY + y)?.translateToString(true) ?? '';

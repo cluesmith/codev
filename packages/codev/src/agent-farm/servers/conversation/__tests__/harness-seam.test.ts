@@ -58,6 +58,7 @@ function toyHarness(home: string): HarnessDefinition {
     asksReported: false,
     sessionFollow: false,
     remembersRecord: false,
+    input: null,
     acceptRecord(path, sessionId) {
       let resolved: string;
       try {

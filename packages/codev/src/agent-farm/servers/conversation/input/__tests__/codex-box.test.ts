@@ -117,9 +117,26 @@ describe('Codex\'s approval dialog: none, never an ask', () => {
   });
 });
 
-describe('Codex at work: the footer\'s `esc to interrupt`', () => {
+describe('Codex at work: `esc to interrupt` in its Working row above the box, or in the footer under it (R4.3)', () => {
   it('working through each captured turn, with the box empty (turn)', () => {
     for (const mark of ['steer', 'queue', 't2-after-tab#12', 't3-working', 't3-after-esc#1']) expect(at('turn', mark)).toEqual(EMPTY_WORKING);
+  });
+
+  it('working before the reply streams, by the Working row alone: the footer does not say so yet (turn: t1-working)', () => {
+    expect(at('turn', 't1-working')).toEqual(EMPTY_WORKING);
+  });
+
+  it('working 250 ms after each line\'s Enter, whichever of the two shows it then (box, extra, turn)', () => {
+    let enters = 0;
+    for (const name of ['box', 'extra', 'turn'] as const) {
+      const { readings, inputs } = replay(name);
+      for (const { t } of inputs.filter(input => input.data === '\r')) {
+        const after = readings.find(entry => entry.t >= t + 250 && entry.reading.settled);
+        expect({ name, t, working: after?.reading.settled === true && after.reading.working }).toEqual({ name, t, working: true });
+        enters += 1;
+      }
+    }
+    expect(enters).toBe(11);
   });
 
   it('working with a draft in the box (turn: t1-working-with-draft, t2-after-tab#1, t4-working-with-draft)', () => {

@@ -421,6 +421,13 @@ describe('keys (plan phase 6: Stop, Press Enter, Clear it)', () => {
     await expect(enter).resolves.toEqual({ status: 'written' });
   });
 
+  it("keeps Clear it's refusal for a cursor above the last row of Codex's box (Spec 2414 R6.2)", async () => {
+    ready();
+    const clear = channel.press('clear-composer');
+    connection.answer('key-result', { id: 1, status: 'not-ready', refusal: 'caret-not-at-end' });
+    await expect(clear).resolves.toEqual({ status: 'not-ready', refusal: 'caret-not-at-end' });
+  });
+
   it('Issue #2274: Press Enter refused not-the-line marks the line Tower compared with as not in the box; other answers mark nothing', async () => {
     ready();
     expect(channel.send('a line Claude Code took').sent).toBe(true);

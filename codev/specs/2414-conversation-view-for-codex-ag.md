@@ -101,7 +101,7 @@ Ctrl+U, Ctrl+K, and End then Ctrl+U each emptied it.
 
 | Line | Screen | Record |
 |---|---|---|
-| one row | box empty 2 ms after Enter; `• Working (0s • esc to interrupt)` above the box and `esc to interrupt` in the footer 11–194 ms after | the text |
+| one row | box empty 2 ms after Enter; `• Working (0s • esc to interrupt)` above the box 11–194 ms after, `esc to interrupt` in the footer only 0.8–3.3 s after, as the reply streams (amended in the implementation) | the text |
 | three rows | the same | the text with its line breaks |
 | 1,659 bytes over six rows | `[Pasted Content 1659 chars]` in the box, then sent | the whole text, not the placeholder |
 | an image, then text | `[Image #1] Reply with…` | a `local_image` (Codex's own copy of the file), and `[Image #1] Reply with…` |
@@ -121,12 +121,17 @@ All 12 lines written this way with Enter and not stopped were recorded.
 | Esc 134 ms and 31 ms after Enter | the prompt echoed above `■ Conversation interrupted`; the box empty | `task_started`, `turn_aborted` 220–360 ms later, **no user message** |
 | Esc at an idle box | footer `esc again to edit previous message` (none before the first turn) | nothing |
 
-While a turn runs the footer says `esc to interrupt`, whether the box is empty or holds text
-(`tab to queue message · esc to interrupt`). The `Working` row goes once the reply streams, and for a few
-milliseconds around a queued line the footer lacked `esc to interrupt` (a Stop in that moment is refused
-as not working, and can be pressed again). Codex recorded each prompt 210–280
-ms into its turn (400–550 ms into a session's first turn); a turn stopped before that leaves no trace of
-its prompt in the record, and Codex does not put the prompt back into its box.
+While a turn runs Codex says `esc to interrupt` in one of two places, whether the box is empty or holds
+text: in the `• Working (0s • esc to interrupt)` row directly above the box until the reply streams, then
+in the footer (`← for agents · esc to interrupt`, `tab to queue message · esc to interrupt`), the
+`Working` row gone. Neither alone covers a turn: the footer lacked it for the first 0.8 to 3.3 s of each
+captured turn that streamed a reply, and the `Working` row goes once the reply streams (found replaying
+the captures in the implementation; amended then). One of the two showed 11 to 315 ms after each Enter
+that began a turn (315 ms where it went to an approval). For a few milliseconds after a steer and around
+a queued line neither showed (a Stop in that moment is refused as not working, and can be pressed again).
+Codex recorded each prompt 210–280 ms into its turn (400–550 ms into a session's first turn); a turn
+stopped before that leaves no trace of its prompt in the record, and Codex does not put the prompt back
+into its box.
 
 ### M5. How Codex draws
 
@@ -226,8 +231,10 @@ terminal, as 2410 left them.
    and the look tries again within its time, as for Claude Code.
 2. The box is read with the render gate's classifier and `CODEX_PROFILE`: empty, holding text, or none.
    The box's text is its rows with the marker and the two-space continuation indent taken off.
-3. **Working** is Codex's footer `esc to interrupt` under the box (M4). Nothing else counts: the `Working`
-   row above the box goes during a turn.
+3. **Working** is `esc to interrupt` where Codex draws it during a turn (M4): in the footer under the box,
+   or in its `Working (…)` row as the nearest row above the box (the box's top rule and empty rows
+   skipped). Each alone misses part of every turn (amended in the implementation: the spec first named the
+   footer alone).
 4. **After a resize**, no reading counts until Codex has drawn a frame since the resize, or 3 s have
    passed (M5: it drew nothing for 2.0 s, and would not show meanwhile what a person typed). Once
    anything was written to Codex in that quiet (a person's keys, a message), a frame does not end it,
@@ -306,7 +313,7 @@ terminal, as 2410 left them.
    drafts) follows the same harness, so a Codex tab's attach control and drafts are offered.
 2. What differs between Claude Code and Codex is the harness's: its screen profile; which hidden-cursor
    screens count (R4.1); whether a screen can be an ask that Esc answers (R4.6); whether a line is typed or
-   always pasted; its paste placeholder and the length past which Codex draws one; its working footer;
+   always pasted; its paste placeholder and the length past which Codex draws one; its signs of working;
    Clear it's leading key (R6.2); the resize quiet (R4.4); whether the interrupt watch and the box
    hand-back run, and how a line stopped before it was recorded comes back (R5.4). It is carried by the harness definition (2410 R2), not by `isClaudeCode()`
    branches; one line path serves both.

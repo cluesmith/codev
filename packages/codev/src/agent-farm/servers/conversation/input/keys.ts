@@ -5,7 +5,8 @@
  * Each is one `'operator'` hold of the terminal's submit lock (`holdSessionToRead`), the holder kind
  * `afx interrupt`'s Esc takes: it waits at most {@link LINE_LOCK_WAIT_MS} for what is ahead, a line
  * included, and another operator waits for it in full. Inside the hold it looks for a settled reading of
- * Claude Code's box for at most {@link BOX_LOOK_MS}, and decides and writes the first key **in the same
+ * the program's box (read by the session's input profile, Spec 2414) for at most {@link BOX_LOOK_MS}, and
+ * decides and writes the first key **in the same
  * synchronous step as that reading** (`lookForSettledBox`), so a turn that ends, a dialog that opens or
  * a box that changes while the key waited is part of what it decides on ({@link decideKey}):
  *
@@ -22,9 +23,17 @@
  *   row the box draws (Ctrl+U takes back one row of the box; measured on the handed-back prompt). An
  *   empty box after that is the person's to check: the next line is refused while text is left.
  *
+ * Codex (Spec 2414, R5, R6): Stop is decided as above, on its own signs. It shows itself working only by
+ * "esc to interrupt" under the box, with the box empty or holding text, and Esc stops the turn either way
+ * and leaves the text (M4); no Codex reading is an ask, so its approval dialog, where Esc answers "No",
+ * reads as no box and refuses Stop (R5.3). Clear it presses Ctrl+E before Claude Code's keys, since Codex
+ * can leave the cursor at the text's start (M2), and only with the cursor on the box's last row: one a
+ * person moved up into the text is refused (`caret-not-at-end`).
+ *
  * After a Stop that was written, {@link watchHandBack} reads the box for {@link STOP_WATCH_MS}, outside
  * the hold, until it holds text: Claude Code hands a prompt stopped before any output back to its box
- * (R7.3). Tower never clears that box by itself.
+ * (R7.3). Tower never clears that box by itself. Codex hands nothing back (M4), so its profile runs no
+ * such watch (`handBack`; `line-channel.ts`).
  *
  * A Stop pressed while this connection's own line is attaching its images never comes here: it cancels
  * that line instead, with no Esc (Spec 2337 R4.8; `line-channel.ts`, `deliver-line.ts`).
@@ -62,7 +71,9 @@ export function decideKey(key: PressedKey, reading: SettledBox, last: LastLine |
     case 'clear-composer':
       if (reading.box === 'none') return { refusal: 'no-box' };
       if (reading.box === 'empty') return { refusal: 'box-empty' };
-      return { keys: clearKeys(reading.text.split('\n').length) };
+      // The lead key moves the cursor to its row's end only (R6.2): above the last row, text after it would be left.
+      if (input.clearNeedsLastRow && !reading.caretOnLastRow) return { refusal: 'caret-not-at-end' };
+      return { keys: clearKeys(reading.text.split('\n').length, input) };
   }
 }
 
@@ -81,7 +92,7 @@ export interface PressKeyOptions {
 type Started = KeyOutcome | { status: 'started'; rest: string[] };
 
 /**
- * Press `key` in Claude Code's terminal for the view, as one `'operator'` hold of the lock. `last` is
+ * Press `key` in the session's terminal for the view, as one `'operator'` hold of the lock. `last` is
  * the connection's last line written (null when none). Answers `busy` when the lock was not free in
  * {@link LINE_LOCK_WAIT_MS} or no settled reading came in {@link BOX_LOOK_MS}; `not-ready` with what
  * refused it; `not-writable` when a key could not be written; `written` when every key was.

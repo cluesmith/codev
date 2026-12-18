@@ -17,6 +17,7 @@ import type { DeliverLineOptions, DeliveredStatus, LineSession } from '../delive
 import type { HandBack, KeyOutcome, LastLine, PressedKey, WatchHandBackOptions } from '../keys.js';
 import type { DraftOutcome, TakeRequest } from '../draft.js';
 import { LineChannel, isLineFrame, type LineChannelDeps, type LineFrameType } from '../line-channel.js';
+import { CLAUDE_INPUT, CODEX_INPUT } from '../profiles.js';
 
 /** A line's words, which no log may carry. */
 const WORDS = 'the words of a line that no log carries';
@@ -38,7 +39,7 @@ function harness(overrides: Partial<LineChannelDeps> = {}) {
   );
   const channel = new LineChannel({
     session: { id: 'term-1' } as LineSession,
-    isClaudeCode: () => true,
+    input: () => CLAUDE_INPUT,
     send: message => sent.push(message),
     log: (level, message) => logs.push({ level, message }),
     deliver,
@@ -141,8 +142,8 @@ describe('LineChannel', () => {
     expect(logs.every(l => !l.message.includes(WORDS))).toBe(true);
   });
 
-  it('a terminal Tower does not identify as Claude Code\'s (a shell, a codex agent): rejected (detail 6)', async () => {
-    const { channel, results, deliver } = harness({ isClaudeCode: () => false });
+  it('a terminal with no input profile (a shell, an agent of a harness or kind that takes no input): rejected (detail 6)', async () => {
+    const { channel, results, deliver } = harness({ input: () => null });
     channel.take(line({ id: 1, text: WORDS }));
     await channel.settled();
     expect(results()).toEqual([{ id: 1, status: 'rejected' }]);
@@ -151,7 +152,7 @@ describe('LineChannel', () => {
 
   it('an agent that cannot be identified: rejected, and said', async () => {
     const { channel, results, deliver, logs } = harness({
-      isClaudeCode: () => {
+      input: () => {
         throw new Error('the launch script could not be read');
       },
     });
@@ -267,18 +268,18 @@ describe("LineChannel: a line's images (Spec 2337 R2; SC5)", () => {
   /** No log names a path: not the folder, not a file in it. */
   const noPath = (logs: Array<{ message: string }>): boolean => logs.every(l => !l.message.includes(state) && !l.message.includes('paste-'));
 
-  it('input-ready says images: true only on a Claude Code terminal; not on another, nor when its agent cannot be identified (R2.3)', () => {
-    const notClaude = images({ isClaudeCode: () => false });
-    notClaude.channel.take(frame('line-hello', {}));
+  it('input-ready says nothing on a terminal with no input profile, nor when its agent cannot be identified (R2.3; Spec 2414 R8.1)', () => {
+    const none = images({ input: () => null });
+    none.channel.take(frame('line-hello', {}));
     const unknown = images({
-      isClaudeCode: () => {
+      input: () => {
         throw new Error('no such terminal');
       },
     });
     unknown.channel.take(frame('line-hello', {}));
-    expect([notClaude.sent, unknown.sent]).toEqual([
-      [{ type: 'input-ready', payload: { drafts: true } }],
-      [{ type: 'input-ready', payload: { drafts: true } }],
+    expect([none.sent, unknown.sent]).toEqual([
+      [{ type: 'input-ready', payload: {} }],
+      [{ type: 'input-ready', payload: {} }],
     ]);
   });
 
@@ -375,8 +376,8 @@ describe("LineChannel: a line's images (Spec 2337 R2; SC5)", () => {
     expect(noPath(logs)).toBe(true);
   });
 
-  it('a terminal that is not Claude Code\'s: a line with Tower\'s own upload is rejected', async () => {
-    const { channel, results, deliver } = images({ isClaudeCode: () => false });
+  it('a terminal with no input profile: a line with Tower\'s own upload is rejected', async () => {
+    const { channel, results, deliver } = images({ input: () => null });
     channel.take(line({ id: 1, text: 'x', attachments: [upload()] }));
     await channel.settled();
     expect(results()).toEqual([{ id: 1, status: 'rejected' }]);
@@ -649,9 +650,9 @@ describe('LineChannel: keys (plan phase 6)', () => {
     expect(press).not.toHaveBeenCalled();
   });
 
-  it('a terminal that is not Claude Code\'s, or an agent that cannot be identified: rejected (detail 6)', async () => {
-    for (const isClaudeCode of [() => false, () => { throw new Error('unreadable'); }]) {
-      const { channel, keyResults, press } = keyHarness({ isClaudeCode });
+  it('a terminal with no input profile, or an agent that cannot be identified: rejected (detail 6)', async () => {
+    for (const input of [() => null, () => { throw new Error('unreadable'); }]) {
+      const { channel, keyResults, press } = keyHarness({ input });
       channel.take(key({ id: 1, key: 'escape' }));
       await channel.settled();
       expect(keyResults()).toEqual([{ id: 1, status: 'rejected' }]);
@@ -912,8 +913,8 @@ describe('LineChannel drafts (Issue #2260)', () => {
     }
   });
 
-  it('a terminal that is not Claude Code\'s: rejected, its box untouched', async () => {
-    const { channel, takes, puts, answers } = drafts({ isClaudeCode: () => false });
+  it('a terminal with no input profile: rejected, its box untouched', async () => {
+    const { channel, takes, puts, answers } = drafts({ input: () => null });
     channel.take(draft({ id: 1, op: 'take', text: '' }));
     channel.take(draft({ id: 2, op: 'put', text: 'mine' }));
     expect(answers()).toEqual([{ id: 1, status: 'rejected' }, { id: 2, status: 'rejected' }]);
@@ -946,5 +947,99 @@ describe('LineChannel drafts (Issue #2260)', () => {
     expect(logs.length).toBeGreaterThanOrEqual(3);
     expect(logs.every(l => !l.message.includes(WORDS))).toBe(true);
     expect(logs.map(l => l.message.replace(/\d+ ms/u, 'N ms'))).toContain(`draft 2 (put) on term-1: put (${WORDS.length} bytes, N ms)`);
+  });
+});
+
+describe('LineChannel on a Codex terminal (Spec 2414, R8.1)', () => {
+  /** The channel with Codex's profile; every delivery, press, watch, take and put records the session's profile. */
+  function codex(overrides: Partial<LineChannelDeps> = {}) {
+    const profiles: Array<[string, unknown]> = [];
+    const lasts: Array<LastLine | null> = [];
+    const made = harness({
+      input: () => CODEX_INPUT,
+      deliver: async (session, _text) => {
+        profiles.push(['deliver', session.input]);
+        return 'written';
+      },
+      press: async (session, _key, last) => {
+        profiles.push(['press', session.input]);
+        lasts.push(last);
+        return { status: 'written' };
+      },
+      watch: async session => {
+        profiles.push(['watch', session.input]);
+        return null;
+      },
+      take: async session => {
+        profiles.push(['take', session.input]);
+        return { status: 'empty' };
+      },
+      put: async session => {
+        profiles.push(['put', session.input]);
+        return { status: 'put' };
+      },
+      ...overrides,
+    });
+    const answers = (type: string): unknown[] => made.sent.filter(m => m.type === type).map(m => m.payload);
+    return { ...made, profiles, lasts, answers };
+  }
+
+  it('input-ready says it takes drafts and images', () => {
+    const { channel, sent } = codex();
+    channel.take(frame('line-hello', {}));
+    expect(sent).toEqual([{ type: 'input-ready', payload: { drafts: true, images: true } }]);
+  });
+
+  it("a line, a key and a draft reach the line path with Codex's profile", async () => {
+    const { channel, profiles, answers } = codex();
+    channel.take(line({ id: 1, text: 'hello codex' }));
+    await channel.settled();
+    channel.take(frame('key', { id: 2, key: 'enter' }));
+    await channel.settled();
+    channel.take(frame('draft', { id: 3, op: 'take', text: '' }));
+    await channel.settled();
+    channel.take(frame('draft', { id: 4, op: 'put', text: 'a draft' }));
+    await channel.settled();
+    expect(profiles).toEqual([['deliver', CODEX_INPUT], ['press', CODEX_INPUT], ['take', CODEX_INPUT], ['put', CODEX_INPUT]]);
+    expect(answers('line-result')).toEqual([{ id: 1, status: 'written' }]);
+    expect(answers('key-result')).toEqual([{ id: 2, status: 'written' }]);
+  });
+
+  it("Press Enter compares with the line as Codex may show it: its placeholder past 1,000 characters (R6.1), whatever Claude Code's rule says", async () => {
+    const { channel, lasts } = codex();
+    for (const [id, text] of [[1, 'x'.repeat(1_000)], [3, 'y'.repeat(1_001)]] as const) {
+      channel.take(line({ id, text }));
+      await channel.settled();
+      channel.take(frame('key', { id: id + 1, key: 'enter' }));
+      await channel.settled();
+    }
+    expect(lasts).toEqual([{ text: 'x'.repeat(1_000), pasted: false }, { text: 'y'.repeat(1_001), pasted: true }]);
+  });
+
+  it('a Stop that was written is answered once, and no hand-back is watched for: Codex puts nothing back (R5.5)', async () => {
+    const interrupted = vi.fn();
+    const { channel, profiles, answers } = codex({ interrupted });
+    channel.take(frame('key', { id: 1, key: 'escape' }));
+    await channel.settled();
+    expect(answers('key-result')).toEqual([{ id: 1, status: 'written' }]);
+    expect(profiles.map(([what]) => what)).toEqual(['press']);
+    // Tower's own watch decides by the agent's harness: it acts on Claude Code's terminals only.
+    expect(interrupted).toHaveBeenCalledTimes(1);
+  });
+
+  it("Claude Code's profile still watches for its hand-back after a Stop", async () => {
+    const { channel, profiles } = codex({ input: () => CLAUDE_INPUT });
+    channel.take(frame('key', { id: 1, key: 'escape' }));
+    await channel.settled();
+    expect(profiles).toEqual([['press', CLAUDE_INPUT], ['watch', CLAUDE_INPUT]]);
+  });
+
+  it('a terminal with no input profile: refused, the log saying its terminal is no agent of a program that takes input', async () => {
+    const { channel, results, profiles, logs } = codex({ input: () => null });
+    channel.take(line({ id: 1, text: 'hello' }));
+    await channel.settled();
+    expect(results()).toEqual([{ id: 1, status: 'rejected' }]);
+    expect(profiles).toEqual([]);
+    expect(logs).toContainEqual({ level: 'WARN', message: 'line 1 on term-1 rejected (5 bytes): its terminal is not an agent of a program that takes input from the view' });
   });
 });

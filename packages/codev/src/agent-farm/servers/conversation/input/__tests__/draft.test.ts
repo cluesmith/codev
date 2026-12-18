@@ -142,12 +142,12 @@ describe('decideTake: what a settled reading decides for a take', () => {
       expect(decideTake(reading, { own: '' }, CLAUDE_INPUT)).toEqual({ outcome: { status: 'unreadable' } });
       expect(decideTake(reading, { own: 'mine' }, CLAUDE_INPUT)).toEqual({ outcome: { status: 'unreadable' } });
     }
-    expect(decideTake(text('one two\nthree'), { own: 'one two three' }, CLAUDE_INPUT)).toEqual({ clear: clearKeys(2), text: 'one two three', held: 'one two three' });
+    expect(decideTake(text('one two\nthree'), { own: 'one two three' }, CLAUDE_INPUT)).toEqual({ clear: clearKeys(2, CLAUDE_INPUT), text: 'one two three', held: 'one two three' });
   });
 
   it('the draft the view put there, wrapped onto rows: emptied, and it comes back', () => {
     const put = 'a draft long enough to wrap onto a second row of the box';
-    expect(decideTake(text('a draft long enough to wrap onto\na second row of the box'), { own: '', put }, CLAUDE_INPUT)).toEqual({ clear: clearKeys(2), text: put, held: put });
+    expect(decideTake(text('a draft long enough to wrap onto\na second row of the box'), { own: '', put }, CLAUDE_INPUT)).toEqual({ clear: clearKeys(2, CLAUDE_INPUT), text: put, held: put });
   });
 
   it('a placeholder is never taken as the view\'s own: it does not say which paste it stands for', () => {

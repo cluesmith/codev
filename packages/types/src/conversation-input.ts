@@ -229,9 +229,11 @@ export type KeyStatus = 'written' | 'not-writable' | 'not-ready' | 'busy' | 'rej
  * - `box-holds-text`: Stop, and Claude Code's box holds text: Claude Code then draws no sign of
  *   working, so the screen cannot say whether Esc would stop a turn or act on that text;
  * - `box-empty`: Clear it, and the box is already empty;
- * - `not-the-line`: Press Enter, and the box does not hold this connection's last line (C4).
+ * - `not-the-line`: Press Enter, and the box does not hold this connection's last line (C4);
+ * - `caret-not-at-end`: Clear it, and the cursor in Codex's box is above its last row, where Clear it's
+ *   keys would leave text after it (Spec 2414, R6.2).
  */
-export type KeyRefusal = 'no-box' | 'not-working' | 'box-holds-text' | 'box-empty' | 'not-the-line';
+export type KeyRefusal = 'no-box' | 'not-working' | 'box-holds-text' | 'box-empty' | 'not-the-line' | 'caret-not-at-end';
 
 /** `key-result` (Tower → page). */
 export interface KeyResultPayload {
