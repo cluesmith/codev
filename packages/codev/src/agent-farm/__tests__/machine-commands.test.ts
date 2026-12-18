@@ -27,8 +27,12 @@ import { resolvePeerSettings } from '../../lib/config.js';
 import {
   SENTINEL,
   agentsReport,
+  attentionLogByWorkspace,
+  attentionLogSource,
   decisionsReport,
   machineStatus as machineStatusFixture,
+  stuckByWorkspace,
+  stuckSource,
 } from './helpers/peer-read-fixtures.js';
 
 const port = vi.hoisted(() => ({ value: 0 }));
@@ -84,7 +88,9 @@ const READ_AT = Date.UTC(2026, 11, 9, 12, 0, 0);
 const sources: PeerReadSources = {
   machine: async () => machineStatusFixture(),
   agents: async () => agentsReport(),
+  stuck: stuckSource,
   decisions: async () => decisionsReport(),
+  attentionLog: attentionLogSource,
   workspaceNamed: (name) => (name === 'a' ? '/w/a' : name === 'b' ? '/w/b' : null),
 };
 
@@ -261,10 +267,11 @@ describe('the JSON shapes (Spec 2125 section 7)', () => {
       expect(Object.keys(local).sort(), read).toEqual(['generatedAt', 'workspaces']);
       expect(JSON.stringify(local), read).not.toContain(SENTINEL);
     }
-    expect(await json(() => machineAgents({ json: true }))).toEqual(asPrinted(projectAgents(agentsReport()).agents));
-    expect(await json(() => machineDecisions({ json: true }))).toEqual(asOwn(projectDecisions(decisionsReport()).decisions));
+    // Issue #2449: with each agent's Stuck item, each item's first-seen time and each workspace's own words.
+    expect(await json(() => machineAgents({ json: true }))).toEqual(asPrinted(projectAgents(agentsReport(), null, stuckByWorkspace()).agents));
+    expect(await json(() => machineDecisions({ json: true }))).toEqual(asOwn(projectDecisions(decisionsReport(), null, attentionLogByWorkspace()).decisions));
     const { remote: _remote, ...fromDevvm } = await json(() => machineDecisions({ json: true, tower: 'devvm' }));
-    expect(fromDevvm).toEqual(projectDecisions(decisionsReport()).decisions);
+    expect(fromDevvm).toEqual(projectDecisions(decisionsReport(), null, attentionLogByWorkspace()).decisions);
   });
 
   it('--workspace narrows agents and decisions locally, and is passed to the other Tower with --tower', async () => {
@@ -278,7 +285,7 @@ describe('the JSON shapes (Spec 2125 section 7)', () => {
   it("this Tower's own name reads locally: no remote", async () => {
     stand.read = async () => ({ outcome: 'self' });
     const own = await json(() => machineAgents({ json: true, tower: 'mbp' }));
-    expect(own).toEqual(asPrinted(projectAgents(agentsReport()).agents));
+    expect(own).toEqual(asPrinted(projectAgents(agentsReport(), null, stuckByWorkspace()).agents));
   });
 
   it("Issue #2191: --json words what another Tower's agents wait on from its ids, and an id it does not know as needs a person", async () => {
@@ -348,13 +355,23 @@ describe('one renderer for afx machine, locally and with --tower', () => {
       // Spec 2209: the one count, what waits on the owner; the ruled a-2 is listed, not counted.
       '  b: /w/b (1 waiting)',
       '    z-1: Ship it?',
-      expect.stringMatching(/^ {6}waiting for your word, asked /),
+      // Issue #2449: when Tower first saw it, from its own record.
+      expect.stringMatching(/^ {6}waiting for your word, asked .*, first seen .* ago$/),
       // Issue #2435: the recommended word, and the Impact line as plain text.
       '      recommended: ship',
       '      impact: it ships tonight.',
       '    a-2: Merge it?',
+      // Tower has no record of a-2: no first-seen time.
       '      your word: yes',
       '      recommended: ship',
+      // Issue #2449: the owner's recent answers in their own words, newest first; a word alone and one too old are not there.
+      expect.stringMatching(/^ {4}your words on r-1: Release it\? \(ship\), .* ago$/),
+      '      After the docs land.',
+      expect.stringMatching(/^ {4}your words on r-2, .* ago$/),
+      // A read carries no line feed: each line break is one space.
+      '      Neither: ask me Monday. And tell main.',
+      expect.stringMatching(/^ {4}your words on r-4: Backticked \(hold\), .* ago$/),
+      '      Until Friday.',
     ]);
   });
 

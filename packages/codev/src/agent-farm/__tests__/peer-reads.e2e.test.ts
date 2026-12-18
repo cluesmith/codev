@@ -54,7 +54,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PEER_MAX_ANSWER_BYTES, type PeerReadName } from '@cluesmith/codev-types';
 import { encodeQueryPayload, type ReadQuery } from '../peer/contract.js';
@@ -327,11 +327,16 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
       expect.objectContaining({ id: 'spir-1940', issueId: '1940', protocol: 'spir', phase: 'reads_receiver', protocolPhase: 'implement', spawnedByArchitect: 'main' }),
       expect.objectContaining({ id: 'task-tidy', issueId: null, protocol: null, phase: null, protocolPhase: null, spawnedByArchitect: 'main' }),
     ]);
-    const decisions = answers.decisions?.decisions as { workspaces: Array<{ path: string; hasFile: boolean; items: unknown[] }> };
-    expect(decisions.workspaces.find((w) => w.path === wsB)).toEqual({
+    const decisions = answers.decisions?.decisions as { workspaces: Array<{ path: string; hasFile: boolean; items: Array<Record<string, unknown>> }> };
+    const codevDecisions = decisions.workspaces.find((w) => w.path === wsB)!;
+    // Issue #2449: when Tower first saw each item, from its own log (null until the log has stored the file).
+    for (const item of codevDecisions.items) expect(item.firstSeenAt === null || typeof item.firstSeenAt === 'string', JSON.stringify(item)).toBe(true);
+    expect({ ...codevDecisions, items: codevDecisions.items.map(({ firstSeenAt: _seen, ...item }) => item) }).toEqual({
       path: wsB,
       name: 'codev',
       hasFile: true,
+      // Issue #2449: the owner has answered nothing on the Attention page yet.
+      ownWords: [],
       // Issue #2435: its kind, recommended word and Impact as plain text; never its Context.
       items: [
         {
@@ -392,6 +397,37 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
     const everything = b.readDb((db) => JSON.stringify(db.prepare('SELECT * FROM peer_records').all()));
     expect(everything).not.toContain(wsB);
     expect(everything).not.toContain(SENTINEL);
+  });
+
+  it('Issue #2449: a word with a note given on the Attention page reaches the reader as own words, and each item says when Tower first saw it', async () => {
+    // The test before restarted devvm and left wsB stopped, and a stopped workspace is never read (#2156).
+    await restoreB();
+    await grant({ readDecisions: true });
+    const file = join(wsB, 'codev', 'state', 'pending-decisions.md');
+    const original = readFileSync(file, 'utf8');
+    const route = `/workspace/${encodeWorkspacePath(wsB)}/api/decisions`;
+    try {
+      // Tower's log stores the open list once its file has read the same for a second.
+      await b.json('GET', '/api/machine/decisions');
+      await new Promise((resolve) => setTimeout(resolve, 1_100));
+      await b.json('GET', '/api/machine/decisions');
+      const document = await b.json<{ document: { items: Array<{ id: string; fingerprint: string }> } }>('GET', route);
+      expect(document.status, JSON.stringify(document.body)).toBe(200);
+      const item = document.body.document.items.find((entry) => entry.id === 'main-1')!;
+      const ruled = await b.json('POST', `${route}/rule`, { id: 'main-1', fingerprint: item.fingerprint, word: 'approve', comment: 'After the release notes.' });
+      expect(ruled.status, JSON.stringify(ruled.body)).toBe(200);
+
+      const { answer } = await ask({ what: 'decisions' });
+      const workspace = (answer.decisions as { workspaces: Array<{ path: string; ownWords: unknown[]; items: Array<{ firstSeenAt: string | null }> }> }).workspaces.find(
+        (w) => w.path === wsB,
+      )!;
+      expect(workspace.ownWords).toEqual([
+        { id: 'main-1', question: 'Merge the reads?', word: 'approve', words: 'After the release notes.', answeredAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) },
+      ]);
+      expect(workspace.items[0].firstSeenAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    } finally {
+      writeFileSync(file, original);
+    }
   });
 
   it('refuses busy, with retryAfterSec and inside the deadline, a read it cannot build in time', async () => {

@@ -1717,7 +1717,7 @@ describe('afx peer coordinator allow: a person turns it back on (Spec 2402)', ()
       harness.deps.io = at;
       const declined = await run((d) => peerCoordinatorAllow({}, d));
       expect(at.written(), JSON.stringify(typed)).toContain(
-        "Turn the account's coordinator back on here? It may then message every architect here and read this Tower. [y/N]",
+        "Turn the account's coordinator back on here? It may then message every architect here and read this Tower, your answers on the Attention page included. [y/N]",
       );
       expect(declined.printed, JSON.stringify(typed)).toEqual(['[info] Nothing was changed.']);
       expect(declined.error).toBeNull();

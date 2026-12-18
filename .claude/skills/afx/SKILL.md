@@ -430,8 +430,9 @@ afx peer limits                 # The limits this Tower enforces, and Codev Clou
   here, now and later) or `--all` (every architect and builder). Never a shell. `--hold` holds its
   messages for `afx inbox release`; where grants of both modes cover one recipient, hold wins.
 - `--read` lets that Tower read this one's machine and agents (`afx machine --tower`, `afx machine
-  agents --tower`); `--read-decisions` its Attention items (`afx machine attention --tower`). `revoke` with
-  `--read` or `--read-decisions` removes that capability only.
+  agents --tower`); `--read-decisions` its Attention items, and your recent answers there in your own
+  words (`afx machine attention --tower`). `revoke` with `--read` or `--read-decisions` removes that
+  capability only.
 - By connecting, the coordinator may message every architect here, delivered (still through the
   mailbox and the render gate), and make both reads. Each request is admitted on Codev Cloud's
   statement that it comes from the same owner's coordinator, never another owner's. Grants to
@@ -657,13 +658,16 @@ reason, and the text prints only its line.
 
 ```bash
 afx machine --tower <tower>        # <tower>'s machine read, printed as afx machine prints, under the line naming it
-afx machine agents [--tower <tower>]      # Each workspace's architects and builders; builders waiting at a gate first
-afx machine attention [--tower <tower>]   # What waits on the owner in each workspace: each item's title, word, recommended word and Impact
+afx machine agents [--tower <tower>]      # Each workspace's architects and builders; builders waiting at a gate first, then who is stuck
+afx machine attention [--tower <tower>]   # What waits on the owner in each workspace: each item's title, word, recommended word and Impact, and the owner's own words
 ```
 
 Each takes `--workspace <name>` and `--json`. A read carries a fixed set of fields: names, states,
 phases, gates, numbers and times, and for Attention items the title, the word, the kind, the recommended
-word and the Impact line as plain text (JSON: `kind`, `recommended`, `impact`; absent from an older Tower). On this Tower
+word, the Impact line as plain text and when Tower first saw the item; for each workspace, the owner's recent
+answers on the Attention page in their own words (a word with a note, or a note alone: at most 3, none older
+than 7 days); and for an agent Tower lists as stuck, the cause's identifier and since when (JSON: `kind`,
+`recommended`, `impact`, `firstSeenAt`, `ownWords`, `stuck`; absent from an older Tower). On this Tower
 `afx machine attention` also prints the owner's requests, tracked ones marked so, the stuck terminals
 with why, and the code of each in brackets, the code `afx notify --item` takes (JSON: `code` on each,
 `requests`, with `setAside` on one in the Tracking list, and `stuck`). Never terminal contents, transcripts, message bodies or
