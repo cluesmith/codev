@@ -76,3 +76,11 @@ mix, generated once from a seeded script): 144 messages with the teller before t
 - **Replay again.** The made-up day now has three of its answers on requests (two tracked), same 193
   changes at the same times. Old teller, run on this day from a temporary untracked copy of the base's
   modules (removed after): 144. Now: 50 (was 48; the two tracked answers each wake one).
+
+## 2026-12-18 — main merged in; gate approved
+
+- PR #2455 (issue 2449) reached main and also changed the afx skill, so the combined skill matched no
+  recorded hash. Merged origin/main in (clean), regenerated the skill hashes, 385/385 of the
+  skill-history, role-text and attention tests, typecheck clean; every CI check green on 0719dce.
+- The owner approved the `pr` gate on that head, relayed by the architect; recorded with
+  `porch approve`. Porch wrote its final record. This entry is the last before the merge porch hands.
