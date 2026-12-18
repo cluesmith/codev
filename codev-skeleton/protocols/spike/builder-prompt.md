@@ -47,7 +47,7 @@ Three steps; skip or reorder as the investigation demands.
 ## Notifications
 
 The architect is not watching. `afx send architect "..."` at each of: gate reached, PR ready, PR
-merged, blocked.
+merged, blocked. Before each, set your estimate: `porch progress {{project_id}} <percent>`.
 
 ---
 

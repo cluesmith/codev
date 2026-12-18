@@ -607,7 +607,7 @@ Under `Tower`, `Build` is what the running Tower was built from: version, commit
 another build is installed, a line says `Installed but not live`: a restart makes it live, and a
 restart of Tower is a person's decision. `--json` carries both (`tower.build`, `tower.notLive`).
 A `Remote messaging` line gives the switch, peers online, and this workspace's messages held for
-release and waiting for a peer. Each builder row shows its live porch **Phase** and the **Gate** it waits at with its age (read from the builder's own worktree `status.yaml`), and **Last active** — time since its terminal last printed (`stopped` = no live session). A field that cannot be read shows `unknown`.
+release and waiting for a peer. Each builder row shows its live porch **Phase**, its own **Estimate** (`40%`, set with `porch progress`; empty when it has said none; `estimate` in `--json`), and the **Gate** it waits at with its age (read from the builder's own worktree `status.yaml`), and **Last active** — time since its terminal last printed (`stopped` = no live session). A field that cannot be read shows `unknown`.
 Every architect and builder shows its **Profile** and harness (`codex · codex`), or nothing when
 it was started before profiles; `--json` carries `profile` and `harness`.
 A `Holds:` section lists every held worktree under `.builders/` (with or without a builder row);

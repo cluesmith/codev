@@ -89,6 +89,7 @@ See [agent-farm.md](agent-farm.md) for full documentation.
 | `porch next [id]` | Emit the next tasks as JSON (the strict-mode loop) |
 | `porch done [id]` | Signal the current phase complete: run its checks and advance |
 | `porch status [id]` | Show project protocol status |
+| `porch progress [id] <percent>` | Record the builder's own estimate of how far along the project is (0, 10, … 100), set at each phase and before each message to the architect; commits nothing |
 | `porch approve <id> <gate> --a-human-explicitly-approved-this` | Record a human's gate decision (run by the builder, after the architect relays it) |
 | `porch pending` | List live pending gates across projects (stale records on finished/advanced projects, and gates whose PR the forge reads merged or closed, hidden; a failed read is listed with `PR state not checked: <reason>`; `--all` shows every record as filed) |
 | `porch verify <id> --ask "reason"` | Record the architect's ask for the human's `verify-approval` (SPIR/ASPIR); unasked, verify is recorded as not requested |

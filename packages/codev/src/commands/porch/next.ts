@@ -34,7 +34,7 @@ import {
   advancePlanPhase,
   allPlanPhasesComplete,
 } from './plan.js';
-import { buildPhasePrompt } from './prompts.js';
+import { buildPhasePrompt, withEstimateFragment } from './prompts.js';
 import { formatReviewerCount, allApprove } from './verdict.js';
 import { findReviewFiles, reviewFileName } from './review-round.js';
 import { gateNoticeCommand } from './notify.js';
@@ -976,7 +976,8 @@ async function handleOncePhase(
 
   // Verify phase (Spec 1229, contract 6): before the merge, on the PR's head. The builder always
   // shows the head running and writes it in its thread; the human is asked only on request. The
-  // merge task comes from the terminal branch once verify's outcome is written.
+  // merge task comes from the terminal branch once verify's outcome is written. Like every phase
+  // task, it ends with the estimate section (Spec 2458).
   if (state.phase === VERIFY_PHASE) {
     return {
       status: 'tasks',
@@ -985,7 +986,7 @@ async function handleOncePhase(
       tasks: [{
         subject: 'Verify: show the PR head running, before the merge',
         activeForm: 'Verifying the PR head before the merge',
-        description: verifyTaskDescription(state, protocol),
+        description: withEstimateFragment(verifyTaskDescription(state, protocol), workspaceRoot, state.id),
         sequential: true,
       }],
     };

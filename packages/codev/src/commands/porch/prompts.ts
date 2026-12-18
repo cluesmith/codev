@@ -328,8 +328,42 @@ export function buildHotTierContext(workspaceRoot: string): string {
   );
 }
 
+/** Spec 2458: the shared "Your estimate" section, a framework file resolved like any other. */
+export const ESTIMATE_FRAGMENT_PATH = 'protocols/progress-estimate.md';
+
 /**
- * Build a prompt for the current phase.
+ * Spec 2458: the section telling a builder to set its estimate with `porch progress`, with
+ * `{{project_id}}` replaced by the project's id. Resolved through the four-tier chain, so an
+ * adopter's `.codev/` copy wins. '' when no tier has the file.
+ */
+export function buildEstimateFragment(workspaceRoot: string, projectId: string): string {
+  const resolved = resolveCodevFile(ESTIMATE_FRAGMENT_PATH, workspaceRoot);
+  if (!resolved) return '';
+  return fs.readFileSync(resolved, 'utf-8').trim().replaceAll('{{project_id}}', projectId);
+}
+
+/** Spec 2458: `task` ending with the estimate section, or `task` as it is when there is none. */
+export function withEstimateFragment(task: string, workspaceRoot: string, projectId: string): string {
+  const fragment = buildEstimateFragment(workspaceRoot, projectId);
+  return fragment ? `${task.trimEnd()}\n\n${fragment}\n` : task;
+}
+
+/**
+ * Build a prompt for the current phase: the composed phase prompt, ending with the estimate
+ * section (Spec 2458) on every path, so every phase task of every protocol carries it.
+ */
+export async function buildPhasePrompt(
+  workspaceRoot: string,
+  state: ProjectState,
+  protocol: Protocol,
+  resolver?: ArtifactResolver
+): Promise<string> {
+  const prompt = await composePhasePrompt(workspaceRoot, state, protocol, resolver);
+  return withEstimateFragment(prompt, workspaceRoot, state.id);
+}
+
+/**
+ * Compose the prompt for the current phase.
  * Loads from protocol's prompts/ directory if available, otherwise uses fallback.
  *
  * For build-verify phases with iteration > 1, lists previous build outputs
@@ -337,7 +371,7 @@ export function buildHotTierContext(workspaceRoot: string): string {
  *
  * The always-on hot tier (Spec 987) is prepended to every returned prompt.
  */
-export async function buildPhasePrompt(
+async function composePhasePrompt(
   workspaceRoot: string,
   state: ProjectState,
   protocol: Protocol,

@@ -64,6 +64,10 @@ decisions, blockers, surprises. No schema, no cadence requirement.
 
 ## Telling the architect things
 
+Set your estimate with `porch progress <id> <percent>` when you start each phase and before each
+message to your architect: your own judgment of how much of the whole project is done, in steps of
+ten. It may go down.
+
 They are not watching. Send a message at each of these:
 
 | When | What |
