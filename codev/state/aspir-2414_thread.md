@@ -222,3 +222,55 @@
 - SC10: dashboard-e2e run 50346558009 on 7bcfaec6b passed: every part green, no retries, the
   conversation suite 190 passed. PR checks on 7bcfaec6b all green. Windows run 50329194447 (on
   1c960b57b) passed; no platform code changed after it. Review updated; at the `pr` gate.
+
+## Verify (2026-12-18)
+
+- The `pr` gate was approved on the owner's word, relayed by the architect, who also asked for the
+  owner's verify-approval (`porch verify --ask`). The owner then ruled the verify `partial`: his own
+  Codex as it is, without Codev's reporter (its hooks are not trusted on that machine), nothing trusted
+  and nothing written into his Codex home.
+- What ran: this head's build (stamp: commit 9e262d8df, nothing uncommitted), started as a trial Tower
+  on its own loopback port with scratch state, socket, home and usage folders and Machine Manager off,
+  with one empty trial workspace whose architect is a Codex program.
+- **On the real Codex (0.177.4): nothing reached its box.**
+  - First launch: `--sandbox read-only --no-daemon`, Tower's update key, no bypass flag, his own sign-in.
+    Codex's first screen was its folder-trust question for the trial folder ("Trust this folder? …
+    Your trust decision will be saved."). Nothing was chosen and no key was sent; the trial was stopped.
+  - The one further try allowed: the folder marked untrusted for that launch alone by `-c`. Codex
+    refused it at start ("unknown configuration field … for -c/--config. Use a dedicated flag or set
+    the key in config.toml") and exited before drawing anything; Tower restarted it every couple of
+    seconds until the trial was stopped. No further tries. So no line, refusal, `/name` or Stop was
+    seen on the real Codex.
+  - His Codex home, read by file names and times only: its settings file unchanged, no session record
+    from either launch, one of Codex's per-process temporary folders (first launch, likely one of
+    Tower's `codex` checks). Shared log, state and cache files were written in both windows, as the
+    other Codex sessions running on the machine write them too; not separable without reading them,
+    which was not done. No Codex process was left: the same ones ran before and after each launch.
+- **On a stand-in Codex** (draws Codex 0.177.4's measured box, reports as Codex's reporter does, writes
+  a Codex record), through the same Tower, page and route, at phone width and wide:
+  - A line typed and sent from the page: one paste, then Enter; recorded and shown; the view shows
+    the working row with Stop on; Stop sends Esc and the record shows the turn interrupted; the reply
+    shows in the view.
+  - Stop before the prompt is recorded (the spec's one assumption, R5.4): Stop pressed 141 ms after
+    Send, Esc reached the program before it recorded the prompt, the turn ended interrupted, and the
+    page put the line back: "Stopped before Codex took it. Your text is back in the box." **Stop and
+    this assumption are verified on the stand-in only**: the stand-in reports a stopped turn by
+    construction, so whether Codex's own reporter does so before recording the prompt stays unchecked.
+  - A refused line: with text in Codex's box (typed at its terminal from another window) and a line in
+    the page's box, Send is refused `composer-busy` and Codex's text is kept. The page then reads
+    Codex's box and says "Codex's input box holds other text: “…”." with Use the terminal's / Keep
+    this one (Issue #2260, as for Claude Code). Keep this one sends Ctrl+E Ctrl+U, empties Codex's
+    box, and the page's line then goes; Use the terminal's brings Codex's text into the page's box and
+    empties Codex's.
+  - An unknown `/name`: Codex says "Unrecognized command" and keeps it in its box with the cursor at
+    its start. The next line, typed with the focus kept in the page's box, is refused with the same
+    choice; Keep this one empties Codex's box from the cursor at its start, and the line goes. If the
+    focus left the page's box first, entering it takes the `/name` back into the page's box instead.
+    **The spec's "Clear it" shows only when Tower cannot read Codex's box, or cannot empty it**; the
+    stub Tower behind the review's pictures never could read it, so the pictures show Clear it.
+  - Without reports (as a Codex launched without Codev's reporter): the view says the reporter is not
+    set up and shows no conversation; the box still writes lines; Stop stays off ("State not known
+    yet").
+- Nothing left running after any trial: each Tower, workspace and scratch folder removed, its port free.
+- Seen in passing, not this spec: a Codex architect whose command fails at start is restarted every
+  couple of seconds with no backoff (about a dozen times in 20 s).
