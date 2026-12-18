@@ -108,3 +108,16 @@ pong, deregistered park) pass both ways.
   - `handleConnectionError`'s parked early return skips the line. Left as is: no socket is open
     while parked, because parking runs `cleanup()` first, and the half-open and slow retries leave
     the parked state (`disconnected` / `connecting`) before they open one.
+
+## Architect's word on the gate (2026-12-18)
+
+- Displaced stays the far side's: the architect's ruling, which declines codex's point (the
+  issue's parenthetical was loose).
+- One change asked: a socket error on a connection that had opened logged "closed by this side:
+  connection error: …", but this side did not close it. It is now its own end, `socket error`:
+  "Tunnel ended by a socket error: <error>; lived …". Only the socket's `error` event takes it;
+  `handleConnectionError`'s other callers are this side refusing a bad sign-in answer (unreadable
+  response, an `auth_ok` repeating its secret), and those still read "closed by this side". Timing
+  unchanged: an error on a working connection still waits the curve. One test: the stand-in writes
+  a frame with RSV1 set, `ws` fails it ("Invalid WebSocket frame: RSV1 must be clear"), and the
+  line and the `curve(1)` wait are asserted. It fails without the change.
