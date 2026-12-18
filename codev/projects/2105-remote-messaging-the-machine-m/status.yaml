@@ -1,34 +1,41 @@
 id: '2105'
 title: remote-messaging-the-machine-m
 protocol: aspir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: grants
+    title: Machine Manager grants, the coordinator's access and the data migration
+    status: in_progress
+  - id: receiver
+    title: Receiving Tower delivers to its Machine Manager and states it in discovery
+    status: pending
+  - id: sender
+    title: Sending Tower writes to and from a Machine Manager, peer-too-old, peer show
+    status: pending
+  - id: words
+    title: Machine Manager role text, afx skill and command reference
+    status: pending
+  - id: e2e
+    title: Two-Tower end-to-end proof
+    status: pending
+current_plan_phase: grants
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
-history:
-  - iteration: 1
-    build_output: ''
-    reviews:
-      - model: codex
-        verdict: REQUEST_CHANGES
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/aspir-2105/codev/projects/2105-remote-messaging-the-machine-m/2105-plan-iter1-codex.txt
-      - model: claude
-        verdict: REQUEST_CHANGES
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/aspir-2105/codev/projects/2105-remote-messaging-the-machine-m/2105-plan-iter1-claude.txt
+build_complete: false
+history: []
 opt_in_reviews: true
 started_at: '2026-12-18T15:42:20.516Z'
-updated_at: '2026-12-18T16:09:40.120Z'
+updated_at: '2026-12-18T16:09:42.906Z'
 force_advanced:
   phase: plan
   iteration: 1
   max_iterations: 1
   rebuttal_file: 2105-plan-iter1-rebuttals.md
   at: '2026-12-18T16:09:40.016Z'
+context_refreshes:
+  - boundary: enter:implement
+    offered_at: '2026-12-18T16:09:42.554Z'
