@@ -54,6 +54,15 @@ describe('submitOf: the control that sends a box, kept in sight with it above th
     expect(submitOf(document.querySelector('textarea')!)?.textContent).toBe('Send');
   });
 
+  it("is the views' ruling form's row of buttons, with Ask its architect wherever it wraps (Issue #2439)", () => {
+    document.body.innerHTML = '<div class="decisions-form"><textarea></textarea><div class="decisions-form-actions">'
+      + '<button type="button" class="decisions-submit-btn">Send my own answer</button>'
+      + '<button type="button" class="decisions-ask-btn">Ask its architect</button></div></div>';
+    const row = submitOf(document.querySelector('textarea')!);
+    expect(row).toBe(document.querySelector('.decisions-form-actions'));
+    expect(row?.querySelectorAll('button')).toHaveLength(2);
+  });
+
   it("is none for a box in neither a form nor the views' ruling form", () => {
     document.body.innerHTML = '<div><textarea></textarea><button type="button">Send</button></div>';
     expect(submitOf(document.querySelector('textarea')!)).toBeNull();
