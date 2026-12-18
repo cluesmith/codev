@@ -1,6 +1,6 @@
 /**
- * Spec 2093 (R7, R7f): the quota readers behind one facade. The usage read asks it on each request;
- * it answers at once with each reader's last result and starts any reader whose floor has passed.
+ * Spec 2093 (R7, R7f): the quota readers behind one facade. On demand it answers at once with
+ * each reader's last result. The watch (#2453) uses the same readers and holds with a longer floor.
  *
  * **The setting (R7f).** On each ask, before any reader starts, it reads `tower.quotaCalls` from the
  * machine config. Off (`false`): the Claude and Gemini entries are `off`, naming the setting, with no

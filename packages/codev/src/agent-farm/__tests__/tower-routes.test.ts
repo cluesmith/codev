@@ -3259,7 +3259,24 @@ describe('tower-routes', () => {
       const body = 'Quota watch: test alarm';
       expect(await sendQuotaAlarm(null, body)).toEqual({ outcome: 'accepted' });
       const rows = sendDbHolder.db.prepare('SELECT * FROM mailbox').all() as DbMailbox[];
-      expect(rows).toMatchObject([{ workspace_path: null, to_agent: 'manager', body, from_agent: null, status: 'held' }]);
+      expect(rows).toMatchObject([{
+        workspace_path: null, to_agent: 'manager', body, from_agent: null, status: 'held',
+        formatted_message: expect.stringContaining('### [TOWER, quota watch] ###'),
+      }]);
+    });
+
+    it('refuses a disabled Machine Manager rather than accumulating alarms it cannot read', async () => {
+      const off: MachineManagerState = {
+        state: 'off', harness: null, reason: 'disabled', readinessKnown: false,
+        address: 'manager', since: new Date().toISOString(), terminalId: null,
+      };
+      setMachineManagerPresence({ state: () => off, terminalId: () => null });
+      try {
+        expect(await sendQuotaAlarm(null, 'Quota watch: test alarm')).toEqual({ outcome: 'refused', reason: 'machine-manager-off' });
+        expect(sendDbHolder.db.prepare('SELECT COUNT(*) AS n FROM mailbox').get()).toEqual({ n: 0 });
+      } finally {
+        setMachineManagerPresence(null);
+      }
     });
 
     it('uses the local routing or registry for an explicit workspace destination, or returns the refusal', async () => {

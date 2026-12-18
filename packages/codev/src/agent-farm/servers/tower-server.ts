@@ -1079,7 +1079,12 @@ async function bootSequence(): Promise<void> {
   const heldQuotaAlarms = new Map<string, string>();
   try {
     for (const row of listHeldOutbox(getGlobalDb())) {
-      if (row.fromWorkspacePath === QUOTA_WATCH_OUTBOX_WORKSPACE) heldQuotaAlarms.set(row.messageId, outboxMessageBody(row));
+      if (row.fromWorkspacePath !== QUOTA_WATCH_OUTBOX_WORKSPACE) continue;
+      try {
+        heldQuotaAlarms.set(row.messageId, outboxMessageBody(row));
+      } catch (err) {
+        log('WARN', `Quota watch: queued alarm was unreadable (${(err as Error).message})`);
+      }
     }
   } catch (err) {
     log('WARN', `Quota watch: could not recover queued alarm notices (${(err as Error).message})`);

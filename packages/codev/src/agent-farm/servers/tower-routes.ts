@@ -153,6 +153,7 @@ import {
   formatMachineManagerMessage,
   formatUserViaVsCodeMessage,
   formatUserViaAttentionTabMessage,
+  formatQuotaWatchMessage,
   isSafeSenderId,
   messageLimitError,
   messageTooLargeError,
@@ -2811,7 +2812,10 @@ export async function sendQuotaAlarm(to: AgentAddress | null, body: string, warn
     }
   }
   let recipient: { workspacePath: string | null; toAgent: string } = { workspacePath: null, toAgent: MACHINE_MANAGER_ADDRESS };
-  if (address.kind !== 'machine-manager') {
+  if (address.kind === 'machine-manager') {
+    // A stopped manager can later drain its inbox. An explicitly disabled manager cannot.
+    if (machineManagerPresence()?.state().state === 'off') return { outcome: 'refused', reason: 'machine-manager-off' };
+  } else {
     const live = resolveTarget(address);
     if (!isResolveError(live)) {
       const identity = liveTargetIdentity(live);
@@ -2830,9 +2834,7 @@ export async function sendQuotaAlarm(to: AgentAddress | null, body: string, warn
       recipient = { workspacePath: known.workspacePath, toAgent: known.agent };
     }
   }
-  // The fixed "Quota watch" line is Tower's frame. The unattributed /api/send formatter
-  // would call it an architect instruction, and no architect wrote it.
-  enqueueMailbox(getGlobalDb(), { ...recipient, body, formattedMessage: body, fromAgent: null });
+  enqueueMailbox(getGlobalDb(), { ...recipient, body, formattedMessage: formatQuotaWatchMessage(body), fromAgent: null });
   const wakeFault = (err: unknown) => warn(`Quota watch: alarm stored, but the mailbox wake failed (${(err as Error).message})`);
   try {
     notifyHeldStateChanged();
