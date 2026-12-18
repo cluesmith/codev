@@ -444,6 +444,17 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     ]);
   });
 
+  it('Issue #2437: names the items a file holds outside ## Open, and does not say nothing needs attention', () => {
+    renderPanel(decisionsReport([
+      decisionsWorkspace('alpha', [], {
+        open: { path: 'codev/state/pending-decisions.md', version: 'v', items: [], problems: ['items-outside-open'], outsideOpen: ['main-1'] },
+      }),
+    ]));
+    const notes = screen.getAllByRole('note').filter((n) => n.classList.contains('codev-machine-note'));
+    expect(notes.map((n) => n.textContent)).toEqual(['alpha: This file has 1 item outside ## Open, not shown here: main-1.']);
+    expect(screen.queryByText('Nothing needs your attention.')).not.toBeInTheDocument();
+  });
+
   it('shows the card\'s note for an image that does not load, and the item can still be ruled', async () => {
     const items = [item('main-1', { bodyMarkdown: 'See ![the shot](shots/one.png) here.' })];
     fetchMock.mockImplementation(async (url: string) => {

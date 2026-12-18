@@ -96,6 +96,18 @@ describe('afx decisions lint (CLI)', () => {
     expect(missing.stderr).toContain('Cannot read nope.md');
   });
 
+  it('Issue #2437: a decisions file whose only item is above ## Open exits 1, with one finding on its heading', () => {
+    runAfx(['attention', 'init'], workspace, env.env);
+    const file = `# Pending decisions\n\n_Status: 1 open. Next id: main-2._\n\n${CLEAN.replace('web-4', 'main-1')}\n## Open\n\n## Ruled\n`;
+    writeFileSync(join(workspace, 'codev', 'state', 'hidden.md'), file);
+    const result = runAfx(['attention', 'lint', 'codev/state/hidden.md'], workspace, env.env);
+    expect(result.status).toBe(1);
+    expect(result.stdout.trim().split('\n')).toEqual([
+      'codev/state/hidden.md:5: the item main-1 is outside ## Open and ## Ruled, so the tab shows it nowhere; move it under ## Open',
+      'codev/state/hidden.md: 1 to fix',
+    ]);
+  });
+
   // Spec 2209: `afx attention` is the command's name; `afx decisions` stays, printing the same.
   it('afx attention init and lint print what afx decisions init and lint print, and the old names print no notice', () => {
     const init = runAfx(['attention', 'init'], workspace, env.env);

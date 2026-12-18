@@ -101,6 +101,8 @@ const asOwn = (read: PeerDecisionsRead) => ({
     ...w,
     items: w.items?.map((item) => ({ ...item, code: attentionItemCode(w.path, item.id) })) ?? null,
     requests: [],
+    // Issue #2437: a read file's problems, none in the fixture.
+    ...(w.items === null ? {} : { problems: [] }),
   })),
 });
 
@@ -254,7 +256,7 @@ describe('the JSON shapes (Spec 2125 section 7)', () => {
       const remote = await json(() => run({ json: true, tower: 'devvm' }));
       expect(remote.remote, read).toEqual(REMOTE);
       const { remote: _remote, ...rest } = remote;
-      // Another Tower's decisions read has neither this Tower's codes nor its requests (Spec 2296).
+      // Another Tower's decisions read has neither this Tower's codes nor its requests (Spec 2296), nor its files' problems (Issue #2437).
       expect(read === 'decisions' ? asOwn(rest as unknown as PeerDecisionsRead) : rest, read).toEqual(local);
       expect(Object.keys(local).sort(), read).toEqual(['generatedAt', 'workspaces']);
       expect(JSON.stringify(local), read).not.toContain(SENTINEL);

@@ -177,6 +177,19 @@ describe('DecisionsView shell', () => {
     expect(screen.getAllByRole('article')).toHaveLength(1);
   });
 
+  it('Issue #2437: names the items written outside ## Open, with how many, and never says nothing needs attention', () => {
+    showState({ status: 'ready', document: makeDocument({ problems: ['items-outside-open'], outsideOpen: ['main-1'] }) });
+    expect(screen.getByRole('status')).toHaveTextContent('This file has 1 item outside ## Open, not shown here: main-1.');
+    expect(screen.queryByText('Nothing needs your attention.')).not.toBeInTheDocument();
+    cleanup();
+    showState({
+      status: 'ready',
+      document: makeDocument({ problems: ['items-outside-open'], outsideOpen: ['main-1', 'web-3'], items: [makeItem('main-2', 'Q')] }),
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('This file has 2 items outside ## Open, not shown here: main-1, web-3.');
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+  });
+
   it('names two ## Ruled sections', () => {
     showState({ status: 'ready', document: makeDocument({ problems: ['ruled-multiple'] }) });
     expect(screen.getByRole('status')).toHaveTextContent(

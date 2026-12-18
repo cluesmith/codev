@@ -147,9 +147,9 @@ async function makeWorkspace(files: Record<string, string>): Promise<Workspace> 
 }
 
 /** Run `body` in a workspace whose architect, `main`, is a stub: there is someone to ask (Spec 2209). */
-async function withArchitect(request: APIRequestContext, body: (ws: Workspace) => Promise<void>, { listed = false } = {}): Promise<void> {
+async function withArchitect(request: APIRequestContext, body: (ws: Workspace) => Promise<void>, { listed = false, file = FIXTURE } = {}): Promise<void> {
   const ws = makeFolder({
-    [DEFAULT_FILE]: FIXTURE,
+    [DEFAULT_FILE]: file,
     '.codev/config.json': JSON.stringify({ shell: { architect: `${process.execPath} ${STUB_ARCHITECT}` } }),
   }, listed);
   const launched = await request.post(`${TOWER_URL}/api/launch`, { data: { workspacePath: ws.root } });
@@ -881,6 +881,54 @@ ${YOUR_WORD_IMAGES}
     expect(readFileSync(file, 'utf8')).toBe(withRuling(before, YOUR_WORD_IMAGES, 'stacked\n'));
     await expect.poll(() => naturalWidth(web.getByRole('img', { name: 'Compact layout' }))).toBeGreaterThan(0);
   });
+});
+
+test.describe('Issue #2437: an item written above ## Open', () => {
+  const HIDDEN = `# Pending decisions
+
+_Status: 1 open. Next id: main-2._
+
+### main-1 · 2026-12-17 22:00 UTC · Release the thing?
+
+- **Impact:** everyone.
+- **Recommendation (main):** \`yes\`.
+- **Links:** none
+
+**Your word:** \`yes\` = it goes out / \`no\` = it does not
+
+## Open
+
+## Ruled
+`;
+  const NOTE = 'This file has 1 item outside ## Open, not shown here: main-1.';
+
+  for (const [width, viewport] of [['a phone', { width: 390, height: 844 }], ['a desktop', { width: 1440, height: 900 }]] as const) {
+    test(`on ${width}: the tab and the Tower page name it as a problem of the file, and neither says nothing needs attention`, async ({ page, request }) => {
+      await page.setViewportSize(viewport);
+      await withArchitect(request, async (ws) => {
+        await page.goto(ws.url);
+        const tab = page.getByRole('tab', { name: /Attention/ });
+        await expect(tab).toBeVisible({ timeout: 15_000 });
+        await tab.click();
+        await expect(page.locator('.decisions-view .decisions-notice')).toHaveText(NOTE, { timeout: 10_000 });
+        await expect(page.locator('.decisions-view .decisions-card')).toHaveCount(0);
+        await expect(page.getByText('Nothing needs your attention.')).toHaveCount(0);
+        expect(await scrollsSideways(page)).toBe(false);
+        await screenshot(page, `issue-2437-${viewport.width}-tab`);
+
+        await page.goto(`${TOWER_URL}/`);
+        const attention = page.getByRole('tab', { name: /^Attention\b/ });
+        await attention.click();
+        await expect(attention).toHaveAttribute('aria-selected', 'true');
+        const note = page.locator('#machine-tab-panel-decisions p.codev-machine-note').filter({ hasText: basename(ws.root) });
+        await expect(note).toHaveText(`${basename(ws.root)}: ${NOTE}`, { timeout: 15_000 });
+        await expect(page.locator('#machine-tab-panel-decisions').getByText('Nothing needs your attention.')).toHaveCount(0);
+        expect(await page.evaluate(() => document.scrollingElement!.scrollWidth > document.scrollingElement!.clientWidth)).toBe(false);
+        await screenshot(page, `issue-2437-${viewport.width}-tower`);
+        expect(readFileSync(ws.path(DEFAULT_FILE), 'utf8')).toBe(HIDDEN);
+      }, { listed: true, file: HIDDEN });
+    });
+  }
 });
 
 test.describe('Spec 1819: Attention tab at phone width', () => {
