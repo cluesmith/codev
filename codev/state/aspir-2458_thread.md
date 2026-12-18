@@ -179,3 +179,15 @@ because the Machine Manager was not told of a stuck terminal or an answered requ
 two tests fail on aspir-2462 and air-2460 runs, and runs on bases before #2454 pass. The step
 holding my two estimate suites passed. Named in the PR body, the review and the rebuttal. I did
 not dispatch again.
+
+### PR review round 2 (2026-12-18)
+
+Codex REQUEST_CHANGES on one point, and it was right by the plan's own criterion: ordinary
+once-phase tasks carried the estimate section before their checks and `porch done` line.
+`handleOncePhase` now builds from `composePhasePrompt` and ends the whole task with the section.
+A new test drives `next()` on a once phase with a check; it fails against the old order. Claude
+APPROVE. Build passes, and the porch folder's 965 tests pass.
+
+The dashboard-e2e run (on 766c32511) predates this fix. The code between them differs only in
+porch's task text (`next.ts`, `prompts.ts`, a porch test), which no dashboard test exercises, so
+I did not dispatch again (the order was once). The gate message says so.

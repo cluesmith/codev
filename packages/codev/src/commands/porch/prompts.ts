@@ -363,7 +363,9 @@ export async function buildPhasePrompt(
 }
 
 /**
- * Compose the prompt for the current phase.
+ * Compose the prompt for the current phase, without the estimate section: for a caller that adds
+ * more to the task and then ends it with {@link withEstimateFragment} itself (porch's once-phase
+ * tasks). Every other caller takes {@link buildPhasePrompt}.
  * Loads from protocol's prompts/ directory if available, otherwise uses fallback.
  *
  * For build-verify phases with iteration > 1, lists previous build outputs
@@ -371,7 +373,7 @@ export async function buildPhasePrompt(
  *
  * The always-on hot tier (Spec 987) is prepended to every returned prompt.
  */
-async function composePhasePrompt(
+export async function composePhasePrompt(
   workspaceRoot: string,
   state: ProjectState,
   protocol: Protocol,

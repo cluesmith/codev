@@ -34,7 +34,7 @@ import {
   advancePlanPhase,
   allPlanPhasesComplete,
 } from './plan.js';
-import { buildPhasePrompt, withEstimateFragment } from './prompts.js';
+import { buildPhasePrompt, composePhasePrompt, withEstimateFragment } from './prompts.js';
 import { formatReviewerCount, allApprove } from './verdict.js';
 import { findReviewFiles, reviewFileName } from './review-round.js';
 import { gateNoticeCommand } from './notify.js';
@@ -965,8 +965,9 @@ async function handleOncePhase(
   phaseConfig: ProtocolPhase,
   resolver?: ArtifactResolver,
 ): Promise<PorchNextResponse> {
-  // Try to load a prompt file for this phase
-  const prompt = await buildPhasePrompt(workspaceRoot, state, protocol, resolver);
+  // Try to load a prompt file for this phase. Spec 2458: composed without the estimate section,
+  // which ends the whole task, after its checks and the porch done line.
+  const prompt = await composePhasePrompt(workspaceRoot, state, protocol, resolver);
 
   // If prompt is just a generic fallback, try to use phase steps from protocol
   let description = prompt;
@@ -1001,7 +1002,8 @@ async function handleOncePhase(
     tasks: [{
       subject: `${phaseConfig.name}: Complete phase work`,
       activeForm: `Working on ${phaseConfig.name.toLowerCase()}`,
-      description,
+      // Spec 2458: like every phase task, it ends with the estimate section.
+      description: withEstimateFragment(description, workspaceRoot, state.id),
       sequential: true,
     }],
   };

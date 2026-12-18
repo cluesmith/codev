@@ -12,6 +12,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { cli, progress, status } from '../index.js';
+import { next } from '../next.js';
 import { writeState, getStatusPath } from '../state.js';
 import type { ProjectState } from '../types.js';
 import { estimatePath, readEstimate } from '../../../lib/builder-estimate.js';
@@ -30,7 +31,7 @@ const PROTOCOL = {
   name: 'spec2458-proto',
   version: '1.0.0',
   phases: [
-    { id: 'implement', name: 'Implement', type: 'once', next: 'review' },
+    { id: 'implement', name: 'Implement', type: 'once', checks: { lint: 'true' }, next: 'review' },
     { id: 'review', name: 'Review', type: 'once', gate: 'pr', next: null },
   ],
 };
@@ -262,6 +263,21 @@ describe('Spec 2458: porch progress', () => {
 
     expect(readEstimate(projectDir(repo, worktree))?.estimate).toBe(70);
     expect(fs.existsSync(path.join(projectDir(repo), 'local'))).toBe(false);
+  });
+
+  it('an ordinary once-phase task ends with the estimate section, after its checks and the porch done line', async () => {
+    const repo = realRepo();
+    seedProject(repo);
+    const result = await next(repo.checkout, ID);
+    expect(result.status).toBe('tasks');
+    const description = result.tasks![0].description;
+    expect(description).toContain('After completing the work, run these checks:\n- lint');
+    expect(description).toContain(`When complete, run: porch done ${ID}`);
+    const section = description.indexOf('## Your estimate');
+    expect(section).toBeGreaterThan(description.indexOf('After completing the work, run these checks:'));
+    expect(section).toBeGreaterThan(description.indexOf(`When complete, run: porch done ${ID}`));
+    expect(description.split('## Your estimate')).toHaveLength(2);
+    expect(description.trimEnd()).toMatch(new RegExp(`## Your estimate\\n\\nRun \`porch progress ${ID} <percent>\`[^]*in your messages to the architect\\.$`));
   });
 
   it('porch status shows the figure, or says it is not set', async () => {

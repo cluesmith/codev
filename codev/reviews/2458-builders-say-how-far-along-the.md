@@ -101,8 +101,10 @@ bracketed paste.
   - The verify task is built by `verifyTaskDescription`, not `buildPhasePrompt`, and would have
     missed the fragment. It now ends with it too, through `withEstimateFragment`, because the
     spec says every phase task.
-  - In the other once-phase tasks, the fragment comes before their checks and the `porch done`
-    line.
+  - The other once-phase tasks first carried the fragment before their checks and the
+    `porch done` line. After the PR review's second round, `handleOncePhase` builds the task from
+    `composePhasePrompt` and ends the whole task with the fragment, as the plan says. A test drives
+    `next()` and checks the returned task.
   - The afx skill (four copies) now names the **Estimate** column in its `afx status` paragraph.
   - The spawn-prompt sentence is on a line of its own. My first version extended the existing
     Notifications line, and the Spec 1280 deletion guard refused that.
@@ -195,6 +197,22 @@ happen.
   **Addressed**: the figure is checked first, with a new test.
 - **Concern**: Two trailing "and"s in the afx skill sentence → **Addressed** in all four copies,
   and the hashes were regenerated.
+
+### PR Review (Round 2)
+
+#### Codex (REQUEST_CHANGES)
+- **Concern**: Ordinary once-phase tasks carry the estimate section before their checks and the
+  `porch done` line, so they do not end with it as the plan requires → **Addressed**:
+  `handleOncePhase` builds from `composePhasePrompt` and ends the whole task with the section. A
+  test drives `next()` and checks the returned task. It fails against the old order.
+
+#### Claude (APPROVE)
+- **Concern**: The cockpit harness is still unrun → **N/A**: disclosed. The reviewer found
+  scenario 17 and its fixture consistent.
+- **Concern**: The dashboard-e2e verdict is second-hand for a reviewer without a shell →
+  **N/A**: the run and the two comparison runs are linked for the architect to check at the
+  gate.
+- **Concern**: The "Progress" heading → **N/A** here: raised at the gate.
 
 ## Lessons Learned
 
