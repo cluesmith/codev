@@ -194,6 +194,22 @@ describe('Issue #2060: the Overview, Attention block', () => {
     });
   });
 
+  it('Issue #2437: a file holding items outside ## Open is never "nothing needs your attention"; its note is a line of its own', () => {
+    const hidden = buildDecisionsList(decisionsReport([
+      decisionsWorkspace('alpha', [], { open: { path: 'codev/state/pending-decisions.md', version: 'v-alpha', items: [], problems: ['items-outside-open'], outsideOpen: ['main-1'] } }),
+      decisionsWorkspace('beta', []),
+    ]), NOW);
+    const block = overviewDecisions(hidden, null, time);
+    expect(block).toMatchObject({ heading: 'Attention', lines: [], empty: false });
+    expect(block.hidden).toEqual([expect.objectContaining({ kind: 'file-problem', workspaceName: 'alpha', problem: 'items-outside-open', outsideOpen: ['main-1'] })]);
+    // Another problem of a file says nothing of hidden items: the block is still empty.
+    const missing = buildDecisionsList(decisionsReport([
+      decisionsWorkspace('alpha', [], { open: { path: 'codev/state/pending-decisions.md', version: 'v-alpha', items: [], problems: ['ruled-multiple'] } }),
+    ]), NOW);
+    expect(overviewDecisions(missing, null, time)).toMatchObject({ hidden: [], empty: true });
+    expect(overviewDecisions(decisions(0), null, time).hidden).toEqual([]);
+  });
+
   it('lists the requests waiting on the owner after the items, oldest first, and counts them; not those with main (Spec 2269)', () => {
     const list = buildDecisionsList(decisionsReport([
       decisionsWorkspace('alpha', [item('main-1')], {

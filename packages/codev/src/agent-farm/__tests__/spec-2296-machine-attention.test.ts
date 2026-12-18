@@ -167,6 +167,25 @@ describe('Spec 2296 — afx machine attention on this Tower', () => {
     expect(printed.join('\n')).not.toContain('file problem');
   });
 
+  it('Issue #2437: a workspace whose only item is outside ## Open is never "nothing waiting"', async () => {
+    report.workspaces[0].open = { ...report.workspaces[0].open!, items: [], problems: ['items-outside-open'], outsideOpen: ['main-1'] };
+    report.workspaces[0].requests!.open = [];
+    // The items are the read's: b's file has none under ## Open there either.
+    const read = decisionsReport();
+    read.workspaces[0].open = { ...read.workspaces[0].open!, items: [] };
+    const sources = { decisions: async () => read } as PeerReadSources;
+    tower.getPeerRead.mockImplementation(async ({ read: name, workspace }: { read: 'decisions'; workspace?: string }) => ({
+      ok: true,
+      result: await buildRead(sources, name, workspace === undefined ? null : `/w/${workspace}`),
+    }));
+    await machineDecisions({ workspace: 'b' });
+    expect(printed).toEqual([
+      'Attention',
+      '  b: /w/b',
+      '    file problem: the file has 1 item outside ## Open, not shown here: main-1',
+    ]);
+  });
+
   it("Issue #2437: each file problem in the tab's words, as plain text", async () => {
     const { fileProblemWords } = await import('../commands/machine-render.js');
     expect(fileProblemWords('open-missing', [])).toBe('the file has no ## Open section, so there is nothing to rule on');

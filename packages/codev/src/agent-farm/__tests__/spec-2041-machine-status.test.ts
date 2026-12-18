@@ -612,6 +612,30 @@ describe('Spec 2041 — afx machine, for a person', () => {
     expect(attention({ openDecisions: null, decisionsReason: 'EACCES', openRequests: { waiting: 1, responding: 1 } })).toEqual(['attention: unknown (EACCES), 1 responding']);
   });
 
+  it('Issue #2437: items outside ## Open are named on the attention line, which never says 0 waiting beside them', async () => {
+    const { renderMachineStatus } = await import('../commands/machine.js');
+    const attention = (over: Partial<MachineWorkspace>): string[] => {
+      const workspace: MachineWorkspace = {
+        path: '/ws/a', name: 'a', running: true, agents: [], repository: null, repositoryReason: 'no origin remote',
+        decisionsFile: true, openDecisions: 0, openRequests: { waiting: 0, responding: 0 }, decisionsReason: null, ...over,
+      };
+      const machine = {
+        load: null, loadReason: 'not read', cpus: 8,
+        memory: { total: 1, available: null, availableBasis: 'x', availableReason: null, free: 1, fleetRss: null, byWorkspace: [], reason: 'not read' },
+        volumes: [], workspaces: [workspace], codevVersion: '9.9.9', harnesses: [], machineManager: MACHINE_MANAGER,
+      } satisfies MachineStatus;
+      return renderMachineStatus(machine).filter((line) => line.includes('attention:')).map((line) => line.trim());
+    };
+    expect(attention({ outsideOpen: ['main-1'] })).toEqual(['attention: the file has 1 item outside ## Open, not shown here: main-1']);
+    expect(attention({ outsideOpen: ['main-1'], openRequests: { waiting: 0, responding: 1 } }))
+      .toEqual(['attention: 1 responding; the file has 1 item outside ## Open, not shown here: main-1']);
+    expect(attention({ openDecisions: 2, outsideOpen: ['main-1', 'web-3'], openRequests: { waiting: 1, responding: 1 } }))
+      .toEqual(['attention: 2 waiting, 1 responding; the file has 2 items outside ## Open, not shown here: main-1, web-3']);
+    // None outside, and another Tower's read, which does not carry them: the count alone, as before.
+    expect(attention({ outsideOpen: [] })).toEqual(['attention: 0 waiting']);
+    expect(attention({})).toEqual(['attention: 0 waiting']);
+  });
+
   it('#2270: a signed-in harness\'s line names its plan, as the report names it', async () => {
     const { renderMachineStatus } = await import('../commands/machine.js');
     const machine = (harness: MachineHarness): MachineStatus => ({

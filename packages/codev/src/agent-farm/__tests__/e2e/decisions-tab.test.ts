@@ -929,7 +929,7 @@ _Status: 1 open. Next id: main-2._
   const NOTE = 'This file has 1 item outside ## Open, not shown here: main-1.';
 
   for (const [width, viewport] of [['a phone', { width: 390, height: 844 }], ['a desktop', { width: 1440, height: 900 }]] as const) {
-    test(`on ${width}: the tab and the Tower page name it as a problem of the file, and neither says nothing needs attention`, async ({ page, request }) => {
+    test(`on ${width}: the tab, the Tower page's Overview and its Attention tab name it as a problem of the file, and none says nothing needs attention`, async ({ page, request }) => {
       await page.setViewportSize(viewport);
       await withArchitect(request, async (ws) => {
         await page.goto(ws.url);
@@ -943,6 +943,18 @@ _Status: 1 open. Next id: main-2._
         await screenshot(page, `issue-2437-${viewport.width}-tab`);
 
         await page.goto(`${TOWER_URL}/`);
+        // The Overview, the page shown on load: its Attention block says the same line, and never that nothing needs attention.
+        const overview = page.locator('#machine-tab-panel-overview section.codev-machine-overview__block')
+          .filter({ has: page.getByRole('heading', { name: /^Attention/ }) });
+        await expect(overview.locator('p.codev-machine-note').filter({ hasText: basename(ws.root) }))
+          .toHaveText(`${basename(ws.root)}: ${NOTE}`, { timeout: 15_000 });
+        await expect(overview.getByText('Nothing needs your attention.')).toHaveCount(0);
+        expect(await page.evaluate(() => document.scrollingElement!.scrollWidth > document.scrollingElement!.clientWidth)).toBe(false);
+        // The block alone: the rest of the Overview shows this machine's own figures and sign-ins, not for a public repository.
+        const overviewShot = test.info().outputPath(`issue-2437-${viewport.width}-overview.png`);
+        await overview.screenshot({ path: overviewShot });
+        await test.info().attach(`issue-2437-${viewport.width}-overview`, { path: overviewShot, contentType: 'image/png' });
+
         const attention = page.getByRole('tab', { name: /^Attention\b/ });
         await attention.click();
         await expect(attention).toHaveAttribute('aria-selected', 'true');
