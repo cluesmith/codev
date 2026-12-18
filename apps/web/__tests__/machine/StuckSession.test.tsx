@@ -141,10 +141,18 @@ const says = (name = 'alpha › main') => card(name).querySelector('.decisions-s
 const openButton = (name = 'alpha › main') => screen.getByRole('button', { name: `Open ${name}` });
 const closeButton = (name = 'alpha › main') => screen.getByRole('button', { name: `Close ${name}` });
 const itemOf = (key: string) => [...document.querySelectorAll<HTMLElement>('[data-row-key]')].find((element) => element.dataset.rowKey === key)!;
-/** Open it, and wait for the terminal's code. */
+/**
+ * Open it, and wait for the terminal's code and for that terminal's mount to be recorded. The terminal that
+ * arrives with its code (the file's first Open) is drawn outside the click, and React may run its effects,
+ * the stand-in's record among them, after its element is in the page (Issue #2442).
+ */
 const open = async (name = 'alpha › main') => {
+  const mounted = terminal.mounts.length;
   act(() => { fireEvent.click(openButton(name)); });
-  await waitFor(() => expect(within(session(name)!).getByTestId('terminal')).toBeInTheDocument());
+  await waitFor(() => {
+    const field = within(session(name)!).getByTestId('terminal');
+    expect(terminal.mounts.slice(mounted)).toEqual([field.dataset.wsPath]);
+  });
 };
 const close = (name = 'alpha › main') => act(() => { fireEvent.click(closeButton(name)); });
 const lastTerminal = () => terminal.props.at(-1)!;
