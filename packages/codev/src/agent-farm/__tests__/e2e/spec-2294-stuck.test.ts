@@ -937,6 +937,11 @@ for (const viewport of [PHONE, WIDE]) {
           });
           const told = (place: { top: number; scroll: number; end: number; content: number }) =>
             `the open card at ${place.top}, ${place.content} down the list, scrolled ${place.scroll} of ${place.end}`;
+          // To the pixel: the list's scroll and its end are whole pixels, and what leaves above the card need not
+          // be (its text's line heights are the font's), so the list scrolls it away to the nearest pixel and the
+          // card may move by less than one. A text height that falls the other way is no fault of the list.
+          const toThePixel = (actual: number, expected: number, said: string) =>
+            expect(Math.abs(actual - expected), `${said}: ${actual}, not ${expected}`).toBeLessThan(1);
           const held = await placeOf();
           // The card above it leaves (and with it, where one workspace is left, the workspace menu): the
           // list scrolls all of that away, as far as it was scrolled; only what is left over, with the list
@@ -944,13 +949,13 @@ for (const viewport of [PHONE, WIDE]) {
           await older.command({ op: 'close-dialog' });
           await expect(item(attention, older.title)).toHaveCount(0, { timeout: ON_SCREEN_MS });
           const gone = await placeOf();
-          expect(gone.top, `${told(held)}; then ${told(gone)}`).toBeCloseTo(held.top - Math.max(0, held.content - gone.content - held.scroll), 0);
+          toThePixel(gone.top, held.top - Math.max(0, held.content - gone.content - held.scroll), `${told(held)}; then ${told(gone)}`);
           // It comes back under the session (and the menu above): the open card does not move.
           await older.command({ op: 'dialog', kind: 'account' });
           await expect(item(attention, older.title)).toBeVisible({ timeout: ON_SCREEN_MS });
           expect((await boxOf(item(attention, older.title))).top).toBeGreaterThan((await boxOf(session.region)).bottom);
           const back = await placeOf();
-          expect(back.top, `${told(gone)}; then ${told(back)}`).toBeCloseTo(gone.top, 0);
+          toThePixel(back.top, gone.top, `${told(gone)}; then ${told(back)}`);
           expect(await terminalKept(session.terminal)).toBe(true);
           expect(await cursorIn(session.terminal)).toBe(true);
           const terminalAfter = `${await terminalState(session.terminal)}, the session ${(await boxOf(session.region)).height} tall`;

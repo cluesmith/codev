@@ -129,3 +129,11 @@ I judged it a reshaping of what was built, not a rebuild, so I went ahead withou
   its tokens), the issue's floors under the opt-in palette, and a new test on each page's own colours
   (no hint or label, pairs at or above main, three sizes, no serif, controls 44px, pictures). The
   pictures in the project folder are main today beside this PR, phone first.
+- dashboard-e2e on that head failed one test, 4 of 4 tries: Issue 2401's "still while the list changes"
+  at 1440 (spec-2294-stuck). The open card moved 0.91px when the card above it left; the test allows
+  0.5. The list sat at its scroll end before and after (255 of 255, then 31 of 31). Scroll and end are
+  whole pixels, but what left was 223.09px, so the list could only scroll 223 or 224 and the card had
+  to move −0.09 or +0.91px. Which one depends on the font's line heights: Linux CI's fell the other way
+  with this PR's type, main's and the last head's did not, and macOS passes either way. It is the
+  test's arithmetic, not the list: I hold the card's place there (and where the card comes back) to
+  the pixel, under 1px, with a comment saying why. Named in the PR.
