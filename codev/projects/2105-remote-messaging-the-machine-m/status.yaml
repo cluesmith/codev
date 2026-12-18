@@ -11,25 +11,25 @@ plan_phases:
     status: complete
   - id: sender
     title: Sending Tower writes to and from a Machine Manager, peer-too-old, peer show
-    status: in_progress
+    status: complete
   - id: words
     title: Machine Manager role text, afx skill and command reference
-    status: pending
+    status: in_progress
   - id: e2e
     title: Two-Tower end-to-end proof
     status: pending
-current_plan_phase: sender
+current_plan_phase: words
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-18T15:42:20.516Z'
-updated_at: '2026-12-18T17:54:36.945Z'
+updated_at: '2026-12-18T17:54:49.156Z'
 force_advanced:
   phase: plan
   iteration: 1
@@ -46,3 +46,5 @@ context_refreshes:
   - boundary: plan-phase:sender
     offered_at: '2026-12-18T17:27:08.275Z'
     acknowledged_at: '2026-12-18T17:27:57.109Z'
+  - boundary: plan-phase:words
+    offered_at: '2026-12-18T17:54:49.065Z'
