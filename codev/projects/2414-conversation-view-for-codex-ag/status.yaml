@@ -14,22 +14,22 @@ plan_phases:
     status: complete
   - id: phase_4
     title: The box on a Codex tab
-    status: in_progress
+    status: complete
   - id: phase_5
     title: A line stopped before Codex recorded it comes back
-    status: pending
-current_plan_phase: phase_4
+    status: in_progress
+current_plan_phase: phase_5
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-18T12:07:32.488Z'
-updated_at: '2026-12-18T15:16:29.278Z'
+updated_at: '2026-12-18T15:16:35.930Z'
 context_refreshes:
   - boundary: plan-phase:phase_2
     offered_at: '2026-12-18T13:46:55.192Z'
@@ -40,3 +40,5 @@ context_refreshes:
   - boundary: plan-phase:phase_4
     offered_at: '2026-12-18T14:42:40.927Z'
     acknowledged_at: '2026-12-18T14:43:44.489Z'
+  - boundary: plan-phase:phase_5
+    offered_at: '2026-12-18T15:16:35.843Z'
