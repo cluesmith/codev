@@ -23,7 +23,9 @@ build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-18T16:47:42.574Z'
-updated_at: '2026-12-18T17:03:52.026Z'
+updated_at: '2026-12-18T17:04:56.097Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-18T17:03:51.847Z'
+    skipped_at: '2026-12-18T17:04:55.926Z'
+    skip_reason: harness codex has no in-session clear
