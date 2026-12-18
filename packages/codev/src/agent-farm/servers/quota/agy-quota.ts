@@ -254,6 +254,8 @@ export class AgyQuotaReader {
       : [{
         label: null,
         current: true,
+        // Issue #2452: agy's answer names no account.
+        accountKey: null,
         plan: null,
         asOf: new Date(this.reading.asOf).toISOString(),
         groups: this.reading.groups.map((g) => ({ name: g.name, windows: g.windows.map((w) => ({ ...w })) })),

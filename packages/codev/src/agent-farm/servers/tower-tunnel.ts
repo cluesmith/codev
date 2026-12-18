@@ -268,6 +268,7 @@ const PEER_OPTIONS: TunnelPeerOptions = {
       machine: () => initializedPeerReads().machine(),
       agents: () => initializedPeerReads().agents(),
       decisions: () => initializedPeerReads().decisions(),
+      quota: () => initializedPeerReads().quota(),
       workspaceNamed: (name) => initializedPeerReads().workspaceNamed(name),
     },
     deliverWithin: (workspacePath, toAgent, ms) => deliverRemoteWithin(logToTower, workspacePath, toAgent, ms),

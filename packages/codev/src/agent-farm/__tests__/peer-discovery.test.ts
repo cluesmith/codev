@@ -53,7 +53,7 @@ import {
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { classifyRelayAnswer, encodeMessagePayload, encodeQueryPayload, type ClassifiedAnswer, type ReadQuery } from '../peer/contract.js';
 import { QUERIES_PER_PEER_PER_MINUTE, READ_BUILD_MS, READ_BUSY_RETRY_AFTER_SEC, type DiscoveryWorkspace } from '../peer/discovery.js';
-import { joinReadPages, projectAgents, type PeerReadSources } from '../peer/reads.js';
+import { joinReadPages, projectAgents, projectQuota, type PeerReadSources } from '../peer/reads.js';
 import type { GrantWorld } from '../peer/grants.js';
 import { Outbox } from '../peer/outbox.js';
 import type { OwnRegistration, PeerNameResolution } from '../peer/peer-list.js';
@@ -67,7 +67,7 @@ import { createPeerRouteHandler, type PeerRouteDeps } from '../servers/peer-rout
 import { peerShow, readsLine, shownLines, type PeerDeps } from '../commands/peer.js';
 import { resolvePeerSettings } from '../../lib/config.js';
 import { ManualClock } from './helpers/peer-cloud-fixtures.js';
-import { NO_READS, agentsReport, decisionsReport, machineStatus } from './helpers/peer-read-fixtures.js';
+import { NO_READS, agentsReport, decisionsReport, machineStatus, quotaReadings } from './helpers/peer-read-fixtures.js';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -151,6 +151,7 @@ class Receiving {
     machine: async () => machineStatus(),
     agents: async () => agentsReport(),
     decisions: async () => decisionsReport(),
+    quota: async () => ({ generatedAt: '2026-12-09T09:00:00.000Z', quota: quotaReadings() }),
     workspaceNamed: (name) => (name === 'a' ? '/w/a' : name === 'b' ? '/w/b' : null),
   };
 
@@ -166,6 +167,7 @@ class Receiving {
       machine: () => this.readSources.machine(),
       agents: () => this.readSources.agents(),
       decisions: () => this.readSources.decisions(),
+      quota: () => this.readSources.quota(),
       workspaceNamed: (name) => this.readSources.workspaceNamed(name),
     },
     deliverWithin: async () => {
@@ -498,7 +500,7 @@ describe('Spec 1967 phase 10: discovery at the receiving Tower', () => {
       expect(r.records().at(-1)).toMatchObject({ outcome: 'answered', admittedBy: 'coordinator' });
       // A Tower read grant adds what may be read: the Tower's grants are in the answer too.
       readGrant('read');
-      expect((await r.ask(r.query({ statement: COORDINATOR }))).answer.reads).toEqual(['machine', 'agents']);
+      expect((await r.ask(r.query({ statement: COORDINATOR }))).answer.reads).toEqual(['machine', 'agents', 'quota']);
       expect(r.records().at(-1)).toMatchObject({ admittedBy: 'tower' });
       // An answer with nothing in it was admitted by every grant that counted.
       store.removeGrant(r.db, { subject: 'coordinator', peerTowerId: null, capability: 'mail', scope: 'every-architect', workspacePath: null, architect: null });
@@ -520,9 +522,9 @@ describe('Spec 1967 phase 10: discovery at the receiving Tower', () => {
 
     it('answers a peer that holds only read grants, with no address and what it may read', async () => {
       readGrant('read');
-      expect((await r.ask()).answer).toEqual({ v: 1, outcome: 'answered', truncated: false, addresses: [], reads: ['machine', 'agents'] });
+      expect((await r.ask()).answer).toEqual({ v: 1, outcome: 'answered', truncated: false, addresses: [], reads: ['machine', 'agents', 'quota'] });
       readGrant('read-decisions');
-      expect((await r.ask()).answer).toMatchObject({ addresses: [], reads: ['machine', 'agents', 'decisions'] });
+      expect((await r.ask()).answer).toMatchObject({ addresses: [], reads: ['machine', 'agents', 'decisions', 'quota'] });
       expect(r.records().map((rec) => rec.admittedBy)).toEqual(['tower', 'tower']);
     });
 
@@ -567,6 +569,26 @@ describe('Spec 1967 phase 10: discovery at the receiving Tower', () => {
         expect(answer).toMatchObject({ outcome: 'refused', reason: 'no-grant' });
         expect(answer.detail).toMatch(/the read capability/);
       }
+      expect(r.stored()).toBe(0);
+    });
+
+    it('Issue #2452: read answers the quota read in one page; read-decisions alone, or a mail grant, is refused it as the other reads are', async () => {
+      const refusedQuota = async () => {
+        const { answer } = await r.ask(r.read({ what: 'quota' }));
+        expect(answer).toMatchObject({ outcome: 'refused', reason: 'no-grant' });
+        expect(answer.detail).toBe('No grant here lets mbp make the quota read: it needs the read capability');
+      };
+      await refusedQuota();
+      r.grant({ scope: 'all', workspacePath: null, architect: null }, 'deliver');
+      await refusedQuota();
+      readGrant('read-decisions');
+      await refusedQuota();
+      readGrant('read');
+      const { answer } = await r.ask(r.read({ what: 'quota' }));
+      expect(answer).toMatchObject({ v: 1, outcome: 'answered', read: 'quota', next: null, unlisted: 0 });
+      expect(Object.keys(answer)).toEqual(['v', 'outcome', 'read', 'next', 'unlisted', 'quota']);
+      expect((answer as unknown as { quota: unknown }).quota).toEqual(projectQuota('2026-12-09T09:00:00.000Z', quotaReadings()).quota);
+      expect(r.records().at(-1)).toMatchObject({ outcome: 'answered', queryWhat: 'quota', admittedBy: 'tower' });
       expect(r.stored()).toBe(0);
     });
 

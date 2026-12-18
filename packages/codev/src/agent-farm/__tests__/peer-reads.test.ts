@@ -51,6 +51,7 @@ import {
   projectAgents,
   projectDecisions,
   projectMachine,
+  projectQuota,
   validateReadPage,
   type ReadProjection,
   type PeerReadSources,
@@ -80,6 +81,7 @@ import {
   largeMachineStatus,
   longDecisionItem,
   machineStatus,
+  quotaReadings,
   s,
   servedState,
   type Keys,
@@ -107,7 +109,7 @@ function keysOfRule(rule: PeerReadRule): Keys {
 
 describe('the allowlist and the projections have exactly section 6 keys', () => {
   it('holds the codev-types allowlist to section 6: continued and restarted mark pages, and needsInput is optional', () => {
-    for (const read of ['machine', 'agents', 'decisions'] as const) expect(keysOfRule(PEER_READ_RULES[read]), read).toEqual(SECTION_6_KEYS[read]);
+    for (const read of ['machine', 'agents', 'decisions', 'quota'] as const) expect(keysOfRule(PEER_READ_RULES[read]), read).toEqual(SECTION_6_KEYS[read]);
     // Issue #2191: a Tower older than it sends no needsInput, and its read still checks.
     const agentState = PEER_READ_RULES.agents.fields.workspaces.of.fields.builders.of.fields.agentState;
     expect(agentState.fields.needsInput).toMatchObject({ optional: true });
@@ -122,8 +124,9 @@ describe('the allowlist and the projections have exactly section 6 keys', () => 
       machine: projectMachine(machineStatus()),
       agents: projectAgents(agentsReport()),
       decisions: projectDecisions(decisionsReport()),
+      quota: projectQuota(SINCE, quotaReadings()),
     };
-    for (const read of ['machine', 'agents', 'decisions'] as const) {
+    for (const read of ['machine', 'agents', 'decisions', 'quota'] as const) {
       const result = results[read] as unknown as Record<string, unknown>;
       expect(Object.keys(result).sort()).toEqual(['read', 'unlisted', read].sort());
       expect(result.read).toBe(read);
@@ -134,10 +137,10 @@ describe('the allowlist and the projections have exactly section 6 keys', () => 
   });
 
   it('carries no field section 6 leaves out: a sentinel in each appears in no answer', () => {
-    const answers = [projectMachine(machineStatus()), projectAgents(agentsReport()), projectDecisions(decisionsReport())];
+    const answers = [projectMachine(machineStatus()), projectAgents(agentsReport()), projectDecisions(decisionsReport()), projectQuota(SINCE, quotaReadings())];
     for (const answer of answers) expect(JSON.stringify(answer)).not.toContain(SENTINEL);
     // The test is not vacuous: each local read holds sentinels, and the answers hold their values.
-    for (const local of [machineStatus(), agentsReport(), decisionsReport()]) expect(JSON.stringify(local)).toContain(SENTINEL);
+    for (const local of [machineStatus(), agentsReport(), decisionsReport(), quotaReadings()]) expect(JSON.stringify(local)).toContain(SENTINEL);
     expect(answers[1]).toMatchObject({ agents: { workspaces: [{ path: '/w/a', unreadable: false }, { path: '/w/b', unreadable: true }] } });
   });
 

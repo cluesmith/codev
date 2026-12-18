@@ -43,7 +43,7 @@ import type { GrantWorld } from '../peer/grants.js';
 import type { VerifiedPeerRequest } from '../lib/tunnel-client.js';
 import { createReleaseDb } from './helpers/release-global-db.js';
 import { messagePayload } from './helpers/stand-in-relay.js';
-import { agentsReport, decisionsReport, machineStatus } from './helpers/peer-read-fixtures.js';
+import { agentsReport, decisionsReport, machineStatus, quotaReadings } from './helpers/peer-read-fixtures.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const T0 = Date.UTC(2026, 11, 16, 9, 0, 0, 0);
@@ -193,6 +193,7 @@ class Tower {
         machine: () => Promise.resolve(machineStatus()),
         agents: () => Promise.resolve(agentsReport()),
         decisions: () => Promise.resolve(decisionsReport()),
+        quota: () => Promise.resolve({ generatedAt: '2026-12-09T09:00:00.000Z', quota: quotaReadings() }),
         workspaceNamed: () => null,
       },
       // No guard delivers to a terminal: a message that got this far stays held for the backstop.

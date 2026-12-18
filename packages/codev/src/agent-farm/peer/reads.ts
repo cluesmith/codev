@@ -1,8 +1,8 @@
 /**
- * The three reads of a Tower (Spec 2125 section 6), both halves in one module so they cannot drift:
+ * The reads of a Tower (Spec 2125 section 6; `quota`, Issue #2452), both halves in one module so they cannot drift:
  *
- * - **The receiving Tower's projection.** {@link projectMachine}, {@link projectAgents} and
- *   {@link projectDecisions} fill section 6's fields one by one from the local reads, then bound
+ * - **The receiving Tower's projection.** {@link projectMachine}, {@link projectAgents},
+ *   {@link projectDecisions} and {@link projectQuota} fill section 6's fields one by one from the local reads, then bound
  *   every value by {@link PEER_READ_RULES} and put the entries in their order. The same projection
  *   answers this Tower's own `GET /api/peer/read` and a peer, so the two shapes are one.
  * - **The asking Tower's check.** {@link validateReadPage} reads a page's object against the same
@@ -31,6 +31,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import {
   PEER_MAX_ANSWER_BYTES,
   PEER_PROTOCOL_VERSION,
+  PEER_READ_ACCOUNT_KEY_PATTERN,
   PEER_READ_CUT_MARK,
   PEER_READ_INSTANT_PATTERN,
   PEER_READ_MAX_CURSOR_CHARS,
@@ -40,6 +41,7 @@ import {
   PEER_READ_STRING_BOUNDS,
   type MachineAgentsReport,
   type MachineDecisionsReport,
+  type MachineHarnessQuota,
   type MachineStatus,
   type PeerAgentsRead,
   type PeerAgentState,
@@ -47,6 +49,7 @@ import {
   type PeerMachineAgent,
   type PeerMachineRead,
   type PeerNeedsInput,
+  type PeerQuotaRead,
   type PeerReadName,
   type PeerReadObjects,
   type PeerReadPage,
@@ -67,6 +70,11 @@ export interface PeerReadSources {
   /** The agents read without the IDE's availability, which no read carries. */
   agents(): Promise<Pick<MachineAgentsReport, 'generatedAt' | 'workspaces'>>;
   decisions(): Promise<MachineDecisionsReport>;
+  /**
+   * Issue #2452: what Tower's quota readers last found, asked now (which starts a reading that is
+   * due, and never waits on one), and when it was asked.
+   */
+  quota(): Promise<{ generatedAt: string; quota: MachineHarnessQuota[] }>;
   /**
    * The workspace a read's `workspace` names here, as a message's address would find it: a running
    * one first, then one on record. `null` when none answers to the name.
@@ -92,6 +100,7 @@ export function fitsReadString(kind: PeerReadStringKind, text: string): boolean 
   const length = lengthOf(text, bound.unit);
   if (length < bound.min || length > bound.max || holdsExcludedCodePoint(text)) return false;
   if (kind === 'screen') return PEER_READ_SCREEN_PATTERN.test(text);
+  if (kind === 'account-key') return PEER_READ_ACCOUNT_KEY_PATTERN.test(text);
   return kind !== 'instant' || (PEER_READ_INSTANT_PATTERN.test(text) && namesARealTime(text));
 }
 
@@ -438,6 +447,36 @@ export function projectDecisions(report: MachineDecisionsReport, workspacePath: 
   return { read: 'decisions', unlisted, decisions: object };
 }
 
+/**
+ * Issue #2452: the `quota` read of what Tower's quota readers hold: each harness's state and next
+ * try, and each account's key, whether it is the current one, when it was read and its windows,
+ * bounded. The current account comes first, so a bound leaves it out last. An account's label and
+ * plan and a harness's reason are never read.
+ */
+export function projectQuota(generatedAt: string, quota: readonly MachineHarnessQuota[]): PeerReadResult {
+  const raw: PeerQuotaRead = {
+    generatedAt,
+    harnesses: quota.map((h) => ({
+      harness: h.harness,
+      state: h.state,
+      nextTryAt: h.nextTryAt,
+      accounts: [...h.accounts]
+        .sort((a, b) => Number(b.current) - Number(a.current))
+        .map((a) => ({
+          accountKey: a.accountKey ?? null,
+          current: a.current,
+          asOf: a.asOf,
+          groups: a.groups.map((g) => ({
+            name: g.name,
+            windows: g.windows.map((w) => ({ label: w.label, usedPercent: w.usedPercent, resetsAt: w.resetsAt })),
+          })),
+        })),
+    })),
+  };
+  const { object, unlisted } = boundRead('quota', raw);
+  return { read: 'quota', unlisted, quota: object };
+}
+
 /** One read of this Tower, built from its sources now, narrowed to one workspace when given. */
 export async function buildRead(sources: PeerReadSources, read: PeerReadName, workspacePath: string | null): Promise<PeerReadResult> {
   return (await buildProjection(sources, read, workspacePath)).result;
@@ -467,6 +506,11 @@ export async function buildProjection(sources: PeerReadSources, read: PeerReadNa
       );
       return { result: projectDecisions(report, workspacePath), fileVersions };
     }
+    case 'quota': {
+      // Machine-wide: it has no workspaces to narrow to.
+      const { generatedAt, quota } = await sources.quota();
+      return { result: projectQuota(generatedAt, quota), fileVersions: new Map() };
+    }
   }
 }
 
@@ -483,7 +527,8 @@ const CURSOR_FILTER_HASH_BYTES = 8;
 const CURSOR_TAG_BYTES = 16;
 const CURSOR_PATH_PREFIX_BYTES = 96;
 const CURSOR_NAME_PREFIX_BYTES = 48;
-const CURSOR_READ_CODES: Readonly<Record<PeerReadName, number>> = { machine: 0, agents: 1, decisions: 2 };
+// `quota` is one page and has no cursor; its code is held so no other read takes it.
+const CURSOR_READ_CODES: Readonly<Record<PeerReadName, number>> = { machine: 0, agents: 1, decisions: 2, quota: 3 };
 const CURSOR_INNER_CODES = { none: 0, architect: 1, builder: 2, item: 3 } as const;
 
 /** An entry inside a workspace: an architect or builder by its order key, or a decision item by its position. */
@@ -672,6 +717,7 @@ const INNER_LISTS: Readonly<Record<PeerReadName, ReadonlyArray<InnerEntry['list'
   machine: ['agents'],
   agents: ['architects', 'builders'],
   decisions: ['items'],
+  quota: [],
 };
 
 /** The entries inside one workspace of a read, in order. */
@@ -688,6 +734,8 @@ function innerEntries(read: PeerReadName, workspace: WorkspaceJson): InnerEntry[
       const items = workspace.items as unknown[] | null;
       return items === null ? [] : items.map((item, position) => ({ list: 'items', key: { kind: 'item', position }, value: item }));
     }
+    case 'quota':
+      return [];
   }
 }
 
@@ -806,6 +854,7 @@ export function pageRead(
 ): ReadPageAnswer {
   const { result } = projection;
   const read = result.read;
+  if (read === 'quota') return wholePage(result);
   const object = (result as unknown as Record<PeerReadName, Json>)[read];
   const workspaces = object.workspaces as WorkspaceJson[];
   const start = pageStart(projection, workspaces, options.position);
@@ -882,6 +931,18 @@ export function pageRead(
   const json = readPageJson(page);
   const bytes = utf8Bytes(json).length;
   if (bytes > PEER_MAX_ANSWER_BYTES) throw new ReadUnpageable(`reads: a page of the ${read} read came to ${bytes} bytes, over the cap`);
+  return { page, json };
+}
+
+/**
+ * Issue #2452: a read with no workspaces (`quota`) as its one page, whole, with no cursor. Its bounds
+ * keep it within one answer; one that is not throws, as any page over the cap does.
+ */
+function wholePage(result: PeerReadResult): ReadPageAnswer {
+  const page = { v: PEER_PROTOCOL_VERSION, outcome: 'answered', next: null, ...result } as PeerReadPage;
+  const json = readPageJson(page);
+  const bytes = utf8Bytes(json).length;
+  if (bytes > PEER_MAX_ANSWER_BYTES) throw new ReadUnpageable(`reads: the ${result.read} read came to ${bytes} bytes, over the cap`);
   return { page, json };
 }
 
@@ -1026,6 +1087,11 @@ function orderJoined(read: PeerReadName, object: Json): void {
  */
 export function joinReadPages(read: PeerReadName, pages: readonly PeerReadResult[]): PeerReadResult {
   if (pages.length === 0) throw new Error('reads: no page to join');
+  if (read === 'quota') {
+    // Issue #2452: one page, which the contract holds an answer to (its `next` is null).
+    if (pages.length !== 1 || pages[0].read !== read) throw new Error('reads: the quota read is one page');
+    return pages[0];
+  }
   const objects = pages.map((page) => {
     if (page.read !== read) throw new Error(`reads: a page of the ${page.read} read cannot join the ${read} read`);
     return (page as unknown as Record<PeerReadName, Json>)[read];

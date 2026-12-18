@@ -595,6 +595,20 @@ export async function runAgentFarm(args: string[]): Promise<void> {
   ).action((_options: MachineCliOptions, command: Command) =>
     runMachine((machine) => machine.machineAgents(machineReadOptions(command.optsWithGlobals<MachineCliOptions>()))),
   );
+  // Issue #2452: machine-wide, so no --workspace; the parent's, given anyway, is refused.
+  machineCmd
+    .command('quota')
+    .description("Each harness's quota shares (Claude, Codex, Gemini), as Tower's quota readers last found them; asking lets a due reading start")
+    .option('--tower <tower>', 'Read another of your Towers, by its name, through Codev Cloud (it needs a grant there to read)')
+    .option('--json', 'Output the quota read as JSON')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
+    .action((_options: MachineCliOptions, command: Command) =>
+      runMachine(async (machine) => {
+        const options = machineReadOptions(command.optsWithGlobals<MachineCliOptions>());
+        if (options.workspace !== undefined) throw new Error("afx machine quota is the machine's: it takes no --workspace");
+        return machine.machineQuota(options);
+      }),
+    );
   withMachineOptions(
     machineCmd
       .command('attention')
@@ -1346,7 +1360,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .option('--workspace <name>', 'Every architect in this workspace')
     .option('--architects', 'Every architect in every workspace on this Tower')
     .option('--all', 'Everything on this Tower: every architect and builder')
-    .option('--read', "Read this Tower's machine and agents (afx machine --tower, afx machine agents --tower)")
+    .option('--read', "Read this Tower's machine, agents and quota shares (afx machine --tower, afx machine agents --tower, afx machine quota --tower)")
     .option('--read-decisions', "Read this Tower's Attention items (afx machine attention --tower)")
     .option('--deliver', 'Deliver its messages directly (the default)')
     .option('--hold', 'Hold its messages for release by a human (afx inbox release)')
@@ -1376,7 +1390,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .option('--workspace <name>', 'The grant of every architect in this workspace')
     .option('--architects', 'The grant of every architect on this Tower')
     .option('--all', 'The grant of everything on this Tower')
-    .option('--read', 'The grant to read machine and agents')
+    .option('--read', 'The grant to read machine, agents and quota shares')
     .option('--read-decisions', 'The grant to read the Attention items')
     .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((tower, addresses, options) =>

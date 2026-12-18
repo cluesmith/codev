@@ -5,7 +5,14 @@
  */
 
 import { expect } from 'vitest';
-import type { MachineAgentsReport, MachineDecisionsReport, MachineStatus, PeerReadName, ServedAgentState } from '@cluesmith/codev-types';
+import type {
+  MachineAgentsReport,
+  MachineDecisionsReport,
+  MachineHarnessQuota,
+  MachineStatus,
+  PeerReadName,
+  ServedAgentState,
+} from '@cluesmith/codev-types';
 
 export const SENTINEL = 'SENTINEL';
 export const s = (field: string) => `${SENTINEL}-${field}`;
@@ -201,11 +208,69 @@ export function decisionsReport(): MachineDecisionsReport {
   };
 }
 
+/**
+ * Issue #2452: Tower's quota readings, made up, a sentinel in every field the quota read leaves out
+ * (an account's label and plan, a harness's reason and Gemini's signedInAt). Account keys are made up
+ * too: 16 hex digits naming no account. Claude's current account is listed second, so a test sees the
+ * projection put it first.
+ */
+export const QUOTA_AS_OF = '2026-12-09T08:50:00.000Z';
+export const QUOTA_KEY_A = '0123456789abcdef';
+export const QUOTA_KEY_B = 'fedcba9876543210';
+export function quotaReadings(): MachineHarnessQuota[] {
+  const windows = [
+    { label: '5-hour', usedPercent: 42, resetsAt: '2026-12-09T12:00:00.000Z' },
+    { label: 'weekly', usedPercent: 17.25, resetsAt: null },
+    { label: 'weekly · Opus', usedPercent: null, resetsAt: null },
+  ];
+  return [
+    {
+      harness: 'claude',
+      state: 'read',
+      reason: null,
+      nextTryAt: null,
+      accounts: [
+        { label: s('claudeLabelOther'), current: false, accountKey: QUOTA_KEY_B, plan: s('plan'), asOf: '2026-12-08T08:00:00.000Z', groups: [{ name: null, windows: windows.slice(0, 1) }] },
+        { label: s('claudeLabel'), current: true, accountKey: QUOTA_KEY_A, plan: s('plan'), asOf: QUOTA_AS_OF, groups: [{ name: null, windows }] },
+      ],
+    },
+    {
+      harness: 'codex',
+      state: 'refused',
+      reason: s('codexReason'),
+      nextTryAt: '2026-12-09T10:00:00.000Z',
+      accounts: [{ label: s('codexLabel'), current: true, accountKey: QUOTA_KEY_B, plan: s('plan'), asOf: QUOTA_AS_OF, groups: [{ name: null, windows: windows.slice(0, 2) }] }],
+    },
+    {
+      harness: 'gemini',
+      state: 'stale',
+      reason: s('geminiReason'),
+      nextTryAt: null,
+      signedInAt: s('signedInAt'),
+      accounts: [
+        {
+          label: null,
+          current: true,
+          accountKey: null,
+          plan: null,
+          asOf: QUOTA_AS_OF,
+          groups: [
+            { name: 'Gemini Models', windows: windows.slice(0, 2) },
+            { name: 'Other models', windows: [] },
+          ],
+        },
+      ],
+    },
+    { harness: 'opencode', state: 'unavailable', reason: s('opencodeReason'), nextTryAt: null, accounts: [] },
+  ];
+}
+
 /** Read sources for a receiver that is never asked a read in its test: any read fails it loudly. */
 export const NO_READS = {
   machine: () => Promise.reject(new Error('no read in this test')),
   agents: () => Promise.reject(new Error('no read in this test')),
   decisions: () => Promise.reject(new Error('no read in this test')),
+  quota: () => Promise.reject(new Error('no read in this test')),
   workspaceNamed: () => {
     throw new Error('no read in this test');
   },
@@ -281,6 +346,18 @@ export const SECTION_6_KEYS: Record<PeerReadName, Keys> = {
         hasFile: null,
         // Issue #2435: optional, absent from a Tower older than it.
         items: [{ id: null, question: null, currentRuling: null, askedAt: null, 'kind?': null, 'recommended?': null, 'impact?': null }],
+      },
+    ],
+  },
+  // Issue #2452: never an account's label or plan, never a harness's reason.
+  quota: {
+    generatedAt: null,
+    harnesses: [
+      {
+        harness: null,
+        state: null,
+        nextTryAt: null,
+        accounts: [{ accountKey: null, current: null, asOf: null, groups: [{ name: null, windows: [{ label: null, usedPercent: null, resetsAt: null }] }] }],
       },
     ],
   },
