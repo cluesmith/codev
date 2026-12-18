@@ -1,7 +1,7 @@
 id: '2443'
 title: decision-card-the-look-the-own
 protocol: air
-phase: implement
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-18T06:56:24.024Z'
-updated_at: '2026-12-18T06:56:24.150Z'
+updated_at: '2026-12-18T08:46:03.847Z'
