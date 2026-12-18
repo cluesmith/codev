@@ -10,10 +10,11 @@ gates:
     requested_at: '2026-12-18T19:13:49.985Z'
     approved_at: '2026-12-18T19:20:17.158Z'
   research-complete:
-    status: pending
+    status: approved
     requested_at: '2026-12-18T20:00:26.665Z'
+    approved_at: '2026-12-18T22:07:29.979Z'
 iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-18T19:08:53.192Z'
-updated_at: '2026-12-18T20:00:26.763Z'
+updated_at: '2026-12-18T22:07:30.077Z'
