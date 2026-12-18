@@ -58,6 +58,14 @@ test.afterAll(async () => {
   for (const folder of folders) rmSync(folder, { recursive: true, force: true });
 });
 
+/**
+ * The fold control of the Tower page's Attention row `ref` (`workspace › id`), open or folded: it names the
+ * row either way, where the row's link is there only while it is folded (Issue #2443).
+ */
+function foldOf(page: Page, ref: string): Locator {
+  return page.locator(`.codev-machine-chevron[aria-label="Show ${ref}"], .codev-machine-chevron[aria-label="Hide ${ref}"]`);
+}
+
 function folderIn(parent: string, prefix: string): string {
   mkdirSync(parent, { recursive: true });
   const root = realpathSync(mkdtempSync(join(parent, prefix)));
@@ -343,8 +351,7 @@ test('the Attention tab, both pages: the one box and its buttons stay above the 
     const attention = page.getByRole('tab', { name: /^Attention\b/ });
     await attention.click();
     const ref = `${basename(root)} › web-6`;
-    const row = page.locator('#machine-tab-panel-decisions li.codev-machine-decision')
-      .filter({ has: page.locator('.codev-machine-decision__ref', { hasText: ref }) });
+    const row = page.locator('#machine-tab-panel-decisions li.codev-machine-decision').filter({ has: foldOf(page, ref) });
     await row.getByRole('button', { name: `Show ${ref}` }).click();
     const card = row.getByRole('article', { name: QUESTIONS[2], exact: true });
     await expect(card).toBeVisible({ timeout: 10_000 });
@@ -520,7 +527,7 @@ async function openBox(page: Page, root: string, where: 'dashboard' | 'landing',
   }
   if (which === 'question') {
     const ref = `${basename(root)} › web-6`;
-    const row = panel.locator('li.codev-machine-decision').filter({ has: page.locator('.codev-machine-decision__ref', { hasText: ref }) });
+    const row = panel.locator('li.codev-machine-decision').filter({ has: foldOf(page, ref) });
     await row.getByRole('button', { name: `Show ${ref}` }).click();
     const card = row.getByRole('article', { name: QUESTIONS[2], exact: true });
     return oneBox(card);

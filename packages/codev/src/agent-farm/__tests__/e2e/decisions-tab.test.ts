@@ -481,8 +481,7 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
         await attention.click();
         await expect(attention).toHaveAttribute('aria-selected', 'true');
         const ref = `${basename(ws.root)} › main-12`;
-        const row = page.locator('#machine-tab-panel-decisions li.codev-machine-decision')
-          .filter({ has: page.locator('.codev-machine-decision__ref', { hasText: ref }) });
+        const row = page.locator('#machine-tab-panel-decisions li.codev-machine-decision').filter({ has: foldOf(page, ref) });
         await row.getByRole('button', { name: `Show ${ref}` }).click();
         const towerCard = row.getByRole('article', { name: QUESTION.main, exact: true });
         await towerCard.getByRole('button', { name: '1 earlier answer' }).click({ timeout: 10_000 });
@@ -1134,7 +1133,7 @@ for (const [width, offset, options] of [
         await press(send);
         await expect(rulingText(main)).toHaveText('accept');
         expect(readFileSync(file, 'utf8')).toBe(withRuling(FIXTURE, YOUR_WORD.main, 'accept\n'));
-        await expect(doneLine(page)).toHaveText('Sent "accept". 2 wait on you.');
+        await expect(doneLine(page)).toHaveText('Sent “accept”. 2 wait on you.');
         await expect(card(page, QUESTION.ops)).toBeFocused();
         expect(rules()).toBe(1);
       });
@@ -1160,7 +1159,7 @@ for (const [width, offset, options] of [
         await press(send);
         await expect(rulingText(main)).toHaveText('rework');
         expect(readFileSync(file, 'utf8')).toBe(withRuling(FIXTURE, YOUR_WORD.main, 'rework\n'));
-        await expect(doneLine(page)).toHaveText('Sent "rework". 2 wait on you.');
+        await expect(doneLine(page)).toHaveText('Sent “rework”. 2 wait on you.');
         expect(rules()).toBe(1);
       });
     });
@@ -1296,7 +1295,7 @@ for (const [width, offset, options] of [
         await press(main.getByRole('button', { name: 'Read again', exact: true }));
         await expect(rulingText(main)).toHaveText('accept');
         await expect(main.getByRole('alert')).toHaveCount(0);
-        await expect(doneLine(page)).toHaveText('Sent "accept". 2 wait on you.');
+        await expect(doneLine(page)).toHaveText('Sent “accept”. 2 wait on you.');
         await expect(page.getByRole('region', { name: 'Held drafts' })).toHaveCount(0);
         expect(readFileSync(file, 'utf8')).toBe(withRuling(FIXTURE, YOUR_WORD.main, 'accept\n'));
         expect(rules()).toBe(1);
@@ -1625,10 +1624,17 @@ function look(target: Locator): Promise<{ color: string; background: string; bor
   });
 }
 
+/**
+ * The fold control of the Tower page's Attention row `ref` (`workspace › id`), open or folded: it names the
+ * row either way, where the row's link is there only while it is folded (Issue #2443).
+ */
+function foldOf(page: Page, ref: string): Locator {
+  return page.locator(`.codev-machine-chevron[aria-label="Show ${ref}"], .codev-machine-chevron[aria-label="Hide ${ref}"]`);
+}
+
 /** A row of the Tower page's Attention list, by its workspace and id. */
 function towerRow(page: Page, ws: Workspace, id: string): Locator {
-  return page.locator('#machine-tab-panel-decisions li.codev-machine-decision')
-    .filter({ has: page.locator('.codev-machine-decision__ref', { hasText: `${basename(ws.root)} › ${id}` }) });
+  return page.locator('#machine-tab-panel-decisions li.codev-machine-decision').filter({ has: foldOf(page, `${basename(ws.root)} › ${id}`) });
 }
 
 async function openTowerAttention(page: Page): Promise<Locator> {
@@ -1680,10 +1686,13 @@ for (const [width, offset, options] of [
         await press(wordTarget(two, 'friday'));
         await expect(two.getByRole('button', { name: 'friday', exact: true })).toHaveAttribute('aria-pressed', 'true');
         await expect(two.getByRole('button', { name: 'Send “friday”', exact: true })).toBeVisible();
+        // Chosen, the hint no longer says nothing is chosen: only the way back.
+        await expect(two.locator('.decisions-choices-hint')).toHaveText('Press a word again to take it back.');
         // With a word chosen: filled in the person's-turn colour.
         expect(await look(two.getByRole('button', { name: 'Send “friday”', exact: true }))).toEqual({ color: ON_TURN, background: TURN, border: TURN });
         await press(wordTarget(two, 'friday'));
         await expect(two.getByRole('button', { name: 'friday', exact: true })).toHaveAttribute('aria-pressed', 'false');
+        await expect(two.locator('.decisions-choices-hint')).toHaveText('Nothing is chosen for you. Press a word again to take it back.');
         await expect(two.locator('button[aria-pressed="true"]')).toHaveCount(0);
         await expect(inert).toHaveAttribute('aria-disabled', 'true');
         await expect(two.getByRole('button', { name: 'Clear choice' })).toHaveCount(0);
@@ -1880,8 +1889,18 @@ for (const [width, offset, options] of [
           await row.getByRole('button', { name: `Show ${basename(ws.root)} › ${id}`, exact: true }).click();
           const towerCard = row.getByRole('article', { name: LOOK[key], exact: true });
           await expect(towerCard).toBeVisible({ timeout: 10_000 });
+          // Open, the row says the question, the workspace and the id no more: the card's head says them, and the
+          // row keeps its fold control and its two buttons.
+          const line = row.locator('.codev-machine-decision__row');
+          await expect(line.locator('.codev-machine-decision__ref, .codev-machine-decision__question, .codev-machine-decision__meta')).toHaveCount(0);
+          await expect(line.locator('a, button')).toHaveCount(3);
+          await expect(line).not.toContainText(LOOK[key]);
+          await expect(towerCard.locator('.decisions-card-head')).toContainText(LOOK[key]);
+          await expect(towerCard.locator('.decisions-card-meta-part')).toContainText([basename(ws.root), id]);
           await tall(page, () => picture(towerCard, pictureName(n, `tower-${key}`)));
         }
+        // An open row whole: its fold control and two buttons, then the card's head saying the rest, once.
+        await tall(page, () => picture(towerRow(page, ws, 'main-23'), pictureName(16, 'tower-open-row')));
         expect.soft(await floorsBelow(towerRoot)).toEqual([]);
         expect(await page.evaluate(() => document.scrollingElement!.scrollWidth > document.scrollingElement!.clientWidth)).toBe(false);
 

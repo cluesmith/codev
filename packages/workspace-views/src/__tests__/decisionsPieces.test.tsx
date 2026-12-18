@@ -239,6 +239,12 @@ describe('the four kinds (Spec 2209)', () => {
     expect(within(itemCard).getByRole('button', { name: /^seen/ })).not.toBePressed();
     expect(within(itemCard).queryByRole('button', { name: 'Clear choice' })).not.toBeInTheDocument();
     expect(within(itemCard).getByText('The only word is not chosen for you either. You can object in your own words.')).toBeInTheDocument();
+    // Chosen, it no longer says the word is not chosen: only the way back. Taken back, it says it again.
+    fireEvent.click(within(itemCard).getByRole('button', { name: /^seen/ }));
+    expect(itemCard.querySelector('.decisions-choices-hint')).toHaveTextContent(/^Press a word again to take it back\.$/);
+    fireEvent.click(within(itemCard).getByRole('button', { name: /^seen/ }));
+    expect(within(itemCard).getByRole('button', { name: /^seen/ })).not.toBePressed();
+    expect(within(itemCard).getByText('The only word is not chosen for you either. You can object in your own words.')).toBeInTheDocument();
     expect(sendButton(itemCard)).toHaveAccessibleName('Choose a word or type your answer');
     expect(sendButton(itemCard)).toHaveAttribute('aria-disabled', 'true');
     await act(async () => { fireEvent.click(sendButton(itemCard)); });
@@ -597,12 +603,15 @@ describe('Issue #2431: a card that takes a word, as a keyboard and a screen read
     fireEvent.click(approve);
     expect(approve).toBePressed();
     expect(within(itemCard).getByRole('button', { name: 'approve Recommended', pressed: true })).toBe(approve);
+    // Chosen, it no longer says nothing is chosen: only the way back.
+    expect(itemCard.querySelector('.decisions-choices-hint')).toHaveTextContent(/^Press a word again to take it back\.$/);
     expect(within(itemCard).queryByRole('button', { name: 'Clear choice' })).not.toBeInTheDocument();
     fireEvent.click(rework);
     expect(wordsIn(itemCard).map(word => word.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
     fireEvent.click(rework);
     expect(wordsIn(itemCard).map(word => word.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'false']);
     expect(sendButton(itemCard)).toHaveAccessibleName('Choose a word or type your answer');
+    expect(itemCard.querySelector('.decisions-choices-hint')).toHaveTextContent(/^Nothing is chosen for you\. Press a word again to take it back\.$/);
   });
 
   it('keeps the item\'s body and its form apart, neither inside the other', () => {

@@ -70,8 +70,18 @@ function rows(): HTMLElement[] {
   return [...document.querySelectorAll<HTMLElement>('.codev-machine-decision')];
 }
 
+/**
+ * A row's ref: its link, or once an item's row is open (Issue #2443: the card's head then says it, so the row
+ * drops its link) its fold control's name.
+ */
+function refOf(row: Element): string | undefined {
+  const link = row.querySelector('.codev-machine-decision__ref');
+  if (link) return link.textContent ?? undefined;
+  return row.querySelector('.codev-machine-chevron')?.getAttribute('aria-label')?.replace(/^Hide /, '');
+}
+
 function rowFor(ref: string): HTMLElement {
-  const row = rows().find((r) => r.querySelector('.codev-machine-decision__ref')?.textContent === ref);
+  const row = rows().find((r) => refOf(r) === ref);
   if (!row) throw new Error(`No row ${ref}`);
   return row;
 }
@@ -116,7 +126,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
       decisionsWorkspace('beta', [item('review-7', { stamp: { raw: 'r', instant: ago(2 * HOUR) } })]),
     ]));
     expect(screen.getByRole('heading', { name: 'Attention' }).parentElement).toHaveTextContent('Attention· 2 waiting');
-    expect(rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent)).toEqual(['beta › review-7', 'alpha › main-2']);
+    expect(rows().map(refOf)).toEqual(['beta › review-7', 'alpha › main-2']);
     const row = rowFor('alpha › main-2');
     expect(row).toHaveTextContent('Question main-2?');
     expect(row).toHaveTextContent('main recommends approve');
@@ -159,7 +169,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     const groups = [...document.querySelectorAll<HTMLElement>('.codev-machine-decisions__group')];
     expect(groups.map((g) => [
       g.querySelector('.codev-machine-decisions__group-heading')?.textContent,
-      [...g.querySelectorAll('.codev-machine-decision__ref')].map((ref) => ref.textContent),
+      [...g.querySelectorAll('.codev-machine-decision')].map(refOf),
     ])).toEqual([
       ['Operational1', ['alpha › main-3']],
       ['Tasks2', ['beta › review-7', 'alpha › main-2']],
@@ -175,7 +185,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
       decisionsWorkspace('beta', [item('review-7', { stamp: { raw: 'r', instant: ago(2 * HOUR) } })]),
     ]);
     const menu = () => screen.queryByRole('combobox', { name: 'Workspace' });
-    const refs = () => rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent);
+    const refs = () => rows().map(refOf);
     const choose = (value: string) => act(() => { fireEvent.change(menu()!, { target: { value } }); });
 
     it('is offered when more than one workspace has something waiting, each with its count', () => {
@@ -255,6 +265,33 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     expect(wordsIn(card)).toHaveLength(0);
   });
 
+  it('says the question, workspace and id once while a row is open: in its card, the row keeping its fold control and its two buttons (Issue #2443)', () => {
+    renderPanel(decisionsReport([decisionsWorkspace('alpha', [
+      item('main-1', { question: 'Ship the new export?' }),
+      item('main-2', { question: 'Keep the old one?' }),
+    ])]));
+    const folded = rowFor('alpha › main-2');
+    expand('alpha › main-1');
+    const open = rowFor('alpha › main-1');
+    const line = open.querySelector('.codev-machine-decision__row') as HTMLElement;
+    expect(line.querySelector('.codev-machine-decision__ref')).toBeNull();
+    expect(line).not.toHaveTextContent('Ship the new export?');
+    expect(line.querySelector('.codev-machine-decision__meta')).toBeNull();
+    expect(within(line).getByRole('button', { name: 'Hide alpha › main-1' })).toHaveAttribute('aria-expanded', 'true');
+    expect(within(line).getByRole('link', { name: "Open main-1 in alpha's Attention tab" })).toBeInTheDocument();
+    expect(within(line).getByRole('button', { name: 'Open alpha in the Codev IDE' })).toBeInTheDocument();
+    const head = open.querySelector('.decisions-card-head') as HTMLElement;
+    expect(head).toHaveTextContent('Ship the new export?');
+    expect(head).toHaveTextContent('alpha');
+    expect(head).toHaveTextContent('main-1');
+    // The folded row is as it was.
+    expect(folded.querySelector('.codev-machine-decision__ref')).toHaveTextContent('alpha › main-2');
+    expect(folded).toHaveTextContent('Keep the old one?');
+    // Folded again, the row says them again.
+    act(() => { fireEvent.click(within(line).getByRole('button', { name: 'Hide alpha › main-1' })); });
+    expect(rowFor('alpha › main-1')).toHaveTextContent('Ship the new export?');
+  });
+
   it('anchors an id at its first listed row when its first occurrence is ruled', () => {
     renderPanel(decisionsReport([decisionsWorkspace('alpha', [
       item('main-1', { currentRuling: 'approve', writable: false }),
@@ -284,7 +321,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     // With the pane's key, as every request the page makes.
     expect(Object.values(init.headers as Record<string, string>)).toContain('machine-test-key');
     expect(JSON.parse(String(init.body))).toEqual({ id: 'main-1', fingerprint: 'fp-main-1', word: 'approve' });
-    await waitFor(() => expect(rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent)).toEqual(['alpha › main-2']));
+    await waitFor(() => expect(rows().map(refOf)).toEqual(['alpha › main-2']));
   });
 
   it('keeps two workspaces\' items with the same id apart: each rules to its own workspace', async () => {
@@ -368,7 +405,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     act(() => { fireEvent.click(within(card()).getByRole('button', { name: /approve/ })); });
     act(() => { fireEvent.click(within(card()).getByRole('button', { name: /^Send “/ })); });
 
-    await waitFor(() => expect(rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent)).toEqual(['alpha › main-2']));
+    await waitFor(() => expect(rows().map(refOf)).toEqual(['alpha › main-2']));
     expect(fetchMock.mock.calls.map(([url]) => String(url).split('/').pop())).toEqual(['rule']);
     expect(JSON.parse(String((fetchMock.mock.calls[0] as [string, RequestInit])[1].body))).toMatchObject({ id: 'main-1', word: 'approve', comment: 'What about the fleet?' });
     expect(screen.queryByText(/your question went/)).toBeNull();
@@ -416,7 +453,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     // Issue #2439: the page chose no word, so the owner's words are all that is held.
     expect(held.querySelector('pre')?.textContent).toBe('my unsent word');
     // The list is above-and-separate: the ruled row has left it.
-    expect(rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent)).toEqual(['alpha › main-2']);
+    expect(rows().map(refOf)).toEqual(['alpha › main-2']);
     act(() => { fireEvent.click(within(held).getByRole('button', { name: 'Discard' })); });
     expect(screen.queryByRole('region', { name: 'Held drafts in alpha' })).toBeNull();
   });
@@ -430,7 +467,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     act(() => { fireEvent.change(within(rowFor('beta › review-7')).getByRole('textbox'), { target: { value: 'wait for CI' } }); });
     // beta stopped: the next read lists only alpha.
     rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [item('main-1')])]))} />);
-    expect(rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent)).toEqual(['alpha › main-1']);
+    expect(rows().map(refOf)).toEqual(['alpha › main-1']);
     const held = screen.getByRole('region', { name: 'Held drafts in beta' });
     expect(within(held).getByText('beta ›')).toBeInTheDocument();
     expect(within(held).getByRole('note')).toHaveTextContent('Its workspace is no longer running, so this draft was not sent.');
@@ -1131,7 +1168,7 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
   const betaItems = [item('review-7', { stamp: { raw: 'r', instant: ago(2 * HOUR) } })];
   const twoWorkspaces = (alpha = alphaItems, beta = betaItems) => decisionsReport([decisionsWorkspace('alpha', alpha), decisionsWorkspace('beta', beta)]);
   const ruledItem = (i: DecisionItem, text: string): DecisionItem => ({ ...i, currentRuling: text, writable: false });
-  const refs = () => rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent);
+  const refs = () => rows().map(refOf);
 
   /** The list's done line: a polite status, outside every card. */
   function doneStatus(): HTMLElement {
@@ -1170,7 +1207,7 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
     sendButton('alpha › main-1').focus();
     await pressSend('alpha › main-1');
     await waitFor(() => expect(refs()).toEqual(['beta › review-7', 'alpha › main-2']));
-    expect(doneStatus()).toHaveTextContent(/^Sent "approve"\. 2 wait on you\.$/);
+    expect(doneStatus()).toHaveTextContent(/^Sent “approve”\. 2 wait on you\.$/);
     expect(document.activeElement).toBe(cardOf('beta › review-7'));
   });
 
@@ -1202,7 +1239,7 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
     sendButton('alpha › main-1').focus();
     await pressSend('alpha › main-1');
     await waitFor(() => expect(refs()).toEqual([]));
-    expect(doneStatus()).toHaveTextContent(/^Sent "approve"\. Nothing else waits on you\.$/);
+    expect(doneStatus()).toHaveTextContent(/^Sent “approve”\. Nothing else waits on you\.$/);
     expect(document.activeElement).toBe(section());
   });
 
@@ -1216,7 +1253,7 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
     toggleOf('alpha › main-2').focus();
     rerender(<DecisionsPanel {...props} snapshot={snapshot(twoWorkspaces([ruledItem(alphaItems[0], 'approve'), alphaItems[1]]))} />);
     expect(refs()).toEqual(['beta › review-7', 'alpha › main-2']);
-    expect(doneStatus()).toHaveTextContent(/^Sent "approve"\. 2 wait on you\.$/);
+    expect(doneStatus()).toHaveTextContent(/^Sent “approve”\. 2 wait on you\.$/);
     expect(document.activeElement).toBe(toggleOf('alpha › main-2'));
   });
 
@@ -1235,7 +1272,7 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
       [ruledItem(betaItems[0], 'check-first')],
     ))} />);
     expect(refs()).toEqual(['alpha › main-2']);
-    expect(doneStatus()).toHaveTextContent(/^Sent "approve"\. Sent "check-first"\. 1 waits on you\.$/);
+    expect(doneStatus()).toHaveTextContent(/^Sent “approve”\. Sent “check-first”\. 1 waits on you\.$/);
     expect(doneStatus().children).toHaveLength(1);
   });
 
@@ -1297,7 +1334,7 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
     toggleOf('alpha › main-1').focus();
     await act(async () => { answer(jsonResponse(200, { ok: true, document: ruledDocument(alphaItems, 'main-1', 'approve\n\nship') })); });
     await waitFor(() => expect(refs()).toEqual(['beta › review-7', 'alpha › main-2']));
-    expect(doneStatus()).toHaveTextContent(/^Sent "approve"\. 2 wait on you\.$/);
+    expect(doneStatus()).toHaveTextContent(/^Sent “approve”\. 2 wait on you\.$/);
   });
 
   it('keeps a ruling not known across a closed row, saying no Not sent, and reopens it not known', async () => {

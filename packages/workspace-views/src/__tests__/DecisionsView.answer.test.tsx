@@ -847,7 +847,7 @@ describe('after a ruling is done', () => {
     show({ ...makeDocument('v1', MERGE, RENAME), requests });
     choose();
     await press();
-    expect(doneStatus()).toHaveTextContent(/^Sent "accept"\. 2 wait on you\.$/);
+    expect(doneStatus()).toHaveTextContent(/^Sent “accept”\. 2 wait on you\.$/);
   });
 
   it('says the owner\'s own answer, and that nothing else waits', async () => {
@@ -864,14 +864,14 @@ describe('after a ruling is done', () => {
     choose();
     await press();
     const first = doneStatus().firstElementChild;
-    expect(first).toHaveTextContent('Sent "accept". 2 wait on you.');
+    expect(first).toHaveTextContent('Sent “accept”. 2 wait on you.');
     const LATER = makeItem('main-15', 'Bump the version?');
     pushDocument(makeDocument('v3', ruled(MERGE, 'accept'), RENAME, DROP, LATER));
     host.rule.mockResolvedValueOnce({ kind: 'document', document: makeDocument('v4', ruled(MERGE, 'accept'), ruled(RENAME, 'accept'), DROP, LATER) });
     choose('accept', RENAME.question);
     await press(RENAME.question);
     expect(doneStatus().firstElementChild).not.toBe(first);
-    expect(doneStatus()).toHaveTextContent(/^Sent "accept"\. 2 wait on you\.$/);
+    expect(doneStatus()).toHaveTextContent(/^Sent “accept”\. 2 wait on you\.$/);
   });
 
   it('moves the focus from the send button to the next card that takes a word, in the order shown', async () => {
@@ -901,7 +901,7 @@ describe('after a ruling is done', () => {
     await press();
     note(RENAME.question).focus();
     pushDocument(makeDocument('v2', ruled(MERGE, 'accept'), RENAME));
-    expect(doneStatus()).toHaveTextContent('Sent "accept". 1 waits on you.');
+    expect(doneStatus()).toHaveTextContent('Sent “accept”. 1 waits on you.');
     expect(document.activeElement).toBe(note(RENAME.question));
   });
 
@@ -929,7 +929,7 @@ describe('after a ruling is done', () => {
     expect(button()).toHaveAccessibleName('Read again');
     pushDocument(makeDocument('v2', ruled(MERGE, 'accept'), RENAME));
     const said = doneStatus().firstElementChild;
-    expect(said).toHaveTextContent(/^Sent "accept"\. 1 waits on you\.$/);
+    expect(said).toHaveTextContent(/^Sent “accept”\. 1 waits on you\.$/);
     expect(document.activeElement).toBe(card(RENAME.question));
     pushDocument(makeDocument('v3', ruled(MERGE, 'accept'), { ...RENAME, bodyMarkdown: 'changed' }));
     expect(doneStatus().firstElementChild).toBe(said);
@@ -944,7 +944,7 @@ describe('after a ruling is done', () => {
     fireEvent.click(wordButton('rework', RENAME.question));
     await press(RENAME.question);
     pushDocument(makeDocument('v2', ruled(MERGE, 'accept'), ruled(RENAME, 'rework'), DROP));
-    expect(doneStatus()).toHaveTextContent(/^Sent "accept"\. Sent "rework"\. 1 waits on you\.$/);
+    expect(doneStatus()).toHaveTextContent(/^Sent “accept”\. Sent “rework”\. 1 waits on you\.$/);
   });
 
   it('says a ruling a pressed Read again finds done', async () => {
@@ -955,7 +955,7 @@ describe('after a ruling is done', () => {
     await press();
     await press();
     expect(host.read).toHaveBeenCalledOnce();
-    expect(doneStatus()).toHaveTextContent(/^Sent "accept"\. Nothing else waits on you\.$/);
+    expect(doneStatus()).toHaveTextContent(/^Sent “accept”\. Nothing else waits on you\.$/);
   });
 
   it('says a ruling whose answer came after the deadline', async () => {
@@ -965,7 +965,7 @@ describe('after a ruling is done', () => {
     await pressIntoNotKnown(answer.promise);
     expect(doneStatus()).toBeEmptyDOMElement();
     await settle(() => answer.resolve({ kind: 'document', document: makeDocument('v2', ruled(MERGE, 'accept'), RENAME) }));
-    expect(doneStatus()).toHaveTextContent(/^Sent "accept"\. 1 waits on you\.$/);
+    expect(doneStatus()).toHaveTextContent(/^Sent “accept”\. 1 waits on you\.$/);
   });
 });
 

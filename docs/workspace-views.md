@@ -76,7 +76,7 @@ Read again, which calls `read()` and never `rule()`. Answer `error` only when no
 sent. A host typed to return only the document, a refusal or an error compiles and works unchanged.
 A page that shows cards outside the view hears of each ruling done through `useRulingState`'s optional
 sixth argument, `{ onRulingDone }`, called once per commit with what was sent; `doneLine(sent, waiting)`
-says it in the view's words (`Sent "wait". 2 wait on you.`), and `nextFocusKey` and `focusIsFree`
+says it in the view's words (`Sent “wait”. 2 wait on you.`), and `nextFocusKey` and `focusIsFree`
 choose where the focus goes, as the view does for its own list.
 
 **Requests.** A Tower that takes requests carries, in its document, the workspace's open requests to

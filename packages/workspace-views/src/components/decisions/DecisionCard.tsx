@@ -239,10 +239,13 @@ function RulingForm({ item, draft, submitting, notKnown, onEdit, onSubmit, onRea
               );
             })}
           </fieldset>
+          {/* Once a word is chosen, "not chosen for you" is no longer true: only the way back is said. */}
           <p className="decisions-choices-hint">
-            {item.options.length === 1
-              ? 'The only word is not chosen for you either. You can object in your own words.'
-              : 'Nothing is chosen for you. Press a word again to take it back.'}
+            {word !== undefined
+              ? 'Press a word again to take it back.'
+              : item.options.length === 1
+                ? 'The only word is not chosen for you either. You can object in your own words.'
+                : 'Nothing is chosen for you. Press a word again to take it back.'}
           </p>
         </div>
       )}
