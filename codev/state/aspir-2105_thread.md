@@ -203,3 +203,35 @@ then a teardown that leaves no process, socket or directory.
   as one role row. Storing the bundle now stores `manager` too, so the table has two role rows and
   the recipient column is as wide as `manager (the Machine Manager)`. The new behaviour, as the
   spec gives it; the assertion now names both rows.
+
+## 2026-12-18: Review
+
+- **Main merged in** (#2454, #2456, #2461). Ten files conflicted, all wording: the coordinator's
+  allow confirmation, the afx skill (four copies) and the command reference (both trees) now say
+  both things, "every architect and the Machine Manager" and "quota shares". Main took no
+  migration, so v37 stands. Skill hashes regenerated after the merge commit (the script refuses
+  during a merge). Build green; the 15 unit files the merge touched pass (724 tests).
+- **Scenario 21, going back a version**, checked against the real build before this one: the
+  installed package at main's 7ae6d677f (`afx tower status` prints it), database version 36. A
+  scratch `global.db` seeded by this build (v37, two `manager` grants), that build's own Tower on
+  a scratch port and directory, never 4100. What it does: Tower starts and runs; `afx peer grants`,
+  `afx peer list`, `afx peer coordinator` (registered) and every `/api/peer/*` route the panel
+  uses answer `INTERNAL_ERROR`, log `peer store: unrecognised grant scope "manager"`; `afx tower
+  status` prints the rest and warns under Remote Messaging; `afx inbox` works. **Not expected:**
+  `afx peer off` turns the switch off and then answers `INTERNAL_ERROR`. From its code: a remote
+  request is reset unanswered and the sender holds and retries; held remote mail is re-checked
+  before any byte is written, so it stays held. Recovery, both ways, run: this build on the same
+  directory reads every grant back; `afx peer revoke --coordinator manager` and `afx peer revoke
+  <tower> manager`, then the older build reads its grants again. **Also not expected:** after that,
+  coming forward does not restore the coordinator's `manager` grant (the migration has run);
+  `afx peer grant --coordinator manager` does. The command reference (both trees) and the release
+  note now say exactly this.
+- **Peers panel** in a browser, real Towers (not route mocks): this build and the build before,
+  each registered to a closed local port with a seeded listing naming `mbp` the coordinator.
+  Phone width (390 px) first, then desktop. The only difference is the sentence ("every architect
+  and the Machine Manager here"); at phone width it costs one line and nothing else moves.
+  Screenshots in `codev/reviews/2105-remote-messaging-the-machine-m/`.
+- arch.md: the Machine Manager section's "delivery between Towers not yet" corrected, the bundle
+  names `manager`, and a new subsection "The Machine Manager over the wire". lessons-learned.md:
+  three architecture lessons and one testing lesson. Hot tiers unchanged (both at cap, nothing
+  here cross-cutting enough to displace an entry).
