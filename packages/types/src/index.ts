@@ -605,6 +605,7 @@ export {
   REMOTE_REASON_CODES,
   SEND_JSON_OUTCOMES,
   PEER_REACH_ANSWERS,
+  ALL_TOWERS_READ_OUTCOMES,
   type AfxJsonError,
   type SendRefusalCode,
   type UnverifiedCause,
@@ -624,4 +625,7 @@ export {
   type InboxHeldJson,
   type InboxPeerJson,
   type InboxJson,
+  type AllTowersReadOutcome,
+  type AllTowersTowerReadJson,
+  type AllTowersReadJson,
 } from './afx-json.js';

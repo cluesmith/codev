@@ -1,0 +1,19 @@
+# Builder Thread: air-2451
+
+## Implement
+
+Implementing Issue #2451: `afx machine --all-towers`, `afx machine agents --all-towers`, `afx machine attention --all-towers` (plus its alias `decisions`), and `afx machine quota --all-towers` (building on PR #2456, which deferred `--all-towers` on quota to #2451).
+
+### Key design choices
+
+- **Types (`packages/types/src/afx-json.ts`, re-exported from `packages/types/src/index.ts`)**: Added `ALL_TOWERS_READ_OUTCOMES`, `AllTowersReadOutcome`, `AllTowersTowerReadJson`, and `AllTowersReadJson` beside the other afx JSON contracts.
+- **SDK (`packages/sdk/src/tower-client.ts`)**: Attached the structured `refusal` (`readRemoteRefusal(result.errorBody)`) to `getPeerRead` `REMOTE_REFUSED` failures, matching `getPeerShow`, so the CLI classifies refusals and failures from Tower's wire codes rather than fragile prose parsing.
+- **CLI & command (`packages/codev/src/agent-farm/cli.ts`, `commands/machine.ts`, `commands/machine-render.ts`)**:
+  - Added `--all-towers` to `machine`, `machine agents`, `machine attention`/`decisions`, and `machine quota`, rejecting combinations with `--tower` (and continuing to reject `--workspace` on `quota`).
+  - Updated `runMachine` so errors under `--json` emit `{"error": …}` via `printJsonError` with `process.exitCode = 1` (flushing stdout before exit).
+  - Takes the account's Towers from `GET /api/peer/towers` (`requireTowerListing`), failing with exit 1 only when the listing itself could not be read (Tower down, older Tower without `/api/peer/towers`, not connected, deregistered, or never listed).
+  - Reads this Tower first locally (reusing the exact single-Tower fetch/shaping helpers so `read` matches single-Tower `--json`) and each other Tower sorted by name with bounded worker-pool concurrency (`ALL_TOWERS_CONCURRENCY = 4`).
+  - Short-circuits Towers listed offline (`!online` on a current listing) directly to `not-connected` without waiting on a relay call or timeout; also maps wire `tower-offline` and `not-connected` refusals to `not-connected`.
+  - Classifies peer/cloud/this-tower refusals (`refused`, preserving the exact remedy command named by the refusal) and transient/transport/incomplete errors (`failed`), catching per-Tower errors so one Tower never hides another's answer.
+  - Text renderer (`renderAllTowersRead`) prints one block per Tower (this Tower first, then by name), with any unread Tower on a single line including its outcome, reason, and remedy.
+- **Docs**: Documented `--all-towers` in `.claude/skills/afx/SKILL.md`, `.codex/skills/afx/SKILL.md`, `codev-skeleton/.claude/skills/afx/SKILL.md`, `codev-skeleton/.codex/skills/afx/SKILL.md`, `codev/resources/commands/agent-farm.md`, and `codev-skeleton/resources/commands/agent-farm.md`, and regenerated `packages/codev/src/lib/shipped-skill-hashes.ts`.

@@ -547,22 +547,32 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .action((options) => runManager((manager) => manager.managerAttach({ port: managerPort(options) })));
 
   // Machine status (Spec 2041) — how the machine stands, for the Machine Manager and the person —
-  // and the reads of this Tower or another of mine (Spec 2125 section 7).
-  type MachineCliOptions = { tower?: string; workspace?: string; json?: boolean; port?: string };
+  // and the reads of this Tower or another of mine (Spec 2125 section 7; --all-towers, Issue #2451).
+  type MachineCliOptions = { tower?: string; allTowers?: boolean; workspace?: string; json?: boolean; port?: string };
   const withMachineOptions = (command: Command, json: string): Command =>
     command
       .option('--tower <tower>', 'Read another of your Towers, by its name, through Codev Cloud (it needs a grant there to read)')
+      .option('--all-towers', 'Read this Tower and every other Tower on your Codev Cloud account, with an outcome for each (cannot be combined with --tower)')
       .option('--workspace <name>', 'Only the workspace with this name, on the Tower read')
       .option('--json', json)
       .option('-p, --port <port>', TOWER_PORT_HELP);
-  /** Run one `afx machine` command: its exit code is the command's, and a failure is printed and exits non-zero. */
-  const runMachine = async (run: (machine: typeof import('./commands/machine.js')) => Promise<number>): Promise<void> => {
+  /** Run one `afx machine` command: its exit code is the command's, and a failure is printed (as `{"error": …}` under `--json`) and exits non-zero. */
+  const runMachine = async (
+    run: (machine: typeof import('./commands/machine.js')) => Promise<number>,
+    json = false,
+  ): Promise<void> => {
     const machine = await import('./commands/machine.js');
     let code: number;
     try {
       code = await run(machine);
     } catch (error) {
-      logger.error(error instanceof Error ? error.message : String(error));
+      const message = error instanceof Error ? error.message : String(error);
+      if (json) {
+        const { printJsonError } = await import('./utils/json-output.js');
+        printJsonError(message);
+        return;
+      }
+      logger.error(message);
       process.exit(1);
     }
     // exitCode, not exit(): what was printed is flushed first.
@@ -574,6 +584,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
    */
   const machineReadOptions = (options: MachineCliOptions) => ({
     ...(options.tower === undefined ? {} : { tower: options.tower }),
+    ...(options.allTowers ? { allTowers: true } : {}),
     ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
     json: options.json,
     port: portOption(options.port),
@@ -583,41 +594,47 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       .command('machine')
       .description(
         'Show how this machine stands: load, memory, disk, workspaces, harnesses and the Machine Manager; ' +
-          'with --tower, another of your Towers (the fields a read carries)',
+          'with --tower, another of your Towers; with --all-towers, every Tower on your account',
       )
       // `afx machine agent` (a typo) is refused rather than read as `afx machine`.
       .allowExcessArguments(false),
-    'Output the machine status as JSON (with --tower or --workspace, the machine read)',
-  ).action((options: MachineCliOptions) => runMachine((machine) => machine.machineStatus(machineReadOptions(options))));
+    'Output the machine status as JSON (with --tower or --workspace, the machine read; with --all-towers, every Tower with its outcome)',
+  ).action((options: MachineCliOptions) =>
+    runMachine((machine) => machine.machineStatus(machineReadOptions(options)), options.json === true),
+  );
   withMachineOptions(
     machineCmd.command('agents').description("Each workspace's architects and builders, and the builders waiting at a gate first"),
     'Output the agents read as JSON',
-  ).action((_options: MachineCliOptions, command: Command) =>
-    runMachine((machine) => machine.machineAgents(machineReadOptions(command.optsWithGlobals<MachineCliOptions>()))),
-  );
+  ).action((_options: MachineCliOptions, command: Command) => {
+    const opts = command.optsWithGlobals<MachineCliOptions>();
+    return runMachine((machine) => machine.machineAgents(machineReadOptions(opts)), opts.json === true);
+  });
   // Issue #2452: machine-wide, so no --workspace; the parent's, given anyway, is refused.
   machineCmd
     .command('quota')
     .description("Each harness's quota shares (Claude, Codex, Gemini), as Tower's quota readers last found them; asking lets a due reading start")
     .option('--tower <tower>', 'Read another of your Towers, by its name, through Codev Cloud (it needs a grant there to read)')
+    .option('--all-towers', 'Read this Tower and every other Tower on your Codev Cloud account, with an outcome for each (cannot be combined with --tower)')
     .option('--json', 'Output the quota read as JSON')
     .option('-p, --port <port>', TOWER_PORT_HELP)
-    .action((_options: MachineCliOptions, command: Command) =>
-      runMachine(async (machine) => {
-        const options = machineReadOptions(command.optsWithGlobals<MachineCliOptions>());
+    .action((_options: MachineCliOptions, command: Command) => {
+      const opts = command.optsWithGlobals<MachineCliOptions>();
+      return runMachine(async (machine) => {
+        const options = machineReadOptions(opts);
         if (options.workspace !== undefined) throw new Error("afx machine quota is the machine's: it takes no --workspace");
         return machine.machineQuota(options);
-      }),
-    );
+      }, opts.json === true);
+    });
   withMachineOptions(
     machineCmd
       .command('attention')
       .alias('decisions')
       .description("What waits on you: each workspace's Attention items, their questions and your word"),
     'Output the Attention read as JSON',
-  ).action((_options: MachineCliOptions, command: Command) =>
-    runMachine((machine) => machine.machineDecisions(machineReadOptions(command.optsWithGlobals<MachineCliOptions>()))),
-  );
+  ).action((_options: MachineCliOptions, command: Command) => {
+    const opts = command.optsWithGlobals<MachineCliOptions>();
+    return runMachine((machine) => machine.machineDecisions(machineReadOptions(opts)), opts.json === true);
+  });
 
   // Dev command — start/stop a builder's dev server (#689)
   program

@@ -1119,9 +1119,13 @@ How this machine stands, in one call (Spec 2041).
 ```bash
 afx machine [--json] [-p <port>]
 afx machine --tower <tower> [--workspace <name>] [--json]
+afx machine --all-towers [--workspace <name>] [--json]
 afx machine agents [--tower <tower>] [--workspace <name>] [--json]
+afx machine agents --all-towers [--workspace <name>] [--json]
 afx machine attention [--tower <tower>] [--workspace <name>] [--json]
+afx machine attention --all-towers [--workspace <name>] [--json]
 afx machine quota [--tower <tower>] [--json]
+afx machine quota --all-towers [--json]
 ```
 
 `afx machine decisions` is the same command as `afx machine attention`, under its old name.
@@ -1209,6 +1213,23 @@ points, an Impact line to 500), and a workspace whose path is longer is counted 
   reads: "its Codev is probably older than remote reads. Upgrade Codev on devvm." A Tower older than
   the quota read: "devvm does not know the quota read: its Codev is older than this Tower's. Upgrade
   Codev on devvm and restart its Tower, then ask again: afx machine quota --tower devvm"
+- `--all-towers` (on `afx machine`, `afx machine agents`, `afx machine attention`, and
+  `afx machine quota`; not combinable with `--tower`; Issue #2451) reads every Tower on the account
+  in one call. It takes the
+  account's Towers from the listing `afx peer list` uses (`GET /api/peer/towers`), reads this Tower
+  locally and each other online Tower through Codev Cloud a few at a time, and gives every Tower an
+  outcome: `read`, `not-connected` (an offline Tower is reported without waiting out a timeout),
+  `refused` (with its reason and the command the refusal names), or `failed` (with why). One Tower's
+  refusal or failure never hides another's answer. Text prints one block per Tower, this Tower first,
+  then by name; a Tower that was not read says so in one line with its remedy. `--json` prints one
+  object, `{ generatedAt, towers: [{ tower, self, outcome, reason, remedy, read }] }` (typed as
+  `AllTowersReadJson` in `@cluesmith/codev-types`), where `read` is what the single-Tower `--json`
+  gives and is `null` unless `outcome` is `read`. `--workspace <name>` applies to each Tower's read
+  (except `quota`, which takes none).
+  It asks for nothing a single-Tower read does not: the same grants, the same limits, and the same
+  record in `afx peer log`. Exits 0 whenever the listing could be read, whatever the per-Tower
+  outcomes; exits 1 only when the listing itself could not (not connected to Codev Cloud, Tower
+  down), with `{"error": …}` under `--json`.
 
 The landing page's Machine view reads the same report for the Overview's machine line, and three
 machine-scope reads beside it (the Overview draws its blocks from all four): `GET /api/machine/agents`

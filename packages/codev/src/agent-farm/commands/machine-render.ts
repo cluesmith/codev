@@ -9,6 +9,7 @@
  */
 
 import type {
+  AllTowersReadOutcome,
   DecisionRequest,
   DecisionsFileProblem,
   MachineLoad,
@@ -477,5 +478,41 @@ export function renderMachineQuota(read: PeerQuotaRead): string[] {
       }
     }
   }
+  return lines;
+}
+
+// ---------------------------------------------------------------------------
+// afx machine --all-towers (Issue #2451)
+// ---------------------------------------------------------------------------
+
+/** One Tower's outcome and rendered lines for `renderAllTowersRead`. */
+export interface AllTowersRenderEntry {
+  tower: string;
+  self: boolean;
+  outcome: AllTowersReadOutcome;
+  reason: string | null;
+  remedy: string | null;
+  /** The rendered lines of the read when `outcome` is `read`; empty otherwise. */
+  lines: string[];
+}
+
+/**
+ * Multi-Tower read output for a person (Issue #2451): one block per Tower, separated by a blank
+ * line (this Tower first, then by name). A Tower that was not read says so in one line with its
+ * remedy. Pure.
+ */
+export function renderAllTowersRead(entries: readonly AllTowersRenderEntry[]): string[] {
+  const lines: string[] = [];
+  entries.forEach((entry, index) => {
+    if (index > 0) lines.push('');
+    const label = entry.self ? `${entry.tower} (this Tower)` : entry.tower;
+    if (entry.outcome === 'read') {
+      lines.push(`=== ${label} ===`, ...entry.lines);
+      return;
+    }
+    const reason = entry.reason ?? entry.outcome;
+    const remedy = entry.remedy === null ? '' : `${/[.!?]$/.test(reason) ? ' ' : '. '}${entry.remedy}`;
+    lines.push(`${label}: ${entry.outcome} — ${reason}${remedy}`);
+  });
   return lines;
 }

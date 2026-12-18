@@ -320,3 +320,40 @@ export interface InboxJson {
   /** Why no message for another Tower leaves now; `null` when the queues run. */
   peerPaused: PeerQueuePause | null;
 }
+
+// ---------------------------------------------------------------------------
+// afx machine [agents|attention|quota] --all-towers --json (Issue #2451)
+// ---------------------------------------------------------------------------
+
+/** What became of one Tower's read in `afx machine [agents|attention|quota] --all-towers`. */
+export const ALL_TOWERS_READ_OUTCOMES = ['read', 'not-connected', 'refused', 'failed'] as const;
+export type AllTowersReadOutcome = (typeof ALL_TOWERS_READ_OUTCOMES)[number];
+
+/**
+ * One Tower's outcome in `afx machine [agents|attention|quota] --all-towers --json`:
+ * - `read`: the read succeeded (`read` is exactly what the single-Tower `--json` prints; `reason` and `remedy` are `null`);
+ * - `not-connected`: the Tower is offline / not connected to Codev Cloud (`read` is `null`);
+ * - `refused`: this Tower, Codev Cloud, or the peer refused the read (`reason` says why, `remedy` carries the command the refusal names when known; `read` is `null`);
+ * - `failed`: the read failed or stopped incomplete (`reason` says why, `remedy` when known; `read` is `null`).
+ */
+export interface AllTowersTowerReadJson<TRead = Record<string, unknown>> {
+  /** The Tower's name. */
+  tower: string;
+  /** `true` for this Tower (listed first); `false` for each other Tower on the account. */
+  self: boolean;
+  outcome: AllTowersReadOutcome;
+  /** Why the Tower was not read; `null` when `outcome` is `read`. */
+  reason: string | null;
+  /** The command or action that fixes it when known; `null` otherwise. */
+  remedy: string | null;
+  /** Exactly what the single-Tower `--json` gives; `null` unless `outcome` is `read`. */
+  read: TRead | null;
+}
+
+/** `afx machine [agents|attention|quota] --all-towers --json`: this Tower first, then each other Tower by name. */
+export interface AllTowersReadJson<TRead = Record<string, unknown>> {
+  /** When this multi-Tower read was generated (ISO 8601). */
+  generatedAt: string;
+  /** This Tower first (`self: true`), then every other Tower on the account in name order (`self: false`). */
+  towers: Array<AllTowersTowerReadJson<TRead>>;
+}

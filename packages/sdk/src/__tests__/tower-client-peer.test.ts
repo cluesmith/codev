@@ -90,4 +90,31 @@ describe('TowerClient peer calls', () => {
     );
     expect(await new TowerClient().getPeerLimits()).toMatchObject({ ok: false, status: 0, notRunning: true });
   });
+
+  it('carries structured refusal fields on getPeerRead REMOTE_REFUSED answers (Issue #2451)', async () => {
+    towerAnswering(403, {
+      error: 'REMOTE_REFUSED',
+      message: 'Refused by devvm: mbp may not make the agents read there. On devvm: afx peer grant mbp --read',
+      refusedBy: 'peer',
+      reason: 'no-grant',
+      retryAfterSec: null,
+      peer: 'devvm',
+      detail: 'coordinator denied',
+    });
+    expect(await new TowerClient().getPeerRead({ read: 'agents', tower: 'devvm' })).toEqual({
+      ok: false,
+      status: 403,
+      error: 'Refused by devvm: mbp may not make the agents read there. On devvm: afx peer grant mbp --read',
+      errorCode: 'REMOTE_REFUSED',
+      detail: 'coordinator denied',
+      refusal: {
+        refusedBy: 'peer',
+        reason: 'no-grant',
+        retryAfterSec: null,
+        mailboxId: null,
+        peer: 'devvm',
+        detail: 'coordinator denied',
+      },
+    });
+  });
 });
