@@ -25,3 +25,9 @@ Implementing Issue #2451: `afx machine --all-towers`, `afx machine agents --all-
 - Addressed Claude's feedback: added an integration test driving real `Sender.read()` wire refusals directly through `GET /api/peer/read` so template changes in `sender.ts` cannot silently break remedy extraction; matched `Connect over https: with:` in `splitRemedy`; clarified the `busy` vs `rate-limited` taxonomy comment in `machine.ts`, the `refused` doc in `afx-json.ts` (including missing `--workspace`), and the current-vs-stale listing caveat in `agent-farm.md` (both trees).
 - Ready to signal the `pr` gate and wait for human approval.
 - Architect review requested adding a machine-readable `code` field on each Tower entry (`RemoteReasonCode | AllTowersLocalCode | (string & {}) | null`, with `ALL_TOWERS_LOCAL_CODES = ['incomplete', 'older-tower', 'tower-down']`, `null` on `outcome: 'read'`). Added to `@cluesmith/codev-types`, `machine.ts`, docs in both trees, skill hashes, and asserted across mixed-outcomes and real-`Sender` tests.
+
+## Approved; last entry before the merge
+
+- All 11/11 CI checks passed on head `5b93edc7b`; built gate head cleanly (`uncommitted: false`).
+- Owner approved PR #2464 on head `5b93edc7b846e04d581ac24c16c7b72fd350d0b7`; architect relayed approval.
+- Approving the `pr` gate in porch, letting porch write and push its final record, waiting for `codev check pr 2464` to report `CLEAR` on that head, and merging via `--merge --admin --match-head-commit`.
