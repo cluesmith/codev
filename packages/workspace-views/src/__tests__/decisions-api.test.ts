@@ -3,8 +3,10 @@ import {
   DECISIONS_API as SERVED,
   DECISIONS_HISTORY_LIMIT as TOWER_HISTORY_LIMIT,
   DECISIONS_HISTORY_QUERY_MAX as TOWER_HISTORY_QUERY_MAX,
+  FOLLOWUP_ID_PREFIX as TOWER_FOLLOWUP_ID_PREFIX,
   REQUEST_ID_PREFIX as TOWER_REQUEST_ID_PREFIX,
   isRequestId as towerIsRequestId,
+  isFollowupId as towerIsFollowupId,
   requestTitleLine as towerRequestTitleLine,
   type DecisionsHistoryResponse as TowerHistoryResponse,
   type DecisionsHistoryTopicResponse as TowerHistoryTopicResponse,
@@ -29,7 +31,7 @@ import {
   type DecisionsViewHost,
 } from '../host.js';
 import type { DecisionRuleResult as DecisionRuleResultFromIndex, DecisionsViewHost as DecisionsViewHostFromIndex } from '../index.js';
-import { REQUEST_ID_PREFIX, isRequestId } from '../components/decisions/itemId.js';
+import { FOLLOWUP_ID_PREFIX, REQUEST_ID_PREFIX, isFollowupId, isRequestId } from '../components/decisions/itemId.js';
 import { requestTitle } from '../components/decisions/requests.js';
 
 /**
@@ -91,6 +93,16 @@ describe('a request id', () => {
 
   it.each(['request.3f9a2c1b', 'request.', 'request.x', 'main-1', 'request-3', 'requests.1', ''])('%j is judged as Tower judges it', (id) => {
     expect(isRequestId(id)).toBe(towerIsRequestId(id));
+  });
+});
+
+describe('a follow-up id', () => {
+  it('uses the same reserved prefix as Tower, without changing request ids', () => {
+    expect(FOLLOWUP_ID_PREFIX).toBe(TOWER_FOLLOWUP_ID_PREFIX);
+    for (const id of ['followup.3f9a2c1b', 'followup.', 'request.3f9a2c1b', 'main-1', '']) {
+      expect(isFollowupId(id)).toBe(towerIsFollowupId(id));
+      if (isFollowupId(id)) expect(isRequestId(id)).toBe(false);
+    }
   });
 });
 

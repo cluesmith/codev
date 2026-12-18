@@ -2265,6 +2265,42 @@ Prints, under each workspace's address name (its path when it has none), each tr
 
 ---
 
+### afx attention follow and done
+
+Open and end a tracked follow-up of your own (Spec 2462).
+
+```bash
+afx attention follow --title "<title>" --owes "<what, and to whom>" [--due <time>] [--file <first text>]
+afx attention answer <followup-id> --file <file>
+afx attention done <followup-id>
+```
+
+`follow` prints the new id, `followup.` and eight lowercase hex characters. Only a registered
+workspace architect can open one; builder, plain shell and Machine Manager terminals are refused.
+Items cannot use this prefix (lint reports it). The title and obligation are required.
+`--due` is a date and time with a zone, e.g. `2026-12-18T17:00:00Z`; `--file` optionally supplies
+the first news. End and reopen to revise the commitment.
+
+The existing Attention Tracking list shows the architect's name, “follows up,” the title, what is
+owed, the due time (marked overdue when past), and latest news. The thread takes owner replies
+through the same inbox path as a request, to the opener. Post news with `answer` using only the id
+and file, not a question number; later news is added, not substituted. A follow-up has no word
+line or kind, never enters the owner's open list or counts, and is not a way to ask the owner for
+a word: use an item for that. The Machine Manager is not told about a follow-up.
+
+`done` is for the opener; the owner's Done on the page also ends it and queues one
+`DONE <followup-id>` line to the opener. When due, Tower queues one `DUE <followup-id>: <title>`
+line through the inbox, including after a restart. No reminder is queued for a follow-up that has
+already ended. For a stopped workspace or unregistered opener, enqueue waits until both return.
+
+`afx attention requests` and `afx attention tracked` list active follow-ups, `afx attention show`
+prints their threads (including after Done), and `afx attention history` lists ended ones.
+`afx machine attention`, local or with `--tower`, lists active follow-ups under
+`workspaces[].followups[]` with only `id`, `architect`, `title`, `owes`, `dueAt`, `openedAt` and
+`latestNewsAt`, never any posts. The request reads do not change.
+
+---
+
 ### afx attention history
 
 List what was decided, closed and ended on the Attention page, in every workspace of this machine (Spec 2303).

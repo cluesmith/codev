@@ -1016,7 +1016,10 @@ afx attention show <id> --workspace <name>    # The same, from outside its works
 afx attention history [--workspace <name>] [--since <date>] [--json]   # What was decided, closed and ended, in every workspace
 afx attention requests          # The owner's requests to main: those main is responding to, those waiting on the owner, then those tracked
 afx attention track <id>        # Track a request for the owner, when they ask: set aside until it is answered again
-afx attention tracked           # Every request the owner tracks, in every running workspace, with its thread
+afx attention tracked           # Tracked requests and follow-ups, in every running workspace, with threads
+afx attention follow --title "<title>" --owes "<what, and to whom>" [--due <time>] [--file <first text>]
+afx attention answer <followup-id> --file <path>  # Add news from the opening architect, without a question number
+afx attention done <followup-id> # End the follow-up from its architect's terminal
 ```
 
 The owner's question arrives as a message, `QUESTION <id> #<n>: <title>`, with their words quoted
@@ -1035,6 +1038,20 @@ given in chat is kept only by the item's line in `## Ruled`, so such an item is 
 The owner can track a request (Track, beside Done): it leaves their open list until an architect
 answers it again, and the Machine Manager gets one `TRACK <request-id>` line, and a `DONE` line when
 the owner ends it. A tracked request takes answers as before; each new one brings it back.
+An architect's own promise goes in a **follow-up**, not an item. For the owner's word, open an
+item instead. `follow` is architect-only (not a builder, plain shell or Machine Manager) and
+prints `followup.` plus eight hex characters; that prefix is reserved and item lint reports it.
+Give a title and what you owe, optionally a due time with an offset or `Z` and a file with first
+news. The existing Tracking list shows the architect, title, obligation, due/overdue and latest
+news, never an item kind or word line or a count in the owner's open list. Owner replies use the
+existing thread and go to the opener's inbox. News is appended. Owner Done sends one
+`DONE <followup-id>` to the opener; opener Done needs no notice. Tower queues one
+`DUE <followup-id>: <title>` at due time, including after restart, but not if already ended.
+The Machine Manager is not told about follow-ups. `requests`, `tracked` and `show` read them;
+`show` still works after Done and `history` lists ended ones. Local and `--tower` machine Attention
+list only active follow-ups, in `workspaces[].followups[]`: id, architect, title, owes, dueAt,
+openedAt and latestNewsAt, never the thread. Existing machine request reads are unchanged.
+
 `afx decisions init` and `afx decisions lint` are the same commands, under their old name.
 
 ## Other commands

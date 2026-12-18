@@ -52,7 +52,7 @@ describe('membership', () => {
       decisionsWorkspace('codev', []),
       decisionsWorkspace('bare', [], { hasFile: false, open: null }),
     ]), NOW);
-    expect(list).toEqual({ rows: [], groups: [], notes: [], requests: [], tracked: [], stuck: [] });
+    expect(list).toEqual({ rows: [], groups: [], notes: [], requests: [], tracked: [], followups: [], stuck: [] });
   });
 });
 

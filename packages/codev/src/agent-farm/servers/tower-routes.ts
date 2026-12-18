@@ -111,6 +111,7 @@ import {
   type DecisionsRouteKind,
 } from './decisions/routes.js';
 import type { ThreadPorts } from './decisions/thread.js';
+import { activeFollowupSummaries } from '../db/attention-followups.js';
 import { decisionsFilePresent } from './decisions/file.js';
 import { hasTeam, loadTeamMembers, loadMessages, type TeamMember, type TeamMessage } from '../../lib/team.js';
 import { fetchTeamGitHubData, type TeamMemberGitHubData } from '../../lib/team-github.js';
@@ -362,6 +363,11 @@ export function towerPeerReadSources(shellperSocketDir: () => string | null, log
     // Issue #2452: the readers the usage read asks, asked the same way: a reading starts only when due.
     quota: async () => ({ generatedAt: new Date().toISOString(), quota: askTowerQuota(log) }),
     attentionLog: (workspacePaths, since) => towerPeerAttention(workspacePaths, since),
+    followups: (workspacePaths) => {
+      const db = getGlobalDb();
+      return db.transaction(() => new Map(workspacePaths.map((path) =>
+        [path, activeFollowupSummaries(db, normalizeWorkspacePath(path))] as const)))();
+    },
     workspaceNamed: (name) => resolveRemoteWorkspace(name),
   };
 }

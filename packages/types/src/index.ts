@@ -287,6 +287,7 @@ export {
   type PeerAgentsBuilderPr,
   type PeerDecisionsRead,
   type PeerDecisionsWorkspace,
+  type PeerDecisionFollowup,
   type PeerDecisionItem,
   type PeerOwnWords,
   type PeerReadObjects,

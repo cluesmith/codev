@@ -437,6 +437,7 @@ export const SECTION_6_KEYS: Record<PeerReadName, Keys> = {
         // Issue #2435: optional, absent from a Tower older than it; Issue #2449's `firstSeenAt` and `ownWords` too.
         items: [{ id: null, question: null, currentRuling: null, askedAt: null, 'kind?': null, 'recommended?': null, 'impact?': null, 'firstSeenAt?': null }],
         'ownWords?': [{ id: null, question: null, word: null, words: null, answeredAt: null }],
+        'followups?': [{ id: null, architect: null, title: null, owes: null, dueAt: null, openedAt: null, latestNewsAt: null }],
       },
     ],
   },

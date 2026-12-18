@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { DecisionRequest, DecisionsDocument, StuckTerminal } from '@cluesmith/codev-types';
+import type { DecisionFollowup, DecisionRequest, DecisionsDocument, StuckTerminal } from '@cluesmith/codev-types';
 import { useDecisions } from '../hooks/useDecisions.js';
 import { offersHistory } from '../hooks/useHistory.js';
 import type { HistoryHost } from '../hooks/useHistory.js';
@@ -84,14 +84,21 @@ function RequestGroup({ kind, heading, open, to, ruling, handlers }: RequestGrou
  * Spec 2299: the requests the owner tracks and has put out of the open list, oldest first, collapsed
  * until opened. Counted in its own heading and nowhere else.
  */
-function Tracking({ tracked, to, ruling, handlers }: Omit<RequestGroupProps, 'kind' | 'heading' | 'open'> & { tracked: readonly DecisionRequest[] }) {
-  if (tracked.length === 0) return null;
+function Tracking({ tracked, followups, to, ruling, handlers }: Omit<RequestGroupProps, 'kind' | 'heading' | 'open'> & {
+  tracked: readonly DecisionRequest[];
+  followups: readonly DecisionFollowup[];
+}) {
+  const count = tracked.length + followups.length;
+  if (count === 0) return null;
   return (
     <details className="decisions-tracking">
-      <summary>Tracking <span className="decisions-group-count">{tracked.length}</span></summary>
+      <summary>Tracking <span className="decisions-group-count">{count}</span></summary>
       <div className="decisions-cards">
         {tracked.map(request => (
           <RequestCard key={request.id} request={request} to={to} ruling={ruling} handlers={handlers} aside />
+        ))}
+        {followups.map(followup => (
+          <RequestCard key={followup.id} followup={followup} to={followup.architect} ruling={ruling} handlers={handlers} aside />
         ))}
       </div>
     </details>
@@ -161,7 +168,7 @@ function DecisionsBody({ doc, ruling, handlers, form, onOpenSession, history }: 
           && <div className="decisions-empty">Nothing needs your attention.</div>
       )}
       <RequestGroup kind="responding" heading="Responding" open={open.filter(isResponding)} {...requestGroup} />
-      <Tracking tracked={requests?.tracked ?? []} {...requestGroup} />
+      <Tracking tracked={requests?.tracked ?? []} followups={requests?.followups ?? []} {...requestGroup} />
       {/* Spec 2338: what has ended, read again whenever the document changes; never beside the Closed list. */}
       {history ? <History host={history} version={doc.version} /> : (
         <details className="decisions-ruled">

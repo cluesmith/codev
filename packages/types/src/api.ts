@@ -868,7 +868,7 @@ export const FOLLOWUP_OWES_MAX = 500;
 /** A normalized, bounded single line for the local UI, archive and peer read. */
 export function isFollowupLine(value: unknown, max: number): value is string {
   return typeof value === 'string' && value.length > 0 && value === value.trim()
-    && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value) && [...value].length <= max;
+    && !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(value) && [...value].length <= max;
 }
 
 /** Fixed follow-up metadata. No posts; every time is ISO 8601 UTC. */
