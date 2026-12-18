@@ -1735,19 +1735,19 @@ async function openTowerAttention(page: Page): Promise<Locator> {
 }
 
 /**
- * Issue #2459: a request with long words and two earlier exchanges, answered a third time, opened in its row on
- * the Tower page. Returns the row and the card.
+ * Issue #2459: a request's words on screen once. `LONG_REQUEST` is sent to `ws`'s main; with `exchanges`, main
+ * answers it and the owner replies, as many times, and main answers the last reply.
  */
 const LONG_REQUEST = 'Please find out why the nightly export to the analytics bucket has arrived late every morning since Monday, and whether moving it after the backup window would fix that without delaying the dashboard refresh the support team reads at eight.';
-async function openLongRequest(page: Page, request: APIRequestContext, ws: Workspace): Promise<{ row: Locator; card: Locator }> {
+const LONG_EXCHANGES: [string, string][] = [
+  ['The export job and the backup both start at 02:00 and share the disk.', 'Would starting the export at 03:30 clear the backup?'],
+  ['Yes: the backup ends by 03:10 on every night this month.', 'Does a 03:30 start still finish before eight?'],
+  ['It takes 40 minutes, so it would be done by 04:10, well before eight.', ''],
+];
+async function sendLongRequest(request: APIRequestContext, ws: Workspace, exchanges: [string, string][]): Promise<void> {
   const sent = await request.post(`${ws.url}api/decisions/requests`, { data: { text: LONG_REQUEST, requestId: 'look-2459-request' } });
   expect(sent.ok(), await sent.text()).toBe(true);
   const id = ((await sent.json()) as { id: string }).id;
-  const exchanges: [string, string][] = [
-    ['The export job and the backup both start at 02:00 and share the disk.', 'Would starting the export at 03:30 clear the backup?'],
-    ['Yes: the backup ends by 03:10 on every night this month.', 'Does a 03:30 start still finish before eight?'],
-    ['It takes 40 minutes, so it would be done by 04:10, well before eight.', ''],
-  ];
   for (const [number, [answer, reply]] of exchanges.entries()) {
     const answered = await request.post(`${ws.url}api/decisions/answer`, { data: { id, number: number + 1, answer, from: 'main' } });
     expect(answered.ok(), await answered.text()).toBe(true);
@@ -1755,6 +1755,10 @@ async function openLongRequest(page: Page, request: APIRequestContext, ws: Works
     const replied = await request.post(`${ws.url}api/decisions/requests`, { data: { id, text: reply, requestId: `look-2459-reply-${number + 1}` } });
     expect(replied.ok(), await replied.text()).toBe(true);
   }
+}
+
+/** On the Tower page: `ws`'s request, its row opened; the row and its card. */
+async function openTowerRequest(page: Page, ws: Workspace): Promise<{ row: Locator; card: Locator }> {
   await page.goto(`${TOWER_URL}/`);
   await page.getByRole('tab', { name: /^Attention\b/ }).click();
   const name = new RegExp(`^(Show|Hide) ${basename(ws.root)}'s request: `);
@@ -1765,30 +1769,82 @@ async function openLongRequest(page: Page, request: APIRequestContext, ws: Works
   await expect(chevron).toHaveAttribute('aria-expanded', 'true');
   const card = row.getByRole('article', { name: LONG_REQUEST, exact: true });
   await expect(card).toBeVisible({ timeout: 10_000 });
-  await expect(card.getByText('It takes 40 minutes', { exact: false })).toBeVisible({ timeout: 10_000 });
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   return { row, card };
 }
 
-test.describe('Issue #2459: an open request says its words once, at 390 px', () => {
+/** On `ws`'s dashboard: its request's card. */
+async function openWorkspaceRequest(page: Page, ws: Workspace): Promise<Locator> {
+  await openDecisions(page, ws);
+  const card = page.getByRole('article', { name: LONG_REQUEST, exact: true });
+  await expect(card).toBeVisible({ timeout: 10_000 });
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  return card;
+}
+
+/**
+ * How many times the request's words are drawn in `scope`: each heading, row text and thread entry holding
+ * their start, counted only when larger than a point (a heading read by a screen reader only is 1 px).
+ */
+async function wordsDrawn(scope: Locator): Promise<number> {
+  return scope.locator('h3, .codev-machine-decision__question, .decisions-markdown').evaluateAll((els, start) => els.filter((el) => {
+    const box = el.getBoundingClientRect();
+    return (el.textContent ?? '').includes(start) && box.width > 1 && box.height > 1;
+  }).length, LONG_REQUEST.slice(0, 40));
+}
+
+test.describe('Issue #2459: a request says its words once, at 390 px', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  test('the card says them; the row keeps its workspace and age; the newest answer is in sight with the row at the top', async ({ page, request }) => {
+
+  test('long, with two earlier exchanges: the card says them in its heading; the row keeps its workspace and age; the newest answer is in sight', async ({ page, request }) => {
     await withArchitect(request, async (ws) => {
-      const { row, card } = await openLongRequest(page, request, ws);
+      await sendLongRequest(request, ws, LONG_EXCHANGES);
+      const { row, card } = await openTowerRequest(page, ws);
+      await expect(card.getByText('It takes 40 minutes', { exact: false })).toBeVisible({ timeout: 10_000 });
       const line = row.locator('.codev-machine-decision__row');
       await expect(line.locator('.codev-machine-decision__question')).toHaveCount(0);
       await expect(line).not.toContainText(LONG_REQUEST.slice(0, 40));
       await expect(line.locator('.codev-machine-decision__ref')).toHaveText(basename(ws.root));
-      await expect(card.getByRole('heading', { name: LONG_REQUEST, exact: true })).toBeVisible();
-      // On screen once: the card's heading (the thread's first entry, the same words, is folded away).
-      await expect(row.getByText(LONG_REQUEST.slice(0, 40), { exact: false }).filter({ visible: true })).toHaveCount(1);
+      await expect(card.getByRole('heading', { name: LONG_REQUEST, exact: true })).toHaveClass('decisions-card-question');
       await expect(card.getByRole('button', { name: '4 earlier questions and answers', exact: true })).toBeVisible();
+      expect(await wordsDrawn(row), 'the words drawn once: the heading').toBe(1);
       // With the row at the top of the view, the newest answer is in sight.
       await row.evaluate((el) => el.scrollIntoView({ block: 'start' }));
       const newest = (await card.getByText('It takes 40 minutes', { exact: false }).boundingBox())!;
       expect(newest.y + newest.height).toBeLessThanOrEqual(844);
+      // Opening the earlier exchanges brings the first question into sight, and the heading goes: still once.
+      await card.getByRole('button', { name: '4 earlier questions and answers', exact: true }).click();
+      expect(await wordsDrawn(row), 'the words drawn once: the first question').toBe(1);
+      await card.getByRole('button', { name: '4 earlier questions and answers', exact: true }).click();
+      expect(await wordsDrawn(row), 'folded again: the heading').toBe(1);
       await page.setViewportSize({ width: 390, height: 2400 });
       try { await picture(row, '18-tower-open-request-390'); } finally { await page.setViewportSize({ width: 390, height: 844 }); }
+    }, { listed: true, file: LOOK_FIXTURE });
+  });
+
+  test('fresh, with no answer yet, on both pages: the card starts at its id and "You asked", and the words are drawn once', async ({ page, request }) => {
+    await withArchitect(request, async (ws) => {
+      await sendLongRequest(request, ws, []);
+      const { row, card } = await openTowerRequest(page, ws);
+      const heading = card.getByRole('heading', { name: LONG_REQUEST, exact: true });
+      await expect(heading).toHaveClass('decisions-visually-hidden');
+      await expect(threadEntries(card).first()).toContainText(/^You asked/);
+      await expect(threadEntries(card).first()).toContainText(LONG_REQUEST);
+      await expect(row.locator('.codev-machine-decision__question')).toHaveCount(0);
+      expect(await wordsDrawn(row), 'Tower page: the words drawn once, under "You asked"').toBe(1);
+      // The id line, then the thread: nothing drawn between them.
+      const id = (await card.locator('.decisions-card-meta').boundingBox())!;
+      const thread = (await card.locator('.decisions-thread').boundingBox())!;
+      expect(thread.y - (id.y + id.height)).toBeLessThan(12);
+      await page.setViewportSize({ width: 390, height: 2400 });
+      try { await picture(row, '19-tower-fresh-request-390'); } finally { await page.setViewportSize({ width: 390, height: 844 }); }
+
+      const shown = await openWorkspaceRequest(page, ws);
+      await expect(shown.getByRole('heading', { name: LONG_REQUEST, exact: true })).toHaveClass('decisions-visually-hidden');
+      await expect(threadEntries(shown).first()).toContainText(/^You asked/);
+      expect(await wordsDrawn(page.locator('.decisions-view')), 'workspace page: the words drawn once').toBe(1);
+      await page.setViewportSize({ width: 390, height: 2400 });
+      try { await picture(shown, '20-workspace-fresh-request-390'); } finally { await page.setViewportSize({ width: 390, height: 844 }); }
     }, { listed: true, file: LOOK_FIXTURE });
   });
 });

@@ -1176,6 +1176,12 @@ a.attention-row {
   }
 }
 
+/* Issue #2459: a request whose first question is in sight draws no heading; its thread keeps the heading's
+   space below the id line. */
+.decisions-request-card .decisions-visually-hidden + .decisions-thread {
+  margin-top: 8px;
+}
+
 /* Read by a screen reader, not drawn. */
 .decisions-visually-hidden {
   position: absolute;

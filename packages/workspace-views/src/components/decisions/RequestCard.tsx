@@ -1,10 +1,10 @@
-import { useId, useLayoutEffect } from 'react';
+import { useId, useLayoutEffect, useState } from 'react';
 import type { FormEvent, ReactNode, RefObject } from 'react';
 import type { DecisionRequest } from '@cluesmith/codev-types';
 import { NO_MAIN_TEXT, NoSecrets, useFitHeight } from './AskForm.js';
 import { requestTitle } from './requests.js';
 import type { RulingHandlers, RulingState } from './rulingState.js';
-import { Thread } from './Thread.js';
+import { showsFirstQuestion, Thread } from './Thread.js';
 
 export interface RequestCardProps {
   request: DecisionRequest;
@@ -77,6 +77,11 @@ export function RequestCard({ request, to, ruling, handlers, aside = false, ende
   const endRefusal = ruling.endRefusals.get(request.id);
   const boxRef = useFitHeight(text, reply !== undefined && to !== null);
   const kept = useKeptTyping(request.id, boxRef);
+  const fold = useState(false);
+  // Issue #2459: the request's words once. The heading says them while the thread's first question is folded
+  // away; with that question in sight the card starts at its id and "You asked", and the heading, which names
+  // the card, is read by a screen reader only.
+  const headingDrawn = !showsFirstQuestion(request.qa, fold[0]);
 
   const canReply = !busy && text.trim() !== '';
   const handleSubmit = (event: FormEvent) => {
@@ -89,9 +94,9 @@ export function RequestCard({ request, to, ruling, handlers, aside = false, ende
         <span className="decisions-request-id">{request.id}</span>
         {!aside && !ended && request.trackedAt !== undefined && <span className="decisions-request-tracked">Tracked</span>}
       </div>
-      <h3 id={titleId} className="decisions-card-question">{requestTitle(request)}</h3>
+      <h3 id={titleId} className={headingDrawn ? 'decisions-card-question' : 'decisions-visually-hidden'}>{requestTitle(request)}</h3>
       {/* Issue #2268: folded, with the pending word, as an item's thread is; keyed by the request's id. */}
-      <Thread itemId={request.id} entries={request.qa} ended={ended} />
+      <Thread itemId={request.id} entries={request.qa} ended={ended} fold={fold} />
       {reply && (to === null ? <p className="decisions-ask-none">{NO_MAIN_TEXT}</p> : (
         <form className="decisions-ask" onSubmit={handleSubmit}>
           <label htmlFor={boxId} className="decisions-section-label decisions-ask-label">Ask <span className="decisions-ask-who">{to}</span></label>

@@ -166,3 +166,23 @@ the workspace page shows requests as cards with no row. Tests that found a reque
 control. A browser test at 390 opens a request with long words, two earlier exchanges and a third
 answer: the words on screen once, `4 earlier questions and answers` folded, and the newest answer in
 sight with the row at the top of the view. Picture 18, main beside this PR: 666px on main, 581 here.
+
+### The architect's press-through at 31b511f84: a fresh request still said its words twice
+
+Sent fresh, before any answer, a request showed its words in the card's bold heading and again
+right under it as "You asked". The rule now, in the shared `RequestCard` so both pages have it: the
+heading is drawn only while the thread's first question is folded away; with that question in sight
+the card starts at its id line and "You asked". The heading stays in the page, read by a screen reader
+only, because it names the card (the article's accessible name, which tests and assistive tech use).
+To know whether the first question is in sight the card now keeps the thread's fold state (`Thread`
+takes an optional `fold` pair; the decision card still lets the thread keep its own), and
+`showsFirstQuestion(entries, open)` in `Thread.tsx` answers it. The thread takes the heading's 8px
+below the id line when the heading is not drawn.
+
+Browser tests at 390: the long request (heading drawn, the first question folded; opening the fold
+draws the question and hides the heading, folding it again brings the heading back: once in every
+state) and a fresh one with no answer, on both pages (the card starts at "You asked"). "Once" is
+counted over what is drawn larger than a point, since a screen-reader-only heading is 1px and
+Playwright calls that visible. Pictures, main beside this PR: 18 long on the Tower page (666 / 581px),
+19 fresh on the Tower page (672 / 441px: main says the words three times there), 20 fresh on the
+workspace page (435 / 361px).

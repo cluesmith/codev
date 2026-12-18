@@ -260,6 +260,42 @@ describe('the Requests group', () => {
     expect(within(shown).getAllByRole('listitem')).toHaveLength(5);
   });
 
+  it('says the words once: the heading draws them only while the first question is folded away (Issue #2459)', () => {
+    // Drawn: the heading's class; a screen reader still reads it, as the card's name.
+    const headingDrawn = (title: string) => within(card(title)).getByRole('heading', { name: title }).classList.contains('decisions-card-question');
+    const firstDrawn = (title: string, words: string) => within(card(title)).queryAllByRole('listitem').some(entry => entry.textContent?.includes(words));
+    // Fresh, with no answer: the first question is in sight, under "You asked", with all its lines; no heading drawn.
+    show(requestsOf([PENDING]));
+    expect(headingDrawn(PENDING_TITLE)).toBe(false);
+    expect(within(card(PENDING_TITLE)).getByRole('heading', { name: PENDING_TITLE })).toHaveClass('decisions-visually-hidden');
+    expect(firstDrawn(PENDING_TITLE, 'Rebuild the docs index\nand tell me when it is done.')).toBe(true);
+    expect(within(card(PENDING_TITLE)).getAllByRole('listitem')[0]).toHaveTextContent(/^You asked/);
+    // Answered once, the first exchange is still in sight.
+    act(() => pushState({ status: 'ready', document: documentOf([], requestsOf([rebuilt()])) }));
+    expect(headingDrawn(PENDING_TITLE)).toBe(false);
+    expect(firstDrawn(PENDING_TITLE, 'Rebuild the docs index')).toBe(true);
+    // With the first exchange folded away, the heading says the words; opening the fold shows the question and hides
+    // the heading; folding it again draws the heading again.
+    const long: DecisionRequest = {
+      id: 'request.5c6d7e8f',
+      qa: [
+        asked(1, 'First question.', { answered: true }), answer(1, 'First answer.'),
+        asked(2, 'Second question.', { answered: true }), answer(2, 'Second answer.'),
+        asked(3, 'Third question.'),
+      ],
+      waitingOn: 'architect',
+    };
+    act(() => pushState({ status: 'ready', document: documentOf([], requestsOf([long])) }));
+    expect(headingDrawn('First question.')).toBe(true);
+    expect(firstDrawn('First question.', 'First question.')).toBe(false);
+    const fold = within(card('First question.')).getByRole('button', { name: /2 earlier questions and answers/ });
+    fireEvent.click(fold);
+    expect(firstDrawn('First question.', 'First question.')).toBe(true);
+    expect(headingDrawn('First question.')).toBe(false);
+    fireEvent.click(fold);
+    expect(headingDrawn('First question.')).toBe(true);
+  });
+
   it('shows the pending word, keyed by the request, on a question still with main (Issue #2268), and says main is responding, never that it waits (Issue #2295)', () => {
     show(requestsOf([PENDING]));
     const state = card(PENDING_TITLE).querySelector('.decisions-thread-awaiting')!;
