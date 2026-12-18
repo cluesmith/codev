@@ -169,7 +169,24 @@ No review per plan phase (ASPIR's default).
 
 ### PR (Round 1)
 
-Recorded below once the round has run.
+#### Codex (COMMENT)
+- **Concern**: The rendered PR description dropped the `<tower>` placeholders from the quoted
+  `peer-too-old` message → **Addressed**: backticked in the PR body.
+- **Concern**: The dashboard run promised in the PR was not linked yet, and CI was still queued →
+  **Addressed**: dispatched once on the gate head and linked in a PR comment.
+
+#### Claude (APPROVE)
+- **Concern** (nit): `readMessagePayload` attached the `site-manager` detail to every
+  `not-addressable`, correct only by the guard above it → **Addressed**: the detail now goes with
+  the retired kind alone, and any other `to` the reader refuses is `malformed`. No behaviour
+  change; the contract and receiver tests pass unchanged.
+- **Concern**: A genuine `malformed` from a current peer on a Machine Manager row reads as
+  `peer-too-old` → **N/A**: accepted in the spec's risk table, bounded by the encoder/reader
+  round-trip test.
+- **Concern** (nit): `?scope=machine&workspace=` (empty) is refused as "both given" →
+  **Rebutted**: no caller sends it, and refusing an ambiguous query is the safer reading.
+- **Concern** (nit): `remoteSenderText` throws on an unreachable branch → **N/A**: the reviewer
+  read it as deliberate, matching the invariant throws elsewhere.
 
 ## Lessons Learned
 

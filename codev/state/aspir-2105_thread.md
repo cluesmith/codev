@@ -235,3 +235,8 @@ then a teardown that leaves no process, socket or directory.
   names `manager`, and a new subsection "The Machine Manager over the wire". lessons-learned.md:
   three architecture lessons and one testing lesson. Hot tiers unchanged (both at cap, nothing
   here cross-cutting enough to displace an entry).
+- **PR #2470, consultation round 1:** Codex COMMENT (the PR body's `<tower>` placeholders did not
+  render: backticked; the dashboard run to be linked), Claude APPROVE with nits. One nit taken in
+  code: `readMessagePayload` now gives the `site-manager` detail to that kind alone, any other
+  refused `to` is `malformed` (no behaviour change; contract and receiver tests pass). The rest
+  answered in the review.

@@ -824,7 +824,9 @@ export function readMessagePayload(bytes: Uint8Array, now: number): PayloadReadR
   const refusal = sentAtRefusal(sentAt, now);
   if (refusal !== null) return { ok: false, reason: refusal };
   if (utf8ByteLength(body) > PEER_MAX_BODY_BYTES) return { ok: false, reason: 'too-large' };
-  if (to === null) return { ok: false, reason: 'not-addressable', detail: RETIRED_MACHINE_MANAGER_KIND_DETAIL };
+  // The detail names Codev 4.0.0's kind only for that kind; any other `to` the reader refuses is malformed.
+  if (toRetiredMachineManager) return { ok: false, reason: 'not-addressable', detail: RETIRED_MACHINE_MANAGER_KIND_DETAIL };
+  if (to === null) return { ok: false, reason: 'malformed' };
   return { ok: true, payload: { sentAt, to, from, body } };
 }
 
