@@ -17,3 +17,8 @@
 
 - The tracked-request Chromium scenario passed all three notification paths. In the Stuck scenario, the page showed the clearing before the comparator persisted it: Stuck changes are only compared every third tick (15 s). With a polling budget covering that cadence, the isolated Chromium test passed: first STUCK mail at 120.0 s from comparison, both press paths, and a later WAITING message carrying the clearing as ALSO.
 - The architect kept the required check unchanged and asked that it run once when the machine was quiet. Porch passed both package build and the full unit suite and advanced to PR.
+
+## PR review
+
+- Opened #2474. The configured lanes found no required code changes: Codex requested evidence from the final-head browser and Windows workflows; Claude commented with the same verification condition, plus non-blocking polling and documentation notes. The local pass is not Windows proof. Dispatch both on the PR gate head and leave approval pending until the relevant checks are green.
+- The no-mail check immediately after Tower records the clearing only excludes an already-written notice. The browser's positive check is that the clearing arrives as ALSO with a WAITING decision; the unit suite separately covers riding changes in isolation.
