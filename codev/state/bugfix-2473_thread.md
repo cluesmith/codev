@@ -12,3 +12,8 @@
 - The browser Stuck flow observes the comparison timestamp, checks no early mail and the fixed STUCK item code, and files a decision to carry the clearing as ALSO. The answered-request flow tracks before answering and still exercises the same three browser notification paths using ANSWERED's item code. The stand-in clears its prompt after any delivery, including direct Track notices that can otherwise get ahead of a change message.
 - Replay alone now uses in-memory SQLite; all 17,280 ticks, the schema, delivery and assertions are unchanged. Local replay dropped from about 1.26 s to 0.81 s. The whole touched unit file passed (51 tests); package build passed. A first local browser probe under Node 26 saw startup warnings printed into the Stuck stand-in's terminal and failed before the mail assertions. Retrying with the warnings off on fresh isolated Towers.
 - Porch's fix check defaults to the full suite; requested confirmation from the architect to scope the existing check command to the touched unit file as instructed.
+
+## Verified before PR
+
+- The tracked-request Chromium scenario passed all three notification paths. In the Stuck scenario, the page showed the clearing before the comparator persisted it: Stuck changes are only compared every third tick (15 s). With a polling budget covering that cadence, the isolated Chromium test passed: first STUCK mail at 120.0 s from comparison, both press paths, and a later WAITING message carrying the clearing as ALSO.
+- The architect kept the required check unchanged and asked that it run once when the machine was quiet. Porch passed both package build and the full unit suite and advanced to PR.
