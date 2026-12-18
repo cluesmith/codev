@@ -45,7 +45,7 @@ export function replayReadings(capture: Capture): Reading[] {
   vi.useFakeTimers();
   try {
     const screen = new SessionScreen(capture.cols, capture.rows);
-    const session = { gateScreen: screen, lastInputAt: 0, input: CLAUDE_INPUT };
+    const session = { gateScreen: screen, lastInputAt: 0, lastResizeAt: 0, input: CLAUDE_INPUT };
     const parse = (): void => {
       vi.advanceTimersByTime(0);
       if (screen.hasUnparsedOutput) throw new Error(`${capture.name}: the mirror did not parse what was fed`);

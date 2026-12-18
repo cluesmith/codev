@@ -115,6 +115,12 @@ export class SessionScreen {
   private disposed = false;
   private _seedGeneration = 0;
   private _redrawGeneration = 0;
+  // Spec 2414 (R4.4): whether the app has shown the cursor since the last resize that changed the size,
+  // whether input reached it before it did, and the last chunk fed before that resize (see
+  // {@link drawnSinceResize}).
+  private _drawnSinceResize = true;
+  private inputBeforeDrawn = false;
+  private resizedAfterSeq = 0;
   private readonly scrollback: number;
 
   /**
@@ -147,6 +153,15 @@ export class SessionScreen {
     this.term.parser.registerCsiHandler({ prefix: '?', final: 'J' }, erased);
     this.term.parser.registerEscHandler({ final: 'c' }, () => {
       this._redrawGeneration += 1;
+      return false;
+    });
+    // Spec 2414 (R4.4): a cursor show (DECTCEM, `CSI ? 25 h`, among any other modes the same DECSET
+    // sets) ends each frame Codex draws, so one parsed from output fed after a resize is the app's
+    // first frame at the new size. Chunks are parsed in order and each one's parse callback runs
+    // before the next is parsed, so while chunk N is parsed `parsedSeq` is N - 1: a show in a chunk
+    // fed before the resize, parsed after it, is not counted.
+    this.term.parser.registerCsiHandler({ prefix: '?', final: 'h' }, params => {
+      if (params.includes(25) && this.parsedSeq >= this.resizedAfterSeq && !this.inputBeforeDrawn) this._drawnSinceResize = true;
       return false;
     });
   }
@@ -186,7 +201,12 @@ export class SessionScreen {
    */
   resize(cols: number, rows: number): void {
     if (this.disposed) return;
-    if (cols !== this._cols || rows !== this._rows) this._redrawGeneration += 1;
+    if (cols !== this._cols || rows !== this._rows) {
+      this._redrawGeneration += 1;
+      this._drawnSinceResize = false;
+      this.inputBeforeDrawn = false;
+      this.resizedAfterSeq = this.fedSeq;
+    }
     this._cols = cols;
     this._rows = rows;
     this.term.resize(cols, rows);
@@ -316,6 +336,32 @@ export class SessionScreen {
    */
   get redrawGeneration(): number {
     return this._redrawGeneration;
+  }
+
+  /**
+   * Whether the app has drawn a frame since the last {@link resize} that changed the size (Spec 2414,
+   * R4.4): it has shown the cursor (`CSI ? 25 h`) in output fed after that resize, and no input reached
+   * it before ({@link noteInput}). True until a resize changes the size; a resize to the same size leaves
+   * it as it was. Codex draws nothing for seconds after a resize, and until it draws, the mirror shows
+   * its old frame re-wrapped, not what its box holds. Not "any output since": Codex writes terminal
+   * queries and window titles outside its frames.
+   *
+   * Input given in that quiet keeps it false until the next resize: Codex draws its resize first and
+   * input it held after (the `edges` capture: its first frame drew the box empty, a paste written 0.8 s
+   * before it drawn 2 ms later), and how many frames it takes to draw all of it is not known.
+   */
+  get drawnSinceResize(): boolean {
+    return this._drawnSinceResize;
+  }
+
+  /**
+   * Input reached the app (Spec 2414, R4.4): `PtySession.write`, for a person's keys, a line, a key from
+   * the view and a message alike, but not a terminal's replies to the app's queries. Before the app has
+   * drawn since the last resize, it says no frame from then on counts as drawn (see
+   * {@link drawnSinceResize}).
+   */
+  noteInput(): void {
+    if (!this._drawnSinceResize) this.inputBeforeDrawn = true;
   }
 
   /** Whether {@link dispose} has run: the terminal is freed and its markers with it. */

@@ -8,7 +8,7 @@ import type { PtySession } from '../../../../terminal/pty-session.js';
 import type { BoxScreen } from './composer.js';
 import type { InputProfile } from './profiles.js';
 
-/** What a line's terminal must offer: its screen and input time, its id (the lock's key), and its writes. */
+/** What a line's terminal must offer: its screen, input and resize times, its id (the lock's key), and its writes. */
 export type LineTerminal = BoxScreen & Pick<PtySession, 'id' | 'writable' | 'write' | 'lineTyped'>;
 
 /** A line's terminal with its program's input profile (Spec 2414): what the line path reads and writes. */
@@ -28,6 +28,9 @@ export function lineSession(terminal: LineTerminal, input: InputProfile): LineSe
     },
     get lastInputAt() {
       return terminal.lastInputAt;
+    },
+    get lastResizeAt() {
+      return terminal.lastResizeAt;
     },
     get writable() {
       return terminal.writable;

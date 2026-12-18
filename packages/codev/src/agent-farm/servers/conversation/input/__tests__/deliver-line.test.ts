@@ -61,6 +61,7 @@ interface Written {
 type FakeSession = LineSession & {
   gateScreen: SessionScreen | null;
   lastInputAt: number;
+  lastResizeAt: number;
   readonly input: typeof CLAUDE_INPUT;
   writable: boolean;
   inputSeq: number;
@@ -78,6 +79,7 @@ function fakeSession(screen: SessionScreen | null, now: () => number = () => Dat
     id: `line-test-${++sessions}`,
     gateScreen: screen,
     lastInputAt: 0,
+    lastResizeAt: 0,
     input: CLAUDE_INPUT,
     writable: true,
     inputSeq: 0,
@@ -243,7 +245,7 @@ describe('deliverLine on an idle Claude Code', () => {
     const screen = await idleScreen();
     screen.feed('a draft typed at the terminal');
     await screen.read();
-    expect(readBox({ gateScreen: screen, lastInputAt: 0, input: CLAUDE_INPUT }, Date.now())).toMatchObject({ settled: true, box: 'text' });
+    expect(readBox({ gateScreen: screen, lastInputAt: 0, lastResizeAt: 0, input: CLAUDE_INPUT }, Date.now())).toMatchObject({ settled: true, box: 'text' });
     const session = fakeSession(screen);
     expect(await deliverLine(session, 'hello')).toBe('composer-busy');
     expect(session.writes).toEqual([]);
@@ -745,7 +747,7 @@ describe('deliverLine with images (Spec 2337 R4; SC6)', () => {
 
     /** The keys that empty the box as drawn now. */
     function keysFor(session: FakeSession): string[] {
-      const reading = readBox({ gateScreen: session.gateScreen, lastInputAt: -1e12, input: CLAUDE_INPUT }, Date.now()) as Extract<SettledBox, { box: 'text' }>;
+      const reading = readBox({ gateScreen: session.gateScreen, lastInputAt: -1e12, lastResizeAt: 0, input: CLAUDE_INPUT }, Date.now()) as Extract<SettledBox, { box: 'text' }>;
       expect(reading).toMatchObject({ settled: true, box: 'text' });
       return clearKeys(reading.rows);
     }

@@ -369,6 +369,7 @@ describe("Issue #2427: an interrupt's message goes only onto an empty codex box 
     const session = {
       gateScreen: screen,
       lastInputAt: T0 - 10_000,
+      lastResizeAt: 0,
       inputSeq: 1,
       write: (data: string) => {
         writes.push(data);

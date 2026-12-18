@@ -31,6 +31,7 @@ interface Written {
 type FakeSession = LineSession & {
   gateScreen: SessionScreen | null;
   lastInputAt: number;
+  lastResizeAt: number;
   readonly input: typeof CLAUDE_INPUT;
   writable: boolean;
   writes: Written[];
@@ -47,6 +48,7 @@ function fakeSession(screen: SessionScreen): FakeSession {
     id: `draft-test-${++sessions}`,
     gateScreen: screen,
     lastInputAt: 0,
+    lastResizeAt: 0,
     input: CLAUDE_INPUT,
     writable: true,
     writes: [],
@@ -389,7 +391,7 @@ describe('a draft against the lock\'s other writers (the same per-terminal lock 
 
 describe('the box as read in these tests', () => {
   it('the idle screen with text typed reads that text, one row, the caret at its end', async () => {
-    expect(readBox({ gateScreen: await idleScreen('half a thought'), lastInputAt: 0, input: CLAUDE_INPUT }, 1e12)).toMatchObject({
+    expect(readBox({ gateScreen: await idleScreen('half a thought'), lastInputAt: 0, lastResizeAt: 0, input: CLAUDE_INPUT }, 1e12)).toMatchObject({
       settled: true,
       box: 'text',
       text: 'half a thought',

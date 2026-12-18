@@ -498,6 +498,8 @@ export class PtySession extends EventEmitter {
   private _quiescenceTimer: ReturnType<typeof setTimeout> | null = null;
   private clients: Set<{ send: (data: Buffer | string) => void }> = new Set();
   private _lastInputAt = 0;
+  // Spec 2414 (R4.4): when a resize that changed the size last reached the process; 0 for none.
+  private _lastResizeAt = 0;
   // Issue #1473: the gate's MONOTONE input-change counter. Never reset — not on respawn, not
   // on re-attach — see the `inputSeq` getter.
   private _inputSeq = 0;
@@ -1231,6 +1233,10 @@ export class PtySession extends EventEmitter {
       const human = stripTerminalReplies(data);
       if (LOG_INPUT_SIGNAL) this.logInputSignal(data, human);
       if (human) this.recordUserInput(human);
+    } else {
+      // Not input to the gate's signal, but input to the app all the same: a message written before the
+      // app has drawn since a resize is held as a person's keys are (Spec 2414, R4.4).
+      this._gateScreen?.noteInput();
     }
     if (this._shellperBacked) {
       if (this.shellperClient && this.status === 'running') {
@@ -1294,7 +1300,10 @@ export class PtySession extends EventEmitter {
 
     this.committedResizes += 1;
     // The app draws at a new size; the same size raises no signal and makes it draw nothing.
-    if (cols !== this.cols || rows !== this.rows) this._screenRebuilt = false;
+    if (cols !== this.cols || rows !== this.rows) {
+      this._screenRebuilt = false;
+      this._lastResizeAt = this.clock();
+    }
     this.cols = cols;
     this.rows = rows;
     // Keep the gate mirror at the live geometry (Spec 1313) so the classified screen wraps
@@ -1999,6 +2008,7 @@ export class PtySession extends EventEmitter {
   recordUserInput(chunk = ''): void {
     this._lastInputAt = this.clock();
     this._inputSeq += chunk.length;
+    this._gateScreen?.noteInput();
   }
 
   /**
@@ -2064,6 +2074,18 @@ export class PtySession extends EventEmitter {
    */
   get lastInputAt(): number {
     return this._lastInputAt;
+  }
+
+  /**
+   * When (on the session's clock, as {@link lastInputAt}) a resize that changed the size last reached
+   * the process, or 0 if none has (Spec 2414, R4.4). Every committed resize takes `applyGeometry`: a
+   * viewer's, the re-assertion on attach, and each half of a repaint nudge or a viewer's redraw. A
+   * dropped resize, or one to the size the process already has, sends the app no signal and sets
+   * nothing. The conversation view reads Codex's box only once Codex has drawn after it, with no input
+   * given before (`SessionScreen.drawnSinceResize`), or its quiet has passed.
+   */
+  get lastResizeAt(): number {
+    return this._lastResizeAt;
   }
 
   /** Timestamp (epoch ms) of the last PTY output data. Initialized to creation time. */

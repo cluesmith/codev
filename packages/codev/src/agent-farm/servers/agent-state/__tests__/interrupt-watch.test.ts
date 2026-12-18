@@ -122,7 +122,7 @@ async function watchCapture(name: string, options: RunOptions = {}): Promise<Run
     interrupts.push({ args, at: now });
     return options.storeRefuses === true ? 'unchanged' : interrupted(...args);
   });
-  const session = { gateScreen: screen, lastInputAt: options.inputAt ?? armAt };
+  const session = { gateScreen: screen, lastInputAt: options.inputAt ?? armAt, lastResizeAt: 0 };
   const target: InterruptTarget = { workspacePath: WS, agentId: ID, session };
   const logs: string[] = [];
   const watch = new InterruptWatch({
@@ -262,7 +262,7 @@ describe('what arms the watch, and what ends it', () => {
 
   it('is not armed for a terminal that is not Claude Code\'s, an agent not working, or one whose turn ended with background work running', () => {
     const store = new AgentStateStore(() => 10_000);
-    const target: InterruptTarget = { workspacePath: WS, agentId: ID, session: { gateScreen: null, lastInputAt: 0 } };
+    const target: InterruptTarget = { workspacePath: WS, agentId: ID, session: { gateScreen: null, lastInputAt: 0, lastResizeAt: 0 } };
     const logs: string[] = [];
     const sleep = vi.fn(async () => undefined);
     const watch = new InterruptWatch({ store, targetOf: id => (id === TERMINAL ? target : null), log: (_l, m) => logs.push(m), clock: { now: () => 10_000, sleep } });
@@ -301,7 +301,7 @@ describe('what arms the watch, and what ends it', () => {
     store.apply(WS, ID, { agent: { kind: 'builder', worktreePath: '/w' }, sessionId: SESSION, event: 'turn-started', at: 9_000 });
     // Output unparsed when armed, and the mirror freed before it could be read.
     const broken = { peek: () => null, read: async () => { throw new Error('mirror freed'); } };
-    const target = { workspacePath: WS, agentId: ID, session: { gateScreen: broken, lastInputAt: 0 } } as unknown as InterruptTarget;
+    const target = { workspacePath: WS, agentId: ID, session: { gateScreen: broken, lastInputAt: 0, lastResizeAt: 0 } } as unknown as InterruptTarget;
     const logs: Array<[string, string]> = [];
     let now = 10_000;
     const watch = new InterruptWatch({
@@ -334,7 +334,7 @@ describe('what arms the watch, and what ends it', () => {
   it('stop ends every watch, and later interrupts arm nothing', async () => {
     const store = new AgentStateStore(() => 10_000);
     store.apply(WS, ID, { agent: { kind: 'builder', worktreePath: '/w' }, sessionId: SESSION, event: 'turn-started', at: 9_000 });
-    const target: InterruptTarget = { workspacePath: WS, agentId: ID, session: { gateScreen: null, lastInputAt: 0 } };
+    const target: InterruptTarget = { workspacePath: WS, agentId: ID, session: { gateScreen: null, lastInputAt: 0, lastResizeAt: 0 } };
     let now = 10_000;
     const watch = new InterruptWatch({
       store,

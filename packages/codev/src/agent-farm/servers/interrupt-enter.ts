@@ -49,7 +49,7 @@ import { writeMessageToSession, writeStrategyForApp, type PacedWrite } from './m
 import { classifyBuffer, cursorInBox, isLocated, locateComposerRegion, type GateProfile } from './render-gate.js';
 import { LINE_LOCK_WAIT_MS, holdSessionToRead } from './session-submit.js';
 
-export type EnterSession = Pick<PtySession, 'gateScreen' | 'lastInputAt' | 'inputSeq' | 'write'>;
+export type EnterSession = Pick<PtySession, 'gateScreen' | 'lastInputAt' | 'lastResizeAt' | 'inputSeq' | 'write'>;
 
 /**
  * What was there instead of an input box: a screen only a person answers (its gate detail), an ask's

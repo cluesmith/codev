@@ -40,6 +40,7 @@ async function showing(bytes: string, cols: number, rows: number): Promise<{ ses
   const session = {
     gateScreen: screen,
     lastInputAt: T0,
+    lastResizeAt: 0,
     inputSeq: 1,
     write: (data: string) => { writes.push([clock.at - T0, data]); return true; },
   };

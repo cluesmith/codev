@@ -14,7 +14,7 @@ import { CLAUDE_INPUT } from '../profiles.js';
 async function boxReading(box: string, cols: number) {
   const screen = await drawnBox(box, cols);
   try {
-    return readBox({ gateScreen: screen, lastInputAt: -1e12, input: CLAUDE_INPUT }, Date.now());
+    return readBox({ gateScreen: screen, lastInputAt: -1e12, lastResizeAt: 0, input: CLAUDE_INPUT }, Date.now());
   } finally {
     screen.dispose();
   }

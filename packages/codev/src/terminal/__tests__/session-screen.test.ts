@@ -86,3 +86,77 @@ describe('SessionScreen (Spec 1313 render-gate round 2)', () => {
     expect(() => scr.resize(10, 10)).not.toThrow();
   });
 });
+
+describe('SessionScreen.drawnSinceResize (Spec 2414, R4.4)', () => {
+  /** A screen at 80×24 that has drawn, the cursor shown. */
+  async function drawnScreen(): Promise<SessionScreen> {
+    const scr = new SessionScreen(COLS, ROWS);
+    scr.feed('\x1b[?25lframe\x1b[?25h');
+    await scr.read();
+    return scr;
+  }
+
+  it('true from birth; falls on a resize that changes the size, not on one to the same size', async () => {
+    const scr = await drawnScreen();
+    expect(scr.drawnSinceResize).toBe(true);
+    scr.resize(COLS, ROWS);
+    expect(scr.drawnSinceResize).toBe(true);
+    scr.resize(40, ROWS);
+    expect(scr.drawnSinceResize).toBe(false);
+    scr.resize(40, ROWS);
+    expect(scr.drawnSinceResize).toBe(false);
+    scr.dispose();
+  });
+
+  it('rises at a cursor show, alone or among the modes one DECSET sets, and not at other modes or a hide', async () => {
+    for (const [bytes, rises] of [
+      ['\x1b[?25h', true],
+      ['\x1b[?1049;25h', true],
+      ['\x1b[?2004h', false],
+      ['\x1b[?2026h', false],
+      ['\x1b[?25l', false],
+      ['\x1b[25h', false],
+      ['window title\x1b]0;codex\x07\x1b[6n', false],
+    ] as const) {
+      const scr = await drawnScreen();
+      scr.resize(40, ROWS);
+      scr.feed(bytes);
+      await scr.read();
+      expect({ bytes, drawn: scr.drawnSinceResize }).toEqual({ bytes, drawn: rises });
+      scr.dispose();
+    }
+  });
+
+  it('a show fed before the resize and parsed after it does not count', async () => {
+    const scr = await drawnScreen();
+    scr.feed('\x1b[?25lold frame\x1b[?25h');
+    expect(scr.hasUnparsedOutput).toBe(true);
+    scr.resize(40, ROWS);
+    await scr.read();
+    expect(scr.drawnSinceResize).toBe(false);
+    scr.feed('\x1b[?25lnew frame\x1b[?25h');
+    await scr.read();
+    expect(scr.drawnSinceResize).toBe(true);
+    scr.dispose();
+  });
+
+  it('input given before the app draws keeps it down through every show until the next resize; input after it draws changes nothing', async () => {
+    const scr = await drawnScreen();
+    scr.noteInput();
+    expect(scr.drawnSinceResize).toBe(true);
+    scr.resize(40, ROWS);
+    scr.noteInput();
+    for (const frame of ['resize frame', 'input frame']) {
+      scr.feed(`\x1b[?25l${frame}\x1b[?25h`);
+      await scr.read();
+      expect(scr.drawnSinceResize).toBe(false);
+    }
+    scr.resize(COLS, ROWS);
+    scr.feed('\x1b[?25lframe\x1b[?25h');
+    await scr.read();
+    expect(scr.drawnSinceResize).toBe(true);
+    scr.noteInput();
+    expect(scr.drawnSinceResize).toBe(true);
+    scr.dispose();
+  });
+});

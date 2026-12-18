@@ -40,6 +40,7 @@ async function panel(file: string): Promise<{ screen: SessionScreen; session: Li
     id: `panel-${file}`,
     gateScreen: screen,
     lastInputAt: 0,
+    lastResizeAt: 0,
     input: CLAUDE_INPUT,
     inputSeq: 0,
     writable: true,
@@ -147,7 +148,7 @@ async function readings(name: string): Promise<Array<{ gate: GateVerdict; view: 
   for (const data of [capture.prelude, ...capture.frames.map(frame => frame.d)]) {
     screen.feed(data);
     await screen.read();
-    out.push({ gate: gateOn(screen), view: readBox({ gateScreen: screen, lastInputAt: 0, input: CLAUDE_INPUT }, 1e12), shown: screen.cursorHidden === false });
+    out.push({ gate: gateOn(screen), view: readBox({ gateScreen: screen, lastInputAt: 0, lastResizeAt: 0, input: CLAUDE_INPUT }, 1e12), shown: screen.cursorHidden === false });
   }
   screen.dispose();
   return out;

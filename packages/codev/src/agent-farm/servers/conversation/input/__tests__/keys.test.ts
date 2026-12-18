@@ -47,6 +47,7 @@ interface Written {
 type FakeSession = LineSession & {
   gateScreen: SessionScreen | null;
   lastInputAt: number;
+  lastResizeAt: number;
   readonly input: typeof CLAUDE_INPUT;
   writable: boolean;
   writes: Written[];
@@ -62,6 +63,7 @@ function fakeSession(screen: SessionScreen | null, now: () => number = () => Dat
     id: `key-test-${++sessions}`,
     gateScreen: screen,
     lastInputAt: -1e12,
+    lastResizeAt: 0,
     input: CLAUDE_INPUT,
     writable: true,
     writes: [],
@@ -472,7 +474,7 @@ describe('the keys against what changes while they wait (races)', () => {
     // The prompt typed into a 40-column box, before its Enter: several rows.
     const narrow = loadCapture('stop-text-40');
     const { screen } = await screenAt(narrow, narrow.expected.enterAt - 100);
-    const before = readBox({ gateScreen: screen, lastInputAt: -1e12, input: CLAUDE_INPUT }, 1e12);
+    const before = readBox({ gateScreen: screen, lastInputAt: -1e12, lastResizeAt: 0, input: CLAUDE_INPUT }, 1e12);
     expect(before).toMatchObject({ settled: true, box: 'text' });
     const rows = (before as Extract<SettledBox, { box: 'text' }>).text.split('\n').length;
     expect(rows).toBeGreaterThanOrEqual(3);

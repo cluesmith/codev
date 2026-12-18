@@ -73,3 +73,22 @@
   replay's stretch cutter, so the replay asks the mirror for the cursor's state instead. The `@`
   popup's frames are cut from the captures (privacy), so that case is a drawn screen; after the
   `edges` resize Codex showed an empty box for 2 s over a pasted line: Phase 2's to wait out.
+- Phase 2 (a resize's quiet) built. `PtySession.lastResizeAt` is set where a resize that changes the
+  size reaches the process (`applyGeometry`: a viewer's, the attach re-assertion, each half of a repaint
+  nudge); a same-size or dropped one sets nothing. `SessionScreen.drawnSinceResize` falls on a size
+  change and rises at the next `CSI ? … 25 … h`, though not for a show fed before the resize and parsed
+  after it. Codex's profile has `resizeQuietMs` 3000 (Claude Code's is 0). A reading in the quiet is
+  unsettled `resize`; a look that meets it moves its end to the quiet's end plus `BOX_LOOK_MS`, never
+  past its own deadline plus 3 s.
+  - **Found in the replay, and the spec amended (M5, R4.4, SC6):** Codex's first frame after the 2 s
+    quiet is not proof. In `edges` that frame drew the box empty while Codex still held a paste written
+    0.8 s before it; the paste was drawn 2 ms later. The plan said the next frame settles the reading,
+    and it does when nothing was written meanwhile. With input in the quiet (a person's keys, or a
+    message, which bypasses the input signal), only the 3 s end it: `SessionScreen.noteInput()`, called
+    from `PtySession.write` for both, keeps `drawnSinceResize` down until the next resize. A terminal's
+    reply to Codex's queries (the `\x1b[6n` it sends at a resize; the 2.0 s matches a cursor-position
+    query going unanswered) is not counted, or every resize with a viewer attached would wait 3 s.
+    The cost is at most 3 s before a line after a resize when someone typed in that quiet.
+  - Claude Code's test fakes gain `lastResizeAt: 0` (type only; its quiet is 0, so it is never read).
+    The 40-column wrapped-line test now reads at a mark past the quiet (`narrow-two-rows-before-ctrl-u-3`);
+    the mark it used sits inside the quiet, where nothing is read.

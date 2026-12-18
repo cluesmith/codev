@@ -29,7 +29,10 @@
  *
  * Codex (Spec 2414, M5) draws the same way, every frame inside a synchronized update with the cursor
  * hidden and shown at its end, so the same rule holds for it; the screen it leaves with the cursor hidden
- * is its approval dialog. Its box counts only with the rule Codex draws under it (`ruleBelowBox`): a draft
+ * is its approval dialog. After a resize it draws nothing for seconds, a line pasted meanwhile not drawn
+ * either, while the mirror shows its old frame re-wrapped: no reading counts until it has drawn a frame,
+ * with nothing written to it before (`SessionScreen.drawnSinceResize`), or its profile's quiet
+ * (`resizeQuietMs`) has passed (R4.4), and a look that meets the quiet waits it out. Its box counts only with the rule Codex draws under it (`ruleBelowBox`): a draft
  * whose second row starts `~/` or `gpt-` would otherwise end the region on its own text and read empty.
  *
  * A session is read with its own profile (`BoxSession.input`), given by the line channel from the agent's
@@ -53,8 +56,8 @@ import { classifyBuffer, isLocated, locateComposerRegion } from '../../render-ga
 import { COMPOSER_MARKER, COMPOSER_RULE, INTERRUPTED_ROW, RESULT_ROW, isWholeFrame } from '../live/contract.js';
 import type { InputProfile } from './profiles.js';
 
-/** What a reading needs of a live session: its screen mirror and when it last had input. */
-export type BoxScreen = Pick<PtySession, 'gateScreen' | 'lastInputAt'>;
+/** What a reading needs of a live session: its screen mirror, when it last had input and when it was last resized. */
+export type BoxScreen = Pick<PtySession, 'gateScreen' | 'lastInputAt' | 'lastResizeAt'>;
 
 /** A live session as its box is read: its screen and input time, and its program's input profile. */
 export type BoxSession = BoxScreen & { readonly input: InputProfile };
@@ -71,15 +74,19 @@ export function boxSession(session: BoxScreen, input: InputProfile): BoxSession 
     get lastInputAt() {
       return session.lastInputAt;
     },
+    get lastResizeAt() {
+      return session.lastResizeAt;
+    },
     input,
   };
 }
 
 /**
- * Why a reading is not settled: no mirror yet (`no-screen`), output not yet parsed (`unparsed`), input
- * within the settle (`input`), or a frame still being drawn (`drawing`).
+ * Why a reading is not settled: no mirror yet (`no-screen`), output not yet parsed (`unparsed`), a resize
+ * the program has not drawn after within its quiet (`resize`, Spec 2414 R4.4), input within the settle
+ * (`input`), or a frame still being drawn (`drawing`).
  */
-export type UnsettledWhy = 'no-screen' | 'unparsed' | 'input' | 'drawing';
+export type UnsettledWhy = 'no-screen' | 'unparsed' | 'resize' | 'input' | 'drawing';
 
 /** A settled reading: what the box holds, and whether the program shows itself working (detail 9). */
 export type SettledBox =
@@ -122,6 +129,7 @@ export function readBox(session: BoxSession, now: number): BoxReading {
   if (!screen) return { settled: false, why: 'no-screen' };
   const view = screen.peek();
   if (view === null) return { settled: false, why: 'unparsed' };
+  if (inResizeQuiet(session, now)) return { settled: false, why: 'resize' };
   // Positive `>=`, as the delivery gate's own: an input time that is not a number is not settled.
   if (!(now - session.lastInputAt >= INPUT_SETTLE_BEFORE_WRITE_MS)) return { settled: false, why: 'input' };
 
@@ -155,6 +163,18 @@ export function readBox(session: BoxSession, now: number): BoxReading {
   // Only their reading counts, and it can only refuse.
   if (reading.box === 'none' && input.hiddenCounts(reading, lines)) return reading;
   return { settled: false, why: 'drawing' };
+}
+
+/**
+ * Whether the session is in its program's quiet after a resize (Spec 2414, R4.4): the profile has one,
+ * it has not passed since the last resize, and the mirror has seen no frame since that counts (none, or
+ * only frames after input reached the program in the quiet). Positive `>=`, as the input settle's: a
+ * resize time that is not a number is not past.
+ */
+function inResizeQuiet(session: BoxSession, now: number): boolean {
+  const quiet = session.input.resizeQuietMs;
+  if (quiet <= 0 || session.gateScreen?.drawnSinceResize !== false) return false;
+  return !(now - session.lastResizeAt >= quiet);
 }
 
 /**
@@ -373,6 +393,11 @@ export type LookOutcome<T> = { settled: true; value: T } | { settled: false; why
  * least once. On the first settled reading it calls `act` with it **in the same synchronous step**, so
  * a caller writes on exactly the screen it read: a turn that ends, a dialog that opens or a box that
  * fills before the write is part of the reading, never after it.
+ *
+ * A reading within a resize's quiet (`resize`, Spec 2414 R4.4) moves the look's end to the quiet's end
+ * plus {@link BOX_LOOK_MS}, so a line put just after a resize is written once the program has drawn,
+ * not refused. Never past `until` plus the profile's quiet: a resize after resize cannot keep a look,
+ * and the lock its caller holds, open longer than that.
  */
 export async function lookForSettledBox<T>(
   session: BoxSession,
@@ -380,10 +405,16 @@ export async function lookForSettledBox<T>(
   act: (reading: SettledBox) => T,
   clock: BoxClock = realBoxClock,
 ): Promise<LookOutcome<T>> {
+  const latest = until + session.input.resizeQuietMs;
+  let end = until;
   for (;;) {
     const reading = readBox(session, clock.now());
     if (reading.settled) return { settled: true, value: act(reading) };
-    const left = until - clock.now();
+    if (reading.why === 'resize') {
+      const quietOver = session.lastResizeAt + session.input.resizeQuietMs + BOX_LOOK_MS;
+      if (quietOver > end) end = Math.min(quietOver, latest);
+    }
+    const left = end - clock.now();
     if (left <= 0) return { settled: false, why: reading.why };
     await clock.sleep(Math.min(BOX_LOOK_INTERVAL_MS, left));
   }

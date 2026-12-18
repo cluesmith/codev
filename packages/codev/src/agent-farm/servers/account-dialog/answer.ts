@@ -76,7 +76,7 @@ const CHOICE = dialogGateDetail('choice');
 
 /** What an answer needs of a live session. */
 export type AnswerSession =
-  & Pick<PtySession, 'command' | 'launchArgs' | 'cwd' | 'gateScreen' | 'inputSeq' | 'lastInputAt' | 'lastDataAt' | 'status' | 'diskLogLength' | 'write' | 'widen'>
+  & Pick<PtySession, 'command' | 'launchArgs' | 'cwd' | 'gateScreen' | 'inputSeq' | 'lastInputAt' | 'lastResizeAt' | 'lastDataAt' | 'status' | 'diskLogLength' | 'write' | 'widen'>
   & { info: Pick<PtySessionInfo, 'cols' | 'rows' | 'resizeCount'>; sizes: Pick<SizeHolder, 'heldByAttach'> };
 
 /** A terminal that may show the dialog. */

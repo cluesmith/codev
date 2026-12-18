@@ -72,7 +72,7 @@ describe('the box as the stand-in draws it (Issue #2260)', () => {
     const stand = new ClaudeScreen(async data => screen.feed(data), async () => ({ cols, rows: 20 }));
     const read = async () => {
       await screen.read();
-      return readBox({ gateScreen: screen, lastInputAt: 0, input: CLAUDE_INPUT }, 1e12);
+      return readBox({ gateScreen: screen, lastInputAt: 0, lastResizeAt: 0, input: CLAUDE_INPUT }, 1e12);
     };
     await stand.rows([], null);
     expect(await read()).toMatchObject({ settled: true, box: 'empty' });

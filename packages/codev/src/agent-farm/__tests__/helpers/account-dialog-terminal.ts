@@ -94,6 +94,7 @@ export class FakeTerminal implements AnswerSession {
   readonly id: string;
   inputSeq = 0;
   lastInputAt = 0;
+  lastResizeAt = 0;
   lastDataAt = 0;
   status: 'running' | 'exited' = 'running';
   diskLogLength: number | null = 4096;

@@ -7,6 +7,11 @@
  * is fed one character at a time, read after each. Parsing runs on the mirror's own timers, faked, so every
  * reading sees exactly the bytes fed. The script's marks are kept with each reading, so a test names the
  * moment it checks.
+ *
+ * Each reading is taken at the capture time of the bytes fed so far, a resize the capture records is the
+ * session's last resize from then on, and each input it records reaches the mirror as `PtySession.write`
+ * gives it (`noteInput`; none is a terminal's reply), so a reading in the quiet after a resize (Spec 2414,
+ * R4.4) reads as one would have read at that moment.
  */
 
 import { readFileSync } from 'node:fs';
@@ -70,9 +75,14 @@ export interface CodexReplay {
   /** Each mark and the index of the first reading after it. */
   marks: Map<string, number>;
   inputs: CodexInput[];
+  /** Each resize the capture records, at its capture time. */
+  resizes: Array<{ t: number; cols: number; rows: number }>;
 }
 
-/** Far from any input: the replay has no input of its own, so the input settle never applies. */
+/**
+ * Capture time 0 on the reading clock: far from any input (the replay has no input of its own, so the input
+ * settle never applies).
+ */
 const NOW = 1e12;
 
 const TOGGLE = /\x1b\[\?25[hl]/g;
@@ -122,15 +132,19 @@ function textBetweenRules(view: ScreenView): boolean | null {
   return false;
 }
 
-/** Feed the capture into a mirror at its recorded size, reading Codex's box as described above. */
-export function replayCodex(name: CodexCaptureName): CodexReplay {
+/**
+ * Feed the capture into a mirror at its recorded size, reading Codex's box as described above. With
+ * `noteInputs` false the mirror is not told of the capture's inputs: what a reading would be with
+ * nothing written to Codex in a resize's quiet.
+ */
+export function replayCodex(name: CodexCaptureName, { noteInputs = true }: { noteInputs?: boolean } = {}): CodexReplay {
   const events = loadCodexCapture(name);
   const start = events[0]?.start;
   if (!start) throw new Error(`${name}: the capture does not open with its size`);
   vi.useFakeTimers();
   try {
     const screen = new SessionScreen(start.cols, start.rows);
-    const session = { gateScreen: screen, lastInputAt: 0, input: CODEX_INPUT };
+    const session = { gateScreen: screen, lastInputAt: 0, lastResizeAt: 0, input: CODEX_INPUT };
     const parse = (): void => {
       vi.advanceTimersByTime(0);
       if (screen.hasUnparsedOutput) throw new Error(`${name}: the mirror did not parse what was fed`);
@@ -138,11 +152,12 @@ export function replayCodex(name: CodexCaptureName): CodexReplay {
     const readings: CodexReading[] = [];
     const marks = new Map<string, number>();
     const inputs: CodexInput[] = [];
+    const resizes: CodexReplay['resizes'] = [];
     let mark: string | null = null;
     let afterCut = false;
     let shown = screen.cursorHidden === false;
     const read = (t: number, fine: boolean): void => {
-      const reading = readBox(session, NOW);
+      const reading = readBox(session, NOW + t);
       const entry: CodexReading = { t, reading, fine, hidden: screen.cursorHidden !== false, mark, afterCut };
       if (reading.settled && reading.box === 'empty') entry.textBetweenRules = textBetweenRules(screen.peek()!);
       readings.push(entry);
@@ -156,9 +171,12 @@ export function replayCodex(name: CodexCaptureName): CodexReplay {
         afterCut = true;
       } else if (event.resize) {
         screen.resize(event.resize.cols, event.resize.rows);
+        session.lastResizeAt = NOW + event.t;
+        resizes.push({ t: event.t, ...event.resize });
         parse();
       } else if (event.i !== undefined) {
         inputs.push({ t: event.t, who: event.who ?? 'person', data: b64(event.i), key: event.key ?? null });
+        if (noteInputs) screen.noteInput();
       } else if (event.o !== undefined) {
         for (const piece of pieces(b64(event.o))) {
           if (piece.startsWith('\x1b[?25h')) shown = true;
@@ -179,7 +197,7 @@ export function replayCodex(name: CodexCaptureName): CodexReplay {
         }
       }
     }
-    const replay = { name, cols: screen.cols, rows: screen.rows, readings, marks, inputs };
+    const replay = { name, cols: screen.cols, rows: screen.rows, readings, marks, inputs, resizes };
     screen.dispose();
     return replay;
   } finally {

@@ -1,18 +1,18 @@
 /**
  * Codex's box, read with Codex's input profile (Spec 2414, Phase 1): empty, text or none; working or
- * not; never an ask; never empty while the box holds text.
+ * not; never an ask; never empty while the box holds text; no reading in a resize's quiet (Phase 2, R4.4).
  *
  * Every check runs on the captured Codex sessions in `codex-captures/` (codex-cli 0.177.4), replayed by
  * `codex-replay.ts` and read at every cut 2141's tests read Claude Code's captures at. Each check names
  * its capture and the measuring script's mark. No test launches Codex.
  */
 
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SessionScreen } from '../../../../../terminal/session-screen.js';
 import { CODEX_PROFILE } from '../../../gate-profiles.js';
 import { classifyBuffer } from '../../../render-gate.js';
-import { readBox, readableDraft, type BoxReading, type TextReading } from '../composer.js';
-import { CODEX_INPUT } from '../profiles.js';
+import { BOX_LOOK_MS, lookForSettledBox, readBox, readableDraft, type BoxClock, type BoxReading, type SettledBox, type TextReading } from '../composer.js';
+import { CLAUDE_INPUT, CODEX_INPUT } from '../profiles.js';
 import { CODEX_CAPTURES, readingAt, replayCodex, type CodexCaptureName, type CodexReplay } from './codex-replay.js';
 
 const replays = new Map<CodexCaptureName, CodexReplay>();
@@ -93,8 +93,11 @@ describe('Codex\'s box, holding text', () => {
     });
   });
 
-  it('a line wrapped at 40 columns reads as its text, never empty (edges: narrow-two-rows)', () => {
-    expect(textAt('edges', 'narrow-two-rows').text.startsWith('one logical line that is long enough')).toBe(true);
+  it('a line wrapped at 40 columns reads as its text, never empty (edges: narrow-two-rows-before-ctrl-u-3, past the resize\'s quiet)', () => {
+    expect(textAt('edges', 'narrow-two-rows-before-ctrl-u-3')).toMatchObject({
+      text: 'one logical line that is long enough\nto wrap over three rows at forty\ncolumnsfirst row',
+      rows: 3,
+    });
   });
 });
 
@@ -137,8 +140,11 @@ describe('Codex at work: the footer\'s `esc to interrupt`', () => {
   });
 });
 
+/** Whether a reading at capture time `t` is within the quiet of a resize `replay` records (R4.4). */
+const inQuiet = ({ resizes }: CodexReplay, t: number): boolean => resizes.some(resize => t >= resize.t && t < resize.t + CODEX_INPUT.resizeQuietMs);
+
 describe('every cut of every capture', () => {
-  it('a reading with the cursor hidden is unsettled `drawing`, but for Codex\'s approval dialog', () => {
+  it('a reading with the cursor hidden is unsettled `drawing` (`resize` in a resize\'s quiet), but for Codex\'s approval dialog', () => {
     let hidden = 0;
     for (const name of CODEX_CAPTURES) {
       const { readings, inputs } = replay(name);
@@ -149,7 +155,7 @@ describe('every cut of every capture', () => {
         hidden += 1;
         if (entry.reading.settled && entry.t < dialogFrom) throw new Error(`${name} reading ${i} (after ${entry.mark}): settled with the cursor hidden`);
         if (entry.reading.settled) expect(entry.reading).toEqual({ settled: true, box: 'none', working: false, screen: null, ask: false });
-        else expect(entry.reading.why).toBe('drawing');
+        else expect(entry.reading.why).toBe(inQuiet(replay(name), entry.t) ? 'resize' : 'drawing');
       });
     }
     expect(hidden).toBeGreaterThan(1_000);
@@ -158,7 +164,7 @@ describe('every cut of every capture', () => {
   it('never an empty box while the box holds text: an empty reading\'s screen has nothing at normal intensity between Codex\'s two rules', () => {
     // Judged on the screen the reader saw. Two stretches of one capture show Codex's box behind what it held, so the screen is
     // the only truth there is: `edges` leaves out the `@` popup's frames (they list other sessions), and after its resize Codex
-    // drew nothing for 2 s while a pasted line sat in its box. That resize's quiet is Phase 2's to wait out.
+    // drew nothing for 2 s while a pasted line sat in its box. No reading in that resize's quiet settles (R4.4, below).
     let empties = 0;
     for (const name of CODEX_CAPTURES) {
       for (const entry of replay(name).readings) {
@@ -197,21 +203,157 @@ describe('constructed screens', () => {
       const screen = await drawn(['', RULE, '›', second, RULE, STATUS, `  ${DIM('? for shortcuts')}`], { row: 3, col: second.length });
       const view = screen.peek()!;
       expect(classifyBuffer(view.term, view.cols, view.rows, CODEX_PROFILE).clean).toBe(true);
-      expect(readBox({ gateScreen: screen, lastInputAt: 0, input: CODEX_INPUT }, 1e12)).toMatchObject({ settled: true, box: 'none' });
+      expect(readBox({ gateScreen: screen, lastInputAt: 0, lastResizeAt: 0, input: CODEX_INPUT }, 1e12)).toMatchObject({ settled: true, box: 'none' });
       screen.dispose();
     }
   });
 
   it('the idle frame drawn by hand reads empty, so the guard above is all that differs', async () => {
     const screen = await drawn(['', RULE, `› ${DIM('Ask Codex to do anything')}`, RULE, STATUS, `  ${DIM('? for shortcuts')}`], { row: 2, col: 2 });
-    expect(readBox({ gateScreen: screen, lastInputAt: 0, input: CODEX_INPUT }, 1e12)).toEqual(EMPTY_IDLE);
+    expect(readBox({ gateScreen: screen, lastInputAt: 0, lastResizeAt: 0, input: CODEX_INPUT }, 1e12)).toEqual(EMPTY_IDLE);
     screen.dispose();
   });
 
   it('a line under the `@` popup reads as text (the capture leaves the popup\'s frames out)', async () => {
     const popup = [`  ${DIM('README.md')}`, `  ${DIM('enter/tab insert · esc close')}`];
     const screen = await drawn([...popup, RULE, '› look at @READ', RULE, STATUS, ''], { row: 3, col: 15 });
-    expect(readBox({ gateScreen: screen, lastInputAt: 0, input: CODEX_INPUT }, 1e12)).toMatchObject({ settled: true, box: 'text', text: 'look at @READ' });
+    expect(readBox({ gateScreen: screen, lastInputAt: 0, lastResizeAt: 0, input: CODEX_INPUT }, 1e12)).toMatchObject({ settled: true, box: 'text', text: 'look at @READ' });
     screen.dispose();
+  });
+});
+
+describe('after a resize (R4.4, SC6)', () => {
+  it('edges: from the 120→40 resize until 3 s after it no reading settles, the line pasted in the quiet keeping Codex\'s first frame from counting (narrow-idle)', () => {
+    const edges = replay('edges');
+    const [resize] = edges.resizes;
+    expect(resize).toMatchObject({ cols: 40, rows: 40 });
+    expect(edges.inputs.filter(input => input.t > resize!.t && input.t < resize!.t + 2000)).toHaveLength(1);
+    expect(at('edges', 'narrow-idle')).toEqual({ settled: false, why: 'resize' });
+    const after = edges.readings.filter(entry => entry.t >= resize!.t);
+    const quiet = after.filter(entry => entry.t < resize!.t + CODEX_INPUT.resizeQuietMs);
+    // The quiet holds readings with the cursor shown, which read the old frame re-wrapped, and Codex's first frame.
+    expect(quiet.filter(entry => !entry.hidden).length).toBeGreaterThan(5);
+    for (const entry of quiet) expect(entry.reading).toEqual({ settled: false, why: 'resize' });
+    const first = after.find(entry => entry.reading.settled)!;
+    expect(first.t).toBeGreaterThanOrEqual(resize!.t + CODEX_INPUT.resizeQuietMs);
+    expect(first.reading).toMatchObject({ settled: true, box: 'text', text: 'one logical line that is long enough\nto wrap over three rows at forty\ncolumnsfirst row' });
+  });
+
+  it('edges, the paste not given in the quiet: the readings settle at Codex\'s first frame, 2.0 s after the resize, and that frame draws the box empty with the paste held', () => {
+    const edges = replayCodex('edges', { noteInputs: false });
+    const [resize] = edges.resizes;
+    const after = edges.readings.filter(entry => entry.t >= resize!.t);
+    const first = after.findIndex(entry => entry.reading.settled);
+    for (const entry of after.slice(0, first)) expect(entry.reading).toEqual({ settled: false, why: 'resize' });
+    expect(after[first]!.t - resize!.t).toBeGreaterThanOrEqual(2000);
+    expect(after[first]!.t - resize!.t).toBeLessThan(2100);
+    expect(after[first]!.reading).toEqual(EMPTY_IDLE);
+    // Codex drew the paste it held 2 ms later: a frame after input given in the quiet does not show the box.
+    const drawnAt = after.find(entry => entry.reading.settled && entry.reading.box === 'text')!;
+    expect(drawnAt.t - after[first]!.t).toBeLessThan(10);
+    expect(drawnAt.reading).toMatchObject({ text: 'one logical line that is long enough\nto wrap over three rows at forty\ncolumns' });
+  });
+
+  const T0 = 10_000;
+  const screens: SessionScreen[] = [];
+  afterEach(() => {
+    for (const screen of screens.splice(0)) screen.dispose();
+  });
+
+  /** Codex's idle frame at `cols` by 40 as Codex draws one: in a synchronized update, the cursor hidden, then shown at its end. */
+  function idleFrame(cols: number): string {
+    const rule = '─'.repeat(cols);
+    const bottom = ['', rule, `› ${DIM('Ask Codex to do anything')}`, rule, STATUS, `  ${DIM('? for shortcuts')}`];
+    let raw = '\x1b[?2026h\x1b[?25l\x1b[2J';
+    bottom.forEach((line, i) => {
+      raw += `\x1b[${40 - bottom.length + i + 1};1H${line}`;
+    });
+    return `${raw}\x1b[${40 - bottom.length + 3};3H\x1b[?25h\x1b[?2026l`;
+  }
+
+  /** Codex idle at 120 columns, then resized to 40 at {@link T0}: its session, read with `input`. */
+  async function resized(input = CODEX_INPUT) {
+    const screen = new SessionScreen(120, 40);
+    screens.push(screen);
+    screen.feed(idleFrame(120));
+    await screen.read();
+    const session = { gateScreen: screen, lastInputAt: 0, lastResizeAt: 0, input };
+    expect(readBox(session, T0)).toEqual(EMPTY_IDLE);
+    screen.resize(40, 40);
+    session.lastResizeAt = T0;
+    return { screen, session };
+  }
+
+  /** A clock that moves only when slept on, running each of `events` once it reaches the event's time. */
+  function clockWith(start: number, events: Array<{ at: number; run: () => unknown }>): BoxClock {
+    let now = start;
+    const due = [...events];
+    return {
+      now: () => now,
+      sleep: async (ms: number) => {
+        now += ms;
+        while (due.length > 0 && due[0]!.at <= now) await due.shift()!.run();
+      },
+    };
+  }
+
+  it('a reading in the quiet is unsettled `resize`; Codex\'s next frame settles it', async () => {
+    const { screen, session } = await resized();
+    expect(readBox(session, T0 + 100)).toEqual({ settled: false, why: 'resize' });
+    expect(readBox(session, T0 + 2900)).toEqual({ settled: false, why: 'resize' });
+    screen.feed(idleFrame(40));
+    await screen.read();
+    expect(readBox(session, T0 + 2000)).toEqual(EMPTY_IDLE);
+  });
+
+  it('3 s after the resize a reading counts, whether Codex has drawn or not', async () => {
+    const { session } = await resized();
+    expect(readBox(session, T0 + CODEX_INPUT.resizeQuietMs - 1)).toEqual({ settled: false, why: 'resize' });
+    expect(readBox(session, T0 + CODEX_INPUT.resizeQuietMs).settled).toBe(true);
+  });
+
+  it('input given before Codex draws: its next frame does not end the quiet, the 3 s do', async () => {
+    const { screen, session } = await resized();
+    screen.noteInput();
+    screen.feed(idleFrame(40));
+    await screen.read();
+    expect(readBox(session, T0 + 2000)).toEqual({ settled: false, why: 'resize' });
+    expect(readBox(session, T0 + CODEX_INPUT.resizeQuietMs)).toEqual(EMPTY_IDLE);
+  });
+
+  it('a Claude Code session never reads `resize`', async () => {
+    const { session } = await resized(CLAUDE_INPUT);
+    for (let t = T0; t <= T0 + 3000; t += 100) expect(readBox(session, t)).not.toEqual({ settled: false, why: 'resize' });
+  });
+
+  it('a look started 0.5 s into the quiet waits it out and acts at Codex\'s frame, past its own deadline', async () => {
+    const { screen, session } = await resized();
+    const clock = clockWith(T0 + 500, [{ at: T0 + 2000, run: () => { screen.feed(idleFrame(40)); return screen.read(); } }]);
+    const actedAt: number[] = [];
+    const outcome = await lookForSettledBox(session, T0 + 500 + BOX_LOOK_MS, (reading: SettledBox) => {
+      actedAt.push(clock.now());
+      return reading.box;
+    }, clock);
+    expect(outcome).toEqual({ settled: true, value: 'empty' });
+    expect(actedAt).toEqual([T0 + 2000]);
+  });
+
+  it('a look in a quiet Codex never draws in reads once the 3 s have passed', async () => {
+    const { session } = await resized();
+    const clock = clockWith(T0 + 500, []);
+    const actedAt: number[] = [];
+    const outcome = await lookForSettledBox(session, T0 + 500 + BOX_LOOK_MS, () => actedAt.push(clock.now()), clock);
+    expect(outcome.settled).toBe(true);
+    expect(actedAt).toEqual([T0 + CODEX_INPUT.resizeQuietMs]);
+  });
+
+  it('a resize in the quiet: the look ends unsettled at its deadline plus the quiet, never later', async () => {
+    const { screen, session } = await resized();
+    const clock = clockWith(T0 + 500, [{ at: T0 + 2500, run: () => { screen.resize(120, 40); session.lastResizeAt = T0 + 2500; } }]);
+    const act = vi.fn();
+    const outcome = await lookForSettledBox(session, T0 + 500 + BOX_LOOK_MS, act, clock);
+    expect(outcome).toEqual({ settled: false, why: 'resize' });
+    expect(act).not.toHaveBeenCalled();
+    expect(clock.now()).toBe(T0 + 500 + BOX_LOOK_MS + CODEX_INPUT.resizeQuietMs);
   });
 });

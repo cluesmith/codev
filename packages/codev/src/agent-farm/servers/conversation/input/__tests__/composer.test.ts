@@ -174,11 +174,11 @@ describe('the permission capture: the ask\'s dialog (detail 9)', () => {
 });
 
 /** A mirror showing `raw` at `cols`×`rows`, parsed. */
-async function showing(raw: string, cols: number, rows: number): Promise<{ gateScreen: SessionScreen; lastInputAt: number; input: typeof CLAUDE_INPUT }> {
+async function showing(raw: string, cols: number, rows: number): Promise<{ gateScreen: SessionScreen; lastInputAt: number; lastResizeAt: number; input: typeof CLAUDE_INPUT }> {
   const screen = new SessionScreen(cols, rows);
   screen.feed(raw);
   await screen.read();
-  return { gateScreen: screen, lastInputAt: 0, input: CLAUDE_INPUT };
+  return { gateScreen: screen, lastInputAt: 0, lastResizeAt: 0, input: CLAUDE_INPUT };
 }
 
 const FIXTURES = join(import.meta.dirname, '..', '..', '..', '..', '__tests__', 'fixtures');
@@ -230,7 +230,7 @@ describe('readBox: what makes a reading settled (detail 8)', () => {
   });
 
   /** The end of the stop-text capture: an idle Claude Code, its box empty, the cursor shown. */
-  async function idleBox(): Promise<{ gateScreen: SessionScreen; lastInputAt: number; input: typeof CLAUDE_INPUT }> {
+  async function idleBox(): Promise<{ gateScreen: SessionScreen; lastInputAt: number; lastResizeAt: number; input: typeof CLAUDE_INPUT }> {
     const capture = loadCapture('stop-text');
     return showing(capture.prelude + capture.frames.map(f => f.d).join(''), capture.cols, capture.rows);
   }
@@ -240,7 +240,7 @@ describe('readBox: what makes a reading settled (detail 8)', () => {
   });
 
   it('no mirror: no-screen', () => {
-    expect(readBox({ gateScreen: null, lastInputAt: 0, input: CLAUDE_INPUT }, 1e12)).toEqual({ settled: false, why: 'no-screen' });
+    expect(readBox({ gateScreen: null, lastInputAt: 0, lastResizeAt: 0, input: CLAUDE_INPUT }, 1e12)).toEqual({ settled: false, why: 'no-screen' });
   });
 
   it('output fed but not yet parsed: unparsed', async () => {
@@ -320,7 +320,7 @@ describe('lookForSettledBox (C1)', () => {
   });
 
   it('a box that never settles: no act, and why, after looking until the deadline', async () => {
-    const session = { gateScreen: null, lastInputAt: 0, input: CLAUDE_INPUT };
+    const session = { gateScreen: null, lastInputAt: 0, lastResizeAt: 0, input: CLAUDE_INPUT };
     const events: string[] = [];
     const clock = fakeClock(10_000, events);
     const act = vi.fn();
@@ -333,7 +333,7 @@ describe('lookForSettledBox (C1)', () => {
 
   it('a deadline already past: one look, no wait', async () => {
     const events: string[] = [];
-    const outcome = await lookForSettledBox({ gateScreen: null, lastInputAt: 0, input: CLAUDE_INPUT }, 9_000, vi.fn(), fakeClock(10_000, events));
+    const outcome = await lookForSettledBox({ gateScreen: null, lastInputAt: 0, lastResizeAt: 0, input: CLAUDE_INPUT }, 9_000, vi.fn(), fakeClock(10_000, events));
     expect(outcome).toEqual({ settled: false, why: 'no-screen' });
     expect(events).toEqual([]);
   });
@@ -391,7 +391,7 @@ describe('waitForPlaceholders (Spec 2337 R4.1, R4.2)', () => {
         await screen.read();
       },
     };
-    return { session: { gateScreen: screen, lastInputAt: START, input: CLAUDE_INPUT }, clock, readings };
+    return { session: { gateScreen: screen, lastInputAt: START, lastResizeAt: 0, input: CLAUDE_INPUT }, clock, readings };
   }
 
   it('shown at the first settled reading that holds the placeholder, after settled readings that did not', async () => {
@@ -438,7 +438,7 @@ describe('waitForPlaceholders (Spec 2337 R4.1, R4.2)', () => {
   it('a screen that never settles: not-shown at the deadline', async () => {
     let now = START;
     const clock: BoxClock = { now: () => now, sleep: async ms => void (now += ms) };
-    expect(await waitForPlaceholders({ gateScreen: null, lastInputAt: 0, input: CLAUDE_INPUT }, 1, START + 500, clock)).toBe('not-shown');
+    expect(await waitForPlaceholders({ gateScreen: null, lastInputAt: 0, lastResizeAt: 0, input: CLAUDE_INPUT }, 1, START + 500, clock)).toBe('not-shown');
     expect(now).toBe(START + 500);
   });
 });

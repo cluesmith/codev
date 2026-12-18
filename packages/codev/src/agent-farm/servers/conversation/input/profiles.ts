@@ -15,6 +15,8 @@
  *     reading of a Codex screen is an ask, which Stop would answer (R4.6);
  *   - it draws every frame with the cursor hidden and shows it at the frame's end, but for its approval
  *     dialog, which it leaves hidden (M5);
+ *   - after a resize it drew nothing for 2.0 s, a line pasted meanwhile not drawn either (M5): its box is
+ *     not read until it draws again, or for 3 s (R4.4);
  *   - a paste of more than 1,000 characters shows as `[Pasted Content N chars]` (M1).
  */
 
@@ -50,6 +52,11 @@ export interface InputProfile {
   hiddenCounts(reading: NoBoxFacts, lines: readonly string[]): boolean;
   /** Whether a located box counts only when the row its region ends at is the rule drawn under the box. */
   readonly ruleBelowBox: boolean;
+  /**
+   * How long after a resize no reading counts unless the program has drawn a frame since (R4.4): what the
+   * screen shows meanwhile is the old frame re-wrapped, not the box. 0: a reading counts at once.
+   */
+  readonly resizeQuietMs: number;
   /** The program's placeholder for a paste, alone in the box (test on text trimmed, white space runs single). */
   readonly pastePlaceholder: RegExp;
   /** A placeholder anywhere in the box (a paste's or an image's): the box holds text the screen does not show. */
@@ -103,6 +110,7 @@ export const CLAUDE_INPUT: InputProfile = Object.freeze({
   // cursor hidden and leaves it hidden while they wait.
   hiddenCounts: (reading: NoBoxFacts, lines: readonly string[]) => reading.screen !== null || reading.ask || panelOn(lines),
   ruleBelowBox: false,
+  resizeQuietMs: 0,
   pastePlaceholder: PASTE_PLACEHOLDER,
   boxPlaceholder: BOX_PLACEHOLDER,
 });
@@ -128,6 +136,8 @@ export const CODEX_INPUT: InputProfile = Object.freeze({
   askOn: () => false,
   hiddenCounts: (_reading: NoBoxFacts, lines: readonly string[]) => codexApprovalOn(lines),
   ruleBelowBox: true,
+  // M5: 2.0 s of nothing drawn after a resize, measured once; 3 s bounds how long a look holds the lock.
+  resizeQuietMs: 3000,
   pastePlaceholder: CODEX_PASTE_PLACEHOLDER,
   boxPlaceholder: CODEX_BOX_PLACEHOLDER,
 });

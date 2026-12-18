@@ -139,7 +139,8 @@ counts when the cursor is shown; with it hidden, only a screen Codex leaves that
 dialog) counts, and only to refuse.
 
 After a resize from 120 to 40 columns, Codex drew nothing for 2.0 s; a paste written 1.2 s after the
-resize was drawn only with that next frame, 0.8 s after it was written.
+resize was not in the frame that ended the quiet, 0.8 s after it was written, which drew the box empty,
+but in the next one, 2 ms later (found replaying the capture in the implementation; amended then).
 
 ## Desired State
 
@@ -228,9 +229,11 @@ terminal, as 2410 left them.
 3. **Working** is Codex's footer `esc to interrupt` under the box (M4). Nothing else counts: the `Working`
    row above the box goes during a turn.
 4. **After a resize**, no reading counts until Codex has drawn a frame since the resize, or 3 s have
-   passed (M5: it drew nothing for 2.0 s, and would not show meanwhile what a person typed). A look that
-   starts in that quiet waits for its end and then looks for `BOX_LOOK_MS` as usual, the lock held
-   meanwhile (at most 3 s more). So a line or a draft put just after a flip that resized the terminal is
+   passed (M5: it drew nothing for 2.0 s, and would not show meanwhile what a person typed). Once
+   anything was written to Codex in that quiet (a person's keys, a message), a frame does not end it,
+   only the 3 s do: Codex draws its resize before the input it held (M5; amended in the implementation).
+   A look that starts in that quiet waits for its end and then looks for `BOX_LOOK_MS` as usual, the
+   lock held meanwhile (at most 3 s more). So a line or a draft put just after a flip that resized the terminal is
    written late rather than refused.
 5. Codex's paste placeholder `[Pasted Content N chars]` is a placeholder where Claude Code's
    `[Pasted text #N …]` is one (the box then holds text the screen does not show); its image placeholder
@@ -334,8 +337,9 @@ terminal, as 2410 left them.
 - [ ] SC5: Press Enter, Clear it, taking and putting a draft, and images behave on the captured Codex
       screens as R3, R6 and R7 say, with Codex's placeholders; Clear it empties the captured box left by an
       unknown command (the cursor at its start) and refuses one whose cursor is above its last row.
-- [ ] SC6: A reading within a resize's quiet (M5) is unsettled; the next frame settles it; a look started
-      in the quiet waits for it and then writes.
+- [ ] SC6: A reading within a resize's quiet (M5) is unsettled; the next frame settles it, unless
+      something was written to Codex in the quiet (R4.4); a look started in the quiet waits for it and
+      then writes.
 - [ ] SC7: Every notice and word on a Codex tab's box names Codex; none names Claude Code.
 - [ ] SC8: Claude Code's behaviour is unchanged: its tests of the box, keys, drafts, images, line channel
       and words pass, changed only where a word constant becomes a function of the program's name (the

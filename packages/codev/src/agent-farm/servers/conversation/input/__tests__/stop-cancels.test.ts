@@ -38,6 +38,7 @@ async function terminal(options: Partial<ImageBoxOptions> = {}) {
     id: `stop-cancels-${++terminals}`,
     gateScreen: box.screen,
     lastInputAt: -1e12,
+    lastResizeAt: 0,
     input: CLAUDE_INPUT,
     writable: true,
     write(data: string): boolean {
