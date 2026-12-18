@@ -73,3 +73,15 @@ main button puts the focus in the box), and the own-words heading `ANSWERED <id>
 - Unit: workspace-views 713/713; apps/web 2692 (1 skipped); VS Code 2240 (1 skipped); codev, porch's check.
 - Browser, throwaway Towers: decisions config's listed project 79/79 (decisions, keyboard, requests,
   track, history); `spec-2045` 36 (5 skipped); `spec-2294` 16/16.
+
+## PR #2446, review round 1
+
+- codex REQUEST_CHANGES: read-only words dimmed to 0.6 opacity fell under the floors while a ruling or
+  question was out; my floors test measured cards only at rest and left an ancestor's opacity out of
+  the edge check. Every opacity dimming on the surface is gone (words, box, superseded answer, discard,
+  the Tower row's disabled icon). The floors test now also measures a question out, a ruling out, its
+  answer lost, and an answer superseded.
+- claude APPROVE, minor: a vacuous assertion fixed, a stale test name, `Sending…` kept filled (busy, not
+  empty), `kindName` for Decision. Two points left for the architect: the done line's straight quotes
+  next to the curly button, and the hint staying once a word is chosen (the issue's text).
+- Responses in `codev/projects/2443-decision-card-the-look-the-own/2443-pr-iter1-rebuttals.md`.
