@@ -63,3 +63,17 @@ Test-only, in `apps/web/__tests__/machine/StuckSession.test.tsx`:
 
 The two harness rows for today's file are two passes of 50. The second tallied every failing test's
 name: the first test, 50 times, nothing else.
+
+## PR (2026-12-18)
+
+PR #2461 opened. CMAP: codex APPROVE (no issues), claude APPROVE with two minor notes, neither changed:
+
+- *The `late` stand-in is a timer, not a Scheduler task, so the committed test pins `open()`'s contract
+  rather than the exact CI mechanism.* True, and the PR says so. The contract is what has to hold whatever
+  delays the effect; the harness runs are the evidence of the mechanism.
+- *Waiting for exactly one new mount with this terminal's path would time out under StrictMode or a
+  mid-open path change.* Deliberate: a second mount on one Open is a change worth a failing test. The
+  timeout shows the `toEqual` diff of what was recorded, so the failure says what happened.
+
+Both lanes warned that the tree moved during review: that was porch recording the PR (`status.yaml`
+only), run by me while they read. Stopped at the `pr` gate.
