@@ -1,7 +1,7 @@
 id: '2414'
 title: conversation-view-for-codex-ag
 protocol: aspir
-phase: review
+phase: verify
 plan_phases:
   - id: phase_1
     title: 'Codex''s box, read: the input profile per harness'
@@ -29,11 +29,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-18T12:07:32.488Z'
-updated_at: '2026-12-18T19:10:33.459Z'
+updated_at: '2026-12-18T19:10:38.428Z'
 context_refreshes:
   - boundary: plan-phase:phase_2
     offered_at: '2026-12-18T13:46:55.192Z'
