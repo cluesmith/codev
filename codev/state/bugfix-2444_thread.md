@@ -121,3 +121,11 @@ pong, deregistered park) pass both ways.
   unchanged: an error on a working connection still waits the curve. One test: the stand-in writes
   a frame with RSV1 set, `ws` fails it ("Invalid WebSocket frame: RSV1 must be clear"), and the
   line and the `curve(1)` wait are asserted. It fails without the change.
+
+## Gate approved (2026-12-18)
+
+The owner approved PR #2445 on head e9c729711 through the Attention page; the architect relayed
+it, and I recorded it with `porch approve bugfix-2444 pr --a-human-explicitly-approved-this`. Next:
+porch's final record, `codev check pr` CLEAR on that head, then the merge commit the architect
+asked for. The install after the merge is the architect's. Nothing of this project runs from my
+folder or the scratch dirs (the trial's teardown left no processes).
