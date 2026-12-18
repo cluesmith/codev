@@ -33,6 +33,8 @@ const TOWER = `http://localhost:${process.env.TOWER_TEST_PORT}`;
 // A minute between two messages, plus gathering, delivery and polling.
 const TOLD_MS = 100_000;
 const STILL_STUCK_MS = 120_000;
+// Stuck changes are compared every third 5 s tick, independently of what the page already shows.
+const STUCK_COMPARISON_MS = 25_000;
 
 /** Wait at the real inbox gate. The stand-in clears its prompt between deliveries as a harness would. */
 async function toldOfChange(names: (mail: ChangeMessage) => boolean, what: string, timeout = TOLD_MS): Promise<ChangeMessage> {
@@ -627,9 +629,9 @@ test.describe('Spec 2296: pressing one', () => {
       const asked = Date.now();
       await command({ op: 'dialog', kind: 'account' });
       await expect.poll(stuckIds, { message: 'Tower finds it stuck', timeout: 20_000 }).toEqual([ID]);
-      const appearedAt = () => attentionChangeAt(desk, ID, 'appeared');
-      await expect.poll(appearedAt, { message: 'Tower records the Stuck change' }).toBeGreaterThanOrEqual(asked);
-      const stuckAt = appearedAt()!;
+      const appearedAt = () => attentionChangeAt(desk, ID, 'appeared') ?? -1;
+      await expect.poll(appearedAt, { message: 'Tower records the Stuck change', timeout: STUCK_COMPARISON_MS }).toBeGreaterThanOrEqual(asked);
+      const stuckAt = appearedAt();
 
       // Count from Tower's comparison, not from the dialog. Even a held message must not name this item early.
       const appeared = /^\d+\. (\S+) \[([0-9a-f]{8})\] desk · stuck since [^\n]+ · architect clerk · appeared: /m;
@@ -667,7 +669,9 @@ test.describe('Spec 2296: pressing one', () => {
       await expect(panel(page).getByText('architect clerk in desk is no longer stuck.')).toBeInViewport();
 
       // Clearing rides in the next waking message. Record it before filing the decision that wakes that message.
-      await expect.poll(() => attentionChangeAt(desk, ID, 'cleared')).toBeGreaterThanOrEqual(closedDialogAt);
+      await expect.poll(() => attentionChangeAt(desk, ID, 'cleared') ?? -1, {
+        message: 'Tower records the clearing', timeout: STUCK_COMPARISON_MS,
+      }).toBeGreaterThanOrEqual(closedDialogAt);
       const clears = /^\d+\. (\S+) \[([0-9a-f]{8})\] desk · stuck since [^\n]+ · architect clerk · cleared$/m;
       const clearing = (m: ChangeMessage) => m.createdAt >= closedDialogAt && clears.test(m.text);
       expect(changeMessages().some(clearing)).toBe(false);
