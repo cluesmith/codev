@@ -289,6 +289,22 @@ describe('issue #2444: the first try after a working connection is lost goes at 
       expect(closes[0]).toEqual(expect.objectContaining({ by: 'this side', immediate: false }));
     });
 
+    it('a socket error on a working connection: neither side closed it, and the next try waits the curve', async () => {
+      client.connect();
+      await connectAndLast();
+
+      // A frame with RSV1 set and no extension that allows it: the client's socket fails on it.
+      const [socket] = (server as unknown as { wsConnections: Array<{ _socket: { write(b: Buffer): void } }> }).wsConnections;
+      socket._socket.write(Buffer.from([0xc1, 0x00]));
+      await nextScheduled(1);
+
+      expect(delays).toEqual([curve(1)]);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatch(
+        /^Tunnel ended by a socket error: Invalid WebSocket frame: RSV1 must be clear; lived 1 min \d+ s, last pong \d+\.\d s ago; next try in 2\.5 s$/,
+      );
+    });
+
     it('a stop: this side ended it, no next try', async () => {
       client.connect();
       await waitFor(() => client.getState() === 'connected');

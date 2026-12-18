@@ -400,9 +400,13 @@ export const TRY_AGAIN_LATER_CLOSE_CODE = 1013;
 /**
  * Issue #2444: who ended a tunnel connection. `far side`: the socket closed without this side
  * asking (the service, or something on the path), with the close code and sanitized reason text
- * that arrived. `this side`: this Tower ended it, for `cause`.
+ * that arrived. `this side`: this Tower ended it, for `cause`. `socket error`: neither side closed
+ * it; the socket failed (the `ws` error event), with its sanitized `error`.
  */
-type TunnelEnd = { by: 'far side'; code: number; reason: string } | { by: 'this side'; cause: string };
+type TunnelEnd =
+  | { by: 'far side'; code: number; reason: string }
+  | { by: 'this side'; cause: string }
+  | { by: 'socket error'; error: string };
 
 /** Issue #2444: when a socket opened (its sign-in sent) and its last pong arrived. */
 interface OpenedSocket {
@@ -436,7 +440,9 @@ function span(ms: number): string {
 export function describeTunnelClose(close: TunnelClose): string {
   const how = close.by === 'far side'
     ? `closed by the far side: code ${close.code}${close.reason ? ` "${close.reason}"` : ''}, ${close.code === NO_CLOSE_FRAME_CODE ? 'no close frame arrived' : 'close frame arrived'}`
-    : `closed by this side: ${close.cause}`;
+    : close.by === 'socket error'
+      ? `ended by a socket error: ${close.error}`
+      : `closed by this side: ${close.cause}`;
   const pong = close.lastPongAgoMs === null ? 'no pong on it' : `last pong ${span(close.lastPongAgoMs)} ago`;
   const next = close.nextTryInMs === null
     ? 'no next try scheduled'
@@ -1488,7 +1494,7 @@ export class TunnelClient {
     ws.on('error', (err: Error) => {
       // Ignore events from stale WebSockets (e.g. after disconnect + reconnect)
       if (ws !== this.ws) return;
-      this.handleConnectionError(err);
+      this.handleConnectionError(err, { socketError: true });
     });
 
     ws.on('close', (code: number, reasonBuf: Buffer) => {
@@ -1704,16 +1710,17 @@ export class TunnelClient {
     });
   }
 
-  private handleConnectionError(err: Error): void {
+  /** `socketError`: from the socket's own `error` event, not this side refusing what arrived (issue #2444). */
+  private handleConnectionError(err: Error, { socketError = false }: { socketError?: boolean } = {}): void {
     const opened = this.cleanup();
     if (this.isParked()) return; // Don't override circuit breaker
     this.consecutiveFailures++;
     // Choke point: some errors originate from the relay (e.g. `ws`'s
     // "Unexpected server response: <status>"), so sanitize here too.
-    const reason = `connection error: ${sanitizeRemoteDetail(err.message)}`;
-    this.setState('disconnected', reason);
+    const error = sanitizeRemoteDetail(err.message);
+    this.setState('disconnected', `connection error: ${error}`);
     this.scheduleReconnect();
-    this.reportClose(opened, { by: 'this side', cause: reason });
+    this.reportClose(opened, socketError ? { by: 'socket error', error } : { by: 'this side', cause: `connection error: ${error}` });
   }
 
   private startH2Server(ws: WebSocket, session: TunnelSession): void {
