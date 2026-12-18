@@ -29,7 +29,7 @@ build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-18T15:55:23.461Z'
-updated_at: '2026-12-18T18:06:31.165Z'
+updated_at: '2026-12-18T18:07:41.988Z'
 context_refreshes:
   - boundary: plan-phase:estimate_readers
     offered_at: '2026-12-18T16:46:00.944Z'
@@ -42,3 +42,4 @@ context_refreshes:
     acknowledged_at: '2026-12-18T17:42:53.163Z'
   - boundary: plan-phase:estimate_instructions
     offered_at: '2026-12-18T18:06:30.975Z'
+    acknowledged_at: '2026-12-18T18:07:41.887Z'
