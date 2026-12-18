@@ -1,7 +1,7 @@
 id: '2458'
 title: builders-say-how-far-along-the
 protocol: aspir
-phase: specify
+phase: plan
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -10,8 +10,8 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-18T15:55:23.461Z'
-updated_at: '2026-12-18T16:06:14.498Z'
+updated_at: '2026-12-18T16:11:32.394Z'
