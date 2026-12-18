@@ -1,7 +1,7 @@
 id: '2449'
 title: peer-reads-first-seen-time-on-
 protocol: air
-phase: implement
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-18T11:19:16.236Z'
-updated_at: '2026-12-18T11:19:16.333Z'
+updated_at: '2026-12-18T12:02:53.158Z'
