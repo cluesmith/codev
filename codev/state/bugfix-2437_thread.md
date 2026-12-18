@@ -19,3 +19,8 @@
 - Lint reports the finding only for a decisions file: in an item file, the `#`/`##` heading that puts an item outside is already a finding.
 - Browser check on a trial Tower (decisions Playwright config, own port, scratch state and socket dirs): the new e2e test at 390 then 1440 wide. Screenshots in `codev/reviews/bugfix-2437/`. One look: on the phone the id can wrap at its hyphen ("main-" / "1."); left as is, ordinary wrapping.
 - Every new test failed with the original sources put back (checked by swapping the files, no stash), and passes with the fix.
+
+## PR (2026-12-17)
+
+- PR #2438 opened. One review round, codex and gemini only (the architect's word: no claude lane this time). codex APPROVE, gemini APPROVE, no issues from either; nothing changed after.
+- Porch's full package suite passed in the fix phase (under the suite lock, released after).
