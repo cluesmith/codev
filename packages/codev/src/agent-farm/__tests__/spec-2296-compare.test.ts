@@ -108,13 +108,16 @@ describe('Spec 2296 — the changes of an item', () => {
     expect(one.compare({ file: fileOf([{ ...item, qa: [{ ...entry, delivery: 'delivered' }] }]) })).toEqual([]);
   });
 
+  // Issue #2448: a ruling in the owner's own words, alone or beside a listed word, is `worded`.
   it.each([
-    ['as the page writes it', 'yes', 'yes'],
-    ['typed by hand in backticks, with a comment', '`yes`\n\nbut on Friday', 'yes'],
-    ['typed by hand as a sentence', 'Yes, after the demo.', 'Yes, after the demo.'],
-  ])('ruled: %s, with the word', (_how, word, told) => {
+    ['as the page writes it', 'yes', 'ruled', 'yes'],
+    ['typed by hand in backticks', '`yes`', 'ruled', 'yes'],
+    ['typed by hand in backticks, with a comment', '`yes`\n\nbut on Friday', 'worded', 'yes'],
+    ['typed by hand as a sentence', 'Yes, after the demo.', 'worded', 'Yes, after the demo.'],
+    ['a comment alone, as the page writes it', 'Why not on Friday?', 'worded', 'Why not on Friday?'],
+  ])('ruled: %s, with the word', (_how, word, what, told) => {
     const one = listWith({ file: file(block('main-1')) });
-    expect(brief(one.compare({ file: file(block('main-1', { word })) }))).toEqual([['main-1', 'ruled', told]]);
+    expect(brief(one.compare({ file: file(block('main-1', { word })) }))).toEqual([['main-1', what, told]]);
   });
 
   it('a word changed is ruled again; a word removed is edited', () => {
