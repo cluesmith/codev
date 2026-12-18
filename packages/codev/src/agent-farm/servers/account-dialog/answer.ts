@@ -33,7 +33,8 @@ import { dialogGateDetail } from '@cluesmith/codev-sdk/hold-verdict';
 import type { PtySession, PtySessionInfo } from '../../../terminal/pty-session.js';
 import type { SizeHolder } from '../../../terminal/size-holder.js';
 import type { SessionAgent } from '../agent-profile.js';
-import { readBox } from '../conversation/input/composer.js';
+import { boxSession, readBox } from '../conversation/input/composer.js';
+import { CLAUDE_INPUT } from '../conversation/input/profiles.js';
 import type { AccountChoice, AccountConfirmChoice, AccountConfirmReading, AccountDialogReading } from '../first-run-screens.js';
 import { lockedAccountConfirm, lockedAccountDialog, lockedScreen } from '../recognised-screen.js';
 import { screenLines } from '../render-gate.js';
@@ -557,7 +558,7 @@ async function watch(terminal: DialogTerminal, held: Entered, deps: AnswerDeps):
       let asked: ReturnType<typeof lockedAccountConfirm>;
       try {
         shown = lockedScreen(session, agent);
-        reading = shown === 'clear' ? readBox(session, now) : null;
+        reading = shown === 'clear' ? readBox(boxSession(session, CLAUDE_INPUT), now) : null;
         asked = shown === CHOICE ? lockedAccountConfirm(session, agent) : 'none';
       } catch (err) {
         // The Enter was sent: this is still the attempt's outcome, never a second try.

@@ -33,6 +33,7 @@
 import { STOP_WATCH_MS, type InputKey, type KeyRefusal, type KeyStatus } from '@cluesmith/codev-types';
 import { LINE_LOCK_WAIT_MS, holdSessionToRead } from '../../session-submit.js';
 import { CLEAR_KEY_GAP_MS, clearKeys } from './clear-box.js';
+import type { InputProfile } from './profiles.js';
 import { BOX_LOOK_INTERVAL_MS, BOX_LOOK_MS, holdsLine, lookForSettledBox, readBox, realBoxClock, type BoxClock, type LastLine, type SettledBox } from './composer.js';
 import type { LineSession } from './deliver-line.js';
 
@@ -47,8 +48,8 @@ const ENTER = '\r';
 /** What a reading decides for a key: the keys to write, in order, or why nothing is written. */
 export type KeyDecision = { keys: string[] } | { refusal: KeyRefusal };
 
-/** What a settled reading decides for `key` (C2–C4), pure. */
-export function decideKey(key: PressedKey, reading: SettledBox, last: LastLine | null): KeyDecision {
+/** What a settled reading decides for `key` (C2–C4), pure; `input` is the program's input profile. */
+export function decideKey(key: PressedKey, reading: SettledBox, last: LastLine | null, input: InputProfile): KeyDecision {
   switch (key) {
     case 'escape':
       if (reading.box === 'none') return reading.ask ? { keys: [ESC] } : { refusal: 'no-box' };
@@ -56,7 +57,7 @@ export function decideKey(key: PressedKey, reading: SettledBox, last: LastLine |
       return { keys: [ESC] };
     case 'enter':
       if (reading.box === 'none') return { refusal: 'no-box' };
-      if (reading.box === 'text' && last !== null && holdsLine(reading.text, last)) return { keys: [ENTER] };
+      if (reading.box === 'text' && last !== null && holdsLine(reading.text, last, input)) return { keys: [ENTER] };
       return { refusal: 'not-the-line' };
     case 'clear-composer':
       if (reading.box === 'none') return { refusal: 'no-box' };
@@ -92,7 +93,7 @@ export async function pressKey(session: LineSession, key: PressedKey, last: Last
       session,
       clock.now() + BOX_LOOK_MS,
       (reading): Started => {
-        const decision = decideKey(key, reading, last);
+        const decision = decideKey(key, reading, last, session.input);
         if ('refusal' in decision) return { status: 'not-ready', refusal: decision.refusal };
         if (!session.writable || !session.write(decision.keys[0])) return { status: 'not-writable' };
         return { status: 'started', rest: decision.keys.slice(1) };
@@ -138,7 +139,7 @@ export async function watchHandBack(session: LineSession, last: LastLine | null,
     if (options.stopped?.() === true) return null;
     const reading = readBox(session, clock.now());
     if (reading.settled && reading.box === 'text') {
-      return { composerBusy: true, handedBack: last !== null && holdsLine(reading.text, last) };
+      return { composerBusy: true, handedBack: last !== null && holdsLine(reading.text, last, session.input) };
     }
     const left = until - clock.now();
     if (left <= 0) return null;

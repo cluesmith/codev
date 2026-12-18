@@ -14,6 +14,7 @@ import { loadCapture, type Capture } from '../../live/__tests__/harness.js';
 import { inputBox, draw } from '../../live/__tests__/screens.js';
 import type { InputBoxSeen } from '../../../agent-state/store.js';
 import { readBoxBack } from '../composer.js';
+import { CLAUDE_INPUT } from '../profiles.js';
 
 const NOW = 1e12;
 const BACK_AND_IDLE: InputBoxSeen = { back: true, idle: true };
@@ -56,7 +57,7 @@ function looks(capture: Capture, finely: (t: number) => boolean = () => false): 
       parse(screen);
       found.push({
         t, prompt: rowsOf(screen).some((row) => PROMPT.test(row)), hidden: screen.cursorHidden,
-        box: readBoxBack({ gateScreen: screen, lastInputAt: 0 }, NOW),
+        box: readBoxBack({ gateScreen: screen, lastInputAt: 0, input: CLAUDE_INPUT }, NOW),
       });
     }
   }
@@ -115,7 +116,7 @@ describe.each([
     for (const cursor of ['\x1b[?25h', '\x1b[?25l']) {
       screen.feed(cursor);
       parse(screen);
-      expect(readBoxBack({ gateScreen: screen, lastInputAt: 0 }, NOW)).toEqual(NOT_BACK);
+      expect(readBoxBack({ gateScreen: screen, lastInputAt: 0, input: CLAUDE_INPUT }, NOW)).toEqual(NOT_BACK);
     }
     screen.dispose();
   });
@@ -126,7 +127,7 @@ describe('a drawn screen', () => {
     const screen = new SessionScreen(60, 24);
     draw(screen, rows, options);
     parse(screen);
-    const box = readBoxBack({ gateScreen: screen, lastInputAt: options.lastInputAt ?? 0 }, NOW);
+    const box = readBoxBack({ gateScreen: screen, lastInputAt: options.lastInputAt ?? 0, input: CLAUDE_INPUT }, NOW);
     screen.dispose();
     return box;
   }
@@ -148,6 +149,6 @@ describe('a drawn screen', () => {
   it('a frame being drawn, and input a moment ago, prove nothing', () => {
     expect(read(footed(IDLE_FOOTER), { hidden: true })).toBeNull();
     expect(read(footed(IDLE_FOOTER), { lastInputAt: NOW - INPUT_SETTLE_BEFORE_WRITE_MS + 1 })).toBeNull();
-    expect(readBoxBack({ gateScreen: null, lastInputAt: 0 }, NOW)).toBeNull();
+    expect(readBoxBack({ gateScreen: null, lastInputAt: 0, input: CLAUDE_INPUT }, NOW)).toBeNull();
   });
 });

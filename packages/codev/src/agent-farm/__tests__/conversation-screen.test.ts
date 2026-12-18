@@ -14,6 +14,7 @@ import { readBox, readableDraft } from '../servers/conversation/input/composer.j
 import { replayReadings } from '../servers/conversation/input/__tests__/replay.js';
 import { loadCapture } from '../servers/conversation/live/__tests__/harness.js';
 import { ClaudeScreen, boxRows, promptRows, replyRows } from './e2e/conversation-screen.js';
+import { CLAUDE_INPUT } from '../servers/conversation/input/profiles.js';
 
 /** The 40-column capture `long-40` (servers/conversation/live/__tests__/captures), its prompt as drawn after Enter. */
 const LONG_40_PROMPT =
@@ -71,7 +72,7 @@ describe('the box as the stand-in draws it (Issue #2260)', () => {
     const stand = new ClaudeScreen(async data => screen.feed(data), async () => ({ cols, rows: 20 }));
     const read = async () => {
       await screen.read();
-      return readBox({ gateScreen: screen, lastInputAt: 0 }, 1e12);
+      return readBox({ gateScreen: screen, lastInputAt: 0, input: CLAUDE_INPUT }, 1e12);
     };
     await stand.rows([], null);
     expect(await read()).toMatchObject({ settled: true, box: 'empty' });
@@ -79,7 +80,7 @@ describe('the box as the stand-in draws it (Issue #2260)', () => {
     await stand.rows([], null);
     const one = await read();
     expect(one).toMatchObject({ settled: true, box: 'text', text: 'half a thought', rows: 1, caretAtEnd: true });
-    expect(one.settled && one.box === 'text' && readableDraft(one)).toBe('half a thought');
+    expect(one.settled && one.box === 'text' && readableDraft(one, CLAUDE_INPUT)).toBe('half a thought');
     stand.box = 'a longer draft that the box will wrap onto a second row at sixty columns';
     await stand.rows([], null);
     expect(await read()).toMatchObject({ settled: true, box: 'text', rows: 2, caretAtEnd: true });

@@ -8,6 +8,7 @@ import { allowEntry } from '../allowlist.js';
 import { isClaudeVersionVerified } from '../claude-contract-versions.js';
 import { acceptReportedRecord, discoverRecord } from '../record-location.js';
 import type { HarnessDefinition } from './types.js';
+import { CLAUDE_INPUT } from '../input/profiles.js';
 
 /** The harness id Tower gives Claude Code. */
 export const CLAUDE_HARNESS_ID = 'claude';
@@ -35,6 +36,7 @@ export function createClaudeHarness(options: ClaudeHarnessOptions): HarnessDefin
     asksReported: true,
     sessionFollow: true,
     remembersRecord: false,
+    input: CLAUDE_INPUT,
     acceptRecord: (path, sessionId) => acceptReportedRecord(path, sessionId, home),
     discoverRecord: (cwd, sessionId) => discoverRecord(cwd, sessionId, home),
     // A queue operation has no uuid of its own: the line's place stands for one.

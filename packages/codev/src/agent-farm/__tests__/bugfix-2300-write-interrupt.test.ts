@@ -12,6 +12,7 @@ import { CLAUDE_PROFILE } from '../servers/gate-profiles.js';
 import { loadCapture } from '../servers/conversation/live/__tests__/harness.js';
 import { INTERRUPT_KEY_BYTES, writeDelayedInterruptKey, writeInterrupt, type EnterSession, type InterruptKey } from '../servers/interrupt-enter.js';
 import { INPUT_SETTLE_BEFORE_WRITE_MS } from '../servers/mailbox-delivery.js';
+import { CLAUDE_INPUT } from '../servers/conversation/input/profiles.js';
 
 const recorded = (file: string): string => readFileSync(join(import.meta.dirname, 'fixtures', file), 'utf8');
 const IDLE = recorded('gate/claude-idle.clean.txt');
@@ -156,7 +157,7 @@ describe('recorded at the permission prompt of a real Claude Code 2.1.347, the k
       const screen = new SessionScreen(110, 40);
       screen.feed(bytes);
       await screen.read();
-      readings.push(readBox({ gateScreen: screen, lastInputAt: 0 }, T0));
+      readings.push(readBox({ gateScreen: screen, lastInputAt: 0, input: CLAUDE_INPUT }, T0));
     }
     return { interrupt, readings };
   }

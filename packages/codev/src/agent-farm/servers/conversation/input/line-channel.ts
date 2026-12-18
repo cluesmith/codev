@@ -68,7 +68,9 @@ import {
 } from '@cluesmith/codev-types';
 import { ownPasteImage } from '../../paste-images.js';
 import type { BoxClock } from './composer.js';
-import { deliverLine, type DeliverLineOptions, type DeliveredStatus, type LineProgress, type LineSession } from './deliver-line.js';
+import { deliverLine, type DeliverLineOptions, type DeliveredStatus, type LineProgress } from './deliver-line.js';
+import { lineSession, type LineSession, type LineTerminal } from './line-session.js';
+import { CLAUDE_INPUT } from './profiles.js';
 import { putDraft, takeDraft, type DraftOptions, type DraftOutcome, type TakeRequest } from './draft.js';
 import { pressKey, watchHandBack, type HandBack, type KeyOutcome, type LastLine, type PressedKey, type PressKeyOptions, type WatchHandBackOptions } from './keys.js';
 
@@ -85,7 +87,7 @@ export function isLineFrame(message: unknown): message is ControlMessage & { typ
 const INPUT_KEYS: ReadonlySet<string> = new Set<InputKey>(['escape', 'enter', 'shift-tab', 'clear-composer']);
 
 export interface LineChannelDeps {
-  session: LineSession;
+  session: LineTerminal;
   /** Whether Tower identifies the terminal's agent as Claude Code (detail 6). A throw counts as no. */
   isClaudeCode(): boolean;
   /** Send a control frame on this connection; a no-op once it closed. */
@@ -114,15 +116,15 @@ export interface LineChannelDeps {
  * after a later Stop or line is theirs. (The real run on 2.1.346: a Stop's watch saw the next Stop's
  * hand-back and answered it late, as text after its own Stop, and the page's notice turned wrong.)
  */
-const boxTurns = new WeakMap<LineSession, number>();
+const boxTurns = new WeakMap<LineTerminal, number>();
 
-function takeBoxTurn(session: LineSession): number {
+function takeBoxTurn(session: LineTerminal): number {
   const turn = (boxTurns.get(session) ?? 0) + 1;
   boxTurns.set(session, turn);
   return turn;
 }
 
-function boxTurnOf(session: LineSession): number {
+function boxTurnOf(session: LineTerminal): number {
   return boxTurns.get(session) ?? 0;
 }
 
@@ -130,9 +132,9 @@ function boxTurnOf(session: LineSession): number {
  * Each terminal's Stop whose watch for its hand-back is running, by its turn (Issue #2260). A draft then
  * waits its turn rather than taking it: the hand-back is as it was before drafts.
  */
-const stopWatches = new WeakMap<LineSession, number>();
+const stopWatches = new WeakMap<LineTerminal, number>();
 
-function stopWatchRunning(session: LineSession): boolean {
+function stopWatchRunning(session: LineTerminal): boolean {
   const turn = stopWatches.get(session);
   return turn !== undefined && turn === boxTurnOf(session);
 }
@@ -143,10 +145,10 @@ function stopWatchRunning(session: LineSession): boolean {
  * only, never logged or stored; given once, to a claim with that token on this terminal, and dropped
  * there, at {@link DRAFT_KEPT_MS}, or, past {@link KEPT_MAX} on one terminal, the oldest first.
  */
-const keptDrafts = new WeakMap<LineSession, Map<string, { text: string; until: number; timer: ReturnType<typeof setTimeout> }>>();
+const keptDrafts = new WeakMap<LineTerminal, Map<string, { text: string; until: number; timer: ReturnType<typeof setTimeout> }>>();
 
 /** A terminal's takes running now, by token: a claim waits for its take to finish. */
-const takesRunning = new WeakMap<LineSession, Map<string, Promise<unknown>>>();
+const takesRunning = new WeakMap<LineTerminal, Map<string, Promise<unknown>>>();
 
 /** The most taken drafts kept for one terminal: a bound on memory, far past what a person makes in the time. */
 const KEPT_MAX = 32;
@@ -154,7 +156,7 @@ const KEPT_MAX = 32;
 /** A take's or claim's token: letters, digits, `-` and `_`. */
 const TOKEN = new RegExp(`^[A-Za-z0-9_-]{1,${DRAFT_TOKEN_MAX}}$`, 'u');
 
-function keepDraft(session: LineSession, token: string, text: string, now: number): void {
+function keepDraft(session: LineTerminal, token: string, text: string, now: number): void {
   let kept = keptDrafts.get(session);
   if (kept === undefined) {
     kept = new Map();
@@ -170,7 +172,7 @@ function keepDraft(session: LineSession, token: string, text: string, now: numbe
   kept.set(token, { text, until: now + DRAFT_KEPT_MS, timer });
 }
 
-function dropKept(session: LineSession, token: string): void {
+function dropKept(session: LineTerminal, token: string): void {
   const kept = keptDrafts.get(session);
   const entry = kept?.get(token);
   if (entry === undefined) return;
@@ -179,7 +181,7 @@ function dropKept(session: LineSession, token: string): void {
 }
 
 /** The draft kept by `token`, given once: dropped as it is given. Null when none is kept, or its time is up. */
-function claimKept(session: LineSession, token: string, now: number): string | null {
+function claimKept(session: LineTerminal, token: string, now: number): string | null {
   const entry = keptDrafts.get(session)?.get(token);
   if (entry === undefined) return null;
   dropKept(session, token);
@@ -332,7 +334,7 @@ export class LineChannel {
     this.attaching = attaching;
     takeBoxTurn(this.deps.session);
     try {
-      const status = await (this.deps.deliver ?? deliverLine)(this.deps.session, line.text, { progress, clock: this.deps.clock, ...images });
+      const status = await (this.deps.deliver ?? deliverLine)(this.box(), line.text, { progress, clock: this.deps.clock, ...images });
       if (status === 'written' || status === 'interrupted') {
         this.lastLine = { text: line.text, pasted: lineIsPasted(line.text), ...(line.images.length > 0 ? { images: line.images.length } : {}) };
       }
@@ -384,7 +386,7 @@ export class LineChannel {
     const last = this.lastLine;
     let outcome: KeyOutcome;
     try {
-      outcome = await (this.deps.press ?? pressKey)(this.deps.session, key, last, { clock: this.deps.clock });
+      outcome = await (this.deps.press ?? pressKey)(this.box(), key, last, { clock: this.deps.clock });
     } catch (err) {
       // A fault before the first key leaves nothing written; after it, a key may be: say not-writable,
       // never written.
@@ -401,7 +403,7 @@ export class LineChannel {
     let back: HandBack | null;
     stopWatches.set(this.deps.session, turn);
     try {
-      back = await (this.deps.watch ?? watchHandBack)(this.deps.session, last, { clock: this.deps.clock, stopped: () => this.closed || superseded() });
+      back = await (this.deps.watch ?? watchHandBack)(this.box(), last, { clock: this.deps.clock, stopped: () => this.closed || superseded() });
     } catch (err) {
       this.deps.log('WARN', `key ${id} on ${this.deps.session.id}: the watch after Stop failed: ${describe(err)}`);
       return;
@@ -475,7 +477,7 @@ export class LineChannel {
         const request: TakeRequest = { own: payload.text as string };
         if (typeof payload.put === 'string') request.put = cleanLine(payload.put)?.text;
         if (typeof payload.discard === 'string') request.discard = payload.discard;
-        const taking = (this.deps.take ?? takeDraft)(session, request, { clock: this.deps.clock });
+        const taking = (this.deps.take ?? takeDraft)(this.box(), request, { clock: this.deps.clock });
         if (token !== null) {
           let running = takesRunning.get(session);
           if (running === undefined) {
@@ -493,7 +495,7 @@ export class LineChannel {
       } else {
         takeBoxTurn(this.deps.session);
         const line = cleanLine(payload.text as string) as { text: string };
-        outcome = await (this.deps.put ?? putDraft)(this.deps.session, line.text, { clock: this.deps.clock });
+        outcome = await (this.deps.put ?? putDraft)(this.box(), line.text, { clock: this.deps.clock });
       }
     } catch (err) {
       // Bytes may have gone out before the fault: a put says so; a take, whose keys only empty the box,
@@ -550,6 +552,11 @@ export class LineChannel {
 
   private now(): number {
     return this.deps.clock?.now() ?? Date.now();
+  }
+
+  /** The terminal as the line path reads and writes it: with Claude Code's input profile, the only program it takes lines for. */
+  private box(): LineSession {
+    return lineSession(this.deps.session, CLAUDE_INPUT);
   }
 }
 

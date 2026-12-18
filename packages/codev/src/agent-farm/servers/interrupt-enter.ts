@@ -41,7 +41,8 @@
 
 import { isRecognisedScreen, recognisedScreenWords, type RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
 import type { PtySession } from '../../terminal/pty-session.js';
-import { BOX_LOOK_INTERVAL_MS, BOX_LOOK_MS, readBox, realBoxClock, type BoxClock } from './conversation/input/composer.js';
+import { BOX_LOOK_INTERVAL_MS, BOX_LOOK_MS, boxSession, readBox, realBoxClock, type BoxClock } from './conversation/input/composer.js';
+import { CLAUDE_INPUT } from './conversation/input/profiles.js';
 import { CLAUDE_PROFILE } from './gate-profiles.js';
 import { INPUT_SETTLE_BEFORE_WRITE_MS } from './mailbox-delivery.js';
 import { writeMessageToSession, writeStrategyForApp, type PacedWrite } from './message-write.js';
@@ -61,7 +62,7 @@ export type NoInputBox = RecognisedScreenDetail | 'ask' | 'no-box' | 'unread' | 
 /** What is on screen instead of the app's input box, or null when it is there: every byte parsed and the last input settled. */
 function insteadOfInputBox(session: EnterSession, profile: GateProfile, now: number): NoInputBox | null {
   if (profile === CLAUDE_PROFILE) {
-    const reading = readBox(session, now);
+    const reading = readBox(boxSession(session, CLAUDE_INPUT), now);
     if (!reading.settled) return 'unread';
     if (reading.box !== 'none') return null;
     return reading.screen ?? (reading.ask ? 'ask' : 'no-box');
@@ -203,7 +204,7 @@ export interface InterruptWrite extends InterruptKeyWrite {
 
 /** Whether Claude Code's input box, read to be there, holds text. Only Claude Code's asks are read, so only its box follows an Esc. */
 function claudeBoxHoldsText(session: EnterSession, now: number): boolean {
-  const reading = readBox(session, now);
+  const reading = readBox(boxSession(session, CLAUDE_INPUT), now);
   return reading.settled && reading.box === 'text';
 }
 

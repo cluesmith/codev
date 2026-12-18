@@ -25,6 +25,7 @@ import { deliverLine, type LineSession } from '../deliver-line.js';
 import { putDraft, takeDraft } from '../draft.js';
 import { pressKey, type PressedKey } from '../keys.js';
 import { ALL_CAPTURES } from './replay.js';
+import { CLAUDE_INPUT } from '../profiles.js';
 
 const PANELS = join(import.meta.dirname, '..', '..', '..', '..', '__tests__', 'fixtures', 'panels');
 const CONFIG = ['claude-2.1.346-config-open-110x40.txt', 'claude-2.1.346-config-after-one-esc-110x40.txt'];
@@ -39,6 +40,7 @@ async function panel(file: string): Promise<{ screen: SessionScreen; session: Li
     id: `panel-${file}`,
     gateScreen: screen,
     lastInputAt: 0,
+    input: CLAUDE_INPUT,
     inputSeq: 0,
     writable: true,
     write: (data: string) => { writes.push(data); return true; },
@@ -145,7 +147,7 @@ async function readings(name: string): Promise<Array<{ gate: GateVerdict; view: 
   for (const data of [capture.prelude, ...capture.frames.map(frame => frame.d)]) {
     screen.feed(data);
     await screen.read();
-    out.push({ gate: gateOn(screen), view: readBox({ gateScreen: screen, lastInputAt: 0 }, 1e12), shown: screen.cursorHidden === false });
+    out.push({ gate: gateOn(screen), view: readBox({ gateScreen: screen, lastInputAt: 0, input: CLAUDE_INPUT }, 1e12), shown: screen.cursorHidden === false });
   }
   screen.dispose();
   return out;

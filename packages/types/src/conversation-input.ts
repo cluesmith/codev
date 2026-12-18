@@ -53,6 +53,30 @@ export const PASTE_PLACEHOLDER = /^\[Pasted text #\d+[^\]]*\]$/u;
 export const BOX_PLACEHOLDER = /\[(?:Pasted text|Image) #\d+[^\]]*\]/u;
 
 /**
+ * Codex's placeholder for a paste (`[Pasted Content 1659 chars]`), in its input box (Spec 2414, M1): it
+ * draws one for a paste of more than {@link CODEX_PASTE_SHOWN_PAST_CHARS} characters, and records the
+ * text itself, never this. Test it on text whose white space runs are single spaces, trimmed.
+ */
+export const CODEX_PASTE_PLACEHOLDER = /^\[Pasted Content \d+ chars\]$/u;
+
+/**
+ * A placeholder anywhere in Codex's input box: a paste's (`[Pasted Content 1001 chars]`) or an image's
+ * (`[Image #1]`, Claude Code's form). The box then holds text the screen does not show.
+ */
+export const CODEX_BOX_PLACEHOLDER = /\[(?:Pasted Content \d+ chars|Image #\d+)\]/u;
+
+/**
+ * The longest paste Codex shows in its box as the text itself (Spec 2414, M1: 1,000 characters drawn as
+ * text, 1,001 as its placeholder), counted in code points.
+ */
+export const CODEX_PASTE_SHOWN_PAST_CHARS = 1_000;
+
+/** Whether Codex would show `text`, pasted into its box, only as its placeholder (Spec 2414, R6.1, R7.2). */
+export function codexShowsAsPlaceholder(text: string): boolean {
+  return [...text].length > CODEX_PASTE_SHOWN_PAST_CHARS;
+}
+
+/**
  * `input-ready` (Tower → page), the answer to `line-hello`. An older Tower's is `{}`, or says less: what
  * it does not say, it does not take.
  */

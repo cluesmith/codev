@@ -28,6 +28,7 @@ import {
 } from '../keys.js';
 import { drawnBox } from './image-box.js';
 import { ALL_CAPTURES } from './replay.js';
+import { CLAUDE_INPUT } from '../profiles.js';
 
 const ESC = '\x1b';
 const CTRL_U = '\x15';
@@ -46,6 +47,7 @@ interface Written {
 type FakeSession = LineSession & {
   gateScreen: SessionScreen | null;
   lastInputAt: number;
+  readonly input: typeof CLAUDE_INPUT;
   writable: boolean;
   writes: Written[];
   typed: number;
@@ -60,6 +62,7 @@ function fakeSession(screen: SessionScreen | null, now: () => number = () => Dat
     id: `key-test-${++sessions}`,
     gateScreen: screen,
     lastInputAt: -1e12,
+    input: CLAUDE_INPUT,
     writable: true,
     writes: [],
     typed: 0,
@@ -162,7 +165,7 @@ async function fixtureScreen(dir: string, file: string, cols: number, rows: numb
 const reading = (box: SettledBox): SettledBox => box;
 const EMPTY_WORKING = reading({ settled: true, box: 'empty', working: true });
 const EMPTY_IDLE = reading({ settled: true, box: 'empty', working: false });
-const text = (body: string, working = false): SettledBox => ({ settled: true, box: 'text', text: body, working, rows: body.split('\n').length, caretAtEnd: true, dim: false });
+const text = (body: string, working = false): SettledBox => ({ settled: true, box: 'text', text: body, working, rows: body.split('\n').length, caretAtEnd: true, caretOnLastRow: true, dim: false });
 const ASK = reading({ settled: true, box: 'none', working: true, screen: null, ask: true });
 const ACCOUNT = reading({ settled: true, box: 'none', working: false, screen: 'dialog:account', ask: false });
 const UNKNOWN = reading({ settled: true, box: 'none', working: false, screen: null, ask: false });
@@ -177,34 +180,34 @@ afterEach(() => {
 
 describe('decideKey (C2–C4)', () => {
   it('Stop: Esc alone while Claude Code shows itself working, or an ask is up; never otherwise', () => {
-    expect(decideKey('escape', EMPTY_WORKING, null)).toEqual({ keys: [ESC] });
-    expect(decideKey('escape', ASK, null)).toEqual({ keys: [ESC] });
-    expect(decideKey('escape', text('a draft', true), null)).toEqual({ keys: [ESC] });
-    expect(decideKey('escape', EMPTY_IDLE, null)).toEqual({ refusal: 'not-working' });
-    expect(decideKey('escape', text('a draft'), LINE)).toEqual({ refusal: 'box-holds-text' });
-    expect(decideKey('escape', ACCOUNT, null)).toEqual({ refusal: 'no-box' });
-    expect(decideKey('escape', UNKNOWN, null)).toEqual({ refusal: 'no-box' });
+    expect(decideKey('escape', EMPTY_WORKING, null, CLAUDE_INPUT)).toEqual({ keys: [ESC] });
+    expect(decideKey('escape', ASK, null, CLAUDE_INPUT)).toEqual({ keys: [ESC] });
+    expect(decideKey('escape', text('a draft', true), null, CLAUDE_INPUT)).toEqual({ keys: [ESC] });
+    expect(decideKey('escape', EMPTY_IDLE, null, CLAUDE_INPUT)).toEqual({ refusal: 'not-working' });
+    expect(decideKey('escape', text('a draft'), LINE, CLAUDE_INPUT)).toEqual({ refusal: 'box-holds-text' });
+    expect(decideKey('escape', ACCOUNT, null, CLAUDE_INPUT)).toEqual({ refusal: 'no-box' });
+    expect(decideKey('escape', UNKNOWN, null, CLAUDE_INPUT)).toEqual({ refusal: 'no-box' });
   });
 
   it('Press Enter: Enter only when the box holds the last line, or its placeholder when pasted', () => {
-    expect(decideKey('enter', text('please summarise\nthe change'), LINE)).toEqual({ keys: ['\r'] });
-    expect(decideKey('enter', text('[Pasted text #1 +3 lines]'), PASTED)).toEqual({ keys: ['\r'] });
-    expect(decideKey('enter', text('[Pasted text #1 +3 lines]'), LINE)).toEqual({ refusal: 'not-the-line' });
-    expect(decideKey('enter', text('please summarise the change and more'), LINE)).toEqual({ refusal: 'not-the-line' });
-    expect(decideKey('enter', text('please summarise the change'), null)).toEqual({ refusal: 'not-the-line' });
-    expect(decideKey('enter', EMPTY_IDLE, LINE)).toEqual({ refusal: 'not-the-line' });
-    expect(decideKey('enter', EMPTY_WORKING, LINE)).toEqual({ refusal: 'not-the-line' });
-    expect(decideKey('enter', ASK, LINE)).toEqual({ refusal: 'no-box' });
-    expect(decideKey('enter', ACCOUNT, LINE)).toEqual({ refusal: 'no-box' });
+    expect(decideKey('enter', text('please summarise\nthe change'), LINE, CLAUDE_INPUT)).toEqual({ keys: ['\r'] });
+    expect(decideKey('enter', text('[Pasted text #1 +3 lines]'), PASTED, CLAUDE_INPUT)).toEqual({ keys: ['\r'] });
+    expect(decideKey('enter', text('[Pasted text #1 +3 lines]'), LINE, CLAUDE_INPUT)).toEqual({ refusal: 'not-the-line' });
+    expect(decideKey('enter', text('please summarise the change and more'), LINE, CLAUDE_INPUT)).toEqual({ refusal: 'not-the-line' });
+    expect(decideKey('enter', text('please summarise the change'), null, CLAUDE_INPUT)).toEqual({ refusal: 'not-the-line' });
+    expect(decideKey('enter', EMPTY_IDLE, LINE, CLAUDE_INPUT)).toEqual({ refusal: 'not-the-line' });
+    expect(decideKey('enter', EMPTY_WORKING, LINE, CLAUDE_INPUT)).toEqual({ refusal: 'not-the-line' });
+    expect(decideKey('enter', ASK, LINE, CLAUDE_INPUT)).toEqual({ refusal: 'no-box' });
+    expect(decideKey('enter', ACCOUNT, LINE, CLAUDE_INPUT)).toEqual({ refusal: 'no-box' });
   });
 
   it('Clear it: Ctrl+U, then Backspace and Ctrl+U per further row, only on a box holding text', () => {
-    expect(decideKey('clear-composer', text('one row'), null)).toEqual({ keys: [CTRL_U] });
-    expect(decideKey('clear-composer', text('one\ntwo\nthree'), null)).toEqual({ keys: [CTRL_U, `${BACKSPACE}${CTRL_U}`, `${BACKSPACE}${CTRL_U}`] });
-    expect(decideKey('clear-composer', EMPTY_IDLE, null)).toEqual({ refusal: 'box-empty' });
-    expect(decideKey('clear-composer', EMPTY_WORKING, null)).toEqual({ refusal: 'box-empty' });
-    expect(decideKey('clear-composer', ASK, null)).toEqual({ refusal: 'no-box' });
-    expect(decideKey('clear-composer', ACCOUNT, null)).toEqual({ refusal: 'no-box' });
+    expect(decideKey('clear-composer', text('one row'), null, CLAUDE_INPUT)).toEqual({ keys: [CTRL_U] });
+    expect(decideKey('clear-composer', text('one\ntwo\nthree'), null, CLAUDE_INPUT)).toEqual({ keys: [CTRL_U, `${BACKSPACE}${CTRL_U}`, `${BACKSPACE}${CTRL_U}`] });
+    expect(decideKey('clear-composer', EMPTY_IDLE, null, CLAUDE_INPUT)).toEqual({ refusal: 'box-empty' });
+    expect(decideKey('clear-composer', EMPTY_WORKING, null, CLAUDE_INPUT)).toEqual({ refusal: 'box-empty' });
+    expect(decideKey('clear-composer', ASK, null, CLAUDE_INPUT)).toEqual({ refusal: 'no-box' });
+    expect(decideKey('clear-composer', ACCOUNT, null, CLAUDE_INPUT)).toEqual({ refusal: 'no-box' });
   });
 
   it(`Clear it takes back at most ${CLEAR_MAX_ROWS} rows, within a line's writing budget`, () => {
@@ -215,15 +218,15 @@ describe('decideKey (C2–C4)', () => {
 
 describe('holdsLine (C4, R7.3)', () => {
   it('white space aside: rows, no-break spaces and the space after an @ word', () => {
-    expect(holdsLine('please summarise the\nchange', LINE)).toBe(true);
-    expect(holdsLine('look at @src/a.ts ', { text: 'look at @src/a.ts', pasted: false })).toBe(true);
+    expect(holdsLine('please summarise the\nchange', LINE, CLAUDE_INPUT)).toBe(true);
+    expect(holdsLine('look at @src/a.ts ', { text: 'look at @src/a.ts', pasted: false }, CLAUDE_INPUT)).toBe(true);
   });
 
   it('a different text, an empty box, or a placeholder for a line not pasted: not the line', () => {
-    expect(holdsLine('please summarise', LINE)).toBe(false);
-    expect(holdsLine('   ', LINE)).toBe(false);
-    expect(holdsLine('[Pasted text #2 +1 lines]', LINE)).toBe(false);
-    expect(holdsLine('[Pasted text #2 +1 lines] and more', PASTED)).toBe(false);
+    expect(holdsLine('please summarise', LINE, CLAUDE_INPUT)).toBe(false);
+    expect(holdsLine('   ', LINE, CLAUDE_INPUT)).toBe(false);
+    expect(holdsLine('[Pasted text #2 +1 lines]', LINE, CLAUDE_INPUT)).toBe(false);
+    expect(holdsLine('[Pasted text #2 +1 lines] and more', PASTED, CLAUDE_INPUT)).toBe(false);
   });
 });
 
@@ -232,40 +235,40 @@ describe('Press Enter and the hand-back, a line with images (Spec 2337 R5.7; SC8
   const ALONE: LastLine = { text: '', pasted: false, images: 2 };
 
   it('holdsLine: exactly as many leading placeholders as the line had images, then its text, white space aside', () => {
-    expect(holdsLine('[Image #3] [Image #4] what is in these', TWO)).toBe(true);
-    expect(holdsLine('[Image #3] [Image\n#4] what is in\nthese', TWO)).toBe(true);
-    expect(holdsLine('[Image #3] what is in these', TWO)).toBe(false);
-    expect(holdsLine('[Image #3] [Image #4] [Image #5] what is in these', TWO)).toBe(false);
-    expect(holdsLine('what is in these', TWO)).toBe(false);
-    expect(holdsLine('[Image #3] [Image #4] what is in these', { ...TWO, images: 1 })).toBe(false);
-    expect(holdsLine('[Image #3] [Image #4] what is in these', { text: TWO.text, pasted: false })).toBe(false);
+    expect(holdsLine('[Image #3] [Image #4] what is in these', TWO, CLAUDE_INPUT)).toBe(true);
+    expect(holdsLine('[Image #3] [Image\n#4] what is in\nthese', TWO, CLAUDE_INPUT)).toBe(true);
+    expect(holdsLine('[Image #3] what is in these', TWO, CLAUDE_INPUT)).toBe(false);
+    expect(holdsLine('[Image #3] [Image #4] [Image #5] what is in these', TWO, CLAUDE_INPUT)).toBe(false);
+    expect(holdsLine('what is in these', TWO, CLAUDE_INPUT)).toBe(false);
+    expect(holdsLine('[Image #3] [Image #4] what is in these', { ...TWO, images: 1 }, CLAUDE_INPUT)).toBe(false);
+    expect(holdsLine('[Image #3] [Image #4] what is in these', { text: TWO.text, pasted: false }, CLAUDE_INPUT)).toBe(false);
   });
 
   it('holdsLine: a line of images alone is its placeholders and nothing after them', () => {
-    expect(holdsLine('[Image #3] [Image #4]', ALONE)).toBe(true);
-    expect(holdsLine('[Image #3] [Image #4] more', ALONE)).toBe(false);
-    expect(holdsLine('[Image #3]', ALONE)).toBe(false);
-    expect(holdsLine('', ALONE)).toBe(false);
+    expect(holdsLine('[Image #3] [Image #4]', ALONE, CLAUDE_INPUT)).toBe(true);
+    expect(holdsLine('[Image #3] [Image #4] more', ALONE, CLAUDE_INPUT)).toBe(false);
+    expect(holdsLine('[Image #3]', ALONE, CLAUDE_INPUT)).toBe(false);
+    expect(holdsLine('', ALONE, CLAUDE_INPUT)).toBe(false);
   });
 
   it('holdsLine: a line pasted after its images reads as its paste placeholder after theirs', () => {
     const pasted: LastLine = { text: 'a\tpasted line', pasted: true, images: 2 };
-    expect(holdsLine('[Image #1] [Image #2] [Pasted text #1 +3 lines]', pasted)).toBe(true);
-    expect(holdsLine('[Image #1] [Pasted text #1 +3 lines]', pasted)).toBe(false);
-    expect(holdsLine('[Image #1] [Image #2] [Pasted text #1 +3 lines]', { ...pasted, images: 0 })).toBe(false);
+    expect(holdsLine('[Image #1] [Image #2] [Pasted text #1 +3 lines]', pasted, CLAUDE_INPUT)).toBe(true);
+    expect(holdsLine('[Image #1] [Pasted text #1 +3 lines]', pasted, CLAUDE_INPUT)).toBe(false);
+    expect(holdsLine('[Image #1] [Image #2] [Pasted text #1 +3 lines]', { ...pasted, images: 0 }, CLAUDE_INPUT)).toBe(false);
   });
 
   it("holdsLine: a person's own [Image #1] after the line's placeholders stays text, and must match", () => {
     const own: LastLine = { text: '[Image #1] is what I typed', pasted: false, images: 1 };
-    expect(holdsLine('[Image #3] [Image #1] is what I typed', own)).toBe(true);
-    expect(holdsLine('[Image #3] is what I typed', own)).toBe(false);
+    expect(holdsLine('[Image #3] [Image #1] is what I typed', own, CLAUDE_INPUT)).toBe(true);
+    expect(holdsLine('[Image #3] is what I typed', own, CLAUDE_INPUT)).toBe(false);
   });
 
   it('decideKey: Enter for the line with its images; refused for one image fewer, or for its text alone', () => {
-    expect(decideKey('enter', text('[Image #3] [Image #4] what is in these'), TWO)).toEqual({ keys: ['\r'] });
-    expect(decideKey('enter', text('[Image #3] [Image #4]'), ALONE)).toEqual({ keys: ['\r'] });
-    expect(decideKey('enter', text('[Image #3] what is in these'), TWO)).toEqual({ refusal: 'not-the-line' });
-    expect(decideKey('enter', text('[Image #3] [Image #4] what is in these'), { text: TWO.text, pasted: false })).toEqual({ refusal: 'not-the-line' });
+    expect(decideKey('enter', text('[Image #3] [Image #4] what is in these'), TWO, CLAUDE_INPUT)).toEqual({ keys: ['\r'] });
+    expect(decideKey('enter', text('[Image #3] [Image #4]'), ALONE, CLAUDE_INPUT)).toEqual({ keys: ['\r'] });
+    expect(decideKey('enter', text('[Image #3] what is in these'), TWO, CLAUDE_INPUT)).toEqual({ refusal: 'not-the-line' });
+    expect(decideKey('enter', text('[Image #3] [Image #4] what is in these'), { text: TWO.text, pasted: false }, CLAUDE_INPUT)).toEqual({ refusal: 'not-the-line' });
   });
 
   it('Press Enter on the screen: written once, for the line with its placeholders drawn word-wrapped at 40 columns', async () => {
@@ -469,7 +472,7 @@ describe('the keys against what changes while they wait (races)', () => {
     // The prompt typed into a 40-column box, before its Enter: several rows.
     const narrow = loadCapture('stop-text-40');
     const { screen } = await screenAt(narrow, narrow.expected.enterAt - 100);
-    const before = readBox({ gateScreen: screen, lastInputAt: -1e12 }, 1e12);
+    const before = readBox({ gateScreen: screen, lastInputAt: -1e12, input: CLAUDE_INPUT }, 1e12);
     expect(before).toMatchObject({ settled: true, box: 'text' });
     const rows = (before as Extract<SettledBox, { box: 'text' }>).text.split('\n').length;
     expect(rows).toBeGreaterThanOrEqual(3);

@@ -17,6 +17,7 @@ import type { MachineManagerState } from '@cluesmith/codev-types';
 import { setMachineManagerPresence } from '../machine-manager-presence.js';
 import type { WorkspaceTerminals } from '../tower-types.js';
 import { handleTerminalWebSocket, setupUpgradeHandler } from '../tower-websocket.js';
+import { CLAUDE_INPUT } from '../conversation/input/profiles.js';
 
 const { isClaudeCodeTerminal, interruptWritten, deliverLine, pressKey, watchHandBack, sessionsById, workspaceTerminals } = vi.hoisted(() => ({
   isClaudeCodeTerminal: vi.fn((_terminalId: string, _scope?: { kind: 'workspace' | 'machine' }): boolean => true),
@@ -135,7 +136,8 @@ describe('lines on the terminal\'s connection (Spec 2141)', () => {
     // A connection opened with no scope is a workspace's, as before Spec 2245.
     expect(isClaudeCodeTerminal).toHaveBeenCalledWith('term-7', { kind: 'workspace' });
     expect(deliverLine).toHaveBeenCalledTimes(1);
-    expect(deliverLine.mock.calls[0]).toMatchObject([session, 'hello there', {}]);
+    // The terminal reaches the line path as itself read with Claude Code's input profile (Spec 2414).
+    expect(deliverLine.mock.calls[0]).toMatchObject([{ id: session.id, input: CLAUDE_INPUT }, 'hello there', {}]);
     expect(lineResults(ws)).toEqual([{ id: 1, status: 'written' }]);
     expect(session.handleUserInput).not.toHaveBeenCalled();
     expect(session.write).not.toHaveBeenCalled();
@@ -402,14 +404,14 @@ describe('a connection\'s scope is its route (Spec 2245)', () => {
       expect(await lineResult(await upgrade('/ws/terminal/term-mm'))).toEqual({ id: 1, status: 'written' });
       expect(await lineResult(await upgrade('/ws/terminal/term-arch'))).toEqual({ id: 1, status: 'rejected' });
       expect(deliverLine).toHaveBeenCalledTimes(1);
-      expect((deliverLine.mock.calls[0] as unknown[])[0]).toBe(sessionsById.get('term-mm'));
+      expect((deliverLine.mock.calls[0] as unknown[])[0]).toMatchObject({ id: 'term-mm', input: CLAUDE_INPUT });
     });
 
     it('a workspace\'s route takes lines for its agents and never for the Machine Manager', async () => {
       expect(await lineResult(await upgrade(`/workspace/${encoded}/ws/terminal/term-arch`))).toEqual({ id: 1, status: 'written' });
       expect(await lineResult(await upgrade(`/workspace/${encoded}/ws/terminal/term-mm`))).toEqual({ id: 1, status: 'rejected' });
       expect(deliverLine).toHaveBeenCalledTimes(1);
-      expect((deliverLine.mock.calls[0] as unknown[])[0]).toBe(sessionsById.get('term-arch'));
+      expect((deliverLine.mock.calls[0] as unknown[])[0]).toMatchObject({ id: 'term-arch', input: CLAUDE_INPUT });
     });
   });
 });

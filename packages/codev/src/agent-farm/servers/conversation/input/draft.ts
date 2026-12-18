@@ -28,6 +28,7 @@
 import type { DraftStatus } from '@cluesmith/codev-types';
 import { LINE_LOCK_WAIT_MS, holdSessionToRead, watchBypasses, type BypassWatch } from '../../session-submit.js';
 import { CLEAR_KEY_GAP_MS, CLEAR_MAX_ROWS, clearKeys, seenEmpty } from './clear-box.js';
+import type { InputProfile } from './profiles.js';
 import { BOX_LOOK_MS, holdsDraft, lookForSettledBox, readableDraft, realBoxClock, type BoxClock, type SettledBox } from './composer.js';
 import { frameDraft, type LineSession } from './deliver-line.js';
 
@@ -69,11 +70,11 @@ function holds(boxText: string, text: string | undefined): text is string {
   return text !== undefined && holdsDraft(boxText, text);
 }
 
-/** What a settled reading decides for a take, pure. */
-export function decideTake(reading: SettledBox, request: TakeRequest): TakeDecision {
+/** What a settled reading decides for a take, pure; `input` is the program's input profile. */
+export function decideTake(reading: SettledBox, request: TakeRequest, input: InputProfile): TakeDecision {
   if (reading.box === 'none') return { outcome: { status: 'not-ready' } };
   if (reading.box === 'empty') return { outcome: { status: 'empty' } };
-  const readable = readableDraft(reading);
+  const readable = readableDraft(reading, input);
   const own = request.own.trim() === '' ? '' : request.own;
   // The draft the view is to hold, when the box holds one it may: dropped text, its own, what it put, or
   // (its box empty) any it can read whole.
@@ -90,12 +91,15 @@ export function decideTake(reading: SettledBox, request: TakeRequest): TakeDecis
   return { clear: clearKeys(reading.rows), text, held };
 }
 
-/** What a settled reading decides for a put of `text`, pure: write it, or an answer with nothing written. */
-export function decidePut(reading: SettledBox, text: string): 'write' | DraftOutcome {
+/**
+ * What a settled reading decides for a put of `text`, pure: write it, or an answer with nothing written;
+ * `input` is the program's input profile.
+ */
+export function decidePut(reading: SettledBox, text: string, input: InputProfile): 'write' | DraftOutcome {
   if (reading.box === 'none') return { status: 'not-ready' };
   if (reading.box === 'empty') return 'write';
   if (holds(reading.text, text)) return { status: 'put' };
-  const readable = readableDraft(reading);
+  const readable = readableDraft(reading, input);
   return readable === null ? { status: 'unreadable' } : { status: 'differs', text: readable };
 }
 
@@ -119,7 +123,7 @@ export async function takeDraft(session: LineSession, request: TakeRequest, opti
       session,
       clock.now() + BOX_LOOK_MS,
       (reading): Started => {
-        const decision = decideTake(reading, request);
+        const decision = decideTake(reading, request, session.input);
         if ('outcome' in decision) return decision.outcome;
         if (!session.writable || !session.write(decision.clear[0])) return { status: 'not-writable' };
         wrote = true;
@@ -160,7 +164,7 @@ export async function putDraft(session: LineSession, text: string, options: Draf
         session,
         clock.now() + BOX_LOOK_MS,
         (reading): Started => {
-          const decision = decidePut(reading, text);
+          const decision = decidePut(reading, text, session.input);
           if (decision !== 'write') return decision;
           if (!session.writable) return { status: 'not-writable' };
           bypasses = watchBypasses(session.id);

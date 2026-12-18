@@ -9,6 +9,7 @@
  * the page both read.
  */
 
+import type { InputProfile } from '../input/profiles.js';
 import type { ConversationEntry } from '@cluesmith/codev-types';
 import type { ConversationAgentKind } from '../agents.js';
 
@@ -71,6 +72,12 @@ export interface HarnessDefinition {
    * (`remembered-record.ts`), for a harness with no launch session to fall back to.
    */
   readonly remembersRecord: boolean;
+  /**
+   * Spec 2414, R8.2: how the conversation view reads and writes its agents' input box (`input/profiles.ts`),
+   * or null for a harness whose agents take no line from the page. Present exactly when the harness's row
+   * in the types package's table says `input: true`.
+   */
+  readonly input: InputProfile | null;
   /**
    * Accept `path`, as an agent's report gave it, as session `sessionId`'s record: its resolved path, or why
    * not. Reads the filesystem (it resolves links) and writes nothing.

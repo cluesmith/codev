@@ -43,6 +43,7 @@ import {
 } from '../deliver-line.js';
 import { ImageBox, type ImageBoxOptions } from './image-box.js';
 import { ALL_CAPTURES, STEP2_CAPTURES, TIMELINE_SKEW_MS, knownUntil } from './replay.js';
+import { CLAUDE_INPUT } from '../profiles.js';
 
 const ESC = '\x1b';
 const bytes = (text: string): number => Buffer.byteLength(text, 'utf8');
@@ -60,6 +61,7 @@ interface Written {
 type FakeSession = LineSession & {
   gateScreen: SessionScreen | null;
   lastInputAt: number;
+  readonly input: typeof CLAUDE_INPUT;
   writable: boolean;
   inputSeq: number;
   writes: Written[];
@@ -76,6 +78,7 @@ function fakeSession(screen: SessionScreen | null, now: () => number = () => Dat
     id: `line-test-${++sessions}`,
     gateScreen: screen,
     lastInputAt: 0,
+    input: CLAUDE_INPUT,
     writable: true,
     inputSeq: 0,
     writes: [],
@@ -240,7 +243,7 @@ describe('deliverLine on an idle Claude Code', () => {
     const screen = await idleScreen();
     screen.feed('a draft typed at the terminal');
     await screen.read();
-    expect(readBox({ gateScreen: screen, lastInputAt: 0 }, Date.now())).toMatchObject({ settled: true, box: 'text' });
+    expect(readBox({ gateScreen: screen, lastInputAt: 0, input: CLAUDE_INPUT }, Date.now())).toMatchObject({ settled: true, box: 'text' });
     const session = fakeSession(screen);
     expect(await deliverLine(session, 'hello')).toBe('composer-busy');
     expect(session.writes).toEqual([]);
@@ -574,7 +577,7 @@ describe('deliverLine with images (Spec 2337 R4; SC6)', () => {
       expect(session.writes.map(w => w.data)).toEqual([...pastes(IMAGE(1), IMAGE(2)), ...frameLine(text).pieces, '\r']);
       // What Press Enter and the hand-back compare: the box held this line.
       expect(box.taken).toHaveLength(1);
-      expect(holdsLine(box.taken[0], { text, pasted: true, images: 2 })).toBe(true);
+      expect(holdsLine(box.taken[0], { text, pasted: true, images: 2 }, CLAUDE_INPUT)).toBe(true);
       vi.useRealTimers();
       resetSubmissionChains();
     }
@@ -742,7 +745,7 @@ describe('deliverLine with images (Spec 2337 R4; SC6)', () => {
 
     /** The keys that empty the box as drawn now. */
     function keysFor(session: FakeSession): string[] {
-      const reading = readBox({ gateScreen: session.gateScreen, lastInputAt: -1e12 }, Date.now()) as Extract<SettledBox, { box: 'text' }>;
+      const reading = readBox({ gateScreen: session.gateScreen, lastInputAt: -1e12, input: CLAUDE_INPUT }, Date.now()) as Extract<SettledBox, { box: 'text' }>;
       expect(reading).toMatchObject({ settled: true, box: 'text' });
       return clearKeys(reading.rows);
     }

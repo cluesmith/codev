@@ -59,9 +59,9 @@ import {
   realBoxClock,
   waitForPlaceholders,
   type BoxClock,
-  type BoxSession,
   type SettledBox,
 } from './composer.js';
+import type { LineSession } from './line-session.js';
 
 /** The largest piece of a typed line, in UTF-8 bytes (measured). */
 export const LINE_PIECE_BYTES = 100;
@@ -75,8 +75,7 @@ export const LINE_ENTER_DELAY_MS = PASTE_ENTER_DELAY_MS;
 /** The longest a line's writing may take, first byte to Enter (detail 7). */
 export const LINE_WRITE_MS_MAX = 800;
 
-/** What a line's session must offer: the box's reading, its id (the lock's key), and its writes. */
-export type LineSession = BoxSession & Pick<PtySession, 'id' | 'writable' | 'write' | 'lineTyped'>;
+export type { LineSession, LineTerminal } from './line-session.js';
 
 /** The statuses {@link deliverLine} answers: every {@link LineStatus} but the channel's `rejected`. */
 export type DeliveredStatus = Exclude<LineStatus, 'rejected'>;

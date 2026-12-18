@@ -63,3 +63,13 @@
   fails loudly instead of reading Codex as Claude Code. The cost is mechanical edits to Claude
   Code's tests (profile arguments, no assertion changed); SC8 amended to say so. Plan consultation
   (Codex, Claude) running.
+- Phase 1 (Codex's box, read) built. Each harness's definition carries an input profile
+  (`input/profiles.ts`); `readBox`, drafts, keys and `holdsLine` read through it, and Claude-only
+  callers (interrupt watch, account dialog, stuck, interrupt-enter) name Claude Code's explicitly.
+  Codex's box counts only with the rule drawn under it. The nine captures are in the package
+  (`input/__tests__/codex-captures/`) with a replay; every cut is read. Two things worth knowing:
+  the line-session adapter lives in its own module (`line-session.ts`) because a Tower test mocks
+  `deliver-line.js` whole; and a cursor show split across two writes (`\x1b[?2` | `5h`) fooled the
+  replay's stretch cutter, so the replay asks the mirror for the cursor's state instead. The `@`
+  popup's frames are cut from the captures (privacy), so that case is a drawn screen; after the
+  `edges` resize Codex showed an empty box for 2 s over a pasted line: Phase 2's to wait out.

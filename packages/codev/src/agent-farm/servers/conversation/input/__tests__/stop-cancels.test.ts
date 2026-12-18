@@ -12,6 +12,7 @@ import { framePath, type LineSession } from '../deliver-line.js';
 import { watchHandBack } from '../keys.js';
 import { LineChannel, type LineFrameType } from '../line-channel.js';
 import { ImageBox, type ImageBoxOptions } from './image-box.js';
+import { CLAUDE_INPUT } from '../profiles.js';
 
 const ESC = '\x1b';
 const WORDS = 'the words of a line that no log carries';
@@ -37,6 +38,7 @@ async function terminal(options: Partial<ImageBoxOptions> = {}) {
     id: `stop-cancels-${++terminals}`,
     gateScreen: box.screen,
     lastInputAt: -1e12,
+    input: CLAUDE_INPUT,
     writable: true,
     write(data: string): boolean {
       (session as { lastInputAt: number }).lastInputAt = Date.now();
