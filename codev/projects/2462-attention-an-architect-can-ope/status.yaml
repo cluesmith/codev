@@ -23,7 +23,7 @@ build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-18T16:47:42.574Z'
-updated_at: '2026-12-18T18:31:59.928Z'
+updated_at: '2026-12-18T18:34:12.686Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-18T17:03:51.847Z'
@@ -41,3 +41,8 @@ context_refreshes:
     offered_at: '2026-12-18T18:31:52.801Z'
     skipped_at: '2026-12-18T18:31:59.834Z'
     skip_reason: harness codex has no in-session clear
+pr_history:
+  - phase: review
+    pr_number: 2467
+    branch: builder/aspir-2462
+    created_at: '2026-12-18T18:34:12.593Z'
