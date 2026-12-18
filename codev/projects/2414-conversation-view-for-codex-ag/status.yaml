@@ -8,29 +8,31 @@ plan_phases:
     status: complete
   - id: phase_2
     title: A resize's quiet, waited out
-    status: in_progress
+    status: complete
   - id: phase_3
     title: Lines, keys and drafts into Codex's box
-    status: pending
+    status: in_progress
   - id: phase_4
     title: The box on a Codex tab
     status: pending
   - id: phase_5
     title: A line stopped before Codex recorded it comes back
     status: pending
-current_plan_phase: phase_2
+current_plan_phase: phase_3
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-18T12:07:32.488Z'
-updated_at: '2026-12-18T14:08:24.088Z'
+updated_at: '2026-12-18T14:08:30.831Z'
 context_refreshes:
   - boundary: plan-phase:phase_2
     offered_at: '2026-12-18T13:46:55.192Z'
     acknowledged_at: '2026-12-18T13:47:42.632Z'
+  - boundary: plan-phase:phase_3
+    offered_at: '2026-12-18T14:08:30.737Z'
