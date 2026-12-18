@@ -34,7 +34,9 @@ function builder(overrides: Partial<OverviewBuilder> = {}): OverviewBuilder {
     roleId: 'builder-spir-1963',
     protocol: 'spir',
     planPhases: [],
-    progress: 40,
+    // The computed figure, which no row shows (Spec 2458), and the builder's own.
+    progress: 55,
+    estimate: 40,
     blocked: null,
     blockedGate: null,
     blockedSince: null,
@@ -107,8 +109,12 @@ describe('what the Work panel shows', () => {
     expect(screen.getByText('A human-authored change')).toBeTruthy();
     expect(screen.getByText('Backlog feature')).toBeTruthy();
     expect(screen.getByText('Closed feature')).toBeTruthy();
-    // The progress bar is drawn at its width by an inline style, which the panel's CSP admits.
-    expect(container.querySelector<HTMLElement>('[style*="width"]')?.style.width).toBe('40%');
+    // Spec 2458: the builder's own estimate as plain text, read as its estimate. The bar, and the
+    // inline width that drew it, are gone, and the computed figure is not shown.
+    const cell = container.querySelector<HTMLElement>('.builder-col-progress');
+    expect(cell?.textContent).toBe("Builder's estimate 40%");
+    expect(cell?.querySelector('.progress-bar, .progress-fill, [style]')).toBeNull();
+    expect(container.textContent).not.toContain('55%');
   });
 
   it('keeps the last overview under the not-connected notice, and drops the notice on reconnect', () => {
