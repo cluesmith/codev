@@ -170,11 +170,11 @@ export class AttentionTeller {
     const gathered = (at: number): boolean => passed(at, ATTENTION_GATHER_MS - TICK_LENIENCY_MS, now);
     if (held !== null) {
       if (!weighed.some((change) => change.wakes !== null)) return 'withdraw';
-      // A held message is replaced for a change newer than it, not for one it had no room for, and when what
-      // wakes the Machine Manager is not what woke it then. One that another run of Tower wrote is replaced
-      // once, since how far it went is not known.
+      // A held message is replaced for a change newer than it once that has gathered, not for one it had no room
+      // for; and at once when a change it knew of has come to wake the Machine Manager, or no longer does. One
+      // that another run of Tower wrote is replaced once, since how far it went is not known.
       const ours = held.id === this.written?.id ? this.written : null;
-      if (ours !== null && wakingKey(weighed) !== ours.waking) return 'write';
+      if (ours !== null && wakingKey(weighed.filter((change) => change.id <= ours.upTo)) !== ours.waking) return 'write';
       const newer = weighed.filter((change) => change.id > (ours?.upTo ?? 0)).map((change) => change.at);
       return newer.length > 0 && gathered(Math.min(...newer)) ? 'write' : null;
     }

@@ -667,6 +667,19 @@ describe('Issue #2448 — what wakes the Machine Manager, and what rides along',
     expect(h.end.prompts[0]).toContain('· decision main-1 · filed, then ruled `yes`: "About main-1"');
   });
 
+  it('a held message waits for a newer waking change to gather, as for any newer change', async () => {
+    const h = teller();
+    item('main-1', 'filed');
+    await h.tick();
+    const [first] = held();
+    item('main-2', 'filed');
+    await h.tick(ATTENTION_GATHER_MS - 1000);
+    expect(held()).toEqual([first]);
+    await h.tick(1000);
+    expect(held()[0].id).not.toBe(first.id);
+    expect(lineWords(held()[0].body)).toEqual(['WAITING', 'WAITING']);
+  });
+
   it('a held message is rewritten for a riding change newer than it, so it is up to date when delivered', async () => {
     const h = teller();
     item('main-1', 'filed');
