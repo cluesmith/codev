@@ -1,7 +1,7 @@
 id: '2458'
 title: builders-say-how-far-along-the
 protocol: aspir
-phase: implement
+phase: review
 plan_phases:
   - id: estimate_record
     title: porch progress and the estimate record
@@ -17,19 +17,19 @@ plan_phases:
     status: complete
   - id: estimate_instructions
     title: 'Builders told to set it: prompts, role, skill and docs'
-    status: in_progress
-current_plan_phase: estimate_instructions
+    status: complete
+current_plan_phase: null
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-18T15:55:23.461Z'
-updated_at: '2026-12-18T18:36:19.898Z'
+updated_at: '2026-12-18T18:36:28.936Z'
 context_refreshes:
   - boundary: plan-phase:estimate_readers
     offered_at: '2026-12-18T16:46:00.944Z'
@@ -43,3 +43,5 @@ context_refreshes:
   - boundary: plan-phase:estimate_instructions
     offered_at: '2026-12-18T18:06:30.975Z'
     acknowledged_at: '2026-12-18T18:07:41.887Z'
+  - boundary: enter:review
+    offered_at: '2026-12-18T18:36:28.845Z'
