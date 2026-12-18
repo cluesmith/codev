@@ -205,3 +205,8 @@
     the experiment's README has the corrected resize finding; a condition in `composer.ts` reordered.
   - codex-line.test.ts (56) and keys.test.ts (48) pass, each run alone; packages/codev's tsc is clean.
 - SC10: dispatching `dashboard-e2e.yml` once porch requests the gate, on that head.
+- PR CI: Windows workflow on 1c960b57b passed. Unit Tests failed in `codex-box.test.ts`: its one
+  `beforeAll` replays all nine Codex captures (about 7 s here, every byte read), and under CI's
+  coverage run it took 72 s, past its 60 s limit. Now one hook per capture, each with its own limit
+  (120 s), and the one replay inside a test has 30 s. Locally: 6 s plainly, 24 s under coverage, 33
+  passed. A test-only change, so dashboard-e2e is dispatched again on the new head.

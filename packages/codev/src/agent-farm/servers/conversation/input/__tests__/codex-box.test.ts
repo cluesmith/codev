@@ -15,10 +15,15 @@ import { BOX_LOOK_MS, lookForSettledBox, readBox, readableDraft, type BoxClock, 
 import { CLAUDE_INPUT, CODEX_INPUT } from '../profiles.js';
 import { CODEX_CAPTURES, readingAt, replayCodex, type CodexCaptureName, type CodexReplay } from './codex-replay.js';
 
+// One hook per capture, each with its own limit. A replay reads the box after every byte: about 7 s for all
+// nine on a developer's machine, and ten times that in CI's coverage run, where one hook for all nine ran
+// past 60 s.
 const replays = new Map<CodexCaptureName, CodexReplay>();
-beforeAll(() => {
-  for (const name of CODEX_CAPTURES) replays.set(name, replayCodex(name));
-}, 60_000);
+for (const name of CODEX_CAPTURES) {
+  beforeAll(() => {
+    replays.set(name, replayCodex(name));
+  }, 120_000);
+}
 
 const replay = (name: CodexCaptureName): CodexReplay => replays.get(name)!;
 const at = (name: CodexCaptureName, mark: string): BoxReading => readingAt(replay(name), mark).reading;
@@ -269,7 +274,7 @@ describe('after a resize (R4.4, SC6)', () => {
     const drawnAt = after.find(entry => entry.reading.settled && entry.reading.box === 'text')!;
     expect(drawnAt.t - after[first]!.t).toBeLessThan(10);
     expect(drawnAt.reading).toMatchObject({ text: 'one logical line that is long enough\nto wrap over three rows at forty\ncolumns' });
-  });
+  }, 30_000);
 
   const T0 = 10_000;
   const screens: SessionScreen[] = [];
