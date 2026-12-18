@@ -388,7 +388,7 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true, e
     <article
       id={anchor ? decisionCardDomId(item.id, scope) : undefined}
       tabIndex={anchor ? -1 : undefined}
-      className="decisions-card decisions-item-card"
+      className="decisions-card"
       data-kind={kind}
       aria-labelledby={item.question ? questionId : idLabelId}
     >

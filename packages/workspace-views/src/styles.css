@@ -858,15 +858,15 @@ a.attention-row {
 /* Issue #2443: an item's card. Its head (a tile, the kind, the question, the line under it) is ruled off
    from the rest. Waiting on the person, its top edge is in the person's-turn colour; for information, in
    the link colour. */
-.decisions-item-card {
+.decisions-card[data-kind] {
   padding: 0;
 }
 
-.decisions-item-card:is([data-kind="decision"], [data-kind="operational"], [data-kind="task"]) {
+.decisions-card[data-kind]:is([data-kind="decision"], [data-kind="operational"], [data-kind="task"]) {
   border-top: 2px solid var(--codev-wv-turn, #f3c18c);
 }
 
-.decisions-item-card[data-kind="information"] {
+.decisions-card[data-kind="information"] {
   border-top: 2px solid var(--codev-wv-link, #60a5fa);
 }
 
@@ -903,21 +903,21 @@ a.attention-row {
   color: var(--codev-wv-turn, #f3c18c);
 }
 
-.decisions-item-card[data-kind="information"] .decisions-card-tile {
+.decisions-card[data-kind="information"] .decisions-card-tile {
   background: var(--codev-wv-choice, #222c31);
   color: var(--codev-wv-link, #60a5fa);
 }
 
-.decisions-item-card[data-kind="information"] .decisions-card-kind {
+.decisions-card[data-kind="information"] .decisions-card-kind {
   color: var(--codev-wv-link, #60a5fa);
 }
 
-.decisions-item-card[data-kind="unknown"] .decisions-card-tile {
+.decisions-card[data-kind="unknown"] .decisions-card-tile {
   background: var(--codev-wv-choice, #222c31);
   color: var(--codev-wv-fg-secondary, #a0a0a0);
 }
 
-.decisions-item-card[data-kind="unknown"] .decisions-card-kind {
+.decisions-card[data-kind="unknown"] .decisions-card-kind {
   color: var(--codev-wv-fg-secondary, #a0a0a0);
 }
 
@@ -1956,7 +1956,7 @@ a.attention-row {
     padding: 8px 10px;
   }
 
-  .decisions-item-card {
+  .decisions-card[data-kind] {
     padding: 0;
   }
 
