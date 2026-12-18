@@ -19,6 +19,8 @@
  * Tower never logs a line's text.
  */
 
+import { uploadKind } from './paste-image.js';
+
 /** The largest line, in UTF-8 bytes: refused in the box, and rejected by Tower, beyond it. */
 export const LINE_MAX_BYTES = 64 * 1024;
 
@@ -122,12 +124,60 @@ export function lineIsCommand(text: string): boolean {
 }
 
 /**
+ * A line ending in an `@` word (Spec 2141): Claude Code's file picker is open after it, so whatever comes
+ * next must follow one space, which closes it.
+ */
+export const ENDS_IN_AT_WORD = /(?:^|\s)@\S*$/u;
+
+/** The word before a document's path in a line (Issue #2460). */
+export const ATTACHED_PREFIX = 'Attached: ';
+
+/**
+ * A line's text with its documents (Issue #2460): the person's own text, then each document's path on a
+ * line of its own, as `Attached: <path>`. Claude Code makes no placeholder for a path that is not an
+ * image, so a document goes as words the agent reads, and the leading word keeps a line of documents
+ * alone from starting with `/`. Tower writes this; the page compares the record with it. With no
+ * documents, `text` as it is.
+ */
+export function withAttached(text: string, documents: readonly string[]): string {
+  if (documents.length === 0) return text;
+  const attached = documents.map(file => `${ATTACHED_PREFIX}${file}`).join('\n');
+  if (text.trim() === '') return attached;
+  return `${text}${ENDS_IN_AT_WORD.test(text) ? ' ' : ''}\n${attached}`;
+}
+
+/**
+ * A prompt's text and the documents {@link withAttached} put at its end: each last line that is
+ * `Attached: <path>` with a path named as one of Tower's documents (`uploadKind`). Any other line stays
+ * text, so the person's own words that read `Attached: …` are never taken for a document.
+ */
+export function splitAttached(text: string): { text: string; documents: string[] } {
+  const lines = text.replace(/\r\n?/gu, '\n').split('\n');
+  const documents: string[] = [];
+  while (lines.length > 0) {
+    const last = lines[lines.length - 1].trim();
+    if (last === '' && documents.length === 0) {
+      lines.pop();
+      continue;
+    }
+    if (!last.startsWith(ATTACHED_PREFIX)) break;
+    const file = last.slice(ATTACHED_PREFIX.length).trim();
+    if (uploadKind(file) !== 'document') break;
+    documents.unshift(file);
+    lines.pop();
+  }
+  return documents.length === 0 ? { text, documents } : { text: lines.join('\n').trimEnd(), documents };
+}
+
+/**
  * `line` (page → Tower): one line from the box. `id` counts from 1 on each connection.
  *
  * `attachments` (Spec 2337 R2): the paths Tower's `paste-image` route answered for the line's images,
  * in the order attached, at most {@link LINE_IMAGES_MAX}. Tower takes only its own uploads, and none on
  * a command ({@link lineIsCommand}). With attachments `text` may be empty: a line of images alone.
- * Sent only to a Tower whose `input-ready` said `images: true`.
+ * Sent only to a Tower whose `input-ready` said `images: true`. Since Issue #2460 an attachment may be a
+ * document (`uploadKind`): Tower pastes the images, then writes the text with the documents' paths after
+ * it ({@link withAttached}).
  */
 export interface LinePayload {
   id: number;

@@ -9,9 +9,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { PASTE_IMAGE_MAX_BYTES } from '@cluesmith/codev-types';
+import { NOT_ATTACHABLE, PASTE_IMAGE_MAX_BYTES } from '@cluesmith/codev-types';
 import {
-  NOT_AN_IMAGE,
   PASTE_IMAGE_KEEP_MS,
   PASTE_IMAGE_NAME,
   ensurePasteImageDir,
@@ -93,12 +92,12 @@ describe('writePasteImage: the route\'s upload (R1.2, R1.3)', () => {
 
   it.each([
     ['an empty body', Buffer.alloc(0)],
-    ['text', Buffer.from('not an image at all')],
+    ['text with no name', Buffer.from('not an image at all')],
     ['a BMP', Buffer.from('BM\x36\x00\x00\x00\x00\x00', 'latin1')],
   ])('refuses %s with 415 and writes nothing', (_what, bytes) => {
     const written = writePasteImage(bytes, dir);
 
-    expect(written).toEqual({ ok: false, status: 415, error: NOT_AN_IMAGE });
+    expect(written).toEqual({ ok: false, status: 415, error: NOT_ATTACHABLE });
     expect(fs.existsSync(dir)).toBe(false);
   });
 

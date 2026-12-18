@@ -6,7 +6,7 @@
  * Through Tower's real request handler behind a real HTTP server, with the real key and Host check (the
  * local key mocked) and the route's real image code, keeping its files in a temporary folder:
  * - accepted: the image kept owner-only in the folder, its path answered;
- * - refused, nothing kept: not one of the four images (415), over the limit (413), no key or a wrong one,
+ * - refused, nothing kept: not on the attachment list (415; Issue #2460), over the limit (413), no key or a wrong one,
  *   or a Host Tower does not take (401);
  * - over the tunnel (the tunnel client's mark, with the key it stamps): taken as from this machine;
  * - the root and a workspace's base answer every case alike: they share one handler.
@@ -35,14 +35,18 @@ vi.mock('@cluesmith/codev-core/auth', () => ({
 // The route's own code, keeping its files in this test's folder rather than Tower's state folder.
 vi.mock('../servers/paste-images.js', async (importActual) => {
   const actual = await importActual<typeof import('../servers/paste-images.js')>();
-  return { ...actual, writePasteImage: (bytes: Uint8Array) => actual.writePasteImage(bytes, holder.dir) };
+  return {
+    ...actual,
+    writePasteImage: (bytes: Uint8Array, _dir?: string, _checks?: object, name: string | null = null) => actual.writePasteImage(bytes, holder.dir, {}, name),
+  };
 });
 
 const { handleRequest } = await import('../servers/tower-routes.js');
 const { resetExpectedKeyCache } = await import('../utils/server-utils.js');
 const { TUNNEL_PROXY_HEADER } = await import('../lib/tunnel-client.js');
 const { encodeWorkspacePath } = await import('../lib/tower-client.js');
-const { NOT_AN_IMAGE, PASTE_IMAGE_NAME } = await import('../servers/paste-images.js');
+const { PASTE_IMAGE_NAME } = await import('../servers/paste-images.js');
+const { NOT_ATTACHABLE } = await import('@cluesmith/codev-types');
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
 const TEXT = Buffer.from('not a picture');
@@ -126,11 +130,25 @@ describe('POST /api/paste-image at the root (Issue #2395)', () => {
     expect(kept()).toEqual([path.basename(file)]);
   });
 
-  it('refuses what is not one of the four images with 415 and its reason, keeping nothing', async () => {
+  it('refuses what is not on the list with 415 and its reason, keeping nothing: text with no name', async () => {
     const answer = await post(ROOT_ROUTE, TEXT, { [TOWER_KEY_HEADER]: TEST_KEY, 'content-type': 'image/png' });
     expect(answer.status).toBe(415);
-    expect(answer.json).toEqual({ error: NOT_AN_IMAGE });
+    expect(answer.json).toEqual({ error: NOT_ATTACHABLE });
     expect(kept()).toEqual([]);
+  });
+
+  it('Issue #2460: keeps a PDF and a named text file under their names made safe; refuses text named as an office file', async () => {
+    const pdf = await post(`${ROOT_ROUTE}?name=${encodeURIComponent('../../elsewhere/Q3 report.pdf')}`, Buffer.from('%PDF-1.7\ninvented'));
+    expect(pdf.status).toBe(200);
+    expect(path.dirname(String(pdf.json?.path))).toBe(holder.dir);
+    expect(path.basename(String(pdf.json?.path))).toMatch(/^paste-[0-9a-f-]{36}-Q3-report\.pdf$/u);
+    const notes = await post(`${workspaceRoute}?name=notes.md`, Buffer.from('# Notes\n'));
+    expect(notes.status).toBe(200);
+    expect(path.basename(String(notes.json?.path))).toMatch(/^paste-[0-9a-f-]{36}-notes\.md$/u);
+    const word = await post(`${ROOT_ROUTE}?name=letter.docx`, TEXT);
+    expect(word.status).toBe(415);
+    expect(word.json).toEqual({ error: NOT_ATTACHABLE });
+    expect(kept().sort()).toEqual([path.basename(String(pdf.json?.path)), path.basename(String(notes.json?.path))].sort());
   });
 
   it('refuses an image over the limit with a 413 the client receives, keeping nothing', async () => {

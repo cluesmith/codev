@@ -650,6 +650,7 @@ describe('lines with images (Spec 2337 R2, R3.8, R5, R7)', () => {
     file: new Blob([String(n)], { type: 'image/png' }),
     name: `photo-${n}.png`,
     preview: `blob:page/${n}`,
+    kind: 'image',
   });
 
   /** A connection whose Tower answers the hello with `input-ready` saying `payload`. */
@@ -672,6 +673,17 @@ describe('lines with images (Spec 2337 R2, R3.8, R5, R7)', () => {
     expect(channel.snapshot().lines[0]!.images).toEqual([image(1), image(2)]);
     expect(LINE_ANSWER_WAIT_MS + 2 * IMAGE_ATTACH_WAIT_MS).toBe(20_000);
     vi.advanceTimersByTime(20_000 - 1);
+    expect(progresses()).toEqual(['sending']);
+    vi.advanceTimersByTime(1);
+    expect(progresses()).toEqual(['unknown']);
+  });
+
+  it('a line with a document (Issue #2460): its path goes in the frame, and only its images add to the answer wait', () => {
+    answered({ drafts: true, images: true });
+    const paper: LineImage = { path: '/state/paste-images/paste-9-paper.pdf', file: new Blob(['%PDF-']), name: 'paper.pdf', preview: 'blob:page/9', kind: 'document' };
+    channel.send('read this', [image(1), paper]);
+    expect(connection.sent.find(frame => frame.type === 'line')).toEqual({ type: 'line', payload: { id: 1, text: 'read this', attachments: [image(1).path, paper.path] } });
+    vi.advanceTimersByTime(LINE_ANSWER_WAIT_MS + IMAGE_ATTACH_WAIT_MS - 1);
     expect(progresses()).toEqual(['sending']);
     vi.advanceTimersByTime(1);
     expect(progresses()).toEqual(['unknown']);

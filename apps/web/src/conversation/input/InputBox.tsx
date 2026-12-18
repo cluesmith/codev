@@ -77,14 +77,15 @@ import {
 import { LINE_IMAGES_MAX, STOP_WATCH_MS, cleanLine, lineIsCommand, lineIsPasted, menuCommand } from '@cluesmith/codev-types';
 import { uploadPasteImage } from '../../lib/api.js';
 import {
-  COMMAND_IMAGES_TEXT,
-  IMAGES_BLOCK_TEXT,
   NO_PATH_REASON,
   addFiles,
+  commandImagesText,
   droppedImages,
   imagesBlock,
+  imagesBlockText,
   imagesUnavailable,
   imagesUnavailableNotice,
+  kindOf,
   lineImages,
   markFailed,
   markUploaded,
@@ -94,6 +95,7 @@ import {
   returnImages,
   tooManyText,
   uploadFailure,
+  whatHeld,
   type Attachment,
 } from './attachments.js';
 import { AttachButton, Attachments } from './AttachmentStrip.js';
@@ -101,7 +103,7 @@ import { IMAGES_STAY, PASTED_STAYS, TO_HISTORY_TEXT, putEffect, takeEffect, type
 import type { TypingHistory } from './history.js';
 import { InputNotice } from './InputNotice.js';
 import { boxKeyAction, caretLines } from './keys.js';
-import type { DraftRequest, HandBack, LineChannel, LineChannelSnapshot, LineImage } from './lineChannel.js';
+import { imageCount, type DraftRequest, type HandBack, type LineChannel, type LineChannelSnapshot, type LineImage } from './lineChannel.js';
 import { cameBack, handBackNotice, keyNotice, refusedNotice, returnedNotice, type BoxNotice, type ReturnedTo, type ReturnedWhat } from './notices.js';
 import { SendButton, StopButton } from './StopButton.js';
 
@@ -164,13 +166,21 @@ interface ShownNotice extends BoxNotice {
 /** Attached images are numbered on the page, not per box: a box mounted again tells them apart too. */
 let nextAttachmentId = 1;
 
-/** What came back with a line: its text, its images, or both. */
+/** What came back with a line: its text, its files, or both. */
 function returnedWhat(text: string, images: readonly LineImage[] | undefined): ReturnedWhat {
   if (images === undefined || images.length === 0) return 'text';
   return text.trim() === '' ? 'images' : 'text-and-images';
 }
 
 /** An unguessable name for a take: `crypto.getRandomValues` works on a page served over plain HTTP too. */
+/**
+ * The name an attachment is uploaded with (Issue #2460): a document's own, which Tower checks a text file
+ * by and keeps it under; none for an image, uploaded exactly as before, by its bytes alone.
+ */
+function uploadName(item: Pick<Attachment, 'kind' | 'name'>): string | undefined {
+  return item.kind === 'document' ? item.name : undefined;
+}
+
 function draftToken(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
@@ -241,10 +251,10 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
   }, []);
 
   /**
-   * Upload image `id` (R3.6): ready with Tower's path, or failed with why. An upload whose image was
-   * removed, or tried again, meanwhile changes nothing. No timer of the page's own ends it.
+   * Upload attachment `id` (R3.6): ready with Tower's path, or failed with why. An upload whose attachment
+   * was removed, or tried again, meanwhile changes nothing. No timer of the page's own ends it.
    */
-  const upload = useCallback((id: number, file: Blob) => {
+  const upload = useCallback((id: number, file: Blob, name: string | undefined) => {
     const controller = new AbortController();
     uploads.current.get(id)?.abort();
     uploads.current.set(id, controller);
@@ -253,7 +263,7 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
       uploads.current.delete(id);
       if (live.current) changeAttachments(change);
     };
-    uploadPasteImage(file, controller.signal, uploadBase).then(
+    uploadPasteImage(file, controller.signal, uploadBase, name).then(
       (answer: { path?: unknown }) => {
         const path = answer?.path;
         settle(current => (typeof path === 'string' && path !== '' ? markUploaded(current, id, path) : markFailed(current, id, NO_PATH_REASON)));
@@ -328,12 +338,19 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
       setNotice({ text: imagesUnavailableNotice(unavailableNow.current), openTerminal: false, unknownKeys: [] });
       return;
     }
-    const plan = addFiles(attachmentsNow.current.length, files);
+    const plan = addFiles(attachmentsNow.current, files);
     if (plan.notice !== null) setNotice({ text: plan.notice, openTerminal: false, unknownKeys: [] });
     if (plan.attach.length === 0) return;
-    const added = plan.attach.map((file): Attachment => ({ id: nextAttachmentId++, file, name: nameOf(file), preview: URL.createObjectURL(file), state: 'uploading' }));
+    const added = plan.attach.map((file): Attachment => ({
+      id: nextAttachmentId++,
+      file,
+      name: nameOf(file),
+      preview: URL.createObjectURL(file),
+      state: 'uploading',
+      kind: kindOf(file),
+    }));
     changeAttachments(current => [...current, ...added]);
-    for (const item of added) upload(item.id, item.file);
+    for (const item of added) upload(item.id, item.file, uploadName(item));
   }, [changeAttachments, upload]);
 
   /** Remove an image (R3.6, R3.9): in any state; one uploading has its request abandoned. */
@@ -351,7 +368,7 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
     const item = attachmentsNow.current.find(candidate => candidate.id === id);
     if (item === undefined || item.state !== 'failed') return;
     changeAttachments(current => markUploading(current, id));
-    upload(id, item.file);
+    upload(id, item.file, uploadName(item));
   }, [changeAttachments, upload]);
 
   /**
@@ -399,7 +416,7 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
   }, [channel, remember, setValue, show, bringBack]);
 
   // Spec 2337 R5.1: this page's line with images, until Tower has answered it, can be stopped too.
-  const canStop = (working || lines.lines.some(line => line.progress === 'sending' && line.images !== undefined)) && !stopping;
+  const canStop = (working || lines.lines.some(line => line.progress === 'sending' && imageCount(line.images) > 0)) && !stopping;
 
   const stop = useCallback(() => {
     if (!canStop) return;
@@ -642,7 +659,7 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
     }
     const first = back[0]!;
     setNotice({
-      ...returnedNotice(first.progress, to ?? 'history', back.length - 1, returnedWhat(first.text, first.images)),
+      ...returnedNotice(first.progress, to ?? 'history', back.length - 1, returnedWhat(first.text, first.images), whatHeld(first.images ?? []).many),
       unknownKeys: back.filter(line => line.progress === 'unknown').map(line => line.key),
     });
     // Claude Code's box holds text: what it holds is said, or comes into this box (Issue #2260).
@@ -696,18 +713,19 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
     }
     // R3.7: Claude Code reads a command only at the start of its box, where the images would be.
     if (held.length > 0 && lineIsCommand(text)) {
-      show({ text: `${COMMAND_IMAGES_TEXT}: nothing was sent.`, openTerminal: false });
+      show({ text: `${commandImagesText(held)}: nothing was sent.`, openTerminal: false });
       return;
     }
     // R3.6, R3.5: Send waits for the uploads, and for a line within the limit.
     const block = imagesBlock(held);
     if (block !== null) {
-      show({ text: `Not sent: ${IMAGES_BLOCK_TEXT[block].charAt(0).toLowerCase()}${IMAGES_BLOCK_TEXT[block].slice(1)}.`, openTerminal: false });
+      const why = imagesBlockText(block, held);
+      show({ text: `Not sent: ${why.charAt(0).toLowerCase()}${why.slice(1)}.`, openTerminal: false });
       return;
     }
     const result = channel.send(text, lineImages(held));
     if (!result.sent) {
-      show(refusedNotice(result.reason));
+      show(refusedNotice(result.reason, whatHeld(held).many));
       return;
     }
     onSent(result.key);
@@ -857,7 +875,7 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
         </p>
       )}
       {pasted && <p className="cv-input-note">Reaches Claude Code as pasted text</p>}
-      {attachments.length > LINE_IMAGES_MAX && <p className="cv-input-note" role="status">{tooManyText(attachments.length)}</p>}
+      {attachments.length > LINE_IMAGES_MAX && <p className="cv-input-note" role="status">{tooManyText(attachments)}</p>}
       <Attachments attachments={attachments} remove={removeImage} retry={retryImage} />
       <div className="cv-input-row">
         <AttachButton unavailable={unavailable} attach={attach} />
@@ -876,7 +894,7 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
           onPaste={onPaste}
           onFocus={enter}
         />
-        <SendButton disabled={empty || block !== null} why={block === null ? null : IMAGES_BLOCK_TEXT[block]} onSend={send} />
+        <SendButton disabled={empty || block !== null} why={block === null ? null : imagesBlockText(block, attachments)} onSend={send} />
         <StopButton enabled={canStop} stopping={stopping} onStop={stop} />
       </div>
       <span className="cv-sr-only" role="status">{stopping ? 'Stopping…' : ''}</span>

@@ -14,8 +14,10 @@
  * (R8.7). Its attachments (Spec 2337 R2.2) must be a list of at most `LINE_IMAGES_MAX` strings, each
  * one of Tower's own uploads (`ownPasteImage`), and not on a command (`lineIsCommand`): else
  * `rejected`; an upload of Tower's that is gone is `image-missing`, naming which (`missing`, R5.4);
- * nothing is written for either. A line of images alone is taken with the text `''`. Otherwise
- * `deliverLine` writes it and its status is the answer. A delivery that throws is answered too: `rejected` before its first byte, `dropped` after.
+ * nothing is written for either. A line of images alone is taken with the text `''`. An attachment that
+ * is a document (`uploadKind`, Issue #2460) is no image: its path goes after the text, on a line of its
+ * own as `Attached: <path>` (`withAttached`), so Claude Code takes it as words. Otherwise `deliverLine`
+ * writes it and its status is the answer. A delivery that throws is answered too: `rejected` before its first byte, `dropped` after.
  *
  * A `key` (Stop, Press Enter, Clear it: plan phase 6) is answered by one `key-result` when it is done,
  * whatever lines are pending: `pressKey` decides and writes it, under the lock behind any line. It is
@@ -58,6 +60,8 @@ import {
   cleanLine,
   lineIsCommand,
   lineIsPasted,
+  uploadKind,
+  withAttached,
   type ControlMessage,
   type DraftResultPayload,
   type InputKey,
@@ -187,8 +191,9 @@ function claimKept(session: LineSession, token: string, now: number): string | n
 }
 
 /**
- * A line Tower takes: its text as `cleanLine` left it (`''` for a line of images alone), how many control
- * characters that removed, and its images' paths, checked as Tower's own uploads.
+ * A line Tower takes: its text as `cleanLine` left it (`''` for a line of images alone), with its
+ * documents' paths after it (`withAttached`, Issue #2460), how many control characters that removed, and
+ * its images' paths, checked as Tower's own uploads.
  */
 interface Accepted {
   text: string;
@@ -272,9 +277,16 @@ export class LineChannel {
       answer = refusal.missing === undefined ? { status: refusal.status } : { status: refusal.status, missing: refusal.missing };
       outcome = Promise.resolve(refusal.status);
     } else {
-      const { text, attachments } = payload as { text: string; attachments?: string[] };
-      // A line of images alone: its text, nothing but white space, is not written (R2.1).
-      const accepted: Accepted = { ...(cleanLine(text) ?? { text: '', removed: 0 }), images: attachments ?? [] };
+      const { text, attachments = [] } = payload as { text: string; attachments?: string[] };
+      // A line of images alone: its text, nothing but white space, is not written (R2.1). Its documents
+      // are no images Claude Code attaches: their paths follow the text, as words (Issue #2460).
+      const cleaned = cleanLine(text) ?? { text: '', removed: 0 };
+      const documents = attachments.filter(file => uploadKind(file) === 'document');
+      const accepted: Accepted = {
+        text: withAttached(cleaned.text, documents),
+        removed: cleaned.removed,
+        images: attachments.filter(file => uploadKind(file) !== 'document'),
+      };
       this.pending = true;
       outcome = this.deliver(id as number, accepted).finally(() => {
         this.pending = false;
