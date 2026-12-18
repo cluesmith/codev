@@ -4,9 +4,9 @@
  * the same.
  */
 
-/** What went: `Sent "wait".`, or for a note alone `Sent your note.` */
+/** What went: `Sent "wait".`, or for the owner's words alone (Issue #2439: his own answer) `Sent your own answer.` */
 function sentSentence(sent: { word?: string }): string {
-  return sent.word === undefined ? 'Sent your note.' : `Sent "${sent.word}".`;
+  return sent.word === undefined ? 'Sent your own answer.' : `Sent "${sent.word}".`;
 }
 
 /** What still waits on the owner, the list's own count after the ruling. */
