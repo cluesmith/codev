@@ -85,3 +85,18 @@ main button puts the focus in the box), and the own-words heading `ANSWERED <id>
   empty), `kindName` for Decision. Two points left for the architect: the done line's straight quotes
   next to the curly button, and the hint staying once a word is chosen (the issue's text).
 - Responses in `codev/projects/2443-decision-card-the-look-the-own/2443-pr-iter1-rebuttals.md`.
+
+## The architect's look at the trial Tower (2026-12-18)
+
+The architect served the build, pressed the card at 390 with touch and at 1440 with the keyboard, and
+found it matching. Three changes before the gate:
+- The done line takes the curly quotes: `Sent “accept”.`
+- Once a word is chosen, the hint reads only `Press a word again to take it back.` I applied it to the
+  one-word hint too: "the only word is not chosen for you either" is just as untrue once it is chosen.
+- On the Tower page an open item's row said its question, workspace and id again, just above the
+  card's head. Now the open row keeps only its fold control and its two buttons; folded rows and request
+  rows (whose card has no such head) are unchanged. Nothing broke. The tests that found a row by its
+  link now find it by the fold control's name (`Show`/`Hide <workspace> › <id>`), which it keeps either
+  way.
+- The PR's "no longer the same way" line now also names `Send my own answer` wrapping to two lines
+  at phone width so that Ask stays beside it.
