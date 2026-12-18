@@ -23,6 +23,7 @@ import {
 } from '@cluesmith/codev-types';
 import { readPeerAttention, recordList } from '../db/attention-log.js';
 import { openRequestCounts } from '../db/attention-thread.js';
+import { activeFollowups } from '../db/attention-followups.js';
 import { getGlobalDb } from '../db/index.js';
 import { getArchitects } from '../state.js';
 import { DecisionsParseCache, type DecisionsFileRead } from './decisions/parse-cache.js';
@@ -73,7 +74,11 @@ export function withMachineThreads(
     ...report,
     workspaces: report.workspaces.map((w) => {
       const reader = threads(w.path);
-      return { ...w, open: w.open === null ? null : withItemThreads(w.open, reader), requests: recordedRequests(reader) };
+      const followups = activeFollowups(reader.db, reader.workspacePath);
+      return {
+        ...w, open: w.open === null ? null : withItemThreads(w.open, reader),
+        requests: recordedRequests(reader), ...(followups.length > 0 && { followups }),
+      };
     }),
   };
 }

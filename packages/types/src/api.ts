@@ -1063,12 +1063,15 @@ export interface DecisionsAskRequest {
 /** POST …/api/decisions/answer (Spec 2209): an architect's answer to one of an item's questions. */
 export interface DecisionsAnswerRequest {
   id: string;
-  /** The question's number on the item. */
+  /** The question's number on the item or request. */
   number: number;
   answer: string;
   /** The answering architect, one registered in the workspace. */
   from: string;
 }
+
+/** Independent news on a follow-up goes to the same answer route, with no question number. */
+export type DecisionsFollowupNewsBody = Omit<DecisionsAnswerRequest, 'number'>;
 
 export type DecisionsRefusalCode =
   | 'invalid-request'
@@ -1109,7 +1112,10 @@ export type DecisionsRefusalCode =
   /** Spec 2269: the workspace has no request of that id. */
   | 'request-unknown'
   /** Spec 2269: the owner ended the request, so nothing more is added to it. */
-  | 'request-done';
+  | 'request-done'
+  | 'followup-unknown'
+  | 'followup-ended'
+  | 'not-followup-opener';
 
 /** GET …/api/decisions. */
 export type DecisionsReadResponse =
@@ -1139,6 +1145,8 @@ export interface DecisionThread {
   /** Whether the item is under `## Open`. */
   open: boolean;
   qa: DecisionQaEntry[];
+  /** A follow-up's independent posts, not question/answer pairs. `qa` is empty on this thread. */
+  followup?: DecisionFollowup;
 }
 
 /** GET …/api/decisions/thread?id=. */
@@ -1185,7 +1193,28 @@ export interface DecisionRequests {
    * `[]` when there are none; absent from a Tower older than Track.
    */
   tracked?: DecisionRequest[];
+  /** Spec 2462: active architect follow-ups, independent of the request buckets. */
+  followups?: DecisionFollowup[];
 }
+
+/** POST …/api/decisions/followups: open one from its architect's terminal. */
+export interface DecisionsFollowupOpenBody {
+  from: string;
+  title: string;
+  owes: string;
+  due?: string;
+  text?: string;
+}
+
+/** POST …/api/decisions/followups/done: the architect ends its own commitment. */
+export interface DecisionsFollowupDoneBody {
+  id: string;
+  from: string;
+}
+
+export type DecisionsFollowupWriteResponse =
+  | { ok: true; id: string }
+  | { ok: false; code: DecisionsRefusalCode; message: string };
 
 /**
  * POST …/api/decisions/requests (Spec 2269): the owner's new request to `main` when `id` is absent,

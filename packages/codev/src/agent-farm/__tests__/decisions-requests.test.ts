@@ -21,12 +21,16 @@ import {
   handleDecisionsAsk,
   handleDecisionsGet,
   handleDecisionsThread,
+  handleFollowupDone,
+  handleFollowupOpen,
   handleRequestsDone,
   handleRequestsGet,
   handleRequestsPost,
   handleRequestsTrack,
   MAX_RULE_BODY_BYTES,
 } from '../servers/decisions/routes.js';
+import { lintDecisions } from '../servers/decisions/lint.js';
+import { openRequestCounts } from '../db/attention-thread.js';
 import { MAX_THREAD_TEXT_LENGTH, requestDoneNotice, requestMessage, trackedDoneNotice, trackNotice, type ThreadPorts } from '../servers/decisions/thread.js';
 
 const FILE = [
@@ -112,7 +116,7 @@ function makeReq(body: unknown): http.IncomingMessage {
   return Object.assign(Readable.from([Buffer.from(raw)]), { method: 'POST', headers: {} }) as unknown as http.IncomingMessage;
 }
 
-async function call(handler: typeof handleRequestsPost | typeof handleRequestsDone, body: unknown) {
+async function call(handler: typeof handleRequestsPost | typeof handleRequestsDone | typeof handleFollowupOpen | typeof handleFollowupDone, body: unknown) {
   const r = makeRes();
   await handler(makeReq(body), r.res, log, ports());
   return { status: r.status(), body: r.json() };
@@ -664,5 +668,92 @@ describe('GET decisions: the document carries the open requests', () => {
     const read = await document();
     expect(read.items.map((i) => [i.id, i.questionTo, i.qa])).toEqual([['main-1', 'main', []], [id, null, []]]);
     expect(read.requests!.open).toEqual([expect.objectContaining({ id, qa: [expect.objectContaining({ kind: 'asked', number: 1 })] })]);
+  });
+});
+
+describe('Spec 2462 follow-up routes', () => {
+  const opening = { title: 'Check the migration', owes: 'Report the result to the owner', from: 'ops', due: '2026-12-18T18:00:00+01:00' };
+
+  async function follow(from = 'ops', extra: Record<string, unknown> = {}): Promise<string> {
+    const result = await call(handleFollowupOpen, { ...opening, from, ...extra });
+    expect(result).toMatchObject({ status: 200, body: { id: expect.stringMatching(/^followup\.[a-f0-9]{8}$/) } });
+    return result.body.id;
+  }
+
+  async function news(id: string, text: string, from = 'ops', rest: Record<string, unknown> = {}) {
+    const r = makeRes();
+    await handleDecisionsAnswer(makeReq({ id, answer: text, from, ...rest }), r.res, workspace, log, ports(), async () => []);
+    return { status: r.status(), body: r.json() };
+  }
+
+  it('adds two news entries to an architect’s own follow-up without a Decisions file or a waiting turn', async () => {
+    fs.unlinkSync(decisionsFile);
+    const previous = openRequestCounts(db, workspace);
+    const id = await follow('ops', { text: 'First news' });
+    expect((await news(id, 'Second news')).status).toBe(200);
+    expect((await news(id, 'Third news')).status).toBe(200);
+    expect((await news(id, 'Not yours', 'main')).status).toBe(403);
+    expect((await news(id, 'No numbered answer', 'ops', { number: 1 })).status).toBe(400);
+    expect(requests()).toMatchObject({
+      open: [], tracked: [], followups: [{ id, architect: 'ops', dueAt: '2026-12-18T17:00:00.000Z', posts: [
+        { markdown: 'First news' }, { markdown: 'Second news' }, { markdown: 'Third news' },
+      ] }],
+    });
+    expect(openRequestCounts(db, workspace)).toEqual(previous);
+    expect(saved()).toEqual([]);
+  });
+
+  it('validates registration, due, title and owes before writing anything', async () => {
+    for (const from of ['builder-spir-1', 'manager', 'absent']) {
+      expect((await call(handleFollowupOpen, { ...opening, from })).status).toBe(403);
+    }
+    for (const bad of [{ due: '2026-02-30T17:00Z' }, { due: '2026-12-18T17:00' }, { owes: ' ' }, { title: 'two\nlines' }, { title: 'e'.repeat(201) }, { text: '' }]) {
+      expect((await call(handleFollowupOpen, { ...opening, ...bad })).status).toBe(400);
+    }
+    expect(requests().followups).toBeUndefined();
+  });
+
+  it('replies and notifies on owner Done once, to the opener rather than main or the Manager', async () => {
+    const id = await follow();
+    const reply = { id, text: 'Good. Any risks?', requestId: 'owner-press' };
+    expect((await call(handleRequestsPost, reply)).status).toBe(200);
+    expect((await call(handleRequestsPost, reply)).status).toBe(200);
+    expect((await done(id)).status).toBe(200);
+    expect((await done(id)).status).toBe(200);
+    expect(saved().map(({ to_agent, body }) => ({ to_agent, body }))).toEqual([
+      { to_agent: 'ops', body: expect.stringContaining(`REPLY ${id}: Check the migration\n> Good. Any risks?`) },
+      { to_agent: 'ops', body: `DONE ${id}: the owner ended this follow-up.` },
+    ]);
+    expect((await thread(id)).body).toMatchObject({ thread: { open: false, qa: [], followup: { posts: [{ kind: 'reply', markdown: reply.text }] } } });
+    expect(requests().followups).toBeUndefined();
+    expect((await news(id, 'Too late')).status).toBe(409);
+    expect((await track(id)).status).toBe(400);
+    expect(deliverToManager).not.toHaveBeenCalled();
+  });
+
+  it('refuses a new reply without the opener but still records owner Done, or lets only the opener end it by command', async () => {
+    const a = await follow();
+    const b = await follow();
+    expect((await call(handleFollowupDone, { id: b, from: 'main' })).status).toBe(403);
+    expect((await call(handleFollowupDone, { id: b, from: 'ops' })).status).toBe(200);
+    expect(saved()).toEqual([]);
+    architects = ['main'];
+    expect((await send({ id: a })).body).toMatchObject({ code: 'no-recipient' });
+    expect((await done(a)).status).toBe(200);
+    expect(saved()).toEqual([{ id: expect.any(String), to_agent: 'ops', body: `DONE ${a}: the owner ended this follow-up.` }]);
+  });
+
+  it('lints any heading under the reserved prefix and refuses an item question on that id', async () => {
+    const id = await follow();
+    const filed = FILE.replace('### main-1', `### ${id}`);
+    fs.writeFileSync(decisionsFile, filed);
+    expect(lintDecisions(filed, { target: 'decisions-file', words: null, linkTarget: () => 'exists' })).toContainEqual(
+      expect.objectContaining({ message: expect.stringContaining('Tower keeps for architect follow-ups') }),
+    );
+    const r = makeRes();
+    await handleDecisionsAsk(makeReq({ id, question: 'Can I use an item question here?', requestId: 'ask-1' }), r.res, workspace, log, ports(), async () => []);
+    expect(r.status()).toBe(400);
+    expect(saved()).toEqual([]);
+    expect((await thread(id)).body).toMatchObject({ thread: { open: true, qa: [], followup: { id, posts: [] } } });
   });
 });

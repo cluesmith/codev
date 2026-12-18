@@ -68,8 +68,10 @@ import {
 } from './tower-websocket.js';
 import { handleRequest, deliverCronMessage, dropSharedBuilds, stuckHeldInMemory, towerPeerReadSources } from './tower-routes.js';
 import { startAttentionComparer, stopAttentionComparer } from './attention/comparer.js';
+import { startFollowupDue } from './attention/followup-due.js';
+import { runningWorkspacePaths } from './tower-messages.js';
 import { startNotifications, stopNotifications, towerNotificationDeps } from './notifications.js';
-import { startMailboxDrainer, stopMailboxDrainer, setMailboxBroadcaster } from './mailbox-wiring.js';
+import { startMailboxDrainer, stopMailboxDrainer, setMailboxBroadcaster, getMailboxDrainer, makeDeliveryPorts } from './mailbox-wiring.js';
 import { startConversationLive, stopConversationView, sweepRememberedRecords } from './conversation/tower.js';
 import { shutdownDelayedSends } from './delayed-send.js';
 import { initMachineManager, shutdownMachineManager, adoptMachineManagerSessions, startMachineManager } from './machine-manager.js';
@@ -90,7 +92,7 @@ import { coalesceAgentStateChanges } from './agent-state/broadcast.js';
 import { registeredAgents, startAgentLiveness, stopAgentLiveness } from './agent-state/liveness.js';
 import { normalizeWorkspacePath } from '../utils/workspace-path.js';
 import { getGlobalDb } from '../db/index.js';
-import { getArchitects, workspaceCopyOf } from '../state.js';
+import { getArchitectByName, getArchitects, workspaceCopyOf } from '../state.js';
 import { pruneAgentSettings, setLifecycleReporterTowerPort } from '../utils/lifecycle-reporter.js';
 import {
   claimGlobalDbOwnership,
@@ -123,6 +125,7 @@ let shellperHuskSweepInterval: NodeJS.Timeout | null = null;
 let terminalPartialMonitorInterval: NodeJS.Timeout | null = null;
 let sessionLogSweepInterval: NodeJS.Timeout | null = null;
 let pasteImageSweepInterval: NodeJS.Timeout | null = null;
+let stopFollowupDue: (() => void) | undefined;
 
 // Observability for Issue #1047: the ring-buffer partial is kept whole (no
 // byte cap) so reconnection replay stays faithful, which means a no-newline
@@ -280,6 +283,7 @@ async function gracefulShutdown(signal: string): Promise<void> {
 
   // 4c. Stop the mailbox backstop drainer (Spec 1313) — no force-flush; held
   // rows persist in SQLite and redeliver on a clean gate after restart.
+  stopFollowupDue?.();
   stopMailboxDrainer();
 
   // 4d. Spec 2296: stop comparing the Attention lists. What was last compared is in global.db.
@@ -1106,6 +1110,18 @@ async function bootSequence(): Promise<void> {
   // Spec 2296: notice what changes on the Attention page, for the Machine Manager to be told. After the
   // startup reconcile, which has found the running workspaces again: before it, none would be compared.
   startAttentionComparer(log, stuckHeldInMemory);
+
+  // Spec 2462: due follow-ups catch up after startup, directed only to their own registered opener.
+  const followupDelivery = makeDeliveryPorts(log);
+  stopFollowupDue = startFollowupDue(getGlobalDb(), {
+    running: runningWorkspacePaths,
+    mayNotify: (workspacePath, architect) => workspaceCopyOf(workspacePath) === null && getArchitectByName(workspacePath, architect) !== null,
+    queued: (workspacePath, architect) => {
+      followupDelivery.onHeldStateChange(workspacePath);
+      void getMailboxDrainer().scheduleDrain(workspacePath, architect);
+    },
+    warn: (message) => log('WARN', message),
+  });
 
   // Issue #1668: reconcile the IDE server across a Tower restart — adopt a live
   // one (no orphan) or respawn a recorded-but-dead one. Post-readiness and

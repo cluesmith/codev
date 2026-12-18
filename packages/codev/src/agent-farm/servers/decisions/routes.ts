@@ -34,12 +34,17 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import {
   DECISIONS_HISTORY_QUERY_MAX,
+  FOLLOWUP_OWES_MAX,
+  FOLLOWUP_TITLE_MAX,
+  isFollowupId,
+  isFollowupLine,
   isRequestId,
   REQUEST_ID_PREFIX,
   type DecisionItem,
   type DecisionsAnswerRequest,
   type DecisionsAskRequest,
   type DecisionsDocument,
+  type DecisionsFollowupWriteResponse,
   type DecisionsHistoryResponse,
   type DecisionsHistoryTopicResponse,
   type DecisionsReadResponse,
@@ -49,6 +54,7 @@ import {
   type DecisionsRuleResponse,
   type DecisionsThreadResponse,
 } from '@cluesmith/codev-types';
+import { addFollowupNews, endFollowup, openFollowup, replyToFollowup, type FollowupWrite } from '../../db/attention-followups.js';
 import {
   askedBefore,
   readThreads,
@@ -62,6 +68,8 @@ import {
   requestStatus,
 } from '../../db/attention-thread.js';
 import { DEFAULT_ARCHITECT_NAME } from '../../utils/architect-name.js';
+import { isOverTunnel } from '../../lib/tunnel-client.js';
+import { parseInstant } from '../../utils/instant.js';
 import { messageLimitError } from '../../utils/message-format.js';
 import { parseJsonBody, BodyTooLargeError, refuseOversizedBody } from '../../utils/server-utils.js';
 import { workspaceFileHeaders } from '../tower-utils.js';
@@ -73,13 +81,15 @@ import { NO_FILE_VERSION } from './recorder.js';
 import { spliceRuling, type RulingRequest } from './splice.js';
 import {
   documentForPage,
+  followupReplyMessage,
+  followupThread,
   isEmptyText,
   MAX_THREAD_TEXT_LENGTH,
   nobodyToAsk,
   questionMessage,
   questionRecipient,
   recordedEntries,
-  recordedRequests,
+  recordedTracking,
   requestDoneNotice,
   requestMessage,
   requestThread,
@@ -119,9 +129,11 @@ export const DECISIONS_REFUSAL_STATUS: Record<DecisionsRefusalCode, number> = {
   'text-too-long': 400,
   'outside-workspace': 400,
   'not-an-architect': 403,
+  'not-followup-opener': 403,
   'not-found': 404,
   'question-unknown': 404,
   'request-unknown': 404,
+  'followup-unknown': 404,
   'open-multiple': 409,
   'heading-missing': 409,
   'heading-duplicate': 409,
@@ -134,6 +146,7 @@ export const DECISIONS_REFUSAL_STATUS: Record<DecisionsRefusalCode, number> = {
   'no-recipient': 409,
   'workspace-stopped': 409,
   'request-done': 409,
+  'followup-ended': 409,
   'structure-changed': 422,
   'image-too-large': 413,
   'not-an-image': 415,
@@ -156,6 +169,7 @@ function send(
     | DecisionsRuleResponse
     | DecisionsThreadResponse
     | DecisionsRequestsResponse
+    | DecisionsFollowupWriteResponse
     | DecisionsHistoryResponse
     | DecisionsHistoryTopicResponse,
 ): void {
@@ -171,7 +185,7 @@ function sendRefusal(res: http.ServerResponse, refused: Refusal): void {
  * What a request to a decisions route asks for: the routes that read, and each that records
  * something (Spec 2269: `request`, a new request or a reply; `done`, ending one; Spec 2299: `track`).
  */
-export type DecisionsRouteKind = 'read' | 'rule' | 'ask' | 'answer' | 'request' | 'done' | 'track';
+export type DecisionsRouteKind = 'read' | 'rule' | 'ask' | 'answer' | 'request' | 'done' | 'track' | 'follow' | 'follow-done';
 
 /** Issue #2156: what a stopped workspace's answer says after "its Attention items are not read". */
 const WORKSPACE_STOPPED: Record<DecisionsRouteKind, string> = {
@@ -182,6 +196,8 @@ const WORKSPACE_STOPPED: Record<DecisionsRouteKind, string> = {
   request: ' and this request was not sent. Start it, then send it again.',
   done: ' and this request was not ended. Start it, then press Done again.',
   track: ' and this request was not tracked. Start it, then press Track again.',
+  follow: ' and no follow-up was opened. Start it, then open the follow-up again.',
+  'follow-done': ' and this follow-up was not ended. Start it, then run Done again.',
 };
 
 /**
@@ -372,7 +388,7 @@ export async function handleDecisionsImage(res: http.ServerResponse, workspacePa
  * How a route that records something refuses: logged (never the text it was sent), then answered. A
  * body over the limit is refused as {@link refuseOversizedBody} does.
  */
-function refuser(req: http.IncomingMessage, res: http.ServerResponse, log: DecisionsLog, what: 'ruling' | 'question' | 'answer' | 'request' | 'Done' | 'Track') {
+function refuser(req: http.IncomingMessage, res: http.ServerResponse, log: DecisionsLog, what: 'ruling' | 'question' | 'answer' | 'request' | 'Done' | 'Track' | 'Follow') {
   return ({ tooLarge, ...refused }: Refusal & { tooLarge?: true }, id?: string): void => {
     log('WARN', `Attention ${what} refused${id ? ` for ${id}` : ''} (${refused.code}): ${refused.message}`);
     if (tooLarge) refuseOversizedBody(req, res, refused, DECISIONS_REFUSAL_STATUS[refused.code]);
@@ -509,6 +525,9 @@ export async function handleDecisionsAsk(
   const asked = readAsk(request.id, request.body);
   if (!asked.ok) return refuse(asked, request.id);
   const { id, question: text, requestId } = asked.ask;
+  if (isFollowupId(id)) {
+    return refuse(refusal('invalid-request', 'A follow-up takes a reply from its own thread, not a question on an item.'), id);
+  }
   if (isRequestId(id)) {
     return refuse(refusal('invalid-request', `${id} is a request, not an item: a reply on it is sent from its own card, so ${lost}.`), id);
   }
@@ -560,6 +579,7 @@ export async function handleDecisionsAnswer(
 
   const request = await readRequestBody(req);
   if (!request.ok) return refuse(request);
+  if (isFollowupId(request.id)) return answerFollowup(req, res, threads, request.id, request.body);
   const parsed = readAnswer(request.id, request.body);
   if (!parsed.ok) return refuse(parsed, request.id);
   const { id, number, answer, from } = parsed.answered;
@@ -611,6 +631,10 @@ export async function handleDecisionsThread(
   threads: ThreadReader,
 ): Promise<void> {
   if (!id) return sendRefusal(res, refusal('invalid-request', '"id" must name an item.'));
+  if (isFollowupId(id)) {
+    const thread = followupThread(threads, id);
+    return thread === null ? sendRefusal(res, followupRefusal(id, 'unknown')) : send(res, 200, { ok: true, thread });
+  }
   if (isRequestId(id)) {
     // Spec 2269: a request's thread is all in the database; `open` until the owner ends it.
     const thread = requestThread(threads, id);
@@ -679,7 +703,7 @@ export async function handleDecisionsHistory(
 
 /** GET …/api/decisions/requests — the workspace's requests, open and tracked, oldest first. Reads no decisions file. */
 export function handleRequestsGet(res: http.ServerResponse, threads: ThreadReader): void {
-  send(res, 200, { ok: true, requests: recordedRequests(threads) });
+  send(res, 200, { ok: true, requests: recordedTracking(threads) });
 }
 
 /**
@@ -701,11 +725,12 @@ export async function handleRequestsPost(
   if (!parsed.ok) return refuse(parsed, typeof read.body.id === 'string' ? read.body.id : undefined);
   const { id, text, requestId } = parsed.request;
   const lost = id === undefined ? 'the request was not sent' : 'the reply was not sent';
+  if (id !== undefined && isFollowupId(id)) return replyOnFollowup(res, log, threads, id, text, requestId);
   if (id !== undefined && !isRequestId(id)) {
     return refuse(refusal('invalid-request', `${id} is not a request, so ${lost}; a question on an item is asked on the item.`), id);
   }
 
-  const respond = (requested: string): void => send(res, 200, { ok: true, id: requested, requests: recordedRequests(threads) });
+  const respond = (requested: string): void => send(res, 200, { ok: true, id: requested, requests: recordedTracking(threads) });
   const reused = (): void => refuse(refusal('invalid-request', `This request id was already used for other words, so ${lost}.`), id);
   const notOpen = (status: 'request-done' | 'request-unknown', request: string): void => status === 'request-done'
     ? refuse(refusal('request-done', `You ended request ${request}, so ${lost}.`), request)
@@ -779,6 +804,7 @@ export async function handleRequestsDone(
   const read = await readRequestBody(req);
   if (!read.ok) return refuse(read);
   const { id } = read;
+  if (isFollowupId(id)) return ownerEndsFollowup(res, log, threads, id);
   if (!isRequestId(id)) return refuse(refusal('invalid-request', `${id} is not a request, so nothing was ended.`), id);
   const managerMessageId = randomUUID();
   let managerTold = false;
@@ -788,7 +814,7 @@ export async function handleRequestsDone(
   });
   if (outcome === 'request-unknown') return refuse(refusal('request-unknown', `There is no request ${id} in this workspace, so nothing was ended.`), id);
   log('INFO', `Attention request ${id} ${outcome === 'already' ? 'was already ended' : 'ended'}`);
-  send(res, 200, { ok: true, id, requests: recordedRequests(threads) });
+  send(res, 200, { ok: true, id, requests: recordedTracking(threads) });
 
   // `main` first: its line is not saved yet, and the Machine Manager's is.
   if (owed) await tellMainOfDone(id, log, threads);
@@ -848,11 +874,129 @@ export async function handleRequestsTrack(
   if (outcome === 'request-done') return refuse(refusal('request-done', `You ended request ${id}, so ${lost}.`), id);
   if (outcome === 'answers-unknown') return refuse(refusal('invalid-request', `Request ${id} has fewer than ${answers} answers, so ${lost}.`), id);
   log('INFO', `Attention request ${id} ${outcome === 'already' ? 'was already tracked' : 'tracked'}`);
-  send(res, 200, { ok: true, id, requests: recordedRequests(threads) });
+  send(res, 200, { ok: true, id, requests: recordedTracking(threads) });
   if (outcome === 'recorded') await offerToManager(id, messageId, log, threads);
 }
 
 /** A whole number from 0 that JSON carries exactly. */
 function isWholeNumber(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 0;
+}
+
+// --- Architect-owned follow-ups (Spec 2462) ---
+
+function followupRefusal(id: string, outcome: Exclude<FollowupWrite, 'recorded'>): Refusal {
+  if (outcome === 'not-opener') return refusal('not-followup-opener', 'Only the architect who opened the follow-up can post news or end it from the terminal.');
+  if (outcome === 'ended') return refusal('followup-ended', `Follow-up ${id} has ended.`);
+  // The supplied id need not be a genuine id; do not echo it into a terminal on a miss.
+  return refusal('followup-unknown', 'No follow-up with that id exists in this workspace.');
+}
+
+function followupArchitect(req: http.IncomingMessage, threads: ThreadReader, from: unknown): from is string {
+  return !isOverTunnel(req) && typeof from === 'string' && threads.architects().includes(from);
+}
+
+const architectRequired = () => refusal('not-an-architect', 'Run this from a registered architect’s terminal in this workspace.');
+
+/** POST …/api/decisions/followups: no file or owner interaction is needed. */
+export async function handleFollowupOpen(req: http.IncomingMessage, res: http.ServerResponse, log: DecisionsLog, threads: ThreadReader): Promise<void> {
+  const refuse = refuser(req, res, log, 'Follow');
+  const read = await readJsonObject(req);
+  if (!read.ok) return refuse(read);
+  const { title, owes, due, text, from } = read.body;
+  if (!followupArchitect(req, threads, from)) return refuse(architectRequired());
+  const heading = typeof title === 'string' ? title.trim() : null;
+  const promise = typeof owes === 'string' ? owes.trim() : null;
+  if (!isFollowupLine(heading, FOLLOWUP_TITLE_MAX)) return refuse(refusal('invalid-request', `Give a single-line title of 1 to ${FOLLOWUP_TITLE_MAX} characters.`));
+  if (!isFollowupLine(promise, FOLLOWUP_OWES_MAX)) return refuse(refusal('invalid-request', `Say what is owed in one line of 1 to ${FOLLOWUP_OWES_MAX} characters.`));
+  const dueAt = typeof due === 'string' ? parseInstant(due) : null;
+  if (due !== undefined && dueAt === null) return refuse(refusal('invalid-request', 'Use a date and time with an offset or Z, such as 2026-12-18T17:00:00Z.'));
+  if (text !== undefined && typeof text !== 'string') return refuse(refusal('invalid-request', 'First text must be a string.'));
+  if (typeof text === 'string') {
+    if (isEmptyText(text)) return refuse(refusal('empty-answer', 'The first text is empty.'));
+    const over = tooLong('first text', text);
+    if (over) return refuse(over);
+  }
+  const id = openFollowup(threads.db, {
+    workspacePath: threads.workspacePath, architect: from, title: heading, owes: promise, dueAt,
+    ...(text !== undefined && { firstText: storedText(text) }),
+  });
+  send(res, 200, { ok: true, id });
+}
+
+/** The follow-up branch of the existing architect answer route. News does not answer a question. */
+function answerFollowup(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  threads: ThreadReader,
+  id: string,
+  { number, answer, from }: Record<string, unknown>,
+): void {
+  if (!followupArchitect(req, threads, from)) return sendRefusal(res, architectRequired());
+  if (number !== undefined || typeof answer !== 'string') {
+    return sendRefusal(res, refusal('invalid-request', 'Post news with afx attention answer <followup-id> --file <file>, without a question number.'));
+  }
+  if (isEmptyText(answer)) return sendRefusal(res, refusal('empty-answer', 'The news is empty.'));
+  const over = tooLong('news', answer);
+  if (over) return sendRefusal(res, over);
+  const result = addFollowupNews(threads.db, { workspacePath: threads.workspacePath, itemId: id }, from, storedText(answer));
+  if (result !== 'recorded') return sendRefusal(res, followupRefusal(id, result));
+  const thread = followupThread(threads, id);
+  if (thread === null) throw new Error('A follow-up was missing after its news was recorded');
+  send(res, 200, { ok: true, thread });
+}
+
+/** POST …/api/decisions/followups/done: the opener needs no notice of its own action. */
+export async function handleFollowupDone(req: http.IncomingMessage, res: http.ServerResponse, log: DecisionsLog, threads: ThreadReader): Promise<void> {
+  const refuse = refuser(req, res, log, 'Done');
+  const read = await readRequestBody(req);
+  if (!read.ok) return refuse(read);
+  const { id, body: { from } } = read;
+  if (!isFollowupId(id)) return refuse(refusal('invalid-request', 'Name a follow-up to end.'));
+  if (!followupArchitect(req, threads, from)) return refuse(architectRequired());
+  const result = endFollowup(threads.db, { workspacePath: threads.workspacePath, itemId: id }, { architect: from });
+  if (result !== 'recorded' && result !== 'already') return refuse(followupRefusal(id, result));
+  send(res, 200, { ok: true, id });
+}
+
+/** Store the owner's words and their inbox entry together, then use the request delivery path. */
+async function replyOnFollowup(res: http.ServerResponse, log: DecisionsLog, threads: ThreadPorts, id: string, text: string, pressId: string): Promise<void> {
+  const messageId = randomUUID();
+  let recipient: string | undefined;
+  const result = replyToFollowup(
+    threads.db, { workspacePath: threads.workspacePath, itemId: id }, { pressId, text },
+    (row) => threads.architects().includes(row.architect),
+    (row) => {
+      threads.saveMessage(row.architect, followupReplyMessage(id, row.title, text), messageId);
+      recipient = row.architect;
+    },
+  );
+  if (result === 'press-reused') return sendRefusal(res, refusal('invalid-request', 'This reply press was already used for other words.'));
+  if (result === 'no-recipient') return sendRefusal(res, refusal('no-recipient', 'The architect who opened the follow-up is no longer registered, so the reply was not sent.'));
+  if (result !== 'recorded' && result !== 'already') return sendRefusal(res, followupRefusal(id, result));
+  send(res, 200, { ok: true, id, requests: recordedTracking(threads) });
+  if (recipient !== undefined) await offerFollowupMessage(threads, recipient, messageId, log);
+}
+
+/** The owner's Done queues one message to the recorded address, even if that name is offline. */
+async function ownerEndsFollowup(res: http.ServerResponse, log: DecisionsLog, threads: ThreadPorts, id: string): Promise<void> {
+  const messageId = randomUUID();
+  let recipient: string | undefined;
+  const result = endFollowup(threads.db, { workspacePath: threads.workspacePath, itemId: id }, {
+    owner: (row) => {
+      threads.saveMessage(row.architect, `DONE ${id}: the owner ended this follow-up.`, messageId);
+      recipient = row.architect;
+    },
+  });
+  if (result !== 'recorded' && result !== 'already') return sendRefusal(res, followupRefusal(id, result));
+  send(res, 200, { ok: true, id, requests: recordedTracking(threads) });
+  if (recipient !== undefined) await offerFollowupMessage(threads, recipient, messageId, log);
+}
+
+async function offerFollowupMessage(threads: ThreadPorts, to: string, messageId: string, log: DecisionsLog): Promise<void> {
+  try {
+    await threads.deliverMessage(to, messageId);
+  } catch (err) {
+    log('WARN', `A follow-up notice was saved, but could not be offered to ${to}: ${(err as Error).message}`);
+  }
 }

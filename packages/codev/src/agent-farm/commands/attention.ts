@@ -11,6 +11,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
+  isFollowupId,
   isRequestId,
   requestTitleLine,
   type AddressBookWorkspace,
@@ -28,13 +29,13 @@ import { checkTower } from '../lib/tower-check.js';
 import { logger } from '../utils/logger.js';
 import { olderTowerError } from '../utils/older-tower.js';
 import { isSameWorkspace } from '../utils/workspace-address.js';
-import { closedEntries, loggedItem, renderEntries } from './attention-history.js';
+import { closedEntries, loggedItem, renderEntries, renderFollowup } from './attention-history.js';
 import { detectSender, detectWorkspaceRoot } from './send.js';
 
 export interface AttentionAnswerOptions {
   id: string;
-  /** The question's number, as typed. */
-  number: string;
+  /** The question's number, as typed; absent for a follow-up. */
+  number?: string;
   /** The answer, or `file` to read it from. */
   answer?: string;
   file?: string;
@@ -43,13 +44,13 @@ export interface AttentionAnswerOptions {
 const ARCHITECT_PREFIX = 'architect:';
 
 /** The architect of this terminal and its workspace. Throws in any other terminal. */
-function answeringArchitect(): { name: string; workspace: string } {
+function answeringArchitect(action = "An architect answers the owner's questions"): { name: string; workspace: string } {
   const { from, workspace } = detectSender();
   if (!from.startsWith(ARCHITECT_PREFIX)) {
     const terminal = from === 'architect' ? 'a plain shell'
       : from === MACHINE_MANAGER_ADDRESS ? "the Machine Manager's terminal"
       : `the terminal of builder ${from}`;
-    throw new Error(`An architect answers the owner's questions, and this is ${terminal}. Run it from an architect's terminal.`);
+    throw new Error(`${action}, and this is ${terminal}. Run it from an architect's terminal.`);
   }
   if (workspace === undefined) throw new Error('This directory is in no workspace. Run it from the workspace root.');
   return { name: from.slice(ARCHITECT_PREFIX.length), workspace };
@@ -60,6 +61,10 @@ function answerText({ answer, file }: AttentionAnswerOptions): string {
     throw new Error("Give the answer once: in quotes after the question's number, or in a file with --file <path>.");
   }
   if (file === undefined) return answer!;
+  return readTextFile(file);
+}
+
+function readTextFile(file: string): string {
   try {
     return readFileSync(file, 'utf8').trim();
   } catch (err) {
@@ -117,8 +122,18 @@ export function accepted<V extends { ok: true } | { ok: false; message: string }
 }
 
 export async function attentionAnswer(options: AttentionAnswerOptions): Promise<void> {
+  if (isFollowupId(options.id)) {
+    if (options.number !== undefined || options.answer !== undefined || options.file === undefined) {
+      throw new Error('Post news with afx attention answer <followup-id> --file <file>, without a question number.');
+    }
+    const { name, workspace } = answeringArchitect('Only an architect posts follow-up news');
+    const answer = readTextFile(options.file);
+    await fromTower((client) => client.answerDecision(workspace, { id: options.id, answer, from: name }), 'does not take follow-up news');
+    logger.success(`Posted news on ${options.id}.`);
+    return;
+  }
   const number = Number(options.number);
-  if (!/^\d+$/.test(options.number) || !Number.isSafeInteger(number) || number < 1) {
+  if (options.number === undefined || !/^\d+$/.test(options.number) || !Number.isSafeInteger(number) || number < 1) {
     throw new Error(`'${options.number}' is not a question's number; afx attention show ${shellWord(options.id)} lists them.`);
   }
   const answer = answerText(options);
@@ -129,6 +144,23 @@ export async function attentionAnswer(options: AttentionAnswerOptions): Promise<
   const answers = qa.filter((entry): entry is Answer => entry.kind === 'answer' && entry.number === number);
   const { level, text } = answeredMessage(options.id, number, answers, { name, text: answer });
   logger[level](text);
+}
+
+export async function attentionFollow({ title, owes, due, file }: { title: string; owes: string; due?: string; file?: string }): Promise<void> {
+  const { name, workspace } = answeringArchitect('Only an architect opens a follow-up');
+  const text = file === undefined ? undefined : readTextFile(file);
+  const result = await fromTower((client) => client.openDecisionFollowup(workspace, {
+    from: name, title, owes, ...(due !== undefined && { due }),
+    ...(text !== undefined && { text }),
+  }), 'does not keep architect follow-ups');
+  console.log(result.id);
+}
+
+export async function attentionDone({ id }: { id: string }): Promise<void> {
+  if (!isFollowupId(id)) throw new Error('Name the follow-up to end: afx attention done <followup-id>.');
+  const { name, workspace } = answeringArchitect('Only its architect ends a follow-up from the terminal');
+  await fromTower((client) => client.endDecisionFollowup(workspace, { id, from: name }), 'does not keep architect follow-ups');
+  logger.success(`Ended ${id}.`);
 }
 
 type Answer = Extract<DecisionQaEntry, { kind: 'answer' }>;
@@ -219,6 +251,16 @@ export async function attentionShow({ id, workspace: named }: { id: string; work
     return;
   }
   const verdict = answered(await client.getDecisionThread(workspace, id), 'takes no questions on Attention items');
+  if (isFollowupId(id)) {
+    if (!verdict.ok && verdict.code === 'workspace-stopped') {
+      for (const line of await loggedItem(client, workspace, id)) console.log(line);
+      return;
+    }
+    const { thread } = accepted(verdict);
+    if (thread.followup === undefined) throw new Error(olderTowerError('does not show architect follow-ups'));
+    for (const line of renderFollowup(thread.followup)) console.log(line);
+    return;
+  }
   // Spec 2303: what left the open list is in the log. A request's thread is whole as it is, and an item's
   // that is open is on the page. `heading-missing`: not open, and never asked about.
   const closed = verdict.ok ? !verdict.thread.open : verdict.code === 'heading-missing';
@@ -262,8 +304,10 @@ function unansweredState(latest: Asked): string {
  */
 export function renderRequests(requests: DecisionRequests): string[] {
   const tracked = requests.tracked ?? [];
+  const followups = requests.followups ?? [];
   const lines = requests.open.length === 0 ? ['No open requests.'] : requestLines(requests.open);
-  if (tracked.length > 0) lines.push(...(requests.open.length === 0 ? [''] : []), 'Tracking', '', ...requestLines(tracked));
+  if (tracked.length + followups.length > 0) lines.push(...(requests.open.length === 0 ? [''] : []), 'Tracking', '', ...requestLines(tracked));
+  for (const followup of followups) lines.push(...renderFollowup(followup), '');
   if (requests.open.length + tracked.length > 0) {
     lines.push('Answer one: afx attention answer <id> <n> --file <file>. Print its thread: afx attention show <id>.');
   }
@@ -307,19 +351,20 @@ const startedAt = (first: Asked): string => first.instant ?? first.time;
  */
 export function renderTracked(report: MachineDecisionsReport, workspaces: readonly AddressBookWorkspace[]): string[] {
   const lines: string[] = [];
-  for (const { path: workspacePath, requests } of report.workspaces) {
+  for (const { path: workspacePath, requests, followups = [] } of report.workspaces) {
     if (requests?.tracked === undefined) throw new Error(olderTowerError('tracks no requests'));
     const aside = new Set(requests.tracked);
     const tracked = [...requests.open, ...requests.tracked]
       .flatMap((request) => (request.trackedAt === undefined ? [] : [{ request, trackedAt: request.trackedAt, started: ownersWords(request).first }]))
       .sort((a, b) => (startedAt(a.started) < startedAt(b.started) ? -1 : startedAt(a.started) > startedAt(b.started) ? 1 : 0));
-    if (tracked.length === 0) continue;
+    if (tracked.length + followups.length === 0) continue;
     lines.push(workspaces.find((workspace) => isSameWorkspace(workspace.path, workspacePath))?.addressName ?? workspacePath, '');
     for (const { request, trackedAt, started } of tracked) {
       const where = aside.has(request) ? 'set aside' : "answered since, back on the owner's open list";
       lines.push(`${request.id} · ${requestTitleLine(started.markdown) ?? request.id} · tracked ${trackedTime(trackedAt)} · ${where}`);
       lines.push(...renderQa(request.qa).map((line) => (line === '' ? '' : `  ${line}`)), '');
     }
+    for (const followup of followups) lines.push(...renderFollowup(followup), '');
   }
   if (lines.length === 0) lines.push('No tracked requests.');
   lines.push('Only running workspaces are read: a request tracked in a stopped one is listed again once it runs.');

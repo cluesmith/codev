@@ -15,6 +15,7 @@
 
 import type { ArchitectNotStarted, AttentionHistoryQuery, AttentionHistoryResponse, DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, DecisionsAskRequest, DecisionsAskResponse, DecisionsAnswerRequest, DecisionsAnswerResponse, DecisionsThreadResponse, DecisionsRequestsResponse, DecisionsRequestTrackBody, DecisionRequests, MachineDecisionsReport, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerReadName, PeerReadResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, DIALOG_SHOWING_ERROR, NO_INPUT_BOX_ERROR, MAX_REQUEST_BODY_BYTES, PASTE_IMAGE_MAX_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting, WorkspaceCopyOf, HeldStart, SignInNotChecked, SessionProcessNotEnded, PeerCoordinatorResponse, PeerCoordinatorRequest, PeerCoordinatorAnswerResponse, LaunchChoiceRequest, AgentLaunchFields, NotifyRequest, NotifyResponse, NotificationsResponse, NotificationRefusalCode } from '@cluesmith/codev-types';
 import { DEFAULT_TOWER_PORT } from './constants.js';
+import type { DecisionsFollowupOpenBody, DecisionsFollowupDoneBody, DecisionsFollowupNewsBody, DecisionsFollowupWriteResponse } from '@cluesmith/codev-types';
 import { isRemoteAddress, parseAddress } from './address.js';
 import { parseSseText, type SseEnvelope } from './sse.js';
 
@@ -561,6 +562,11 @@ function asRequestsVerdict(body: unknown): DecisionsRequestsResponse | null {
     }
     return null;
   }
+  return asDecisionsRefusal(body);
+}
+
+function asFollowupWriteVerdict(body: unknown): DecisionsFollowupWriteResponse | null {
+  if (isRecord(body) && body.ok === true && typeof body.id === 'string') return { ok: true, id: body.id };
   return asDecisionsRefusal(body);
 }
 
@@ -2153,8 +2159,24 @@ export class TowerClient {
    * item's questions, answered with the document; or to one of a request's (Spec 2269), answered
    * with the request's thread.
    */
-  async answerDecision(workspacePath: string, request: DecisionsAnswerRequest): Promise<DecisionsRouteResult<DecisionsAnswerResponse>> {
+  async answerDecision(workspacePath: string, request: DecisionsAnswerRequest | DecisionsFollowupNewsBody): Promise<DecisionsRouteResult<DecisionsAnswerResponse>> {
     return this.requestDecisionsAs(asAnswerVerdict, `/workspace/${encodeWorkspacePath(workspacePath)}/api/decisions/answer`, {
+      method: 'POST',
+      body: JSON.stringify(request),
+    });
+  }
+
+  /** Start an architect-owned follow-up. Older Towers answer 404. */
+  async openDecisionFollowup(workspacePath: string, request: DecisionsFollowupOpenBody): Promise<DecisionsRouteResult<DecisionsFollowupWriteResponse>> {
+    return this.requestDecisionsAs(asFollowupWriteVerdict, `/workspace/${encodeWorkspacePath(workspacePath)}/api/decisions/followups`, {
+      method: 'POST',
+      body: JSON.stringify(request),
+    });
+  }
+
+  /** End a follow-up from its opener's terminal. The owner's Done uses the request Done route. */
+  async endDecisionFollowup(workspacePath: string, request: DecisionsFollowupDoneBody): Promise<DecisionsRouteResult<DecisionsFollowupWriteResponse>> {
+    return this.requestDecisionsAs(asFollowupWriteVerdict, `/workspace/${encodeWorkspacePath(workspacePath)}/api/decisions/followups/done`, {
       method: 'POST',
       body: JSON.stringify(request),
     });

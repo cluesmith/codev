@@ -106,6 +106,8 @@ import {
   handleRequestsGet,
   handleRequestsPost,
   handleRequestsTrack,
+  handleFollowupOpen,
+  handleFollowupDone,
   type DecisionsRouteKind,
 } from './decisions/routes.js';
 import type { ThreadPorts } from './decisions/thread.js';
@@ -4537,6 +4539,8 @@ const DECISIONS_ROUTES: Readonly<Record<string, DecisionsRouteKind | undefined>>
   'POST decisions/requests': 'request',
   'POST decisions/requests/done': 'done',
   'POST decisions/requests/track': 'track',
+  'POST decisions/followups': 'follow',
+  'POST decisions/followups/done': 'follow-done',
 };
 
 async function handleWorkspaceRoutes(
@@ -4801,6 +4805,12 @@ async function handleWorkspaceRoutes(
     }
     if (req.method === 'POST' && apiPath === 'decisions/requests/track') {
       return handleRequestsTrack(req, res, ctx.log, decisionsThreadPorts(workspacePath, ctx.log));
+    }
+    if (req.method === 'POST' && apiPath === 'decisions/followups') {
+      return handleFollowupOpen(req, res, ctx.log, towerThreadReader(workspacePath));
+    }
+    if (req.method === 'POST' && apiPath === 'decisions/followups/done') {
+      return handleFollowupDone(req, res, ctx.log, towerThreadReader(workspacePath));
     }
 
     // GET /api/annotate/:tabId/* — Serve rich annotator template and sub-APIs
