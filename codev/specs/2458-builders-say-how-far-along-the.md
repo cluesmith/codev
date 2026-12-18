@@ -97,10 +97,12 @@ porch progress [id] <percent>
   it is the percent; with two, the first is the id.
 - An unknown project is refused (`Project <id> not found.`), as every porch command refuses one.
   A builder with no porch project (soft mode) therefore has no figure, and shows nothing.
-- It writes in the checkout porch runs in, like every porch command; `porch -C <dir>` chooses
-  another. No branch rule applies: porch's base-branch guard belongs to its commit path, which
-  this command never enters. A figure written in the main checkout is harmless, since no reader
-  reads one there.
+- It finds the project as every porch command does (`findStatusPath`). In a builder's worktree,
+  that is its own project. From the main checkout, an id resolves to the builder worktree holding
+  that project, and only otherwise to main's copy, as `porch status` and `porch approve` resolve
+  it. `porch -C <dir>` chooses where porch runs. No branch rule applies: porch's base-branch guard
+  belongs to its commit path, which this command never enters. A figure written into main's own
+  copy is harmless, since no reader reads one there.
 - The figure may go down. Setting the figure it already has is accepted and updates the time.
 - It writes `codev/projects/<id>-<name>/local/estimate.json`, in the same project folder as
   `status.yaml`:

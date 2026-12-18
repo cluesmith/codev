@@ -32,3 +32,17 @@ around them:
 
 Also noted: the Stream Deck keeps its computed bar (it shows no number and is not listed), and
 the VS Code cockpit harness reads the removed bar, so it changes with it.
+
+### Spec review and plan (2026-12-18)
+
+Spec review, one round: codex REQUEST_CHANGES, claude COMMENT. All points taken:
+- the reader returns the whole record `{estimate, setAt}` or null; an invalid `setAt` voids it;
+- the peer integer rule gains `step` (45 fails like 110);
+- the default-branch refusal is cut (porch's base guard is a commit-path rule);
+- only the validated integer reaches the frame (a test with a hand-written `] ###` value);
+- the browser test runs in the peers config (already a dashboard-e2e step);
+- the header path reuses the page's worktree-to-project resolution;
+- staleness is stated as out of scope.
+
+Plan: five phases (record, readers, pages, header, instructions). Test runs follow the brief:
+heavy runs only with the 1-minute load under 30, iterating on single named test files.

@@ -68,22 +68,28 @@ it.
     It moves to `lib/utc-instant.ts` (`isUtcInstant`), and both import it, so there is one
     definition of a real UTC instant.
 - **Modify** `packages/codev/src/commands/porch/index.ts`:
-  - `progress(workspaceRoot, projectId, value)` uses `findStatusPath`. An unknown project throws
-    `Project <id> not found.` It then calls `writeEstimate(dirname(statusPath), …)` and prints
+  - `progress(workspaceRoot, projectId, value)` resolves the project with `findStatusPath`, as
+    every porch command does. From the main checkout, that is the builder worktree holding the
+    project, so the figure lands where the readers read it; inside a worktree, it is its own. An
+    unknown project throws `Project <id> not found.` It then calls `writeEstimate(dirname(statusPath), …)` and prints
     `Estimate recorded: 40% (<setAt>)`.
   - The CLI `case 'progress'`: with one positional, it is the value and the id is auto-detected;
     with two, they are the id and the value. Anything else is a usage error naming the eleven
     values.
   - Added to `printHelp` and to `MUTATING_COMMANDS`, so Tower's views refresh.
   - `status()` (human output) prints `estimate: 40% (set <setAt>)` or `estimate: not set` after
-    the phase line.
+    the phase line. `porch status --json` is left as it is, deliberately: the spec asks for the
+    human line only.
 - **Modify** `packages/codev/src/agent-farm/lib/keep-list.ts`: add
   `isPorchLocalState(path)`, true for `codev/projects/<one segment>/local` and anything under it,
   `/`-separated as the callers give it, and nothing wider.
-- **Modify** `packages/codev/src/agent-farm/lib/keep-files.ts` (`listKeepCandidates`) and
-  `packages/codev/src/commands/check/worktree.ts` (`checkIgnored`): drop `isPorchLocalState`
-  paths before anything is matched, kept or counted. They then fall into the "treated as
-  regenerable" count.
+- **Modify** `packages/codev/src/agent-farm/lib/keep-files.ts` (`listKeepCandidates`): drop
+  `isPorchLocalState` paths from `all` before `files` and `excluded` are computed, so the
+  `excluded` count (dependency and build output only) does not change.
+- **Modify** `packages/codev/src/commands/check/worktree.ts` (`checkIgnored`): drop them from
+  `matched`, so they fall into the "treated as regenerable" count. `afx cleanup`'s evaluation
+  *is* this check (Spec 1448 shares it), and its keep copy is `listKeepCandidates`. So these two
+  edits, and the two tests below, cover `afx cleanup` as well as `codev check worktree`.
 
 #### Deliverables
 
@@ -100,7 +106,8 @@ it.
       "final record" commit.
 - [ ] `codev check worktree` does not list the figure as uncommitted or as a keep-list file that
       would be lost. `listKeepCandidates` does not return it. A keep-list file beside it
-      (`codev/projects/<p>/notes.txt`, ignored) is still kept.
+      (`codev/projects/<p>/notes.txt`, ignored) is still kept. `listKeepCandidates`' `excluded`
+      count is unchanged by `local/`.
 - [ ] The reader returns the whole record or `null` across the spec's matrix and never throws.
 - [ ] Build and the porch `tests` check pass.
 
@@ -119,6 +126,9 @@ it.
   `process.exit` stubbed as `skip-refresh`'s tests do:
   - both argument forms; an unknown project; every refusal writes nothing and leaves an existing
     file unchanged;
+  - resolution: with the same project in `codev/projects/` and in `.builders/x/codev/projects/`,
+    a run from the root writes the worktree's `local/estimate.json` and leaves main's folder
+    untouched, matching `porch status`'s resolution;
   - down (60→30) and repeat (40→40, the time moves);
   - `status.yaml` byte-identical after a write; the `porch status` line set and unset.
   - **The git pin:** `git init --bare` for a remote, a clone on a feature branch with a committed
@@ -131,7 +141,8 @@ it.
   `codev/projects/9-x/local/{.gitignore,estimate.json}`. The `uncommitted` and `ignored` checks
   are both `ok`, and `keep` is empty. A sibling ignored keep-list file still appears in `keep`.
 - `packages/codev/src/agent-farm/__tests__/air-1950-keep-files.test.ts`: `listKeepCandidates`
-  omits `local/`, and keeps the sibling.
+  omits `local/`, keeps the sibling, and reports the same `excluded` count with or without
+  `local/` present.
 
 ### Phase 2: The estimate in afx status, the overview and the machine reads
 
@@ -148,8 +159,14 @@ Every read that lists builders carries `estimate`, and the two CLIs show it. The
   saying it is the builder's own estimate and not the computed `progress`.
 - `packages/codev/src/agent-farm/servers/overview.ts`:
   - Extract `findProjectFolder(worktreePath, projectId): string | null` from the loop in
-    `discoverBuildersWithStatus`, keeping the same matching: plain, zero-padded and
-    case-insensitive keys. Export it, along with `projectIdForWorktree`.
+    `discoverBuildersWithStatus` (`overview.ts:957–977`), unchanged in behaviour. Its contract is
+    the first entry of `<worktree>/codev/projects/` (in `readdirSync` order) that:
+    - is a directory;
+    - matches plainly, zero-padded or case-insensitively by key;
+    - **holds a `status.yaml`** (a matching folder without one is passed over, as today).
+    Discovery then calls it. Export it, along with `projectIdForWorktree`.
+    (This is the page's resolution. Porch's own `findProjectInDir` matches only plain names; the
+    zero-padded and keyed tests below exercise the page and header path, not porch's.)
   - `DiscoveredBuilder` gains `estimate: EstimateRecord | null`, read with `readEstimate` from the
     project folder found. The row gets `estimate: record?.estimate ?? null`, and soft rows get
     `null`.
@@ -157,7 +174,8 @@ Every read that lists builders carries `estimate`, and the two CLIs show it. The
   - `PorchState.estimate: EstimateRecord | null` (from `discoverBuildersWithStatus`, so it is read
     from disk whether or not Tower is up).
   - `renderBuilders` gets an **Estimate** column after **Phase** (width 9; `40%`, or an empty
-    string when unset).
+    string when unset). The empty cell, rather than Phase's `—`, is the spec's "nothing at all
+    when unset", deliberately.
   - `liveJson` gets `estimate` and `estimateSetAt`.
 - `packages/types/src/machine-reads.ts`: `MachineBuilderRow.estimate: number | null`.
 - `packages/codev/src/agent-farm/servers/machine-agents.ts` (`builderRow`):
@@ -202,7 +220,10 @@ Every read that lists builders carries `estimate`, and the two CLIs show it. The
 - `packages/codev/src/agent-farm/__tests__/machine-agents.test.ts`: the row carries `estimate`.
 - `packages/codev/src/agent-farm/__tests__/peer-reads.test.ts`:
   - the agents read carries `estimate`; `null` checks; an absent field checks (an older Tower);
-  - `45` and `110` fail the check; `count` and `progress` rules still accept 45.
+  - on the answering side `boundRead` turns `45` and `110` into `null` (the rule is nullable, as
+    `boundField` does for any nullable field);
+  - on the asking side the page check refuses them;
+  - the `count` and `progress` rules still accept 45.
 - `packages/codev/src/agent-farm/__tests__/spec-2458-machine-render.test.ts` (new):
   `builderLine` set, `null`, absent, and the computed `progress` never printed.
 
@@ -219,7 +240,7 @@ one. The bar is gone.
 
 - `packages/workspace-views/src/components/BuilderCard.tsx`:
   - The `builder-col-progress` cell renders
-    `<span className="progress-pct"><span className="visually-hidden">Builder's estimate </span>40%</span>`
+    `<span className="progress-pct"><span className="builder-visually-hidden">Builder's estimate </span>40%</span>`
     when `estimate` is a number, and an empty cell otherwise.
   - The bar, `pct`, `fillModifier` and the `progress` read are removed. Visible text is exactly
     `40%`, and a screen reader hears "Builder's estimate 40%".
@@ -230,14 +251,18 @@ one. The bar is gone.
   - The only visually-hidden rule in the package is scoped to the decisions view
     (`.decisions-visually-hidden`, `styles.css:1055`). Add `.builder-visually-hidden` with the
     same declarations, rather than borrow a class named for another view.
+- `apps/vscode/src/workspace-views/webview/vscode-theme.css`: remove the `.progress-bar` rule
+  (`:273`), which tints the bar's track for VS Code's Work view.
 - `apps/web/src/machine/reportShapes.ts`: `isBuilderRow` gains
   `estimate: optional(nullOr(isNumber))`.
 - `apps/web/src/machine/machineTree.ts`: `MachineBuilderNode.estimate: number | null`, from the row
   in `builderNode`.
-- `apps/web/src/machine/MachineTreeView.tsx` (`BuilderItem`): after the phase span, when set:
-  `<span className="codev-machine-muted codev-machine-nowrap"><span className="codev-machine-visually-hidden">builder's estimate </span>40%</span>`.
-  The phase and figure share one `nowrap` group, so they wrap together or not at all, and the
-  figure never moves to a line of its own.
+- `apps/web/src/machine/MachineTreeView.tsx` (`BuilderItem`): the figure goes inside the phase's
+  own span, the one existing `codev-machine-muted codev-machine-nowrap` span, never a sibling:
+  `{builder.phase}{estimate !== null && <> · <span className="codev-machine-visually-hidden">builder's estimate </span>40%</>}`.
+  The phase and the figure are then one unbreakable group, so the figure can never wrap onto a
+  line of its own. The visible text is `implement 2 of 3 · 40%`, using the ` · ` the row already
+  uses between its parts.
 - `apps/web/src/machine/machine.css`: the page has no visually-hidden rule, so add
   `.codev-machine .codev-machine-visually-hidden`, with the declarations
   `.decisions-visually-hidden` uses.
@@ -254,13 +279,16 @@ one. The bar is gone.
   arriving.
 - `apps/vscode/scripts/cockpit-harness/cockpit-verify.mjs`: the checks reading `.progress-bar`,
   `.progress-fill` and `.progress-pct` read the new cell (text and accessible name) instead.
-- `packages/codev/src/agent-farm/__tests__/e2e/spec-2458-estimate-rows.test.ts` (new), added to
-  `PEERS_SUITE` in `packages/codev/playwright.config.ts`. It runs through
-  `playwright.peers.config.ts`: a fresh Tower on a throwaway port with its own state and socket
-  folders, never 4100, and already a step of `dashboard-e2e.yml`. If the Tower page will not load
-  under that config without a Machine Manager, the Tower page half goes into `MACHINE_MANAGER_SUITE`
-  instead (`playwright.machine-manager.config.ts`, also already a workflow step). Either way, no
-  new workflow step is needed.
+- Two browser test files, one per page, so each can sit in the config it needs:
+  - `packages/codev/src/agent-farm/__tests__/e2e/spec-2458-estimate-workspace-rows.test.ts` (new)
+    and `…/spec-2458-estimate-tower-rows.test.ts` (new), both added to `PEERS_SUITE` in
+    `packages/codev/playwright.config.ts`. They run through `playwright.peers.config.ts`: a fresh
+    Tower on a throwaway port with its own state and socket folders, never 4100, and already a
+    step of `dashboard-e2e.yml`.
+  - If the Tower page will not load under that config without a Machine Manager, the whole
+    Tower-rows file moves to `MACHINE_MANAGER_SUITE` (`playwright.machine-manager.config.ts`,
+    also already a workflow step).
+  - Either way, no new workflow step is needed.
 
 #### Deliverables
 
@@ -297,7 +325,8 @@ one. The bar is gone.
 - `apps/vscode/src/__tests__/builder-row.test.ts`: the tooltip set and unset; `estimateText`.
 - `apps/vscode/src/__tests__/architect-tree.test.ts`: the description and accessibility label set
   and unset, plus the snapshot.
-- **Browser** (`spec-2458-estimate-rows.test.ts`). It route-mocks `/api/state`, `/api/overview`,
+- **Browser** (`spec-2458-estimate-workspace-rows.test.ts`, `spec-2458-estimate-tower-rows.test.ts`).
+  They route-mock `/api/state`, `/api/overview`,
   `/api/machine`, `/api/machine/agents`, `/api/machine/decisions` and `/api/machine/usage`, as
   `spec-2178-profile-labels` and `spec-2045-machine-view` do. The data is three builders, with
   estimate 40, `null` and 100, and long titles. At **390×844 first**, then 1600×900:
@@ -324,18 +353,24 @@ The architect sees the builder's figure on every message it sends, with no chang
     `null` or `undefined` gives today's header.
   - The doc comment states that only the validated integer reaches the frame.
 - `packages/codev/src/agent-farm/servers/overview.ts`: new
-  `builderEstimateFor(workspacePath, builderId): number | null`. It calls
-  `getBuilder(builderId, workspacePath)`, then `projectIdForWorktree(basename(worktree), stored
-  identity)`, then `findProjectFolder`, then `readEstimate`. Any miss returns `null`, and it never
-  throws.
+  `builderEstimateFor(workspacePath, builderId): number | null`. It never throws; any miss
+  returns `null`. It uses exactly the inputs discovery uses:
+  1. `getBuilder(builderId, workspacePath)` gives the worktree;
+  2. `loadStoredBuilderIdentities(workspacePath).get(worktree)` gives the stored identity
+     (`overview.ts:836`, the same map discovery reads), never a hand-built object;
+  3. `projectIdForWorktree(basename(worktree), identity)`;
+  4. `findProjectFolder`;
+  5. `readEstimate`.
 - `packages/codev/src/agent-farm/servers/tower-routes.ts` (`formatMessageForTarget`): only the
   builder → architect line (`isArchitectTarget && from`) passes
   `builderEstimateFor(sender.workspace, from)`. It is skipped when the sender is an architect
   (`from === 'architect' || from.startsWith('architect')`), when the workspace is
   `UNKNOWN_SENDER_WORKSPACE`, and when the send is raw. Every other branch is unchanged.
-- `apps/web/src/conversation/model/messages.ts` (`senderName`): first strip an optional
-  ` · \d{1,3}%$` from the label, then the existing ` (INSTRUCTION|MESSAGE)$`. `AfxMessage` is
-  unchanged.
+- `apps/web/src/conversation/model/messages.ts` (`senderName`): one regex,
+  `/ (INSTRUCTION|MESSAGE)(?: · \d{1,3}%)?$/`, so the figure is stripped only after
+  `MESSAGE`/`INSTRUCTION`, and a label like `REMOTE, your Tower · …` is never shaved. `AfxMessage`
+  is unchanged, and `header` keeps the figure verbatim; nothing renders `header`. The doc comment
+  on `header` names the figure.
 - `codev/resources/arch.md` (Agent Farm Internals, the frames paragraph): the builder frame's
   optional figure, its source, and the three-line invariant still holding.
 
@@ -393,10 +428,11 @@ resolve at runtime.
   **Your estimate**, saying to run `porch progress {{project_id}} <percent>` when you start this
   phase and before every message to your architect. The figure is your own judgment of how much
   of the whole project is done, in steps of ten, and may go down; nothing blocks on it.
-- `packages/codev/src/commands/porch/prompts.ts` (`buildPhasePrompt`): resolve
-  `protocols/progress-estimate.md` through `resolveCodevFile`, substitute its variables, and
-  append it to every prompt it returns, the fallback prompt included. If the file is missing,
-  append nothing.
+- `packages/codev/src/commands/porch/prompts.ts` (`buildPhasePrompt`): rename the current body
+  `composePhasePrompt`. `buildPhasePrompt` becomes a wrapper that calls it and appends the
+  fragment once, so all three return paths get it: no phase config (`:351`), a prompt file
+  (`:418`), and the fallback (`:430`). The fragment is resolved through `resolveCodevFile`, with
+  `{{project_id}}` substituted. If no tier has the file, nothing is appended.
 - `codev/roles/builder.md`, `codev-skeleton/roles/builder.md`: in "Telling the architect things",
   one sentence before the table on setting the figure.
 - The spawn prompts, `codev*/protocols/{air,aspir,bugfix,experiment,maintain,pir,research,spike,spir}/builder-prompt.md`
@@ -435,7 +471,8 @@ resolve at runtime.
 - `packages/codev/src/commands/porch/__tests__/spec-2458-estimate-fragment.test.ts` (new). It
   follows `hot-tier-injection.test.ts`, which already drives `buildPhasePrompt` over temp
   workspaces:
-  - the fragment is appended for a protocol with prompts and for the fallback prompt;
+  - the fragment is appended on all three paths: a protocol with prompts, the fallback prompt,
+    and a phase the protocol does not define (`!phaseConfig`);
   - `{{project_id}}` is substituted;
   - an override in `.codev/protocols/progress-estimate.md` wins;
   - nothing is appended when no tier has the file.
@@ -452,7 +489,7 @@ resolve at runtime.
 | Risk | Probability | Impact | Mitigation |
 |---|---|---|---|
 | Porch's `tests` check runs the whole codev suite at each phase, and whole-suite runs need the architect's word | Certain | Medium | Ask once before the first implement `porch done`. Run each only with the 1-minute load under 30. Iterate on single named test files. |
-| The Tower page does not load under the peers config | Medium | Low | Move that half to `MACHINE_MANAGER_SUITE`, which is already a workflow step. |
+| The Tower page does not load under the peers config | Medium | Low | Move the whole Tower-rows file to `MACHINE_MANAGER_SUITE`, which is already a workflow step. |
 | The snapshot regeneration hides an unrelated change | Low | Medium | Review the `.snap` diff line by line. Only the tooltip's percentage and the description may change. |
 | `isPorchLocalState` is too wide | Low | Medium | It matches exactly `codev/projects/<segment>/local`. The sibling keep-list file test pins it. |
 | Moving `namesARealTime` breaks peer reads | Low | Medium | Pure move behind the same name, with the peer-read tests re-run in that phase. |
