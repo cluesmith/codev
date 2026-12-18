@@ -2,7 +2,8 @@
  * Spec 2414: turn `measure.mts`'s local output into the results this folder commits, with nothing of the
  * machine, the account or other sessions in them.
  *
- * Takes:  --run <dir> (the box, turn and approval sessions)  --edges <dir>  --extra <dir>  --images <dir>  --early <dir>  --out <dir>
+ * Takes:  --run <dir> (the box, turn and approval sessions), --edges <dir> (the session with the popup), any
+ *         number of --session <name>=<dir> (one session each, written under <name>), and --out <dir>.
  * Writes: raw-<session>.jsonl.gz (the bytes both ways, as recorded), screens.json (every snapshot),
  *         records.json (each session's record cut to its timeline and the texts this experiment wrote).
  *
@@ -14,10 +15,12 @@
  *
  * Fails, writing nothing, if anything scrubbed is still found in what it would write.
  *
- * Run: node --experimental-strip-types scrub.mts --run <dir> --edges <dir> --extra <dir> --images <dir> --early <dir> --out <dir>
+ * Run: node --experimental-strip-types scrub.mts --run <dir> --edges <dir> \
+ *        --session extra=<dir> --session images=<dir> --session early=<dir> \
+ *        --session slash-1=<dir> --session slash-2=<dir> --out <dir>
  */
 
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -38,10 +41,17 @@ function arg(name: string): string {
 
 const RUN = arg('run');
 const EDGES = arg('edges');
-const EXTRA = arg('extra');
-const IMAGES = arg('images');
-const EARLY = arg('early');
 const OUT = arg('out');
+
+/** Each `--session <name>=<dir>`: a directory `measure.mts` wrote for one session, and the name it is kept under. */
+const MORE: Array<{ name: string; dir: string }> = [];
+process.argv.forEach((value, at) => {
+  if (value !== '--session') return;
+  const pair = process.argv[at + 1] ?? '';
+  const eq = pair.indexOf('=');
+  if (eq <= 0) throw new Error(`--session wants <name>=<dir>, got "${pair}"`);
+  MORE.push({ name: pair.slice(0, eq), dir: pair.slice(eq + 1) });
+});
 
 // --- what is scrubbed ---
 
@@ -309,11 +319,15 @@ function timeline(path: string): unknown[] {
 
 // --- write ---
 
-const runSnaps = (JSON.parse(readFileSync(join(RUN, 'results.json'), 'utf8')) as { snaps: Snap[] }).snaps;
-const edgeSnaps = (JSON.parse(readFileSync(join(EDGES, 'results.json'), 'utf8')) as { snaps: Snap[] }).snaps;
-const extraSnaps = (JSON.parse(readFileSync(join(EXTRA, 'results.json'), 'utf8')) as { snaps: Snap[] }).snaps;
-const imageSnaps = (JSON.parse(readFileSync(join(IMAGES, 'results.json'), 'utf8')) as { snaps: Snap[] }).snaps;
-const earlySnaps = (JSON.parse(readFileSync(join(EARLY, 'results.json'), 'utf8')) as { snaps: Snap[] }).snaps;
+interface Results {
+  summary: { sessions: string[] };
+  snaps: Snap[];
+}
+const results = (dir: string): Results => JSON.parse(readFileSync(join(dir, 'results.json'), 'utf8')) as Results;
+const lines = (events: RawEvent[]): string => events.map(e => JSON.stringify(e)).join('\n') + '\n';
+
+const runSnaps = results(RUN).snaps;
+const edgeSnaps = results(EDGES).snaps;
 const popup = popupWords(edgeSnaps);
 if (popup.length === 0) throw new Error('found no popup rows to keep out: refusing to guess');
 
@@ -323,20 +337,23 @@ const atClosed = edgesRaw.find(e => e.mark === 'at-word-before-ctrl-u-2');
 if (!atPaste || !atClosed) throw new Error('could not find the @ popup in the edges log');
 
 const files = new Map<string, string>();
-for (const session of ['box', 'turn', 'approval']) {
-  files.set(`raw-${session}.jsonl`, (await scrubRaw(readJsonl<RawEvent>(join(RUN, `raw-${session}.jsonl`)), null)).map(e => JSON.stringify(e)).join('\n') + '\n');
-}
-const edgesScrubbed = await scrubRaw(edgesRaw, { from: atPaste.t, to: atClosed.t, why: POPUP_WHY });
-files.set('raw-edges.jsonl', edgesScrubbed.map(e => JSON.stringify(e)).join('\n') + '\n');
-files.set('raw-images.jsonl', (await scrubRaw(readJsonl<RawEvent>(join(IMAGES, 'raw-images.jsonl')), null)).map(e => JSON.stringify(e)).join('\n') + '\n');
-files.set('raw-early.jsonl', (await scrubRaw(readJsonl<RawEvent>(join(EARLY, 'raw-early.jsonl')), null)).map(e => JSON.stringify(e)).join('\n') + '\n');
-files.set('raw-extra.jsonl', (await scrubRaw(readJsonl<RawEvent>(join(EXTRA, 'raw-extra.jsonl')), null)).map(e => JSON.stringify(e)).join('\n') + '\n');
-// One snapshot per line: a diff of a re-run reads snapshot by snapshot.
-files.set('screens.json', `{"snaps": [\n${[...runSnaps, ...edgeSnaps, ...extraSnaps, ...imageSnaps, ...earlySnaps].map(scrubSnap).map(s => JSON.stringify(s)).join(',\n')}\n]}\n`);
+const snaps: Snap[] = [...runSnaps, ...edgeSnaps];
 const records: Record<string, unknown> = {};
-for (const session of ['box', 'turn', 'approval']) records[session] = timeline(join(RUN, `record-${session}.jsonl`));
-records.extra = timeline(join(EXTRA, 'record-extra.jsonl'));
-records.early = timeline(join(EARLY, 'record-early.jsonl'));
+for (const session of ['box', 'turn', 'approval']) {
+  files.set(`raw-${session}.jsonl`, lines(await scrubRaw(readJsonl<RawEvent>(join(RUN, `raw-${session}.jsonl`)), null)));
+  records[session] = timeline(join(RUN, `record-${session}.jsonl`));
+}
+files.set('raw-edges.jsonl', lines(await scrubRaw(edgesRaw, { from: atPaste.t, to: atClosed.t, why: POPUP_WHY })));
+for (const { name, dir } of MORE) {
+  const found = results(dir);
+  const session = found.summary.sessions[0];
+  if (found.summary.sessions.length !== 1 || session === undefined) throw new Error(`${dir}: one session per --session`);
+  files.set(`raw-${name}.jsonl`, lines(await scrubRaw(readJsonl<RawEvent>(join(dir, `raw-${session}.jsonl`)), null)));
+  snaps.push(...found.snaps.map(snap => ({ ...snap, session: name })));
+  if (existsSync(join(dir, `record-${session}.jsonl`))) records[name] = timeline(join(dir, `record-${session}.jsonl`));
+}
+// One snapshot per line: a diff of a re-run reads snapshot by snapshot.
+files.set('screens.json', `{"snaps": [\n${snaps.map(scrubSnap).map(s => JSON.stringify(s)).join(',\n')}\n]}\n`);
 files.set('records.json', JSON.stringify(records, null, 1) + '\n');
 
 const problems: string[] = [];

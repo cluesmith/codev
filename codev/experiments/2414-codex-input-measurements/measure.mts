@@ -850,6 +850,50 @@ async function sessionEarly(): Promise<void> {
   }
 }
 
+/**
+ * A line starting with `/`, pasted and sent as Tower writes every Codex line: a name Codex does not know,
+ * then `/new` (a command with no model turn and nothing outside the scratch folder).
+ */
+async function sessionSlash(): Promise<void> {
+  startCodex('slash', 'never');
+  try {
+    await waitIdle(1500, 90_000);
+    await snap('startup-idle');
+    // Codex keeps an unknown command in its box with the cursor at its start: which keys empty it.
+    const tries: Array<[string, string[]]> = [
+      ['ctrl-e+ctrl-u', ['\x05', '\x15']],
+      ['ctrl-k', ['\x0b']],
+      ['end+ctrl-u', ['\x1b[F', '\x15']],
+    ];
+    for (const [name, keys] of tries) {
+      raw({ mark: `slash-unknown-sent:${name}` });
+      await writeLine('/arch-init');
+      await sleep(1000);
+      await snap(`slash-unknown-after-enter:${name}`);
+      for (const [i, key] of keys.entries()) {
+        press(key, `${name}#${i + 1}`);
+        await sleep(400);
+      }
+      const after = await snap(`slash-unknown-after-keys:${name}`);
+      notes[`emptied-by:${name}`] = after.verdict.clean;
+      if (!after.verdict.clean) {
+        // Leave it as found for the next try only if empty; else end here, keys sent so far recorded.
+        notes.stoppedAt = name;
+        return;
+      }
+    }
+    await waitIdle(800, 30_000);
+    raw({ mark: 'slash-new-sent' });
+    await writeLine('/new');
+    await sleep(1500);
+    await snap('slash-new-after-enter');
+    await waitIdle(800, 30_000);
+    await snap('slash-new-settled');
+  } finally {
+    await endCodex();
+  }
+}
+
 async function sessionApproval(): Promise<void> {
   startCodex('approval', 'on-request');
   try {
@@ -887,6 +931,7 @@ try {
     else if (name === 'extra') await sessionExtra();
     else if (name === 'images') await sessionImages();
     else if (name === 'early') await sessionEarly();
+    else if (name === 'slash') await sessionSlash();
     else throw new Error(`unknown session ${name}`);
   }
 } catch (err) {

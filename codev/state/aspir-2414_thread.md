@@ -40,3 +40,20 @@
 - Spec written: `codev/specs/2414-conversation-view-for-codex-ag.md`, measurements as captured data
   (M1 to M5), per-control table (R1). Left out, per control: Codex's queue (Tab), answering approvals,
   the live card.
+- Spec consultation, round 1 (Codex, Claude): both REQUEST_CHANGES. Taken:
+  - R5.4 (the stopped line's return) made exact: six conditions, all needed (written whole, not a `/`
+    line, not a steer, the only unmatched line on its anchor, a turn started since and ended, the first
+    boundary after the anchor an interrupt recorded at or after that turn's start); SC4 names the cases
+    that must not return a line. Kept rather than cut: without it the line stays drawn as sent forever.
+  - Stop and Codex's approval: Claude Code's ask rule (an `esc to cancel` footer) would match Codex's
+    approval footer; a Codex reading now never reports an ask, so Stop is refused there by construction.
+  - The hidden-cursor rule narrowed to Codex's approval dialog (other hidden frames are retried).
+  - The Issue #2260 Enter-alone case kept for Codex; the resize quiet extends the look (at most 3 s)
+    instead of refusing a draft put at a flip; `input-ready` follows the harness; SC8 reworded for the
+    word constants that become functions of the program name and the Codex no-box tests.
+  - R3.4 was unmeasured (no slash line had been sent). Measured (runs 8 and 9, 23 s, no model turn):
+    `/new` pasted runs; an unknown `/name` gets "Unrecognized command" and stays in the box with the
+    cursor at its start, where Ctrl+U and Backspace do nothing (run 8 stopped by its own rule there, no
+    other key sent); Ctrl+E then Ctrl+U, Ctrl+K, End then Ctrl+U each empty it. So Clear it on Codex leads
+    with Ctrl+E (R6.2). Codex time in all: about 2.9 minutes; nothing left running.
+  - Not taken: Claude's claim that a pasted `/st` opened no popup (the capture shows the filtered list).

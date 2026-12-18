@@ -40,8 +40,8 @@ for Codex as it does for Claude Code (ruling of 2026-12-18).
 
 ## The measurements (captured data)
 
-Codex 0.177.4, `--model gpt-6-luna` with low reasoning effort, a 120x40 terminal unless said, seven
-sessions, about 2.6 minutes of Codex and 14 short turns. Lines were written as the message writer writes
+Codex 0.177.4, `--model gpt-6-luna` with low reasoning effort, a 120x40 terminal unless said, nine
+sessions, about 2.9 minutes of Codex and 14 short turns. Lines were written as the message writer writes
 them for Codex (`framePieces(text, BRACKETED_PASTE)`, Enter `PASTE_ENTER_DELAY_MS` = 80 ms later); a
 "person's" keys were typed one at a time. Times are from the key's write to the first frame that shows
 the change. The figures below are read off `results/screens.json`, `results/raw-*.jsonl.gz` and
@@ -66,6 +66,9 @@ the change. The figures below are read off `results/screens.json`, `results/raw-
 | a 1,001-character paste | `› [Pasted Content 1001 chars]` | user-text |
 | an image's path, pasted | `› [Image #1]`, 2 ms after; a PNG, JPEG, GIF and WebP alike | user-text |
 | `/` | `› /`, and Codex's command list above the top rule, its selected row also starting `›` | user-text |
+| `/st`, pasted | the list filtered (`/status`, `/statusline`, `/stop`), the first selected | user-text |
+| `/arch-init` (no such command), pasted, then Enter | `• Unrecognized command '/arch-init'. Type "/" for a list of supported commands.` above the box; the box keeps `/arch-init`, **the cursor at its start** | user-text |
+| `/new`, pasted, then Enter | a new conversation: Codex's logo, the box empty | clean |
 | `look at @READ`, pasted | the text, and a popup above the top rule ending `enter/tab insert · esc close` | user-text |
 | `…@READ ` (a space after the word) | the text, no popup | user-text |
 
@@ -90,7 +93,9 @@ No box is drawn while it shows; the cursor stays hidden; the gate reads `no-regi
 One Ctrl+U empties a row, a paste placeholder or an image placeholder. Two rows took three presses (the
 second row, the line break, the first). Clear it's keys as Tower presses them for Claude Code (Ctrl+U,
 then Backspace and Ctrl+U for each further row drawn) emptied three pasted rows and one line Codex had
-wrapped over three rows. Ctrl+U and Backspace on an empty box changed nothing.
+wrapped over three rows. Ctrl+U and Backspace on an empty box changed nothing. With the cursor at the
+text's start (after an unknown command), four Ctrl+U and forty Backspace changed nothing; Ctrl+E then
+Ctrl+U, Ctrl+K, and End then Ctrl+U each emptied it.
 
 ### M3. Lines
 
@@ -118,18 +123,20 @@ All 12 lines written this way with Enter and not stopped were recorded.
 
 While a turn runs the footer says `esc to interrupt`, whether the box is empty or holds text
 (`tab to queue message · esc to interrupt`). The `Working` row goes once the reply streams, and for a few
-milliseconds around a queued line the footer lacked `esc to interrupt`. Codex recorded each prompt 210–280
+milliseconds around a queued line the footer lacked `esc to interrupt` (a Stop in that moment is refused
+as not working, and can be pressed again). Codex recorded each prompt 210–280
 ms into its turn (400–550 ms into a session's first turn); a turn stopped before that leaves no trace of
 its prompt in the record, and Codex does not put the prompt back into its box.
 
 ### M5. How Codex draws
 
-Every printable byte Codex wrote in all seven sessions (1,539 synchronized-output frames, 563 of them
+Every printable byte Codex wrote in all nine sessions (1,728 synchronized-output frames, 588 of them
 drawing) was inside a frame (`ESC[?2026h` … `ESC[?2026l`) with the cursor hidden, and each frame that
 drew showed the cursor again at its end, except the approval dialog's, which leaves it hidden. Outside
 frames Codex wrote only its start-up terminal queries and window titles. 14–36% of the pieces of output
 ended inside a frame. So the rule Spec 2141 gave Claude Code's box holds for Codex as it is: a reading
-counts when the cursor is shown, and a reading with it hidden counts only to refuse.
+counts when the cursor is shown; with it hidden, only a screen Codex leaves that way (its approval
+dialog) counts, and only to refuse.
 
 After a resize from 120 to 40 columns, Codex drew nothing for 2.0 s; a paste written 1.2 s after the
 resize was drawn only with that next frame, 0.8 s after it was written.
@@ -156,15 +163,14 @@ terminal, as 2410 left them.
 | Stop | **yes** | Esc, only on a reading that shows Codex working (R5) | M4 |
 | Esc in the page's empty box stops | **yes** | as Stop | |
 | Press Enter in the terminal (a line Codex has not taken) | **yes** | Enter, only when Codex's box holds that line (R6) | M3 |
-| Clear it | **yes** | Claude Code's keys (R6) | M2 |
+| Clear it | **yes** | Ctrl+E, then Claude Code's keys (R6) | M2: Codex can leave the cursor at the text's start |
 | Drafts: take Codex's draft into the page, put the page's into Codex | **yes** | Issue #2260's rules, Codex's placeholder rule (R7) | M1 |
 | The stopped line back in the page's box | **yes** | from the page's own copy, as the record shows (R5.4) | M4: Codex neither records nor returns a line stopped that early |
 | Typing history (Up in the page's empty box) | **yes** | unchanged: the page's own | |
 | Answering an approval from the page | **no** | stays in the terminal (2410 R7, R8) | out of this issue's scope |
 | The live card | **no** | unchanged (`live: false`) | needs Codex's streaming screen read; not this issue |
 
-1. Nothing else changes for Claude Code tabs: every existing test of Claude Code's box, keys, drafts,
-   images and words passes unchanged.
+1. Nothing changes for Claude Code tabs: what they do, write and say is as before (SC8).
 2. A Codex Machine Manager stays unserved (2410), so it gets no box.
 
 ### R2. The capability and the page
@@ -186,16 +192,20 @@ terminal, as 2410 left them.
 1. **Only onto a box known to be empty.** Tower takes the terminal's per-terminal lock as a line holder
    (`holdSessionToRead(…, 'line', …)`) and writes the line's first byte in the same synchronous step as a
    settled reading (R4) that shows Codex's box empty. Text in the box refuses the line
-   (`composer-busy`), no box refuses it (`not-ready`). As for Claude Code: never through the mailbox,
-   never a direct PTY write, never past the lock.
+   (`composer-busy`), except Issue #2260's case, kept for Codex as the shared path has it: a box holding
+   exactly this line (`holdsDraft`) gets its Enter alone (after the `@` space of R3.3 when the line ends
+   in one), which is R6.1's operation. No box refuses the line (`not-ready`). As for Claude Code: never
+   through the mailbox, never a direct PTY write, never past the lock.
 2. **Always one bracketed paste**, whatever its length, then Enter `PASTE_ENTER_DELAY_MS` (80 ms) after its
    last piece; never typed in pieces (typed text and Enter becomes a new line, #2427).
 3. A line ending in a word that starts with `@` gains one space, as for Claude Code (detail 11): measured,
    the space keeps Codex's popup closed and Enter sends; Codex trims it from the record.
-4. A line starting with `/` goes as written, as from the terminal: Codex runs its command, or, for a name
-   it does not know, leaves the line in its box (2410 R13.5). Nothing is added for that; a command Codex
-   runs without recording it is drawn by the rules that already hold for a line the record does not show
-   (`pending.ts`).
+4. A line starting with `/` goes as written, as from the terminal (measured, M1): a command Codex knows
+   runs (`/new` did, pasted); a name it does not know gets "Unrecognized command" and stays in Codex's box
+   with the cursor at its start. Then the page's line is not recorded, and is drawn by the rules that hold
+   for a line the record does not show (`pending.ts`: not taken yet); the next line is refused because
+   Codex's box holds text, with Clear it, whose keys empty it from there (R6.2). A command Codex runs
+   without recording it is drawn by the same rules. Nothing else is added for lines starting with `/`.
 5. Images: each path is pasted and its `[Image #N]` waited for before the next (Spec 2337 R4.1, R4.2,
    `IMAGE_ATTACH_WAIT_MS`), then the text and Enter; a placeholder that does not show refuses the line
    (`image-not-attached`). A line with images goes only into an empty box, as for Claude Code.
@@ -209,19 +219,26 @@ terminal, as 2410 left them.
 
 1. The reading is Spec 2141's, with Codex's profile: the mirror has parsed every byte; nothing was written
    to the terminal in the last `INPUT_SETTLE_BEFORE_WRITE_MS`; the cursor is shown (a whole frame, M5).
-   A reading with the cursor hidden counts only when it shows no box, and then only to refuse.
+   A reading with the cursor hidden counts only when it shows a screen Codex draws that way and leaves
+   (its approval dialog: `Would you like to …` above `Press enter to confirm or esc to cancel`), and then
+   it reads `none` and only refuses. Any other hidden-cursor reading is a frame being drawn: unsettled,
+   and the look tries again within its time, as for Claude Code.
 2. The box is read with the render gate's classifier and `CODEX_PROFILE`: empty, holding text, or none.
    The box's text is its rows with the marker and the two-space continuation indent taken off.
 3. **Working** is Codex's footer `esc to interrupt` under the box (M4). Nothing else counts: the `Working`
    row above the box goes during a turn.
-4. **After a resize**, no reading counts until Codex has drawn since the resize (M5: it drew nothing for
-   2.0 s, and would not show meanwhile what a person typed). A reading before that is unsettled, and the
-   look waits for the next one within its time (`BOX_LOOK_MS`).
+4. **After a resize**, no reading counts until Codex has drawn a frame since the resize, or 3 s have
+   passed (M5: it drew nothing for 2.0 s, and would not show meanwhile what a person typed). A look that
+   starts in that quiet waits for its end and then looks for `BOX_LOOK_MS` as usual, the lock held
+   meanwhile (at most 3 s more). So a line or a draft put just after a flip that resized the terminal is
+   written late rather than refused.
 5. Codex's paste placeholder `[Pasted Content N chars]` is a placeholder where Claude Code's
    `[Pasted text #N …]` is one (the box then holds text the screen does not show); its image placeholder
    is the same as Claude Code's (`[Image #N]`).
 6. An approval dialog, Codex's command list, its `@` popup and any screen without a box read as `none`
-   or as text, never as an empty box (M1).
+   or as text, never as an empty box (M1). A Codex reading never says an ask's dialog is up (`ask`):
+   Claude Code's rule for one (an `esc to cancel` footer under its dialog words) is Claude Code's alone,
+   since Codex's approval footer also ends in "esc to cancel" and Esc there is an answer.
 
 ### R5. Stop
 
@@ -229,16 +246,32 @@ terminal, as 2410 left them.
    text: measured, Esc stops the turn in either case and leaves the box's text where it was (M4).
 2. Never on an idle box: there Esc arms Codex's "edit previous message", and a second would open it. A
    reading without `esc to interrupt` refuses Stop (`not-working`), as it does for Claude Code.
-3. Never on an approval: there Esc is "No, and tell Codex what to do differently" (M1). The reading shows
-   no box, which refuses Stop; and the page's Stop is not enabled while Codex is waiting on an approval
-   (its reporter reports the ask).
+3. Never on an approval: there Esc is "No, and tell Codex what to do differently" (M1). The reading is
+   `none` and never an ask (R4.6), so Stop is refused (`no-box`) by construction; and the page's Stop is
+   not enabled while Codex waits on an approval (its reporter reports the ask).
 4. **A line stopped before Codex recorded it comes back into the page's box.** Codex records a prompt 0.2
    to 0.55 s into its turn; stopped before that, the prompt is neither recorded nor put back into Codex's
-   box (M4). When the record
-   shows the interrupt after the page's line was written, with no prompt for that line before it, and the
-   agent is no longer working, the line (its text and images) leaves the sent lines and is put back into
-   the page's box, as Claude Code's stopped line is (Spec 2141 R7.3). If Codex runs it after all (the
-   record shows its prompt), it is a sent line and stays one.
+   box (M4). A sent line comes back, with its text and images, into the box of the page that sent it (as
+   Claude Code's stopped line does, Spec 2141 R7.3) when every one of these holds, and in no other case:
+   1. its Enter went out (it was written whole), and it does not start with `/` (Codex runs some
+      commands without recording them, and a command run must not come back to be run again);
+   2. the served state showed the agent not working when it was sent: a line written during a turn
+      steers it, and Codex may run a stopped steer as the next turn (#2427), so it never comes back;
+   3. it is the only line of that page, written since the newest entry the page held when it was sent
+      (its anchor, detail 4), that the record has not shown;
+   4. the agent's served state has shown a turn starting since the line was sent (the turn the page holds
+      for each sent line, R8.11) and now shows the agent no longer working;
+   5. after the line's anchor, the first record entry that is a prompt, a reply or an interrupt marker is
+      an interrupt marker, recorded at or after that turn's start (both times are the agent's machine's:
+      the record's timestamp and the reporter's). An interrupt of an earlier turn (a Stop in the terminal
+      just before the line went) is recorded before the line's turn started, so it does not count;
+   6. it has not come back before.
+
+   A line that fails any of these is left to the rules that already hold (sent, not taken yet, cannot
+   tell). One that has come back is the page's no longer: if the record later shows its prompt anyway,
+   that is drawn as the record's prompt, and the text in the page's box is the person's to send or
+   delete (no case measured leads there; conditions 2 and 5 exclude the ones known). The rule is the page's, from what it already holds (its sent lines, the
+   record's entries, the served state); a Stop from the terminal is treated as one from the page.
 5. Claude Code's own machinery after a Stop (the interrupt watch, the hand-back read off Claude Code's
    box) does not run for Codex; its reporter's `Interrupt` ends the turn (2410 R4).
 
@@ -247,8 +280,12 @@ terminal, as 2410 left them.
 1. Press Enter writes Enter only when a settled reading shows Codex's box holding the connection's last
    line (`holdsLine`: its images' placeholders, then its text, or Codex's paste placeholder for a line of
    more than 1,000 characters).
-2. Clear it writes Claude Code's keys for the rows drawn (`clearKeys`), then waits to see the box empty
-   (`seenEmpty`), as for Claude Code (M2).
+2. Clear it writes Ctrl+E, then Claude Code's keys for the rows drawn (`clearKeys`), then waits to see
+   the box empty (`seenEmpty`) (M2). Ctrl+E brings the cursor to the end of its row, where Claude Code's
+   keys start: measured from the text's start on one row; at a row's end it moves nothing. Only when the
+   cursor is on the box's last row (the reading says where it is): a cursor a person moved up into the
+   text is refused, as text Codex's box holds, with Open terminal. Taking a draft into the page empties
+   Codex's box the same way.
 
 ### R7. Drafts
 
@@ -262,11 +299,13 @@ terminal, as 2410 left them.
 
 1. The line channel takes lines and keys for a terminal whose agent's harness takes input (the capability
    table's `input`), of the connection's own scope, instead of for Claude Code alone. Its refusal for any
-   other terminal names that terminal's program.
-2. What differs between Claude Code and Codex is the harness's: its screen profile, whether a line is
-   typed or always pasted, its paste placeholder and the length past which Codex draws one, its working
-   footer, whether the interrupt watch and the box hand-back run, and how a line stopped before it was
-   recorded comes back (R5.4). It is carried by the harness definition (2410 R2), not by `isClaudeCode()`
+   other terminal names that terminal's program. What it tells the page it takes (`input-ready`: images,
+   drafts) follows the same harness, so a Codex tab's attach control and drafts are offered.
+2. What differs between Claude Code and Codex is the harness's: its screen profile; which hidden-cursor
+   screens count (R4.1); whether a screen can be an ask that Esc answers (R4.6); whether a line is typed or
+   always pasted; its paste placeholder and the length past which Codex draws one; its working footer;
+   Clear it's leading key (R6.2); the resize quiet (R4.4); whether the interrupt watch and the box
+   hand-back run, and how a line stopped before it was recorded comes back (R5.4). It is carried by the harness definition (2410 R2), not by `isClaudeCode()`
    branches; one line path serves both.
 3. An unverified Codex version is served the box as the view is served (2410 R9). A screen the readings
    do not recognise reads as no box, so a line or a key is refused rather than written.
@@ -278,25 +317,38 @@ terminal, as 2410 left them.
       screenshots in the review folder, phone first.
 - [ ] SC2: A line sent from a Codex tab is written, in a replay of the captured screens, as one bracketed
       paste and Enter 80 ms later, only after a settled reading of an empty box, inside a `'line'` hold of
-      the terminal's lock; with text in the box, no box, or the cursor hidden it is refused and nothing is
-      written (unit tests on the captures, every byte cut where 2141's tests cut).
+      the terminal's lock; with other text in the box or no box it is refused and nothing is written;
+      with the box holding exactly the line, only Enter is written; a hidden-cursor frame is retried, not
+      refused (unit tests on the captures, every byte cut where 2141's tests cut).
 - [ ] SC3: Stop writes Esc only on a reading showing `esc to interrupt`; it refuses on the captured idle box,
-      on the box after `esc again to edit previous message`, and on the approval dialog.
+      on the box after `esc again to edit previous message`, and on the approval dialog, where no Codex
+      reading reports an ask.
 - [ ] SC4: A line whose turn the record shows interrupted before its prompt comes back into the page's
-      box with its images, once the agent is idle; a line whose prompt the record shows stays sent (page
-      tests on the captured record timelines).
+      box with its images, once the agent is idle; and none comes back for: a line whose prompt the record
+      shows; a line written while the agent worked (a steer); an interrupt recorded before the line's
+      turn started (a Stop just before the send); an
+      unrelated interrupt after a reply; two unmatched lines on one anchor; a line starting with `/` that
+      Codex ran unrecorded; the page that did not send it (two pages on one agent). A Stop from the terminal
+      gives the line back as a page Stop does. Page tests on the captured record timelines and on
+      timelines built from them.
 - [ ] SC5: Press Enter, Clear it, taking and putting a draft, and images behave on the captured Codex
-      screens as R3, R6 and R7 say, with Codex's placeholders.
-- [ ] SC6: A reading within a resize's quiet (M5) is unsettled; the next frame settles it.
+      screens as R3, R6 and R7 say, with Codex's placeholders; Clear it empties the captured box left by an
+      unknown command (the cursor at its start) and refuses one whose cursor is above its last row.
+- [ ] SC6: A reading within a resize's quiet (M5) is unsettled; the next frame settles it; a look started
+      in the quiet waits for it and then writes.
 - [ ] SC7: Every notice and word on a Codex tab's box names Codex; none names Claude Code.
-- [ ] SC8: Every Claude Code test of the box, keys, drafts, images, line channel and words passes
-      unchanged; the existing tests that change are only those asserting that a Codex terminal is refused.
+- [ ] SC8: Claude Code's behaviour is unchanged: its tests of the box, keys, drafts, images, line channel
+      and words pass, changed only where a word constant becomes a function of the program's name (the
+      exported words of `drafts.ts`, `pending.ts`, `notices.ts`) with the same Claude Code text. The other
+      tests that change are those asserting that Codex has no box or is refused (the line channel's,
+      `codex-tab.test.tsx`, the Playwright `codex.scenarios.ts`), now asserting R1.
 - [ ] SC9: No test launches Codex, Claude Code or a Tower on port 4100; the captures are the tests' Codex.
 - [ ] SC10: The dashboard browser suite (`dashboard-e2e.yml`) passes once on the gate head, named in the PR.
 - [ ] SC11: Sending a line, stopping and pressing a notice's buttons leave the selected tab unchanged.
 - [ ] SC12: The verify phase shows the PR's head running on a scratch Tower with a real Codex agent (on the
       architect's word, as for the measurements): a line sent and answered, a line steered, a Stop, an
-      image, and a refused line, recorded in the thread.
+      image, and a refused line, recorded in the thread; and whether Codex's reporter reports a turn
+      stopped before its prompt was recorded (the assumption under R5.4.4).
 
 ## Constraints
 
@@ -318,6 +370,9 @@ terminal, as 2410 left them.
   is.
 - Codex's reporter is set up for the agent (2410 R4): without it the view does not show a Codex agent's
   conversation at all, so there is no box to send from.
+- Codex's `UserPromptSubmit` and `Interrupt` hooks both report a turn stopped before its prompt is
+  recorded (not measured here: the measuring ran without Codev's hooks; the verify run checks it). If
+  either does not, R5.4.4 never holds and the line is left to the rules that already hold.
 - The 1,000-character placeholder threshold (M1) holds for text of single-cell characters; a draft or line
   of wide characters past it may show as text or placeholder, which R6.1 and R7 accept either way (both
   forms are read).
@@ -346,13 +401,16 @@ None blocking. Decided here, for review:
 
 - **Enter steers, Tab is not offered.** Codex's own Enter steers a running turn; Claude Code's page box has
   one send. A queue control would be a new control; the terminal keeps it.
-- **The stopped line's return comes from the record** (R5.4), since Codex's box gives nothing back.
+- **The stopped line's return comes from the record** (R5.4), since Codex's box gives nothing back. It is
+  kept rather than left to the typing history: a turn did start, so the line would never be "not taken
+  yet" and would stay drawn as sent though Codex never had it.
 
 ## Test Scenarios
 
 1. Replays of the captured sessions (`results/raw-*.jsonl.gz`) into a `SessionScreen`, cut at every byte:
    the settled reading at each cut (empty, text, none, unsettled), the working sign, the placeholders, the
-   approval, the popups, the 40-column box, the resize quiet.
+   approval (never an ask), the popups, the unknown command left in the box, the 40-column box, the resize
+   quiet.
 2. Line writing: framing (one paste, Enter after 80 ms, the `@` space), refusal on text or no box, the
    lock held as a line, images in order with their placeholders awaited.
 3. Keys: Stop's decisions on the captured screens (working with and without text, idle, after the idle
@@ -361,7 +419,8 @@ None blocking. Decided here, for review:
 4. Drafts: a one-row draft taken; a two-row or placeholder draft not read; a draft of 1,000 characters put,
    one of 1,001 kept.
 5. The page: a Codex tab draws the box, lends the connection, and its words name Codex; the stopped-line
-   return from the captured record timelines; no tab switch after send or Stop; Claude Code tabs as before.
+   return (R5.4) on the captured record timelines and the cases SC4 lists; no tab switch after send or
+   Stop; Claude Code tabs as before.
 6. The dashboard browser suite once on the gate head; Playwright screenshots at 390 px and 1280 px.
 
 ## Risks and Mitigation
@@ -371,6 +430,8 @@ None blocking. Decided here, for review:
 | A line merges with text a person typed in the terminal a moment before | the lock, the input settle, the whole-frame rule and the resize quiet (R4); a reading that cannot settle refuses |
 | Stop arrives as the turn ends, so Esc lands on an idle box | harmless alone (it arms "edit previous message", M4); a second Stop is refused on the idle reading |
 | A line stopped just after it was sent is lost | R5.4 puts it back into the page's box |
+| A `/name` Codex does not know stays in its box and blocks the next line | the page says Codex's box holds text and offers Clear it, whose keys empty it from the cursor's place (R3.4, R6.2) |
+| Stop's Esc reaches Codex's approval and answers it "No" | no Codex reading is an ask (R4.6); the approval reads `none`, which refuses Stop; the page's Stop is off while Codex waits on an approval |
 | Codex's screen changes in a release | readings refuse what they do not recognise (R8.3); the captures are re-run per release with this folder's script |
 | The record's `[Image #N]` prefix or trimmed spaces defeat the sent-line matching | the matching already strips leading image placeholders and compares trimmed text; tests on the captured records |
 
@@ -383,6 +444,8 @@ None blocking. Decided here, for review:
 - A line from the page is refused while the terminal's box holds text, as on Claude Code tabs: the page
   says so and offers Clear it, instead of the two texts running together.
 - A draft of more than 1,000 characters stays in the page rather than moving into Codex's box.
+- A line starting with a `/name` Codex does not know (Codev's skills are not Codex commands) stays in
+  Codex's box, as it does when typed in the terminal; the next line asks for Clear it first.
 
 ## References
 

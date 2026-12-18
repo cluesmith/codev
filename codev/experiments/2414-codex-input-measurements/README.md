@@ -4,7 +4,7 @@ Runs on 2026-12-18 for `codev/specs/2414-conversation-view-for-codex-ag.md`, bef
 on the architect's word (on the owner's ruling) to launch Codex for measuring only. Every run used the
 person's own Codex **0.177.4** as it was signed in, `--model gpt-6-luna` with low reasoning effort on
 its command line, and a terminal of 120 by 40 unless a step says otherwise. In all, Codex ran for about
-2.6 minutes, over 14 short model turns.
+2.9 minutes, over 14 short model turns.
 
 ## Method
 
@@ -43,6 +43,8 @@ material in.
 | 5 | extra | 19 s, two turns. |
 | 6 | images | 6 s, no model turn. |
 | 7 | early | 14 s, two turns, each stopped at once. |
+| 8 | slash-1 | 12 s, no model turn. Stopped by its own rule: after an unknown command the box could not be emptied with Ctrl+U or Backspace (the cursor was at the text's start). |
+| 9 | slash-2 | 11 s, no model turn: the keys that empty it, and `/new`. |
 
 Nothing was left running: each run ended its Codex with one SIGTERM and counted Codex processes before
 and after; two others seen after run 3 belonged to a consultation running elsewhere on the machine, not to this run.
@@ -51,7 +53,7 @@ and after; two others seen after run 3 belonged to a consultation running elsewh
 
 `results/screens.json`: every snapshot (rows, cursor, dim cells, the gate's verdict and box). 
 `results/raw-<session>.jsonl.gz`: both directions, timed, with the script's marks; replaying the output
-into a 120x40 terminal gives every snapshot back (164 of 167; the other three are the two cut popup
+into a 120x40 terminal gives every snapshot back (220 of 223; the other three are the two cut popup
 frames and one taken while the mirror lagged a resize). `results/records.json`: each session's record
 as a timeline.
 
@@ -69,13 +71,18 @@ as a timeline.
 | `/` | the box shows `/`; the command list opens above the box's top rule, its selected row also starting `›` | user-text |
 | `look at @READ` pasted | a popup above the box: `enter/tab insert · esc close` | user-text |
 | `…@READ ` (one space after) pasted | no popup | user-text |
+| `/st` pasted | the command list, filtered (`/status`, `/statusline`, `/stop`), the first selected | user-text |
 | `/arch-init` pasted (no such command) | no popup | user-text |
+| `/arch-init` pasted, then Enter | `• Unrecognized command '/arch-init'. Type "/" for a list of supported commands.` above; the box keeps `/arch-init`, the cursor at its start | user-text |
+| `/new` pasted, then Enter | a new conversation: Codex's logo drawn, the box empty | clean |
 | Approval dialog | `Would you like to run the following command?` … `› 1. Yes, proceed (y)` … `3. No, and tell Codex what to do differently (esc)` · `Press enter to confirm or esc to cancel`; cursor hidden | no-region-end |
 
 Emptying: one Ctrl+U empties a row, a placeholder or an image; on two rows it took three presses (row
 2, the line break, row 1). Clear it's keys as Tower presses them for Claude Code (Ctrl+U, then
 Backspace and Ctrl+U for each further row drawn) emptied three typed rows and one line wrapped over
-three rows. Ctrl+U and Backspace on an empty box changed nothing.
+three rows. Ctrl+U and Backspace on an empty box changed nothing. With the cursor at the text's start (after an
+unknown command), four Ctrl+U and forty Backspace changed nothing either; Ctrl+E then Ctrl+U, Ctrl+K,
+and End then Ctrl+U each emptied it.
 
 ### Lines
 
@@ -109,7 +116,7 @@ the footer may lack it.
 
 ### How Codex draws
 
-Every printable byte Codex wrote (all seven sessions: 1,539 frames, 563 of them drawing) was inside a
+Every printable byte Codex wrote (all nine sessions: 1,728 frames, 588 of them drawing) was inside a
 synchronized-output frame (`ESC[?2026h` … `ESC[?2026l`) with the cursor hidden; each frame that
 draws shows the cursor again at its end, except the approval dialog's, which leaves it hidden. Outside
 frames Codex wrote only its start-up terminal queries and window titles. A piece of output often ends
