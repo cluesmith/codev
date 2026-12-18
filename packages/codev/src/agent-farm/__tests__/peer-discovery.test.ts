@@ -162,7 +162,8 @@ class Receiving {
     world: () => this.world,
     registration: () => this.registration,
     limits: () => ({ acceptedPerPeerPerMinute: 30, undeliveredPerPeer: 50 }),
-    resolveRecipient: (address) => this.lookup(address),
+    // This Tower runs no Machine Manager (Issue #2105 lets a payload name one).
+    resolveRecipient: (address): RecipientLookup => (address.kind === 'machine-manager' ? { found: false, reason: 'no-such-agent' } : this.lookup(address)),
     discoverable: () => this.workspaces(),
     reads: {
       machine: () => this.readSources.machine(),
@@ -369,7 +370,7 @@ describe('Spec 1967 phase 10: discovery at the receiving Tower', () => {
       r.grant({ scope: 'architect', workspacePath: CODEV, architect: 'local' });
       r.architects.set(CODEV, ['main']);
       const { answer } = await r.ask();
-      expect(answer).toEqual({ v: 1, outcome: 'answered', truncated: false, addresses: [], reads: [] });
+      expect(answer).toEqual({ v: 1, outcome: 'answered', truncated: false, addresses: [], reads: [], manager: { reach: 'no', reason: 'no-grant' } });
     });
 
     it('stores nothing, attempts no delivery, and records the query without addresses', async () => {
@@ -524,7 +525,14 @@ describe('Spec 1967 phase 10: discovery at the receiving Tower', () => {
 
     it('answers a peer that holds only read grants, with no address and what it may read', async () => {
       readGrant('read');
-      expect((await r.ask()).answer).toEqual({ v: 1, outcome: 'answered', truncated: false, addresses: [], reads: ['machine', 'agents'] });
+      expect((await r.ask()).answer).toEqual({
+        v: 1,
+        outcome: 'answered',
+        truncated: false,
+        addresses: [],
+        reads: ['machine', 'agents'],
+        manager: { reach: 'no', reason: 'no-grant' },
+      });
       readGrant('read-decisions');
       expect((await r.ask()).answer).toMatchObject({ addresses: [], reads: ['machine', 'agents', 'decisions'] });
       expect(r.records().map((rec) => rec.admittedBy)).toEqual(['tower', 'tower']);

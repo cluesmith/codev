@@ -2386,7 +2386,8 @@ export interface InboxReleaseRequest {
 /** The 200 response of `POST /api/inbox/:id/release`: the message is now ordinary held mail, delivered through the gate. */
 export interface InboxReleaseResponse {
   id: string;
-  workspacePath: string;
+  /** The recipient's workspace; null for the Machine Manager's mail, machine scope (Issue #2105). */
+  workspacePath: string | null;
   toAgent: string;
 }
 

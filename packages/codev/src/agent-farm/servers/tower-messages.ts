@@ -39,10 +39,10 @@ import {
 } from '../utils/workspace-address.js';
 import { MACHINE_MANAGER_ADDRESS, isAddressComponent, tryFormatAddress } from '@cluesmith/codev-sdk/address';
 import type { CrossWorkspaceOrigin, ReplyRoute } from '../utils/message-format.js';
-import type { PeerWireAddress, PeerWireSenderAddress } from '@cluesmith/codev-types';
+import type { PeerWireAddress, PeerWireRecipient, PeerWireSenderAddress } from '@cluesmith/codev-types';
 import type { MailScope } from '../db/mailbox.js';
-import { machineManagerPresence } from './machine-manager-presence.js';
-import type { GrantWorld } from '../peer/grants.js';
+import { machineManagerHoldNote, machineManagerPresence } from './machine-manager-presence.js';
+import { MACHINE_MANAGER_RECIPIENT, type GrantWorld } from '../peer/grants.js';
 import type { RecipientLookup } from '../peer/receiver.js';
 import type { PeerSender } from '../peer/sender.js';
 
@@ -790,7 +790,8 @@ function locateRegisteredWorkspace(address: PeerWireAddress): TargetWorkspace | 
  * Step 13 for a message from another Tower: the recipient its address names here, resolved
  * as a send from outside the workspace would be (bare `architect` is the front door), live
  * terminals first and then the registry, as `/api/send` does. A builder is named by its id
- * or a tail of it; an architect by its name; a shell is never a recipient.
+ * or a tail of it; an architect by its name; a shell is never a recipient; the Machine Manager
+ * as {@link resolveRemoteMachineManager} finds it (Issue #2105).
  *
  * Unlike a local send, it also finds an agent on record in a workspace that is not running
  * (#2034). A local sender is told at once that a workspace is stopped, and can start it; a
@@ -798,7 +799,8 @@ function locateRegisteredWorkspace(address: PeerWireAddress): TargetWorkspace | 
  * workspaces are, and refusing it would lose it. A running workspace still wins the name. An
  * address that matches nothing on record, or several, is `no-such-agent`.
  */
-export function resolveRemoteRecipient(address: PeerWireAddress): RecipientLookup {
+export function resolveRemoteRecipient(address: PeerWireRecipient): RecipientLookup {
+  if (address.kind === 'machine-manager') return resolveRemoteMachineManager();
   const target: WorkspaceAgentAddress = address;
   const live = resolveTarget(target);
   if (!isResolveError(live)) {
@@ -823,6 +825,25 @@ export function resolveRemoteRecipient(address: PeerWireAddress): RecipientLooku
     found: true,
     recipient: { workspacePath: registered.workspacePath, kind: registered.kind, name: registered.agent },
     workspaceRunning: !isResolveError(running),
+  };
+}
+
+/**
+ * Step 13 for this Tower's Machine Manager (Issue #2105), as the registry answers a local send to
+ * it: none on this Tower, or turned off, is `no-such-agent` with the local send's words, since mail
+ * is never held where nothing will deliver it; otherwise it is found, running or not, and mail to
+ * it waits until it can take it, with why in words for a person ({@link machineManagerHoldNote}).
+ */
+function resolveRemoteMachineManager(): RecipientLookup {
+  const presence = machineManagerPresence();
+  if (presence === null) return { found: false, reason: 'no-such-agent', detail: MACHINE_MANAGER_NOT_REACHABLE_MESSAGE };
+  const state = presence.state();
+  if (state.state === 'off') return { found: false, reason: 'no-such-agent', detail: machineManagerOffMessage(state.reason) };
+  return {
+    found: true,
+    recipient: MACHINE_MANAGER_RECIPIENT,
+    live: presence.terminalId() !== null,
+    holdNote: () => machineManagerHoldNote(presence.state()),
   };
 }
 

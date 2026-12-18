@@ -8,7 +8,8 @@
  * - Its shellper carries the old variable in the same home: it is still ours, so a later launch
  *   reclaims it instead of leaving it running beside a second Machine Manager.
  * - A message between Towers addressed by the 4.0.0 kind, `site-manager`, is refused as
- *   not-addressable (as the Machine Manager is in every version), saying the sending Tower is older.
+ *   not-addressable, saying the sending Tower is older (the current kind, `machine-manager`, is a
+ *   recipient since Issue #2105).
  */
 
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
@@ -122,11 +123,11 @@ describe('the shellper of a Machine Manager that 4.0.0 started', () => {
 });
 
 describe("a message from another Tower addressed by 4.0.0's kind", () => {
-  it('the payload is refused not-addressable, saying the sending Tower is older; the current kind without that', () => {
+  it('the payload is refused not-addressable, saying the sending Tower is older; the current kind is read (Issue #2105)', () => {
     expect(readMessagePayload(messagePayload({ sentAt: T0, to: { kind: 'site-manager' }, body: 'hi' }), T0))
       .toEqual({ ok: false, reason: 'not-addressable', detail: RETIRED_MACHINE_MANAGER_KIND_DETAIL });
     expect(readMessagePayload(messagePayload({ sentAt: T0, to: { kind: 'machine-manager' }, body: 'hi' }), T0))
-      .toEqual({ ok: false, reason: 'not-addressable' });
+      .toMatchObject({ ok: true, payload: { to: { kind: 'machine-manager' } } });
     expect(readMessagePayload(messagePayload({ sentAt: T0, to: { kind: 'site-manager', workspace: 'codev' }, body: 'hi' }), T0))
       .toEqual({ ok: false, reason: 'malformed' });
     expect(RETIRED_MACHINE_MANAGER_KIND_DETAIL).toMatch(/^the sending Tower is older: .* Update the sending Tower$/);

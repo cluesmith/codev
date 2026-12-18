@@ -1324,10 +1324,11 @@ export function notifyHeldStateChanged(): void {
  * One gate attempt for a remote message's agent, as `/api/send` makes for a local one, if
  * the agent's turn on the per-agent serializer comes within `ms` (Spec 1967). A pass that
  * ran hands its outcome to the drainer, so a hold on recent input arms the same re-drain.
+ * `workspacePath` is null for the Machine Manager's mail (machine scope, Issue #2105).
  */
 export async function deliverRemoteWithin(
   log: LogFn,
-  workspacePath: string,
+  workspacePath: MailScope,
   toAgent: string,
   ms: number,
 ): Promise<{ started: boolean }> {

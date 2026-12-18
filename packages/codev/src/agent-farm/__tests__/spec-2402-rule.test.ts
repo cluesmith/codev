@@ -175,7 +175,8 @@ class Tower {
       world: () => this.world,
       registration: () => this.registration,
       limits: () => ({ acceptedPerPeerPerMinute: 1_000, undeliveredPerPeer: 1_000 }),
-      resolveRecipient: (address) => this.lookup(address),
+      // This Tower runs no Machine Manager (Issue #2105 lets a payload name one).
+      resolveRecipient: (address): RecipientLookup => (address.kind === 'machine-manager' ? { found: false, reason: 'no-such-agent' } : this.lookup(address)),
       discoverable: () =>
         [...this.architects.entries()].map(([workspacePath, names]) => ({
           workspacePath,
@@ -504,16 +505,17 @@ describe('the default admits the coordinator, and only the coordinator, on every
     for (const read of PEER_READ_NAMES) expect(await t.query(read), read).toMatchObject({ outcome: 'answered' });
   });
 
-  it('never a builder or a shell; never held mail for the Machine Manager', async () => {
+  it("never a builder or a shell; the Machine Manager's held mail under the bundle's manager grant (Issue #2105)", async () => {
     const t = tower();
     expect(await t.mail({ workspace: 'codev', kind: 'id', name: BUILDER })).toMatchObject({ outcome: 'refused', reason: 'no-grant' });
     expect(await t.mail({ workspace: 'codev', kind: 'id', name: 'shell-1' })).toMatchObject({ outcome: 'refused', reason: 'not-addressable' });
     // The bundle covers no shell even where an address resolved to one.
     const considered = grantsConsideredFor(ALPHA, COORDINATOR_ROLE, REGISTRATION);
     expect(matchGrant(grantsFor(t.db, considered), considered, { workspacePath: CODEV, kind: 'shell', name: 'shell-1' }, t.world)).toBeNull();
-    // Machine scope (Spec 2041): no grant covers it.
+    // Machine scope is the Machine Manager's (Spec 2041): the bundle's fourth grant, `manager`,
+    // covers it (Issue #2105).
     const row = t.held();
-    expect(remoteMailAllowed(t.db, t.world, REGISTRATION, { ...t.row(row.id), workspace_path: null })).toBe(false);
+    expect(remoteMailAllowed(t.db, t.world, REGISTRATION, { ...t.row(row.id), workspace_path: null, to_agent: 'manager' })).toBe(true);
   });
 
   it("the sender's own Tower grants still count beside the role's, and hold wins", async () => {

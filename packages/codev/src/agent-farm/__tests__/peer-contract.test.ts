@@ -14,7 +14,7 @@ import { createHash, createHmac } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { PeerDiscoveredAddress, PeerStatement } from '@cluesmith/codev-types';
+import type { PeerDiscoveredAddress, PeerDiscoveredManager, PeerStatement } from '@cluesmith/codev-types';
 import {
   PEER_HEADER,
   EXCLUDED_CODE_POINTS,
@@ -34,6 +34,7 @@ import {
   encodeReadAnswer,
   encodeReceiverAnswer,
   encodeSwitchStateReport,
+  isMachineManagerWireAddress,
   isRoleList,
   isWireAddress,
   listingCoordinator,
@@ -45,6 +46,8 @@ import {
   readPageJson,
   readQueryPayload,
   readRelayRequestHeaders,
+  readWireSenderAddress,
+  RETIRED_MACHINE_MANAGER_KIND_DETAIL,
   statementRoles,
   verifyRelayedRequest,
   type RelayCallResult,
@@ -686,6 +689,9 @@ function encodedAsCall(encoded: { status: number; headers: Record<string, string
 const message = { kind: 'message' as const, relayStated: true };
 const query = { kind: 'query' as const, expect: 'addresses' as const, relayStated: true };
 
+/** A discovery answer's Machine Manager where it plays no part in a test (Issue #2105). */
+const NO_MANAGER: PeerDiscoveredManager = { reach: 'no', reason: 'no-grant' };
+
 describe("answers as R writes them", () => {
   it('encodes an answer with v, the outcome header and the JSON media type', () => {
     const encoded = encodeReceiverAnswer({ outcome: 'held', reason: 'busy' });
@@ -711,29 +717,31 @@ describe("answers as R writes them", () => {
       { address: { workspace: 'codev', kind: 'architect', name: 'local' }, live: true },
       { address: { workspace: 'codev', kind: 'id', name: 'builder-spir-1940' }, live: false },
     ];
-    const encoded = encodeDiscoveryAnswer(addresses, []);
+    const encoded = encodeDiscoveryAnswer(addresses, [], NO_MANAGER);
     expect(JSON.parse(Buffer.from(encoded.body).toString('utf8'))).toEqual({
       v: 1,
       outcome: 'answered',
       truncated: false,
       addresses,
       reads: [],
+      manager: NO_MANAGER,
     });
     expect(classifyRelayAnswer(encodedAsCall(encoded), query)).toMatchObject({
       decidedBy: 'receiver',
       outcome: 'answered',
-      answer: { addresses, truncated: false, reads: [] },
+      answer: { addresses, truncated: false, reads: [], manager: NO_MANAGER },
     });
   });
 
   it('carries the reads the asker may make, known names once each in the wire order (Spec 2125)', () => {
-    const encoded = encodeDiscoveryAnswer([], ['decisions', 'machine', 'agents', 'machine']);
+    const encoded = encodeDiscoveryAnswer([], ['decisions', 'machine', 'agents', 'machine'], NO_MANAGER);
     expect(JSON.parse(Buffer.from(encoded.body).toString('utf8'))).toEqual({
       v: 1,
       outcome: 'answered',
       truncated: false,
       addresses: [],
       reads: ['machine', 'agents', 'decisions'],
+      manager: NO_MANAGER,
     });
     expect(classifyRelayAnswer(encodedAsCall(encoded), query).answer).toMatchObject({ reads: ['machine', 'agents', 'decisions'] });
   });
@@ -768,6 +776,7 @@ describe("answers as R writes them", () => {
         { address: { workspace: 'codev', kind: 'architect', extra: 'x' } as PeerDiscoveredAddress['address'], live: false },
       ],
       [],
+      NO_MANAGER,
     );
     expect(JSON.parse(Buffer.from(encoded.body).toString('utf8'))).toEqual({
       v: 1,
@@ -775,6 +784,7 @@ describe("answers as R writes them", () => {
       truncated: false,
       addresses: [{ address: { workspace: 'codev', kind: 'architect' }, live: false }],
       reads: [],
+      manager: NO_MANAGER,
     });
   });
 
@@ -784,7 +794,7 @@ describe("answers as R writes them", () => {
       live: true,
     });
     const untruncatedSize = (list: PeerDiscoveredAddress[]) =>
-      byteLength(JSON.stringify({ v: 1, outcome: 'answered', truncated: false, addresses: list, reads: ['machine', 'agents'] }));
+      byteLength(JSON.stringify({ v: 1, outcome: 'answered', truncated: false, addresses: list, reads: ['machine', 'agents'], manager: NO_MANAGER }));
     /** Addresses whose untruncated answer is exactly `target` bytes. */
     const exactly = (target: number) => {
       const list: PeerDiscoveredAddress[] = [];
@@ -798,7 +808,7 @@ describe("answers as R writes them", () => {
     };
 
     const fits = exactly(65_536);
-    const atCap = JSON.parse(Buffer.from(encodeDiscoveryAnswer(fits, ['machine', 'agents']).body).toString('utf8')) as {
+    const atCap = JSON.parse(Buffer.from(encodeDiscoveryAnswer(fits, ['machine', 'agents'], NO_MANAGER).body).toString('utf8')) as {
       truncated: boolean;
       addresses: unknown[];
     };
@@ -806,7 +816,7 @@ describe("answers as R writes them", () => {
     expect(atCap.addresses).toHaveLength(fits.length);
 
     const over = exactly(65_537);
-    const encoded = encodeDiscoveryAnswer(over, ['machine', 'agents']);
+    const encoded = encodeDiscoveryAnswer(over, ['machine', 'agents'], NO_MANAGER);
     const trimmed = JSON.parse(Buffer.from(encoded.body).toString('utf8')) as { truncated: boolean; addresses: unknown[]; reads: string[] };
     expect(trimmed.truncated).toBe(true);
     expect(trimmed.reads).toEqual(['machine', 'agents']);
@@ -819,7 +829,7 @@ describe("answers as R writes them", () => {
       address: { workspace: `workspace-${i}`, kind: 'id', name: `builder-spir-${i}-${'x'.repeat(i % 7)}` },
       live: i % 2 === 0,
     }));
-    const encoded = encodeDiscoveryAnswer(addresses, []);
+    const encoded = encodeDiscoveryAnswer(addresses, [], NO_MANAGER);
     expect(encoded.body.length).toBeLessThanOrEqual(65_536);
     const answer = JSON.parse(Buffer.from(encoded.body).toString('utf8')) as { truncated: boolean; addresses: unknown[] };
     expect(answer.truncated).toBe(true);
@@ -828,6 +838,147 @@ describe("answers as R writes them", () => {
     const oneMore = JSON.stringify({ ...answer, addresses: addresses.slice(0, answer.addresses.length + 1) });
     expect(byteLength(oneMore)).toBeGreaterThan(65_536);
     expect(classifyRelayAnswer(encodedAsCall(encoded), query)).toMatchObject({ outcome: 'answered' });
+  });
+});
+
+describe('Issue #2105: the Machine Manager in a payload', () => {
+  const MM = { kind: 'machine-manager' } as const;
+  const sentAt = 1_764_100_000_000;
+  const payload = (to: unknown, from: unknown) => utf8(JSON.stringify({ sentAt, to, from, body: 'hello' }));
+
+  it('fits as the recipient and as the sender, read back as fresh objects', () => {
+    const architect = { workspace: 'codev', kind: 'architect', name: 'main' };
+    const toIt = readMessagePayload(payload(MM, architect), NOW);
+    expect(toIt).toEqual({ ok: true, payload: { sentAt, to: { kind: 'machine-manager' }, from: architect, body: 'hello' } });
+    const fromIt = readMessagePayload(payload(architect, MM), NOW);
+    expect(fromIt).toEqual({ ok: true, payload: { sentAt, to: architect, from: { kind: 'machine-manager' }, body: 'hello' } });
+    const both = readMessagePayload(payload(MM, MM), NOW);
+    expect(both).toEqual({ ok: true, payload: { sentAt, to: { kind: 'machine-manager' }, from: { kind: 'machine-manager' }, body: 'hello' } });
+    if (!toIt.ok) throw new Error('refused');
+    expect(toIt.payload.to).not.toBe(MM);
+    expect(readWireSenderAddress(MM)).toEqual({ kind: 'machine-manager' });
+    expect(readWireSenderAddress(MM)).not.toBe(MM);
+  });
+
+  it('encoder and reader agree on every address form, either way round', () => {
+    const recipients = [
+      { workspace: 'codev', kind: 'architect' },
+      { workspace: 'codev', kind: 'architect', name: 'local' },
+      { workspace: 'codev', kind: 'id', name: 'builder-spir-1940' },
+      { kind: 'machine-manager' },
+    ] as const;
+    const senders = [null, { kind: 'architect' }, { workspace: 'codev', kind: 'architect', name: 'main' }, { workspace: 'codev', kind: 'id', name: 'b-1' }, { kind: 'machine-manager' }] as const;
+    for (const to of recipients) {
+      for (const from of senders) {
+        const encoded = encodeMessagePayload({ sentAt, to, from, body: 'hello' });
+        if (!encoded.ok) throw new Error(`refused ${JSON.stringify({ to, from })}`);
+        expect(readMessagePayload(encoded.bytes, NOW), JSON.stringify({ to, from })).toEqual({ ok: true, payload: { sentAt, to, from, body: 'hello' } });
+      }
+    }
+  });
+
+  it.each([
+    ['a workspace', { kind: 'machine-manager', workspace: 'codev' }],
+    ['a name', { kind: 'machine-manager', name: 'manager' }],
+    ['a Tower', { kind: 'machine-manager', tower: 'devvm' }],
+    ['an unknown key', { kind: 'machine-manager', extra: 1 }],
+  ])('is no address with %s on it: malformed as to and as from, and never encoded', (_label, address) => {
+    expect(isMachineManagerWireAddress(address)).toBe(false);
+    expect(readWireSenderAddress(address)).toBeNull();
+    const architect = { workspace: 'codev', kind: 'architect' };
+    expect(readMessagePayload(payload(address, architect), NOW)).toEqual({ ok: false, reason: 'malformed' });
+    expect(readMessagePayload(payload(architect, address), NOW)).toEqual({ ok: false, reason: 'malformed' });
+    const as = address as never;
+    expect(encodeMessagePayload({ sentAt, to: as, from: null, body: 'hello' })).toEqual({ ok: false, reason: 'malformed' });
+    expect(encodeMessagePayload({ sentAt, to: { workspace: 'codev', kind: 'architect' }, from: as, body: 'hello' })).toEqual({ ok: false, reason: 'malformed' });
+  });
+
+  it("Codev 4.0.0's site-manager is refused not-addressable as the recipient, saying the sender is older; as the sender, malformed", () => {
+    expect(RETIRED_MACHINE_MANAGER_KIND_DETAIL).toBe(
+      "the sending Tower is older: it names the Machine Manager by Codev 4.0.0's kind, site-manager. Update the sending Tower",
+    );
+    const architect = { workspace: 'codev', kind: 'architect' };
+    expect(readMessagePayload(payload({ kind: 'site-manager' }, architect), NOW)).toEqual({
+      ok: false,
+      reason: 'not-addressable',
+      detail: RETIRED_MACHINE_MANAGER_KIND_DETAIL,
+    });
+    expect(readMessagePayload(payload(architect, { kind: 'site-manager' }), NOW)).toEqual({ ok: false, reason: 'malformed' });
+  });
+
+  it('never makes the Machine Manager a discovery address', () => {
+    expect(isWireAddress(MM)).toBe(false);
+  });
+});
+
+describe("Issue #2105: a discovery answer's manager", () => {
+  const yes: PeerDiscoveredManager = { reach: 'yes', live: true };
+  const values: PeerDiscoveredManager[] = [
+    yes,
+    { reach: 'yes', live: false },
+    { reach: 'no', reason: 'no-grant' },
+    { reach: 'no', reason: 'no-such-agent' },
+  ];
+  const answeredWith = (extra: Record<string, unknown>) =>
+    classifyRelayAnswer(
+      {
+        answered: true,
+        status: 200,
+        contentType: 'application/json',
+        outcomeHeader: 'answered',
+        body: utf8(JSON.stringify({ v: 1, outcome: 'answered', truncated: false, addresses: [], reads: [], ...extra })),
+      },
+      query,
+    );
+
+  it.each(values.map((value) => [JSON.stringify(value), value] as const))('writes %s after reads, and reads it back', (_label, value) => {
+    const encoded = encodeDiscoveryAnswer([], ['machine'], value);
+    const text = Buffer.from(encoded.body).toString('utf8');
+    expect(text.endsWith(`"reads":["machine"],"manager":${JSON.stringify(value)}}`)).toBe(true);
+    expect(classifyRelayAnswer(encodedAsCall(encoded), query)).toMatchObject({ decidedBy: 'receiver', outcome: 'answered', answer: { manager: value } });
+  });
+
+  it('refuses to write a value outside its rule', () => {
+    for (const bad of [{ reach: 'yes' }, { reach: 'no', reason: 'peer-too-old' }, { reach: 'maybe', live: true }, null]) {
+      expect(() => encodeDiscoveryAnswer([], [], bad as never), JSON.stringify(bad)).toThrow(/Machine Manager's reach/);
+    }
+  });
+
+  it('is never trimmed: an answer over the cap keeps it whole (scenario 19)', () => {
+    const addresses: PeerDiscoveredAddress[] = Array.from({ length: 2_000 }, (_, i) => ({
+      address: { workspace: `workspace-${i}`, kind: 'id', name: `builder-spir-${i}-${'x'.repeat(i % 7)}` },
+      live: true,
+    }));
+    for (const value of values) {
+      const encoded = encodeDiscoveryAnswer(addresses, ['machine', 'agents', 'decisions'], value);
+      expect(encoded.body.length).toBeLessThanOrEqual(65_536);
+      const answer = JSON.parse(Buffer.from(encoded.body).toString('utf8')) as { truncated: boolean; addresses: unknown[]; manager: unknown };
+      expect(answer.truncated).toBe(true);
+      expect(answer.addresses.length).toBeLessThan(addresses.length);
+      expect(answer.manager).toEqual(value);
+      expect(classifyRelayAnswer(encodedAsCall(encoded), query).answer).toMatchObject({ manager: value, truncated: true });
+    }
+  });
+
+  it('is left absent when an older receiving Tower does not send it', () => {
+    const older = answeredWith({});
+    expect(older).toMatchObject({ decidedBy: 'receiver', outcome: 'answered' });
+    expect(older.answer).not.toHaveProperty('manager');
+  });
+
+  it('reads only its own fields, and fails the answer when it does not fit, as any known field does', () => {
+    expect(answeredWith({ manager: { reach: 'yes', live: false, later: 1 } }).answer).toMatchObject({ manager: { reach: 'yes', live: false } });
+    expect((answeredWith({ manager: { reach: 'yes', live: false, later: 1 } }).answer as { manager: object }).manager).not.toHaveProperty('later');
+    for (const bad of [null, 'yes', { reach: 'yes' }, { reach: 'yes', live: 'true' }, { reach: 'no' }, { reach: 'no', reason: 'later' }, { reach: 'maybe' }]) {
+      expect(answeredWith({ manager: bad }), JSON.stringify(bad)).toMatchObject({ decidedBy: 'none', outcome: 'unavailable', reason: 'tower-error' });
+    }
+  });
+
+  it('an answer carrying a top-level field the reader does not know is read with the rest intact (the path an older asker takes)', () => {
+    const address = { address: { workspace: 'codev', kind: 'architect', name: 'main' }, live: true };
+    const read = answeredWith({ addresses: [address], reads: ['machine'], manager: yes, later: { anything: [1, 2] } });
+    expect(read).toMatchObject({ decidedBy: 'receiver', outcome: 'answered' });
+    expect(read.answer).toEqual({ v: 1, outcome: 'answered', truncated: false, addresses: [address], reads: ['machine'], manager: yes });
   });
 });
 

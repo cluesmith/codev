@@ -42,7 +42,7 @@ import { TUNNEL_PROXY_HEADER } from '../lib/tunnel-client.js';
 
 // `workspace` is set to WS before each test; a hoisted block runs before `resolve` is imported.
 const holder = vi.hoisted(() => ({ db: null as unknown as Database.Database, port: 0, workspace: '' }));
-const drains = vi.hoisted(() => ({ scheduled: [] as Array<[string, string]> }));
+const drains = vi.hoisted(() => ({ scheduled: [] as Array<[string | null, string]> }));
 const out = vi.hoisted(() => ({ lines: [] as string[] }));
 
 vi.mock('../db/index.js', () => ({ getGlobalDb: () => holder.db, getDb: () => holder.db, closeDb: vi.fn() }));
@@ -52,7 +52,7 @@ vi.mock('../lib/cloud-config.js', () => ({
 vi.mock('../servers/mailbox-wiring.js', async (importActual) => ({
   ...(await importActual<typeof import('../servers/mailbox-wiring.js')>()),
   getMailboxDrainer: () => ({
-    scheduleDrain: async (workspacePath: string, toAgent: string) => {
+    scheduleDrain: async (workspacePath: string | null, toAgent: string) => {
       drains.scheduled.push([workspacePath, toAgent]);
     },
   }),
@@ -197,6 +197,34 @@ function fromDevvm(options: { releaseHold: boolean; workspacePath?: string; mess
     remote: {
       sender: { towerId: DEVVM, towerSlug: 'devvm', address: { workspace: 'codev', kind: 'architect', name: 'main' } },
       messageId: options.messageId ?? randomUUID(),
+      ownerEmail: 'ana@example.com',
+      payloadSha256: 'e'.repeat(64),
+      sentAt: Date.now(),
+    },
+  });
+  if (!result.accepted) throw new Error('expected a new remote row');
+  return result.row.id;
+}
+
+/**
+ * Mail from devvm to the Machine Manager here (Issue #2105), as the receiver stores it: machine
+ * scope, from an architect there or from devvm's own Machine Manager.
+ */
+function toManagerFromDevvm(options: { releaseHold: boolean; fromManager?: boolean }): string {
+  const result = mailbox.enqueueRemote(holder.db, {
+    workspacePath: null,
+    toAgent: 'manager',
+    body: 'remote body',
+    formattedMessage: '[remote] remote body',
+    reason: options.releaseHold ? null : 'no-live-pty',
+    releaseHold: options.releaseHold,
+    remote: {
+      sender: {
+        towerId: DEVVM,
+        towerSlug: 'devvm',
+        address: options.fromManager ? { kind: 'machine-manager' } : { workspace: 'codev', kind: 'architect', name: 'main' },
+      },
+      messageId: randomUUID(),
       ownerEmail: 'ana@example.com',
       payloadSha256: 'e'.repeat(64),
       sentAt: Date.now(),
@@ -694,6 +722,52 @@ describe('afx inbox release', () => {
     expect(await call('POST', `/api/inbox/${heldLocally()}/release`, { humanApproved: true })).toMatchObject({ status: 404, body: { error: 'NOT_FOUND' } });
     expect(mailbox.getById(holder.db, id)).toMatchObject({ release_hold: 1, released_at: null });
     expect(drains.scheduled).toEqual([]);
+  });
+});
+
+describe("Issue #2105: mail from another Tower to the Machine Manager", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("is listed by afx inbox in its terminal, named as its header names it, and by no workspace's", async () => {
+    const forRelease = toManagerFromDevvm({ releaseHold: true });
+    const atGate = toManagerFromDevvm({ releaseHold: false, fromManager: true });
+    vi.stubEnv('CODEV_MACHINE_MANAGER', '1');
+
+    await inboxList();
+
+    const listed = groups();
+    expect([...listed.keys()]).toEqual(['Waiting for a local agent (1)', 'Held for release (1)']);
+    const text = (title: string) => (listed.get(title) ?? []).join('\n');
+    expect(text('Waiting for a local agent (1)')).toContain(atGate);
+    expect(text('Waiting for a local agent (1)')).toContain('afx://devvm/manager (ana@example.com) → manager');
+    expect(text('Held for release (1)')).toContain(forRelease);
+    expect(text('Held for release (1)')).toContain('afx://devvm/codev:architect:main (ana@example.com) → manager');
+
+    vi.unstubAllEnvs();
+    out.lines = [];
+    await inboxList();
+    expect(out.lines.join('\n')).not.toContain(forRelease);
+    expect(out.lines.join('\n')).not.toContain(atGate);
+  });
+
+  it('is released by a human with the flag, and drained in machine scope', async () => {
+    const id = toManagerFromDevvm({ releaseHold: true });
+    await inboxRelease(id, { humanApproved: true });
+    expect(out.lines).toContain(`ok Released message ${id}: it is delivered to manager through the gate, once that agent's prompt is clear.`);
+    const row = mailbox.getById(holder.db, id)!;
+    expect(row).toMatchObject({ workspace_path: null, to_agent: 'manager', status: 'held', release_hold: 0 });
+    expect(row.released_at).not.toBeNull();
+    expect(drains.scheduled).toEqual([[null, 'manager']]);
+    expect(broadcasts.map((b) => b.body)).toEqual(['released']);
+  });
+
+  it('afx inbox show names its sender in full and how a human releases it', async () => {
+    const id = toManagerFromDevvm({ releaseHold: true, fromManager: true });
+    await inboxShow(id);
+    expect(out.lines).toContain('kv From → To :: afx://devvm/manager → manager');
+    expect(out.lines).toContain("kv Release :: a human's decision: afx inbox release " + id + ' --a-human-explicitly-approved-this');
   });
 });
 

@@ -6,7 +6,7 @@
  */
 
 import type { Builder, ArchitectState, UtilTerminal, Annotation, BuilderType, WorkspaceImportRecord } from '../types.js';
-import type { ImportedFrom, NotificationChannel, NotificationSender, NotificationShowState, PeerWireSenderAddress, SourceTower } from '@cluesmith/codev-types';
+import type { ImportedFrom, NotificationChannel, NotificationSender, NotificationShowState, PeerWireSender, SourceTower } from '@cluesmith/codev-types';
 import type { RecognisedScreenDetail, TOWER_FRAME_DETAIL } from '@cluesmith/codev-sdk/hold-verdict';
 import { storedLaunchOf } from '../utils/launch-profiles.js';
 
@@ -430,7 +430,8 @@ export interface DbMailbox {
 export interface MailboxRemoteSender {
   towerId: string;
   towerSlug: string;
-  address: PeerWireSenderAddress | null;
+  /** The stated sender: an agent, or the sending Tower's Machine Manager (Issue #2105); null without an agent identity. */
+  address: PeerWireSender | null;
   /**
    * The roles the statement vouched for the sending Tower at arrival (Spec 2125, C-4), kept so
    * held mail is re-checked against the grants as it arrived. Absent means none, which is every

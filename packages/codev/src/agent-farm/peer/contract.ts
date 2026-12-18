@@ -47,6 +47,7 @@ import {
   type PeerCloudLimits,
   type PeerCloudRefusalReason,
   type PeerDiscoveredAddress,
+  type PeerDiscoveredManager,
   type PeerHandshake,
   type PeerHeldReason,
   type PeerListedSwitchState,
@@ -64,6 +65,9 @@ import {
   type PeerSwitchState,
   type PeerUnavailableReason,
   type PeerWireAddress,
+  type PeerWireMachineManager,
+  type PeerWireRecipient,
+  type PeerWireSender,
   type PeerWireSenderAddress,
 } from '@cluesmith/codev-types';
 import { isAddressComponent, MAX_ADDRESS_LENGTH, parseTowerRef, tryFormatAddress } from '@cluesmith/codev-sdk/address';
@@ -613,8 +617,9 @@ function readWireAddress(value: unknown, workspaceRequired: boolean): PeerWireSe
   }
   const location = workspace === undefined ? {} : { workspace };
 
-  // Spec 2041: a Machine Manager (`kind: 'machine-manager'`) is no payload address in this version;
-  // it falls to the refusal below and is never read as an id.
+  // A Machine Manager (`kind: 'machine-manager'`) has no workspace and no name: it is read by
+  // {@link readWireRecipient} and {@link readWireSenderAddress} (Issue #2105), never here, where it
+  // falls to the refusal below and is never read as an id.
   let address: PeerWireSenderAddress;
   if (kind === 'architect' && name === undefined) {
     address = { ...location, kind: 'architect' };
@@ -630,18 +635,36 @@ function readWireAddress(value: unknown, workspaceRequired: boolean): PeerWireSe
   return text.ok && text.text.length <= MAX_ADDRESS_LENGTH ? address : null;
 }
 
-/** Is this a recipient address a payload may carry (`workspace` required)? */
+/**
+ * Is this an agent of a workspace that a payload may carry as its recipient (`workspace`
+ * required)? A discovery answer's addresses are these only: never the Machine Manager.
+ */
 export function isWireAddress(value: unknown): value is PeerWireAddress {
   return readWireAddress(value, true) !== null;
 }
 
+/** A Machine Manager as a payload carries it (Issue #2105), read as a fresh object, or `null`. */
+function readWireMachineManager(value: unknown): PeerWireMachineManager | null {
+  return isMachineManagerWireAddress(value) ? { kind: 'machine-manager' } : null;
+}
+
 /**
- * A sender address as a payload may carry it (`workspace` optional), read as a fresh object
- * holding only its own fields, or `null` when it does not fit. The mailbox stores a remote
- * row's sender through this, so it holds no value the payload reader would not.
+ * A payload's recipient, read as a fresh object holding only its own fields, or `null` when it
+ * does not fit: an agent of a workspace on the receiving Tower, or that Tower's Machine Manager
+ * (Issue #2105).
  */
-export function readWireSenderAddress(value: unknown): PeerWireSenderAddress | null {
-  return readWireAddress(value, false);
+function readWireRecipient(value: unknown): PeerWireRecipient | null {
+  return readWireMachineManager(value) ?? readWireAddress(value, true);
+}
+
+/**
+ * A sender as a payload may carry it, read as a fresh object holding only its own fields, or
+ * `null` when it does not fit: an agent (`workspace` optional), or the sending Tower's Machine
+ * Manager (Issue #2105). The mailbox stores a remote row's sender through this, and the frame
+ * checks it, so neither holds a value the payload reader would not.
+ */
+export function readWireSenderAddress(value: unknown): PeerWireSender | null {
+  return readWireMachineManager(value) ?? readWireAddress(value, false);
 }
 
 /** Why a message body cannot be sent. */
@@ -675,12 +698,13 @@ export type PayloadEncodeResult = ({ ok: true } & EncodedPayload) | { ok: false;
  */
 export function encodeMessagePayload(message: {
   sentAt: number;
-  to: PeerWireAddress;
-  from: PeerWireSenderAddress | null;
+  to: PeerWireRecipient;
+  from: PeerWireSender | null;
   body: string;
 }): PayloadEncodeResult {
-  const to = readWireAddress(message.to, true);
-  const from = message.from === null ? null : readWireAddress(message.from, false);
+  // Read by the payload reader's own rules, so this Tower never sends what it would refuse.
+  const to = readWireRecipient(message.to);
+  const from = message.from === null ? null : readWireSenderAddress(message.from);
   if (!isJsonInteger(message.sentAt, 0) || to === null || (message.from !== null && from === null)) {
     return { ok: false, reason: 'malformed' };
   }
@@ -732,17 +756,18 @@ function finishPayload(json: string): PayloadEncodeResult {
 }
 
 /**
- * R's step 12: what a payload's rules can refuse it for. `not-addressable` is a message to a
- * Machine Manager (Spec 2041), which a payload may not address in this version.
+ * R's step 12: what a payload's rules can refuse it for. `not-addressable` is a message to the
+ * Machine Manager by Codev 4.0.0's kind, `site-manager` (Issue #2126), which only an older
+ * sending Tower writes. (A Tower since Spec 2041 and before Issue #2105 also refuses the current
+ * kind so; this one never does.)
  */
 export type PayloadRefusalReason = 'malformed' | 'clock-skew' | 'expired' | 'too-large' | 'not-addressable';
 
 /**
- * Is `value` the address of a Tower's Machine Manager as a payload would carry it, `{ kind:
- * 'machine-manager' }` and nothing else (Spec 2041)? Mail between Towers does not reach a Machine
- * Manager in this version: a well-formed message to one is refused as `not-addressable`,
- * not as `malformed`, so its sender is told the recipient cannot be messaged from another
- * Tower.
+ * Is `value` the address of a Tower's Machine Manager as a payload carries it, `{ kind:
+ * 'machine-manager' }` and nothing else (Spec 2041)? As `to` it is the receiving Tower's, as
+ * `from` the sending Tower's (Issue #2105). With a workspace, a name or any other key it is no
+ * address, and the payload is `malformed`.
  */
 export function isMachineManagerWireAddress(value: unknown): boolean {
   return isPlainObject(value) && value.kind === 'machine-manager' && Object.keys(value).length === 1;
@@ -759,8 +784,7 @@ export function isRetiredMachineManagerWireAddress(value: unknown): boolean {
 
 /** The detail of the refusal of {@link isRetiredMachineManagerWireAddress}'s address. */
 export const RETIRED_MACHINE_MANAGER_KIND_DETAIL =
-  "the sending Tower is older: it names the Machine Manager by Codev 4.0.0's kind, site-manager, and no " +
-  'Machine Manager can be messaged from another Tower in any version. Update the sending Tower';
+  "the sending Tower is older: it names the Machine Manager by Codev 4.0.0's kind, site-manager. Update the sending Tower";
 
 export type PayloadReadResult<Payload> =
   | { ok: true; payload: Payload }
@@ -777,19 +801,20 @@ function sentAtRefusal(sentAt: number, now: number): 'clock-skew' | 'expired' | 
  * R's step 12 for kind `message`: the payload parses and fits section 4's field rules
  * (otherwise `malformed`), then `sentAt` is not too far ahead (`clock-skew`) nor too old
  * (`expired`), then the body is at most 48 KiB (`too-large`). The body is returned as
- * received; R normalises it with its frame rules before storing it.
+ * received; R normalises it with its frame rules before storing it. `to` and `from` may each be
+ * the Machine Manager (Issue #2105); `to` by Codev 4.0.0's kind is `not-addressable`, said in
+ * `detail` ({@link RETIRED_MACHINE_MANAGER_KIND_DETAIL}).
  */
 export function readMessagePayload(bytes: Uint8Array, now: number): PayloadReadResult<PeerMessagePayload> {
   const parsed = parseJsonObject(bytes);
   if (!parsed.ok || parsed.duplicateKeys) return { ok: false, reason: 'malformed' };
   const { sentAt, to: rawTo, from: rawFrom, body } = parsed.value;
-  const to = readWireAddress(rawTo, true);
+  const to = readWireRecipient(rawTo);
   const toRetiredMachineManager = isRetiredMachineManagerWireAddress(rawTo);
-  const toMachineManager = isMachineManagerWireAddress(rawTo) || toRetiredMachineManager;
-  const from = rawFrom === null ? null : readWireAddress(rawFrom, false);
+  const from = rawFrom === null ? null : readWireSenderAddress(rawFrom);
   if (
     !isJsonInteger(sentAt, 0) ||
-    (to === null && !toMachineManager) ||
+    (to === null && !toRetiredMachineManager) ||
     (rawFrom !== null && from === null) ||
     !isWellFormedString(body)
   ) {
@@ -798,11 +823,7 @@ export function readMessagePayload(bytes: Uint8Array, now: number): PayloadReadR
   const refusal = sentAtRefusal(sentAt, now);
   if (refusal !== null) return { ok: false, reason: refusal };
   if (utf8ByteLength(body) > PEER_MAX_BODY_BYTES) return { ok: false, reason: 'too-large' };
-  if (to === null) {
-    return toRetiredMachineManager
-      ? { ok: false, reason: 'not-addressable', detail: RETIRED_MACHINE_MANAGER_KIND_DETAIL }
-      : { ok: false, reason: 'not-addressable' };
-  }
+  if (to === null) return { ok: false, reason: 'not-addressable', detail: RETIRED_MACHINE_MANAGER_KIND_DETAIL };
   return { ok: true, payload: { sentAt, to, from, body } };
 }
 
@@ -956,21 +977,29 @@ export function encodeReceiverAnswer(answer: ReceiverAnswer): EncodedAnswer {
 }
 
 /**
- * Encode R's answer to a discovery query: the addresses, and the reads the asker may make (Spec
- * 2125, `reads`; known names, each once, in the wire's order). An address that does not fit
- * section 4's rules cannot be reached from another Tower and is left out (S would refuse the
- * whole answer over it). If the rest do not fit the answer cap, as many as fit are kept, in
- * order, and `truncated` is `true`; `reads` is always kept.
+ * Encode R's answer to a discovery query: the addresses, the reads the asker may make (Spec
+ * 2125, `reads`; known names, each once, in the wire's order), and whether it may message this
+ * Tower's Machine Manager (Issue #2105, `manager`). An address that does not fit section 4's
+ * rules cannot be reached from another Tower and is left out (S would refuse the whole answer
+ * over it). If the rest do not fit the answer cap, as many as fit are kept, in order, and
+ * `truncated` is `true`; `reads` and `manager` are part of the envelope and always kept.
  */
-export function encodeDiscoveryAnswer(addresses: readonly PeerDiscoveredAddress[], reads: readonly PeerReadName[]): EncodedAnswer {
+export function encodeDiscoveryAnswer(
+  addresses: readonly PeerDiscoveredAddress[],
+  reads: readonly PeerReadName[],
+  manager: PeerDiscoveredManager,
+): EncodedAnswer {
   const entries: string[] = [];
   for (const entry of addresses) {
     const address = readWireAddress(entry.address, true);
     if (address !== null) entries.push(JSON.stringify({ address, live: entry.live }));
   }
   const readsJson = JSON.stringify(knownReads(reads));
+  const checkedManager = discoveredManagerOf(manager);
+  if (checkedManager === null) throw new Error("encodeDiscoveryAnswer: the Machine Manager's reach does not fit the answer's rule");
+  const managerJson = JSON.stringify(checkedManager);
   const answerWith = (truncated: boolean, kept: string[]) =>
-    `{"v":${PEER_PROTOCOL_VERSION},"outcome":"answered","truncated":${truncated},"addresses":[${kept.join(',')}],"reads":${readsJson}}`;
+    `{"v":${PEER_PROTOCOL_VERSION},"outcome":"answered","truncated":${truncated},"addresses":[${kept.join(',')}],"reads":${readsJson},"manager":${managerJson}}`;
 
   let json = answerWith(false, entries);
   if (utf8ByteLength(json) > PEER_MAX_ANSWER_BYTES) {
@@ -987,6 +1016,25 @@ export function encodeDiscoveryAnswer(addresses: readonly PeerDiscoveredAddress[
     json = answerWith(true, kept);
   }
   return encodeAnswerJson('answered', json);
+}
+
+/** The reasons a discovery answer's `manager` may give for `no` (Issue #2105). */
+const DISCOVERED_MANAGER_REASONS: readonly string[] = ['no-grant', 'no-such-agent'] satisfies Array<
+  Extract<PeerDiscoveredManager, { reach: 'no' }>['reason']
+>;
+
+/**
+ * A discovery answer's `manager` (Issue #2105), read as a fresh object holding only its own
+ * fields, or `null` when it does not fit: `{ reach: 'yes', live }` with a boolean `live`, or
+ * `{ reach: 'no', reason }` with a known reason. Its encoder and its reader are this one rule.
+ */
+function discoveredManagerOf(value: unknown): PeerDiscoveredManager | null {
+  if (!isPlainObject(value)) return null;
+  if (value.reach === 'yes' && typeof value.live === 'boolean') return { reach: 'yes', live: value.live };
+  if (value.reach === 'no' && DISCOVERED_MANAGER_REASONS.includes(value.reason as string)) {
+    return { reach: 'no', reason: value.reason as Extract<PeerDiscoveredManager, { reach: 'no' }>['reason'] };
+  }
+  return null;
 }
 
 /** The read names this Tower knows among `names`, each once, in the wire's order; the rest are dropped. */
@@ -1211,6 +1259,13 @@ function readAnswerBody(call: Extract<RelayCallResult, { answered: true }>, sour
     if (body.reads !== undefined) {
       if (!Array.isArray(body.reads) || !body.reads.every((name) => typeof name === 'string')) return null;
       out.reads = knownReads(body.reads);
+    }
+    // Issue #2105: the Machine Manager there, from a receiving Tower that can carry its address.
+    // Absent from an older one, and then left absent: the asker reads that as too old.
+    if (body.manager !== undefined) {
+      const manager = discoveredManagerOf(body.manager);
+      if (manager === null) return null;
+      out.manager = manager;
     }
   }
   return { answer: out as unknown as PeerAnswer, page: null };

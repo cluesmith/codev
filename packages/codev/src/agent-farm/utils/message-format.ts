@@ -13,7 +13,7 @@
  * optional: a frame that silently omits the recipient is exactly the defect.
  */
 
-import type { AgentAddress, PeerWireSenderAddress, WorkspaceAgentAddress } from '@cluesmith/codev-types';
+import type { AgentAddress, PeerWireSender, WorkspaceAgentAddress } from '@cluesmith/codev-types';
 import { formatAddress, isAddressComponent, MACHINE_MANAGER_ADDRESS, tryFormatAddress } from '@cluesmith/codev-sdk/address';
 import { normalizeRemoteBody, readWireSenderAddress, SLUG_PATTERN } from '../peer/contract.js';
 import { ARCHITECT_NAME_PATTERN, MAX_ARCHITECT_NAME_LENGTH } from './architect-name.js';
@@ -474,12 +474,13 @@ export function normalizeRemoteFrameBody(body: string): string {
 /**
  * Who sent a message from another of my Towers. `towerSlug` is the sending Tower's name from
  * the verified statement, the one part of the frame Codev Cloud vouches for; `sender` is the
- * sending Tower's statement of the workspace and agent, `null` when the sender has no agent
- * identity, with `workspace` absent when the sending workspace has no address name.
+ * sending Tower's statement of the workspace and agent, or of its Machine Manager (Issue #2105),
+ * `null` when the sender has no agent identity, with `workspace` absent when the sending
+ * workspace has no address name.
  */
 export interface RemoteOrigin {
   towerSlug: string;
-  sender: PeerWireSenderAddress | null;
+  sender: PeerWireSender | null;
 }
 
 /** How the recipient of a remote message can reply. */
@@ -491,11 +492,16 @@ export type RemoteReplyRoute =
   /** Nothing can be sent back: the sender has no agent identity, or its workspace has no address name. */
   | { how: 'no-address'; why: 'no-agent' | 'no-workspace' | 'unwritable' };
 
-/** The sender's address on its own Tower, as the recipient writes it: with the Tower in front. */
-function remoteAddressOf(origin: RemoteOrigin): WorkspaceAgentAddress | null {
+/**
+ * The sender's address on its own Tower, as the recipient writes it: with the Tower in front.
+ * The Machine Manager's is `afx://<tower>/manager` (Issue #2105).
+ */
+function remoteAddressOf(origin: RemoteOrigin): AgentAddress | null {
   const { sender } = origin;
-  if (sender === null || sender.workspace === undefined) return null;
-  const address: WorkspaceAgentAddress =
+  if (sender === null) return null;
+  if (sender.kind === 'machine-manager') return { tower: origin.towerSlug, kind: 'machine-manager' };
+  if (sender.workspace === undefined) return null;
+  const address: AgentAddress =
     sender.kind === 'architect'
       ? { tower: origin.towerSlug, workspace: sender.workspace, kind: 'architect', ...(sender.name === undefined ? {} : { name: sender.name }) }
       : { tower: origin.towerSlug, workspace: sender.workspace, kind: 'id', name: sender.name };
@@ -506,19 +512,22 @@ function remoteAddressOf(origin: RemoteOrigin): WorkspaceAgentAddress | null {
  * The footer's reply route for a remote message (Decision 7's table): the shortest address
  * that reaches the sender and that the recipient may send to, or how to reply instead.
  *
- * - An architect recipient may send to any agent: the sender's `afx://` address.
+ * - An architect recipient may send to any agent: the sender's `afx://` address. So may the
+ *   Machine Manager (Issue #2105), which gets mail only from senders it may write to (an
+ *   architect or a Machine Manager); `recipientIsArchitect` is true for it.
  * - A builder recipient may name only its own spawning architect (the builder rule, which
  *   its own Tower enforces when it sends), so: another builder by its address; the `main`
  *   architect, or an unnamed one, through that workspace's front door; any other named
- *   architect through the builder's own architect.
+ *   architect, or a Machine Manager, through the builder's own architect.
  */
 export function remoteReplyRoute(origin: RemoteOrigin, recipientIsArchitect: boolean): RemoteReplyRoute {
   const { sender } = origin;
   if (sender === null) return { how: 'no-address', why: 'no-agent' };
-  if (sender.workspace === undefined) return { how: 'no-address', why: 'no-workspace' };
+  if (sender.kind !== 'machine-manager' && sender.workspace === undefined) return { how: 'no-address', why: 'no-workspace' };
   const address = remoteAddressOf(origin);
   if (address === null) return { how: 'no-address', why: 'unwritable' };
   if (recipientIsArchitect || address.kind === 'id') return { how: 'address', address };
+  if (address.kind === 'machine-manager') return { how: 'through-architect' };
   if (address.name === undefined || address.name === DEFAULT_ARCHITECT) {
     return { how: 'address', address: { tower: address.tower, workspace: address.workspace, kind: 'architect' } };
   }
@@ -552,6 +561,8 @@ export function remoteSenderText(origin: RemoteOrigin): string {
   if (origin.sender === null) return `${tower} (no agent identity)`;
   const address = remoteAddressOf(origin);
   if (address !== null) return formatAddress(address);
+  // Unreachable: the Machine Manager's address names no workspace, so it can always be written.
+  if (origin.sender.kind === 'machine-manager') throw new Error('remoteSenderText: a Machine Manager sender has no address');
   const { workspace: _workspace, ...agent } = origin.sender;
   const local = formatAddress(agent as AgentAddress);
   return origin.sender.workspace === undefined

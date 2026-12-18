@@ -64,3 +64,34 @@ Things a later reader would want to know:
   bundle is "every architect here".
 - Worktree had no node_modules: installed with `pnpm install --offline --frozen-lockfile` (local
   store only, nothing downloaded).
+
+## 2026-12-18: Implement, phase receiver
+
+A message from another Tower to the Machine Manager here is read, admitted under a `manager`
+grant only, stored in machine scope and delivered through the gate as a local send to it is.
+Discovery answers gain `manager` (yes with live, or no with `no-grant` / `no-such-agent`).
+
+Decisions a later reader would want:
+- `RecipientLookup` is a union: a workspace agent (`workspaceRunning`), the Machine Manager found
+  (`live`, `holdNote()` read when asked), or not found with an optional `detail`. Step 13 for the
+  Machine Manager is `resolveRemoteMachineManager` in tower-messages.ts: none or off is
+  `no-such-agent` in the local send's words, so nothing is held where nothing will deliver it.
+  Every other state is found, and held mail carries its hold note as the answer's `detail`
+  (any held answer except `held-for-release`; nothing beside the gate's reason while running).
+- Discovery checks the grant first, then step 13, so the asker learns nothing about the Machine
+  Manager's existence without a grant. A `manager` grant that answers counts in `admittedBy`.
+- The discovery encoder puts `manager` in the envelope with `reads`: never trimmed.
+- Codev 4.0.0's `site-manager` kind as `to` stays `not-addressable`, now with detail saying the
+  sending Tower is older; as `from` it stays `malformed`.
+- Adjacent fixes in this phase: `afx inbox release` threw on a machine-scope row (written when
+  no remote mail could be machine scope); it now releases it and drains `(null, 'manager')`.
+  `findHeldSenders` now leaves remote rows out: the sender is on the other Tower, which was told
+  in its answer. Before, a remote row (no local sender) was skipped with a "sender ?" log line on
+  every notice pass; no agent was told either way.
+- `peer-contract-vectors.json` (shared with Codev Cloud) is left unchanged: its vectors are
+  statement checks, and none covers a payload's recipient.
+- Phase 3 still to do: sender.ts outbox `address` and the outbound Machine Manager sender; the
+  outbound tests in spec-2041-peer-seam.test.ts change then.
+
+Tests: spec-2105-receiver.test.ts (49), inbox listing and release of a remote machine-scope row in
+peer-inbox.test.ts, contract tests for both new shapes. The 67 peer/inbox/frame unit files pass.
