@@ -5,10 +5,10 @@ phase: implement
 plan_phases:
   - id: phase_1
     title: 'Codex''s box, read: the input profile per harness'
-    status: in_progress
+    status: complete
   - id: phase_2
     title: A resize's quiet, waited out
-    status: pending
+    status: in_progress
   - id: phase_3
     title: Lines, keys and drafts into Codex's box
     status: pending
@@ -18,15 +18,18 @@ plan_phases:
   - id: phase_5
     title: A line stopped before Codex recorded it comes back
     status: pending
-current_plan_phase: phase_1
+current_plan_phase: phase_2
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-18T12:07:32.488Z'
-updated_at: '2026-12-18T13:46:49.029Z'
+updated_at: '2026-12-18T13:46:55.289Z'
+context_refreshes:
+  - boundary: plan-phase:phase_2
+    offered_at: '2026-12-18T13:46:55.192Z'
