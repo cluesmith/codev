@@ -1,0 +1,16 @@
+id: '2469'
+title: research-a-conventional-compon
+protocol: research
+phase: scope
+plan_phases: []
+current_plan_phase: null
+gates:
+  scope-approval:
+    status: pending
+  research-complete:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-18T19:08:53.192Z'
+updated_at: '2026-12-18T19:08:53.295Z'
