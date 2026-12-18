@@ -134,10 +134,10 @@ export const PEER_MAX_ROLES = 8;
 
 /**
  * The reads one Tower may make of another (Spec 2125 section 6), as a discovery answer's `reads`
- * names them: `machine` and `agents` under the `read` capability, `decisions` under
- * `read-decisions`. A reader drops any other name, so a later read can be added.
+ * names them: `machine`, `agents` and `quota` (Issue #2452) under the `read` capability, `decisions`
+ * under `read-decisions`. A reader drops any other name, so a later read can be added.
  */
-export const PEER_READ_NAMES = ['machine', 'agents', 'decisions'] as const;
+export const PEER_READ_NAMES = ['machine', 'agents', 'decisions', 'quota'] as const;
 export type PeerReadName = (typeof PEER_READ_NAMES)[number];
 
 /** What a query asks (Spec 2125 sections 7 and 8): discovery is `addresses`; the rest are reads. */

@@ -4,7 +4,9 @@
  *
  * - What Tower wrote for its launch still leads it to notify: its role weighs each change against the rules, and
  *   the afx skill beside it has the command.
- * - Stopped, changed several times: one held message, which names everything and quotes the person's rule.
+ * - Stopped, changed several times: changes that ride along (Issue #2448: a workspace looked at for the first
+ *   time, a ruling with a listed word) write nothing; an item filed that waits on the person writes one held
+ *   message, which names everything and quotes the person's rule.
  * - Turned off in the machine config with one held, changed, turned on: the old one is withdrawn, and the
  *   next names everything.
  * - Every other kind of change on an item or a request, made one at a time, is in the held message within 30 s of
@@ -12,7 +14,8 @@
  *   POSIX also a file that cannot be read, and can be read again.
  * - A notification about an item, by the code that message gives it, reaches a page over Tower's event stream.
  * - Started: that one message is delivered onto its prompt, through the render gate. Then an edit by hand,
- *   and a request that was sent and answered, come in the next.
+ *   and a request that was sent and answered, ride along: nothing is written for them until an item is filed,
+ *   and they come in the message that wakes it.
  * - The Machine Manager runs the built `afx notify` in its terminal, with the code from that message.
  *
  * The last three tests need a stand-in named `claude`, whose screen the gate can read: a shell script, so POSIX only.
@@ -67,6 +70,15 @@ describe('Spec 2296 — the Machine Manager is told of Attention changes, end to
   const delivered = (): Mail[] => mail().filter((row) => row.status === 'delivered');
   const stateIs = (name: MachineManagerState['state']): Promise<void> =>
     tower.waitUntil(async () => (await tower.json<MachineManagerState>('/api/machine-manager')).state === name, 30_000, `the Machine Manager to be ${name}`);
+  /** Comparisons found `what` on `itemId`, and it is not yet told. */
+  const untold = (what: string, itemId: string): Promise<void> =>
+    tower.waitUntil(
+      () => tower.query("SELECT 1 FROM attention_changes WHERE what = ? AND item_id = ? AND told_at IS NULL", what, itemId).length > 0,
+      TOLD_MS,
+      `an untold change ${what} on ${itemId || 'the workspace'}`,
+    );
+  /** Long enough for the changes found to have gathered, had they woken the Machine Manager. */
+  const gathered = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 12_000));
   const heldNames = (...words: string[]): Promise<void> =>
     tower.waitUntil(() => held().some((row) => words.every((word) => row.formatted_message.includes(word))), TOLD_MS, `a held message with ${words.join(', ')}`);
 
@@ -121,7 +133,8 @@ describe('Spec 2296 — the Machine Manager is told of Attention changes, end to
   it("what it was given at its launch still leads it to notify: judgment in its role, the how in the afx skill beside it", () => {
     const home = tower.machineManagerHome;
     const role = fs.readFileSync(path.join(home, '.machine-manager-role.md'), 'utf8').replace(/\s+/g, ' ');
-    expect(role).toMatch(/weigh each change against the rules\. A match gets one notification/);
+    expect(role).toMatch(/weigh each change against the rules, those riding along too: .*? A match gets one notification/);
+    expect(role).toMatch(/check it is still open with `afx machine attention`/);
     expect(role).toMatch(/are in the `afx` skill/);
     for (const provider of ['.claude', '.codex']) {
       const skill = fs.readFileSync(path.join(home, provider, 'skills', 'afx', 'SKILL.md'), 'utf8');
@@ -130,12 +143,17 @@ describe('Spec 2296 — the Machine Manager is told of Attention changes, end to
     }
   });
 
-  it('stopped: what changes over time waits in one message, with the rule quoted', async () => {
-    await heldNames('shop · looked at for the first time: 2 open, 2 wait on the person');
+  it('stopped: what rides along writes nothing; what wakes it waits in one message with the rest, the rule quoted', async () => {
+    await untold('first', '');
     write(block('main-1', 'Ship it?', '`yes`'), block('main-2', 'Which cover to print'));
-    await heldNames('looked at for the first time', 'decision main-1 · ruled `yes`: "Ship it?"');
+    await untold('ruled', 'main-1');
+    await gathered();
+    expect(mail()).toEqual([]);
     write(block('main-2', 'Which cover to print'), block('main-3', 'Rename the shop?'));
-    await heldNames('looked at for the first time', 'ruled `yes`, then closed', 'decision main-3 · filed, waits on the person: "Rename the shop?"');
+    await heldNames(
+      'WAITING [', 'decision main-3 · filed, waits on the person: "Rename the shop?"',
+      'ALSO shop · looked at for the first time: 2 open, 2 wait on the person', 'decision main-1 · ruled `yes`, then closed',
+    );
 
     const rows = held();
     expect(rows).toHaveLength(1);
@@ -258,21 +276,30 @@ describe('Spec 2296 — the Machine Manager is told of Attention changes, end to
     );
   }, 120_000);
 
-  it.skipIf(WINDOWS)('then a file edited by hand, and a request answered, in the next', async () => {
+  it.skipIf(WINDOWS)('then a file edited by hand, and a request answered, ride along in the message an item filed wakes', async () => {
     tower.command('screen:ready');
-    write(block('main-2', 'Which cover to print?'), block('main-3', 'Rename the shop?'), block('main-4', 'Paint the door?'));
+    const open = [block('main-2', 'Which cover to print?'), block('main-3', 'Rename the shop?'), block('main-4', 'Paint the door?')];
+    write(...open);
     await post('requests', { text: 'Look into the nightly failure', requestId: 'press-1' });
     const res = await fetch(`${tower.base}/workspace/${encodeWorkspacePath(shop)}/api/decisions/requests`);
     const { requests } = (await res.json()) as { requests: DecisionRequests };
     const [request] = requests.open;
     await post('answer', { id: request.id, number: 1, answer: 'A full disk.', from: 'main' });
+    await untold('edited', 'main-2');
+    await untold('answered', request.id);
+    await gathered();
+    expect(delivered()).toHaveLength(1);
+    expect(held()).toEqual([]);
 
+    write(...open, block('main-6', 'Hang the sign?'));
     await tower.waitUntil(() => delivered().length > 1, TOLD_NEXT_MS + 10_000, 'the next message to be delivered');
     const { formatted_message: text } = delivered()[1];
+    expect(text).toMatch(/^1\. WAITING \[\w+\] shop · decision main-6 · filed, waits on the person: "Hang the sign\?"$/m);
+    expect(text).toContain('ALSO [');
     expect(text).toContain('decision main-2 · edited, waits on the person: "Which cover to print?"');
     expect(text).toContain(`[${attentionItemCode(shop, request.id)}] shop · request · sent, then answered by main, waits on the person: "Look into the nightly failure"`);
     expect(text).not.toContain('main-3');
-    expect(text).toContain('Waiting on the person now: 4.');
+    expect(text).toContain('Waiting on the person now: 5.');
     expect(tower.log()).not.toContain('nightly failure'); // what is logged holds no words
   }, 150_000);
 

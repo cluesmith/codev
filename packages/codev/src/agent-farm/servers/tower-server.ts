@@ -1172,7 +1172,7 @@ async function bootSequence(): Promise<void> {
       log,
       workspaceTerminals: getWorkspaceTerminals(),
       terminalManager: getTerminalManager(),
-      peerReads: towerPeerReadSources(() => shellperManager?.socketDir ?? null),
+      peerReads: towerPeerReadSources(() => shellperManager?.socketDir ?? null, log),
     },
     { getInstances },
   );

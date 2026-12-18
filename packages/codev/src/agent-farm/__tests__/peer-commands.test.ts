@@ -667,7 +667,7 @@ describe("afx peer grant --coordinator: the account's coordinator as a subject (
       error: null,
       printed: [
         "[ok] The account's coordinator may message every architect on this Tower. Messages are delivered directly.",
-        "[ok] The account's coordinator may read machine and agents, decisions on this Tower.",
+        "[ok] The account's coordinator may read machine, agents and quota shares, decisions on this Tower.",
         '[info] Remote messaging is off on this Tower: nothing arrives until a person turns it on with: afx peer on --a-human-explicitly-approved-this',
       ],
     });
@@ -681,7 +681,7 @@ describe("afx peer grant --coordinator: the account's coordinator as a subject (
     expect(harness.logged).toContain("INFO Peer: grant added for the account's coordinator: read decisions");
     // The same grant again: unchanged, and said so.
     expect((await run((d) => peerGrant({ ...ROLE, read: true, ...HUMAN }, d))).printed[0]).toBe(
-      "[ok] The account's coordinator already may read machine and agents on this Tower.",
+      "[ok] The account's coordinator already may read machine, agents and quota shares on this Tower.",
     );
   });
 
@@ -856,7 +856,7 @@ describe("afx peer grant --coordinator: the account's coordinator as a subject (
 describe('afx peer grant --read, --read-decisions and --architects for a Tower (Spec 2125)', () => {
   it('adds a read grant that admits no mail, and lists it apart from the mail grants', async () => {
     const added = await run((d) => peerGrant({ tower: 'mbp', read: true, ...HUMAN }, d));
-    expect(added.printed[0]).toBe('[ok] mbp (your Tower) may read machine and agents on this Tower.');
+    expect(added.printed[0]).toBe('[ok] mbp (your Tower) may read machine, agents and quota shares on this Tower.');
     expect(store.listGrants(harness.db, MBP)).toMatchObject([{ subject: 'tower', capability: 'read', scope: null, mode: null }]);
     // No mail grant came with it: mail from mbp is still refused.
     expect(
@@ -872,7 +872,7 @@ describe('afx peer grant --read, --read-decisions and --architects for a Tower (
     const shown = (await run((d) => peerGrants({}, d))).printed;
     expect(shown).toContain('mbp    codev:architect (now main)  deliver');
     expect(shown).toContain('TOWER  MAY READ');
-    expect(shown).toContain('mbp    machine and agents');
+    expect(shown).toContain('mbp    machine, agents and quota shares');
     // The list's "may message" holds the mail grant only.
     const listed = await harness.client.getPeerTowers();
     if (!listed.ok) throw new Error(`GET /api/peer/towers failed: ${JSON.stringify(listed)}`);
@@ -907,7 +907,7 @@ describe('afx peer grant --read, --read-decisions and --architects for a Tower (
   it('says how to grant reads when a grant names nothing at all', async () => {
     const refused = await run((d) => peerGrant({ tower: 'mbp', ...HUMAN }, d));
     expect(refused.error).toContain('Name what the Tower may message.');
-    expect(refused.error).toContain('--read (machine and agents), --read-decisions (decisions)');
+    expect(refused.error).toContain('--read (machine, agents and quota shares), --read-decisions (decisions)');
   });
 });
 
@@ -921,7 +921,7 @@ describe('afx peer revoke with a subject and capabilities (Spec 2125)', () => {
   it('removes only the reads named with --coordinator --read, and keeps the mail grant', async () => {
     expect(await run((d) => peerRevoke({ ...ROLE, read: true }, d))).toEqual({
       error: null,
-      printed: ["[ok] The account's coordinator may no longer read machine and agents on this Tower."],
+      printed: ["[ok] The account's coordinator may no longer read machine, agents and quota shares on this Tower."],
     });
     expect(store.listGrants(harness.db, { towerId: null, coordinator: true }).map((g) => g.capability)).toEqual(['mail', 'read-decisions']);
     expect(store.listGrants(harness.db, MBP)).toHaveLength(2);
@@ -944,7 +944,7 @@ describe('afx peer revoke with a subject and capabilities (Spec 2125)', () => {
 
   it("removes a Tower's read without its mail, a recipient without its read, and the role's mail by recipient", async () => {
     expect((await run((d) => peerRevoke({ tower: 'mbp', read: true }, d))).printed).toEqual([
-      '[ok] mbp may no longer read machine and agents on this Tower.',
+      '[ok] mbp may no longer read machine, agents and quota shares on this Tower.',
     ]);
     expect(store.listGrants(harness.db, MBP)).toMatchObject([{ capability: 'mail', scope: 'all' }]);
     expect((await run((d) => peerRevoke({ ...ROLE, architects: true }, d))).printed).toEqual([
@@ -1717,7 +1717,7 @@ describe('afx peer coordinator allow: a person turns it back on (Spec 2402)', ()
       harness.deps.io = at;
       const declined = await run((d) => peerCoordinatorAllow({}, d));
       expect(at.written(), JSON.stringify(typed)).toContain(
-        "Turn the account's coordinator back on here? It may then message every architect here and read this Tower, your answers on the Attention page included. [y/N]",
+        "Turn the account's coordinator back on here? It may then message every architect here and read this Tower, your answers on the Attention page and each harness's quota shares included. [y/N]",
       );
       expect(declined.printed, JSON.stringify(typed)).toEqual(['[info] Nothing was changed.']);
       expect(declined.error).toBeNull();

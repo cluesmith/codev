@@ -52,6 +52,7 @@ import {
   decisionsReport,
   machineStatus,
   stuckByWorkspace,
+  quotaReadings,
   stuckItem,
   stuckSource,
 } from './helpers/peer-read-fixtures.js';
@@ -65,6 +66,7 @@ const sources = (overrides: Partial<PeerReadSources> = {}): PeerReadSources => (
   stuck: stuckSource,
   decisions: async () => decisionsReport(),
   attentionLog: attentionLogSource,
+  quota: async () => ({ generatedAt: '2026-12-09T09:00:00.000Z', quota: quotaReadings() }),
   workspaceNamed: () => null,
   ...overrides,
 });

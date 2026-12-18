@@ -406,7 +406,7 @@ describe('what a grant request names', () => {
   it('says, when a grant names nothing, that it may name reads instead (Spec 2125)', () => {
     const nothing = targets({});
     expect(!nothing.ok && nothing.message).toContain('Name what the Tower may message.');
-    expect(!nothing.ok && nothing.message).toContain('--read (machine and agents), --read-decisions (decisions)');
+    expect(!nothing.ok && nothing.message).toContain('--read (machine, agents and quota shares), --read-decisions (decisions)');
   });
 
   it('for a revocation, names every grant when nothing is named, and does not need the architect to exist', () => {
@@ -451,7 +451,7 @@ describe('how a grant reads back', () => {
 
   it('says what a read lets its subject read, and what every-architect covers (Spec 2125)', () => {
     const world = makeWorld({ [CODEV]: ['main'] });
-    expect(describeGrant(read('read'), world)).toEqual({ workspaceName: null, recipient: 'machine and agents', reaches: null, matchesNothing: null });
+    expect(describeGrant(read('read'), world)).toEqual({ workspaceName: null, recipient: 'machine, agents and quota shares', reaches: null, matchesNothing: null });
     expect(describeGrant(read('read-decisions'), world).recipient).toBe('decisions');
     expect(describeGrant(grant({ scope: 'every-architect' }), world)).toEqual({
       workspaceName: null,

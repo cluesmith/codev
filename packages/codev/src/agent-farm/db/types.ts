@@ -217,13 +217,14 @@ export interface DbAttentionThread {
 export type AttentionKind = 'item' | 'request' | 'stuck' | 'workspace';
 
 /**
- * Spec 2296: what happened to an Attention item (`filed` to `closed`), a request (`sent`, `answered`,
+ * Spec 2296: what happened to an Attention item (`filed` to `closed`; `worded` for a ruling in the owner's own
+ * words, alone or beside a listed word, Issue #2448), a request (`sent`, `answered`,
  * `replied`, `tracked` (Spec 2299's Track pressed), `ended`), a Stuck item (Spec 2294: `appeared`, `cause`
  * for another cause since the same start or an earlier one, `cleared`), a workspace's Decisions file
  * (`unreadable`, `readable`), or that a workspace's list was compared for the first time (`first`).
  */
 export type AttentionWhat =
-  | 'filed' | 'edited' | 'asked' | 'answered' | 'ruled' | 'closed'
+  | 'filed' | 'edited' | 'asked' | 'answered' | 'ruled' | 'worded' | 'closed'
   | 'sent' | 'replied' | 'tracked' | 'ended'
   | 'appeared' | 'cause' | 'cleared'
   | 'unreadable' | 'readable'

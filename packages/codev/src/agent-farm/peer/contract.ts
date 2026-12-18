@@ -711,6 +711,7 @@ export function encodeQueryPayload(sentAt: number, read?: ReadQuery): PayloadEnc
   if (read === undefined) return finishPayload(JSON.stringify({ sentAt, what: 'addresses' } satisfies PeerQueryPayload));
   if (
     !(PEER_READ_NAMES as readonly unknown[]).includes(read.what) ||
+    (read.what === 'quota' && (read.workspace !== undefined || read.page !== undefined)) ||
     (read.workspace !== undefined && !isReadQueryWorkspace(read.workspace)) ||
     (read.page !== undefined && !(typeof read.page === 'string' && CURSOR_PATTERN.test(read.page)))
   ) {
@@ -809,8 +810,9 @@ export function readMessagePayload(bytes: Uint8Array, now: number): PayloadReadR
 /**
  * R's step 12 for kind `query`: discovery (`addresses`, and nothing else), or a read (Spec 2125
  * section 7) with an optional `workspace` that is an address component and an optional `page` of
- * 1 to 512 base64url characters. Anything else is `malformed`, which is also how a Tower older than
- * reads answers a read.
+ * 1 to 512 base64url characters; `quota` (Issue #2452), which is machine-wide and one page, with
+ * neither. Anything else is `malformed`, which is also how a Tower older than reads answers a read,
+ * and a Tower older than #2452 the `quota` read.
  */
 export function readQueryPayload(bytes: Uint8Array, now: number): PayloadReadResult<PeerQueryPayload> {
   const parsed = parseJsonObject(bytes);
@@ -822,6 +824,7 @@ export function readQueryPayload(bytes: Uint8Array, now: number): PayloadReadRes
     if (workspace !== undefined || page !== undefined) return { ok: false, reason: 'malformed' };
     payload = { sentAt, what };
   } else if ((PEER_READ_NAMES as readonly unknown[]).includes(what)) {
+    if (what === 'quota' && (workspace !== undefined || page !== undefined)) return { ok: false, reason: 'malformed' };
     if (workspace !== undefined && !isReadQueryWorkspace(workspace)) return { ok: false, reason: 'malformed' };
     if (page !== undefined && !(typeof page === 'string' && CURSOR_PATTERN.test(page))) return { ok: false, reason: 'malformed' };
     payload = {
@@ -1217,15 +1220,15 @@ function readAnswerBody(call: Extract<RelayCallResult, { answered: true }>, sour
 }
 
 /**
- * A read's answered envelope (Spec 2125 section 7): the read asked, `next` null or a cursor,
- * `unlisted` a non-negative integer, and the read's object a plain object; `null` when any does not
- * fit. The other fields of the envelope are dropped.
+ * A read's answered envelope (Spec 2125 section 7): the read asked, `next` null or a cursor (always
+ * null for `quota`, which is one page: Issue #2452), `unlisted` a non-negative integer, and the read's
+ * object a plain object; `null` when any does not fit. The other fields of the envelope are dropped.
  */
 function readPageEnvelope(body: Record<string, unknown>, read: PeerReadName): ReadAnswerPage | null {
   const { next, unlisted } = body;
   const object = body[read];
   if (body.read !== read || !isJsonInteger(unlisted, 0) || !isPlainObject(object)) return null;
-  if (next !== null && !(typeof next === 'string' && CURSOR_PATTERN.test(next))) return null;
+  if (next !== null && (read === 'quota' || !(typeof next === 'string' && CURSOR_PATTERN.test(next)))) return null;
   return { read, next, unlisted, object };
 }
 

@@ -429,12 +429,12 @@ afx peer limits                 # The limits this Tower enforces, and Codev Clou
   `--workspace codev` (every architect there), `--architects` (every architect of every workspace
   here, now and later) or `--all` (every architect and builder). Never a shell. `--hold` holds its
   messages for `afx inbox release`; where grants of both modes cover one recipient, hold wins.
-- `--read` lets that Tower read this one's machine and agents (`afx machine --tower`, `afx machine
-  agents --tower`); `--read-decisions` its Attention items, and your recent answers there in your own
-  words (`afx machine attention --tower`). `revoke` with `--read` or `--read-decisions` removes that
-  capability only.
+- `--read` lets that Tower read this one's machine, agents and quota shares (`afx machine --tower`,
+  `afx machine agents --tower`, `afx machine quota --tower`); `--read-decisions` its Attention items,
+  and your recent answers there in your own words (`afx machine attention --tower`). `revoke` with
+  `--read` or `--read-decisions` removes that capability only.
 - By connecting, the coordinator may message every architect here, delivered (still through the
-  mailbox and the render gate), and make both reads. Each request is admitted on Codev Cloud's
+  mailbox and the render gate), and make every read, the quota shares included. Each request is admitted on Codev Cloud's
   statement that it comes from the same owner's coordinator, never another owner's. Grants to
   ordinary Towers are unchanged: a person gives each.
 - A round trip needs the switch on at both Towers and a grant on each receiving one.
@@ -660,9 +660,10 @@ reason, and the text prints only its line.
 afx machine --tower <tower>        # <tower>'s machine read, printed as afx machine prints, under the line naming it
 afx machine agents [--tower <tower>]      # Each workspace's architects and builders; builders waiting at a gate first, then who is stuck
 afx machine attention [--tower <tower>]   # What waits on the owner in each workspace: each item's title, word, recommended word and Impact, and the owner's own words
+afx machine quota [--tower <tower>]       # Each harness's quota shares: its reader's state, and each account's windows, current first
 ```
 
-Each takes `--workspace <name>` and `--json`. A read carries a fixed set of fields: names, states,
+Each takes `--json`, and each but `afx machine quota` takes `--workspace <name>`. A read carries a fixed set of fields: names, states,
 phases, gates, numbers and times, and for Attention items the title, the word, the kind, the recommended
 word, the Impact line as plain text and when Tower first saw the item; for each workspace, the owner's recent
 answers on the Attention page in their own words (a word with a note, or a note alone: at most 3, none older
@@ -678,6 +679,15 @@ shape. A refusal exits 1 and says why: a missing grant names the command to run 
 (`On devvm: afx peer grant mbp --read`, or, when this Tower is the account's coordinator,
 `On devvm: afx peer coordinator`, which says why the role may not); a read that
 stopped midway prints what arrived and says it is incomplete.
+
+`afx machine quota` (machine-wide: no `--workspace`) prints what Tower's quota readers last found:
+per harness its state (`read`, `reading`, `stale`, `refused`, `changed`, `signed-out`, `unavailable`,
+`unreadable`, `off`) and next try, and per account an `accountKey` (16 hex digits, a one-way digest of
+the provider's own account id: the same on two machines signed in to one account, naming none; null for
+Gemini), whether it is current, when it was read, and each window's share used and reset time. Never an
+account's address, plan or a provider's words. Asking lets a reading that is due start; it never waits
+on a provider, so asking often gives the same `asOf` back. It needs `read` on the other Tower; an older
+Tower says it does not know the read.
 
 ## afx manager
 
@@ -706,10 +716,18 @@ waits up to 10 s and then fails, naming the process: end it, or start with `--ne
 
 Tower tells the Machine Manager of every change on the Attention tab of every running workspace:
 one message, headed as Tower's changes on the Attention page, whose first line begins `ATTENTION:`.
-Each changed item has a line: its code in brackets, its workspace, and what happened in a few words
-(filed, edited, ruled, closed, a question asked or answered, a request sent, answered, replied to,
-tracked or ended). Stuck items come first, each as `stuck since <time>`, the terminal and why;
-`cleared` means it went on. The Machine Manager's own terminal is never one. Every line about a
+A message is written only for a change that wakes the Machine Manager: an item filed that waits on
+the owner (`WAITING`), a ruling in the owner's own words, alone or beside a listed word (`WORDS`), an
+answer to a request the owner tracks, while it waits on them (`ANSWERED`), or a terminal still stuck
+two minutes after Tower found it (`STUCK`). Every other change rides along: it waits, untold, for
+the next such message, and is told there as its item is by then, an answer to a request the owner
+does not track and the owner's own Done among them.
+Each changed item has a line: the word for its kind, or `ALSO` for one riding along, the waking
+lines first; its code in brackets, its workspace, and what happened in a few words (filed, edited,
+ruled, ruled in the owner's own words, closed, a question asked or answered, a request sent,
+answered, replied to, tracked or ended). Among the waking lines and among the riding ones, Stuck
+items come first, each as `stuck since <time>`, the terminal and why; `cleared` means it went on.
+The Machine Manager's own terminal is never one. Every line about a
 request the owner tracks says `tracked`, and `ended, no longer tracked` once they press Done. A line
 with no code is about a whole workspace, such as a Decisions file that cannot be read: notify about
 it without `--item`, naming the workspace. Under the lines come how many items wait on the owner and
@@ -720,9 +738,11 @@ one rule to a line, each with the date they gave it, such as
 stopped, that one message waits and is kept up to date.
 `machineManager.attentionChanges: false` in `~/.codev/config.json` turns these messages off.
 
-While the Machine Manager is stopped or at a dialog, no rule is applied. So when a change has waited
-15 minutes untold, and a rule exists, or the rules cannot be read, or the change is to a tracked
-request, Tower sends one notification of its own, saying that the Machine Manager is not listening.
+While the Machine Manager is stopped or at a dialog, no rule is applied. So when a change that wakes
+it has waited 15 minutes untold, and a rule exists, or the rules cannot be read, or a change to a
+tracked request has waited that long with it, Tower sends one notification of its own, saying that
+the Machine Manager is not listening. A change that rides along waits untold by design, so it alone
+never counts.
 No second follows until a message has been delivered to it.
 
 ## afx notify

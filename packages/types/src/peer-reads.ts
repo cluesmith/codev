@@ -1,6 +1,6 @@
 /**
  * The reads one of a person's Towers may make of another (Spec 2125 section 6): `machine`,
- * `agents` and `decisions`. The receiving Tower answers each from an allowlist, a fixed and typed
+ * `agents`, `decisions` and `quota` (Issue #2452). The receiving Tower answers each from an allowlist, a fixed and typed
  * set of fields filled one by one from its own records, and answers its own local command from the
  * same projection, so the local and remote shapes cannot drift.
  *
@@ -19,6 +19,7 @@
 import type { AgentState, NeedsInputDetail } from './agent-state.js';
 import type { DecisionKind } from './api.js';
 import type { MachineManagerStateName } from './machine-manager.js';
+import type { MachineHarnessQuota } from './machine-reads.js';
 import type { MachineHarnessName } from './machine-status.js';
 import type { PeerReadName } from './peer-wire.js';
 import type { StuckCause } from './stuck.js';
@@ -31,11 +32,12 @@ import type { StuckCause } from './stuck.js';
 export const PEER_READ_CAPABILITIES = ['read', 'read-decisions'] as const;
 export type PeerReadCapabilityName = (typeof PEER_READ_CAPABILITIES)[number];
 
-/** The capability each read needs: `machine` and `agents` need `read`, `decisions` needs `read-decisions`. */
+/** The capability each read needs: `machine`, `agents` and `quota` need `read`, `decisions` needs `read-decisions`. */
 export const PEER_READ_CAPABILITY: Readonly<Record<PeerReadName, PeerReadCapabilityName>> = {
   machine: 'read',
   agents: 'read',
   decisions: 'read-decisions',
+  quota: 'read',
 };
 
 // ---------------------------------------------------------------------------
@@ -303,6 +305,58 @@ export interface PeerDecisionItem {
 }
 
 // ---------------------------------------------------------------------------
+// The `quota` read: each harness's quota shares (Issue #2452)
+// ---------------------------------------------------------------------------
+
+/**
+ * What Tower's quota readers last found, per harness, as the usage read behind the Overview holds it
+ * (`MachineHarnessQuota`). It is a read of its own, not a field of `machine`, because asking for it
+ * is what lets the readers run: it answers at once with their last result and starts a reading that
+ * is due, never waiting on a provider. It has no workspaces and is always one page.
+ *
+ * Never read: an account's `label` (an address, or a fragment of one) and `plan`, and a harness's
+ * `reason` and `signedInAt`. A provider's own words can name the account.
+ */
+export interface PeerQuotaRead {
+  generatedAt: string;
+  /** In the readers' order: Claude, Codex, Gemini, OpenCode. */
+  harnesses: PeerQuotaHarness[];
+}
+
+export interface PeerQuotaHarness {
+  harness: MachineHarnessName;
+  state: MachineHarnessQuota['state'];
+  /** `refused`, `changed`: when Tower will try again. */
+  nextTryAt: string | null;
+  /** Each account Tower holds a reading for, the current one first. */
+  accounts: PeerQuotaAccount[];
+}
+
+export interface PeerQuotaAccount {
+  /**
+   * A short one-way digest of the provider's own identifier for the account (`MachineQuotaAccount.accountKey`):
+   * the same on every machine signed in to that account, and naming none. Null where the provider gives no identifier.
+   */
+  accountKey: string | null;
+  current: boolean;
+  asOf: string;
+  groups: PeerQuotaGroup[];
+}
+
+export interface PeerQuotaGroup {
+  /** Gemini's model group; null for Claude and Codex. */
+  name: string | null;
+  windows: PeerQuotaWindow[];
+}
+
+/** One window, as `MachineQuotaWindow` has it. */
+export interface PeerQuotaWindow {
+  label: string;
+  usedPercent: number | null;
+  resetsAt: string | null;
+}
+
+// ---------------------------------------------------------------------------
 // One read's answer, and a page of it on the wire
 // ---------------------------------------------------------------------------
 
@@ -311,6 +365,7 @@ export interface PeerReadObjects {
   machine: PeerMachineRead;
   agents: PeerAgentsRead;
   decisions: PeerDecisionsRead;
+  quota: PeerQuotaRead;
 }
 
 /**
@@ -336,9 +391,21 @@ export type PeerReadPage = { v: number; outcome: 'answered'; next: string | null
  * The kinds of string a read carries, each with its bound in {@link PEER_READ_STRING_BOUNDS}:
  * a path; a name or id; a repository URL; the Codev version; a decision's question and ruling
  * (its recommended word is bound as a ruling is); a time; the id of a screen Tower recognised
- * (Issue #2191); and a decision's Impact line (Issue #2435).
+ * (Issue #2191); a decision's Impact line (Issue #2435); and a quota window's label or group name,
+ * and an account key (Issue #2452).
  */
-export type PeerReadStringKind = 'path' | 'name' | 'repository' | 'version' | 'question' | 'ruling' | 'instant' | 'screen' | 'impact';
+export type PeerReadStringKind =
+  | 'path'
+  | 'name'
+  | 'repository'
+  | 'version'
+  | 'question'
+  | 'ruling'
+  | 'instant'
+  | 'screen'
+  | 'impact'
+  | 'quota-label'
+  | 'account-key';
 
 /** How a string's length is counted against its bound. */
 export type PeerReadLengthUnit = 'bytes' | 'code-points' | 'characters';
@@ -353,6 +420,8 @@ export const PEER_READ_STRING_BOUNDS: Readonly<Record<PeerReadStringKind, { unit
   instant: { unit: 'characters', min: 1, max: 32 },
   screen: { unit: 'bytes', min: 1, max: 64 },
   impact: { unit: 'code-points', min: 1, max: 500 },
+  'quota-label': { unit: 'bytes', min: 1, max: 48 },
+  'account-key': { unit: 'bytes', min: 16, max: 16 },
 };
 
 /** A question, ruling or Impact line longer than its bound is cut to one code point less and ends in this. */
@@ -385,6 +454,24 @@ export const PEER_READ_MAX_OWN_WORDS = 3;
 /** Issue #2449: an own-words answer older than this (seven days) is not read. */
 export const PEER_READ_OWN_WORDS_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
+/**
+ * Issue #2452: an account key is 16 lowercase hex digits, 64 bits of a SHA-256. It has no other
+ * character, so it cannot hold an address or any other text.
+ */
+export const PEER_READ_ACCOUNT_KEY_PATTERN = /^[0-9a-f]{16}$/;
+/**
+ * Issue #2452: the quota read's lists at most. The read is one page, so at every bound it must fit one
+ * answer of 65 536 bytes. At its bounds, a window (a 48-byte label of quote marks, which JSON writes in
+ * 96, the longest number and a time) is about 185 bytes, a group of six about 1.2 KB, an account of four
+ * groups about 5 KB, a harness of three accounts about 15 KB, and four harnesses about 61 KB. An entry
+ * past a bound is left out and counted in `unlisted`; the current account comes first, so it is the
+ * last to go. Real labels ("weekly · Claude Opus 4.5") are about 25 bytes.
+ */
+export const PEER_READ_MAX_QUOTA_HARNESSES = 4;
+export const PEER_READ_MAX_QUOTA_ACCOUNTS = 3;
+export const PEER_READ_MAX_QUOTA_GROUPS = 4;
+export const PEER_READ_MAX_QUOTA_WINDOWS = 6;
+
 // The enumerated values, each listed whole: a value added to its type fails the build here.
 const AGENT_STATES: Record<AgentState, null> = { working: null, 'needs-input': null, idle: null, blocked: null, dead: null };
 const HARNESS_NAMES: Record<MachineHarnessName, null> = { claude: null, codex: null, gemini: null, opencode: null };
@@ -400,6 +487,17 @@ const MACHINE_MANAGER_STATES: Record<MachineManagerStateName, null> = {
 const AGENT_KINDS: Record<PeerMachineAgent['kind'], null> = { architect: null, builder: null };
 const NEEDS_INPUT_KINDS: Record<NeedsInputDetail['kind'], null> = { permission: null, question: null, other: null, dialog: null };
 const DECISION_KINDS: Record<DecisionKind | 'unknown', null> = { decision: null, task: null, information: null, operational: null, unknown: null };
+const QUOTA_STATES: Record<MachineHarnessQuota['state'], null> = {
+  read: null,
+  reading: null,
+  stale: null,
+  refused: null,
+  changed: null,
+  'signed-out': null,
+  unavailable: null,
+  unreadable: null,
+  off: null,
+};
 const STUCK_CAUSES: Record<PeerStuckCause, null> = { screen: null, asks: null, 'no-input-box': null, 'messages-held': null };
 
 export const PEER_READ_AGENT_STATES = Object.keys(AGENT_STATES) as AgentState[];
@@ -408,6 +506,7 @@ export const PEER_READ_MACHINE_MANAGER_STATES = Object.keys(MACHINE_MANAGER_STAT
 export const PEER_READ_AGENT_KINDS = Object.keys(AGENT_KINDS) as Array<PeerMachineAgent['kind']>;
 export const PEER_READ_NEEDS_INPUT_KINDS = Object.keys(NEEDS_INPUT_KINDS) as Array<NeedsInputDetail['kind']>;
 export const PEER_READ_DECISION_KINDS = Object.keys(DECISION_KINDS) as Array<DecisionKind | 'unknown'>;
+export const PEER_READ_QUOTA_STATES = Object.keys(QUOTA_STATES) as Array<MachineHarnessQuota['state']>;
 export const PEER_READ_STUCK_CAUSES = Object.keys(STUCK_CAUSES) as PeerStuckCause[];
 
 // ---------------------------------------------------------------------------
@@ -627,6 +726,63 @@ export const PEER_READ_RULES = {
             },
             continued: pagingMark,
             restarted: pagingMark,
+          },
+        },
+      },
+    },
+  },
+  // Issue #2452: never an account's label or plan, never a harness's reason.
+  quota: {
+    kind: 'object',
+    fields: {
+      generatedAt: instant,
+      harnesses: {
+        kind: 'list',
+        max: PEER_READ_MAX_QUOTA_HARNESSES,
+        unlisted: true,
+        of: {
+          kind: 'object',
+          fields: {
+            harness: { kind: 'enum', values: PEER_READ_HARNESS_NAMES },
+            state: { kind: 'enum', values: PEER_READ_QUOTA_STATES },
+            nextTryAt: instantOrNull,
+            accounts: {
+              kind: 'list',
+              max: PEER_READ_MAX_QUOTA_ACCOUNTS,
+              unlisted: true,
+              of: {
+                kind: 'object',
+                fields: {
+                  accountKey: { kind: 'string', string: 'account-key', nullable: true },
+                  current: flag,
+                  asOf: instant,
+                  groups: {
+                    kind: 'list',
+                    max: PEER_READ_MAX_QUOTA_GROUPS,
+                    unlisted: true,
+                    of: {
+                      kind: 'object',
+                      fields: {
+                        name: { kind: 'string', string: 'quota-label', nullable: true },
+                        windows: {
+                          kind: 'list',
+                          max: PEER_READ_MAX_QUOTA_WINDOWS,
+                          unlisted: true,
+                          of: {
+                            kind: 'object',
+                            fields: {
+                              label: { kind: 'string', string: 'quota-label' },
+                              usedPercent: { kind: 'number', nullable: true },
+                              resetsAt: instantOrNull,
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
           },
         },
       },

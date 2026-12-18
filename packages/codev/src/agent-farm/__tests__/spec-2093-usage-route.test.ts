@@ -32,7 +32,9 @@ vi.mock('@cluesmith/codev-core/auth', () => ({
   readLocalKey: vi.fn(() => TEST_KEY),
 }));
 
-const { handleRequest } = await import('../servers/tower-routes.js');
+const { handleRequest, towerPeerReadSources } = await import('../servers/tower-routes.js');
+const { buildRead } = await import('../peer/reads.js');
+const { quotaAccountKey } = await import('../servers/quota/account-key.js');
 const { resetExpectedKeyCache } = await import('../utils/server-utils.js');
 const { TUNNEL_PROXY_HEADER } = await import('../lib/tunnel-client.js');
 const { startLoadHistory, stopLoadHistory } = await import('../servers/load-history.js');
@@ -252,6 +254,36 @@ describe.skipIf(process.platform === 'win32')('Spec 2093 — what the usage read
 
     await usageRead();
     await usageRead();
+    expect(requests).toEqual([{ method: 'GET', url: '/api/oauth/usage', bearer: true }]);
+    expect(stub.invocations()).toHaveLength(1);
+  });
+
+  it('Issue #2452: the quota read asks these same readers, carries what they hold less label, plan and reason, and calls nothing more', async () => {
+    process.env[USAGE_HOME_ENV] = fixtureHome();
+    const reads = towerPeerReadSources(() => null);
+    type Quota = Extract<Awaited<ReturnType<typeof buildRead>>, { read: 'quota' }>;
+    let read: Quota | null = null;
+    await vi.waitFor(async () => {
+      read = (await buildRead(reads, 'quota', null)) as Quota;
+      expect(read.quota.harnesses.map((h) => [h.harness, h.state])).toEqual([['claude', 'read'], ['codex', 'read'], ['gemini', 'read'], ['opencode', 'unavailable']]);
+    }, { timeout: 10_000, interval: 100 });
+    const quota = read!.quota;
+    // The usage read behind the Overview holds the same readings: one set of readers, asked by both.
+    const usage = await usageRead();
+    for (const local of usage.usage!.quota) {
+      const carried = quota.harnesses.find((h) => h.harness === local.harness)!;
+      expect(carried.state, local.harness).toBe(local.state);
+      expect(carried.accounts.map((a) => [a.accountKey, a.current, a.asOf, a.groups]), local.harness).toEqual(
+        local.accounts.map((a) => [a.accountKey ?? null, a.current, a.asOf, a.groups]),
+      );
+    }
+    expect(quota.harnesses[0].accounts[0].accountKey).toBe(quotaAccountKey('claude', 'acct-1'));
+    expect(quota.harnesses[1].accounts[0].accountKey).toBe(quotaAccountKey('codex', 'acct-codex-0001'));
+    expect(quota.harnesses[2].accounts[0].accountKey).toBeNull();
+    const text = JSON.stringify(read);
+    for (const left of ['owner@example.com', '"plan"', '"reason"', '"label":"owner', 'acct-']) expect(text).not.toContain(left);
+    // Both reads, several times over: still one call to the stub endpoint and one run of the stub agy.
+    await buildRead(reads, 'quota', null);
     expect(requests).toEqual([{ method: 'GET', url: '/api/oauth/usage', bearer: true }]);
     expect(stub.invocations()).toHaveLength(1);
   });

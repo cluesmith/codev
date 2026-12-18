@@ -27,6 +27,7 @@ import {
   type UsageFetch,
 } from '../servers/quota/claude-usage.js';
 import { claudeKeychainService } from '../servers/quota/usage-home.js';
+import { quotaAccountKey } from '../servers/quota/account-key.js';
 
 const URL = 'http://127.0.0.1:9/api/oauth/usage';
 const START = Date.parse('2026-12-05T10:00:00.000Z');
@@ -123,6 +124,8 @@ describe('Spec 2093 — Claude usage: answers', () => {
       accounts: [{
         label: 'owner@example.com',
         current: true,
+        // Issue #2452: from the credential's accountUuid, never the address.
+        accountKey: quotaAccountKey('claude', 'acct-1111'),
         plan: 'max',
         asOf: new Date(START).toISOString(),
         groups: [{
@@ -341,6 +344,16 @@ describe('Spec 2093 — Claude usage: the credential', () => {
       ['owner@example.com', true],
       [CLAUDE_UNNAMED_ACCOUNT, false],
     ]);
+    // Issue #2452: each account keeps its own key, whichever is current.
+    expect(back.accounts.map((a) => a.accountKey)).toEqual([quotaAccountKey('claude', 'acct-1111'), quotaAccountKey('claude', 'acct-2222')]);
+  });
+
+  it('Issue #2452: a sign-in without an account id has no account key', async () => {
+    const { read, state } = setup();
+    state.credential = credential({ accountUuid: undefined });
+    const quota = await read();
+    expect(quota.state).toBe('read');
+    expect(quota.accounts.map((a) => [a.current, a.accountKey])).toEqual([[true, null]]);
   });
 
   it('#2270: the plan is named from the credential\'s rateLimitTier, as `claude auth status` names the login', async () => {
