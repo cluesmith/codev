@@ -912,36 +912,8 @@
   margin-top: calc((var(--machine-icon-height) - 2px) / 2);
 }
 
-/* Issue #2443: on the Attention tab, every control of a row is at least 44px in both directions, its
-   text centred on them as on every row; the Tower page's other tabs keep their rows as they are. */
-.codev-machine.codev-attention {
-  --machine-icon-height: 44px;
-  --machine-line-offset: 12px;
-}
-
-.codev-machine.codev-attention .codev-machine-icon,
-.codev-machine.codev-attention .codev-machine-icon-space {
-  width: 44px;
-}
-
-.codev-machine.codev-attention .codev-machine-decision__row > .codev-machine-chevron,
-.codev-machine.codev-attention .codev-machine-chevron {
-  width: 44px;
-  height: 44px;
-  margin-top: 0;
-}
-
-/* The row's link, as tall as its controls; on a phone it wraps rather than run under the icons. */
-.codev-machine.codev-attention .codev-machine-decision__ref {
-  display: inline-flex;
-  flex: 0 1 auto;
-  align-items: center;
-  min-width: 0;
-  min-height: 44px;
-  margin-top: calc(0px - var(--machine-line-offset));
-  overflow-wrap: anywhere;
-}
-
+/* Issue #2443: on the Attention tab, the request row's workspace menu is at least 44px tall, as the card's
+   controls are. A row of the list (folded, or the strip above an open card) keeps its layout and its icons. */
 .codev-machine.codev-attention .codev-machine-decisions__target,
 .codev-machine.codev-attention .codev-machine-filter__input {
   min-height: 44px;

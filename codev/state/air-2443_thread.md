@@ -137,3 +137,18 @@ I judged it a reshaping of what was built, not a rebuild, so I went ahead withou
   with this PR's type, main's and the last head's did not, and macOS passes either way. It is the
   test's arithmetic, not the list: I hold the card's place there (and where the card comes back) to
   the pixel, under 1px, with a comment saying why. Named in the PR.
+
+## The architect's press-through at the gate head (2026-12-18)
+
+The architect pressed through the gate-head build at 390 on their own scratch Tower: every control on
+the card works, the colours are right, and the 2401 test held to under a pixel is accepted. One change,
+from picture 08 with the owner's eyes: the Tower Attention list's rows had grown (44px icons, the link
+wrapping; seven rows from about 960px to about 1200px), which the owner did not ask for and does not
+want. So a row of the list (folded, and the strip above an open card) keeps main's layout and its
+32×28 icons at every width; the 44px floor stays on the card's controls and the request row (its
+workspace menu, box and Send). The floors test now checks 44px only inside a card and the request row,
+and a new check holds each row to main's: its link on one line, its icons 32×28, folded and open.
+Folded row heights at 390, main and now: 76.58, 76.58, 96.17, 96.17, 76.58, 76.58, 76.58 (575.24 in
+all), the same; at 1440, 42 each on both. The folded section is 36px taller than main's at 390 (958 vs
+922), all of it the request row's 44px controls. Also, as asked if it was one line: the request row's
+Send takes the page's font (it drew in the browser's Arial on main), scoped to that row.

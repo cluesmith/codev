@@ -1575,9 +1575,10 @@ async function floorsBelow(root: Locator): Promise<string[]> {
       }
       const control = el.matches('button, textarea, input:not([type="hidden"]), select, summary, a[href]') && !el.closest('.decisions-markdown, .codev-artifact-canvas-rendered');
       if (!control) continue;
-      // Every control at least 44 px in both directions.
+      // Every control of a card, and of the request row, at least 44 px in both directions. A row of the Tower
+      // page's list keeps its own layout and icons (Issue #2443: the architect's ruling).
       const box = el.getBoundingClientRect();
-      if (box.width < 44 || box.height < 44) short.push(`size ${Math.round(box.width)}x${Math.round(box.height)}: ${name(el)}`);
+      if (el.closest('article.decisions-card, form.decisions-request') && (box.width < 44 || box.height < 44)) short.push(`size ${Math.round(box.width)}x${Math.round(box.height)}: ${name(el)}`);
       // A control's drawn edge at least 5.1:1 against what is around it.
       const edge = parse(style.borderLeftColor);
       if (style.borderLeftStyle !== 'none' && parseFloat(style.borderLeftWidth) > 0 && edge && edge.a > 0) {
@@ -1695,6 +1696,28 @@ function pageSizes(scope: Locator): Promise<number[]> {
     probe.remove();
     return size;
   }).sort((a, b) => a - b));
+}
+
+/**
+ * Issue #2443: the rows of the Tower page's Attention list as drawn, outside any card: each row's height, its
+ * link's lines, and its icons' sizes. A row keeps main's layout at every width (the architect's ruling): its
+ * icons the Tower page's own 32×28, and its link on one line.
+ */
+function towerRows(page: Page): Promise<{ ref: string; height: number; lines: number; icons: string[] }[]> {
+  return page.locator('#machine-tab-panel-decisions').evaluate((panel) => [...panel.querySelectorAll('li.codev-machine-decision')].map((li) => {
+    const line = li.querySelector('.codev-machine-decision__row')!;
+    const ref = line.querySelector('.codev-machine-decision__ref');
+    const chevron = line.querySelector('.codev-machine-chevron');
+    let lines = 0;
+    if (ref) {
+      const range = document.createRange();
+      range.selectNodeContents(ref);
+      lines = new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+    }
+    const icons = [...line.querySelectorAll('.codev-machine-icon')].filter((icon) => !icon.closest('.decisions-card'))
+      .map((icon) => { const box = icon.getBoundingClientRect(); return `${Math.round(box.width)}x${Math.round(box.height)}`; });
+    return { ref: chevron?.getAttribute('aria-label') ?? '', height: Math.round(line.getBoundingClientRect().height * 100) / 100, lines, icons };
+  }));
 }
 
 /** Issue #2443: opts the Attention surface's roots on the page in to the issue's palette, as a host would. */
@@ -1938,12 +1961,6 @@ for (const [width, offset, options] of [
         await expect(firstRow).toBeVisible({ timeout: 15_000 });
         await optIn(page);
         expect.soft(await floorsBelow(towerRoot)).toEqual([]);
-        // Each folded row's link ends before its icons begin: it wraps rather than run under them.
-        for (const row of await page.locator('#machine-tab-panel-decisions li.codev-machine-decision').all()) {
-          const ref = (await row.locator('.codev-machine-decision__ref').boundingBox())!;
-          const icons = (await row.locator('.codev-machine-icons').first().boundingBox())!;
-          expect(ref.x + ref.width).toBeLessThanOrEqual(icons.x);
-        }
         const chevron = firstRow.getByRole('button', { name: `Show ${basename(ws.root)} › main-21`, exact: true });
         await chevron.focus();
         await page.keyboard.press('Shift+Tab');
@@ -2039,6 +2056,10 @@ for (const [width, offset, options] of [
         await expect(towerRow(page, ws, 'main-21')).toBeVisible({ timeout: 15_000 });
         await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
         await tall(page, () => picture(page.locator('#machine-tab-panel-decisions section.codev-machine-decisions'), pictureName(8, 'tower-folded')));
+        // Folded, each row as main draws it: its link on one line, its icons the Tower page's own size.
+        const foldedRows = await towerRows(page);
+        expect(foldedRows).toHaveLength(7);
+        for (const row of foldedRows) expect({ ref: row.ref, lines: row.lines, icons: row.icons }).toEqual({ ref: row.ref, lines: 1, icons: ['32x28', '32x28'] });
         for (const [n, key, id] of [[9, 'two', 'main-23'], [10, 'four', 'main-24'], [11, 'info', 'main-26'], [12, 'asked', 'main-25'], [13, 'task', 'main-22'], [14, 'ops', 'main-21'], [15, 'unknown', 'main-27']] as const) {
           const row = towerRow(page, ws, id);
           await row.getByRole('button', { name: `Show ${basename(ws.root)} › ${id}`, exact: true }).click();
@@ -2049,6 +2070,8 @@ for (const [width, offset, options] of [
         }
         // An open row whole: its fold control and two buttons, then the card's head saying the rest, once.
         await tall(page, () => picture(towerRow(page, ws, 'main-23'), pictureName(16, 'tower-open-row')));
+        // Open, the strip above each card keeps the Tower page's own icons.
+        for (const row of await towerRows(page)) expect(row.icons, row.ref).toEqual(['32x28', '32x28']);
         const towerRoot = page.locator('#machine-tab-panel-decisions .codev-machine');
         const tower = await contrastByKind(towerRoot);
         expect.soft(belowMain('tower', tower), 'the Tower page, at rest').toEqual([]);
@@ -2064,7 +2087,7 @@ for (const [width, offset, options] of [
         expect.soft(belowMain('workspace', workspaceTyped), 'the workspace page, words typed').toEqual([]);
         // The pairs as drawn, kept beside the pictures for the gate.
         const measured = test.info().outputPath(`contrast-by-kind-${width}.json`);
-        writeFileSync(measured, JSON.stringify({ workspace, tower, workspaceChosen, towerChosen, workspaceTyped, towerTyped }, null, 2));
+        writeFileSync(measured, JSON.stringify({ workspace, tower, workspaceChosen, towerChosen, workspaceTyped, towerTyped, foldedRows }, null, 2));
         await test.info().attach(`contrast-by-kind-${width}`, { path: measured, contentType: 'application/json' });
         expect(await page.evaluate(() => document.scrollingElement!.scrollWidth > document.scrollingElement!.clientWidth)).toBe(false);
       }, { listed: true, file: LOOK_FIXTURE });

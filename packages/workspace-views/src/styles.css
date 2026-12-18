@@ -1275,6 +1275,11 @@ a.attention-row {
   display: block;
 }
 
+/* Issue #2443: the request row's Send in the page's font, not the browser's own for a button. */
+.decisions-request .decisions-submit-btn {
+  font-family: inherit;
+}
+
 /* A workspace's name as written, inside a label written in capitals. */
 .decisions-request-who {
   text-transform: none;
