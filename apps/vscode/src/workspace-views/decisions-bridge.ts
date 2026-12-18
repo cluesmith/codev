@@ -5,6 +5,9 @@
  * - a refusal keeps Tower's `code` and `message`;
  * - not-found on a read is the empty state (no decisions file), with a hint to create one;
  * - "Tower was not reached" and "Tower answered with something else" each say so.
+ * - Issue #2431: a ruling with no readable answer (a timeout, a reset, an unreadable body) may still
+ *   have been written, so it answers `not-known`; one known to have sent nothing (not connected, or
+ *   Tower refused the connection: `Tower not running`, #1950) answers `error`.
  *
  * Never throws. While this window is not connected to Tower nothing is requested, and each call
  * says it is not connected: the view keeps the last document it read, under that notice.
@@ -13,7 +16,7 @@
 
 import type { DecisionsAskRequest, DecisionsReadResponse, DecisionsRuleRequest } from '@cluesmith/codev-types';
 import type { DecisionImageRouteResult, DecisionsRouteResult, TowerClient } from '@cluesmith/codev-sdk/tower-client';
-import type { DecisionRulingResult, DecisionsFetchResult } from '@cluesmith/codev-workspace-views/host';
+import type { DecisionRuleResult, DecisionRulingResult, DecisionsFetchResult } from '@cluesmith/codev-workspace-views/host';
 import type { ConnectionState } from '../connection-manager.js';
 import type { DecisionsImagePayload } from './messages.js';
 
@@ -35,6 +38,8 @@ export const DECISIONS_INIT_HINT = 'To start one, run afx attention init in this
  * URL or port, and no webview message may carry those: it shows as {@link TRANSPORT_FAILED}.
  */
 const SHOWN_TRANSPORT_ERRORS = new Set(['Tower not running', 'Request timeout']);
+/** The client's text for a refused connection: nothing reached Tower (#1950). */
+const REFUSED = 'Tower not running';
 export const TRANSPORT_FAILED = 'the connection failed';
 
 function unanswered(result: { kind: 'unreachable'; error: string } | { kind: 'unreadable'; status: number }): string {
@@ -73,10 +78,12 @@ export class DecisionsBridge {
     return { kind: 'error', message: verdict.message };
   }
 
-  async rule(request: DecisionsRuleRequest): Promise<DecisionRulingResult> {
+  async rule(request: DecisionsRuleRequest): Promise<DecisionRuleResult> {
     const target = this.target();
     if (!target) { return { kind: 'error', message: `${NOT_CONNECTED_MESSAGE} The ruling was not sent.` }; }
-    return written(await target.client.ruleDecision(target.workspacePath, request));
+    const result = await target.client.ruleDecision(target.workspacePath, request);
+    if (result.kind === 'verdict' || (result.kind === 'unreachable' && result.error === REFUSED)) { return written(result); }
+    return { kind: 'not-known', message: unanswered(result) };
   }
 
   async ask(request: DecisionsAskRequest): Promise<DecisionRulingResult> {

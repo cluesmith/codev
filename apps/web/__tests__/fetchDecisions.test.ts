@@ -1,11 +1,12 @@
 /**
  * Spec 1819 Phases 4 and 6: fetchDecisions and postDecisionRuling never throw — they map
  * every response the decisions routes (or anything in front of them) can give to a
- * document, a refusal or an error.
+ * document, a refusal or an error. Issue #2431: a ruling with no readable answer may have been
+ * written, so postDecisionRuling answers `not-known` where a read answers `error`.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import type { DecisionsDocument } from '@cluesmith/codev-types';
-import { fetchDecisions, postDecisionRuling } from '../src/lib/api.js';
+import { fetchDecisions, postDecisionQuestion, postDecisionRuling } from '../src/lib/api.js';
 
 // localStorage mock for jsdom (same pattern as the other web tests); the key lookup reads it.
 const storageMap = new Map<string, string>();
@@ -114,18 +115,26 @@ describe('postDecisionRuling', () => {
     expect(await postDecisionRuling(REQUEST)).toEqual({ kind: 'refused', code, message });
   });
 
-  it('treats a non-JSON body (the 401 "Unauthorized" text) as an error', async () => {
+  it('Issue #2431: answers a non-JSON body (the 401 "Unauthorized" text) as not known, with the same words', async () => {
     respond(401, 'Unauthorized', 'text/plain');
-    expect(await postDecisionRuling(REQUEST)).toEqual({ kind: 'error', message: 'Unexpected response from Tower (HTTP 401)' });
+    expect(await postDecisionRuling(REQUEST)).toEqual({ kind: 'not-known', message: 'Unexpected response from Tower (HTTP 401)' });
   });
 
-  it('treats a JSON body without `ok` (a dispatcher { error }) as an error', async () => {
+  it('Issue #2431: answers a JSON body that is neither the document nor a refusal (a dispatcher { error }) as not known', async () => {
     respond(500, JSON.stringify({ error: 'boom' }));
-    expect(await postDecisionRuling(REQUEST)).toEqual({ kind: 'error', message: 'Unexpected response from Tower (HTTP 500)' });
+    expect(await postDecisionRuling(REQUEST)).toEqual({ kind: 'not-known', message: 'Unexpected response from Tower (HTTP 500)' });
   });
 
-  it('returns a network failure as an error instead of throwing', async () => {
+  it('Issue #2431: answers a network failure as not known instead of throwing: the ruling may have reached Tower', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
-    expect(await postDecisionRuling(REQUEST)).toEqual({ kind: 'error', message: 'Could not reach Tower: Failed to fetch' });
+    expect(await postDecisionRuling(REQUEST)).toEqual({ kind: 'not-known', message: 'Could not reach Tower: Failed to fetch' });
+  });
+});
+
+describe('postDecisionQuestion', () => {
+  it('Issue #2431: keeps a network failure an error: only a ruling answers not known', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+    expect(await postDecisionQuestion({ id: 'main-12', question: 'why?', requestId: 'r1' }))
+      .toEqual({ kind: 'error', message: 'Could not reach Tower: Failed to fetch' });
   });
 });

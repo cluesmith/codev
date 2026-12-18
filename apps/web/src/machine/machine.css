@@ -558,6 +558,19 @@
   display: none;
 }
 
+/* Issue #2431: the line said after a ruling. Always there, as a live region must be before its words
+   come; empty, it takes no room. */
+.codev-machine .codev-machine-decisions__done {
+  margin: 0;
+  padding: 0 12px 6px;
+  color: var(--machine-fg-secondary);
+  overflow-wrap: anywhere;
+}
+
+.codev-machine .codev-machine-decisions__done:empty {
+  padding: 0;
+}
+
 .codev-machine .codev-machine-decisions__held .decisions-held {
   display: flex;
   flex-direction: column;
@@ -782,6 +795,12 @@
 /* Spec 2209: the item's question has its answer, which is there to read. */
 .codev-machine .codev-machine-decision__answered {
   color: var(--machine-working);
+}
+
+/* Issue #2431: a closed row whose card holds the owner's unsent ruling. */
+.codev-machine .codev-machine-decision__unsent {
+  font-size: 12px;
+  color: var(--machine-attention);
 }
 
 .codev-machine .codev-machine-decision__body {

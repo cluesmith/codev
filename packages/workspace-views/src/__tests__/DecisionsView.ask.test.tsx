@@ -68,9 +68,14 @@ function push(...items: DecisionItem[]) {
 }
 
 const card = () => screen.getByRole('article', { name: ITEM.question });
-const box = (name = 'Ask web') => within(card()).getByRole<HTMLTextAreaElement>('textbox', { name });
-const button = () => within(card()).getByRole<HTMLButtonElement>('button', { name: /^Ask/ });
-const type = (text: string) => fireEvent.change(box(), { target: { value: text } });
+const box = (name = 'Ask web', inCard: HTMLElement = card()) => within(inCard).getByRole<HTMLTextAreaElement>('textbox', { name });
+/** Issue #2431: on a card that takes a word, the box is behind `Ask its architect`: pressed first when the box is not shown. */
+function openBox(name = 'Ask web', inCard: HTMLElement = card()): HTMLTextAreaElement {
+  if (!within(inCard).queryByRole('textbox', { name })) fireEvent.click(within(inCard).getByRole('button', { name: 'Ask its architect' }));
+  return box(name, inCard);
+}
+const button = () => within(card()).getByRole<HTMLButtonElement>('button', { name: /^Ask(ing…)?$/ });
+const type = (text: string) => fireEvent.change(openBox(), { target: { value: text } });
 const press = () => act(async () => { fireEvent.click(button()); });
 const thread = () => within(card()).getByRole('list', { name: 'Questions and answers' });
 const entries = () => within(thread()).getAllByRole('listitem').map(entry => entry.textContent);
@@ -120,6 +125,7 @@ describe('the question box', () => {
   it('names who gets the question, and sends it, trimmed, with an id of its own', async () => {
     ask.mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ qa: [asked(1, 'Could retry hide it?')] })) });
     show([ITEM]);
+    openBox();
     expect(button()).toBeDisabled();
 
     type('  Could retry hide it?\n');
@@ -130,9 +136,16 @@ describe('the question box', () => {
     expect(entries()).toEqual([expect.stringContaining('Could retry hide it?')]);
   });
 
-  it('sits under the questions and answers, above the ruling', () => {
+  it('sits under the questions and answers and under the ruling, behind its button (Issue #2431)', () => {
     show([item({ qa: [asked(1, 'Why?')] })]);
-    const order = [thread(), box(), within(card()).getAllByRole('radio')[0], within(card()).getByRole('textbox', { name: 'Comment' })];
+    const order = [
+      thread(),
+      within(card()).getAllByRole('radio')[0],
+      within(card()).getByRole('textbox', { name: 'Optional note' }),
+      within(card()).getByRole('button', { name: /^Send "/ }),
+      within(card()).getByRole('button', { name: 'Ask its architect' }),
+      openBox(),
+    ];
     for (let i = 1; i < order.length; i += 1) {
       expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
@@ -439,14 +452,14 @@ describe('beside a ruling', () => {
     quiet.rule.mockResolvedValueOnce({ kind: 'document', document: documentOf() });
     show([item({ qa: [asked(1, 'Why?')] })]);
     fireEvent.click(within(card()).getAllByRole('radio')[0]);
-    fireEvent.change(within(card()).getByRole('textbox', { name: 'Comment' }), { target: { value: 'ship it' } });
+    fireEvent.change(within(card()).getByRole('textbox', { name: 'Optional note' }), { target: { value: 'ship it' } });
     type('And then?');
 
     push(item({ qa: [asked(1, 'Why?', { answered: true }), answer(1, 'Because.')] }));
 
     expect(within(card()).getByText('Because.')).toBeInTheDocument();
     expect(box()).toHaveValue('And then?');
-    await act(async () => { fireEvent.click(within(card()).getByRole('button', { name: 'Submit' })); });
+    await act(async () => { fireEvent.click(within(card()).getByRole('button', { name: /^Send "/ })); });
     expect(quiet.rule).toHaveBeenCalledWith({ id: 'web-4', fingerprint: 'fp-web-4', word: 'keep', comment: 'ship it' });
     expect(ask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ question: 'And then?' }));
   });
@@ -454,10 +467,10 @@ describe('beside a ruling', () => {
   it('keeps a half-typed ruling when a question goes', async () => {
     ask.mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ qa: [asked(1, 'Why?')] })) });
     show([ITEM]);
-    fireEvent.change(within(card()).getByRole('textbox', { name: 'Comment' }), { target: { value: 'ship it' } });
+    fireEvent.change(within(card()).getByRole('textbox', { name: 'Optional note' }), { target: { value: 'ship it' } });
     type('Why?');
     await press();
-    expect(within(card()).getByRole('textbox', { name: 'Comment' })).toHaveValue('ship it');
+    expect(within(card()).getByRole('textbox', { name: 'Optional note' })).toHaveValue('ship it');
   });
 });
 
@@ -520,10 +533,10 @@ describe('#2244: the owner\'s words on an item never stay behind', () => {
   const held = (what = 'question') => screen.getByRole('article', { name: `Held ${what} for web-4` });
   const sendButton = () => within(held()).queryByRole('button', { name: 'Send' });
   const choose = () => fireEvent.click(within(card()).getAllByRole('radio')[0]);
-  const submit = () => act(async () => { fireEvent.click(within(card()).getByRole('button', { name: 'Submit' })); });
+  const submit = () => act(async () => { fireEvent.click(within(card()).getByRole('button', { name: /^Send "/ })); });
   const ruled = (...qa: DecisionQaEntry[]) => documentOf(item({ currentRuling: 'keep', writable: false, qa }));
 
-  // A reset, not a clear: a ruling a failed test left queued must not answer the next test's Submit.
+  // A reset, not a clear: a ruling a failed test left queued must not answer the next test's send.
   beforeEach(() => { quiet.rule.mockReset(); });
 
   describe('ruling an item with a question still in its box', () => {
@@ -579,7 +592,7 @@ describe('#2244: the owner\'s words on an item never stay behind', () => {
       quiet.rule.mockReturnValueOnce(new Promise(() => {}));
       show([ITEM]);
       choose();
-      fireEvent.click(within(card()).getByRole('button', { name: 'Submit' }));
+      fireEvent.click(within(card()).getByRole('button', { name: /^Send "/ }));
       expect(quiet.rule).toHaveBeenCalledOnce();
       expect(ask).not.toHaveBeenCalled();
     });
@@ -675,13 +688,15 @@ describe('#2244: the owner\'s words on an item never stay behind', () => {
       await submit();
       expect(screen.getByText('web-4: your question went to web, then your word.')).toBeInTheDocument();
 
-      fireEvent.change(within(otherCard()).getByRole('textbox', { name: 'Ask web' }), { target: { value: 'And this one?' } });
+      fireEvent.change(openBox('Ask web', otherCard()), { target: { value: 'And this one?' } });
       ask.mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ currentRuling: 'keep', writable: false, qa: [asked(1, 'Why?')] }), { ...other, qa: [asked(1, 'And this one?')] }) });
       quiet.rule.mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ currentRuling: 'keep', writable: false, qa: [asked(1, 'Why?')] }), { ...other, currentRuling: 'keep', writable: false, qa: [asked(1, 'And this one?')] }) });
       fireEvent.click(within(otherCard()).getAllByRole('radio')[0]);
-      await act(async () => { fireEvent.click(within(otherCard()).getByRole('button', { name: 'Submit' })); });
+      await act(async () => { fireEvent.click(within(otherCard()).getByRole('button', { name: /^Send "/ })); });
 
-      expect(screen.getAllByRole('status').map(line => line.textContent)).toEqual(['web-5: your question went to web, then your word.']);
+      // Issue #2431's done line, also a status, says the word apart from this one.
+      expect(screen.getAllByRole('status').filter(line => !line.classList.contains('decisions-done')).map(line => line.textContent))
+        .toEqual(['web-5: your question went to web, then your word.']);
     });
 
     it('drops the line once the item leaves ## Open', async () => {

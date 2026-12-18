@@ -42,9 +42,15 @@ function textField(element: Element | null): HTMLElement | null {
   return null;
 }
 
-/** A form's submit control, below or beside the field it sends. */
-function submitOf(field: HTMLElement): HTMLElement | null {
-  return field.closest('form')?.querySelector<HTMLElement>('[type="submit"]') ?? null;
+/**
+ * The control that sends `field`, below or beside it: its form's submit control. Issue #2431: the views'
+ * ruling form is no `<form>` (nothing but its send button sends), so a field in it outside any `<form>` (its
+ * note) is sent by that form's own send button. The question box under it keeps its own `<form>` and Ask.
+ */
+export function submitOf(field: HTMLElement): HTMLElement | null {
+  const form = field.closest('form');
+  if (form !== null) return form.querySelector<HTMLElement>('[type="submit"]');
+  return field.closest('.decisions-form')?.querySelector<HTMLElement>(':scope > .decisions-form-actions > .decisions-submit-btn') ?? null;
 }
 
 /** A box a person types lines in, whose form sends it: the one whose height is limited and that is followed as it is typed in. */

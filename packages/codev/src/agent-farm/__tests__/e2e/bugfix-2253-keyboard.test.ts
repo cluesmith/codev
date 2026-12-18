@@ -12,7 +12,7 @@
  *   Manager's pane on the landing page (the Machine Manager's own terminal is the same AgentPane and
  *   Terminal in the same pane). No row of keys is drawn under the terminal (Issue #2281): it fills its
  *   pane to the bottom;
- * - the Attention tab's Ask box and comment box with their Ask and Submit, on both pages, on the last
+ * - the Attention tab's Ask box and note box with their Ask and send button, on both pages, on the last
  *   card, whose boxes the list could not scroll above the keyboard before.
  * The conversation view's box is apps/web's (`playwright/conversation/input.scenarios.ts`, SC2.18).
  *
@@ -280,6 +280,13 @@ const DECISIONS = `# Pending owner decisions
 ## Ruled
 `;
 
+/** Issue #2431: on a card that takes a word, the question box is behind `Ask its architect`: pressed unless the box shows. */
+async function showAskBox(card: Locator): Promise<void> {
+  const toggle = card.getByRole('button', { name: 'Ask its architect', exact: true });
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.tap();
+  await expect(card.getByRole('textbox', { name: /^Ask / })).toBeVisible();
+}
+
 /**
  * In `card`, each box typed into, then the keyboard up: the box and its button in sight. The browser's own
  * pan is left out (none here), so what shows them is the page's.
@@ -287,10 +294,11 @@ const DECISIONS = `# Pending owner decisions
 async function boxesStayInSight(page: Page, card: Locator, name: string): Promise<void> {
   const fields = [
     { box: card.getByRole('textbox', { name: /^Ask / }), button: card.getByRole('button', { name: 'Ask', exact: true }), label: 'ask' },
-    { box: card.getByRole('textbox', { name: 'Comment', exact: true }), button: card.getByRole('button', { name: 'Submit', exact: true }), label: 'comment' },
+    { box: card.getByRole('textbox', { name: 'Optional note', exact: true }), button: card.getByRole('button', { name: /^Send / }), label: 'comment' },
   ];
   for (const { box, button, label } of fields) {
     await keyboard(page, 0);
+    if (label === 'ask') await showAskBox(card);
     await box.tap();
     await page.keyboard.type(`The owner types into the ${label} box`);
     await keyboard(page, KEYBOARD);
@@ -491,6 +499,7 @@ async function openBox(page: Page, root: string, where: 'dashboard' | 'landing',
     const card = which === 'question'
       ? page.getByRole('article', { name: QUESTIONS[2], exact: true })
       : page.getByRole('article', { name: REQUEST_TITLE, exact: true });
+    if (which === 'question') await showAskBox(card);
     return { box: card.getByRole('textbox', { name: /^Ask / }), send: card.getByRole('button', { name: which === 'question' ? 'Ask' : 'Send', exact: true }) };
   }
   await page.goto(`${TOWER_URL}/`);
@@ -505,6 +514,7 @@ async function openBox(page: Page, root: string, where: 'dashboard' | 'landing',
     const row = panel.locator('li.codev-machine-decision').filter({ has: page.locator('.codev-machine-decision__ref', { hasText: ref }) });
     await row.getByRole('button', { name: `Show ${ref}` }).click();
     const card = row.getByRole('article', { name: QUESTIONS[2], exact: true });
+    await showAskBox(card);
     return { box: card.getByRole('textbox', { name: /^Ask / }), send: card.getByRole('button', { name: 'Ask', exact: true }) };
   }
   const row = panel.locator('li.codev-machine-request').filter({ has: page.locator('.codev-machine-decision__question', { hasText: REQUEST_TITLE }) });
