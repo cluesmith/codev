@@ -1,7 +1,7 @@
 id: '2462'
 title: attention-an-architect-can-ope
 protocol: aspir
-phase: specify
+phase: plan
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -10,8 +10,8 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-18T16:47:42.574Z'
-updated_at: '2026-12-18T16:49:54.208Z'
+updated_at: '2026-12-18T16:57:43.148Z'
