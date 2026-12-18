@@ -43,3 +43,18 @@ describes the message is updated in all four copies, the command reference in bo
 **Replay.** A made-up day (`__tests__/fixtures/attention-day/changes.json`, 193 changes in the issue's
 mix, generated once from a seeded script): 144 messages with the teller before this change (run on it),
 48 after. 185 changes told; the other 8 ride, after the day's last waking change.
+
+## 2026-12-18 — PR #2454, reviews
+
+- **codex: REQUEST_CHANGES**, one point, right: a *new* waking change replaced a held message at once,
+  skipping the 5 s gathering. Now only a change the held message already knew of (one that came to
+  wake, or stopped waking) rewrites it at once; newer ones gather. Test added.
+- **claude: APPROVE** (it reviewed the head just before the codex fix). Taken: an unwrapped skill line,
+  and Tower's "not listening" notification now counts from when a waking change was found (a stuck one
+  had been counted from two minutes later, so ~17 minutes against the documented 15). Declined:
+  memoizing the weighed rows per tick. The old teller already read every untold row each tick, the set
+  is a day's riding changes at most between waking messages, and a cache would be one more piece of
+  state to keep fresh.
+- For the gate, beyond tracked requests: "newly waiting" is a `filed` item only, so a request an
+  agent answered (waits on the owner after) and an item whose ruling is lifted by hand both ride; the
+  issue lists `answered` and `edited` as riding.

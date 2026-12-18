@@ -710,7 +710,8 @@ Each changed item has a line: the word for its kind, or `ALSO` for one riding al
 lines first; its code in brackets, its workspace, and what happened in a few words (filed, edited,
 ruled, ruled in the owner's own words, closed, a question asked or answered, a request sent,
 answered, replied to, tracked or ended). Among the waking lines and among the riding ones, Stuck
-items come first, each as `stuck since <time>`, the terminal and why; `cleared` means it went on. The Machine Manager's own terminal is never one. Every line about a
+items come first, each as `stuck since <time>`, the terminal and why; `cleared` means it went on.
+The Machine Manager's own terminal is never one. Every line about a
 request the owner tracks says `tracked`, and `ended, no longer tracked` once they press Done. A line
 with no code is about a whole workspace, such as a Decisions file that cannot be read: notify about
 it without `--item`, naming the workspace. Under the lines come how many items wait on the owner and

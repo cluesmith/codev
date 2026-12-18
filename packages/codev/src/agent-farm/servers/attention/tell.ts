@@ -33,7 +33,7 @@ import { runningWorkspacePaths } from '../tower-messages.js';
 import { entryTracked, entryWaits } from './compare.js';
 import { attentionMessage, type WaitingNow } from './message.js';
 import { readNotificationRules, type NotificationRules } from './rules.js';
-import { MACHINE_MANAGER_WAKING, weighChanges, wokeAt, type WakingKind, type WeighedRow } from './wake.js';
+import { MACHINE_MANAGER_WAKING, weighChanges, type WakingKind, type WeighedRow } from './wake.js';
 
 /** How long changes are gathered before a message is written. */
 export const ATTENTION_GATHER_MS = 5_000;
@@ -102,13 +102,13 @@ export class AttentionTeller {
   }
 
   /**
-   * Since when a message has been due and not delivered: when the first untold change that wakes the Machine
-   * Manager began to; null with none. A change that rides waits for one by design, which says nothing of who listens.
+   * When the first untold change that wakes the Machine Manager was found; null with none. A change that rides
+   * waits for a message by design, which says nothing of who listens.
    */
   untoldSince(): number | null {
     const db = this.deps.db();
     this.settle(db);
-    return firstWokeAt(this.weigh(db));
+    return firstWakingAt(this.weigh(db));
   }
 
   /**
@@ -119,7 +119,7 @@ export class AttentionTeller {
     const db = this.deps.db();
     this.settle(db);
     const weighed = this.weigh(db);
-    const due = firstWokeAt(weighed);
+    const due = firstWakingAt(weighed);
     const found = weighed.filter((change) => change.kind === 'request' && entryTracked(change.state)).map((change) => change.at);
     return due === null || found.length === 0 ? null : Math.max(due, Math.min(...found));
   }
@@ -216,10 +216,10 @@ function wakingKey(weighed: readonly WeighedRow[]): string {
   return weighed.filter((change) => change.wakes !== null).map((change) => change.id).join(',');
 }
 
-/** When the first of these changes that wakes the receiver began to; null with none. */
-function firstWokeAt(weighed: readonly WeighedRow[]): number | null {
-  const woke = weighed.filter((change) => change.wakes !== null).map(wokeAt);
-  return woke.length === 0 ? null : Math.min(...woke);
+/** When the first of these changes that wakes the receiver was found; null with none. */
+function firstWakingAt(weighed: readonly WeighedRow[]): number | null {
+  const found = weighed.filter((change) => change.wakes !== null).map((change) => change.at);
+  return found.length === 0 ? null : Math.min(...found);
 }
 
 /** Tower's own: its database, the Machine Manager's directory and the inbox's drainer. */

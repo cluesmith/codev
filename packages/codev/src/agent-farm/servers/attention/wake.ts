@@ -69,8 +69,3 @@ export function weighChanges(untold: readonly UntoldRow[], waking: readonly Waki
     return [{ ...change, wakes: kind !== null && kind !== 'pending' && waking.includes(kind) ? kind : null }];
   });
 }
-
-/** When a waking change began to wake: a stuck one once it had held {@link STUCK_STILL_MS}. */
-export function wokeAt(change: WeighedRow): number {
-  return change.wakes === 'stuck' ? change.at + STUCK_STILL_MS : change.at;
-}
