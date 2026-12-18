@@ -77,6 +77,19 @@ bracketed paste.
       failing step is two `spec-2296-notifications` tests, which fail on main since #2454 (#2473)
       and fail the same way on branches without this change.
 
+### Gate pictures
+
+In `codev/reviews/2458-builders-say-how-far-along-the/`, phone width (390×844) first, then
+desktop (1600×900). They come from the two estimate browser suites' route-mocked rows on
+throwaway Towers (never 4100). In every row, the computed `progress` is 55.
+
+- **main** (`main-*.png`): the installed build, stamped with `origin/main` 52a4f50b7 and nothing
+  uncommitted. Its rows look the same whatever a builder has said: the workspace page draws the
+  computed bar and `55%` (clipped at 390px), and the Tower page shows the phase alone.
+- **this build** (`spec-2458-*.png`): `-set-unset-100` shows 40%, unset, 100% and an older
+  Tower's row together; `-unset` shows every row unset, and `-set` shows the figures. Rows are
+  the same height in both.
+
 ## Deviations from Plan
 
 - **Spec, corrected during the plan review.** `porch progress` resolves the project as every
@@ -214,6 +227,24 @@ happen.
   gate.
 - **Concern**: The "Progress" heading → **N/A** here: raised at the gate.
 
+### PR Review (Round 3)
+
+#### Codex (APPROVE)
+- No concerns raised.
+
+#### Claude (APPROVE)
+- **Concern** (non-blocking): `builderEstimateFor` adds a synchronous read-only open of the global
+  DB (`loadStoredBuilderIdentities`) and a `readdir` to the builder → architect send path →
+  **N/A**: it is one read-only open per such message, through the same reader the overview uses
+  on every build. It is wrapped in `try`, so it never holds or refuses a message. It is left as
+  it is, so that the header and the pages share one resolution.
+- **Concern** (non-blocking): The cockpit harness is still syntax-checked only → **N/A**: the
+  reviewer read it against the implementation and found it consistent.
+
+Both round-3 lanes warned that the working tree changed during the review. The four paths named
+are main's gate pictures, which I copied into the review folder while the lanes ran. Neither lane
+wrote them.
+
 ## Lessons Learned
 
 ### What Went Well
@@ -297,8 +328,10 @@ happen.
 ## Follow-up Items
 
 - **Pre-existing, not caused by this change:** at 390 px the workspace page's builder table is
-  wider than the screen, and the Open column is clipped. Removing the bar narrows the Progress
-  column, which helps the title a little but does not fix the clipping.
+  wider than the screen. On main the bar itself runs off the edge (`main-workspace-phone.png`). On
+  this build the figure is in view and the Open button is clipped instead. On both, the title is
+  cut to its first letter. Narrowing the Progress column does not give the title any room at this
+  width.
 - **Stream Deck:** whether its touch strip should drop the computed bar too. It shows no number
   and the issue does not list it, so it is unchanged here.
 - **The cockpit harness** (scenario 17 and the theme scenario) has not been run since its update.

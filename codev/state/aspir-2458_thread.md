@@ -191,3 +191,21 @@ APPROVE. Build passes, and the porch folder's 965 tests pass.
 The dashboard-e2e run (on 766c32511) predates this fix. The code between them differs only in
 porch's task text (`next.ts`, `prompts.ts`, a porch test), which no dashboard test exercises, so
 I did not dispatch again (the order was once). The gate message says so.
+
+### PR review round 3, and the gate pictures (2026-12-18)
+
+Codex APPROVE and Claude APPROVE. Claude's one non-blocking note (a read-only global-DB open per
+builder → architect message, in `builderEstimateFor`) is recorded and left alone: it is the
+same reader the overview uses on every build. Both lanes warned that the tree changed. The
+paths were main's pictures, which I copied in while they ran.
+
+Gate pictures are in codev/reviews/2458-builders-say-how-far-along-the/, phone first:
+- main: from the installed build (stamp: origin/main 52a4f50b7, nothing uncommitted), served by
+  a scratch Playwright config (kept in my scratchpad) that keeps the Peers suite's isolation and
+  starts the installed tower-server on throwaway port 14259;
+- this build: the two estimate suites under playwright.peers.config.ts on throwaway port
+  14261, 8 passed.
+
+Correction to my phase 3 note: at 390px narrowing the Progress column does not give the title
+any room. The title is cut to its first letter on main and on this build. On main the bar runs
+off the edge; on this build the figure is in view and the Open button is clipped.
