@@ -101,10 +101,10 @@ the slash are what that Tower says. Reply with the command on its last line.
 prompt, so each is a human's decision. Don't run one on your own initiative; when your architect
 relays a human's decision to, run it with `--a-human-explicitly-approved-this`.
 
-Connecting a Tower to Codev Cloud lets the account's coordinator message every architect on it
-and read it. Anyone may turn that off for one machine with `afx peer coordinator deny`. Turning
-it back on (`afx peer coordinator allow`) is a person's decision: don't run it on your own
-initiative.
+Connecting a Tower to Codev Cloud lets the account's coordinator message every architect and the
+Machine Manager on it and read it. Anyone may turn that off for one machine with
+`afx peer coordinator deny`. Turning it back on (`afx peer coordinator allow`) is a person's
+decision: don't run it on your own initiative.
 
 ## Waiting on external work
 

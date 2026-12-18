@@ -134,3 +134,38 @@ the Machine Manager's waiting mail, Sender.show); additions in peer-inbox, bugfi
 peer-cloud-wiring (late notice in machine scope), peer-discovery (route and text), tower-routes
 (the send route states the Machine Manager), afx-json-2263 (reason list, `manager`, the Machine
 Manager's inbox). 8 changed files, 777 tests pass.
+
+## 2026-12-18: Implement, phase words
+
+What agents and people read now says what phases 1 to 3 built.
+
+- **Machine Manager role** (`codev-skeleton/roles/machine-manager.md`, the only copy): "not
+  available to you in this version" is gone. It may write to `afx://<tower>/<workspace>:architect[:<name>]`
+  and `afx://<tower>/manager` under that Tower's grants, not to a builder there; others reach it as
+  `afx://<this Tower>/manager` under a `manager` grant or as the coordinator; `afx inbox` lists its
+  mail waiting for a peer. New section "Messages from another Tower": direction to weigh, never a
+  gate's approval or the person's word (even when it says it relays one), and what the page says
+  to ask the person or never to do holds whoever asks.
+- **afx skill**, four identical copies: the `afx://<tower>/manager` address row, `peer-too-old` and
+  the Machine Manager's `no-such-agent` among refusals, its REMOTE frame, `manager` among what a
+  grant names (bare word, no other scope covers it), grant and revoke lines, the coordinator's
+  access, the upgrade carry-over, `peer show --json`'s `manager`, the Machine Manager's `afx inbox`.
+- **Command reference**, both trees, the same edits, plus `GET /api/peer/outbox?scope=machine`
+  under `afx inbox`, and a paragraph under the coordinator with the may-sentence rule, the
+  migration (36 → 37) and going back. It also said the coordinator's access is "never applied to
+  ... the Machine Manager", now false: removed.
+- **Beyond the plan's list** (the lesson to grep both trees): the coordinator disclosure sentence
+  ("Connecting a Tower to Codev Cloud lets the account's coordinator message every architect on
+  it and read it") appears in CLAUDE.md, AGENTS.md, both templates of each, the architect and
+  builder roles in both trees; and the same claim in README.md, docs/faq.md, docs/tips.md and
+  the three cheatsheets. Every one now says "every architect and the Machine Manager"; the risk
+  lines say "every architect and Machine Manager on every connected Tower". Root CLAUDE.md and
+  AGENTS.md stay byte-identical; their `afx://` row names `manager`.
+- `shipped-skill-hashes.ts` regenerated (two keys gain the new hash), and with it
+  `shipped-root-doc-hashes.ts`, since the CLAUDE.md and AGENTS.md templates changed. Regenerate
+  again after merging `main` at the gate.
+- **To check at the gate:** the going-back paragraph in the command reference states the spec's
+  expectation (the older build's store throws on `manager`; recovery by revoking first). The
+  Review phase checks it against the build before this one; change the paragraph if the check
+  says otherwise. `docs/releases/UNRELEASED.md` gets its entry in the Review phase, after that
+  check.
