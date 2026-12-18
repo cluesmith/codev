@@ -70,8 +70,9 @@ What a person can do when this is done:
 - **Recipient address.** `afx://<tower>/manager`, the form Spec 2041 parses. On the wire it is the
   payload address `{ "kind": "machine-manager" }`, exactly one key.
 - **Senders (rule on the sending Tower).** An architect, or the Machine Manager. A builder is
-  refused under the builder rule (`builder-rule`, check 8), told to ask its architect:
-  `afx send architect "…"`. A sender with no agent identity (a cron task, a page relaying the
+  refused under the builder rule (`builder-rule`, check 8), with: "A builder cannot write to the
+  Machine Manager on <tower>. Ask your architect to send it: afx send architect "…"". Nothing is
+  stored or sent. A sender with no agent identity (a cron task, a page relaying the
   owner) is the owner's own tool, not an agent, and is let through as it is for every other address
   on another Tower today; its message carries `from: null` and the Machine Manager is told there is
   no reply address. This is the builder rule's shape: within one Tower, sender identity is a rule
@@ -94,6 +95,8 @@ What a person can do when this is done:
   saying "every architect and builder".
 - `afx peer revoke <tower> manager` removes that grant alone. `afx peer revoke <tower>` with no
   recipients removes every grant for the Tower, this one included, as it does today.
+- `manager` is a bare word among a grant's addresses, so one command may name it beside others:
+  `afx peer grant b manager codev:architect` makes two grants, as two addresses do today.
 - The coordinator: `afx peer grant --coordinator manager …` and `afx peer revoke --coordinator
   manager` work the same way. A revoke while the role is at its default stores the bundle first and
   then removes `manager`, as every narrowing does today.
@@ -110,41 +113,76 @@ The coordinator's access covers the Machine Manager:
   default (`connecting`) is covered by reading, with nothing written. `afx peer coordinator allow`
   stores the four.
 - **A Tower that already answered yes is covered without being asked again.** One forward data
-  migration of global.db: for every stored role grant of mail to `every-architect`, it writes the
-  role's `manager` grant with the same mode, the same registration and the same created and
-  updated times, unless one is already stored. It writes nothing else and deletes nothing. A Tower
-  grant is never touched. A narrower role grant (one workspace, one architect) gets no `manager`
-  grant: it never said "every architect", so it does not widen.
+  migration of global.db (version 36 → 37), in one transaction with its marker:
+  - **Sources:** the stored role grants (`subject = 'coordinator'`) of mail to every architect
+    here: scope `every-architect` or `all` (`all` covers every architect too, so a role that was
+    given more is not given less).
+  - **Write:** for each registration among the sources that has no role `manager` grant stored, one
+    role grant of mail, scope `manager`, under that registration. Its mode is `hold` if any source
+    under that registration is `hold`, else `deliver` (hold wins, as in the matcher). Its created
+    time is the earliest source's and its updated time the latest source's, so the date the
+    sentence prints ("as set at this machine on …", the latest updated time among stored grants)
+    stays the date the person chose.
+  - **Nothing else:** it deletes nothing, changes no existing row, and never touches a Tower grant
+    (`subject = 'tower'`), the recorded answer, or any other table. A narrower role grant (one
+    workspace, one architect) is not a source: it never said "every architect", so it does not
+    widen.
+  - **Idempotent:** gated on its marker like every migration, and its insert skips a registration
+    that already has a role `manager` grant, so running its body twice writes nothing the second
+    time. It logs how many rows it added (`[info] Gave the account's coordinator the Machine
+    Manager beside every architect: N grant(s) (Issue #2105)`).
 
-  Why every-architect: the coordinator could already reach the Machine Manager through any
-  architect it may message; with mail to every architect stored, it could reach it through every
-  one of them. This removes the detour and grants nothing it could not already get. The same mode
-  keeps a hold a hold. Copying the times keeps the date the sentence prints ("as set at this
-  machine on …") the date the person chose it.
+  Why: the coordinator could already reach the Machine Manager by writing to an architect here and
+  asking it to pass the message on; with mail to every architect stored, it could do that through
+  any of them. Direct mail removes the detour. It also removes that architect's judgement from the
+  path, which is why the Machine Manager's role text says a message from another Tower is direction
+  to weigh, never a gate or a person's approval.
 - `afx peer coordinator deny` removes it with the rest (a no gives the role nothing). `afx peer
   revoke --coordinator manager` removes it alone.
-- **The words** (built from the grants, so every display changes together): with the bundle, the
-  may sentence reads "may message every architect and the Machine Manager here and read this Tower".
-  Other cases: the Machine Manager alone is "may message the Machine Manager here"; a hold is
-  "the Machine Manager here (held for release)"; the other recipients are said as today. This one
-  sentence is printed by `afx tower connect`, `afx peer coordinator`, `afx peer list`, `afx peer
-  grants`, `afx tower status` and the Peers panel on the Tower page. The fixed texts that say what
-  a yes gives (`afx peer coordinator allow`'s confirmation and its `--help`) say "every architect
-  and the Machine Manager here".
-- `codev doctor` says nothing about the coordinator today; this spec adds nothing to it (see Open
-  Questions).
+- **The words** (built from the grants, so every display changes together). `may.message` is
+  composed by one rule:
+  1. The phrases of the role's mail grants other than `manager` are made and joined with `, ` as
+     today (for example `every architect here`, `everything here`, `codev:architect:local`, each with
+     ` (held for release)` under a hold). Call that joined text O.
+  2. The `manager` grant's phrase is M: `the Machine Manager here`, or
+     `the Machine Manager here (held for release)` under a hold.
+  3. No `manager` grant: O, as today. No other mail grant: M. Exactly one other phrase, the
+     every-architect grant, in the same mode as `manager`: merged, `every architect and the Machine
+     Manager here` (with ` (held for release)` under a hold). Otherwise: `O and M`.
+
+  So the bundle reads "may message every architect and the Machine Manager here and read this
+  Tower"; `all` with `manager` reads "may message everything here and the Machine Manager here";
+  one architect with `manager` reads "may message codev:architect:local and the Machine Manager
+  here"; every architect delivered and the Machine Manager held reads "may message every architect
+  here and the Machine Manager here (held for release)". This one sentence is printed by `afx tower
+  connect`, `afx peer coordinator`, `afx peer list` (also its "As the account's coordinator: …"),
+  `afx peer grants`, `afx tower status` and the Peers panel on the Tower page. The fixed texts that
+  say what a yes gives (`afx peer coordinator allow`'s confirmation and its `--help`) say "every
+  architect and the Machine Manager here".
+- `codev doctor` says nothing about the coordinator today, so there is nothing to reword there.
 
 **What a person who upgrades sees**, by case, and nothing is asked again:
 
 | The coordinator here before | After the upgrade |
 |---|---|
 | At the default (connected, nothing chosen) | The sentence says "…may message every architect and the Machine Manager here and read this Tower: by connecting to Codev Cloud". Nothing is stored. |
-| Answered yes (`allow`), or granted `--architects` to the role | `afx peer grants` lists one more role grant, `manager`, dated as the yes was; the sentence says "every architect and the Machine Manager here…: as set at this machine on <the same date>". |
-| Granted the role something narrower | Unchanged. |
+| Answered yes (`allow`), or granted the role `--architects` | `afx peer grants` lists one more role grant, `manager`, in the same mode; the sentence says "…every architect and the Machine Manager here…: as set at this machine on <the same date>". |
+| Granted the role `--all` | One more role grant, `manager`, in the same mode; the sentence says "…everything here and the Machine Manager here…", same date. |
+| Granted the role something narrower (one workspace, one architect, reads only) | Unchanged. |
+| Answered yes, then revoked every role grant | Unchanged: nothing stored, so nothing is added; "may not message or read this Tower". |
 | Turned off (`deny`) | Unchanged: "may not message or read this Tower". |
 | Not connected | Unchanged: no sentence. |
 
-Tower grants are unchanged in every case.
+Tower grants are unchanged in every case. Where it is seen: `afx peer coordinator`, `afx peer
+list`, `afx peer grants`, `afx tower status`, the Peers panel, and the next `afx tower connect`.
+
+**A person who goes back a version** after the migration has run: the build before this one cannot
+read a `manager` scope (its store throws on a value outside its list), so on that Tower every read
+of the grants fails (remote requests go unanswered and senders retry; `afx peer grants`, `afx peer
+list`, `afx peer coordinator` and the Peers panel answer with an error). Nothing is lost: the rows
+stay, and Tower runs otherwise. Recovery: go forward to this version again; or, before going back,
+remove the `manager` grants with `afx peer revoke --coordinator manager` and `afx peer revoke
+<tower> manager`. The PR and release note say this, checked against the build before this one.
 
 ### Delivery on the receiving Tower
 
@@ -165,9 +203,12 @@ terminal directly. In the contract's step order (section 5):
 - **Step 15, the limits.** The same per-peer limits as all mail.
 - **Step 16, persist then one gate attempt.** The row is machine scope (no workspace), agent
   `manager`, with the remote sender kept as for any remote row. Answers: `delivered`; `held` with
-  `busy` or `no-live-pty` when its prompt is not clear or it is not running (starting, stopped,
-  failed, not ready, not signed in), with the Machine Manager's hold note as the answer's `detail`;
-  `held`, `held-for-release` under a hold grant.
+  the gate's reason as for any remote message (`busy`, `no-profile`, `no-live-pty`) when its prompt
+  is not clear or it is not running (starting, stopped, failed, not ready, not signed in), with the
+  Machine Manager's hold note (`machineManagerHoldNote`) as the answer's `detail` when it is not
+  running; `held`, `held-for-release` under a hold grant. A Tower of this version never answers
+  `malformed` or `not-addressable` to a message for its Machine Manager that this version built,
+  whatever state the Machine Manager is in (see Two versions).
 - **Held mail** to it is re-checked at each delivery as all remote mail is (switch on, a covering
   grant in `deliver` mode, the role's counted under the roles the row recorded), so a revoke or the
   switch turned off moves it to held for release. `afx inbox` lists it; `afx inbox release` (a
@@ -216,7 +257,9 @@ The Machine Manager's address can be carried only when both Towers run this vers
 
   The Machine Manager is never put in `addresses`, which an older asker would refuse whole.
 - **`afx peer show <tower>`** lists `afx://<tower>/manager` (with `live`) after the other addresses
-  when the answer says `reach: "yes"`. `--json`: the entry is in `addresses` with
+  when the answer says `reach: "yes"`, and a reachable Machine Manager counts as something this
+  Tower may message: "Nothing on <tower> that this Tower may message now" is printed only when
+  neither an address nor the Machine Manager is reachable. `--json`: the entry is in `addresses` with
   `"architect": false`, and a new field `manager` of the `{reach, reason, by}` shape `architects`
   has (`PeerArchitectsReach`):
   - `{ "reach": "yes", "reason": null, "by": null }`;
@@ -269,20 +312,34 @@ merging `main`.
       answered yes before the upgrade it does too, after the migration, with no question asked;
       `afx peer revoke --coordinator manager` removes that alone; `afx peer coordinator deny`
       removes all of it.
-- [ ] The migration writes a role `manager` grant exactly for each stored role `every-architect`
-      mail grant (same mode, registration and times), touches no Tower grant and no other row, and
-      is a no-op the second time.
+- [ ] The migration writes one role `manager` grant per registration that has a stored role mail
+      grant to `every-architect` or `all` and no role `manager` grant (hold if any source holds;
+      earliest created and latest updated times), touches no Tower grant and no other row, logs
+      how many it added, and writes nothing when its body runs again.
 - [ ] Every display of the coordinator sentence says "every architect and the Machine Manager here"
-      under the bundle, and the case table above holds.
+      under the bundle; the composition rule's four example sentences come out word for word; the
+      case table above holds.
 - [ ] A Tower of this version sending a Machine Manager address to a Tower that answers as an older
       one (`not-addressable` for `to`, `malformed` for `from`) refuses the send `peer-too-old`, by
       `peer`, naming the Tower to update; nothing is delivered or rerouted.
-- [ ] `afx peer show b` lists `afx://b/manager` when A may write to it; `--json` has `manager`
-      with `yes`, `no`+`no-grant`, `no`+`no-such-agent`, `no`+`peer-too-old` (answer without the
-      field) as specified; existing fields unchanged.
-- [ ] No table's shape changes; `GLOBAL_CURRENT_VERSION` moves by one for the data migration.
-- [ ] Every existing peer, grant, coordinator and contract test passes unchanged except where its
-      assertion is the Spec 2041 refusal this spec removes.
+- [ ] A Tower of this version whose Machine Manager is off, absent, stopped, starting, failed or not
+      ready answers `held` (with its reason and note) or `no-such-agent`, never `malformed` or
+      `not-addressable`, so its sender never reads it as `peer-too-old`.
+- [ ] A sender with no agent identity reaches `afx://b/manager` under a grant, and the Machine
+      Manager's frame says there is no reply address.
+- [ ] `afx peer show b` lists `afx://b/manager` when A may write to it, and says "Nothing on b …"
+      only when neither an address nor the Machine Manager is reachable; `--json` and
+      `GET /api/peer/show` have `manager` with `yes`, `no`+`no-grant`, `no`+`no-such-agent`,
+      `no`+`peer-too-old` (answer without the field) as specified; existing fields unchanged.
+- [ ] A discovery answer trimmed to the cap keeps `manager`; the answer reader accepts an answer
+      carrying a top-level field it does not know (the path an older asker takes).
+- [ ] The Peers panel shows the new sentence, checked in a browser at phone width first.
+- [ ] No table's shape changes; `GLOBAL_CURRENT_VERSION` moves from 36 to 37 (or the next free
+      number after `main` is merged) for the data migration.
+- [ ] Existing tests pass, changed only where they assert what this spec changes: the Spec 2041
+      refusals it removes (address, sender, `NOT_GRANTABLE`, `not-addressable`, the held-mail
+      re-check), the may sentence under the bundle, `RETIRED_MACHINE_MANAGER_KIND_DETAIL`, the
+      grantable-recipients words, the allow confirmation and help, and the migration version.
 
 ## Constraints
 
@@ -334,9 +391,9 @@ The design is decided; the choices left were in how it is carried.
 
 ### Approach 2: Covering a coordinator that already said yes (recommended: a data migration)
 
-- **2a. One data migration mirroring every-architect (chosen).** Explicit rows, so `afx peer
-  grants` shows what the role may do, revoke-alone works with no special case, and the rule in
-  `coordinator-access.ts` stays "exactly what is stored".
+- **2a. One data migration mirroring the role's mail to every architect (chosen).** Explicit
+  rows, so `afx peer grants` shows what the role may do, revoke-alone works with no special case,
+  and the rule in `coordinator-access.ts` stays "exactly what is stored".
 - **2b. Read the role's every-architect grant as covering the Machine Manager.** No write, but
   then `afx peer revoke --coordinator manager` cannot remove it alone without a negative grant,
   and "what is stored decides" stops being true.
@@ -354,19 +411,15 @@ The design is decided; the choices left were in how it is carried.
 ### Critical
 - None open.
 
-### Important (decided here; the architect may overturn)
-- **Senders with no agent identity** (cron, a page relaying the owner) may write to another
-  Tower's Machine Manager, as they may write to any address there today. The design names
-  architects and the Machine Manager as senders and refuses builders; it does not name these. The
-  choice keeps the builder rule's shape. If the architect wants them refused too, it is one more
-  sender check with its own reason code.
-- **`codev doctor`** says nothing about the coordinator today, so there is no doctor line to
-  reword. The design lists it among the displays; adding a coordinator check to doctor is not done
-  here.
+### Important
+- None open. Four choices were put to the architect and stand (2026-12-18): the data migration
+  (idempotent, coordinator rows only, its count logged); telling an older receiving Tower apart by
+  its answer; senders with no agent identity let through as today; no `codev doctor` change.
+  The migration's sources were widened from `every-architect` to `every-architect` and `all` after
+  review (a role given more must not be given less); this is named at the gate.
 
 ### Nice-to-know
-- Whether `afx peer grants` should say a `manager` grant "matches nothing now" while this Tower
-  runs no Machine Manager or it is off. Not done: the send's own refusal says it.
+- None.
 
 ## Test Scenarios
 
@@ -397,23 +450,40 @@ two trial Towers and a trial cloud:
 11. **Coordinator, default**: no answer, nothing stored: delivered; nothing written.
 12. **Revoke alone**: `afx peer revoke a manager` and `afx peer revoke --coordinator manager`
     remove just that grant; held mail moves to held for release.
-13. **Migration**: every-architect role grants in `deliver` and `hold`, under the current and an
-    earlier registration, a narrower role grant and Tower grants: only the every-architect ones get
-    a twin, same mode, registration and times; running it twice changes nothing.
+13. **Migration**: role grants to `every-architect` and to `all` in `deliver` and `hold`, both under
+    one registration with different modes, under the current and an earlier registration, one
+    registration that already has a role `manager` grant, a narrower role grant, read grants and
+    Tower grants: exactly one twin per qualifying registration with the specified mode and times,
+    nothing else changed; the logged count matches; running the body again writes nothing.
 14. **Never widened**: Tower grants `--all`, `--architects`, `--workspace`, front door and
     architect each fail to admit mail to the Machine Manager.
-15. **Peer show `--json`**: each `manager` value, and existing fields byte-for-byte as before for
-    an answer that carries no Machine Manager.
+15. **Peer show**: each `manager` value in `--json` and in `GET /api/peer/show`; the "Nothing on
+    b …" line not printed when only the Machine Manager is reachable; existing fields byte for byte
+    as before for an answer that carries no Machine Manager.
 16. **Off or none on B**: `no-such-agent` with the local wording; discovery says
     `reach: "no", reason: "no-such-agent"`.
+17. **Never read as too old**: B's Machine Manager off, absent, stopped, starting, failed and not
+    ready, each answered by a Tower of this version: `held` with its reason and note, or
+    `no-such-agent`; the sender resolves each as that answer, never `peer-too-old`.
+18. **No agent identity**: a send with `from: null` (as cron or a page sends) to `afx://b/manager`
+    under a grant is delivered; the frame's footer says there is no reply address.
+19. **Discovery bounds**: an answer whose addresses overflow the cap keeps `manager` whole; the
+    answer reader accepts an answer with an unknown top-level field and returns the rest intact.
+20. **Coordinator words**: the four composition examples, word for word, in `afx peer coordinator`,
+    `afx peer list` and `afx tower status`; the Peers panel in a browser (Playwright) at phone
+    width first, then desktop, beside `main`'s for comparison; the dashboard browser suite
+    dispatched once on the gate head.
+21. **Going back a version**: the build before this one, reading a global.db that holds a role
+    `manager` grant, is checked for what it does (expected: its grant reads throw), and the
+    recovery steps are run.
 
 ## Risks and Mitigation
 
 | Risk | Probability | Impact | Mitigation |
 |------|-------------|--------|------------|
 | A Tower of this version misreads a real `malformed` as `peer-too-old` | Low | Med: the person is told to update a Tower that is current | Applied only to a payload carrying the Machine Manager address; encoder and reader are one module with a round-trip test over every address form |
-| The migration widens what a person chose | Low | High | Mirrors only `every-architect` role grants, same mode; touches no Tower grant; unit test over every grant kind |
-| A downgrade after the migration breaks grant reads on that Tower | Low | High on that Tower | Forward-only by convention, as for earlier scopes; stated in the PR and release note; `afx peer revoke --coordinator manager` before a downgrade avoids it |
+| The migration widens what a person chose | Low | High | Mirrors only role grants of mail to every architect (`every-architect`, `all`), hold winning; touches no Tower grant; unit test over every grant kind |
+| A downgrade after the migration breaks grant reads on that Tower | Low | High on that Tower | Forward-only by convention, as for earlier scopes; checked against the build before; recovery stated in the PR and release note (go forward again, or revoke the `manager` grants before going back) |
 | An older asker breaks on the new discovery field | Low | Med | A new top-level field, never an `addresses` entry; older readers drop unknown fields (tested against the reader's code) |
 | A remote message is taken by the Machine Manager as a person's approval | Med | High | Role text says a message from another Tower is direction to weigh, never a gate or an approval; its never-list is unchanged by who asks |
 | A migration number collides with a PR merged today | Med | Low | Merge `main` before the gate and renumber if needed |
