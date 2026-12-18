@@ -15,7 +15,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import type { MachineDecisionsReport, StuckTerminal } from '@cluesmith/codev-types';
 import { encodeWorkspacePath } from '@cluesmith/codev-sdk/workspace';
 
-const terminal = vi.hoisted(() => ({ props: [] as Array<Record<string, unknown>>, mounts: [] as string[], unmounts: [] as string[] }));
+const terminal = vi.hoisted(() => ({ props: [] as Array<Record<string, unknown>>, mounts: [] as string[], unmounts: [] as string[], late: false }));
 vi.mock('../../src/components/Terminal.js', async () => {
   const { useEffect } = await import('react');
   return {
@@ -23,8 +23,12 @@ vi.mock('../../src/components/Terminal.js', async () => {
       terminal.props.push(props);
       const path = String(props.wsPath);
       useEffect(() => {
-        terminal.mounts.push(path);
-        return () => { terminal.unmounts.push(path); };
+        // `late`: the mount recorded on a later task, as when React runs the commit's effects after the
+        // element is already in the page (Issue #2442).
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        if (terminal.late) timer = setTimeout(() => terminal.mounts.push(path), 20);
+        else terminal.mounts.push(path);
+        return () => { clearTimeout(timer); terminal.unmounts.push(path); };
       }, [path]);
       return <div data-testid="terminal" data-ws-path={path} />;
     },
@@ -85,6 +89,7 @@ beforeEach(() => {
   terminal.props.length = 0;
   terminal.mounts.length = 0;
   terminal.unmounts.length = 0;
+  terminal.late = false;
   view.props.length = 0;
   observers.clear();
   pointer(true);
@@ -179,6 +184,13 @@ describe('opening a stuck session', () => {
     // Issue #2395: image paste at the terminal's default, on, as on the workspace's own page.
     expect(lastTerminal()).not.toHaveProperty('allowImagePaste');
     expect(terminal.unmounts).toEqual([]);
+  });
+
+  it('is opened once its terminal is mounted, also when the mount is recorded after its element is in the page (Issue #2442)', async () => {
+    terminal.late = true;
+    renderPanel();
+    await open();
+    expect(terminal.mounts).toEqual([`/workspace/${encodeWorkspacePath(ALPHA)}/ws/terminal/term-main`]);
   });
 
   it.each([
