@@ -15,6 +15,8 @@ import { GLOBAL_CURRENT_VERSION, runGlobalMigrations } from '../db/migrations.js
 const STEP = 36;
 const STEP_LOG = '[info] Added the conversation_record table (Spec 2410)';
 const TABLE = 'conversation_record';
+/** v37 (Issue #2105) runs after it: data only, no table; with no role grant here it gives none. */
+const NEXT_LOG = '[info] Gave the account\'s coordinator the Machine Manager beside every architect: 0 grant(s) (Issue #2105)';
 
 let dir: string;
 let db: Database.Database;
@@ -56,8 +58,8 @@ afterEach(() => {
 });
 
 describe('Spec 2410 — migration v36 (conversation_record)', () => {
-  it('is the newest step', () => {
-    expect(GLOBAL_CURRENT_VERSION).toBe(STEP);
+  it('is not the newest step: v37 (Issue #2105) follows it', () => {
+    expect(GLOBAL_CURRENT_VERSION).toBe(STEP + 1);
   });
 
   it('walks a v35 database to v36: it adds the one table empty and touches no other', () => {
@@ -65,8 +67,8 @@ describe('Spec 2410 — migration v36 (conversation_record)', () => {
     const before = tableNames();
     migrate();
 
-    expect(logs).toEqual([STEP_LOG]);
-    expect(markers()).toEqual(Array.from({ length: STEP }, (_, i) => i + 1));
+    expect(logs).toEqual([STEP_LOG, NEXT_LOG]);
+    expect(markers()).toEqual(Array.from({ length: STEP + 1 }, (_, i) => i + 1));
     expect(tableNames()).toEqual([...before, TABLE].sort());
     expect(db.prepare(`SELECT COUNT(*) AS n FROM ${TABLE}`).get()).toEqual({ n: 0 });
     expect(db.prepare('SELECT id, pid, shellper_pid, shellper_start_time FROM terminal_sessions').all())

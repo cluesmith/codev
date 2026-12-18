@@ -456,7 +456,7 @@ describe('rows a person made under Spec 2125 keep their meaning: what is stored 
     const t = tower();
     expect(t.access().why).toBe('connecting');
     expect(store.readRemoteMessaging(t.db)).toEqual({ state: 'on', changedAt: null });
-    expect(t.may()).toEqual({ message: 'every architect here', read: true, readDecisions: true });
+    expect(t.may()).toEqual({ message: 'every architect and the Machine Manager here', read: true, readDecisions: true });
   });
 
   it('the switch turned off: off', () => {

@@ -1340,7 +1340,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .description(
       "Let another of your Towers, or the account's coordinator (--coordinator), message recipients here or read " +
         'this Tower (human only): addresses such as codev:architect:local or codev:architect (the front door), ' +
-        '--workspace <name>, --architects or --all; --read, --read-decisions',
+        'manager (the Machine Manager), --workspace <name>, --architects or --all; --read, --read-decisions',
     )
     .option('--coordinator', "The account's coordinator: whichever of your Towers holds the role when a request arrives")
     .option('--workspace <name>', 'Every architect in this workspace')
@@ -1429,7 +1429,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
 
   coordinatorCmd
     .command('allow')
-    .description("Turn your account's coordinator back on here: it may message every architect here and read this Tower (a person's; asks to confirm)")
+    .description("Turn your account's coordinator back on here: it may message every architect and the Machine Manager here and read this Tower (a person's; asks to confirm)")
     .option('--a-human-explicitly-approved-this', "A person is turning the account's coordinator back on (needed off a terminal)")
     .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((options) =>

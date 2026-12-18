@@ -37,9 +37,10 @@ const CODEV = '/work/codev';
 const LIMITS = { messagesPerTowerPerMinute: 60, messagesPerPairPerMinute: 30, queriesPerPairPerMinute: 10 };
 const TUNNEL = { 'x-codev-tunnel-proxy': '1' };
 
-const BUNDLE_MAY = 'may message every architect here and read this Tower';
+const BUNDLE_MAY = 'may message every architect and the Machine Manager here and read this Tower';
 const BUNDLE_ROWS = [
   ['mail', 'every-architect', 'deliver', REGISTRATION],
+  ['mail', 'manager', 'deliver', REGISTRATION],
   ['read', null, null, REGISTRATION],
   ['read-decisions', null, null, REGISTRATION],
 ];
@@ -241,7 +242,7 @@ describe('POST /api/peer/coordinator: allow is a person\'s, at this machine', ()
     const res = await raw('POST', '/api/peer/coordinator', allow());
     expect(res.status).toBe(200);
     expect(Object.keys(res.body).sort()).toEqual(['answer', 'changes', 'coordinator', 'releasedWaiting', 'removed']);
-    expect((res.body.changes as Array<{ change: string }>).map((c) => c.change)).toEqual(['added', 'added', 'added']);
+    expect((res.body.changes as Array<{ change: string }>).map((c) => c.change)).toEqual(['added', 'added', 'added', 'added']);
     expect(roleRows()).toEqual(BUNDLE_ROWS);
     expect(store.readCoordinatorAnswer(db)).toEqual({ answer: 'allow', answeredAt: T0, registration: REGISTRATION });
     expect(db.prepare('SELECT remote_messaging, remote_messaging_changed_at FROM peer_settings').get()).toEqual({
@@ -341,7 +342,7 @@ describe('grant --coordinator', () => {
     const res = await raw('POST', '/api/peer/grants', { coordinator: true, all: true, humanApproved: true });
     expect(res.status).toBe(200);
     expect(roleRows()).toEqual(expect.arrayContaining([...BUNDLE_ROWS, ['mail', 'all', 'deliver', REGISTRATION]]));
-    expect(roleRows()).toHaveLength(4);
+    expect(roleRows()).toHaveLength(5);
     expect(store.readCoordinatorAnswer(db)).toEqual({ answer: 'grant', answeredAt: T0, registration: REGISTRATION });
     // What the grant itself did: the bundle it stored first is no change to what the role may do.
     expect((res.body.changes as Array<{ change: string; grant: { scope: string } }>).map((c) => [c.grant.scope, c.change])).toEqual([['all', 'added']]);
@@ -355,9 +356,13 @@ describe('grant --coordinator', () => {
 
   it('after a choice at this machine: only what is named is added, never the bundle', async () => {
     await raw('POST', '/api/peer/grants/revoke', { coordinator: true, architects: true, readDecisions: true });
-    expect(roleRows()).toEqual([['read', null, null, REGISTRATION]]);
+    expect(roleRows()).toEqual([
+      ['mail', 'manager', 'deliver', REGISTRATION],
+      ['read', null, null, REGISTRATION],
+    ]);
     await raw('POST', '/api/peer/grants', { coordinator: true, readDecisions: true, humanApproved: true });
     expect(roleRows()).toEqual([
+      ['mail', 'manager', 'deliver', REGISTRATION],
       ['read', null, null, REGISTRATION],
       ['read-decisions', null, null, REGISTRATION],
     ]);
@@ -383,17 +388,20 @@ describe('revoke --coordinator', () => {
   it('--read-decisions on the default: the bundle stored less read-decisions, grant recorded', async () => {
     const res = await raw('POST', '/api/peer/grants/revoke', { coordinator: true, readDecisions: true });
     expect(res.status).toBe(200);
-    expect(roleRows()).toEqual(BUNDLE_ROWS.slice(0, 2));
+    expect(roleRows()).toEqual(BUNDLE_ROWS.slice(0, 3));
     expect(store.readCoordinatorAnswer(db)).toEqual({ answer: 'grant', answeredAt: T0, registration: REGISTRATION });
     expect((res.body.removed as Array<{ capability: string }>).map((g) => g.capability)).toEqual(['read-decisions']);
     expect((await raw('GET', '/api/peer/coordinator')).body).toMatchObject({
       access: { why: 'this-machine', since: T0 },
-      maySentence: 'may message every architect here and read this Tower; may not read decisions',
+      maySentence: 'may message every architect and the Machine Manager here and read this Tower; may not read decisions',
     });
   });
 
   it('revoking the rest records a no, and removes what is stored', async () => {
     await raw('POST', '/api/peer/grants/revoke', { coordinator: true, readDecisions: true });
+    // Issue #2105: the Machine Manager is a grant of its own, named apart from --architects.
+    await raw('POST', '/api/peer/grants/revoke', { coordinator: true, addresses: ['manager'] });
+    expect(store.readCoordinatorAnswer(db)?.answer).toBe('grant');
     now = T0 + 5;
     const res = await raw('POST', '/api/peer/grants/revoke', { coordinator: true, architects: true, read: true });
     expect(res.status).toBe(200);
@@ -455,13 +463,13 @@ describe('revoke --coordinator', () => {
     expect(store.readCoordinatorAnswer(db)).toEqual({ answer: 'grant', answeredAt: T0, registration: REGISTRATION });
     expect((await raw('GET', '/api/peer/coordinator')).body).toMatchObject({
       access: { why: 'this-machine', since: T0 },
-      maySentence: 'may message every architect here and read this Tower',
+      maySentence: BUNDLE_MAY,
     });
   });
 
   it('is accepted through the tunnel: it only takes access away', async () => {
     expect((await raw('POST', '/api/peer/grants/revoke', { coordinator: true, readDecisions: true }, TUNNEL)).status).toBe(200);
-    expect(roleRows()).toEqual(BUNDLE_ROWS.slice(0, 2));
+    expect(roleRows()).toEqual(BUNDLE_ROWS.slice(0, 3));
   });
 
   it('is one transaction: a failure recording the answer leaves the bundle unstored', async () => {

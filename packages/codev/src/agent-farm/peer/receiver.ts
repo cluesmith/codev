@@ -55,7 +55,7 @@ import {
 import { describeCoordinatorChange, notCoordinatorDetail, observeCoordinator } from './coordinator.js';
 import { settlesWithin } from './deadline.js';
 import { answerQuery, QueryLimit, type DiscoveryAnswer, type DiscoveryWorkspace, type ReadAnswer } from './discovery.js';
-import { admittingSubject, grantsConsideredFor, grantsFor, matchGrant, type GrantRecipient, type GrantWorld } from './grants.js';
+import { admittingSubject, grantsConsideredFor, grantsFor, matchGrant, type GrantRecipient, type GrantWorld, type WorkspaceGrantRecipient } from './grants.js';
 import type { PeerReadSources } from './reads.js';
 import { recordInbound, recordUnanswered, type InboundFacts } from './records.js';
 import { countUndeliveredAccepted, currentAnswer, duplicateAnswer, getAccepted, type PeerAcceptedRow } from './store.js';
@@ -65,7 +65,7 @@ import { isRemoteMessagingOn } from './switch.js';
 export type RecipientLookup =
   | {
       found: true;
-      recipient: GrantRecipient;
+      recipient: WorkspaceGrantRecipient;
       /** Whether its workspace is running now; mail for an agent of one that is not is held (#2034). */
       workspaceRunning: boolean;
     }

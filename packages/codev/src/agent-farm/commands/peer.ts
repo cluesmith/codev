@@ -50,7 +50,7 @@ import {
   PeerTowersResponse,
 } from '@cluesmith/codev-types';
 import type { PeerRouteFailure, PeerRouteResult, TowerClient as SdkTowerClient } from '@cluesmith/codev-sdk/tower-client';
-import { parseAddress } from '@cluesmith/codev-sdk/address';
+import { MACHINE_MANAGER_ADDRESS, parseAddress } from '@cluesmith/codev-sdk/address';
 import { getTowerClient } from '../lib/tower-client.js';
 import { logger } from '../utils/logger.js';
 import { olderTowerError } from '../utils/older-tower.js';
@@ -633,8 +633,9 @@ function subjectOf(options: PeerSubjectOptions, command: 'grant' | 'revoke'): Pe
 /**
  * `<tower>` and the addresses as the command line read them, for a command that also takes
  * `--coordinator` (Spec 2125). With it the first word is an address when it is one: an address
- * always names its workspace (`codev:architect`, `codev:architect:local`). A word that is not one
- * is a Tower named beside `--coordinator`, both subjects, which {@link subjectOf} refuses.
+ * names its workspace (`codev:architect`, `codev:architect:local`), or is `manager`, this Tower's
+ * Machine Manager (Issue #2105). A word that is neither is a Tower named beside `--coordinator`,
+ * both subjects, which {@link subjectOf} refuses.
  */
 export function subjectFromWords(
   tower: string | undefined,
@@ -643,7 +644,7 @@ export function subjectFromWords(
 ): PeerSubjectOptions & { addresses: string[] } {
   if (!coordinator) return { tower, addresses: [...addresses] };
   if (tower === undefined) return { coordinator: true, addresses: [...addresses] };
-  if (tower.includes(':')) return { coordinator: true, addresses: [tower, ...addresses] };
+  if (tower.includes(':') || tower === MACHINE_MANAGER_ADDRESS) return { coordinator: true, addresses: [tower, ...addresses] };
   return { coordinator: true, tower, addresses: [...addresses] };
 }
 

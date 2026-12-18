@@ -1436,11 +1436,12 @@ export interface PeerSwitchRequest {
 }
 
 /**
- * What a mail grant covers (Spec 1940, Decision 4; Spec 2125 section 3): a workspace's front door,
- * resolved when mail arrives; one architect by name; every architect of a workspace; every
- * architect of every workspace here (`every-architect`); or everything here.
+ * What a mail grant covers (Spec 1940, Decision 4; Spec 2125 section 3; Issue #2105): a workspace's
+ * front door, resolved when mail arrives; one architect by name; every architect of a workspace;
+ * every architect of every workspace here (`every-architect`); everything here (`all`, every
+ * architect and builder); or this Tower's Machine Manager (`manager`), which no other scope covers.
  */
-export type PeerGrantScopeName = 'front-door' | 'architect' | 'architects' | 'every-architect' | 'all';
+export type PeerGrantScopeName = 'front-door' | 'architect' | 'architects' | 'every-architect' | 'all' | 'manager';
 /** What happens to mail a grant admits: delivered, or held for release by a human. */
 export type PeerGrantModeName = 'deliver' | 'hold';
 /** Who a grant is for (Spec 2125 section 3): a peer Tower, or the account's coordinator role. */
@@ -1509,7 +1510,7 @@ export interface PeerGrantView {
   scope: PeerGrantScopeName | null;
   /** For mail; `null` for a read capability. */
   mode: PeerGrantModeName | null;
-  /** The workspace's key; `null` for `all`, `every-architect` and a read capability. */
+  /** The workspace's key; `null` for `all`, `every-architect`, `manager` and a read capability. */
   workspacePath: string | null;
   /** The name the workspace is addressed by now; `null` when the grant names no workspace, or it has none. */
   workspaceName: string | null;

@@ -264,7 +264,7 @@ describe('the peer routes through handleRequest', () => {
             coordinator: { state: 'not-said' },
             access: { why: 'connecting', since: null },
             sentence:
-              'Your account has no coordinator yet. One named later may message every architect here and read this Tower: by connecting to Codev Cloud. To turn it off for this machine: afx peer coordinator deny',
+              'Your account has no coordinator yet. One named later may message every architect and the Machine Manager here and read this Tower: by connecting to Codev Cloud. To turn it off for this machine: afx peer coordinator deny',
           }),
         },
       });
@@ -318,6 +318,7 @@ describe('the peer routes through handleRequest', () => {
     // Spec 2402: the role had the default, so the bundle was stored first, then what was named.
     expect(store.listGrants(holder.db).map((g) => [g.subject, g.capability, g.registration])).toEqual([
       ['coordinator', 'mail', FETCHED_FOR],
+      ['coordinator', 'mail', FETCHED_FOR],
       ['coordinator', 'read', FETCHED_FOR],
       ['coordinator', 'read-decisions', FETCHED_FOR],
     ]);
@@ -325,6 +326,7 @@ describe('the peer routes through handleRequest', () => {
     const listed = await call('GET', '/api/peer/grants');
     expect(listed.body.grants).toMatchObject([
       { subject: 'coordinator', capability: 'mail', recipient: 'every architect', matchesNothing: null },
+      { subject: 'coordinator', capability: 'mail', recipient: 'manager (the Machine Manager)', matchesNothing: null },
       { subject: 'coordinator', capability: 'read', matchesNothing: null },
       { subject: 'coordinator', capability: 'read-decisions', recipient: 'decisions', matchesNothing: null },
     ]);

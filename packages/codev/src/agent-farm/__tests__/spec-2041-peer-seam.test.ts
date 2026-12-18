@@ -8,7 +8,8 @@
  *   back as the local address it is;
  * - inbound, a payload addressed to a Machine Manager is refused `not-addressable`, and is never
  *   read as a builder or shell id;
- * - a grant cannot name the Machine Manager, and says why.
+ * - a grant names the Machine Manager by its own scope, `manager` (Issue #2105 lifted Spec 2041's
+ *   refusal here; the sending and receiving seams above are lifted in its later phases).
  */
 
 import { describe, it, expect } from 'vitest';
@@ -182,11 +183,12 @@ describe('inbound: the payload and the receiver', () => {
 describe('grants', () => {
   const world = { registered: [{ workspacePath: '/work/codev', explicitName: null }], running: ['/work/codev'], architectsOf: () => ['main'] };
 
-  it('a grant naming the Machine Manager is refused as not grantable, saying why', () => {
+  it("a grant naming the Machine Manager is a grant of its own scope (Issue #2105 lifts Spec 2041's refusal)", () => {
     for (const purpose of ['grant', 'revoke'] as const) {
-      const result = resolveGrantTargets({ addresses: ['manager'] }, world, purpose);
-      expect(result).toMatchObject({ ok: false, code: 'NOT_GRANTABLE' });
-      if (!result.ok) expect(result.message).toMatch(/^'manager' is this Tower's Machine Manager, which messages from another Tower do not reach yet\./);
+      expect(resolveGrantTargets({ addresses: ['manager'] }, world, purpose)).toEqual({
+        ok: true,
+        targets: [{ scope: 'manager', workspacePath: null, architect: null }],
+      });
     }
   });
 

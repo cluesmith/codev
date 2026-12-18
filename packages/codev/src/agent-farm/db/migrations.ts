@@ -46,7 +46,7 @@ import {
 } from './schema.js';
 
 /** Current migration version — bump when adding new migrations. */
-export const GLOBAL_CURRENT_VERSION = 36;
+export const GLOBAL_CURRENT_VERSION = 37;
 
 /**
  * The migration that gives an architect row its launch record (Spec 2178). A Tower whose
@@ -940,6 +940,79 @@ export function runGlobalMigrations(
     })();
     log('[info] Added the conversation_record table (Spec 2410)');
   }
+
+  // Migration v37: the account's coordinator, where it may message every architect here, may message
+  // the Machine Manager here too (Issue #2105). Data only: one role grant of mail, scope `manager`, at
+  // most, beside the stored role grant to every architect; no table's shape changes (`scope` has no
+  // CHECK). One transaction with its marker: a failure leaves neither the row nor the marker.
+  const v37 = db.prepare('SELECT version FROM _migrations WHERE version = 37').get();
+  if (!v37) {
+    const added = db.transaction(() => {
+      const count = mirrorCoordinatorManagerGrant(db);
+      db.prepare('INSERT INTO _migrations (version) VALUES (37)').run();
+      return count;
+    })();
+    log(`[info] Gave the account's coordinator the Machine Manager beside every architect: ${added} grant(s) (Issue #2105)`);
+  }
+}
+
+interface V37RoleMailRow {
+  registration: string;
+  mode: string;
+  created_at: number;
+  updated_at: number;
+}
+
+/**
+ * Migration v37's body (Issue #2105): give the account's coordinator mail to the Machine Manager here
+ * where a stored role grant lets it message every architect here, so a yes given before the bundle
+ * named the Machine Manager covers it without asking again. Returns how many rows it wrote, 0 or 1.
+ *
+ * - **Sources:** the role's (`subject = 'coordinator'`) mail grants of scope `every-architect` or `all`
+ *   (`all` covers every architect too, so a role given more is not given less). A narrower role grant,
+ *   a read, and every Tower grant are not sources.
+ * - **Write:** `peer_grants` keys a role grant without its registration, so the role holds at most one
+ *   `manager` grant. With sources and none stored, one row under the registration of the most recently
+ *   updated source; its mode `hold` if any source under that registration holds, else `deliver`; its
+ *   created time the earliest of those sources' and its updated time the latest, so the date the
+ *   coordinator's sentence prints stays the date the person chose.
+ * - **Nothing else:** it deletes nothing and changes no existing row. A role `manager` grant already
+ *   stored means it writes nothing, so running it twice writes nothing the second time, whatever the
+ *   marker says.
+ *
+ * A database with no `peer_grants` (a partial one, such as the per-migration test harness builds) is
+ * left alone, as {@link rebuildTable} leaves one.
+ */
+export function mirrorCoordinatorManagerGrant(db: Database.Database): number {
+  const hasGrants = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'peer_grants'").get();
+  if (!hasGrants) return 0;
+  const stored = db
+    .prepare("SELECT 1 FROM peer_grants WHERE subject = 'coordinator' AND capability = 'mail' AND scope = 'manager'")
+    .get();
+  if (stored) return 0;
+  const sources = db
+    .prepare(
+      `SELECT registration, mode, created_at, updated_at FROM peer_grants
+       WHERE subject = 'coordinator' AND capability = 'mail' AND scope IN ('every-architect', 'all')
+       ORDER BY updated_at DESC, scope ASC`,
+    )
+    .all() as V37RoleMailRow[];
+  if (sources.length === 0) return 0;
+  const registration = sources[0].registration;
+  const under = sources.filter((row) => row.registration === registration);
+  const mode = under.some((row) => row.mode === 'hold') ? 'hold' : 'deliver';
+  return db
+    .prepare(
+      `INSERT OR IGNORE INTO peer_grants
+         (subject, peer_tower_id, capability, workspace_path, scope, architect, mode, registration, created_at, updated_at)
+       VALUES ('coordinator', '', 'mail', '', 'manager', '', ?, ?, ?, ?)`,
+    )
+    .run(
+      mode,
+      registration,
+      Math.min(...under.map((row) => row.created_at)),
+      Math.max(...under.map((row) => row.updated_at)),
+    ).changes;
 }
 
 /** The columns migration v29 adds to `architect`, in order. GLOBAL_SCHEMA declares the same, last. */

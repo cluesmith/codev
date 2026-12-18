@@ -45,16 +45,17 @@ export const PEER_MIN_RETENTION_DAYS = 30;
 // Value sets
 // ===========================================================================
 
-export const PEER_GRANT_SCOPES = ['front-door', 'architect', 'architects', 'every-architect', 'all'] as const;
+export const PEER_GRANT_SCOPES = ['front-door', 'architect', 'architects', 'every-architect', 'all', 'manager'] as const;
 /**
- * What a mail grant covers (Decision 4; Spec 2125 section 3): a workspace's front door (resolved
- * when mail arrives), one architect by name, every architect of a workspace, every architect of
- * every workspace on this Tower, or everything on this Tower.
+ * What a mail grant covers (Decision 4; Spec 2125 section 3; Issue #2105): a workspace's front door
+ * (resolved when mail arrives), one architect by name, every architect of a workspace, every
+ * architect of every workspace on this Tower, everything on this Tower (its architects and
+ * builders), or this Tower's Machine Manager, which no other scope covers.
  */
 export type PeerGrantScope = (typeof PEER_GRANT_SCOPES)[number];
 
-/** The scopes that name no workspace: they cover the whole Tower. */
-const TOWER_WIDE_SCOPES: readonly PeerGrantScope[] = ['every-architect', 'all'];
+/** The scopes that name no workspace: they cover the whole Tower, or, for `manager`, its Machine Manager. */
+const TOWER_WIDE_SCOPES: readonly PeerGrantScope[] = ['every-architect', 'all', 'manager'];
 
 export const PEER_GRANT_SUBJECTS = ['tower', 'coordinator'] as const;
 /** Who a grant is for (Spec 2125 section 3): a peer Tower, by its id, or the account's coordinator role. */
@@ -633,7 +634,7 @@ export function listCoordinatorChanges(
  * | Field | `mail` | `read`, `read-decisions` |
  * |---|---|---|
  * | `scope` | what it covers | `null` |
- * | `workspacePath` | the workspace key; `null` for `all` and `every-architect` | `null` |
+ * | `workspacePath` | the workspace key; `null` for `all`, `every-architect` and `manager` | `null` |
  * | `architect` | set exactly when the scope is `architect` | `null` |
  */
 export interface PeerGrantKey {
@@ -711,7 +712,7 @@ function grantKeyColumns(key: PeerGrantKeyInput): DbPeerGrantKey {
   }
   const scope = oneOf(key.scope, PEER_GRANT_SCOPES, 'grant scope');
   if (TOWER_WIDE_SCOPES.includes(scope) !== (key.workspacePath === null)) {
-    throw new Error(`peer store: a message grant has a workspace exactly when its scope is not 'all' or 'every-architect' (scope ${scope})`);
+    throw new Error(`peer store: a message grant has a workspace exactly when its scope is not 'all', 'every-architect' or 'manager' (scope ${scope})`);
   }
   if ((scope === 'architect') !== (key.architect !== null)) {
     throw new Error(`peer store: a grant names an architect exactly when its scope is 'architect' (scope ${scope})`);
