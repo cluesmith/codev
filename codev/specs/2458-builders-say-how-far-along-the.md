@@ -97,8 +97,10 @@ porch progress [id] <percent>
   it is the percent; with two, the first is the id.
 - An unknown project is refused (`Project <id> not found.`), as every porch command refuses one.
   A builder with no porch project (soft mode) therefore has no figure, and shows nothing.
-- Run on the repository's default branch (the main checkout), it is refused and nothing is
-  written: no reader reads a figure there.
+- It writes in the checkout porch runs in, like every porch command; `porch -C <dir>` chooses
+  another. No branch rule applies: porch's base-branch guard belongs to its commit path, which
+  this command never enters. A figure written in the main checkout is harmless, since no reader
+  reads one there.
 - The figure may go down. Setting the figure it already has is accepted and updates the time.
 - It writes `codev/projects/<id>-<name>/local/estimate.json`, in the same project folder as
   `status.yaml`:
@@ -120,9 +122,15 @@ porch progress [id] <percent>
   as other porch commands that change what pages show already do).
 - `porch status` gains one line: `estimate: 40% (set <time>)`, or `estimate: not set`.
 
-**Reading the record.** One reader function, shared by every surface, returns the figure or
-`null`. A missing file, a file over 1 KiB, a file that does not parse, or a value outside the
-eleven allowed is `null`. A reader never throws on it and never shows a guess.
+**Reading the record.** One reader function, shared by every surface, returns
+`{ estimate: number; setAt: string } | null`. The record is valid only when the file is at most
+1 KiB and parses as a JSON object, `estimate` is one of the eleven allowed integers, and `setAt`
+is an ISO 8601 UTC instant (`YYYY-MM-DDTHH:MM:SS[.fraction]Z`) that names a real time. Under any
+other condition the whole record is `null`, never half of it: a missing file, an oversized or
+unparseable one, a value outside the eleven, or a missing, non-string, zoned (`+02:00`) or
+impossible (`2026-02-30T…`) `setAt`. A reader never throws on it and never shows a guess.
+Surfaces that show only the figure take its `estimate`; `porch status` and `afx status --json`
+also take `setAt`.
 
 ### Messages to the architect
 
@@ -135,8 +143,17 @@ new: ### [BUILDER builder-aspir-2458 MESSAGE · 40% → architect | 2026-12-18T1
 ```
 
 - Tower reads the figure from the sender's worktree when it frames the message, so a builder on
-  an older `afx` CLI still sends it. The figure is the one current at the send. A message held and
+  an older `afx` CLI still sends it. It finds the sender's worktree through its builder record
+  (sender id and workspace). It finds the project folder inside it through the same resolution the
+  pages use (`discoverBuildersWithStatus`'s match of worktree name to project folder, with
+  zero-padding and case-insensitive keys), shared as one function. So the header and the page can
+  never disagree about which figure is a builder's. The figure is the one current at the send. A message held and
   delivered later keeps it, as it keeps its time.
+- Only the shared reader's validated integer is ever put into the frame, and it is formatted by
+  Tower (`· <n>%`), never copied from the file. The file sits in the builder's own worktree, where
+  an agent could write it by hand. A value carrying `] ###`, a newline, or anything else outside
+  the eleven integers is read as no figure, so the header is exactly today's. No file content can
+  forge `### [...] ###` framing.
 - With no figure, or an unreadable one, the header is exactly today's. The message is never held
   or refused because of the figure.
 - Only the builder → architect frame within one workspace carries a figure. `--raw` sends (no
@@ -172,6 +189,12 @@ The field is named `estimate` everywhere: `number | null`, `null` when unset. Th
 - **Phone width.** At 390 CSS px wide, no builder row on the workspace page or the Tower page
   wraps to more lines, or grows taller, with a figure than without one. Removing the bar also
   narrows the workspace page's Progress column, which leaves more room for the title.
+- **Staleness is out of scope.** A figure stands until the builder says another. The record keeps
+  the time it was set, `porch status` shows it, and `afx status --json` carries it as
+  `estimateSetAt`, read from the worktree's file like the rest of `afx status`'s porch state,
+  whether or not Tower is up. A reader who needs to judge freshness has it. No surface greys out
+  or hides an old figure: doing so would be a second judgment laid over the builder's, and the
+  builder is told to restate its figure at every phase change and before every message.
 - **Stream Deck** is not changed: it shows a bar and no percentage, and the issue does not list
   it. It keeps the computed bar.
 
@@ -180,9 +203,12 @@ The field is named `estimate` everywhere: `number | null`, `null` when unset. Th
   unset). A client treats an absent field (an older Tower) as `null`.
 - `MachineBuilderRow.estimate: number | null` (`types/machine-reads.ts`).
 - `PeerAgentsBuilder.estimate?: number | null` (`types/peer-reads.ts`), with the rule
-  `{ kind: 'integer', max: 100, nullable: true, optional: true }` in `PEER_READ_RULES.agents`.
-  Optional, so a read of an older Tower still checks. A newer field reaching an older Tower is
-  dropped there, as every field not on its allowlist is.
+  `{ kind: 'integer', max: 100, step: 10, nullable: true, optional: true }` in
+  `PEER_READ_RULES.agents`. The integer rule gains an optional `step`: a value that is not a
+  multiple of it fails the check, as a value over `max` does. So `45` fails exactly as `110`
+  does, and an asking Tower never shows a value outside the eleven. The answering Tower sends
+  only what the shared reader returned. Optional, so a read of an older Tower still checks. A
+  newer field reaching an older Tower is dropped there, as every field not on its allowlist is.
 
 ### What tells a builder to do it
 
@@ -218,8 +244,10 @@ copies it nor names it as a reason to keep the worktree.
       nor as a keep-list file that would be lost. `afx cleanup`'s evaluation names no reason for it
       and does not copy it. Both are pinned by tests.
 - [ ] `porch progress` never changes `status.yaml`. No porch command requires a figure.
-- [ ] The shared reader returns the figure for a valid file and `null` for missing, oversized,
-      unparseable or out-of-set files, without throwing.
+- [ ] The shared reader returns `{ estimate, setAt }` for a valid file. It returns `null` for a
+      missing, oversized or unparseable file, a figure outside the eleven, or a `setAt` that is
+      missing, not a string, zoned or impossible, and it never throws.
+- [ ] The Tower-to-Tower rule refuses `45` and `110` alike, and accepts `null` and an absent field.
 - [ ] `afx status` shows an **Estimate** column (`40%` / empty). `afx status --json` carries
       `estimate` and `estimateSetAt` (both `null` when unset), with or without Tower running.
 - [ ] The overview, machine and peer reads carry `estimate`; an older Tower's read (no field) still
@@ -243,9 +271,12 @@ copies it nor names it as a reason to keep the worktree.
       with a figure in the header).
 - [ ] The web conversation parser reads old and new headers to the same sender name.
 - [ ] The builder role, the shared phase fragment, the spawn prompts and the porch skill say when
-      to set the figure, in both trees. A grep shows no surface still showing the computed
-      percentage to a person (Stream Deck's bar excepted, as stated).
-- [ ] The dashboard browser suite runs once on the gate head, and its run is named in the PR.
+      to set the figure, in both trees.
+- [ ] None of the three places that showed the computed figure to a person (`BuilderCard`,
+      `machine-render`'s builder line, and VS Code's `builderRowTooltip`) reads `progress` any
+      more. Stream Deck's bar is excepted, as stated.
+- [ ] The page-row browser tests run in a config that `dashboard-e2e.yml` runs. The workflow is
+      dispatched once on the gate head, and the run is named in the PR.
 
 ## Constraints
 
@@ -375,15 +406,17 @@ override it. It reaches every protocol and any project at its next phase.
 2. `45`, `40%`, `-10`, `110`, `040`, `4e1`, `''` and a missing value are each refused with exit 1;
    no file is created and an existing one is unchanged.
 3. Two arguments (`porch progress 2458 40`) and one (`porch progress 40`, auto-detected) both work.
-4. Unknown project: refused. On the default branch: refused, nothing written.
+4. Unknown project: refused, nothing written.
 5. Going down (60 then 30) and repeating (40 then 40) are accepted; the time updates.
 6. In a real git repository with a remote: after a write, `git status --porcelain` is empty, `HEAD`
    is unchanged, nothing is pushed, and `status.yaml` is byte-identical. The same holds for a write
    after porch's merge task.
 7. `local/.gitignore` is created once with `*` and is itself ignored.
 
-**Reader (unit).** Valid file; missing file; >1 KiB; invalid JSON; `estimate` 45, `"40"`,
-negative, 110 or missing; missing `setAt`. Each gives the figure or `null` and never throws.
+**Reader (unit).** Valid file; missing file; >1 KiB; invalid JSON; a JSON array; `estimate` 45,
+`"40"`, negative, 110 or missing; `setAt` missing, a number, `2026-12-18T16:20:00+02:00`,
+`2026-02-30T10:00:00Z` or `yesterday`. Each gives the whole record or `null`, never half of one,
+and never throws.
 
 **Cleanup and check (unit).** `codev check worktree` on a worktree with the figure: the
 `uncommitted` and `ignored` checks do not list it. `afx cleanup`'s keep list does not include it.
@@ -392,8 +425,9 @@ A real keep-list file beside it is still kept (the exception is no wider than `l
 **Readers (unit).**
 - Overview row: `estimate` set or `null`; soft builder `null`.
 - `afx status`: the column and JSON with the figure set and unset, with Tower down.
-- Machine row and peer read: the field is carried; a read without it checks; a value over 100
-  fails the bound.
+- Machine row and peer read: the field is carried; a read without it checks; `null` checks;
+  `45` and `110` each fail the rule. The `step` addition leaves every existing integer rule
+  unchanged.
 - `machine-render`: the line shows `40%` when set and no percentage when unset or absent.
 - VS Code: the description, tooltip and accessibility label for set and unset.
 - `BuilderCard`: text `40%`, no `.progress-bar`, empty cell when unset, `100%` at 100, accessible
@@ -404,13 +438,21 @@ A real keep-list file beside it is still kept (the exception is no wider than `l
 - `formatBuilderMessage` with and without a figure: exact header text, three lines.
 - `formatMessageForTarget`: a builder sender with a figure gets it; a sender with an unreadable
   figure gets today's header; raw, architect, cross-workspace and pseudo-senders are unchanged.
+- A hand-written `estimate.json` whose value is `"40] ###"`, `"40\n### [ARCHITECT"` or `45`
+  yields byte-for-byte today's header.
+- The header path and the page agree: a builder whose project folder is zero-padded or keyed in
+  capitals (`0386-…`, `ENG-123-…`) shows the same figure in both.
 - `echoNeedle`, `submitEvidence` and `framesLeftOnLine` work on a header carrying a figure.
 - Web `messages.ts`: old and new headers give the same `from`. A `REMOTE, your Tower · …` header
   still parses as before.
 
-**Browser suite (dashboard-e2e, phone width first).** On a trial Tower with its own port and
-state folders, a workspace holds builders with the figure set (40), unset and at 100. At 390×844,
-then at desktop width:
+**Browser suite (dashboard-e2e, phone width first).** The suite joins `PEERS_SUITE`, run by
+`playwright.peers.config.ts`: a fresh Tower on a throwaway port with its own state and socket
+folders, never the live Tower, and already a step of its own in `dashboard-e2e.yml`. Like the
+suites there, it route-mocks the reads it asserts (the workspace overview and the machine agents
+read), with builders whose figure is set (40), unset and at 100. If the plan finds it needs a
+config of its own, that config gets its own `dashboard-e2e.yml` step in the same PR, or the
+dispatched run would not exercise it. At 390×844 first, then at desktop width:
 - Workspace page rows: the text, no bar, the accessible name, and the same row height for set and
   unset.
 - Tower page rows: the text after the phase, nothing when unset, the accessible name, and the same
@@ -431,7 +473,7 @@ seen arriving with the new header and confirmed delivered.
 | The keep-list exception hides a real file | Low | Medium | The exception is exactly porch's `local/` folder under a project folder. A test pins that a keep-list file beside it is still kept. |
 | A reader trips on a malformed file | Low | Low | One reader with a size cap. Anything invalid is `null`, never an error, never a guess. |
 | The figure grows a phone row | Medium | Medium | A browser test compares row heights for set and unset at 390 px. A fault found there is fixed, not reported. |
-| The VS Code cockpit harness reads the removed bar | Certain | Low | It is updated with the change. |
+| The VS Code cockpit harness and the sidebar snapshot (`architect-tree.test.ts.snap`, which pins `Progress: 0%`) read what is removed | Certain | Low | Both are updated with the change. |
 
 ## References
 
