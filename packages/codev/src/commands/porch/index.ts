@@ -1226,6 +1226,15 @@ export async function skipRefresh(workspaceRoot: string, projectId: string, reas
 /** The usage line `porch progress` prints when its arguments name no figure. */
 const PROGRESS_USAGE = `Usage: porch progress [id] <percent>   (percent is one of ${ESTIMATE_VALUES.join(', ')})`;
 
+/** The figure `percent` names, or `porch progress`'s refusal of it, naming the allowed values. */
+function estimateArgOrRefuse(percent: string): number {
+  const value = parseEstimateArg(percent);
+  if (value === null) {
+    throw new Error(`porch progress refused: ${JSON.stringify(percent)} is not an estimate. ${PROGRESS_USAGE}. Nothing was written.`);
+  }
+  return value;
+}
+
 /**
  * porch progress [id] <percent>  (Spec 2458)
  *
@@ -1236,10 +1245,7 @@ const PROGRESS_USAGE = `Usage: porch progress [id] <percent>   (percent is one o
  * `status.yaml`, and changes nothing git sees, whatever the phase. No porch command requires it.
  */
 export async function progress(workspaceRoot: string, projectId: string, percent: string): Promise<void> {
-  const value = parseEstimateArg(percent);
-  if (value === null) {
-    throw new Error(`porch progress refused: ${JSON.stringify(percent)} is not an estimate. ${PROGRESS_USAGE}. Nothing was written.`);
-  }
+  const value = estimateArgOrRefuse(percent);
   const statusPath = findStatusPath(workspaceRoot, projectId);
   if (!statusPath) throw new Error(`Project ${projectId} not found.`);
   const record = writeEstimate(path.dirname(statusPath), value);
@@ -1969,9 +1975,11 @@ export async function cli(args: string[]): Promise<void> {
 
       case 'progress': {
         // One positional is the percent (the id auto-detected); two are the id and the percent.
-        const positional = rest.filter(a => !a.startsWith('--') || /^-\d/.test(a));
+        const positional = rest.filter(a => !a.startsWith('--'));
         if (positional.length === 0 || positional.length > 2 || rest.length !== positional.length) throw new Error(PROGRESS_USAGE);
         const [idArg, percentArg] = positional.length === 2 ? positional : [undefined, positional[0]];
+        // The figure is checked before the project is found, so a bad figure is refused as one.
+        estimateArgOrRefuse(percentArg);
         await progress(workspaceRoot, getProjectId(idArg), percentArg);
         break;
       }

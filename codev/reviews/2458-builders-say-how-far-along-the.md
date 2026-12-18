@@ -106,7 +106,10 @@ bracketed paste.
     Notifications line, and the Spec 1280 deletion guard refused that.
   - `release` has no spawn prompt, so there was nothing to change there.
 - **Review phase.** Fixed one misplaced doc comment: in `status.ts`, `estimateCell` sat between
-  `gateCell` and its doc comment.
+  `gateCell` and its doc comment. After the PR review, `MachineBuilderRow.estimate` became
+  optional (`estimate?: number | null`), not the spec's literal `number | null`. That matches the
+  page's validator and reader, and how the repository types other fields an older Tower lacks.
+  Tower still always sends it.
 
 ## Consultation Feedback
 
@@ -164,6 +167,32 @@ happen.
   **Addressed**: each is pinned or changed, and `buildPhasePrompt` wraps `composePhasePrompt`.
 - **Concern** (smaller): One `senderName` regex, the `header` doc comment, leaving
   `porch status --json` alone, and the empty Estimate cell → **Addressed**: all taken.
+
+### PR Review (Round 1)
+
+#### Codex (REQUEST_CHANGES)
+- **Concern**: `dashboard-e2e.yml` has not been dispatched, and the PR names no run →
+  **Addressed** at the gate: the architect's order is one dispatch on the gate head, and this
+  round's fixes move the head. The run is dispatched when the round settles and named in the PR
+  and the gate message.
+- **Concern** (non-blocking): The cockpit harness was only syntax-checked → **N/A**: it is
+  disclosed, and it needs its own Tower and VS Code.
+
+#### Claude (APPROVE)
+- **Concern**: The dashboard-e2e run is not named yet → **Addressed** at the gate (as Codex).
+- **Concern**: The harness was not run, and its `slice(0, 4)` id match is tight → **Rebutted**:
+  the fixture's ids are four characters (`#101`), so the slice is the whole id. It is noted for
+  the next real run.
+- **Concern**: `MachineBuilderRow.estimate` is required in the type but optional in the validator
+  → **Addressed**: the type is now optional (see Deviations).
+- **Concern**: A dead `/^-\d/` disjunct in the `porch progress` positional filter →
+  **Addressed**: removed.
+- **Concern**: The workspace page column is still headed "Progress" → **N/A** here: the spec
+  names that column, and it is raised with the architect at the gate.
+- **Concern**: `porch progress 45` with no detectable project reports the project error →
+  **Addressed**: the figure is checked first, with a new test.
+- **Concern**: Two trailing "and"s in the afx skill sentence → **Addressed** in all four copies,
+  and the hashes were regenerated.
 
 ## Lessons Learned
 

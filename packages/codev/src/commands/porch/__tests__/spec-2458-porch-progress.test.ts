@@ -180,6 +180,14 @@ describe('Spec 2458: porch progress', () => {
     expect(fs.existsSync(path.join(projectDir(repo), 'local'))).toBe(false);
   });
 
+  it('refuses a bad figure as a bad figure, even where no project can be found', async () => {
+    const repo = realRepo();
+    // No project in this checkout, so auto-detection would fail: the figure is checked first.
+    const result = await runCli(repo, ['progress', '45']);
+    expect(result.exited).toBe(1);
+    expect(result.err).toMatch(/"45" is not an estimate.*0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100/);
+  });
+
   it('refuses an unknown project', async () => {
     const repo = realRepo();
     seedProject(repo);
