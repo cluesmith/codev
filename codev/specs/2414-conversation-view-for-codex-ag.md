@@ -339,7 +339,9 @@ terminal, as 2410 left them.
 - [ ] SC7: Every notice and word on a Codex tab's box names Codex; none names Claude Code.
 - [ ] SC8: Claude Code's behaviour is unchanged: its tests of the box, keys, drafts, images, line channel
       and words pass, changed only where a word constant becomes a function of the program's name (the
-      exported words of `drafts.ts`, `pending.ts`, `notices.ts`) with the same Claude Code text. The other
+      exported words of `drafts.ts`, `pending.ts`, `notices.ts`) with the same Claude Code text, or
+      where a call or a fake session gains Claude Code's input profile, which the code requires rather
+      than defaults (amended with the plan); no assertion about Claude Code changes. The other
       tests that change are those asserting that Codex has no box or is refused (the line channel's,
       `codex-tab.test.tsx`, the Playwright `codex.scenarios.ts`), now asserting R1.
 - [ ] SC9: No test launches Codex, Claude Code or a Tower on port 4100; the captures are the tests' Codex.
