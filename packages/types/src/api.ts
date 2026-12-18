@@ -1721,7 +1721,20 @@ export interface PeerShowResponse {
    * say, which is a Tower whose Codev predates reads. Absent from a Tower older than this field.
    */
   reads: PeerReadName[] | null;
+  /**
+   * The Machine Manager there (Issue #2105), as this Tower read the answer: `yes` with whether it
+   * has a live terminal now (its address is then the last of {@link addresses}); `no` with why:
+   * `no-grant` and `no-such-agent` as the peer answered them, `peer-too-old` when its answer did
+   * not say, which a Tower too old to carry the Machine Manager's address is. Absent from a Tower
+   * older than this field.
+   */
+  manager?: PeerShownManager;
 }
+
+/** Whether this Tower may message another Tower's Machine Manager, as `GET /api/peer/show` says it (Issue #2105). */
+export type PeerShownManager =
+  | { reach: 'yes'; live: boolean }
+  | { reach: 'no'; reason: 'no-grant' | 'no-such-agent' | 'peer-too-old' };
 
 /**
  * `GET /api/peer/read?read=machine|agents|decisions[&tower=<tower>][&workspace=<name>]` (Spec 2125

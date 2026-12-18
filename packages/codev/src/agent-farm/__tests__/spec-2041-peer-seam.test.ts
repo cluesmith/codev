@@ -3,9 +3,9 @@
  * address (the parser and the reservation land in this project). Issue #2105 lets mail between
  * Towers reach it, one seam at a time:
  *
- * - outbound, the sender refuses another Tower's Machine Manager as text (check 0), before any
- *   state is read, any name is looked up or anything is stored, and hands this Tower's own
- *   back as the local address it is (lifted in Issue #2105's sender phase);
+ * - outbound, another Tower's Machine Manager is an address the sender queues like any other
+ *   (Issue #2105; who may write to it is `spec-2105-sender.test.ts`'s), and this Tower's own is
+ *   handed back as the local address it is;
  * - inbound, a payload addressed to a Machine Manager is read as one, looked up at step 13 as the
  *   Machine Manager, and never read as a builder or shell id (Issue #2105; its delivery is
  *   `spec-2105-receiver.test.ts`'s);
@@ -20,7 +20,7 @@ import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { readMessagePayload, isMachineManagerWireAddress } from '../peer/contract.js';
 import { resolveGrantTargets } from '../peer/grants.js';
 import { createReceiver, type ReceiverDeps } from '../peer/receiver.js';
-import { Sender, machineManagerNotDeliverableMessage, type PeerSendRequest } from '../peer/sender.js';
+import { Sender, type PeerSendRequest } from '../peer/sender.js';
 import { setSwitch } from '../peer/switch.js';
 import type { VerifiedPeerRequest } from '../lib/tunnel-client.js';
 import { messagePayload } from './helpers/stand-in-relay.js';
@@ -73,25 +73,12 @@ describe('outbound: the sender', () => {
     return { db, calls, send };
   }
 
-  it('refuses another Tower\'s Machine Manager as not yet deliverable, before any lookup, storing nothing', async () => {
+  it('queues a message for another Tower\'s Machine Manager as for any address there (Issue #2105)', async () => {
     const { db, calls, send } = sender();
-    const result = await send({ kind: 'machine-manager', tower: 'devvm' });
-    expect(result).toEqual({
-      outcome: 'refused',
-      by: 'this-tower',
-      reason: 'address',
-      message: machineManagerNotDeliverableMessage('devvm'),
-      detail: null,
-      retryAfterSec: null,
-      messageId: null,
-      peer: null,
-    });
-    expect(machineManagerNotDeliverableMessage('devvm')).toBe(
-      'The Machine Manager on devvm (afx://devvm/manager) cannot be reached from another Tower yet: ' +
-        "messages between Towers reach architects and builders only. This Tower's own Machine Manager is `manager`.",
-    );
-    expect(calls).toEqual({ resolved: [], queued: 0 });
-    expect(db.prepare('SELECT COUNT(*) AS n FROM peer_outbox').get()).toEqual({ n: 0 });
+    await expect(send({ kind: 'machine-manager', tower: 'devvm' })).rejects.toThrow();
+    // It reached the outbox, stored for afx://devvm/manager.
+    expect(calls).toEqual({ resolved: ['devvm'], queued: 1 });
+    expect(db.prepare('SELECT to_address FROM peer_outbox').all()).toEqual([{ to_address: 'afx://devvm/manager' }]);
   });
 
   it('hands this Tower\'s own Machine Manager back as the local address it is', async () => {

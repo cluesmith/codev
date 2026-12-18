@@ -14,7 +14,8 @@
  *   GET  /api/peer/limits         the limits this Tower enforces itself, and Codev Cloud's
  *   GET  /api/peer/show           what a peer lets this Tower message ?tower=<tower-ref>, asked of it
  *   GET  /api/peer/status         remote messaging at a glance, from what this Tower knows (no cloud call)
- *   GET  /api/peer/outbox         mail from a workspace waiting here for a peer ?workspace=<path>
+ *   GET  /api/peer/outbox         mail from a workspace waiting here for a peer ?workspace=<path>,
+ *                                 or the Machine Manager's ?scope=machine (Issue #2105)
  *   GET  /api/peer/log            the record of cross-Tower attempts [?tower=<tower-ref>][&limit=<n>]
  *   GET  /api/peer/coordinator    the account's coordinator here: who, what it may do and why, the sentence (no cloud call)
  *   POST /api/peer/coordinator    turn the account's coordinator off here (anyone), or back on (a person, at this machine)
@@ -103,7 +104,15 @@ import type { PeerReadAskResult, PeerShowResult } from '../peer/sender.js';
 import type { Outbox } from '../peer/outbox.js';
 import { buildRead, type PeerReadSources } from '../peer/reads.js';
 import { clockSkewSince } from '../peer/records.js';
-import { heldOutboxForWorkspace, marksByPeer, outboxMessageView, peerNamer, queueHeads, readLog } from '../peer/surfaces.js';
+import {
+  heldOutboxForMachineManager,
+  heldOutboxForWorkspace,
+  marksByPeer,
+  outboxMessageView,
+  peerNamer,
+  queueHeads,
+  readLog,
+} from '../peer/surfaces.js';
 import { countReleasedWaiting, countReleasedWaitingFromCoordinator } from '../db/mailbox.js';
 import {
   listGrants,
@@ -833,17 +842,29 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
     };
   }
 
-  /** Mail from one workspace waiting here for a peer, oldest first, and why none leaves when the queues are paused. */
+  /**
+   * Mail from one workspace waiting here for a peer, oldest first, and why none leaves when the
+   * queues are paused. `?scope=machine` lists the Machine Manager's instead, which is no
+   * workspace's (Issue #2105).
+   */
   function getOutbox(url: URL): PeerOutboxResponse {
     const workspace = url.searchParams.get('workspace');
-    if (workspace === null || workspace === '') throw new RequestError(400, 'INVALID_PARAMS', "'workspace' is required.");
+    const scope = url.searchParams.get('scope');
+    if (scope !== null && scope !== 'machine') throw new RequestError(400, 'INVALID_PARAMS', "'scope' can only be 'machine'.");
+    if (scope !== null && workspace !== null) {
+      throw new RequestError(400, 'INVALID_PARAMS', 'Give either ?scope=machine or ?workspace=, not both.');
+    }
+    if (scope === null && (workspace === null || workspace === '')) {
+      throw new RequestError(400, 'INVALID_PARAMS', "'workspace' is required, or ?scope=machine for the Machine Manager's.");
+    }
     const db = deps.db();
     const queue = deps.cloud().outbox();
     const nameOf = peerNamer(db);
     const heads = queueHeads(db);
+    const rows = workspace === null ? heldOutboxForMachineManager(db) : heldOutboxForWorkspace(db, workspace);
     return {
       paused: queue.pausedBecause(),
-      messages: heldOutboxForWorkspace(db, workspace).map((row) => outboxMessageView(db, row, queue, nameOf, heads)),
+      messages: rows.map((row) => outboxMessageView(db, row, queue, nameOf, heads)),
     };
   }
 
@@ -882,6 +903,7 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
         addresses: shown.addresses,
         truncated: shown.truncated,
         reads: shown.reads,
+        manager: shown.manager,
       };
       return sendJson(res, 200, body);
     }

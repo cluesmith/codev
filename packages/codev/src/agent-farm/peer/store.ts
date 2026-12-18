@@ -19,6 +19,7 @@
 
 import { randomBytes } from 'node:crypto';
 import type Database from 'better-sqlite3';
+import { MACHINE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
 import { coordinatorAmong, isRoleList, type ListingCoordinator, type ReceiverAnswer } from './contract.js';
 import {
   PEER_MESSAGE_LIFETIME_MS,
@@ -850,6 +851,16 @@ export interface PeerOutboxRow {
   resolvedAt: number | null;
 }
 
+/**
+ * Whether an outbox row is the Machine Manager's (Issue #2105). Its sending workspace is the
+ * column's `NOT NULL` stand-in for a sender in none, so the row is told apart by its stored sender
+ * address, `manager`, which no other sender has (`manager` is never an agent id's text form).
+ * {@link countHeldOutboxBySender} asks the same of the table in SQL.
+ */
+export function isMachineManagerOutboxRow(row: Pick<PeerOutboxRow, 'fromAddress'>): boolean {
+  return row.fromAddress === MACHINE_MANAGER_ADDRESS;
+}
+
 interface DbPeerOutbox {
   seq: number;
   message_id: string;
@@ -959,12 +970,17 @@ export function listHeldOutbox(db: Database.Database, peerTowerId?: string): Pee
 
 /**
  * How many messages wait at this Tower for a peer, per sending workspace as stored (Spec 1967):
- * a count without reading any message's payload, for the overview built on every refresh.
+ * a count without reading any message's payload, for the overview built on every refresh. The
+ * Machine Manager's are no workspace's ({@link isMachineManagerOutboxRow}), and are left out.
  */
 export function countHeldOutboxBySender(db: Database.Database): Array<{ fromWorkspacePath: string; count: number }> {
   const rows = db
-    .prepare("SELECT from_workspace_path AS path, COUNT(*) AS n FROM peer_outbox WHERE state = 'held' GROUP BY from_workspace_path")
-    .all() as Array<{ path: string; n: number }>;
+    .prepare(
+      `SELECT from_workspace_path AS path, COUNT(*) AS n FROM peer_outbox
+        WHERE state = 'held' AND (from_address IS NULL OR from_address <> ?)
+        GROUP BY from_workspace_path`,
+    )
+    .all(MACHINE_MANAGER_ADDRESS) as Array<{ path: string; n: number }>;
   return rows.map((row) => ({ fromWorkspacePath: row.path, count: row.n }));
 }
 

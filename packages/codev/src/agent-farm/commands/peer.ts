@@ -44,6 +44,7 @@ import {
   PeerLogResponse,
   PeerMarkView,
   PeerShownAddress,
+  PeerShownManager,
   PeerSwitchReport,
   PeerSwitchResponse,
   PeerTowerNamed,
@@ -790,8 +791,9 @@ export function readsLine(tower: string, reads: readonly string[] | null | undef
 /**
  * `afx peer show <tower>`: what runs on one of my other Towers that this Tower may message,
  * and what it may read there, as that Tower answered from its grants (Decision 6; Spec 2125).
- * A refusal, an offline peer or an unreachable cloud included, is thrown with its words: a
- * query is never held.
+ * Its Machine Manager, when this Tower may write to it, is the last address (Issue #2105); a
+ * Tower too old to carry its address is said to be. A refusal, an offline peer or an
+ * unreachable cloud included, is thrown with its words: a query is never held.
  */
 export async function peerShow(options: PeerShowOptions, deps: PeerDeps = defaultDeps(options)): Promise<void> {
   const outcome = await deps.client.getPeerShow(options.tower);
@@ -808,6 +810,9 @@ export async function peerShow(options: PeerShowOptions, deps: PeerDeps = defaul
   }
   if (answer.truncated) {
     deps.out.info(`${tower} trimmed its answer to fit the 65 536-byte limit: some addresses there are not shown.`);
+  }
+  if (answer.manager?.reach === 'no' && answer.manager.reason === 'peer-too-old') {
+    deps.out.info(`${tower} runs a Codev too old to carry the Machine Manager's address: update Codev on ${tower} to message its Machine Manager.`);
   }
   deps.out.line(readsLine(tower, answer.reads));
 }
@@ -897,6 +902,16 @@ function shownReach(addresses: readonly PeerShowAddressJson[], truncated: boolea
 }
 
 /**
+ * Whether this Tower may message that Tower's Machine Manager, as `--json` says it (Issue #2105):
+ * in the shape `architects` has; `null` when this Tower's response has no `manager`, from a Tower
+ * older than the field.
+ */
+function managerReach(manager: PeerShownManager | undefined): PeerArchitectsReach | null {
+  if (manager === undefined) return null;
+  return manager.reach === 'yes' ? { reach: 'yes', reason: null, by: null } : { reach: 'no', reason: manager.reason, by: 'peer' };
+}
+
+/**
  * `afx peer show --json`: that Tower's answer, or its refusal, which is an answer about reach too and
  * is thrown as a {@link PeerJsonRefusal}. Anything else, a refusal without its code included, is
  * thrown as words, and printed as `{ "error": … }`.
@@ -914,6 +929,7 @@ export function peerShowJson(asked: string, outcome: PeerRouteResult<PeerShowRes
       truncated: answer.truncated,
       reads: answer.reads ?? null,
       architects: shownReach(addresses, answer.truncated),
+      manager: managerReach(answer.manager),
       retryAfterSec: null,
     };
   }
@@ -928,6 +944,7 @@ export function peerShowJson(asked: string, outcome: PeerRouteResult<PeerShowRes
     truncated: null,
     reads: null,
     architects: refusalReach(refusal),
+    manager: refusalReach(refusal),
     retryAfterSec: refusal.retryAfterSec,
   });
 }

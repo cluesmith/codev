@@ -4842,6 +4842,22 @@ describe('tower-routes', () => {
           });
         });
 
+        it('states the Machine Manager as itself, from no workspace; an agent with its id in a workspace stays what it is (Issue #2105)', async () => {
+          scripted({ outcome: 'delivered', messageId: 'm-1', bytes: 5, peer: PEER, detail: null, duplicate: false });
+          await send('afx://devvm/manager', 'manager', { workspace: undefined, fromWorkspace: undefined });
+          expect(told[0].to).toEqual({ tower: 'devvm', kind: 'machine-manager' });
+          expect(told[0].from).toEqual({
+            workspacePath: 'unknown',
+            agent: 'manager',
+            address: { kind: 'machine-manager' },
+            isBuilder: false,
+            isMachineManager: true,
+          });
+          await send('afx://devvm/codev:architect', 'manager');
+          expect(told[1].from).toMatchObject({ workspacePath: CODEV, agent: 'manager', address: null });
+          expect(told[1].from.isMachineManager).toBeUndefined();
+        });
+
         it('states no sender for a send with none, or from a sender that is not an agent (G7)', async () => {
           scripted({ outcome: 'delivered', messageId: 'm-1', bytes: 5, peer: PEER, detail: null, duplicate: false });
           await send('afx://devvm/codev:architect', undefined);

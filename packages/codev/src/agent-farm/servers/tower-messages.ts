@@ -39,7 +39,7 @@ import {
 } from '../utils/workspace-address.js';
 import { MACHINE_MANAGER_ADDRESS, isAddressComponent, tryFormatAddress } from '@cluesmith/codev-sdk/address';
 import type { CrossWorkspaceOrigin, ReplyRoute } from '../utils/message-format.js';
-import type { PeerWireAddress, PeerWireRecipient, PeerWireSenderAddress } from '@cluesmith/codev-types';
+import type { PeerWireAddress, PeerWireRecipient, PeerWireSender, PeerWireSenderAddress } from '@cluesmith/codev-types';
 import type { MailScope } from '../db/mailbox.js';
 import { machineManagerHoldNote, machineManagerPresence } from './machine-manager-presence.js';
 import { MACHINE_MANAGER_RECIPIENT, type GrantWorld } from '../peer/grants.js';
@@ -986,6 +986,8 @@ export function crossWorkspaceOrigin(sender: MessageSender, recipient: MessageRe
  * - `agentId` is the sender's local id when it is an agent; `undefined` for a send with no
  *   sender, and for the senders that are not agents (cron, the UIs relaying the owner).
  *   Such a send states `from: null`, and its recipient gets no reply address (G7).
+ * - The Machine Manager is stated as `{ kind: 'machine-manager' }`, which its recipient writes
+ *   `afx://<tower>/manager` (Issue #2105).
  * - The address names the sending workspace by its address name, as stage 1's reply line
  *   does, and leaves the workspace out when that name cannot be used (ambiguous, shadowed,
  *   or not an address component): a directory name is never stated unchecked.
@@ -997,9 +999,12 @@ export function peerSenderOf(
   workspacePath: string,
 ): PeerSender {
   const canonical = canonicalSender(sender);
+  const machineManager = isMachineManagerSender(canonical);
   const agent = agentId === undefined ? null : senderAgent(agentId);
-  let address: PeerWireSenderAddress | null = null;
-  if (agent !== null) {
+  let address: PeerWireSender | null = null;
+  if (agentId !== undefined && machineManager) {
+    address = { kind: 'machine-manager' };
+  } else if (agent !== null) {
     address = agent as PeerWireSenderAddress;
     if (canonical.workspace) {
       const named = printableAddressName(canonical.workspace, getRegisteredWorkspaces(), runningWorkspacePaths());
@@ -1013,7 +1018,7 @@ export function peerSenderOf(
     address,
     isBuilder: sendersSpawningArchitect(canonical) !== undefined,
     // Spec 2041: said only of the Machine Manager, so every other sender is stated as before.
-    ...(isMachineManagerSender(canonical) ? { isMachineManager: true } : {}),
+    ...(machineManager ? { isMachineManager: true } : {}),
   };
 }
 

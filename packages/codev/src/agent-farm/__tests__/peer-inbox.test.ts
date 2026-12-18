@@ -255,6 +255,30 @@ function forDevvm(fromWorkspacePath = WS): store.PeerOutboxRow {
   );
 }
 
+/**
+ * A message the Machine Manager sent to devvm's, waiting here (Issue #2105): its sending
+ * workspace is the send route's stand-in for none, and its stored sender is `manager`.
+ */
+function fromManagerForDevvm(): store.PeerOutboxRow {
+  const sentAt = Date.now();
+  const encoded = encodeMessagePayload({ sentAt, to: { kind: 'machine-manager' }, from: { kind: 'machine-manager' }, body: BODY });
+  if (!encoded.ok) throw new Error('the test payload did not encode');
+  return store.insertOutbox(
+    holder.db,
+    {
+      messageId: randomUUID(),
+      peerTowerId: DEVVM,
+      toAddress: 'afx://devvm/manager',
+      fromAddress: 'manager',
+      payload: encoded.bytes,
+      sentAt,
+      fromWorkspacePath: 'unknown',
+      fromAgent: 'manager',
+    },
+    sentAt,
+  );
+}
+
 /** What the CLI printed, from each header to the next: the group it was listed in. */
 function groups(): Map<string, string[]> {
   const byHeader = new Map<string, string[]>();
@@ -768,6 +792,59 @@ describe("Issue #2105: mail from another Tower to the Machine Manager", () => {
     await inboxShow(id);
     expect(out.lines).toContain('kv From → To :: afx://devvm/manager → manager');
     expect(out.lines).toContain("kv Release :: a human's decision: afx inbox release " + id + ' --a-human-explicitly-approved-this');
+  });
+});
+
+describe("Issue #2105: the Machine Manager's mail waiting here for a peer", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('GET /api/peer/outbox?scope=machine lists its own and nothing else; no workspace lists it', async () => {
+    const its = fromManagerForDevvm();
+    const mine = forDevvm(WS);
+    forDevvm('unknown');
+
+    const machine = await call('GET', '/api/peer/outbox?scope=machine');
+    expect(machine.status).toBe(200);
+    const listed = machine.body.messages as Array<Record<string, unknown>>;
+    expect(listed.map((m) => [m.id, m.fromAgent, m.to])).toEqual([[its.messageId, 'manager', 'afx://devvm/manager']]);
+    expect(JSON.stringify(machine.body)).not.toContain(BODY);
+
+    const unknown = (await call('GET', '/api/peer/outbox?workspace=unknown')).body.messages as Array<{ id: string }>;
+    expect(unknown.map((m) => m.id)).not.toContain(its.messageId);
+    const workspace = (await call('GET', `/api/peer/outbox?workspace=${encodeURIComponent(WS)}`)).body.messages as Array<{ id: string }>;
+    expect(workspace.map((m) => m.id)).toEqual([mine.messageId]);
+    expect(countWaitingForPeer(holder.db, 'unknown')).toBe(1);
+    expect(heldOutboxForWorkspace(holder.db, 'unknown').map((r) => r.messageId)).not.toContain(its.messageId);
+
+    // The workspace-prefixed route lists its workspace's alone, whatever scope the query names.
+    const prefixed = `/workspace/${Buffer.from(WS).toString('base64url')}/api/peer/outbox?scope=machine`;
+    expect(((await call('GET', prefixed)).body.messages as Array<{ id: string }>).map((m) => m.id)).toEqual([mine.messageId]);
+  });
+
+  it.each([
+    ['both a scope and a workspace', `/api/peer/outbox?scope=machine&workspace=${encodeURIComponent(WS)}`, 'Give either ?scope=machine or ?workspace=, not both.'],
+    ['a scope it does not know', '/api/peer/outbox?scope=all', "'scope' can only be 'machine'."],
+    ['neither', '/api/peer/outbox', "'workspace' is required, or ?scope=machine for the Machine Manager's."],
+  ])('refuses %s', async (_name, path, message) => {
+    expect(await call('GET', path)).toEqual({ status: 400, body: { error: 'INVALID_PARAMS', message } });
+  });
+
+  it('afx inbox in its terminal lists them as its own group; a workspace\'s afx inbox does not', async () => {
+    const its = fromManagerForDevvm();
+    vi.stubEnv('CODEV_MACHINE_MANAGER', '1');
+    await inboxList();
+    const listed = groups();
+    expect([...listed.keys()]).toEqual(['Waiting for a peer (1)']);
+    const text = (listed.get('Waiting for a peer (1)') ?? []).join('\n');
+    expect(text).toContain(its.messageId);
+    expect(text).toContain('manager → afx://devvm/manager');
+
+    vi.unstubAllEnvs();
+    out.lines = [];
+    await inboxList();
+    expect(out.lines.join('\n')).not.toContain(its.messageId);
   });
 });
 

@@ -95,3 +95,42 @@ Decisions a later reader would want:
 
 Tests: spec-2105-receiver.test.ts (49), inbox listing and release of a remote machine-scope row in
 peer-inbox.test.ts, contract tests for both new shapes. The 67 peer/inbox/frame unit files pass.
+
+## 2026-12-18: Implement, phase sender
+
+From this Tower an architect or the Machine Manager writes to `afx://<tower>/manager`; the
+Machine Manager writes to architects there too, never to a builder (`address`, check 0); a
+builder is refused `builder-rule` (check 8) with the spec's sentence. An older receiver's answer
+becomes `peer-too-old`; `afx peer show` lists the Machine Manager and `--json` carries `manager`.
+
+Decisions a later reader would want:
+- `peer-too-old` is applied in one place, `tooOldAnswer(row, answer)` in outbox.ts, before the
+  answer is recorded or decided: a receiver's `not-addressable` with a Machine Manager `to`, or
+  `malformed` with one as `to` or `from`. So the first answer, the late notice, the record and
+  `afx inbox` say the same. The receiver's own words stay as `detail`.
+- The plan put `peer-too-old` in `PeerLocalAnswerReason`; that type feeds `CloudRouteFailureReason`
+  and broke two exhaustive switches (peer-list.ts, coordinator-consent.ts). It is its own type,
+  `PeerInferredAnswerReason`, on `ClassifiedAnswer.reason` only.
+- The Machine Manager's outbox rows: no shape change. `isMachineManagerOutboxRow` (store.ts) is
+  `from_address = 'manager'`; `countHeldOutboxBySender` asks the same in SQL, and a test proves
+  the two agree. Late notices go to its own mailbox in machine scope (`noticeToSender` with a null
+  workspace); off or none: logged as no one to tell. `GET /api/peer/outbox?scope=machine` lists
+  them; `afx inbox` in its terminal prints them, and treats an older Tower's 400 for the scope as
+  an older Tower (warns, or `{ error }` under `--json`), as it does for a missing route.
+- `afx peer show`: the Machine Manager's address is appended to `addresses` by `Sender.show`
+  (never in the wire answer's `addresses`), so "Nothing on …" needs no special case. An answer
+  without `manager` prints one info line saying the Tower is too old to carry its address.
+- No CLI code maps reason codes to words (send.ts prints the route's message), so send.ts is
+  unchanged.
+- Phase 5 note: `spec-2041-send-manager.e2e.test.ts` test 14 is updated to the new behaviour
+  (devvm, which runs no Machine Manager, refuses `no-such-agent`; the Machine Manager writes to an
+  architect there and never to a builder) but not run in this phase: it runs with the two-Tower
+  suite.
+- Phase 4 note: the command reference should name `GET /api/peer/outbox?scope=machine`.
+
+Tests: spec-2105-sender.test.ts (real Sender over the real Outbox: who may send, the payload,
+refusal words, scenario 17's sender half, peer-too-old first and late, the tooOldAnswer table,
+the Machine Manager's waiting mail, Sender.show); additions in peer-inbox, bugfix-2034 notice,
+peer-cloud-wiring (late notice in machine scope), peer-discovery (route and text), tower-routes
+(the send route states the Machine Manager), afx-json-2263 (reason list, `manager`, the Machine
+Manager's inbox). 8 changed files, 777 tests pass.

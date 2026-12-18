@@ -1126,6 +1126,12 @@ export type RelayCallResult =
 export type PeerLocalAnswerReason = 'cloud-unreachable' | 'no-relay';
 
 /**
+ * S's reading of a receiving Tower's refusal of the Machine Manager's address (Issue #2105): the
+ * Tower is too old to carry it. Still R's answer, never one of C's (`tooOldAnswer`, outbox.ts).
+ */
+export type PeerInferredAnswerReason = 'peer-too-old';
+
+/**
  * A relay call's answer as S must act on it. `decidedBy` is read from the status only:
  * `receiver` for a 200 that fits the answer shape, `cloud` for a non-200 carrying the
  * contract's body for its status, and `none` when nothing that speaks the contract
@@ -1136,7 +1142,7 @@ export interface ClassifiedAnswer {
   /** The HTTP status, or `null` when there was no answer. */
   status: number | null;
   outcome: PeerOutcome;
-  reason: PeerAnswerReason | PeerLocalAnswerReason | null;
+  reason: PeerAnswerReason | PeerLocalAnswerReason | PeerInferredAnswerReason | null;
   /** The validated body, when the answer carried the contract's. `null` for a read's page, which is in {@link page}. */
   answer: PeerAnswer | null;
   /** A read's page (Spec 2125), set only when a read was answered: its envelope checked, its object not yet. */

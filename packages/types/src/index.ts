@@ -433,6 +433,7 @@ export {
   type PeerPanelResponse,
   type PeerShownAddress,
   type PeerShowResponse,
+  type PeerShownManager,
   type PeerMarkName,
   type PeerMarkView,
   type PeerStatusResponse,

@@ -4,9 +4,10 @@
  * check that applies is the answer, and no call is made:
  *
  * 0. As text: an address naming an owner is not available yet (stage 3), and one naming this
- *    Tower's own name is a local address, to which none of what follows applies. (Text that
- *    is not an address never reaches here: the send route reads every address once, with
- *    the one shared parser, and refuses it as stage 1 does.)
+ *    Tower's own name is a local address, to which none of what follows applies. The Machine
+ *    Manager writes to architects and Machine Managers on other Towers, never to a builder
+ *    there (Issue #2105). (Text that is not an address never reaches here: the send route
+ *    reads every address once, with the one shared parser, and refuses it as stage 1 does.)
  * 1. `remote-off`: remote messaging is off on this Tower.
  * 2. `not-connected`: this Tower has never connected to Codev Cloud.
  * 3. `not-registered`: its registration is marked deregistered (`deregistered_at`, #1871).
@@ -15,7 +16,8 @@
  * 6. `too-large`: a body over 48 KiB once normalised (a body that is not valid text is
  *    refused here too, as `malformed`).
  * 7. `unknown-tower`: a name not in the peer list, or the cached one (C13).
- * 8. `builder-rule`: a builder naming an architect on another Tower, which is never its own.
+ * 8. `builder-rule`: a builder naming an architect on another Tower, which is never its own, or
+ *    another Tower's Machine Manager (Issue #2105).
  * 9. `rate-limited`: 50 messages already wait here for that peer.
  *
  * Then the message is persisted, with the exact payload bytes every retry sends, and queued
@@ -48,8 +50,10 @@ import {
   type PeerReadName,
   type PeerReadResult,
   type PeerShownAddress,
-  type PeerWireAddress,
-  type PeerWireSenderAddress,
+  type PeerShownManager,
+  type PeerDiscoveredManager,
+  type PeerWireRecipient,
+  type PeerWireSender,
 } from '@cluesmith/codev-types';
 import { MACHINE_MANAGER_ADDRESS, formatAddress, isAddressComponent, parseAddress, parseTowerRef, tryFormatAddress } from '@cluesmith/codev-sdk/address';
 import { crossWorkspaceBuilderErrorMessage } from '../utils/agent-names.js';
@@ -94,14 +98,15 @@ export interface PeerSender {
   agent: string | null;
   /**
    * The sender as the payload states it: `workspace` absent when the sending workspace has
-   * no address name, and `null` when the sender has no agent identity (G7).
+   * no address name, `{ kind: 'machine-manager' }` for the Machine Manager (Issue #2105), and
+   * `null` when the sender has no agent identity (G7).
    */
-  address: PeerWireSenderAddress | null;
+  address: PeerWireSender | null;
   /** Whether the sender is a builder, which the builder rule asks. */
   isBuilder: boolean;
   /**
-   * Spec 2041: whether the sender is the Machine Manager, which sends to no other Tower in this
-   * version. Absent reads as false.
+   * Whether the sender is the Machine Manager (Spec 2041), which writes to architects and Machine
+   * Managers on other Towers and never to a builder there (Issue #2105). Absent reads as false.
    */
   isMachineManager?: boolean;
 }
@@ -190,6 +195,11 @@ export type PeerShowResult =
       truncated: boolean;
       /** What this Tower may read there (Spec 2125); `null` when the peer did not say (an older Tower). */
       reads: PeerReadName[] | null;
+      /**
+       * Its Machine Manager (Issue #2105): `yes` (its address is then the last of `addresses`), or
+       * `no` with why; `peer-too-old` when the peer did not say, as a Tower too old to carry it.
+       */
+      manager: PeerShownManager;
     }
   | {
       outcome: 'refused';
@@ -308,26 +318,42 @@ function noRelayMessage(relay: PeerCloudRelay): string {
 }
 
 /**
- * Why a send to another Tower's Machine Manager is refused (Spec 2041): its address is reserved
- * and parsed, but delivery between Towers to a Machine Manager is not in this version.
+ * Why the Machine Manager's send to a builder (or any id) on another Tower is refused (Issue
+ * #2105): it writes to architects and Machine Managers there. `frontDoor` is the workspace's front
+ * door on that Tower, which it may write to instead.
  */
-export function machineManagerNotDeliverableMessage(tower: string): string {
+export function machineManagerToBuilderMessage(frontDoor: string): string {
   return (
-    `The Machine Manager on ${tower} (afx://${tower}/${MACHINE_MANAGER_ADDRESS}) cannot be reached from another Tower yet: ` +
-    `messages between Towers reach architects and builders only. This Tower's own Machine Manager is \`${MACHINE_MANAGER_ADDRESS}\`.`
+    'The Machine Manager writes to architects and Machine Managers on other Towers, not to builders there. ' +
+    `Write to that workspace's architect, who can pass it on: afx send ${frontDoor} "…"`
   );
 }
 
+/** Why a builder's send to another Tower's Machine Manager is refused (Issue #2105, the builder rule). */
+export function builderToMachineManagerMessage(tower: string): string {
+  return `A builder cannot write to the Machine Manager on ${tower}. Ask your architect to send it: afx send architect "…"`;
+}
+
 /**
- * Why the Machine Manager's send to another Tower is refused (Spec 2041): it writes to agents on
- * its own Tower only in this version.
+ * Why a message carrying the Machine Manager's address is refused when the receiving Tower answers
+ * as one too old to carry it (Issue #2105, `peer-too-old`).
  */
-export const MACHINE_MANAGER_SENDS_LOCALLY_MESSAGE =
-  'The Machine Manager sends to agents on this Tower only in this version: messages between Towers come from ' +
-  "architects and builders. Ask an architect here to send it, or write the agent's address on this Tower.";
+export function peerTooOldMessage(tower: string): string {
+  return `${tower} runs a Codev too old to carry the Machine Manager's address. Update Codev on ${tower}; nothing was delivered.`;
+}
+
+/**
+ * The Machine Manager of a discovery answer, as `afx peer show` says it (Issue #2105): as the peer
+ * answered it, or `peer-too-old` when the answer has no `manager`, which a Tower of this version
+ * always states.
+ */
+export function shownManagerOf(manager: PeerDiscoveredManager | undefined): PeerShownManager {
+  if (manager === undefined) return { reach: 'no', reason: 'peer-too-old' };
+  return manager.reach === 'yes' ? { reach: 'yes', live: manager.live } : { reach: 'no', reason: manager.reason };
+}
 
 /** The sender's address as this Tower writes it, for the record and the row; `null` when it has none. */
-function senderText(address: PeerWireSenderAddress | null): string | null {
+function senderText(address: PeerWireSender | null): string | null {
   if (address === null) return null;
   const formatted = tryFormatAddress(address as AgentAddress);
   return formatted.ok ? formatted.text : null;
@@ -355,16 +381,11 @@ export class Sender {
       });
     }
     if (this.deps.registration()?.towerName === tower) return { outcome: 'local', address: local };
-    // Spec 2041: another Tower's Machine Manager is an address, and the word is reserved, but
-    // mail between Towers does not reach one in this version. Refused here, as text, so it
-    // never reaches the payload, whose addresses always name a workspace.
-    if (local.kind === 'machine-manager') {
-      return this.refused({ reason: 'address', message: machineManagerNotDeliverableMessage(tower) });
-    }
-    // Spec 2041: nor does a Machine Manager send between Towers in this version. Refused with the
-    // address, before any lookup or row, as the case above is.
-    if (request.from.isMachineManager === true) {
-      return this.refused({ reason: 'address', message: MACHINE_MANAGER_SENDS_LOCALLY_MESSAGE });
+    // Issue #2105: the Machine Manager writes to architects and Machine Managers on other Towers,
+    // never to a builder (or any id) there. Refused with the address, before any lookup or row.
+    if (request.from.isMachineManager === true && local.kind === 'id') {
+      const frontDoor = formatAddress({ tower, workspace: local.workspace, kind: 'architect' });
+      return this.refused({ reason: 'address', message: machineManagerToBuilderMessage(frontDoor) });
     }
 
     const toText = formatAddress(to);
@@ -416,7 +437,11 @@ export class Sender {
     const again = this.stateRefusal();
     if (again !== null) return refuse(again, peer);
 
-    // 8. The builder rule: an architect on another Tower is never a builder's own.
+    // 8. The builder rule: an architect on another Tower is never a builder's own, and the
+    // Machine Manager there is written to by an architect (Issue #2105).
+    if (request.from.isBuilder && local.kind === 'machine-manager') {
+      return refuse({ reason: 'builder-rule', message: builderToMachineManagerMessage(tower) }, peer);
+    }
     if (request.from.isBuilder && local.kind === 'architect' && local.name !== undefined) {
       if (request.from.agent === null) throw new Error('sender: a builder sends with its id');
       const frontDoor = formatAddress({ tower, workspace: local.workspace, kind: 'architect' });
@@ -440,7 +465,7 @@ export class Sender {
     const now = this.deps.now();
     const payload = encodeMessagePayload({
       sentAt: now,
-      to: local as PeerWireAddress,
+      to: local as PeerWireRecipient,
       from: request.from.address,
       body: body.body,
     });
@@ -498,10 +523,18 @@ export class Sender {
         if (text.ok) addresses.push({ address: text.text, live: entry.live });
         else unwritable++;
       }
+      // Issue #2105: the Machine Manager, when the peer says this Tower may write to it, after
+      // the other addresses. Never in the answer's own `addresses`, which an older asker refuses.
+      const manager = shownManagerOf(answer.answer.manager);
+      if (manager.reach === 'yes') {
+        const text = tryFormatAddress({ kind: 'machine-manager', tower: peer.name });
+        if (text.ok) addresses.push({ address: text.text, live: manager.live });
+        else unwritable++;
+      }
       if (unwritable > 0) {
         this.deps.log('WARN', `Peer: ${unwritable} address(es) in ${peer.name}'s answer to query ${queryId} cannot be written with its name in front; left out`);
       }
-      return { outcome: 'answered', peer, addresses, truncated: answer.answer.truncated, reads: answer.answer.reads ?? null };
+      return { outcome: 'answered', peer, addresses, truncated: answer.answer.truncated, reads: answer.answer.reads ?? null, manager };
     }
     return queryRefusal(answer, this.ownName(), peer);
   }
@@ -799,22 +832,27 @@ function retryIn(retryAfterSec: number | null): string {
 /**
  * The receiving Tower's refusal, for a person (the stage 2 walkthrough's skipped-step
  * table). Full reasons are shown because both Towers are the owner's (Decision 5). A
- * grant cannot name a builder, so a builder is reached only under `--all`.
+ * grant cannot name a builder, so a builder is reached only under `--all`; the Machine
+ * Manager only under its own grant, `manager` (Issue #2105).
  */
 function peerRefusalMessage(reason: string, retryAfterSec: number | null, words: RefusalWords): string {
   const { own, recipient } = words;
   const peer = words.peer.name;
+  // Issue #2105: inferred here from the peer's answer, so said in this Tower's words.
+  if (reason === 'peer-too-old') return peerTooOldMessage(peer);
   const to = formatAddress(recipient);
+  const manager = recipient.kind === 'machine-manager';
   const why = ((): string => {
     switch (reason) {
       case 'remote-off':
         return 'remote messaging is off there.';
       case 'no-grant': {
+        if (manager) return `${own} has no grant there for its Machine Manager. On ${peer}: afx peer grant ${own} ${MACHINE_MANAGER_ADDRESS}`;
         const target = recipient.kind === 'architect' ? to : '--all';
         return `${own} has no grant there for ${to}. On ${peer}: afx peer grant ${own} ${target}`;
       }
       case 'no-such-agent':
-        return `it has no agent ${to}.`;
+        return manager ? 'its Machine Manager cannot take mail: it runs none, or it is off there.' : `it has no agent ${to}.`;
       case 'not-addressable':
         return `${to} cannot be messaged from another Tower (a shell never can).`;
       case 'rate-limited':

@@ -957,12 +957,18 @@ function escalateHeldToSenders(info: HeldOwnerNoticeInfo & { workspacePath: null
  * Tell the agent that sent a message to another Tower what became of it after its send
  * returned (#2034): one ordinary held message, delivered through the gate. A sender no longer
  * on record, or one that is no agent, leaves it to its workspace's front door. With no
- * architect on record either, nobody is left to tell, and the log says so.
+ * architect on record either, nobody is left to tell, and the log says so. A `null` workspace
+ * is the Machine Manager's (Issue #2105): the notice is its own, in machine scope, unless it is
+ * off or this Tower runs none, when nobody is left to tell either.
  *
  * Runs inside the transaction that ends the outbox row: it stores and schedules, and delivery
  * starts after the commit.
  */
-export function noticeToSender(log: LogFn, sender: { workspacePath: string; agent: string | null }, notice: string): void {
+export function noticeToSender(log: LogFn, sender: { workspacePath: string | null; agent: string | null }, notice: string): void {
+  if (sender.workspacePath === null) {
+    noticeToMachineManager(log, notice);
+    return;
+  }
   const from = { workspace: sender.workspacePath };
   const agent = sender.agent === null ? null : senderAgent(sender.agent);
   let to = resolveAgentInRegistry(agent ?? { kind: 'architect' }, from);
@@ -981,6 +987,25 @@ export function noticeToSender(log: LogFn, sender: { workspacePath: string; agen
   });
   broadcastHeldStateChange(to.workspacePath);
   void ensureDrainer().scheduleDrain(to.workspacePath, to.agent);
+}
+
+/** {@link noticeToSender} for the Machine Manager: its own mailbox, machine scope (Issue #2105). */
+function noticeToMachineManager(log: LogFn, notice: string): void {
+  const to = resolveAgentInRegistry({ kind: 'machine-manager' });
+  if (isResolveError(to)) {
+    log('WARN', `[inbox] a notice for the Machine Manager has no one to go to (${to.message})`);
+    return;
+  }
+  enqueueMailbox(getGlobalDb(), {
+    workspacePath: null,
+    toAgent: to.agent,
+    body: notice,
+    formattedMessage: formatBuilderMessage(NOTICE_SENDER, to.agent, notice),
+    fromAgent: NOTICE_SENDER,
+    fromWorkspace: null,
+  });
+  broadcastHeldStateChange();
+  void ensureDrainer().scheduleDrain(null, to.agent);
 }
 
 /**

@@ -297,6 +297,42 @@ describe('the outbox and the sender, as Tower runs them (phase 9)', () => {
     wiring.shutdownPeerCloud();
   });
 
+  it("Issue #2105: the Machine Manager's held message refused by a Tower too old for it is told to it, in machine scope", async () => {
+    setSwitch('on');
+    const id = '5b0e7a44-6a0b-4b8e-9c55-2f1e0b9d7c05';
+    const sentAt = Date.now();
+    const payload = encodeMessagePayload({ sentAt, to: { kind: 'machine-manager' }, from: { kind: 'machine-manager' }, body: 'how loaded is devvm?' });
+    if (!payload.ok) throw new Error(payload.reason);
+    insertOutbox(
+      holder.db,
+      { messageId: id, peerTowerId: DEVVM, toAddress: 'afx://devvm/manager', fromAddress: 'manager', payload: payload.bytes, sentAt, fromWorkspacePath: 'unknown', fromAgent: 'manager' },
+      sentAt,
+    );
+    // A Tower since Spec 2041 and before Issue #2105 refuses a Machine Manager recipient so.
+    vi.mocked(globalThis.fetch).mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ v: 1, outcome: 'refused', reason: 'not-addressable' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'x-codev-peer-outcome': 'refused' },
+        }),
+    );
+    const notify = vi.fn();
+    wiring.startPeerOutbox(() => {}, notify);
+    await vi.waitFor(() => expect(getOutbox(holder.db, id)?.state).toBe('refused'));
+    expect(getOutbox(holder.db, id)?.lastReason).toBe('peer-too-old');
+    expect(notify.mock.calls).toEqual([
+      [
+        { workspacePath: null, agent: 'manager' },
+        [
+          `Not delivered: the message from manager to afx://devvm/manager (id ${id}, sent ${new Date(sentAt).toISOString()}).`,
+          "devvm runs a Codev too old to carry the Machine Manager's address. Update Codev on devvm; nothing was delivered.",
+          `It was held on this Tower until now, and is not sent again. Its text: afx inbox show ${id}`,
+        ].join('\n'),
+      ],
+    ]);
+    wiring.shutdownPeerCloud();
+  });
+
   it('a held message that expires is told the same way, in the words a send that expired would have had', () => {
     setSwitch('on');
     const id = '5b0e7a44-6a0b-4b8e-9c55-2f1e0b9d7c04';
