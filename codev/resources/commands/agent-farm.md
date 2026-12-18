@@ -2064,10 +2064,17 @@ Machine Manager here` beside one architect, and `every architect here and the Ma
 the role message every architect here (`allow`, `--architects` or `--all`), the upgrade to this
 version stores one role grant more, `manager`, in the same mode and dated as that choice (global.db
 36 → 37), so nobody is asked again and the sentence keeps its date. Anything narrower is unchanged,
-and a no stays a no. `afx peer revoke --coordinator manager` removes it alone. A Tower that goes
-back to an older Codev after that cannot read a `manager` grant, so every read of its grants fails
-there (nothing is lost): go forward again, or before going back remove the Machine Manager's grants
-with `afx peer revoke --coordinator manager` and `afx peer revoke <tower> manager`.
+and a no stays a no. `afx peer revoke --coordinator manager` removes it alone.
+
+**Going back a version.** The Codev before this one cannot read a `manager` grant (checked against
+that build): while one is stored, `afx peer grants`, `afx peer list`, `afx peer coordinator` and
+`afx peer off` answer `INTERNAL_ERROR` (`off` still turns the switch off), `afx tower status` warns
+under Remote Messaging, and the Peers panel's request fails. Messages from other Towers go
+unanswered, and their senders hold them and try again; remote mail already waiting stays held. Tower
+runs otherwise, and nothing is lost. To recover, go forward again: every grant reads back as it
+was. Or, before going back, remove the Machine Manager's grants with `afx peer revoke --coordinator
+manager` and `afx peer revoke <tower> manager`; the upgrade runs once, so coming forward later does
+not put them back (`afx peer grant --coordinator manager` does).
 
 Whoever can sign in to your Codev Cloud account, or runs the service, chooses the account's
 coordinator, and so reaches every architect and Machine Manager on every connected Tower. The
