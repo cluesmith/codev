@@ -1396,7 +1396,15 @@ export class TowerClient {
     const message = result.errorBody?.message;
     if (!result.ok && result.errorCode === REMOTE_REFUSED && typeof message === 'string') {
       const detail = result.errorBody?.detail;
-      return { ok: false, status: result.status, error: message, errorCode: result.errorCode, ...(typeof detail === 'string' ? { detail } : {}) };
+      const refusal = readRemoteRefusal(result.errorBody);
+      return {
+        ok: false,
+        status: result.status,
+        error: message,
+        errorCode: result.errorCode,
+        ...(typeof detail === 'string' ? { detail } : {}),
+        ...(refusal === undefined ? {} : { refusal }),
+      };
     }
     // The route answers `404` itself only with its own code; any other is a Tower without it.
     if (!result.ok && result.status === 404 && result.errorCode !== NO_SUCH_AGENT) {
