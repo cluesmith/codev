@@ -22,3 +22,8 @@ terminal toolbar 42 → 54 px, and terminal sizing notice 36 → 49 px.
 Main-left / branch-right captures are in `codev/reviews/air-2475/`.
 The trial Tower runner was smoke-tested with stand-in architects; pressing
 Escape in the real page returned focus and the stop file cleaned up the run.
+
+PR phase: Porch build and unit checks passed. The full local web Playwright run
+had two intermittent Conversation tests; both passed three focused reruns and
+also passed in a complete main comparison. No tests were skipped or changed to
+handle those failures. The PR body lists both with the observed errors.
