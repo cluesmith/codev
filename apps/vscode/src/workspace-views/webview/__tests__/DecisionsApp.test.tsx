@@ -127,10 +127,9 @@ describe('asking (Spec 2209)', () => {
     });
     app.show();
     const card = await screen.findByRole('article', { name: MERGE.question });
-    // Issue #2431: on a card that takes a word, the box is behind `Ask its architect`.
+    // Issue #2439: on a card that takes a word, its one box is the question's, and `Ask its architect` sends it.
+    fireEvent.change(within(card).getByRole('textbox', { name: 'Your own words' }), { target: { value: 'Why now?' } });
     fireEvent.click(within(card).getByRole('button', { name: 'Ask its architect' }));
-    fireEvent.change(within(card).getByRole('textbox', { name: 'Ask main' }), { target: { value: 'Why now?' } });
-    fireEvent.click(within(card).getByRole('button', { name: 'Ask' }));
     expect(app.posted.at(-1)).toEqual({ type: 'decisions/ask', requestId: 1, request: { id: 'main-12', question: 'Why now?', requestId: expect.any(String) } });
     expect(await within(card).findByText(/Waiting for main's answer/)).toBeTruthy();
 
@@ -147,7 +146,7 @@ describe('ruling', () => {
     fireEvent.click(radio);
   };
   const comment = (text: string) => fireEvent.change(
-    within(screen.getByRole('article', { name: MERGE.question })).getByRole('textbox', { name: 'Optional note' }),
+    within(screen.getByRole('article', { name: MERGE.question })).getByRole('textbox', { name: 'Your own words' }),
     { target: { value: text } },
   );
   const submit = () => fireEvent.click(within(screen.getByRole('article', { name: MERGE.question })).getByRole('button', { name: /^Send / }));
@@ -170,53 +169,41 @@ describe('ruling', () => {
     await waitFor(() => expect(screen.getByRole('article', { name: MERGE.question }).textContent).toContain('accept — ship it'));
   });
 
-  describe('with a question typed (#2244)', () => {
+  describe('with words typed in the one box (Issue #2439)', () => {
     const asking = { ...MERGE, questionTo: 'main' };
-    const asked = { kind: 'asked' as const, number: 1, time: 't', instant: new Date().toISOString(), markdown: 'What about the fleet?', to: 'main', answered: false, delivery: 'delivered' as const };
-    const typeQuestion = async () => {
+    const typeWords = async () => {
       const card = await screen.findByRole('article', { name: MERGE.question });
-      fireEvent.click(within(card).getByRole('button', { name: 'Ask its architect' }));
-      fireEvent.change(within(card).getByRole('textbox', { name: 'Ask main' }), { target: { value: 'What about the fleet?' } });
+      fireEvent.change(within(card).getByRole('textbox', { name: 'Your own words' }), { target: { value: 'What about the fleet?' } });
     };
     const sent = (app: ReturnType<typeof mount>) => app.posted.filter(m => m.type !== 'decisions/read');
 
-    it('posts the question, then the ruling once the question has gone, and says both went', async () => {
+    it('posts them with the chosen word as its note, and no question', async () => {
       const app = mount({
         read: () => ({ kind: 'document', document: documentOf('v1', asking) }),
-        ask: () => ({ kind: 'document', document: documentOf('v2', { ...asking, qa: [asked] }) }),
-        rule: () => ({ kind: 'document', document: documentOf('v3', { ...asking, qa: [asked], currentRuling: 'accept', writable: false }) }),
+        rule: () => ({ kind: 'document', document: documentOf('v2', { ...asking, currentRuling: 'accept', writable: false }) }),
       });
       app.show();
-      await typeQuestion();
+      await typeWords();
       choose('accept');
       submit();
-      expect(sent(app).map(m => m.type)).toEqual(['decisions/ask']);
-
-      expect(await screen.findByText('main-12: your question went to main, then your word.')).toBeTruthy();
       expect(sent(app)).toEqual([
-        { type: 'decisions/ask', requestId: 1, request: { id: 'main-12', question: 'What about the fleet?', requestId: expect.any(String) } },
-        { type: 'decisions/rule', requestId: 2, request: { id: 'main-12', fingerprint: 'fp-main-12', word: 'accept' } },
+        { type: 'decisions/rule', requestId: 1, request: { id: 'main-12', fingerprint: 'fp-main-12', word: 'accept', comment: 'What about the fleet?' } },
       ]);
-      expect(screen.queryByRole('region', { name: 'Held drafts' })).toBeNull();
     });
 
-    it('still posts the ruling when the question cannot go, and keeps the question held and visible, saying why', async () => {
+    it('keeps them in the box with why, when Ask its architect is refused, and posts no ruling', async () => {
       const message = 'Nobody can be asked about main-12, so the question was not sent.';
       const app = mount({
         read: () => ({ kind: 'document', document: documentOf('v1', asking) }),
         ask: () => ({ kind: 'refused', code: 'no-recipient', message }),
-        rule: () => ({ kind: 'document', document: documentOf('v2', { ...asking, currentRuling: 'accept', writable: false }) }),
       });
       app.show();
-      await typeQuestion();
-      choose('accept');
-      submit();
-
-      const held = await screen.findByRole('article', { name: 'Held question for main-12' });
-      expect(within(held).getByText('What about the fleet?')).toBeTruthy();
-      expect(within(held).getByRole('alert').textContent).toBe(message);
-      expect(sent(app).map(m => m.type)).toEqual(['decisions/ask', 'decisions/rule']);
-      expect(screen.queryByText(/went to main/)).toBeNull();
+      await typeWords();
+      const card = screen.getByRole('article', { name: MERGE.question });
+      fireEvent.click(within(card).getByRole('button', { name: 'Ask its architect' }));
+      expect((await within(card).findByRole('alert')).textContent).toBe(message);
+      expect(within(card).getByRole<HTMLTextAreaElement>('textbox', { name: 'Your own words' }).value).toBe('What about the fleet?');
+      expect(sent(app).map(m => m.type)).toEqual(['decisions/ask']);
     });
   });
 
@@ -233,7 +220,7 @@ describe('ruling', () => {
     submit();
     const card = screen.getByRole('article', { name: MERGE.question });
     expect((await within(card).findByRole('alert')).textContent).toBe(message);
-    expect(within(card).getByRole<HTMLTextAreaElement>('textbox', { name: 'Optional note' }).value).toBe('needs tests');
+    expect(within(card).getByRole<HTMLTextAreaElement>('textbox', { name: 'Your own words' }).value).toBe('needs tests');
     expect(within(card).getAllByRole<HTMLInputElement>('radio').find(r => r.checked)?.value).toBe('rework');
   });
 });

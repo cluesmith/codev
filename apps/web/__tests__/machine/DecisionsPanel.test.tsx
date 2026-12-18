@@ -77,10 +77,9 @@ function expand(ref: string) {
   act(() => { fireEvent.click(screen.getByRole('button', { name: `Show ${ref}` })); });
 }
 
-/** Issue #2431: an open row's question box, behind its card's `Ask its architect`, pressed first. */
-function openAskBox(within_: HTMLElement): HTMLElement {
-  act(() => { fireEvent.click(within(within_).getByRole('button', { name: 'Ask its architect' })); });
-  return within(within_).getByRole('textbox', { name: 'Ask main' });
+/** Issue #2439: an open row's one box, its owner's words: a note, his own answer, or a question sent by `Ask its architect`. */
+function ownWords(within_: HTMLElement): HTMLElement {
+  return within(within_).getByRole('textbox', { name: 'Your own words' });
 }
 
 /** The document the rule route answers with: `id` ruled with `word`. */
@@ -295,7 +294,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     const beta = rowFor('beta › main-1');
     act(() => { fireEvent.change(within(beta).getByRole('textbox'), { target: { value: 'only for beta' } }); });
     expect(within(rowFor('alpha › main-1')).getByRole('textbox')).toHaveValue('');
-    act(() => { fireEvent.click(within(beta).getByRole('button', { name: /^Send "/ })); });
+    act(() => { fireEvent.click(within(beta).getByRole('button', { name: 'Send my own answer' })); });
     await waitFor(() => expect(within(rowFor('beta › main-1')).getByRole('alert')).toHaveTextContent('The item changed since you opened it.'));
     expect((fetchMock.mock.calls[0] as [string])[0]).toBe(`./workspace/${encodeWorkspacePath(BETA)}/api/decisions/rule`);
     // A refusal keeps the draft.
@@ -316,9 +315,9 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     const { onRuled, rerender, props } = renderPanel(decisionsReport([decisionsWorkspace('alpha', items)]));
     expand('alpha › main-1');
     const row = () => rowFor('alpha › main-1');
-    const box = openAskBox(row());
+    const box = ownWords(row());
     act(() => { fireEvent.change(box, { target: { value: 'Why now?' } }); });
-    act(() => { fireEvent.click(within(row()).getByRole('button', { name: 'Ask' })); });
+    act(() => { fireEvent.click(within(row()).getByRole('button', { name: 'Ask its architect' })); });
     await waitFor(() => expect(within(row()).getByText('Why now?')).toBeInTheDocument());
     // The decisions are read again at once, so the question's own state follows.
     expect(onRuled).toHaveBeenCalledTimes(1);
@@ -342,43 +341,42 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     expect(rowFor('alpha › main-2')).not.toHaveTextContent('asked');
   });
 
-  it('keeps a half-typed question while its row is closed, and holds it when its item goes (Spec 2209)', () => {
+  it('keeps half-typed words while its row is closed, and holds them when its item goes (Spec 2209)', () => {
     const { rerender, props } = renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1', { questionTo: 'main' }), item('main-2')])]));
     expand('alpha › main-1');
-    const box = openAskBox(rowFor('alpha › main-1'));
+    const box = ownWords(rowFor('alpha › main-1'));
     act(() => { fireEvent.change(box, { target: { value: 'Why now?' } }); });
     act(() => { fireEvent.click(screen.getByRole('button', { name: 'Hide alpha › main-1' })); });
     expand('alpha › main-1');
-    expect(within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Ask main' })).toHaveValue('Why now?');
+    expect(ownWords(rowFor('alpha › main-1'))).toHaveValue('Why now?');
     rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [item('main-2')])]))} />);
-    const held = screen.getByRole('article', { name: 'Held question for main-1 in alpha' });
+    const held = screen.getByRole('article', { name: 'Held draft for main-1 in alpha' });
     expect(within(held).getByText('Why now?')).toBeInTheDocument();
   });
 
-  it('sends a question still in its box before the ruling, and once the row has left says both went, named with its workspace (#2244)', async () => {
+  it('sends the box\'s text with the chosen word as its note, and no question (Issue #2439)', async () => {
     const items = [item('main-1', { questionTo: 'main' }), item('main-2', { stamp: { raw: 'r', instant: ago(2 * HOUR) } })];
-    const asked: DecisionsDocument = { path: 'codev/state/pending-decisions.md', version: 'v-asked', problems: [], ruledMarkdown: '', items };
-    fetchMock.mockImplementation(async (url: string) => jsonResponse(200, { ok: true, document: url.endsWith('/ask') ? asked : ruledDocument(items, 'main-1', 'approve') }));
+    fetchMock.mockImplementation(async () => jsonResponse(200, { ok: true, document: ruledDocument(items, 'main-1', 'approve') }));
     renderPanel(decisionsReport([decisionsWorkspace('alpha', items)]));
     expand('alpha › main-1');
     const card = () => rowFor('alpha › main-1');
-    const box = openAskBox(card());
-    act(() => { fireEvent.change(box, { target: { value: 'What about the fleet?' } }); });
+    act(() => { fireEvent.change(ownWords(card()), { target: { value: 'What about the fleet?' } }); });
     act(() => { fireEvent.click(within(card()).getByRole('radio', { name: /approve/ })); });
     act(() => { fireEvent.click(within(card()).getByRole('button', { name: /^Send "/ })); });
 
     await waitFor(() => expect(rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent)).toEqual(['alpha › main-2']));
-    expect(fetchMock.mock.calls.map(([url]) => String(url).split('/').pop())).toEqual(['ask', 'rule']);
-    expect(JSON.parse(String((fetchMock.mock.calls[0] as [string, RequestInit])[1].body))).toMatchObject({ id: 'main-1', question: 'What about the fleet?' });
-    expect(otherStatus()).toHaveTextContent('alpha › main-1: your question went to main, then your word.');
-    expect(screen.queryByRole('region', { name: 'Held drafts in alpha' })).toBeNull();
+    expect(fetchMock.mock.calls.map(([url]) => String(url).split('/').pop())).toEqual(['rule']);
+    expect(JSON.parse(String((fetchMock.mock.calls[0] as [string, RequestInit])[1].body))).toMatchObject({ id: 'main-1', word: 'approve', comment: 'What about the fleet?' });
+    expect(screen.queryByText(/your question went/)).toBeNull();
   });
 
   it('offers Send on a held question once its item can be asked again, and sends it through the workspace\'s ask route (#2244)', async () => {
     const one = item('main-1', { questionTo: 'main' });
-    const { rerender, props } = renderPanel(decisionsReport([decisionsWorkspace('alpha', [one, item('main-2')])]));
+    // Issue #2439: typed while the item took no word, so in its question box.
+    const noWord = item('main-1', { questionTo: 'main', writable: false, problems: ['your-word-missing'] });
+    const { rerender, props } = renderPanel(decisionsReport([decisionsWorkspace('alpha', [noWord, item('main-2')])]));
     expand('alpha › main-1');
-    const box = openAskBox(rowFor('alpha › main-1'));
+    const box = within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Ask main' });
     act(() => { fireEvent.change(box, { target: { value: 'Why now?' } }); });
     rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [item('main-2')])]))} />);
     const held = () => screen.getByRole('article', { name: 'Held question for main-1 in alpha' });
@@ -395,7 +393,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
 
   it('never says nothing needs attention while a draft is held at the top (#2244)', () => {
     const { rerender, props } = renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1')])]));
-    act(() => { fireEvent.change(within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Optional note' }), { target: { value: 'my unsent word' } }); });
+    act(() => { fireEvent.change(within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Your own words' }), { target: { value: 'my unsent word' } }); });
     rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [])]))} />);
     const held = screen.getByRole('region', { name: 'Held drafts in alpha' });
     expect(screen.queryByText('Nothing needs your attention.')).toBeNull();
@@ -411,8 +409,8 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     rerender(<DecisionsPanel {...props} snapshot={snapshot(ruled)} />);
     const held = screen.getByRole('region', { name: 'Held drafts in alpha' });
     expect(within(held).getByText('alpha ›')).toBeInTheDocument();
-    // Issue #2431: the keystroke made the page's recommended word the owner's, with the note.
-    expect(held.querySelector('pre')?.textContent).toBe('approve\n\nmy unsent word');
+    // Issue #2439: the page chose no word, so the owner's words are all that is held.
+    expect(held.querySelector('pre')?.textContent).toBe('my unsent word');
     // The list is above-and-separate: the ruled row has left it.
     expect(rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent)).toEqual(['alpha › main-2']);
     act(() => { fireEvent.click(within(held).getByRole('button', { name: 'Discard' })); });
@@ -432,7 +430,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     const held = screen.getByRole('region', { name: 'Held drafts in beta' });
     expect(within(held).getByText('beta ›')).toBeInTheDocument();
     expect(within(held).getByRole('note')).toHaveTextContent('Its workspace is no longer running, so this draft was not sent.');
-    expect(held.querySelector('pre')?.textContent).toBe('approve\n\nwait for CI');
+    expect(held.querySelector('pre')?.textContent).toBe('wait for CI');
     act(() => { fireEvent.click(within(held).getByRole('button', { name: 'Discard' })); });
     expect(screen.queryByRole('region', { name: 'Held drafts in beta' })).toBeNull();
   });
@@ -1014,7 +1012,7 @@ describe('Issue #2344: a base and the IDE per workspace, for a host that embeds 
     expand(ref);
     const row = rowFor(ref);
     act(() => { fireEvent.change(within(row).getByRole('textbox'), { target: { value: 'an answer' } }); });
-    act(() => { fireEvent.click(within(row).getByRole('button', { name: /^Send "/ })); });
+    act(() => { fireEvent.click(within(row).getByRole('button', { name: 'Send my own answer' })); });
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     return (fetchMock.mock.calls[0] as [string])[0];
   }
@@ -1131,7 +1129,9 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
   const section = () => document.querySelector<HTMLElement>('section.codev-machine-decisions')!;
   const toggleOf = (ref: string) => within(rowFor(ref)).getByRole('button', { name: new RegExp(`^(Show|Hide) ${ref}$`) });
   const cardOf = (ref: string) => rowFor(ref).querySelector<HTMLElement>('.decisions-card');
-  const sendButton = (ref: string) => within(rowFor(ref)).getByRole('button', { name: /^(Send|Sending|Choose one|Read again)/ });
+  const sendButton = (ref: string) => within(rowFor(ref)).getByRole('button', { name: /^(Send|Sending|Choose a word or type your answer|Read again)/ });
+  /** Issue #2439: the owner presses approve on a row's card himself; the page chooses no word. */
+  const approve = (ref: string) => act(() => { fireEvent.click(within(rowFor(ref)).getByRole('radio', { name: /approve/ })); });
   /** The rule route answers each press with what `answer` gives; every other route fails. */
   function ruleAnswers(answer: () => Promise<Response>) {
     fetchMock.mockImplementation(async (url: string) => (String(url).endsWith('/rule') ? answer() : jsonResponse(500, {})));
@@ -1151,6 +1151,7 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
     renderPanel(twoWorkspaces());
     expand('alpha › main-1');
     expand('beta › review-7');
+    approve('alpha › main-1');
     sendButton('alpha › main-1').focus();
     await pressSend('alpha › main-1');
     await waitFor(() => expect(refs()).toEqual(['beta › review-7', 'alpha › main-2']));
@@ -1162,6 +1163,7 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
     ruleAnswers(ruledIn(alphaItems, 'main-1', 'approve'));
     renderPanel(twoWorkspaces());
     expand('alpha › main-1');
+    approve('alpha › main-1');
     sendButton('alpha › main-1').focus();
     await pressSend('alpha › main-1');
     await waitFor(() => expect(refs()).toEqual(['beta › review-7', 'alpha › main-2']));
@@ -1173,6 +1175,7 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
     ruleAnswers(ruledIn(betaItems, 'review-7', 'approve'));
     renderPanel(twoWorkspaces(one));
     expand('beta › review-7');
+    approve('beta › review-7');
     sendButton('beta › review-7').focus();
     await pressSend('beta › review-7');
     await waitFor(() => expect(refs()).toEqual(['alpha › main-1']));
@@ -1180,6 +1183,7 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
 
     ruleAnswers(ruledIn(one, 'main-1', 'approve'));
     expand('alpha › main-1');
+    approve('alpha › main-1');
     sendButton('alpha › main-1').focus();
     await pressSend('alpha › main-1');
     await waitFor(() => expect(refs()).toEqual([]));
@@ -1191,6 +1195,7 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
     ruleAnswers(async () => { throw new TypeError('Failed to fetch'); });
     const { rerender, props } = renderPanel(twoWorkspaces());
     expand('alpha › main-1');
+    approve('alpha › main-1');
     await pressSend('alpha › main-1');
     await waitFor(() => expect(sendButton('alpha › main-1')).toHaveAccessibleName('Read again'));
     toggleOf('alpha › main-2').focus();
@@ -1205,6 +1210,7 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
     const { rerender, props } = renderPanel(twoWorkspaces());
     expand('alpha › main-1');
     expand('beta › review-7');
+    approve('alpha › main-1');
     await pressSend('alpha › main-1');
     act(() => { fireEvent.click(within(rowFor('beta › review-7')).getByRole('radio', { name: /check-first/ })); });
     await pressSend('beta › review-7');
@@ -1221,7 +1227,7 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
   it('Esc in a card closes its row, keeps the draft, says Not sent, and puts the focus on the row\'s toggle', () => {
     renderPanel(twoWorkspaces());
     expand('alpha › main-1');
-    const note = within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Optional note' });
+    const note = within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Your own words' });
     act(() => { fireEvent.change(note, { target: { value: 'after CI' } }); });
     note.focus();
     act(() => { fireEvent.keyDown(note, { key: 'Escape' }); });
@@ -1230,14 +1236,14 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
     expect(toggleOf('alpha › main-1')).toHaveAttribute('aria-expanded', 'false');
     expect(within(rowFor('alpha › main-1')).getByText('Not sent')).toBeInTheDocument();
     expand('alpha › main-1');
-    expect(within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Optional note' })).toHaveValue('after CI');
+    expect(within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Your own words' })).toHaveValue('after CI');
     expect(within(rowFor('alpha › main-1')).queryByText('Not sent')).toBeNull();
   });
 
   it('Esc does nothing during a composition, or once something in the card has handled it', () => {
     renderPanel(twoWorkspaces());
     expand('alpha › main-1');
-    const note = within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Optional note' });
+    const note = within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Your own words' });
     act(() => { fireEvent.keyDown(note, { key: 'Escape', isComposing: true }); });
     act(() => { fireEvent.keyDown(note, { key: 'Escape', keyCode: 229 }); });
     const handled = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
@@ -1246,7 +1252,7 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
     expect(cardOf('alpha › main-1')).not.toBeNull();
   });
 
-  it('says Not sent on a closed row for the owner\'s word, never for the page\'s own', () => {
+  it('says Not sent on a closed row for the owner\'s word, never for an untouched card', () => {
     renderPanel(twoWorkspaces());
     expand('alpha › main-1');
     act(() => { fireEvent.click(toggleOf('alpha › main-1')); });
@@ -1264,7 +1270,8 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
     ruleAnswers(() => new Promise<Response>((resolve) => { answer = resolve; }));
     renderPanel(twoWorkspaces());
     expand('alpha › main-1');
-    act(() => { fireEvent.change(within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Optional note' }), { target: { value: 'ship' } }); });
+    approve('alpha › main-1');
+    act(() => { fireEvent.change(within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Your own words' }), { target: { value: 'ship' } }); });
     await pressSend('alpha › main-1');
     expect(sendButton('alpha › main-1')).toHaveAccessibleName('Sending…');
     act(() => { fireEvent.click(toggleOf('alpha › main-1')); });

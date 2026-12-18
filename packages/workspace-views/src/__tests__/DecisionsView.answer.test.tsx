@@ -1,6 +1,6 @@
 /**
- * Issue #2431: answering by choosing. The recommended word starts chosen and is no draft until the
- * owner touches the card; the send button names what it sends; nothing but that button (or Ctrl or
+ * Issue #2431: answering by choosing. Issue #2439: no word starts chosen, and the owner's own words alone
+ * are an answer; the send button names what it sends; nothing but that button (or Ctrl or
  * Cmd with Enter in the note) sends; one press is one request; and a ruling with no answer leaves its
  * card not known, with Read again, until a read finishes it or a pressed Read again makes it live.
  *
@@ -101,12 +101,12 @@ function checkedWord(question = Q): string | undefined {
 }
 
 function note(question = Q): HTMLTextAreaElement {
-  return within(card(question)).getByRole<HTMLTextAreaElement>('textbox', { name: 'Optional note' });
+  return within(card(question)).getByRole<HTMLTextAreaElement>('textbox', { name: 'Your own words' });
 }
 
 /** The send button, whatever it reads. */
 function button(question = Q): HTMLButtonElement {
-  return within(card(question)).getByRole<HTMLButtonElement>('button', { name: /^(Send|Choose one|Read again)/ });
+  return within(card(question)).getByRole<HTMLButtonElement>('button', { name: /^(Send|Choose a word or type your answer|Type your answer|Read again)/ });
 }
 
 function form(question = Q): HTMLElement {
@@ -129,6 +129,11 @@ async function press(question = Q) {
   await act(async () => { fireEvent.click(button(question)); });
 }
 
+/** Issue #2439: the owner presses a word himself (accept unless named); the page chooses none. */
+function choose(word = 'accept', question = Q) {
+  fireEvent.click(radio(word, question));
+}
+
 /** Lets the promises a resolved answer started settle, inside act. */
 async function settle(run: () => void = () => {}) {
   await act(async () => { run(); });
@@ -145,9 +150,10 @@ function heldDrafts(): HTMLElement | null {
 
 const NOT_KNOWN = 'It is not known whether this was sent.';
 
-/** Pressed, with the deadline past and no answer: the card is not known. Fake timers only. */
+/** Pressed (accept, chosen by the owner), with the deadline past and no answer: the card is not known. Fake timers only. */
 async function pressIntoNotKnown(answer: Promise<DecisionRuleResult> = new Promise(() => {})) {
   host.rule.mockReturnValueOnce(answer);
+  choose();
   await press();
   await settle(() => { vi.advanceTimersByTime(RULING_ANSWER_MS); });
   expect(button()).toHaveAccessibleName('Read again');
@@ -163,30 +169,30 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('the word chosen when a card is first shown', () => {
+describe('Issue #2439: no word is chosen when a card is first shown', () => {
   const option = (word: string, recommended: boolean) => ({ word, description: '', recommended });
 
   it.each([
-    ['a decision: its recommended word', {}, 'accept', 'Send "accept"'],
-    ['an operational item: its recommended word', { kind: 'operational' as const }, 'accept', 'Send "accept"'],
-    ['a task with one word: that word', { kind: 'task' as const, options: [option('done', true)] }, 'done', 'Send "done"'],
-    ['a task with several words: none', { kind: 'task' as const, options: [option('done', true), option('cannot', false)] }, undefined, 'Choose one'],
-    ['information: its seen', { kind: 'information' as const, options: [option('seen', true)] }, 'seen', 'Send "seen"'],
-    ['a decision with no word marked recommended: none', { options: [option('accept', false), option('rework', false)] }, undefined, 'Choose one'],
-  ])('is, for %s', (_case, overrides, word, label) => {
+    ['a decision', {}],
+    ['an operational item', { kind: 'operational' as const }],
+    ['a task with one word', { kind: 'task' as const, options: [option('done', true)] }],
+    ['a task with several words', { kind: 'task' as const, options: [option('done', true), option('cannot', false)] }],
+    ['information, its seen', { kind: 'information' as const, options: [option('seen', true)] }],
+    ['a decision with one word, recommended', { options: [option('accept', true)] }],
+  ])('not for %s', (_case, overrides) => {
     show(makeDocument('v1', makeItem('main-12', Q, overrides)));
-    expect(checkedWord()).toBe(word);
-    expect(button()).toHaveAccessibleName(label);
+    expect(checkedWord()).toBeUndefined();
+    expect(button()).toHaveAccessibleName('Choose a word or type your answer');
+    expectLive(false);
   });
 
-  it('is sent by one press', async () => {
-    host.rule.mockResolvedValue({ kind: 'document', document: makeDocument('v2', ruledWith('accept')) });
+  it('so a press on an untouched card sends nothing', async () => {
     show(makeDocument('v1', MERGE));
     await press();
-    expect(host.rule).toHaveBeenCalledExactlyOnceWith({ id: 'main-12', fingerprint: 'fp-main-12', word: 'accept' });
+    expect(host.rule).not.toHaveBeenCalled();
   });
 
-  it('is sent as another word after that word is chosen: two presses', async () => {
+  it('a word goes once the owner has pressed it', async () => {
     host.rule.mockResolvedValue({ kind: 'document', document: makeDocument('v2', ruledWith('rework')) });
     show(makeDocument('v1', MERGE));
     fireEvent.click(radio('rework'));
@@ -196,7 +202,9 @@ describe('the word chosen when a card is first shown', () => {
   });
 });
 
-describe('the page\'s own choice is no draft', () => {
+describe('an untouched card holds no draft', () => {
+  const moved = () => ({ ...MERGE, options: [{ ...OPTIONS[0]!, recommended: false }, { ...OPTIONS[1]!, recommended: true }, OPTIONS[2]!] });
+
   it('sets no unsent marker and is not held when its item leaves', () => {
     show(makeDocument('v1', MERGE));
     expect(form()).not.toHaveAttribute('data-codev-unsent');
@@ -204,64 +212,75 @@ describe('the page\'s own choice is no draft', () => {
     expect(heldDrafts()).not.toBeInTheDocument();
   });
 
-  it('follows the item when its recommendation moves', () => {
+  it('chooses nothing when its recommendation moves', () => {
     show(makeDocument('v1', MERGE));
-    pushDocument(makeDocument('v2', { ...MERGE, options: [{ ...OPTIONS[0]!, recommended: false }, { ...OPTIONS[1]!, recommended: true }, OPTIONS[2]!] }));
-    expect(checkedWord()).toBe('rework');
-    expect(button()).toHaveAccessibleName('Send "rework"');
+    pushDocument(makeDocument('v2', moved()));
+    expect(checkedWord()).toBeUndefined();
+    expect(button()).toHaveAccessibleName('Choose a word or type your answer');
   });
 
-  it('becomes the owner\'s with a press of the word already chosen: marked, and no longer following', () => {
+  it('a word pressed is the owner\'s: marked, and kept when the recommendation moves', () => {
     show(makeDocument('v1', MERGE));
-    fireEvent.click(radio('accept'));
+    choose();
     expect(form()).toHaveAttribute('data-codev-unsent');
-    pushDocument(makeDocument('v2', { ...MERGE, options: [{ ...OPTIONS[0]!, recommended: false }, { ...OPTIONS[1]!, recommended: true }, OPTIONS[2]!] }));
+    pushDocument(makeDocument('v2', moved()));
     expect(checkedWord()).toBe('accept');
   });
 
-  it('becomes the owner\'s with a keystroke in the note, and is then held when its item leaves', () => {
+  it('a keystroke makes a draft of the words alone, held as they are when its item leaves', () => {
     show(makeDocument('v1', MERGE));
     type('n');
-    expect(form()).toHaveAttribute('data-codev-unsent');
+    expect(form()).not.toHaveAttribute('data-codev-unsent');
     pushDocument(makeDocument('v2'));
     const held = screen.getByRole('article', { name: 'Held draft for main-12' });
-    expect(held.querySelector('pre')?.textContent).toBe('accept\n\nn');
+    expect(held.querySelector('pre')?.textContent).toBe('n');
   });
 
-  it('becomes the owner\'s with Clear choice, which no change of recommendation then undoes', () => {
+  it('shows Clear choice only while a word is chosen; it takes the word away, and no change of recommendation brings one back', () => {
     show(makeDocument('v1', MERGE));
+    expect(within(card()).queryByRole('button', { name: 'Clear choice' })).not.toBeInTheDocument();
+    choose();
     fireEvent.click(clearChoice());
-    pushDocument(makeDocument('v2', { ...MERGE, options: [{ ...OPTIONS[0]!, recommended: false }, { ...OPTIONS[1]!, recommended: true }, OPTIONS[2]!] }));
+    expect(checkedWord()).toBeUndefined();
+    expect(within(card()).queryByRole('button', { name: 'Clear choice' })).not.toBeInTheDocument();
+    pushDocument(makeDocument('v2', moved()));
     expect(checkedWord()).toBeUndefined();
   });
 });
 
 describe('the send button', () => {
-  it('reads Send "<word>", then Choose one with nothing chosen, then Send note with a note alone', () => {
+  it('reads Choose a word or type your answer with nothing, Send my own answer for words alone, Send "<word>" with a word', () => {
     show(makeDocument('v1', MERGE));
-    expect(button()).toHaveAccessibleName('Send "accept"');
-    expectLive(true);
-    fireEvent.click(clearChoice());
-    expect(button()).toHaveAccessibleName('Choose one');
+    expect(button()).toHaveAccessibleName('Choose a word or type your answer');
     expectLive(false);
     type('why a new tool?');
-    expect(button()).toHaveAccessibleName('Send note');
+    expect(button()).toHaveAccessibleName('Send my own answer');
     expectLive(true);
     fireEvent.click(radio('hold'));
     expect(button()).toHaveAccessibleName('Send "hold"');
+    fireEvent.click(clearChoice());
+    expect(button()).toHaveAccessibleName('Send my own answer');
   });
 
-  it('reads Send note on an item that offers no words, live only once the note holds text', () => {
+  it('reads Type your answer on an item that offers no words, then Send my own answer once the box holds text', () => {
     show(makeDocument('v1', makeItem('main-12', Q, { options: [] })));
-    expect(button()).toHaveAccessibleName('Send note');
+    expect(button()).toHaveAccessibleName('Type your answer');
     expectLive(false);
     type('go ahead');
+    expect(button()).toHaveAccessibleName('Send my own answer');
     expectLive(true);
   });
 
-  it('as Choose one is focusable, and neither its click nor Ctrl+Enter in the note sends', async () => {
+  it('sends the owner\'s words alone as his answer, no word with them', async () => {
+    host.rule.mockResolvedValue({ kind: 'error', message: 'no' });
     show(makeDocument('v1', MERGE));
-    fireEvent.click(clearChoice());
+    type('  not this way  ');
+    await press();
+    expect(host.rule).toHaveBeenCalledExactlyOnceWith({ id: 'main-12', fingerprint: 'fp-main-12', word: undefined, comment: 'not this way' });
+  });
+
+  it('with nothing to send is focusable, and neither its click nor Ctrl+Enter in the box sends', async () => {
+    show(makeDocument('v1', MERGE));
     button().focus();
     expect(button()).toHaveFocus();
     expect(button()).not.toBeDisabled();
@@ -289,6 +308,7 @@ describe('nothing but the send button sends', () => {
   ])('sends with %s and Enter in the note', async (_key, modifier) => {
     host.rule.mockResolvedValue({ kind: 'error', message: 'no' });
     show(makeDocument('v1', MERGE));
+    choose();
     type('ship it');
     await act(async () => { fireEvent.keyDown(note(), { key: 'Enter', ...modifier }); });
     expect(host.rule).toHaveBeenCalledExactlyOnceWith({ id: 'main-12', fingerprint: 'fp-main-12', word: 'accept', comment: 'ship it' });
@@ -310,6 +330,7 @@ describe('while a ruling is out', () => {
   it('reads Sending…, keeps the words and the note read-only and the focus where it was, and sends once', async () => {
     host.rule.mockReturnValue(new Promise(() => {}));
     show(makeDocument('v1', MERGE));
+    choose();
     type('ship it');
     radio('accept').focus();
     await press();
@@ -329,6 +350,7 @@ describe('while a ruling is out', () => {
   it('changes nothing for a click on another word or its label, an arrow on the focused word, or Clear choice', async () => {
     host.rule.mockReturnValue(new Promise(() => {}));
     show(makeDocument('v1', MERGE));
+    choose();
     await press();
     expectReadOnlyWords();
   });
@@ -352,6 +374,7 @@ describe('what comes back', () => {
   it('done: the card shows what was written and takes no word', async () => {
     host.rule.mockResolvedValue({ kind: 'document', document: makeDocument('v2', ruledWith('accept\n\nship it')) });
     show(makeDocument('v1', MERGE));
+    choose();
     type('ship it');
     await press();
     expect(card().querySelector('pre.decisions-ruling-text')?.textContent).toBe('accept\n\nship it');
@@ -379,6 +402,7 @@ describe('what comes back', () => {
   it('not-known from the host: the card says so with the host\'s message, read-only, with Read again', async () => {
     host.rule.mockResolvedValue({ kind: 'not-known', message: 'Tower did not answer: Request timeout' });
     show(makeDocument('v1', MERGE));
+    choose();
     type('ship it');
     await press();
     const alert = within(card()).getByRole('alert');
@@ -394,6 +418,7 @@ describe('what comes back', () => {
   it('a rule() that throws: not known, with the error\'s message', async () => {
     host.rule.mockRejectedValue(new Error('socket hang up'));
     show(makeDocument('v1', MERGE));
+    choose();
     await press();
     expect(within(card()).getByRole('alert')).toHaveTextContent(/^It is not known whether this was sent\.\s*socket hang up$/);
     expect(button()).toHaveAccessibleName('Read again');
@@ -406,7 +431,7 @@ describe('what comes back', () => {
     pushDocument(makeDocument('v2', { ...MERGE, options: [OPTIONS[0]!, OPTIONS[2]!] }));
     expect(checkedWord()).toBeUndefined();
     expect(within(card()).getByRole('status')).toHaveTextContent(
-      'The option rework you chose is no longer offered, so your choice was cleared. Your note is kept.',
+      'The option rework you chose is no longer offered, so your choice was cleared. Your words are kept.',
     );
     expect(note()).toHaveValue('my note');
   });
@@ -418,6 +443,7 @@ describe('the deadline', () => {
   it('makes a ruling with no answer not known after 30 seconds, with no message under the line', async () => {
     host.rule.mockReturnValue(new Promise(() => {}));
     show(makeDocument('v1', MERGE));
+    choose();
     await press();
     await settle(() => { vi.advanceTimersByTime(RULING_ANSWER_MS - 1); });
     expect(button()).toHaveTextContent('Sending…');
@@ -432,9 +458,13 @@ describe('the deadline', () => {
     const asking = { ...host, ask: vi.fn<NonNullable<DecisionsViewHost['ask']>>(() => asked.promise) };
     host.rule.mockReturnValue(new Promise(() => {}));
     const item = { ...MERGE, questionTo: 'main' };
-    show(makeDocument('v1', item), asking);
-    fireEvent.click(within(card()).getByRole('button', { name: 'Ask its architect' }));
+    // Issue #2439: a card that takes a word has no question box, so the question to go first is one held
+    // for it: typed while it took no word, held as it left the file, and the item back.
+    show(makeDocument('v1', { ...item, writable: false, problems: ['your-word-missing'] }), asking);
     fireEvent.change(within(card()).getByRole('textbox', { name: 'Ask main' }), { target: { value: 'Why?' } });
+    pushDocument(makeDocument('v1b'));
+    pushDocument(makeDocument('v1c', item));
+    choose();
     await press();
     await settle(() => { vi.advanceTimersByTime(RULING_ANSWER_MS * 2); });
     expect(host.rule).not.toHaveBeenCalled();
@@ -546,6 +576,7 @@ describe('Read again', () => {
     const read = deferred<DecisionsFetchResult>();
     host.read.mockReturnValueOnce(read.promise);
     show(makeDocument('v1', MERGE));
+    choose();
     await press();
     await press();
     expect(host.read).toHaveBeenCalledOnce();
@@ -586,13 +617,14 @@ describe('Read again', () => {
     await press();
     await press();
     expect(checkedWord()).toBeUndefined();
-    expect(within(card()).getByRole('status')).toHaveTextContent('Your note is kept.');
+    expect(within(card()).getByRole('status')).toHaveTextContent('Your words are kept.');
     expect(note()).toHaveValue('kept');
   });
 
   it('finishes a card whose item was ruled with exactly what was sent, line endings aside', async () => {
     host.read.mockResolvedValueOnce({ kind: 'document', document: makeDocument('v2', ruledWith('accept\r\n\r\nship it\r\nafter CI')) });
     show(makeDocument('v1', MERGE));
+    choose();
     type('ship it\nafter CI');
     await press();
     await press();
@@ -610,6 +642,7 @@ describe('Read again', () => {
   ])('holds the draft at the top when the item is %s', async (_case, doc, reason) => {
     host.read.mockResolvedValueOnce({ kind: 'document', document: doc });
     show(makeDocument('v1', MERGE));
+    choose();
     type('ship it');
     await press();
     await press();
@@ -624,6 +657,7 @@ describe('Read again', () => {
   ] as const)('leaves the card not known when the read answers %s, with its message, and Read again live', async (_kind, result) => {
     host.read.mockResolvedValueOnce(result);
     show(makeDocument('v1', MERGE));
+    choose();
     await press();
     await press();
     const alert = within(card()).getByRole('alert');
@@ -638,6 +672,7 @@ describe('Read again', () => {
   it('leaves the card not known when read() throws, saying so', async () => {
     host.read.mockRejectedValueOnce(new Error('boom'));
     show(makeDocument('v1', MERGE));
+    choose();
     await press();
     await press();
     expect(within(card()).getByRole('alert')).toHaveTextContent('The decisions could not be read: boom');
@@ -652,6 +687,7 @@ describe('a poll, while a card is not known', () => {
 
   it('never makes it live while its item is still open', async () => {
     show(makeDocument('v1', MERGE));
+    choose();
     await press();
     pushDocument(makeDocument('v2', { ...MERGE, bodyMarkdown: 'changed', fingerprint: 'fp-v2' }));
     expect(button()).toHaveAccessibleName('Read again');
@@ -660,6 +696,7 @@ describe('a poll, while a card is not known', () => {
 
   it('finishes it when the item is ruled with exactly what was sent', async () => {
     show(makeDocument('v1', MERGE));
+    choose();
     type('ship it');
     await press();
     pushDocument(makeDocument('v2', ruledWith('accept\n\nship it')));
@@ -668,16 +705,19 @@ describe('a poll, while a card is not known', () => {
     // Its draft is gone: an item with the same id that opens later starts afresh, and can be sent.
     pushDocument(makeDocument('v3', MERGE));
     expect(note()).toHaveValue('');
-    expect(button()).toHaveAccessibleName('Send "accept"');
+    expect(checkedWord()).toBeUndefined();
+    expect(button()).toHaveAccessibleName('Choose a word or type your answer');
   });
 
   it('holds its draft when the item is ruled otherwise, and a later item with the same id can be sent', async () => {
     show(makeDocument('v1', MERGE));
+    choose();
     await press();
     pushDocument(makeDocument('v2', ruledWith('hold')));
     expect(screen.getByRole('article', { name: 'Held draft for main-12' }).querySelector('pre')?.textContent).toBe('accept');
     pushDocument(makeDocument('v3', MERGE));
     host.rule.mockResolvedValueOnce({ kind: 'error', message: 'sent again' });
+    choose();
     await press();
     expect(host.rule).toHaveBeenCalledTimes(2);
   });
@@ -688,6 +728,7 @@ describe('a host that answers only today\'s kinds', () => {
     const rule = vi.fn<(request: DecisionsRuleRequest) => Promise<DecisionRulingResult>>(async () => ({ kind: 'error', message: 'Could not reach Tower: Failed to fetch' }));
     const todays = { ...fakeDecisionsHost(), rule } satisfies DecisionsViewHost;
     show(makeDocument('v1', MERGE), todays);
+    choose();
     expect(button()).toHaveAccessibleName('Send "accept"');
     await press();
     expect(within(card()).getByRole('alert')).toHaveTextContent('Could not reach Tower: Failed to fetch');
@@ -775,28 +816,30 @@ describe('after a ruling is done', () => {
     ] };
     host.rule.mockResolvedValueOnce({ kind: 'document', document: { ...makeDocument('v2', ruled(MERGE, 'accept'), RENAME), requests } });
     show({ ...makeDocument('v1', MERGE, RENAME), requests });
+    choose();
     await press();
     expect(doneStatus()).toHaveTextContent(/^Sent "accept"\. 2 wait on you\.$/);
   });
 
-  it('says a note alone, and that nothing else waits', async () => {
+  it('says the owner\'s own answer, and that nothing else waits', async () => {
     host.rule.mockResolvedValueOnce({ kind: 'document', document: makeDocument('v2', ruled(MERGE, 'later')) });
     show(makeDocument('v1', MERGE));
-    fireEvent.click(clearChoice());
     type('later');
     await press();
-    expect(doneStatus()).toHaveTextContent(/^Sent your note\. Nothing else waits on you\.$/);
+    expect(doneStatus()).toHaveTextContent(/^Sent your own answer\. Nothing else waits on you\.$/);
   });
 
   it('says the same words again as a new line', async () => {
     host.rule.mockResolvedValueOnce({ kind: 'document', document: makeDocument('v2', ruled(MERGE, 'accept'), RENAME, DROP) });
     show(makeDocument('v1', MERGE, RENAME, DROP));
+    choose();
     await press();
     const first = doneStatus().firstElementChild;
     expect(first).toHaveTextContent('Sent "accept". 2 wait on you.');
     const LATER = makeItem('main-15', 'Bump the version?');
     pushDocument(makeDocument('v3', ruled(MERGE, 'accept'), RENAME, DROP, LATER));
     host.rule.mockResolvedValueOnce({ kind: 'document', document: makeDocument('v4', ruled(MERGE, 'accept'), ruled(RENAME, 'accept'), DROP, LATER) });
+    choose('accept', RENAME.question);
     await press(RENAME.question);
     expect(doneStatus().firstElementChild).not.toBe(first);
     expect(doneStatus()).toHaveTextContent(/^Sent "accept"\. 2 wait on you\.$/);
@@ -807,6 +850,7 @@ describe('after a ruling is done', () => {
     const TASK = makeItem('main-20', 'Rotate the key?', { kind: 'task', options: [{ word: 'done', description: '', recommended: true }] });
     host.rule.mockResolvedValueOnce({ kind: 'document', document: makeDocument('v2', ruled(MERGE, 'accept'), TASK, RENAME) });
     show(makeDocument('v1', MERGE, TASK, RENAME));
+    choose();
     button().focus();
     await press();
     expect(document.activeElement).toBe(card(RENAME.question));
@@ -815,6 +859,7 @@ describe('after a ruling is done', () => {
   it('moves the focus from nowhere, to the nearest card before when none after takes a word', async () => {
     host.rule.mockResolvedValueOnce({ kind: 'document', document: makeDocument('v2', MERGE, ruled(RENAME, 'accept'), ruled(DROP, 'hold')) });
     show(makeDocument('v1', MERGE, RENAME, ruled(DROP, 'hold')));
+    choose('accept', RENAME.question);
     blurAll();
     await press(RENAME.question);
     expect(document.activeElement).toBe(card(Q));
@@ -823,6 +868,7 @@ describe('after a ruling is done', () => {
   it('leaves the focus where it is when it is in another card\'s note', async () => {
     host.rule.mockResolvedValueOnce({ kind: 'not-known', message: '' });
     show(makeDocument('v1', MERGE, RENAME));
+    choose();
     await press();
     note(RENAME.question).focus();
     pushDocument(makeDocument('v2', ruled(MERGE, 'accept'), RENAME));
@@ -839,6 +885,7 @@ describe('after a ruling is done', () => {
     host.rule.mockResolvedValueOnce({ kind: 'document', document: { ...makeDocument('v2', ruled(MERGE, 'accept')), stuck: [stuck] } });
     show({ ...makeDocument('v1', MERGE), stuck: [stuck] }, stuckHost);
     expect(screen.getByRole('button', { name: 'Open main' })).toBeInTheDocument();
+    choose();
     button().focus();
     await press();
     expect(document.activeElement).toBe(card(Q));
@@ -847,6 +894,7 @@ describe('after a ruling is done', () => {
   it('says a ruling a poll finishes once, and moves the focus from its Read again', async () => {
     host.rule.mockResolvedValueOnce({ kind: 'not-known', message: '' });
     show(makeDocument('v1', MERGE, RENAME));
+    choose();
     await press();
     button().focus();
     expect(button()).toHaveAccessibleName('Read again');
@@ -862,6 +910,7 @@ describe('after a ruling is done', () => {
   it('says two rulings one poll finishes in one line, each sent, then the count once', async () => {
     host.rule.mockResolvedValue({ kind: 'not-known', message: '' });
     show(makeDocument('v1', MERGE, RENAME, DROP));
+    choose();
     await press();
     fireEvent.click(radio('rework', RENAME.question));
     await press(RENAME.question);
@@ -873,6 +922,7 @@ describe('after a ruling is done', () => {
     host.rule.mockResolvedValueOnce({ kind: 'not-known', message: '' });
     host.read.mockResolvedValueOnce({ kind: 'document', document: makeDocument('v2', ruled(MERGE, 'accept')) });
     show(makeDocument('v1', MERGE));
+    choose();
     await press();
     await press();
     expect(host.read).toHaveBeenCalledOnce();
@@ -943,7 +993,7 @@ describe('the store\'s unsent items', () => {
   }
   const doc = makeDocument('v1', MERGE);
 
-  it('hold none for the page\'s own choice, or a draft with no text', () => {
+  it('hold none for an untouched card, or a draft with no text', () => {
     render(<Store doc={doc} />);
     expect(store.unsent.size).toBe(0);
     act(() => { store.handlers.onEdit(MERGE, { word: undefined }); });

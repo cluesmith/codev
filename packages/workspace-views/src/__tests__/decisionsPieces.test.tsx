@@ -22,7 +22,7 @@ import {
   useRulingState,
 } from '../index.js';
 import type { DecisionsViewHost, DocumentGone, RulingDocument } from '../index.js';
-import { freshDraft, notKnownOutcome } from '../components/decisions/rulingState.js';
+import { NO_RULINGS, freshDraft, notKnownOutcome, reconcile } from '../components/decisions/rulingState.js';
 import { fakeDecisionsHost } from './fakeHost.js';
 
 afterEach(() => {
@@ -81,12 +81,12 @@ function card(scope: string, question: string): HTMLElement {
 }
 
 function comment(within_: HTMLElement): HTMLElement {
-  return within(within_).getByRole('textbox', { name: 'Optional note' });
+  return within(within_).getByRole('textbox', { name: 'Your own words' });
 }
 
-/** Issue #2431: the send button, whatever it sends (`Send "approve"`, `Send note`, `Choose one`). */
+/** Issue #2431: the send button, whatever it sends (`Send "approve"`, `Send my own answer`, `Choose a word or type your answer`). */
 function sendButton(within_: HTMLElement): HTMLElement {
-  return within(within_).getByRole('button', { name: /^(Send |Choose one$)/ });
+  return within(within_).getByRole('button', { name: /^(Send |Choose a word or type your answer$|Type your answer$)/ });
 }
 
 describe('a DecisionCard in another tree', () => {
@@ -155,11 +155,11 @@ describe('a DecisionCard in another tree', () => {
     const codev = { ...fakeDecisionsHost(), ask: vi.fn<NonNullable<DecisionsViewHost['ask']>>(async () => ({ kind: 'document', document: fullDocument('v2', asked) })) };
     const shop = { ...fakeDecisionsHost(), ask: vi.fn<NonNullable<DecisionsViewHost['ask']>>() };
     render(<><Workspace name="codev" host={codev} initial={openSection('v1', shown)} /><Workspace name="shop" host={shop} initial={openSection('v1', shown)} /></>);
-    const box = (scope: string) => within(card(scope, 'Q?')).getByRole('textbox', { name: 'Ask main' });
-    for (const scope of ['codev', 'shop']) fireEvent.click(within(card(scope, 'Q?')).getByRole('button', { name: 'Ask its architect' }));
+    // Issue #2439: the card takes a word, so its one box is the question's, sent by `Ask its architect`.
+    const box = (scope: string) => comment(card(scope, 'Q?'));
     fireEvent.change(box('codev'), { target: { value: 'Why?' } });
     fireEvent.change(box('shop'), { target: { value: 'How?' } });
-    await act(async () => { fireEvent.click(within(card('codev', 'Q?')).getByRole('button', { name: 'Ask' })); });
+    await act(async () => { fireEvent.click(within(card('codev', 'Q?')).getByRole('button', { name: 'Ask its architect' })); });
 
     expect(codev.ask).toHaveBeenCalledExactlyOnceWith({ id: 'main-1', question: 'Why?', requestId: expect.any(String) });
     expect(shop.ask).not.toHaveBeenCalled();
@@ -221,44 +221,54 @@ describe('the four kinds (Spec 2209)', () => {
     // The line about passwords, once on a task, above both boxes (architect, 2026-12-11).
     const line = within(itemCard).queryAllByText('Do not type a password or key here.');
     expect(line).toHaveLength(kind === 'task' ? 1 : 0);
-    if (kind === 'task') {
-      fireEvent.click(within(itemCard).getByRole('button', { name: 'Ask its architect' }));
-      const ask = within(itemCard).getByRole('textbox', { name: 'Ask main' });
-      expect(line[0]!.compareDocumentPosition(ask) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    }
+    if (kind === 'task') expect(line[0]!.compareDocumentPosition(comment(itemCard)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('chooses the only word of an information item or task, so one press of the send button gives it; Clear choice takes it away', async () => {
+  it('Issue #2439: chooses nothing on an information item, not even its only word: the owner\'s own words go alone, and seen only once pressed', async () => {
     const host = { ...fakeDecisionsHost(), ask: vi.fn<NonNullable<DecisionsViewHost['ask']>>() };
+    host.rule.mockResolvedValue({ kind: 'refused', code: 'item-changed', message: 'The item changed; read it again.' });
     const seen = makeItem('main-1', 'The results', { kind: 'information', questionTo: 'main', options: [words('seen', 'close it', true)] });
     render(<Workspace name="codev" host={host} initial={openSection('v1', seen)} />);
     const itemCard = card('codev', 'The results');
-    expect(within(itemCard).getByRole('radio', { name: /^seen/ })).toBeChecked();
-    // Typing a comment keeps it chosen.
-    fireEvent.change(comment(itemCard), { target: { value: 'thanks' } });
-    expect(within(itemCard).getByRole('radio', { name: /^seen/ })).toBeChecked();
+    expect(within(itemCard).getByRole('radio', { name: /^seen/ })).not.toBeChecked();
+    expect(within(itemCard).queryByRole('button', { name: 'Clear choice' })).not.toBeInTheDocument();
+    expect(sendButton(itemCard)).toHaveAccessibleName('Choose a word or type your answer');
+    expect(sendButton(itemCard)).toHaveAttribute('aria-disabled', 'true');
+    await act(async () => { fireEvent.click(sendButton(itemCard)); });
+    expect(host.rule).not.toHaveBeenCalled();
+
+    fireEvent.change(comment(itemCard), { target: { value: 'I object, because…' } });
+    expect(sendButton(itemCard)).toHaveAccessibleName('Send my own answer');
+    await act(async () => { fireEvent.click(sendButton(itemCard)); });
+    expect(host.rule).toHaveBeenCalledExactlyOnceWith({ id: 'main-1', fingerprint: 'fp-main-1', word: undefined, comment: 'I object, because…' });
+
+    // Pressed, the word goes with the words as its note; Clear choice, shown only while a word is chosen, takes it away.
+    fireEvent.click(within(itemCard).getByRole('radio', { name: /^seen/ }));
+    expect(sendButton(itemCard)).toHaveAccessibleName('Send "seen"');
     fireEvent.click(within(itemCard).getByRole('button', { name: 'Clear choice' }));
     expect(within(itemCard).getByRole('radio', { name: /^seen/ })).not.toBeChecked();
-    fireEvent.change(comment(itemCard), { target: { value: 'thanks, later' } });
-    expect(within(itemCard).getByRole('radio', { name: /^seen/ })).not.toBeChecked();
+    expect(within(itemCard).queryByRole('button', { name: 'Clear choice' })).not.toBeInTheDocument();
     fireEvent.click(within(itemCard).getByRole('radio', { name: /^seen/ }));
-    fireEvent.click(within(itemCard).getByRole('button', { name: 'Send "seen"' }));
-    await waitFor(() => expect(host.rule).toHaveBeenCalledWith(expect.objectContaining({ id: 'main-1', word: 'seen', comment: 'thanks, later' })));
+    await act(async () => { fireEvent.click(sendButton(itemCard)); });
+    expect(host.rule).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'main-1', word: 'seen', comment: 'I object, because…' }));
   });
 
-  it('sends an untouched information item\'s only word with one press of the send button', async () => {
+  it('Issue #2439: chooses nothing for the owner on a decision, not its recommended word, not its only one: the button is inert until he chooses or types', async () => {
     const host = { ...fakeDecisionsHost(), ask: vi.fn<NonNullable<DecisionsViewHost['ask']>>() };
-    const seen = makeItem('main-1', 'The results', { kind: 'information', options: [words('seen', 'close it', true)] });
-    render(<Workspace name="codev" host={host} initial={openSection('v1', seen)} />);
-    fireEvent.click(within(card('codev', 'The results')).getByRole('button', { name: 'Send "seen"' }));
-    await waitFor(() => expect(host.rule).toHaveBeenCalledWith(expect.objectContaining({ id: 'main-1', word: 'seen', comment: undefined })));
+    const itemCard = show(makeItem('main-1', 'Merge it?', { options: [words('approve', 'merge it', true)] }));
+    expect(within(itemCard).getByRole('radio', { name: /^approve/ })).not.toBeChecked();
+    expect(within(itemCard).getByText('Recommended')).toBeInTheDocument();
+    expect(sendButton(itemCard)).toHaveAccessibleName('Choose a word or type your answer');
+    expect(sendButton(itemCard)).toHaveAttribute('aria-disabled', 'true');
+    expect(host.rule).not.toHaveBeenCalled();
   });
 
-  it('Issue #2431: chooses a decision\'s recommended word for the owner, its only one included', () => {
-    const itemCard = show(makeItem('main-1', 'Merge it?', { options: [words('approve', 'merge it', true)] }));
-    expect(within(itemCard).getByRole('radio', { name: /^approve/ })).toBeChecked();
-    expect(sendButton(itemCard)).toHaveAccessibleName('Send "approve"');
-    expect(sendButton(itemCard)).not.toHaveAttribute('aria-disabled');
+  it('Issue #2439: says what an item that lists no word waits for: the owner\'s answer', () => {
+    const itemCard = show(makeItem('main-1', 'Anything to add?', { options: [] }));
+    expect(sendButton(itemCard)).toHaveAccessibleName('Type your answer');
+    expect(sendButton(itemCard)).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.change(comment(itemCard), { target: { value: 'No.' } });
+    expect(sendButton(itemCard)).toHaveAccessibleName('Send my own answer');
   });
 
   it('reads an item from a Tower that gives no kind as a decision', () => {
@@ -346,8 +356,8 @@ describe('two workspaces with the same item id', () => {
 
     const held = screen.getByRole('article', { name: 'Held draft for main-1 in shop api' });
     expect(within(held).getByText('shop api ›')).toBeInTheDocument();
-    // Issue #2431: the keystroke made the page's chosen word the owner's, with the note.
-    expect(held.querySelector('pre')?.textContent).toBe('approve\n\nwait for CI');
+    // Issue #2439: the page chose no word, so the owner's words are all that is held.
+    expect(held.querySelector('pre')?.textContent).toBe('wait for CI');
     expect(screen.getByRole('region', { name: 'Held drafts in shop api' })).toContainElement(held);
     // The other workspace's item of the same id is untouched.
     expect(card('codev', 'Merge PR 51?')).toBeInTheDocument();
@@ -365,7 +375,7 @@ describe('two workspaces with the same item id', () => {
 
     const held = screen.getByRole('article', { name: 'Held draft for main-1 in shop api' });
     expect(within(held).getByRole('note')).toHaveTextContent('Its workspace is no longer running, so this draft was not sent.');
-    expect(held.querySelector('pre')?.textContent).toBe('approve\n\nwait for CI');
+    expect(held.querySelector('pre')?.textContent).toBe('wait for CI');
     fireEvent.click(within(held).getByRole('button', { name: 'Discard' }));
     expect(screen.queryByRole('article', { name: 'Held draft for main-1 in shop api' })).not.toBeInTheDocument();
   });
@@ -469,26 +479,25 @@ describe('a workspace image the browser refuses', () => {
   });
 });
 
-describe('Issue #2431: freshDraft, the choice the page makes before the owner touches a card', () => {
+describe('Issue #2439: freshDraft, the card before the owner touches it, chooses no word', () => {
   const option = (word: string, recommended: boolean) => ({ word, description: '', recommended });
   const chosen = (overrides: Partial<DecisionItem>) => freshDraft(makeItem('main-1', 'Q?', overrides)).word;
 
   it.each([
-    ['a decision', { kind: 'decision' as const }, 'approve'],
-    ['an item from a Tower that gives no kind (a decision)', {}, 'approve'],
-    ['an operational item', { kind: 'operational' as const }, 'approve'],
-    ['a decision whose recommended word is not its first', { options: [option('rework', false), option('approve', true)] }, 'approve'],
-    ['a decision with no word marked recommended', { options: [option('approve', false), option('rework', false)] }, undefined],
-    ['a task with one word', { kind: 'task' as const, options: [option('done', true)] }, 'done'],
-    ['a task with several words', { kind: 'task' as const, options: [option('done', true), option('cannot', false)] }, undefined],
-    ['an information item (its seen)', { kind: 'information' as const, options: [option('seen', true)] }, 'seen'],
-    ['an item that offers no words', { options: [] }, undefined],
-  ])('chooses for %s: %s', (_case, overrides, word) => {
-    expect(chosen(overrides)).toBe(word);
+    ['a decision', { kind: 'decision' as const }],
+    ['an item from a Tower that gives no kind (a decision)', {}],
+    ['an operational item', { kind: 'operational' as const }],
+    ['a decision with one word, recommended', { options: [option('approve', true)] }],
+    ['a task with one word', { kind: 'task' as const, options: [option('done', true)] }],
+    ['a task with several words', { kind: 'task' as const, options: [option('done', true), option('cannot', false)] }],
+    ['an information item (its seen)', { kind: 'information' as const, options: [option('seen', true)] }],
+    ['an item that offers no words', { options: [] }],
+  ])('chooses nothing for %s', (_case, overrides) => {
+    expect(chosen(overrides)).toBeUndefined();
   });
 
   it('is a draft with the item\'s question and an empty note, nothing more', () => {
-    expect(freshDraft(makeItem('main-1', 'Merge it?'))).toEqual({ question: 'Merge it?', comment: '', word: 'approve' });
+    expect(freshDraft(makeItem('main-1', 'Merge it?'))).toEqual({ question: 'Merge it?', comment: '' });
   });
 });
 
@@ -574,6 +583,7 @@ describe('Issue #2431: a card that takes a word, as a keyboard and a screen read
 
   it('keeps Clear choice after the radio group, not in it: a radiogroup owns radios only', () => {
     const itemCard = show(merge());
+    fireEvent.click(within(itemCard).getByRole('radio', { name: 'approve Recommended' }));
     const group = within(itemCard).getByRole('radiogroup', { name: 'Your word' });
     const clear = within(itemCard).getByRole('button', { name: 'Clear choice' });
     expect(group).not.toContainElement(clear);
@@ -595,14 +605,16 @@ describe('Issue #2431: a card that takes a word, as a keyboard and a screen read
     const itemCard = show(merge(), host);
     const group = within(itemCard).getByRole('radiogroup', { name: 'Your word' });
     expect(group).not.toHaveAttribute('aria-readonly');
+    fireEvent.click(within(itemCard).getByRole('radio', { name: 'approve Recommended' }));
     await act(async () => { fireEvent.click(sendButton(itemCard)); });
     expect(group).toHaveAttribute('aria-readonly', 'true');
     await act(async () => { answer({ kind: 'refused', code: 'item-changed', message: 'The item changed; read it again.' }); });
     expect(group).not.toHaveAttribute('aria-readonly');
   });
 
-  it('is in tab order: the words, Clear choice, the note, the send button, Ask its architect', () => {
+  it('is in tab order: the words, Clear choice, the box, the send button, Ask its architect', () => {
     const itemCard = show(merge());
+    fireEvent.click(within(itemCard).getByRole('radio', { name: 'approve Recommended' }));
     const order = [
       within(itemCard).getByRole('radio', { name: 'approve Recommended' }),
       within(itemCard).getByRole('button', { name: 'Clear choice' }),
@@ -617,21 +629,14 @@ describe('Issue #2431: a card that takes a word, as a keyboard and a screen read
   });
 });
 
-/** A Machine row's card: the store stays while the row closes and the card unmounts. */
-const NO_DOCUMENT = () => {};
-function ClosingRow({ host, item }: { host: DecisionsViewHost; item: DecisionItem }) {
-  const [doc] = useState<RulingDocument>(() => openSection('v1', item));
-  const [open, setOpen] = useState(true);
-  const { ruling, handlers } = useRulingState(doc, null, host, NO_DOCUMENT);
-  return (
-    <DecisionsHostProvider host={host}>
-      <button type="button" onClick={() => setOpen(shown => !shown)}>{open ? 'Close the row' : 'Open the row'}</button>
-      {open && <DecisionCard item={item} ruling={ruling} handlers={handlers} />}
-    </DecisionsHostProvider>
-  );
+/** Issue #2439: an `ask` that answers when the test says. */
+function deferredAsk() {
+  let answer!: (result: Awaited<ReturnType<NonNullable<DecisionsViewHost['ask']>>>) => void;
+  const ask = vi.fn<NonNullable<DecisionsViewHost['ask']>>(() => new Promise(resolve => { answer = resolve; }));
+  return { ask, answer: (result: Parameters<typeof answer>[0]) => answer(result) };
 }
 
-describe('Issue #2431: Ask its architect', () => {
+describe('Issue #2439: one box, and Ask its architect sends what is in it', () => {
   const follows = (earlier: Element, later: Element) => Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING);
   const askingHost = () => ({ ...fakeDecisionsHost(), ask: vi.fn<NonNullable<DecisionsViewHost['ask']>>() });
   const show = (item: DecisionItem, host: DecisionsViewHost = askingHost()) => {
@@ -639,115 +644,118 @@ describe('Issue #2431: Ask its architect', () => {
     return card('codev', item.question);
   };
   const merge = (overrides: Partial<DecisionItem> = {}) => makeItem('main-1', 'Merge it?', { questionTo: 'main', ...overrides });
-  const toggle = (itemCard: HTMLElement) => within(itemCard).getByRole('button', { name: 'Ask its architect' });
-  const box = (itemCard: HTMLElement) => within(itemCard).queryByRole<HTMLTextAreaElement>('textbox', { name: 'Ask main' });
+  const askButton = (itemCard: HTMLElement) => within(itemCard).getByRole('button', { name: /^(Ask its architect|Asking…)$/ });
+  const textboxes = () => screen.getAllByRole('textbox');
 
-  it('shows the question box under the buttons and moves the focus into it; a press on an empty box hides it again', () => {
+  it('labels its one box as the owner\'s own words, a question among them', () => {
     const itemCard = show(merge());
-    expect(toggle(itemCard)).toHaveAttribute('aria-expanded', 'false');
-    expect(toggle(itemCard)).not.toHaveAttribute('aria-controls');
-    expect(box(itemCard)).toBeNull();
-
-    fireEvent.click(toggle(itemCard));
-    expect(toggle(itemCard)).toHaveAttribute('aria-expanded', 'true');
-    expect(box(itemCard)).toHaveFocus();
-    const controlled = document.getElementById(toggle(itemCard).getAttribute('aria-controls')!)!;
-    expect(controlled).toContainElement(box(itemCard));
-    expect(sendButton(itemCard).compareDocumentPosition(box(itemCard)!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-
-    fireEvent.click(toggle(itemCard));
-    expect(toggle(itemCard)).toHaveAttribute('aria-expanded', 'false');
-    expect(box(itemCard)).toBeNull();
+    expect(within(itemCard).getAllByRole('textbox')).toEqual([comment(itemCard)]);
+    expect(comment(itemCard)).toHaveAttribute('placeholder', 'Your own answer, a note, or a question');
+    expect(follows(comment(itemCard), sendButton(itemCard))).toBe(true);
+    expect(follows(sendButton(itemCard), askButton(itemCard))).toBe(true);
   });
 
-  it('keeps a box that holds text shown: a press moves the focus back into it and hides nothing', () => {
-    const itemCard = show(merge());
-    fireEvent.click(toggle(itemCard));
-    fireEvent.change(box(itemCard)!, { target: { value: 'Why now?' } });
-    sendButton(itemCard).focus();
-    fireEvent.click(toggle(itemCard));
-    expect(box(itemCard)).toHaveValue('Why now?');
-    expect(box(itemCard)).toHaveFocus();
-    expect(toggle(itemCard)).toHaveAttribute('aria-expanded', 'true');
+  it('sends the typed text as one question: no second box at any moment, the word still chosen, nothing ruled, the box empty with the focus in it', async () => {
+    const { ask, answer } = deferredAsk();
+    const host = { ...fakeDecisionsHost(), ask };
+    const asked = { ...merge(), qa: [{ kind: 'asked' as const, number: 1, time: 't', markdown: 'Why rework?', answered: false, to: 'main', delivery: 'delivered' as const }] };
+    const itemCard = show(merge(), host);
+    const boxes = new Set<number>();
+    const observer = new MutationObserver(() => { boxes.add(textboxes().length); });
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+    try {
+      fireEvent.click(within(itemCard).getByRole('radio', { name: /^rework/ }));
+      fireEvent.change(comment(itemCard), { target: { value: 'Why rework?' } });
+      await act(async () => { fireEvent.click(askButton(itemCard)); });
+      expect(ask).toHaveBeenCalledExactlyOnceWith({ id: 'main-1', question: 'Why rework?', requestId: expect.any(String) });
+      expect(comment(itemCard)).toHaveFocus();
+      expect(comment(itemCard)).toHaveAttribute('readonly');
+      await act(async () => { answer({ kind: 'document', document: fullDocument('v2', asked) }); });
+    } finally {
+      observer.disconnect();
+    }
+    expect([...boxes]).toEqual([1]);
+    expect(textboxes()).toEqual([comment(itemCard)]);
+    expect(comment(itemCard)).toHaveValue('');
+    expect(comment(itemCard)).toHaveFocus();
+    expect(within(itemCard).getByRole('list', { name: 'Questions and answers' })).toHaveTextContent('Why rework?');
+    expect(within(itemCard).getByRole('radio', { name: /^rework/ })).toBeChecked();
+    expect(host.rule).not.toHaveBeenCalled();
+    expect(ask).toHaveBeenCalledOnce();
   });
 
-  it('shows a box that holds text by itself when the card is drawn again, without taking the focus', () => {
-    const item = merge();
-    render(<ClosingRow host={askingHost()} item={item} />);
-    const itemCard = () => screen.getByRole('article', { name: item.question });
-    fireEvent.click(toggle(itemCard()));
-    fireEvent.change(box(itemCard())!, { target: { value: 'Why now?' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Close the row' }));
-    expect(screen.queryByRole('article')).toBeNull();
-    const row = screen.getByRole('button', { name: 'Open the row' });
-    row.focus();
-    fireEvent.click(row);
-    expect(box(itemCard())).toHaveValue('Why now?');
-    expect(box(itemCard())).not.toHaveFocus();
-    expect(toggle(itemCard())).toHaveAttribute('aria-expanded', 'true');
-  });
-
-  it('comes back closed when its box was empty', () => {
-    const item = merge();
-    render(<ClosingRow host={askingHost()} item={item} />);
-    const itemCard = () => screen.getByRole('article', { name: item.question });
-    fireEvent.click(toggle(itemCard()));
-    fireEvent.click(screen.getByRole('button', { name: 'Close the row' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Open the row' }));
-    expect(box(itemCard())).toBeNull();
-    expect(toggle(itemCard())).toHaveAttribute('aria-expanded', 'false');
-  });
-
-
-  it('keeps a box it showed by itself open once the owner has been in it, so it never vanishes from under the focus when its question goes', async () => {
+  it('with the box empty, is inert but keeps its place in tab order: a press puts the focus in the box and sends nothing', async () => {
     const host = askingHost();
-    const item = merge();
-    host.ask.mockResolvedValueOnce({ kind: 'document', document: fullDocument('v2', item) });
-    render(<ClosingRow host={host} item={item} />);
-    const itemCard = () => screen.getByRole('article', { name: item.question });
-    fireEvent.click(toggle(itemCard()));
-    fireEvent.change(box(itemCard())!, { target: { value: 'Why now?' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Close the row' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Open the row' }));
-    // Shown by itself, for its text; the owner goes into it and asks.
-    act(() => { box(itemCard())!.focus(); });
-    await act(async () => { fireEvent.click(within(itemCard()).getByRole('button', { name: 'Ask' })); });
-    expect(host.ask).toHaveBeenCalledOnce();
-    expect(box(itemCard())).toHaveValue('');
-    expect(toggle(itemCard())).toHaveAttribute('aria-expanded', 'true');
+    const itemCard = show(merge(), host);
+    expect(askButton(itemCard)).toHaveAttribute('aria-disabled', 'true');
+    expect(askButton(itemCard)).not.toBeDisabled();
+    expect(askButton(itemCard)).not.toHaveAttribute('tabindex');
+    fireEvent.change(comment(itemCard), { target: { value: '   ' } });
+    askButton(itemCard).focus();
+    await act(async () => { fireEvent.click(askButton(itemCard)); });
+    expect(comment(itemCard)).toHaveFocus();
+    expect(host.ask).not.toHaveBeenCalled();
+    expect(host.rule).not.toHaveBeenCalled();
+    expect(textboxes()).toHaveLength(1);
+    fireEvent.change(comment(itemCard), { target: { value: 'Why?' } });
+    expect(askButton(itemCard)).not.toHaveAttribute('aria-disabled');
   });
 
-  describe('drawn from a store holding the question', () => {
-    const EMPTY = { drafts: new Map(), held: [], submitting: new Set<string>(), notKnown: new Map(), questions: new Map(), asking: new Set<string>(), sendingHeld: new Set<number>(), sentWithRuling: [], replies: new Map(), replying: new Set<string>(), ending: new Set<string>(), tracking: new Set<string>(), endRefusals: new Map(), done: [], nextHeldKey: 0 };
-    const handlers = { onEdit: vi.fn(), onSubmit: vi.fn(), onReadAgain: vi.fn(), onShowHeld: vi.fn(), question: { onEdit: vi.fn(), onAsk: vi.fn() } };
-    const drawn = (ruling: Partial<typeof EMPTY>) => {
-      render(
-        <DecisionsHostProvider host={fakeDecisionsHost()}>
-          <DecisionCard item={merge()} ruling={{ ...EMPTY, ...ruling }} handlers={handlers} />
-        </DecisionsHostProvider>,
-      );
-      return screen.getByRole('article', { name: 'Merge it?' });
-    };
-
-    it.each([
-      ['holds text', { questions: new Map([['main-1', { title: 'Merge it?', text: 'Why?' }]]) }],
-      ['has a question in flight', { asking: new Set(['main-1']), questions: new Map([['main-1', { title: 'Merge it?', text: '' }]]) }],
-      ['carries a refusal', { questions: new Map([['main-1', { title: 'Merge it?', text: '', refusal: 'Tower refused it.' }]]) }],
-    ])('shows the box by itself while it %s, and a press does not hide it', (_case, ruling) => {
-      const itemCard = drawn(ruling);
-      expect(box(itemCard)).toBeInTheDocument();
-      expect(toggle(itemCard)).toHaveAttribute('aria-expanded', 'true');
-      fireEvent.click(toggle(itemCard));
-      expect(box(itemCard)).toBeInTheDocument();
-      expect(box(itemCard)).toHaveFocus();
-    });
+  it('sends no question with the word: Send gives the chosen word with the box as its note', async () => {
+    const host = askingHost();
+    host.rule.mockResolvedValueOnce({ kind: 'document', document: fullDocument('v2') });
+    const itemCard = show(merge(), host);
+    fireEvent.click(within(itemCard).getByRole('radio', { name: /^approve/ }));
+    fireEvent.change(comment(itemCard), { target: { value: 'after CI' } });
+    await act(async () => { fireEvent.click(within(itemCard).getByRole('button', { name: 'Send "approve"' })); });
+    expect(host.rule).toHaveBeenCalledExactlyOnceWith({ id: 'main-1', fingerprint: 'fp-main-1', word: 'approve', comment: 'after CI' });
+    expect(host.ask).not.toHaveBeenCalled();
   });
 
-  it('gives way, under the buttons, to the reason where nobody can be asked about the item', () => {
+  it('keeps the text of a refused question, with the reason under the box', async () => {
+    const host = askingHost();
+    host.ask.mockResolvedValueOnce({ kind: 'refused', code: 'no-recipient', message: 'Nobody can be asked about main-1.' });
+    const itemCard = show(merge(), host);
+    fireEvent.change(comment(itemCard), { target: { value: 'Why?' } });
+    await act(async () => { fireEvent.click(askButton(itemCard)); });
+    const reason = within(itemCard).getByRole('alert');
+    expect(reason).toHaveTextContent('Nobody can be asked about main-1.');
+    expect(follows(comment(itemCard), reason)).toBe(true);
+    expect(comment(itemCard)).toHaveValue('Why?');
+    expect(askButton(itemCard)).toHaveTextContent('Ask its architect');
+  });
+
+  it('reads correctly while its ruling\'s outcome is not known: the box read-only, the button inert', async () => {
+    const host = askingHost();
+    host.rule.mockResolvedValueOnce({ kind: 'not-known', message: 'Tower did not answer.' });
+    const itemCard = show(merge(), host);
+    fireEvent.click(within(itemCard).getByRole('radio', { name: /^approve/ }));
+    fireEvent.change(comment(itemCard), { target: { value: 'after CI' } });
+    await act(async () => { fireEvent.click(within(itemCard).getByRole('button', { name: 'Send "approve"' })); });
+    expect(within(itemCard).getByRole('button', { name: 'Read again' })).toBeInTheDocument();
+    expect(comment(itemCard)).toHaveAttribute('readonly');
+    expect(askButton(itemCard)).toHaveAttribute('aria-disabled', 'true');
+    await act(async () => { fireEvent.click(askButton(itemCard)); });
+    expect(host.ask).not.toHaveBeenCalled();
+  });
+
+  it('points to a held draft of its item as a draft, one unsent draft whatever was held', () => {
+    const handlers = { onEdit: vi.fn(), onSubmit: vi.fn(), onReadAgain: vi.fn(), onShowHeld: vi.fn(), question: { onEdit: vi.fn(), onAsk: vi.fn(), onAskNote: vi.fn() } };
+    const held = [{ key: 1, kind: 'question' as const, id: 'main-1', question: 'Merge it?', text: 'Why?', reason: 'gone' as const }];
+    render(
+      <DecisionsHostProvider host={fakeDecisionsHost()}>
+        <DecisionCard item={merge()} ruling={{ ...NO_RULINGS, held }} handlers={handlers} />
+      </DecisionsHostProvider>,
+    );
+    expect(screen.getByRole('article', { name: 'Merge it?' })).toHaveTextContent('An unsent draft for this item is held at the top of the tab.');
+  });
+
+  it('gives way, under the buttons, to the reason where nobody can be asked about the item, its placeholder offering no question', () => {
     const itemCard = show(merge({ questionTo: null }));
     expect(within(itemCard).queryByRole('button', { name: 'Ask its architect' })).toBeNull();
     const reason = within(itemCard).getByText('main is not an architect in this workspace, so there is nobody to ask.');
-    expect(sendButton(itemCard).compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(follows(sendButton(itemCard), reason)).toBe(true);
+    expect(comment(itemCard)).toHaveAttribute('placeholder', 'Your own answer, or a note');
   });
 
   it.each([
@@ -757,12 +765,45 @@ describe('Issue #2431: Ask its architect', () => {
     const itemCard = show(item, host);
     expect(within(itemCard).queryByRole('button', { name: 'Ask its architect' })).toBeNull();
     expect(itemCard.querySelector('.decisions-ask-none, .decisions-ask')).toBeNull();
+    expect(comment(itemCard)).toHaveAttribute('placeholder', 'Your own answer, or a note');
   });
 
-  it('is not there on a card that takes no word: its box shows as it always has, above where the words would be', () => {
+  it('is not there on a card that takes no word: its question box shows as it always has, above where the words would be', () => {
     const itemCard = show(merge({ kind: 'later' as DecisionItem['kind'], kindWritten: 'later', writable: false }));
     expect(within(itemCard).queryByRole('button', { name: 'Ask its architect' })).toBeNull();
-    expect(box(itemCard)).toBeInTheDocument();
-    expect(follows(box(itemCard)!, within(itemCard).getByRole('list', { name: 'Options' }))).toBe(true);
+    const box = within(itemCard).getByRole('textbox', { name: 'Ask main' });
+    expect(follows(box, within(itemCard).getByRole('list', { name: 'Options' }))).toBe(true);
+  });
+});
+
+describe('Issue #2439: reconcile carries a question typed on an item into its one box once the item takes a word', () => {
+  const doc = (overrides: Partial<DecisionItem> = {}) => openSection('v1', makeItem('main-1', 'Merge it?', { questionTo: 'main', ...overrides }));
+  const typed = (text: string) => new Map([['main-1', { title: 'Merge it?', text }]]);
+
+  it('puts the question in the box', () => {
+    const after = reconcile({ ...NO_RULINGS, questions: typed('Why?') }, doc(), null);
+    expect(after.questions.size).toBe(0);
+    expect(after.drafts.get('main-1')).toEqual({ question: 'Merge it?', comment: 'Why?' });
+    expect(reconcile(after, doc(), null)).toBe(after);
+  });
+
+  it('puts the note first and the question on a new line, keeping the word chosen', () => {
+    const drafts = new Map([['main-1', { question: 'Merge it?', word: 'rework', comment: 'after CI' }]]);
+    const after = reconcile({ ...NO_RULINGS, drafts, questions: typed('Why?') }, doc(), null);
+    expect(after.drafts.get('main-1')).toEqual({ question: 'Merge it?', word: 'rework', comment: 'after CI\nWhy?' });
+    expect(after.questions.size).toBe(0);
+  });
+
+  it('drops an empty question and leaves the box as it was', () => {
+    const after = reconcile({ ...NO_RULINGS, questions: typed('  ') }, doc(), null);
+    expect(after.questions.size).toBe(0);
+    expect(after.drafts.size).toBe(0);
+  });
+
+  it('waits while the question is in flight, and leaves it where the item takes no word', () => {
+    const asking = { ...NO_RULINGS, questions: typed('Why?'), asking: new Set(['main-1']) };
+    expect(reconcile(asking, doc(), null)).toBe(asking);
+    const noWord = { ...NO_RULINGS, questions: typed('Why?') };
+    expect(reconcile(noWord, doc({ writable: false, problems: ['your-word-missing'] }), null)).toBe(noWord);
   });
 });

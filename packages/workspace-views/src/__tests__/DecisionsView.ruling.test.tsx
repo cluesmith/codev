@@ -93,12 +93,12 @@ function radio(question: string, word: string): HTMLInputElement {
 }
 
 function commentBox(question: string): HTMLTextAreaElement {
-  return within(card(question)).getByRole<HTMLTextAreaElement>('textbox', { name: 'Optional note' });
+  return within(card(question)).getByRole<HTMLTextAreaElement>('textbox', { name: 'Your own words' });
 }
 
 /** Issue #2431: the send button, whatever it reads. */
 function sendButton(question: string): HTMLButtonElement {
-  return within(card(question)).getByRole<HTMLButtonElement>('button', { name: /^(Send|Choose one|Read again)/ });
+  return within(card(question)).getByRole<HTMLButtonElement>('button', { name: /^(Send|Choose a word or type your answer|Type your answer|Read again)/ });
 }
 
 function clearChoice(question: string) {
@@ -144,7 +144,7 @@ afterEach(() => {
 });
 
 describe('writable cards', () => {
-  it('offer one radio per option in order, the first marked recommended and chosen, a note and the send button', () => {
+  it('offer one radio per option in order, the first marked recommended and none chosen (Issue #2439), the box and the send button', () => {
     show(makeDocument('v1', MERGE));
     const radios = within(card(MERGE.question)).getAllByRole('radio');
     expect(radios.map(r => (r as HTMLInputElement).value)).toEqual(['accept', 'rework', 'hold']);
@@ -155,12 +155,12 @@ describe('writable cards', () => {
     expect(radios[1]).toHaveAccessibleDescription('send back');
     expect(radios[2]).toHaveAccessibleName('hold');
     expect(radios[2]).toHaveAccessibleDescription('');
-    expect(radios.map(r => (r as HTMLInputElement).checked)).toEqual([true, false, false]);
+    expect(radios.map(r => (r as HTMLInputElement).checked)).toEqual([false, false, false]);
     expect(within(card(MERGE.question)).getByRole('radiogroup', { name: 'Your word' })).toBeInTheDocument();
     expect(commentBox(MERGE.question)).toHaveValue('');
-    expect(commentBox(MERGE.question).placeholder).toBe('Add a note, if you like');
-    expect(sendButton(MERGE.question)).toHaveAccessibleName('Send "accept"');
-    expectLive(sendButton(MERGE.question), true);
+    expect(commentBox(MERGE.question).placeholder).toBe('Your own answer, or a note');
+    expect(sendButton(MERGE.question)).toHaveAccessibleName('Choose a word or type your answer');
+    expectLive(sendButton(MERGE.question), false);
   });
 
   it('read each option as its word, then what it does, when the words on the Your-word line are bare', () => {
@@ -195,13 +195,13 @@ describe('writable cards', () => {
     expect(within(card('Q')).getByRole('list', { name: 'Options' })).toBeInTheDocument();
   });
 
-  it('offer a note and Send note on a writable item with no options, live once the note holds text', () => {
+  it('offer the box on a writable item with no options: Type your answer, then Send my own answer once it holds text', () => {
     show(makeDocument('v1', makeItem('main-12', 'Q', { options: [] })));
     expect(within(card('Q')).queryByRole('radio')).not.toBeInTheDocument();
-    expect(sendButton('Q')).toHaveAccessibleName('Send note');
+    expect(sendButton('Q')).toHaveAccessibleName('Type your answer');
     expectLive(sendButton('Q'), false);
     type('Q', 'go ahead');
-    expect(sendButton('Q')).toHaveAccessibleName('Send note');
+    expect(sendButton('Q')).toHaveAccessibleName('Send my own answer');
     expectLive(sendButton('Q'), true);
   });
 
@@ -213,15 +213,14 @@ describe('writable cards', () => {
     expectLive(sendButton(MERGE.question), true);
   });
 
-  it('with no word chosen, read Choose one for a blank note and Send note for one with text', () => {
+  it('with no word chosen, read Choose a word or type your answer for a blank box and Send my own answer for one with text', () => {
     show(makeDocument('v1', MERGE));
-    clearChoice(MERGE.question);
-    expect(sendButton(MERGE.question)).toHaveAccessibleName('Choose one');
+    expect(sendButton(MERGE.question)).toHaveAccessibleName('Choose a word or type your answer');
     type(MERGE.question, '  \n ');
-    expect(sendButton(MERGE.question)).toHaveAccessibleName('Choose one');
+    expect(sendButton(MERGE.question)).toHaveAccessibleName('Choose a word or type your answer');
     expectLive(sendButton(MERGE.question), false);
     type(MERGE.question, 'why a new tool?');
-    expect(sendButton(MERGE.question)).toHaveAccessibleName('Send note');
+    expect(sendButton(MERGE.question)).toHaveAccessibleName('Send my own answer');
     expectLive(sendButton(MERGE.question), true);
   });
 
@@ -236,10 +235,10 @@ describe('writable cards', () => {
     expect(form()).not.toHaveAttribute('data-codev-unsent');
   });
 
-  it('Issue #2375: an only word, shown chosen before any edit, is not marked unsent', () => {
+  it('Issue #2439: an only word is not chosen before the owner presses it, and nothing is marked unsent', () => {
     const only = makeItem('only-1', 'Go ahead?', { options: [OPTIONS[0]], kind: 'task' });
     show(makeDocument('v1', only));
-    expect(radio(only.question, 'accept')).toBeChecked();
+    expect(radio(only.question, 'accept')).not.toBeChecked();
     expect(card(only.question).querySelector('.decisions-form')).not.toHaveAttribute('data-codev-unsent');
   });
 
@@ -248,7 +247,7 @@ describe('writable cards', () => {
     choose(MERGE.question, 'accept');
     clearChoice(MERGE.question);
     expect(within(card(MERGE.question)).getAllByRole('radio').some(r => (r as HTMLInputElement).checked)).toBe(false);
-    expect(sendButton(MERGE.question)).toHaveAccessibleName('Choose one');
+    expect(sendButton(MERGE.question)).toHaveAccessibleName('Choose a word or type your answer');
     expectLive(sendButton(MERGE.question), false);
     expect(within(card(MERGE.question)).queryByRole('button', { name: 'Clear choice' })).not.toBeInTheDocument();
   });
@@ -273,8 +272,8 @@ describe('drafts', () => {
     expect(radio(MERGE.question, 'rework')).toBeChecked();
     expect(commentBox(MERGE.question)).toHaveValue('accept but not the limit');
     expect(commentBox(TIMEOUT.question)).toHaveValue('split it instead');
-    // Issue #2431: the keystroke made the page's recommended word the owner's.
-    expect(radio(TIMEOUT.question, 'accept')).toBeChecked();
+    // Issue #2439: a keystroke chooses no word.
+    expect(within(card(TIMEOUT.question)).getAllByRole<HTMLInputElement>('radio').some(r => r.checked)).toBe(false);
   });
 
   it('survive the tab going inactive and coming back', () => {
@@ -305,7 +304,7 @@ describe('drafts', () => {
 
     expect(within(card(MERGE.question)).getAllByRole('radio').some(r => (r as HTMLInputElement).checked)).toBe(false);
     expect(within(card(MERGE.question)).getByRole('status')).toHaveTextContent(
-      'The option rework you chose is no longer offered, so your choice was cleared. Your note is kept.',
+      'The option rework you chose is no longer offered, so your choice was cleared. Your words are kept.',
     );
     expect(commentBox(MERGE.question)).toHaveValue('my comment');
 
@@ -320,7 +319,7 @@ describe('drafts', () => {
     expect(within(card(MERGE.question)).getByRole('status')).toHaveTextContent(
       /^The option rework you chose is no longer offered, so your choice was cleared\.$/,
     );
-    expect(sendButton(MERGE.question)).toHaveAccessibleName('Choose one');
+    expect(sendButton(MERGE.question)).toHaveAccessibleName('Choose a word or type your answer');
     expectLive(sendButton(MERGE.question), false);
   });
 });
@@ -395,7 +394,6 @@ describe('held drafts', () => {
 
   it('do not hold a draft that holds no text', () => {
     show(makeDocument('v1', MERGE));
-    clearChoice(MERGE.question);
     type(MERGE.question, 'x');
     type(MERGE.question, '');
     pushDocument(makeDocument('v2'));
@@ -411,7 +409,8 @@ describe('held drafts', () => {
     expect(screen.getByText('There is no decisions file at codev/state/pending-decisions.md.')).toBeInTheDocument();
     const held = heldCard('main-12');
     expect(within(held).getByRole('note')).toHaveTextContent('The decisions file is gone, so this draft was not sent.');
-    expect(held.querySelector('pre')?.textContent).toBe('accept\n\nwhy a new tool?');
+    // Issue #2439: the page chose no word, so the owner's words are all that is held.
+    expect(held.querySelector('pre')?.textContent).toBe('why a new tool?');
 
     pushDocument(makeDocument('v2', MERGE));
     expect(heldCard('main-12')).toBeInTheDocument();
@@ -426,7 +425,7 @@ describe('held drafts', () => {
     type(MERGE.question, 'second');
     pushDocument(makeDocument('v4'));
     expect(screen.getAllByRole('article', { name: 'Held draft for main-12' }).map(a => a.querySelector('pre')?.textContent))
-      .toEqual(['accept\n\nfirst', 'accept\n\nsecond']);
+      .toEqual(['first', 'second']);
   });
 });
 
@@ -439,7 +438,6 @@ describe('submit', () => {
   ] as const)('sends %s with the item id and fingerprint', async (_, word, comment, expected) => {
     show(makeDocument('v1', MERGE));
     if (word) choose(MERGE.question, word);
-    else clearChoice(MERGE.question);
     if (comment) type(MERGE.question, comment);
     await submit(MERGE.question);
     expect(rule).toHaveBeenCalledExactlyOnceWith({ id: 'main-12', fingerprint: 'fp-main-12', ...expected });
@@ -501,8 +499,8 @@ describe('submit', () => {
 
     pushDocument(makeDocument('v3', MERGE));
     expect(commentBox(MERGE.question)).toHaveValue('');
-    // The draft is gone: the card shows the page's own choice again, which is no draft.
-    expect(radio(MERGE.question, 'accept')).toBeChecked();
+    // The draft is gone: the card starts afresh, no word chosen (Issue #2439).
+    expect(radio(MERGE.question, 'accept')).not.toBeChecked();
     expect(card(MERGE.question).querySelector('.decisions-form')).not.toHaveAttribute('data-codev-unsent');
   });
 
@@ -597,7 +595,6 @@ describe('question round-trip', () => {
     });
     rule.mockResolvedValue({ kind: 'document', document: asked });
     show(makeDocument('v1', MERGE));
-    clearChoice(MERGE.question);
     type(MERGE.question, 'why a new tool? Don\'t we have existing tools?');
 
     await submit(MERGE.question);

@@ -7,8 +7,8 @@ describe('doneLine', () => {
     [[{ word: 'wait' }], 2, 'Sent "wait". 2 wait on you.'],
     [[{ word: 'wait' }], 1, 'Sent "wait". 1 waits on you.'],
     [[{ word: 'wait' }], 0, 'Sent "wait". Nothing else waits on you.'],
-    [[{}], 3, 'Sent your note. 3 wait on you.'],
-    [[{ word: 'accept' }, {}], 0, 'Sent "accept". Sent your note. Nothing else waits on you.'],
+    [[{}], 3, 'Sent your own answer. 3 wait on you.'],
+    [[{ word: 'accept' }, {}], 0, 'Sent "accept". Sent your own answer. Nothing else waits on you.'],
   ])('says %j with %i waiting as %s', (sent, waiting, line) => {
     expect(doneLine(sent, waiting)).toBe(line);
   });

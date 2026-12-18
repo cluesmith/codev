@@ -280,33 +280,26 @@ const DECISIONS = `# Pending owner decisions
 ## Ruled
 `;
 
-/** Issue #2431: on a card that takes a word, the question box is behind `Ask its architect`: pressed unless the box shows. */
-async function showAskBox(card: Locator): Promise<void> {
-  const toggle = card.getByRole('button', { name: 'Ask its architect', exact: true });
-  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.tap();
-  await expect(card.getByRole('textbox', { name: /^Ask / })).toBeVisible();
+/** Issue #2439: a card that takes a word has one box, sent by its send button or asked by `Ask its architect`. */
+function ownWords(card: Locator): Locator {
+  return card.getByRole('textbox', { name: 'Your own words', exact: true });
 }
 
 /**
- * In `card`, each box typed into, then the keyboard up: the box and its button in sight. The browser's own
- * pan is left out (none here), so what shows them is the page's.
+ * In `card`, its one box typed into, then the keyboard up: the box and both its buttons in sight. The
+ * browser's own pan is left out (none here), so what shows them is the page's.
  */
 async function boxesStayInSight(page: Page, card: Locator, name: string): Promise<void> {
-  const fields = [
-    { box: card.getByRole('textbox', { name: /^Ask / }), button: card.getByRole('button', { name: 'Ask', exact: true }), label: 'ask' },
-    { box: card.getByRole('textbox', { name: 'Optional note', exact: true }), button: card.getByRole('button', { name: /^Send / }), label: 'comment' },
-  ];
-  for (const { box, button, label } of fields) {
-    await keyboard(page, 0);
-    if (label === 'ask') await showAskBox(card);
-    await box.tap();
-    await page.keyboard.type(`The owner types into the ${label} box`);
-    await keyboard(page, KEYBOARD);
-    await expect.poll(() => inSight(page, box), { message: `the ${label} box` }).toBe(true);
-    expect(await inSight(page, button), `the ${label} box's button`).toBe(true);
-    await shot(page, `${name}-${label}-keyboard`);
-    await box.fill('');
-  }
+  const box = ownWords(card);
+  await keyboard(page, 0);
+  await box.tap();
+  await page.keyboard.type('The owner types into the one box');
+  await keyboard(page, KEYBOARD);
+  await expect.poll(() => inSight(page, box), { message: 'the one box' }).toBe(true);
+  expect(await inSight(page, card.getByRole('button', { name: 'Send my own answer', exact: true })), 'its send button').toBe(true);
+  expect(await inSight(page, card.getByRole('button', { name: 'Ask its architect', exact: true })), 'its Ask its architect').toBe(true);
+  await shot(page, `${name}-comment-keyboard`);
+  await box.fill('');
   await keyboard(page, 0);
 }
 
@@ -325,7 +318,7 @@ async function startAttentionWorkspace(request: APIRequestContext): Promise<stri
   return root;
 }
 
-test('the Attention tab, both pages: the Ask and comment boxes and their buttons stay above the keyboard', async ({ page, request }) => {
+test('the Attention tab, both pages: the one box and its buttons stay above the keyboard', async ({ page, request }) => {
   test.setTimeout(120_000);
   const root = await startAttentionWorkspace(request);
   try {
@@ -499,8 +492,8 @@ async function openBox(page: Page, root: string, where: 'dashboard' | 'landing',
     const card = which === 'question'
       ? page.getByRole('article', { name: QUESTIONS[2], exact: true })
       : page.getByRole('article', { name: REQUEST_TITLE, exact: true });
-    if (which === 'question') await showAskBox(card);
-    return { box: card.getByRole('textbox', { name: /^Ask / }), send: card.getByRole('button', { name: which === 'question' ? 'Ask' : 'Send', exact: true }) };
+    if (which === 'question') return { box: ownWords(card), send: card.getByRole('button', { name: 'Ask its architect', exact: true }) };
+    return { box: card.getByRole('textbox', { name: /^Ask / }), send: card.getByRole('button', { name: 'Send', exact: true }) };
   }
   await page.goto(`${TOWER_URL}/`);
   await page.getByRole('tab', { name: /^Attention\b/ }).click();
@@ -514,8 +507,7 @@ async function openBox(page: Page, root: string, where: 'dashboard' | 'landing',
     const row = panel.locator('li.codev-machine-decision').filter({ has: page.locator('.codev-machine-decision__ref', { hasText: ref }) });
     await row.getByRole('button', { name: `Show ${ref}` }).click();
     const card = row.getByRole('article', { name: QUESTIONS[2], exact: true });
-    await showAskBox(card);
-    return { box: card.getByRole('textbox', { name: /^Ask / }), send: card.getByRole('button', { name: 'Ask', exact: true }) };
+    return { box: ownWords(card), send: card.getByRole('button', { name: 'Ask its architect', exact: true }) };
   }
   const row = panel.locator('li.codev-machine-request').filter({ has: page.locator('.codev-machine-decision__question', { hasText: REQUEST_TITLE }) });
   const chevron = row.locator('.codev-machine-chevron');
