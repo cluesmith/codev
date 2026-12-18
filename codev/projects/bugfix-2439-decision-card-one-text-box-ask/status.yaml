@@ -1,0 +1,14 @@
+id: bugfix-2439
+title: decision-card-one-text-box-ask
+protocol: bugfix
+phase: investigate
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-18T01:26:25.374Z'
+updated_at: '2026-12-18T01:26:25.474Z'
