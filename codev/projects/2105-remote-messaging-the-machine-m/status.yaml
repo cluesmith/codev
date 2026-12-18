@@ -14,22 +14,22 @@ plan_phases:
     status: complete
   - id: words
     title: Machine Manager role text, afx skill and command reference
-    status: in_progress
+    status: complete
   - id: e2e
     title: Two-Tower end-to-end proof
-    status: pending
-current_plan_phase: words
+    status: in_progress
+current_plan_phase: e2e
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-18T15:42:20.516Z'
-updated_at: '2026-12-18T18:44:36.741Z'
+updated_at: '2026-12-18T18:44:44.994Z'
 force_advanced:
   phase: plan
   iteration: 1
@@ -49,3 +49,5 @@ context_refreshes:
   - boundary: plan-phase:words
     offered_at: '2026-12-18T17:54:49.065Z'
     acknowledged_at: '2026-12-18T17:56:00.160Z'
+  - boundary: plan-phase:e2e
+    offered_at: '2026-12-18T18:44:44.905Z'
