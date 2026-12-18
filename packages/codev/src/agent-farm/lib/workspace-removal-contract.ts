@@ -62,6 +62,7 @@ export interface AttentionKept {
   name: string;
   items: number;
   requests: number;
+  followups?: number;
 }
 
 /** What removal needs from a workspace's import record (Spec 2104 C7). */

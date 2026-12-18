@@ -90,6 +90,7 @@ const WORKSPACE_TABLES = [
   'attention_request_done',
   'attention_request_tracked',
   'attention_item',
+  'attention_followup',
   'attention_seen',
   'attention_changes',
   'notifications',

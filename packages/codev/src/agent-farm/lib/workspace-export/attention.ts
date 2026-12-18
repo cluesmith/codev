@@ -14,13 +14,14 @@ import {
   type WorkspaceRowAttentionThread,
   type WorkspaceRowsAttention,
 } from '@cluesmith/codev-types';
+import { exportFollowups } from '../../db/attention-followups.js';
 import type { ExportSchema } from './rows.js';
 
 /** The workspace's history in the order it was recorded, from whichever of the tables the source has; null when nothing is logged. */
 export function readAttentionRows(
   db: Database.Database,
   workspacePath: string,
-  schema: Pick<ExportSchema, 'attentionThread' | 'attentionRequestDone' | 'attentionLog'>,
+  schema: Pick<ExportSchema, 'attentionThread' | 'attentionRequestDone' | 'attentionLog' | 'attentionFollowups'>,
 ): WorkspaceRowsAttention | null {
   const items = schema.attentionLog ? readItems(db, workspacePath) : [];
   const thread = schema.attentionThread
@@ -33,7 +34,9 @@ export function readAttentionRows(
       .prepare('SELECT item_id, at FROM attention_request_done WHERE workspace_path = ? ORDER BY at, item_id')
       .all(workspacePath) as WorkspaceRowAttentionRequestDone[])
     : [];
-  return items.length === 0 && thread.length === 0 ? null : { items, thread, requestsDone };
+  const followups = schema.attentionFollowups ? exportFollowups(db, workspacePath) : [];
+  return items.length === 0 && thread.length === 0 && followups.length === 0
+    ? null : { items, thread, requestsDone, ...(followups.length > 0 && { followups }) };
 }
 
 function readItems(db: Database.Database, workspacePath: string): WorkspaceRowAttentionItem[] {
@@ -50,9 +53,10 @@ function readItems(db: Database.Database, workspacePath: string): WorkspaceRowAt
 }
 
 /** How much a history holds, as the commands say it. */
-export function attentionCounts(attention: WorkspaceRowsAttention): { items: number; requests: number } {
+export function attentionCounts(attention: WorkspaceRowsAttention): { items: number; requests: number; followups?: number } {
   return {
     items: attention.items.length,
     requests: new Set(attention.thread.map((row) => row.item_id).filter(isRequestId)).size,
+    ...(attention.followups?.length ? { followups: attention.followups.length } : {}),
   };
 }

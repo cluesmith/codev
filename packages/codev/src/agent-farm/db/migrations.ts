@@ -26,6 +26,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
   ATTENTION_CHANGES_SCHEMA,
+  ATTENTION_FOLLOWUP_SCHEMA,
   ATTENTION_LOG_SCHEMA,
   ATTENTION_REQUEST_DONE_SCHEMA,
   ATTENTION_REQUEST_TRACKED_SCHEMA,
@@ -46,7 +47,7 @@ import {
 } from './schema.js';
 
 /** Current migration version — bump when adding new migrations. */
-export const GLOBAL_CURRENT_VERSION = 36;
+export const GLOBAL_CURRENT_VERSION = 37;
 
 /**
  * The migration that gives an architect row its launch record (Spec 2178). A Tower whose
@@ -939,6 +940,16 @@ export function runGlobalMigrations(
       db.prepare('INSERT INTO _migrations (version) VALUES (36)').run();
     })();
     log('[info] Added the conversation_record table (Spec 2410)');
+  }
+
+  // Migration v37: separate follow-up threads (Spec 2462), with no change to old rows or tables.
+  const v37 = db.prepare('SELECT version FROM _migrations WHERE version = 37').get();
+  if (!v37) {
+    db.transaction(() => {
+      db.exec(ATTENTION_FOLLOWUP_SCHEMA);
+      db.prepare('INSERT INTO _migrations (version) VALUES (37)').run();
+    })();
+    log('[info] Added the Attention follow-up tables (Spec 2462)');
   }
 }
 

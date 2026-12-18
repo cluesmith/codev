@@ -16,8 +16,8 @@ import { GLOBAL_CURRENT_VERSION, runGlobalMigrations } from '../db/migrations.js
 const STEP = 32;
 const STEP_LOG = '[info] Added the attention_request_done table (Spec 2269)';
 /** v33 (Spec 2299), v34 (Spec 2303), v35 (Spec 2296) and v36 (Spec 2410) run after it, adding tables of their own. */
-const NEXT_LOGS = ['[info] Added the attention_request_tracked table (Spec 2299)', '[info] Added the Attention log tables (Spec 2303)', '[info] Added the Attention changes and notifications tables (Spec 2296)', '[info] Added the conversation_record table (Spec 2410)'];
-const NEXT_TABLES = ['attention_request_tracked', 'attention_item', 'attention_item_ruling', 'attention_item_text', 'attention_removed_workspace', 'attention_changes', 'attention_seen', 'notification_shows', 'notification_targets', 'notifications', 'conversation_record'];
+const NEXT_LOGS = ['[info] Added the attention_request_tracked table (Spec 2299)', '[info] Added the Attention log tables (Spec 2303)', '[info] Added the Attention changes and notifications tables (Spec 2296)', '[info] Added the conversation_record table (Spec 2410)', '[info] Added the Attention follow-up tables (Spec 2462)'];
+const NEXT_TABLES = ['attention_request_tracked', 'attention_item', 'attention_item_ruling', 'attention_item_text', 'attention_removed_workspace', 'attention_changes', 'attention_seen', 'notification_shows', 'notification_targets', 'notifications', 'conversation_record', 'attention_followup', 'attention_followup_post'];
 
 let dir: string;
 let db: Database.Database;
@@ -58,7 +58,7 @@ afterEach(() => {
 });
 
 describe('Spec 2269 — migration v32 (attention_request_done)', () => {
-  it('is not the newest step: v33 (Spec 2299), v34 (Spec 2303), v35 (Spec 2296) and v36 (Spec 2410) follow it', () => {
+  it('is not the newest step: v33 (Spec 2299), v34 (Spec 2303), v35 (Spec 2296), v36 (Spec 2410) and v37 (Spec 2462) follow it', () => {
     expect(GLOBAL_CURRENT_VERSION).toBe(STEP + NEXT_LOGS.length);
   });
 

@@ -855,6 +855,45 @@ export function isRequestId(id: string): boolean {
   return id.startsWith(REQUEST_ID_PREFIX);
 }
 
+/** Spec 2462: reserved for architect-owned follow-ups, including malformed ids under this prefix. */
+export const FOLLOWUP_ID_PREFIX = 'followup.';
+
+export function isFollowupId(id: string): boolean {
+  return id.startsWith(FOLLOWUP_ID_PREFIX);
+}
+
+export const FOLLOWUP_TITLE_MAX = 200;
+export const FOLLOWUP_OWES_MAX = 500;
+
+/** A normalized, bounded single line for the local UI, archive and peer read. */
+export function isFollowupLine(value: unknown, max: number): value is string {
+  return typeof value === 'string' && value.length > 0 && value === value.trim()
+    && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value) && [...value].length <= max;
+}
+
+/** Fixed follow-up metadata. No posts; every time is ISO 8601 UTC. */
+export interface FollowupSummary {
+  id: string;
+  architect: string;
+  title: string;
+  owes: string;
+  dueAt: string | null;
+  openedAt: string;
+  latestNewsAt: string | null;
+}
+
+export interface FollowupPost {
+  kind: 'news' | 'reply';
+  markdown: string;
+  at: string;
+}
+
+/** The full thread for a local Attention view. Posts are in the order they were recorded. */
+export interface DecisionFollowup extends FollowupSummary {
+  endedAt: string | null;
+  posts: FollowupPost[];
+}
+
 /**
  * A heading timestamp, resolved to an instant only from the zone written in it or, failing
  * that, the file's `_Zone: …_` line.
