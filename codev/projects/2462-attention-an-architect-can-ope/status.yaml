@@ -1,7 +1,7 @@
 id: '2462'
 title: attention-an-architect-can-ope
 protocol: aspir
-phase: implement
+phase: review
 plan_phases:
   - id: durable-followups
     title: Store and keep follow-up threads and notices
@@ -11,19 +11,19 @@ plan_phases:
     status: complete
   - id: peer-and-tracking
     title: Show follow-ups in both Tracking views and the bounded machine read
-    status: in_progress
-current_plan_phase: peer-and-tracking
+    status: complete
+current_plan_phase: null
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-18T16:47:42.574Z'
-updated_at: '2026-12-18T18:31:45.453Z'
+updated_at: '2026-12-18T18:31:52.893Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-18T17:03:51.847Z'
@@ -37,3 +37,5 @@ context_refreshes:
     offered_at: '2026-12-18T17:59:44.002Z'
     skipped_at: '2026-12-18T17:59:49.701Z'
     skip_reason: harness codex has no in-session clear
+  - boundary: enter:review
+    offered_at: '2026-12-18T18:31:52.801Z'
