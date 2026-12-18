@@ -1221,6 +1221,23 @@ Harnesses block; and each workspace's tokens and the owner's time in it, for the
 None calls the forge. The usage read's figures are not in `GET /api/machine`, so `afx machine` does not
 print them; `afx machine quota` prints the quota from the same readers (Issue #2452).
 
+**Quota watch.** In the machine's `~/.codev/config.json`, set `quota.alarmLines` to percentages used
+(default `[60, 75, 90]`; `[]` disables the watch). Set `quota.alarmTo` to an ordinary send address, such
+as `my-project:architect` or `afx://<tower>/<workspace>:architect`. The usual grants apply to remote
+addresses. Without `quota.alarmTo`, the Machine Manager gets the alarm. For an active harness, Tower
+also asks the existing reader after more than 30 minutes without an attempt; ordinary limits and
+back-offs still apply. If a reading passes several new lines, it reports only the highest and keeps
+the lower lines quiet until reset. Tower labels the first reading of a window since startup so a
+person can tell a reading that may repeat an alarm from a newly observed crossing.
+
+Example, as the Machine Manager sees it:
+
+```text
+### [TOWER, quota watch] ###
+Quota watch: 90% line (first reading since Tower started) — claude · 0123456789abcdef · "5-hour" · 92% used · reset 2026-12-01T15:00:00.000Z · read 2026-12-01T10:00:00.000Z · current yes
+###############################
+```
+
 Tokens are read in the background, every 2 minutes from Tower's start, from the session records
 Claude Code and Codex already write (Claude Code's transcripts under `~/.claude` or
 `$CLAUDE_CONFIG_DIR`, Codex's rollouts under `~/.codex` or `$CODEX_HOME`): only the files written
@@ -1229,7 +1246,7 @@ most 5 seconds a pass (the next pass carries on). A session counts toward the wo
 directory is in, a builder's worktree included, and otherwise toward "Not in a workspace". Gemini
 keeps no records Codev can read, and OpenCode's are not read in this release.
 
-Quota is read only while the usage read is asked for (while someone has the Overview open):
+The Overview and quota reads can start a refresh, as can quota watch under the limits above:
 Claude's from Claude's usage endpoint with the sign-in Claude Code stores, and Gemini's from
 `agy usage --json`, each at most once every 10 minutes; Codex's from its session records on the
 machine, at most once a minute. Claude's endpoint and `agy usage` are not documented by their

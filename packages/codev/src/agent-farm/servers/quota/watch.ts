@@ -114,10 +114,15 @@ export class QuotaWatch {
           // deadline we already know until a later reading confirms that window ended.
           this.windows.set(key, { asOf, resetsAt: window.resetsAt ?? (reset ? null : before?.resetsAt ?? null), lines });
           if (window.usedPercent === null) continue;
+          let highest: number | undefined;
           for (const line of settings.lines) {
             if (window.usedPercent < line || lines.has(line)) continue;
             lines.add(line);
-            this.lines.push(`Quota watch: ${line}% line — ${words}`);
+            highest = highest === undefined ? line : Math.max(highest, line);
+          }
+          if (highest !== undefined) {
+            const first = before === undefined ? ' (first reading since Tower started)' : '';
+            this.lines.push(`Quota watch: ${highest}% line${first} — ${words}`);
           }
         }
       }

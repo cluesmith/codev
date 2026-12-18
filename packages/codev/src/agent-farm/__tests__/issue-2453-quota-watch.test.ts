@@ -8,6 +8,7 @@ import { ClaudeUsageReader } from '../servers/quota/claude-usage.js';
 import { observeTowerQuota, QuotaReaders, towerQuotaReaders } from '../servers/quota/index.js';
 import { resolveUsageHome } from '../servers/quota/usage-home.js';
 import { QuotaWatch, runningQuotaHarnesses, type AlarmResult } from '../servers/quota/watch.js';
+import { formatQuotaWatchMessage } from '../utils/message-format.js';
 
 const MINUTE = 60_000;
 const START = Date.parse('2026-12-01T10:00:00Z');
@@ -56,8 +57,8 @@ it('accepts machine settings with defaults, and names malformed keys without quo
 it('alarms once per threshold, account and window; a completed reset tells and re-arms', async () => {
   const f = fixture();
   f.feed(account(START, 75));
-  expect(f.send).toHaveBeenCalledWith(null, expect.stringContaining('60% line'));
-  expect(f.send.mock.calls[0][1]).toContain('75% line');
+  expect(f.send.mock.calls[0][1]).toContain('75% line (first reading since Tower started)');
+  expect(f.send.mock.calls[0][1]).not.toContain('60% line');
   expect(f.send.mock.calls[0][1]).not.toMatch(/test@example|private-plan/);
   await completeSend();
 
@@ -68,7 +69,7 @@ it('alarms once per threshold, account and window; a completed reset tells and r
 
   f.clock(START + 2 * MINUTE);
   f.feed(account(START + 2 * MINUTE, 92, { reset: END + MINUTE }));
-  expect(f.send.mock.calls[1][1]).toMatch(/^Quota watch: 90% line/);
+  expect(f.send.mock.calls[1][1]).toMatch(/^Quota watch: 90% line —/);
   await completeSend();
 
   f.clock(END + MINUTE);
@@ -76,6 +77,7 @@ it('alarms once per threshold, account and window; a completed reset tells and r
   expect(f.send.mock.calls[2][1]).toContain('window reset');
   expect(f.send.mock.calls[2][1]).toContain('60% line');
   expect(f.send.mock.calls[2][1]).not.toContain('75% line');
+  expect(f.send.mock.calls[2][1]).not.toContain('first reading since Tower started');
   await completeSend();
 
   f.clock(END + 2 * MINUTE);
@@ -84,6 +86,26 @@ it('alarms once per threshold, account and window; a completed reset tells and r
   f.feed(first);
   expect(f.send.mock.calls[3][1].match(/60% line/g)).toHaveLength(2);
   expect(f.send.mock.calls[3][1]).toContain('current no');
+});
+
+it('reports only the highest line in the first reading and keeps all the lower lines quiet', async () => {
+  const f = fixture();
+  const key = '0123456789abcdef';
+  f.feed(account(START, 92, { key }));
+  const raw = f.send.mock.calls[0][1];
+  expect(formatQuotaWatchMessage(raw)).toBe([
+    '### [TOWER, quota watch] ###',
+    'Quota watch: 90% line (first reading since Tower started) — claude · 0123456789abcdef · "5-hour" · 92% used · reset 2026-12-01T15:00:00.000Z · read 2026-12-01T10:00:00.000Z · current yes',
+    '###############################',
+  ].join('\n'));
+  await completeSend();
+
+  for (const [minute, share] of [[1, 65], [2, 80], [3, 92]]) {
+    f.clock(START + minute * MINUTE);
+    f.feed(account(START + minute * MINUTE, share, { key }));
+    f.watch.tick();
+  }
+  expect(f.send).toHaveBeenCalledTimes(1);
 });
 
 it('uses the harness alone for unknown accounts without merging them with a known key or guessing a switch', async () => {
