@@ -571,7 +571,7 @@ test.describe('the real-Tower criteria', () => {
     });
   });
 
-  test('SC2.22, SC2.25 (detail 3, detail 6): control characters never act as keys; a line of them alone is not sent, and Tower rejects it; a codex agent\'s terminal and a shell take no line and no key', async ({ browser }) => {
+  test('SC2.22, SC2.25 (detail 3, detail 6): control characters never act as keys; a line of them alone is not sent, and Tower rejects it; a shell takes no line and no key; a codex agent\'s terminal takes them by its workspace\'s route (Spec 2414) and writes nothing where Codex\'s box is not drawn', async ({ browser }) => {
     await runInput(browser, DESKTOP, async driver => {
       await driver.open(session());
       await driver.setState(idle());
@@ -591,7 +591,7 @@ test.describe('the real-Tower criteria', () => {
       await driver.page.waitForTimeout(500);
       expect(await driver.sentLines()).toEqual(['onetwothree\tfour']);
 
-      // Tower's half, on its own socket: rejected, nothing written. Then a codex agent's terminal and a shell.
+      // Tower's half, on its own socket: rejected, nothing written. Then a shell and a codex agent's terminal.
       // By the workspace's route, where the architect's terminal takes lines (Spec 2245: the root route is
       // the machine's, which would refuse any workspace agent's line for its scope, not its content).
       const workspace = driver.pane.workspaceOf(INPUT_TABS.view);
@@ -599,11 +599,17 @@ test.describe('the real-Tower criteria', () => {
       const shellTerminal = shell.terminalId ?? (await workspace.state()).utils?.find(util => util.id === shell.id)?.terminalId ?? '';
       expect(shellTerminal).not.toBe('');
       expect(await lineAndKey(driver.calls.site, driver.terminalId, '\x1b\x03', false, workspace.enc)).toEqual({ line: 'rejected', key: null });
-      for (const route of [null, workspace.enc]) {
-        for (const terminalId of [driver.pane.terminalIdOf(INPUT_TABS.codex), shellTerminal]) {
-          expect(await lineAndKey(driver.calls.site, terminalId, 'hello', true, route), `${terminalId} by ${route ?? 'the root'}`).toEqual({ line: 'rejected', key: 'rejected' });
-        }
+      const codexTerminal = driver.pane.terminalIdOf(INPUT_TABS.codex);
+      for (const [terminalId, route] of [[shellTerminal, null], [shellTerminal, workspace.enc], [codexTerminal, null]] as const) {
+        expect(await lineAndKey(driver.calls.site, terminalId, 'hello', true, route), `${terminalId} by ${route ?? 'the root'}`).toEqual({ line: 'rejected', key: 'rejected' });
       }
+      // Spec 2414: a Codex agent's terminal takes a line and a key by its workspace's route, through Codex's
+      // input profile. This one is the suite's echo stub, which draws no Codex box and never shows its cursor
+      // (so Tower may first wait out a resize's quiet): the line and the key are refused or time out, and
+      // nothing is written, never `rejected` as a terminal that takes no input.
+      const codex = await lineAndKey(driver.calls.site, codexTerminal, 'hello', true, workspace.enc, 10_000);
+      expect(['not-ready', 'busy'], `the line to ${codexTerminal}`).toContain(codex.line);
+      expect(['not-ready', 'busy'], `the key to ${codexTerminal}`).toContain(codex.key);
       expect(driver.standInState().keys.map(key => key.key)).toEqual(['enter']);
       expect(driver.standInState().taken).toHaveLength(1);
     });

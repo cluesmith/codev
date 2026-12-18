@@ -93,9 +93,16 @@ card stay out of scope, as the spec says.
 
   A "reply" in condition 5 is any entry the agent wrote, thoughts and tool steps included. This can
   only keep a line from coming back.
-- **Review phase:** Claude's PR review found that a Stop on Codex's idle box holding text was refused as
-  Claude Code's `box-holds-text`. It is now `not-working` (R5.2), through the profile's
-  `workingShownWithText`.
+- **Review phase:**
+  - Claude's PR review found that a Stop on Codex's idle box holding text was refused as Claude Code's
+    `box-holds-text`. It is now `not-working` (R5.2), through the profile's `workingShownWithText`.
+  - The dashboard browser suite found one more test asserting that a Codex terminal takes no line or
+    key: Spec 2141's real-Tower `spec-2141-input.test.ts` (SC2.25), which SC8's list missed. It now
+    asserts R8.1. By its workspace's route, the Codex stub's terminal answers `not-ready` or `busy` and
+    has nothing written to it (the stub draws no Codex box). A shell, and any terminal by the machine's
+    root route, are still `rejected`.
+  - `codex-box.test.ts` replayed all nine captures in one `beforeAll`, which ran past its 60 s limit
+    under CI's coverage run. It is now one hook per capture.
 
 ## Consultation Feedback
 

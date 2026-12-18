@@ -210,3 +210,12 @@
   coverage run it took 72 s, past its 60 s limit. Now one hook per capture, each with its own limit
   (120 s), and the one replay inside a test has 30 s. Locally: 6 s plainly, 24 s under coverage, 33
   passed. A test-only change, so dashboard-e2e is dispatched again on the new head.
+- dashboard-e2e on 0aa264962: 189 passed, 1 failed (also on each of its 3 retries). The test was Spec
+  2141's real-Tower `spec-2141-input.test.ts` SC2.25, still asserting that a Codex agent's terminal is
+  refused a line and a key; SC8's list had missed it. It now asserts R8.1. A shell (both routes) and a
+  Codex terminal by the machine's root route are `rejected`. By its workspace's route, the Codex stub's
+  terminal answers `not-ready` or `busy`, with nothing written: the stub draws no Codex box and never
+  shows its cursor, so Tower may first wait out a resize's quiet. The helper `lineAndKey` gained an
+  optional wait (10 s here). After a rebuild, run locally on scratch Towers (port 4731): passed, then 3
+  of 3 with `--repeat-each 3`; nothing left listening. The superseded dashboard run on e8f9311f5 was
+  cancelled; PR checks there were all green.
