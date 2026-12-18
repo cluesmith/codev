@@ -7,13 +7,17 @@ current_plan_phase: null
 gates:
   pr:
     status: pending
+    requested_at: '2026-12-18T18:05:17.741Z'
+    reviewers: '0 of 2 reviewers ran; codex skipped: no review on file; claude skipped: no review on file'
+    pr: 2465
 iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-18T16:38:09.948Z'
-updated_at: '2026-12-18T17:42:38.685Z'
+updated_at: '2026-12-18T18:05:17.966Z'
 pr_history:
   - phase: pr
     pr_number: 2465
     branch: builder/air-2453
     created_at: '2026-12-18T17:42:38.591Z'
+pr_ready_for_human: true
