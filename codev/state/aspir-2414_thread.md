@@ -273,4 +273,5 @@
     yet").
 - Nothing left running after any trial: each Tower, workspace and scratch folder removed, its port free.
 - Seen in passing, not this spec: a Codex architect whose command fails at start is restarted every
-  couple of seconds with no backoff (about a dozen times in 20 s).
+  couple of seconds (about a dozen times in its first 20 s; whether it backs off later was not
+  watched).
