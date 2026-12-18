@@ -384,8 +384,9 @@ describe('an answer given again (Issue #2248)', () => {
 
   it('is dimmed and its words struck through by the shared stylesheet, the label left plain', () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'styles.css'), 'utf8');
-    expect(css).toMatch(/\.decisions-thread-superseded \{\s*opacity: 0\.6;/);
-    expect(css).toMatch(/\.decisions-thread-superseded \.decisions-markdown \{\s*text-decoration: line-through;/);
+    // Issue #2443: dimmed by the quiet text colour, never by opacity, which took it under the text floor.
+    expect(css).toMatch(/\.decisions-thread-superseded \.decisions-markdown \{\s*text-decoration: line-through;\s*color: var\(--codev-wv-fg-secondary,/);
+    expect(css).not.toMatch(/\.decisions-thread-superseded \{\s*opacity/);
   });
 });
 

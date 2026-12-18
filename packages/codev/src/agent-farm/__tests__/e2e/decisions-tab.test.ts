@@ -462,7 +462,9 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
         await expect(first.locator('.decisions-thread-label')).toContainText('Superseded');
         await expect(first).toContainText('It missed 40 accounts.');
         expect(await first.locator('.decisions-markdown').evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe('line-through');
-        expect(Number(await first.evaluate((el) => getComputedStyle(el).opacity))).toBeLessThan(1);
+        // Issue #2443: dimmed by the quiet text colour, not by opacity, so it stays at the text floor.
+        expect(await first.locator('.decisions-markdown').evaluate((el) => getComputedStyle(el).color)).toBe(QUIET);
+        expect(Number(await first.evaluate((el) => getComputedStyle(el).opacity))).toBe(1);
         expect(await first.locator('.decisions-thread-label').evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe('none');
         for (const current of [second, other]) {
           await expect(current).not.toHaveClass(/decisions-thread-superseded/);
@@ -1580,7 +1582,7 @@ async function floorsBelow(root: Locator): Promise<string[]> {
       const edge = parse(style.borderLeftColor);
       if (style.borderLeftStyle !== 'none' && parseFloat(style.borderLeftWidth) > 0 && edge && edge.a > 0) {
         const around = behind(el.parentElement);
-        const r = ratio(over(edge, around), around);
+        const r = ratio(over({ ...edge, a: edge.a * opacity(el) }, around), around);
         if (r < 5.1) short.push(`edge ${r.toFixed(2)}:1: ${name(el)}`);
       }
       if ((el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) && el.placeholder) {
@@ -1789,12 +1791,41 @@ for (const [width, offset, options] of [
       test.setTimeout(180_000);
       await withArchitect(request, async (ws) => {
         await openDecisions(page, ws);
-        // A question already asked and answered, on one card.
+        // A question asked, measured while it is out (the card read-only), then answered.
         const asked = card(page, LOOK.asked);
-        await askInBox(asked, 'Who still reads the old format?');
+        let sendAsk!: () => void;
+        const askHeld = new Promise<void>((resolve) => { sendAsk = resolve; });
+        await page.route(isAsk, async (route) => { await askHeld; await route.continue(); }, { times: 1 });
+        await comment(asked).fill('Who still reads the old format?');
+        await press(asked.getByRole('button', { name: 'Ask its architect', exact: true }));
+        await expect(comment(asked)).not.toBeEditable();
+        expect.soft(await floorsBelow(asked), 'a question out').toEqual([]);
+        sendAsk();
+        await expect(comment(asked)).toHaveValue('');
         const answered = await request.post(`${ws.url}api/decisions/answer`, { data: { id: 'main-25', number: 1, answer: 'Two customers, both moving in February.', from: 'main' } });
         expect(answered.ok(), await answered.text()).toBe(true);
         await expect(threadEntries(asked)).toContainText(['Who still reads the old format?', 'Two customers, both moving in February.'], { timeout: 10_000 });
+
+        // A ruling out (its request held), then its answer lost: the words, the box and the alert at
+        // their floors in both; Read again finds nothing written, and the word is taken back.
+        const four = card(page, LOOK.four);
+        let lose!: () => void;
+        const lost = new Promise<void>((resolve) => { lose = resolve; });
+        await page.route(isRule, async (route) => { await lost; await route.abort(); }, { times: 1 });
+        await press(wordTarget(four, 'bigger'));
+        await press(four.getByRole('button', { name: 'Send “bigger”', exact: true }));
+        await expect(four.getByRole('button', { name: 'Sending…', exact: true })).toBeVisible();
+        // Busy, not empty: still filled while it sends.
+        expect(await look(four.getByRole('button', { name: 'Sending…', exact: true }))).toEqual({ color: ON_TURN, background: TURN, border: TURN });
+        expect.soft(await floorsBelow(four), 'a ruling out').toEqual([]);
+        lose();
+        await expect(four.getByRole('alert')).toContainText('It is not known whether this was sent.');
+        expect.soft(await floorsBelow(four), 'its answer lost').toEqual([]);
+        await press(four.getByRole('button', { name: 'Read again', exact: true }));
+        await expect(four.getByRole('button', { name: 'Send “bigger”', exact: true })).toBeVisible({ timeout: 10_000 });
+        await press(wordTarget(four, 'bigger'));
+        await expect(four.locator('button[aria-pressed="true"]')).toHaveCount(0);
+        expect(readFileSync(ws.path(DEFAULT_FILE), 'utf8')).toBe(LOOK_FIXTURE);
 
         const root = page.locator('.codev-attention');
         expect.soft(await floorsBelow(root)).toEqual([]);
@@ -1815,6 +1846,15 @@ for (const [width, offset, options] of [
             await picture(card(page, LOOK[key]), pictureName(n, `workspace-${key}`));
           }
         });
+        // An answer given again: the first is superseded, dimmed, and still at the text floor.
+        const again = await request.post(`${ws.url}api/decisions/answer`, { data: { id: 'main-25', number: 1, answer: 'Two customers; one moved already.', from: 'main' } });
+        expect(again.ok(), await again.text()).toBe(true);
+        // Folded under the newest answer (#2268): unfolded, to be measured.
+        const earlier = asked.getByRole('button', { name: '1 earlier answer', exact: true });
+        await expect(earlier).toBeVisible({ timeout: 10_000 });
+        if ((await earlier.getAttribute('aria-expanded')) === 'false') await press(earlier);
+        await expect(asked.locator('.decisions-thread-superseded')).toHaveCount(1);
+        expect.soft(await floorsBelow(asked), 'an answer superseded').toEqual([]);
 
         // The Tower page's tab: the folded list, then each card opened in its row.
         const towerRoot = await openTowerAttention(page);

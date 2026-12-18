@@ -1184,13 +1184,11 @@ a.attention-row {
 }
 
 /* Issue #2248: an answer a later answer to the same question replaces. It keeps its place, dimmed,
-   its words struck through; the label's "Superseded" is not struck, so it reads plainly. */
-.decisions-thread-superseded {
-  opacity: 0.6;
-}
-
+   its words struck through; the label's "Superseded" is not struck, so it reads plainly.
+   Issue #2443: dimmed by the quiet text colour, not by opacity, which took it under the text floor. */
 .decisions-thread-superseded .decisions-markdown {
   text-decoration: line-through;
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
 }
 
 .decisions-thread-superseded-tag {
@@ -1305,8 +1303,9 @@ a.attention-row {
   color: var(--codev-wv-fg-secondary, #a0a0a0);
 }
 
+/* Issue #2443: disabled, in quiet text rather than dimmed, so its words still read at the text floor. */
 .decisions-discard-btn:disabled {
-  opacity: 0.5;
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
   cursor: not-allowed;
 }
 
@@ -1498,10 +1497,10 @@ a.attention-row {
   font-size: var(--codev-wv-font-size-sm, 12px);
 }
 
-/* While its ruling is out or its outcome not known, the words are inert, dimmed as the note is. */
+/* While its ruling is out or its outcome not known, the words are inert. Issue #2443: drawn as they
+   are, not dimmed, so their words and edges stay at their floors; the send button says what is going on. */
 .decisions-form .decisions-choice[aria-disabled="true"] {
   cursor: default;
-  opacity: 0.6;
 }
 
 .decisions-choices-hint {
@@ -1559,8 +1558,9 @@ a.attention-row {
   outline-offset: 2px;
 }
 
+/* Issue #2443: read-only while a ruling or question is out, drawn as it is (not dimmed below the floors). */
 .decisions-comment:read-only {
-  opacity: 0.6;
+  cursor: default;
 }
 
 .decisions-form .decisions-notice,
@@ -1666,6 +1666,14 @@ a.attention-row {
   color: var(--codev-wv-fg-secondary, #a0a0a0);
   background: transparent;
   border-color: var(--codev-wv-edge, #94a6a8);
+}
+
+/* Sending: still filled, for it is busy rather than empty. */
+.decisions-form .decisions-submit-btn[aria-disabled="true"][data-sending] {
+  cursor: progress;
+  color: var(--codev-wv-on-turn, #2c2117);
+  background: var(--codev-wv-turn, #f3c18c);
+  border-color: var(--codev-wv-turn, #f3c18c);
 }
 
 /* Issue #2443: Ask its architect, a text button in the link colour; with an empty box, in quiet text. */

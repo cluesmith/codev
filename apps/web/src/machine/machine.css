@@ -929,6 +929,13 @@
   border-color: var(--machine-border-field);
 }
 
+/* Not available (no editor for the workspace): quiet, not dimmed, so its edge keeps its floor. */
+.codev-machine.codev-attention .codev-machine-icon[data-disabled],
+.codev-machine.codev-attention .codev-machine-button[data-disabled] {
+  opacity: 1;
+  color: var(--machine-fg-muted);
+}
+
 .codev-machine.codev-attention .codev-machine-decision__row > .codev-machine-chevron,
 .codev-machine.codev-attention .codev-machine-chevron {
   width: 44px;

@@ -279,6 +279,8 @@ function RulingForm({ item, draft, submitting, notKnown, onEdit, onSubmit, onRea
           type="button"
           className="decisions-submit-btn"
           aria-disabled={inert ? 'true' : undefined}
+          // Issue #2443: sending, it stays filled: it is busy, not empty (the outline means nothing to send).
+          data-sending={submitting && !notKnown ? '' : undefined}
           onClick={notKnown ? readAgain : send}
         >
           {notKnown ? 'Read again' : sendLabel(item, shown, submitting)}
@@ -314,7 +316,7 @@ function CurrentRuling({ text }: { text: string }) {
  * information"; a kind the page does not know says so.
  */
 const KIND_HEAD: Record<DecisionKind | 'unknown', { line: string; mark: string }> = {
-  decision: { line: 'Decision', mark: '\u25c6' },
+  decision: { line: kindName('decision'), mark: '\u25c6' },
   operational: { line: kindName('operational'), mark: '!' },
   task: { line: kindName('task'), mark: '\u2713' },
   information: { line: 'For your information', mark: 'i' },

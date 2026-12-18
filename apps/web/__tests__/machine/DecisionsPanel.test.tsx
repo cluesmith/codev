@@ -251,7 +251,8 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     const card = first.querySelector('.decisions-card') as HTMLElement;
     expect(card).toHaveTextContent('Another open item has the same id. Items that share an id are read-only until the ids differ.');
     expect(within(card).queryByRole('button', { name: /^(Send|Choose one)/ })).toBeNull();
-    for (const radio of wordsIn(card)) expect(radio).toBeDisabled();
+    // A card that cannot be written lists its words and offers none to press (Issue #2443).
+    expect(wordsIn(card)).toHaveLength(0);
   });
 
   it('anchors an id at its first listed row when its first occurrence is ruled', () => {
