@@ -25,7 +25,7 @@ gates:
   verify-approval:
     status: pending
 iteration: 2
-build_complete: false
+build_complete: true
 history:
   - iteration: 1
     build_output: ''
@@ -40,7 +40,7 @@ history:
           /Users/mwk/Development/cluesmith/codev/.builders/aspir-2458/codev/projects/2458-builders-say-how-far-along-the/2458-review-iter1-claude.txt
 opt_in_reviews: true
 started_at: '2026-12-18T15:55:23.461Z'
-updated_at: '2026-12-18T18:54:58.529Z'
+updated_at: '2026-12-18T20:20:41.820Z'
 context_refreshes:
   - boundary: plan-phase:estimate_readers
     offered_at: '2026-12-18T16:46:00.944Z'
