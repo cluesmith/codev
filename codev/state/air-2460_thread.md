@@ -86,3 +86,14 @@ Codex REQUEST_CHANGES, Claude COMMENT. Fixed:
 Not changed: the terminal's clipboard-read path uploads a PDF with no name (a clipboard blob has
 none), so it is kept as `paste-<uuid>-file.pdf`. A path with spaces in the account's folder stays
 one line after `Attached: `, so it is not ambiguous.
+
+## 2026-12-18: the gate runs
+
+- dashboard-e2e on the first gate head failed its terminal paste-limit step: `bugfix-2161-paste-limit`
+  still expected Tower's old refusal ("Not an image: PNG, JPEG, GIF or WebP only"). My miss: I grepped
+  the unit tests for the old wording, not the e2e folder. Fixed, with the page tests that mocked the
+  old text; the suite passes on a throwaway Tower (12/12). That run was cancelled and dispatched again.
+- Windows (on demand): one unit test times out on Windows, twice in a row:
+  `spec-2296-tell.test.ts` > "Issue #2448 — a made-up day replayed" (43 s against 30 s). It came with
+  #2448 on main and touches nothing of this change. Left running; named in the PR. The ARM probe failed
+  once (a PowerShell process query) and passed on the re-run.

@@ -7,6 +7,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NOT_ATTACHABLE } from '@cluesmith/codev-types';
 import { TerminalLink, type LinkFrame } from '../../../src/components/terminalLink.js';
 import { InputBox } from '../../../src/conversation/input/InputBox.js';
 import { TypingHistory, type InputStorage } from '../../../src/conversation/input/history.js';
@@ -298,8 +299,8 @@ describe('attaching and uploading (R3.2, R3.4–R3.6, R3.9)', () => {
     connection.ready({ images: true });
     const file = png('a.png');
     pick(file);
-    await act(async () => uploads[0]!.reject(new PasteImageUploadError(415, 'not an image Claude Code takes (PNG, JPEG, GIF or WebP)')));
-    expect(screen.getByText('Not uploaded: not an image Claude Code takes (PNG, JPEG, GIF or WebP)')).toBeInTheDocument();
+    await act(async () => uploads[0]!.reject(new PasteImageUploadError(415, NOT_ATTACHABLE)));
+    expect(screen.getByText(`Not uploaded: ${NOT_ATTACHABLE}`)).toBeInTheDocument();
     expect(sendButton()).toHaveAccessibleDescription('An image was not uploaded: try again or remove it');
     act(() => {
       fireEvent.click(screen.getByRole('button', { name: 'Try again: image 1 of 1' }));

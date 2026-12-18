@@ -4,7 +4,7 @@
  * tunnel an over-limit body still arriving fast can cost the tunnel session on older Node lines.
  */
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { PASTE_IMAGE_MAX_BYTES } from '@cluesmith/codev-types';
+import { NOT_ATTACHABLE, PASTE_IMAGE_MAX_BYTES } from '@cluesmith/codev-types';
 import { uploadPasteImage } from '../src/lib/api.js';
 import { PasteImageTooLargeError, PasteImageUploadError, pasteImageFailureNotice } from '../src/lib/paste-image.js';
 
@@ -88,15 +88,15 @@ describe('uploadPasteImage and Tower\'s refusals (Spec 2337 R1.2)', () => {
   });
 
   it('throws PasteImageUploadError with Tower\'s reason, and the terminal notice says it', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'Not an image: PNG, JPEG, GIF or WebP only' }), { status: 415 })));
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: NOT_ATTACHABLE }), { status: 415 })));
 
     const upload = uploadPasteImage(new Blob(['plain text'], { type: 'image/png' }));
 
     await expect(upload).rejects.toBeInstanceOf(PasteImageUploadError);
     const err = await upload.catch((caught: unknown) => caught) as PasteImageUploadError;
     expect(err.status).toBe(415);
-    expect(err.reason).toBe('Not an image: PNG, JPEG, GIF or WebP only');
-    expect(pasteImageFailureNotice(err)).toContain('[Image upload failed: Not an image: PNG, JPEG, GIF or WebP only]');
+    expect(err.reason).toBe(NOT_ATTACHABLE);
+    expect(pasteImageFailureNotice(err)).toContain(`[Image upload failed: ${NOT_ATTACHABLE}]`);
   });
 
   it('a refusal with no reason in its answer stays generic in the notice', async () => {

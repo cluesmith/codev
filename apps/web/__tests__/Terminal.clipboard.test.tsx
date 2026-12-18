@@ -88,6 +88,7 @@ vi.stubGlobal('ResizeObserver', class {
 // Import after mocks are set up
 import { Terminal } from '../src/components/Terminal.js';
 import { PasteImageTooLargeError, PasteImageUploadError } from '../src/lib/paste-image.js';
+import { NOT_ATTACHABLE } from '@cluesmith/codev-types';
 
 describe('Terminal clipboard handling (Issue #203, #252)', () => {
   let clipboardReadText: ReturnType<typeof vi.fn>;
@@ -274,13 +275,13 @@ describe('Terminal clipboard handling (Issue #203, #252)', () => {
           getType: vi.fn().mockResolvedValue(mockBlob),
         },
       ]);
-      mockUploadPasteImage.mockRejectedValue(new PasteImageUploadError(415, 'Not an image: PNG, JPEG, GIF or WebP only'));
+      mockUploadPasteImage.mockRejectedValue(new PasteImageUploadError(415, NOT_ATTACHABLE));
 
       const handler = renderTerminal();
       handler(makeKeyEvent('v', { metaKey: true }));
 
       await vi.waitFor(() => {
-        expect(mockWrite).toHaveBeenCalledWith(expect.stringContaining('[Image upload failed: Not an image: PNG, JPEG, GIF or WebP only]'));
+        expect(mockWrite).toHaveBeenCalledWith(expect.stringContaining(`[Image upload failed: ${NOT_ATTACHABLE}]`));
       });
       expect(clipboardReadText).not.toHaveBeenCalled();
     });
