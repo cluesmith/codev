@@ -14,22 +14,22 @@ plan_phases:
     status: complete
   - id: estimate_in_header
     title: The estimate in the builder-to-architect message header
-    status: in_progress
+    status: complete
   - id: estimate_instructions
     title: 'Builders told to set it: prompts, role, skill and docs'
-    status: pending
-current_plan_phase: estimate_in_header
+    status: in_progress
+current_plan_phase: estimate_instructions
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-18T15:55:23.461Z'
-updated_at: '2026-12-18T18:06:13.805Z'
+updated_at: '2026-12-18T18:06:31.165Z'
 context_refreshes:
   - boundary: plan-phase:estimate_readers
     offered_at: '2026-12-18T16:46:00.944Z'
@@ -40,3 +40,5 @@ context_refreshes:
   - boundary: plan-phase:estimate_in_header
     offered_at: '2026-12-18T17:41:53.133Z'
     acknowledged_at: '2026-12-18T17:42:53.163Z'
+  - boundary: plan-phase:estimate_instructions
+    offered_at: '2026-12-18T18:06:30.975Z'
