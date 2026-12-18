@@ -22,36 +22,17 @@ current_plan_phase: null
 gates:
   pr:
     status: pending
+    requested_at: '2026-12-18T20:32:19.853Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2468
   verify-approval:
     status: pending
-iteration: 3
-build_complete: true
-history:
-  - iteration: 1
-    build_output: ''
-    reviews:
-      - model: codex
-        verdict: REQUEST_CHANGES
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/aspir-2458/codev/projects/2458-builders-say-how-far-along-the/2458-review-iter1-codex.txt
-      - model: claude
-        verdict: APPROVE
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/aspir-2458/codev/projects/2458-builders-say-how-far-along-the/2458-review-iter1-claude.txt
-  - iteration: 2
-    build_output: ''
-    reviews:
-      - model: codex
-        verdict: REQUEST_CHANGES
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/aspir-2458/codev/projects/2458-builders-say-how-far-along-the/2458-review-iter2-codex.txt
-      - model: claude
-        verdict: APPROVE
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/aspir-2458/codev/projects/2458-builders-say-how-far-along-the/2458-review-iter2-claude.txt
+iteration: 1
+build_complete: false
+history: []
 opt_in_reviews: true
 started_at: '2026-12-18T15:55:23.461Z'
-updated_at: '2026-12-18T20:26:14.232Z'
+updated_at: '2026-12-18T20:32:19.947Z'
 context_refreshes:
   - boundary: plan-phase:estimate_readers
     offered_at: '2026-12-18T16:46:00.944Z'
@@ -73,3 +54,4 @@ pr_history:
     pr_number: 2468
     branch: builder/aspir-2458
     created_at: '2026-12-18T18:42:13.338Z'
+pr_ready_for_human: true
