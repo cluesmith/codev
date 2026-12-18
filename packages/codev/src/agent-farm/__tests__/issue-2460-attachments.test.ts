@@ -157,7 +157,7 @@ describe('withAttached and splitAttached: a line\'s documents as words', () => {
   });
 
   it('a path named as Tower names a document but outside a folder named as its uploads folder stays text; a Windows path in one is a document', () => {
-    const typed = `Attached: /tmp/paste-${UUID}-notes.pdf`;
+    const typed = `Attached: /home/a/notes/paste-${UUID}-notes.pdf`;
     expect(splitAttached(typed)).toEqual({ text: typed, documents: [] });
     expect(splitAttached(`Attached: paste-${UUID}-notes.pdf`)).toEqual({ text: `Attached: paste-${UUID}-notes.pdf`, documents: [] });
     const windows = `C:\\Users\\a\\.agent-farm\\paste-images\\paste-${UUID}-notes.pdf`;
