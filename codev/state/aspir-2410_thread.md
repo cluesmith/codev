@@ -420,3 +420,16 @@ read.
   asking card and in the line under it. The card now keeps its sentence and drops its button where that
   line is drawn (both buttons switched the tab to its terminal); Claude Code's card is unchanged. Main
   taken again with the decision cards; the waiting pictures redrawn at phone width and desktop.
+
+## 2026-12-18: verify, the approved head running
+
+- The owner approved the PR on head 1f89d4cc7. No dev command is set for worktrees here, and a real Codex
+  session needs the owner's word (R13 was that, on an earlier head), so the head was shown running two ways:
+  - The page: the Codex browser spec in Chromium, the head's page code against the fixture Tower: 11 passed.
+    Its phone pictures, looked at: waiting reads "Codex is asking in the terminal: Bash rm -rf build", with
+    no button in the card and the one Open terminal in the line under it; idle with the steps open shows the
+    tool, the command and the compacted note open, "Idle" above that line.
+  - The Tower side: the built format check, the head's reader, on the committed Codex fixture records
+    (paginated, Codex 0.178.0; legacy, 0.162.1): no item failed; envelope, head, the lines and fields, and
+    the legacy tool names passed; the 7 items that need a live Codex or its home were not checked.
+- verify-approval not asked; porch records verify as not requested.
