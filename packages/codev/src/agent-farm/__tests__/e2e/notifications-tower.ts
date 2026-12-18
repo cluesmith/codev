@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
+import { MACHINE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
 import { writeShScript } from '../../../__tests__/helpers/warm-executables.js';
 import { NOTIFICATION_RULES_FILE } from '../../servers/attention/rules.js';
 import { writeAttentionChangesConfig } from '../helpers/attention-changes-config.js';
@@ -108,14 +109,27 @@ export function comparedOnce(workspacePath: string): boolean {
   }
 }
 
-/** The messages of changes the Machine Manager was given, oldest first. */
-export function deliveredChanges(): string[] {
+/** When Tower found this change, from its own comparison clock (rather than the browser's observation). */
+export function attentionChangeAt(workspacePath: string, itemId: string, what: 'appeared' | 'cleared'): number | undefined {
   const db = openDatabase();
   try {
     return db
-      .prepare<[], { formatted_message: string }>("SELECT formatted_message FROM mailbox WHERE from_agent = 'af-attention' AND status = 'delivered' ORDER BY rowid")
-      .all()
-      .map((row) => row.formatted_message);
+      .prepare<[string, string, string], { at: number }>(
+        'SELECT at FROM attention_changes WHERE workspace_path = ? AND item_id = ? AND what = ? ORDER BY id DESC LIMIT 1',
+      )
+      .get(workspacePath, itemId, what)?.at;
+  } finally {
+    db.close();
+  }
+}
+
+/** Any delivered mail can occupy the stand-in's prompt, including a direct Track notice. */
+export function lastManagerDelivery(): string | undefined {
+  const db = openDatabase();
+  try {
+    return db.prepare<[string], { id: string }>(
+      "SELECT id FROM mailbox WHERE workspace_path IS NULL AND to_agent = ? AND status = 'delivered' ORDER BY resolved_at DESC, rowid DESC LIMIT 1",
+    ).get(MACHINE_MANAGER_ADDRESS)?.id;
   } finally {
     db.close();
   }

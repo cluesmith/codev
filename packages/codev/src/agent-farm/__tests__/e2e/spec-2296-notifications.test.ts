@@ -22,12 +22,37 @@ import {
   setDocumentHidden, showMachineViewTab, stopWorkspaces, type Workspaces,
 } from './machine-manager-page.js';
 import {
-  afxInManager, changeMessages, clearManagerPrompt, comparedOnce, deliveredChanges, forgetNotifications, managerMailReport, mayWriteFrom,
+  afxInManager, attentionChangeAt, changeMessages, clearManagerPrompt, comparedOnce, forgetNotifications, lastManagerDelivery,
+  managerMailReport, mayWriteFrom,
   tellManagerOfChanges, writeRules, type ChangeMessage,
 } from './notifications-tower.js';
 import { startPrefixStandIn, type PrefixStandIn } from './prefix-stand-in.js';
 
 const TOWER = `http://localhost:${process.env.TOWER_TEST_PORT}`;
+
+// A minute between two messages, plus gathering, delivery and polling.
+const TOLD_MS = 100_000;
+const STILL_STUCK_MS = 120_000;
+
+/** Wait at the real inbox gate. The stand-in clears its prompt between deliveries as a harness would. */
+async function toldOfChange(names: (mail: ChangeMessage) => boolean, what: string, timeout = TOLD_MS): Promise<ChangeMessage> {
+  let seen: string | null | undefined = null;
+  let told: ChangeMessage | undefined;
+  try {
+    await expect.poll(async () => {
+      told = changeMessages().find((m) => m.status === 'delivered' && names(m));
+      const latest = lastManagerDelivery();
+      if (told === undefined && latest !== seen) {
+        seen = latest;
+        await clearManagerPrompt();
+      }
+      return told !== undefined;
+    }, { timeout, intervals: [1_000] }).toBe(true);
+  } catch (err) {
+    throw new Error(`No message told the Machine Manager ${what}:\n${managerMailReport()}`, { cause: err });
+  }
+  return told!;
+}
 
 /** Milliseconds as seconds, to a tenth. */
 const seconds = (ms: number): string => (ms / 1000).toFixed(1);
@@ -569,7 +594,7 @@ test.describe('Spec 2296: pressing one', () => {
   });
 
   test("a stuck terminal, drawn by #2294's stand-in at the account dialog: the Machine Manager is told, the press rings its card; cleared before the press, the tab says so (Spec 2294)", async ({ browser }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(6 * 60_000);
     // A workspace of its own, so the other presses' lists have no Stuck group above them.
     const own = makeWorkspaces('notifications-stuck', ['desk']);
     const [desk] = own.paths;
@@ -601,36 +626,24 @@ test.describe('Spec 2296: pressing one', () => {
       // written after this attempt's dialog counts.
       const asked = Date.now();
       await command({ op: 'dialog', kind: 'account' });
-      const stuckAt = Date.now();
       await expect.poll(stuckIds, { message: 'Tower finds it stuck', timeout: 20_000 }).toEqual([ID]);
+      const appearedAt = () => attentionChangeAt(desk, ID, 'appeared');
+      await expect.poll(appearedAt, { message: 'Tower records the Stuck change' }).toBeGreaterThanOrEqual(asked);
+      const stuckAt = appearedAt()!;
 
-      // The Machine Manager is told, in a line that names the terminal and gives the code to notify it by. The plan's
-      // bound, 40 s to its inbox, counts from when Tower may write: a message delivered in the minute before spaces
-      // the next, and that delivery may come after the dialog, while Tower gathers.
-      const names = (m: ChangeMessage) => m.createdAt >= asked
-        && m.text.includes('] desk · stuck since ') && m.text.includes(' · architect clerk · appeared: ');
-      let told: string | undefined;
-      let seen = -1;
-      try {
-        await expect.poll(async () => {
-          const delivered = changeMessages().filter((m) => m.status === 'delivered');
-          told = delivered.find(names)?.text;
-          if (told === undefined && delivered.length !== seen) {
-            seen = delivered.length;
-            await clearManagerPrompt();
-          }
-          return told !== undefined;
-        }, { timeout: 100_000, intervals: [1_000] }).toBe(true);
-      } catch (err) {
-        throw new Error(`No message told the Machine Manager that clerk in desk is stuck:\n${managerMailReport()}`, { cause: err });
-      }
+      // Count from Tower's comparison, not from the dialog. Even a held message must not name this item early.
+      const appeared = /^\d+\. (\S+) \[([0-9a-f]{8})\] desk · stuck since [^\n]+ · architect clerk · appeared: /m;
+      const names = (m: ChangeMessage) => m.createdAt >= asked && appeared.test(m.text);
+      const told = await toldOfChange(names, 'that clerk in desk is stuck', STILL_STUCK_MS + TOLD_MS);
       const inboxAt = Math.min(...changeMessages().filter(names).map((m) => m.createdAt));
-      const toldFrom = mayWriteFrom(stuckAt, inboxAt);
-      const toldIn = `in the inbox ${seconds(inboxAt - stuckAt)} s after the dialog${spacedBy(toldFrom, stuckAt, inboxAt, 'it')}`;
+      const eligibleAt = stuckAt + STILL_STUCK_MS;
+      const toldFrom = mayWriteFrom(eligibleAt, inboxAt);
+      const toldIn = `in the inbox ${seconds(inboxAt - stuckAt)} s after Tower found the dialog${spacedBy(toldFrom, eligibleAt, inboxAt, 'it was eligible')}`;
       test.info().annotations.push({ type: 'told', description: toldIn });
       console.log(`clerk's Stuck item: ${toldIn}`);
+      expect(inboxAt).toBeGreaterThanOrEqual(eligibleAt);
       expect(inboxAt - toldFrom.from).toBeLessThanOrEqual(40_000);
-      expect(/\[([0-9a-f]{8})\] desk · stuck since /.exec(told!)?.[1]).toBe(attentionItemCode(desk, ID));
+      expect(appeared.exec(told.text)?.slice(1)).toEqual(['STUCK', attentionItemCode(desk, ID)]);
 
       const { page } = await turnedOn(browser);
       await showMachineViewTab(page, 'Overview');
@@ -647,26 +660,21 @@ test.describe('Spec 2296: pressing one', () => {
       // The person answers the dialog between the showing and the press.
       await showMachineViewTab(page, 'Overview');
       await about(ID, 'clerk is still at the dialog', desk);
+      const closedDialogAt = Date.now();
       await command({ op: 'close-dialog' });
-      const clearedAt = Date.now();
       await expect.poll(stuckIds, { message: 'Tower finds it no longer stuck', timeout: 20_000 }).toEqual([]);
       await press(page);
       await expect(panel(page).getByText('architect clerk in desk is no longer stuck.')).toBeInViewport();
 
-      // Its clearing is told too, held or delivered, under the same bound, counted the same way: the message about
-      // it appearing, delivered within the minute, spaces this one.
-      const clears = (text: string) => text.includes('] desk · stuck since ') && text.includes(' · architect clerk · ') && text.includes('cleared');
-      try {
-        await expect.poll(() => changeMessages().some((m) => m.createdAt >= clearedAt && clears(m.text)), { timeout: 100_000, intervals: [1_000] }).toBe(true);
-      } catch (err) {
-        throw new Error(`No message told the Machine Manager that clerk in desk is no longer stuck:\n${managerMailReport()}`, { cause: err });
-      }
-      const clearedInboxAt = Math.min(...changeMessages().filter((m) => m.createdAt >= clearedAt && clears(m.text)).map((m) => m.createdAt));
-      const cleared = mayWriteFrom(clearedAt, clearedInboxAt);
-      const clearedIn = `in the inbox ${seconds(clearedInboxAt - clearedAt)} s after the dialog closed${spacedBy(cleared, clearedAt, clearedInboxAt, 'it closed')}`;
-      test.info().annotations.push({ type: 'cleared', description: clearedIn });
-      console.log(`clerk's Stuck item cleared: ${clearedIn}`);
-      expect(clearedInboxAt - cleared.from).toBeLessThanOrEqual(40_000);
+      // Clearing rides in the next waking message. Record it before filing the decision that wakes that message.
+      await expect.poll(() => attentionChangeAt(desk, ID, 'cleared')).toBeGreaterThanOrEqual(closedDialogAt);
+      const clears = /^\d+\. (\S+) \[([0-9a-f]{8})\] desk · stuck since [^\n]+ · architect clerk · cleared$/m;
+      const clearing = (m: ChangeMessage) => m.createdAt >= closedDialogAt && clears.test(m.text);
+      expect(changeMessages().some(clearing)).toBe(false);
+      writeItems(desk, 'main-1');
+      const riding = await toldOfChange(clearing, 'that clerk in desk is no longer stuck');
+      expect(riding.text).toMatch(/^\d+\. WAITING \[[0-9a-f]{8}\] desk · decision main-1 /m);
+      expect(clears.exec(riding.text)?.slice(1)).toEqual(['ALSO', attentionItemCode(desk, ID)]);
     } finally {
       await stopWorkspaces(sender, [desk]);
       removeWorkspaces(own);
@@ -844,14 +852,12 @@ test.describe("Spec 2296: under Codev Cloud's address", () => {
 
 /**
  * The spec's first paragraph, run whole: the person's rule in the Machine Manager's file; a request answered in
- * a workspace; the message of changes delivered to the stand-in Machine Manager through the inbox's gate; the
+ * a workspace, for a request the person tracks; the message delivered to the stand-in Manager through the gate; the
  * stand-in running the built `afx notify` with the code that message gives; a real notification; the press;
  * the request open. Then the same with no page open, and at phone width in a browser that cannot notify.
  * Nothing here posts a notification itself: every one is the Machine Manager's.
  */
 test.describe('Spec 2296: the whole path', () => {
-  /** How long a change may take to reach the Machine Manager: a minute between two messages, and a tick or two. */
-  const TOLD_MS = 100_000;
   const RULE = '- Notify me whenever any attention request comes in. (14 December 2026)';
   let workspaces: Workspaces;
   let bakery: string;
@@ -884,45 +890,33 @@ test.describe('Spec 2296: the whole path', () => {
 
   const panel = (page: Page) => page.getByRole('tabpanel', { name: /^Attention/ });
 
-  /** The person sends `main` a request, and `main` answers it. Its id. */
-  async function answeredRequest(text: string, answer: string): Promise<string> {
+  /** The person sends and tracks a request before `main` answers it, so the answer wakes the Manager. */
+  async function answeredRequest(text: string, answer: string): Promise<{ id: string; startedAt: number }> {
+    const startedAt = Date.now();
     const asked = await keyedJson<DecisionsRequestsResponse>(sender, `./workspace/${enc}/api/decisions/requests`, { text, requestId: randomUUID() });
     if (!asked.json.ok) throw new Error(asked.json.message);
     const id = asked.json.id!;
+    const tracked = await keyedJson<DecisionsRequestsResponse>(sender, `./workspace/${enc}/api/decisions/requests/track`, { id, answers: 0 });
+    expect(tracked.json.ok, tracked.json.message).toBe(true);
     const answered = await keyedJson<{ ok: boolean; message?: string }>(sender, `./workspace/${enc}/api/decisions/answer`, { id, number: 1, answer, from: 'main' });
     expect(answered.json.ok, answered.json.message).toBe(true);
-    return id;
+    return { id, startedAt };
   }
 
-  /**
-   * The message that told the Machine Manager that the request `title` was answered, once the gate delivered it.
-   * Its prompt is drawn clear again whenever a message lands on it, as the harness would clear it, so the next
-   * can be delivered.
-   */
-  async function toldOfAnswer(title: string): Promise<string> {
-    const answered = (text: string) => text.includes(`bakery · request · `) && text.includes(`answered by main`) && text.includes(`"${title}"`);
-    let seen = -1;
-    let told: string | undefined;
-    try {
-      await expect.poll(async () => {
-        const delivered = deliveredChanges();
-        told = delivered.find(answered);
-        if (told === undefined && delivered.length !== seen) {
-          seen = delivered.length;
-          await clearManagerPrompt();
-        }
-        return told !== undefined;
-      }, { timeout: TOLD_MS, intervals: [1_000] }).toBe(true);
-    } catch (err) {
-      throw new Error(`No message told the Machine Manager that "${title}" was answered:\n${managerMailReport()}`, { cause: err });
-    }
-    return told!;
+  function answerCode(text: string, title: string): string | undefined {
+    const line = text.split('\n').find((one) => one.includes('answered by main') && one.endsWith(`: "${title}"`));
+    return /^\d+\. ANSWERED \[([0-9a-f]{8})\] bakery · request · tracked · /.exec(line ?? '')?.[1];
   }
 
   /** What the Machine Manager does with that message under the person's rule: `afx notify` by the code it gives. */
-  async function managerNotifies(told: string, title: string, id: string, text: string): Promise<string> {
+  async function managerNotifies(title: string, answer: string, text: string): Promise<string> {
+    const { id, startedAt } = await answeredRequest(title, answer);
+    const { text: told } = await toldOfChange(
+      (m) => m.createdAt >= startedAt && answerCode(m.text, title) !== undefined,
+      `that "${title}" was answered`,
+    );
     expect(told).toContain(`> ${RULE}`);
-    const code = new RegExp(`\\[([0-9a-f]{8})\\] bakery · request · [^\\n]*"${title}"`).exec(told)?.[1];
+    const code = answerCode(told, title);
     expect(code).toBe(attentionItemCode(bakery, id));
     const run = await afxInManager(['notify', '--item', code!, text]);
     expect(run.stderr).toBe('');
@@ -939,10 +933,8 @@ test.describe('Spec 2296: the whole path', () => {
 
     // In a tab behind the person's other work.
     let title = 'Look into the nightly failure';
-    let id = await answeredRequest(title, 'A full disk on the build machine.');
-    let told = await toldOfAnswer(title);
     let text = 'bakery: your request about the nightly failure is answered';
-    expect(await managerNotifies(told, title, id, text)).toMatch(/^Shown on: [^\n]+\.\n$/);
+    expect(await managerNotifies(title, 'A full disk on the build machine.', text)).toMatch(/^Shown on: [^\n]+\.\n$/);
     const [, shown] = await made(page);
     expect(shown).toMatchObject({ title: `bakery · request: ${title}`, body: text, events: ['show'] });
     await press(page);
@@ -954,10 +946,8 @@ test.describe('Spec 2296: the whole path', () => {
 
     // With no page open: it waits, and shows once when one opens.
     title = 'Price the green cover';
-    id = await answeredRequest(title, 'Twelve a sheet.');
-    told = await toldOfAnswer(title);
     text = 'bakery: the green cover is priced';
-    expect(await managerNotifies(told, title, id, text)).toBe('Waiting: no open Tower page has shown it. It shows when one opens, for up to 24 hours.\n');
+    expect(await managerNotifies(title, 'Twelve a sheet.', text)).toBe('Waiting: no open Tower page has shown it. It shows when one opens, for up to 24 hours.\n');
     const opened = await openAttention(context);
     await expect.poll(async () => (await made(opened)).filter((one) => one.events.includes('show')).map((one) => one.body)).toEqual([text]);
     await press(opened);
@@ -969,10 +959,8 @@ test.describe('Spec 2296: the whole path', () => {
 
     // At phone width, in a browser that cannot notify: what waited shows in the page, and leads to the request.
     title = 'Order more flour';
-    id = await answeredRequest(title, 'Ordered: it comes on Friday.');
-    told = await toldOfAnswer(title);
     text = 'bakery: the flour is ordered';
-    expect(await managerNotifies(told, title, id, text)).toMatch(/^Waiting: /);
+    expect(await managerNotifies(title, 'Ordered: it comes on Friday.', text)).toMatch(/^Waiting: /);
     const phone = await browser.newContext({ baseURL: TOWER, viewport: PHONE });
     await phone.addInitScript(() => { delete (window as { Notification?: unknown }).Notification; });
     const small = await phone.newPage();
