@@ -169,3 +169,37 @@ What agents and people read now says what phases 1 to 3 built.
   Review phase checks it against the build before this one; change the paragraph if the check
   says otherwise. `docs/releases/UNRELEASED.md` gets its entry in the Review phase, after that
   check.
+
+## 2026-12-18: Implement, phase e2e
+
+The spec's scenarios ran for real on two built trial Towers and the stand-in relay
+(`spec-2105-remote-manager.e2e.test.ts`, 18 tests, all pass, about 43 s): each Tower runs the
+stub Machine Manager under a command named `claude`, its own agent-farm dir, socket dir, home and
+port; never 4100, never a real harness. Scenarios 1, 2, 3, 4, 5, 6 (both halves and discovery), 8,
+9, 10, 11, 12 (Tower and coordinator), 15 (yes, no-grant), 16, 17 (stopped, not ready, off) and 18,
+then a teardown that leaves no process, socket or directory.
+
+- **One pair, ordered.** The stand-in states the coordinator (`designation`) but names none until
+  the coordinator cases at the end, then names mbp: admission follows each statement, so nothing
+  needs b to have seen the move first.
+- **Scenario 10** seeds the earlier yes as a build before this one left it: `afx peer coordinator
+  allow`, then with b stopped the role's `manager` row and the v37 marker are deleted; b's next
+  start runs the real migration (its log line says 1 grant), the twin carries the every-architect
+  grant's registration, mode and times, the coordinator's message is delivered, and `afx peer
+  coordinator` prints the yes's date.
+- **Scenario 6** puts the `rewrite-answer` fault over a real refusal (`no-grant`), so devvm
+  delivers nothing. The stand-in records the answer *after* a rewrite, so the test keeps devvm's
+  own answer from inside the fault. The `from` half is held while devvm is offline and refused
+  late: its notice lands in mbp's Machine Manager's own mailbox, machine scope.
+- **Found while writing it** (test expectations, not product faults): a discovery query from a
+  Tower with no grant at all is refused whole (`no-grant`), so the too-old discovery case grants
+  `codev:architect` first; a refusal line carries the receiver's own words after it (`(devvm says:
+  …)`).
+- **No regression**, each run alone: `spec-2041-send-manager` 11/11 (test 14, changed in phase
+  sender, now run), `peer-send` 22/22, `peer-discovery` 10/10, `peer-coordinator` 5/5,
+  `peer-connect` 6/6 and `peer-coordinator-walkthrough` 8/8 (the last two changed in phase grants
+  and not run until now).
+- **One existing e2e assertion changed**: `peer-coordinator.e2e.test.ts` read `afx peer grants`
+  as one role row. Storing the bundle now stores `manager` too, so the table has two role rows and
+  the recipient column is as wide as `manager (the Machine Manager)`. The new behaviour, as the
+  spec gives it; the assertion now names both rows.
