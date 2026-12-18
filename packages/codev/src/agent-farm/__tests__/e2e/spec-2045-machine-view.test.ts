@@ -1225,6 +1225,37 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
     await expect(oldApi.getByRole('alert')).toContainText('Could not start it:');
   });
 
+  test('Tower tabs are touch-sized and do not overflow at 360 or 390 px', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const page = await context.newPage();
+    try {
+      await serveFixture(page, context, { agents: agentsFixture('asking'), decisions: withStuck(decisionsFixture()) });
+      await openTower(page);
+      await expect(machineViewTab(page, 'Attention')).toHaveText('Attention 3 1 stuck', { timeout: 15_000 });
+      expect(await page.evaluate(() => matchMedia('(any-pointer: coarse)').matches)).toBe(true);
+      const tabs = page.locator('#machine-tabs');
+      await expect(tabs.getByRole('tab')).toHaveCount(4);
+      for (const width of [390, 360]) {
+        await page.setViewportSize({ width, height: 844 });
+        const rowTops = new Set<number>();
+        for (const tab of await tabs.getByRole('tab').all()) {
+          const box = (await tab.boundingBox())!;
+          rowTops.add(box.y);
+          expect(box.width).toBeGreaterThanOrEqual(44);
+          expect(box.height).toBeGreaterThanOrEqual(44);
+          expect(box.x).toBeGreaterThanOrEqual(0);
+          expect(box.x + box.width).toBeLessThanOrEqual(width);
+        }
+        expect(rowTops.size).toBe(1);
+        expect(await tabs.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      }
+    } finally {
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+      await context.close();
+    }
+  });
+
   test('at 360 px nothing scrolls sideways on any tab, the four tabs fit, and every row keeps its icons on its right', async ({ page, context }) => {
     const fixture = { agents: agentsFixture('asking'), decisions: withStuck(decisionsFixture()) };
     await serveFixture(page, context, fixture);
