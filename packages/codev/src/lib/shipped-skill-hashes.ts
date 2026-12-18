@@ -148,6 +148,7 @@ export const SHIPPED_SKILL_HASHES: Record<string, readonly string[]> = {
     'fbc965139b0eba76ddc20efba02ea96425f5782d27c4f2695f4a1408aa991641',
     'fc3c2caf7a48446746a0cbca62dccef76c65b2db9e6a85e313ecdbc770d6a078',
     'fd3ebde6783a5e1570c9982d8f6576299d51f2435f641e7684e0e7303f801284',
+    'ff0a54b1bf1d45e18a02bacb85a0c56d6822ac2af829f058a3ff78da428a387d',
   ],
   '.claude/skills/arch-init': [
     '0756cad0d5039be4d4f362d0c6e525a0f77751756ddca1bf325caf95eee6e320',
@@ -397,6 +398,7 @@ export const SHIPPED_SKILL_HASHES: Record<string, readonly string[]> = {
     'fbc965139b0eba76ddc20efba02ea96425f5782d27c4f2695f4a1408aa991641',
     'fc3c2caf7a48446746a0cbca62dccef76c65b2db9e6a85e313ecdbc770d6a078',
     'fd3ebde6783a5e1570c9982d8f6576299d51f2435f641e7684e0e7303f801284',
+    'ff0a54b1bf1d45e18a02bacb85a0c56d6822ac2af829f058a3ff78da428a387d',
   ],
   '.codex/skills/arch-init': [
     '0756cad0d5039be4d4f362d0c6e525a0f77751756ddca1bf325caf95eee6e320',

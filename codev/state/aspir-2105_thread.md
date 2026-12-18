@@ -240,3 +240,9 @@ then a teardown that leaves no process, socket or directory.
   code: `readMessagePayload` now gives the `site-manager` detail to that kind alone, any other
   refused `to` is `malformed` (no behaviour change; contract and receiver tests pass). The rest
   answered in the review.
+- **CI on the gate head:** one failure, the shipped-skill history (`skill-refresh.test.ts`). Main
+  had moved: #2464 (`afx machine --all-towers`) changed the afx skill, so the PR merged with main
+  made a skill whose hash neither branch had. Merged main again (clean), regenerated the hashes;
+  build green; `skill-refresh`, `issue-2451-all-towers`, `afx-json-2263` and `spec-2105-sender`
+  pass. The dashboard run dispatched on the earlier head was cancelled and dispatched again on the
+  new head.
