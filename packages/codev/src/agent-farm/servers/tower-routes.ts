@@ -266,7 +266,7 @@ import {
 } from './shellper-husk-sweep.js';
 import { fleetMemory, isTowerShellper, readMachineStatus, towerMachineStatusSources } from './machine-status.js';
 import { handleAttentionHistory } from './attention-history.js';
-import { readMachineDecisions, towerMachineDecisionsSources, towerThreadReader, towerWorkspaceAttention, withMachineStuck, withMachineThreads, withTerminalOverTunnel } from './machine-decisions.js';
+import { readMachineDecisions, towerMachineDecisionsSources, towerPeerAttention, towerThreadReader, towerWorkspaceAttention, withMachineStuck, withMachineThreads, withTerminalOverTunnel } from './machine-decisions.js';
 import { stuckInWorkspace, stuckInWorkspaces, towerStuckSources } from './stuck-terminals.js';
 import { SharedMachineAgentsRead, machineAgentsReport, towerMachineAgentsSources } from './machine-agents.js';
 import { readMachineUsage, towerMachineUsageSources } from './machine-usage.js';
@@ -350,9 +350,13 @@ export function towerPeerReadSources(shellperSocketDir: () => string | null): Pe
   return {
     machine: () => readMachineStatus(towerMachineStatusSources(shellperSocketDir)),
     agents: () => machineAgentsRead.read(),
+    // Issue #2449: the Attention page's judgment over the terminals held in memory: a read never
+    // reconnects a session.
+    stuck: (workspacePaths) => stuckHeldInMemory(workspacePaths),
     // Plain: another Tower is sent no questions or answers (Spec 2209), which would also move the
     // file's version its paging compares.
     decisions: () => readMachineDecisions(towerMachineDecisionsSources()),
+    attentionLog: (workspacePaths, since) => towerPeerAttention(workspacePaths, since),
     workspaceNamed: (name) => resolveRemoteWorkspace(name),
   };
 }

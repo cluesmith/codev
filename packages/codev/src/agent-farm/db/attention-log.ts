@@ -347,6 +347,38 @@ export function readClosedItemRulings(db: Database.Database, workspacePath: stri
     .all(workspacePath) as Array<Pick<DbAttentionItemRuling, 'item' | 'text'>>;
 }
 
+/**
+ * Issue #2449: what the peer `decisions` read takes from `workspacePath`'s log: when Tower first saw each
+ * item now open, by its id (an id open more than once has its earliest), and the newest `limit` rulings
+ * the Attention page wrote there (route `tab`) at or after `since` (epoch ms) that carry more than a
+ * word, lifted ones too, each with the title its item's last text has. No item's text is read.
+ *
+ * The page writes a word alone as one line, and a word with a comment as the word, a blank line and
+ * the comment (`spliceRuling`), LF-joined; so a ruling with a word carries more than it exactly when its
+ * text has a line feed. The read checks each again (`ownWordsOf`).
+ */
+export function readPeerAttention(
+  db: Database.Database,
+  workspacePath: string,
+  since: number,
+  limit: number,
+): { firstSeen: Map<string, number>; pageRulings: Array<{ itemId: string; title: string; word: string | null; text: string; at: number }> } {
+  const open = db
+    .prepare('SELECT item_id AS itemId, MIN(first_seen_at) AS at FROM attention_item WHERE workspace_path = ? AND left_at IS NULL GROUP BY item_id')
+    .all(workspacePath) as Array<{ itemId: string; at: number }>;
+  const pageRulings = db
+    .prepare(
+      `SELECT i.item_id AS itemId, r.word, r.text, r.at,
+         COALESCE((SELECT t.title FROM attention_item_text t WHERE t.item = i.id ORDER BY t.id DESC LIMIT 1), '') AS title
+       FROM attention_item_ruling r JOIN attention_item i ON i.id = r.item
+       WHERE i.workspace_path = ? AND r.route = 'tab' AND r.at >= ? AND (r.word IS NULL OR instr(r.text, char(10)) > 0)
+       ORDER BY r.at DESC, r.id DESC
+       LIMIT ?`,
+    )
+    .all(workspacePath, since, limit) as Array<{ itemId: string; title: string; word: string | null; text: string; at: number }>;
+  return { firstSeen: new Map(open.map((row) => [row.itemId, row.at])), pageRulings };
+}
+
 /** An entry's texts, oldest first. */
 export function readItemTexts(db: Database.Database, row: number): DbAttentionItemText[] {
   return db.prepare('SELECT * FROM attention_item_text WHERE item = ? ORDER BY id').all(row) as DbAttentionItemText[];

@@ -335,7 +335,10 @@ describe("Spec 2402: connecting is the account's coordinator's yes, end to end",
     expect(codev?.architects.map((x) => x.name)).toEqual(['main']);
 
     const decisions = await readJson('decisions');
-    expect((decisions.workspaces as Array<{ path: string; items: unknown }>).find((w) => w.path === wsB)?.items).toEqual([
+    const codevDecisions = (decisions.workspaces as Array<{ path: string; items: Array<Record<string, unknown>>; ownWords: unknown[] }>).find((w) => w.path === wsB)!;
+    // Issue #2449: when Tower first saw it, from its own log (null until the log has stored the file).
+    for (const item of codevDecisions.items) expect(item.firstSeenAt === null || typeof item.firstSeenAt === 'string').toBe(true);
+    expect(codevDecisions.items.map(({ firstSeenAt: _seen, ...item }) => item)).toEqual([
       {
         id: 'main-1',
         question: 'Ship the coordinator walkthrough?',
@@ -346,6 +349,8 @@ describe("Spec 2402: connecting is the account's coordinator's yes, end to end",
         impact: null,
       },
     ]);
+    // The role reads the owner's own words by connecting, as it reads the decisions: none given yet.
+    expect(codevDecisions.ownWords).toEqual([]);
   };
 
   /** A message to beta's `codev` front door that the stand-in originates as from `sender`. */
