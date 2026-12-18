@@ -109,6 +109,44 @@ describe('check 1: what the tab reads', () => {
     expect(lint('Just some notes.\n')).toEqual([{ line: 1, message: expect.stringContaining('no item; an item starts with ###') }]);
   });
 
+  describe('an item outside ## Open and ## Ruled, which the tab shows nowhere (Issue #2437)', () => {
+    const ISSUE_FILE = [
+      '# Pending decisions',
+      '',
+      '_Status: 1 open. Next id: main-2._',
+      '',
+      '### main-1 · 2026-12-17 22:00 UTC · Release the thing?',
+      '',
+      '- **Impact:** everyone.',
+      '- **Recommendation (main):** `yes`.',
+      '- **Links:** none',
+      '',
+      '**Your word:** `yes` = it goes out / `no` = it does not',
+      '',
+      '## Open',
+      '',
+      '## Ruled',
+      '',
+    ].join('\n');
+    const outside = (id: string) => `the item ${id} is outside ## Open and ## Ruled, so the tab shows it nowhere; move it under ## Open`;
+
+    it("the issue's file: one finding, on the item's heading line", () => {
+      expect(isDecisionsFileText(ISSUE_FILE)).toBe(true);
+      expect(lint(ISSUE_FILE, { target: 'decisions-file' })).toEqual([{ line: 5, message: outside('main-1') }]);
+    });
+
+    it('one under another ## heading or after ## Ruled ends is reported; one under ## Ruled or in a code block is not', () => {
+      const file = `# Pending\n\n\`\`\`\n${CLEAN}\`\`\`\n\n## Open\n\n${CLEAN}\n## Ruled\n\n${CLEAN.replace('web-4', 'web-1')}\n## Notes\n\n${CLEAN.replace('web-4', 'web-7')}`;
+      const findings = lint(file, { target: 'decisions-file' });
+      const at = file.split('\n').findIndex(line => line.startsWith('### web-7')) + 1;
+      expect(findings).toEqual([{ line: at, message: outside('web-7') }]);
+    });
+
+    it('a correct file has no such finding', () => {
+      expect(lint(`# Pending\n\n## Open\n\n${CLEAN}\n## Ruled\n\n${CLEAN.replace('web-4', 'web-1')}`, { target: 'decisions-file' })).toEqual([]);
+    });
+  });
+
   it('reports an id beginning request., which Tower keeps for requests, in an item file and in the decisions file (Spec 2269)', () => {
     const reserved = withLine('### web-4', '### request.3f9a2c1b · 2026-10-18 01:40 UTC · Keep the page when a session expires mid-edit?');
     const finding = { line: 1, message: 'the id begins request., which Tower keeps for requests; write it as <name>-<n>' };

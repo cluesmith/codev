@@ -931,7 +931,11 @@ export type DecisionItemProblem =
   | 'your-word-missing'
   | 'your-word-multiple';
 
-export type DecisionsFileProblem = 'open-missing' | 'open-multiple' | 'ruled-multiple';
+/**
+ * `items-outside-open` (Issue #2437): item headings (`### <id> · …`) outside every `## Open` and
+ * `## Ruled` section, which the tab does not show; `DecisionsDocument.outsideOpen` names them.
+ */
+export type DecisionsFileProblem = 'open-missing' | 'open-multiple' | 'ruled-multiple' | 'items-outside-open';
 
 /** Spec 2209: what an item asks of the owner, from its `**Kind:**` line. */
 export type DecisionKind = 'decision' | 'task' | 'information' | 'operational';
@@ -980,6 +984,12 @@ export interface DecisionsDocument {
   /** `## Ruled` section content (markdown), '' when absent. */
   ruledMarkdown: string;
   problems: DecisionsFileProblem[];
+  /**
+   * Issue #2437: the ids of the item headings outside `## Open` and `## Ruled`, in file order, which
+   * the tab does not show; set, never empty, with the `items-outside-open` problem alone. Absent from
+   * an older Tower.
+   */
+  outsideOpen?: string[];
   /**
    * Spec 2269: the workspace's open requests to its `main` architect, laid over the file by the
    * workspace's own Tower (its `version` covers them). Absent from an older Tower.

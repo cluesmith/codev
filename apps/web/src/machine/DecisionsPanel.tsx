@@ -53,7 +53,7 @@ import { createPortal } from 'react-dom';
 import ChevronRight from 'lucide-react/icons/chevron-right';
 import type { DecisionRequests, DecisionsDocument, MachineDecisionsReport, MachineDecisionsWorkspace, MachineIdeAvailability } from '@cluesmith/codev-types';
 import {
-  DECISIONS_FILE_PROBLEM_TEXT,
+  decisionsFileProblemText,
   DecisionCard,
   DecisionsHostProvider,
   HeldDrafts,
@@ -590,13 +590,14 @@ function contentTop(element: HTMLElement, scroller: HTMLElement): number {
   return element.getBoundingClientRect().top - top + scroller.scrollTop;
 }
 
-function NoteLine({ note }: { note: MachineDecisionsNote }) {
+/** A workspace's note: its file could not be read, or a problem of it. Issue #2437: the Overview says the same line. */
+export function NoteLine({ note }: { note: MachineDecisionsNote }) {
   return (
     <p className="codev-machine-note" role="note">
       <span className="codev-machine-note__scope">{note.workspaceName}:</span>{' '}
       {note.kind === 'unreadable'
         ? <>its Decisions file could not be read: {note.reason}</>
-        : DECISIONS_FILE_PROBLEM_TEXT[note.problem]}
+        : decisionsFileProblemText(note.problem, note.outsideOpen)}
     </p>
   );
 }
@@ -1027,7 +1028,9 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
       {view === null && problem === null && showReadProblem && <p className="codev-machine-note">Reading what waits on you…</p>}
       {byName.map(([path]) => <div key={path} className="codev-machine-decisions__held" ref={refFor(`held:${path}`)} />)}
       {view && view.notes.map((note) => <NoteLine key={note.key} note={note} />)}
-      {view && view.rows.length === 0 && view.requests.length === 0 && view.stuck.length === 0 && holding.size === 0 && session === null && (
+      {/* Issue #2437: never beside a note that the file holds items it does not show. */}
+      {view && view.rows.length === 0 && view.requests.length === 0 && view.stuck.length === 0 && holding.size === 0 && session === null
+        && !view.notes.some((note) => note.kind === 'file-problem' && note.problem === 'items-outside-open') && (
         <p className="codev-machine-empty">Nothing needs your attention.</p>
       )}
       {/* Spec 2294: above everything that waits: an agent is stopped until someone acts. */}

@@ -14,6 +14,7 @@ import type { MouseEvent, ReactNode } from 'react';
 import type { MachineUsageReport } from '@cluesmith/codev-types';
 import { decisionKindName } from '@cluesmith/codev-workspace-views';
 import type { MachineDecisionsList } from './decisionsList.js';
+import { NoteLine } from './DecisionsPanel.js';
 import { harnessesView } from './harnesses.js';
 import type { HarnessesFormat, QuotaWindowView } from './harnesses.js';
 import { LoadChart } from './LoadChart.js';
@@ -111,6 +112,8 @@ function DecisionsBlock({ list, problem, showReadProblems, onGo, onTab }: {
   return (
     <Block heading={model.heading} tab="decisions" onTab={onTab}>
       <Note note={model.note} show={showReadProblems} />
+      {/* Issue #2437: a file's items outside ## Open, which nothing counts, said here too, as the Attention tab says it. */}
+      {model.hidden.map((note) => <NoteLine key={note.key} note={note} />)}
       {model.empty && <p className="codev-machine-empty">Nothing needs your attention.</p>}
       {model.lines.length > 0 && (
         <ul className="codev-machine-overview__lines">

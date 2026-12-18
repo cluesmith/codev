@@ -130,6 +130,13 @@ describe('the decisions read', () => {
     expect(isMachineDecisionsReport(withValue(fullDecisions(), ['workspaces', 3, 'stuck', 0, 'kind'], 'printer'))).toBe(true);
   });
 
+  it('takes the file problem of items outside ## Open, with their ids as a list of text (Issue #2437)', () => {
+    const report = withValue(fullDecisions(), ['workspaces', 0, 'open', 'problems'], ['items-outside-open']);
+    expect(isMachineDecisionsReport(report)).toBe(true);
+    expect(isMachineDecisionsReport(withValue(report, ['workspaces', 0, 'open', 'outsideOpen'], ['main-1']))).toBe(true);
+    expect(isMachineDecisionsReport(withValue(report, ['workspaces', 0, 'open', 'outsideOpen'], [5]))).toBe(false);
+  });
+
   it('takes terminalOverTunnel as true or absent, and nothing else (Issue #2403)', () => {
     expect(isMachineDecisionsReport(withValue(fullDecisions(), ['workspaces', 3, 'terminalOverTunnel'], true))).toBe(true);
     for (const value of [false, 'true', 1, null]) {

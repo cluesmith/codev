@@ -145,6 +145,12 @@ export interface MachineWorkspace {
    */
   openDecisions: number | null;
   /**
+   * Issue #2437: the ids of the items its Decisions file holds outside `## Open` and `## Ruled`, which
+   * `openDecisions` does not count and the Attention tab does not show; absent with none, for a stopped
+   * workspace, and from an older Tower. Another Tower's `machine` read does not carry it.
+   */
+  outsideOpen?: string[];
+  /**
    * Issue #2295: its open requests (Spec 2269), counted whatever its Decisions file; null when they
    * cannot be read, and for a stopped workspace (not read). An older Tower omits it.
    */

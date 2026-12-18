@@ -249,6 +249,15 @@ describe('notes', () => {
     expect(list.notes.map((n) => n.kind === 'file-problem' && n.problem)).toEqual(['open-multiple', 'ruled-multiple']);
     expect(new Set(list.notes.map((n) => n.key)).size).toBe(2);
   });
+
+  it('Issue #2437: a note for the items outside ## Open carries their ids, and they are not rows', () => {
+    const ws = decisionsWorkspace('codev', []);
+    ws.open!.problems = ['items-outside-open'];
+    ws.open!.outsideOpen = ['main-1'];
+    const list = buildDecisionsList(decisionsReport([ws]), NOW);
+    expect(list.rows).toEqual([]);
+    expect(list.notes).toEqual([expect.objectContaining({ kind: 'file-problem', problem: 'items-outside-open', outsideOpen: ['main-1'] })]);
+  });
 });
 
 describe('first expansion', () => {

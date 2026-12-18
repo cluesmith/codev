@@ -150,6 +150,50 @@ describe('Spec 2296 — afx machine attention on this Tower', () => {
     expect(printed).toEqual([]);
   });
 
+  it('Issue #2437: a file problem is a line under its workspace, naming the items outside ## Open; --json has them', async () => {
+    report.workspaces[0].open = { ...report.workspaces[0].open!, problems: ['items-outside-open'], outsideOpen: ['main-1'] };
+    await machineDecisions({ workspace: 'b' });
+    expect(printed.slice(0, 3)).toEqual([
+      'Attention',
+      '  b: /w/b (2 waiting)',
+      '    file problem: the file has 1 item outside ## Open, not shown here: main-1',
+    ]);
+    printed.length = 0;
+    await machineDecisions({ json: true, workspace: 'b' });
+    expect((JSON.parse(printed.join('\n')) as any).workspaces[0]).toMatchObject({ problems: ['items-outside-open'], outsideOpen: ['main-1'] });
+    // The read between Towers carries no file problems: another Tower's shows none.
+    printed.length = 0;
+    await machineDecisions({ tower: 'devvm' });
+    expect(printed.join('\n')).not.toContain('file problem');
+  });
+
+  it('Issue #2437: a workspace whose only item is outside ## Open is never "nothing waiting"', async () => {
+    report.workspaces[0].open = { ...report.workspaces[0].open!, items: [], problems: ['items-outside-open'], outsideOpen: ['main-1'] };
+    report.workspaces[0].requests!.open = [];
+    // The items are the read's: b's file has none under ## Open there either.
+    const read = decisionsReport();
+    read.workspaces[0].open = { ...read.workspaces[0].open!, items: [] };
+    const sources = { decisions: async () => read } as PeerReadSources;
+    tower.getPeerRead.mockImplementation(async ({ read: name, workspace }: { read: 'decisions'; workspace?: string }) => ({
+      ok: true,
+      result: await buildRead(sources, name, workspace === undefined ? null : `/w/${workspace}`),
+    }));
+    await machineDecisions({ workspace: 'b' });
+    expect(printed).toEqual([
+      'Attention',
+      '  b: /w/b',
+      '    file problem: the file has 1 item outside ## Open, not shown here: main-1',
+    ]);
+  });
+
+  it("Issue #2437: each file problem in the tab's words, as plain text", async () => {
+    const { fileProblemWords } = await import('../commands/machine-render.js');
+    expect(fileProblemWords('open-missing', [])).toBe('the file has no ## Open section, so there is nothing to rule on');
+    expect(fileProblemWords('open-multiple', [])).toBe('the file has more than one ## Open section; every item is read-only until there is one');
+    expect(fileProblemWords('ruled-multiple', [])).toBe('the file has more than one ## Ruled section; only the first is read');
+    expect(fileProblemWords('items-outside-open', ['main-1', 'web-3'])).toBe('the file has 2 items outside ## Open, not shown here: main-1, web-3');
+  });
+
   it('another Tower is asked for its read alone', async () => {
     await machineDecisions({ tower: 'devvm' });
     expect(tower.getMachineDecisions).not.toHaveBeenCalled();

@@ -304,6 +304,16 @@ describe("Spec 2045 — the machine report's decisions fields", () => {
     expect(machineWorkspaceDecisions(fileRead, noRequests)).toEqual({ decisionsFile: true, openDecisions: 2, openRequests: NONE, decisionsReason: null });
   });
 
+  it('Issue #2437: an item above ## Open is not counted, and its id is given beside the count', async () => {
+    const hidden = workspace('h', true, `# Decisions\n\n${item('main-9')}\n` + decisionsFile([item('main-1')]).slice('# Decisions\n\n'.length));
+    const fileRead = await new DecisionsParseCache().read(hidden.workspacePath);
+    expect(machineWorkspaceDecisions(fileRead, noRequests)).toEqual({
+      decisionsFile: true, openDecisions: 1, outsideOpen: ['main-9'], openRequests: NONE, decisionsReason: null,
+    });
+    const correct = workspace('c', true, decisionsFile([item('main-1')]));
+    expect(machineWorkspaceDecisions(await new DecisionsParseCache().read(correct.workspacePath), noRequests)).not.toHaveProperty('outsideOpen');
+  });
+
   it('no file: false, no count, and why; cannot be told or read: the reason', () => {
     expect(machineWorkspaceDecisions(read({ hasFile: false, filePath: DEFAULT_DECISIONS_FILE }), noRequests)).toEqual({
       decisionsFile: false, openDecisions: null, openRequests: NONE, decisionsReason: `there is no Decisions file at ${DEFAULT_DECISIONS_FILE}`,

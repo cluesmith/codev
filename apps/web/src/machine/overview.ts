@@ -22,7 +22,7 @@
 
 import type { DecisionKind, MachineTokenSource, MachineUsageReport, MachineUsageRow, TimeReporting } from '@cluesmith/codev-types';
 import { attentionCounts, respondingText, stuckText } from '@cluesmith/codev-workspace-views';
-import type { MachineDecisionsList } from './decisionsList.js';
+import type { MachineDecisionsList, MachineDecisionsNote } from './decisionsList.js';
 import { decisionRef, listCounts } from './decisionsList.js';
 import { capitalized, MACHINE_NOUN } from './machineNoun.js';
 import { compareWorkspaces } from './machineOrder.js';
@@ -61,7 +61,12 @@ export interface OverviewDecisions {
   lines: OverviewDecisionLine[];
   /** "and 4 more"; null when every one is listed. */
   more: string | null;
-  /** The read answered and nothing is open or stuck. */
+  /**
+   * Issue #2437: each workspace whose Decisions file holds items outside `## Open`, which no line counts,
+   * as the Attention tab's note says it; one line each.
+   */
+  hidden: MachineDecisionsNote[];
+  /** The read answered, nothing is open or stuck, and no file holds items outside `## Open`. */
   empty: boolean;
   note: OverviewNote | null;
 }
@@ -366,11 +371,13 @@ export function overviewDecisions(list: MachineDecisionsList | null, problem: Re
       .map((row) => ({ key: row.key, ref: row.workspaceName, title: row.title, age: row.age, kind: 'request' as const })),
   ];
   const shown = lines.slice(0, OVERVIEW_DECISIONS_MAX);
+  const hidden = (list?.notes ?? []).filter((note) => note.kind === 'file-problem' && note.problem === 'items-outside-open');
   return {
     heading: ['Attention', list && attentionCounts(listCounts(list))].filter(Boolean).join(' · '),
     lines: shown,
     more: lines.length > shown.length ? `and ${lines.length - shown.length} more` : null,
-    empty: list !== null && lines.length === 0,
+    hidden,
+    empty: list !== null && lines.length === 0 && hidden.length === 0,
     note: readNote(list !== null, problem, 'what waits on you', 'Reading what waits on you…', formatTime),
   };
 }

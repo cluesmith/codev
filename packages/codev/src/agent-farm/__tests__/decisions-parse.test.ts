@@ -538,6 +538,38 @@ describe('parseDecisions — malformed input', () => {
     expect(doc.items).toEqual([]);
   });
 
+  describe('an item outside ## Open and ## Ruled (Issue #2437)', () => {
+    const ITEM = (id: string) => `### ${id} · 2026-12-17 22:00 UTC · Release the thing?\n\n- **Impact:** everyone.\n\n**Your word:** \`yes\` = it goes out / \`no\` = it does not\n`;
+
+    it('is not taken as open: the file reports it, naming its id, as the issue\'s file shows', () => {
+      const text = `# Pending decisions\n\n_Status: 1 open. Next id: main-2._\n\n${ITEM('main-1')}\n## Open\n\n## Ruled\n`;
+      const parsed = parseDecisions(text);
+      expect(parsed.items).toEqual([]);
+      expect(parsed.problems).toEqual(['items-outside-open']);
+      expect(parsed.outsideOpen).toEqual([{ id: 'main-1', headingLine: 4 }]);
+      expect(toDecisionsDocument(parsed, 'p.md')).toMatchObject({ items: [], problems: ['items-outside-open'], outsideOpen: ['main-1'] });
+    });
+
+    it('counts one under another heading or after ## Ruled ends, and none under ## Ruled, in a code block, or without an id and ` · `', () => {
+      const text = [
+        '# Pending', '', '### Background', '', 'Notes, not an item.', '', '```', ITEM('main-9'), '```', '',
+        '## Open', '', ITEM('main-3'), '# Elsewhere', '', ITEM('main-4'),
+        '## Ruled', '', ITEM('main-2'), '## Notes', '', ITEM('main-5'),
+      ].join('\n');
+      const parsed = parseDecisions(text);
+      expect(parsed.items.map(i => i.id)).toEqual(['main-3']);
+      expect(parsed.problems).toEqual(['items-outside-open']);
+      expect(parsed.outsideOpen.map(o => o.id)).toEqual(['main-4', 'main-5']);
+    });
+
+    it('a correct file has no such problem, and its document no outsideOpen', () => {
+      const parsed = parseDecisions(`# Pending\n\n## Open\n\n${ITEM('main-1')}\n## Ruled\n\n${ITEM('main-0')}`);
+      expect(parsed.problems).toEqual([]);
+      expect(parsed.outsideOpen).toEqual([]);
+      expect(toDecisionsDocument(parsed, 'p.md')).not.toHaveProperty('outsideOpen');
+    });
+  });
+
   it('reports multiple ## Open sections and makes every item read-only', () => {
     const doc = parseDecisions('## Open\n### a-1 · x · y\n**Your word:** `y`\n## Open\n### a-2 · x · y\n**Your word:** `y`\n');
     expect(doc.problems).toEqual(['open-multiple']);

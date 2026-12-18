@@ -78,6 +78,24 @@ describe('decision-protocol.md — its examples are what the tab parses', () => 
     expect(section4.indexOf('`afx attention init`')).toBeLessThan(section4.indexOf('```markdown'));
   });
 
+  it('an item outside ## Open and ## Ruled is refused, and the doc says so; no example is one, and each above ## Open is (Issue #2437)', () => {
+    const tabReads = doc.slice(doc.indexOf('### What the tab reads\n'), doc.indexOf('## 3. What the hub does\n'));
+    expect(tabReads.replace(/\s+/g, ' ')).toContain(
+      'An item outside `## Open` and `## Ruled`, above `## Open` or under any other heading, is refused: the tab does not show it but names it as a problem of the file, and `afx attention lint` reports its line.',
+    );
+    const options = { target: 'decisions-file', words: null, linkTarget: () => 'exists' } as const;
+    const outsideFindings = (text: string) => lintDecisions(text, options).filter(f => f.message.includes('is outside ## Open and ## Ruled'));
+    expect(parseDecisions(DECISIONS_FILE_TEMPLATE).problems).toEqual([]);
+    for (const b of itemBlocks) {
+      const heading = b.split('\n')[0];
+      expect(parseDecisions(posted(b)).problems, heading).toEqual([]);
+      expect(outsideFindings(posted(b)), heading).toEqual([]);
+      const above = fileSkeleton.replace('## Open\n', `${b}\n\n## Open\n`);
+      expect(parseDecisions(above).problems, heading).toEqual(['items-outside-open']);
+      expect(outsideFindings(above), heading).toHaveLength(1);
+    }
+  });
+
   it('the item template reads its id, question and options; the first option is recommended and each carries its description', () => {
     const [item] = parseDecisions(posted(template)).items;
     expect(item.id).toBe('<name>-<n>');

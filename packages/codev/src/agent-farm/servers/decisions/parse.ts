@@ -10,7 +10,9 @@
 //     against; it is safe only because it compares no stamps.
 // Structure comes from `grammar.ts`; this module adds the format's conventions:
 //   - `## Open` / `## Ruled` sections; items are `###` headings inside `## Open`,
-//     running to the next heading of level 1–3 (or end of file).
+//     running to the next heading of level 1–3 (or end of file). An item heading
+//     (`### <id> · …`) outside every `## Open` and `## Ruled` section is not taken as
+//     open: the file reports it as `items-outside-open` (Issue #2437).
 //   - item id = the heading's first token; ` · ` separates id, stamp and question. A first
 //     part that is not a stamp belongs to the question.
 //   - a `_Zone: <zone>_` line in the header (above the first `##`) is the zone of every
@@ -62,6 +64,8 @@ export interface ParsedDecisions {
   items: ParsedItem[];
   ruledMarkdown: string;
   problems: DecisionsFileProblem[];
+  /** Issue #2437: the item headings outside every `## Open` and `## Ruled` section, in file order. */
+  outsideOpen: Array<{ id: string; headingLine: number }>;
   version: string;
 }
 
@@ -130,6 +134,26 @@ function splitHeading(headingText: string, zone: string | null): { id: string; s
   const stamp = resolveStamp(stampText.trim(), zone);
   if (!stamp) return { id, stamp: null, question: afterId.trim() };
   return { id, stamp, question: questionParts.join(SEPARATOR).trim() };
+}
+
+/**
+ * Issue #2437: the item headings outside every `## Open` and `## Ruled` section: above the first `##`
+ * heading, or under any other heading of level 1–2. An item heading is a `###` heading whose id is
+ * followed by ` · `; one in a code block is no heading.
+ */
+function headingsOutsideOpen(lines: SourceLine[]): Array<{ id: string; headingLine: number }> {
+  const outside: Array<{ id: string; headingLine: number }> = [];
+  let section: string | null = null;
+  for (const line of lines) {
+    if (line.headingLevel === 1 || line.headingLevel === 2) {
+      section = line.headingLevel === 2 ? line.headingText : null;
+      continue;
+    }
+    if (line.headingLevel !== 3 || section === 'Open' || section === 'Ruled') continue;
+    const id = line.headingText.split(/\s+/)[0] ?? '';
+    if (id && line.headingText.slice(id.length).startsWith(SEPARATOR)) outside.push({ id, headingLine: line.index });
+  }
+  return outside;
 }
 
 /**
@@ -303,6 +327,8 @@ export function parseDecisions(text: string): ParsedDecisions {
   if (openHeadings.length === 0) problems.push('open-missing');
   if (openHeadings.length > 1) problems.push('open-multiple');
   if (ruledHeadings.length > 1) problems.push('ruled-multiple');
+  const outsideOpen = headingsOutsideOpen(lines);
+  if (outsideOpen.length > 0) problems.push('items-outside-open');
 
   const offsetOf = (lineIndex: number): number => (lineIndex < lines.length ? lines[lineIndex].start : text.length);
   const zone = fileZone(lines);
@@ -335,7 +361,7 @@ export function parseDecisions(text: string): ParsedDecisions {
   const ruled = ruledHeadings[0];
   const ruledMarkdown = ruled ? joinTrimmed(lines.slice(ruled.index + 1, sectionEnd(ruled.index))) : '';
 
-  return { lines, eol: detectLineEnding(lines), items, ruledMarkdown, problems, version: sha256(text) };
+  return { lines, eol: detectLineEnding(lines), items, ruledMarkdown, problems, outsideOpen, version: sha256(text) };
 }
 
 function parseItem(
@@ -438,5 +464,6 @@ export function toDecisionsDocument(parsed: ParsedDecisions, path: string): Deci
     })),
     ruledMarkdown: parsed.ruledMarkdown,
     problems: parsed.problems,
+    ...(parsed.outsideOpen.length > 0 && { outsideOpen: parsed.outsideOpen.map(heading => heading.id) }),
   };
 }

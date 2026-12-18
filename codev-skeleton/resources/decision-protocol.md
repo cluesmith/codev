@@ -296,7 +296,9 @@ in the box to its architect as a question (3c). The tab never sends a word the o
 
 - **Items are the `###` headings under `## Open`.** An item runs to the next `#`, `##` or `###`
   heading, so inside an item use `####` or bold labels, never a higher heading. The file has
-  exactly one `## Open`.
+  exactly one `## Open`. An item outside `## Open` and `## Ruled`, above `## Open` or under any
+  other heading, is refused: the tab does not show it but names it as a problem of the file, and
+  `afx attention lint` reports its line.
 - **The kind is the `**Kind:**` line** that is the first non-blank line under the heading
   (section 2a); without one, the item is a decision. An older Tower shows the line as text and
   treats the item as a decision, which it can still answer. The tab groups the open items by

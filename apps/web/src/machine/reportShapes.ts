@@ -156,7 +156,9 @@ const isDecisionsWorkspace = shape({
     path: isString,
     version: isString,
     items: arrayOf(isDecisionItem),
-    problems: arrayOf(oneOf('open-missing', 'open-multiple', 'ruled-multiple')),
+    problems: arrayOf(oneOf('open-missing', 'open-multiple', 'ruled-multiple', 'items-outside-open')),
+    // Issue #2437: absent from an older Tower, and with no item outside `## Open`.
+    outsideOpen: optional(arrayOf(isString)),
   })),
   reason: nullOr(isString),
   requests: optional(isDecisionRequests),
