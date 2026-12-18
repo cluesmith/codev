@@ -658,11 +658,12 @@ reason, and the text prints only its line.
 ```bash
 afx machine --tower <tower>        # <tower>'s machine read, printed as afx machine prints, under the line naming it
 afx machine agents [--tower <tower>]      # Each workspace's architects and builders; builders waiting at a gate first
-afx machine attention [--tower <tower>]   # What waits on the owner in each workspace: each item's title and word
+afx machine attention [--tower <tower>]   # What waits on the owner in each workspace: each item's title, word, recommended word and Impact
 ```
 
 Each takes `--workspace <name>` and `--json`. A read carries a fixed set of fields: names, states,
-phases, gates, numbers and times, and for Attention items the title and the word. On this Tower
+phases, gates, numbers and times, and for Attention items the title, the word, the kind, the recommended
+word and the Impact line as plain text (JSON: `kind`, `recommended`, `impact`; absent from an older Tower). On this Tower
 `afx machine attention` also prints the owner's requests, tracked ones marked so, the stuck terminals
 with why, and the code of each in brackets, the code `afx notify --item` takes (JSON: `code` on each,
 `requests`, with `setAside` on one in the Tracking list, and `stuck`). Never terminal contents, transcripts, message bodies or

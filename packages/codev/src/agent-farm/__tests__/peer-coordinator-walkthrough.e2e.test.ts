@@ -336,7 +336,15 @@ describe("Spec 2402: connecting is the account's coordinator's yes, end to end",
 
     const decisions = await readJson('decisions');
     expect((decisions.workspaces as Array<{ path: string; items: unknown }>).find((w) => w.path === wsB)?.items).toEqual([
-      { id: 'main-1', question: 'Ship the coordinator walkthrough?', currentRuling: '', askedAt: '2026-12-09T09:45:00.000Z' },
+      {
+        id: 'main-1',
+        question: 'Ship the coordinator walkthrough?',
+        currentRuling: '',
+        askedAt: '2026-12-09T09:45:00.000Z',
+        kind: 'decision',
+        recommended: 'approve',
+        impact: null,
+      },
     ]);
   };
 
