@@ -133,6 +133,21 @@ export type DecisionRulingResult =
   | { kind: 'error'; message: string };
 
 /**
+ * Issue #2431: the outcome of writing the owner's ruling (`rule()` only). Besides the three kinds above,
+ * a host may answer `not-known`: the request may have been sent, and no answer that can be read came
+ * back (no answer at all, a timeout, a body that is neither the document nor a refusal). The card then
+ * says it is not known whether the ruling was sent, shows `message` under that (the host's own words;
+ * nothing for an empty one) and offers Read again, so the owner never sends it twice by guessing.
+ *
+ * `error` is only for a failure known to have sent nothing (not connected, a refused connection). Still
+ * never thrown: a `rule()` that throws is read as `not-known`. A host that never answers `not-known`
+ * (one typed `Promise<DecisionRulingResult>`) satisfies `DecisionsViewHost` unchanged.
+ */
+export type DecisionRuleResult =
+  | DecisionRulingResult
+  | { kind: 'not-known'; message: string };
+
+/**
  * Spec 2269: the outcome of sending the owner's request or reply, or of ending or (Spec 2299) tracking a
  * request. Never thrown: the form or the card shows a refusal or a transport failure and keeps the
  * owner's words. Success carries the workspace's requests as Tower now has them, and the id of the
@@ -201,8 +216,11 @@ export interface WorkViewHost {
 export interface DecisionsViewHost {
   /** Read the decisions document. */
   read(): Promise<DecisionsFetchResult>;
-  /** Write the owner's ruling; success carries the re-parsed document. */
-  rule(request: DecisionsRuleRequest): Promise<DecisionRulingResult>;
+  /**
+   * Write the owner's ruling; success carries the re-parsed document. Issue #2431: `not-known` when it may
+   * have been sent and no readable answer came ({@link DecisionRuleResult}).
+   */
+  rule(request: DecisionsRuleRequest): Promise<DecisionRuleResult>;
   /**
    * Spec 2209: send the owner's question on an item to its architect; success carries the re-parsed
    * document, the question in it. Without it, items show no question box.

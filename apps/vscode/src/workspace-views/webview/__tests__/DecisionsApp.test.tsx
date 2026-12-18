@@ -4,7 +4,7 @@
  * postMessage host with a fake extension host answering each request as the bridge would.
  * - Nothing is read until the extension host says the panel is on screen; the poll runs while it
  *   is and stops while it is hidden, though the page itself still reports `visible`.
- * - Submit sends one `decisions/rule` message with the card's id, fingerprint, word and comment;
+ * - The send button sends one `decisions/rule` message with the card's id, fingerprint, word and comment;
  *   a refusal shows its message on the card and keeps the draft.
  * - A workspace image arrives as bytes and is shown through an object URL; clicking it opens the
  *   panel's own full-size view, which Close, Escape or a click beside the image closes.
@@ -109,7 +109,8 @@ describe('reading and polling', () => {
     const message = 'There is no decisions file at codev/state/pending-decisions.md. To start one, run afx decisions init in this workspace.';
     const app = mount({ read: () => ({ kind: 'not-found', message }) });
     app.show();
-    expect((await screen.findByRole('status')).textContent).toBe(message);
+    // Issue #2431: the view's done line is a status too, there and empty beside it.
+    expect((await screen.findByText(message)).getAttribute('role')).toBe('status');
   });
 });
 
@@ -126,6 +127,8 @@ describe('asking (Spec 2209)', () => {
     });
     app.show();
     const card = await screen.findByRole('article', { name: MERGE.question });
+    // Issue #2431: on a card that takes a word, the box is behind `Ask its architect`.
+    fireEvent.click(within(card).getByRole('button', { name: 'Ask its architect' }));
     fireEvent.change(within(card).getByRole('textbox', { name: 'Ask main' }), { target: { value: 'Why now?' } });
     fireEvent.click(within(card).getByRole('button', { name: 'Ask' }));
     expect(app.posted.at(-1)).toEqual({ type: 'decisions/ask', requestId: 1, request: { id: 'main-12', question: 'Why now?', requestId: expect.any(String) } });
@@ -144,10 +147,10 @@ describe('ruling', () => {
     fireEvent.click(radio);
   };
   const comment = (text: string) => fireEvent.change(
-    within(screen.getByRole('article', { name: MERGE.question })).getByRole('textbox', { name: 'Comment' }),
+    within(screen.getByRole('article', { name: MERGE.question })).getByRole('textbox', { name: 'Optional note' }),
     { target: { value: text } },
   );
-  const submit = () => fireEvent.click(within(screen.getByRole('article', { name: MERGE.question })).getByRole('button', { name: /^Submit/ }));
+  const submit = () => fireEvent.click(within(screen.getByRole('article', { name: MERGE.question })).getByRole('button', { name: /^Send / }));
 
   it("posts one ruling with the card's id, fingerprint, word and comment, and shows the document it returns", async () => {
     const ruled = item('main-12', MERGE.question, { currentRuling: 'accept — ship it', writable: true });
@@ -172,6 +175,7 @@ describe('ruling', () => {
     const asked = { kind: 'asked' as const, number: 1, time: 't', instant: new Date().toISOString(), markdown: 'What about the fleet?', to: 'main', answered: false, delivery: 'delivered' as const };
     const typeQuestion = async () => {
       const card = await screen.findByRole('article', { name: MERGE.question });
+      fireEvent.click(within(card).getByRole('button', { name: 'Ask its architect' }));
       fireEvent.change(within(card).getByRole('textbox', { name: 'Ask main' }), { target: { value: 'What about the fleet?' } });
     };
     const sent = (app: ReturnType<typeof mount>) => app.posted.filter(m => m.type !== 'decisions/read');
@@ -229,7 +233,7 @@ describe('ruling', () => {
     submit();
     const card = screen.getByRole('article', { name: MERGE.question });
     expect((await within(card).findByRole('alert')).textContent).toBe(message);
-    expect(within(card).getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment' }).value).toBe('needs tests');
+    expect(within(card).getByRole<HTMLTextAreaElement>('textbox', { name: 'Optional note' }).value).toBe('needs tests');
     expect(within(card).getAllByRole<HTMLInputElement>('radio').find(r => r.checked)?.value).toBe('rework');
   });
 });

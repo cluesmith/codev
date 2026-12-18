@@ -4,7 +4,7 @@
  * (packages/codev `bugfix-2253-keyboard.test.ts`, apps/web `input.scenarios.ts`).
  */
 import { describe, expect, it } from 'vitest';
-import { keyboardInset } from '../src/lib/visibleArea.js';
+import { keyboardInset, submitOf } from '../src/lib/visibleArea.js';
 import { windowScrollFor } from '../src/lib/keyboardWindow.js';
 
 describe('keyboardInset', () => {
@@ -45,5 +45,17 @@ describe('windowScrollFor', () => {
 
   it('never scrolls past the grid\'s end', () => {
     expect(windowScrollFor(900, 500, 300)).toBe(300);
+  });
+});
+
+describe('submitOf: the control that sends a box, kept in sight with it above the keyboard', () => {
+  it("is a form's submit control", () => {
+    document.body.innerHTML = '<form><textarea></textarea><button type="button">Other</button><button type="submit">Send</button></form>';
+    expect(submitOf(document.querySelector('textarea')!)?.textContent).toBe('Send');
+  });
+
+  it("is none for a box in neither a form nor the views' ruling form", () => {
+    document.body.innerHTML = '<div><textarea></textarea><button type="button">Send</button></div>';
+    expect(submitOf(document.querySelector('textarea')!)).toBeNull();
   });
 });

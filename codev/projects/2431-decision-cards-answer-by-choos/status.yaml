@@ -1,0 +1,63 @@
+id: '2431'
+title: decision-cards-answer-by-choos
+protocol: aspir
+phase: verified
+plan_phases:
+  - id: contract
+    title: 'Host contract: not-known from rule(), answered by Tower''s web host and the VS Code bridge'
+    status: complete
+  - id: answer
+    title: 'The answer: recommended word selected, a send button that names it, sending and not known with Read again'
+    status: complete
+  - id: layout
+    title: Card layout, keyboard and screen reader, and Ask its architect
+    status: complete
+  - id: lists
+    title: 'After a ruling: the done line and the focus in both lists; the Machine rows'' Esc and Not sent'
+    status: complete
+  - id: browser
+    title: Browser tests at 390 then 1440 px, the pictures, and the docs in both trees
+    status: complete
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-17T11:24:44.015Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2434
+    approved_at: '2026-12-18T00:35:25.787Z'
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+opt_in_reviews: true
+started_at: '2026-12-17T07:05:18.719Z'
+updated_at: '2026-12-18T00:38:40.716Z'
+context_refreshes:
+  - boundary: enter:plan
+    offered_at: '2026-12-17T07:18:42.963Z'
+    acknowledged_at: '2026-12-17T07:19:28.360Z'
+  - boundary: plan-phase:answer
+    offered_at: '2026-12-17T08:37:01.240Z'
+    acknowledged_at: '2026-12-17T08:37:50.104Z'
+  - boundary: plan-phase:layout
+    offered_at: '2026-12-17T09:02:03.539Z'
+    acknowledged_at: '2026-12-17T09:02:49.942Z'
+  - boundary: plan-phase:lists
+    offered_at: '2026-12-17T09:23:52.008Z'
+    acknowledged_at: '2026-12-17T09:24:43.110Z'
+  - boundary: plan-phase:browser
+    offered_at: '2026-12-17T09:45:54.933Z'
+    acknowledged_at: '2026-12-17T09:46:42.371Z'
+  - boundary: enter:review
+    offered_at: '2026-12-17T11:06:53.544Z'
+    acknowledged_at: '2026-12-17T11:07:49.028Z'
+pr_history:
+  - phase: review
+    pr_number: 2434
+    branch: builder/aspir-2431
+    created_at: '2026-12-17T11:11:15.445Z'
+pr_ready_for_human: false
+context:
+  verify_skip_reason: not requested

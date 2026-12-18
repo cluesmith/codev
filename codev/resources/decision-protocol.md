@@ -288,8 +288,9 @@ Had tonight's backup succeeded before the owner gave a word, ops would send the 
 
 ### What the tab reads
 
-The Attention tab parses the file by these rules. An item that follows them gets a click box
-per option, a comment box, and above them a box to ask its architect a question (3c).
+The Attention tab parses the file by these rules. An item that follows them gets its words to choose
+from (the recommended one already chosen), an optional note, a send button that names what it
+sends, and **Ask its architect**, which shows a box to ask its architect a question (3c).
 
 - **Items are the `###` headings under `## Open`.** An item runs to the next `#`, `##` or `###`
   heading, so inside an item use `####` or bold labels, never a higher heading. The file has
@@ -348,9 +349,9 @@ per option, a comment box, and above them a box to ask its architect a question 
   a `data:` URL) appears as its alt text and path, marked not loaded. A click opens an image full
   size in a new tab.
 - **Whatever follows the `**Your word:**` line is the ruling.** While nothing follows it, the
-  card takes a submit, which writes the chosen word on the next line and then the comment after
-  a blank line, exactly as the owner would type them. Once any text follows the line, typed by
-  hand or written by the tab, the card shows it as the current ruling and takes no new submit.
+  card takes a word: its send button writes the chosen word on the next line and then the note
+  after a blank line, exactly as the owner would type them. Once any text follows the line, typed
+  by hand or written by the tab, the card shows it as the current ruling and takes no new word.
 - **`## Ruled`** is shown read-only, as written, in the group "History" at the bottom of the
   page, with Tower's record of what has ended there (section 3g). History is closed on every load
   and counts nothing. Opened, it lists the last fifty topics, ruled items and requests the owner
@@ -502,7 +503,7 @@ with no word that asks something, or a question in chat comes to the hub, which,
 
 3. Lifts the question out from under the word line, so that nothing follows the
    `**Your word:**` line. The scan no longer reads the question as a ruling, and the tab takes
-   a submit again. The item stays open, and the owner rules after reading the answer. If the
+   a word again. The item stays open, and the owner rules after reading the answer. If the
    answer changes the choice, the item is rewritten (3d).
 
 A second question gets a second pair of lines under the first.
@@ -513,8 +514,8 @@ A change to an open item is a rewrite in place: the architect sends the whole it
 the same id with a new stamp, and the hub checks it (step 1) and replaces the open item with
 it. Nothing is appended to the old text. The question-and-answer lines of 3c are the one
 exception and stay as they are; the questions asked in the tab belong to the item's id, so a
-rewrite keeps them too. A rewrite changes the item, so a submit the owner started on
-the old text is refused, with a request to review the item and submit again.
+rewrite keeps them too. A rewrite changes the item, so a word the owner sends from
+the old text is refused, with a request to review the item and send it again.
 
 - **A wrong figure that reached the owner is corrected in the item, by name:** "Earlier you
   were told X. That was mine and it was wrong; this replaces it."

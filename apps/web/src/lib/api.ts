@@ -161,6 +161,7 @@ export async function fetchTeam(): Promise<TeamApiResponse> {
 // Decisions view's host contract (Spec 1963), so they are defined with it.
 export type {
   DecisionsFetchResult,
+  DecisionRuleResult,
   DecisionRulingResult,
   DecisionImageResult,
   DecisionRequestResult,
@@ -169,6 +170,7 @@ export type {
 } from '@cluesmith/codev-workspace-views';
 import type {
   DecisionsFetchResult,
+  DecisionRuleResult,
   DecisionRulingResult,
   DecisionImageResult,
   DecisionRequestResult,
@@ -309,12 +311,18 @@ function postDecisions(endpoint: DecisionsEndpoint, path: string, request: objec
   return requestDecisions(endpoint, path, postInit(endpoint, request));
 }
 
-/** Spec 1819: write the owner's ruling into the decisions file; success carries the re-parsed document. */
+/**
+ * Spec 1819: write the owner's ruling into the decisions file; success carries the re-parsed document.
+ * Issue #2431: a request that got no readable answer (the fetch threw, the body is not JSON, or it is
+ * neither the document nor a refusal) may still have been written, so it answers `not-known` with the
+ * same message, never `error`. Reads and questions keep `error`.
+ */
 export async function postDecisionRuling(
   request: DecisionsRuleRequest,
   endpoint: DecisionsEndpoint = DASHBOARD_DECISIONS,
-): Promise<DecisionRulingResult> {
-  return postDecisions(endpoint, 'api/decisions/rule', request);
+): Promise<DecisionRuleResult> {
+  const result = await postDecisions(endpoint, 'api/decisions/rule', request);
+  return result.kind === 'error' ? { kind: 'not-known', message: result.message } : result;
 }
 
 /** Spec 2209: send the owner's question on an item to its architect; success carries the document with it. */

@@ -26,6 +26,11 @@
  *   next read (asked for at once), so the ruled item leaves the list without waiting for it.
  * - A workspace that leaves the read (it stopped) keeps its store, and its unsent drafts are held at
  *   the top with Discard (R3): its items left the list.
+ * - **After a ruling is done** (Issue #2431), whichever workspace's: one polite line under the heading,
+ *   what went and how many still wait in the whole list, and, if the focus was in its card or nowhere,
+ *   the next decision row takes it: its card when open, else its toggle; with none, the list.
+ * - **A decision row's card** (Issue #2431): Esc in it closes the row, keeping the draft, and puts the
+ *   focus on the row's toggle; a closed row whose card holds the owner's unsent ruling says `Not sent`.
  * - **Requests** (Spec 2269): a form at the top sends a request to the `main` of the workspace chosen
  *   in its selector; every running workspace's open requests are rows: the answered ones, which wait on
  *   the owner, in a Requests group above the kind groups, and those being answered in a Responding group
@@ -43,6 +48,7 @@
  */
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import ChevronRight from 'lucide-react/icons/chevron-right';
 import type { DecisionRequests, DecisionsDocument, MachineDecisionsReport, MachineDecisionsWorkspace, MachineIdeAvailability } from '@cluesmith/codev-types';
@@ -57,12 +63,16 @@ import {
   StuckCard,
   attentionCounts,
   attentionCountsShort,
+  decisionCardDomId,
+  doneLine,
+  focusIsFree,
   isResponding,
+  nextFocusKey,
   useRequestForm,
   useRulingState,
   waitsOnOwner,
 } from '@cluesmith/codev-workspace-views';
-import type { DecisionsViewHost, SendRequest } from '@cluesmith/codev-workspace-views';
+import type { DecisionsViewHost, RulingDone, SendRequest } from '@cluesmith/codev-workspace-views';
 import type { ConversationSettingStore } from '../conversation/useConversationSetting.js';
 import { getAuthHeaders, servedWebKey } from '../lib/api.js';
 import { createDecisionsHost } from '../lib/decisionsHost.js';
@@ -223,7 +233,15 @@ function useSlots() {
   return { slots, refFor };
 }
 
-function WorkspaceRulingScope({ path, name, workspace, host, rows, requestRows, trackedRows, expanded, slots, heldSlot, onTrackedFocus, onDocument, onRequests, onHolds }: {
+/** Issue #2431: no item's ruling unsent. */
+const NONE_UNSENT: ReadonlySet<string> = new Set();
+
+/** Issue #2431: Esc, unless an IME composition takes it or something in the card already has. */
+function isEscape(event: KeyboardEvent): boolean {
+  return event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && event.keyCode !== 229;
+}
+
+function WorkspaceRulingScope({ path, name, workspace, host, rows, requestRows, trackedRows, expanded, slots, heldSlot, onTrackedFocus, onDocument, onRequests, onHolds, onUnsent, onRulingDone, onEscape }: {
   path: string;
   name: string;
   /** Its entry in the latest read; null after it left the read (it stopped). */
@@ -244,15 +262,27 @@ function WorkspaceRulingScope({ path, name, workspace, host, rows, requestRows, 
   onRequests: (requests: DecisionRequests) => void;
   /** #2244: whether this workspace holds a draft, question or reply at the top of the list. */
   onHolds: (path: string, holds: boolean) => void;
+  /** Issue #2431: the items of this workspace holding the owner's unsent ruling (`RulingStore.unsent`). */
+  onUnsent: (path: string, ids: ReadonlySet<string>) => void;
+  /** Issue #2431: rulings of this workspace found done. */
+  onRulingDone: (path: string, done: readonly RulingDone[]) => void;
+  /** Issue #2431: Esc in the card of the decision row `rowKey`. */
+  onEscape: (rowKey: string) => void;
 }) {
   const inputs = rulingInputs(workspace);
-  const store = useRulingState(inputs.doc, inputs.gone, host, onDocument, { requests: inputs.requests, onRequests });
+  const doneHere = useCallback((done: readonly RulingDone[]) => onRulingDone(path, done), [path, onRulingDone]);
+  const store = useRulingState(inputs.doc, inputs.gone, host, onDocument, { requests: inputs.requests, onRequests }, { onRulingDone: doneHere });
   const holds = store.ruling.held.length > 0;
   // Before paint: the list above must never show "Nothing needs your attention." beside a held card, even for a frame.
   useLayoutEffect(() => {
     onHolds(path, holds);
     return () => onHolds(path, false);
   }, [path, holds, onHolds]);
+  // Before paint too, so a row that closes says `Not sent` in the frame it closes.
+  useLayoutEffect(() => {
+    onUnsent(path, store.unsent);
+    return () => onUnsent(path, NONE_UNSENT);
+  }, [path, store.unsent, onUnsent]);
   return (
     <DecisionsHostProvider host={host}>
       {heldSlot && (store.ruling.held.length > 0 || store.ruling.sentWithRuling.length > 0) && createPortal(
@@ -269,8 +299,16 @@ function WorkspaceRulingScope({ path, name, workspace, host, rows, requestRows, 
       {rows.map((row) => {
         const slot = expanded.has(row.key) ? slots.get(row.key) : undefined;
         if (!slot) return null;
+        // Issue #2431: Esc anywhere in the card closes its row; the draft stays in this store.
+        const onKeyDown = (event: KeyboardEvent) => {
+          if (!isEscape(event)) return;
+          event.preventDefault();
+          onEscape(row.key);
+        };
         return createPortal(
-          <DecisionCard item={row.item} ruling={store.ruling} handlers={store.handlers} scope={path} anchored={row.anchored} />,
+          <div onKeyDown={onKeyDown}>
+            <DecisionCard item={row.item} ruling={store.ruling} handlers={store.handlers} scope={path} anchored={row.anchored} />
+          </div>,
           slot,
           row.key,
         );
@@ -299,9 +337,11 @@ function WorkspaceRulingScope({ path, name, workspace, host, rows, requestRows, 
   );
 }
 
-function DecisionRowView({ row, expanded, onToggle, bodyRef, base, ide, onOpenIde }: {
+function DecisionRowView({ row, expanded, unsent, onToggle, bodyRef, base, ide, onOpenIde }: {
   row: PanelRow;
   expanded: boolean;
+  /** Issue #2431: its card holds the owner's unsent ruling: said while the row is closed. */
+  unsent: boolean;
   onToggle: () => void;
   bodyRef: (element: HTMLElement | null) => void;
   /** Its workspace's base. */
@@ -333,6 +373,7 @@ function DecisionRowView({ row, expanded, onToggle, bodyRef, base, ide, onOpenId
           {/* The question opens the row too, for a pointer; the button before it is the control. */}
           <span className="codev-machine-decision__question" onClick={onToggle}>{row.item.question}</span>
           <span className="codev-machine-decision__meta">
+            {unsent && !expanded && <span className="codev-machine-decision__unsent codev-machine-nowrap">Not sent</span>}
             {row.recommendation && <span className="codev-machine-muted codev-machine-nowrap">{row.recommendation}</span>}
             {row.age && <span className="codev-machine-muted codev-machine-nowrap">{row.age}</span>}
             {asked && (
@@ -595,6 +636,16 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
     return next;
   }), []);
 
+  // Issue #2431: each workspace's items holding the owner's unsent ruling, for the closed rows' `Not sent`.
+  const [unsent, setUnsent] = useState<ReadonlyMap<string, ReadonlySet<string>>>(() => new Map());
+  const onUnsent = useCallback((path: string, ids: ReadonlySet<string>) => setUnsent((prev) => {
+    if (ids.size === 0 ? !prev.has(path) : prev.get(path) === ids) return prev;
+    const next = new Map(prev);
+    if (ids.size === 0) next.delete(path);
+    else next.set(path, ids);
+    return next;
+  }), []);
+
   // Every workspace seen while the page is open, so a store outlives its workspace's absence from a read.
   const [known, setKnown] = useState<ReadonlyMap<string, string>>(() => new Map());
   const unseen = (report?.workspaces ?? []).filter((ws) => known.get(ws.path) !== ws.name);
@@ -744,6 +795,23 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
     return next;
   };
   const toggle = (key: string) => setExpanded((prev) => toggled(prev, key));
+  // Issue #2431: Esc in a decision row's card closes the row; once it has, its toggle takes the focus.
+  const escapedRow = useRef<string | null>(null);
+  const onEscape = useCallback((key: string) => {
+    escapedRow.current = key;
+    // Always a new set, so the panel draws again and the focus moves even for a row already closing.
+    setExpanded((prev) => {
+      const next = new Set(prev ?? []);
+      next.delete(key);
+      return next;
+    });
+  }, []);
+  useLayoutEffect(() => {
+    const key = escapedRow.current;
+    if (key === null) return;
+    escapedRow.current = null;
+    rowElement(key)?.querySelector<HTMLElement>('.codev-machine-chevron')?.focus();
+  });
   // One the owner is at work in opens in the list too when an answer brings it back, so a reply being typed goes on there.
   const onTrackedFocus = useCallback((row: MachineRequestRow) => {
     setExpanded((prev) => new Set(prev ?? []).add(requestRowKey('open', row.workspacePath, row.request.id)));
@@ -837,6 +905,43 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
   const counts = view === null ? null : listCounts(view);
   const countsText = counts && attentionCounts(counts);
 
+  // Issue #2431: rulings the workspaces' stores found done, kept until the effect below, which React runs
+  // after the stores' own (they are this panel's children).
+  const doneToSay = useRef<Array<{ path: string; done: RulingDone }>>([]);
+  const onRulingDone = useCallback((path: string, done: readonly RulingDone[]) => {
+    for (const entry of done) doneToSay.current.push({ path, done: entry });
+  }, []);
+  const [doneSaid, setDoneSaid] = useState<{ text: string; count: number } | null>(null);
+  // The decision rows as the last commit showed them: the order from before the ruling, whenever it is told.
+  const rowsShown = shown?.rows;
+  const rowsBefore = useRef<readonly PanelRow[]>([]);
+  useEffect(() => {
+    const done = doneToSay.current;
+    if (done.length > 0 && view !== null) {
+      doneToSay.current = [];
+      setDoneSaid((prev) => ({ text: doneLine(done.map((entry) => entry.done), listCounts(view).waiting), count: (prev?.count ?? 0) + 1 }));
+      const before = rowsBefore.current;
+      const shownNow = new Map((rowsShown ?? []).map((row) => [row.key, row]));
+      const takesWord = (key: string) => shownNow.get(key)?.item.writable === true;
+      // Only one card can have held the focus, so at most one ruling's move is taken: the last that may.
+      let next: string | null | undefined;
+      for (const { path, done: entry } of done) {
+        if (!focusIsFree(document.getElementById(decisionCardDomId(entry.id, path)), sectionRef.current)) continue;
+        const doneRow = before.find((row) => row.workspacePath === path && row.item.id === entry.id && row.anchored);
+        next = doneRow === undefined ? null : nextFocusKey(before.map((row) => row.key), doneRow.key, takesWord);
+      }
+      if (next !== undefined) {
+        // The next row's card when it is open, else its toggle; with none, the list, which is not scrolled to.
+        const nextRow = next === null ? null : rowElement(next);
+        const target = (next !== null && open.has(next) ? nextRow?.querySelector<HTMLElement>('.decisions-card') : null)
+          ?? nextRow?.querySelector<HTMLElement>('.codev-machine-chevron');
+        if (target) target.focus();
+        else sectionRef.current?.focus({ preventScroll: true });
+      }
+    }
+    rowsBefore.current = rowsShown ?? [];
+  });
+
   const { slots, refFor } = useSlots();
   const problem = readProblem(snapshot);
   const ideOf = (path: string) => ideAvailability(path, ide, ideFor);
@@ -891,6 +996,8 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
         {countsText && <span className="codev-machine-decisions__count">· {countsText}</span>}
         <span className="codev-machine-muted codev-machine-decisions__about">by kind, oldest first</span>
       </header>
+      {/* Issue #2431: there before any ruling, so the line is said when it comes; each line a new node, so the same words are said again. */}
+      <p className="codev-machine-decisions__done" role="status">{doneSaid && <span key={doneSaid.count}>{doneSaid.text}</span>}</p>
       <div aria-live="polite">
         {notFound !== null && <p ref={notFoundRef} className="codev-machine-note">{notFound}</p>}
       </div>
@@ -941,6 +1048,7 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
                 key={row.key}
                 row={row}
                 expanded={open.has(row.key)}
+                unsent={unsent.get(row.workspacePath)?.has(row.item.id) === true}
                 onToggle={() => toggle(row.key)}
                 bodyRef={refFor(row.key)}
                 base={baseFor(row.workspacePath)}
@@ -990,6 +1098,9 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowM
           onDocument={onDocumentFor(path)}
           onRequests={onRequestsFor(path)}
           onHolds={onHolds}
+          onUnsent={onUnsent}
+          onRulingDone={onRulingDone}
+          onEscape={onEscape}
         />
       ))}
     </section>
