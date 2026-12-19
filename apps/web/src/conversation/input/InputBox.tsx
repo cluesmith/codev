@@ -172,7 +172,6 @@ function returnedWhat(text: string, images: readonly LineImage[] | undefined): R
   return text.trim() === '' ? 'images' : 'text-and-images';
 }
 
-/** An unguessable name for a take: `crypto.getRandomValues` works on a page served over plain HTTP too. */
 /**
  * The name an attachment is uploaded with (Issue #2460): a document's own, which Tower checks a text file
  * by and keeps it under; none for an image, uploaded exactly as before, by its bytes alone.
@@ -181,6 +180,7 @@ function uploadName(item: Pick<Attachment, 'kind' | 'name'>): string | undefined
   return item.kind === 'document' ? item.name : undefined;
 }
 
+/** An unguessable name for a take: `crypto.getRandomValues` works on a page served over plain HTTP too. */
 function draftToken(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);

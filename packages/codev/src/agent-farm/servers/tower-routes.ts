@@ -4492,7 +4492,7 @@ function handlePasteImageUpload(req: http.IncomingMessage, res: http.ServerRespo
     size += chunk.length;
     if (size > MAX_IMAGE_SIZE) {
       aborted = true;
-      refuseOversizedBody(req, res, { error: `Image too large (max ${PASTE_IMAGE_MAX_MB} MB)` });
+      refuseOversizedBody(req, res, { error: `File too large (max ${PASTE_IMAGE_MAX_MB} MB)` });
       return;
     }
     chunks.push(chunk);

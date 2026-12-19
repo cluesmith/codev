@@ -217,6 +217,16 @@ describe('attaching and uploading (R3.2, R3.4–R3.6, R3.9)', () => {
     expect(revoked).toEqual([]);
   });
 
+  it('names nameless PDF files and distinguishes their remove buttons', () => {
+    mount();
+    connection.ready({ images: true });
+    const pdf = () => new File(['%PDF-1.7'], '', { type: 'application/pdf' });
+    pick(pdf(), pdf());
+    expect(uploads.map(u => u.name)).toEqual(['file', 'file']);
+    expect(screen.getByRole('button', { name: 'Remove file (1 of 2)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove file (2 of 2)' })).toBeInTheDocument();
+  });
+
   it('a PDF and a text file (Issue #2460): each its name and size in the strip, never drawn, uploaded with its name, and sent with the image', async () => {
     mount();
     connection.ready({ images: true });

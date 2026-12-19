@@ -222,7 +222,7 @@ async function takeUpload(uploads: StubUploads, req: IncomingMessage, res: Serve
     return;
   }
   const extension = uploadExtension(body, name);
-  if (body.length > PASTE_IMAGE_MAX_BYTES) answer(413, { error: 'Image too large' });
+  if (body.length > PASTE_IMAGE_MAX_BYTES) answer(413, { error: 'File too large' });
   else if (extension === null) answer(415, { error: NOT_ATTACHABLE });
   else {
     const stem = imageExtension(body) === null ? `-${uploadStem(name ?? '')}` : '';

@@ -221,5 +221,6 @@ export function ownPasteImage(file: unknown, dir: string = pasteImageDir()): 'ow
   const image = imageExtension(start);
   if (image !== null) return image === extension ? 'own' : 'not-own';
   if (isPdf(start)) return extension === 'pdf' ? 'own' : 'not-own';
+  // The writer validates all the text bytes; ownership checks only the bounded prefix of an already stored upload.
   return uploadKind(name) === 'document' && extension !== 'pdf' && !start.includes(0) ? 'own' : 'not-own';
 }

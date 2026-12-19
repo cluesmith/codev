@@ -38,7 +38,10 @@ export function Attachments({ attachments, remove, retry }: AttachmentsProps) {
     // `data-codev-unsent`: files not yet sent, which a reload for a new build waits on (Issue #2375).
     <ul className="cv-attachments" aria-label={`Attached ${whatHeld(attachments).many}`} data-codev-unsent="">
       {attachments.map(item => {
-        const position = item.kind === 'image' ? imagePosition(images.indexOf(item), images.length) : item.name;
+        const sameName = item.kind === 'document'
+          ? attachments.filter(other => other.kind === 'document' && other.name === item.name)
+          : [];
+        const position = item.kind === 'image' ? imagePosition(images.indexOf(item), images.length) : sameName.length > 1 ? `${item.name} (${sameName.indexOf(item) + 1} of ${sameName.length})` : item.name;
         return (
           <li key={item.id} className="cv-attachment" data-state={item.state} data-kind={item.kind}>
             <span className="cv-attachment-main">

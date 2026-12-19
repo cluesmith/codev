@@ -156,7 +156,7 @@ describe('POST /api/paste-image at the root (Issue #2395)', () => {
       chunked: false,
       headers: { [TOWER_KEY_HEADER]: TEST_KEY, 'content-type': 'image/png' },
     });
-    expect(received).toMatchObject({ status: 413, body: { error: `Image too large (max ${PASTE_IMAGE_MAX_MB} MB)` } });
+    expect(received).toMatchObject({ status: 413, body: { error: `File too large (max ${PASTE_IMAGE_MAX_MB} MB)` } });
     expect(kept()).toEqual([]);
   });
 

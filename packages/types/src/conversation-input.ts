@@ -152,6 +152,8 @@ export function withAttached(text: string, documents: readonly string[]): string
  * a folder named as Tower's uploads folder. Any other line stays text: the person's own words that read
  * `Attached: …` are taken for a document only if they name such a file, random id and all.
  */
+// Bracketed paste records its contents inside <pasted_content>; the closing tag keeps those
+// Attached: lines from being lifted as trailing document paths.
 export function splitAttached(text: string): { text: string; documents: string[] } {
   const lines = text.replace(/\r\n?/gu, '\n').split('\n');
   const documents: string[] = [];

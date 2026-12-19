@@ -97,3 +97,10 @@ one line after `Attached: `, so it is not ambiguous.
   `spec-2296-tell.test.ts` > "Issue #2448 — a made-up day replayed" (43 s against 30 s). It came with
   #2448 on main and touches nothing of this change. Left running; named in the PR. The ARM probe failed
   once (a PowerShell process query) and passed on the re-run.
+
+## 2026-12-19: integration review
+Fast-forwarded to the remote builder head on the new machine. Restored the draft-token
+JSDoc, kept nameless image labels and gave nameless documents the file fallback, numbered
+duplicate document controls, and corrected the document preflight and generic route 413
+wording. Added regression coverage and documented ownership sniffing and bracketed paste.
+The PR gate remains pending; #2474 must land before the post-merge check and dashboard run.

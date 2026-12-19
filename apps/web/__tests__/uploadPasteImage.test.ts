@@ -45,6 +45,14 @@ describe('uploadPasteImage and the paste limit', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('refuses oversized documents before upload and names them as files in the terminal', async () => {
+    const fetchMock = towerStoring();
+    const pdf = new Blob([new Uint8Array(PASTE_IMAGE_MAX_BYTES + 1)], { type: 'application/pdf' });
+    const err = await uploadPasteImage(pdf).catch((error: unknown) => error);
+    expect(pasteImageFailureNotice(err)).toContain('[File too large: 10.1 MB, and the limit is 10 MB]');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('makes one request for an image exactly at the limit', async () => {
     const fetchMock = towerStoring();
 

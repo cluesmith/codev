@@ -68,9 +68,10 @@ export interface ImageFile {
   size: number;
 }
 
-/** A file's name as the box says it: a pasted image may come without one. */
-export function nameOf(file: { name?: string }): string {
-  return file.name !== undefined && file.name !== '' ? file.name : 'image';
+/** A file's name as the box says it: a pasted file may come without one. */
+export function nameOf(file: { name?: string; type?: string }): string {
+  if (file.name) return file.name;
+  return file.type === undefined || file.type.startsWith('image/') ? 'image' : 'file';
 }
 
 /** An image's accessible name, in the box and in the line sent (R6.2): its place among them, `index` from 0. */
