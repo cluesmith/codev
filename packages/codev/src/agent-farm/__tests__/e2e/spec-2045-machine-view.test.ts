@@ -180,11 +180,23 @@ function withRuling(text: string, heading: string, inserted: string): string {
 const panel = (page: Page, tab: 'overview' | 'decisions' | 'workspaces' | 'machine') => page.locator(`#machine-tab-panel-${tab}`);
 const decisionsSection = (page: Page) => panel(page, 'decisions').getByRole('region', { name: 'Attention', exact: true });
 const decisionRows = (page: Page) => decisionsSection(page).locator('li.codev-machine-decision');
-const decisionRefs = (page: Page) => decisionsSection(page).locator('.codev-machine-decision__ref');
-/** A Decisions row by its `workspace › id`. */
-const decisionRow = (page: Page, ref: string) => decisionRows(page).filter({ has: page.locator('.codev-machine-decision__ref', { hasText: ref }) });
+/**
+ * Every Decisions row's `workspace › id`, in order: a folded row's link, or an open item row's fold control,
+ * which names it while its link is gone (Issue #2443: the card's head then says it).
+ */
+const decisionRefs = (page: Page): Promise<string[]> => decisionsSection(page)
+  .locator('.codev-machine-decision__ref, li.codev-machine-decision[data-expanded]:not(.codev-machine-request) > .codev-machine-decision__row > .codev-machine-chevron')
+  .evaluateAll((parts) => parts.map((part) => (part.classList.contains('codev-machine-chevron')
+    ? (part.getAttribute('aria-label') ?? '').replace(/^Hide /, '')
+    : part.textContent ?? '')));
+/**
+ * A Decisions row by its `workspace › id`, open or folded: by its fold control, which names it either way, where
+ * its link is there only while it is folded (Issue #2443).
+ */
+const decisionRow = (page: Page, ref: string) => decisionRows(page)
+  .filter({ has: page.locator(`.codev-machine-chevron[aria-label="Show ${ref}"], .codev-machine-chevron[aria-label="Hide ${ref}"]`) });
 const card = (scope: Locator, question: string) => scope.getByRole('article', { name: question, exact: true });
-const comment = (scope: Locator) => scope.getByRole('textbox', { name: 'Your own words', exact: true });
+const comment = (scope: Locator) => scope.getByRole('textbox', { name: /^Your own answer/ });
 /** A card's questions and answers, one per entry (Spec 2209). */
 const threadEntries = (scope: Locator) => scope.getByRole('list', { name: 'Questions and answers' }).getByRole('listitem');
 /** Issue #2439: on a card that takes a word, its one box holds a question, and `Ask its architect` sends it. */
@@ -286,6 +298,7 @@ function builder(workspace: string, id: string, extra: Partial<MachineBuilderRow
     protocolPhase: 'implement',
     planPhases: [],
     progress: 50,
+    estimate: null,
     blockedGate: null,
     blockedSince: null,
     spawnedByArchitect: 'main',
@@ -603,7 +616,7 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
   test('Attention lists every open item of every running workspace, oldest first, ids colliding across workspaces; a row rules through the shared card and leaves the list', async ({ page }) => {
     await openTower(page);
     await showMachineViewTab(page, 'Attention');
-    await expect(decisionRefs(page)).toHaveText(['view-alpha › main-1', 'view-beta › main-1', 'view-alpha › main-2'], { timeout: 15_000 });
+    await expect.poll(() => decisionRefs(page), { timeout: 15_000 }).toEqual(['view-alpha › main-1', 'view-beta › main-1', 'view-alpha › main-2']);
     await expect(decisionsSection(page).locator('.codev-machine-decisions__count')).toHaveText('· 3 waiting');
     await expect(machineViewTab(page, 'Attention')).toHaveText('Attention 3');
     for (const row of await decisionRows(page).all()) await expect(row).toContainText('main recommends approve');
@@ -621,19 +634,19 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
     const betaCard = card(beta, QUESTION.beta1);
     await expect(betaCard).toBeVisible();
     // Issue #2439: the page chooses no word, not even the recommended one, and the button says what it needs.
-    await expect(betaCard.getByRole('radio', { checked: true })).toHaveCount(0);
+    await expect(betaCard.getByRole('button', { pressed: true })).toHaveCount(0);
     await expect(betaCard.getByRole('button', { name: 'Choose a word or type your answer', exact: true })).toHaveAttribute('aria-disabled', 'true');
 
     // Rule it: the word lands under beta's item, and nothing in alpha's file (whose main-1 shares the id).
     const alphaBefore = readDecisions(ALPHA);
     const betaBefore = readDecisions(BETA);
     const text = 'approve; the rounding test covers it.';
-    await betaCard.getByRole('radio', { name: /^approve/ }).check();
+    await betaCard.getByRole('button', { name: /^approve/ }).click();
     await comment(betaCard).fill(text);
-    await betaCard.getByRole('button', { name: /^Send "/ }).click();
+    await betaCard.getByRole('button', { name: /^Send “/ }).click();
 
     // It leaves the list without a reload; the file holds exactly the inserted lines.
-    await expect(decisionRefs(page)).toHaveText(['view-alpha › main-1', 'view-alpha › main-2'], { timeout: 15_000 });
+    await expect.poll(() => decisionRefs(page), { timeout: 15_000 }).toEqual(['view-alpha › main-1', 'view-alpha › main-2']);
     await expect(decisionsSection(page).locator('.codev-machine-decisions__count')).toHaveText('· 2 waiting');
     expect(readDecisions(BETA)).toBe(withRuling(betaBefore, `### main-1 · `, `approve\n\n${text}\n`));
     expect(readDecisions(ALPHA)).toBe(alphaBefore);
@@ -650,7 +663,7 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
     await expect(alpha).toBeVisible({ timeout: 15_000 });
     await alpha.getByRole('button', { name: 'Show view-alpha › main-1' }).click();
     const alphaCard = card(alpha, QUESTION.alpha1);
-    await alphaCard.getByRole('radio', { name: /^check-first/ }).check();
+    await alphaCard.getByRole('button', { name: /^check-first/ }).click();
     const draft = 'check the cache keys first.';
     await comment(alphaCard).fill(draft);
 
@@ -663,11 +676,11 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
     }, { times: 1 });
     const [ruled] = await Promise.all([
       page.waitForResponse((response) => response.url().endsWith('/api/decisions/rule')),
-      alphaCard.getByRole('button', { name: /^Send "/ }).click(),
+      alphaCard.getByRole('button', { name: /^Send “/ }).click(),
     ]);
     expect(ruled.status()).toBe(409);
     await expect(alphaCard.getByRole('alert')).toHaveText('Item main-1 changed since it was shown; review it and submit again.');
-    await expect(alphaCard.getByRole('radio', { name: /^check-first/ })).toBeChecked();
+    await expect(alphaCard.getByRole('button', { name: /^check-first/ })).toHaveAttribute('aria-pressed', 'true');
     await expect(comment(alphaCard)).toHaveValue(draft);
     expect(readDecisions(ALPHA)).toBe(before);
     // The draft survives the list's re-reads (every 2 s).
@@ -682,7 +695,7 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
     await expect(row).toBeVisible({ timeout: 15_000 });
     await row.getByRole('button', { name: 'Show view-alpha › main-2' }).click();
     const machineCard = card(row, QUESTION.alpha2);
-    await machineCard.getByRole('radio', { name: /^check-first/ }).check();
+    await machineCard.getByRole('button', { name: /^check-first/ }).click();
     await comment(machineCard).fill('hold the notes for the review.');
 
     // The same item, ruled in the workspace's dashboard (its Decisions tab).
@@ -690,8 +703,8 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
     await dashboard.goto(`/workspace/${b64url(ALPHA)}/?tab=decisions`);
     const tabCard = card(dashboard.locator('.decisions-view'), QUESTION.alpha2);
     await expect(tabCard).toBeVisible({ timeout: 15_000 });
-    await tabCard.getByRole('radio', { name: /^approve/ }).check();
-    await tabCard.getByRole('button', { name: /^Send "/ }).click();
+    await tabCard.getByRole('button', { name: /^approve/ }).click();
+    await tabCard.getByRole('button', { name: /^Send “/ }).click();
     await expect(tabCard.locator('pre.decisions-ruling-text')).toHaveText('approve');
     await dashboard.close();
 
@@ -700,7 +713,7 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
     await expect(held).toBeVisible({ timeout: 15_000 });
     await expect(held.getByRole('note')).toHaveText('Text has been written under main-2 since you started this draft, so the tab no longer writes to it, and this draft was not sent.');
     await expect(held.locator('pre')).toHaveText('check-first\n\nhold the notes for the review.');
-    await expect(decisionRefs(page)).toHaveText(['view-alpha › main-1']);
+    await expect.poll(() => decisionRefs(page)).toEqual(['view-alpha › main-1']);
     await held.getByRole('button', { name: 'Discard' }).click();
     await expect(held).toHaveCount(0);
   });
@@ -761,7 +774,7 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
       // Decisions: once read (rows, or none open), nothing of gamma's.
       await showMachineViewTab(page, 'Attention');
       await expect(decisionRows(page).first().or(decisionsSection(page).getByText('Nothing needs your attention.'))).toBeVisible({ timeout: 15_000 });
-      await expect(decisionRefs(page).filter({ hasText: 'view-gamma' })).toHaveCount(0);
+      await expect.poll(async () => (await decisionRefs(page)).filter((ref) => ref.includes('view-gamma'))).toEqual([]);
       await expect(decisionsSection(page).getByRole('alert')).toHaveCount(0);
     } finally {
       fs.rmSync(retired, { force: true });
@@ -1008,7 +1021,7 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
 
     // The Decisions list: oldest first, credited recommendations.
     await showMachineViewTab(page, 'Attention');
-    await expect(decisionRefs(page)).toHaveText(['codev › review-7', 'shop-api › main-14', 'codev › main-96']);
+    await expect.poll(() => decisionRefs(page)).toEqual(['codev › review-7', 'shop-api › main-14', 'codev › main-96']);
     await expect(decisionRow(page, 'codev › review-7')).toContainText('review recommends approve');
   });
 
@@ -1225,6 +1238,37 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
     await expect(oldApi.getByRole('alert')).toContainText('Could not start it:');
   });
 
+  test('Tower tabs are touch-sized and do not overflow at 360 or 390 px', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const page = await context.newPage();
+    try {
+      await serveFixture(page, context, { agents: agentsFixture('asking'), decisions: withStuck(decisionsFixture()) });
+      await openTower(page);
+      await expect(machineViewTab(page, 'Attention')).toHaveText('Attention 3 1 stuck', { timeout: 15_000 });
+      expect(await page.evaluate(() => matchMedia('(any-pointer: coarse)').matches)).toBe(true);
+      const tabs = page.locator('#machine-tabs');
+      await expect(tabs.getByRole('tab')).toHaveCount(4);
+      for (const width of [390, 360]) {
+        await page.setViewportSize({ width, height: 844 });
+        const rowTops = new Set<number>();
+        for (const tab of await tabs.getByRole('tab').all()) {
+          const box = (await tab.boundingBox())!;
+          rowTops.add(box.y);
+          expect(box.width).toBeGreaterThanOrEqual(44);
+          expect(box.height).toBeGreaterThanOrEqual(44);
+          expect(box.x).toBeGreaterThanOrEqual(0);
+          expect(box.x + box.width).toBeLessThanOrEqual(width);
+        }
+        expect(rowTops.size).toBe(1);
+        expect(await tabs.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      }
+    } finally {
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+      await context.close();
+    }
+  });
+
   test('at 360 px nothing scrolls sideways on any tab, the four tabs fit, and every row keeps its icons on its right', async ({ page, context }) => {
     const fixture = { agents: agentsFixture('asking'), decisions: withStuck(decisionsFixture()) };
     await serveFixture(page, context, fixture);
@@ -1385,7 +1429,7 @@ function manyDecisionsFixture(): MachineDecisionsReport {
 async function focusInDecision(page: Page, ref: string): Promise<boolean> {
   return page.evaluate((ref) => {
     const row = document.activeElement?.closest('li.codev-machine-decision');
-    return row?.querySelector('.codev-machine-decision__ref')?.textContent === ref;
+    return row?.querySelector('.codev-machine-chevron')?.getAttribute('aria-label')?.replace(/^(Show|Hide) /, '') === ref;
   }, ref);
 }
 
@@ -1681,13 +1725,13 @@ test.describe('Spec 2209 — asking from the Tower page, on a real Tower', () =>
       await openTower(page);
       await showMachineViewTab(page, 'Attention');
       const ref = `view-alpha › ${id}`;
-      const row = decisionsSection(page).locator('li.codev-machine-decision').filter({ has: page.getByRole('link', { name: ref, exact: true }) });
+      const row = decisionRow(page, ref);
       await expect(row).toBeVisible({ timeout: 15_000 });
       await row.getByRole('button', { name: `Show ${ref}`, exact: true }).click();
       const itemCard = card(row, 'Keep the page when a session expires?');
       const draft = 'look at the drafts first.';
       // Issue #2439: the word chosen stays chosen while the one box's text goes as a question.
-      await itemCard.getByRole('radio', { name: /^check-first/ }).check();
+      await itemCard.getByRole('button', { name: /^check-first/ }).click();
 
       for (const question of ['Could it hide a sign-out?', 'What does it cost?']) {
         await comment(itemCard).fill(question);
@@ -1706,11 +1750,11 @@ test.describe('Spec 2209 — asking from the Tower page, on a real Tower', () =>
       await row.getByRole('button', { name: `Show ${ref}`, exact: true }).click();
       await expect(threadEntries(itemCard)).toContainText(['Could it hide a sign-out?', 'No: it asks first.', 'What does it cost?', 'Nothing.']);
       expect(await panel(page, 'decisions').evaluate((el) => [document.scrollingElement!, el].some((e) => e.scrollWidth > e.clientWidth))).toBe(false);
-      await expect(itemCard.getByRole('radio', { name: /^check-first/ })).toBeChecked();
+      await expect(itemCard.getByRole('button', { name: /^check-first/ })).toHaveAttribute('aria-pressed', 'true');
       await expect(comment(itemCard)).toHaveValue(draft);
       expect(readDecisions(ALPHA)).toBe(file);
-      await itemCard.getByRole('button', { name: /^Send "/ }).click();
-      await expect(decisionRefs(page)).toHaveText([`view-alpha › ${id}0`], { timeout: 15_000 });
+      await itemCard.getByRole('button', { name: /^Send “/ }).click();
+      await expect.poll(() => decisionRefs(page), { timeout: 15_000 }).toEqual([`view-alpha › ${id}0`]);
       expect(readDecisions(ALPHA)).toBe(withRuling(file, `### ${id} · `, `check-first\n\n${draft}\n`));
     });
   }
@@ -1730,18 +1774,18 @@ test.describe('Issue #2431 — the Machine list after a ruling, and its rows, on
     writeDecisions(BETA, decisionsFile([]));
     await openTower(page);
     await showMachineViewTab(page, 'Attention');
-    await expect(decisionRefs(page)).toHaveText(['view-alpha › main-51', 'view-alpha › main-52'], { timeout: 15_000 });
+    await expect.poll(() => decisionRefs(page), { timeout: 15_000 }).toEqual(['view-alpha › main-51', 'view-alpha › main-52']);
     await expect(doneLine(page)).toHaveText('');
     const row = decisionRow(page, 'view-alpha › main-51');
     await row.getByRole('button', { name: 'Show view-alpha › main-51', exact: true }).click();
     const itemCard = card(row, ITEMS[0]!.question);
     // Issue #2439: the page chooses no word; the owner presses it.
-    await expect(itemCard.getByRole('radio', { name: 'approve Recommended', exact: true })).not.toBeChecked();
-    await itemCard.getByRole('radio', { name: 'approve Recommended', exact: true }).check();
-    await itemCard.getByRole('button', { name: 'Send "approve"', exact: true }).click();
+    await expect(itemCard.getByRole('button', { name: 'approve Recommended', exact: true })).toHaveAttribute('aria-pressed', 'false');
+    await itemCard.getByRole('button', { name: 'approve Recommended', exact: true }).click();
+    await itemCard.getByRole('button', { name: 'Send “approve”', exact: true }).click();
 
-    await expect(decisionRefs(page)).toHaveText(['view-alpha › main-52'], { timeout: 15_000 });
-    await expect(doneLine(page)).toHaveText('Sent "approve". 1 waits on you.');
+    await expect.poll(() => decisionRefs(page), { timeout: 15_000 }).toEqual(['view-alpha › main-52']);
+    await expect(doneLine(page)).toHaveText('Sent “approve”. 1 waits on you.');
     expect(readDecisions(ALPHA)).toBe(withRuling(file, '### main-51 · ', 'approve\n'));
     // The next row is closed, so its toggle takes the focus.
     await expect(decisionRow(page, 'view-alpha › main-52').getByRole('button', { name: 'Show view-alpha › main-52', exact: true })).toBeFocused();
@@ -1754,7 +1798,7 @@ test.describe('Issue #2431 — the Machine list after a ruling, and its rows, on
     writeDecisions(BETA, decisionsFile([]));
     await openTower(page);
     await showMachineViewTab(page, 'Attention');
-    await expect(decisionRefs(page)).toHaveText(['view-alpha › main-51', 'view-alpha › main-52'], { timeout: 15_000 });
+    await expect.poll(() => decisionRefs(page), { timeout: 15_000 }).toEqual(['view-alpha › main-51', 'view-alpha › main-52']);
     const ref = 'view-alpha › main-52';
     const row = decisionRow(page, ref);
     const show = row.getByRole('button', { name: `Show ${ref}`, exact: true });
@@ -1762,7 +1806,7 @@ test.describe('Issue #2431 — the Machine list after a ruling, and its rows, on
 
     // Untouched, the card holds no draft (Issue #2439: and no word chosen): the closed row says nothing.
     await show.click();
-    await itemCard.getByRole('radio', { name: 'approve Recommended', exact: true }).focus();
+    await itemCard.getByRole('button', { name: 'approve Recommended', exact: true }).focus();
     await page.keyboard.press('Escape');
     await expect(itemCard).toHaveCount(0);
     await expect(show).toBeFocused();
@@ -1779,7 +1823,7 @@ test.describe('Issue #2431 — the Machine list after a ruling, and its rows, on
 
     await show.click();
     await expect(comment(itemCard)).toHaveValue(note);
-    await expect(itemCard.getByRole('radio', { checked: true })).toHaveCount(0);
+    await expect(itemCard.getByRole('button', { pressed: true })).toHaveCount(0);
     await expect(notSent(row)).toHaveCount(0);
     expect(readDecisions(ALPHA)).toBe(file);
   });
@@ -1877,14 +1921,14 @@ test.describe('Spec 2209 — groups and one count, on a real Tower', () => {
     writeDecisions(BETA, decisionsFile([{ id: 'main-43', ago: 3 * HOUR, question: 'Read the weekly report', kind: 'information' }]));
     await openTower(page);
     await showMachineViewTab(page, 'Attention');
-    await expect(decisionRefs(page)).toHaveText(['view-alpha › main-42', 'view-alpha › main-41', 'view-beta › main-43'], { timeout: 15_000 });
+    await expect.poll(() => decisionRefs(page), { timeout: 15_000 }).toEqual(['view-alpha › main-42', 'view-alpha › main-41', 'view-beta › main-43']);
 
     // The newest item of all, and operational: it comes first, under its own heading.
     writeDecisions(BETA, decisionsFile([
       { id: 'main-43', ago: 3 * HOUR, question: 'Read the weekly report', kind: 'information' },
       { id: 'main-44', ago: MIN, question: 'The nightly backup has failed twice', kind: 'operational' },
     ]));
-    await expect(decisionRefs(page)).toHaveText(['view-beta › main-44', 'view-alpha › main-42', 'view-alpha › main-41', 'view-beta › main-43'], { timeout: 15_000 });
+    await expect.poll(() => decisionRefs(page), { timeout: 15_000 }).toEqual(['view-beta › main-44', 'view-alpha › main-42', 'view-alpha › main-41', 'view-beta › main-43']);
     // Spec 2294: the stuck terminals, as Tower has them, are a group of their own above the rest.
     await agreesWithTower(page, async (s) => {
       await expect(decisionsSection(page).locator('.codev-machine-decisions__group-heading'))
@@ -1895,7 +1939,7 @@ test.describe('Spec 2209 — groups and one count, on a real Tower', () => {
     await agreesWithTower(page, async (s) => {
       await menu.selectOption({ label: s.in(ALPHA) === 0 ? 'view-alpha (2)' : `view-alpha (2 waiting · ${s.in(ALPHA)} stuck)` }, { timeout: 2_000 });
     });
-    await expect(decisionRefs(page)).toHaveText(['view-alpha › main-42', 'view-alpha › main-41']);
+    await expect.poll(() => decisionRefs(page)).toEqual(['view-alpha › main-42', 'view-alpha › main-41']);
     // The tab and the heading still count everything waiting, and everything stuck.
     await agreesWithTower(page, async (s) => {
       await expect(machineViewTab(page, 'Attention')).toHaveText(`Attention 4${stuckAfter(s.machine, ' ')}`, { timeout: 2_000 });
@@ -1904,7 +1948,7 @@ test.describe('Spec 2209 — groups and one count, on a real Tower', () => {
     await page.reload();
     await expect.poll(() => page.evaluate(() => localStorage.getItem('codev-tower-key') !== null)).toBe(true);
     await showMachineViewTab(page, 'Attention');
-    await expect(decisionRefs(page)).toHaveText(['view-beta › main-44', 'view-alpha › main-42', 'view-alpha › main-41', 'view-beta › main-43'], { timeout: 15_000 });
+    await expect.poll(() => decisionRefs(page), { timeout: 15_000 }).toEqual(['view-beta › main-44', 'view-alpha › main-42', 'view-alpha › main-41', 'view-beta › main-43']);
     await expect(decisionsSection(page).getByRole('combobox', { name: 'Workspace', exact: true })).toHaveValue('');
   });
 });
@@ -2257,8 +2301,8 @@ test.describe("Spec 2045 — under Codev Cloud's content policy", () => {
     expect(await violations(page)).toEqual([]);
 
     const before = readDecisions(ALPHA);
-    await itemCard.getByRole('radio', { name: /^approve/ }).check();
-    await itemCard.getByRole('button', { name: /^Send "/ }).click();
+    await itemCard.getByRole('button', { name: /^approve/ }).click();
+    await itemCard.getByRole('button', { name: /^Send “/ }).click();
     await expect(row).toHaveCount(0, { timeout: 15_000 });
     // Spec 2294: with nothing else open, the list is empty, or holds only the stuck terminals Tower has.
     await agreesWithTower(page, async (s) => {

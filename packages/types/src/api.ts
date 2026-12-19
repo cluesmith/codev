@@ -275,7 +275,18 @@ export interface OverviewBuilder extends AgentLaunchFields {
   roleId: string | null;
   protocol: string;
   planPhases: PlanPhase[];
+  /**
+   * A figure computed from the phase, 0–100. Kept for the wire formats older clients read; no
+   * surface shows it to a person (Spec 2458). The builder's own figure is `estimate`.
+   */
   progress: number;
+  /**
+   * Spec 2458: the builder's own estimate of how far along it is (0, 10, … 100), as it last set it
+   * with `porch progress`; not the computed `progress`, and not a measurement. `null` when it has
+   * said nothing, and for a builder with no porch project. Tower always sends it; a client treats
+   * an absent field (an older Tower) as `null`.
+   */
+  estimate?: number | null;
   /** Human-readable label for the gate the builder is blocked on (e.g. "plan review"). */
   blocked: string | null;
   /**

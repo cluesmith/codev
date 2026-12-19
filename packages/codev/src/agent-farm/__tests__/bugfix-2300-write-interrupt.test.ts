@@ -12,6 +12,7 @@ import { CLAUDE_PROFILE } from '../servers/gate-profiles.js';
 import { loadCapture } from '../servers/conversation/live/__tests__/harness.js';
 import { INTERRUPT_KEY_BYTES, writeDelayedInterruptKey, writeInterrupt, type EnterSession, type InterruptKey } from '../servers/interrupt-enter.js';
 import { INPUT_SETTLE_BEFORE_WRITE_MS } from '../servers/mailbox-delivery.js';
+import { CLAUDE_INPUT } from '../servers/conversation/input/profiles.js';
 
 const recorded = (file: string): string => readFileSync(join(import.meta.dirname, 'fixtures', file), 'utf8');
 const IDLE = recorded('gate/claude-idle.clean.txt');
@@ -53,6 +54,7 @@ async function interrupting(bytes: string, at: Record<number, string | (() => vo
   const session = {
     gateScreen: screen,
     lastInputAt: T0 - 10,
+    lastResizeAt: 0,
     inputSeq: 1,
     write: (data: string) => {
       writes.push([clock.at - T0, data]);
@@ -102,7 +104,7 @@ describe('Issue #2300 — an interrupt\'s two looks', () => {
     const screen = new SessionScreen(110, 40);
     screen.peek = () => null;
     const writes: string[] = [];
-    const session: EnterSession = { gateScreen: screen, lastInputAt: 0, inputSeq: 0, write: data => { writes.push(data); return true; } };
+    const session: EnterSession = { gateScreen: screen, lastInputAt: 0, lastResizeAt: 0, inputSeq: 0, write: data => { writes.push(data); return true; } };
     let now = 0;
     const clock: BoxClock = { now: () => now, sleep: async ms => { now += ms; } };
     expect(await writeInterrupt(session, CLAUDE_PROFILE, { firstKey: key => session.write(INTERRUPT_KEY_BYTES[key]), askReported: () => true, message: 'stop', noEnter: true, withoutLooking: true }, clock))
@@ -156,7 +158,7 @@ describe('recorded at the permission prompt of a real Claude Code 2.1.347, the k
       const screen = new SessionScreen(110, 40);
       screen.feed(bytes);
       await screen.read();
-      readings.push(readBox({ gateScreen: screen, lastInputAt: 0 }, T0));
+      readings.push(readBox({ gateScreen: screen, lastInputAt: 0, lastResizeAt: 0, input: CLAUDE_INPUT }, T0));
     }
     return { interrupt, readings };
   }

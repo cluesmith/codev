@@ -4,9 +4,9 @@
  * the same.
  */
 
-/** What went: `Sent "wait".`, or for the owner's words alone (Issue #2439: the owner's own answer) `Sent your own answer.` */
+/** What went: `Sent “wait”.`, or for the owner's words alone (Issue #2439: the owner's own answer) `Sent your own answer.` */
 function sentSentence(sent: { word?: string }): string {
-  return sent.word === undefined ? 'Sent your own answer.' : `Sent "${sent.word}".`;
+  return sent.word === undefined ? 'Sent your own answer.' : `Sent “${sent.word}”.`;
 }
 
 /** What still waits on the owner, the list's own count after the ruling. */
@@ -17,7 +17,7 @@ function waitingSentence(waiting: number): string {
 
 /**
  * The one line a list says for the rulings done in one go: what went, for each in the order given,
- * then what still waits, once. `Sent "wait". 2 wait on you.`
+ * then what still waits, once. `Sent “wait”. 2 wait on you.`
  */
 export function doneLine(sent: readonly { word?: string }[], waiting: number): string {
   return [...sent.map(sentSentence), waitingSentence(waiting)].join(' ');

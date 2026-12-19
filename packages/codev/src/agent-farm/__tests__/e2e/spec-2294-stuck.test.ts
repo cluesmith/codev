@@ -615,7 +615,7 @@ for (const viewport of [PHONE, DESKTOP]) {
         // A half-written comment, and the list scrolled to the stuck card.
         const firstItem = attention.getByRole('button', { name: `Show ${agent.name} › main-1`, exact: true });
         if (await firstItem.count() > 0) await firstItem.click();
-        const comment = list(attention).getByRole('textbox', { name: 'Your own words' }).first();
+        const comment = list(attention).getByRole('textbox', { name: /^Your own answer/ }).first();
         await comment.fill('Wait for the invented fi');
         await card.evaluate((element) => element.scrollIntoView({ block: 'start' }));
         const scrolled = await listPanel(attention).evaluate((panel) => panel.scrollTop);
@@ -802,7 +802,9 @@ for (const viewport of [PHONE, WIDE]) {
 
           // Rule 5: opening brings the card's top into view, Close visible, the session under it.
           const session = sessionOn(attention, agent);
-          await openButton(attention, agent.title).click();
+          const openControl = openButton(attention, agent.title);
+          if (viewport.touch) await openControl.click();
+          else await openControl.press('Enter');
           await expect(session.region).toBeVisible();
           await expect(session.close).toBeVisible();
           await expect.poll(session.screen).toContain('This session belongs to another account');
@@ -815,7 +817,13 @@ for (const viewport of [PHONE, WIDE]) {
           if (!state.decisions) expect(atEnd, `the list at its end when the session opens: ${scroll.top} of ${scroll.end}, the card ${card.top}–${card.bottom}, the session to ${region.bottom}, the list seen ${seen.top}–${seen.bottom}`).toBe(true);
           expect(region.top).toBeGreaterThanOrEqual(card.bottom);
           if (viewport.touch) await expect(session.close).toBeFocused();
-          else await expect(session.terminal.locator('.xterm-helper-textarea')).toBeFocused();
+          else {
+            const input = session.terminal.locator('.xterm-helper-textarea');
+            await expect(input).toBeFocused();
+            await expect(session.terminal.locator('.xterm-helper-textarea:focus-visible')).toBeFocused();
+            // Keep the browser's own focus treatment, not Attention's offset ring.
+            await expect(input).not.toHaveCSS('outline-offset', '2px');
+          }
           // Opened on a full screen, the dialog's choices and its last row are in sight with no scrolling.
           await expect.poll(() => rowInSight(session.region, CHOICE)).toBe(true);
           await expect.poll(() => rowInSight(session.region, DIALOG_FOOT)).toBe(true);
@@ -937,6 +945,11 @@ for (const viewport of [PHONE, WIDE]) {
           });
           const told = (place: { top: number; scroll: number; end: number; content: number }) =>
             `the open card at ${place.top}, ${place.content} down the list, scrolled ${place.scroll} of ${place.end}`;
+          // To the pixel: the list's scroll and its end are whole pixels, and what leaves above the card need not
+          // be (its text's line heights are the font's), so the list scrolls it away to the nearest pixel and the
+          // card may move by less than one. A text height that falls the other way is no fault of the list.
+          const toThePixel = (actual: number, expected: number, said: string) =>
+            expect(Math.abs(actual - expected), `${said}: ${actual}, not ${expected}`).toBeLessThan(1);
           const held = await placeOf();
           // The card above it leaves (and with it, where one workspace is left, the workspace menu): the
           // list scrolls all of that away, as far as it was scrolled; only what is left over, with the list
@@ -944,13 +957,13 @@ for (const viewport of [PHONE, WIDE]) {
           await older.command({ op: 'close-dialog' });
           await expect(item(attention, older.title)).toHaveCount(0, { timeout: ON_SCREEN_MS });
           const gone = await placeOf();
-          expect(gone.top, `${told(held)}; then ${told(gone)}`).toBeCloseTo(held.top - Math.max(0, held.content - gone.content - held.scroll), 0);
+          toThePixel(gone.top, held.top - Math.max(0, held.content - gone.content - held.scroll), `${told(held)}; then ${told(gone)}`);
           // It comes back under the session (and the menu above): the open card does not move.
           await older.command({ op: 'dialog', kind: 'account' });
           await expect(item(attention, older.title)).toBeVisible({ timeout: ON_SCREEN_MS });
           expect((await boxOf(item(attention, older.title))).top).toBeGreaterThan((await boxOf(session.region)).bottom);
           const back = await placeOf();
-          expect(back.top, `${told(gone)}; then ${told(back)}`).toBeCloseTo(gone.top, 0);
+          toThePixel(back.top, gone.top, `${told(gone)}; then ${told(back)}`);
           expect(await terminalKept(session.terminal)).toBe(true);
           expect(await cursorIn(session.terminal)).toBe(true);
           const terminalAfter = `${await terminalState(session.terminal)}, the session ${(await boxOf(session.region)).height} tall`;

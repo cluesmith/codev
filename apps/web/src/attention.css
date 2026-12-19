@@ -1,0 +1,142 @@
+/*
+ * Issue #2443: the Attention surface (`.codev-attention`), the root of the workspace page's Attention tab and
+ * of the Tower page's. By default each page keeps its own colours and type: the shared views' tokens
+ * (--codev-wv-*) come from the page (index.css; machine/machine.css), the card's own among them. Whatever has
+ * the focus on the surface is ringed, 2px, in the page's focus colour.
+ *
+ * Opt-in: `data-attention-palette="warm"` on the root takes the palette of Issue #2443 instead, defined once
+ * here. Everything inside then reads only it: the shared views' tokens and the Tower page's own (--machine-*)
+ * are mapped onto it, so the card, the list around it and the folded rows take the same palette. No host sets
+ * it today. Its floors (asserted from computed styles in the e2e suite): text at least 6.4:1 against its
+ * background, a control's edge at least 5.1:1, the ring in the person's-turn colour, and no serif anywhere:
+ * the system sans, and the system mono for code. The one colour it adds is the error's (`--attention-error`,
+ * on `--attention-error-tint`): a refusal must still read as one.
+ */
+
+/* xterm draws its own focus cue; its keyboard-capture textarea is not a visible control. */
+.codev-attention :focus-visible:not(.xterm-helper-textarea) {
+  outline: 2px solid var(--codev-wv-focus, #3b82f6);
+  outline-offset: 2px;
+}
+
+.codev-attention[data-attention-palette="warm"] {
+  --attention-page: #141b20;
+  --attention-panel: #1c252a;
+  --attention-line: #384248;
+  --attention-edge: #94a6a8;
+  --attention-quiet: #aebbbd;
+  --attention-text: #f5f1e8;
+  --attention-turn: #f3c18c;
+  --attention-link: #9dd9ce;
+  --attention-choice: #222c31;
+  --attention-chosen: #332b25;
+  --attention-box: #161d22;
+  --attention-on-turn: #2c2117;
+  --attention-error: #ffb4a8;
+  --attention-error-tint: #33262a;
+  --attention-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --attention-mono: ui-monospace, Menlo, monospace;
+
+  /* The shared views (workspace-views/styles.css). */
+  --codev-wv-bg: var(--attention-page);
+  --codev-wv-bg-secondary: var(--attention-panel);
+  --codev-wv-bg-tertiary: var(--attention-box);
+  --codev-wv-bg-hover: var(--attention-choice);
+  --codev-wv-fg: var(--attention-text);
+  --codev-wv-fg-secondary: var(--attention-quiet);
+  --codev-wv-fg-muted: var(--attention-quiet);
+  --codev-wv-border: var(--attention-line);
+  --codev-wv-accent: var(--attention-turn);
+  --codev-wv-accent-hover: var(--attention-turn);
+  --codev-wv-on-accent: var(--attention-on-turn);
+  --codev-wv-link: var(--attention-link);
+  --codev-wv-turn: var(--attention-turn);
+  --codev-wv-on-turn: var(--attention-on-turn);
+  --codev-wv-focus: var(--attention-turn);
+  --codev-wv-edge: var(--attention-edge);
+  --codev-wv-choice: var(--attention-choice);
+  --codev-wv-chosen: var(--attention-chosen);
+  --codev-wv-box: var(--attention-box);
+  --codev-wv-status-active: var(--attention-link);
+  --codev-wv-status-waiting: var(--attention-turn);
+  --codev-wv-status-implementing: var(--attention-turn);
+  --codev-wv-status-error: var(--attention-error);
+  --codev-wv-status-waiting-tint: var(--attention-chosen);
+  --codev-wv-status-error-tint: var(--attention-error-tint);
+  --codev-wv-font-family: var(--attention-sans);
+  --codev-wv-font-mono: var(--attention-mono);
+  --codev-wv-font-size-xxl: 19px;
+  --codev-wv-font-size-xl: 17px;
+  --codev-wv-font-size-lg: 16px;
+  --codev-wv-font-size-md: 15px;
+  --codev-wv-font-size-sm: 14px;
+  --codev-wv-font-size-xs: 13px;
+  --codev-wv-font-size-xxs: 11px;
+
+  /* The Tower page's own (machine/machine.css), inside its Attention tab. */
+  --machine-bg: var(--attention-page);
+  --machine-bg-raised: var(--attention-panel);
+  --machine-bg-control: var(--attention-box);
+  --machine-bg-tertiary: var(--attention-box);
+  --machine-bg-card: var(--attention-panel);
+  --machine-bg-decisions: var(--attention-page);
+  --machine-bg-attention: var(--attention-chosen);
+  --machine-bg-hover: var(--attention-choice);
+  --machine-bg-notice: var(--attention-chosen);
+  --machine-bg-error: var(--attention-error-tint);
+  --machine-fg: var(--attention-text);
+  --machine-fg-secondary: var(--attention-quiet);
+  --machine-fg-muted: var(--attention-quiet);
+  --machine-link: var(--attention-link);
+  --machine-working: var(--attention-link);
+  --machine-attention: var(--attention-turn);
+  --machine-error: var(--attention-error);
+  --machine-accent: var(--attention-turn);
+  --machine-accent-hover: var(--attention-turn);
+  --machine-on-accent: var(--attention-on-turn);
+  --machine-border: var(--attention-line);
+  --machine-border-soft: var(--attention-line);
+  --machine-border-decisions: var(--attention-line);
+  --machine-border-field: var(--attention-edge);
+  --machine-font: var(--attention-sans);
+  --machine-font-mono: var(--attention-mono);
+
+  background: var(--attention-page);
+  color: var(--attention-text);
+  font-family: var(--attention-sans);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+/* The Recommended tag in the person's-turn colour. */
+.codev-attention[data-attention-palette="warm"] .decisions-badge {
+  color: var(--attention-turn);
+}
+
+/* A control takes the surface's type rather than the browser's own, and code its mono, never a serif default. */
+.codev-attention[data-attention-palette="warm"] :is(button, input, select, textarea) {
+  font-family: inherit;
+}
+
+.codev-attention[data-attention-palette="warm"] :is(code, kbd, pre, samp) {
+  font-family: var(--attention-mono);
+}
+
+/* A stuck agent's session unfolded on the surface (Issue #2401) is a terminal pane with its own look: it
+   keeps the type of the page around it, so its chrome, and so its terminal's rows, are as they are. */
+.codev-attention[data-attention-palette="warm"] .codev-machine-session {
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+/* The Tower page's rows in the palette: an icon's edge in the control-edge colour, and one not available
+   (no editor for the workspace) quiet rather than dimmed, so its edge and its mark keep their floors. */
+.codev-machine.codev-attention[data-attention-palette="warm"] .codev-machine-icon {
+  border-color: var(--machine-border-field);
+}
+
+.codev-machine.codev-attention[data-attention-palette="warm"] .codev-machine-icon[data-disabled],
+.codev-machine.codev-attention[data-attention-palette="warm"] .codev-machine-button[data-disabled] {
+  opacity: 1;
+  color: var(--machine-fg-muted);
+}

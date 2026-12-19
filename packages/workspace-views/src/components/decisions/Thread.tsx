@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
 import type { DecisionFollowup, DecisionQaEntry } from '@cluesmith/codev-types';
 import { DecisionsMarkdown } from './DecisionsMarkdown.js';
 import { isRequestId } from './itemId.js';
@@ -164,6 +165,15 @@ export function foldedEntries(entries: readonly DecisionQaEntry[]): ReadonlySet<
   return folded;
 }
 
+/**
+ * Issue #2459: whether the thread draws its first question, `open` or folded. A request's card says that
+ * question's words in its heading only while the thread does not.
+ */
+export function showsFirstQuestion(entries: readonly DecisionQaEntry[], open: boolean): boolean {
+  const first = entries.findIndex(entry => entry.kind === 'asked');
+  return first !== -1 && (open || !foldedEntries(entries).has(first));
+}
+
 /** What the fold line says it holds: "3 earlier questions and answers", "1 earlier answer". */
 export function foldedLabel(entries: readonly DecisionQaEntry[], folded: ReadonlySet<number>): string {
   const questions = [...folded].filter(index => entries[index].kind === 'asked').length;
@@ -201,14 +211,19 @@ function ThreadEntry({ itemId, entry, passedOver, ended }: { itemId: string; ent
  *
  * Spec 2338 (D9): `ended`, the thread of a topic that has ended (a History card): a question with no
  * answer says so, never that someone is answering it.
+ *
+ * `fold`, open or folded and its setter, kept by the card (Issue #2459: a request's card reads it to say its
+ * words once); without it the thread keeps its own.
  */
-export function Thread({ itemId, entries = [], ended = false, followup }: {
+export function Thread({ itemId, entries = [], ended = false, followup, fold }: {
   itemId: string;
   entries?: readonly DecisionQaEntry[];
   ended?: boolean;
+  fold?: [boolean, Dispatch<SetStateAction<boolean>>];
   followup?: Pick<DecisionFollowup, 'architect' | 'posts'>;
 }) {
-  const [open, setOpen] = useState(false);
+  const own = useState(false);
+  const [open, setOpen] = fold ?? own;
   const listId = useId();
   if (followup !== undefined) {
     return (

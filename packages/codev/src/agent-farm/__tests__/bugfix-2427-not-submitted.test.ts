@@ -49,7 +49,7 @@ import {
 import { INTERRUPT_KEY_BYTES, notWrittenNote, writeInterrupt } from '../servers/interrupt-enter.js';
 import { holdWords, isStuckHold } from '../servers/held-words.js';
 import type { BoxClock } from '../servers/conversation/input/composer.js';
-import { formatArchitectToBuilderMessage } from '../utils/message-format.js';
+import { formatArchitectToBuilderMessage, formatBuilderMessage } from '../utils/message-format.js';
 import { SessionScreen } from '../../terminal/session-screen.js';
 import { formatVerdict, isUnverifiableVerdict, TOWER_FRAME_DETAIL } from '@cluesmith/codev-sdk/hold-verdict';
 
@@ -116,6 +116,19 @@ describe('Issue #2427: which lines are Tower\'s own frame (framesLeftOnLine)', (
   it('a --no-enter message is written to stay on the line, so it is not one left there', () => {
     delivered(FIRST, AGENT, NOW, true);
     expect(framesLeftOnLine(db, WS, AGENT, FIRST)).toEqual([]);
+  });
+
+  // Spec 2458: a builder's frame to its architect may carry the builder's estimate in its header.
+  // The stored head is the text that was written, figure and all, so a stranded one is still known.
+  it("a builder's frame that carries its estimate, left on the architect's line, is that frame", () => {
+    const architect = 'review';
+    const withFigure = formatBuilderMessage('builder-aspir-2458', architect, 'phase 4 is done', undefined, false, 40);
+    expect(withFigure.split('\n', 1)[0]).toContain('MESSAGE · 40% →');
+    const id = delivered(withFigure, architect);
+    expect(framesLeftOnLine(db, WS, architect, withFigure)).toEqual([id]);
+    // The same header without the figure was never delivered, so it is not Tower's frame there.
+    const withoutFigure = withFigure.replace(' · 40%', '');
+    expect(framesLeftOnLine(db, WS, architect, withoutFigure)).toEqual([]);
   });
 
   it("the screen shape (codex 0.177.4's rows, a Tower frame left on its line): the gate reads user-text, and its text is that frame", async () => {
@@ -369,6 +382,7 @@ describe("Issue #2427: an interrupt's message goes only onto an empty codex box 
     const session = {
       gateScreen: screen,
       lastInputAt: T0 - 10_000,
+      lastResizeAt: 0,
       inputSeq: 1,
       write: (data: string) => {
         writes.push(data);

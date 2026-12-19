@@ -1,0 +1,65 @@
+id: '2414'
+title: conversation-view-for-codex-ag
+protocol: aspir
+phase: verified
+plan_phases:
+  - id: phase_1
+    title: 'Codex''s box, read: the input profile per harness'
+    status: complete
+  - id: phase_2
+    title: A resize's quiet, waited out
+    status: complete
+  - id: phase_3
+    title: Lines, keys and drafts into Codex's box
+    status: complete
+  - id: phase_4
+    title: The box on a Codex tab
+    status: complete
+  - id: phase_5
+    title: A line stopped before Codex recorded it comes back
+    status: complete
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-18T15:49:35.375Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2457
+    approved_at: '2026-12-18T19:10:33.369Z'
+  verify-approval:
+    status: approved
+    requested_at: '2026-12-18T19:33:45.839Z'
+    pr: 2457
+    approved_at: '2026-12-19T14:33:13.999Z'
+iteration: 1
+build_complete: true
+history: []
+opt_in_reviews: true
+started_at: '2026-12-18T12:07:32.488Z'
+updated_at: '2026-12-19T14:33:16.658Z'
+context_refreshes:
+  - boundary: plan-phase:phase_2
+    offered_at: '2026-12-18T13:46:55.192Z'
+    acknowledged_at: '2026-12-18T13:47:42.632Z'
+  - boundary: plan-phase:phase_3
+    offered_at: '2026-12-18T14:08:30.737Z'
+    acknowledged_at: '2026-12-18T14:09:18.015Z'
+  - boundary: plan-phase:phase_4
+    offered_at: '2026-12-18T14:42:40.927Z'
+    acknowledged_at: '2026-12-18T14:43:44.489Z'
+  - boundary: plan-phase:phase_5
+    offered_at: '2026-12-18T15:16:35.843Z'
+    acknowledged_at: '2026-12-18T15:17:25.149Z'
+  - boundary: enter:review
+    offered_at: '2026-12-18T15:35:35.413Z'
+    acknowledged_at: '2026-12-18T15:36:40.074Z'
+pr_history:
+  - phase: review
+    pr_number: 2457
+    branch: builder/aspir-2414
+    created_at: '2026-12-18T15:41:02.033Z'
+pr_ready_for_human: false
+context:
+  verify_ask_reason: >-
+    The architect asked: the owner decides merge and install on what the real-Codex verify showed (pr gate item
+    main-406's terms)

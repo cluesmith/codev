@@ -18,6 +18,7 @@ import { formatAddress, isAddressComponent, MACHINE_MANAGER_ADDRESS, tryFormatAd
 import { normalizeRemoteBody, readWireSenderAddress, SLUG_PATTERN } from '../peer/contract.js';
 import { ARCHITECT_NAME_PATTERN, MAX_ARCHITECT_NAME_LENGTH } from './architect-name.js';
 import { WORKSPACE_NAME_COMMAND } from './workspace-address.js';
+import { isEstimateValue } from '../../lib/builder-estimate.js';
 
 /**
  * The header label for an architect-framed message (issue #1478).
@@ -101,9 +102,19 @@ export function isSafeSenderId(sender: string): boolean {
  * the two agree on what is not a builder.
  */
 export function senderHeaderLabel(sender: string): string {
-  const bare = sender.toLowerCase();
-  if (bare === 'arch' || bare.startsWith('architect')) return architectHeaderLabel(sender);
+  if (isArchitectSenderId(sender)) return architectHeaderLabel(sender);
   return SAFE_SENDER_ID.test(sender) ? `BUILDER ${sender}` : 'BUILDER <unknown>';
+}
+
+/**
+ * Whether a sender id is an architect's, whether or not its name validates: `arch`, or any id
+ * that starts with `architect` (see {@link senderHeaderLabel}). One test, shared by the header
+ * label and Tower's choice of which senders carry a builder's estimate (Spec 2458), so the two
+ * agree on who is not a builder.
+ */
+export function isArchitectSenderId(sender: string): boolean {
+  const bare = sender.toLowerCase();
+  return bare === 'arch' || bare.startsWith('architect');
 }
 
 /**
@@ -290,8 +301,21 @@ ${FOOTER}`;
  * `builderId` is the sender's identity; the header names its role from that shape
  * (see {@link senderHeaderLabel}), so an architect → architect send reads
  * `ARCHITECT:<name> MESSAGE` rather than being mislabelled `BUILDER architect:<name>`.
+ *
+ * `estimate` is the builder's own figure (Spec 2458), which Tower reads from the builder's
+ * worktree. Only one of the eleven validated integers (0, 10, … 100) reaches the frame, and it is
+ * formatted here (` · 40%` after `MESSAGE`), never copied from the file, so no file content can
+ * forge `### [...] ###` framing. Any other value, `null` or `undefined` gives the header without a
+ * figure, byte for byte. The frame stays three lines either way.
  */
-export function formatBuilderMessage(builderId: string, toAgent: string, message: string, fileContent?: string, raw: boolean = false): string {
+export function formatBuilderMessage(
+  builderId: string,
+  toAgent: string,
+  message: string,
+  fileContent?: string,
+  raw: boolean = false,
+  estimate?: number | null,
+): string {
   const content = withBody(message, fileContent);
 
   if (raw) {
@@ -299,7 +323,8 @@ export function formatBuilderMessage(builderId: string, toAgent: string, message
   }
 
   const timestamp = new Date().toISOString();
-  return `### [${senderHeaderLabel(builderId)} MESSAGE${recipient(toAgent)} | ${timestamp}] ###
+  const figure = isEstimateValue(estimate) ? ` · ${estimate}%` : '';
+  return `### [${senderHeaderLabel(builderId)} MESSAGE${figure}${recipient(toAgent)} | ${timestamp}] ###
 ${content}
 ${FOOTER}`;
 }

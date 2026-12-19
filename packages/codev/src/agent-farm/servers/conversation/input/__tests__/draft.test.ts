@@ -18,6 +18,7 @@ import { clearKeys } from '../clear-box.js';
 import { readBox, type SettledBox } from '../composer.js';
 import type { LineSession } from '../deliver-line.js';
 import { DRAFT_CONFIRM_MS, decidePut, decideTake, putDraft, takeDraft } from '../draft.js';
+import { CLAUDE_INPUT } from '../profiles.js';
 
 const ESC = '\x1b';
 const CTRL_U = '\x15';
@@ -30,6 +31,8 @@ interface Written {
 type FakeSession = LineSession & {
   gateScreen: SessionScreen | null;
   lastInputAt: number;
+  lastResizeAt: number;
+  readonly input: typeof CLAUDE_INPUT;
   writable: boolean;
   writes: Written[];
   typed: number[];
@@ -45,6 +48,8 @@ function fakeSession(screen: SessionScreen): FakeSession {
     id: `draft-test-${++sessions}`,
     gateScreen: screen,
     lastInputAt: 0,
+    lastResizeAt: 0,
+    input: CLAUDE_INPUT,
     writable: true,
     writes: [],
     typed: [],
@@ -89,6 +94,7 @@ const text = (body: string, facts: Partial<Extract<SettledBox, { box: 'text' }>>
   working: false,
   rows: body.split('\n').length,
   caretAtEnd: true,
+  caretOnLastRow: true,
   dim: false,
   ...facts,
 });
@@ -102,85 +108,85 @@ afterEach(() => {
 
 describe('decideTake: what a settled reading decides for a take', () => {
   it('no box: not-ready; an empty box: empty; nothing to write', () => {
-    expect(decideTake(NONE, { own: '' })).toEqual({ outcome: { status: 'not-ready' } });
-    expect(decideTake(EMPTY, { own: 'mine' })).toEqual({ outcome: { status: 'empty' } });
+    expect(decideTake(NONE, { own: '' }, CLAUDE_INPUT)).toEqual({ outcome: { status: 'not-ready' } });
+    expect(decideTake(EMPTY, { own: 'mine' }, CLAUDE_INPUT)).toEqual({ outcome: { status: 'empty' } });
   });
 
   it('the view empty, a draft read whole: emptied there, and it comes into the view', () => {
-    expect(decideTake(text('half a thought'), { own: '' })).toEqual({ clear: [CTRL_U], text: 'half a thought', held: 'half a thought' });
-    expect(decideTake(text('half a thought'), { own: '   ' })).toEqual({ clear: [CTRL_U], text: 'half a thought', held: 'half a thought' });
+    expect(decideTake(text('half a thought'), { own: '' }, CLAUDE_INPUT)).toEqual({ clear: [CTRL_U], text: 'half a thought', held: 'half a thought' });
+    expect(decideTake(text('half a thought'), { own: '   ' }, CLAUDE_INPUT)).toEqual({ clear: [CTRL_U], text: 'half a thought', held: 'half a thought' });
   });
 
   it('the same text on both sides: the terminal\'s copy emptied, the view keeps its own', () => {
-    expect(decideTake(text('same words'), { own: 'same words ' })).toEqual({ clear: [CTRL_U], text: 'same words ', held: 'same words ' });
+    expect(decideTake(text('same words'), { own: 'same words ' }, CLAUDE_INPUT)).toEqual({ clear: [CTRL_U], text: 'same words ', held: 'same words ' });
   });
 
   it('text that differs only in white space the screen shows is other text: differs, nothing emptied', () => {
-    expect(decideTake(text('foobar'), { own: 'foo bar' })).toEqual({ outcome: { status: 'differs', text: 'foobar' } });
-    expect(decideTake(text('foo bar'), { own: 'foo  bar' })).toEqual({ outcome: { status: 'differs', text: 'foo bar' } });
-    expect(decideTake(text('foobar'), { own: 'mine', discard: 'foo bar' })).toEqual({ outcome: { status: 'differs', text: 'foobar' } });
+    expect(decideTake(text('foobar'), { own: 'foo bar' }, CLAUDE_INPUT)).toEqual({ outcome: { status: 'differs', text: 'foobar' } });
+    expect(decideTake(text('foo bar'), { own: 'foo  bar' }, CLAUDE_INPUT)).toEqual({ outcome: { status: 'differs', text: 'foo bar' } });
+    expect(decideTake(text('foobar'), { own: 'mine', discard: 'foo bar' }, CLAUDE_INPUT)).toEqual({ outcome: { status: 'differs', text: 'foobar' } });
   });
 
   it('Keep this one with the caret not at the end: not-cleared, naming the text still there, not the view\'s', () => {
-    expect(decideTake(text('theirs', { caretAtEnd: false }), { own: 'mine', discard: 'theirs' })).toEqual({ outcome: { status: 'not-cleared', text: 'theirs' } });
-    expect(decideTake(text('theirs'), { own: 'mine', discard: 'theirs' })).toEqual({ clear: [CTRL_U], text: 'mine', held: 'theirs' });
-    expect(decidePut(text('foobar'), 'foo bar')).toEqual({ status: 'differs', text: 'foobar' });
+    expect(decideTake(text('theirs', { caretAtEnd: false }), { own: 'mine', discard: 'theirs' }, CLAUDE_INPUT)).toEqual({ outcome: { status: 'not-cleared', text: 'theirs' } });
+    expect(decideTake(text('theirs'), { own: 'mine', discard: 'theirs' }, CLAUDE_INPUT)).toEqual({ clear: [CTRL_U], text: 'mine', held: 'theirs' });
+    expect(decidePut(text('foobar'), 'foo bar', CLAUDE_INPUT)).toEqual({ status: 'differs', text: 'foobar' });
   });
 
   it('both hold text that differs: differs, with the terminal\'s draft, nothing written', () => {
-    expect(decideTake(text('theirs'), { own: 'mine' })).toEqual({ outcome: { status: 'differs', text: 'theirs' } });
+    expect(decideTake(text('theirs'), { own: 'mine' }, CLAUDE_INPUT)).toEqual({ outcome: { status: 'differs', text: 'theirs' } });
   });
 
   it('a draft not read whole (rows, a placeholder, dim): unreadable, unless it is the view\'s own', () => {
     for (const reading of [text('one\ntwo'), text('[Pasted text #3 +40 lines]'), text('typed', { dim: true })]) {
-      expect(decideTake(reading, { own: '' })).toEqual({ outcome: { status: 'unreadable' } });
-      expect(decideTake(reading, { own: 'mine' })).toEqual({ outcome: { status: 'unreadable' } });
+      expect(decideTake(reading, { own: '' }, CLAUDE_INPUT)).toEqual({ outcome: { status: 'unreadable' } });
+      expect(decideTake(reading, { own: 'mine' }, CLAUDE_INPUT)).toEqual({ outcome: { status: 'unreadable' } });
     }
-    expect(decideTake(text('one two\nthree'), { own: 'one two three' })).toEqual({ clear: clearKeys(2), text: 'one two three', held: 'one two three' });
+    expect(decideTake(text('one two\nthree'), { own: 'one two three' }, CLAUDE_INPUT)).toEqual({ clear: clearKeys(2, CLAUDE_INPUT), text: 'one two three', held: 'one two three' });
   });
 
   it('the draft the view put there, wrapped onto rows: emptied, and it comes back', () => {
     const put = 'a draft long enough to wrap onto a second row of the box';
-    expect(decideTake(text('a draft long enough to wrap onto\na second row of the box'), { own: '', put })).toEqual({ clear: clearKeys(2), text: put, held: put });
+    expect(decideTake(text('a draft long enough to wrap onto\na second row of the box'), { own: '', put }, CLAUDE_INPUT)).toEqual({ clear: clearKeys(2, CLAUDE_INPUT), text: put, held: put });
   });
 
   it('a placeholder is never taken as the view\'s own: it does not say which paste it stands for', () => {
     // A put pasted whole (it holds a tab) shows as a placeholder; so would another the person pasted.
     const pasted = `a\t${'x'.repeat(50)}`;
-    expect(decideTake(text('[Pasted text #1 +0 lines]'), { own: '', put: pasted })).toEqual({ outcome: { status: 'unreadable' } });
-    expect(decideTake(text('[Pasted text #1 +0 lines]'), { own: pasted })).toEqual({ outcome: { status: 'unreadable' } });
-    expect(decidePut(text('[Pasted text #1 +0 lines]'), pasted)).toEqual({ status: 'unreadable' });
+    expect(decideTake(text('[Pasted text #1 +0 lines]'), { own: '', put: pasted }, CLAUDE_INPUT)).toEqual({ outcome: { status: 'unreadable' } });
+    expect(decideTake(text('[Pasted text #1 +0 lines]'), { own: pasted }, CLAUDE_INPUT)).toEqual({ outcome: { status: 'unreadable' } });
+    expect(decidePut(text('[Pasted text #1 +0 lines]'), pasted, CLAUDE_INPUT)).toEqual({ status: 'unreadable' });
   });
 
   it('the put draft counts only while the view is empty: typed into since, the box differs', () => {
-    expect(decideTake(text('put earlier'), { own: 'typed since', put: 'put earlier' })).toEqual({ outcome: { status: 'differs', text: 'put earlier' } });
+    expect(decideTake(text('put earlier'), { own: 'typed since', put: 'put earlier' }, CLAUDE_INPUT)).toEqual({ outcome: { status: 'differs', text: 'put earlier' } });
   });
 
   it('Keep this one: the terminal\'s text the person dropped is emptied, the view keeps its own', () => {
-    expect(decideTake(text('theirs'), { own: 'mine', discard: 'theirs' })).toEqual({ clear: [CTRL_U], text: 'mine', held: 'theirs' });
+    expect(decideTake(text('theirs'), { own: 'mine', discard: 'theirs' }, CLAUDE_INPUT)).toEqual({ clear: [CTRL_U], text: 'mine', held: 'theirs' });
     // Changed there since the notice: not what was dropped, so not touched.
-    expect(decideTake(text('theirs, more'), { own: 'mine', discard: 'theirs' })).toEqual({ outcome: { status: 'differs', text: 'theirs, more' } });
+    expect(decideTake(text('theirs, more'), { own: 'mine', discard: 'theirs' }, CLAUDE_INPUT)).toEqual({ outcome: { status: 'differs', text: 'theirs, more' } });
   });
 
   it('the caret away from the end: Ctrl+U would leave text after it, so not-cleared, nothing written', () => {
-    expect(decideTake(text('half a thought', { caretAtEnd: false }), { own: '' })).toEqual({ outcome: { status: 'not-cleared', text: 'half a thought' } });
+    expect(decideTake(text('half a thought', { caretAtEnd: false }), { own: '' }, CLAUDE_INPUT)).toEqual({ outcome: { status: 'not-cleared', text: 'half a thought' } });
   });
 });
 
 describe('decidePut: what a settled reading decides for a put', () => {
   it('no box: not-ready; an empty box: write it', () => {
-    expect(decidePut(NONE, 'mine')).toEqual({ status: 'not-ready' });
-    expect(decidePut(EMPTY, 'mine')).toBe('write');
+    expect(decidePut(NONE, 'mine', CLAUDE_INPUT)).toEqual({ status: 'not-ready' });
+    expect(decidePut(EMPTY, 'mine', CLAUDE_INPUT)).toBe('write');
   });
 
   it('the box holds it already: put, nothing written', () => {
-    expect(decidePut(text('mine'), 'mine')).toEqual({ status: 'put' });
-    expect(decidePut(text('a long draft that\nwraps'), 'a long draft that wraps')).toEqual({ status: 'put' });
+    expect(decidePut(text('mine'), 'mine', CLAUDE_INPUT)).toEqual({ status: 'put' });
+    expect(decidePut(text('a long draft that\nwraps'), 'a long draft that wraps', CLAUDE_INPUT)).toEqual({ status: 'put' });
   });
 
   it('other text there: differs or unreadable, nothing written', () => {
-    expect(decidePut(text('theirs'), 'mine')).toEqual({ status: 'differs', text: 'theirs' });
-    expect(decidePut(text('one\ntwo'), 'mine')).toEqual({ status: 'unreadable' });
+    expect(decidePut(text('theirs'), 'mine', CLAUDE_INPUT)).toEqual({ status: 'differs', text: 'theirs' });
+    expect(decidePut(text('one\ntwo'), 'mine', CLAUDE_INPUT)).toEqual({ status: 'unreadable' });
   });
 });
 
@@ -385,7 +391,7 @@ describe('a draft against the lock\'s other writers (the same per-terminal lock 
 
 describe('the box as read in these tests', () => {
   it('the idle screen with text typed reads that text, one row, the caret at its end', async () => {
-    expect(readBox({ gateScreen: await idleScreen('half a thought'), lastInputAt: 0 }, 1e12)).toMatchObject({
+    expect(readBox({ gateScreen: await idleScreen('half a thought'), lastInputAt: 0, lastResizeAt: 0, input: CLAUDE_INPUT }, 1e12)).toMatchObject({
       settled: true,
       box: 'text',
       text: 'half a thought',

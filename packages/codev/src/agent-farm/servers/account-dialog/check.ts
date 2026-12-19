@@ -20,7 +20,8 @@
 
 import { dialogGateDetail } from '@cluesmith/codev-sdk/hold-verdict';
 import { CLAUDE_ACCOUNT_DIALOG_CHOICE, type ClaudeAccountDialogSetting } from '../../../lib/config.js';
-import { readBox } from '../conversation/input/composer.js';
+import { boxSession, readBox } from '../conversation/input/composer.js';
+import { CLAUDE_INPUT } from '../conversation/input/profiles.js';
 import { lockedAccountConfirm, lockedAccountDialog, peekRecognisedScreen } from '../recognised-screen.js';
 import { screenLines } from '../render-gate.js';
 import { answerAccountDialog, type Answer, type AnswerClock, type AnswerProgress, type DialogTerminal, type LeaveReason } from './answer.js';
@@ -286,7 +287,7 @@ export class AccountDialogCheck {
 
   /** The appearance is over once the input box is read again; another screen over the dialog does not end it. */
   private maybeOver(terminal: DialogTerminal, seen: Seen): void {
-    const reading = readBox(terminal.session, this.clock.now());
+    const reading = readBox(boxSession(terminal.session, CLAUDE_INPUT), this.clock.now());
     if (!reading.settled || reading.box === 'none') return;
     seen.finished = false;
     this.forget(seen);

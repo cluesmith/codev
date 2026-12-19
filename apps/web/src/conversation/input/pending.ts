@@ -19,12 +19,16 @@
  * A line written that the record has not shown for {@link NOT_TAKEN_AFTER_MS}, with no turn started
  * since it was sent, is **not taken yet** (R8.11, plan phase 6): its item says so and offers Press Enter
  * in the terminal ({@link lineDoubt}). Only while the view can tell (Issue #2274): the agent reports its
- * state (so a turn starting would have been seen), and Tower has not found Claude Code's input box
+ * state (so a turn starting would have been seen), and Tower has not found the program's input box
  * without the line. Otherwise the line may have been taken into a record the view does not show, and
  * its item says the view **cannot tell**, with Open terminal instead of Press Enter.
+ *
+ * A line Codex never recorded, its turn stopped before Codex recorded its prompt, **comes back** into the
+ * box of the page that sent it ({@link stoppedLines}; Spec 2414, R5.4): Codex puts nothing back into its
+ * own box, so the page's copy is the only one left.
  */
 
-import { PASTE_PLACEHOLDER, leadingImagePlaceholders, type ConversationEntry } from '@cluesmith/codev-types';
+import { PASTE_PLACEHOLDER, leadingImagePlaceholders, lineIsCommand, type ConversationEntry } from '@cluesmith/codev-types';
 import type { ConversationModel } from '../model/items.js';
 import type { LineProgress } from './lineChannel.js';
 
@@ -34,7 +38,10 @@ export interface SentLine {
   key: number;
   /** The text as sent. */
   text: string;
-  /** Written as a bracketed paste (`lineIsPasted`): it may be recorded as a placeholder. */
+  /**
+   * It may be recorded as the program's paste placeholder (`ProgramWords.matchesAsPaste`): Claude Code's
+   * line written as a bracketed paste. Never a Codex line, which Codex records as text (Spec 2414, R3.7).
+   */
   pasted: boolean;
   /** How many images it carries (Spec 2337). */
   images: number;
@@ -163,8 +170,10 @@ export function seeLines(
 /** How long after `written` a line the record does not show is "not taken yet" (R8.11). */
 export const NOT_TAKEN_AFTER_MS = 3_000;
 
-/** The word on such a line. */
-export const NOT_TAKEN_WORD = 'Claude Code has not taken this line yet';
+/** The word on such a line, naming the tab's program. */
+export function notTakenWord(program: string): string {
+  return `${program} has not taken this line yet`;
+}
 
 /** The agent's turn as the page saw it: its activity, and when the turn began (`turnStart`, when Tower sends it). */
 export interface TurnSeen {
@@ -181,8 +190,10 @@ export function turnStartedSince(atSend: TurnSeen, now: TurnSeen): boolean {
   return atSend.activity !== 'working' && now.activity === 'working';
 }
 
-/** The word on a line the view cannot place (Issue #2274). */
-export const CANNOT_TELL_WORD = 'The view cannot tell whether Claude Code took this line';
+/** The word on a line the view cannot place (Issue #2274), naming the tab's program. */
+export function cannotTellWord(program: string): string {
+  return `The view cannot tell whether ${program} took this line`;
+}
 
 /** What the view says of a line the record does not show: not taken yet, or that it cannot tell. */
 export type LineDoubt = 'not-taken' | 'cannot-tell';
@@ -193,7 +204,7 @@ export interface DoubtFacts {
   turnStarted: boolean;
   /** The agent reports its state: without it no turn start can be seen. */
   stateKnown: boolean;
-  /** Tower found Claude Code's input box does not hold the line (Press Enter refused `not-the-line`). */
+  /** Tower found the program's input box does not hold the line (Press Enter refused `not-the-line`). */
   notInBox: boolean;
 }
 
@@ -220,4 +231,118 @@ export function lineWord(progress: LineProgress, seen: LineSeen): string | null 
     default:
       return null;
   }
+}
+
+/** A line the page sent, as {@link stoppedLines} reads it (Spec 2414, R5.4). */
+export interface StoppedCandidate {
+  /** The channel's key for it. */
+  key: number;
+  /** The text as sent. */
+  text: string;
+  /** Its anchor: the newest entry the page held when it was sent; null when it held none. */
+  after: string | null;
+  progress: LineProgress;
+  /** The agent's activity as served when it was sent; null when the agent reported none. */
+  sentWhile: string | null;
+  /**
+   * The first turn start served since it was sent (epoch ms, the reporter's clock), kept when it came: the
+   * served value goes null once the agent is idle. Null while none has been served.
+   */
+  turnSeen: number | null;
+}
+
+/** What the view knows beside the record, for {@link stoppedLines}. */
+export interface StoppedFacts {
+  /** The agent's activity as served now; null when it reports none. */
+  activity: string | null;
+  /** The keys of lines that came back before. */
+  returned: ReadonlySet<number>;
+}
+
+/** What a record entry is to R5.4.5: a prompt, a reply, an interrupt marker, or none of the three. */
+type Mark = 'prompt' | 'reply' | 'interrupt' | null;
+
+function markOf(entry: ConversationEntry): Mark {
+  switch (entry.type) {
+    case 'user':
+      // A prompt holds the person's text or images; an entry of tool results alone is a step of the turn.
+      return entry.isCompactSummary !== true && entry.message.content.some(block => block.type === 'text' || block.type === 'image') ? 'prompt' : null;
+    case 'assistant':
+      // Anything the agent wrote, a thought or a tool step as well as text: read broadly, it can only keep a
+      // line from coming back.
+      return 'reply';
+    case 'system':
+      return entry.subtype === 'interrupted' ? 'interrupt' : null;
+    default:
+      return null;
+  }
+}
+
+/** R5.4.1: its Enter went out, and it is not a command Codex may have run without recording it. */
+function writtenWhole(line: StoppedCandidate): boolean {
+  return line.progress === 'written' && !lineIsCommand(line.text);
+}
+
+/** R5.4.2: the served state showed the agent idle when it was sent. A line written in a turn steers it. */
+function sentWhileIdle(line: StoppedCandidate): boolean {
+  return line.sentWhile === 'idle';
+}
+
+/** R5.4.3: it is the only line of this page on its anchor that the record has not shown. */
+function aloneOnAnchor(line: StoppedCandidate, lines: readonly StoppedCandidate[], seen: ReadonlyMap<number, LineSeen>): boolean {
+  if (seen.get(line.key)?.seen !== 'no') return false;
+  const unshown = lines.filter(other => other.after === line.after && (seen.get(other.key)?.seen ?? 'no') === 'no');
+  return unshown.length === 1;
+}
+
+/** R5.4.4: a turn start was served since it was sent, and the agent is idle now. */
+function turnOver(line: StoppedCandidate, facts: StoppedFacts): boolean {
+  return line.turnSeen !== null && facts.activity === 'idle';
+}
+
+/**
+ * R5.4.5: after its anchor, the first entry that is a prompt, a reply or an interrupt marker is an interrupt
+ * marker, recorded at or after the turn start seen. A time that does not parse proves nothing.
+ */
+function interruptedFirst(line: StoppedCandidate, entries: readonly ConversationEntry[]): boolean {
+  if (line.turnSeen === null) return false;
+  const anchor = line.after === null ? -1 : entries.findIndex(entry => entry.uuid === line.after);
+  // An anchor the page no longer holds: what follows it cannot be read.
+  if (line.after !== null && anchor === -1) return false;
+  for (const entry of entries.slice(anchor + 1)) {
+    const mark = markOf(entry);
+    if (mark === null) continue;
+    if (mark !== 'interrupt') return false;
+    const recorded = Date.parse(entry.timestamp);
+    return Number.isFinite(recorded) && recorded >= line.turnSeen;
+  }
+  return false;
+}
+
+/** R5.4.6: it has not come back before. */
+function notReturned(line: StoppedCandidate, facts: StoppedFacts): boolean {
+  return !facts.returned.has(line.key);
+}
+
+/**
+ * Spec 2414, R5.4: the keys of the page's lines that come back, their turn stopped before Codex recorded
+ * them. `lines` are this page's lines in its channel's list, in the order sent; `seen` what the record shows
+ * of each ({@link seeLines}); `entries` the session's record as the page holds it. A line comes back when
+ * all six conditions hold, and in no other case: one that fails any is left to the rules above.
+ */
+export function stoppedLines(
+  lines: readonly StoppedCandidate[],
+  seen: ReadonlyMap<number, LineSeen>,
+  entries: readonly ConversationEntry[],
+  facts: StoppedFacts,
+): number[] {
+  return lines
+    .filter(line =>
+      writtenWhole(line)
+      && sentWhileIdle(line)
+      && aloneOnAnchor(line, lines, seen)
+      && turnOver(line, facts)
+      && interruptedFirst(line, entries)
+      && notReturned(line, facts))
+    .map(line => line.key);
 }

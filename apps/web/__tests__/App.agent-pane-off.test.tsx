@@ -11,7 +11,8 @@
  * count are the browser scenario's (`view.scenarios.ts`).
  *
  * Spec 2410: a Codex tab is one the view reads, so it is drawn as a Claude Code tab is (the control; the
- * view when flipped) but with no line channel; the tab left untouched is a harness the view does not read.
+ * view when flipped); the tab left untouched is a harness the view does not read. Spec 2414: flipped, it
+ * lends its terminal's link to the view's box, as a Claude Code tab does.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -228,10 +229,11 @@ describe('off means today for the agent terminals', () => {
     const otherPane = screen.getByTestId(`terminal-${OTHER_BUILDER}`).closest('.agent-pane')!;
     expect(otherPane.querySelector('.cv-view, .agent-pane-view, .agent-pane-terminal-covered, [inert]')).toBeNull();
     expect(otherPane.querySelector('button')).toBeNull();
-    // Spec 2410: the Codex tab flipped shows its view over a terminal that sizes nothing, lending no link.
+    // Spec 2410: the Codex tab flipped shows its view over a terminal that sizes nothing; Spec 2414: lending
+    // its link to the view's box.
     expect(screen.getByTestId('view-term-b3')).toBeTruthy();
-    expectSamePropsAsBare(CODEX_BUILDER, { before: ['covered'] });
-    expect(propsOf(CODEX_BUILDER).link).toBeUndefined();
+    expectSamePropsAsBare(CODEX_BUILDER, { before: ['covered', 'link'] });
+    expect(propsOf(CODEX_BUILDER).link).toBeDefined();
     const shellPane = screen.getByTestId(`terminal-${SHELL}`).closest('.terminal-tab-pane')!;
     expect(shellPane.querySelector('.agent-pane, .cv-view')).toBeNull();
 

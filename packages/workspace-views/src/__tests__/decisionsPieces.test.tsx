@@ -25,6 +25,9 @@ import type { DecisionsViewHost, DocumentGone, RulingDocument } from '../index.j
 import { NO_RULINGS, freshDraft, notKnownOutcome, reconcile } from '../components/decisions/rulingState.js';
 import { fakeDecisionsHost } from './fakeHost.js';
 
+/** Issue #2443: a card's words: the buttons that say whether they are chosen. */
+const wordsIn = (scope: HTMLElement) => within(scope).queryAllByRole<HTMLButtonElement>('button').filter(button => button.hasAttribute('aria-pressed'));
+
 afterEach(() => {
   cleanup();
 });
@@ -81,10 +84,10 @@ function card(scope: string, question: string): HTMLElement {
 }
 
 function comment(within_: HTMLElement): HTMLElement {
-  return within(within_).getByRole('textbox', { name: 'Your own words' });
+  return within(within_).getByRole('textbox', { name: /^Your own answer/ });
 }
 
-/** Issue #2431: the send button, whatever it sends (`Send "approve"`, `Send my own answer`, `Choose a word or type your answer`). */
+/** Issue #2431: the send button, whatever it sends (`Send “approve”`, `Send my own answer`, `Choose a word or type your answer`). */
 function sendButton(within_: HTMLElement): HTMLElement {
   return within(within_).getByRole('button', { name: /^(Send |Choose a word or type your answer$|Type your answer$)/ });
 }
@@ -97,10 +100,10 @@ describe('a DecisionCard in another tree', () => {
     render(<Workspace name="codev" host={host} initial={openSection('v1', merge)} />);
 
     const mergeCard = card('codev', 'Merge PR 51?');
-    fireEvent.click(within(mergeCard).getByRole('radio', { name: /approve/ }));
+    fireEvent.click(within(mergeCard).getByRole('button', { name: /approve/ }));
     fireEvent.change(comment(mergeCard), { target: { value: '  ship it  ' } });
     await act(async () => {
-      fireEvent.click(within(mergeCard).getByRole('button', { name: 'Send "approve"' }));
+      fireEvent.click(within(mergeCard).getByRole('button', { name: 'Send “approve”' }));
     });
 
     expect(host.rule).toHaveBeenCalledWith({ id: 'main-1', fingerprint: 'fp-main-1', word: 'approve', comment: 'ship it' });
@@ -209,14 +212,17 @@ describe('the four kinds (Spec 2209)', () => {
     ['decision', 'Decision', 'Your word', true],
     ['operational', 'Operational', 'Your word', true],
     ['task', 'Task', 'When it is done', false],
-    ['information', 'Information', 'When you have read it', false],
-  ] as const)('a %s (%s) labels its word "%s", Recommended only where the words are a choice; its kind is its group\'s heading, not on the card', (kind, _name, label, recommended) => {
+    ['information', 'For your information', 'When you have read it', false],
+  ] as const)('a %s says "%s" at the head of its card, labels its word "%s", Recommended only where the words are a choice (Issue #2443)', (kind, name, label, recommended) => {
     const options = kind === 'task'
       ? [words('done', 'you are signed in', true), words('cannot', 'say why in the comment', false)]
       : kind === 'information' ? [words('seen', 'close it', true)] : undefined;
     const itemCard = show(makeItem('main-1', 'What now?', { kind, questionTo: 'main', ...(options && { options }) }));
-    expect(itemCard.querySelector('.decisions-kind, [data-kind]')).toBeNull();
-    expect(within(itemCard).getByRole('radiogroup', { name: label })).toBeInTheDocument();
+    expect(itemCard).toHaveAttribute('data-kind', kind);
+    const head = itemCard.querySelector('.decisions-card-head')!;
+    expect(head.querySelector('.decisions-card-kind')).toHaveTextContent(name);
+    expect(head.querySelector('.decisions-card-tile')).toHaveAttribute('aria-hidden', 'true');
+    expect(within(itemCard).getByRole('group', { name: label })).toBeInTheDocument();
     expect(within(itemCard).queryAllByText('Recommended')).toHaveLength(recommended ? 1 : 0);
     // The line about passwords, once on a task, above both boxes (architect, 2026-12-11).
     const line = within(itemCard).queryAllByText('Do not type a password or key here.');
@@ -230,8 +236,14 @@ describe('the four kinds (Spec 2209)', () => {
     const seen = makeItem('main-1', 'The results', { kind: 'information', questionTo: 'main', options: [words('seen', 'close it', true)] });
     render(<Workspace name="codev" host={host} initial={openSection('v1', seen)} />);
     const itemCard = card('codev', 'The results');
-    expect(within(itemCard).getByRole('radio', { name: /^seen/ })).not.toBeChecked();
+    expect(within(itemCard).getByRole('button', { name: /^seen/ })).not.toBePressed();
     expect(within(itemCard).queryByRole('button', { name: 'Clear choice' })).not.toBeInTheDocument();
+    // Issue #2443: no line explains the one word, chosen or not.
+    expect(itemCard).not.toHaveTextContent(/not chosen for you|Press a word again/);
+    fireEvent.click(within(itemCard).getByRole('button', { name: /^seen/ }));
+    expect(itemCard).not.toHaveTextContent(/not chosen for you|Press a word again/);
+    fireEvent.click(within(itemCard).getByRole('button', { name: /^seen/ }));
+    expect(within(itemCard).getByRole('button', { name: /^seen/ })).not.toBePressed();
     expect(sendButton(itemCard)).toHaveAccessibleName('Choose a word or type your answer');
     expect(sendButton(itemCard)).toHaveAttribute('aria-disabled', 'true');
     await act(async () => { fireEvent.click(sendButton(itemCard)); });
@@ -242,13 +254,13 @@ describe('the four kinds (Spec 2209)', () => {
     await act(async () => { fireEvent.click(sendButton(itemCard)); });
     expect(host.rule).toHaveBeenCalledExactlyOnceWith({ id: 'main-1', fingerprint: 'fp-main-1', word: undefined, comment: 'I object, because…' });
 
-    // Pressed, the word goes with the words as its note; Clear choice, shown only while a word is chosen, takes it away.
-    fireEvent.click(within(itemCard).getByRole('radio', { name: /^seen/ }));
-    expect(sendButton(itemCard)).toHaveAccessibleName('Send "seen"');
-    fireEvent.click(within(itemCard).getByRole('button', { name: 'Clear choice' }));
-    expect(within(itemCard).getByRole('radio', { name: /^seen/ })).not.toBeChecked();
-    expect(within(itemCard).queryByRole('button', { name: 'Clear choice' })).not.toBeInTheDocument();
-    fireEvent.click(within(itemCard).getByRole('radio', { name: /^seen/ }));
+    // Pressed, the word goes with the words as its note; Issue #2443: pressed again, it is taken back.
+    fireEvent.click(within(itemCard).getByRole('button', { name: /^seen/ }));
+    expect(sendButton(itemCard)).toHaveAccessibleName('Send “seen”');
+    fireEvent.click(within(itemCard).getByRole('button', { name: /^seen/ }));
+    expect(within(itemCard).getByRole('button', { name: /^seen/ })).not.toBePressed();
+    expect(sendButton(itemCard)).toHaveAccessibleName('Send my own answer');
+    fireEvent.click(within(itemCard).getByRole('button', { name: /^seen/ }));
     await act(async () => { fireEvent.click(sendButton(itemCard)); });
     expect(host.rule).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'main-1', word: 'seen', comment: 'I object, because…' }));
   });
@@ -256,7 +268,7 @@ describe('the four kinds (Spec 2209)', () => {
   it('Issue #2439: chooses nothing for the owner on a decision, not its recommended word, not its only one: the button is inert until the owner chooses or types', async () => {
     const host = { ...fakeDecisionsHost(), ask: vi.fn<NonNullable<DecisionsViewHost['ask']>>() };
     const itemCard = show(makeItem('main-1', 'Merge it?', { options: [words('approve', 'merge it', true)] }));
-    expect(within(itemCard).getByRole('radio', { name: /^approve/ })).not.toBeChecked();
+    expect(within(itemCard).getByRole('button', { name: /^approve/ })).not.toBePressed();
     expect(within(itemCard).getByText('Recommended')).toBeInTheDocument();
     expect(sendButton(itemCard)).toHaveAccessibleName('Choose a word or type your answer');
     expect(sendButton(itemCard)).toHaveAttribute('aria-disabled', 'true');
@@ -273,7 +285,7 @@ describe('the four kinds (Spec 2209)', () => {
 
   it('reads an item from a Tower that gives no kind as a decision', () => {
     const itemCard = show(makeItem('main-1', 'Merge it?'));
-    expect(within(itemCard).getByRole('radiogroup', { name: 'Your word' })).toBeInTheDocument();
+    expect(within(itemCard).getByRole('group', { name: 'Your word' })).toBeInTheDocument();
   });
 
   it.each([
@@ -284,7 +296,7 @@ describe('the four kinds (Spec 2209)', () => {
     expect(within(itemCard).getByRole('note')).toHaveTextContent(
       `This item's kind, ${written}, is not one the tab knows (decision, task, information or operational), so it takes no word until the kind is fixed. You can still ask about it.`,
     );
-    expect(within(itemCard).queryByRole('radio')).not.toBeInTheDocument();
+    expect(wordsIn(itemCard)).toHaveLength(0);
     expect(within(itemCard).queryByRole('button', { name: /^(Send|Choose one)/ })).not.toBeInTheDocument();
     expect(within(itemCard).getByRole('list', { name: 'Options' })).toHaveTextContent('approve');
     expect(within(itemCard).queryByText('Recommended')).not.toBeInTheDocument();
@@ -296,7 +308,7 @@ describe('the four kinds (Spec 2209)', () => {
     expect(within(itemCard).getByRole('note')).toHaveTextContent(
       "This item's **Kind:** line names no kind (decision, task, information or operational), so it takes no word until the kind is fixed. You can still ask about it.",
     );
-    expect(within(itemCard).queryByRole('radio')).not.toBeInTheDocument();
+    expect(wordsIn(itemCard)).toHaveLength(0);
   });
 
   it('shows the kind as written as text, never as markup', () => {
@@ -331,9 +343,9 @@ describe('two workspaces with the same item id', () => {
     const { codev, shop } = showBoth();
     shop.rule.mockResolvedValueOnce({ kind: 'document', document: fullDocument('v2') });
     const shopCard = card('shop api', 'Merge PR 321?');
-    fireEvent.click(within(shopCard).getByRole('radio', { name: /rework/ }));
+    fireEvent.click(within(shopCard).getByRole('button', { name: /rework/ }));
     await act(async () => {
-      fireEvent.click(within(shopCard).getByRole('button', { name: 'Send "rework"' }));
+      fireEvent.click(within(shopCard).getByRole('button', { name: 'Send “rework”' }));
     });
     expect(shop.rule).toHaveBeenCalledWith(expect.objectContaining({ id: 'main-1', word: 'rework' } satisfies Partial<DecisionsRuleRequest>));
     expect(codev.rule).not.toHaveBeenCalled();
@@ -561,33 +573,47 @@ describe('Issue #2431: a card that takes a word, as a keyboard and a screen read
 
   it('names each word by the word and its Recommended tag, and describes it by its meaning', () => {
     const itemCard = show(merge());
-    const approve = within(itemCard).getByRole('radio', { name: 'approve Recommended' });
+    const approve = within(itemCard).getByRole('button', { name: 'approve Recommended' });
     expect(approve).toHaveAccessibleDescription('merge it');
-    expect(within(itemCard).getByRole('radio', { name: 'rework' })).toHaveAccessibleDescription('send it back');
-    expect(within(itemCard).getByRole('radio', { name: 'hold' })).toHaveAccessibleDescription('');
+    expect(within(itemCard).getByRole('button', { name: 'rework' })).toHaveAccessibleDescription('send it back');
+    expect(within(itemCard).getByRole('button', { name: 'hold' })).toHaveAccessibleDescription('');
   });
 
-  it('draws a word as separate parts a host may lay out: the radio, the word, its tag, its meaning', () => {
+  it('draws a word as separate parts a host may lay out: the mark, the word, its tag, its meaning', () => {
     const itemCard = show(merge());
-    const parts = (word: string) => [...within(itemCard).getByRole('radio', { name: new RegExp(`^${word}`) }).closest('label')!.children]
-      .map(part => part.tagName === 'INPUT' ? 'radio' : `${part.className}: ${part.textContent}`);
-    expect(parts('approve')).toEqual(['radio', 'decisions-option-word: approve', 'decisions-badge: Recommended', 'decisions-option-desc: merge it']);
-    expect(parts('rework')).toEqual(['radio', 'decisions-option-word: rework', 'decisions-option-desc: send it back']);
-    expect(parts('hold')).toEqual(['radio', 'decisions-option-word: hold']);
+    const parts = (word: string) => [...within(itemCard).getByRole('button', { name: new RegExp(`^${word}`) }).children]
+      .map(part => `${part.className}: ${part.textContent}`);
+    expect(parts('approve')).toEqual(['decisions-choice-mark: ', 'decisions-option-word: approve', 'decisions-badge: Recommended', 'decisions-option-desc: merge it']);
+    expect(parts('rework')).toEqual(['decisions-choice-mark: ', 'decisions-option-word: rework', 'decisions-option-desc: send it back']);
+    expect(parts('hold')).toEqual(['decisions-choice-mark: ', 'decisions-option-word: hold']);
     // Spaces between the parts, so the text reads as words when copied.
-    const text = (word: string) => within(itemCard).getByRole('radio', { name: new RegExp(`^${word}`) }).closest('label')!.textContent;
+    const text = (word: string) => within(itemCard).getByRole('button', { name: new RegExp(`^${word}`) }).textContent;
     expect(text('approve')).toBe('approve Recommended merge it');
     expect(text('rework')).toBe('rework send it back');
     expect(text('hold')).toBe('hold');
   });
 
-  it('keeps Clear choice after the radio group, not in it: a radiogroup owns radios only', () => {
+  it('Issue #2443: says which word is chosen, and a chosen word pressed again is taken back; there is no Clear choice', () => {
     const itemCard = show(merge());
-    fireEvent.click(within(itemCard).getByRole('radio', { name: 'approve Recommended' }));
-    const group = within(itemCard).getByRole('radiogroup', { name: 'Your word' });
-    const clear = within(itemCard).getByRole('button', { name: 'Clear choice' });
-    expect(group).not.toContainElement(clear);
-    expect(follows(group, clear)).toBe(true);
+    const approve = within(itemCard).getByRole('button', { name: 'approve Recommended' });
+    const rework = within(itemCard).getByRole('button', { name: 'rework' });
+    expect(wordsIn(itemCard).map(word => word.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'false']);
+    // Issue #2443: no line explains the words, chosen or not; the box is named by what its placeholder says, with no label over it.
+    expect(itemCard.querySelector('.decisions-choices-hint')).toBeNull();
+    expect(itemCard).not.toHaveTextContent(/Press a word again|chosen for you/);
+    expect(comment(itemCard)).toHaveAccessibleName('Your own answer, a note, or a question');
+    expect(itemCard.querySelector('label')).toBeNull();
+    fireEvent.click(approve);
+    expect(approve).toBePressed();
+    expect(within(itemCard).getByRole('button', { name: 'approve Recommended', pressed: true })).toBe(approve);
+    expect(itemCard).not.toHaveTextContent(/Press a word again|chosen for you/);
+    expect(within(itemCard).queryByRole('button', { name: 'Clear choice' })).not.toBeInTheDocument();
+    fireEvent.click(rework);
+    expect(wordsIn(itemCard).map(word => word.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
+    fireEvent.click(rework);
+    expect(wordsIn(itemCard).map(word => word.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'false']);
+    expect(sendButton(itemCard)).toHaveAccessibleName('Choose a word or type your answer');
+    expect(itemCard).not.toHaveTextContent(/Press a word again|chosen for you/);
   });
 
   it('keeps the item\'s body and its form apart, neither inside the other', () => {
@@ -598,34 +624,42 @@ describe('Issue #2431: a card that takes a word, as a keyboard and a screen read
     expect(follows(body, form)).toBe(true);
   });
 
-  it('groups the words under their legend, read-only only while the ruling is out', async () => {
+  it('groups the words under their legend, each inert (and still focusable) only while the ruling is out', async () => {
     const host = askingHost();
     let answer!: (result: Awaited<ReturnType<DecisionsViewHost['rule']>>) => void;
     host.rule.mockReturnValueOnce(new Promise(resolve => { answer = resolve; }));
     const itemCard = show(merge(), host);
-    const group = within(itemCard).getByRole('radiogroup', { name: 'Your word' });
-    expect(group).not.toHaveAttribute('aria-readonly');
-    fireEvent.click(within(itemCard).getByRole('radio', { name: 'approve Recommended' }));
+    const group = within(itemCard).getByRole('group', { name: 'Your word' });
+    expect(wordsIn(group)).toHaveLength(3);
+    for (const word of wordsIn(group)) expect(word).not.toHaveAttribute('aria-disabled');
+    const approve = within(itemCard).getByRole('button', { name: 'approve Recommended' });
+    fireEvent.click(approve);
     await act(async () => { fireEvent.click(sendButton(itemCard)); });
-    expect(group).toHaveAttribute('aria-readonly', 'true');
+    for (const word of wordsIn(group)) {
+      expect(word).toHaveAttribute('aria-disabled', 'true');
+      expect(word).toBeEnabled();
+    }
+    // A press while it is out changes nothing: the word sent stays chosen.
+    fireEvent.click(approve);
+    expect(approve).toBePressed();
     await act(async () => { answer({ kind: 'refused', code: 'item-changed', message: 'The item changed; read it again.' }); });
-    expect(group).not.toHaveAttribute('aria-readonly');
+    for (const word of wordsIn(group)) expect(word).not.toHaveAttribute('aria-disabled');
   });
 
-  it('is in tab order: the words, Clear choice, the box, the send button, Ask its architect', () => {
+  it('is in tab order: each word, the box, the send button, Ask its architect (Issue #2443: each word a stop of its own)', () => {
     const itemCard = show(merge());
-    fireEvent.click(within(itemCard).getByRole('radio', { name: 'approve Recommended' }));
+    fireEvent.click(within(itemCard).getByRole('button', { name: 'approve Recommended' }));
     const order = [
-      within(itemCard).getByRole('radio', { name: 'approve Recommended' }),
-      within(itemCard).getByRole('button', { name: 'Clear choice' }),
+      within(itemCard).getByRole('button', { name: 'approve Recommended' }),
+      within(itemCard).getByRole('button', { name: 'rework' }),
+      within(itemCard).getByRole('button', { name: 'hold' }),
       comment(itemCard),
       sendButton(itemCard),
       within(itemCard).getByRole('button', { name: 'Ask its architect' }),
     ];
     for (let i = 1; i < order.length; i += 1) expect(follows(order[i - 1]!, order[i]!)).toBe(true);
-    // The words are one stop: one name for the group, one radio checked to land on.
-    expect(new Set(within(itemCard).getAllByRole<HTMLInputElement>('radio').map(radio => radio.name)).size).toBe(1);
     for (const control of order) expect(control).not.toHaveAttribute('tabindex');
+    for (const word of order.slice(0, 3)) expect(word).toHaveAttribute('type', 'button');
   });
 });
 
@@ -664,7 +698,7 @@ describe('Issue #2439: one box, and Ask its architect sends what is in it', () =
     const observer = new MutationObserver(() => { boxes.add(textboxes().length); });
     observer.observe(document.body, { childList: true, subtree: true, attributes: true });
     try {
-      fireEvent.click(within(itemCard).getByRole('radio', { name: /^rework/ }));
+      fireEvent.click(within(itemCard).getByRole('button', { name: /^rework/ }));
       fireEvent.change(comment(itemCard), { target: { value: 'Why rework?' } });
       await act(async () => { fireEvent.click(askButton(itemCard)); });
       expect(ask).toHaveBeenCalledExactlyOnceWith({ id: 'main-1', question: 'Why rework?', requestId: expect.any(String) });
@@ -679,7 +713,7 @@ describe('Issue #2439: one box, and Ask its architect sends what is in it', () =
     expect(comment(itemCard)).toHaveValue('');
     expect(comment(itemCard)).toHaveFocus();
     expect(within(itemCard).getByRole('list', { name: 'Questions and answers' })).toHaveTextContent('Why rework?');
-    expect(within(itemCard).getByRole('radio', { name: /^rework/ })).toBeChecked();
+    expect(within(itemCard).getByRole('button', { name: /^rework/ })).toBePressed();
     expect(host.rule).not.toHaveBeenCalled();
     expect(ask).toHaveBeenCalledOnce();
   });
@@ -705,9 +739,9 @@ describe('Issue #2439: one box, and Ask its architect sends what is in it', () =
     const host = askingHost();
     host.rule.mockResolvedValueOnce({ kind: 'document', document: fullDocument('v2') });
     const itemCard = show(merge(), host);
-    fireEvent.click(within(itemCard).getByRole('radio', { name: /^approve/ }));
+    fireEvent.click(within(itemCard).getByRole('button', { name: /^approve/ }));
     fireEvent.change(comment(itemCard), { target: { value: 'after CI' } });
-    await act(async () => { fireEvent.click(within(itemCard).getByRole('button', { name: 'Send "approve"' })); });
+    await act(async () => { fireEvent.click(within(itemCard).getByRole('button', { name: 'Send “approve”' })); });
     expect(host.rule).toHaveBeenCalledExactlyOnceWith({ id: 'main-1', fingerprint: 'fp-main-1', word: 'approve', comment: 'after CI' });
     expect(host.ask).not.toHaveBeenCalled();
   });
@@ -729,9 +763,9 @@ describe('Issue #2439: one box, and Ask its architect sends what is in it', () =
     const host = askingHost();
     host.rule.mockResolvedValueOnce({ kind: 'not-known', message: 'Tower did not answer.' });
     const itemCard = show(merge(), host);
-    fireEvent.click(within(itemCard).getByRole('radio', { name: /^approve/ }));
+    fireEvent.click(within(itemCard).getByRole('button', { name: /^approve/ }));
     fireEvent.change(comment(itemCard), { target: { value: 'after CI' } });
-    await act(async () => { fireEvent.click(within(itemCard).getByRole('button', { name: 'Send "approve"' })); });
+    await act(async () => { fireEvent.click(within(itemCard).getByRole('button', { name: 'Send “approve”' })); });
     expect(within(itemCard).getByRole('button', { name: 'Read again' })).toBeInTheDocument();
     expect(comment(itemCard)).toHaveAttribute('readonly');
     expect(askButton(itemCard)).toHaveAttribute('aria-disabled', 'true');

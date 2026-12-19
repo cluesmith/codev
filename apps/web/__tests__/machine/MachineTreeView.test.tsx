@@ -810,3 +810,48 @@ describe('Issue #2344: for a host that embeds these views', () => {
     expect(opened.onOpenIde).toHaveBeenCalledWith(BETA);
   });
 });
+
+describe("Spec 2458: the builder's estimate in its row", () => {
+  function reportWith(estimates: Record<string, number | null>): MachineAgentsReport {
+    const planPhases = [{ id: 'phase_1', title: 'One', status: 'complete' }, { id: 'phase_2', title: 'Two', status: 'in_progress' }, { id: 'phase_3', title: 'Three', status: 'pending' }];
+    return agentsReport([
+      workspace('alpha', {
+        architects: [architect('main', { agentState: served('working'), lastDataAt: ago(5_000) })],
+        builders: Object.entries(estimates).map(([id, estimate]) => builder(id, { protocolPhase: 'implement', phase: 'phase_2', planPhases, estimate, progress: 55 })),
+      }),
+    ]);
+  }
+
+  /** The phase's own span: the muted, unbreakable one that holds the phase text. */
+  function phaseSpan(row: HTMLElement): HTMLElement {
+    const span = Array.from(row.querySelectorAll<HTMLElement>('.codev-machine-row__facts > .codev-machine-nowrap'))
+      .find((el) => (el.textContent ?? '').startsWith('implement 2 of 3'));
+    if (!span) throw new Error('no phase span');
+    return span;
+  }
+
+  it('shows the figure after the phase, inside the phase\'s own unbreakable span, read as the builder\'s estimate', () => {
+    renderTree({}, reportWith({ 'aspir-1': 40 }));
+    const span = phaseSpan(rowNamed('aspir-1'));
+    expect(span).toHaveClass('codev-machine-muted', 'codev-machine-nowrap');
+    expect(span.textContent).toBe("implement 2 of 3 · builder's estimate 40%");
+    const hidden = span.querySelector('.codev-machine-visually-hidden');
+    expect(hidden?.textContent).toBe("builder's estimate ");
+    // What is drawn: the phase, the row's separator and the figure.
+    expect((span.textContent ?? '').replace(hidden?.textContent ?? '', '')).toBe('implement 2 of 3 · 40%');
+  });
+
+  it('shows 100% at 100, and 0% when the builder said 0', () => {
+    renderTree({}, reportWith({ 'aspir-1': 100, 'aspir-2': 0 }));
+    expect(phaseSpan(rowNamed('aspir-1')).textContent).toBe("implement 2 of 3 · builder's estimate 100%");
+    expect(phaseSpan(rowNamed('aspir-2')).textContent).toBe("implement 2 of 3 · builder's estimate 0%");
+  });
+
+  it('shows nothing after the phase when the builder has said none, and never the computed progress', () => {
+    renderTree({}, reportWith({ 'aspir-1': null }));
+    const row = rowNamed('aspir-1');
+    expect(phaseSpan(row).textContent).toBe('implement 2 of 3');
+    expect(row.querySelector('.codev-machine-visually-hidden')).toBeNull();
+    expect(row.textContent).not.toMatch(/\d+%/);
+  });
+});

@@ -16,6 +16,8 @@ import {
   OverviewCache,
   parseStatusYaml,
   discoverBuilders,
+  discoverBuildersWithStatus,
+  findProjectFolder,
   deriveBacklog,
   extractProjectIdFromWorktreeName,
   worktreeNameToRoleId,
@@ -98,6 +100,7 @@ import crypto from 'node:crypto';
 import { OVERVIEW_VOLATILE_FIELDS } from '@cluesmith/codev-sdk/builder-helpers';
 import { differingKeys } from '../../__tests__/helpers/json-diff-keys.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
+import { writeEstimate } from '../../lib/builder-estimate.js';
 import * as mailbox from '../db/mailbox.js';
 import * as peerStore from '../peer/store.js';
 
@@ -1818,6 +1821,91 @@ describe('overview', () => {
         expect(builder!.id).toBe(wt.id);
         expect(builder!.mode).toBe('strict');
       }
+    });
+  });
+
+  // ==========================================================================
+  // Spec 2458: the builder's estimate, and the project folder it is read from
+  // ==========================================================================
+
+  describe("discoverBuildersWithStatus: the builder's estimate (Spec 2458)", () => {
+    const SET_AT = '2026-12-18T10:00:00.000Z';
+    const statusOf = (id: string) => [`id: '${id}'`, 'protocol: aspir', 'phase: implement'].join('\n');
+    const byWorktree = () => new Map(discoverBuildersWithStatus(tmpDir).map((found) => [path.basename(found.builder.worktreePath), found]));
+
+    it('carries the record when set, null when unset, malformed, or the builder is soft', () => {
+      const set = createBuilderWorktree(tmpDir, 'aspir-301', statusOf('301'), '301-set');
+      createBuilderWorktree(tmpDir, 'aspir-302', statusOf('302'), '302-unset');
+      const bad = createBuilderWorktree(tmpDir, 'aspir-303', statusOf('303'), '303-bad');
+      createBuilderWorktree(tmpDir, 'task-AbCd');
+      createBuilderWorktree(tmpDir, 'aspir-304'); // a project id, but no project folder
+
+      writeEstimate(path.join(set, 'codev', 'projects', '301-set'), 40, new Date(SET_AT));
+      fs.mkdirSync(path.join(bad, 'codev', 'projects', '303-bad', 'local'), { recursive: true });
+      fs.writeFileSync(path.join(bad, 'codev', 'projects', '303-bad', 'local', 'estimate.json'), '{"estimate": 45, "setAt": "2026-12-18T10:00:00.000Z"}');
+
+      const found = byWorktree();
+      expect(found.get('aspir-301')!.estimate).toEqual({ estimate: 40, setAt: SET_AT });
+      expect(found.get('aspir-301')!.builder.estimate).toBe(40);
+      for (const unset of ['aspir-302', 'aspir-303', 'task-AbCd', 'aspir-304']) {
+        expect(found.get(unset)!.estimate, unset).toBeNull();
+        expect(found.get(unset)!.builder.estimate, unset).toBeNull();
+      }
+      expect(found.get('task-AbCd')!.builder.mode).toBe('soft');
+      expect(found.get('aspir-304')!.builder.mode).toBe('soft');
+    });
+
+    it('leaves the computed progress as it was: the estimate does not feed it', () => {
+      const set = createBuilderWorktree(tmpDir, 'aspir-305', statusOf('305'), '305-x');
+      const before = discoverBuilders(tmpDir)[0].progress;
+      writeEstimate(path.join(set, 'codev', 'projects', '305-x'), 100);
+      const after = discoverBuilders(tmpDir)[0];
+      expect(after.estimate).toBe(100);
+      expect(after.progress).toBe(before);
+    });
+  });
+
+  describe('findProjectFolder (Spec 2458)', () => {
+    const worktree = () => path.join(tmpDir, '.builders', 'w');
+    const project = (name: string, withStatus = true) => {
+      const dir = path.join(worktree(), 'codev', 'projects', name);
+      fs.mkdirSync(dir, { recursive: true });
+      if (withStatus) fs.writeFileSync(path.join(dir, 'status.yaml'), "id: 'x'\n");
+      return dir;
+    };
+
+    it('matches a plain name', () => {
+      const dir = project('386-plain');
+      expect(findProjectFolder(worktree(), '386')).toBe(dir);
+    });
+
+    it('matches a zero-padded folder for a numeric id', () => {
+      const dir = project('0386-padded');
+      expect(findProjectFolder(worktree(), '386')).toBe(dir);
+    });
+
+    it('matches an issue key case-insensitively', () => {
+      const dir = project('ENG-123-keyed');
+      expect(findProjectFolder(worktree(), 'ENG-123')).toBe(dir);
+      expect(findProjectFolder(worktree(), 'eng-123')).toBe(dir);
+    });
+
+    it('passes over a matching folder with no status.yaml, and a matching file', () => {
+      project('386-a-no-status', false);
+      fs.writeFileSync(path.join(worktree(), 'codev', 'projects', '386-a-file'), '');
+      const dir = project('386-b-with-status');
+      expect(findProjectFolder(worktree(), '386')).toBe(dir);
+    });
+
+    it('is null when nothing matches, and when there is no projects folder', () => {
+      project('387-other');
+      expect(findProjectFolder(worktree(), '386')).toBeNull();
+      expect(findProjectFolder(path.join(tmpDir, 'nowhere'), '386')).toBeNull();
+    });
+
+    it('does not read a prefix of another id as its own', () => {
+      project('3860-longer');
+      expect(findProjectFolder(worktree(), '386')).toBeNull();
     });
   });
 

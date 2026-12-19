@@ -16,6 +16,7 @@ import { allowCodexLine } from './allowlist.js';
 import { isCodexVersionVerified } from './contract-versions.js';
 import { codexVersionOf, readCodexHead } from './head.js';
 import { acceptCodexRecord } from './location.js';
+import { CODEX_INPUT } from '../../input/profiles.js';
 
 /** The id Tower gives Codex's agents' harness. */
 export const CODEX_HARNESS_ID = 'codex';
@@ -41,6 +42,7 @@ export function createCodexHarness(options: CodexHarnessOptions): HarnessDefinit
     asksReported: false,
     sessionFollow: false,
     remembersRecord: true,
+    input: CODEX_INPUT,
     acceptRecord: (path, sessionId) => acceptCodexRecord(path, sessionId, home),
     readHead: readCodexHead,
     allowLine: allowCodexLine,

@@ -31,7 +31,8 @@ import type { SessionAgent } from './agent-profile.js';
 import { MACHINE_SCOPE_KEY, machineManagerAgentState } from './agent-state/machine-scope.js';
 import { serveAgentState, type AgentPorchFacts } from './agent-state/serve.js';
 import { agentStateStore, type AgentStateStore } from './agent-state/store.js';
-import { readBoxBack } from './conversation/input/composer.js';
+import { boxSession, readBoxBack } from './conversation/input/composer.js';
+import { CLAUDE_INPUT } from './conversation/input/profiles.js';
 import { isWholeFrame } from './conversation/live/contract.js';
 import { CLAUDE_PROFILE, noProfileHold } from './gate-profiles.js';
 import { holdWords, isStuckHold } from './held-words.js';
@@ -174,7 +175,7 @@ export function judgeState(
   const reported = store.get(workspacePath, agentId);
   if (session?.gateScreen && reported?.activity === 'needs-input' && reported.needsInput?.kind !== 'other'
     && resolveProfileForSession(session, sessionAgentOf(agent))?.app === CLAUDE_PROFILE.app) {
-    const box = readBoxBack(session, now);
+    const box = readBoxBack(boxSession(session, CLAUDE_INPUT), now);
     if (box !== null) store.inputBoxRead(workspacePath, agentId, box, now);
   }
   const served = serveAgentState(workspacePath, agentId, porch ?? NO_GATE, {

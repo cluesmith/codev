@@ -52,6 +52,8 @@ export async function expectClean(
  * A `line`, and with `withKey` a `key` (Stop), sent to a terminal on a socket of the test's own,
  * straight to Tower with its key: what Tower answers each (`key` null when none was sent). `workspace`
  * is the encoded workspace whose route the socket comes by, or null for the root route (the machine's).
+ * `waitMs` is how long each answer is waited for: longer where Tower may wait out a resize's quiet
+ * before answering (a Codex agent's terminal, Spec 2414 R4.4).
  */
 export async function lineAndKey(
   site: Pick<ConversationSite, 'url' | 'key'>,
@@ -59,6 +61,7 @@ export async function lineAndKey(
   line: string,
   withKey: boolean,
   workspace: string | null,
+  waitMs = 3_000,
 ): Promise<{ line: string; key: string | null }> {
   const route = workspace === null ? '' : `/workspace/${workspace}`;
   const socket = new WebSocket(`${site.url.replace(/^http/, 'ws')}${route}/ws/terminal/${encodeURIComponent(terminalId)}`, ['codev.tower.v1', `codev-key.${site.key}`]);
@@ -79,7 +82,7 @@ export async function lineAndKey(
   });
   const send = (type: string, payload: object) => socket.send(Buffer.concat([Buffer.from([0]), Buffer.from(JSON.stringify({ type, payload }))]));
   const answer = async (type: string): Promise<string | null> => {
-    const deadline = Date.now() + 3_000;
+    const deadline = Date.now() + waitMs;
     for (;;) {
       const found = answers.find(candidate => candidate.type === type);
       if (found !== undefined) return found.payload.status;

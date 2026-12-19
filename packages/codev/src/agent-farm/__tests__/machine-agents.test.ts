@@ -100,6 +100,7 @@ import type { WorkspaceTerminals } from '../servers/tower-types.js';
 import { SessionScreen } from '../../terminal/session-screen.js';
 import { projectAgents } from '../peer/reads.js';
 import { renderMachineAgents } from '../commands/machine-render.js';
+import { writeEstimate } from '../../lib/builder-estimate.js';
 
 /** Each type's fields, each named once: the compiler fails these if one is added or dropped. */
 const REPORT_FIELDS = Object.keys({ generatedAt: true, ide: true, workspaces: true } satisfies Record<keyof MachineAgentsReport, true>).sort();
@@ -112,7 +113,7 @@ const ARCHITECT_FIELDS = Object.keys({
 } satisfies Record<keyof MachineArchitectRow, true>).sort();
 const BUILDER_FIELDS = Object.keys({
   id: true, roleId: true, tabId: true, issueId: true, issueTitle: true, protocol: true, phase: true, protocolPhase: true,
-  planPhases: true, progress: true, blockedGate: true, blockedSince: true, spawnedByArchitect: true,
+  planPhases: true, progress: true, estimate: true, blockedGate: true, blockedSince: true, spawnedByArchitect: true,
   worktreePath: true, pr: true, agentState: true, lastDataAt: true,
 } satisfies Record<keyof MachineBuilderRow, true>).sort();
 const PR_FIELDS = Object.keys({ number: true, merged: true, draft: true } satisfies Record<keyof MachineBuilderPr, true>).sort();
@@ -365,6 +366,17 @@ describe('Spec 2045 — the machine agents read', () => {
 
     // Registered, but its PTY session is gone: no tab to open, no last output.
     expect(builderOf(codev, 'spir-104')).toMatchObject({ roleId: 'builder-spir-104', tabId: null, lastDataAt: null });
+  });
+
+  it("Spec 2458: a builder's estimate as porch recorded it, null when it has said none", async () => {
+    const list = statusReport();
+    const projectDir = path.join(list[0].source.workspacePath, '.builders', 'spir-102', 'codev', 'projects', '102-x');
+    writeEstimate(projectDir, 40, new Date('2026-12-02T11:00:00.000Z'));
+    const [codev] = (await readMachineAgents(sources(list))).workspaces;
+    expect(builderOf(codev, 'spir-102').estimate).toBe(40);
+    expect(builderOf(codev, 'spir-101').estimate).toBeNull();
+    // The computed figure is still on the wire, unchanged by the estimate.
+    expect(builderOf(codev, 'spir-102').progress).toBeGreaterThan(0);
   });
 
   it("a builder's served state is the one the store holds (Spec 1595), what it asks included", async () => {

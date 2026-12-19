@@ -70,6 +70,14 @@
   --codev-wv-accent-hover: var(--machine-accent-hover);
   --codev-wv-on-accent: var(--machine-on-accent);
   --codev-wv-link: var(--machine-link);
+  /* Issue #2443: the decision card's own, in the Tower page's colours (the opt-in palette sets them again, attention.css). */
+  --codev-wv-turn: var(--machine-accent);
+  --codev-wv-on-turn: var(--machine-on-accent);
+  --codev-wv-focus: var(--machine-accent);
+  --codev-wv-edge: var(--machine-border-field);
+  --codev-wv-choice: var(--machine-bg-control);
+  --codev-wv-chosen: var(--machine-bg-control);
+  --codev-wv-box: var(--machine-bg-control);
   --codev-wv-font-family: var(--machine-font);
   --codev-wv-font-mono: var(--machine-font-mono);
   --codev-wv-status-active: var(--machine-working);
@@ -100,6 +108,19 @@
 }
 
 .codev-machine .codev-machine-nowrap {
+  white-space: nowrap;
+}
+
+/* Read by a screen reader, not drawn: the words "builder's estimate" before a builder's figure (Spec 2458). */
+.codev-machine .codev-machine-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
   white-space: nowrap;
 }
 
@@ -906,6 +927,13 @@
 
 .codev-machine .codev-machine-row > .codev-machine-glyph--stopped {
   margin-top: calc((var(--machine-icon-height) - 2px) / 2);
+}
+
+/* Issue #2443: on the Attention tab, the request row's workspace menu is at least 44px tall, as the card's
+   controls are. A row of the list (folded, or the strip above an open card) keeps its layout and its icons. */
+.codev-machine.codev-attention .codev-machine-decisions__target,
+.codev-machine.codev-attention .codev-machine-filter__input {
+  min-height: 44px;
 }
 
 .codev-machine .codev-machine-row > .codev-machine-button {

@@ -423,12 +423,18 @@ export class FixturePaneDriver implements PaneDriver {
 /** The view's tab, and beside it a tab left on its terminal and a codex tab (`InputDriver`). */
 const INPUT_TABS = { view: 'architect', claude: 'builder-claude', codex: 'builder-codex' } as const;
 
-/** The box over the pane fixture: the real `AgentPane`, `Terminal` and view, over the fake socket. */
+/**
+ * The box over the pane fixture: the real `AgentPane`, `Terminal` and view, over the fake socket. The view's
+ * agent is Claude Code's unless `harness` names Codex's (Spec 2414).
+ */
 export class FixtureInputDriver implements InputDriver {
-  private constructor(private readonly pane: FixturePaneDriver) {}
+  private constructor(
+    private readonly pane: FixturePaneDriver,
+    private readonly harness: 'claude' | 'codex' = 'claude',
+  ) {}
 
-  static async create(browser: Browser, viewport: Viewport): Promise<FixtureInputDriver> {
-    return new FixtureInputDriver(await FixturePaneDriver.create(browser, viewport));
+  static async create(browser: Browser, viewport: Viewport, harness: 'claude' | 'codex' = 'claude'): Promise<FixtureInputDriver> {
+    return new FixtureInputDriver(await FixturePaneDriver.create(browser, viewport), harness);
   }
 
   /** Until the view is drawn and, unless its Tower is too old, its box can send. */
@@ -474,7 +480,7 @@ export class FixtureInputDriver implements InputDriver {
       }, [this.socketPathFor(INPUT_TABS.view), script] as const);
     }
     await this.pane.openPage([
-      { id: INPUT_TABS.view, harness: 'claude', pane: 'left', entries, flipped: true },
+      { id: INPUT_TABS.view, harness: this.harness, pane: 'left', entries, flipped: true },
       { id: INPUT_TABS.claude, harness: 'claude', pane: 'left', entries: [] },
       { id: INPUT_TABS.codex, harness: 'codex', pane: 'left' },
     ]);
@@ -487,7 +493,7 @@ export class FixtureInputDriver implements InputDriver {
   }
 
   async anotherWindow(): Promise<InputDriver> {
-    const other = new FixtureInputDriver(await this.pane.anotherWindow());
+    const other = new FixtureInputDriver(await this.pane.anotherWindow(), this.harness);
     await other.ready();
     return other;
   }

@@ -163,8 +163,8 @@ describe('the dashboard as the Decisions view\'s host', () => {
 
   it('POSTs a ruling with the key and shows the document Tower answers with', async () => {
     await show({ options: [{ word: 'accept', description: 'merge as is', recommended: true }] });
-    fireEvent.click(screen.getByRole('radio', { name: /accept/i }));
-    fireEvent.click(screen.getByRole('button', { name: /^Send "/ }));
+    fireEvent.click(screen.getByRole('button', { name: /accept/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Send “/ }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('api/decisions/rule'))).toBe(true));
     const [url, init] = fetchMock.mock.calls.find(([u]) => String(u).endsWith('api/decisions/rule'))!;
     expect(String(url)).toBe('./api/decisions/rule');
@@ -205,9 +205,9 @@ describe('the dashboard as the Decisions view\'s host', () => {
     const card = screen.getByRole('article', { name: 'Compact or stacked?' });
     // The ruling form is no `<form>`, so the box's control is found as the views' send button.
     expect(card.querySelector('form .decisions-comment')).toBeNull();
-    fireEvent.click(within(card).getByRole('radio', { name: /^accept/ }));
-    const row = submitOf(within(card).getByRole('textbox', { name: 'Your own words' }))!;
-    expect(row).toContainElement(within(card).getByRole('button', { name: 'Send "accept"' }));
+    fireEvent.click(within(card).getByRole('button', { name: /^accept/ }));
+    const row = submitOf(within(card).getByRole('textbox', { name: /^Your own answer/ }))!;
+    expect(row).toContainElement(within(card).getByRole('button', { name: 'Send “accept”' }));
     expect(row).toContainElement(within(card).getByRole('button', { name: 'Ask its architect' }));
     expect(within(card).getAllByRole('textbox')).toHaveLength(1);
   });

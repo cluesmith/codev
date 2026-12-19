@@ -4,7 +4,7 @@ import type { DecisionFollowup, DecisionRequest, FollowupSummary } from '@cluesm
 import { NO_MAIN_TEXT, NoSecrets, useFitHeight } from './AskForm.js';
 import { requestTitle } from './requests.js';
 import type { RulingHandlers, RulingState } from './rulingState.js';
-import { instantTime, Thread } from './Thread.js';
+import { instantTime, showsFirstQuestion, Thread } from './Thread.js';
 
 type RequestOrFollowup = { request: DecisionRequest; followup?: never } | { followup: DecisionFollowup; request?: never };
 
@@ -99,6 +99,11 @@ export function RequestCard({ request, followup, to, ruling, handlers, aside = f
   const endRefusal = ruling.endRefusals.get(id);
   const boxRef = useFitHeight(text, reply !== undefined && to !== null);
   const kept = useKeptTyping(id, boxRef);
+  const fold = useState(false);
+  // Issue #2459: the request's words once. The heading says them while the thread's first question is folded
+  // away; with that question in sight the card starts at its id and "You asked", and the heading, which names
+  // the card, is read by a screen reader only.
+  const headingDrawn = request === undefined || !showsFirstQuestion(request.qa, fold[0]);
 
   const canReply = !busy && text.trim() !== '';
   const handleSubmit = (event: FormEvent) => {
@@ -111,10 +116,10 @@ export function RequestCard({ request, followup, to, ruling, handlers, aside = f
         <span className="decisions-request-id">{id}</span>
         {!aside && !ended && request?.trackedAt !== undefined && <span className="decisions-request-tracked">Tracked</span>}
       </div>
-      <h3 id={titleId} className="decisions-card-question">{'posts' in topic ? topic.title : requestTitle(topic)}</h3>
+      <h3 id={titleId} className={headingDrawn ? 'decisions-card-question' : 'decisions-visually-hidden'}>{'posts' in topic ? topic.title : requestTitle(topic)}</h3>
       {followup && <FollowupDetails {...followup} />}
       {/* Issue #2268: folded, with the pending word, as an item's thread is; keyed by the request's id. */}
-      <Thread itemId={id} entries={request?.qa} followup={followup} ended={ended} />
+      <Thread itemId={id} entries={request?.qa} followup={followup} ended={ended} fold={fold} />
       {reply && (to === null ? <p className="decisions-ask-none">{NO_MAIN_TEXT}</p> : (
         <form className="decisions-ask" onSubmit={handleSubmit}>
           <label htmlFor={boxId} className="decisions-section-label decisions-ask-label">{followup ? 'Reply to' : 'Ask'} <span className="decisions-ask-who">{to}</span></label>

@@ -313,7 +313,7 @@ function WorkspaceRulingScope({ path, name, workspace, host, rows, requestRows, 
         };
         return createPortal(
           <div onKeyDown={onKeyDown}>
-            <DecisionCard item={row.item} ruling={store.ruling} handlers={store.handlers} scope={path} anchored={row.anchored} />
+            <DecisionCard item={row.item} ruling={store.ruling} handlers={store.handlers} scope={path} anchored={row.anchored} workspace={row.workspaceName} />
           </div>,
           slot,
           row.key,
@@ -367,8 +367,6 @@ function DecisionRowView({ row, expanded, unsent, onToggle, bodyRef, base, ide, 
 }) {
   const bodyId = useId();
   const ref = decisionRef(row);
-  // An open row shows its questions themselves.
-  const asked = expanded ? null : row.asked;
   const dashboard = decisionDashboardTarget({ workspaceName: row.workspaceName, itemId: row.item.id }, base);
   return (
     <li className="codev-machine-decision" data-row-key={row.key} data-expanded={expanded ? 'true' : undefined}>
@@ -383,20 +381,26 @@ function DecisionRowView({ row, expanded, unsent, onToggle, bodyRef, base, ide, 
         >
           <ChevronRight aria-hidden="true" focusable="false" size={14} />
         </button>
+        {/* Issue #2443: open, the card's head says the question, the workspace and the id, so the row says them
+            no more; it keeps its fold control and its two buttons, the main column left empty between them. */}
         <div className="codev-machine-decision__main">
-          <a className="codev-machine-decision__ref" href={dashboard.href} {...NEW_TAB} title={dashboard.label}>{ref}</a>
-          {/* The question opens the row too, for a pointer; the button before it is the control. */}
-          <span className="codev-machine-decision__question" onClick={onToggle}>{row.item.question}</span>
-          <span className="codev-machine-decision__meta">
-            {unsent && !expanded && <span className="codev-machine-decision__unsent codev-machine-nowrap">Not sent</span>}
-            {row.recommendation && <span className="codev-machine-muted codev-machine-nowrap">{row.recommendation}</span>}
-            {row.age && <span className="codev-machine-muted codev-machine-nowrap">{row.age}</span>}
-            {asked && (
-              <span className={asked === 'answered' ? 'codev-machine-decision__answered' : 'codev-machine-muted'}>
-                {row.pending === null ? asked : <PendingWord itemId={row.item.id} number={row.pending} label={asked} />}
+          {!expanded && (
+            <>
+              <a className="codev-machine-decision__ref" href={dashboard.href} {...NEW_TAB} title={dashboard.label}>{ref}</a>
+              {/* The question opens the row too, for a pointer; the button before it is the control. */}
+              <span className="codev-machine-decision__question" onClick={onToggle}>{row.item.question}</span>
+              <span className="codev-machine-decision__meta">
+                {unsent && <span className="codev-machine-decision__unsent codev-machine-nowrap">Not sent</span>}
+                {row.recommendation && <span className="codev-machine-muted codev-machine-nowrap">{row.recommendation}</span>}
+                {row.age && <span className="codev-machine-muted codev-machine-nowrap">{row.age}</span>}
+                {row.asked && (
+                  <span className={row.asked === 'answered' ? 'codev-machine-decision__answered' : 'codev-machine-muted'}>
+                    {row.pending === null ? row.asked : <PendingWord itemId={row.item.id} number={row.pending} label={row.asked} />}
+                  </span>
+                )}
               </span>
-            )}
-          </span>
+            </>
+          )}
         </div>
         <OpenIcons
           dashboard={dashboard}
@@ -413,7 +417,8 @@ function DecisionRowView({ row, expanded, unsent, onToggle, bodyRef, base, ide, 
  * Spec 2269: one of the owner's requests, open or tracked: its workspace, the first line of its first words, its
  * age and where it stands (the pending word while main has it, as an item's row shows a question, and
  * beside it that main is responding, Issue #2295).
- * It opens in place to the request's card.
+ * It opens in place to the request's card, whose heading then says the words (Issue #2459): the open row
+ * keeps its workspace and age.
  */
 function RequestRowView({ row, expanded, onToggle, bodyRef, base, ide, onOpenIde }: {
   row: MachineRequestRow | MachineFollowupRow;
@@ -447,8 +452,9 @@ function RequestRowView({ row, expanded, onToggle, bodyRef, base, ide, onOpenIde
         </button>
         <div className="codev-machine-decision__main">
           <a className="codev-machine-decision__ref" href={dashboard.href} {...NEW_TAB} title={dashboard.label}>{row.workspaceName}</a>
-          {/* The words open the row too, for a pointer; the button before it is the control. */}
-          <span className="codev-machine-decision__question" onClick={onToggle}>{row.title}</span>
+          {/* The words open the row too, for a pointer; the button before it is the control. Open, the card says
+              them, so the row does not say them again (Issue #2459); its fold control still names the request. */}
+          {!expanded && <span className="codev-machine-decision__question" onClick={onToggle}>{row.title}</span>}
           <span className="codev-machine-decision__meta">
             {request?.age && <span className="codev-machine-muted codev-machine-nowrap">{request.age}</span>}
             {request && state && (

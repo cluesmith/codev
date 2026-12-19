@@ -107,7 +107,7 @@ export function WorkView({ host, slots = {}, architectCount }: WorkViewProps) {
                   <th>Issue</th>
                   <th>Title</th>
                   <th>State</th>
-                  <th>Progress</th>
+                  <th>Estimate</th>
                   <th>Elapsed</th>
                   <th></th>
                 </tr>

@@ -16,6 +16,7 @@ import {
   builderRowLabel,
   builderRowTooltip,
   classifyBuilderRow,
+  estimateText,
   gateIconFor,
   rollupGroupState,
   BUILDER_STATE_GLYPH,
@@ -684,7 +685,8 @@ export class ArchitectTreeBuilder {
     // Classify once; the state drives the label, the tooltip, the contextValue
     // family (menu scoping) and the icon.
     const state = classifyBuilderRow(b, now);
-    const item = new BuilderTreeItem(b.id, builderRowLabel(b, state, now, this.grouping().rowPrefix(b)), this.scope);
+    const label = builderRowLabel(b, state, now, this.grouping().rowPrefix(b));
+    const item = new BuilderTreeItem(b.id, label, this.scope);
     // Versioned id (#913). The base `b.id` is stable (not the churning label) so
     // VSCode preserves a row's expansion across the frequent overview-poll
     // refreshes; the `#<version>` suffix is the accordion lever (see
@@ -699,8 +701,16 @@ export class ArchitectTreeBuilder {
     if (state === 'blocked') { iconName = gateIconFor(b.blockedGate); }
     item.iconPath = new vscode.ThemeIcon(iconName, new vscode.ThemeColor(color));
     // Spec 2178 (R7): the profile it was started on, before any held/queued counts.
-    const description = withLaunchDescription(b, this.attentionCountsText(b.id));
+    // Spec 2458: the builder's own estimate first, when it has said one; a
+    // screen reader hears it as the builder's estimate, not a measurement.
+    const rest = withLaunchDescription(b, this.attentionCountsText(b.id));
+    const estimate = estimateText(b);
+    const description = [estimate, rest].filter((part): part is string => !!part).join(' · ');
     if (description) { item.description = description; }
+    if (estimate !== null) {
+      const spoken = [label, `builder's estimate ${estimate}`, rest].filter((part): part is string => !!part);
+      item.accessibilityInformation = { label: spoken.join(', ') };
+    }
 
     if (this.options.mode === 'navigate') {
       // Another workspace's builder: a leaf (no changed files) whose click opens

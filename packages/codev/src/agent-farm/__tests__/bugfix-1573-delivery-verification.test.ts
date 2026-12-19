@@ -31,6 +31,7 @@ import {
   echoNeedle,
   normalizeForEcho,
   SETTLE_BEFORE_WRITE_MS,
+  submitEvidence,
   type DeliveryPorts,
   type DeliverySession,
   type DeliveredBroadcast,
@@ -40,7 +41,7 @@ import {
 import { watchEchoOnScreen } from '../servers/mailbox-wiring.js';
 import { SessionScreen } from '../../terminal/session-screen.js';
 import type { GateProfile, GateVerdict } from '../servers/render-gate.js';
-import { formatArchitectToBuilderMessage } from '../utils/message-format.js';
+import { formatArchitectToBuilderMessage, formatBuilderMessage } from '../utils/message-format.js';
 
 // Issue #1664: a claude-shaped profile, so it carries claude's measured `queuesInputMidTurn`.
 // Without it the delivery path keeps the whole-screen output settle, which is the branch
@@ -438,6 +439,28 @@ describe('#1573 echo needle', () => {
   it('returns empty for a body with no distinctive first line', () => {
     expect(echoNeedle('ok')).toBe('');
     expect(echoNeedle('y\nmore text follows here')).toBe('');
+  });
+
+  // Spec 2458: a builder's estimate in its header is two or three more digits on the first line.
+  // The needle is still that whole line, unique by its timestamp, and still found on every
+  // rendering of it.
+  it('works on a builder header that carries an estimate', () => {
+    const frame = formatBuilderMessage('builder-aspir-2458', 'architect', 'phase 4 is done and its tests pass on the branch', undefined, false, 40);
+    const header = frame.split('\n', 1)[0];
+    expect(header).toContain('MESSAGE · 40% → architect');
+    const needle = echoNeedle(frame);
+    expect(needle).toBe(normalizeForEcho(header));
+    expect(needle).toContain('MESSAGE40architect');
+    const asMarkdown = header.replace(/^### /, '').replace(/ ###$/, '');
+    for (const rendered of [`❯ ${header}`, `  ${asMarkdown}`, `> ${header.slice(0, 30)}\n  ${header.slice(30)}`]) {
+      expect(normalizeForEcho(rendered)).toContain(needle);
+    }
+    // The after-Enter evidence opens with the same needle, and its tail is the body's.
+    const evidence = submitEvidence(frame, needle);
+    expect(evidence[0]).toBe(needle);
+    expect(evidence[1]).toBe('ditstestspassonthebranch');
+    // The figure is never the tail.
+    expect(normalizeForEcho('###############################')).not.toContain(needle);
   });
 });
 

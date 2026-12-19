@@ -36,6 +36,7 @@ import {
 import { IMAGE_ATTACH_WAIT_MS } from '@cluesmith/codev-types';
 import { ClaudeScreen } from '../../../../__tests__/e2e/conversation-screen.js';
 import { ALL_CAPTURES, STEP2_CAPTURES, TIMELINE_SKEW_MS, knownUntil, replayReadings, type Reading } from './replay.js';
+import { CLAUDE_INPUT } from '../profiles.js';
 
 /** How long before the Stop hook's `idle` Claude Code may already have taken its working signs down. */
 const IDLE_REPORTED_LATE_MS = 200;
@@ -173,11 +174,11 @@ describe('the permission capture: the ask\'s dialog (detail 9)', () => {
 });
 
 /** A mirror showing `raw` at `cols`×`rows`, parsed. */
-async function showing(raw: string, cols: number, rows: number): Promise<{ gateScreen: SessionScreen; lastInputAt: number }> {
+async function showing(raw: string, cols: number, rows: number): Promise<{ gateScreen: SessionScreen; lastInputAt: number; lastResizeAt: number; input: typeof CLAUDE_INPUT }> {
   const screen = new SessionScreen(cols, rows);
   screen.feed(raw);
   await screen.read();
-  return { gateScreen: screen, lastInputAt: 0 };
+  return { gateScreen: screen, lastInputAt: 0, lastResizeAt: 0, input: CLAUDE_INPUT };
 }
 
 const FIXTURES = join(import.meta.dirname, '..', '..', '..', '..', '__tests__', 'fixtures');
@@ -229,7 +230,7 @@ describe('readBox: what makes a reading settled (detail 8)', () => {
   });
 
   /** The end of the stop-text capture: an idle Claude Code, its box empty, the cursor shown. */
-  async function idleBox(): Promise<{ gateScreen: SessionScreen; lastInputAt: number }> {
+  async function idleBox(): Promise<{ gateScreen: SessionScreen; lastInputAt: number; lastResizeAt: number; input: typeof CLAUDE_INPUT }> {
     const capture = loadCapture('stop-text');
     return showing(capture.prelude + capture.frames.map(f => f.d).join(''), capture.cols, capture.rows);
   }
@@ -239,7 +240,7 @@ describe('readBox: what makes a reading settled (detail 8)', () => {
   });
 
   it('no mirror: no-screen', () => {
-    expect(readBox({ gateScreen: null, lastInputAt: 0 }, 1e12)).toEqual({ settled: false, why: 'no-screen' });
+    expect(readBox({ gateScreen: null, lastInputAt: 0, lastResizeAt: 0, input: CLAUDE_INPUT }, 1e12)).toEqual({ settled: false, why: 'no-screen' });
   });
 
   it('output fed but not yet parsed: unparsed', async () => {
@@ -319,7 +320,7 @@ describe('lookForSettledBox (C1)', () => {
   });
 
   it('a box that never settles: no act, and why, after looking until the deadline', async () => {
-    const session = { gateScreen: null, lastInputAt: 0 };
+    const session = { gateScreen: null, lastInputAt: 0, lastResizeAt: 0, input: CLAUDE_INPUT };
     const events: string[] = [];
     const clock = fakeClock(10_000, events);
     const act = vi.fn();
@@ -332,7 +333,7 @@ describe('lookForSettledBox (C1)', () => {
 
   it('a deadline already past: one look, no wait', async () => {
     const events: string[] = [];
-    const outcome = await lookForSettledBox({ gateScreen: null, lastInputAt: 0 }, 9_000, vi.fn(), fakeClock(10_000, events));
+    const outcome = await lookForSettledBox({ gateScreen: null, lastInputAt: 0, lastResizeAt: 0, input: CLAUDE_INPUT }, 9_000, vi.fn(), fakeClock(10_000, events));
     expect(outcome).toEqual({ settled: false, why: 'no-screen' });
     expect(events).toEqual([]);
   });
@@ -390,7 +391,7 @@ describe('waitForPlaceholders (Spec 2337 R4.1, R4.2)', () => {
         await screen.read();
       },
     };
-    return { session: { gateScreen: screen, lastInputAt: START }, clock, readings };
+    return { session: { gateScreen: screen, lastInputAt: START, lastResizeAt: 0, input: CLAUDE_INPUT }, clock, readings };
   }
 
   it('shown at the first settled reading that holds the placeholder, after settled readings that did not', async () => {
@@ -437,7 +438,7 @@ describe('waitForPlaceholders (Spec 2337 R4.1, R4.2)', () => {
   it('a screen that never settles: not-shown at the deadline', async () => {
     let now = START;
     const clock: BoxClock = { now: () => now, sleep: async ms => void (now += ms) };
-    expect(await waitForPlaceholders({ gateScreen: null, lastInputAt: 0 }, 1, START + 500, clock)).toBe('not-shown');
+    expect(await waitForPlaceholders({ gateScreen: null, lastInputAt: 0, lastResizeAt: 0, input: CLAUDE_INPUT }, 1, START + 500, clock)).toBe('not-shown');
     expect(now).toBe(START + 500);
   });
 });
@@ -501,14 +502,14 @@ describe('what a reading of text says of the box (Issue #2260)', () => {
       expect(reading.rows).toBe(reading.text.split('\n').length);
       expect(reading.caretAtEnd).toBe(true);
       expect(reading.dim).toBe(false);
-      expect(readableDraft(reading)).toBe(reading.rows === 1 ? reading.text : null);
+      expect(readableDraft(reading, CLAUDE_INPUT)).toBe(reading.rows === 1 ? reading.text : null);
     }
   });
 
   it('draft-while-working: the draft typed at the terminal reads whole, one row', () => {
     const drafts = texts('draft-while-working').filter(r => r.text === 'A draft line that is not sent yet');
     expect(drafts.length).toBeGreaterThan(100);
-    for (const reading of drafts) expect(readableDraft(reading)).toBe('A draft line that is not sent yet');
+    for (const reading of drafts) expect(readableDraft(reading, CLAUDE_INPUT)).toBe('A draft line that is not sent yet');
   });
 
   it('stop-text-40: the prompt word-wrapped onto five rows does not read whole (a wrap and a new line look alike)', () => {
@@ -516,7 +517,7 @@ describe('what a reading of text says of the box (Issue #2260)', () => {
     expect(prompt.length).toBeGreaterThan(0);
     for (const reading of prompt) {
       expect(reading.rows).toBe(5);
-      expect(readableDraft(reading)).toBeNull();
+      expect(readableDraft(reading, CLAUDE_INPUT)).toBeNull();
     }
   });
 
@@ -532,21 +533,21 @@ describe('what a reading of text says of the box (Issue #2260)', () => {
   it('one row typed: read whole, the caret at its end', async () => {
     expect(await typedAtIdle('a draft typed at the terminal')).toMatchObject({ box: 'text', text: 'a draft typed at the terminal', rows: 1, caretAtEnd: true, dim: false });
     const reading = await typedAtIdle('a draft typed at the terminal');
-    expect(reading.box === 'text' && readableDraft(reading)).toBe('a draft typed at the terminal');
+    expect(reading.box === 'text' && readableDraft(reading, CLAUDE_INPUT)).toBe('a draft typed at the terminal');
   });
 
   it('a paste placeholder: the text it stands for is not on screen, so not read whole', async () => {
     const reading = await typedAtIdle('see [Pasted text #1 +12 lines]');
     expect(reading).toMatchObject({ box: 'text', rows: 1 });
-    expect(reading.box === 'text' && readableDraft(reading)).toBeNull();
+    expect(reading.box === 'text' && readableDraft(reading, CLAUDE_INPUT)).toBeNull();
     const image = await typedAtIdle('[Image #2]');
-    expect(image.box === 'text' && readableDraft(image)).toBeNull();
+    expect(image.box === 'text' && readableDraft(image, CLAUDE_INPUT)).toBeNull();
   });
 
   it('a character drawn dim (a suggestion, not the person\'s): not read whole', async () => {
     const reading = await typedAtIdle('typed \x1b[2msuggested\x1b[22m');
     expect(reading).toMatchObject({ box: 'text', dim: true });
-    expect(reading.box === 'text' && readableDraft(reading)).toBeNull();
+    expect(reading.box === 'text' && readableDraft(reading, CLAUDE_INPUT)).toBeNull();
   });
 
   it('the caret moved back into the text: not at its end', async () => {

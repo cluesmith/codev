@@ -46,6 +46,8 @@ import { RATE_LIMITED_REASON, readPrState } from '../../lib/pr-state-read.js';
 import { LIST_TTL_MS, SEARCH_TTL_MS, USER_TTL_MS, INVALIDATE_DEBOUNCE_MS, OPEN_PR_STATE_TTL_MS } from '../../lib/overview-budget.js';
 import { buildAgentName } from '../utils/agent-names.js';
 import { builderLaunchFields } from '../utils/builder-launch-record.js';
+import { readEstimate, type EstimateRecord } from '../../lib/builder-estimate.js';
+import { getBuilder } from '../state.js';
 import { SharedBuilds } from './shared-builds.js';
 
 export { SHARED_BUILD_REUSE_MS, SHARED_BUILD_INFLIGHT_LIMIT_MS } from './shared-builds.js';
@@ -797,7 +799,7 @@ export function extractProjectIdFromWorktreeName(dirName: string): string | null
  * stored row says the builder has no issue, a key-shaped name is not read as
  * one. Numeric names are trusted as before.
  */
-function projectIdForWorktree(dirName: string, storedIdentity: StoredBuilderIdentity | undefined): string | null {
+export function projectIdForWorktree(dirName: string, storedIdentity: StoredBuilderIdentity | undefined): string | null {
   const projectId = extractProjectIdFromWorktreeName(dirName);
   if (projectId === null || storedIdentity === undefined) return projectId;
   const keyed = isIssueKey(projectId.replace(/^bugfix-/i, ''));
@@ -881,6 +883,68 @@ export type UnreadableBuildersDir = 'empty' | 'throw';
 export interface DiscoveredBuilder {
   builder: OverviewBuilder;
   parsed: ParsedStatus | null;
+  /** Spec 2458: the builder's estimate as porch recorded it (null when unset, and in soft mode). */
+  estimate: EstimateRecord | null;
+}
+
+/**
+ * The folder of a worktree's porch project: the first entry of `<worktree>/codev/projects/`, in
+ * `readdirSync` order, that is a directory, is named for `projectId` (plainly, zero-padded as
+ * `0386-…`, or for an issue key, case-insensitively) and holds a `status.yaml`. A matching folder
+ * without one is passed over. `null` when none does, or the folder cannot be read.
+ *
+ * Porch may create dirs with or without zero-padding (e.g. "386-slug" or "0386-slug"), and bugfix
+ * dirs may be "bugfix-382-slug" or "builder-bugfix-382-slug". Shared by discovery and the
+ * builder → architect header (Spec 2458), so both find the same project.
+ */
+export function findProjectFolder(worktreePath: string, projectId: string): string | null {
+  const projectsDir = path.join(worktreePath, 'codev', 'projects');
+  const paddedId = /^\d+$/.test(projectId) ? projectId.padStart(4, '0') : null;
+  // Keys compare case-insensitively: a project spawned as `eng-123` before
+  // spawn canonicalized keys still matches `ENG-123`.
+  const keyed = isIssueKey(projectId.replace(/^bugfix-/i, ''));
+  let projectEntries: fs.Dirent[];
+  try {
+    if (!fs.existsSync(projectsDir)) return null;
+    projectEntries = fs.readdirSync(projectsDir, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  for (const projEntry of projectEntries) {
+    if (!projEntry.isDirectory()) continue;
+    const name = projEntry.name;
+    const matches = (keyed && name.toLowerCase().startsWith(`${projectId.toLowerCase()}-`))
+      || name.startsWith(`${projectId}-`)
+      || (paddedId && name.startsWith(`${paddedId}-`));
+    if (!matches) continue;
+    const folder = path.join(projectsDir, name);
+    if (fs.existsSync(path.join(folder, 'status.yaml'))) return folder;
+  }
+  return null;
+}
+
+/**
+ * The builder's estimate as the builder → architect header carries it (Spec 2458), or `null` when
+ * there is none to show. It finds the figure exactly as discovery does for the pages: the builder's
+ * registered worktree, the stored identity discovery reads for it, the project id that gives, the
+ * project folder {@link findProjectFolder} finds, and {@link readEstimate}'s validated record. So
+ * the header and the page never disagree about which figure is a builder's. Any miss (no such
+ * builder, no project, no figure, an unreadable registry or folder) is `null`. It never throws: a
+ * message is never held or refused because of the figure.
+ */
+export function builderEstimateFor(workspacePath: string, builderId: string): number | null {
+  try {
+    const builder = getBuilder(builderId, workspacePath);
+    if (!builder) return null;
+    const identity = loadStoredBuilderIdentities(workspacePath).get(builder.worktree);
+    const projectId = projectIdForWorktree(path.basename(builder.worktree), identity);
+    if (!projectId) return null;
+    const projectDir = findProjectFolder(builder.worktree, projectId);
+    if (!projectDir) return null;
+    return readEstimate(projectDir)?.estimate ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -922,7 +986,7 @@ export function discoverBuildersWithStatus(
 
     if (!projectId) {
       // No ID extracted (task-*, worktree-*) → soft mode
-      builders.push({ parsed: null, builder: {
+      builders.push({ parsed: null, estimate: null, builder: {
         id: entry.name,
         issueId: null,
         issueTitle: null,
@@ -935,6 +999,7 @@ export function discoverBuildersWithStatus(
         protocol: '',
         planPhases: [],
         progress: 0,
+        estimate: null,
         blocked: null,
         blockedGate: null,
         blockedSince: null,
@@ -949,77 +1014,58 @@ export function discoverBuildersWithStatus(
       continue;
     }
 
-    const projectsDir = path.join(worktreePath, 'codev', 'projects');
-
-    // Try to find matching status.yaml by project ID prefix.
-    // Porch may create dirs with or without zero-padding (e.g. "386-slug" or "0386-slug"),
-    // and bugfix dirs may be "bugfix-382-slug" or "builder-bugfix-382-slug".
-    const paddedId = /^\d+$/.test(projectId) ? projectId.padStart(4, '0') : null;
-    // Keys compare case-insensitively: a project spawned as `eng-123` before
-    // spawn canonicalized keys still matches `ENG-123`.
-    const keyed = isIssueKey(projectId.replace(/^bugfix-/i, ''));
+    // The project folder holding a status.yaml, found by project ID prefix.
+    const projectDir = findProjectFolder(worktreePath, projectId);
     let found = false;
-    if (fs.existsSync(projectsDir)) {
+    if (projectDir) {
       try {
-        const projectEntries = fs.readdirSync(projectsDir, { withFileTypes: true });
-        for (const projEntry of projectEntries) {
-          if (!projEntry.isDirectory()) continue;
-          const name = projEntry.name;
-          const matches = (keyed && name.toLowerCase().startsWith(`${projectId.toLowerCase()}-`))
-            || name.startsWith(`${projectId}-`)
-            || (paddedId && name.startsWith(`${paddedId}-`));
-          if (!matches) continue;
+        const content = fs.readFileSync(path.join(projectDir, 'status.yaml'), 'utf-8');
+        const parsed = parseStatusYaml(content);
 
-          const statusFile = path.join(projectsDir, projEntry.name, 'status.yaml');
-          if (!fs.existsSync(statusFile)) continue;
+        // "bugfix-315" → "315", "0042" → "42", "ENG-123" → "ENG-123"
+        let issueId: string | null = parsed.id || null;
+        if (issueId) issueId = issueIdFromProjectId(issueId) ?? issueId;
 
-          const content = fs.readFileSync(statusFile, 'utf-8');
-          const parsed = parseStatusYaml(content);
-
-          // "bugfix-315" → "315", "0042" → "42", "ENG-123" → "ENG-123"
-          let issueId: string | null = parsed.id || null;
-          if (issueId) issueId = issueIdFromProjectId(issueId) ?? issueId;
-
-          builders.push({ parsed, builder: {
-            id: parsed.id || entry.name,
-            issueId,
-            issueTitle: parsed.title || null,
-            phase: (parsed.currentPlanPhase && parsed.currentPlanPhase !== 'null')
-              ? parsed.currentPlanPhase
-              : parsed.phase,
-            // Coarse protocol phase, uncollapsed — high-level UIs (#810) read
-            // this so they never surface plan sub-phase ids.
-            protocolPhase: parsed.phase,
-            mode: 'strict',
-            gates: parsed.gates,
-            worktreePath,
-            roleId,
-            protocol: parsed.protocol,
-            planPhases: parsed.planPhases,
-            progress: calculateProgress(parsed, workspaceRoot),
-            blocked: detectBlocked(parsed),
-            blockedGate: detectBlockedGate(parsed),
-            blockedSince: detectBlockedSince(parsed),
-            startedAt: parsed.startedAt || null,
-            idleMs: computeIdleMs(parsed),
-            lastDataAt: null,
-            spawnedByArchitect: null,
-            area: UNCATEGORIZED_AREA,
-            prReady: derivePrReady(parsed),
-            pr: parsed.prNumber === null ? null : { number: parsed.prNumber, merged: parsed.merged },
-          } });
-          found = true;
-          break;
-        }
+        const estimate = readEstimate(projectDir);
+        builders.push({ parsed, estimate, builder: {
+          id: parsed.id || entry.name,
+          issueId,
+          issueTitle: parsed.title || null,
+          phase: (parsed.currentPlanPhase && parsed.currentPlanPhase !== 'null')
+            ? parsed.currentPlanPhase
+            : parsed.phase,
+          // Coarse protocol phase, uncollapsed — high-level UIs (#810) read
+          // this so they never surface plan sub-phase ids.
+          protocolPhase: parsed.phase,
+          mode: 'strict',
+          gates: parsed.gates,
+          worktreePath,
+          roleId,
+          protocol: parsed.protocol,
+          planPhases: parsed.planPhases,
+          progress: calculateProgress(parsed, workspaceRoot),
+          estimate: estimate?.estimate ?? null,
+          blocked: detectBlocked(parsed),
+          blockedGate: detectBlockedGate(parsed),
+          blockedSince: detectBlockedSince(parsed),
+          startedAt: parsed.startedAt || null,
+          idleMs: computeIdleMs(parsed),
+          lastDataAt: null,
+          spawnedByArchitect: null,
+          area: UNCATEGORIZED_AREA,
+          prReady: derivePrReady(parsed),
+          pr: parsed.prNumber === null ? null : { number: parsed.prNumber, merged: parsed.merged },
+        } });
+        found = true;
       } catch {
-        // Skip unreadable project dirs
+        // An unreadable status.yaml reads as soft mode, as before.
       }
     }
 
     if (!found) {
       // No matching project dir → soft mode, but extract issue ID from dir name
       const issueId = issueIdFromProjectId(projectId);
-      builders.push({ parsed: null, builder: {
+      builders.push({ parsed: null, estimate: null, builder: {
         id: entry.name,
         issueId,
         issueTitle: null,
@@ -1032,6 +1078,7 @@ export function discoverBuildersWithStatus(
         protocol: '',
         planPhases: [],
         progress: 0,
+        estimate: null,
         blocked: null,
         blockedGate: null,
         blockedSince: null,

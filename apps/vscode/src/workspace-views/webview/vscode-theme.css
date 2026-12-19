@@ -32,6 +32,18 @@
   --codev-wv-accent-tint-hover: color-mix(in srgb, var(--codev-wv-accent) 18%, transparent);
   --codev-wv-accent-tint-border: color-mix(in srgb, var(--codev-wv-accent) 20%, transparent);
   --codev-wv-link: var(--vscode-textLink-foreground);
+  /*
+   * The decision card (Issue #2443) takes the layout and keeps the editor's colours: the person's turn
+   * is the accent, as the dashboard's filled button is (the same reason as above); a chosen word is
+   * tinted with it; a control's edge is the checkbox's; the box is an input's; the ring is VS Code's own.
+   */
+  --codev-wv-turn: var(--codev-wv-accent);
+  --codev-wv-on-turn: var(--codev-wv-on-accent);
+  --codev-wv-focus: var(--vscode-focusBorder);
+  --codev-wv-edge: var(--vscode-checkbox-border, var(--vscode-descriptionForeground));
+  --codev-wv-choice: var(--vscode-input-background);
+  --codev-wv-chosen: color-mix(in srgb, var(--codev-wv-accent) 15%, var(--vscode-input-background));
+  --codev-wv-box: var(--vscode-input-background);
   --codev-wv-font-family: var(--vscode-font-family);
   --codev-wv-font-mono: var(--vscode-editor-font-family);
   /*
@@ -265,13 +277,6 @@ summary:focus-visible {
 .backlog-row-main,
 .recently-closed-row-main {
   overflow: hidden;
-}
-
-/* A progress bar's track. The dashboard draws it in the tertiary background, which Light Modern
-   maps to the row's own colour: only the fill showed, a dash rather than a bar (found rendered).
-   A faint mix of the text colour shows on every theme's row. */
-.progress-bar {
-  background: color-mix(in srgb, var(--codev-wv-fg) 18%, transparent);
 }
 
 /* Both panels' headings at one size: side by side, the dashboard's 16px "Decisions" sat under a

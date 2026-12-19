@@ -9,11 +9,20 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { copyFile } from 'node:fs/promises';
 import {
   DEFAULT_KEEP_IGNORED, keepFiles, keepPatterns, keptDirFor, listKeepCandidates,
 } from '../lib/keep-files.js';
+
+import { isPorchLocalState } from '../lib/keep-list.js';
+import { PROJECTS_DIR } from '../../commands/porch/state.js';
+import { estimatePath } from '../../lib/builder-estimate.js';
+
+it('excludes the path used by the Porch estimate writer from the keep list', () => {
+  const relativePath = estimatePath(join(PROJECTS_DIR, '2458-builder-estimate'));
+  expect(isPorchLocalState(relativePath.split(sep).join('/'))).toBe(true);
+});
 
 function write(root: string, rel: string, content = rel): void {
   mkdirSync(dirname(join(root, rel)), { recursive: true });
@@ -67,6 +76,27 @@ describe('afx cleanup keeps files (#1950)', () => {
       'src/draft.ts',
       'tmp/review/out.md',
     ]);
+  });
+
+  it('porch\'s own uncommitted state is neither kept nor counted (Spec 2458)', () => {
+    const before = listKeepCandidates(worktree, DEFAULT_KEEP_IGNORED);
+    write(worktree, 'codev/projects/7-x/local/.gitignore', '*\n');
+    write(worktree, 'codev/projects/7-x/local/estimate.json', '{"estimate":40,"setAt":"2026-12-18T16:20:00.000Z"}');
+    const after = listKeepCandidates(worktree, DEFAULT_KEEP_IGNORED);
+    expect(after.files).toEqual(before.files);
+    expect(after.excluded).toBe(before.excluded);
+  });
+
+  it('a folder named local anywhere else is judged like any other path (Spec 2458)', () => {
+    write(worktree, 'codev/projects/7-x/notes/local/a.md');   // not the project's own local/
+    write(worktree, 'codev/projects/7-x/local-notes.md');     // not the folder at all
+    write(worktree, 'src/local/b.ts');                        // untracked work
+    const { files } = listKeepCandidates(worktree, DEFAULT_KEEP_IGNORED);
+    expect(files).toEqual(expect.arrayContaining([
+      'codev/projects/7-x/local-notes.md',
+      'codev/projects/7-x/notes/local/a.md',
+      'src/local/b.ts',
+    ]));
   });
 
   it('a configured keep list replaces the default', () => {

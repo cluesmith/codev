@@ -64,6 +64,7 @@ export function builder(id: string, extra: Partial<MachineBuilderRow> = {}): Mac
     protocolPhase: 'implement',
     planPhases: [],
     progress: 50,
+    estimate: null,
     blockedGate: null,
     blockedSince: null,
     spawnedByArchitect: 'main',

@@ -57,7 +57,9 @@ const DEV_CONFIG = {
  * - `gate`: a human gate porch has requested (`status: pending` + `requested_at`), so the builder
  *   is blocked on it;
  * - `spec`: commit a spec file, so *View Spec* has something to open;
- * - `changedFile`: commit a file on the builder branch, so the builder has a changed file.
+ * - `changedFile`: commit a file on the builder branch, so the builder has a changed file;
+ * - `estimate`: the builder's own estimate (Spec 2458), written as `porch progress` writes it, so
+ *   Work's rows show the figure. A builder without it has said none.
  */
 export const SCENARIOS = {
   empty: {
@@ -84,9 +86,9 @@ export const SCENARIOS = {
         decisions: true,
         forge: true,
         builders: [
-          { project: '101', slug: 'gated-spec', architect: 'main', gate: 'spec-approval', spec: true, changedFile: 'src/feature/alpha.ts' },
+          { project: '101', slug: 'gated-spec', architect: 'main', gate: 'spec-approval', spec: true, changedFile: 'src/feature/alpha.ts', estimate: 40 },
           { project: '102', slug: 'second-main', architect: 'main' },
-          { project: '103', slug: 'web-work', architect: 'web' },
+          { project: '103', slug: 'web-work', architect: 'web', estimate: 100 },
         ],
       },
       { name: 'beta', activate: true, architects: ['main'], builders: [{ project: '201', slug: 'beta-one', architect: 'main' }] },
@@ -333,7 +335,12 @@ async function seedBuilder(call, wsDir, builder) {
     if (!state.gates[builder.gate]) throw new Error(`protocol spir has no gate '${builder.gate}'`);
     state.gates[builder.gate] = { ...state.gates[builder.gate], status: 'pending', requested_at: new Date().toISOString() };
   }
-  writeState(getStatusPath(worktree, builder.project, builder.slug), state);
+  const statusPath = getStatusPath(worktree, builder.project, builder.slug);
+  writeState(statusPath, state);
+  if (builder.estimate !== undefined) {
+    const { writeEstimate } = await loadDist('lib/builder-estimate.js');
+    writeEstimate(path.dirname(statusPath), builder.estimate);
+  }
 
   const roleId = roleIdFor(builder);
   const [command, ...args] = PLAIN_SHELL;

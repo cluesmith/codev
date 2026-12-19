@@ -37,6 +37,7 @@ import {
 } from '../../utils/codex-lifecycle-reporter.js';
 import { lifecycleReporterDir } from '../../utils/lifecycle-reporter.js';
 import { createClaudeHarness, createCodexHarness, HarnessRegistry } from './harnesses/index.js';
+import type { InputProfile } from './input/profiles.js';
 import { claudeHome } from './record-location.js';
 import { RecordReaderRegistry } from './record-reader.js';
 import { conversationViewSetting } from './setting.js';
@@ -428,18 +429,21 @@ export function harnessOfTerminal(workspacePath: string, terminalId: string, log
 }
 
 /**
- * Whether Tower identifies the agent behind a terminal as Claude Code, for a connection that came by
- * `scope`'s route: the only terminals that take a line or a key from the view (Spec 2141, detail 6).
- * A connection's scope is its route (Spec 2245): by the machine's root route only the live Machine
- * Manager may, by a workspace's route only a workspace's agent may, so neither route's page reaches the
- * other's agent. False for a shell and for a terminal of the other scope; throws when the
+ * The input profile of the agent Tower identifies behind a terminal, for a connection that came by
+ * `scope`'s route: what the view's lines, keys and drafts read and write that terminal's box by (Spec
+ * 2141, detail 6; Spec 2414 R8.1). Its one source is the harness definition that serves the agent (Spec
+ * 2410's seam, `HarnessDefinition.input`): Claude Code's for a Claude Code architect, builder or Machine
+ * Manager, Codex's for a Codex architect or builder. A connection's scope is its route (Spec 2245): by
+ * the machine's root route only the live Machine Manager may, by a workspace's route only a workspace's
+ * agent may, so neither route's page reaches the other's agent. Null for a shell, for a terminal of the
+ * other scope, and for an agent no definition serves (a Codex Machine Manager, R1.2); throws when the
  * identification itself fails.
  */
-export function isClaudeCodeTerminal(terminalId: string, scope: TerminalScope = { kind: 'workspace' }): boolean {
+export function inputProfileOfTerminal(terminalId: string, scope: TerminalScope = { kind: 'workspace' }): InputProfile | null {
   const agent = scope.kind === 'machine'
     ? machineConversationAgent().agentOfTerminal(terminalId)
     : conversationAgents().agentOfTerminal(terminalId);
-  return agent?.harness === 'claude';
+  return agent === null ? null : towerHarnesses().forAgent(agent)?.input ?? null;
 }
 
 /**

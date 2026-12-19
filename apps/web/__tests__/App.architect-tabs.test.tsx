@@ -398,17 +398,15 @@ describe('App multi-architect dashboard (Spec 761)', () => {
       render(<App />);
 
       // Modal not visible initially.
-      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByRole('alertdialog')).toBeNull();
 
       // Click the close button on the sibling tab.
       const closeBtn = screen.getByRole('button', { name: /Close sibling/ });
       fireEvent.click(closeBtn);
 
       // Modal opens with the architect name in the heading.
-      const dialog = screen.getByRole('dialog');
-      expect(dialog).toBeInTheDocument();
-      expect(dialog).toHaveTextContent(/Remove architect/);
-      expect(dialog).toHaveTextContent('sibling');
+      const dialog = screen.getByRole('alertdialog', { name: /Remove architect sibling/ });
+      expect(dialog).toHaveAccessibleDescription('This architect has no in-flight builders.');
     });
 
     it('shows "no in-flight builders" when no builders were spawned by this architect', () => {
@@ -416,7 +414,7 @@ describe('App multi-architect dashboard (Spec 761)', () => {
       render(<App />);
 
       fireEvent.click(screen.getByRole('button', { name: /Close sibling/ }));
-      const dialog = screen.getByRole('dialog');
+      const dialog = screen.getByRole('alertdialog');
       expect(dialog).toHaveTextContent(/no in-flight builders/i);
     });
 
@@ -430,7 +428,7 @@ describe('App multi-architect dashboard (Spec 761)', () => {
       render(<App />);
 
       fireEvent.click(screen.getByRole('button', { name: /Close sibling/ }));
-      const dialog = screen.getByRole('dialog');
+      const dialog = screen.getByRole('alertdialog');
       // The builder spawned by sibling appears.
       expect(dialog).toHaveTextContent('1 in-flight builder');
       expect(dialog).toHaveTextContent('b1');
@@ -454,13 +452,13 @@ describe('App multi-architect dashboard (Spec 761)', () => {
       render(<App />);
 
       fireEvent.click(screen.getByRole('button', { name: /Close sibling/ }));
-      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument();
 
       // Click Cancel.
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
       // Modal closes.
-      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByRole('alertdialog')).toBeNull();
       // No refresh triggered (no RPC call).
       expect(refresh).not.toHaveBeenCalled();
     });

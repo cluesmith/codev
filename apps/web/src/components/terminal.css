@@ -208,17 +208,6 @@
   background: rgba(255, 255, 255, 0.1);
 }
 
-/* Touch-sized on a phone. */
-@media (max-width: 768px) {
-  .terminal-size-line {
-    min-height: 36px;
-  }
-
-  .terminal-size-line-btn {
-    min-height: 30px;
-  }
-}
-
 /*
  * Spec 2136: an agent's tab (AgentPane): the terminal, with the conversation view over the whole
  * terminal area. The terminal keeps its size under the view (R2.6): the view is laid over it, never
@@ -379,15 +368,16 @@
   color: var(--conversation-error-text);
 }
 
-@media (pointer: coarse) {
+@media (any-pointer: coarse) {
+  .terminal-control-btn:not(.terminal-status-icon),
+  .terminal-size-line-btn,
   .conversation-control-action {
+    min-width: 44px;
     min-height: 44px;
   }
 
-  /* A finger's 44 px around the 32 px icon. */
-  .conversation-control-icon::after {
-    content: '';
-    position: absolute;
-    inset: -6px;
+  /* Keep room for the 44px conversation control, which floats over the toolbar. */
+  .agent-pane-with-control .terminal-controls {
+    padding-right: 54px;
   }
 }

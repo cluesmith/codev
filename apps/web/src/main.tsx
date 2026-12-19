@@ -10,6 +10,7 @@ import '@cluesmith/codev-artifact-canvas/default-theme.css';
 // Spec 1963: the Work and Decisions views' styles, themed by the --codev-wv-* tokens index.css maps.
 import '@cluesmith/codev-workspace-views/styles.css';
 import './index.css';
+import './attention.css';
 
 // Issue #2253: the page ends above the on-screen keyboard.
 followVisibleArea();

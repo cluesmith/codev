@@ -1,10 +1,12 @@
 /**
- * "Waiting in the terminal" (Spec 2136, R9.9, R10.4): Claude Code is asking something (a permission, a
- * question, a plan) that step 1 does not answer from the page. From the served needs-input detail: the
- * tool and its summary (a command, a path), drawn as text, and Open terminal. It appears with the state
- * that says so, at the end of the conversation's polite log, so it is announced as it appears (R14.1).
+ * "Waiting in the terminal" (Spec 2136, R9.9, R10.4): the agent's program is asking something (a
+ * permission, a question, a plan) that the page does not answer. From the served needs-input detail: the
+ * tool and its summary (a command, a path), drawn as text, and Open terminal, the way to where it is
+ * answered. A Codex approval is answered only in its terminal (Spec 2414 leaves it there), so on a Codex
+ * tab this button is how the person gets to it. The card appears with the state that says so, at the end
+ * of the conversation's polite log, so it is announced as it appears (R14.1).
  *
- * A harness that takes no typing from the page (Codex) has, in the box's place, a line with its own Open
+ * A harness that takes no typing from the page has, in the box's place, a line with its own Open
  * terminal, always on the screen; the card then carries none, so the button is not repeated (Spec 2410,
  * as R7.6 does for the start-up card). Both switch the tab to its terminal.
  */

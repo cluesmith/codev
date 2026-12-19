@@ -1,7 +1,13 @@
 /**
  * The words the view says of the agent's program (Spec 2410, R7.8): wherever it names the program (the
  * start-up card, the misfit banner, the waiting card, the "not checked against" note, a reply's label, the
- * thinking and compaction notes), a Codex tab says "Codex" and a Claude Code tab's words are as they were.
+ * thinking and compaction notes, and the box's notices: Spec 2414, R2.2), a Codex tab says "Codex" and a
+ * Claude Code tab's words are as they were.
+ *
+ * With them, the few rules of the box that are the program's own (Spec 2414): the note on a line that goes
+ * as a paste, which draft stays in the page, how a sent line is matched in the record, which commands
+ * open a menu in the terminal, and whether a line stopped before the program recorded it comes back from
+ * the record. Claude Code's are never applied to another program.
  *
  * One set per harness in the types package's table, by the same id. The view is given its tab's harness;
  * one not told it (a host or test drawing the view bare, as before Spec 2410) says Claude Code's words,
@@ -9,7 +15,14 @@
  */
 
 import { createContext } from 'react';
-import { conversationHarness, type ConversationHarness, type ConversationReporterCase } from '@cluesmith/codev-types';
+import {
+  codexShowsAsPlaceholder,
+  conversationHarness,
+  lineIsPasted,
+  menuCommand,
+  type ConversationHarness,
+  type ConversationReporterCase,
+} from '@cluesmith/codev-types';
 
 export interface ProgramWords {
   /** The harness's row in the types package's table. */
@@ -22,11 +35,26 @@ export interface ProgramWords {
   compactionNote: string;
   /** The start-up card's text, the session having no record yet, for the case Tower gives (null: none). */
   startup(reporter: ConversationReporterCase | null): string;
+  /** The note above the box for a line that goes as a paste, or null when there is none to say (Spec 2414, R2.2). */
+  pastedNote(text: string): string | null;
   /**
-   * Whether the start-up card has an Open terminal of its own: not where the line in place of the box
-   * has one, since the button is not repeated on the screen (Spec 2410, R7.6).
+   * Whether a draft put into the program's box would show there only as a placeholder, so it stays in the
+   * page (Issue #2260; Spec 2414, R7.2).
    */
-  startupOpensTerminal: boolean;
+  staysAsPlaceholder(text: string): boolean;
+  /** Whether a sent line may be recorded as the program's paste placeholder, not its text (Spec 2414, R3.7). */
+  matchesAsPaste(text: string): boolean;
+  /**
+   * The bare command whose menu would open in the terminal, so the line is not sent (Spec 2136, R10.2), or
+   * null. Spec 2414, R3.4: none for Codex, whose `/` lines go as written.
+   */
+  menuCommand(text: string): string | null;
+  /**
+   * A line stopped before the program recorded it comes back to the page's box from the record (Spec 2414,
+   * R5.4): the program hands nothing back on its own. False for Claude Code, whose box hands a stopped line
+   * back (Spec 2141, R7.3).
+   */
+  returnsStopped: boolean;
 }
 
 export const CLAUDE_STARTUP_TEXT =
@@ -51,7 +79,11 @@ export const CLAUDE_WORDS: ProgramWords = {
   thoughtNote: 'Claude Code records no thinking text, only how long it took.',
   compactionNote: 'The summary is not in the record yet.',
   startup: () => CLAUDE_STARTUP_TEXT,
-  startupOpensTerminal: true,
+  pastedNote: text => (lineIsPasted(text) ? 'Reaches Claude Code as pasted text' : null),
+  staysAsPlaceholder: lineIsPasted,
+  matchesAsPaste: lineIsPasted,
+  menuCommand,
+  returnsStopped: false,
 };
 
 export const CODEX_WORDS: ProgramWords = {
@@ -62,7 +94,13 @@ export const CODEX_WORDS: ProgramWords = {
   compactionNote: "Codex's summary of the conversation so far is not shown here.",
   // A Tower that names no case (none does that serves Codex today) gets the case that asks for the setup.
   startup: reporter => CODEX_STARTUP_TEXTS[reporter ?? 'not-set-up'],
-  startupOpensTerminal: false,
+  // Codex records the line's text, never its paste placeholder (M3): nothing to say of it, nothing to match.
+  pastedNote: () => null,
+  staysAsPlaceholder: codexShowsAsPlaceholder,
+  matchesAsPaste: () => false,
+  menuCommand: () => null,
+  // R5.4: Codex neither records nor puts back a line stopped before its prompt is recorded (M4).
+  returnsStopped: true,
 };
 
 /** Every harness's words, by its id. */

@@ -66,7 +66,7 @@ function makeFakeClient(welcome: { cols: number; rows: number } | null = null): 
   return emitter;
 }
 
-function makeSession(cols = 80, rows = 24): PtySession {
+function makeSession(cols = 80, rows = 24, clock?: () => number): PtySession {
   const config: PtySessionConfig = {
     id: 'sess-nudge',
     command: '',
@@ -78,6 +78,7 @@ function makeSession(cols = 80, rows = 24): PtySession {
     label: 'test',
     logDir: os.tmpdir(), // never written: disk logging is off
     diskLogEnabled: false,
+    clock,
   };
   return new PtySession(config);
 }
@@ -168,6 +169,27 @@ describe('PtySession.nudgeRepaint wiggle (Issue #2164)', () => {
     // Nothing was written to the app's input, and the input counter did not move.
     expect(client.writes).toEqual([]);
     expect(session.inputSeq).toBe(0);
+  });
+
+  it('each half is a resize the app goes quiet after: lastResizeAt moves at the shrink and at the restore (Spec 2414, R4.4)', async () => {
+    let now = 1_000;
+    const session = makeSession(80, 24, () => (now += 10));
+    const client = makeFakeClient();
+    adopt(session, client);
+    const mirror = session.gateScreen!;
+    const atResize: number[] = [];
+    const realResize = mirror.resize.bind(mirror);
+    vi.spyOn(mirror, 'resize').mockImplementation((c: number, r: number) => {
+      atResize.push(session.lastResizeAt);
+      realResize(c, r);
+    });
+    client.redrawOnResize = '\x1b[H\x1b[2Jredrawn';
+
+    expect(await session.nudgeRepaint(FAST)).toBe('drew');
+    expect(atResize).toHaveLength(2);
+    expect(atResize[0]).toBeGreaterThan(1_000);
+    expect(atResize[1]).toBeGreaterThan(atResize[0]!);
+    expect(session.lastResizeAt).toBe(atResize[1]);
   });
 
   it('waits for the app to answer the shrink before restoring (a change-only app needs the gap)', async () => {

@@ -18,6 +18,9 @@ import type { ReadSnapshot } from '../../src/machine/machineReads.js';
 import { ConversationSettingStore } from '../../src/conversation/useConversationSetting.js';
 import { ago, answerEntry, askedEntry, decisionsReport, decisionsWorkspace, HOUR, item, MIN, NOW, option, request, requestsOf, stuckManager, stuckTerminal, trackedOf } from './fixtures.js';
 
+/** Issue #2443: a card's words: the buttons that say whether they are chosen. */
+const wordsIn = (scope: HTMLElement) => within(scope).queryAllByRole<HTMLButtonElement>('button').filter(button => button.hasAttribute('aria-pressed'));
+
 // A session opened from the Stuck group holds a terminal (xterm), which needs a canvas jsdom lacks: StuckSession.test.tsx.
 vi.mock('../../src/components/Terminal.js', () => ({ Terminal: () => null }));
 
@@ -67,8 +70,18 @@ function rows(): HTMLElement[] {
   return [...document.querySelectorAll<HTMLElement>('.codev-machine-decision')];
 }
 
+/**
+ * A row's ref: its link, or once an item's row is open (Issue #2443: the card's head then says it, so the row
+ * drops its link) its fold control's name.
+ */
+function refOf(row: Element): string | undefined {
+  const link = row.querySelector('.codev-machine-decision__ref');
+  if (link) return link.textContent ?? undefined;
+  return row.querySelector('.codev-machine-chevron')?.getAttribute('aria-label')?.replace(/^Hide /, '');
+}
+
 function rowFor(ref: string): HTMLElement {
-  const row = rows().find((r) => r.querySelector('.codev-machine-decision__ref')?.textContent === ref);
+  const row = rows().find((r) => refOf(r) === ref);
   if (!row) throw new Error(`No row ${ref}`);
   return row;
 }
@@ -79,7 +92,7 @@ function expand(ref: string) {
 
 /** Issue #2439: an open row's one box, its owner's words: a note, the owner's own answer, or a question sent by `Ask its architect`. */
 function ownWords(within_: HTMLElement): HTMLElement {
-  return within(within_).getByRole('textbox', { name: 'Your own words' });
+  return within(within_).getByRole('textbox', { name: /^Your own answer/ });
 }
 
 /** The document the rule route answers with: `id` ruled with `word`. */
@@ -113,7 +126,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
       decisionsWorkspace('beta', [item('review-7', { stamp: { raw: 'r', instant: ago(2 * HOUR) } })]),
     ]));
     expect(screen.getByRole('heading', { name: 'Attention' }).parentElement).toHaveTextContent('Attention· 2 waiting');
-    expect(rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent)).toEqual(['beta › review-7', 'alpha › main-2']);
+    expect(rows().map(refOf)).toEqual(['beta › review-7', 'alpha › main-2']);
     const row = rowFor('alpha › main-2');
     expect(row).toHaveTextContent('Question main-2?');
     expect(row).toHaveTextContent('main recommends approve');
@@ -156,7 +169,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     const groups = [...document.querySelectorAll<HTMLElement>('.codev-machine-decisions__group')];
     expect(groups.map((g) => [
       g.querySelector('.codev-machine-decisions__group-heading')?.textContent,
-      [...g.querySelectorAll('.codev-machine-decision__ref')].map((ref) => ref.textContent),
+      [...g.querySelectorAll('.codev-machine-decision')].map(refOf),
     ])).toEqual([
       ['Operational1', ['alpha › main-3']],
       ['Tasks2', ['beta › review-7', 'alpha › main-2']],
@@ -172,7 +185,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
       decisionsWorkspace('beta', [item('review-7', { stamp: { raw: 'r', instant: ago(2 * HOUR) } })]),
     ]);
     const menu = () => screen.queryByRole('combobox', { name: 'Workspace' });
-    const refs = () => rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent);
+    const refs = () => rows().map(refOf);
     const choose = (value: string) => act(() => { fireEvent.change(menu()!, { target: { value } }); });
 
     it('is offered when more than one workspace has something waiting, each with its count', () => {
@@ -248,7 +261,35 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     const card = first.querySelector('.decisions-card') as HTMLElement;
     expect(card).toHaveTextContent('Another open item has the same id. Items that share an id are read-only until the ids differ.');
     expect(within(card).queryByRole('button', { name: /^(Send|Choose one)/ })).toBeNull();
-    for (const radio of within(card).queryAllByRole('radio')) expect(radio).toBeDisabled();
+    // A card that cannot be written lists its words and offers none to press (Issue #2443).
+    expect(wordsIn(card)).toHaveLength(0);
+  });
+
+  it('says the question, workspace and id once while a row is open: in its card, the row keeping its fold control and its two buttons (Issue #2443)', () => {
+    renderPanel(decisionsReport([decisionsWorkspace('alpha', [
+      item('main-1', { question: 'Ship the new export?' }),
+      item('main-2', { question: 'Keep the old one?' }),
+    ])]));
+    const folded = rowFor('alpha › main-2');
+    expand('alpha › main-1');
+    const open = rowFor('alpha › main-1');
+    const line = open.querySelector('.codev-machine-decision__row') as HTMLElement;
+    expect(line.querySelector('.codev-machine-decision__ref')).toBeNull();
+    expect(line).not.toHaveTextContent('Ship the new export?');
+    expect(line.querySelector('.codev-machine-decision__meta')).toBeNull();
+    expect(within(line).getByRole('button', { name: 'Hide alpha › main-1' })).toHaveAttribute('aria-expanded', 'true');
+    expect(within(line).getByRole('link', { name: "Open main-1 in alpha's Attention tab" })).toBeInTheDocument();
+    expect(within(line).getByRole('button', { name: 'Open alpha in the Codev IDE' })).toBeInTheDocument();
+    const head = open.querySelector('.decisions-card-head') as HTMLElement;
+    expect(head).toHaveTextContent('Ship the new export?');
+    expect(head).toHaveTextContent('alpha');
+    expect(head).toHaveTextContent('main-1');
+    // The folded row is as it was.
+    expect(folded.querySelector('.codev-machine-decision__ref')).toHaveTextContent('alpha › main-2');
+    expect(folded).toHaveTextContent('Keep the old one?');
+    // Folded again, the row says them again.
+    act(() => { fireEvent.click(within(line).getByRole('button', { name: 'Hide alpha › main-1' })); });
+    expect(rowFor('alpha › main-1')).toHaveTextContent('Ship the new export?');
   });
 
   it('anchors an id at its first listed row when its first occurrence is ruled', () => {
@@ -271,8 +312,8 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     const { onRuled } = renderPanel(decisionsReport([decisionsWorkspace('alpha', items)]));
     expand('alpha › main-1');
     const card = rowFor('alpha › main-1');
-    act(() => { fireEvent.click(within(card).getByRole('radio', { name: /approve/ })); });
-    act(() => { fireEvent.click(within(card).getByRole('button', { name: /^Send "/ })); });
+    act(() => { fireEvent.click(within(card).getByRole('button', { name: /approve/ })); });
+    act(() => { fireEvent.click(within(card).getByRole('button', { name: /^Send “/ })); });
     await waitFor(() => expect(onRuled).toHaveBeenCalledTimes(1));
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(`./workspace/${encodeWorkspacePath(ALPHA)}/api/decisions/rule`);
@@ -280,7 +321,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     // With the pane's key, as every request the page makes.
     expect(Object.values(init.headers as Record<string, string>)).toContain('machine-test-key');
     expect(JSON.parse(String(init.body))).toEqual({ id: 'main-1', fingerprint: 'fp-main-1', word: 'approve' });
-    await waitFor(() => expect(rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent)).toEqual(['alpha › main-2']));
+    await waitFor(() => expect(rows().map(refOf)).toEqual(['alpha › main-2']));
   });
 
   it('keeps two workspaces\' items with the same id apart: each rules to its own workspace', async () => {
@@ -361,10 +402,10 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     expand('alpha › main-1');
     const card = () => rowFor('alpha › main-1');
     act(() => { fireEvent.change(ownWords(card()), { target: { value: 'What about the fleet?' } }); });
-    act(() => { fireEvent.click(within(card()).getByRole('radio', { name: /approve/ })); });
-    act(() => { fireEvent.click(within(card()).getByRole('button', { name: /^Send "/ })); });
+    act(() => { fireEvent.click(within(card()).getByRole('button', { name: /approve/ })); });
+    act(() => { fireEvent.click(within(card()).getByRole('button', { name: /^Send “/ })); });
 
-    await waitFor(() => expect(rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent)).toEqual(['alpha › main-2']));
+    await waitFor(() => expect(rows().map(refOf)).toEqual(['alpha › main-2']));
     expect(fetchMock.mock.calls.map(([url]) => String(url).split('/').pop())).toEqual(['rule']);
     expect(JSON.parse(String((fetchMock.mock.calls[0] as [string, RequestInit])[1].body))).toMatchObject({ id: 'main-1', word: 'approve', comment: 'What about the fleet?' });
     expect(screen.queryByText(/your question went/)).toBeNull();
@@ -393,7 +434,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
 
   it('never says nothing needs attention while a draft is held at the top (#2244)', () => {
     const { rerender, props } = renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1')])]));
-    act(() => { fireEvent.change(within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Your own words' }), { target: { value: 'my unsent word' } }); });
+    act(() => { fireEvent.change(within(rowFor('alpha › main-1')).getByRole('textbox', { name: /^Your own answer/ }), { target: { value: 'my unsent word' } }); });
     rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [])]))} />);
     const held = screen.getByRole('region', { name: 'Held drafts in alpha' });
     expect(screen.queryByText('Nothing needs your attention.')).toBeNull();
@@ -412,7 +453,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     // Issue #2439: the page chose no word, so the owner's words are all that is held.
     expect(held.querySelector('pre')?.textContent).toBe('my unsent word');
     // The list is above-and-separate: the ruled row has left it.
-    expect(rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent)).toEqual(['alpha › main-2']);
+    expect(rows().map(refOf)).toEqual(['alpha › main-2']);
     act(() => { fireEvent.click(within(held).getByRole('button', { name: 'Discard' })); });
     expect(screen.queryByRole('region', { name: 'Held drafts in alpha' })).toBeNull();
   });
@@ -426,7 +467,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     act(() => { fireEvent.change(within(rowFor('beta › review-7')).getByRole('textbox'), { target: { value: 'wait for CI' } }); });
     // beta stopped: the next read lists only alpha.
     rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [item('main-1')])]))} />);
-    expect(rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent)).toEqual(['alpha › main-1']);
+    expect(rows().map(refOf)).toEqual(['alpha › main-1']);
     const held = screen.getByRole('region', { name: 'Held drafts in beta' });
     expect(within(held).getByText('beta ›')).toBeInTheDocument();
     expect(within(held).getByRole('note')).toHaveTextContent('Its workspace is no longer running, so this draft was not sent.');
@@ -481,8 +522,8 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     const card = rowFor('alpha › main-1');
     await waitFor(() => expect(within(card).getByText('Image not loaded')).toBeInTheDocument());
     expect((fetchMock.mock.calls[0] as [string])[0]).toBe(`./workspace/${encodeWorkspacePath(ALPHA)}/api/decisions/image?path=shots%2Fone.png`);
-    act(() => { fireEvent.click(within(card).getByRole('radio', { name: /approve/ })); });
-    act(() => { fireEvent.click(within(card).getByRole('button', { name: /^Send "/ })); });
+    act(() => { fireEvent.click(within(card).getByRole('button', { name: /approve/ })); });
+    act(() => { fireEvent.click(within(card).getByRole('button', { name: /^Send “/ })); });
     await waitFor(() => expect(onRuled).toHaveBeenCalled());
   });
 
@@ -598,7 +639,9 @@ describe('Spec 2299: Track and the Tracking group on the landing page', () => {
   const count = () => screen.getByRole('heading', { name: 'Attention' }).parentElement!.querySelector('.codev-machine-decisions__count')?.textContent ?? null;
   const tracking = () => document.querySelector<HTMLDetailsElement>('.codev-machine-decisions__tracking');
   const trackedRows = () => [...tracking()!.querySelectorAll<HTMLElement>('.codev-machine-request')];
-  const titleOf = (row: HTMLElement) => row.querySelector('.codev-machine-decision__question')!.textContent;
+  // The words, from the row's fold control, which names the request open or folded (Issue #2459: an open row's
+  // card says them, not the row).
+  const titleOf = (row: HTMLElement) => row.querySelector('.codev-machine-chevron')!.getAttribute('aria-label')!.replace(/^(Show|Hide) [^']*'s request: /, '');
   const menu = () => screen.getByRole('combobox', { name: 'Workspace' });
   const menuWords = () => within(menu()).getAllByRole('option').map((o) => o.textContent);
 
@@ -719,7 +762,8 @@ describe('Spec 2269: requests on the landing page', () => {
   const requestRows = () => [...document.querySelectorAll<HTMLElement>('.codev-machine-request')];
   const header = () => screen.getByRole('heading', { name: 'Attention' }).parentElement;
   const requestRow = (title: string) => {
-    const row = requestRows().find((r) => r.querySelector('.codev-machine-decision__question')?.textContent === title);
+    // By its fold control, which names the request open or folded (Issue #2459).
+    const row = requestRows().find((r) => r.querySelector('.codev-machine-chevron')?.getAttribute('aria-label')?.endsWith(`'s request: ${title}`));
     if (!row) throw new Error(`No request row ${title}`);
     return row;
   };
@@ -902,6 +946,26 @@ describe('Spec 2269: requests on the landing page', () => {
       expect(card).toHaveTextContent('Answer to request.0000000b.');
       // Open, the row shows the thread itself, not where it stands.
       expect(requestRow('Which port does the trial Tower use?').querySelector('.codev-machine-decision__meta')).not.toHaveTextContent('answered');
+    });
+
+    it("says an open request's words once, in its card's heading: the open row keeps its workspace, not the words; a folded row says them (Issue #2459)", () => {
+      const title = 'Which port does the trial Tower use?';
+      renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1')], { requests: requestsOf('alpha', [ANSWERED]) })]));
+      const row = () => requestRow(title);
+      const line = () => row().querySelector('.codev-machine-decision__row')!;
+      // Folded: the row says the words, and there is no card.
+      expect(line().querySelector('.codev-machine-decision__question')).toHaveTextContent(title);
+      expect(within(row()).queryByRole('article')).toBeNull();
+      showRequest('alpha', title);
+      // Open: the card's heading says them; the row keeps its workspace link and its fold control, which names the request.
+      expect(within(row()).getByRole('heading', { name: title })).toBeInTheDocument();
+      expect(line().querySelector('.codev-machine-decision__question')).toBeNull();
+      expect(line()).not.toHaveTextContent(title);
+      expect(line().querySelector('.codev-machine-decision__ref')).toHaveTextContent('alpha');
+      expect(within(row()).getByRole('button', { name: `Hide alpha's request: ${title}` })).toHaveAttribute('aria-expanded', 'true');
+      // Folded again, the row says them again.
+      act(() => { fireEvent.click(within(row()).getByRole('button', { name: `Hide alpha's request: ${title}` })); });
+      expect(line().querySelector('.codev-machine-decision__question')).toHaveTextContent(title);
     });
 
     it('opens the request row the Overview sent the person to', () => {
@@ -1127,7 +1191,7 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
   const betaItems = [item('review-7', { stamp: { raw: 'r', instant: ago(2 * HOUR) } })];
   const twoWorkspaces = (alpha = alphaItems, beta = betaItems) => decisionsReport([decisionsWorkspace('alpha', alpha), decisionsWorkspace('beta', beta)]);
   const ruledItem = (i: DecisionItem, text: string): DecisionItem => ({ ...i, currentRuling: text, writable: false });
-  const refs = () => rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent);
+  const refs = () => rows().map(refOf);
 
   /** The list's done line: a polite status, outside every card. */
   function doneStatus(): HTMLElement {
@@ -1142,7 +1206,7 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
   const cardOf = (ref: string) => rowFor(ref).querySelector<HTMLElement>('.decisions-card');
   const sendButton = (ref: string) => within(rowFor(ref)).getByRole('button', { name: /^(Send|Sending|Choose a word or type your answer|Read again)/ });
   /** Issue #2439: the owner presses approve on a row's card; the page chooses no word. */
-  const approve = (ref: string) => act(() => { fireEvent.click(within(rowFor(ref)).getByRole('radio', { name: /approve/ })); });
+  const approve = (ref: string) => act(() => { fireEvent.click(within(rowFor(ref)).getByRole('button', { name: /approve/ })); });
   /** The rule route answers each press with what `answer` gives; every other route fails. */
   function ruleAnswers(answer: () => Promise<Response>) {
     fetchMock.mockImplementation(async (url: string) => (String(url).endsWith('/rule') ? answer() : jsonResponse(500, {})));
@@ -1166,7 +1230,7 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
     sendButton('alpha › main-1').focus();
     await pressSend('alpha › main-1');
     await waitFor(() => expect(refs()).toEqual(['beta › review-7', 'alpha › main-2']));
-    expect(doneStatus()).toHaveTextContent(/^Sent "approve"\. 2 wait on you\.$/);
+    expect(doneStatus()).toHaveTextContent(/^Sent “approve”\. 2 wait on you\.$/);
     expect(document.activeElement).toBe(cardOf('beta › review-7'));
   });
 
@@ -1198,7 +1262,7 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
     sendButton('alpha › main-1').focus();
     await pressSend('alpha › main-1');
     await waitFor(() => expect(refs()).toEqual([]));
-    expect(doneStatus()).toHaveTextContent(/^Sent "approve"\. Nothing else waits on you\.$/);
+    expect(doneStatus()).toHaveTextContent(/^Sent “approve”\. Nothing else waits on you\.$/);
     expect(document.activeElement).toBe(section());
   });
 
@@ -1212,7 +1276,7 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
     toggleOf('alpha › main-2').focus();
     rerender(<DecisionsPanel {...props} snapshot={snapshot(twoWorkspaces([ruledItem(alphaItems[0], 'approve'), alphaItems[1]]))} />);
     expect(refs()).toEqual(['beta › review-7', 'alpha › main-2']);
-    expect(doneStatus()).toHaveTextContent(/^Sent "approve"\. 2 wait on you\.$/);
+    expect(doneStatus()).toHaveTextContent(/^Sent “approve”\. 2 wait on you\.$/);
     expect(document.activeElement).toBe(toggleOf('alpha › main-2'));
   });
 
@@ -1223,7 +1287,7 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
     expand('beta › review-7');
     approve('alpha › main-1');
     await pressSend('alpha › main-1');
-    act(() => { fireEvent.click(within(rowFor('beta › review-7')).getByRole('radio', { name: /check-first/ })); });
+    act(() => { fireEvent.click(within(rowFor('beta › review-7')).getByRole('button', { name: /check-first/ })); });
     await pressSend('beta › review-7');
     await waitFor(() => expect(sendButton('beta › review-7')).toHaveAccessibleName('Read again'));
     rerender(<DecisionsPanel {...props} snapshot={snapshot(twoWorkspaces(
@@ -1231,14 +1295,14 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
       [ruledItem(betaItems[0], 'check-first')],
     ))} />);
     expect(refs()).toEqual(['alpha › main-2']);
-    expect(doneStatus()).toHaveTextContent(/^Sent "approve"\. Sent "check-first"\. 1 waits on you\.$/);
+    expect(doneStatus()).toHaveTextContent(/^Sent “approve”\. Sent “check-first”\. 1 waits on you\.$/);
     expect(doneStatus().children).toHaveLength(1);
   });
 
   it('Esc in a card closes its row, keeps the draft, says Not sent, and puts the focus on the row\'s toggle', () => {
     renderPanel(twoWorkspaces());
     expand('alpha › main-1');
-    const note = within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Your own words' });
+    const note = within(rowFor('alpha › main-1')).getByRole('textbox', { name: /^Your own answer/ });
     act(() => { fireEvent.change(note, { target: { value: 'after CI' } }); });
     note.focus();
     act(() => { fireEvent.keyDown(note, { key: 'Escape' }); });
@@ -1247,14 +1311,14 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
     expect(toggleOf('alpha › main-1')).toHaveAttribute('aria-expanded', 'false');
     expect(within(rowFor('alpha › main-1')).getByText('Not sent')).toBeInTheDocument();
     expand('alpha › main-1');
-    expect(within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Your own words' })).toHaveValue('after CI');
+    expect(within(rowFor('alpha › main-1')).getByRole('textbox', { name: /^Your own answer/ })).toHaveValue('after CI');
     expect(within(rowFor('alpha › main-1')).queryByText('Not sent')).toBeNull();
   });
 
   it('Esc does nothing during a composition, or once something in the card has handled it', () => {
     renderPanel(twoWorkspaces());
     expand('alpha › main-1');
-    const note = within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Your own words' });
+    const note = within(rowFor('alpha › main-1')).getByRole('textbox', { name: /^Your own answer/ });
     act(() => { fireEvent.keyDown(note, { key: 'Escape', isComposing: true }); });
     act(() => { fireEvent.keyDown(note, { key: 'Escape', keyCode: 229 }); });
     const handled = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
@@ -1269,7 +1333,7 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
     act(() => { fireEvent.click(toggleOf('alpha › main-1')); });
     expect(within(rowFor('alpha › main-1')).queryByText('Not sent')).toBeNull();
     expand('alpha › main-1');
-    act(() => { fireEvent.click(within(rowFor('alpha › main-1')).getByRole('radio', { name: /check-first/ })); });
+    act(() => { fireEvent.click(within(rowFor('alpha › main-1')).getByRole('button', { name: /check-first/ })); });
     act(() => { fireEvent.click(toggleOf('alpha › main-1')); });
     expect(within(rowFor('alpha › main-1')).getByText('Not sent')).toBeInTheDocument();
     // Another workspace's item of the same row place says nothing.
@@ -1282,7 +1346,7 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
     renderPanel(twoWorkspaces());
     expand('alpha › main-1');
     approve('alpha › main-1');
-    act(() => { fireEvent.change(within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Your own words' }), { target: { value: 'ship' } }); });
+    act(() => { fireEvent.change(within(rowFor('alpha › main-1')).getByRole('textbox', { name: /^Your own answer/ }), { target: { value: 'ship' } }); });
     await pressSend('alpha › main-1');
     expect(sendButton('alpha › main-1')).toHaveAccessibleName('Sending…');
     act(() => { fireEvent.click(toggleOf('alpha › main-1')); });
@@ -1293,14 +1357,14 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
     toggleOf('alpha › main-1').focus();
     await act(async () => { answer(jsonResponse(200, { ok: true, document: ruledDocument(alphaItems, 'main-1', 'approve\n\nship') })); });
     await waitFor(() => expect(refs()).toEqual(['beta › review-7', 'alpha › main-2']));
-    expect(doneStatus()).toHaveTextContent(/^Sent "approve"\. 2 wait on you\.$/);
+    expect(doneStatus()).toHaveTextContent(/^Sent “approve”\. 2 wait on you\.$/);
   });
 
   it('keeps a ruling not known across a closed row, saying no Not sent, and reopens it not known', async () => {
     ruleAnswers(async () => { throw new TypeError('Failed to fetch'); });
     renderPanel(twoWorkspaces());
     expand('alpha › main-1');
-    act(() => { fireEvent.click(within(rowFor('alpha › main-1')).getByRole('radio', { name: /check-first/ })); });
+    act(() => { fireEvent.click(within(rowFor('alpha › main-1')).getByRole('button', { name: /check-first/ })); });
     await pressSend('alpha › main-1');
     await waitFor(() => expect(sendButton('alpha › main-1')).toHaveAccessibleName('Read again'));
     act(() => { fireEvent.click(toggleOf('alpha › main-1')); });
@@ -1308,7 +1372,7 @@ describe('Issue #2431: after a ruling, and the decision rows\' Esc and Not sent'
     expand('alpha › main-1');
     expect(sendButton('alpha › main-1')).toHaveAccessibleName('Read again');
     expect(within(rowFor('alpha › main-1')).getByRole('alert')).toHaveTextContent('It is not known whether this was sent.');
-    expect(within(rowFor('alpha › main-1')).getByRole('radio', { name: /check-first/ })).toBeChecked();
+    expect(within(rowFor('alpha › main-1')).getByRole('button', { name: /check-first/ })).toBePressed();
   });
 });
 

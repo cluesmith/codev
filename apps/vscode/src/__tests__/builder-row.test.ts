@@ -10,6 +10,9 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { OverviewBuilder } from '@cluesmith/codev-types';
 import type { ServedAgentState } from '@cluesmith/codev-types';
 import {
@@ -17,6 +20,7 @@ import {
   builderRowLabel,
   builderRowTooltip,
   classifyBuilderRow,
+  estimateText,
   gateIconFor,
   rollupGroupState,
   worstBuilderState,
@@ -304,7 +308,7 @@ describe('builderRowLabel over a served state (Spec 1595)', () => {
 
 describe('builderRowTooltip (Spec 1595)', () => {
   it('is the protocol line alone for an active row', () => {
-    expect(builderRowTooltip(builder({}), 'active')).toBe('Protocol: pir | Mode: strict | Progress: 0%');
+    expect(builderRowTooltip(builder({}), 'active')).toBe('Protocol: pir | Mode: strict');
   });
 
   it('carries a Markdown and command-link summary verbatim as plain text (SC19)', () => {
@@ -312,7 +316,7 @@ describe('builderRowTooltip (Spec 1595)', () => {
     const b = builder({ agentState: served('needs-input', { needsInput: { kind: 'permission', tool: 'Bash', summary } }) });
     const tooltip = builderRowTooltip(b, 'needs-input');
     expect(typeof tooltip).toBe('string');
-    expect(tooltip).toBe(`Protocol: pir | Mode: strict | Progress: 0%\nAt a permission prompt: Bash ${summary}`);
+    expect(tooltip).toBe(`Protocol: pir | Mode: strict\nAt a permission prompt: Bash ${summary}`);
   });
 
   it('names a dead agent', () => {
@@ -320,8 +324,35 @@ describe('builderRowTooltip (Spec 1595)', () => {
   });
 });
 
+describe("the builder's own estimate (Spec 2458)", () => {
+  it('estimateText is the figure with a percent sign, or null when the builder has said none', () => {
+    expect(estimateText(builder({ estimate: 40 }))).toBe('40%');
+    expect(estimateText(builder({ estimate: 0 }))).toBe('0%');
+    expect(estimateText(builder({ estimate: 100 }))).toBe('100%');
+    expect(estimateText(builder({ estimate: null, progress: 50 }))).toBeNull();
+    // An older Tower's row carries no field.
+    expect(estimateText(builder({ progress: 50 }))).toBeNull();
+  });
+
+  it('the tooltip says "Estimate: 40%" when set, before the state phrase', () => {
+    expect(builderRowTooltip(builder({ estimate: 40 }), 'active')).toBe('Protocol: pir | Mode: strict | Estimate: 40%');
+    const blocked = builder({ estimate: 90, blocked: 'plan review' });
+    expect(builderRowTooltip(blocked, 'blocked')).toBe('Protocol: pir | Mode: strict | Estimate: 90%\nBlocked on plan review');
+  });
+
+  it('the tooltip has no percentage when unset, and never the computed progress', () => {
+    expect(builderRowTooltip(builder({ estimate: null, progress: 50 }), 'active')).toBe('Protocol: pir | Mode: strict');
+    expect(builderRowTooltip(builder({ progress: 75 }), 'active')).not.toMatch(/%/);
+  });
+
+  it('builder-row.ts no longer reads the computed progress (a pin on the source)', () => {
+    const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'views', 'builder-row.ts'), 'utf8');
+    expect(source).not.toMatch(/\.progress\b/);
+  });
+});
+
 describe('builderRowTooltip: the profile line (Spec 2178 R7)', () => {
-  const base = 'Protocol: pir | Mode: strict | Progress: 0%';
+  const base = 'Protocol: pir | Mode: strict';
 
   it('ends with the profile and its harness, after the state phrase', () => {
     const b = builder({ profile: 'codex', harness: 'codex', launchUnreadable: null, blocked: 'plan review' });

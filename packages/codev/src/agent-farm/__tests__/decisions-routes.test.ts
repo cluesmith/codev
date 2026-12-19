@@ -387,9 +387,9 @@ describe('POST decisions/rule', () => {
       expect(onDisk).toBe(fixtureRuledWith(`accept\n\n${COMMENT}\n`));
     });
 
-    it('sends a comment-only submit as a QUESTION', async () => {
+    it('sends a comment-only submit as an answer in the owner\'s own words, not as a question (Issue #2443)', async () => {
       await rule({ id: 'main-11', comment: `  ${COMMENT}\n`, fingerprint: fingerprintOf(FIXTURE, 'main-11') });
-      expect(notify.mock.calls).toEqual([[`QUESTION main-11:\n${COMMENT}`]]);
+      expect(notify.mock.calls).toEqual([[`ANSWERED main-11 in the owner's own words:\n${COMMENT}`]]);
     });
 
     it('logs a failed notice and leaves the ruling response unchanged', async () => {

@@ -133,7 +133,8 @@ const DIFFS = fakeDiffCache({
  * N>1: every row kind the Agents tree renders.
  * - `spir-10`: blocked at a gate, owned by `main`.
  * - `air-11`: null owner (folds into `main`), served idle; its diff errors.
- * - `bugfix-12`: owned by sibling `web`, active, with held mail and queued feedback.
+ * - `bugfix-12`: owned by sibling `web`, active, with held mail and queued feedback, and its own
+ *   estimate of 40% (Spec 2458).
  * - `pir-13`: owned by `ghost`, an architect that is not live; needs input; no worktree.
  * - `aspir-14`: owned by `web`, PTY-silent past the threshold.
  * - roster: `main`, `web`, and two idle siblings (`demos`, `reviewer`) → the Idle Architects roll-up.
@@ -148,7 +149,7 @@ const MANY = overview(
       agentState: { state: 'idle', since: ago(30), source: 'harness', alive: true, activity: null,
         activityAt: null, backgroundWork: false } }),
     builder({ id: 'bugfix-12', issueId: '12', issueTitle: 'busy', protocol: 'bugfix', protocolPhase: 'pr',
-      spawnedByArchitect: 'web', area: 'vscode', heldCount: 2 }),
+      spawnedByArchitect: 'web', area: 'vscode', heldCount: 2, estimate: 40 }),
     builder({ id: 'pir-13', issueId: '13', issueTitle: 'asks', protocol: 'pir', protocolPhase: 'review',
       spawnedByArchitect: 'ghost', worktreePath: '',
       agentState: { state: 'needs-input', since: ago(5), source: 'harness', alive: true,
@@ -542,17 +543,17 @@ describe('ArchitectTreeBuilder: navigate mode (another workspace\'s rows)', () =
 describe('ArchitectTreeBuilder: attention', () => {
   it('appends held and queued counts to builder-row descriptions only when on', async () => {
     const on = await allRows(actTree(MANY, 'ws:/a|', { attention: true }));
-    expect(find(on, 'ws:/a|bugfix-12#0').description).toBe('2 held · 4 queued');
+    expect(find(on, 'ws:/a|bugfix-12#0').description).toBe('40% · 2 held · 4 queued');
     for (const id of ['ws:/a|spir-10#0', 'ws:/a|air-11#0', 'ws:/a|pir-13#0', 'ws:/a|aspir-14#0']) {
       expect(find(on, id).description).toBeUndefined();
     }
     const off = await allRows(actTree(MANY, 'ws:/a|'));
-    expect(find(off, 'ws:/a|bugfix-12#0').description).toBeUndefined();
+    expect(find(off, 'ws:/a|bugfix-12#0').description).toBe('40%');
 
     const remote = await allRows(new ArchitectTreeBuilder({
       mode: 'navigate', scope: 'ws:/b|', getData: () => MANY, target: () => TARGET, attention: true,
     }));
-    expect(find(remote, 'ws:/b|bugfix-12#0').description).toBe('2 held · 4 queued');
+    expect(find(remote, 'ws:/b|bugfix-12#0').description).toBe('40% · 2 held · 4 queued');
   });
 
   it('shows one count alone, and follows a new overview', async () => {
@@ -653,5 +654,54 @@ describe('ArchitectTreeBuilder: the profile on every row (Spec 2178 R7)', () => 
   it('adds nothing on rows an older Tower served', async () => {
     const rows = await allRows(actTree(ONE, ''));
     expect(find(rows, 'builder-group:main').description).toBeUndefined();
+  });
+});
+
+describe("ArchitectTreeBuilder: the builder's own estimate (Spec 2458)", () => {
+  const estimated = overview(
+    [
+      builder({ id: 'spir-40', issueId: '40', issueTitle: 'said', spawnedByArchitect: 'main', estimate: 40, progress: 55 }),
+      builder({ id: 'spir-41', issueId: '41', issueTitle: 'silent', spawnedByArchitect: 'main', estimate: null, progress: 55 }),
+      builder({ id: 'spir-42', issueId: '42', issueTitle: 'launched', spawnedByArchitect: 'main', estimate: 100,
+        profile: 'codex', harness: 'codex', launchUnreadable: null, heldCount: 2 }),
+      builder({ id: 'spir-43', issueId: '43', issueTitle: 'zero', spawnedByArchitect: 'main', estimate: 0 }),
+    ],
+    [architect('main')],
+    { heldCount: 2 },
+  );
+
+  it('puts the figure first in the description, before the profile and the counts', async () => {
+    const rows = await allRows(actTree(estimated, '', { attention: true }));
+    expect(find(rows, 'spir-40#0').description).toBe('40%');
+    expect(find(rows, 'spir-42#0').description).toBe('100% · codex · 2 held');
+    expect(find(rows, 'spir-43#0').description).toBe('0%');
+  });
+
+  it('leaves the description as it was when the builder has said none, and never shows the computed progress', async () => {
+    const rows = await allRows(actTree(estimated, '', { attention: true }));
+    const silent = find(rows, 'spir-41#0');
+    expect(silent.description).toBeUndefined();
+    expect(String(silent.tooltip)).not.toMatch(/%/);
+    expect(silent.accessibilityInformation).toBeUndefined();
+  });
+
+  it('says it in the tooltip as "Estimate: 40%"', async () => {
+    const rows = await allRows(actTree(estimated, ''));
+    expect(String(find(rows, 'spir-40#0').tooltip)).toBe('Protocol: pir | Mode: strict | Estimate: 40%');
+  });
+
+  it("gives a screen reader the label, then the builder's estimate, then the rest of the description", async () => {
+    const rows = await allRows(actTree(estimated, '', { attention: true }));
+    const said = find(rows, 'spir-40#0');
+    expect(said.accessibilityInformation).toEqual({ label: `${String(said.label)}, builder's estimate 40%` });
+    const launched = find(rows, 'spir-42#0');
+    expect(launched.accessibilityInformation).toEqual({ label: `${String(launched.label)}, builder's estimate 100%, codex · 2 held` });
+  });
+
+  it('shows the same in another workspace\'s rows', async () => {
+    const rows = await allRows(navigateTree(estimated, 'ws:/b|'));
+    const said = find(rows, 'ws:/b|spir-40#0');
+    expect(said.description).toBe('40%');
+    expect(said.accessibilityInformation).toEqual({ label: `${String(said.label)}, builder's estimate 40%` });
   });
 });
