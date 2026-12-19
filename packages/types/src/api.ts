@@ -287,6 +287,22 @@ export interface OverviewBuilder extends AgentLaunchFields {
    * an absent field (an older Tower) as `null`.
    */
   estimate?: number | null;
+  /**
+   * Spec 2492: when the builder last set its estimate (the estimate record's `setAt`), an ISO 8601
+   * UTC instant; `null` when it has set none. Absent from an older Tower.
+   */
+  estimateAt?: string | null;
+  /**
+   * Spec 2492: when the estimate's figure last changed (setting the same figure again does not move
+   * it), an ISO 8601 UTC instant; `null` when it has set none. Absent from an older Tower.
+   */
+  estimateChangedAt?: string | null;
+  /**
+   * Spec 2492: when the builder's current `phase` (its plan phase where porch has one, else the
+   * protocol phase) began, from porch's `phase_since`; `null` when porch has not recorded it.
+   * Absent from an older Tower.
+   */
+  phaseSince?: string | null;
   /** Human-readable label for the gate the builder is blocked on (e.g. "plan review"). */
   blocked: string | null;
   /**

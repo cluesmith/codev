@@ -53,8 +53,32 @@ describe('the eleven figures', () => {
 
 describe('readEstimate', () => {
   it('reads a valid record whole', () => {
+    writeRaw('{"estimate":40,"setAt":"2026-12-18T16:20:00.000Z","estimateChangedAt":"2026-12-18T16:00:00.000Z"}\n');
+    expect(readEstimate(projectDir)).toEqual({
+      estimate: 40,
+      setAt: '2026-12-18T16:20:00.000Z',
+      estimateChangedAt: '2026-12-18T16:00:00.000Z',
+    });
+  });
+
+  it('reads a record written before Spec 2492 with its change time equal to its setAt', () => {
     writeRaw('{"estimate":40,"setAt":"2026-12-18T16:20:00.000Z"}\n');
-    expect(readEstimate(projectDir)).toEqual({ estimate: 40, setAt: '2026-12-18T16:20:00.000Z' });
+    expect(readEstimate(projectDir)).toEqual({
+      estimate: 40,
+      setAt: '2026-12-18T16:20:00.000Z',
+      estimateChangedAt: '2026-12-18T16:20:00.000Z',
+    });
+  });
+
+  it.each([
+    ['null', 'null'],
+    ['a number', '1766075000000'],
+    ['a zoned time', '"2026-12-18T17:20:00+01:00"'],
+    ['an impossible time', '"2026-02-30T16:20:00.000Z"'],
+    ['text', '"yesterday"'],
+  ])('is null when estimateChangedAt is %s', (_name, value) => {
+    writeRaw(`{"estimate":40,"setAt":"2026-12-18T16:20:00.000Z","estimateChangedAt":${value}}\n`);
+    expect(readEstimate(projectDir)).toBeNull();
   });
 
   it('is null with no file, or no local folder', () => {
@@ -100,8 +124,10 @@ describe('writeEstimate', () => {
 
   it('writes the record and the folder that ignores itself', () => {
     const record = writeEstimate(projectDir, 40, now);
-    expect(record).toEqual({ estimate: 40, setAt: '2026-12-18T16:20:00.000Z' });
-    expect(fs.readFileSync(estimatePath(projectDir), 'utf-8')).toBe('{"estimate":40,"setAt":"2026-12-18T16:20:00.000Z"}\n');
+    expect(record).toEqual({ estimate: 40, setAt: '2026-12-18T16:20:00.000Z', estimateChangedAt: '2026-12-18T16:20:00.000Z' });
+    expect(fs.readFileSync(estimatePath(projectDir), 'utf-8')).toBe(
+      '{"estimate":40,"setAt":"2026-12-18T16:20:00.000Z","estimateChangedAt":"2026-12-18T16:20:00.000Z"}\n',
+    );
     expect(fs.readFileSync(path.join(projectDir, 'local', '.gitignore'), 'utf-8')).toBe('*\n');
     expect(readEstimate(projectDir)).toEqual(record);
   });
@@ -117,8 +143,34 @@ describe('writeEstimate', () => {
   it('replaces the record whole, down as well as up, and leaves no temporary file', () => {
     writeEstimate(projectDir, 60, now);
     writeEstimate(projectDir, 30, new Date('2026-12-18T17:00:00.000Z'));
-    expect(readEstimate(projectDir)).toEqual({ estimate: 30, setAt: '2026-12-18T17:00:00.000Z' });
+    expect(readEstimate(projectDir)).toEqual({
+      estimate: 30,
+      setAt: '2026-12-18T17:00:00.000Z',
+      estimateChangedAt: '2026-12-18T17:00:00.000Z',
+    });
     expect(fs.readdirSync(path.join(projectDir, 'local')).sort()).toEqual(['.gitignore', 'estimate.json']);
+  });
+
+  it('moves the change time only when the figure changes (Spec 2492)', () => {
+    const t1 = new Date('2026-12-18T16:00:00.000Z');
+    const t2 = new Date('2026-12-18T16:30:00.000Z');
+    const t3 = new Date('2026-12-18T17:00:00.000Z');
+    expect(writeEstimate(projectDir, 40, t1)).toEqual({ estimate: 40, setAt: t1.toISOString(), estimateChangedAt: t1.toISOString() });
+    expect(writeEstimate(projectDir, 40, t2)).toEqual({ estimate: 40, setAt: t2.toISOString(), estimateChangedAt: t1.toISOString() });
+    expect(readEstimate(projectDir)).toEqual({ estimate: 40, setAt: t2.toISOString(), estimateChangedAt: t1.toISOString() });
+    expect(writeEstimate(projectDir, 50, t3)).toEqual({ estimate: 50, setAt: t3.toISOString(), estimateChangedAt: t3.toISOString() });
+  });
+
+  it('keeps an old record\'s setAt as the change time when the same figure is set again', () => {
+    writeRaw('{"estimate":40,"setAt":"2026-12-18T16:00:00.000Z"}\n');
+    const record = writeEstimate(projectDir, 40, new Date('2026-12-18T16:30:00.000Z'));
+    expect(record.estimateChangedAt).toBe('2026-12-18T16:00:00.000Z');
+  });
+
+  it('moves the change time when the previous record cannot be read', () => {
+    writeRaw('{"estimate":40,"setAt":"2026-12-18T16:00:00.000Z","estimateChangedAt":7}\n');
+    const record = writeEstimate(projectDir, 40, new Date('2026-12-18T16:30:00.000Z'));
+    expect(record.estimateChangedAt).toBe('2026-12-18T16:30:00.000Z');
   });
 
   it('refuses a figure outside the eleven and writes nothing', () => {

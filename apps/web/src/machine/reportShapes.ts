@@ -72,6 +72,10 @@ const isBuilderRow = shape({
   lastDataAt: nullOr(isString),
   // Spec 2458: the builder's own estimate; absent from a Tower older than it.
   estimate: optional(nullOr(isNumber)),
+  // Spec 2492: its timing facts; null when unknown, absent from an older Tower.
+  estimateAt: optional(nullOr(isTime)),
+  estimateChangedAt: optional(nullOr(isTime)),
+  phaseSince: optional(nullOr(isTime)),
   // Issue #2492: its live terminal and harness; absent when none, or from an older Tower.
   terminalId: optional(isString),
   harness: optional(isString),

@@ -426,6 +426,10 @@ export const SECTION_6_KEYS: Record<PeerReadName, Keys> = {
             progress: null,
             // Spec 2458: optional, absent from a Tower older than it.
             'estimate?': null,
+            // Spec 2492: optional, absent from a Tower older than it.
+            'estimateAt?': null,
+            'estimateChangedAt?': null,
+            'phaseSince?': null,
             blockedGate: null,
             blockedSince: null,
             spawnedByArchitect: null,

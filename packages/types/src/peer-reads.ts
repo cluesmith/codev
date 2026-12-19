@@ -214,6 +214,15 @@ export interface PeerAgentsBuilder {
    * a Tower older than Spec 2458, which a reader treats as null.
    */
   estimate?: number | null;
+  /**
+   * Spec 2492: when the builder last set its estimate, when the figure last changed, and when its
+   * current phase began (ISO 8601 UTC instants); each null when unknown, and absent from a Tower
+   * older than Spec 2492, which a reader treats as null. Timestamps of the builder's own progress,
+   * as `blockedSince` is.
+   */
+  estimateAt?: string | null;
+  estimateChangedAt?: string | null;
+  phaseSince?: string | null;
   blockedGate: string | null;
   blockedSince: string | null;
   spawnedByArchitect: string | null;
@@ -554,6 +563,8 @@ const name = { kind: 'string', string: 'name' } as const;
 const nameOrNull = { kind: 'string', string: 'name', nullable: true } as const;
 const instant = { kind: 'string', string: 'instant' } as const;
 const instantOrNull = { kind: 'string', string: 'instant', nullable: true } as const;
+// Spec 2492: optional, so a read of a Tower older than Spec 2492 still checks.
+const laterInstant = { kind: 'string', string: 'instant', nullable: true, optional: true } as const;
 const count = { kind: 'integer', max: PEER_READ_MAX_INTEGER } as const;
 const countOrNull = { kind: 'integer', max: PEER_READ_MAX_INTEGER, nullable: true } as const;
 const average = { kind: 'number' } as const;
@@ -683,6 +694,9 @@ export const PEER_READ_RULES = {
                   progress: { kind: 'integer', max: PEER_READ_MAX_PROGRESS },
                   // Spec 2458: optional, so a read of a Tower older than Spec 2458 still checks.
                   estimate: { kind: 'integer', max: PEER_READ_MAX_PROGRESS, step: PEER_READ_ESTIMATE_STEP, nullable: true, optional: true },
+                  estimateAt: laterInstant,
+                  estimateChangedAt: laterInstant,
+                  phaseSince: laterInstant,
                   blockedGate: nameOrNull,
                   blockedSince: instantOrNull,
                   spawnedByArchitect: nameOrNull,

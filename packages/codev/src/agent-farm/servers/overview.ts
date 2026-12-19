@@ -47,6 +47,7 @@ import { LIST_TTL_MS, SEARCH_TTL_MS, USER_TTL_MS, INVALIDATE_DEBOUNCE_MS, OPEN_P
 import { buildAgentName } from '../utils/agent-names.js';
 import { builderLaunchFields } from '../utils/builder-launch-record.js';
 import { readEstimate, type EstimateRecord } from '../../lib/builder-estimate.js';
+import { isUtcInstant } from '../../lib/utc-instant.js';
 import { getBuilder } from '../state.js';
 import { SharedBuilds } from './shared-builds.js';
 
@@ -69,6 +70,11 @@ interface ParsedStatus {
   gatePr: Record<string, number>;
   planPhases: PlanPhase[];
   startedAt: string;
+  /**
+   * Spec 2492: porch's `phase_since`, when the current phase (or plan phase) began; `null` when the
+   * state carries none (written by an older porch) or carries something that is not a UTC instant.
+   */
+  phaseSince: string | null;
   /**
    * Mirror of porch's `pr_ready_for_human` status.yaml field (Issue #872).
    * `null` when the field is absent in the yaml (legacy state from before
@@ -113,6 +119,7 @@ export function parseStatusYaml(content: string): ParsedStatus {
     gatePr: {},
     planPhases: [],
     startedAt: '',
+    phaseSince: null,
     prReadyForHuman: null,
     merged: false,
     prNumber: null,
@@ -142,6 +149,13 @@ export function parseStatusYaml(content: string): ParsedStatus {
 
     const startedMatch = line.match(/^started_at:\s*'?(.+?)'?\s*$/);
     if (startedMatch) { result.startedAt = startedMatch[1]; section = 'none'; continue; }
+
+    const phaseSinceMatch = line.match(/^phase_since:\s*'?(.+?)'?\s*$/);
+    if (phaseSinceMatch) {
+      result.phaseSince = isUtcInstant(phaseSinceMatch[1]) ? phaseSinceMatch[1] : null;
+      section = 'none';
+      continue;
+    }
 
     const prReadyMatch = line.match(/^pr_ready_for_human:\s*(true|false)\s*$/);
     if (prReadyMatch) {
@@ -1000,6 +1014,9 @@ export function discoverBuildersWithStatus(
         planPhases: [],
         progress: 0,
         estimate: null,
+        estimateAt: null,
+        estimateChangedAt: null,
+        phaseSince: null,
         blocked: null,
         blockedGate: null,
         blockedSince: null,
@@ -1045,6 +1062,9 @@ export function discoverBuildersWithStatus(
           planPhases: parsed.planPhases,
           progress: calculateProgress(parsed, workspaceRoot),
           estimate: estimate?.estimate ?? null,
+          estimateAt: estimate?.setAt ?? null,
+          estimateChangedAt: estimate?.estimateChangedAt ?? null,
+          phaseSince: parsed.phaseSince,
           blocked: detectBlocked(parsed),
           blockedGate: detectBlockedGate(parsed),
           blockedSince: detectBlockedSince(parsed),
@@ -1079,6 +1099,9 @@ export function discoverBuildersWithStatus(
         planPhases: [],
         progress: 0,
         estimate: null,
+        estimateAt: null,
+        estimateChangedAt: null,
+        phaseSince: null,
         blocked: null,
         blockedGate: null,
         blockedSince: null,

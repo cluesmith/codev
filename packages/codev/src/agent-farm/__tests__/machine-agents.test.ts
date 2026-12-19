@@ -117,7 +117,7 @@ const ARCHITECT_FIELDS = Object.keys({
 } satisfies Record<Exclude<keyof MachineArchitectRow, LiveTerminalField>, true>).sort();
 const BUILDER_FIELDS = Object.keys({
   id: true, roleId: true, tabId: true, issueId: true, issueTitle: true, protocol: true, phase: true, protocolPhase: true,
-  planPhases: true, progress: true, estimate: true, blockedGate: true, blockedSince: true, spawnedByArchitect: true,
+  planPhases: true, progress: true, estimate: true, estimateAt: true, estimateChangedAt: true, phaseSince: true, blockedGate: true, blockedSince: true, spawnedByArchitect: true,
   worktreePath: true, pr: true, agentState: true, lastDataAt: true,
 } satisfies Record<Exclude<keyof MachineBuilderRow, LiveTerminalField>, true>).sort();
 const PR_FIELDS = Object.keys({ number: true, merged: true, draft: true } satisfies Record<keyof MachineBuilderPr, true>).sort();
@@ -386,6 +386,22 @@ describe('Spec 2045 — the machine agents read', () => {
     expect(builderOf(codev, 'spir-101').estimate).toBeNull();
     // The computed figure is still on the wire, unchanged by the estimate.
     expect(builderOf(codev, 'spir-102').progress).toBeGreaterThan(0);
+  });
+
+  it("Spec 2492: a builder's timing facts from its estimate record and porch's phase_since, null where unrecorded", async () => {
+    const list = statusReport();
+    const projectDir = path.join(list[0].source.workspacePath, '.builders', 'spir-102', 'codev', 'projects', '102-x');
+    const statusPath = path.join(projectDir, 'status.yaml');
+    fs.writeFileSync(statusPath, `${fs.readFileSync(statusPath, 'utf-8').trimEnd()}\nphase_since: '2026-12-02T09:00:00.000Z'\n`);
+    writeEstimate(projectDir, 30, new Date('2026-12-02T10:00:00.000Z'));
+    writeEstimate(projectDir, 30, new Date('2026-12-02T11:00:00.000Z'));
+    const [codev] = (await readMachineAgents(sources(list))).workspaces;
+    expect(builderOf(codev, 'spir-102')).toMatchObject({
+      estimateAt: '2026-12-02T11:00:00.000Z',
+      estimateChangedAt: '2026-12-02T10:00:00.000Z',
+      phaseSince: '2026-12-02T09:00:00.000Z',
+    });
+    expect(builderOf(codev, 'spir-101')).toMatchObject({ estimateAt: null, estimateChangedAt: null, phaseSince: null });
   });
 
   it("a builder's served state is the one the store holds (Spec 1595), what it asks included", async () => {

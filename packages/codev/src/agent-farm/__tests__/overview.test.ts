@@ -1845,7 +1845,7 @@ describe('overview', () => {
       fs.writeFileSync(path.join(bad, 'codev', 'projects', '303-bad', 'local', 'estimate.json'), '{"estimate": 45, "setAt": "2026-12-18T10:00:00.000Z"}');
 
       const found = byWorktree();
-      expect(found.get('aspir-301')!.estimate).toEqual({ estimate: 40, setAt: SET_AT });
+      expect(found.get('aspir-301')!.estimate).toEqual({ estimate: 40, setAt: SET_AT, estimateChangedAt: SET_AT });
       expect(found.get('aspir-301')!.builder.estimate).toBe(40);
       for (const unset of ['aspir-302', 'aspir-303', 'task-AbCd', 'aspir-304']) {
         expect(found.get(unset)!.estimate, unset).toBeNull();
@@ -1862,6 +1862,48 @@ describe('overview', () => {
       const after = discoverBuilders(tmpDir)[0];
       expect(after.estimate).toBe(100);
       expect(after.progress).toBe(before);
+    });
+  });
+
+  describe("discoverBuildersWithStatus: the builder's timing facts (Spec 2492)", () => {
+    const byWorktree = () => new Map(discoverBuilders(tmpDir).map((builder) => [path.basename(builder.worktreePath), builder]));
+
+    it('carries the estimate times and porch\'s phase_since, null where they are not recorded', () => {
+      const set = createBuilderWorktree(
+        tmpDir,
+        'aspir-401',
+        ["id: '401'", 'protocol: aspir', 'phase: implement', 'current_plan_phase: two', "phase_since: '2026-12-19T09:00:00.000Z'"].join('\n'),
+        '401-set',
+      );
+      createBuilderWorktree(tmpDir, 'aspir-402', ["id: '402'", 'protocol: aspir', 'phase: implement'].join('\n'), '402-old');
+      createBuilderWorktree(
+        tmpDir,
+        'aspir-403',
+        ["id: '403'", 'protocol: aspir', 'phase: implement', 'phase_since: last tuesday'].join('\n'),
+        '403-bad',
+      );
+      createBuilderWorktree(tmpDir, 'task-EfGh');
+
+      const projectDir = path.join(set, 'codev', 'projects', '401-set');
+      writeEstimate(projectDir, 40, new Date('2026-12-19T09:30:00.000Z'));
+      writeEstimate(projectDir, 40, new Date('2026-12-19T10:00:00.000Z'));
+
+      const found = byWorktree();
+      expect(found.get('aspir-401')).toMatchObject({
+        phase: 'two',
+        estimateAt: '2026-12-19T10:00:00.000Z',
+        estimateChangedAt: '2026-12-19T09:30:00.000Z',
+        phaseSince: '2026-12-19T09:00:00.000Z',
+      });
+      for (const unset of ['aspir-402', 'aspir-403', 'task-EfGh']) {
+        expect(found.get(unset), unset).toMatchObject({ estimateAt: null, estimateChangedAt: null, phaseSince: null });
+      }
+    });
+
+    it('reads the phase_since porch itself writes', () => {
+      expect(parseStatusYaml(["id: '7'", "phase_since: '2026-12-19T09:00:00.000Z'"].join('\n')).phaseSince).toBe('2026-12-19T09:00:00.000Z');
+      expect(parseStatusYaml(["id: '7'", 'phase_since: 2026-12-19T09:00:00.000Z'].join('\n')).phaseSince).toBe('2026-12-19T09:00:00.000Z');
+      expect(parseStatusYaml("id: '7'").phaseSince).toBeNull();
     });
   });
 

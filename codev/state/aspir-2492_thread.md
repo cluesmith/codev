@@ -17,3 +17,9 @@
 - Peer read unchanged: the shared fixture now plants sentinel `terminalId`/`harness`, so the existing "no sentinel in any answer" test proves the allowlist leaves them out.
 - porch's tests check failed on 5 tests in files this change does not touch (IDE PATH tests that always fail with node in /usr/bin; stream.test large window; bugfix-2313 config watcher, which looks flaky). ide-version and stream.test fail the same way on main. Reported to the architect; waiting.
 - Architect: fix #2485's tests in this PR. Commit 459603ae5: IDE PATH tests use directories that are never Node's; the stream window test judges the allowance by every queue length Tower reads (the OS socket buffers take the window at a machine-dependent time). Config-watcher test was flaky: it passed on rerun.
+
+## Implement: builder_timing
+- Context refresh at the plan-phase boundary; resumed from the state file.
+- Estimate record gains `estimateChangedAt`: `writeEstimate` reads the previous record; same figure keeps its change time, new figure (or an unreadable previous record) moves it. Old records read with it equal to `setAt`; a malformed one makes the whole record null.
+- Porch's `writeState` sets `phase_since` whenever the (`phase`, `current_plan_phase`) pair differs from the file it replaces (no file or unparseable file counts as a change; a stored `complete` compares as `verified`, matching `readState`'s migration). One place, so init, advance, plan-phase advance and rollback are all covered. `porch repair` still writes `status.yaml` itself; a repaired record picks up `phase_since` at porch's next change of phase.
+- Overview parses `phase_since` (a non-instant reads as null); overview, machine and peer builder rows carry `estimateAt`, `estimateChangedAt`, `phaseSince`; peer rules check them as optional nullable instants; the page's validator takes absent, null or a time.

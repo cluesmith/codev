@@ -164,7 +164,29 @@ export const STATE_YAML_OPTIONS: yaml.DumpOptions = {
 };
 
 /**
+ * The (`phase`, `current_plan_phase`) pair of the state file at `statusPath`, or `null` when there
+ * is no file or it cannot be read as a state (Spec 2492): either way the next write counts as a
+ * change of phase. A stored `complete` reads as `verified`, as {@link readState} migrates it.
+ */
+function storedPhasePair(statusPath: string): { phase: string; planPhase: string | null } | null {
+  try {
+    const stored = yaml.load(fs.readFileSync(statusPath, 'utf-8'));
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return null;
+    const { phase, current_plan_phase: planPhase } = stored as Record<string, unknown>;
+    if (typeof phase !== 'string') return null;
+    if (planPhase !== null && planPhase !== undefined && typeof planPhase !== 'string') return null;
+    return { phase: phase === 'complete' ? 'verified' : phase, planPhase: planPhase ?? null };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Write project state atomically (tmp file + rename)
+ *
+ * Every state write passes here, so this is where `phase_since` is kept (Spec 2492): when the
+ * (`phase`, `current_plan_phase`) pair differs from the file being replaced, or there is none, it
+ * is set to this write's time; otherwise the state's own value (or its absence) is kept.
  */
 export function writeState(statusPath: string, state: ProjectState): void {
   const dir = path.dirname(statusPath);
@@ -173,8 +195,13 @@ export function writeState(statusPath: string, state: ProjectState): void {
   // Ensure directory exists
   fs.mkdirSync(dir, { recursive: true });
 
-  // Update timestamp
-  state.updated_at = new Date().toISOString();
+  // Update timestamps
+  const now = new Date().toISOString();
+  state.updated_at = now;
+  const stored = storedPhasePair(statusPath);
+  if (!stored || stored.phase !== state.phase || stored.planPhase !== (state.current_plan_phase ?? null)) {
+    state.phase_since = now;
+  }
 
   // Write to temp file then rename (atomic)
   const content = yaml.dump(state, STATE_YAML_OPTIONS);

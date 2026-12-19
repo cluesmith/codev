@@ -120,6 +120,21 @@ export interface MachineBuilderRow {
    */
   estimate?: number | null;
   /**
+   * Spec 2492: when the builder last set its estimate (ISO 8601 UTC); null when it has set none.
+   * Absent from a Tower older than Spec 2492. Given on every read path: it opens nothing.
+   */
+  estimateAt?: string | null;
+  /**
+   * Spec 2492: when the estimate's figure last changed (ISO 8601 UTC); setting the same figure again
+   * does not move it. Null when it has set none; absent from a Tower older than Spec 2492.
+   */
+  estimateChangedAt?: string | null;
+  /**
+   * Spec 2492: when its current `phase` began (ISO 8601 UTC), from porch's `phase_since`; null when
+   * porch has not recorded it (an older porch, soft mode, no porch state). Absent from an older Tower.
+   */
+  phaseSince?: string | null;
+  /**
    * The human gate it waits at (`pr`, `plan-approval`, …); null when none. Spec 1229: a gate whose
    * PR the forge says merged or closed (contract 2) is not waiting, as far as the PR states Tower
    * already holds tell.
