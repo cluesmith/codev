@@ -312,7 +312,8 @@ export interface PeerDecisionItem {
    * null when it has none. Unlike `askedAt`, never a stamp the item's author wrote. Absent from a Tower
    * older than #2449.
    */
-  firstSeenAt?: string | null;  /**
+  firstSeenAt?: string | null;
+  /**
    * Spec 2496: whether the owner put it on ice (parked, not answered): null when not. A reader leaves an item
    * on ice out of the waiting count. Absent from a Tower older than Spec 2496: read it as null.
    */
@@ -731,6 +732,8 @@ export const PEER_READ_RULES = {
                   impact: { kind: 'string', string: 'impact', nullable: true, optional: true },
                   // Issue #2449: optional, so a read of a Tower older than #2449 still checks.
                   firstSeenAt: { kind: 'string', string: 'instant', nullable: true, optional: true },
+                  // Spec 2496: optional, so a read of a Tower older than Spec 2496 still checks; an older reader drops it.
+                  onIce: { kind: 'object', nullable: true, optional: true, fields: { since: instant, until: instantOrNull } },
                 },
               },
             },

@@ -46,7 +46,7 @@ import { getInstances } from './tower-instances.js';
 import { getTerminalManager, getWorkspaceTerminals } from './tower-terminals.js';
 import { workspaceKey } from '../utils/workspace-path.js';
 import { getMachineManagerStatus } from './machine-manager.js';
-import { assertOneReadEach, machineWorkspaceDecisions, towerRequestCounts, towerRunningDecisions } from './machine-decisions.js';
+import { assertOneReadEach, machineWorkspaceDecisions, towerOnIce, towerRequestCounts, towerRunningDecisions } from './machine-decisions.js';
 import type { DecisionsFileRead } from './decisions/parse-cache.js';
 import { builderRoleId, loadStoredBuilderIdentities, type StoredBuilderIdentity } from './overview.js';
 import type { TerminalEntry } from './tower-types.js';
@@ -156,6 +156,8 @@ export interface MachineStatusSources {
    * workspace; throws when they cannot be read.
    */
   requestCounts(workspacePath: string): MachineRequestCounts;
+  /** Spec 2496: the ids of its items on ice now; throws when they cannot be read. */
+  onIce(workspacePath: string): ReadonlySet<string>;
   /**
    * Spec 2045: the architect recorded as each of the workspace's builders' spawner, by the
    * builder's lowercased role id (its terminal's id); a builder with none recorded is absent.
@@ -317,7 +319,7 @@ export async function readMachineStatus(sources: MachineStatusSources): Promise<
       ...listed,
       repository: origins[i].url,
       repositoryReason: origins[i].reason,
-      ...machineWorkspaceDecisions(decisions[i], () => sources.requestCounts(w.workspacePath)),
+      ...machineWorkspaceDecisions(decisions[i], () => sources.requestCounts(w.workspacePath), () => sources.onIce(w.workspacePath)),
     };
   });
 
@@ -405,6 +407,7 @@ export function towerMachineStatusSources(shellperSocketDir: () => string | null
     origin: (workspacePath) => readOriginUrl(workspacePath),
     decisions: (workspacePaths) => towerRunningDecisions(workspacePaths),
     requestCounts: (workspacePath) => towerRequestCounts(workspacePath),
+    onIce: (workspacePath) => towerOnIce(workspacePath),
     builderOwners: (workspacePath) => builderOwnersOf(loadStoredBuilderIdentities(workspacePath)),
     predatesOutputFix: towerPredatesOutputFix,
     codevVersion,

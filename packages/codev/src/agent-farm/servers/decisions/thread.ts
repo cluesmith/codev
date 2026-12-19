@@ -22,8 +22,9 @@
 import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { heldForAgentWords } from '@cluesmith/codev-sdk/hold-verdict';
-import { isFollowupId, isRequestId, requestTitleLine, type DecisionItem, type DecisionQaEntry, type DecisionRequest, type DecisionRequests, type DecisionsDocument, type DecisionThread, type StuckTerminal } from '@cluesmith/codev-types';
+import { isFollowupId, isRequestId, requestTitleLine, type DecisionItem, type DecisionQaEntry, type DecisionRequest, type DecisionRequests, type DecisionsDocument, type DecisionThread, type IcePeriod, type ItemOnIce, type StuckTerminal } from '@cluesmith/codev-types';
 import { activeFollowups, readFollowup } from '../../db/attention-followups.js';
+import { iceNow, icePeriods, type IceNow, type IcePeriodRow } from '../../db/attention-ice.js';
 import { isRequestDone, readRequests, readThreads, waitsOnOwner, wasDismissed, type StoredRequest } from '../../db/attention-thread.js';
 import { getById as getMessage, reportedDetail, reportedReason } from '../../db/mailbox.js';
 import type { DbAttentionThread } from '../../db/types.js';
@@ -267,6 +268,8 @@ function versionOf(parts: unknown): string {
  */
 export function withItemThreads<T extends Pick<DecisionsDocument, 'version' | 'items'>>(document: T, reader: ThreadReader): T {
   const architects = reader.architects();
+  // Spec 2496: what the owner has put on ice, as of now; an item with a word under its line never is.
+  const ice = iceNow(reader.db, reader.workspacePath, Date.now());
   // Spec 2269: an id beginning `request.` is kept for requests. An item the file gives one takes no
   // question and shows no request's thread, so an item and a request never share one.
   const reserved = (id: string) => isRequestId(id) || isFollowupId(id);
@@ -276,12 +279,30 @@ export function withItemThreads<T extends Pick<DecisionsDocument, 'version' | 'i
     : {
         questionTo: hasOwnId(item) ? questionRecipient(item.id, architects) : null,
         recorded: recordedEntries(reader.db, threads.get(item.id) ?? []),
+        onIce: item.currentRuling === '' ? itemOnIce(ice.get(item.id)) : null,
       }));
   return {
     ...document,
-    items: document.items.map((item, i) => ({ ...item, questionTo: added[i].questionTo, qa: [...item.qa, ...added[i].recorded] })),
+    items: document.items.map((item, i) => ({ ...item, questionTo: added[i].questionTo, qa: [...item.qa, ...added[i].recorded], onIce: added[i].onIce })),
     version: versionOf([document.version, added]),
   };
+}
+
+/** Spec 2496: a time on ice as the reads carry it; null for none. */
+export function itemOnIce(ice: IceNow | undefined): ItemOnIce | null {
+  return ice === undefined ? null : { since: new Date(ice.since).toISOString(), until: ice.until === null ? null : new Date(ice.until).toISOString() };
+}
+
+/** Spec 2496: an item's times on ice, as `show` reads them; absent with none. */
+export function itemIcePeriods(reader: ThreadReader, id: string): { ice?: IcePeriod[] } {
+  const periods = icePeriods(reader.db, reader.workspacePath, id);
+  return periods.length === 0 ? {} : { ice: periods.map(icePeriod) };
+}
+
+/** Spec 2496: one stored time on ice, as the wire carries it. */
+export function icePeriod(row: IcePeriodRow): IcePeriod {
+  const iso = (at: number | null) => (at === null ? null : new Date(at).toISOString());
+  return { since: iso(row.since)!, until: iso(row.until), endedAt: iso(row.endedAt), endedBy: row.endedBy };
 }
 
 /**

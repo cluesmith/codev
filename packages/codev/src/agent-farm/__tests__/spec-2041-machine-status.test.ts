@@ -147,6 +147,7 @@ function sources(m: Machine, statfsCalls: string[] = []): MachineStatusSources {
     origin: readOriginUrl,
     decisions: m.decisions ?? (async (paths) => paths.map(() => ({ ...NO_DECISIONS_FILE }))),
     requestCounts: m.requestCounts ?? (() => ({ waiting: 0, responding: 0 })),
+    onIce: () => new Set(),
     builderOwners: m.builderOwners ?? (() => new Map()),
     codevVersion: '9.9.9',
     codevCommit: '0123abcde',

@@ -654,6 +654,7 @@ function machineStatusMachine(list: StandInWorkspace[]): MachineStatusSources {
     origin: async () => ({ url: null, reason: 'stand-in' }),
     decisions: async (paths) => paths.map(() => ({ hasFile: false, filePath: 'codev/state/pending-decisions.md', open: null, reason: null })),
     requestCounts: () => ({ waiting: 0, responding: 0 }),
+    onIce: () => new Set(),
     builderOwners: (workspacePath) => builderOwnersOf(loadStoredBuilderIdentities(workspacePath)),
     codevVersion: '9.9.9',
     harnesses: () => [],

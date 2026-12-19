@@ -105,12 +105,19 @@ export interface PeerReadSources {
   workspaceNamed(name: string): string | null;
 }
 
+/** Spec 2496: a time on ice as the read carries it; null for none. */
+function onIceOf(ice: { since: number; until: number | null } | undefined): { since: string; until: string | null } | null {
+  return ice === undefined ? null : { since: new Date(ice.since).toISOString(), until: ice.until === null ? null : new Date(ice.until).toISOString() };
+}
+
 /** Issue #2449: what the decisions read takes from Tower's Attention log of one workspace. */
 export interface AttentionLogRecord {
   /** Epoch ms Tower first saw each item now open, by its id; an id open more than once has its earliest. */
   firstSeen: ReadonlyMap<string, number>;
   /** Rulings the Attention page wrote, newest first. */
   pageRulings: readonly PageRuling[];
+  /** Spec 2496: the items on ice now, by id, in epoch ms; absent where the reader did not read it, and the read then carries no `onIce`. */
+  onIce?: ReadonlyMap<string, { since: number; until: number | null }>;
 }
 
 /** Issue #2449: a ruling the Attention page wrote (route `tab`), as the log keeps it. */
@@ -556,6 +563,8 @@ export function projectDecisions(
                     recommended: RECOMMENDING_KINDS.has(kind) ? wordOrNull(item.options.find((option) => option.recommended)?.word) : null,
                     impact: impactText(item.bodyMarkdown),
                     ...(record === undefined ? {} : { firstSeenAt: firstSeen === undefined ? null : new Date(firstSeen).toISOString() }),
+                    // Spec 2496: never on an item with a word under its line, which waits on nobody anyway.
+                    ...(record?.onIce === undefined ? {} : { onIce: item.currentRuling === '' ? onIceOf(record.onIce.get(item.id)) : null }),
                   };
                 }),
           ...(record === undefined ? {} : { ownWords: ownWordsFrom(record.pageRulings, since) }),

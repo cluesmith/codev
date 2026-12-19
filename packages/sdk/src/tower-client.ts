@@ -13,7 +13,7 @@
  * the read-only reader for standalone Node controllers).
  */
 
-import type { ArchitectNotStarted, AttentionHistoryQuery, AttentionHistoryResponse, DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, DecisionsAskRequest, DecisionsAskResponse, DecisionsAnswerRequest, DecisionsAnswerResponse, DecisionsThreadResponse, DecisionsRequestsResponse, DecisionsRequestTrackBody, DecisionRequests, MachineDecisionsReport, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerReadName, PeerReadResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, DIALOG_SHOWING_ERROR, NO_INPUT_BOX_ERROR, MAX_REQUEST_BODY_BYTES, PASTE_IMAGE_MAX_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting, WorkspaceCopyOf, HeldStart, SignInNotChecked, SessionProcessNotEnded, PeerCoordinatorResponse, PeerCoordinatorRequest, PeerCoordinatorAnswerResponse, LaunchChoiceRequest, AgentLaunchFields, NotifyRequest, NotifyResponse, NotificationsResponse, NotificationRefusalCode } from '@cluesmith/codev-types';
+import type { ArchitectNotStarted, AttentionHistoryQuery, AttentionHistoryResponse, DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, DecisionsAskRequest, DecisionsAskResponse, DecisionsAnswerRequest, DecisionsAnswerResponse, DecisionsThreadResponse, DecisionsRequestsResponse, DecisionsRequestTrackBody, DecisionsIceBody, DecisionsUniceBody, DecisionRequests, MachineDecisionsReport, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerReadName, PeerReadResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, DIALOG_SHOWING_ERROR, NO_INPUT_BOX_ERROR, MAX_REQUEST_BODY_BYTES, PASTE_IMAGE_MAX_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting, WorkspaceCopyOf, HeldStart, SignInNotChecked, SessionProcessNotEnded, PeerCoordinatorResponse, PeerCoordinatorRequest, PeerCoordinatorAnswerResponse, LaunchChoiceRequest, AgentLaunchFields, NotifyRequest, NotifyResponse, NotificationsResponse, NotificationRefusalCode } from '@cluesmith/codev-types';
 import { DEFAULT_TOWER_PORT } from './constants.js';
 import type { DecisionsFollowupOpenBody, DecisionsFollowupDoneBody, DecisionsFollowupNewsBody, DecisionsFollowupWriteResponse } from '@cluesmith/codev-types';
 import { isRemoteAddress, parseAddress } from './address.js';
@@ -2207,6 +2207,25 @@ export class TowerClient {
     return this.requestDecisionsAs(asRequestsVerdict, `/workspace/${encodeWorkspacePath(workspacePath)}/api/decisions/requests/track`, {
       method: 'POST',
       body: JSON.stringify(request),
+    });
+  }
+
+  /**
+   * POST /workspace/<enc>/api/decisions/ice (Spec 2496): the owner puts items on ice, all or none. Answered
+   * with the workspace's document. A Tower older than ice answers `unreadable`, with status 404.
+   */
+  async iceDecisionItems(workspacePath: string, body: DecisionsIceBody): Promise<DecisionsRouteResult<DecisionsReadResponse>> {
+    return this.requestDecisionsAs(asDecisionsVerdict, `/workspace/${encodeWorkspacePath(workspacePath)}/api/decisions/ice`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  }
+
+  /** POST /workspace/<enc>/api/decisions/unice (Spec 2496): the owner brings items back from ice, answered as {@link iceDecisionItems}. */
+  async uniceDecisionItems(workspacePath: string, body: DecisionsUniceBody): Promise<DecisionsRouteResult<DecisionsReadResponse>> {
+    return this.requestDecisionsAs(asDecisionsVerdict, `/workspace/${encodeWorkspacePath(workspacePath)}/api/decisions/unice`, {
+      method: 'POST',
+      body: JSON.stringify(body),
     });
   }
 

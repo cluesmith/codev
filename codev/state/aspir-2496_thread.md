@@ -22,3 +22,8 @@
   `ide-server-windows.test.ts` (PATH already holds the running Node's `/usr/bin`), the conversation
   `stream.test.ts` (recorded as pre-existing by Spec 2105), and `spec-2296-comparer.test.ts` once under
   load ~24 (passes alone).
+
+## Phase 1 porch check: the architect's ruling (22:43 UTC 19 Dec)
+- Don't rule past the failures and don't fix them a second time. builder-aspir-2492 fixes the IDE PATH tests and the stream allowance case (issue 2485) in one separate commit. The architect will pass me its sha and I cherry-pick that exact commit. Until then porch stays at Phase 1; no bypass.
+- The comparer "half-written" case: rerun alone when load is lower, and tell the architect only if it fails alone.
+- Meanwhile Phase 2 (Tower: ice/unice routes, ON/OFF ICE lines, `onIce` on reads, counts, peer read, history, SDK) is being written on the branch.
