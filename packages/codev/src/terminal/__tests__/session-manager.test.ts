@@ -845,8 +845,8 @@ describe('SessionManager', () => {
 
       const client = await manager.createSession({
         sessionId: 'int-test-1',
-        command: '/bin/echo',
-        args: ['hello'],
+        command: '/bin/sleep',
+        args: ['30'],
         cwd: '/tmp',
         env: { PATH: process.env.PATH || '/usr/bin:/bin' },
         cols: 80,
