@@ -20,7 +20,8 @@ then the CLI, then the views, then docs and the browser run. Each phase is a com
 {
   "phases": [
     {"id": "storage", "title": "Ice storage, migration v39 and the log hooks"},
-    {"id": "tower", "title": "Tower routes, lines, dated-return sweep and the reads and counts"},
+    {"id": "tower", "title": "Tower routes, lines, and the reads and counts"},
+    {"id": "sweep", "title": "The dated-return sweep"},
     {"id": "manager", "title": "Machine Manager changes: iced rides, thawed wakes"},
     {"id": "cli", "title": "afx attention ice/unice, show, history and afx machine"},
     {"id": "views", "title": "The card action, the On ice list and the batch control in both pages"},
@@ -47,22 +48,29 @@ Persist ice records and the rules of "on ice now", with closing and ruling endin
 - `packages/codev/src/agent-farm/db/types.ts`: `DbAttentionItemIce`, `IceEndedBy`.
 - `packages/codev/src/agent-farm/db/attention-ice.ts` (new): every read and write of the table:
   - `openStayOf(db, workspacePath, itemId)`: the open stay row id, or null (none, or more than one).
-  - `iceItems(db, { workspacePath, ids, until, now }, save)`: in one immediate transaction: per id, claim
-    an open record whose date has come (end `date`, call `save` for its `OFF ICE`), skip one on ice now,
-    insert the new record; then `save` the `ON ICE` lines grouped per architect. Returns per id
-    `recorded | already | unsettled`.
+  - `iceItems(db, { workspacePath, ids, until, now }, save)`: one immediate transaction in two steps.
+    **Preflight**, with no write: every id has exactly one open stay, else the call returns
+    `{ unsettled: id }` and writes nothing. **Write**: per id, claim an open record whose date has come
+    (end `date`, `save` its `OFF ICE`), skip one on ice now, insert the new record; then `save` the
+    `ON ICE` lines grouped per architect. A `save` that throws rolls the whole transaction back, so the
+    batch is all or nothing. Returns per id `recorded | already`.
   - `uniceItems(db, …, save)`: end open records `owner`, at most once (`UPDATE … WHERE ended_at IS NULL`).
   - `endAnswered(db, …, save)`: the rule route's claim (`answered`).
   - `dueIce(db, now)` and `claimDueIce(db, record, now, save)`: for the sweep.
   - `iceNow(db, workspacePath, now)`: `Map<itemId, { since, until }>` for open stays with an open record
-    whose date has not come (one indexed query, joining `attention_item`).
+    whose date has not come (one indexed query, joining `attention_item`). An id with more than one open
+    stay (the same id twice under `## Open`) is left out: none of its items shows on ice, and its record
+    stays until the duplicate is resolved (`itemEntries` compares such items as one, so `iced` is
+    absent for them too).
   - `icePeriods(db, stayIds)`: every record of the stays, for `show` and `history`.
 - `packages/codev/src/agent-farm/db/attention-log.ts`: in `recordList`, step 5 (leave) ends the stay's
   open record `closed`; step 4 (a new non-empty ruling) ends it `answered`. Both in its transaction. A
   reopened stay's records stay ended.
 - `packages/types/src/api.ts`: `ItemOnIce`, `DecisionItem.onIce?`, `DecisionsIceBody`,
   `DecisionsUniceBody`, `IcePeriod` (`since`, `until`, `endedAt`, `endedBy`), `DecisionThread.ice?`,
-  `'item-unsettled'` in `DecisionsRefusalCode`. `packages/types/src/peer-reads.ts`:
+  `'item-unsettled'` in `DecisionsRefusalCode`, with its status (409) in the exhaustive
+  `DECISIONS_REFUSAL_STATUS` record in the same commit, so the phase builds alone.
+  `packages/types/src/peer-reads.ts`:
   `PeerDecisionItem.onIce?`. Exported from `index.ts`.
 
 #### Deliverables
@@ -72,7 +80,11 @@ Persist ice records and the rules of "on ice now", with closing and ruling endin
       existing database; marker; no other table touched) and `attention-ice.test.ts` (every rule in spec
       test scenarios 1–5: repeat, claim-then-park, unice once, close ends `closed`, reopened stay not on
       ice, new stay not on ice, hand-written word ends `answered`, edit keeps it, due list skips ended,
-      `iceNow` drops past-date records). `peer-storage-migration.test.ts` passes (one number per step).
+      `iceNow` drops past-date records and duplicated ids, a valid id then an unsettled id writes nothing,
+      a `save` that throws on the last line writes nothing). Removal (`workspace-removal`'s move of
+      `attention_item` to the removed key) and path canonicalization leave the records attached to their
+      stays: one test each, since the table references stays by id and needs no move. Export/import: a
+      test that the archive's `attention` part is unchanged (ice is not carried, as the spec says). `peer-storage-migration.test.ts` passes (one number per step).
 
 #### Acceptance Criteria
 
@@ -97,22 +109,29 @@ count knows ice.
 - `packages/codev/src/agent-farm/servers/decisions/routes.ts`: `handleDecisionsIce`,
   `handleDecisionsUnice` (validation, `openItem` for each id, `already-ruled`, `item-unsettled`, all or
   nothing, response `{ ok, document }` via `documentForPage`, delivery after the response).
-  `handleDecisionsRule`: after a successful splice, `endAnswered` and offer its line.
+  `handleDecisionsRule`: **after the splice is written and before `threads.log?.ruled(...)`** (which runs
+  `recordList`, whose Phase 1 hook would end the record silently), `endAnswered` claims the record and
+  saves its `OFF ICE …: answered by the owner` line in one transaction; the line is offered after the
+  response. The log's hook then finds the record ended and does nothing. A route-level test pins this
+  order.
 - `packages/codev/src/agent-farm/servers/decisions/ice-lines.ts` (new): `onIceLine`, `offIceLine`,
-  grouping per architect by `questionRecipient`; framed with `formatUserViaAttentionTabMessage`
-  (`utils/message-format.ts`), with no reply command.
+  grouping per architect by `questionRecipient`, and `enqueueIceLine(db, workspacePath, to, body)`, the
+  one writer of these lines: the same save as a question from the tab
+  (`saveTabMessage` in `tower-routes.ts`, sender `DECISIONS_TAB_SENDER`, which renders the
+  `[USER via Attention tab → <architect>]` frame), with no reply command. The routes reach it through
+  `ThreadPorts.saveMessage`/`deliverMessage`; the sweep through the same save, injected. The routes and the Phase 3 sweep both use it.
 - `packages/codev/src/agent-farm/servers/decisions/thread.ts`: `withItemThreads` lays `onIce` (from
   `iceNow`) on each item (`null` when not on ice; never on a ruled item) and folds it into `version`.
   The thread read gains `ice` periods.
 - `packages/codev/src/agent-farm/servers/tower-routes.ts`: `POST decisions/ice` and `POST
-  decisions/unice` in `DECISIONS_ROUTES` (kind `rule`, so the same guards and key apply) and in the
-  dispatcher.
-- `packages/codev/src/agent-farm/servers/attention/ice-due.ts` (new): `sweepIceDue` /`startIceDue`,
-  modelled on `followup-due.ts` (running workspaces only, copies skipped, claim and enqueue in one
-  transaction). Started beside `startFollowupDue` in `tower-server.ts`, stopped with it.
+  decisions/unice` in `DECISIONS_ROUTES` with new kinds `ice` and `unice`, each with its own
+  workspace-stopped words ("… so nothing was put on ice" / "… so nothing was brought back"), and in the
+  dispatcher. The key and tunnel rules are those of `rule`.
 - `packages/codev/src/agent-farm/servers/machine-decisions.ts`: `unruledCount(open, iced)` leaves items
   on ice out; `overviewAttention`, `machineWorkspaceDecisions` and `towerWorkspaceAttention` pass the
-  workspace's `iceNow`; `readPeerAttention` (`db/attention-log.ts`) and `AttentionLogRecord`
+  workspace's `iceNow`; `servers/machine-status.ts` (the caller of `machineWorkspaceDecisions` for
+  `GET /api/machine`, `openDecisions`) passes it too, through a new `iceNow` source beside
+  `requestCounts`; `readPeerAttention` (`db/attention-log.ts`) and `AttentionLogRecord`
   (`peer/reads.ts`) carry `onIce`, and the peer read sets `PeerDecisionItem.onIce` where it has a record.
 - `packages/codev/src/agent-farm/servers/attention/comparer.ts`: its waiting line and
   `fileEntries` count with ice.
@@ -121,12 +140,12 @@ count knows ice.
 
 #### Deliverables
 
-- [ ] Routes, lines, sweep, reads, counts, SDK.
+- [ ] Routes, lines, reads, counts, SDK.
 - [ ] Tests: `decisions-ice-routes.test.ts` (each refusal, all-or-nothing batch, repeat, one message per
       architect, no-recipient, save failure fails the press, delivery after the response, rule route's
-      OFF ICE), `attention-ice-due.test.ts` (running only, copies skipped, once, after restart, race with
-      unice), additions to the existing machine-decisions, overview and peer-read tests (`onIce` present,
-      counts lower, older read unchanged), and `tower-client.decisions.test.ts` for the SDK calls.
+      OFF ICE sent although the log runs after it; the stopped-workspace words), additions to the
+      existing machine-decisions, machine-status, overview and peer-read tests (`onIce` present, counts
+      lower, older read unchanged), and `tower-client.decisions.test.ts` for the SDK calls.
 
 #### Acceptance Criteria
 
@@ -138,7 +157,37 @@ count knows ice.
 Unit with the routes' existing fakes (`ThreadPorts`) and a scratch database; the sweep with an injected
 clock.
 
-### Phase 3: Machine Manager changes: iced rides, thawed wakes
+### Phase 3: The dated-return sweep
+
+**Dependencies**: Phase 2
+
+#### Objective
+
+A dated park returns by itself, with its one `OFF ICE` line.
+
+#### Files to Create / Modify
+
+- `packages/codev/src/agent-farm/servers/attention/ice-due.ts` (new): `sweepIceDue`/`startIceDue`, on the
+  pattern of `followup-due.ts` (running workspaces only, copies awaiting cutover skipped, claim and line
+  in one transaction), but writing its line through `ice-lines.ts`'s `enqueueIceLine` (the owner's
+  sender and frame), not `formatAttentionChangesMessage`. Started beside `startFollowupDue` in
+  `tower-server.ts`, after reconcile, and stopped with it.
+
+#### Deliverables
+
+- [ ] The sweep and its start.
+- [ ] Tests: `attention-ice-due.test.ts` (running only, copies skipped, once, after a restart, a race
+      with unice gives one line, a record closed before its date is never claimed, the frame).
+
+#### Acceptance Criteria
+
+- [ ] Build and tests pass.
+
+#### Test Plan
+
+Unit with an injected clock and a scratch database.
+
+### Phase 4: Machine Manager changes: iced rides, thawed wakes
 
 **Dependencies**: Phase 2
 
@@ -156,7 +205,8 @@ The Machine Manager is not woken for a park and is woken for a return.
   ice").
 - `db/types.ts`: `AttentionWhat` gains `iced`, `thawed`.
 - `codev-skeleton/roles/machine-manager.md`: one sentence in the waking section: an item on ice was parked
-  by the owner; do not raise it until it is back.
+  by the owner; do not raise it until it is back. The role has no copy in `codev/roles/` (it resolves
+  from the package skeleton, as Spec 2299 found), so there is no second tree to change.
 
 #### Deliverables
 
@@ -173,7 +223,7 @@ The Machine Manager is not woken for a park and is woken for a return.
 
 Unit, pure functions with fixed clocks, as the existing tests do.
 
-### Phase 4: afx attention ice/unice, show, history and afx machine
+### Phase 5: afx attention ice/unice, show, history and afx machine
 
 **Dependencies**: Phase 2
 
@@ -207,7 +257,7 @@ Someone acting on the owner's word can park and bring back from a terminal, and 
 
 Unit with the SDK client mocked, as the existing CLI tests do.
 
-### Phase 5: The card action, the On ice list and the batch control in both pages
+### Phase 6: The card action, the On ice list and the batch control in both pages
 
 **Dependencies**: Phase 2
 
@@ -218,7 +268,8 @@ The owner parks, lists, answers and brings back from the page, at phone and desk
 #### Files to Create / Modify
 
 - `packages/workspace-views/src/components/decisions/kinds.ts`: `isWaiting` excludes `onIce`;
-  `isOnIce`.
+  `isOnIce`. `isWaiting` is for counts and grouping only: `DecisionCard`'s `asks`/`askUnder` keep testing
+  `currentRuling === ''`, so a card on ice can still be asked about and answered.
 - `packages/workspace-views/src/host.ts`: optional `iceItems`, `uniceItems`.
 - `packages/workspace-views/src/components/decisions/rulingState.ts`: in-flight state and the two
   handlers (apply the returned document, show a refusal on the card).
@@ -243,7 +294,8 @@ The owner parks, lists, answers and brings back from the page, at phone and desk
 
 - [ ] The views and both pages.
 - [ ] Tests: workspace-views unit tests (card action shown only with host and field; in flight; refusal;
-      group absent/collapsed/counted; Bring back; answering from it; batch choices; `isWaiting`), web
+      group absent/collapsed/counted; Bring back; answering from it; batch choices; `isWaiting`; an unsent
+      ruling draft and an unsent question survive the card moving into and out of On ice), web
       tests for `decisionsList` and the panel (rows on ice, menu, counts, dialog). An existing host
       without the members compiles (a type test).
 
@@ -256,9 +308,9 @@ The owner parks, lists, answers and brings back from the page, at phone and desk
 
 Unit with Testing Library and jsdom, as the existing views tests do.
 
-### Phase 6: Docs in both trees and the browser run
+### Phase 7: Docs in both trees and the browser run
 
-**Dependencies**: Phases 3, 4, 5
+**Dependencies**: Phases 3, 4, 5, 6
 
 #### Objective
 
@@ -296,7 +348,7 @@ ask), recorded in the thread.
 
 | Risk | Probability | Impact | Mitigation |
 |------|-------------|--------|------------|
-| A count still counts items on ice | Medium | Medium | One predicate per side; a test greps the sources for `currentRuling === ''` used as a count outside those predicates. |
+| A count still counts items on ice | Medium | Medium | One predicate per side, and each count site named in Phases 2, 5 and 6 has a test with an item on ice. The raw `currentRuling === ''` checks that are not counts (the card's ask/answer, `parse.ts`'s `writable`, the routes' `already-ruled`, `logged-list.ts`) stay as they are. |
 | Log hook changes `recordList`'s behaviour | Low | High | Only adds updates to the new table; the existing log tests run unchanged. |
 | Migration number taken by a merge first | Medium | Low | Renumber on merging main; the migration-number test fails a duplicate. |
 | Large panel file conflicts | Medium | Low | Merge main before the PR. |
