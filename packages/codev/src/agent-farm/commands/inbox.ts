@@ -31,12 +31,14 @@ import { getConfig } from '../utils/config.js';
 import { MAX_SENDER_ID_LENGTH } from '../utils/message-format.js';
 import { olderTowerError } from '../utils/older-tower.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
+import { QUOTA_WATCH_OUTBOX_WORKSPACE } from '../peer/store.js';
 import { dialogOfDetail, dialogWords, firstRunWords, formatVerdict, NO_LIVE_PTY_WAIT, NO_INPUT_BOX_WORDS, OLD_SESSION_PROCESS_WORDS, OPEN_PANEL_REMEDY, recognisedScreenKeys, REDRAW_REMEDY, TOWER_FRAME_DETAIL, TOWER_FRAME_REMEDY, TOWER_FRAME_WORDS } from '@cluesmith/codev-sdk/hold-verdict';
 import { lastPathSegment } from '../../lib/host-paths.js';
 import { readMachineManagerFlag, RETIRED_MACHINE_MANAGER_ENV_MESSAGE } from '../utils/machine-manager-identity.js';
 
 /** How a machine-scope row (mail to the Machine Manager, Spec 2041) shows where a workspace would. */
 const MACHINE_SCOPE_LABEL = '(machine)';
+const QUOTA_WATCH_LABEL = 'Tower (quota watch)';
 
 function workspaceLabel(workspacePath: string | null): string {
   if (workspacePath === null) return MACHINE_SCOPE_LABEL;
@@ -312,7 +314,7 @@ function nextTryOf(message: PeerOutboxMessage, paused: boolean, now: number): st
 function renderWaitingForPeer(outbox: PeerOutboxResponse, now: number): void {
   const { messages, paused } = outbox;
   logger.header(`Waiting for a peer (${messages.length})`);
-  const { shown, width: fromToWidth } = fromToColumn(messages.map((m) => `${m.fromAgent ?? '?'} → ${m.to}`));
+  const { shown, width: fromToWidth } = fromToColumn(messages.map((m) => `${outboxSenderLabel(m)} → ${m.to}`));
   const widths = [38, 6, 20, fromToWidth, 12];
   logger.row(['ID', 'AGE', 'REASON', 'FROM → TO', 'NEXT TRY'], widths);
   logger.row(['─'.repeat(36), '─'.repeat(5), '─'.repeat(19), '─'.repeat(fromToWidth - 1), '─'.repeat(11)], widths);
@@ -320,6 +322,11 @@ function renderWaitingForPeer(outbox: PeerOutboxResponse, now: number): void {
     logger.row([m.id, formatAge(m.sentAt, now), truncate(m.reason, 20), shown[i], nextTryOf(m, paused !== null, now)], widths);
   });
   if (paused !== null) logger.info(pauseWords(paused));
+}
+
+/** Display only: the stored scope still identifies the row to API clients. */
+function outboxSenderLabel(message: PeerOutboxMessage): string {
+  return message.workspacePath === QUOTA_WATCH_OUTBOX_WORKSPACE ? QUOTA_WATCH_LABEL : message.fromAgent ?? '?';
 }
 
 /**
@@ -581,8 +588,8 @@ function showOutboxMessage(message: InboxOutboxMessage): void {
   const now = Date.now();
   logger.header(`Message ${message.id}`);
   logger.kv('Status', outboxStatus(message));
-  logger.kv('From → To', `${message.fromAgent ?? '?'} → ${message.to}`);
-  logger.kv('Workspace', message.workspacePath);
+  logger.kv('From → To', `${outboxSenderLabel(message)} → ${message.to}`);
+  logger.kv('Workspace', message.workspacePath === QUOTA_WATCH_OUTBOX_WORKSPACE ? QUOTA_WATCH_LABEL : message.workspacePath);
   logger.kv('Sent', new Date(message.sentAt).toISOString());
   logger.kv('Attempts', message.attempts);
   if (message.state === 'held') {

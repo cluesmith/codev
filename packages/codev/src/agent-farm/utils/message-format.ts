@@ -339,6 +339,11 @@ ${message}
 ${FOOTER}`;
 }
 
+/** A Tower notice, never an agent's instruction; no destination or reply address in the text. */
+export function formatQuotaWatchMessage(message: string): string {
+  return `### [TOWER, quota watch] ###\n${message}\n${FOOTER}`;
+}
+
 // ============================================================================
 // Frames for a message from another workspace (Spec 1940, Decision 7, case 2)
 // ============================================================================

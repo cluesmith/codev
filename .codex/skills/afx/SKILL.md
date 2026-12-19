@@ -723,6 +723,25 @@ account's address, plan or a provider's words. Asking lets a reading that is due
 on a provider, so asking often gives the same `asOf` back. It needs `read` on the other Tower; an older
 Tower says it does not know the read.
 
+**Quota watch.** In the machine's `~/.codev/config.json`, set `quota.alarmLines` to percentages used
+(default `[60, 75, 90]`; `[]` disables the watch). Set `quota.alarmTo` to an ordinary send address, such
+as `my-project:architect` or `afx://<tower>/<workspace>:architect`. The usual grants apply to remote
+addresses. Without `quota.alarmTo`, the Machine Manager gets the alarm. For an active harness, Tower
+also asks the existing reader after more than 30 minutes without an attempt; ordinary limits and
+back-offs still apply. If a reading passes several new lines, it reports only the highest and keeps
+the lower lines quiet until reset. Tower labels the first reading of a window since startup so a
+person can tell a reading that may repeat an alarm from a newly observed crossing.
+If either setting is malformed, Tower tells the Machine Manager which setting is wrong, once per
+distinct error until the settings are valid again. The quota watch is off until it is fixed.
+
+Example, as the Machine Manager sees it:
+
+```text
+### [TOWER, quota watch] ###
+Quota watch: 90% line (first reading since Tower started) — claude · 0123456789abcdef · "5-hour" · 92% used · reset 2026-12-01T15:00:00.000Z · read 2026-12-01T10:00:00.000Z · current yes
+###############################
+```
+
 ## afx manager
 
 The **Machine Manager** is this machine's own agent: one per Tower, in no workspace, running in

@@ -76,6 +76,8 @@ export const PEER_GRANT_MODES = ['deliver', 'hold'] as const;
 export type PeerGrantMode = (typeof PEER_GRANT_MODES)[number];
 
 export const PEER_OUTBOX_STATES = ['held', 'accepted', 'refused', 'dismissed', 'expired'] as const;
+/** Private outbox provenance, not a workspace path or a sender identity on the wire. */
+export const QUOTA_WATCH_OUTBOX_WORKSPACE = '<tower:quota-watch>';
 /** A sender-side row: still waiting for its peer (`held`), or resolved one of four ways. */
 export type PeerOutboxState = (typeof PEER_OUTBOX_STATES)[number];
 /** The states that end a sender-side row. */

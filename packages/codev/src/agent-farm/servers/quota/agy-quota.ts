@@ -47,6 +47,7 @@ export interface AgyRunResult {
 }
 
 export interface AgyQuotaPorts {
+  onReading?(reading: MachineHarnessQuota): void;
   /** Epoch ms. */
   now(): number;
   /** The agy to run; null when none is installed (or, with a fixture home, none is pinned). */
@@ -154,9 +155,9 @@ export class AgyQuotaReader {
   constructor(private readonly ports: AgyQuotaPorts) {}
 
   /** The last result at once; starts an attempt when the floor has passed. */
-  ask(): MachineHarnessQuota {
+  ask(minAgeMs = 0): MachineHarnessQuota {
     const now = this.ports.now();
-    if (this.inFlight === null && (this.lastAttemptAt === null || now - this.lastAttemptAt >= AGY_QUOTA_FLOOR_MS)) {
+    if (this.inFlight === null && (this.lastAttemptAt === null || now - this.lastAttemptAt >= Math.max(minAgeMs, AGY_QUOTA_FLOOR_MS))) {
       this.lastAttemptAt = now;
       const generation = this.generation;
       this.inFlight = this.attempt(now, generation).finally(() => { this.inFlight = null; });
@@ -245,6 +246,7 @@ export class AgyQuotaReader {
     apply({ state: 'read', reason: null, nextTryAt: null }, () => {
       this.ownSignIn = { at: answeredAt };
       this.reading = { asOf: answeredAt, groups };
+      this.ports.onReading?.(this.snapshot());
     });
   }
 

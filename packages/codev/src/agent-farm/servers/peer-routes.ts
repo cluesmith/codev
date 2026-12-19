@@ -15,7 +15,7 @@
  *   GET  /api/peer/show           what a peer lets this Tower message ?tower=<tower-ref>, asked of it
  *   GET  /api/peer/status         remote messaging at a glance, from what this Tower knows (no cloud call)
  *   GET  /api/peer/outbox         mail from a workspace waiting here for a peer ?workspace=<path>,
- *                                 or the Machine Manager's ?scope=machine (Issue #2105)
+ *                                 or machine-level mail ?scope=machine (Issue #2105)
  *   GET  /api/peer/log            the record of cross-Tower attempts [?tower=<tower-ref>][&limit=<n>]
  *   GET  /api/peer/coordinator    the account's coordinator here: who, what it may do and why, the sentence (no cloud call)
  *   POST /api/peer/coordinator    turn the account's coordinator off here (anyone), or back on (a person, at this machine)
@@ -105,7 +105,6 @@ import type { Outbox } from '../peer/outbox.js';
 import { buildRead, type PeerReadSources } from '../peer/reads.js';
 import { clockSkewSince } from '../peer/records.js';
 import {
-  heldOutboxForMachineManager,
   heldOutboxForWorkspace,
   marksByPeer,
   outboxMessageView,
@@ -844,7 +843,7 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
 
   /**
    * Mail from one workspace waiting here for a peer, oldest first, and why none leaves when the
-   * queues are paused. `?scope=machine` lists the Machine Manager's instead, which is no
+   * queues are paused. `?scope=machine` lists Machine Manager and Tower quota-watch mail, which is no
    * workspace's (Issue #2105).
    */
   function getOutbox(url: URL): PeerOutboxResponse {
@@ -861,7 +860,7 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
     const queue = deps.cloud().outbox();
     const nameOf = peerNamer(db);
     const heads = queueHeads(db);
-    const rows = workspace === null ? heldOutboxForMachineManager(db) : heldOutboxForWorkspace(db, workspace);
+    const rows = heldOutboxForWorkspace(db, workspace);
     return {
       paused: queue.pausedBecause(),
       messages: rows.map((row) => outboxMessageView(db, row, queue, nameOf, heads)),

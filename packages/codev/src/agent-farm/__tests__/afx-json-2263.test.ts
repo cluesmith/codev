@@ -767,6 +767,14 @@ describe('afx inbox --json', () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it("shows Tower's messages waiting for a peer in the Machine Manager's inbox", async () => {
+    process.env.CODEV_MACHINE_MANAGER = '1';
+    tower([], { ok: true, status: 200, data: { paused: null, messages: [{ ...outboxMessage, fromAgent: null }] } });
+    await runAgentFarm(['inbox', '--json']);
+    expect(requestMock).toHaveBeenCalledWith('/api/peer/outbox?scope=machine');
+    expect(printed()).toMatchObject({ workspace: null, waitingForPeer: [{ id: outboxMessage.id, from: null }] });
+  });
+
   it('prints { error } and exits 1 for a Tower older than the outbox: half a list is none', async () => {
     tower([busyRow], { ok: false, status: 404, error: 'Not found' });
     await runAgentFarm(['inbox', '--workspace', '/work/codev', '--json']);
