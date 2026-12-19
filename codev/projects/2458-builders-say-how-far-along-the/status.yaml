@@ -1,7 +1,7 @@
 id: '2458'
 title: builders-say-how-far-along-the
 protocol: aspir
-phase: review
+phase: verify
 plan_phases:
   - id: estimate_record
     title: porch progress and the estimate record
@@ -33,7 +33,7 @@ build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-18T15:55:23.461Z'
-updated_at: '2026-12-19T12:06:52.029Z'
+updated_at: '2026-12-19T12:06:55.690Z'
 context_refreshes:
   - boundary: plan-phase:estimate_readers
     offered_at: '2026-12-18T16:46:00.944Z'
