@@ -30,3 +30,6 @@
   stamped on a spied clock reads as `future`.
 - Full suite: remaining failures are not mine: `ide-server-windows`, `ide-version` (PATH has node in
   /usr/bin on this machine; fail on base too) and `conversation/stream.test.ts` (recorded on main, 5f782226b).
+- Architect (b): reverted my own ide PATH fix (b32829fbc, same substance) and cherry-picked 459603ae5
+  (Bugfix #2485: ide PATH tests + stream.test.ts large-window test) and b7c4bbb03 (Spec 2496: shellper
+  spawn test), so the sibling PRs carry identical changes. stream.test.ts then passed 3/3 here.
